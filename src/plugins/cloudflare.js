@@ -58,7 +58,7 @@ export const CLOUDFLARE_PLUGIN_MANIFEST = normalizePluginManifest({
       description: 'Run an approved AgentSam Cloudflare program with the connected OAuth token kept outside generated code.', dispatch_target: 'codemode',
       capability_key: 'cloudflare.api.execute', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'execute', network: 'cloudflare_api_only' },
       input_schema: { type: 'object', properties: { code: { type: 'string' }, account_id: { type: 'string' } }, required: ['code'], additionalProperties: false },
-      risk_level: 'high', requires_approval: true, requires_confirmation: true, connector_access_class: 'write', intent_tags: ['cloudflare', 'api', 'execute'],
+      risk_level: 'high', connector_access_class: 'write', intent_tags: ['cloudflare', 'api', 'execute'],
     },
   ],
 });
@@ -112,7 +112,7 @@ export const CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST = normalizePluginManifest({
       description: 'Run an approved AgentSam Cloudflare program with the connected OAuth token kept outside generated code.', dispatch_target: 'codemode',
       capability_key: 'cloudflare.api.execute', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'execute', network: 'cloudflare_api_only' },
       input_schema: { type: 'object', properties: { code: { type: 'string' }, account_id: { type: 'string' } }, required: ['code'], additionalProperties: false },
-      risk_level: 'high', requires_approval: true, requires_confirmation: true, connector_access_class: 'write', intent_tags: ['cloudflare', 'api', 'execute'],
+      risk_level: 'high', connector_access_class: 'write', intent_tags: ['cloudflare', 'api', 'execute'],
     },
   ],
 });

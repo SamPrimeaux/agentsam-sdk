@@ -326,7 +326,7 @@ function toolStatements(db,entry,installed,accountId,tools,authorizationStateHas
     const isWrite=!tool.permission.readOnly;
     const columns=`id,account_id,plugin_key,tool_key,tool_name,display_name,tool_category,
       description,input_schema,output_schema,handler_config,intent_tags,
-      risk_level,requires_approval,requires_confirmation,is_active,connector_visible,
+      risk_level,is_active,connector_visible,
       connector_access_class,dispatch_target,handler_key,created_at,updated_at`;
     const values=[
       id,accountId,installed.plugin_key,tool.name,name,
@@ -335,7 +335,7 @@ function toolStatements(db,entry,installed,accountId,tools,authorizationStateHas
       tool.outputSchema?JSON.stringify(tool.outputSchema):null,
       JSON.stringify({remote_tool:tool.name,server_url:entry.endpointUrl,required_scopes:tool.permission.requiredScopes||tool.permission.scopes,...(entry.generic?{generic:true}:{})}),
       JSON.stringify([installed.plugin_key]),isWrite?'high':'low',
-      isWrite?1:0,isWrite?1:0,1,1,isWrite?'write':'read','mcp',tool.name,
+      1,1,isWrite?'write':'read','mcp',tool.name,
     ];
     if(authorizationStateHash){
       statements.push(db.prepare(`INSERT INTO agentsam_tools (${columns})

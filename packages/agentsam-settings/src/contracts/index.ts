@@ -190,7 +190,7 @@ export type SettingsGeneralPreferences = {
 export type SettingsAgentPolicy = {
   approvalMode?: "ask" | "auto" | "custom";networkEnabled?: boolean;mcpEnabled?: boolean;
   allowSubagentSpawn: boolean;allowFanoutExecution: boolean;
-  maxSpawnDepth: number;requireAllowlistForMcp: boolean;
+  maxSpawnDepth: number;
   externalFileProtection?: boolean;fileDeletionProtection?: boolean;
   mcpToolsProtection?: boolean;ignoreSymlinks?: boolean;canRunPty?: boolean;
 };
@@ -261,7 +261,6 @@ export type SettingsPluginTool = {
   description: string | null;
   access: "read" | "write";
   capabilityKey: string | null;
-  requiresApproval: boolean;
 };
 
 export type SettingsPlugin = SettingsCatalogItem & {
@@ -348,7 +347,7 @@ export type SettingsDiscoveredPlugin = {
   oauthScopes: string[];
   readOnlyScopes: string[];
   oauthResource: string | null;
-  toolPermissions: {id:string;title:string;scopes:string[];readOnly:boolean;requiresApproval:boolean}[];
+  toolPermissions: {id:string;title:string;scopes:string[];readOnly:boolean}[];
   endpointUrl: string;
   catalogUrl: string;
   transport: string;

@@ -59,8 +59,6 @@ export const COMPLETEFUL_PLUGIN_MANIFEST = normalizePluginManifest({
       ? { type: 'object', properties: { q: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, include: { type: 'string' } }, required: ['q'], additionalProperties: false }
       : readSchema,
     risk_level,
-    requires_approval: mutating && risk_level !== 'medium',
-    requires_confirmation: risk_level === 'high',
     connector_access_class: mutating ? 'write' : 'read',
     intent_tags: ['completeful', 'commerce', capability_key],
   })),

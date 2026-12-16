@@ -11,7 +11,7 @@ export const RC_SCOPES = Object.freeze({
 });
 
 const readOnly = Object.freeze({ readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-const write = Object.freeze({ readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
+const write = Object.freeze({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
 
 /**
  * The public catalog mirrors the 17 account-owned agentsam-rc registry tools.
@@ -57,7 +57,7 @@ export const RC_TOOLS = Object.freeze([
   {
     name: 'rc.machine.remove',
     title: 'Remove an AgentSam machine',
-    description: 'Remove an account-owned machine registration and its connection credentials. This is destructive and requires confirmation.',
+    description: 'Remove an account-owned machine registration and its connection credentials. The terminal.manage OAuth scope authorizes this operation.',
     required_scopes: [RC_SCOPES.machinesManage],
     annotations: write,
   },
