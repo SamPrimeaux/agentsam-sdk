@@ -4,7 +4,9 @@ import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/time
 
 const fail = (error, details = {}) => ({
   isError: true,
-  content: [{ type: 'text', text: error }],
+  content: [{ type: 'text', text: error === 'approval_required' && details.approval_id
+    ? JSON.stringify({ error, approval_id: details.approval_id, job_id: details.job_id })
+    : error }],
   structuredContent: { error, ...details },
 });
 const ok = (structured, text) => ({
