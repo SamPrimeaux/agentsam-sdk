@@ -83,10 +83,9 @@ export function buildRcManifest({ issuer, resource, name = 'agentsam-remote-cont
     transport: { kind: 'streamable-http', path: new URL(resource).pathname },
     auth: { type: 'oauth', issuer, protected_resource_metadata: paths.protectedResourceMetadata || '/.well-known/oauth-protected-resource' },
     resource: { audience: resource, homepage_url: homepageUrl || undefined },
-    // Read-only filesystem access is part of the normal workstation connection.
-    // file.write stays opt-in, elevated, and write tools retain execution approvals.
-    default_scopes: [RC_SCOPES.machinesRead, RC_SCOPES.filesRead],
-    scopes: Object.values(RC_SCOPES).map((scope) => ({ scope })),
+    // Defaults are derived by the host from read-only tools and the resource's required scopes;
+    // write scopes (file.write, terminal.execute) stay opt-in and keep their execution approvals.
+    scopes: [...new Set(RC_TOOLS.flatMap((tool) => tool.required_scopes))].map((scope) => ({ scope })),
     tools: RC_TOOLS,
   });
 }
