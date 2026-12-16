@@ -1026,6 +1026,7 @@ export const localStudioSettingsHost: SettingsHost = {
       expectedToolCount: result.expectedToolCount,
       missingTools: result.missingTools || [],
       unexpectedTools: result.unexpectedTools || [],
+      missingScopes: result.missingScopes || [],
       errorCode: result.errorCode || null,
     };
   },
