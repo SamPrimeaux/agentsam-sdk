@@ -4,74 +4,139 @@
  */
 export const RC_SCOPES = Object.freeze({
   machinesRead: 'terminal.read',
+  machinesManage: 'terminal.manage',
   terminalExecute: 'terminal.execute',
   filesRead: 'file.read',
   filesWrite: 'file.write',
 });
 
+const readOnly = Object.freeze({ readOnlyHint: true, idempotentHint: true, openWorldHint: false });
+const write = Object.freeze({ readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
+
+/**
+ * The public catalog mirrors the 17 account-owned agentsam-rc registry tools.
+ * The health probe is the authenticated read-only machine-list operation; it is
+ * deliberately not a customer-facing tool of its own.
+ */
 export const RC_TOOLS = Object.freeze([
   {
-    name: 'rc.health',
-    title: 'Remote Control status',
-    description: 'Report that this AgentSam Remote Control server is reachable and which account the token acts for.',
-    required_scopes: [RC_SCOPES.machinesRead],
-    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  },
-  {
     name: 'rc.machines.list',
-    title: 'List machine connections',
-    description: 'List this account\'s registered agentsamd runtime connections (machine, lane, health). Legacy ExecOS connections are not Remote Control machines.',
+    title: 'List AgentSam machines',
+    description: 'List this account\'s registered AgentSam machines and their agentsamd connections, runtime, platform and health. Credentials are never returned.',
     required_scopes: [RC_SCOPES.machinesRead],
-    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    annotations: readOnly,
   },
   {
-    name: 'rc.terminal.run',
-    title: 'Run a command on a machine',
-    description: 'Run one shell command on the machine behind an explicitly selected connection_id. The command runs on that connection or fails with a clear error; it never falls back to another machine or provider.',
-    required_scopes: [RC_SCOPES.terminalExecute],
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    name: 'rc.machine.pair',
+    title: 'Pair an AgentSam machine',
+    description: 'Create a one-time enrollment code for a new machine, or attach an agentsamd runtime to an existing machine instance.',
+    required_scopes: [RC_SCOPES.machinesManage],
+    annotations: write,
+  },
+  {
+    name: 'rc.machine.update',
+    title: 'Update an AgentSam machine',
+    description: 'Update an account-owned machine connection name, execution lane, active/default state, priority or endpoint.',
+    required_scopes: [RC_SCOPES.machinesManage],
+    annotations: write,
+  },
+  {
+    name: 'rc.machine.rotate',
+    title: 'Rotate AgentSam machine credentials',
+    description: 'Issue a replacement one-time pairing code without interrupting the current machine; credentials are replaced only after successful redemption.',
+    required_scopes: [RC_SCOPES.machinesManage],
+    annotations: write,
+  },
+  {
+    name: 'rc.machine.revoke',
+    title: 'Revoke AgentSam machine credentials',
+    description: 'Revoke active runtime credentials and disable remote execution for the selected account-owned machine connection.',
+    required_scopes: [RC_SCOPES.machinesManage],
+    annotations: write,
+  },
+  {
+    name: 'rc.machine.remove',
+    title: 'Remove an AgentSam machine',
+    description: 'Remove an account-owned machine registration and its connection credentials. This is destructive and requires confirmation.',
+    required_scopes: [RC_SCOPES.machinesManage],
+    annotations: write,
+  },
+  {
+    name: 'rc.machine.tunnel',
+    title: 'Configure an AgentSam machine tunnel',
+    description: 'Set or clear the public HTTPS tunnel endpoint for an account-owned machine connection.',
+    required_scopes: [RC_SCOPES.machinesManage],
+    annotations: write,
   },
   {
     name: 'rc.fs.list',
-    title: 'List a directory on a machine',
-    description: 'List files and folders in a directory on the machine behind an explicit connection_id. Paths are on that machine; "~" is its home directory.',
+    title: 'List directory',
+    description: 'List files and folders in a directory on the machine behind an explicit connection_id. "~" is the machine home; relative paths resolve from home.',
     required_scopes: [RC_SCOPES.filesRead],
-    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    annotations: readOnly,
   },
   {
     name: 'rc.fs.read',
-    title: 'Read a file on a machine',
-    description: 'Read a text file on the machine behind an explicit connection_id. Returns the content and its sha256 version.',
+    title: 'Read file',
+    description: 'Read a text file on the machine behind an explicit connection_id. Returns content and its sha256 version.',
     required_scopes: [RC_SCOPES.filesRead],
-    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    annotations: readOnly,
   },
   {
     name: 'rc.fs.write',
-    title: 'Write a file on a machine',
-    description: 'Create a file, or replace one, on the machine behind an explicit connection_id. Replacing an existing file requires overwrite=true or the expected_sha256 returned by rc.fs.read.',
+    title: 'Write file',
+    description: 'Create a file, or replace one, on the machine behind an explicit connection_id. Replacing requires overwrite=true or the expected_sha256 from rc.fs.read.',
     required_scopes: [RC_SCOPES.filesWrite],
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    annotations: write,
   },
   {
     name: 'rc.fs.edit',
-    title: 'Edit a file on a machine',
-    description: 'Replace one exact, unique occurrence of old_text with new_text in a text file on the machine behind an explicit connection_id. Fails, changing nothing, if old_text is missing or appears more than once.',
+    title: 'Edit file',
+    description: 'Replace one exact, unique occurrence of old_text with new_text on the machine behind an explicit connection_id. Fails without changing anything if the match is missing or ambiguous.',
     required_scopes: [RC_SCOPES.filesWrite],
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    annotations: write,
   },
   {
     name: 'rc.fs.mkdir',
-    title: 'Create a directory on a machine',
+    title: 'Create directory',
     description: 'Create a directory on the machine behind an explicit connection_id.',
     required_scopes: [RC_SCOPES.filesWrite],
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
   {
     name: 'rc.fs.move',
-    title: 'Move or rename a path on a machine',
+    title: 'Move or rename',
     description: 'Move or rename a file or directory on the machine behind an explicit connection_id.',
     required_scopes: [RC_SCOPES.filesWrite],
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    annotations: write,
+  },
+  {
+    name: 'agentsam_terminal_sandbox',
+    title: 'Terminal Sandbox',
+    description: 'Run a command in the account-selected sandbox runtime. An optional connection_id selects a specific account-owned sandbox connection.',
+    required_scopes: [RC_SCOPES.terminalExecute],
+    annotations: write,
+  },
+  {
+    name: 'agentsam_terminal_local',
+    title: 'Terminal Local',
+    description: 'Run a command on the account-selected local AgentSam machine. An optional connection_id selects a specific account-owned local connection.',
+    required_scopes: [RC_SCOPES.terminalExecute],
+    annotations: write,
+  },
+  {
+    name: 'agentsam_terminal_remote',
+    title: 'Terminal Remote',
+    description: 'Run a command on the account-selected remote AgentSam machine. An optional connection_id selects a specific account-owned remote connection.',
+    required_scopes: [RC_SCOPES.terminalExecute],
+    annotations: write,
+  },
+  {
+    name: 'agentsam_terminal_output_get',
+    title: 'Terminal Output Get',
+    description: 'Read a bounded page of retained stdout or stderr for an account-owned terminal job. Full output is encrypted and retained for three days.',
+    required_scopes: [RC_SCOPES.machinesRead],
+    annotations: readOnly,
   },
 ]);
 
@@ -83,8 +148,8 @@ export function buildRcManifest({ issuer, resource, name = 'agentsam-remote-cont
     transport: { kind: 'streamable-http', path: new URL(resource).pathname },
     auth: { type: 'oauth', issuer, protected_resource_metadata: paths.protectedResourceMetadata || '/.well-known/oauth-protected-resource' },
     resource: { audience: resource, homepage_url: homepageUrl || undefined },
-    // Defaults are derived by the host from read-only tools and the resource's required scopes;
-    // write scopes (file.write, terminal.execute) stay opt-in and keep their execution approvals.
+    // Defaults are derived from read-only tools and required resource scopes.
+    // Mutating scopes (terminal.manage, terminal.execute, file.write) remain opt-in.
     scopes: [...new Set(RC_TOOLS.flatMap((tool) => tool.required_scopes))].map((scope) => ({ scope })),
     tools: RC_TOOLS,
   });
