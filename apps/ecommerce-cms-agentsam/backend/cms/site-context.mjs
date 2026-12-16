@@ -36,7 +36,9 @@ export async function ensureDefaultCmsSite(db, accountId, { name = "Default site
   if (existingSites.length > 1) {
     const selected = await db.prepare(`
       SELECT id, account_id, name, slug, primary_domain, status, is_default
-      FROM cms_sites WHERE account_id = ? AND is_default = 1 LIMIT 1
+      FROM cms_sites WHERE account_id = ? AND is_default = 1
+        AND COALESCE(json_extract(settings_json, '$.system.kind'), '') <> 'platform_application'
+      LIMIT 1
     `).bind(accountId).first();
     if (!selected) throw new Error("cms_site_selection_required");
     return selected;
