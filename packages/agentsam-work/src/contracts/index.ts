@@ -403,6 +403,66 @@ export type WorkMailConnection = {
   description?: string | null;
 };
 
+export type WorkEmailOperationsRange = "1h" | "24h" | "7d" | "30d";
+
+export type WorkEmailOperationsProvider = {
+  id: string;
+  provider: string;
+  domain: string;
+  status: string;
+  verificationStatus: string;
+  canSend: boolean;
+  canReceive: boolean;
+  addressCount: number;
+};
+
+export type WorkEmailOperationsEvent = {
+  id: string;
+  emailId?: string | null;
+  provider: string;
+  eventType: string;
+  recipient?: string | null;
+  to?: string | null;
+  subject?: string | null;
+  occurredAt?: string | null;
+};
+
+export type WorkEmailQueueJob = {
+  id: string;
+  kind: string;
+  status: string;
+  attempt: number;
+  maxAttempts: number;
+  createdAt: number;
+  emailId?: string | null;
+  subject?: string | null;
+  provider?: string | null;
+  errorCode?: string | null;
+  canRetry: boolean;
+};
+
+export type WorkEmailOperationsSnapshot = {
+  range: WorkEmailOperationsRange;
+  totals: {
+    sent: number;
+    received: number;
+    failed: number;
+    queued: number;
+    unknown: number;
+  };
+  queue: {
+    queued: number;
+    claimed: number;
+    running: number;
+    retryScheduled: number;
+    failed: number;
+    deadLetter: number;
+  };
+  providers: WorkEmailOperationsProvider[];
+  events: WorkEmailOperationsEvent[];
+  jobs: WorkEmailQueueJob[];
+};
+
 export type WorkEventType =
   | "meeting"
   | "deadline"
@@ -574,16 +634,8 @@ export interface WorkHost {
   getMailThread?(threadId: string): Promise<WorkMailThread>;
   selectMailConnection?(connectionId: string): Promise<void> | void;
   openMailConnections?(): Promise<void> | void;
-  getCloudflareEmailOverview?(): Promise<WorkCloudflareEmailOverview>;
-  getCloudflareEmailDomain?(zoneId: string): Promise<WorkCloudflareEmailDomainDetail>;
-  syncCloudflareEmailDomain?(zoneId: string): Promise<WorkCloudflareEmailDomainDetail>;
-  enableCloudflareEmailRouting?(zoneId: string): Promise<WorkCloudflareEmailDomainDetail>;
-  previewCloudflareEmailSending?(zoneId: string, name?: string): Promise<WorkCloudflareEmailSendingPreview>;
-  enableCloudflareEmailSending?(zoneId: string, name?: string): Promise<void>;
-  createCloudflareEmailDestination?(email: string): Promise<void>;
-  createCloudflareEmailRule?(zoneId: string, input: { localPart: string; action: "forward" | "worker" | "drop"; destination?: string }): Promise<void>;
-  updateCloudflareEmailRule?(zoneId: string, ruleId: string, enabled: boolean): Promise<void>;
-  deleteCloudflareEmailRule?(zoneId: string, ruleId: string): Promise<void>;
+  /** Open the account-owned Email Operations control plane; mailbox UI never manages DNS/provider infrastructure. */
+  openEmailOperations?(): Promise<void> | void;
 }
 
 export type WorkNavigate = (href: string) => void;
