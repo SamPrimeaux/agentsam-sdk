@@ -45,7 +45,6 @@ function SetupDialog({host, machine, connection, records, refresh, onClose}: {ho
   const [step,setStep] = useState(0);
   const [os,setOs] = useState<'Windows'|'macOS'|'Linux'>(() => typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAgent) ? 'macOS' : typeof navigator !== 'undefined' && /Win/i.test(navigator.userAgent) ? 'Windows' : 'Linux');
   const [error,setError] = useState('');
-  const [verified,setVerified] = useState(false);
   const [checking,setChecking] = useState(false);
   const [baseline] = useState(() => new Map(records.flatMap(m => connections(m).map(c => [c.connectionId, `${c.activeCredentials}:${c.credentialLastUsed}:${m.lastSeenAt}`] as const))));
   const command = host.setupCommand(machine?.instanceId, connection?.runtimeName);
