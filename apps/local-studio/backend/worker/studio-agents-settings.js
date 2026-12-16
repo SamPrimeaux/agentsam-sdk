@@ -116,7 +116,7 @@ const POLICY_COLUMNS={
 function normalizePolicy(raw){
  let rules={};try{rules=JSON.parse(raw?.rules_json||"{}")}catch{}
  return {
-  approvalMode:raw?.approval_mode||"ask",
+  approvalMode:raw?.approval_mode||"auto",
   allowSubagentSpawn:raw?.subagents_enabled===1,
   allowFanoutExecution:raw?.parallel_execution_enabled===1,
   maxSpawnDepth:raw?.max_spawn_depth??1,
@@ -144,7 +144,7 @@ async function policy(request,env,accountId){
     ("approvalMode" in raw&&!["ask","auto","custom"].includes(raw.approvalMode))||
     ("maxSpawnDepth" in raw&&(!Number.isInteger(raw.maxSpawnDepth)||raw.maxSpawnDepth<0||raw.maxSpawnDepth>5)))
      return response({ok:false,error:"agent_policy_invalid"},400);
- await env.DB.prepare("INSERT INTO agentsam_account_policy(account_id) VALUES (?) ON CONFLICT(account_id) DO NOTHING").bind(accountId).run();
+ await env.DB.prepare("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES (?,'auto') ON CONFLICT(account_id) DO NOTHING").bind(accountId).run();
  const assignments=[],values=[];
  for(const [key,column] of Object.entries(POLICY_COLUMNS))if(key in raw){assignments.push(column+"=?");values.push(Number(raw[key]));}
  if("approvalMode" in raw){assignments.push("approval_mode=?");values.push(raw.approvalMode);}

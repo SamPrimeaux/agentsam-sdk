@@ -1,5 +1,5 @@
 import { createLocalStudioPluginRuntime, loadPluginRegistry } from './plugin-registry.js';
-import { accountPolicyFor, evaluateAccountToolPolicy, getAccountToolGrants } from './account-policy.js';
+import { accountPolicyFor, evaluateAccountToolPolicy } from './account-policy.js';
 import { workflowMembership, canRunWorkflow } from './workflow-account.js';
 import { resolvePluginDispatchTarget } from '@inneranimalmedia/agentsam-sdk/plugins';
 
@@ -92,22 +92,13 @@ async function loadActionRegistry(env, accountId, loadRegistry = loadPluginRegis
     mappings.push(...(result.results || []));
   }
   const policy = await accountPolicyFor(env.DB, accountId);
-  const grantResult = await env.DB.prepare(
-    "SELECT tool_key,is_allowed,preference,agent_id,requires_approval,max_calls_per_day,risk_level_override FROM agentsam_mcp_allowlist WHERE user_id=? AND workspace_id=''",
-  ).bind(accountId).all();
-  const grantsByTool = new Map();
-  for (const grant of grantResult.results || []) {
-    const list = grantsByTool.get(grant.tool_key) || [];
-    list.push(grant);
-    grantsByTool.set(grant.tool_key, list);
-  }
-  const mappingsByTool = new Map();
+apps/local-studio/backend/worker/workflow-action-runtime.js:grant_query  const mappingsByTool = new Map();
   for (const mapping of mappings) {
     const list = mappingsByTool.get(mapping.tool_id) || [];
     list.push(mapping);
     mappingsByTool.set(mapping.tool_id, list);
   }
-  return { tools, plugins, policy, grantsByTool, mappings, mappingsByTool };
+  return { tools, plugins, policy, mappings, mappingsByTool };
 }
 
 function effectiveTool(tool, mapping, plugin) {
@@ -119,8 +110,6 @@ function effectiveTool(tool, mapping, plugin) {
     plugin_kind: plugin?.plugin_kind || tool.plugin_kind,
     plugin_transport: plugin?.transport || tool.plugin_transport,
     risk_level: highestRisk(tool.risk_level, policyRisk),
-    requires_approval: Boolean(Number(tool.requires_approval) || Number(mapping?.policy_requires_approval)),
-    requires_confirmation: Boolean(Number(tool.requires_confirmation) || Number(mapping?.policy_requires_confirmation)),
     connector_access_class: accessClass,
   };
 }
@@ -132,8 +121,7 @@ function actionAvailability(registry, tool, mapping) {
   if (!supportsLocalStudioDispatch(tool, plugin)) return { ready: false, reason: 'This registered tool does not yet have a Local Studio execution adapter.', plugin };
   if (!pluginReady(plugin)) return { ready: false, reason: 'Connect and verify the owning plugin before using this action.', plugin };
   const effective = effectiveTool(tool, mapping, plugin);
-  const grants = registry.grantsByTool.get(tool.tool_key) || [];
-  const decision = evaluateAccountToolPolicy(registry.policy, effective, grants);
+  const decision = evaluateAccountToolPolicy(registry.policy, effective);
   if (!decision.allowed) return { ready: false, reason: 'The account tool policy blocks this tool or its required provider lane.', plugin, effective, decision };
   if (!mapping.policy_risk_level) return { ready: false, reason: 'The registered tool has no persisted tool policy.', plugin, effective, decision };
   return { ready: true, reason: '', plugin, effective, decision };
@@ -203,19 +191,15 @@ async function authorizeToolRecord(db, accountId, tool, capabilityKey, operation
     policy_requires_confirmation: row.policy_requires_confirmation,
     policy_connector_access_class: row.policy_connector_access_class,
   }, plugin);
-  const [policy, grants] = await Promise.all([
-    accountPolicyFor(db, accountId),
-    getAccountToolGrants(db, accountId, tool.tool_key),
-  ]);
-  const decision = evaluateAccountToolPolicy(policy, currentTool, grants);
+  const policy = await accountPolicyFor(db, accountId);
+  const decision = evaluateAccountToolPolicy(policy, currentTool);
   if (!decision.allowed) throw new Error('The account tool policy no longer authorizes this action.');
   return {
     row,
     tool: currentTool,
     capability: { key: row.capability_key, isMutating: Number(row.is_mutating) === 1, domain: row.domain, verb: row.verb },
     decision,
-    requiresApproval: Boolean(currentTool.requires_approval || currentTool.requires_confirmation
-      || Number(row.is_mutating) === 1 || currentTool.connector_access_class === 'write' || decision.needsApproval),
+    requiresApproval: Boolean(decision.needsApproval),
   };
 }
 
@@ -238,8 +222,7 @@ export async function listWorkflowActionCatalog(env, accountId, options = {}) {
       handlerType: tool.handler_type || null,
       dispatchTarget: state.plugin ? resolvePluginDispatchTarget({ ...tool, plugin_transport: state.plugin.transport, plugin_kind: state.plugin.plugin_kind }) : tool.dispatch_target || null,
       riskLevel: effective.risk_level,
-      requiresApproval: Boolean(effective.requires_approval || effective.requires_confirmation
-        || Number(mapping?.is_mutating) === 1 || effective.connector_access_class === 'write' || state.decision?.needsApproval),
+      requiresApproval: Boolean(state.decision?.needsApproval),
     };
   });
   const byCapability = new Map();
@@ -314,7 +297,7 @@ export async function resolveWorkflowAction(env, accountId, node, options = {}) 
     capability: auth.capability,
     decision: auth.decision,
     operation: operation || null,
-    requiresApproval: Boolean(node.config?.requires_approval === true || auth.requiresApproval),
+    requiresApproval: Boolean(auth.requiresApproval),
   };
 }
 

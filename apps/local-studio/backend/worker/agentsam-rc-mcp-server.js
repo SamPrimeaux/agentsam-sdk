@@ -9,7 +9,7 @@ import appManifest from '../../agentsam.app.json' with { type: 'json' };
 import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 import { mintStudioCredential } from './agentsam-credentials-mint.js';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
-import { accountPolicyFor, evaluateAccountToolPolicy, getAccountToolGrants } from './account-policy.js';
+import { accountPolicyFor, evaluateAccountToolPolicy } from './account-policy.js';
 
 const APP_MANIFEST = Object.freeze(appManifest);
 const STUDIO_MCP_IDENTITY = Object.freeze(APP_MANIFEST.integrations?.mcp || {});
@@ -264,18 +264,9 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
     (account_id,plugin_id,instance_key,enabled,setup_status,config_json,created_at,updated_at)
     VALUES (?,?,'catalog-v1',0,'unconfigured','{}',unixepoch(),unixepoch())`)
     .bind(accountId, plugin.id).run();
-  await db.prepare(`INSERT OR IGNORE INTO agentsam_mcp_allowlist
-    (id,user_id,workspace_id,tool_key,agentsam_tools_id,notes,is_allowed,requires_approval,preference,granted_by)
-    SELECT 'grant_' || lower(hex(randomblob(12))),?, '',tool.tool_key,tool.id,
-      'agentsam-rc-default-toolset-v1',1,tool.requires_approval,'allow',?
-    FROM agentsam_tools tool
-    JOIN agentsam_plugin_installations installation ON installation.plugin_id=tool.plugin_id
-      AND installation.account_id=? AND installation.instance_key='catalog-v1'
-    WHERE tool.plugin_key=? AND tool.plugin_id=? AND tool.is_active=1
-      AND COALESCE(CASE WHEN json_valid(installation.config_json)
-        THEN json_extract(installation.config_json,'$.user_disabled') END,0)=0
-    ON CONFLICT(user_id,workspace_id,tool_key) DO NOTHING`)
-    .bind(accountId, accountId, accountId, STUDIO_MCP_IDENTITY.plugin_key, plugin.id).run();
+  // Installation and the OAuth grant are the authorization boundary.
+  // No per-tool allowlist rows are created.
+
 }
 
 // ---------------------------------------------------------------- OAuth server
@@ -541,8 +532,7 @@ async function listMcpToolRows(db, accountId, scopes, capabilities, { allowDisab
     if (!required.length) continue;
     if (required.some((key) => !activeCapabilities.has(key) || !hasScope(scopes, key))) continue;
     tool.required_capability_keys = required;
-    const grants = await getAccountToolGrants(db, accountId, tool.tool_key);
-    if (!evaluateAccountToolPolicy(policy, tool, grants).allowed) continue;
+    if (!evaluateAccountToolPolicy(policy, tool).allowed) continue;
     tools.push(tool);
   }
   return tools;
@@ -556,7 +546,7 @@ function toMcpTool(tool, capabilities) {
   const annotations = {};
   annotations.readOnlyHint = typeof declared.readOnlyHint === 'boolean'
     ? declared.readOnlyHint
-    : allReadOnly && tool.connector_access_class === 'read' && !tool.requires_approval && !tool.requires_confirmation;
+    : allReadOnly && tool.connector_access_class === 'read';
   if (typeof declared.destructiveHint === 'boolean') annotations.destructiveHint = declared.destructiveHint;
   else annotations.destructiveHint = !annotations.readOnlyHint && ['high', 'critical'].includes(tool.risk_level);
   if (typeof declared.idempotentHint === 'boolean') annotations.idempotentHint = declared.idempotentHint;

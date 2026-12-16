@@ -62,7 +62,6 @@ function fixture(t, overrides = {}) {
     'CREATE TABLE auth_users(id TEXT PRIMARY KEY,status TEXT,default_account_id TEXT);',
     'CREATE TABLE account_memberships(account_id TEXT,user_id TEXT,role TEXT,status TEXT);',
     'CREATE TABLE agentsam_account_policy(account_id TEXT PRIMARY KEY,approval_mode TEXT,network_enabled INTEGER,mcp_enabled INTEGER,require_tool_allowlist INTEGER,max_tool_risk TEXT,max_cost_per_call_usd REAL,max_cost_per_session_usd REAL);',
-    'CREATE TABLE agentsam_mcp_allowlist(user_id TEXT,workspace_id TEXT,tool_key TEXT,is_allowed INTEGER,preference TEXT,agent_id TEXT,requires_approval INTEGER,max_calls_per_day INTEGER,risk_level_override TEXT);',
     'CREATE TABLE agentsam_tools(id TEXT PRIMARY KEY,tool_key TEXT,account_id TEXT,is_global INTEGER,is_active INTEGER,is_degraded INTEGER,risk_level TEXT,requires_approval INTEGER,requires_confirmation INTEGER,connector_access_class TEXT,plugin_key TEXT);',
     'CREATE TABLE agentsam_tool_capabilities(tool_id TEXT,capability_key TEXT,requirement_type TEXT,is_primary INTEGER,operations_json TEXT);',
     'CREATE TABLE agentsam_capabilities(capability_key TEXT PRIMARY KEY,domain TEXT,verb TEXT,description TEXT,is_mutating INTEGER,is_active INTEGER);',
@@ -74,9 +73,6 @@ function fixture(t, overrides = {}) {
   ].join('\n'));
   const selectedTool = { ...tool, ...(overrides.tool || {}) };
   const selectedPlugin = { ...plugin, ...(overrides.plugin || {}) };
-  DB.prepare('INSERT INTO agentsam_mcp_allowlist VALUES (?,?,?,?,?,?,?,?,?)').bind(
-    accountId, '', selectedTool.tool_key, 1, 'allow', null, 0, null, null,
-  ).run();
   DB.prepare('INSERT INTO agentsam_tools VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(
     selectedTool.id, selectedTool.tool_key, selectedTool.account_id, selectedTool.is_global,
     selectedTool.is_active, selectedTool.is_degraded, selectedTool.risk_level,
@@ -155,9 +151,6 @@ test('routed capability resolves the exact registered operation and rejects ambi
   f.DB.prepare('INSERT INTO agentsam_tool_policy VALUES (?,?,?,?,?,?)').bind(
     secondTool.id, 'medium', 0, 0, 'write', 'mcp',
   ).run();
-  f.DB.prepare('INSERT INTO agentsam_mcp_allowlist VALUES (?,?,?,?,?,?,?,?,?)').bind(
-    accountId, '', secondTool.tool_key, 1, 'allow', null, 0, null, null,
-  ).run();
 
   const routedWithoutOperation = actionNode({ config: { ...actionNode().config, authorized_operation: '' } });
   await assert.rejects(
@@ -185,9 +178,9 @@ test('inactive capabilities and unconnected plugin installations fail closed', a
   );
 });
 
-test('workflow action executes through the shared Local Studio registered-tool runtime and requires an exact approval', async t => {
+test('workflow action uses one account-wide approval and an exact approval binding', async t => {
   const f = fixture(t);
-  const node = actionNode({ config: { ...actionNode().config, requires_approval: true } });
+  const node = actionNode();
   const resolved = await resolveWorkflowAction(f.env, accountId, node, { loadPluginRegistry: f.loadPluginRegistry });
   const binding = workflowActionApprovalBinding(node, resolved, args, 3);
   const approval = { approvalId: 'appr_0123456789abcdef0123456789abcdef', decision: 'approved', ...binding };

@@ -191,7 +191,7 @@ test('a scheduled run fails closed if the initiating member is removed before ex
   assert.match(read.run.error,/no longer run/);
 });
 
-test('project reader trusts an account grant, attributes the decision, and never crosses ownership',async t=>{
+test('project reader follows account policy and project ownership without a per-tool trust grant',async t=>{
   const {invoke,graph,id,DB,instances,env}=fixture(t);
   DB.exec(`
     CREATE TABLE tenants(id TEXT PRIMARY KEY,name TEXT,owner_account_id TEXT);
@@ -224,14 +224,12 @@ test('project reader trusts an account grant, attributes the decision, and never
       ('leak','acct_a','p1','Wrong account','active',NULL,1),('loose','acct_b','B project','Name only','active',NULL,1);
   `);
   const member={account:'acct_b',actor:'user_a',origin:'https://studio.example'};
-  const owner={...member,actor:'user_b'};
   const editor={...member,actor:'editor'};
-  assert.equal((await invoke('/project-access','PUT',{trusted:true},member)).status,403);
-  const allowed=await(await invoke('/project-access','PUT',{trusted:true},owner)).json();
+  const allowed=await(await invoke('/project-access','GET',undefined,member)).json();
   assert.equal(allowed.canRun,true);
   assert.deepEqual(allowed.projects.map(p=>p.id),['p1']);
-  const grant=await DB.prepare('SELECT user_id,granted_by,workspace_id FROM agentsam_mcp_allowlist').first();
-  assert.deepEqual({...grant},{user_id:'acct_b',granted_by:'user_b',workspace_id:''});
+  assert.equal((await invoke('/project-access','PUT',{trusted:true},member)).status,405);
+  assert.equal(DB.prepare('SELECT COUNT(*) AS n FROM agentsam_mcp_allowlist').first().n,0);
   const draft={...graph,workflowKey:'project.catch_up',inputSchema:{type:'object',required:['project_id','evidence']},outputSchema:{}};
   await invoke('','PUT',draft,editor);
   await invoke('/'+id+'/publish','POST',{revision:1},editor);
@@ -245,8 +243,8 @@ test('project reader trusts an account grant, attributes the decision, and never
   await executeCanvasWorkflow(env,instances.get(started.run.id).params,{do:async(...args)=>args.at(-1)()},loadAccountWorkflow);
   const result=await(await invoke('/'+id+'/runs/'+started.run.id,'GET',undefined,member)).json();
   assert.equal(result.run.status,'completed');
-  await invoke('/project-access','PUT',{trusted:false},owner);
-  assert.equal((await invoke('/'+id+'/start','POST',{input:{project_id:'p1'}},{...member,key:'after-revoke-123'})).status,403);
+  DB.exec("UPDATE agentsam_account_policy SET network_enabled=0 WHERE account_id='acct_b'");
+  assert.equal((await invoke('/'+id+'/start','POST',{input:{project_id:'p1'}},{...member,key:'after-policy-change-123'})).status,403);
 });
 
 test('project-bound workflow runs persist the project association as a run snapshot', async t => {

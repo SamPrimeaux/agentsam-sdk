@@ -122,12 +122,10 @@ export async function createAgentSamMcpConnectors(options = {}) {
   for (const plugin of availablePlugins) {
     const pluginTools = tools.filter((tool) => {
       const risk = String(tool.risk_level || "").toLowerCase();
-      const approval = isEnabled(tool.requires_approval) || isEnabled(tool.requires_confirmation);
       return tool.plugin_key === plugin.plugin_key
         && String(tool.dispatch_target || "").toLowerCase() === "mcp"
         && String(tool.connector_access_class || "").toLowerCase() === "read"
         && READ_ONLY_RISK_LEVELS.has(risk)
-        && !approval
         && isEnabled(tool.is_active);
     });
     if (pluginTools.length) candidates.push({ plugin, tools: pluginTools });

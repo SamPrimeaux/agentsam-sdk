@@ -209,7 +209,7 @@ export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
   // agentsam_tool_policy is the persisted execution policy. Registry fields remain
   // defaults, but a missing policy row must never silently downgrade a tool.
   const policy = await env.DB.prepare(
-    'SELECT risk_level, requires_approval, requires_confirmation, dispatch_target, ' +
+    'SELECT risk_level, dispatch_target, ' +
     'connector_access_class, max_calls_per_session, oauth_visible FROM agentsam_tool_policy WHERE tool_id=? LIMIT 1'
   ).bind(registryTool.id).first();
   if (!policy || Number(policy.oauth_visible) !== 1 || policy.dispatch_target !== 'internal') {
@@ -228,8 +228,6 @@ export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
   const tool = {
     ...registryTool,
     risk_level: riskLevel,
-    requires_approval: Number(registryTool.requires_approval) === 1 || Number(policy.requires_approval) === 1 ? 1 : 0,
-    requires_confirmation: Number(registryTool.requires_confirmation) === 1 || Number(policy.requires_confirmation) === 1 ? 1 : 0,
     connector_access_class: registryTool.connector_access_class === 'write' || policy.connector_access_class === 'write' ? 'write' : 'read',
     dispatch_target: policy.dispatch_target,
     max_calls_per_session: maxCalls,

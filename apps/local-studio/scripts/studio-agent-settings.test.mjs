@@ -113,7 +113,7 @@ test("reject malformed agent writes and cross-site mutation attempts",async()=>{
 });
 test("policy is an existing account record, not a simulated UI toggle",async()=>{
  const {env}=fixture();
- const policy={approvalMode:"auto",networkEnabled:true,mcpEnabled:true,allowSubagentSpawn:true,allowFanoutExecution:false,maxSpawnDepth:2,requireAllowlistForMcp:true,externalFileProtection:true,fileDeletionProtection:true,mcpToolsProtection:true,ignoreSymlinks:true,canRunPty:true};
+ const policy={approvalMode:"auto",networkEnabled:true,mcpEnabled:true,allowSubagentSpawn:true,allowFanoutExecution:false,maxSpawnDepth:2,externalFileProtection:true,fileDeletionProtection:true,mcpToolsProtection:true,ignoreSymlinks:true,canRunPty:true};
  assert.equal((await request(env,"au_owner","/policy","PUT",policy)).status,200);
  assert.deepEqual((await (await request(env,"au_owner","/policy")).json()).policy,policy);
  assert.equal((await (await request(env,"au_other","/policy")).json()).policy.allowSubagentSpawn,false);

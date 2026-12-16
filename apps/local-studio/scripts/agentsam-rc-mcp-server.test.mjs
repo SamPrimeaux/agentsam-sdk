@@ -193,18 +193,7 @@ function fixture({ withRcPlugin = true } = {}) {
     sqlite.prepare('UPDATE agentsam_tools SET plugin_id=? WHERE plugin_key=?').run(rcPluginId, MCP_PLUGIN_KEY);
   }
 
-  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
-    VALUES ('allow_echo_a',?,'','agentsam.test.echo',1,0,'allow','user')`).run(A);
-  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
-    VALUES ('allow_echo_b',?,'','agentsam.test.echo',1,0,'allow','user')`).run(B);
-  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
-    VALUES ('allow_write_a',?,'','agentsam.test.write',1,1,'allow','user')`).run(A);
-  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
-    VALUES ('allow_alpha',?,'','agentsam.test.alpha',1,0,'allow','user')`).run(A);
-  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
-    VALUES ('allow_bravo',?,'','agentsam.test.bravo',1,0,'allow','user')`).run(B);
-  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
-    VALUES ('allow_cloudflare',?,'','cloudflare.read',1,0,'allow','user')`).run(A);
+  // OAuth scope consent is the only plugin-level grant; no tool allowlist fixtures.
 
   sqlite.exec(`CREATE VIEW v_agentsam_tools_runtime AS
     SELECT tools.*,
@@ -776,12 +765,9 @@ test('RC terminal resolver uses the persisted tool policy and required capabilit
   sqlite.prepare(`UPDATE agentsam_tool_policy SET risk_level='high', requires_approval=1,
     connector_access_class='write', oauth_visible=1 WHERE tool_id='ast_terminal_local'`).run();
   sqlite.prepare(`UPDATE agentsam_account_policy SET max_tool_risk='high' WHERE account_id=?`).run(A);
-  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
-    VALUES ('allow_terminal_a',?,'','agentsam_terminal_local',1,1,'allow','user')`).run(A);
-
   const resolved = await resolveAuthorizedTerminalTool(env, A, 'local', { prefix: 'rc' });
   assert.equal(resolved.tool.tool_key, 'agentsam_terminal_local');
-  assert.equal(resolved.tool.requires_approval, 1);
+  assert.equal(resolved.tool.requires_approval, undefined);
   assert.equal(resolved.tool.risk_level, 'high');
   assert.equal(resolved.tool.connector_access_class, 'write');
   assert.deepEqual(resolved.requiredCapabilities, ['terminal.execute']);

@@ -95,8 +95,6 @@ export function normalizePluginManifest(value) {
       handler_config: object(tool.handler_config) ? structuredClone(tool.handler_config) : {},
       intent_tags: Array.isArray(tool.intent_tags) ? [...tool.intent_tags] : [],
       risk_level: clean(tool.risk_level || 'low'),
-      requires_approval: tool.requires_approval === true,
-      requires_confirmation: tool.requires_confirmation === true,
       connector_visible: tool.connector_visible !== false,
       connector_access_class: clean(tool.connector_access_class || 'read'),
       is_active: tool.is_active !== false,

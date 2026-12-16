@@ -41,7 +41,7 @@ export const LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST = Object.freeze({
       description: 'Run an approved Cloudflare Code Mode program with the connected OAuth token kept outside generated code. The sandbox also receives read-only connectors for connected AgentSam MCP plugins. Cloudflare API writes remain covered by the parent Code Mode approval; AgentSam records the parent execution and nested MCP reads.', dispatch_target: 'codemode',
       capability_key: 'cloudflare.api.execute', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'execute', network: 'cloudflare_api_only' },
       input_schema: { type: 'object', properties: { code: { type: 'string' }, account_id: { type: 'string' } }, required: ['code'], additionalProperties: false },
-      risk_level: 'high', requires_approval: true, requires_confirmation: true, connector_access_class: 'write', intent_tags: ['cloudflare', 'api', 'execute'],
+      risk_level: 'high', connector_access_class: 'write', intent_tags: ['cloudflare', 'api', 'execute'],
     },
   ],
 });

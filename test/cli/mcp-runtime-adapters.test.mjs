@@ -108,26 +108,25 @@ test('public HTTP is refused outside loopback',async()=>{
   assert.equal(r.response.status,403);
 });
 
-test('account policy denies absent grants and uses canonical account/device records', async () => {
+test('account policy and paired device govern workspace access without per-tool allowlist grants', async () => {
   const {createAccountWorkspaceAuthorizer}=await import('../../src/mcp/server/account-workspace-policy.js');
-  let allowed=true, device=true, blocked=false, calls=0;
+  let device=true, blocked=false, mcpEnabled=1, calls=0;
   const db={prepare(sql){return {bind(){return this},async first(){
     if(sql.includes('blocklist'))return blocked?{workspace_id:'w'}:null;
-    if(sql.includes('agentsam_account_policy'))return null;
+    if(sql.includes('agentsam_account_policy'))return {mcp_enabled:mcpEnabled,max_tool_risk:'low',approval_mode:'auto',rules_json:'{}'};
     if(sql.includes('workspace_members'))return {id:'w',root_path:'/fixture'};
-    return {id:'verified'};
+    if(sql.includes('terminal_connections'))return {id:'c',instance_id:'i'};
+    return {id:'a'};
   },async all(){
-    if(sql.includes('agentsam_user_policy'))return {results:[{tool_risk_level_max:'low'}]};
-    if(sql.includes('agentsam_mcp_allowlist'))return {results:[{is_allowed:allowed?1:0}]};
-    return {results:[{id:'tool',risk_level:'low'}]};
+    return {results:[{id:'tool',risk_level:'low',policy_risk:'low',requires_approval:1,requires_confirmation:1}]};
   }}}};
   const authorize=createAccountWorkspaceAuthorizer({db,accountId:'a',workspaceId:'w',connectionId:'c',resolveDeviceGrant:async()=>{calls++;return {allowed:device,accountId:'a',workspaceId:'w',connectionId:'c',root:'/fixture'}}});
   const input={principal:{kind:'oauth',account_id:'a'},operation:'workspace.read',input:{path:'example.txt'}};
   assert.equal((await authorize(input)).allowed,true);
   device=false;assert.equal((await authorize(input)).allowed,false);
-  allowed=false;assert.equal((await authorize(input)).allowed,false);
   assert.equal(calls,2);
-  blocked=true;assert.equal((await authorize(input)).allowed,false);
+  device=true;mcpEnabled=0;assert.equal((await authorize(input)).allowed,false);
+  mcpEnabled=1;blocked=true;assert.equal((await authorize(input)).allowed,false);
   assert.equal((await authorize({...input,principal:{kind:'oauth',account_id:'other'}})).allowed,false);
 });
 
