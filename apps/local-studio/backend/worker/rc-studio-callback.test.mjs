@@ -90,3 +90,18 @@ test('a successful connect returns to canonical settings and reopens the request
     view: 'plugins', plugin: 'agentsam-rc', connected: 'agentsam-rc',
   });
 });
+
+
+test('a desktop MCP callback returns through the native settings bridge without OAuth secrets', () => {
+  const location = new URL(pluginOAuthReturnUrl(callback + '?code=secret&state=opaque', 'agentsam-rc', 'desktop'));
+  assert.equal(location.protocol, 'agentsamstudio:');
+  assert.equal(location.hostname, 'connection');
+  assert.equal(location.pathname, '/callback');
+  assert.equal(location.searchParams.get('provider'), 'mcp');
+  assert.equal(location.searchParams.get('result'), 'connected');
+  const target = new URL(location.searchParams.get('to'), origin);
+  assert.equal(target.pathname, '/admin/settings/customize');
+  assert.deepEqual(Object.fromEntries(target.searchParams), { view: 'plugins', plugin: 'agentsam-rc', connected: 'agentsam-rc' });
+  assert.ok(!location.href.includes('secret') && !location.href.includes('opaque'));
+  assert.throws(() => pluginOAuthReturnUrl(callback, '../evil', 'desktop'), /plugin_oauth_return_plugin_invalid/);
+});
