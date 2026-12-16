@@ -60,6 +60,46 @@ export async function resolveResendNotificationConnection(env, accountId, {
   return { accountId, credentialId: installation.secret_ref, apiKey: credential.value, from, to };
 }
 
+export async function resolveResendEmailConnection(env, accountId, {
+  resolveCredential = resolveAccountProviderCredential,
+} = {}) {
+  const installation = await loadResendInstallation(env, accountId);
+  if (!installation || Number(installation.enabled) !== 1 || installation.setup_status !== "connected" || !installation.secret_ref) {
+    throw Object.assign(new Error("resend_not_connected"), { code: "resend_not_connected" });
+  }
+  const credential = await resolveCredential(env, accountId, {
+    provider: "resend",
+    kind: "provider_api_key",
+    credentialId: installation.secret_ref,
+  });
+  if (!credential?.value) throw Object.assign(new Error("resend_credential_missing"), { code: "resend_credential_missing" });
+  return { accountId, credentialId: installation.secret_ref, apiKey: credential.value };
+}
+
+export async function resolveResendWebhookSecret(env, accountId, channel, {
+  resolveCredential = resolveAccountProviderCredential,
+} = {}) {
+  if (!["inbound", "outbound"].includes(channel)) {
+    throw Object.assign(new Error("resend_webhook_channel_invalid"), { code: "resend_webhook_channel_invalid" });
+  }
+  const installation = await loadResendInstallation(env, accountId);
+  if (!installation || Number(installation.enabled) !== 1 || !installation.secret_ref) {
+    throw Object.assign(new Error("resend_not_connected"), { code: "resend_not_connected" });
+  }
+  const config = decode(installation.config_json);
+  const credentialId = String(config.resend_webhook_secret_refs?.[channel] || "").trim();
+  if (!credentialId) {
+    throw Object.assign(new Error("resend_webhook_secret_unconfigured"), { code: "resend_webhook_secret_unconfigured" });
+  }
+  const credential = await resolveCredential(env, accountId, {
+    provider: "resend", kind: "app_secret", purpose: "webhook_signing_secret", credentialId,
+  });
+  if (!credential?.value) {
+    throw Object.assign(new Error("resend_webhook_secret_unavailable"), { code: "resend_webhook_secret_unavailable" });
+  }
+  return { accountId, credentialId, secret: credential.value };
+}
+
 export async function sendResendNotification(env, {
   accountId, subject, text, html = "", context = {}, purpose = "agent.notify",
 }, {

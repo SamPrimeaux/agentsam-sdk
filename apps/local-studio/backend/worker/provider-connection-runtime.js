@@ -1,3 +1,5 @@
+import { storeAccountProviderSecret } from "./provider-credential-runtime.js";
+
 const validEmail = (value) => {
   const email = String(value || "").trim();
   return email.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email);
@@ -12,10 +14,44 @@ function decode(value) {
   }
 }
 
+async function storeResendWebhookSecrets(env, accountId, config, body, storeSecret, actor) {
+  const refs = { ...(config.resend_webhook_secret_refs || {}) };
+  const replaced = [];
+  for (const channel of ["inbound", "outbound"]) {
+    const value = String(body[`${channel}_webhook_secret`] || "").trim();
+    if (!value) continue;
+    if (value.length < 16) throw Object.assign(new Error("resend_webhook_secret_too_short"), { code: "resend_webhook_secret_too_short" });
+    const stored = await storeSecret(env, accountId, {
+      provider: "resend",
+      secretName: `resend:webhook:${channel}:${crypto.randomUUID()}`,
+      value,
+      kind: "app_secret",
+      secretType: "token",
+      purpose: "webhook_signing_secret",
+      description: `Resend ${channel} webhook signing secret`,
+      actor: actor || "agentsam:provider-connection",
+    });
+    const credentialId = String(stored?.credentialId || stored?.id || "").trim();
+    if (!credentialId) throw Object.assign(new Error("resend_webhook_secret_store_failed"), { code: "resend_webhook_secret_store_failed" });
+    if (refs[channel] && refs[channel] !== credentialId) replaced.push(refs[channel]);
+    refs[channel] = credentialId;
+  }
+  if (Object.keys(refs).length) config.resend_webhook_secret_refs = refs;
+  return { refs, replaced };
+}
+
+async function deactivateVaultCredential(env, accountId, credentialId) {
+  const id = String(credentialId || "").trim();
+  if (!id) return;
+  await env.DB.prepare(
+    "UPDATE user_secrets SET is_active=0,updated_at=unixepoch() WHERE id=? AND account_id=? AND is_active=1",
+  ).bind(id, accountId).run();
+}
+
 const result = (body, statusCode = 200) => ({ body, statusCode });
 
 /** Select an account-owned provider credential for the default plugin installation. */
-export async function selectProviderConnection(env, accountId, provider, body = {}) {
+export async function selectProviderConnection(env, accountId, provider, body = {}, dependencies = {}) {
   const providerKey = String(provider || "").trim().toLowerCase();
   const credentialId = String(body.credential_id || body.connection_id || "").trim();
   if (!providerKey || !credentialId) return result({ ok: false, error: "provider_and_credential_required" }, 400);
@@ -39,6 +75,7 @@ export async function selectProviderConnection(env, accountId, provider, body = 
   ).bind(plugin.id, accountId).first();
   const config = decode(installation?.config_json);
 
+  let webhookSecretState = { refs: config.resend_webhook_secret_refs || {}, replaced: [] };
   if (providerKey === "resend") {
     const fromEmail = String(body.from_email || config.email_sender?.from_email || "").trim().toLowerCase();
     if (!validEmail(fromEmail)) return result({ ok: false, error: "resend_sender_email_required" }, 400);
@@ -46,6 +83,9 @@ export async function selectProviderConnection(env, accountId, provider, body = 
       ...(config.email_sender && typeof config.email_sender === "object" ? config.email_sender : {}),
       from_email: fromEmail,
     };
+    webhookSecretState = await storeResendWebhookSecrets(
+      env, accountId, config, body, dependencies.storeSecret || storeAccountProviderSecret, body.actor,
+    );
   }
   const configJson = JSON.stringify(config);
 
@@ -68,12 +108,22 @@ export async function selectProviderConnection(env, accountId, provider, body = 
     ).bind(accountId, plugin.id, credential.id, configJson).run();
   }
 
+  for (const oldRef of webhookSecretState.replaced) {
+    await deactivateVaultCredential(env, accountId, oldRef);
+  }
+
   return result({
     ok: true,
     provider: providerKey,
     credential_id: credential.id,
     selected: true,
     installed: true,
-    ...(providerKey === "resend" ? { sender_email: config.email_sender.from_email } : {}),
+    ...(providerKey === "resend" ? {
+      sender_email: config.email_sender.from_email,
+      webhook_secrets: {
+        inbound_configured: Boolean(webhookSecretState.refs.inbound),
+        outbound_configured: Boolean(webhookSecretState.refs.outbound),
+      },
+    } : {}),
   });
 }

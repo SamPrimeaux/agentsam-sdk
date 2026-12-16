@@ -1,9 +1,10 @@
 import { Archive, Cloud, Inbox, MailPlus, Plus, Search, Send, Settings, Star, X } from "lucide-react";
-import { useMemo, useState } from "react";
-import type { WorkMailConnection, WorkMailMessage } from "../../contracts/index";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { WorkMailAddress, WorkMailConnection, WorkMailMessage, WorkMailThread } from "../../contracts/index";
 
 export function MailSurface({
   messages,
+  addresses = [],
   connections = [],
   activeConnectionId,
   onSelectConnection,
@@ -13,8 +14,10 @@ export function MailSurface({
   onArchive,
   onStar,
   onSend,
+  onLoadThread,
 }: {
   messages: WorkMailMessage[];
+  addresses?: WorkMailAddress[];
   connections?: WorkMailConnection[];
   activeConnectionId?: string | null;
   onSelectConnection?: (connectionId: string) => void | Promise<void>;
@@ -23,7 +26,8 @@ export function MailSurface({
   onOpenConnections?: () => void | Promise<void>;
   onArchive?: (id: string) => void | Promise<void>;
   onStar?: (id: string, starred: boolean) => void | Promise<void>;
-  onSend?: (input: { to: string; subject: string; body: string }) => void | Promise<void>;
+  onSend?: (input: { addressId: string; to: string; subject: string; body: string; threadId?: string; inReplyTo?: string }) => void | Promise<void>;
+  onLoadThread?: (threadId: string) => Promise<WorkMailThread>;
 }) {
   const [folder, setFolder] = useState<"inbox" | "starred" | "sent" | "archived">("inbox");
   const [query, setQuery] = useState("");
@@ -35,33 +39,87 @@ export function MailSurface({
   const [sending, setSending] = useState(false);
   const [composeError, setComposeError] = useState("");
   const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [composeThreadId, setComposeThreadId] = useState<string | null>(null);
+  const [composeInReplyTo, setComposeInReplyTo] = useState<string | null>(null);
+  const [threadMessages, setThreadMessages] = useState<WorkMailMessage[]>([]);
+  const [threadLoading, setThreadLoading] = useState(false);
+  const [threadError, setThreadError] = useState("");
+  const loadThreadRef = useRef(onLoadThread);
+  useEffect(() => { loadThreadRef.current = onLoadThread; }, [onLoadThread]);
+
+  const sendableAddresses = addresses.filter((item) => item.status === "active" && item.canSend);
+  useEffect(() => {
+    if (!sendableAddresses.some((item) => item.id === selectedAddressId)) {
+      setSelectedAddressId(sendableAddresses[0]?.id || "");
+    }
+  }, [sendableAddresses, selectedAddressId]);
+
+  useEffect(() => {
+    if (!messages.some((item) => item.id === selectedId)) setSelectedId(messages[0]?.id || "");
+  }, [messages, selectedId]);
 
   const visible = useMemo(() => {
     return messages.filter((message) => {
       if (folder === "starred" && !message.starred) return false;
-      if (folder === "sent" || folder === "archived") return false;
+      if (folder === "sent" && message.direction !== "outbound") return false;
+      if (folder === "archived" && !message.archived) return false;
+      if (folder === "inbox" && message.archived) return false;
       const haystack = (message.from + " " + message.subject + " " + message.preview).toLowerCase();
       return haystack.includes(query.toLowerCase());
     });
   }, [folder, messages, query]);
 
-  const selected = messages.find((message) => message.id === selectedId) || visible[0];
+  const selected = visible.find((message) => message.id === selectedId) || visible[0];
+  useEffect(() => {
+    const threadId = selected?.threadId;
+    const load = loadThreadRef.current;
+    let cancelled = false;
+    if (!threadId || !load) {
+      setThreadMessages([]);
+      setThreadError("");
+      setThreadLoading(false);
+      return;
+    }
+    setThreadLoading(true);
+    setThreadError("");
+    load(threadId).then((thread) => {
+      if (!cancelled) setThreadMessages(thread.messages || []);
+    }).catch((error) => {
+      if (!cancelled) {
+        setThreadMessages([]);
+        setThreadError(error instanceof Error ? error.message : "Unable to load this conversation.");
+      }
+    }).finally(() => {
+      if (!cancelled) setThreadLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [selected?.threadId]);
   const mailboxConnections = connections.filter((item) => item.kind === "mailbox");
   const infrastructureConnections = connections.filter((item) => item.kind === "infrastructure");
   const activeConnection =
     mailboxConnections.find((item) => item.id === activeConnectionId) ||
     (mailboxConnections.length === 1 ? mailboxConnections[0] : undefined);
-  const canSend = Boolean(onSend) && activeConnection?.status === "connected";
+  const canSend = Boolean(onSend) && Boolean(selectedAddressId) && sendableAddresses.length > 0;
 
   async function handleSend() {
     if (!onSend || !composeTo.trim()) return;
     setSending(true);
     setComposeError("");
     try {
-      await onSend({ to: composeTo.trim(), subject: composeSubject, body: composeBody });
+      await onSend({
+        addressId: selectedAddressId,
+        to: composeTo.trim(),
+        subject: composeSubject,
+        body: composeBody,
+        ...(composeThreadId ? { threadId: composeThreadId } : {}),
+        ...(composeInReplyTo ? { inReplyTo: composeInReplyTo } : {}),
+      });
       setComposeTo("");
       setComposeSubject("");
       setComposeBody("");
+      setComposeThreadId(null);
+      setComposeInReplyTo(null);
       setComposeOpen(false);
     } catch (error) {
       setComposeError(error instanceof Error ? error.message : "mail_send_failed");
@@ -78,7 +136,7 @@ export function MailSurface({
             type="button"
             className="agentsam-work-toolbar-button"
             data-primary="true"
-            onClick={() => setComposeOpen(true)}
+            onClick={() => { setComposeThreadId(null); setComposeInReplyTo(null); setComposeOpen(true); }}
             disabled={!canSend}
             title={canSend ? "Compose message" : "Select or connect a mailbox to send mail"}
             style={{ width: "100%" }}
@@ -107,7 +165,7 @@ export function MailSurface({
             <button
               type="button"
               aria-label="Connect another mailbox"
-              title="Connect another Gmail account"
+              title="Connect another mailbox"
               onClick={() => void onConnectProvider?.("google_gmail")}
               style={{ display: "grid", width: 24, height: 24, placeItems: "center", border: 0, borderRadius: 6, background: "transparent", color: "var(--agentsam-work-muted)", cursor: "pointer" }}
             >
@@ -246,6 +304,23 @@ export function MailSurface({
               <button
                 className="agentsam-work-toolbar-button"
                 type="button"
+                onClick={() => {
+                  const latest = threadMessages[threadMessages.length - 1] || selected;
+                  const replyTo = latest.direction === "outbound" ? latest.to : latest.from;
+                  setComposeTo(replyTo);
+                  setComposeSubject(selected.subject.toLowerCase().startsWith("re:") ? selected.subject : "Re: " + selected.subject);
+                  setComposeBody("");
+                  setComposeThreadId(selected.threadId || null);
+                  setComposeInReplyTo(latest.externalMessageId || selected.externalMessageId || null);
+                  setComposeOpen(true);
+                }}
+                disabled={!canSend}
+              >
+                Reply
+              </button>
+              <button
+                className="agentsam-work-toolbar-button"
+                type="button"
                 aria-label="Archive message"
                 onClick={() => void onArchive?.(selected.id)}
                 disabled={!onArchive}
@@ -253,8 +328,28 @@ export function MailSurface({
                 <Archive size={14} />
               </button>
             </div>
-            <div style={{ marginTop: 22, fontSize: 12, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>
-              {selected.body || selected.preview}
+            <div style={{ marginTop: 22, display: "grid", gap: 14 }}>
+              {threadLoading ? <p style={{ color: "var(--agentsam-work-muted)", fontSize: 11 }}>Loading conversation…</p> : null}
+              {threadError ? <p style={{ color: "var(--agentsam-work-danger)", fontSize: 11 }}>{threadError}</p> : null}
+              {(threadMessages.length ? threadMessages : [selected]).map((message) => (
+                <article key={message.id} style={{ padding: 12, border: "1px solid var(--agentsam-work-border)", borderRadius: 10, background: "var(--agentsam-work-panel-subtle)" }}>
+                  <header style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 10, color: "var(--agentsam-work-muted)" }}>
+                    <strong style={{ color: "var(--agentsam-work-text)" }}>{message.from || "Unknown sender"}</strong>
+                    <span>to {message.to || "—"}</span>
+                    {message.createdAt ? <time>{new Date(message.createdAt).toLocaleString()}</time> : null}
+                  </header>
+                  <div style={{ fontSize: 12, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{message.body || "No message body."}</div>
+                  {message.attachments?.length ? (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+                      {message.attachments.map((attachment) => (
+                        <span key={attachment.id} style={{ border: "1px solid var(--agentsam-work-border)", borderRadius: 7, padding: "4px 7px", fontSize: 10 }}>
+                          {attachment.filename}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </article>
+              ))}
             </div>
           </>
         ) : (
@@ -353,7 +448,7 @@ export function MailSurface({
                   <button
                     type="button"
                     className="agentsam-work-toolbar-button"
-                    onClick={() => void onConnectProvider?.(item.provider)}
+                    onClick={() => item.provider === "cloudflare" ? void onConnectProvider?.(item.provider) : void onOpenConnections?.()}
                     style={{ marginTop: 9 }}
                   >
                     {item.status === "connected" ? "Review permissions" : item.status === "needs_scope" ? "Enable email access" : "Connect"}
@@ -393,6 +488,10 @@ export function MailSurface({
         >
           <div style={{ padding: "10px 14px", background: "var(--agentsam-work-panel-subtle)", fontSize: 12, fontWeight: 600 }}>New message</div>
           <div style={{ display: "grid", gap: 10, padding: 14 }}>
+            <select value={selectedAddressId} onChange={(event) => setSelectedAddressId(event.target.value)} disabled={!sendableAddresses.length}
+              aria-label="From address" style={{ border: "0", borderBottom: "1px solid var(--agentsam-work-border)", padding: 8, background: "transparent", color: "var(--agentsam-work-text)" }}>
+              {sendableAddresses.map((item) => <option key={item.id} value={item.id}>{item.displayName ? item.displayName + " · " : ""}{item.address}</option>)}
+            </select>
             <input value={composeTo} onChange={(event) => setComposeTo(event.target.value)} placeholder="To" style={{ border: "0", borderBottom: "1px solid var(--agentsam-work-border)", padding: 8, outline: 0 }} />
             <input value={composeSubject} onChange={(event) => setComposeSubject(event.target.value)} placeholder="Subject" style={{ border: "0", borderBottom: "1px solid var(--agentsam-work-border)", padding: 8, outline: 0 }} />
             <textarea value={composeBody} onChange={(event) => setComposeBody(event.target.value)} placeholder="Write a message…" rows={8} style={{ resize: "vertical", border: "0", outline: 0 }} />

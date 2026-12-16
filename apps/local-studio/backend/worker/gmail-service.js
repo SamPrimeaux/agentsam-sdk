@@ -392,6 +392,18 @@ async function accessToken(env, userId, accountIdentifier = "") {
   return {row:updated || row,token:clean(payload.access_token)};
 }
 
+export async function getGmailAccessToken(env, userId, accountIdentifier = "") {
+  const auth = await accessToken(env,userId,accountIdentifier);
+  if (!auth.token) {
+    const code = auth.code || "gmail_not_connected";
+    throw Object.assign(new Error(code), {
+      code,
+      retryable: code === "gmail_refresh_unavailable" || code === "gmail_credential_unavailable",
+    });
+  }
+  return auth.token;
+}
+
 export async function gmailConnectionStatus(env, userId, accountIdentifier = "") {
   const row = await anyGmailGrant(env,userId,accountIdentifier).catch(()=>null);
   if (!row) return null;
@@ -503,22 +515,111 @@ export async function mutateGmailMessage(env, userId, messageId, patch = {}, acc
   return { ok: true };
 }
 
+function gmailRecipients(value) {
+  const values=Array.isArray(value)?value:value?[value]:[];
+  return values.map(item=>clean(item)).filter(Boolean);
+}
+function gmailHeader(value,name) {
+  const text=String(value||"").trim();
+  if (!text || /[\r\n]/.test(text)) throw new Error("gmail_invalid_" + name);
+  return text;
+}
+function wrapBase64(value) {
+  let encoded=typeof value==="string"?value:Buffer.from(value).toString("base64");
+  return encoded.replace(/.{1,76}/g,chunk=>chunk+"\r\n");
+}
+function encodeMimeHeader(value) {
+  const text=String(value||"");
+  if (/[^\x20-\x7e]/.test(text)) return "=?UTF-8?B?"+Buffer.from(text,"utf8").toString("base64")+"?=";
+  return text.replace(/[\r\n]/g," ");
+}
+function buildGmailMime(input) {
+  const to=gmailRecipients(input.to);
+  const cc=gmailRecipients(input.cc);
+  const bcc=gmailRecipients(input.bcc);
+  if (!to.length && !cc.length && !bcc.length) throw new Error("mail_recipient_required");
+  const subject=gmailHeader(input.subject,"subject");
+  const customHeaders=input.headers&&typeof input.headers==="object"?input.headers:{};
+  const headerLines=[
+    ...(to.length?["To: "+to.join(", ")]:[]),
+    ...(cc.length?["Cc: "+cc.join(", ")]:[]),
+    ...(bcc.length?["Bcc: "+bcc.join(", ")]:[]),
+    "Subject: "+encodeMimeHeader(subject),
+    "MIME-Version: 1.0",
+  ];
+  if (input.replyTo) headerLines.push("Reply-To: "+gmailHeader(input.replyTo,"reply_to"));
+  for (const [name,value] of Object.entries(customHeaders)) {
+    const safeName=String(name).trim();
+    const safeValue=gmailHeader(value,"header");
+    if (!/^[!#$%&'*+.^_\u0060|~0-9A-Za-z-]{1,100}$/.test(safeName) ||
+        ["from","to","cc","bcc","subject","content-type","content-length","mime-version"].includes(safeName.toLowerCase())) {
+      throw new Error("gmail_invalid_header_name");
+    }
+    headerLines.push(safeName+": "+safeValue);
+  }
+
+  const text=typeof input.text==="string"?input.text:(typeof input.body==="string"?input.body:"");
+  const html=typeof input.html==="string"?input.html:"";
+  if (!text && !html) throw new Error("gmail_message_body_required");
+  const attachments=Array.isArray(input.attachments)?input.attachments:[];
+  const alternativeBoundary="=_AgentSamAlt_"+crypto.randomUUID().replace(/-/g,"");
+  const mixedBoundary="=_AgentSamMix_"+crypto.randomUUID().replace(/-/g,"");
+  let body;
+  if (text && html) {
+    body=[
+      "--"+alternativeBoundary,
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: 8bit",
+      "",
+      text,
+      "--"+alternativeBoundary,
+      "Content-Type: text/html; charset=UTF-8",
+      "Content-Transfer-Encoding: 8bit",
+      "",
+      html,
+      "--"+alternativeBoundary+"--",
+    ].join("\r\n");
+    body=["Content-Type: multipart/alternative; boundary=\""+alternativeBoundary+"\"","",body].join("\r\n");
+  } else {
+    body=[
+      "Content-Type: "+(html?"text/html":"text/plain")+"; charset=UTF-8",
+      "Content-Transfer-Encoding: 8bit",
+      "",
+      html||text,
+    ].join("\r\n");
+  }
+  if (attachments.length) {
+    const parts=["--"+mixedBoundary,body];
+    for (const attachment of attachments) {
+      const filename=gmailHeader(attachment.filename,"attachment_filename").replace(/["\\]/g,"_");
+      const contentType=String(attachment.contentType||attachment.type||"application/octet-stream");
+      if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(contentType)) throw new Error("gmail_invalid_attachment_content_type");
+      const disposition=attachment.disposition==="inline"?"inline":"attachment";
+      parts.push(
+        "--"+mixedBoundary,
+        "Content-Type: "+contentType+"; name=\""+filename+"\"",
+        "Content-Transfer-Encoding: base64",
+        "Content-Disposition: "+disposition+"; filename=\""+filename+"\"",
+        ...(attachment.contentId||attachment.cid?["Content-ID: <"+gmailHeader(attachment.contentId||attachment.cid,"content_id")+">"]:[]),
+        "",
+        wrapBase64(attachment.content),
+      );
+    }
+    parts.push("--"+mixedBoundary+"--");
+    headerLines.push("Content-Type: multipart/mixed; boundary=\""+mixedBoundary+"\"");
+    body=parts.join("\r\n");
+  } else if (text && html) {
+    headerLines.push("Content-Type: multipart/alternative; boundary=\""+alternativeBoundary+"\"");
+  } else {
+    headerLines.push("Content-Type: "+(html?"text/html":"text/plain")+"; charset=UTF-8");
+  }
+  return headerLines.join("\r\n")+"\r\n\r\n"+body;
+}
+
 export async function sendGmailMessage(env, userId, input = {}, accountIdentifier = "") {
   const auth = await accessToken(env, userId, accountIdentifier);
   if (!auth.token) throw new Error(auth.code || "gmail_not_connected");
-  const to = clean(input.to);
-  const subject = clean(input.subject);
-  const body = String(input.body || "");
-  if (!to) throw new Error("mail_recipient_required");
-
-  const mime = [
-    "To: " + to,
-    "Subject: " + subject,
-    "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=UTF-8",
-    "",
-    body,
-  ].join("\r\n");
+  const mime = buildGmailMime(input);
   const raw = Buffer.from(mime, "utf8").toString("base64url");
   const response = await fetch(GMAIL_API + "/messages/send", {
     method: "POST",
@@ -526,10 +627,23 @@ export async function sendGmailMessage(env, userId, input = {}, accountIdentifie
       authorization: "Bearer " + auth.token,
       "content-type": "application/json",
     },
-    body: JSON.stringify({ raw }),
+    body: JSON.stringify({
+      raw,
+      ...(input.threadId ? { threadId: input.threadId } : {}),
+    }),
   });
-  if (!response.ok) throw new Error("gmail_send_failed");
-  return { ok: true };
+  if (!response.ok) {
+    throw Object.assign(new Error("gmail_send_failed"), {
+      code: response.status === 408 || response.status >= 500 ? "gmail_delivery_outcome_unknown" : "gmail_send_failed",
+      status: response.status,
+      // Gmail send has no provider idempotency key. A server error may have
+      // followed acceptance, so do not blindly retry and risk a duplicate.
+      retryable: response.status === 429,
+    });
+  }
+  const result=await response.json().catch(()=>null);
+  if (!result?.id) throw Object.assign(new Error("gmail_send_unconfirmed"),{code:"gmail_send_unconfirmed",retryable:false});
+  return { ok: true, id: result.id, threadId: result.threadId || input.threadId || null };
 }
 
 export async function disconnectGmail(env, userId, accountIdentifier = "") {

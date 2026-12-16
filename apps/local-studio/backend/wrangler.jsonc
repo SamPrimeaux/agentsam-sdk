@@ -80,6 +80,15 @@
       "binding": "ARTIFACTS",
       "bucket_name": "artifacts"
     },
+    {
+      "binding": "COMMUNICATIONS",
+      "bucket_name": "agentsam-communications"
+    }
+  ],
+  "send_email": [
+    {
+      "name": "EMAIL"
+    }
   ],
   "pipelines": [
     {

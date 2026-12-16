@@ -1,6 +1,7 @@
 import { EXECUTION_TIMEOUTS } from '../../../../packages/runtime-protocol/src/timeouts.js';
 import { workflowMembership, canRunWorkflow } from './workflow-account.js';
 import { dispatchStudioHookEvent } from './studio-hook-runtime.js';
+import { emitOutboundWebhookEvent } from './webhook-operations.js';
 import { authorizeWorkflowProject, collectWorkflowProjectEvidence, getAccountProject, isProjectCatchUp, WorkflowProjectError } from './workflow-project-access.js';
 import { selectWorkflowEdge, validateWorkflowEdge, validateWorkflowOutgoingEdges } from './workflow-edge-routing.js';
 import { resolveWorkflowAction, validateWorkflowActionGraph, executeWorkflowAction, workflowActionApprovalBinding, approvalMatchesWorkflowAction } from './workflow-action-runtime.js';
@@ -1133,6 +1134,17 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
     await dispatchWorkflowHooks(env, step, context, 'workflow.completed', 'stop', {
       runId: id, workflowId, revision, output: result,
     }, loadGraph);
+    await step.do('Queue outbound workflow.completed webhooks', async () => {
+      try {
+        await emitOutboundWebhookEvent(env, {
+          accountId, eventType: 'workflow.completed', eventId: id,
+          payload: { type: 'workflow.completed', workflowId, runId: id, revision, projectId: row.graph.projectId || null },
+        });
+      } catch (error) {
+        console.error('Unable to enqueue workflow.completed webhook', error?.code || error?.message || error);
+      }
+      return true;
+    });
     return { runId: id };
   } catch (error) {
     const message = error instanceof WorkflowProjectError ? error.message : 'A workflow step failed or did not return valid output.';
@@ -1154,6 +1166,18 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
     if (context) await dispatchWorkflowHooks(env, step, context, 'workflow.failed', 'error', {
       runId: id, workflowId, revision, error: message,
     }, loadGraph);
+    if (context) await step.do('Queue outbound workflow.failed webhooks', async () => {
+      try {
+        await emitOutboundWebhookEvent(env, {
+          accountId, eventType: 'workflow.failed', eventId: id + ':failed',
+          payload: { type: 'workflow.failed', workflowId, runId: id, revision,
+            errorCode: String(error?.code || error?.name || 'workflow_failed').slice(0, 120) },
+        });
+      } catch (webhookError) {
+        console.error('Unable to enqueue workflow.failed webhook', webhookError?.code || webhookError?.message || webhookError);
+      }
+      return true;
+    });
     throw new Error('A workflow step failed or did not return valid output.');
   }
 }

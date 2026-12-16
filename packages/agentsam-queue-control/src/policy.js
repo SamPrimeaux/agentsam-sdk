@@ -6,6 +6,7 @@ const DEFAULT_KIND_ROUTES = Object.freeze({
   'repository.index': { logical_queue: 'indexing', executor: 'queue' },
   'cms.': { logical_queue: 'cms', executor: 'queue' },
   'commerce.': { logical_queue: 'cms', executor: 'queue' },
+  'communications.': { logical_queue: 'communications', executor: 'queue' },
   'webhook.': { logical_queue: 'webhooks', executor: 'queue' },
 });
 

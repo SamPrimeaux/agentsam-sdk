@@ -29,6 +29,7 @@ test('compact topology routes logical workloads onto one durable queue plus DLQ'
 
   assert.equal(resolvePhysicalQueue(topology, 'cad'), 'demo-test-jobs');
   assert.equal(resolvePhysicalQueue(topology, 'cms'), 'demo-test-jobs');
+  assert.equal(resolvePhysicalQueue(topology, 'communications'), 'demo-test-jobs');
   assert.equal(resolvePhysicalQueue(topology, 'dead_letter'), 'demo-test-dlq');
 });
 
@@ -41,6 +42,12 @@ test('segmented topology gives heavy workload lanes independent physical queues'
 
   assert.notEqual(resolvePhysicalQueue(topology, 'cad'), resolvePhysicalQueue(topology, 'cms'));
   assert.equal(resolvePhysicalQueue(topology, 'batch_ai'), 'demo-prod-ai');
+});
+
+test('communications workloads route to their own durable logical queue', () => {
+  const plan = routeWork({ kind: 'communications.email.send', account_id: 'acct_1' });
+  assert.equal(plan.logical_queue, 'communications');
+  assert.equal(plan.executor, 'queue');
 });
 
 test('routing sends deferred independent OpenAI work to provider batch', () => {

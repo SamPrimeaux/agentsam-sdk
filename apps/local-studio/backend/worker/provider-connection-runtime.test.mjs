@@ -7,7 +7,7 @@ function makeEnv({ installation = null } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
     CREATE TABLE user_secrets (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, service_name TEXT NOT NULL,
-      is_active INTEGER NOT NULL DEFAULT 1, expires_at INTEGER);
+      is_active INTEGER NOT NULL DEFAULT 1, expires_at INTEGER, updated_at INTEGER DEFAULT (unixepoch()));
     CREATE TABLE agentsam_plugins (id TEXT PRIMARY KEY, plugin_key TEXT NOT NULL);
     CREATE TABLE agentsam_plugin_installations (
       id TEXT PRIMARY KEY, account_id TEXT NOT NULL, plugin_id TEXT NOT NULL, instance_key TEXT NOT NULL,
@@ -70,4 +70,34 @@ test("provider selection cannot attach another account's secret", async () => {
   assert.equal(result.statusCode, 404);
   assert.equal(result.body.error, "provider_credential_not_found");
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_plugin_installations").get().n, 0);
+});
+
+
+test("Resend connection stores inbound and outbound webhook secrets in Vault and retains only references", async () => {
+  const { env, sqlite } = makeEnv({ installation: {
+    email_sender: { from_email: "notifications@example.test" },
+    resend_webhook_secret_refs: { inbound: "old-inbound" },
+  } });
+  sqlite.prepare("INSERT INTO user_secrets (id,account_id,service_name,is_active) VALUES ('old-inbound','acct-1','resend',1)").run();
+  const stored = [];
+  const storeSecret = async (_env, accountId, input) => {
+    assert.equal(accountId, "acct-1");
+    stored.push(input);
+    return { credentialId: `new-${stored.length}` };
+  };
+  const result = await selectProviderConnection(env, "acct-1", "resend", {
+    credential_id: "resend-key",
+    from_email: "notifications@example.test",
+    inbound_webhook_secret: "whsec_inbound_signing_secret_123456",
+    outbound_webhook_secret: "whsec_outbound_signing_secret_123456",
+  }, { storeSecret });
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(result.body.webhook_secrets, { inbound_configured: true, outbound_configured: true });
+  const config = JSON.parse(sqlite.prepare("SELECT config_json FROM agentsam_plugin_installations WHERE account_id='acct-1'").get().config_json);
+  assert.deepEqual(config.resend_webhook_secret_refs, { inbound: "new-1", outbound: "new-2" });
+  assert.equal(JSON.stringify(config).includes("whsec_"), false);
+  assert.equal(stored[0].kind, "app_secret");
+  assert.equal(stored[0].purpose, "webhook_signing_secret");
+  assert.equal(stored[1].purpose, "webhook_signing_secret");
+  assert.equal(sqlite.prepare("SELECT is_active FROM user_secrets WHERE id='old-inbound'").get().is_active, 0);
 });

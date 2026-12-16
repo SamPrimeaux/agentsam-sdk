@@ -45,3 +45,91 @@ export interface AgentOrchestrationEvent<TPayload = unknown> {
   causationId?: string;
   metadata?: Record<string, unknown>;
 }
+
+
+/**
+ * Canonical event catalog exposed to account-configured outbound webhook destinations.
+ * Entries are listed only when a production event producer is wired to the shared
+ * outbound delivery runtime; adding an event here requires wiring and testing its producer.
+ */
+export const AGENT_WEBHOOK_EVENT_CATALOG = Object.freeze([
+  {
+    value: 'workflow.completed',
+    label: 'Workflow completed',
+    description: 'A workflow run completed successfully.',
+    source: 'workflows',
+    default: true,
+  },
+  {
+    value: 'workflow.failed',
+    label: 'Workflow failed',
+    description: 'A workflow run failed.',
+    source: 'workflows',
+    default: true,
+  },
+  {
+    value: 'email.sent',
+    label: 'Email sent',
+    description: 'An outbound email was accepted by its provider.',
+    source: 'communications',
+    default: false,
+  },
+  {
+    value: 'email.received',
+    label: 'Email received',
+    description: 'An inbound email was accepted by the communications runtime.',
+    source: 'communications',
+    default: false,
+  },
+  {
+    value: 'email.delivered',
+    label: 'Email delivered',
+    description: 'The provider confirmed delivery of an outbound email.',
+    source: 'communications',
+    default: false,
+  },
+  {
+    value: 'email.delivery_delayed',
+    label: 'Email delivery delayed',
+    description: 'The provider reported a temporary delivery delay.',
+    source: 'communications',
+    default: false,
+  },
+  {
+    value: 'email.bounced',
+    label: 'Email bounced',
+    description: 'The recipient mail system rejected an outbound email.',
+    source: 'communications',
+    default: false,
+  },
+  {
+    value: 'email.complained',
+    label: 'Email complaint',
+    description: 'The recipient reported an outbound email as unwanted.',
+    source: 'communications',
+    default: false,
+  },
+  {
+    value: 'email.failed',
+    label: 'Email failed',
+    description: 'The provider could not deliver an outbound email.',
+    source: 'communications',
+    default: false,
+  },
+  {
+    value: 'email.opened',
+    label: 'Email opened',
+    description: 'The provider reported an open event for an outbound email.',
+    source: 'communications',
+    default: false,
+  },
+  {
+    value: 'email.clicked',
+    label: 'Email link clicked',
+    description: 'The provider reported a link click for an outbound email.',
+    source: 'communications',
+    default: false,
+  },
+] as const);
+
+export type AgentWebhookEventType = typeof AGENT_WEBHOOK_EVENT_CATALOG[number]['value'];

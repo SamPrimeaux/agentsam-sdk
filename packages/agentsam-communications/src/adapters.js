@@ -1,17 +1,39 @@
 /** Provider adapters never own OAuth flows or sender authorization. Host injects those. */
 function validEmail(message) {
-  return Boolean(message && message.from && Array.isArray(message.to) && message.to.length &&
-    message.subject && (message.html || message.text));
+  const to = Array.isArray(message?.to) ? message.to : message?.to ? [message.to] : [];
+  const cc = Array.isArray(message?.cc) ? message.cc : message?.cc ? [message.cc] : [];
+  const bcc = Array.isArray(message?.bcc) ? message.bcc : message?.bcc ? [message.bcc] : [];
+  return Boolean(
+    message && message.from && to.concat(cc,bcc).length > 0 &&
+    to.concat(cc,bcc).length <= 50 && message.subject &&
+    (message.html || message.text),
+  );
 }
 function providerResult(result) {
   if (result?.ok === false) return { ok: false, code: result.code || 'provider_rejected', retryable: result.retryable === true };
   const id = result?.id || result?.messageId || null;
-  return id ? { ok: true, id: String(id) } :
+  return id ? { ok: true, id: String(id), ...(result?.threadId ? { threadId: String(result.threadId) } : {}) } :
     { ok: false, code: 'provider_delivery_unconfirmed', retryable: false };
+}
+function resendAttachment(attachment) {
+  return {
+    filename: attachment.filename,
+    content: attachment.content,
+    ...(attachment.contentType || attachment.type ? { content_type: attachment.contentType || attachment.type } : {}),
+  };
+}
+function cloudflareAttachment(attachment) {
+  return {
+    filename: attachment.filename,
+    content: attachment.content,
+    type: attachment.contentType || attachment.type || 'application/octet-stream',
+    disposition: attachment.disposition || (attachment.inline ? 'inline' : 'attachment'),
+    ...(attachment.contentId || attachment.cid ? { contentId: attachment.contentId || attachment.cid } : {}),
+  };
 }
 
 /**
- * Host supplies per-account key and the configured fetch. No env or account IDs in SDK.
+ * Host supplies per-account key and configured fetch. No env or account IDs in SDK.
  * Resend sends only through a host-authorized, verified sender.
  */
 export function createResendEmailAdapter({ getApiKey, fetchImpl = fetch } = {}) {
@@ -20,27 +42,63 @@ export function createResendEmailAdapter({ getApiKey, fetchImpl = fetch } = {}) 
   }
   return Object.freeze({
     id: 'resend', channel: 'email',
-    async send({ message, context }) {
+    async send({ message, context, meta }) {
       if (!validEmail(message)) throw new TypeError('invalid_email_message');
       const key = await getApiKey({ context });
       if (!key) return { ok: false, code: 'provider_not_connected', retryable: false };
       const payload = {
         from: message.from, to: message.to, subject: message.subject,
+        ...(message.cc?.length ? { cc: message.cc } : {}),
+        ...(message.bcc?.length ? { bcc: message.bcc } : {}),
         ...(message.html ? { html: message.html } : {}),
         ...(message.text ? { text: message.text } : {}),
         ...(message.replyTo ? { reply_to: message.replyTo } : {}),
+        ...(message.headers && Object.keys(message.headers).length ? { headers: message.headers } : {}),
+        ...(message.attachments?.length ? { attachments: message.attachments.map(resendAttachment) } : {}),
       };
       const response = await fetchImpl('https://api.resend.com/emails', {
         method: 'POST',
-        headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+        headers: {
+          authorization: 'Bearer ' + key,
+          'content-type': 'application/json',
+          ...(meta?.sourceId ? { 'Idempotency-Key': 'agentsam-email/' + String(context?.accountId || 'account') + '/' + String(meta.sourceId) } : {}),
+        },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15000),
       });
       if (!response.ok) {
         return { ok: false, code: 'provider_http_' + response.status,
-          retryable: response.status === 429 || response.status >= 500 };
+          retryable: response.status === 408 || response.status === 429 || response.status >= 500 };
       }
       const result = await response.json().catch(() => null);
       return providerResult(result);
+    },
+  });
+}
+
+/**
+ * Cloudflare Email Service adapter. The host injects the Worker send_email binding;
+ * provider setup, account selection and verified-sender authorization stay in the host.
+ */
+export function createCloudflareEmailAdapter({ sendEmail } = {}) {
+  if (typeof sendEmail !== 'function') throw new TypeError('cloudflare_email_send_callback_required');
+  return Object.freeze({
+    id: 'cloudflare-email', channel: 'email',
+    async send({ message, context, meta }) {
+      if (!validEmail(message)) throw new TypeError('invalid_email_message');
+      const payload = {
+        from: message.from,
+        to: message.to,
+        subject: message.subject,
+        ...(message.cc?.length ? { cc: message.cc } : {}),
+        ...(message.bcc?.length ? { bcc: message.bcc } : {}),
+        ...(message.html ? { html: message.html } : {}),
+        ...(message.text ? { text: message.text } : {}),
+        ...(message.replyTo ? { replyTo: message.replyTo } : {}),
+        ...(message.headers && Object.keys(message.headers).length ? { headers: message.headers } : {}),
+        ...(message.attachments?.length ? { attachments: message.attachments.map(cloudflareAttachment) } : {}),
+      };
+      return providerResult(await sendEmail({ message: payload, context, purpose: meta?.purpose || null }));
     },
   });
 }
@@ -91,7 +149,7 @@ export function createPlatformEmailAdapter({ sendMessage } = {}) {
 /** SMTP, SES, Postmark, Graph, custom MCP, etc. use this same adapter contract. */
 export function createCallbackEmailAdapter({ id, send } = {}) {
   if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-_]{1,63}$/i.test(id) ||
-      typeof send !== 'function' || id === 'resend' || id === 'gmail-mcp') {
+      typeof send !== 'function' || ['resend', 'gmail-mcp', 'cloudflare-email'].includes(id)) {
     throw new TypeError('invalid_custom_email_adapter');
   }
   return Object.freeze({
