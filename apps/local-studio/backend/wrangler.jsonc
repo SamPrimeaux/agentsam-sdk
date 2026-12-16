@@ -108,12 +108,13 @@
   //   wrangler vectorize create-metadata-index agentsam-memory-bge-m3-1024 --property-name=memory_type --type=string
   // Code degrades truthfully if the index is absent: lexical retrieval
   // still works and the memory doctor reports semantic unavailable.
-  "vectorize": [
-    {
-      "binding": "AGENTSAM_MEMORY_VECTORIZE",
-      "index_name": "agentsam-memory-bge-m3-1024"
-    }
-  ],
+  // Enable after provisioning the index and all three metadata filters above.
+  //   "vectorize": [
+  //     {
+  //       "binding": "AGENTSAM_MEMORY_VECTORIZE",
+  //       "index_name": "agentsam-memory-bge-m3-1024"
+  //     }
+  //   ],
   "services": [
     {
       "binding": "EXECOS",
