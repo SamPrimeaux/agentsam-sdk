@@ -93,6 +93,23 @@ test("merchant with two existing sites is prompted to select, never assigned a p
   } finally { db.close(); }
 });
 
+test("platform application sites share the CMS site registry without becoming merchant websites or defaults", async () => {
+  const db = createCmsTestDb();
+  try {
+    db.prepare("INSERT INTO accounts(id) VALUES ('acct-a')").run();
+    db.prepare(`INSERT INTO cms_sites(id,account_id,name,slug,status,is_default,settings_json)
+      VALUES ('platform-app','acct-a','AgentSam','agentsam-platform','active',0,
+        '{"system":{"kind":"platform_application","surface":"application"}}')`).run();
+    const store = d1(db);
+    assert.equal((await listCmsSites(store, "acct-a")).length, 0);
+    const website = await ensureDefaultCmsSite(store, "acct-a");
+    assert.equal(website.id, (await listCmsSites(store, "acct-a"))[0].id);
+    assert.notEqual(website.id, "platform-app");
+    assert.equal(website.is_default, 1);
+    assert.equal((await resolveCmsSite(store, { accountId: "acct-a", siteId: "platform-app" })).id, "platform-app");
+  } finally { db.close(); }
+});
+
 test("a single pre-existing merchant site is reused without creating another", async () => {
   const db = createCmsTestDb();
   try {
