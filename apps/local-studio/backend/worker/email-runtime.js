@@ -565,8 +565,11 @@ async function retryEmailDelivery(request, env, accountId, actorId, jobId) {
       kind: "communications.email.send",
       account_id: accountId,
       payload: { email_id: emailId, actor_id: actorId, retry_of: jobId },
+    }, {
+      account_id: accountId,
+      idempotency_key: idempotencyKey,
       retry: { max_attempts: 5, base_delay_ms: 2000, max_delay_ms: 300000 },
-    }, { account_id: accountId, idempotency_key: idempotencyKey });
+    });
     await recordEmailEvent(env.DB, {
       accountId, emailId, provider: clean(email.provider), eventType: "retry_queued",
       metadata: { retryOf: jobId, actorId },
