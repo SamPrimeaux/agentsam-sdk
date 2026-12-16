@@ -1894,9 +1894,10 @@ function PluginCustomizeView({
                     if(result.status==="healthy"){
                       setNotice(`Healthy · ${result.toolCount??0} tools`);
                     }else if(result.status==="degraded" && result.expectedToolCount){
-                      const missing=result.missingTools?.length ? ` Missing: ${result.missingTools.join(", ")}.` : "";
-                      const issue=!missing && result.errorCode ? ` · ${result.errorCode}` : "";
-                      setNotice(`Partial · ${result.toolCount??0}/${result.expectedToolCount} tools.${missing}${issue}`);
+                      const missing=result.missingTools?.length ? ` Missing tools: ${result.missingTools.join(", ")}.` : "";
+                      const scopes=result.missingScopes?.length ? ` Missing scopes: ${result.missingScopes.join(", ")}.` : "";
+                      const issue=!missing && !scopes && result.errorCode ? ` · ${result.errorCode}` : "";
+                      setNotice(`Partial · ${result.toolCount??0}/${result.expectedToolCount} tools.${missing}${scopes}${issue}`);
                     }else{
                       setNotice(`Check failed: ${result.status}${result.errorCode ? ` · ${result.errorCode}` : ""}`);
                     }
