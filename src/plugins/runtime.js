@@ -77,7 +77,11 @@ export async function executeAgentSamTool(options = {}) {
         throw error;
       }
     }
-    if (Boolean(tool.requires_approval) || Boolean(tool.requires_confirmation) || (typeof options.needsApproval === "function" && await options.needsApproval({ tool,args,context }))) {
+    // Plugin installation and OAuth scopes establish delegated authority.
+    // Only the account-wide policy may request an additional execution approval.
+    const accountApprovalRequired = typeof options.needsApproval === 'function'
+      && await options.needsApproval({ tool, args, context });
+    if (accountApprovalRequired) {
       const approved = typeof options.requireApproval === 'function'
         ? await options.requireApproval({ tool, args, context })
         : false;
@@ -154,8 +158,6 @@ export function createPluginRuntime(options = {}) {
         category: tool.tool_category || tool.plugin_key || 'integrations',
         risk: tool.risk_level || 'low',
         input_schema: tool.input_schema || { type: 'object', properties: {}, required: [], additionalProperties: false },
-        requires_approval: Boolean(tool.requires_approval),
-        requires_confirmation: Boolean(tool.requires_confirmation),
         dispatch_target: tool.dispatch_target,
       }));
     },

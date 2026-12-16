@@ -1,4 +1,4 @@
-import { accountPolicyFor, evaluateAccountToolPolicy, getAccountToolGrants } from "./account-policy.js";
+import { accountPolicyFor, evaluateAccountToolPolicy } from "./account-policy.js";
 import {
   installPlugin,
   listPlugins,
@@ -388,7 +388,7 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
   };
   // Scope the account policy check to the authenticated Studio execution path.
   const policy = options.enforceAccountPolicy ? await accountPolicyFor(env.DB,accountId) : null;
-  const evaluate = async tool => evaluateAccountToolPolicy(policy,tool,await getAccountToolGrants(env.DB,accountId,tool.tool_key));
+  const evaluate = async tool => evaluateAccountToolPolicy(policy, tool);
   // First-party surfaces may contribute DB-registered tools that are not an
   // account-installed remote plugin. They still run through this same runtime,
   // authorization, approval, dispatch and audit path.
@@ -415,11 +415,8 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
         : true;
     },
     requireApproval: options.requireApproval,
-    needsApproval: (options.enforceAccountPolicy || typeof options.needsApproval === 'function')
-      ? async entry => Boolean(
-          (options.enforceAccountPolicy && (await evaluate(entry.tool)).needsApproval) ||
-          (typeof options.needsApproval === 'function' && await options.needsApproval(entry))
-        )
+    needsApproval: options.enforceAccountPolicy
+      ? async entry => Boolean((await evaluate(entry.tool)).needsApproval)
       : undefined,
     resolveCost: options.resolveCost,
   });

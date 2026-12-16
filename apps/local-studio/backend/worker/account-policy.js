@@ -1,68 +1,69 @@
-// Account policy is an additional restriction, never a device or provider grant.
+// Account policy is the single account-wide execution policy. Plugin OAuth grants
+// authorize delegated capabilities; this evaluator only applies account restrictions.
 const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 const REMOTE = new Set(['remote_jsonrpc', 'iam_mcp_catalog', 'http_rest', 'http_graphql', 'webhook']);
+const normalizeRisk = value => String(value ?? '').trim().toLowerCase() === 'moderate'
+  ? 'medium' : String(value ?? '').trim().toLowerCase();
 
 export function routineRead(tool) {
   return tool?.connector_access_class === 'read'
-    && tool.risk_level === 'low'
-    && !tool.requires_approval
-    && !tool.requires_confirmation
-    && !tool.max_calls_per_session;
+    && normalizeRisk(tool?.risk_level) === 'low';
 }
 
 export async function accountPolicyFor(db, accountId) {
+  if (!db?.prepare || !accountId) throw new Error('account_policy_context_required');
   return db.prepare('SELECT * FROM agentsam_account_policy WHERE account_id=?').bind(accountId).first();
 }
 
-export function evaluateAccountToolPolicy(policy, tool, grants = []) {
+export function evaluateAccountToolPolicy(policy, tool) {
+  if (!policy) return { allowed: false, needsApproval: false, reason: 'account_policy_unavailable' };
+
   const mcp = tool?.is_mcp_surface === true
     || tool?.plugin_kind === 'mcp'
-    || ['remote_jsonrpc', 'iam_mcp_catalog'].includes(tool?.plugin_transport);
+    || ['remote_jsonrpc', 'iam_mcp_catalog'].includes(tool?.plugin_transport)
+    || tool?.dispatch_target === 'mcp';
   const terminal = tool?.handler_type === 'terminal'
     || tool?.domain === 'terminal'
     || tool?.capability_key === 'terminal.execute'
-    || String(tool?.tool_key || '').startsWith('agentsam_terminal_');
+    || String(tool?.tool_key || '').startsWith('agentsam_terminal_')
+    || tool?.handler_key === 'terminal.execute';
 
-  if (policy?.terminal_enabled === 0 && terminal) return { allowed: false, needsApproval: true };
-  if (policy?.mcp_enabled === 0 && mcp) return { allowed: false, needsApproval: true };
-  if (policy?.network_enabled === 0 && REMOTE.has(tool?.plugin_transport)) return { allowed: false, needsApproval: true };
-  if (policy && (!Object.hasOwn(RANK, tool?.risk_level)
-    || !Object.hasOwn(RANK, policy.max_tool_risk)
-    || RANK[tool.risk_level] > RANK[policy.max_tool_risk])) {
-    return { allowed: false, needsApproval: true };
+  if (terminal && Number(policy.terminal_enabled) === 0) {
+    return { allowed: false, needsApproval: false, reason: 'terminal_disabled' };
+  }
+  if (mcp && Number(policy.mcp_enabled) === 0) {
+    return { allowed: false, needsApproval: false, reason: 'mcp_disabled' };
+  }
+  if (REMOTE.has(tool?.plugin_transport) && Number(policy.network_enabled) === 0) {
+    return { allowed: false, needsApproval: false, reason: 'network_disabled' };
   }
 
-  if (grants.some((grant) => grant.is_allowed !== 1 || grant.preference === 'deny')) {
-    return { allowed: false, needsApproval: true };
-  }
-  if (mcp && policy?.require_tool_allowlist === 1
-    && !grants.some((grant) => grant.is_allowed === 1 && grant.preference !== 'deny')) {
-    return { allowed: false, needsApproval: true };
+  const risk = normalizeRisk(tool?.risk_level);
+  const ceiling = normalizeRisk(policy.max_tool_risk || 'high');
+  if (!Object.hasOwn(RANK, risk) || !Object.hasOwn(RANK, ceiling) || RANK[risk] > RANK[ceiling]) {
+    return { allowed: false, needsApproval: false, reason: 'risk_ceiling_exceeded' };
   }
 
-  // Required confirmations and scoped grants are never auto-elevated by account preferences.
-  const trusted = routineRead(tool) && grants.some((grant) =>
-    grant.is_allowed === 1
-    && grant.preference === 'allow'
-    && !grant.agent_id
-    && !grant.requires_approval
-    && !grant.max_calls_per_day
-    && !grant.risk_level_override
-  );
-  const scopedGrantNeedsApproval = grants.some((grant) => grant.is_allowed === 1
-    && (grant.requires_approval === 1 || grant.max_calls_per_day != null || grant.risk_level_override));
+  const mode = String(policy.approval_mode || 'auto').trim().toLowerCase();
+  if (!['ask', 'auto', 'custom'].includes(mode)) {
+    return { allowed: false, needsApproval: false, reason: 'approval_mode_invalid' };
+  }
+  let customRequiresApproval = true;
+  if (mode === 'custom') {
+    try {
+      const rules = JSON.parse(policy.rules_json || '{}');
+      customRequiresApproval = rules?.approval?.mode !== 'auto'
+        && rules?.execution?.approval_mode !== 'auto';
+    } catch {
+      customRequiresApproval = true;
+    }
+  }
 
+  // There is one approval decision: the account-wide mode. Tool definition and
+  // tool-policy approval flags are legacy metadata and never trigger a prompt.
   return {
     allowed: true,
-    needsApproval: routineRead(tool)
-      ? !(policy?.approval_mode === 'auto' && trusted)
-      : scopedGrantNeedsApproval,
+    needsApproval: mode === 'ask' || (mode === 'custom' && customRequiresApproval),
+    reason: null,
   };
-}
-
-export async function getAccountToolGrants(db, accountId, toolKey) {
-  return (await db.prepare(
-    "SELECT is_allowed,preference,agent_id,requires_approval,max_calls_per_day,risk_level_override " +
-    "FROM agentsam_mcp_allowlist WHERE user_id=? AND workspace_id='' AND tool_key=?",
-  ).bind(accountId, toolKey).all()).results || [];
 }
