@@ -12,7 +12,6 @@ const ok = (structured, text) => ({
   structuredContent: structured,
 });
 
-const terminalToolKey = (lane) => 'agentsam_terminal_' + lane;
 const filesystemToolKeys = Object.freeze({
   'rc.fs.list': 'agentsam.rc.fs.list',
   'rc.fs.read': 'agentsam.rc.fs.read',
@@ -21,13 +20,62 @@ const filesystemToolKeys = Object.freeze({
   'rc.fs.mkdir': 'agentsam.rc.fs.mkdir',
   'rc.fs.move': 'agentsam.rc.fs.move',
 });
+const terminalTools = Object.freeze({
+  agentsam_terminal_local: { lane: 'local' },
+  agentsam_terminal_remote: { lane: 'remote' },
+  agentsam_terminal_sandbox: { lane: 'sandbox' },
+});
+const machineToolKeys = Object.freeze({
+  'rc.machine.pair': 'agentsam.rc.machine.pair',
+  'rc.machine.update': 'agentsam.rc.machine.update',
+  'rc.machine.rotate': 'agentsam.rc.machine.rotate',
+  'rc.machine.revoke': 'agentsam.rc.machine.revoke',
+  'rc.machine.remove': 'agentsam.rc.machine.remove',
+  'rc.machine.tunnel': 'agentsam.rc.machine.tunnel',
+});
+
+function resultToMcp(result, targetConnectionId = null) {
+  if (!result?.ok) {
+    const { ok: _ok, ...details } = result || {};
+    const error = result?.error || 'machine_execution_failed';
+    // Approval is a resumable execution state, not a failed MCP call.
+    // Returning it as isError:true causes clients to discard approval_id.
+    if (error === 'approval_required') {
+      return {
+        content: [{
+          type: 'text',
+          text: 'Approval required in AgentSam. Approve this operation, then repeat the same tool call with approval_id.',
+        }],
+        structuredContent: { status: 'approval_required', error, ...details },
+      };
+    }
+    return fail(error, details);
+  }
+  if (targetConnectionId && result.result?.connection_id && result.result.connection_id !== targetConnectionId) {
+    return fail('runtime_connection_mismatch', {
+      connection_id: targetConnectionId,
+      executed_connection_id: result.result.connection_id,
+    });
+  }
+  const structured = result.result && typeof result.result === 'object' && !Array.isArray(result.result)
+    ? { ...result.result }
+    : { value: result.result };
+  const safeStructured = Object.fromEntries(
+    Object.entries(structured).filter(([key]) => key !== 'account_id' && key !== 'client_id'),
+  );
+  return ok({
+    ...safeStructured,
+    execution_id: result.execution_id,
+    job_id: result.job_id,
+    execution_step_id: result.execution_step_id,
+    tool_call_id: result.tool_call_id,
+    tool_key: result.tool_key,
+  });
+}
 
 /**
- * Registers the portable AgentSam RC tools.
- *
- * Every machine operation must be delegated to the host's registry-backed
- * machineTools binding. There is deliberately no standalone runtime fallback:
- * an unconfigured host can list health/connections, but cannot execute.
+ * Registers the 17 public RC tools. Every write and machine-management operation
+ * delegates to the same host registry, account policy, approval queue and ledger.
  */
 export function createRcToolRegistrar({ runtime, machineTools = null }) {
   if (typeof runtime?.list !== 'function' || typeof runtime?.invoke !== 'function') {
@@ -40,108 +88,190 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
   return function registerRcTools(server, { manifest, principal }) {
     const account = () => principal?.account_id || null;
     const connectionId = z.string().min(1).describe('Id of the connection to act on, from rc.machines.list.');
+    const optionalConnectionId = z.string().min(1).optional().describe('Optional account-owned connection id. If omitted, use the selected connection for this lane.');
     const path = z.string().min(1).max(4096).describe('Path on that machine. "~" is its home directory; relative paths resolve from home.');
     const approvalId = z.string().min(1).optional().describe('After approving the operation in AgentSam, repeat the same call with the returned approval_id.');
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.health', {}, async () =>
-      ok({ ok: true, account_id: account(), client_id: principal?.client_id || null }));
+    async function selectedMachine(connection_id, lane = null, requireExplicit = false) {
+      if (!account()) return { error: 'account_required' };
+      const rows = await runtime.list({ accountId: account() });
+      let target = connection_id ? rows.find((c) => c.id === connection_id) : null;
+      if (connection_id && !target) return { error: 'runtime_connection_not_found', details: { connection_id } };
+      if (!connection_id && requireExplicit) return { error: 'machine_connection_id_required' };
+      if (!connection_id && lane) {
+        const candidates = rows.filter((c) =>
+          (c.runtime_adapter || c.runtimeAdapter) === 'agentsamd'
+          && (c.lane || c.execution_lane) === lane
+          && Number(c.is_active ?? 1) !== 0
+        );
+        candidates.sort((a, b) =>
+          Number(b.is_default === true || b.is_default === 1) - Number(a.is_default === true || a.is_default === 1)
+          || Number(a.priority ?? 999) - Number(b.priority ?? 999)
+          || String(a.id).localeCompare(String(b.id))
+        );
+        target = candidates[0] || null;
+        if (!target) return { error: 'runtime_connection_missing', details: { lane } };
+      }
+      if (!target) return { error: 'machine_connection_id_required' };
+      const adapter = target.runtime_adapter || target.runtimeAdapter;
+      if (adapter !== 'agentsamd') return { error: 'runtime_adapter_unsupported', details: { connection_id: target.id, runtime_adapter: adapter || null } };
+      const targetLane = target.lane || target.execution_lane;
+      if (!targetLane) return { error: 'runtime_lane_unresolved', details: { connection_id: target.id } };
+      if (lane && targetLane !== lane) return { error: 'runtime_lane_mismatch', details: { connection_id: target.id, expected_lane: lane, actual_lane: targetLane } };
+      if (Number(target.is_active) === 0) return { error: 'runtime_connection_inactive', details: { connection_id: target.id } };
+      return { target: { ...target, lane: targetLane } };
+    }
+
+    async function executeRegistered({ mcpName, toolKey, args = {}, approval_id = null, target = null }) {
+      if (!account()) return fail('account_required');
+      if (!machineTools) return fail('rc_machine_tool_binding_required');
+      const result = await machineTools.execute({
+        accountId: account(),
+        principal,
+        connection: target,
+        connectionId: target?.id || args.connection_id || null,
+        mcpName,
+        toolKey,
+        args,
+        approvalId: approval_id || null,
+      });
+      return resultToMcp(result, target?.id || null);
+    }
 
     registerAuthorizedTool(server, manifest, principal, 'rc.machines.list', {}, async () => {
       if (!account()) return fail('account_required');
       try {
         const connections = await runtime.list({ accountId: account() });
-        // RC owns agentsamd connections only. Do not surface legacy ExecOS records
-        // as RC machines or permit them as an implicit execution fallback.
         return ok({ connections: connections
           .filter((c) => (c.runtime_adapter || c.runtimeAdapter) === 'agentsamd')
           .map((c) => ({
             id: c.id,
             name: c.name,
             instance_id: c.instance_id,
-            lane: c.lane,
+            lane: c.lane || c.execution_lane,
             runtime_adapter: c.runtime_adapter || c.runtimeAdapter,
             transport: c.transport,
             is_default: c.is_default,
             is_active: c.is_active,
             health_status: c.health_status,
             last_seen_at: c.last_seen_at,
+            platform: c.platform || null,
+            arch: c.arch || null,
+            hostname: c.hostname || null,
           })) });
       } catch (e) {
         return fail(e.code || 'runtime_list_failed', { message: String(e.message || e) });
       }
     });
 
-    async function executeMachine({ mcpName, toolKey, connection_id, args, approval_id }) {
-      if (!account()) return fail('account_required');
-      if (!machineTools) return fail('rc_machine_tool_binding_required');
-      try {
-        const rows = await runtime.list({ accountId: account() });
-        const target = rows.find((c) => c.id === connection_id);
-        if (!target) return fail('runtime_connection_not_found', { connection_id });
-        const adapter = target.runtime_adapter || target.runtimeAdapter;
-        if (adapter !== 'agentsamd') return fail('runtime_adapter_unsupported', { connection_id, runtime_adapter: adapter || null });
-        if (!target.lane) return fail('runtime_lane_unresolved', { connection_id });
-        const result = await machineTools.execute({
-          accountId: account(),
-          principal,
-          connection: target,
-          mcpName,
-          toolKey: typeof toolKey === 'function' ? toolKey(target) : toolKey,
-          args,
-          approvalId: approval_id || null,
-        });
-        if (!result?.ok) {
-          const { ok: _ok, ...details } = result || {};
-          const error = result?.error || 'machine_execution_failed';
-          // Approval is a resumable execution state, not a failed MCP call.
-          // Returning it as isError:true causes some MCP clients to discard the
-          // structured approval_id needed to resume the exact approved request.
-          if (error === 'approval_required') {
-            const structured = { status: 'approval_required', error, ...details };
-            return {
-              content: [{
-                type: 'text',
-                text: 'Approval required in AgentSam. Approve this operation, then repeat the same tool call with approval_id.',
-              }],
-              structuredContent: structured,
-            };
-          }
-          return fail(error, details);
-        }
-        if (result.result?.connection_id && result.result.connection_id !== target.id) {
-          return fail('runtime_connection_mismatch', { connection_id: target.id, executed_connection_id: result.result.connection_id });
-        }
-        const structured = result.result && typeof result.result === 'object'
-          ? { ...result.result }
-          : { value: result.result };
-        const safeStructured = Object.fromEntries(
-          Object.entries(structured).filter(([key]) => key !== 'account_id' && key !== 'client_id'),
-        );
-        return ok({
-          ...safeStructured,
-          execution_id: result.execution_id,
-          job_id: result.job_id,
-          execution_step_id: result.execution_step_id,
-          tool_call_id: result.tool_call_id,
-          tool_key: result.tool_key,
-        });
-      } catch (e) {
-        return fail(e.code || 'machine_execution_failed', { connection_id, message: String(e.message || e) });
-      }
+    registerAuthorizedTool(server, manifest, principal, 'rc.machine.pair', {
+      name: z.string().min(1).max(80),
+      instance_id: z.string().min(1).optional(),
+      runtime_name: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(64).optional(),
+      execution_lane: z.enum(['local', 'remote', 'sandbox']),
+      substrate: z.enum(['host', 'vm', 'container', 'sandbox']),
+      approval_id: approvalId,
+    }, ({ approval_id, ...args }) => executeRegistered({
+      mcpName: 'rc.machine.pair', toolKey: machineToolKeys['rc.machine.pair'], args, approval_id,
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.machine.update', {
+      connection_id: connectionId,
+      name: z.string().min(1).max(80).optional(),
+      execution_lane: z.enum(['local', 'remote', 'sandbox']).optional(),
+      is_active: z.boolean().optional(),
+      is_default: z.boolean().optional(),
+      priority: z.number().int().min(0).max(1000).optional(),
+      endpoint_url: z.string().url().optional(),
+      approval_id: approvalId,
+    }, ({ approval_id, ...args }) => executeRegistered({
+      mcpName: 'rc.machine.update', toolKey: machineToolKeys['rc.machine.update'], args, approval_id,
+    }));
+
+    for (const [name, toolKey] of [
+      ['rc.machine.rotate', machineToolKeys['rc.machine.rotate']],
+      ['rc.machine.revoke', machineToolKeys['rc.machine.revoke']],
+      ['rc.machine.remove', machineToolKeys['rc.machine.remove']],
+    ]) {
+      registerAuthorizedTool(server, manifest, principal, name, {
+        connection_id: connectionId,
+        approval_id: approvalId,
+      }, ({ approval_id, ...args }) => executeRegistered({
+        mcpName: name, toolKey, args, approval_id,
+      }));
     }
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.terminal.run', {
+    registerAuthorizedTool(server, manifest, principal, 'rc.machine.tunnel', {
       connection_id: connectionId,
+      provider: z.string().min(1).max(80).optional(),
+      public_url: z.string().url().optional(),
+      approval_id: approvalId,
+    }, ({ approval_id, ...args }) => executeRegistered({
+      mcpName: 'rc.machine.tunnel', toolKey: machineToolKeys['rc.machine.tunnel'], args, approval_id,
+    }));
+
+    async function executeMachine({ mcpName, toolKey, connection_id, lane = null, requireExplicit = false, args, approval_id }) {
+      const selected = await selectedMachine(connection_id, lane, requireExplicit);
+      if (selected.error) return fail(selected.error, selected.details);
+      return executeRegistered({
+        mcpName, toolKey, args: { ...args, connection_id: selected.target.id }, approval_id, target: selected.target,
+      });
+    }
+
+    registerAuthorizedTool(server, manifest, principal, 'agentsam_terminal_local', {
       command: z.string().min(1).max(20000),
       cwd: z.string().max(4096).optional(),
       timeout_ms: z.number().int().positive().optional(),
+      connection_id: optionalConnectionId,
       approval_id: approvalId,
     }, ({ connection_id, command, cwd, timeout_ms, approval_id }) => executeMachine({
-      mcpName: 'rc.terminal.run',
-      toolKey: (target) => terminalToolKey(target.lane),
+      mcpName: 'agentsam_terminal_local',
+      toolKey: 'agentsam_terminal_local',
       connection_id,
+      lane: 'local',
       args: { command, cwd: cwd || '', timeout_ms: boundedTimeoutMs(timeout_ms) },
       approval_id,
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'agentsam_terminal_remote', {
+      command: z.string().min(1).max(20000),
+      cwd: z.string().max(4096).optional(),
+      timeout_ms: z.number().int().positive().optional(),
+      connection_id: optionalConnectionId,
+      approval_id: approvalId,
+    }, ({ connection_id, command, cwd, timeout_ms, approval_id }) => executeMachine({
+      mcpName: 'agentsam_terminal_remote',
+      toolKey: 'agentsam_terminal_remote',
+      connection_id,
+      lane: 'remote',
+      args: { command, cwd: cwd || '', timeout_ms: boundedTimeoutMs(timeout_ms) },
+      approval_id,
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'agentsam_terminal_sandbox', {
+      command: z.string().min(1).max(20000),
+      cwd: z.string().max(4096).optional(),
+      timeout_ms: z.number().int().positive().optional(),
+      connection_id: optionalConnectionId,
+      approval_id: approvalId,
+    }, ({ connection_id, command, cwd, timeout_ms, approval_id }) => executeMachine({
+      mcpName: 'agentsam_terminal_sandbox',
+      toolKey: 'agentsam_terminal_sandbox',
+      connection_id,
+      lane: 'sandbox',
+      args: { command, cwd: cwd || '', timeout_ms: boundedTimeoutMs(timeout_ms) },
+      approval_id,
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'agentsam_terminal_output_get', {
+      job_id: z.string().min(12),
+      stream: z.enum(['stdout', 'stderr']).optional(),
+      offset: z.number().int().min(0).optional(),
+      limit: z.number().int().min(1).max(16000).optional(),
+    }, (args) => executeRegistered({
+      mcpName: 'agentsam_terminal_output_get',
+      toolKey: 'agentsam_terminal_output_get',
+      args,
     }));
 
     registerAuthorizedTool(server, manifest, principal, 'rc.fs.list', {
@@ -149,26 +279,24 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       path: path.default('~'),
       depth: z.number().int().min(1).max(8).optional(),
       limit: z.number().int().min(1).max(5000).optional(),
-      approval_id: approvalId,
-    }, ({ connection_id, approval_id, ...args }) => executeMachine({
+    }, ({ connection_id, ...args }) => executeMachine({
       mcpName: 'rc.fs.list',
       toolKey: filesystemToolKeys['rc.fs.list'],
       connection_id,
+      requireExplicit: true,
       args,
-      approval_id,
     }));
 
     registerAuthorizedTool(server, manifest, principal, 'rc.fs.read', {
       connection_id: connectionId,
       path,
       max_bytes: z.number().int().positive().max(8 * 1024 * 1024).optional().describe('Refuse files larger than this. Default 1 MiB.'),
-      approval_id: approvalId,
-    }, ({ connection_id, approval_id, path: filePath, max_bytes }) => executeMachine({
+    }, ({ connection_id, path: filePath, max_bytes }) => executeMachine({
       mcpName: 'rc.fs.read',
       toolKey: filesystemToolKeys['rc.fs.read'],
       connection_id,
+      requireExplicit: true,
       args: { path: filePath, max_bytes: max_bytes || 1024 * 1024 },
-      approval_id,
     }));
 
     registerAuthorizedTool(server, manifest, principal, 'rc.fs.write', {
@@ -182,6 +310,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.fs.write',
       toolKey: filesystemToolKeys['rc.fs.write'],
       connection_id,
+      requireExplicit: true,
       args,
       approval_id,
     }));
@@ -196,6 +325,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.fs.edit',
       toolKey: filesystemToolKeys['rc.fs.edit'],
       connection_id,
+      requireExplicit: true,
       args,
       approval_id,
     }));
@@ -208,6 +338,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.fs.mkdir',
       toolKey: filesystemToolKeys['rc.fs.mkdir'],
       connection_id,
+      requireExplicit: true,
       args: { path: directoryPath },
       approval_id,
     }));
@@ -222,6 +353,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.fs.move',
       toolKey: filesystemToolKeys['rc.fs.move'],
       connection_id,
+      requireExplicit: true,
       args,
       approval_id,
     }));
