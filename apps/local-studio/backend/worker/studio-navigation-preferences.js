@@ -13,9 +13,9 @@ import { canonicalStudioPath } from '../../shared/studio-admin-routes.mjs';
  * per-customer menu. Edits change labels, icons, ordering and links without
  * rebuilding assets; they cannot install apps or grant route permissions.
  *
- * Persist the "navigation" namespace inside agentsam_user_ui_preferences. The
- * app/plugin installation tables remain the availability authority; CMS
- * navigation menus remain scoped to customer websites and are not shell prefs.
+ * Persist the AgentSam sidebar as a menu on its account-owned CMS site.
+ * The same CMS navigation service owns website headers, footers, sidebars and
+ * application menus; installation records remain the availability authority.
  */
 const ICONS = Object.freeze([
   'home', 'projects', 'content', 'analytics', 'tickets', 'store', 'products',
