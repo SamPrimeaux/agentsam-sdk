@@ -19,7 +19,7 @@ import type { Project, ShellEffect } from "@inneranimalmedia/agentsam-local-shar
 import type { Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 
-import { canAttachAuthorizedTerminal } from "@inneranimalmedia/agentsam-ide/terminal";
+import { canAttachAuthorizedTerminal, usesHostedTerminalTransport } from "@inneranimalmedia/agentsam-ide/terminal";
 import { discoverLocalRuntime, DEFAULT_LOCAL_WORKSPACE_URL } from "@/lib/work/workspace-fs";
 import { agentsamdFetch } from "@/lib/work/agentsamd-client";
 
@@ -366,6 +366,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
   const isLoopbackBrowser = ["localhost", "127.0.0.1", "::1"].includes(browserHost);
   const isHostedWeb = !tauriInvoke && !isLoopbackBrowser;
   const terminalSession = useTerminalSessionStore.getState().sessions.find(s => s.id === sessionId) ?? activeTerminalSession();
+  const useHostedTransport = usesHostedTerminalTransport({ hostedWeb: isHostedWeb, ...terminalSession });
 
   // Terminal authorization is machine/session-scoped. A project grants filesystem
   // access and a preferred cwd; it is not required to open a shell on a paired host.
@@ -387,7 +388,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
 
   let hostedConnect: HostedTerminalConnect | null = null;
   let hostedConnectError = "";
-  if (isHostedWeb) {
+  if (useHostedTransport) {
     try {
       const requestBody: Record<string, unknown> = {
         kind: terminalSession.lane,
@@ -423,7 +424,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
   let runtimeCap: string | null = null;
   let usingAgentsamd = false;
   let agentsamdToken: string | null = null;
-  if (!isHostedWeb) {
+  if (!useHostedTransport) {
     const probe = await discoverLocalRuntime(project0?.runtimeBaseUrl, project0?.workspaceRoot);
     if (probe.ok && probe.capability) {
       runtimeBase = probe.baseUrl;
@@ -451,7 +452,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
     runtimeCapability: runtimeCap,
   });
 
-  if (isHostedWeb && !useRealPty) {
+  if (useHostedTransport && !useRealPty) {
     const detail = hostedConnectError || "terminal_connection_missing";
     term.writeln("Unable to connect to an authorized runtime.");
     term.writeln(`Use Machines & Runtimes to select or enroll a machine, then retry.  ·  ${detail}`);
@@ -576,6 +577,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         const runtimeLabel = hostedConnect?.runtime_label || (usingAgentsamd ? "Local runtime" : "AgentSam runtime");
         useTerminalSessionStore.getState().patchSession(sessionId, {
           state: "connected",
+          runtimeTransport: hostedConnect ? "hosted" : "native",
           connectionId: hostedConnect?.connection_id || terminalSession.connectionId,
           instanceId: hostedConnect?.instance_id || terminalSession.instanceId,
           runtimeLabel,
@@ -849,7 +851,10 @@ export async function closeSharedTerminalSession(sessionId: string) {
   const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
   const runtime = runtimes.get(sessionId) as (TerminalRuntime & { _ptyCleanup?: () => void }) | undefined;
   try {
-    if (session?.lane === "local" && session.runtimeSessionId) {
+    const browserHost = typeof window !== "undefined" ? window.location.hostname : "";
+    const hostedWeb = !getTauriInvoke() && !["localhost", "127.0.0.1", "::1"].includes(browserHost);
+    const nativeSession = session?.runtimeTransport === "native" || (session && !session.runtimeTransport && !usesHostedTerminalTransport({ hostedWeb, ...session }));
+    if (session?.lane === "local" && nativeSession && session.runtimeSessionId) {
       const response = await agentsamdFetch(`/v1/pty/sessions/${encodeURIComponent(session.runtimeSessionId)}`, {
         method: "DELETE",
       }, { baseUrl: DEFAULT_LOCAL_WORKSPACE_URL });
