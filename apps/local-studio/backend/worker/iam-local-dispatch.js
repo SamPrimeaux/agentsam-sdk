@@ -1,5 +1,5 @@
-export async function runIamLocal(env, { accountId, connectionId, instanceId, command, cwd, timeoutMs, approvalId }, { makeRuntime, makeBinding }) {
-  if (!accountId || !connectionId || !instanceId || typeof command !== 'string'
+export async function runIamLocal(env, { accountId, actorId, connectionId, instanceId, command, cwd, timeoutMs, approvalId }, { makeRuntime, makeBinding }) {
+  if (!accountId || !actorId || !connectionId || !instanceId || typeof command !== 'string'
       || !command.trim() || command.length > 20000 || typeof cwd !== 'string' || cwd.length > 4096
       || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 7200000) {
     return { ok: false, error: 'invalid_local_request' };
@@ -12,7 +12,7 @@ export async function runIamLocal(env, { accountId, connectionId, instanceId, co
     }
     const receipt = await makeBinding(env, runtime).execute({
       accountId, connectionId, approvalId,
-      principal: { account_id: accountId, client_id: 'inneranimalmedia-mcp-server' },
+      principal: { account_id: accountId, sub: actorId, client_id: 'inneranimalmedia-mcp-server:' + actorId },
       toolKey: 'agentsam_terminal_local', mcpName: 'rc.terminal.run',
       args: { command, cwd, timeout_ms: timeoutMs },
     });

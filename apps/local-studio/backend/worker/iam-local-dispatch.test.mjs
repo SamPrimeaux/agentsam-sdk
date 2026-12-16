@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runIamLocal } from './iam-local-dispatch.js';
 
-const input = { accountId: 'a', connectionId: 'c', instanceId: 'i', command: 'pwd',
+const input = { actorId: 'u', accountId: 'a', connectionId: 'c', instanceId: 'i', command: 'pwd',
   cwd: '', timeoutMs: 1000, approvalId: 'appr_1' };
 const target = { id: 'c', lane: 'local', runtime_adapter: 'agentsamd', instance_id: 'i' };
 const run = (row, execute) => runIamLocal({}, input, {
@@ -21,6 +21,7 @@ test('delegate to native policy and retain pending approval', async () => {
     assert.equal(req.toolKey, 'agentsam_terminal_local');
     assert.equal(req.approvalId, 'appr_1');
     assert.equal(req.connectionId, 'c');
+    assert.equal(req.principal.sub, "u");
     assert.equal(req.principal.account_id, 'a');
     return pending;
   });
