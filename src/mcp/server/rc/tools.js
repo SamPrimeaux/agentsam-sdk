@@ -57,9 +57,11 @@ function resultToMcp(result, targetConnectionId = null) {
       executed_connection_id: result.result.connection_id,
     });
   }
-  const structured = result.result && typeof result.result === 'object' && !Array.isArray(result.result)
-    ? { ...result.result }
-    : { value: result.result };
+  const structured = Array.isArray(result.result)
+    ? result.tool_key === 'agentsam.rc.machines.list' ? { machines: result.result } : { value: result.result }
+    : result.result && typeof result.result === 'object'
+      ? { ...result.result }
+      : { value: result.result };
   const safeStructured = Object.fromEntries(
     Object.entries(structured).filter(([key]) => key !== 'account_id' && key !== 'client_id'),
   );
@@ -146,31 +148,11 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       }
     }
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.machines.list', {}, async () => {
-      if (!account()) return fail('account_required');
-      try {
-        const connections = await runtime.list({ accountId: account() });
-        return ok({ connections: connections
-          .filter((c) => (c.runtime_adapter || c.runtimeAdapter) === 'agentsamd')
-          .map((c) => ({
-            id: c.id,
-            name: c.name,
-            instance_id: c.instance_id,
-            lane: c.lane || c.execution_lane,
-            runtime_adapter: c.runtime_adapter || c.runtimeAdapter,
-            transport: c.transport,
-            is_default: c.is_default,
-            is_active: c.is_active,
-            health_status: c.health_status,
-            last_seen_at: c.last_seen_at,
-            platform: c.platform || null,
-            arch: c.arch || null,
-            hostname: c.hostname || null,
-          })) });
-      } catch (e) {
-        return fail(e.code || 'runtime_list_failed', { message: String(e.message || e) });
-      }
-    });
+    registerAuthorizedTool(server, manifest, principal, 'rc.machines.list', {}, () => executeRegistered({
+      mcpName: 'rc.machines.list',
+      toolKey: 'agentsam.rc.machines.list',
+      args: {},
+    }));
 
     registerAuthorizedTool(server, manifest, principal, 'rc.machine.pair', {
       name: z.string().min(1).max(80),
