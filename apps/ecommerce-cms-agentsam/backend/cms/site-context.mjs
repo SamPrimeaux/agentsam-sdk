@@ -74,6 +74,7 @@ export async function listCmsSites(db, accountId) {
   const { results = [] } = await db.prepare(`
     SELECT id, account_id, name, slug, primary_domain, domain_aliases_json, status, is_default, created_at, updated_at
     FROM cms_sites WHERE account_id = ?
+      AND COALESCE(json_extract(settings_json, '$.system.kind'), '') <> 'platform_application'
     ORDER BY
       CASE status WHEN 'active' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END,
       is_default DESC,
