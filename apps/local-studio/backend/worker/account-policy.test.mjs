@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluateAccountToolPolicy, routineRead } from './account-policy.js';
+import { accountPolicyFor, evaluateAccountToolPolicy, routineRead } from './account-policy.js';
 
 const policy = {
   approval_mode: 'auto',
@@ -79,4 +79,28 @@ test('a missing account policy fails closed rather than inventing an approval or
 test('read-only classification does not depend on per-tool approval metadata', () => {
   assert.equal(routineRead({ connector_access_class: 'read', risk_level: 'low', requires_approval: 1, requires_confirmation: 1 }), true);
   assert.equal(routineRead({ connector_access_class: 'read', risk_level: 'medium' }), false);
+});
+
+test('a new account receives auto mode without overwriting an existing account preference', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      let bound = [];
+      return {
+        bind(...values) { bound = values; return this; },
+        async run() { writes.push({ sql, bound }); return {}; },
+        async first() {
+          return { account_id: bound[0], approval_mode: bound[0] === 'existing' ? 'ask' : 'auto' };
+        },
+      };
+    },
+  };
+  const fresh = await accountPolicyFor(db, 'new-account');
+  assert.equal(fresh.approval_mode, 'auto');
+  assert.match(writes[0].sql, /INSERT INTO agentsam_account_policy/);
+  assert.match(writes[0].sql, /ON CONFLICT\(account_id\) DO NOTHING/);
+  assert.deepEqual(writes[0].bound, ['new-account']);
+
+  const existing = await accountPolicyFor(db, 'existing');
+  assert.equal(existing.approval_mode, 'ask');
 });
