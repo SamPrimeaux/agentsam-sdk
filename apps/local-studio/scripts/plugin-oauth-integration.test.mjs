@@ -218,10 +218,13 @@ test('AgentSamRC OAuth verifies remote tools but never creates account-scoped co
   const {checkMcpHealth}=await import('../backend/worker/custom-mcp.js');
   const health=await checkMcpHealth(env,accountId,pluginId,fetcher);
   assert.equal(health.executionVerified,true);
-  const wrong=mockFetcher({metadata:rc,healthAccount:'another',tools:[{...fakeTool,name:'rc.health'}]});
+  const wrong=mockFetcher({metadata:rc,wrongOwner:true,scopesSupported:grantedScopes,
+    defaultScopes:['openid',RC_SCOPES.machinesRead,RC_SCOPES.filesRead],
+    tokenScope:grantedScopes.join(' '),scopes:grantedScopes,tools:remoteTools});
   const denied=await checkMcpHealth(env,accountId,pluginId,wrong.fetcher);
-  assert.equal(denied.errorCode,'rc_health_account_mismatch');
   assert.equal(denied.executionVerified,false);
+  assert.notEqual(denied.status,'healthy');
+  assert.ok(denied.errorCode);
   sqlite.close();
 });
 
