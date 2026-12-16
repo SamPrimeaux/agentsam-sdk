@@ -14,6 +14,7 @@ export const CLOUDFLARE_EMAIL_WRITE_SCOPES = Object.freeze([
   "email-routing-rule.write",
   "email-sending.write",
 ]);
+export const CLOUDFLARE_EMAIL_ACTIVITY_SCOPE = "analytics.read";
 
 const reply = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -64,18 +65,30 @@ export function buildCloudflareRoutingRulePayload({ domain, localPart, action, d
 }
 
 async function dnsRecords(name, type) {
-  const url = new URL("https://cloudflare-dns.com/dns-query");
-  url.searchParams.set("name", name);
-  url.searchParams.set("type", type);
-  const response = await fetch(url.toString(), {
-    headers: { accept: "application/dns-json" },
-    redirect: "error",
-  });
-  if (!response.ok) throw new CloudflareEmailError("email_dns_lookup_failed", 502);
-  const payload = await response.json().catch(() => ({}));
-  const status = Number(payload.Status ?? 0);
-  if (status !== 0 && status !== 3) throw new CloudflareEmailError("email_dns_lookup_failed", 502);
-  return Array.isArray(payload.Answer) ? payload.Answer.map(item => CLEAN(item.data)).filter(Boolean) : [];
+  const endpoints = [
+    "https://cloudflare-dns.com/dns-query",
+    "https://dns.google/resolve",
+  ];
+  for (const endpoint of endpoints) {
+    try {
+      const url = new URL(endpoint);
+      url.searchParams.set("name", name);
+      url.searchParams.set("type", type);
+      const response = await fetch(url.toString(), {
+        headers: { accept: "application/dns-json" },
+        redirect: "error",
+      });
+      if (!response.ok) continue;
+      const payload = await response.json().catch(() => ({}));
+      const status = Number(payload.Status ?? -1);
+      if (status === 3) return [];
+      if (status !== 0) continue;
+      return Array.isArray(payload.Answer) ? payload.Answer.map(item => CLEAN(item.data)).filter(Boolean) : [];
+    } catch {
+      // Try the second public resolver; DNS preflight fails closed if both fail.
+    }
+  }
+  throw new CloudflareEmailError("email_dns_lookup_failed", 502);
 }
 
 async function cloudflareRequest(access, path, options = {}) {
@@ -99,6 +112,36 @@ async function cloudflareRequest(access, path, options = {}) {
     );
   }
   return payload.result ?? null;
+}
+
+async function cloudflareGraphqlRequest(access, query, variables) {
+  const response = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + access.bearerToken,
+      accept: "application/json",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ query, variables }),
+    redirect: "error",
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || (Array.isArray(payload.errors) && payload.errors.length)) {
+    const providerMessage = Array.isArray(payload.errors)
+      ? payload.errors.map(item => CLEAN(item.message)).filter(Boolean).join("; ")
+      : "";
+    throw new CloudflareEmailError(
+      response.status === 403 ? "cloudflare_email_permission_denied" : "cloudflare_email_activity_unavailable",
+      response.status || 502,
+      { providerMessage: providerMessage || undefined },
+    );
+  }
+  const zones = payload.data?.viewer?.zones;
+  const events = Array.isArray(zones) ? zones[0]?.emailRoutingAdaptive : null;
+  if (!Array.isArray(events)) {
+    throw new CloudflareEmailError("cloudflare_email_activity_unavailable", 502);
+  }
+  return events;
 }
 
 async function resolveAccess(env, accountId, requiredScopes = []) {
@@ -160,6 +203,23 @@ async function getRoutingSettings(access, zoneId) {
   }
 }
 
+
+async function getRoutingDns(access, zoneId) {
+  try {
+    const records = await cloudflareRequest(access, "/zones/" + zoneId + "/email/routing/dns");
+    return Array.isArray(records) ? records.map(item => ({
+      name: CLEAN(item.name),
+      type: CLEAN(item.type),
+      content: CLEAN(item.content),
+      ...(item.priority != null ? { priority: Number(item.priority) } : {}),
+      ...(item.ttl != null ? { ttl: Number(item.ttl) } : {}),
+    })) : [];
+  } catch (error) {
+    if (error?.status === 404) return [];
+    throw error;
+  }
+}
+
 async function getRules(access, zoneId) {
   try {
     const result = await cloudflareRequest(access, `/zones/${zoneId}/email/routing/rules`);
@@ -186,8 +246,9 @@ async function getDestinations(access) {
 }
 
 async function readDomainDetail(env, accountId, zone, access) {
-  const [routing, rules, sendingDomains, destinations, mxResult, bounceMxRecords] = await Promise.all([
+  const [routing, routingDnsRecords, rules, sendingDomains, destinations, mxResult, bounceMxRecords] = await Promise.all([
     getRoutingSettings(access, zone.zoneId),
+    getRoutingDns(access, zone.zoneId),
     getRules(access, zone.zoneId),
     getSendingDomains(access, zone.zoneId),
     getDestinations(access),
@@ -213,7 +274,8 @@ async function readDomainDetail(env, accountId, zone, access) {
       matcher: Array.isArray(item.matchers) ? item.matchers[0] || null : null,
       action: Array.isArray(item.actions) ? item.actions[0] || null : null,
     })),
-    destinations: destinations.map(item => ({ id: CLEAN(item.id), email: CLEAN(item.email), verified: item.verified === true, created: CLEAN(item.created) || null })),
+    destinations: destinations.map(item => ({ id: CLEAN(item.id), email: CLEAN(item.email), verified: Boolean(item.verified), created: CLEAN(item.created) || null })),
+    routingDnsRecords,
   };
 }
 
@@ -298,9 +360,37 @@ export async function handleCloudflareEmailAdminApi(request, env, accountId) {
       const result = await listDomains(env, accountId);
       return reply({ ok: true, ...result });
     }
-    if (request.method === "GET" && route.startsWith("domains/")) {
-      const zoneId = decodeURIComponent(route.slice("domains/".length));
-      const zone = await requireOwnedZone(env.DB, accountId, zoneId);
+
+    const activityMatch = /^domains\/([a-f0-9]{32})\/activity$/i.exec(route);
+    if (request.method === "GET" && activityMatch) {
+      const zone = await requireOwnedZone(env.DB, accountId, activityMatch[1]);
+      const access = await resolveAccess(env, accountId, [CLOUDFLARE_EMAIL_ACTIVITY_SCOPE]);
+      const range = CLEAN(url.searchParams.get("range")) || "24h";
+      const rangeMs = {
+        "30m": 30 * 60 * 1000, "1h": 60 * 60 * 1000, "6h": 6 * 60 * 60 * 1000,
+        "12h": 12 * 60 * 60 * 1000, "24h": 24 * 60 * 60 * 1000,
+        "7d": 7 * 24 * 60 * 60 * 1000, "30d": 30 * 24 * 60 * 60 * 1000,
+      }[range];
+      if (!rangeMs) throw new CloudflareEmailError("invalid_email_activity_range", 400);
+      const end = new Date().toISOString();
+      const start = new Date(Date.now() - rangeMs).toISOString();
+      const query = [
+        "query RecentRoutingEvents($zoneTag: string!, $start: Time!, $end: Time!) {",
+        "  viewer {",
+        "    zones(filter: { zoneTag: $zoneTag }) {",
+        "      emailRoutingAdaptive(filter: { datetime_geq: $start, datetime_leq: $end }, limit: 100, orderBy: [datetime_DESC]) {",
+        "        datetime from to subject status action ruleMatched messageId errorDetail dkim dmarc spf isSpam",
+        "      }",
+        "    }",
+        "  }",
+        "}",
+      ].join("\n");
+      const events = await cloudflareGraphqlRequest(access, query, { zoneTag: zone.zoneId, start, end });
+      return reply({ ok: true, range, start, end, events: Array.isArray(events) ? events : [] });
+    }
+    const domainMatch = /^domains\/([a-f0-9]{32})$/i.exec(route);
+    if (request.method === "GET" && domainMatch) {
+      const zone = await requireOwnedZone(env.DB, accountId, domainMatch[1]);
       const access = await resolveAccess(env, accountId, CLOUDFLARE_EMAIL_READ_SCOPES);
       const detail = await readDomainDetail(env, accountId, zone, access);
       return reply({ ok: true, detail });
@@ -311,6 +401,35 @@ export async function handleCloudflareEmailAdminApi(request, env, accountId) {
       const detail = await syncDomain(env, accountId, zone);
       return reply({ ok: true, synced: true, detail });
     }
+
+    const settingsMatch = /^domains\/([a-f0-9]{32})\/settings$/i.exec(route);
+    if (request.method === "PATCH" && settingsMatch) {
+      const zone = await requireOwnedZone(env.DB, accountId, settingsMatch[1]);
+      const access = await resolveAccess(env, accountId, ["zone-settings.read", "zone-settings.write"]);
+      const input = await request.json().catch(() => ({}));
+      if (typeof input.supportSubaddress !== "boolean") throw new CloudflareEmailError("support_subaddress_boolean_required", 400);
+      const settings = await cloudflareRequest(access, "/zones/" + zone.zoneId + "/email/routing", {
+        method: "PATCH", body: { support_subaddress: input.supportSubaddress },
+      });
+      return reply({ ok: true, settings });
+    }
+    const routingUnlockMatch = /^domains\/([a-f0-9]{32})\/routing\/unlock$/i.exec(route);
+    if (request.method === "POST" && routingUnlockMatch) {
+      const zone = await requireOwnedZone(env.DB, accountId, routingUnlockMatch[1]);
+      const access = await resolveAccess(env, accountId, ["zone-settings.read", "zone-settings.write"]);
+      const result = await cloudflareRequest(access, "/zones/" + zone.zoneId + "/email/routing/dns", {
+        method: "PATCH", body: { name: zone.domain },
+      });
+      return reply({ ok: true, unlocked: true, routing: result });
+    }
+    const routingDisableMatch = /^domains\/([a-f0-9]{32})\/routing$/i.exec(route);
+    if (request.method === "DELETE" && routingDisableMatch) {
+      const zone = await requireOwnedZone(env.DB, accountId, routingDisableMatch[1]);
+      const access = await resolveAccess(env, accountId, ["zone-settings.read", "zone-settings.write"]);
+      await cloudflareRequest(access, "/zones/" + zone.zoneId + "/email/routing/dns", { method: "DELETE" });
+      const detail = await syncDomain(env, accountId, zone);
+      return reply({ ok: true, disabled: true, detail });
+    }
     const routingEnableMatch = /^domains\/([a-f0-9]{32})\/routing\/enable$/i.exec(route);
     if (request.method === "POST" && routingEnableMatch) {
       const zone = await requireOwnedZone(env.DB, accountId, routingEnableMatch[1]);
@@ -320,7 +439,7 @@ export async function handleCloudflareEmailAdminApi(request, env, accountId) {
       if (mx.state === "external") throw new CloudflareEmailError("external_mx_conflict", 409, { mxRecords: mx.records });
       const current = await getRoutingSettings(access, zone.zoneId);
       if (current?.enabled === true && current?.status === "ready") return reply({ ok: true, alreadyEnabled: true, routing: current });
-      const routing = await cloudflareRequest(access, `/zones/${zone.zoneId}/email/routing/dns`, { method: "POST", body: {} });
+      const routing = await cloudflareRequest(access, `/zones/${zone.zoneId}/email/routing/dns`, { method: "POST", body: { name: zone.domain } });
       const detail = await syncDomain(env, accountId, zone);
       return reply({ ok: true, routing, detail });
     }
@@ -396,7 +515,7 @@ export async function handleCloudflareEmailAdminApi(request, env, accountId) {
       return reply({ ok: true, rule }, 201);
     }
     const ruleMutation = /^domains\/([a-f0-9]{32})\/rules\/([a-f0-9]{32})$/i.exec(route);
-    if (ruleMutation && request.method === "PATCH") {
+    if (ruleMutation && request.method === "PUT") {
       const zone = await requireOwnedZone(env.DB, accountId, ruleMutation[1]);
       const access = await resolveAccess(env, accountId, ["email-routing-rule.read", "email-routing-rule.write"]);
       const rules = await getRules(access, zone.zoneId);
@@ -404,10 +523,25 @@ export async function handleCloudflareEmailAdminApi(request, env, accountId) {
       if (!current) throw new CloudflareEmailError("cloudflare_email_rule_not_found", 404);
       if (current.source === "wrangler") throw new CloudflareEmailError("cloudflare_email_rule_managed_by_wrangler", 409);
       const input = await request.json().catch(() => ({}));
-      if (typeof input.enabled !== "boolean") throw new CloudflareEmailError("email_rule_enabled_boolean_required", 400);
-      const updated = await cloudflareRequest(access, `/zones/${zone.zoneId}/email/routing/rules/${ruleMutation[2]}`, {
+      let body;
+      if (typeof input.enabled === "boolean" && Object.keys(input).length === 1) {
+        body = { actions: current.actions, matchers: current.matchers, enabled: input.enabled, name: current.name, priority: current.priority, source: "api" };
+      } else {
+        const built = buildCloudflareRoutingRulePayload({ domain: zone.domain, ...input });
+        if (built.payload.actions[0].type === "forward") {
+          const destinations = await getDestinations(access);
+          const destination = destinations.find(item => CLEAN(item.email).toLowerCase() === CLEAN(input.destination).toLowerCase());
+          if (!destination || destination.verified !== true) throw new CloudflareEmailError("verified_destination_required", 409);
+        }
+        if (rules.some(item => CLEAN(item.id) !== ruleMutation[2] && (item.matchers || []).some(matcher =>
+          matcher.type === "literal" && CLEAN(matcher.value).toLowerCase() === built.address))) {
+          throw new CloudflareEmailError("cloudflare_email_rule_exists", 409);
+        }
+        body = { ...built.payload, enabled: current.enabled !== false, priority: current.priority };
+      }
+      const updated = await cloudflareRequest(access, "/zones/" + zone.zoneId + "/email/routing/rules/" + ruleMutation[2], {
         method: "PATCH",
-        body: { actions: current.actions, matchers: current.matchers, enabled: input.enabled, name: current.name, priority: current.priority, source: "api" },
+        body,
       });
       return reply({ ok: true, rule: updated });
     }

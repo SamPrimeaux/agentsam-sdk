@@ -259,7 +259,7 @@ function createDesktopWorkHost(): WorkHost {
       await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules", "POST", input);
     },
     async updateCloudflareEmailRule(zoneId, ruleId, enabled) {
-      await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), "PATCH", { enabled });
+      await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), "PUT", { enabled });
     },
     async deleteCloudflareEmailRule(zoneId, ruleId) {
       await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), "DELETE");
@@ -541,7 +541,7 @@ export function sharedLiveWorkHost(): WorkHost {
         await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules", "POST", input);
       },
       async updateCloudflareEmailRule(zoneId, ruleId, enabled) {
-        await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), "PATCH", { enabled });
+        await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), "PUT", { enabled });
       },
       async deleteCloudflareEmailRule(zoneId, ruleId) {
         await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), "DELETE");

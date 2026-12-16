@@ -166,6 +166,7 @@ function pgliteBootstrapPlugin(): Plugin {
     name: "app-builder:pglite-bootstrap",
     apply: "serve",
     async configureServer(server) {
+      if (process.env.AGENTSAM_SKIP_PGLITE_BOOTSTRAP === "1") return;
       if (!hasGlobbedMigrations(server.config.root)) return;
       try {
         const mod = (await server.ssrLoadModule("/frontend/src/lib/db.ts")) as {
@@ -288,6 +289,8 @@ export default defineConfig(({ command, isPreview }) => ({
     allowedHosts: [".e2b.app"],
     proxy: {
       "/api/analytics": { target: "http://127.0.0.1:8787", changeOrigin: false },
+      "/api/mail": { target: "http://127.0.0.1:8788", changeOrigin: false },
+      "/api/connections": { target: "http://127.0.0.1:8788", changeOrigin: false },
     },
   },
   preview: {
