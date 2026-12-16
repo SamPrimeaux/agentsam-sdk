@@ -14,8 +14,11 @@ const connection = {
   name: 'Test Mac',
   instance_id: 'instance_test',
   lane: 'local',
+  execution_lane: 'local',
   runtime_adapter: 'agentsamd',
+  substrate: 'host',
   is_active: 1,
+  is_default: 1,
 };
 
 function registeredTool(toolKey, overrides = {}) {
@@ -332,6 +335,58 @@ test('read-only filesystem operation uses the registry and ledger without invent
   assert.equal(h.operations.length, 1);
   assert.equal(h.operations[0].operation, 'filesystem.list');
   assert.equal(h.executeCount, 1);
+});
+
+test('terminal local lane selects the account default when connection_id is omitted', async () => {
+  const tool = registeredTool('agentsam_terminal_local', {
+    handler_key: 'terminal.execute',
+    capability_key: 'terminal.execute',
+    required_capabilities: ['terminal.execute'],
+    requires_approval: 1,
+    handler_config: JSON.stringify({ execution_lane: 'local' }),
+  });
+  const h = harness({ tool });
+  const result = await h.binding.execute({
+    accountId, principal, toolKey: tool.tool_key, mcpName: 'agentsam_terminal_local',
+    args: { command: 'pwd' },
+  });
+
+  assert.equal(result.error, 'approval_required');
+  assert.equal(h.approvalInput.metadata.connection_id, connection.id);
+  assert.equal(h.approvalInput.metadata.lane, 'local');
+  assert.equal(h.approvalInput.terminal_job_id, h.database.jobId);
+});
+
+test('remote terminal lane accepts a supported provider-native runtime without falling back across lanes', async () => {
+  const remote = {
+    id: 'conn_remote',
+    name: 'Remote Worker',
+    instance_id: 'instance_remote',
+    lane: 'remote',
+    execution_lane: 'remote',
+    runtime_adapter: 'provider_native',
+    substrate: 'vm',
+    runtime_tools: { 'runtime.exec': true },
+    is_active: 1,
+    is_default: 1,
+  };
+  const tool = registeredTool('agentsam_terminal_remote', {
+    handler_key: 'terminal.execute',
+    capability_key: 'terminal.execute',
+    required_capabilities: ['terminal.execute'],
+    requires_approval: 1,
+    handler_config: JSON.stringify({ execution_lane: 'remote' }),
+  });
+  const h = harness({ tool, runtimeConnection: remote });
+  const result = await h.binding.execute({
+    accountId, principal, toolKey: tool.tool_key, mcpName: 'agentsam_terminal_remote',
+    args: { command: 'hostname' },
+  });
+
+  assert.equal(result.error, 'approval_required');
+  assert.equal(h.approvalInput.metadata.connection_id, 'conn_remote');
+  assert.equal(h.approvalInput.metadata.lane, 'remote');
+  assert.equal(h.approvalInput.terminal_job_id, h.database.jobId);
 });
 
 test('machine pairing uses the account-scoped approval ledger without inventing a terminal connection or job', async () => {
