@@ -9,7 +9,7 @@
  */
 import { createAuthorizationServer } from '../../../../packages/identity/src/oauth/authorization-server.js';
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
-import { createAgentSamRcServer, RC_DEFAULT_PATHS } from '../../../../src/mcp/server/rc/index.js';
+import { createAgentSamRcServer, RC_DEFAULT_PATHS } from '@inneranimalmedia/agentsam-sdk/mcp/server/rc';
 import { createHostedOAuthStore, createHostedConsentStateStore } from './rc-hosted-oauth-store.js';
 import { createHostedIssuerVaultStore } from './issuer-vault-store.js';
 import { createIssuerKeyManager } from '../../../../packages/identity/src/oauth/issuer-keys.js';

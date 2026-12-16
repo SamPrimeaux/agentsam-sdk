@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeTerminalContexts } from '../src/lib/terminal-local.js';
+import { mergeTerminalContexts } from '../../src/lib/terminal-local.js';
 
 const remote = {
   available: true,

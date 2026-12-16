@@ -43,9 +43,11 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
           accountId,
           lane: connection.lane,
           connectionId: connection.id,
-          command: args.command,
-          cwd: args.cwd || '',
-          timeout_ms: args.timeout_ms,
+          job: {
+            command: args.command,
+            cwd: args.cwd || '',
+            timeout_ms: args.timeout_ms,
+          },
         });
       } else {
         const operation = ({
@@ -163,7 +165,13 @@ test('authorization codes survive a delayed external client handoff', async () =
 });
 
 const rpc = (rc, token, method, params, id = 1) => req(rc, '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
-const tool = async (rc, token, name, args) => { const r = await rpc(rc, token, 'tools/call', { name, arguments: args }); const text = await r.text(); const data = text.split('\n').find((l) => l.startsWith('data:')); return JSON.parse(data ? data.slice(5) : text).result; };
+const rpcResult = async (rc, token, method, params) => {
+  const response = await rpc(rc, token, method, params);
+  const body = await response.text();
+  const data = body.split('\n').find((line) => line.startsWith('data:'));
+  return JSON.parse(data ? data.slice(5) : body);
+};
+const tool = async (rc, token, name, args) => (await rpcResult(rc, token, 'tools/call', { name, arguments: args })).result;
 
 test('discovery is served and CIMD is not advertised without a secure fetch transport', async () => {
   const { rc } = await build();
@@ -325,14 +333,14 @@ test('machine file tools run on the selected connection, edit is hash-guarded, a
   assert.equal(calls.length, 0, 'no scope, no daemon call');
 
   const fileReadOnly = await tokens(rc, 'openid terminal.read file.read');
-  const readToolNames = (await (await rpc(rc, fileReadOnly.access_token, 'tools/list', {})).json()).result.tools.map((entry) => entry.name);
+  const readToolNames = (await rpcResult(rc, fileReadOnly.access_token, 'tools/list', {})).result.tools.map((entry) => entry.name);
   assert.ok(readToolNames.includes('rc.fs.read'));
   assert.ok(readToolNames.includes('rc.fs.list'));
   assert.equal(readToolNames.includes('rc.fs.write'), false);
   assert.equal(readToolNames.includes('rc.fs.edit'), false);
 
   const fileWriteOnly = await tokens(rc, 'openid terminal.read file.write');
-  const writeToolNames = (await (await rpc(rc, fileWriteOnly.access_token, 'tools/list', {})).json()).result.tools.map((entry) => entry.name);
+  const writeToolNames = (await rpcResult(rc, fileWriteOnly.access_token, 'tools/list', {})).result.tools.map((entry) => entry.name);
   assert.ok(writeToolNames.includes('rc.fs.write'));
   assert.ok(writeToolNames.includes('rc.fs.edit'));
   assert.equal(writeToolNames.includes('rc.fs.read'), false);

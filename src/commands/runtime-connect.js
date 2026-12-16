@@ -8,7 +8,7 @@
 import { cancel, confirm, intro, isCancel, outro, select, text } from '@clack/prompts';
 import {
   DEFAULT_DAEMON_ADDRESS, normalizeServer, pairThisMachine, readMachineConfig, writeMachineConfig, removeMachineConfig, reportMachine,
-} from '../lib/machine-connection.js';
+} from '../remote-control/machine-connection.js';
 import { DEFAULT_LOCAL_PORT, TUNNEL_PROVIDERS, detectProviders, providerById } from '../tunnel/providers.js';
 import { runTunnelSession } from '../tunnel/session.js';
 

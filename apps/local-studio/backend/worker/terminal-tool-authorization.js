@@ -9,8 +9,8 @@
 import { loadPluginRegistry } from './plugin-registry.js';
 import { accountPolicyFor, evaluateAccountToolPolicy, getAccountToolGrants } from './account-policy.js';
 import { createTerminalRuntimeHandlers } from './terminal-runtime-host.js';
-import { executeAgentSamTool } from '../../../../src/plugins/runtime.js';
-import { getAgentApproval, requestAgentApproval } from '../../../../src/acp/dependencies.js';
+import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
+import { getAgentApproval, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
 
 const clean = (value) => String(value ?? '').trim();
 const fail = (code) => Object.assign(new Error(code), { code });

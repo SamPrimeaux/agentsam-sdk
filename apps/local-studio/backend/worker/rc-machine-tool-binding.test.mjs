@@ -278,7 +278,7 @@ test('terminal execution reuses the approved terminal_jobs row instead of creati
     capability_key: 'terminal.execute',
   });
   const h = harness({ tool });
-  const args = { command: 'pwd', cwd: '/Users/samprimeaux/agentsam-sdk', timeout_ms: 20000 };
+  const args = { command: 'pwd', cwd: '/tmp/agentsam-sdk', timeout_ms: 20000 };
   const first = await h.binding.execute({
     accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.terminal.run', args,
   });

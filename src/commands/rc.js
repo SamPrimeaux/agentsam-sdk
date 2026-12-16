@@ -1,7 +1,8 @@
 /** AgentSam Remote Control CLI: account-owned machine and connection management. */
 import { readAccountSession } from '../lib/account-session.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
-import { studioRequest } from '../lib/studio-client.js';
+import { studioRequest } from '../remote-control/studio-client.js';
+import { usageError } from '../errors/index.js';
 
 const line = (write, value = '') => write(`${value}\n`);
 
@@ -27,18 +28,18 @@ function parse(args = []) {
     else if (arg === '--inactive') flags.active = false;
     else if (arg === '--default') flags.isDefault = true;
     else if (arg === '--not-default') flags.isDefault = false;
-    else if (arg.startsWith('-')) throw new Error(`unknown rc option: ${arg}`);
+    else if (arg.startsWith('-')) throw usageError(`unknown rc option: ${arg}`, { command: 'agentsam rc' });
     else positionals.push(arg);
   }
   if (!flags.connection && positionals[0]) flags.connection = positionals[0];
-  if (!['machines', 'machine'].includes(resource)) throw new Error(`unknown rc resource: ${resource}`);
-  if (!['list', 'create', 'update', 'rotate', 'revoke', 'remove', 'tunnel'].includes(action)) throw new Error(`unknown rc machines action: ${action}`);
-  if (flags.lane && !['local', 'remote', 'sandbox'].includes(flags.lane)) throw new Error('machine lane must be local, remote, or sandbox');
-  if (!['host', 'vm', 'container', 'sandbox'].includes(flags.substrate)) throw new Error('machine substrate must be host, vm, container, or sandbox');
-  if (action === 'create' && flags.lane === 'sandbox' && flags.substrate === 'host') throw new Error('Sandbox execution requires a container, VM, or sandbox substrate.');
-  if (flags.priority !== null && (!Number.isInteger(flags.priority) || flags.priority < 0 || flags.priority > 10000)) throw new Error('priority must be an integer between 0 and 10000');
-  if (action !== 'list' && action !== 'create' && !/^conn_[a-z0-9]+$/i.test(flags.connection)) throw new Error(`agentsam rc machines ${action} requires --connection <conn_id>`);
-  if (action === 'tunnel' && flags.tunnelUrl && !flags.tunnelProvider) throw new Error('tunnel --url requires --provider');
+  if (!['machines', 'machine'].includes(resource)) throw usageError(`unknown rc resource: ${resource}`, { command: 'agentsam rc' });
+  if (!['list', 'create', 'update', 'rotate', 'revoke', 'remove', 'tunnel'].includes(action)) throw usageError(`unknown rc machines action: ${action}`, { command: 'agentsam rc' });
+  if (flags.lane && !['local', 'remote', 'sandbox'].includes(flags.lane)) throw usageError('machine lane must be local, remote, or sandbox', { command: 'agentsam rc' });
+  if (!['host', 'vm', 'container', 'sandbox'].includes(flags.substrate)) throw usageError('machine substrate must be host, vm, container, or sandbox', { command: 'agentsam rc' });
+  if (action === 'create' && flags.lane === 'sandbox' && flags.substrate === 'host') throw usageError('Sandbox execution requires a container, VM, or sandbox substrate.', { command: 'agentsam rc' });
+  if (flags.priority !== null && (!Number.isInteger(flags.priority) || flags.priority < 0 || flags.priority > 10000)) throw usageError('priority must be an integer between 0 and 10000', { command: 'agentsam rc' });
+  if (action !== 'list' && action !== 'create' && !/^conn_[a-z0-9]+$/i.test(flags.connection)) throw usageError(`agentsam rc machines ${action} requires --connection <conn_id>`, { command: 'agentsam rc' });
+  if (action === 'tunnel' && flags.tunnelUrl && !flags.tunnelProvider) throw usageError('tunnel --url requires --provider', { command: 'agentsam rc' });
   return { resource, action, flags };
 }
 
@@ -140,7 +141,7 @@ export async function runRc(argv = [], options = {}) {
       ...(flags.priority !== null ? { priority: flags.priority } : {}),
       ...(flags.endpointUrl ? { endpointUrl: flags.endpointUrl } : {}),
     };
-    if (!Object.keys(body).length) throw new Error('update requires at least one of --name, --lane, --active, --inactive, --default, --not-default, --priority, or --endpoint-url');
+    if (!Object.keys(body).length) throw usageError('update requires at least one of --name, --lane, --active, --inactive, --default, --not-default, --priority, or --endpoint-url', { command: 'agentsam rc' });
     const result = await request(`/api/machines/${id}`, 'PATCH', body, parsed, options);
     if (flags.json) line(write, JSON.stringify(result, null, 2));
     else line(write, '  ✓ Machine updated');

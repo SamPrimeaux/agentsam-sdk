@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { runRemote, matchingRemoteMachines } from '../dist/src/commands/remote.js';
 import { resolveLocalStudioHostOrigin } from '../dist/src/lib/app-authority.js';
-import { studioRequest } from '../dist/src/lib/studio-client.js';
-import { readDeviceIdentity } from '../dist/src/lib/device-identity.js';
+import { studioRequest } from '../dist/src/remote-control/studio-client.js';
+import { readDeviceIdentity } from '../dist/src/remote-control/device-identity.js';
 import { saveAccountSession, readAccountSession } from '../dist/src/lib/account-session.js';
 const pkg = new URL('../', import.meta.url);
 const canonical = new URL('../../', pkg);
@@ -15,7 +15,7 @@ test('RC packages the canonical source, not an SDK npm dependency', () => {
   const manifest = JSON.parse(readFileSync(new URL('package.json', pkg)));
   assert.equal(manifest.version, '0.1.2');
   assert.equal(manifest.dependencies['@inneranimalmedia/agentsam-sdk'], undefined);
-  for (const rel of ['src/lib/auth.js', 'src/commands/remote.js', 'src/lib/account-session.js', 'src/lib/studio-client.js', 'apps/agentsam-go-worker/runtime/go.mod']) assert.deepEqual(readFileSync(new URL('dist/' + rel, pkg)), readFileSync(new URL(rel, canonical)));
+  for (const rel of ['src/lib/auth.js', 'src/commands/remote.js', 'src/lib/account-session.js', 'src/remote-control/studio-client.js', 'apps/agentsam-go-worker/runtime/go.mod']) assert.deepEqual(readFileSync(new URL('dist/' + rel, pkg)), readFileSync(new URL(rel, canonical)));
   assert.equal(execFileSync(process.execPath, ['bin/agentsam-rc', '--version'], { cwd: pkg, encoding: 'utf8' }).trim(), manifest.version);
 });
 test('standalone RC inherits the canonical hosted installation configuration', () => {
@@ -60,7 +60,7 @@ test('local account session stores the host and native credential separately', (
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-import { renderRemoteBoot, remoteBootColor } from '../dist/src/lib/remote-boot.js';
+import { renderRemoteBoot, remoteBootColor } from '../dist/src/remote-control/remote-boot.js';
 test('ANSI boot wordmark fits the terminal and honors NO_COLOR', () => {
   const colored = renderRemoteBoot({ columns: 80, color: true });
   const plain = renderRemoteBoot({ columns: 80, color: false });

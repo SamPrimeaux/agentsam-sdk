@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { pairThisMachine, machineConfigPath, runtimeTokenPath, removeMachineConfig } from './machine-connection.js';
+import { pairThisMachine, machineConfigPath, runtimeTokenPath, removeMachineConfig } from '../../src/remote-control/machine-connection.js';
 
 test('machine pairing stores the server-issued daemon token locally and never sends a local token to the server', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-pair-'));

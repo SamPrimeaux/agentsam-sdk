@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { authorizeMcpRequest, protectedResourceMetadata, isLoopbackRequest } from './oauth.js';
 import { registerTools } from './tools/index.js';
 
@@ -13,6 +14,27 @@ function jsonResponse(value, status = 200) {
 export function createMcpServer(manifest, principal, register = registerTools) {
   const server = new McpServer({ name: manifest.name, version: manifest.version });
   register(server, { manifest, principal });
+
+  // Preserve the SDK's normal tool schemas and pagination, but project the
+  // visible catalog through this client's granted scopes. Tool-call handlers
+  // remain registered so direct calls still return the canonical
+  // insufficient_scope result instead of leaking a tool-not-found response.
+  const defaultListTools = server.server?._requestHandlers?.get('tools/list');
+  if (typeof defaultListTools === 'function') {
+    const grantedScopes = new Set(principal?.scopes || []);
+    const requiredScopes = new Map((manifest.tools || []).map((tool) => [tool.name, tool.required_scopes || []]));
+    server.server.setRequestHandler(ListToolsRequestSchema, async (request, extra) => {
+      const result = await defaultListTools(request, extra);
+      return {
+        ...result,
+        tools: (result.tools || []).filter((tool) => {
+          if (principal?.kind === 'public') return true;
+          return (requiredScopes.get(tool.name) || []).every((scope) => grantedScopes.has(scope));
+        }),
+      };
+    });
+  }
+
   return server;
 }
 
