@@ -104,7 +104,6 @@ export function MailSurface({
     return () => { cancelled = true; };
   }, [selected?.threadId]);
   const mailboxConnections = connections.filter((item) => item.kind === "mailbox");
-  const infrastructureConnections = connections.filter((item) => item.kind === "infrastructure");
   const activeConnection =
     mailboxConnections.find((item) => item.id === activeConnectionId) ||
     (mailboxConnections.length === 1 ? mailboxConnections[0] : undefined);
@@ -477,48 +476,28 @@ export function MailSurface({
               </button>
             </div>
 
-            <div style={{ marginTop: 16, fontSize: 10, fontWeight: 650, color: "var(--agentsam-work-muted)", textTransform: "uppercase", letterSpacing: ".04em" }}>Mail infrastructure</div>
-            <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
-              {infrastructureConnections.map((item) => (
-                <div key={item.id} className="agentsam-work-card" style={{ padding: 10 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <Cloud size={15} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 11.5, fontWeight: 600 }}>{item.label}</div>
-                      <div style={{ marginTop: 2, fontSize: 10, color: "var(--agentsam-work-muted)" }}>
-                        {item.accountLabel || item.description || item.status}
-                      </div>
-                    </div>
-                    <span style={{ fontSize: 9.5, color: item.status === "connected" ? "var(--agentsam-work-success)" : "var(--agentsam-work-warning)" }}>
-                      {item.status === "connected" ? "Connected" : item.status === "needs_scope" ? "Needs access" : "Available"}
-                    </span>
-                  </div>
-                  {item.capabilities?.length ? (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
-                      {item.capabilities.map((capability) => (
-                        <span key={capability} style={{ padding: "2px 6px", borderRadius: 999, background: "var(--agentsam-work-panel-subtle)", color: "var(--agentsam-work-muted)", fontSize: 9 }}>
-                          {capability}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="agentsam-work-toolbar-button"
-                    onClick={() => {
-                      setConnectionsOpen(false);
-                      if (item.provider === "cloudflare" && onOpenEmailOperations) void onOpenEmailOperations();
-                      else void onOpenConnections?.();
-                    }}
-                    style={{ marginTop: 9 }}
-                  >
-                    {item.provider === "cloudflare"
-                      ? "Manage in Email Operations"
-                      : item.status === "connected" ? "Review permissions" : item.status === "needs_scope" ? "Enable email access" : "Connect"}
-                  </button>
+            {onOpenEmailOperations ? (
+              <div className="agentsam-work-card" style={{ padding: 11, marginTop: 16 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <Cloud size={15} />
+                  <div style={{ fontSize: 11.5, fontWeight: 600 }}>Sending & routing</div>
                 </div>
-              ))}
-            </div>
+                <p style={{ margin: "7px 0 9px", fontSize: 10, lineHeight: 1.5, color: "var(--agentsam-work-muted)" }}>
+                  Manage verified sender domains, inbound routes, provider access and delivery health in the Email Operations workspace.
+                </p>
+                <button
+                  type="button"
+                  className="agentsam-work-toolbar-button"
+                  onClick={() => {
+                    setConnectionsOpen(false);
+                    void onOpenEmailOperations();
+                  }}
+                  style={{ width: "100%" }}
+                >
+                  Open Email Operations
+                </button>
+              </div>
+            ) : null}
 
             {onOpenConnections ? (
               <button
