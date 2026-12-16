@@ -369,13 +369,13 @@ CREATE TABLE email_attachments__legacy_1472 (
   content_type TEXT,size INTEGER,created_at TEXT
 );
 INSERT INTO email_attachments__legacy_1472 SELECT id,email_id,r2_key,filename,content_type,size,created_at FROM email_attachments;
-DROP TABLE email_attachments;
+DROP TABLE IF EXISTS email_attachments;
 
 CREATE TABLE email_labels__legacy_1472 (
   id TEXT PRIMARY KEY,email_id TEXT,label TEXT,created_at TEXT
 );
 INSERT INTO email_labels__legacy_1472 SELECT id,email_id,label,created_at FROM email_labels;
-DROP TABLE email_labels;
+DROP TABLE IF EXISTS email_labels;
 
 CREATE TABLE email_threads__legacy_1472 (
   id TEXT PRIMARY KEY,subject TEXT,from_address TEXT,to_address TEXT,
@@ -384,7 +384,7 @@ CREATE TABLE email_threads__legacy_1472 (
 INSERT INTO email_threads__legacy_1472
   SELECT id,subject,from_address,to_address,email_count,last_email_id,last_email_date,created_at,updated_at
   FROM email_threads;
-DROP TABLE email_threads;
+DROP TABLE IF EXISTS email_threads;
 
 CREATE TABLE email_events__legacy_1472 (
   id TEXT PRIMARY KEY,event_type TEXT,email_id TEXT,recipient TEXT,
@@ -392,7 +392,7 @@ CREATE TABLE email_events__legacy_1472 (
 );
 INSERT INTO email_events__legacy_1472
   SELECT id,event_type,email_id,recipient,timestamp,metadata,created_at FROM email_events;
-DROP TABLE email_events;
+DROP TABLE IF EXISTS email_events;
 
 CREATE TABLE email_threads (
   id TEXT PRIMARY KEY,
