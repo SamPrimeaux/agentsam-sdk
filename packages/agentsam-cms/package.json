@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-cms",
-  "version": "2.6.19",
+  "version": "2.6.20",
   "description": "Canonical CMS operations for merchant Page Editor, Theme Studio and publication with host-owned persistence; no SQL bootstrap.",
   "type": "module",
   "files": [
@@ -21,6 +21,7 @@
     "./chat-storage": "./src/chat-storage.js",
     "./site-settings": "./src/site-settings-contract.js",
     "./site-nav-defaults": "./src/site-nav-defaults.js",
+    "./navigation-menus": "./src/navigation-menus.js",
     "./application": {
       "types": "./src/index.d.ts",
       "import": "./src/application.js"

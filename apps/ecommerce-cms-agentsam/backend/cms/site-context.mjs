@@ -28,13 +28,17 @@ export async function ensureDefaultCmsSite(db, accountId, { name = "Default site
   // Only a genuinely empty merchant account gets a starter site. An
   // existing merchant's sites are never replaced by a platform/default brand.
   const { results: existingSites = [] } = await db.prepare(`
-    SELECT id, is_default FROM cms_sites WHERE account_id = ?
-    ORDER BY created_at ASC LIMIT 2
+    SELECT id, is_default FROM cms_sites
+     WHERE account_id = ?
+       AND COALESCE(json_extract(settings_json, '$.system.kind'), '') <> 'platform_application'
+     ORDER BY created_at ASC LIMIT 2
   `).bind(accountId).all();
   if (existingSites.length > 1) {
     const selected = await db.prepare(`
       SELECT id, account_id, name, slug, primary_domain, status, is_default
-      FROM cms_sites WHERE account_id = ? AND is_default = 1 LIMIT 1
+      FROM cms_sites WHERE account_id = ? AND is_default = 1
+        AND COALESCE(json_extract(settings_json, '$.system.kind'), '') <> 'platform_application'
+      LIMIT 1
     `).bind(accountId).first();
     if (!selected) throw new Error("cms_site_selection_required");
     return selected;
@@ -70,6 +74,7 @@ export async function listCmsSites(db, accountId) {
   const { results = [] } = await db.prepare(`
     SELECT id, account_id, name, slug, primary_domain, domain_aliases_json, status, is_default, created_at, updated_at
     FROM cms_sites WHERE account_id = ?
+      AND COALESCE(json_extract(settings_json, '$.system.kind'), '') <> 'platform_application'
     ORDER BY
       CASE status WHEN 'active' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END,
       is_default DESC,
@@ -99,7 +104,12 @@ export async function createCmsSite(db, accountId, input = {}) {
     /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(value);
   if (primaryDomain && !validDomain(primaryDomain)) throw new Error("cms_site_domain_invalid");
   if (aliases.some(value => !validDomain(value))) throw new Error("cms_site_domain_alias_invalid");
-  const existing = await db.prepare("SELECT id FROM cms_sites WHERE account_id = ? LIMIT 1").bind(accountId).first();
+  const existing = await db.prepare(`
+    SELECT id FROM cms_sites
+     WHERE account_id = ?
+       AND COALESCE(json_extract(settings_json, '$.system.kind'), '') <> 'platform_application'
+     LIMIT 1
+  `).bind(accountId).first();
   const id = String(input.id || `cmssite_${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`);
   if (!/^[A-Za-z0-9_-]{1,120}$/.test(id)) throw new Error("cms_site_id_invalid");
   const inputSettings = input.settings && typeof input.settings === "object" && !Array.isArray(input.settings)
@@ -142,6 +152,7 @@ export async function resolveCmsSite(db, { accountId = null, siteId = null, host
            WHERE lower(trim(CAST(alias.value AS TEXT))) = ?
          ))
         AND (? IS NULL OR s.account_id = ?)
+        AND COALESCE(json_extract(s.settings_json, '$.system.kind'), '') <> 'platform_application'
       ORDER BY s.is_default DESC, s.created_at ASC
       LIMIT 1
     `).bind(host, host, accountId, accountId).first();
@@ -159,6 +170,7 @@ export async function resolveCmsSite(db, { accountId = null, siteId = null, host
   const { results = [] } = await db.prepare(`
     SELECT id, account_id, name, slug, primary_domain, status, is_default
     FROM cms_sites WHERE account_id = ? AND status = 'active'
+      AND COALESCE(json_extract(settings_json, '$.system.kind'), '') <> 'platform_application'
     ORDER BY created_at ASC LIMIT 2
   `).bind(accountId).all();
   if (results.length === 1) return results[0];

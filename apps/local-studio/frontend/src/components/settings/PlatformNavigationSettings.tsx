@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, RotateCcw, Save } from 'lucide-react';
 
 type Entry = { key:string; section:string; depth:number; id:string; label:string; href:string; icon:string; routeManaged?:boolean };
 type Override = { label?:string; href?:string; icon?:string; hidden?:boolean; order?:number };
-type Result = { ok:boolean; entries:Entry[]; overrides:Record<string,Override>; revision:number; iconChoices:string[]; error?:string };
+type Result = { ok:boolean; entries:Entry[]; overrides:Record<string,Override>; revision:string|null; menu?:{id:string;handle:string;placement:string;updated_at:string}|null; site_id?:string; iconChoices:string[]; error?:string };
 const sections: Record<string,string> = {
   primary:'Primary navigation', work:'Work', channels:'Sales channels', apps:'Installed applications', utilities:'Utilities',
 };
@@ -87,8 +87,8 @@ export function PlatformNavigationSettings() {
   return <section className="space-y-4" aria-label="Platform navigation settings">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 className="text-lg font-semibold">Admin navigation</h2>
-        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Install or enable an app or plugin to add its eligible destination. Organize the shell here by relabeling, changing icons, hiding items and reordering groups. App-manifest routes stay locked; navigation edits never grant access.</p>
+        <h2 className="text-lg font-semibold">AgentSam navigation</h2>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">This sidebar is the AgentSam site's sidebar menu in the shared CMS navigation system—the same menu records and revision history used by website headers, footers and mobile navigation. Installed app and plugin manifests determine eligible destinations; organize their labels, icons, visibility and order here without granting access.</p>
       </div>
       <div className="flex gap-2">
         <button type="button" className="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted" onClick={()=>{setEdits({});setDirty(true);setNotice('Defaults selected. Save to apply.');}}><RotateCcw size={14} className="mr-1 inline"/>Reset</button>
