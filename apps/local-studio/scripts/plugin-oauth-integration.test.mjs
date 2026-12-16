@@ -196,9 +196,16 @@ test('AgentSamRC OAuth verifies remote tools but never creates account-scoped co
     identity_mode:'oauth_state_bound',oauth_scopes:[],read_only_scopes:[],tool_permissions:[],
   };
   setDefinition(sqlite,rc);
-  const {fetcher}=mockFetcher({metadata:rc,scopesSupported:['terminal.read'],defaultScopes:['terminal.read'],
-    tokenScope:'terminal.read',scopes:['terminal.read'],tools:[{...fakeTool,name:'rc.health'}]});
-  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const rcScopes=[...new Set(RC_TOOLS.flatMap(tool=>tool.required_scopes))];
+  const grantedScopes=['openid',...rcScopes];
+  const remoteTools=RC_TOOLS.map(tool=>({
+    ...tool,inputSchema:{type:'object',properties:{}},
+    _meta:{securitySchemes:[{type:'oauth2',scopes:tool.required_scopes}]},
+  }));
+  const {fetcher}=mockFetcher({metadata:rc,scopesSupported:grantedScopes,
+    defaultScopes:['openid',RC_SCOPES.machinesRead,RC_SCOPES.filesRead],
+    tokenScope:grantedScopes.join(' '),scopes:grantedScopes,tools:remoteTools});
+  const started=await beginPluginOAuth(env,accountId,pluginId,{allowWrites:true,callbackUrl},fetcher);
   const state=new URL(started.authorize_url).searchParams.get('state');
   const connected=await completePluginOAuth(env,new Request(callbackUrl+'?code=canonical&state='+state),fetcher);
   assert.equal(connected.canonical_tool_registry,true);
