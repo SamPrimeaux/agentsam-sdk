@@ -7,7 +7,7 @@
  * agentsam_execution_steps row; terminal commands additionally get terminal_jobs.
  */
 import { loadPluginRegistry } from './plugin-registry.js';
-import { accountPolicyFor, evaluateAccountToolPolicy, getAccountToolGrants } from './account-policy.js';
+import { accountPolicyFor, evaluateAccountToolPolicy } from './account-policy.js';
 import { createTerminalRuntimeHandlers, isRcExecutionTarget } from './terminal-runtime-host.js';
 import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { getAgentApproval, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
@@ -243,13 +243,9 @@ export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
     throw fail(prefix + '_capability_unavailable');
   }
 
-  const grants = await getAccountToolGrants(env.DB, owner, tool.tool_key);
-  if (grants.some((grant) => grant.agent_id || grant.max_calls_per_day != null || grant.risk_level_override)) {
-    throw fail(prefix + '_scoped_tool_grant_requires_executor_support');
-  }
   const requiredCapabilities = rows.map((row) => row.capability_key).sort();
   tool.required_capabilities = requiredCapabilities;
-  const decision = evaluateAccountToolPolicy(await accountPolicyFor(env.DB, owner), tool, grants);
+  const decision = evaluateAccountToolPolicy(await accountPolicyFor(env.DB, owner), tool);
   if (!decision.allowed) throw fail(prefix + '_policy_denied');
   return { tool, requiredCapabilities, decision };
 }
@@ -768,8 +764,16 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
       await env.DB.prepare(
         "UPDATE agentsam_executions SET status='completed', completed_at_unix=?, duration_ms=? WHERE id=? AND account_id=? AND status='running'"
       ).bind(finishedAt, Math.max(0, Date.now() - startedAt), executionId, accountId).run();
-      const safeResult = result && typeof result === 'object' ? { ...result } : { value: result };
-      delete safeResult.account_id;
+      // Arrays must stay arrays: spreading one yields a numeric-keyed object and breaks
+      // consumers (rc.machines.list health probe, MCP structuredContent.machines).
+      const safeResult = Array.isArray(result)
+        ? result.map((item) => {
+          if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+          const { account_id: _accountId, ...rest } = item;
+          return rest;
+        })
+        : result && typeof result === 'object' ? { ...result } : { value: result };
+      if (!Array.isArray(safeResult)) delete safeResult.account_id;
       return { ok: true, result: safeResult, execution_id: executionId, job_id: jobId, execution_step_id: stepId, tool_call_id: callId, tool_key: tool.tool_key };
     } catch (error) {
       const finishedAt = Math.floor(Date.now() / 1000);

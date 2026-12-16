@@ -183,6 +183,10 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
         output_available: true,
       };
     },
+    'terminal.machine.list': async ({ args, context }) => {
+      terminalCalls.push({ handler: 'terminal.machine.list', args, context });
+      return [{ instanceId: 'inst_a', account_id: 'must_not_leak', connectionId: 'conn_a' }, { instanceId: 'inst_b', connectionId: 'conn_b' }];
+    },
     'terminal.machine.pair': async ({ args, context }) => {
       terminalCalls.push({ handler: 'terminal.machine.pair', args, context });
       return { instanceId: 'instance_new', connectionId: 'conn_new', code: 'one-time-pairing-code', expiresAt: 123456 };
@@ -387,6 +391,27 @@ test('remote terminal lane accepts a supported provider-native runtime without f
   assert.equal(h.approvalInput.metadata.connection_id, 'conn_remote');
   assert.equal(h.approvalInput.metadata.lane, 'remote');
   assert.equal(h.approvalInput.terminal_job_id, h.database.jobId);
+});
+
+test('machine list result stays an array and drops account_id from each entry', async () => {
+  const tool = registeredTool('agentsam.rc.machines.list', {
+    handler_key: 'terminal.machine.list',
+    capability_key: 'terminal.read',
+    required_capabilities: ['terminal.read'],
+    requires_approval: 0,
+    risk_level: 'low',
+    handler_config: '{}',
+  });
+  const h = harness({ tool });
+  const result = await h.binding.execute({
+    accountId, principal: { ...principal, scopes: [...principal.scopes, 'terminal.read'] },
+    toolKey: tool.tool_key, mcpName: 'rc.machines.list', args: {},
+  });
+  assert.equal(result.ok, true);
+  assert.equal(Array.isArray(result.result), true, 'array results must not be spread into a numeric-keyed object');
+  assert.equal(result.result.length, 2);
+  assert.equal(result.result.some((entry) => 'account_id' in entry), false);
+  assert.equal(result.result[0].connectionId, 'conn_a');
 });
 
 test('machine pairing uses the account-scoped approval ledger without inventing a terminal connection or job', async () => {
