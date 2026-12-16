@@ -77,6 +77,7 @@ Implemented in the communications workstream:
 - Native Cloudflare Email Routing `email()` handler for inbound MIME, message/thread persistence, attachment storage and unowned-recipient quarantine.
 - Resend outbound adapter and Gmail MIME send adapter.
 - Generic Webhook Operations APIs, signed outbound delivery, test delivery and attempt history are implemented separately under `/api/operations/webhooks`.
+- Account-scoped `GET /api/mail/operations` exposes provider readiness, delivery events and communications queue state to Operations; `POST /api/mail/operations/queue/:jobId/retry` creates an idempotent recovery attempt for definitive failed outbound sends only.
 
 Still not production-ready:
 
