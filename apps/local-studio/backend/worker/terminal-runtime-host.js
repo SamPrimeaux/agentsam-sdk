@@ -688,7 +688,7 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
          AND id = ?
          AND is_active = 1
          AND runtime_adapter = 'agentsamd'
-    `).bind(checkedAt, checkedAt, owner, connectionId).run();
+    `).bind(checkedAt, checkedAt, owner, verifiedConnectionId).run();
     if (!(written?.meta?.changes > 0)) throw fail('runtime_connection_not_found');
   }
   return result;
