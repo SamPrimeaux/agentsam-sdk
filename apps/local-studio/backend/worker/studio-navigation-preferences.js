@@ -7,6 +7,10 @@ import { canonicalStudioPath } from '../../shared/studio-admin-routes.mjs';
  * The packaged host projection is an allowed starting catalog, not a persisted
  * per-customer menu. Edits change labels, icons, ordering and links without
  * rebuilding assets; they cannot install apps or grant route permissions.
+ *
+ * Persist the "navigation" namespace inside agentsam_user_ui_preferences. The
+ * app/plugin installation tables remain the availability authority; CMS
+ * navigation menus remain scoped to customer websites and are not shell prefs.
  */
 const ICONS = Object.freeze([
   'home', 'projects', 'content', 'analytics', 'tickets', 'store', 'products',
@@ -242,9 +246,32 @@ async function loadBase(request, env) {
 export async function loadStudioNavigationCatalog(request, env) {
   return loadBase(request, env);
 }
+function decodePreferenceDocument(value) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(value || '{}'));
+  } catch {
+    throw new Error('navigation_preferences_invalid');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('navigation_preferences_invalid');
+  }
+  return parsed;
+}
+
 async function loadRow(env, accountId) {
-  return env.DB.prepare('SELECT overrides_json, updated_at_ms FROM agentsam_platform_navigation_overrides WHERE account_id = ?')
-    .bind(accountId).first();
+  const row = await env.DB.prepare(
+    'SELECT ui_preferences_json FROM agentsam_user_ui_preferences WHERE account_id = ? LIMIT 1',
+  ).bind(accountId).first();
+  const document = decodePreferenceDocument(row?.ui_preferences_json);
+  const saved = document.navigation && typeof document.navigation === 'object' && !Array.isArray(document.navigation)
+    ? document.navigation
+    : {};
+  const revision = Number.isSafeInteger(saved.revision) && saved.revision >= 0 ? saved.revision : 0;
+  const overrides = saved.overrides && typeof saved.overrides === 'object' && !Array.isArray(saved.overrides)
+    ? saved.overrides
+    : {};
+  return { revision, overrides_json: JSON.stringify(overrides) };
 }
 function originAllowed(request) {
   const origin = request.headers.get('origin');
@@ -271,23 +298,36 @@ export async function handleStudioNavigation(request, env, accountId) {
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw clientError('invalid_json');
       const expected = body.expectedRevision;
       if (!Number.isSafeInteger(expected) || expected < 0) throw clientError('navigation_revision_required');
-      if ((row?.updated_at_ms || 0) !== expected) return json({ok:false,error:'navigation_stale_revision'},409);
+      if ((row?.revision || 0) !== expected) return json({ok:false,error:'navigation_stale_revision'},409);
       const overrides = normalizeNavigationOverrides(body.overrides, defaults);
-      const now = Math.max(Date.now(), expected + 1);
+      const nextNavigation = {
+        schema: 'agentsam.platform-navigation.v1',
+        revision: expected + 1,
+        overrides,
+      };
+      // JSON1 updates only the navigation namespace instead of replacing
+      // the preference document, preserving its other existing namespaces.
+      const serializedNavigation = JSON.stringify(nextNavigation);
       const written = await env.DB.prepare(
-        `INSERT INTO agentsam_platform_navigation_overrides(account_id,overrides_json,updated_at_ms) VALUES(?,?,?)
-         ON CONFLICT(account_id) DO UPDATE SET overrides_json=excluded.overrides_json, updated_at_ms=excluded.updated_at_ms
-         WHERE agentsam_platform_navigation_overrides.updated_at_ms = ?`
-      ).bind(accountId, JSON.stringify(overrides), now, expected).run();
+        `INSERT INTO agentsam_user_ui_preferences(account_id,ui_preferences_json,updated_at)
+         VALUES(?,json_object('navigation',json(?)),unixepoch())
+         ON CONFLICT(account_id) DO UPDATE SET
+           ui_preferences_json=json_set(
+             COALESCE(agentsam_user_ui_preferences.ui_preferences_json,'{}'),
+             '$.navigation',json(?)
+           ),
+           updated_at=unixepoch()
+         WHERE COALESCE(json_extract(agentsam_user_ui_preferences.ui_preferences_json,'$.navigation.revision'),0)=?`
+      ).bind(accountId, serializedNavigation, serializedNavigation, expected).run();
       if (!written.meta?.changes) return json({ok:false,error:'navigation_stale_revision'},409);
-      row = { overrides_json: JSON.stringify(overrides), updated_at_ms: now };
+      row = { overrides_json: JSON.stringify(overrides), revision: nextNavigation.revision };
     }
     let saved = {};
     try { saved = JSON.parse(row?.overrides_json || '{}'); } catch { throw new Error('navigation_configuration_invalid'); }
     const overrides = withCurrentNavigationOverrides(saved, defaults);
     return json({
       ok:true, ...applyNavigationOverrides(defaults,overrides),
-      defaults, overrides, revision:row?.updated_at_ms || 0,
+      defaults, overrides, revision:row?.revision || 0,
       entries:listNavigationEntries(defaults), iconChoices:ICONS,
     });
   } catch (error) {

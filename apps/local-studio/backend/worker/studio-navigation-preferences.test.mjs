@@ -15,22 +15,44 @@ const defaults = {
   ],
 };
 
-function fakeEnv(catalogRows = [], navigation = defaults, pluginRows = []) {
-  let stored = null;
+function fakeEnv(catalogRows = [], navigation = defaults, pluginRows = [], initialPreferences = {}) {
+  const preferenceRows = new Map();
+  if (initialPreferences && Object.keys(initialPreferences).length) {
+    preferenceRows.set('account-1', JSON.stringify(initialPreferences));
+  }
   return {
     ASSETS:{fetch:async()=>Response.json(navigation)},
     DB:{prepare(sql) {
+      let values = [];
       return {
-        bind(...values) { this.values=values;return this; },
-        async first() {return stored;},
+        bind(...args) { values=args;return this; },
+        async first() {
+          if (!sql.includes('FROM agentsam_user_ui_preferences')) return null;
+          const stored = preferenceRows.get(values[0]);
+          return stored == null ? null : {ui_preferences_json:stored};
+        },
         async all() {return {results: sql.includes('agentsam_plugin_installations') ? pluginRows : catalogRows};},
         async run() {
-          const [accountId, overrides_json, updated_at_ms, expected]=this.values;
-          if (stored && stored.updated_at_ms!==expected) return {meta:{changes:0}};
-          stored={overrides_json,updated_at_ms}; return {meta:{changes:1}};
+          if (!sql.includes('INSERT INTO agentsam_user_ui_preferences')) return {meta:{changes:1}};
+          const [accountId, insertNavigation, updateNavigation, expected] = values;
+          const stored = preferenceRows.get(accountId);
+          if (stored == null) {
+            if (expected !== 0) return {meta:{changes:0}};
+            preferenceRows.set(accountId, JSON.stringify({navigation:JSON.parse(insertNavigation)}));
+            return {meta:{changes:1}};
+          }
+          const document = JSON.parse(stored);
+          const revision = Number(document.navigation?.revision || 0);
+          if (revision !== expected) return {meta:{changes:0}};
+          document.navigation = JSON.parse(updateNavigation);
+          preferenceRows.set(accountId, JSON.stringify(document));
+          return {meta:{changes:1}};
         },
       };
     }},
+    getPreferences(accountId = 'account-1') {
+      return JSON.parse(preferenceRows.get(accountId) || '{}');
+    },
   };
 }
 const request=(method='GET',body)=>new Request('https://agentsam.inneranimalmedia.com/api/studio/navigation',{
@@ -100,8 +122,13 @@ test('navigation API resolves installed plugin screens into their manifest-owned
   assert.equal(data.channels[0].children[0].href,'/admin/growth');
 });
 
-test('authenticated navigation settings save, read and reject stale writes',async()=>{
-  const env=fakeEnv();
+test('authenticated navigation settings save into the shared account UI document and reject stale writes',async()=>{
+  const env=fakeEnv([],defaults,[],{
+    new_tab:{wallpaper:'aurora'},
+    voice:{consent:'granted',speaker:'asteria'},
+    model_inventory:{by_credential:{openai:{hidden_model_ids:['model-hidden']}}},
+    inneranimal_companions:{activeId:'geaux'},
+  });
   assert.equal((await handleStudioNavigation(request(),env,null)).status,401);
   let response=await handleStudioNavigation(request(),env,'account-1');
   assert.equal(response.status,200);
@@ -112,11 +139,22 @@ test('authenticated navigation settings save, read and reject stale writes',asyn
   assert.equal(response.status,200);
   data=await response.json();
   assert.equal(data.primary[0].label,'Home dashboard');
-  assert.ok(data.revision>0);
+  assert.equal(data.revision,1);
+  const preferences=env.getPreferences('account-1');
+  assert.deepEqual(preferences.navigation.overrides,{'primary/home':{label:'Home dashboard'}});
+  assert.equal(preferences.new_tab.wallpaper,'aurora','navigation writes preserve New Tab settings');
+  assert.equal(preferences.voice.speaker,'asteria','navigation writes preserve voice settings');
+  assert.deepEqual(preferences.model_inventory.by_credential.openai.hidden_model_ids,['model-hidden']);
+  assert.equal(preferences.inneranimal_companions.activeId,'geaux');
   response=await handleStudioNavigation(request('PATCH',{expectedRevision:0,overrides:{}}),env,'account-1');
   assert.equal(response.status,409);
   response=await handleStudioNavigation(request(),env,'account-1');
   assert.equal((await response.json()).primary[0].label,'Home dashboard');
+  const otherAccount=await handleStudioNavigation(request(),env,'account-2');
+  const otherData=await otherAccount.json();
+  assert.equal(otherData.revision,0);
+  assert.equal(otherData.primary[0].label,'Home','another account cannot inherit saved navigation');
+  assert.deepEqual(env.getPreferences('account-2'),{});
 });
 test('navigation settings enforce safe same-origin paths, field limits and CSRF',async()=>{
   const env=fakeEnv();

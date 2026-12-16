@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, RotateCcw, Save } from 'lucide-react';
 
-type Entry = { key:string; section:string; depth:number; id:string; label:string; href:string; icon:string };
+type Entry = { key:string; section:string; depth:number; id:string; label:string; href:string; icon:string; routeManaged?:boolean };
 type Override = { label?:string; href?:string; icon?:string; hidden?:boolean; order?:number };
 type Result = { ok:boolean; entries:Entry[]; overrides:Record<string,Override>; revision:number; iconChoices:string[]; error?:string };
 const sections: Record<string,string> = {
-  primary:'Primary navigation', channels:'Sales channels', apps:'Installed applications', utilities:'Utilities',
+  primary:'Primary navigation', work:'Work', channels:'Sales channels', apps:'Installed applications', utilities:'Utilities',
 };
 function siblings(entry:Entry, entries:Entry[]) {
   const parent = entry.key.slice(0,entry.key.lastIndexOf('/'));
@@ -48,7 +48,7 @@ export function PlatformNavigationSettings() {
     const list=[...(data?.entries || [])];
     const original=new Map(list.map((entry,index)=>[entry.key,index]));
     return list.sort((a,b)=>{
-      if(a.section!==b.section)return ['primary','channels','apps','utilities'].indexOf(a.section)-['primary','channels','apps','utilities'].indexOf(b.section);
+      if(a.section!==b.section)return ['primary','work','channels','apps','utilities'].indexOf(a.section)-['primary','work','channels','apps','utilities'].indexOf(b.section);
       const ap=a.key.slice(0,a.key.lastIndexOf('/')),bp=b.key.slice(0,b.key.lastIndexOf('/'));
       if(ap!==bp)return (original.get(a.key)||0)-(original.get(b.key)||0);
       return (edits[a.key]?.order??original.get(a.key)??0)-(edits[b.key]?.order??original.get(b.key)??0);
@@ -88,7 +88,7 @@ export function PlatformNavigationSettings() {
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 className="text-lg font-semibold">Admin navigation</h2>
-        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Edit labels, icons, link targets and order without rebuilding the shell. Only installed destinations are shown; changing a link does not create a route or grant access.</p>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Install or enable an app or plugin to add its eligible destination. Organize the shell here by relabeling, changing icons, hiding items and reordering groups. App-manifest routes stay locked; navigation edits never grant access.</p>
       </div>
       <div className="flex gap-2">
         <button type="button" className="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted" onClick={()=>{setEdits({});setDirty(true);setNotice('Defaults selected. Save to apply.');}}><RotateCcw size={14} className="mr-1 inline"/>Reset</button>
@@ -118,7 +118,8 @@ export function PlatformNavigationSettings() {
                 </select>
               </label>
               <label className="grid gap-1 text-xs text-muted-foreground">Route
-                <input aria-label={entry.label+' route'} className="min-w-0 rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={change.href??entry.href} onChange={event=>patch(entry.key,{href:event.target.value})}/>
+                <input aria-label={entry.label+' route'} disabled={entry.routeManaged===true} className="min-w-0 rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60" value={change.href??entry.href} onChange={event=>patch(entry.key,{href:event.target.value})}/>
+                {entry.routeManaged===true&&<span className="text-[11px]">Managed by the installed app manifest</span>}
               </label>
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
                 <input type="checkbox" checked={change.hidden??false} onChange={event=>patch(entry.key,{hidden:event.target.checked})}/>

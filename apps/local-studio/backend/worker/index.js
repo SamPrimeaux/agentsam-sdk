@@ -1344,8 +1344,10 @@ export default {
     }
 
     if (url.pathname === '/api/studio/navigation') {
-      const principal = await resolveSessionUser(request, env);
-      return handleStudioNavigation(request, env, principal?.id || null);
+      // Navigation preferences are account-owned. Resolve the canonical
+      // accounts.id through the validated session membership, not auth_users.id.
+      const accountId = await sessionAccount();
+      return handleStudioNavigation(request, env, accountId);
     }
 
     if (url.pathname === '/api/studio/themes' || url.pathname.startsWith('/api/studio/themes/')) {
