@@ -97,6 +97,16 @@ jobs:
         with:
           node-version-file: apps/local-studio/.nvmrc
 
+      - name: Check existing deployment credential before building
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::error::Production Cloudflare deployment credential is not configured for GitHub Actions."
+            exit 1
+          fi
+
       - name: Build and verify complete source checkout
         run: npm run cf:build:source
 
