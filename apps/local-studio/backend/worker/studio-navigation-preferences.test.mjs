@@ -15,22 +15,44 @@ const defaults = {
   ],
 };
 
-function fakeEnv(catalogRows = [], navigation = defaults, pluginRows = []) {
-  let stored = null;
+function fakeEnv(catalogRows = [], navigation = defaults, pluginRows = [], initialPreferences = {}) {
+  const preferenceRows = new Map();
+  if (initialPreferences && Object.keys(initialPreferences).length) {
+    preferenceRows.set('account-1', JSON.stringify(initialPreferences));
+  }
   return {
     ASSETS:{fetch:async()=>Response.json(navigation)},
     DB:{prepare(sql) {
+      let values = [];
       return {
-        bind(...values) { this.values=values;return this; },
-        async first() {return stored;},
+        bind(...args) { values=args;return this; },
+        async first() {
+          if (!sql.includes('FROM agentsam_user_ui_preferences')) return null;
+          const stored = preferenceRows.get(values[0]);
+          return stored == null ? null : {ui_preferences_json:stored};
+        },
         async all() {return {results: sql.includes('agentsam_plugin_installations') ? pluginRows : catalogRows};},
         async run() {
-          const [accountId, overrides_json, updated_at_ms, expected]=this.values;
-          if (stored && stored.updated_at_ms!==expected) return {meta:{changes:0}};
-          stored={overrides_json,updated_at_ms}; return {meta:{changes:1}};
+          if (!sql.includes('INSERT INTO agentsam_user_ui_preferences')) return {meta:{changes:1}};
+          const [accountId, insertNavigation, updateNavigation, expected] = values;
+          const stored = preferenceRows.get(accountId);
+          if (stored == null) {
+            if (expected !== 0) return {meta:{changes:0}};
+            preferenceRows.set(accountId, JSON.stringify({navigation:JSON.parse(insertNavigation)}));
+            return {meta:{changes:1}};
+          }
+          const document = JSON.parse(stored);
+          const revision = Number(document.navigation?.revision || 0);
+          if (revision !== expected) return {meta:{changes:0}};
+          document.navigation = JSON.parse(updateNavigation);
+          preferenceRows.set(accountId, JSON.stringify(document));
+          return {meta:{changes:1}};
         },
       };
     }},
+    getPreferences(accountId = 'account-1') {
+      return JSON.parse(preferenceRows.get(accountId) || '{}');
+    },
   };
 }
 const request=(method='GET',body)=>new Request('https://agentsam.inneranimalmedia.com/api/studio/navigation',{
