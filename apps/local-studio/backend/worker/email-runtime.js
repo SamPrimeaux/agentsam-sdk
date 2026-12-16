@@ -541,16 +541,15 @@ async function retryEmailDelivery(request, env, accountId, actorId, jobId) {
   if (!email || clean(email.direction) !== "outbound") {
     return reply({ ok: false, error: "email_retry_message_not_found" }, 404);
   }
-  if (clean(job.status) !== "failed" || clean(email.status) !== "failed") {
-    return reply({ ok: false, error: "email_retry_not_available" }, 409);
-  }
-
   const active = await env.DB.prepare(
-    "SELECT id FROM agentsam_queue_job WHERE account_id=? AND kind='communications.email.send' " +
+    "SELECT id,status FROM agentsam_queue_job WHERE account_id=? AND kind='communications.email.send' " +
     "AND json_extract(job_json,'$.payload.email_id')=? " +
     "AND status IN ('queued','claimed','running','waiting','batch_waiting','awaiting_input','retry_scheduled') LIMIT 1",
   ).bind(accountId, emailId).first();
-  if (active) return reply({ ok: false, error: "email_retry_already_active" }, 409);
+  if (active) return reply({ ok: true, queued: true, duplicate: true, jobId: active.id, emailId }, 202);
+  if (clean(job.status) !== "failed" || clean(email.status) !== "failed") {
+    return reply({ ok: false, error: "email_retry_not_available" }, 409);
+  }
 
   const timestamp = new Date().toISOString();
   const updated = await env.DB.prepare(
