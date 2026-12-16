@@ -20,6 +20,7 @@ test('setup copies before advancing and verifies using the account host, not a d
  const source=await readFile(new URL('../src/frontend/machines.tsx',import.meta.url),'utf8');
  const host=await readFile(new URL('../../../apps/local-studio/frontend/src/components/runtime/MachinesPanel.tsx',import.meta.url),'utf8');
  const client=await readFile(new URL('../../../apps/local-studio/frontend/src/lib/machines/client.ts',import.meta.url),'utf8');
+ const runtimePage=await readFile(new URL('../../../apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx',import.meta.url),'utf8');
  assert.match(source,/await navigator\.clipboard\.writeText\(command\);setError\(''\);setStep\(1\)/);
  assert.match(source,/Paste this in Terminal/);
  assert.match(source,/window\.setInterval\(\(\)=>void refresh\(\),3500\)/);
