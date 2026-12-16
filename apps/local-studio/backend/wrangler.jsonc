@@ -80,6 +80,15 @@
       "binding": "ARTIFACTS",
       "bucket_name": "artifacts"
     },
+    {
+      "binding": "COMMUNICATIONS",
+      "bucket_name": "agentsam-communications"
+    }
+  ],
+  "send_email": [
+    {
+      "name": "EMAIL"
+    }
   ],
   "pipelines": [
     {
@@ -91,6 +100,20 @@
   "ai": {
     "binding": "AGENTSAM_WAI"
   },
+  // Own purposeful memory index (BGE-M3 1024, cosine). Never a customer
+  // lane, never a legacy 1536 index. Create once per account:
+  //   wrangler vectorize create agentsam-memory-bge-m3-1024 --dimensions=1024 --metric=cosine
+  //   wrangler vectorize create-metadata-index agentsam-memory-bge-m3-1024 --property-name=account_id --type=string
+  //   wrangler vectorize create-metadata-index agentsam-memory-bge-m3-1024 --property-name=sensitivity --type=string
+  //   wrangler vectorize create-metadata-index agentsam-memory-bge-m3-1024 --property-name=memory_type --type=string
+  // Code degrades truthfully if the index is absent: lexical retrieval
+  // still works and the memory doctor reports semantic unavailable.
+  "vectorize": [
+    {
+      "binding": "AGENTSAM_MEMORY_VECTORIZE",
+      "index_name": "agentsam-memory-bge-m3-1024"
+    }
+  ],
   "services": [
     {
       "binding": "EXECOS",

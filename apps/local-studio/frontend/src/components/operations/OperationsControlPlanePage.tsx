@@ -1,4 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CloudflareEmailManager, EmailOperationsSurface } from "@inneranimalmedia/agentsam-work/frontend";
+import type {
+  WorkCloudflareEmailActivityEvent,
+  WorkCloudflareEmailDomainDetail,
+  WorkCloudflareEmailOverview,
+  WorkCloudflareEmailSendingPreview,
+  WorkEmailOperationsRange,
+  WorkEmailOperationsSnapshot,
+} from "@inneranimalmedia/agentsam-work/contracts";
+import type { CloudflareEmailPreviewState } from "./cloudflare-email-preview";
 import {
   AlertCircle,
   ArrowLeft,
@@ -20,7 +30,7 @@ import {
 
 type AuthMethod = "none" | "basic" | "bearer" | "headers" | "hmac";
 type HeaderValue = { name: string; value: string; configured?: boolean };
-type WebhookEvent = { value: string; label: string };
+type WebhookEvent = { value: string; label: string; description?: string; source?: string; default?: boolean };
 type WebhookForm = {
   name: string;
   url: string;
@@ -75,16 +85,27 @@ const AUTH_METHODS: Array<{ value: AuthMethod; label: string; description: strin
   { value: "headers", label: "Static Headers", description: "Send custom name and value pairs with each request" },
   { value: "hmac", label: "HMAC-Signing", description: "Sign each request so the receiver can verify its integrity" },
 ];
-const DEFAULT_EVENTS = ["agent.run.completed", "workflow.completed"];
-const FALLBACK_EVENTS: WebhookEvent[] = [
-  { value: "agent.run.completed", label: "Agent run completed" },
-  { value: "workflow.completed", label: "Workflow completed" },
-  { value: "email.received", label: "Email received" },
-  { value: "email.delivered", label: "Email delivered" },
-  { value: "approval.granted", label: "Approval granted" },
-  { value: "form.submitted", label: "Form submitted" },
-  { value: "project.published", label: "Project published" },
-];
+
+
+async function cloudflareEmailRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch("/api/mail/cloudflare" + path, {
+    credentials: "same-origin",
+    ...init,
+    headers: {
+      ...(init.body ? { "content-type": "application/json" } : {}),
+      ...(init.headers || {}),
+    },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || body?.ok === false) {
+    const error = new Error(body?.error || ("Request failed (" + response.status + ")")) as Error & { code?: string; status?: number; missingScopes?: string[] };
+    error.code = body?.error || "request_failed";
+    error.status = response.status;
+    error.missingScopes = Array.isArray(body?.missingScopes) ? body.missingScopes : [];
+    throw error;
+  }
+  return body as T;
+}
 
 function emptyForm(): WebhookForm {
   return {
@@ -94,7 +115,7 @@ function emptyForm(): WebhookForm {
     secret: "",
     secretConfigured: false,
     headers: [{ name: "", value: "" }],
-    events: [...DEFAULT_EVENTS],
+    events: [],
   };
 }
 
@@ -149,9 +170,10 @@ function statusLabel(value: string | null | undefined): string {
 }
 
 export function OperationsControlPlanePage() {
+  const [section, setSection] = useState<"webhooks" | "email">("webhooks");
   const [screen, setScreen] = useState<"list" | "form">("list");
   const [webhooks, setWebhooks] = useState<SavedWebhook[]>([]);
-  const [events, setEvents] = useState<WebhookEvent[]>(FALLBACK_EVENTS);
+  const [events, setEvents] = useState<WebhookEvent[]>([]);
   const [form, setForm] = useState<WebhookForm>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [authMenuOpen, setAuthMenuOpen] = useState(false);
@@ -159,24 +181,70 @@ export function OperationsControlPlanePage() {
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
-  const [modal, setModal] = useState<"docs" | "support" | "delete" | "history" | null>(null);
+  const [modal, setModal] = useState<"docs" | "support" | "delete" | "history" | "rotate" | "secret" | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [rotateId, setRotateId] = useState<string | null>(null);
+  const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
+  const [rotating, setRotating] = useState(false);
   const [historyWebhook, setHistoryWebhook] = useState<SavedWebhook | null>(null);
   const [deliveryHistory, setDeliveryHistory] = useState<DeliveryHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const isLocalEmailPreview = import.meta.env.DEV && typeof window !== "undefined"
+    && ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
+    && window.location.port === "8081";
+  const emailPreviewState = useRef<CloudflareEmailPreviewState | null>(null);
+
+  async function ensureEmailPreviewState() {
+    if (!emailPreviewState.current) {
+      const { createCloudflareEmailPreviewState } = await import("./cloudflare-email-preview");
+      emailPreviewState.current = createCloudflareEmailPreviewState();
+    }
+    return emailPreviewState.current;
+  }
+
+  function updateEmailPreviewDomain(
+    zoneId: string,
+    update: (detail: WorkCloudflareEmailDomainDetail) => WorkCloudflareEmailDomainDetail,
+  ): WorkCloudflareEmailDomainDetail {
+    const current = emailPreviewState.current;
+    const previous = current?.details[zoneId];
+    if (!current || !previous) throw new Error("domain_not_found");
+    const next = update(previous);
+    const domains = current.overview.domains.map(domain => domain.zoneId === zoneId
+      ? {
+          ...domain,
+          mxState: next.mx.state,
+          mxRecords: [...next.mx.records],
+          canReceive: next.routing.enabled && next.routing.status === "ready",
+          canSend: next.sending.enabled,
+        }
+      : domain);
+    emailPreviewState.current = {
+      ...current,
+      overview: { ...current.overview, domains },
+      details: { ...current.details, [zoneId]: next },
+    };
+    return next;
+  }
 
   const selectedAuth = AUTH_METHODS.find((method) => method.value === form.auth) ?? AUTH_METHODS[0];
 
   async function refreshWebhooks() {
     const [listResult, eventResult] = await Promise.all([
       apiRequest<{ webhooks: SavedWebhook[] }>(API),
-      apiRequest<{ events: WebhookEvent[] }>(`${API}/events`).catch(() => ({ events: FALLBACK_EVENTS })),
+      apiRequest<{ events: WebhookEvent[] }>(`${API}/events`).catch(() => ({ events: [] as WebhookEvent[] })),
     ]);
     setWebhooks(listResult.webhooks || []);
-    if (eventResult.events?.length) setEvents(eventResult.events);
+    setEvents(eventResult.events || []);
   }
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("section") === "email") {
+      setSection("email");
+    }
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -184,11 +252,11 @@ export function OperationsControlPlanePage() {
       try {
         const [listResult, eventResult] = await Promise.all([
           apiRequest<{ webhooks: SavedWebhook[] }>(API),
-          apiRequest<{ events: WebhookEvent[] }>(`${API}/events`).catch(() => ({ events: FALLBACK_EVENTS })),
+          apiRequest<{ events: WebhookEvent[] }>(`${API}/events`).catch(() => ({ events: [] as WebhookEvent[] })),
         ]);
         if (!mounted) return;
         setWebhooks(listResult.webhooks || []);
-        if (eventResult.events?.length) setEvents(eventResult.events);
+        setEvents(eventResult.events || []);
       } catch (error) {
         if (mounted) setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to load webhooks." });
       } finally {
@@ -200,7 +268,7 @@ export function OperationsControlPlanePage() {
 
   function beginCreate() {
     setEditingId(null);
-    setForm(emptyForm());
+    setForm({ ...emptyForm(), events: events.filter((event) => event.default).map((event) => event.value) });
     setErrors({});
     setTouched({});
     setSubmitted(false);
@@ -217,7 +285,7 @@ export function OperationsControlPlanePage() {
       url: webhook.url,
       auth: webhook.auth,
       secretConfigured: webhook.secretConfigured,
-      events: webhook.events?.length ? [...webhook.events] : [...DEFAULT_EVENTS],
+      events: webhook.events?.length ? [...webhook.events] : events.filter((event) => event.default).map((event) => event.value),
       headers: webhook.headers.length
         ? webhook.headers.map((header) => ({ ...header, value: "", configured: true }))
         : webhook.auth === "basic" || webhook.auth === "bearer"
@@ -246,6 +314,8 @@ export function OperationsControlPlanePage() {
 
     if (candidate.auth === "hmac" && !candidate.secret.trim() && !candidate.secretConfigured) {
       next.secret = "Enter a signing secret.";
+    } else if (candidate.auth === "hmac" && candidate.secret.trim().length > 0 && candidate.secret.trim().length < 16) {
+      next.secret = "Use a signing secret with at least 16 characters.";
     }
 
     if (candidate.auth === "basic" || candidate.auth === "bearer") {
@@ -427,7 +497,7 @@ export function OperationsControlPlanePage() {
   async function confirmDelete() {
     if (!deleteId) return;
     try {
-      await apiRequest(`${API}/${encodeURIComponent(deleteId)}`, { method: "DELETE" });
+      await apiRequest(`${API}/${encodeURIComponent(deleteId)}`, { method: "DELETE", body: JSON.stringify({}) });
       await refreshWebhooks();
       setBanner({ tone: "info", message: "Webhook retired. Delivery history has been preserved." });
     } catch (error) {
@@ -435,6 +505,43 @@ export function OperationsControlPlanePage() {
     } finally {
       setDeleteId(null);
       setModal(null);
+    }
+  }
+
+  function closeModal() {
+    setModal(null);
+    setRotateId(null);
+    setRotatedSecret(null);
+  }
+
+  async function confirmRotate() {
+    if (!rotateId) return;
+    setRotating(true);
+    try {
+      const result = await apiRequest<{ secret: string }>(`${API}/${encodeURIComponent(rotateId)}/rotate-secret`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setRotatedSecret(result.secret);
+      setModal("secret");
+      setBanner({ tone: "info", message: "Signing secret rotated. Copy the new value now; it will not be shown again." });
+      await refreshWebhooks().catch(() => undefined);
+    } catch (error) {
+      setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to rotate signing secret." });
+      setModal(null);
+    } finally {
+      setRotating(false);
+      setRotateId(null);
+    }
+  }
+
+  async function copyRotatedSecret() {
+    if (!rotatedSecret) return;
+    try {
+      await navigator.clipboard.writeText(rotatedSecret);
+      setBanner({ tone: "info", message: "New signing secret copied." });
+    } catch {
+      setBanner({ tone: "error", message: "Clipboard access is unavailable. Select and copy the secret manually." });
     }
   }
 
@@ -449,10 +556,213 @@ export function OperationsControlPlanePage() {
   const headersError = visibleError("headers");
   const eventsError = visibleError("events");
 
+  async function loadCloudflareOverview() {
+    if (isLocalEmailPreview) return (await ensureEmailPreviewState()).overview;
+    return cloudflareEmailRequest<WorkCloudflareEmailOverview>("/domains");
+  }
+  async function loadCloudflareDomain(zoneId: string) {
+    if (isLocalEmailPreview) {
+      const state = await ensureEmailPreviewState();
+      const detail = state.details[zoneId];
+      if (!detail) throw new Error("domain_not_found");
+      return detail;
+    }
+    const result = await cloudflareEmailRequest<{ detail: WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId));
+    return result.detail;
+  }
+  async function loadCloudflareDestinations() {
+    if (isLocalEmailPreview) return (await ensureEmailPreviewState()).destinations;
+    const result = await cloudflareEmailRequest<{ destinations: Array<{ id: string; email: string; verified: boolean; created?: string | null }> }>("/destinations");
+    return result.destinations;
+  }
+  async function loadCloudflareActivity(zoneId: string, range: string) {
+    if (isLocalEmailPreview) {
+      const [state, preview] = await Promise.all([ensureEmailPreviewState(), import("./cloudflare-email-preview")]);
+      return preview.filterCloudflareEmailPreviewActivity(state.activity[zoneId] || [], range);
+    }
+    const result = await cloudflareEmailRequest<{ events: WorkCloudflareEmailActivityEvent[] }>("/domains/" + encodeURIComponent(zoneId) + "/activity?range=" + encodeURIComponent(range));
+    return result.events;
+  }
+  async function loadEmailOperations(range: WorkEmailOperationsRange): Promise<WorkEmailOperationsSnapshot> {
+    const result = await apiRequest<{ snapshot: WorkEmailOperationsSnapshot }>(
+      "/api/mail/operations?range=" + encodeURIComponent(range),
+    );
+    return result.snapshot;
+  }
+
+  async function retryEmailQueueJob(jobId: string, idempotencyKey: string) {
+    await apiRequest(
+      "/api/mail/operations/queue/" + encodeURIComponent(jobId) + "/retry",
+      { method: "POST", headers: { "idempotency-key": idempotencyKey }, body: JSON.stringify({}) },
+    );
+  }
+
+  function connectCloudflareEmail(extraCapability?: string) {
+    if (isLocalEmailPreview) return;
+    const params = new URLSearchParams({
+      capabilities: extraCapability || "cloudflare.email.routing,cloudflare.email.sending",
+      return_to: "/admin/operations?section=email",
+    });
+    window.location.assign("/api/connections/cloudflare/start?" + params.toString());
+  }
+
   return (
     <main className="min-h-screen bg-background text-foreground">
       <div className="mx-auto w-full max-w-[1232px] px-6 py-8 max-sm:px-4 max-sm:py-6">
-        {screen === "list" ? (
+        <nav aria-label="Operations" className="mb-6 flex items-center gap-1 border-b border-border">
+          <button type="button" onClick={() => { setSection("webhooks"); setScreen("list"); }} aria-current={section === "webhooks" ? "page" : undefined} className={"border-b-2 px-3 py-2 text-[12px] font-medium transition-colors " + (section === "webhooks" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>Webhooks</button>
+          <button type="button" onClick={() => { setSection("email"); setScreen("list"); }} aria-current={section === "email" ? "page" : undefined} className={"border-b-2 px-3 py-2 text-[12px] font-medium transition-colors " + (section === "email" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>Email</button>
+        </nav>
+        {section === "email" ? (
+          <EmailOperationsSurface
+            preview={isLocalEmailPreview}
+            onLoad={loadEmailOperations}
+            onRetry={retryEmailQueueJob}
+            onOpenWebhooks={() => { setSection("webhooks"); setScreen("list"); setBanner(null); }}
+            domains={
+              <CloudflareEmailManager
+                open
+                presentation="page"
+                onClose={() => undefined}
+                onConnect={() => connectCloudflareEmail()}
+                onConnectActivity={() => connectCloudflareEmail("cloudflare.email.routing.activity")}
+                onLoadOverview={loadCloudflareOverview}
+                onLoadDomain={loadCloudflareDomain}
+                onLoadDestinations={loadCloudflareDestinations}
+                onLoadActivity={loadCloudflareActivity}
+                onSyncDomain={async (zoneId) => {
+                  if (isLocalEmailPreview) return (await ensureEmailPreviewState()).details[zoneId];
+                  return (await cloudflareEmailRequest<{ detail: WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId) + "/sync", { method: "POST", body: JSON.stringify({}) })).detail;
+                }}
+                onEnableRouting={async (zoneId) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    return updateEmailPreviewDomain(zoneId, detail => ({
+                      ...detail,
+                      routing: { ...detail.routing, enabled: true, status: "ready" },
+                      mx: { state: "cloudflare", records: ["route1.mx.cloudflare.net", "route2.mx.cloudflare.net", "route3.mx.cloudflare.net"] },
+                      routingDnsRecords: [
+                        { name: detail.domain.domain, type: "MX", content: "route1.mx.cloudflare.net", priority: 7, ttl: 1 },
+                        { name: detail.domain.domain, type: "MX", content: "route2.mx.cloudflare.net", priority: 96, ttl: 1 },
+                        { name: detail.domain.domain, type: "MX", content: "route3.mx.cloudflare.net", priority: 25, ttl: 1 },
+                        { name: detail.domain.domain, type: "TXT", content: "v=spf1 include:_spf.mx.cloudflare.net ~all", ttl: 1 },
+                      ],
+                    }));
+                  }
+                  return (await cloudflareEmailRequest<{ detail: WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId) + "/routing/enable", { method: "POST", body: JSON.stringify({}) })).detail;
+                }}
+                onUnlockRoutingDns={async (zoneId) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => ({ ...detail, routing: { ...detail.routing, status: "unlocked" } }));
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/routing/unlock", { method: "POST", body: JSON.stringify({}) });
+                }}
+                onDisableRouting={async (zoneId) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => ({
+                      ...detail,
+                      routing: { ...detail.routing, enabled: false, status: "disabled" },
+                      mx: { state: "none", records: [] },
+                      routingDnsRecords: [],
+                    }));
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/routing", { method: "DELETE" });
+                }}
+                onUpdateSubaddressing={async (zoneId, supportSubaddress) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => ({ ...detail, routing: { ...detail.routing, supportSubaddress } }));
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/settings", { method: "PATCH", body: JSON.stringify({ supportSubaddress }) });
+                }}
+                onPreviewSending={async (zoneId, name) => {
+                  if (isLocalEmailPreview) {
+                    const [state, preview] = await Promise.all([ensureEmailPreviewState(), import("./cloudflare-email-preview")]);
+                    return preview.cloudflareEmailPreviewSendingRecords(name || state.details[zoneId].domain.domain);
+                  }
+                  return (await cloudflareEmailRequest<{ preview: WorkCloudflareEmailSendingPreview }>("/domains/" + encodeURIComponent(zoneId) + "/sending/preview", { method: "POST", body: JSON.stringify({ ...(name ? { name } : {}) }) })).preview;
+                }}
+                onEnableSending={async (zoneId, name) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => {
+                      const sending = { enabled: true, name: name || detail.domain.domain, dkimSelector: "cf2024-1", returnPathDomain: "bounces." + (name || detail.domain.domain), previewEnabled: true };
+                      return { ...detail, sending, sendingDomains: [sending] };
+                    });
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/sending", { method: "POST", body: JSON.stringify({ ...(name ? { name } : {}) }) });
+                }}
+                onCreateDestination={async (email) => {
+                  if (isLocalEmailPreview) {
+                    const state = await ensureEmailPreviewState();
+                    const destination = { id: "destination-" + Date.now(), email, verified: false, created: new Date().toISOString() };
+                    const nextDestinations = [...state.destinations, destination];
+                    emailPreviewState.current = {
+                      ...state,
+                      destinations: nextDestinations,
+                      details: Object.fromEntries(Object.entries(state.details).map(([id, detail]) => [id, { ...detail, destinations: nextDestinations }])),
+                    };
+                    return;
+                  }
+                  await cloudflareEmailRequest("/destinations", { method: "POST", body: JSON.stringify({ email }) });
+                }}
+                onCreateRule={async (zoneId, input) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => {
+                      const address = input.localPart.trim() + "@" + detail.domain.domain;
+                      const rule = {
+                        id: "rule-" + Date.now(), name: address, enabled: true, source: "api",
+                        priority: (detail.rules.length + 1) * 10,
+                        matcher: { type: "literal", field: "to", value: address },
+                        action: { type: input.action, value: input.action === "forward" ? [input.destination || ""] : [] },
+                      };
+                      return { ...detail, rules: [...detail.rules, rule] };
+                    });
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules", { method: "POST", body: JSON.stringify(input) });
+                }}
+                onSaveRule={async (zoneId, ruleId, input) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => {
+                      const address = input.localPart.trim() + "@" + detail.domain.domain;
+                      return { ...detail, rules: detail.rules.map(rule => rule.id === ruleId ? {
+                        ...rule, name: address, matcher: { type: "literal", field: "to", value: address },
+                        action: { type: input.action, value: input.action === "forward" ? [input.destination || ""] : [] },
+                      } : rule) };
+                    });
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), { method: "PUT", body: JSON.stringify(input) });
+                }}
+                onUpdateRule={async (zoneId, ruleId, enabled) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => ({ ...detail, rules: detail.rules.map(rule => rule.id === ruleId ? { ...rule, enabled } : rule) }));
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), { method: "PUT", body: JSON.stringify({ enabled }) });
+                }}
+                onDeleteRule={async (zoneId, ruleId) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => ({ ...detail, rules: detail.rules.filter(rule => rule.id !== ruleId) }));
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), { method: "DELETE" });
+                }}
+              />
+            }
+          />
+        ) : screen === "list" ? (
           <>
             <header className="flex items-center justify-between gap-5 max-sm:flex-col max-sm:items-start">
               <div className="flex items-center gap-2">
@@ -623,13 +933,14 @@ export function OperationsControlPlanePage() {
                   <input id="webhook-secret" type="password" className={fieldClass(secretError)} placeholder={form.secretConfigured ? "Leave blank to keep existing secret" : "Signing secret"} value={form.secret} onChange={(event) => updateForm("secret", event.target.value)} onBlur={() => touchField("secret")} aria-invalid={Boolean(secretError)} aria-describedby={secretError ? "webhook-secret-error" : undefined} />
                   {secretError && <p id="webhook-secret-error" className={errorClass} role="alert"><AlertCircle className="mt-0.5 size-3 shrink-0" /><span>{secretError}</span></p>}
                   {form.secretConfigured && <p className="mt-1 text-[10px] text-muted-foreground">A signing secret is already configured. Enter a new value only to replace it.</p>}
+                  {editingId && form.secretConfigured && <button type="button" onClick={() => { setRotateId(editingId); setModal("rotate"); }} className="mt-2 rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">Rotate signing secret</button>}
                 </div>
               )}
 
               {["basic", "bearer", "headers", "hmac"].includes(form.auth) && (
                 <div className="mb-[14px]">
                   <div className="mb-2 flex items-center gap-2 text-[12px] font-medium text-foreground">
-                    Headers <span className="text-[10px] font-normal text-muted-foreground">(Optional)</span>
+                    Headers <span className="text-[10px] font-normal text-muted-foreground">{form.auth === "basic" || form.auth === "bearer" ? "(Required)" : "(Optional)"}</span>
                   </div>
                   <div className="w-[430px] max-w-full">
                     <div className="mb-[6px] grid grid-cols-[1fr_1fr_58px] gap-[7px] text-[11px] font-medium text-muted-foreground">
@@ -670,6 +981,7 @@ export function OperationsControlPlanePage() {
                       {event.label}
                     </label>
                   ))}
+                  {events.length === 0 && <p className="col-span-full text-[11px] text-destructive">The event catalog is unavailable. Refresh the page before configuring a destination.</p>}
                 </div>
                 {eventsError && <p className={errorClass} role="alert"><AlertCircle className="mt-0.5 size-3 shrink-0" /><span>{eventsError}</span></p>}
                 <p className="mt-1 text-[10px] text-muted-foreground">Only selected event types are sent to this destination.</p>
@@ -691,13 +1003,13 @@ export function OperationsControlPlanePage() {
       </div>
 
       {modal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null); }}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal(); }}>
           <div role="dialog" aria-modal="true" className="max-h-[80vh] w-full max-w-[560px] overflow-auto rounded-[9px] border border-border bg-card p-5 shadow-xl">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-[16px] font-semibold text-foreground">
-                {modal === "docs" ? "Webhook documentation" : modal === "support" ? "Contact support" : modal === "history" ? `Delivery history · ${historyWebhook?.name || "Webhook"}` : "Retire webhook"}
+                {modal === "docs" ? "Webhook documentation" : modal === "support" ? "Contact support" : modal === "history" ? `Delivery history · ${historyWebhook?.name || "Webhook"}` : modal === "rotate" ? "Rotate signing secret" : modal === "secret" ? "New signing secret" : "Retire webhook"}
               </h2>
-              <button type="button" onClick={() => setModal(null)} className="rounded-md p-1 text-muted-foreground hover:bg-muted" aria-label="Close"><X className="size-4" /></button>
+              <button type="button" onClick={closeModal} className="rounded-md p-1 text-muted-foreground hover:bg-muted" aria-label="Close"><X className="size-4" /></button>
             </div>
             {modal === "docs" && (
               <p className="mt-3 text-[12px] leading-[1.65] text-muted-foreground">
@@ -713,6 +1025,20 @@ export function OperationsControlPlanePage() {
               <p className="mt-3 text-[12px] leading-[1.65] text-muted-foreground">
                 Retire this webhook? New events will stop being sent. Existing delivery history will be preserved.
               </p>
+            )}
+            {modal === "rotate" && (
+              <p className="mt-3 text-[12px] leading-[1.65] text-muted-foreground">
+                Generate a new HMAC signing secret. The previous secret will stop working immediately, so update the receiving service with the new value before its next delivery.
+              </p>
+            )}
+            {modal === "secret" && rotatedSecret && (
+              <div className="mt-3 space-y-3">
+                <p className="text-[12px] leading-[1.65] text-muted-foreground">Copy this value now. AgentSam will not display it again after you close this window.</p>
+                <div className="flex gap-2">
+                  <input aria-label="New signing secret" readOnly value={rotatedSecret} onFocus={(event) => event.currentTarget.select()} className="min-w-0 flex-1 rounded-[7px] border border-border bg-background px-3 py-2 font-mono text-[11px] text-foreground" />
+                  <button type="button" onClick={() => void copyRotatedSecret()} className="h-[36px] rounded-[7px] border border-border bg-background px-3 text-[11px] font-medium hover:bg-muted">Copy</button>
+                </div>
+              </div>
             )}
             {modal === "history" && (
               <div className="mt-4">
@@ -746,8 +1072,9 @@ export function OperationsControlPlanePage() {
               </div>
             )}
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setModal(null)} className="h-[34px] rounded-[7px] border border-border bg-background px-3 text-[12px] hover:bg-muted">Close</button>
+              <button type="button" onClick={closeModal} className="h-[34px] rounded-[7px] border border-border bg-background px-3 text-[12px] hover:bg-muted">{modal === "secret" ? "Done" : "Close"}</button>
               {modal === "delete" && <button type="button" onClick={() => void confirmDelete()} className="h-[34px] rounded-[7px] border border-destructive bg-destructive px-3 text-[12px] font-medium text-destructive-foreground hover:opacity-90">Retire webhook</button>}
+              {modal === "rotate" && <button type="button" onClick={() => void confirmRotate()} disabled={rotating} className="h-[34px] rounded-[7px] border border-primary bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">{rotating ? "Rotating…" : "Rotate signing secret"}</button>}
             </div>
           </div>
         </div>

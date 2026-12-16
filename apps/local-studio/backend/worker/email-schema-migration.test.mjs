@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-const migrationUrl = new URL('../migrations/1472_agentsam_communications_core.sql', import.meta.url);
+const migrationUrl = new URL('../migrations/1474_agentsam_communications_core.sql', import.meta.url);
 
 function fixture() {
   const db = new DatabaseSync(':memory:');
@@ -196,7 +196,7 @@ function fixture() {
   return db;
 }
 
-test('1472 preserves legacy mail history, creates canonical records and keeps unresolved ownership explicit', () => {
+test('1474 preserves legacy mail history, creates canonical records and keeps unresolved ownership explicit', () => {
   const db = fixture();
   db.exec(readFileSync(migrationUrl, 'utf8'));
 
@@ -249,7 +249,7 @@ test('1472 preserves legacy mail history, creates canonical records and keeps un
     ['att_1','msg_1','msg_1','mail/one.pdf'],
     ['att_2',null,'received_1','mail/orphan.pdf'],
   ]);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM email_attachments__legacy_1472').get().n, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM email_attachments__legacy_1474').get().n, 2);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM email_labels').get().n, 2);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM email_threads').get().n, 2);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM email_events').get().n, 2);
@@ -267,8 +267,8 @@ test('1472 preserves legacy mail history, creates canonical records and keeps un
   ).all().map(row => row.name));
   for (const retained of [
     'domains','resend_emails','email_routing','email_routing_rules',
-    'agentsam_agent_mailboxes','received_emails','email_attachments__legacy_1472',
-    'email_labels__legacy_1472','email_threads__legacy_1472','email_events__legacy_1472',
+    'agentsam_agent_mailboxes','received_emails','email_attachments__legacy_1474',
+    'email_labels__legacy_1474','email_threads__legacy_1474','email_events__legacy_1474',
     'agentsam_webhook_events','webhook_endpoints','agentsam_webhook_deliveries',
     'agentsam_webhook_delivery_attempts','agentsam_communications_migration_audit',
   ]) assert.equal(tables.has(retained), true, retained);

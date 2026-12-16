@@ -642,7 +642,7 @@ export async function resolveCloudflareCredential(opts = {}) {
   const explicitAccount = clean(explicitAccountId || opts.connectionId || opts.cloudflareAccountId);
   const envAccountFallback = authMode === 'oauth' ? '' : clean(env.CLOUDFLARE_ACCOUNT_ID);
   const accountFallback = clean(explicitAccount || envAccountFallback);
-  const cap = capabilityId ? getCloudflareCapability(capabilityId) : null;
+  const cap = capabilityId ? getCloudflareCapability(capabilityId, opts.permissionCatalog || null) : null;
 
   const pack = (partial) => ({
     bearerToken: null,

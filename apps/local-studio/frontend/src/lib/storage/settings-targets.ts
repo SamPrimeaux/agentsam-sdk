@@ -38,9 +38,9 @@ export type StorageSettingsResponse = {
 
 const MANAGE_PLUGINS="/admin/settings/customize?view=plugins";
 const STORAGE_RETURN=encodeURIComponent("/admin/settings/storage");
-/** One-click Cloudflare authorization for a specific service, returning the user to Storage settings. */
-const grantUrl=(capability:string)=>"/api/connections/cloudflare/start?capabilities="+encodeURIComponent(capability)+"&return_to="+STORAGE_RETURN;
-const connectUrl="/api/connections/cloudflare/start?packs=media,data&return_to="+STORAGE_RETURN;
+/** Route every Cloudflare permission request through the single Integrations manager. */
+const grantUrl=(capability:string)=>"/admin/settings/integrations?capabilities="+encodeURIComponent(capability)+"&return_to="+STORAGE_RETURN;
+const connectUrl="/admin/settings/integrations?capabilities="+encodeURIComponent("cloudflare.d1,cloudflare.r2")+"&return_to="+STORAGE_RETURN;
 function familyHealth(family: StorageFamily | undefined): HealthState {
   if (!family) return "unknown";
   if (["needs_scope","not_connected","unavailable"].includes(family.status||"")) return "attention";

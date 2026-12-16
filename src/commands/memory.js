@@ -3,8 +3,10 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { AgentSamDiagnosticError } from '../errors/diagnostic.js';
+import { validateMemoryInput } from '../memory/commit.js';
 
-const TYPES = new Set(['fact','preference','decision','policy','state','procedure','event','error']);
+// Validation and the hash specification live in the shared memory commit
+// core (src/memory/commit.js); the CLI is one consumer, not a second copy.
 const HELP = [
   'AgentSam remote memory (canonical IAM_MAIN; local code index is separate)',
   'agentsam memory remote doctor [--json]',
@@ -71,28 +73,32 @@ export async function runMemory(argv=[], dependencies={}) {
     if(rest.length) fail('memory_remote_commit_unknown_positionals');
     const key=String(v.key||'').trim(), title=String(v.title||'').trim();
     if(!key||!title) fail('memory_remote_key_and_title_required');
-    if(!/^[a-z][a-z0-9_-]*:[a-z0-9_-]+:[a-z0-9_-]+$/i.test(key)) fail('memory_remote_key_format_invalid');
     if(v.content&&v.file) fail('memory_remote_use_content_or_file');
-    const type=v.type||key.split(':')[0];
-    if(!TYPES.has(type)) fail('memory_remote_type_invalid');
-    if(v.sensitivity&&!['normal','internal','confidential','secret'].includes(v.sensitivity)) fail('memory_remote_sensitivity_invalid');
     let body=String(v.content||'');
     if(v.file){
       const file=path.resolve(v.file), stat=await fs.stat(file);
       if(!stat.isFile()||stat.size>65536) fail('memory_remote_file_too_large_or_invalid');
       body=await fs.readFile(file,'utf8');
     }
-    if(!body.trim()) fail('memory_remote_content_required');
     if(Buffer.byteLength(body,'utf8')>65536) fail('memory_remote_content_too_large');
-    const params={memory_key:key,memory_type:type,title,content:body,
+    const normalized=validateMemoryInput({
+      key,
+      type:v.type||key.split(':')[0],
+      title,
+      content:body,
+      tags:v.tags?v.tags.split(',').map(x=>x.trim()).filter(Boolean):[],
+      sensitivity:v.sensitivity||'normal',
+    });
+    if(!normalized) fail('memory_remote_validation_failed');
+    const params={memory_key:normalized.key,memory_type:normalized.type,
+      title:normalized.title,content:normalized.content,tags:normalized.tags,
+      sensitivity:normalized.sensitivity,
       dry_run:!v.apply,eager:Boolean(v.eager),
       source:v.source||'agentsam-cli',source_client:'mcp',
-      idempotency_key:'cli_'+createHash('sha256').update(JSON.stringify([key,title,body])).digest('hex').slice(0,32),
+      idempotency_key:'cli_'+createHash('sha256').update(JSON.stringify([normalized.key,normalized.title,normalized.content])).digest('hex').slice(0,32),
       ...(v['source-ref']?{source_ref:v['source-ref']}:{}),
-      ...(v.tags?{tags:v.tags.split(',').map(x=>x.trim()).filter(Boolean)}:{}),
       ...(v['project-id']?{project_id:v['project-id']}:{}),
-      ...(v['repository-id']?{repository_id:v['repository-id']}:{}),
-      ...(v.sensitivity?{sensitivity:v.sensitivity}:{})};
+      ...(v['repository-id']?{repository_id:v['repository-id']}:{})};
     output=unwrap(await mcp.callMcpTool(server,'agentsam_memory_commit',params));
     output={...output,dry_run:!v.apply,action:v.apply?'committed':'validated_only'};
   }

@@ -256,3 +256,16 @@
   background:var(--primary);
   color:var(--primary-foreground,var(--background));
 }
+
+/* Give the Work model-control popover enough room for readable model names,
+   provider-declared effort levels and processing options. */
+.as-model-controls { gap: 12px; padding: 12px 13px 13px; }
+.as-model-controls__head { min-height: 48px; }
+.as-model-controls__effort { font-size: 14px; }
+.as-model-controls__model { font-size: 11px; }
+.as-model-effort { padding: 4px 2px 2px; }
+.as-model-effort__rail { height: 14px; }
+.as-model-effort__tick { width: 5px; height: 5px; }
+.as-model-effort__input { height: 28px; inset: -7px 0; }
+.as-model-processing { font-size: 12px; }
+.as-model-processing select { max-width: 160px; min-height: 32px; font-size: 12px; }

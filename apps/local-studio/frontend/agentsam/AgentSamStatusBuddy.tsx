@@ -1,54 +1,11 @@
-import { useEffect, useState } from 'react';
 import { useCompanionSettings } from './CompanionContext';
-import { companionStateAsset, resolveCompanion, type CompanionState } from './companions';
-import type { CompanionStatusSignal } from './companion-events';
+import { companionStateAsset, resolveCompanion } from './companions';
+import { useCompanionMotion } from './CompanionMotion';
 
-function stateForSignal(signal: CompanionStatusSignal): CompanionState {
-  switch (signal.type) {
-    case 'work-started': return 'working';
-    case 'runtime-idle': return 'resting';
-    case 'tests-passed': return 'success';
-    case 'syntax-warning': return 'attention';
-    case 'blocked': return 'error';
-    case 'state': return signal.state;
-  }
-}
-
-/** Optional second companion that reflects runtime and work signals without replacing the active pet. */
 export function AgentSamStatusBuddy() {
   const { settings } = useCompanionSettings();
-  const [state, setState] = useState<CompanionState>('resting');
-  const [message, setMessage] = useState('Keeping watch');
+  const { state, message } = useCompanionMotion() || { state: 'resting', message: 'Keeping watch' };
   const companion = settings.secondaryId ? resolveCompanion(settings.secondaryId, settings.customCompanions) : null;
-
-  useEffect(() => {
-    let resetTimer: number | undefined;
-    const onStatus = (event: Event) => {
-      const signal = (event as CustomEvent<CompanionStatusSignal>).detail;
-      if (!signal) return;
-      const next = stateForSignal(signal);
-      setState(next);
-      const explicitMessage = 'message' in signal ? signal.message : undefined;
-      const defaultMessages: Partial<Record<CompanionState, string>> = {
-        working: 'Working alongside you', resting: 'Runtime is resting', success: 'Tests passed',
-        attention: 'A warning needs a look', error: 'Something needs attention',
-      };
-      setMessage(explicitMessage || defaultMessages[next] || 'Keeping watch');
-      if (resetTimer) window.clearTimeout(resetTimer);
-      if (next === 'success' || next === 'attention' || next === 'error') {
-        resetTimer = window.setTimeout(() => {
-          setState('resting');
-          setMessage('Keeping watch');
-        }, 3200);
-      }
-    };
-    window.addEventListener('agentsam:companion:status', onStatus);
-    return () => {
-      window.removeEventListener('agentsam:companion:status', onStatus);
-      if (resetTimer) window.clearTimeout(resetTimer);
-    };
-  }, []);
-
   if (!settings.desktopBuddyEnabled || !companion || !companion.selectable || companion.id === settings.activeId) return null;
   const image = companionStateAsset(companion, state) || companion.avatarUrl;
   return <aside className="pointer-events-auto fixed bottom-4 right-4 z-[75] hidden sm:block" data-companion-status-buddy={companion.id}>

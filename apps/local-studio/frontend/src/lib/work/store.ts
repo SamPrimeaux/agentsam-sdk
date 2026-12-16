@@ -738,6 +738,7 @@ export const useWorkStore = create<WorkState>()(
             let sawDelta = false;
             await streamChat({
               messages: payload,
+              chatId: item.targetId,
               surface: item.targetKind,
               runMode: item.runMode ?? after.runModes[item.targetId] ?? defaultRunModeForTarget(item.targetKind),
               provider: after.modelSelection?.provider,
@@ -809,7 +810,7 @@ export const useWorkStore = create<WorkState>()(
             localStudioRuntimeVisuals.completeAgentTurn(visualOperationId, item.targetId);
           } catch (err) {
             if ((err as Error).name === "AbortError") {
-              localStudioRuntimeVisuals.completeAgentTurn(visualOperationId, item.targetId);
+              localStudioRuntimeVisuals.cancelAgentTurn(visualOperationId, item.targetId);
               continue;
             }
             const message = err instanceof Error ? err.message : "The studio model could not reply.";
@@ -1549,6 +1550,7 @@ export const useWorkStore = create<WorkState>()(
           await streamChat({
             messages: payload,
             accountId: pendingBag?.accountId || "",
+            chatId: targetId,
             surface: targetKind,
             runMode: turnMode,
             provider: context?.modelSelection?.provider ?? after.modelSelection?.provider,
@@ -1631,7 +1633,7 @@ export const useWorkStore = create<WorkState>()(
                 : [...s.pausedQueueTargets, targetId],
             }));
           } else {
-            localStudioRuntimeVisuals.completeAgentTurn(visualOperationId, targetId);
+            localStudioRuntimeVisuals.cancelAgentTurn(visualOperationId, targetId);
           }
         } finally {
           aborts.delete(targetId);

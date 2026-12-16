@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { resolveResendNotificationConnection, sendResendNotification, testResendProviderConnection } from "./resend-provider.js";
+import { resolveResendNotificationConnection, resolveResendWebhookSecret, sendResendNotification, testResendProviderConnection } from "./resend-provider.js";
 
 function makeEnv({ setupStatus = "configured", sender = "notifications@example.test", notificationEmail = "alerts@example.test" } = {}) {
   const sqlite = new DatabaseSync(":memory:");
@@ -95,4 +95,31 @@ test("Resend setup rejects unverified sender domains and keeps the connection un
   assert.equal(result.statusCode, 409);
   assert.equal(result.body.error, "resend_sender_domain_not_verified");
   assert.equal(sqlite.prepare("SELECT setup_status FROM agentsam_plugin_installations WHERE id='install-resend'").get().setup_status, "configured");
+});
+
+
+test("Resend webhook verification resolves the channel-specific signing secret from the selected Vault reference", async () => {
+  const { env, sqlite } = makeEnv({ setupStatus: "connected" });
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET config_json=? WHERE id='install-resend'")
+    .run(JSON.stringify({ email_sender: { from_email: "notifications@example.test" }, resend_webhook_secret_refs: { inbound: "vault-inbound-ref", outbound: "vault-outbound-ref" } }));
+  const resolved = [];
+  const result = await resolveResendWebhookSecret(env, "acct-1", "inbound", {
+    resolveCredential: async (_env, accountId, query) => {
+      resolved.push({ accountId, query });
+      return { value: "whsec_account_scoped_secret" };
+    },
+  });
+  assert.equal(result.accountId, "acct-1");
+  assert.equal(result.credentialId, "vault-inbound-ref");
+  assert.equal(result.secret, "whsec_account_scoped_secret");
+  assert.equal(resolved[0].query.kind, "app_secret");
+  assert.equal(resolved[0].query.purpose, "webhook_signing_secret");
+});
+
+test("Resend webhook verification fails closed when no Vault signing-secret reference is configured", async () => {
+  const { env } = makeEnv({ setupStatus: "connected" });
+  await assert.rejects(
+    resolveResendWebhookSecret(env, "acct-1", "inbound", { resolveCredential }),
+    error => error?.code === "resend_webhook_secret_unconfigured",
+  );
 });

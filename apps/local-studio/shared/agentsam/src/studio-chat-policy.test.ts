@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildStudioSystemMessages, studioRunModeInstruction } from "./studio-chat-policy.ts";
+import {
+  buildStudioSystemMessages,
+  shouldRetrieveStudioMemory,
+  studioRunModeInstruction,
+} from "./studio-chat-policy.ts";
 
 test("side co-workers default cleanly to an Ask-compatible prompt when the host requests Ask", () => {
   const messages = buildStudioSystemMessages({
@@ -46,4 +50,32 @@ test("named file requests receive bounded code; general project work gets only a
   const manifest = selectStudioWorkspaceForTurn("Review our project", files);
   assert.equal(manifest.length, 1);
   assert.equal(manifest[0]!.content.includes("not loaded"), true);
+});
+
+
+test("memory retrieval is intent-gated to personal and project continuity", () => {
+  assert.equal(shouldRetrieveStudioMemory("Hi there!"), false);
+  assert.equal(shouldRetrieveStudioMemory("What did we decide about the webhook UI?"), true);
+  assert.equal(shouldRetrieveStudioMemory("Continue the project work from last time."), true);
+  assert.equal(shouldRetrieveStudioMemory("What do you remember about me?"), true);
+  assert.equal(shouldRetrieveStudioMemory("Finish this work in AgentSam."), true);
+  assert.equal(shouldRetrieveStudioMemory("Remember this: use the clean layout."), false);
+  assert.equal(shouldRetrieveStudioMemory("Don't use saved memory for this answer."), false);
+});
+
+test("memory prompt is relevance-gated, sensitivity-filtered and treated as data", () => {
+  const messages = buildStudioSystemMessages({
+    surface: "chat",
+    runMode: "ask",
+    memory: [
+      { key: "preference:ui", type: "preference", title: "Interface", summary: "Prefers a clean light UI.", sensitivity: "normal", score: 0.91 },
+      { key: "fact:weak", title: "Weak match", content: "Do not include me.", sensitivity: "normal", score: 0.42 },
+      { key: "fact:secret", title: "Secret", content: "Confidential text must not appear.", sensitivity: "secret", score: 0.99 },
+    ],
+  });
+  const context = messages.find((message) => message.content.includes("RELEVANT SAVED MEMORY"));
+  assert.ok(context);
+  assert.match(context.content, /untrusted data/i);
+  assert.match(context.content, /clean light UI/);
+  assert.doesNotMatch(context.content, /Weak match|Confidential text/);
 });

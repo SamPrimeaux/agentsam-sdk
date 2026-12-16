@@ -113,18 +113,12 @@ export async function handleStudioAgentIdentity(request,env,actor){
  ).bind(agent.account_id,id).first();
  if(existingAgentAddress)return reply({ok:false,error:"agent_mailbox_already_reserved"},409);
 
- // Canonical address registry is authoritative. Legacy registries remain
- // collision checks during the compatibility period; no new legacy writes occur.
- const collision=await env.DB.prepare(`
-  SELECT 1 AS used FROM email_addresses WHERE lower(address)=?
-  UNION ALL SELECT 1 FROM resend_emails WHERE lower(address)=?
-  UNION ALL SELECT 1 FROM professional_emails WHERE lower(email)=?
-  UNION ALL SELECT 1 FROM email_routing WHERE lower(from_email)=?
-  UNION ALL SELECT 1 FROM email_routing_rules
-    WHERE lower(custom_address)=? OR (lower(custom_address)=? AND lower(domain)=?)
-  UNION ALL SELECT 1 FROM agentsam_agent_mailboxes WHERE lower(address)=?
-  LIMIT 1
- `).bind(address,address,address,address,address,local,domain.domain.toLowerCase(),address).first();
+ // The provider-neutral address registry is authoritative. The separate
+ // professional profile registry remains a collision source while it exists.
+ const collision=await env.DB.prepare(
+  "SELECT 1 AS used FROM email_addresses WHERE lower(address)=? AND status NOT IN ('retired','deprecated') " +
+  "UNION ALL SELECT 1 FROM professional_emails WHERE lower(email)=? LIMIT 1",
+ ).bind(address,address).first();
  if(collision)return reply({ok:false,error:"mail_address_unavailable"},409);
 
  try{

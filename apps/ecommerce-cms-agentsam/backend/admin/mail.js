@@ -481,9 +481,12 @@ export async function getResendStatus(env) {
   const settings = await loadSettings(env);
   const domain = settings.resendDomain || "";
   const status = await getResendDomainStatus(env, domain);
-  const { getCompanyDomain } = await import("../lib/company.js");
-  const appDomain = (await getCompanyDomain(env)) || domain || null;
-  const webhookUrl = (endpoint) => appDomain ? `https://${appDomain}${endpoint}` : null;
+  let platformBase = String(env.AGENTSAM_PUBLIC_URL || "https://agentsam.inneranimalmedia.com").trim();
+  while (platformBase.endsWith("/")) platformBase = platformBase.slice(0, -1);
+  const webhookUrl = (endpoint) => {
+    try { return new URL(endpoint, platformBase).toString(); }
+    catch { return null; }
+  };
   return Response.json({
     ok: true,
     configured: resendConfigured(env),

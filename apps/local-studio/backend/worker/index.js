@@ -14,6 +14,7 @@ import { decideChatIdentity } from "./studio-chat-gate.js";
 import { requireStudioBridgeKey } from "./studio-bridge-auth.js";
 import { resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
 import { handleSdkContextRequest } from "./sdk-context.js";
+import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { resolveStudioGoalsCliAccount } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
@@ -71,6 +72,7 @@ import { readAccountSideStageCatalog, updateAccountSideStage } from "./plugin-si
 import { handleDatabaseRequest, isDatabaseRequest } from "./database-service.js";
 import { handleWorkRequest, isWorkRequest } from "./work-service.js";
 import { drainWebhookDeliveries, handleWebhookOperations } from "./webhook-operations.js";
+import { handleMailApi, drainCommunicationsQueue, handleCloudflareInboundEmail, handleResendInboundWebhook, handleResendOutboundWebhook, enqueueDueGmailSyncJobs } from "./email-runtime.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
@@ -94,6 +96,8 @@ import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOA
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
 import { handleStudioRules } from "./studio-rules.js";
+import { handleStudioMemory } from "./studio-memory.js";
+import { drainMemoryProjections } from "./studio-memory-retrieval.js";
 import { handleStudioAgentSettings } from "./studio-agents-settings.js";
 import { handleStudioUserPreferences, handleStudioNewTabPreferences, handleStudioAccountAvatar, handleStudioCompanionSettings, getStudioModelVisibilityPreferences, setStudioModelVisibilityPreference } from "./studio-user-preferences.js";
 import { handleStudioLivingPlan } from "./studio-living-plan.js";
@@ -980,6 +984,14 @@ async function handleLlmInventory(env, userId, request) {
 
 export default {
   ...nitroWorker,
+  async email(message, env, context) {
+    const hostedEnv = withCloudflarePluginOAuthStore(env);
+    try { return await handleCloudflareInboundEmail(message, hostedEnv, context); }
+    catch (error) {
+      console.error("AgentSam inbound email processing failed", error?.code || error?.message || error);
+      throw error;
+    }
+  },
   async scheduled(controller, env, context) {
     // Wake the existing D1-backed queue, not a provider-specific queue or binding.
     if (typeof nitroWorker.scheduled === 'function') await nitroWorker.scheduled(controller,env,context);
@@ -987,6 +999,12 @@ export default {
     await drainHostedAcpQueue(hostedEnv);
     try { await drainWebhookDeliveries(hostedEnv); }
     catch (error) { console.error('AgentSam webhook delivery drain failed', error?.code || error?.message || error); }
+    try { await enqueueDueGmailSyncJobs(hostedEnv); }
+    catch (error) { console.error('AgentSam Gmail sync scheduling failed', error?.code || error?.message || error); }
+    try { await drainMemoryProjections(hostedEnv); }
+    catch (error) { console.error('AgentSam memory projection drain failed', error?.code || error?.message || error); }
+    try { await drainCommunicationsQueue(hostedEnv); }
+    catch (error) { console.error('AgentSam communications drain failed', error?.code || error?.message || error); }
   },
   async fetch(request, env, context) {
     env = withCloudflarePluginOAuthStore(env);
@@ -1132,6 +1150,8 @@ export default {
     const isMcpWorkspacePolicy = url.pathname === "/api/plugins/mcp/workspace-policy";
     const isStudioRules = url.pathname === "/api/settings/rules"
       || url.pathname.startsWith("/api/settings/rules/");
+    const isStudioMemory = url.pathname === "/api/settings/memory"
+      || url.pathname.startsWith("/api/settings/memory/");
     const isStudioHooks = url.pathname === "/api/settings/hooks"
       || url.pathname.startsWith("/api/settings/hooks/");
     const workspaceMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/workspace$/i.exec(url.pathname);
@@ -1279,6 +1299,15 @@ export default {
       }
       const mounted = await servePackagedConsole(request, env.ASSETS,{storeBootstrap});
       if (mounted) return mounted;
+    }
+
+    // Resend callbacks are public provider deliveries. Verify Svix signatures
+    // before resolving account-owned inboxes or queueing canonical message work.
+    if (url.pathname === "/api/webhooks/resend/inbound") {
+      return handleResendInboundWebhook(request, env, context);
+    }
+    if (url.pathname === "/api/webhooks/resend/outbound") {
+      return handleResendOutboundWebhook(request, env, context);
     }
 
     // GitHub App callbacks are public provider deliveries. Verify the raw-body
@@ -1689,6 +1718,13 @@ export default {
       return handleWebhookOperations(request, env, accountId, actorId, context);
     }
 
+    if (url.pathname === "/api/mail" || url.pathname.startsWith("/api/mail/")) {
+      const accountId = await sessionAccount();
+      const actorId = await sessionUser();
+      if (!accountId || !actorId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      return handleMailApi(request, env, accountId, actorId, context);
+    }
+
     const notifyHandlers = createNotifyHost(env, { origin: url.origin, cookie: request.headers.get("cookie") || "" }).handlers;
     const mcpRoutes = resolveMcpRoutes();
     const mcpContext = {
@@ -1835,6 +1871,14 @@ export default {
       } catch(error) {
         console.warn('studio_rules_error',String(error?.message||error).slice(0,150));
         return json({ok:false,error:'rules_unavailable'},503);
+      }
+    }
+    if (isStudioMemory) {
+      try {
+        return await handleStudioMemory(request,env,await sessionAccount());
+      } catch(error) {
+        console.warn('studio_memory_error',String(error?.message||error).slice(0,150));
+        return json({ok:false,error:'memory_unavailable'},503);
       }
     }
     if (isStudioHooks) {
@@ -2490,6 +2534,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           toolKey,
           enforceAccountPolicy:true,
           mcpFetch,
+          executionContext: ctx,
           handlers: createNotifyHost(env, { origin: url.origin }).handlers,
           authorizeTool: ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
@@ -2519,6 +2564,12 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     // credentials; this route does not proxy through the InnerAnimalMedia API.
     if (url.pathname === "/api/sdk/context") {
       return handleSdkContextRequest(request, env, {
+        resolveSessionUser: () => resolveSessionUser(request, env),
+        resolveAccountIdForUser: resolveStudioAccountIdForUser,
+      });
+    }
+    if (url.pathname === "/api/sdk/provider-credentials/resolve") {
+      return handleSdkProviderCredentialRequest(request, env, {
         resolveSessionUser: () => resolveSessionUser(request, env),
         resolveAccountIdForUser: resolveStudioAccountIdForUser,
       });

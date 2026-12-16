@@ -1,23 +1,15 @@
-import { createD1QueueControl } from "@inneranimalmedia/agentsam-sdk/acp/dependencies";
-import { computeRetryDelayMs, resolvePhysicalQueue } from "@inneranimalmedia/agentsam-queue-control";
+import { AGENT_WEBHOOK_EVENT_CATALOG } from "@inneranimalmedia/agentsam-contracts/events";
+import { QueueControl, SqliteQueueAdapter, buildQueueTopology, computeRetryDelayMs, resolvePhysicalQueue } from "../../../../packages/agentsam-queue-control/src/index.js";
 import { resolveAccountProviderCredential, storeAccountProviderSecret } from "./provider-credential-runtime.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";
 
 const PREFIX = "/api/operations/webhooks";
 const SECRET_PROVIDER = "agentsam-webhooks";
 const SECRET_PURPOSE = "webhook_delivery_auth";
-const MAX_PAYLOAD_BYTES = 64 * 1024;
+const MAX_PAYLOAD_BYTES = 512 * 1024;
 const MAX_RESPONSE_PREVIEW = 2048;
-const DEFAULT_EVENTS = ["agent.run.completed", "workflow.completed"];
-export const AGENTSAM_WEBHOOK_EVENTS = Object.freeze([
-  { value: "agent.run.completed", label: "Agent run completed" },
-  { value: "workflow.completed", label: "Workflow completed" },
-  { value: "email.received", label: "Email received" },
-  { value: "email.delivered", label: "Email delivered" },
-  { value: "approval.granted", label: "Approval granted" },
-  { value: "form.submitted", label: "Form submitted" },
-  { value: "project.published", label: "Project published" },
-]);
+const DEFAULT_EVENTS = AGENT_WEBHOOK_EVENT_CATALOG.filter(event => event.default).map(event => event.value);
+export const AGENTSAM_WEBHOOK_EVENTS = AGENT_WEBHOOK_EVENT_CATALOG;
 
 const clean = value => value == null ? "" : String(value).trim();
 const json = (value, fallback) => {
@@ -29,6 +21,12 @@ const reply = (body, status = 200) => Response.json(body, {
   headers: { "cache-control": "no-store" },
 });
 const uuid = prefix => prefix + crypto.randomUUID().replace(/-/g, "");
+
+function createWebhookQueueControl(db,{environment="production",leaseOwner="agentsam-webhook"}={}) {
+  const adapter=new SqliteQueueAdapter({database:db,leaseOwner,provider:"cloudflare-d1"});
+  const topology=buildQueueTopology({namespace:"agentsam",environment,mode:"compact"});
+  return new QueueControl({adapter,topology});
+}
 
 function parseWebhook(row) {
   const metadata = json(row.metadata_json, {}) || {};
@@ -80,7 +78,11 @@ function validateDestination(value) {
 function normalizeEvents(value, fallback = DEFAULT_EVENTS) {
   const input = Array.isArray(value) ? value : fallback;
   const allowed = new Set(AGENTSAM_WEBHOOK_EVENTS.map(event => event.value));
-  const events = [...new Set(input.map(item => clean(item)).filter(item => allowed.has(item)))];
+  const events = [...new Set(input.map(item => clean(item)).filter(Boolean))];
+  const unsupported = events.filter(event => !allowed.has(event));
+  if (unsupported.length) {
+    throw Object.assign(new Error("webhook_event_not_supported"), { code: "webhook_event_not_supported" });
+  }
   if (!events.length) throw Object.assign(new Error("webhook_event_required"), { code: "webhook_event_required" });
   return events;
 }
@@ -187,6 +189,14 @@ async function persistSecret(env, accountId, webhookId, bundle, actor, storeSecr
   return credentialId;
 }
 
+async function deactivateSecret(env, accountId, credentialId) {
+  const id = clean(credentialId);
+  if (!id) return;
+  await env.DB.prepare(
+    "UPDATE user_secrets SET is_active=0,updated_at=unixepoch() WHERE id=? AND account_id=? AND is_active=1",
+  ).bind(id, accountId).run();
+}
+
 async function authorize(db, accountId, actor, write = false) {
   if (!accountId || !actor) return false;
   const member = await db.prepare(
@@ -194,12 +204,6 @@ async function authorize(db, accountId, actor, write = false) {
   ).bind(accountId, actor).first();
   if (!member) return false;
   return !write || ["owner", "admin"].includes(String(member.role || "").toLowerCase());
-}
-
-function assertOriginGuard(request) {
-  const origin=request.headers.get("origin");
-  if (origin && origin!==new URL(request.url).origin) return reply({ok:false,error:"origin_not_allowed"},403);
-  return null;
 }
 
 function metadataFor({ name, auth, headerNames, actor, previous = {} }) {
@@ -245,17 +249,11 @@ async function enqueueDelivery(env, accountId, webhook, {
   const deliveryId = uuid("whd_");
   const serialized = JSON.stringify(payload && typeof payload === "object" ? payload : { data: payload });
   const byteLength = new TextEncoder().encode(serialized).byteLength;
-  let payloadJson = serialized;
-  let payloadStorageKey = null;
   if (byteLength > MAX_PAYLOAD_BYTES) {
-    if (!env.ARTIFACTS) throw Object.assign(new Error("webhook_payload_too_large"), { code: "webhook_payload_too_large" });
-    payloadStorageKey = `communications/webhooks/${accountId}/${deliveryId}.json`;
-    await env.ARTIFACTS.put(payloadStorageKey, serialized, {
-      httpMetadata: { contentType: "application/json" },
-      customMetadata: { account_id: accountId, delivery_id: deliveryId },
-    });
-    payloadJson = "{}";
+    throw Object.assign(new Error("webhook_payload_too_large"), { code: "webhook_payload_too_large" });
   }
+  const payloadJson = serialized;
+  const payloadStorageKey = null;
   const key = clean(idempotencyKey) || `event:${eventId || deliveryId}:${webhook.id}`;
   const inserted = await env.DB.prepare(`
     INSERT OR IGNORE INTO agentsam_webhook_deliveries (
@@ -275,7 +273,7 @@ async function enqueueDelivery(env, accountId, webhook, {
 
   if (insertedChanges) {
     try {
-      const queue = createD1QueueControl(env.DB, {
+      const queue = createWebhookQueueControl(env.DB, {
         environment: env.AGENTSAM_ENVIRONMENT || "production",
         leaseOwner: "agentsam-webhook-enqueue",
       });
@@ -395,7 +393,7 @@ async function dispatchWebhookDelivery(env, job, {
 
   let payloadText = delivery.payload_json || "{}";
   if (delivery.payload_storage_key) {
-    const object = await env.ARTIFACTS?.get(delivery.payload_storage_key);
+    const object = await env.COMMUNICATIONS?.get(delivery.payload_storage_key);
     if (!object) throw Object.assign(new Error("webhook_payload_unavailable"),{code:"webhook_payload_unavailable"});
     payloadText = await object.text();
   }
@@ -481,7 +479,7 @@ export async function drainWebhookDeliveries(env, {
   now = () => Math.floor(Date.now()/1000),
 } = {}) {
   if (!env?.DB?.prepare) return { ok:false,reason:"database_unavailable",claimed:0,completed:0,failed:0,retried:0 };
-  const queue = createD1QueueControl(env.DB,{
+  const queue = createWebhookQueueControl(env.DB,{
     environment:env.AGENTSAM_ENVIRONMENT||"production",
     leaseOwner:"agentsam-webhook-delivery",
   });
@@ -497,8 +495,11 @@ export async function drainWebhookDeliveries(env, {
       await adapter.ack(job,{status:"completed",result:{delivery_id:job.payload?.delivery_id},now:now()});
       summary.completed += 1;
     } catch (error) {
-      const attempt = Number(job.attempt||0)+1;
-      const maxAttempts = Math.max(1,Number(job.retry?.max_attempts)||5);
+      const deliveryState = await env.DB.prepare(
+        "SELECT attempt_count,max_attempts FROM agentsam_webhook_deliveries WHERE id=? AND account_id=? LIMIT 1",
+      ).bind(job.payload?.delivery_id,job.account_id).first();
+      const attempt = Math.max(Number(deliveryState?.attempt_count)||0,Number(job.attempt||0)+1);
+      const maxAttempts = Math.max(1,Number(deliveryState?.max_attempts)||Number(job.retry?.max_attempts)||5);
       if (!error?.retryable) {
         await env.DB.prepare(
           "UPDATE agentsam_webhook_deliveries SET status=CASE WHEN status='processing' THEN 'failed' ELSE status END,last_error_code=COALESCE(last_error_code,?),last_error_message=COALESCE(last_error_message,?),completed_at_unix=COALESCE(completed_at_unix,?),updated_at_unix=? WHERE id=? AND account_id=?",
@@ -515,6 +516,11 @@ export async function drainWebhookDeliveries(env, {
         ).bind(availableAt,now(),job.payload?.delivery_id,job.account_id).run();
         summary.retried += 1;
       } else {
+        if (error?.retryable) {
+          await env.DB.prepare(
+            "UPDATE agentsam_webhook_deliveries SET status='failed',last_error_code=?,last_error_message=?,completed_at_unix=COALESCE(completed_at_unix,?),updated_at_unix=? WHERE id=? AND account_id=?",
+          ).bind(error?.code||"webhook_delivery_failed",String(error?.message||error).slice(0,500),now(),now(),job.payload?.delivery_id,job.account_id).run();
+        }
         await queue.deadLetter(job,error,{attempt});
         await adapter.ack(job,{status:"failed",error:{code:error?.code||"webhook_delivery_failed",message:String(error?.message||error)},now:now()});
         summary.failed += 1;
@@ -533,25 +539,39 @@ export async function emitOutboundWebhookEvent(env, {
   if (!AGENTSAM_WEBHOOK_EVENTS.some(event=>event.value===type)) {
     throw Object.assign(new Error("webhook_event_not_supported"),{code:"webhook_event_not_supported"});
   }
-  const result = await env.DB.prepare(
-    "SELECT * FROM agentsam_webhooks WHERE account_id=? AND direction='outbound' AND status='active'",
-  ).bind(owner).all();
+  let result;
+  try {
+    result = await env.DB.prepare(
+      "SELECT * FROM agentsam_webhooks WHERE account_id=? AND direction='outbound' AND status='active'",
+    ).bind(owner).all();
+  } catch (error) {
+    const code=clean(error?.code)||"webhook_event_lookup_failed";
+    console.error("webhook_event_lookup_failed",{eventType:type,code});
+    return {queued:0,failed:1,deliveries:[]};
+  }
   const eventIdentifier = clean(eventId)||uuid("evt_");
   const eventPayload = {
     id:eventIdentifier,type,created_at:new Date().toISOString(),
     account_id:owner,data:payload&&typeof payload==="object"?payload:{value:payload},
   };
   const queued=[];
+  const failed=[];
   for (const webhook of result.results||[]) {
     const events=json(webhook.events_json,[]);
     if (!Array.isArray(events)||!events.includes(type)) continue;
-    const delivery=await enqueueDelivery(env,owner,webhook,{
-      eventType:type,eventId:eventIdentifier,payload:eventPayload,
-      idempotencyKey:`event:${eventIdentifier}:${webhook.id}`,
-    });
-    queued.push(delivery);
+    try {
+      const delivery=await enqueueDelivery(env,owner,webhook,{
+        eventType:type,eventId:eventIdentifier,payload:eventPayload,
+        idempotencyKey:`event:${eventIdentifier}:${webhook.id}`,
+      });
+      queued.push(delivery);
+    } catch (error) {
+      const code=clean(error?.code)||"webhook_delivery_enqueue_failed";
+      failed.push({webhookId:webhook.id,code});
+      console.error("webhook_event_enqueue_failed",{webhookId:webhook.id,eventType:type,code});
+    }
   }
-  return { queued:queued.length,deliveries:queued };
+  return { queued:queued.length,failed:failed.length,deliveries:queued };
 }
 
 export async function handleWebhookOperations(request,env,accountId,actor,ctx=null,dependencies={}) {
@@ -624,10 +644,11 @@ export async function handleWebhookOperations(request,env,accountId,actor,ctx=nu
 
   if (request.method === "DELETE") {
     if (!await authorize(env.DB,accountId,actor,true)) return reply({ok:false,error:"account_admin_required"},403);
-    const blocked=assertOriginGuard(request); if(blocked)return blocked;
+    const blocked=assertMutationGuards(request); if(blocked)return blocked;
     await env.DB.prepare(
       "UPDATE agentsam_webhooks SET status='retired',updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND direction='outbound'",
     ).bind(id,accountId).run();
+    if (webhook.secret_ref) await deactivateSecret(env,accountId,webhook.secret_ref);
     return reply({ok:true,id,status:"retired"});
   }
 
@@ -650,16 +671,27 @@ export async function handleWebhookOperations(request,env,accountId,actor,ctx=nu
 
   if (parts[1] === "rotate-secret" && request.method === "POST") {
     if (!await authorize(env.DB,accountId,actor,true)) return reply({ok:false,error:"account_admin_required"},403);
-    const blocked=assertOriginGuard(request); if(blocked)return blocked;
+    const blocked=assertMutationGuards(request); if(blocked)return blocked;
     const metadata=json(webhook.metadata_json,{})||{};
     if (normalizeAuth(metadata.auth_method)!=="hmac") return reply({ok:false,error:"hmac_auth_required"},409);
-    const bytes=crypto.getRandomValues(new Uint8Array(32));
-    const secret=`whsec_${hex(bytes)}`;
+    if (!webhook.secret_ref) return reply({ok:false,error:"webhook_secret_unavailable"},409);
     try {
-      const secretRef=await persistSecret(env,accountId,id,{signing_secret:secret},actor,dependencies.storeSecret);
+      const resolveSecret=dependencies.resolveSecret || resolveAccountProviderCredential;
+      const existing=await resolveSecret(env,accountId,{
+        provider:SECRET_PROVIDER,kind:"app_secret",purpose:SECRET_PURPOSE,
+        credentialId:webhook.secret_ref,actor:actor||"agentsam:webhook-operations",
+      });
+      const existingBundle=json(existing?.value,null);
+      if (!existingBundle || !clean(existingBundle.signing_secret)) {
+        return reply({ok:false,error:"webhook_secret_unavailable"},409);
+      }
+      const bytes=crypto.getRandomValues(new Uint8Array(32));
+      const secret=`whsec_${hex(bytes)}`;
+      const secretRef=await persistSecret(env,accountId,id,{...existingBundle,signing_secret:secret},actor,dependencies.storeSecret);
       await env.DB.prepare(
         "UPDATE agentsam_webhooks SET secret_ref=?,updated_at_unix=unixepoch() WHERE id=? AND account_id=?",
       ).bind(secretRef,id,accountId).run();
+      await deactivateSecret(env,accountId,webhook.secret_ref);
       return reply({ok:true,secret,webhook:parseWebhook(await getWebhook(env.DB,accountId,id))});
     } catch(error) {
       return reply({ok:false,error:error?.code||"webhook_secret_rotation_failed"},503);
@@ -705,6 +737,9 @@ export async function handleWebhookOperations(request,env,accountId,actor,ctx=nu
           signature_header=?,metadata_json=?,updated_at_unix=unixepoch()
         WHERE id=? AND account_id=? AND direction='outbound'
       `).bind(endpointUrl,JSON.stringify(events),secretRef,status,clean(raw.signatureHeader)||webhook.signature_header||"X-AgentSam-Signature",JSON.stringify(metadata),id,accountId).run();
+      if (webhook.secret_ref && webhook.secret_ref !== secretRef) {
+        await deactivateSecret(env,accountId,webhook.secret_ref);
+      }
       return reply({ok:true,webhook:parseWebhook(await getWebhook(env.DB,accountId,id))});
     } catch(error) {
       return reply({ok:false,error:error?.code||"webhook_update_failed"},400);

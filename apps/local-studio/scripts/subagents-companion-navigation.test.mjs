@@ -6,12 +6,12 @@ import { resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '../../..');
 const read = (path) => readFileSync(resolve(root, path), 'utf8');
 
-test('Companions is nested under subagent profiles, not a redundant Customize tab', () => {
+test('Agents and Subagents share the inline companion picker and live Side Stage', () => {
   const manifest = read('apps/local-studio/frontend/src/components/settings/localStudioSettingsManifest.ts');
   const page = read('apps/local-studio/frontend/src/components/settings/LocalStudioSettingsPage.tsx');
   const settings = read('packages/agentsam-settings/src/frontend/index.tsx');
   const identity = read('packages/agentsam-settings/src/frontend/agent-identity-surface.tsx');
-  const companions = read('apps/local-studio/frontend/agentsam/InnerAnimalCompanionsPage.tsx');
+  const stage = read('apps/local-studio/frontend/agentsam/CompanionStage.tsx');
   const catalog = read('apps/local-studio/frontend/agentsam/companions.ts');
 
   assert.match(manifest, /\{ id: "subagents", label: "Subagents" \}/);
@@ -19,12 +19,17 @@ test('Companions is nested under subagent profiles, not a redundant Customize ta
   assert.match(settings, /if\(view==="subagents"&&!editing\)/);
   assert.match(settings, /onClick=\{\(\)=>startEdit\(agent\)\}/);
   assert.match(settings, /\+ Create subagent/);
-  assert.match(identity, /Manage companion library and habitats/);
-  assert.match(page, /openCompanionStudio/);
-  assert.match(page, /view: "companions"/);
-  assert.match(page, /<InnerAnimalCompanionsPage onBack=\{backToSubagents\}/);
-  assert.match(companions, /Back to Subagents/);
-  assert.match(catalog, /\$\{id\}-communicating\.png/);
+  assert.match(manifest, /\{ id: "agents", label: "Agents" \}/);
+  assert.match(identity, /agent-companion-picker/);
+  assert.match(identity, /changeAppearance\(\{companionId:c.id,avatarDataUrl:null\}\)/);
+  assert.doesNotMatch(page, /openCompanionStudio/);
+  assert.match(stage, /streamingIds.includes\(chat.id\)/);
+  assert.ok(stage.includes('motion.surface === chat?.id ? motion.state'));
+  assert.match(stage, /href="\/admin\/settings\/agents"/);
+  for (const file of ['avatar', 'geaux-idle', 'geaux-working']) {
+    assert.ok(existsSync(resolve(root, `assets/brand/inneranimal-companions/v1/geaux/workstation/v4/${file}.png`)));
+  }
+  assert.ok(catalog.includes('src: states.communicating'));
   for (const id of ['architect','bella','bruneaux','coder','engineer','geaux','meaux','nyra','py','roux','toro']) {
     assert.ok(existsSync(resolve(root, `assets/brand/inneranimal-companions/v1/${id}/animations/${id}-communicating.png`)), `missing communicating artwork for ${id}`);
   }

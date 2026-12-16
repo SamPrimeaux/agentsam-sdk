@@ -368,6 +368,10 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
       authenticated: true,
       user: {
         id: ctx.user.id,
+        // The authenticated login principal can be an IAM alias. Account-scoped
+        // consumers must use the selected session account, then the principal's
+        // canonical default account, never assume user.id is accounts.id.
+        accountId: ctx.session?.account_id || ctx.user.default_account_id || ctx.user.id,
         email: ctx.user.email,
         displayName: ctx.user.display_name,
         hasPassword: Boolean(
@@ -553,7 +557,10 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
       return jsonResponse({ ok: false, error: 'account_api_not_supported' }, 501);
     }
     const userId = ctx.user.id;
-    const accountId = ctx.user.default_account_id || userId;
+    // Keep account profile reads and writes on the same account context
+    // exposed by /api/auth/me. The login principal may be an alias, and a
+    // session can select an account other than the principal's default.
+    const accountId = ctx.session?.account_id || ctx.user.default_account_id || userId;
     const currentSessionId = ctx.sessionId || ctx.session?.id || null;
     try {
       if (path === '/api/account' && method === 'GET') {

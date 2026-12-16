@@ -25,7 +25,9 @@ test('navigation projects only included app screens and preserves host-owned des
     assert.equal(projection.apps[1].label, 'CAD Creator');
     assert.equal(projection.apps[1].href, '/admin/cad');
     assert.deepEqual(projection.primary.map(item => item.id), ['home', 'library', 'analytics']);
-    assert.deepEqual(projection.work.map(item => item.id), ['projects', 'tickets']);
+    assert.deepEqual(projection.work.map(item => item.id), ['projects', 'tickets', 'mail']);
+    assert.equal(projection.work.find(item => item.id === 'mail')?.href, '/admin/mail');
+    assert.equal(projection.apps.some(item => item.href === '/admin/mail'), false, 'Mail is a Work destination, not an installed app');
     assert.equal(projection.channels.length, 0, 'A host without Ecommerce must not advertise sales channels');
     assert.equal(projection.primary.find(item => item.id === 'library')?.href, '/library');
     assert.deepEqual(projection.utilities, [], 'Utilities remain under Settings/account instead of global navigation');

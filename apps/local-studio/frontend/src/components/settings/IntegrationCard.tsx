@@ -22,7 +22,7 @@ export function IntegrationCard({
         type="button"
         className="flex flex-1 flex-col text-left"
         onClick={onOpen}
-        aria-label="Open AgentSam MCP connection details"
+        aria-label="Open Cloudflare connection details"
       >
         <div className="flex w-full items-start justify-between gap-3">
           <span className="flex size-11 items-center justify-center rounded-xl bg-muted text-accent shadow-hairline">
@@ -41,9 +41,9 @@ export function IntegrationCard({
         </div>
 
         <div className="mt-6">
-          <h2 className="text-lg font-medium tracking-tight text-foreground">AgentSam MCP</h2>
+          <h2 className="text-lg font-medium tracking-tight text-foreground">Cloudflare</h2>
           <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">
-            Connect a Cloudflare account through AgentSam’s centralized OAuth approval flow.
+            One Cloudflare account. Add optional capabilities without creating separate connections.
           </p>
         </div>
       </button>

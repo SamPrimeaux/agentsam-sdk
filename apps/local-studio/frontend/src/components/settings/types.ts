@@ -9,6 +9,14 @@ export type CloudflareConnection = {
   expires_at: number | null;
 };
 
+export type CloudflareCapabilityOption = {
+  id: string;
+  label: string;
+  scopes: string[];
+  granted: boolean;
+  access_mode: "read_only" | "read_write";
+};
+
 export type OAuthConnectionRecord = {
   provider: "cloudflare";
   plugin_key: string;
@@ -19,6 +27,7 @@ export type OAuthConnectionRecord = {
   client_status: string;
   callback_path: string;
   connection: CloudflareConnection | null;
+  capabilities?: CloudflareCapabilityOption[];
   plugin: {
     id: string;
     plugin_key: string;

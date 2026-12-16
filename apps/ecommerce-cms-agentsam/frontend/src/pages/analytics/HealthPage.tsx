@@ -18,7 +18,10 @@ type HealthResponse={
    totals:{events:number;failures:number;successes:number;costUsd:number|null;avgDurationMs:number|null}|null;
    timeline:HealthTimelinePoint[];operations:HealthOperation[];failures:Failure[];repository:Failure[];
    probes:{samples:number;passed:number;lastSeen:number|null}|null};
- basin:Basin;dataAvailability:{cloudflare:boolean;operations:boolean;basin:boolean};
+ basin:Basin;
+ workers:{available:boolean;status:string;reason?:string;source:string;service:string;retentionDays:number;
+  invocations:number|null;errors:number|null;errorRate:number|null;avgCpuTimeMs:number|null;p95WallTimeMs:number|null};
+ dataAvailability:{cloudflare:boolean;operations:boolean;basin:boolean;workersObservability:boolean};
 };
 const textOrDash=(value:number|null|undefined,digits=0)=>value==null||!Number.isFinite(value)?"—":value.toLocaleString(undefined,{maximumFractionDigits:digits});
 const duration=(value:number|null|undefined)=>value==null?"—":value>=1000?textOrDash(value/1000,2)+" s":textOrDash(value)+" ms";
@@ -32,10 +35,14 @@ function Metric({label,value,note,attention=false}:{label:string;value:string;no
    <span>{label}</span><strong>{value}</strong><small>{note}</small>
  </div>;
 }
-const dateLabel=(bucket:string)=>new Date(bucket).toLocaleString(undefined,bucket.length>10
- ?{hour:"numeric",minute:"2-digit",hourCycle:"h23",timeZone:"UTC"}
- :{month:"short",day:"numeric",timeZone:"UTC"});
-function HealthTrend({timeline}:{timeline:HealthTimelinePoint[]}){
+const dateLabel=(bucket:string,range:RangeKey)=>{
+ const date=new Date(bucket.length===10?`${bucket}T00:00:00Z`:bucket);
+ if(!Number.isFinite(date.getTime()))return bucket;
+ return range==="24h"
+  ?date.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",hourCycle:"h23",timeZone:"UTC"})
+  :date.toLocaleDateString(undefined,{month:"short",day:"numeric",timeZone:"UTC"});
+};
+function HealthTrend({timeline,range}:{timeline:HealthTimelinePoint[];range:RangeKey}){
  const [mode,setMode]=useState<"events"|"rate">("events");
  const [selected,setSelected]=useState<string|undefined>();
  const points=useMemo(()=>plotHealthTimeline(timeline),[timeline]);
@@ -61,17 +68,17 @@ function HealthTrend({timeline}:{timeline:HealthTimelinePoint[]}){
       const val=mode==="events"?p.events:p.rate;
       if(val==null)return null;
       return <span key={p.bucket} className="health-plot-mark" data-mode={mode} data-selected={p.bucket===active?.bucket}
-       title={dateLabel(p.bucket)+": "+fmt(val)}
+       title={dateLabel(p.bucket,range)+": "+fmt(val)}
        onPointerEnter={()=>setSelected(p.bucket)}
        style={{left:p.position+"%",height:(val/maximum*100)+"%",
         width:`min(14px, ${Math.max(.15,90/points.length)}%)`}}/>;
      })}
     </div>
    </div>
-   <div className="health-x-axis"><span>{dateLabel(first.bucket)}</span>{first.bucket!==last.bucket&&<span>{dateLabel(last.bucket)}</span>}</div>
+   <div className="health-x-axis"><span>{dateLabel(first.bucket,range)}</span>{first.bucket!==last.bucket&&<span>{dateLabel(last.bucket,range)}</span>}</div>
    {active&&<div className="health-chart-note">
     <label>Observed period <select value={active.bucket} onChange={e=>setSelected(e.target.value)}>
-     {points.map(p=><option key={p.bucket} value={p.bucket}>{dateLabel(p.bucket)} UTC</option>)}
+     {points.map(p=><option key={p.bucket} value={p.bucket}>{dateLabel(p.bucket,range)}{range==="24h"?" UTC":""}</option>)}
     </select></label>
     <span>{textOrDash(active.events)} operations · {textOrDash(active.failures)} failed</span>
    </div>}
@@ -82,7 +89,7 @@ function HealthTrend({timeline}:{timeline:HealthTimelinePoint[]}){
 function OperationsRank({operations}:{operations:HealthOperation[]}){
  const [metric,setMetric]=useState<HealthRank>("failures");
  const ranked=rankHealthOperations(operations,metric);
- const top=ranked[0]?.[metric]??1;
+ const top=Math.max(1,ranked[0]?.[metric]??1);
  return <section className="card health-rank" aria-labelledby="health-rank-heading">
   <header className="health-panel-head"><div><h2 id="health-rank-heading">Operations to inspect</h2><p>Top five among returned operations</p></div>
    <div className="health-switch" role="group" aria-label="Rank operations">
@@ -100,8 +107,9 @@ function OperationsRank({operations}:{operations:HealthOperation[]}){
 function NoSource({reason}:{reason:string}){
  return <div className="muted health-no-source">No verified telemetry for this panel. {reason}</div>;
 }
-function Status({ready,label}:{ready:boolean;label:string}){
- return <span className={ready?"pill good":"pill"}><span className={ready?"dot":"muted"} />{label}</span>;
+function Status({tone,label}:{tone:"good"|"warn"|"bad"|"neutral";label:string}){
+ const className=tone==="good"?"pill good":tone==="warn"?"pill warn":tone==="bad"?"pill bad":"pill";
+ return <span className={className}><span className="dot" />{label}</span>;
 }
 
 declare global {
@@ -160,13 +168,15 @@ export default function HealthPage({range}:PageProps){
    .finally(()=>{if(!ctl.signal.aborted)setLoading(false)});
   return ()=>ctl.abort();
  },[range,refresh]);
- const visibility=data?.edge.available||data?.app.available;
+ const visibility=data?.edge.available||data?.app.available||data?.workers.available;
  const totals=data?.app.totals;
  const operations=data?.app.operations||[];
  const failures=data?.app.failures||[];
  const repo=data?.app.repository||[];
  const drift=repo.filter(x=>/drift|contract|schema/i.test(x.error_code||"")).length;
- const edgeReconnect=["cloudflare_authorization_required","cloudflare_reconnect_required","cloudflare_account_selection_required","cloudflare_permission_denied"].includes(data?.edge.reason||"");
+ const workersPermissionRequired=data?.workers.status==="permission_required";
+ const workersRetentionLimited=data?.workers.status==="retention_limit";
+ const workersNoData=data?.workers.status==="no_data";
  const showFailures=()=>{
   setAlertsOpen(true);
   requestAnimationFrame(()=>{
@@ -192,7 +202,7 @@ export default function HealthPage({range}:PageProps){
   {loading&&!data&&<p className="health-note" role="status">Loading account telemetry…</p>}
   {data&&<>
    <div className="health-overview-meta">
-    <Status ready={Boolean(data.edge.available&&data.app.available)} label={data.edge.available&&data.app.available?"Sources available":visibility?"Partial telemetry":"Telemetry unavailable"}/>
+    <Status tone={data.edge.available&&data.app.available?"good":visibility?"warn":"bad"} label={data.edge.available&&data.app.available?"All sources reporting":visibility?"Partial telemetry":"Telemetry unavailable"}/>
     <span>Updated {stamp(data.generatedAt)}</span>
     <a href="/admin/analytics/security">Security assessments</a>
    </div>
@@ -203,21 +213,43 @@ export default function HealthPage({range}:PageProps){
     <Metric label="Estimated model cost" value={totals?.costUsd==null?"—":"$"+textOrDash(totals.costUsd,4)} note={totals?.costUsd==null?"Not reported":"Recorded estimate · USD"}/>
    </div>
    <div className="health-lead">
-    <HealthTrend timeline={data.app.timeline}/>
+    <HealthTrend timeline={data.app.timeline} range={range}/>
     <OperationsRank operations={operations}/>
    </div>
    <section className="card health-edge" aria-labelledby="health-edge-heading">
     <header className="health-panel-head"><div><h2 id="health-edge-heading">Cloudflare traffic</h2><p>HTTP traffic, separate from AgentSam operation counts</p></div>
-     <Status ready={data.edge.available} label={data.edge.available?"Cloudflare Analytics":"Unavailable"}/>
+     <Status tone={data.edge.available?"good":"neutral"} label={data.edge.available?"Cloudflare Analytics SQL":"Unavailable"}/>
     </header>
     {data.edge.available?<div className="health-edge-metrics">
      <Metric label="Requests" value={textOrDash(data.edge.requests)} note="In this range"/>
      <Metric label="HTTP 5xx rate" value={data.edge.requests?percentage(data.edge.errorRate):"—"} note={textOrDash(data.edge.errors)+" HTTP 5xx responses"}/>
      <Metric label="Throughput" value={textOrDash(data.edge.rpm)} note="Mean requests per minute"/>
     </div>:<div className="health-panel-empty">
-     {edgeReconnect?<>Cloudflare is not authorized for this account. <a href="/api/connections/cloudflare/start?capabilities=cloudflare.perm.account-analytics%2Ccloudflare.basin.read&amp;return_to=%2Fadmin%2Fanalytics%2Fhealth">Reconnect Cloudflare</a></>:
-      data.edge.reason==="cloudflare_analytics_retention_limit"?"Cloudflare HTTP history is limited to 31 days. Select 30d or less.":"Cloudflare HTTP analytics couldn’t be read."}
+     {data.edge.reason==="analytics_sql_binding_not_configured"?"Cloudflare Analytics SQL binding is not configured for this deployment.":
+      data.edge.reason==="company_domain_not_configured"?"A company domain is required to scope HTTP analytics.":
+      "Cloudflare HTTP analytics couldn’t be read."}
     </div>}
+   </section>
+
+   <section className="card health-edge" aria-labelledby="health-workers-heading">
+    <header className="health-panel-head"><div><h2 id="health-workers-heading">Worker execution</h2>
+     <p>Cloudflare Workers Logs · {data.workers.service} · {data.workers.retentionDays}-day retention</p></div>
+     <Status tone={data.workers.available?"good":workersPermissionRequired?"warn":"neutral"}
+      label={data.workers.available?"Observability connected":workersPermissionRequired?"Permission required":workersRetentionLimited?"Retention limit":workersNoData?"No worker data":"Unavailable"}/>
+    </header>
+    {data.workers.available?<div className="health-edge-metrics">
+     <Metric label="Observed invocations" value={textOrDash(data.workers.invocations)} note="Counts may reflect configured log sampling"/>
+     <Metric label="Observed errors" value={textOrDash(data.workers.errors)} note={data.workers.invocations?percentage(data.workers.errorRate)+" of observed invocations":"No measured denominator"} attention={Boolean(data.workers.errors)}/>
+     <Metric label="Mean CPU time" value={duration(data.workers.avgCpuTimeMs)} note="Worker runtime CPU"/>
+     <Metric label="p95 wall time" value={duration(data.workers.p95WallTimeMs)} note="Observed invocation duration"/>
+    </div>:<div className="health-panel-empty">
+     {workersPermissionRequired?"The deployment’s existing Cloudflare monitoring credential does not have Workers Observability Read. This is an internal service permission, not another user connection.":
+      workersRetentionLimited?"Workers Logs are retained for up to 7 days. Select 7d or 24h to inspect this source.":
+      workersNoData?"No Workers Logs keys were returned. Check that Workers Logs are enabled for this Worker and that events exist in this range.":
+      data.workers.reason==="workers_observability_service_filter_unavailable"||data.workers.reason==="workers_observability_host_filter_unavailable"?"Cloudflare did not return the fields required to safely scope telemetry to this Worker and domain.":
+      "Cloudflare Workers Observability is unavailable for this deployment."}
+    </div>}
+    <p className="health-note">Worker telemetry is separate from HTTP Analytics and AgentSam’s own operation ledger.</p>
    </section>
 
    <section className="health-drilldowns" aria-labelledby="health-details-heading">
@@ -225,8 +257,8 @@ export default function HealthPage({range}:PageProps){
     <details className="card health-disclosure" id="health-recent-failures" ref={failuresRef} open={alertsOpen}
      onToggle={event=>setAlertsOpen(event.currentTarget.open)}>
      <summary><span>Recent failures</span><small>{failures.length} returned</small></summary>
-     {failures.length?<ul className="health-record-list">{failures.map((f,i)=><li key={i}>
-      <div><strong>{f.operation}</strong><span>{f.error_code==="object_object"?"Unclassified error":f.error_code||"Unclassified error"}</span></div><time>{stamp(f.occurred_at)}</time>
+     {failures.length?<ul className="health-record-list">{failures.map((f,i)=><li key={`${f.domain}:${f.operation}:${f.occurred_at}:${i}`}>
+      <div><strong>{readableOperation(f.operation)}</strong><span>{f.error_code==="object_object"?"Unclassified error":f.error_code||"Unclassified error"}</span></div><time>{stamp(f.occurred_at)}</time>
      </li>)}</ul>:<NoSource reason={data.app.available?"No failure details were returned in this range.":"The operations ledger is unavailable."}/>}
     </details>
     <details className="card health-disclosure">
@@ -254,6 +286,7 @@ export default function HealthPage({range}:PageProps){
     <details className="card health-disclosure"><summary><span>Sources and coverage</span><small>What these numbers mean</small></summary>
      <div className="health-disclosure-body"><p>Operations: {data.app.available?data.app.source:"D1 analytics unavailable"}.</p>
       <p>HTTP traffic: {data.edge.available?data.edge.source:"Cloudflare coverage unavailable"}.</p>
+      <p>Worker execution: {data.workers.available?data.workers.source:"Cloudflare Workers Observability unavailable"}.</p>
       <p>{data.app.probes?.samples?`${data.app.probes.passed}/${data.app.probes.samples} observed probe checks passed.`:"No scheduled probe data was returned. Recorded operations don’t measure uptime."}</p></div>
     </details>
    </section>

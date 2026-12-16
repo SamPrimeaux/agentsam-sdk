@@ -640,6 +640,7 @@ async function handleMcp(request, env, urls, ctx) {
           enforceAccountPolicy: true,
           handlers: runtimeHandlers,
           mcpFetch: ctx.mcpFetch,
+          executionContext: ctx?.executionContext || (typeof ctx?.waitUntil === 'function' ? ctx : undefined),
           requireApproval: ctx.requireApproval,
           authorizeTool: ({ tool: registered }) => {
             const required = requiredCapabilitiesForTool(registered);

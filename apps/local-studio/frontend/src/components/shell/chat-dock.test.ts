@@ -93,7 +93,8 @@ test("Code full view keeps the AgentSam composer over Monaco and exposes the Cod
   assert.ok(files.includes("Terminal sessions"));
   assert.ok(files.includes("New terminal"));
   assert.ok(files.includes("Runtime &amp; host settings"));
-  assert.ok(files.includes('explorerSide="right"'));
+  assert.match(files, /explorerSide = 'right'/);
+  assert.ok(files.includes("explorerSide={explorerSide}"));
   assert.ok(remoteFiles.includes("explorerSide={explorerSide}"));
   assert.ok(editor.includes("asi-explorer-toggle"));
   assert.ok(editor.includes("Collapse file tree"));

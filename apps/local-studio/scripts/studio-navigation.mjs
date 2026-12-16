@@ -112,6 +112,7 @@ export function studioNavigationProjection({ repoRoot = ROOT, manifestPath = pat
     work: [
       { id: "projects", label: "Projects", href: "/admin/projects", icon: "folder-kanban" },
       { id: "tickets", label: "Tickets", href: "/admin/tickets", icon: "ticket" },
+      { id: "mail", label: "Mail", href: "/admin/mail", icon: "mail" },
     ],
     channels: projected.channels,
     apps: projected.apps,

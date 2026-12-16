@@ -14,6 +14,16 @@ type Props = {
   saving: boolean;
   saveDisabled: boolean;
   error?: string;
+  /** Header line under the title. Defaults to the agent-profile draft wording. */
+  subtitle?: string;
+  /** Save button label. Defaults to "Save agent". */
+  saveLabel?: string;
+  /** The "About this document" note. Defaults to the agent-profile note. */
+  aboutNote?: ReactNode;
+  /** Line under the document heading. */
+  documentSubtitle?: string;
+  placeholder?: string;
+  editorLabel?: string;
 };
 
 function inlineMarkdown(value: string): ReactNode[] {
@@ -82,7 +92,11 @@ function Tooltip({ text, children }: { text: string; children: ReactNode }) {
   );
 }
 
-export function AgentInstructionsEditor({ open, title, value, onChange, onClose, onSave, saving, saveDisabled, error }: Props) {
+export function AgentInstructionsEditor({ open, title, value, onChange, onClose, onSave, saving, saveDisabled, error,
+  subtitle = "Agent profile · draft changes", saveLabel = "Save agent", aboutNote,
+  documentSubtitle = "Identity · responsibilities · operating rules",
+  placeholder = "Describe the agent's role, responsibilities, working habits, boundaries and safeguards…",
+  editorLabel = "Agent instructions document" }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [preview, setPreview] = useState(false);
 
@@ -140,7 +154,7 @@ export function AgentInstructionsEditor({ open, title, value, onChange, onClose,
         </button></Tooltip>
         <div className="agent-instructions-canvas__file">
           <strong>{title}</strong>
-          <span>Agent profile · draft changes</span>
+          <span>{subtitle}</span>
         </div>
         <div className="agent-instructions-canvas__toolbar" role="toolbar" aria-label="Document formatting">
           <Tooltip text="Bold"><button type="button" onClick={() => wrapSelection("**")} disabled={preview} aria-label="Bold" title="Bold"><Bold size={17} /></button></Tooltip>
@@ -160,17 +174,17 @@ export function AgentInstructionsEditor({ open, title, value, onChange, onClose,
             <Eye size={15} /> {preview ? "Edit" : "Preview"}
           </button>
           <button type="button" className="agent-instructions-canvas__save" onClick={onSave} disabled={saving || saveDisabled}>
-            {saving ? "Saving…" : "Save agent"}
+            {saving ? "Saving…" : saveLabel}
           </button>
         </div>
       </header>
       <main className="agent-instructions-canvas__scroll">
         <article className="agent-instructions-canvas__page">
           <p className="agent-instructions-canvas__note">
-            About this document. These instructions define how this account-owned agent should approach its work. Changes remain in this profile draft until you select <strong>Save agent</strong>.
+            {aboutNote ?? <>About this document. These instructions define how this account-owned agent should approach its work. Changes remain in this profile draft until you select <strong>Save agent</strong>.</>}
           </p>
           <h1>{title}</h1>
-          <p className="agent-instructions-canvas__subtitle">Identity · responsibilities · operating rules</p>
+          <p className="agent-instructions-canvas__subtitle">{documentSubtitle}</p>
           {error ? <p className="agent-instructions-canvas__error" role="alert">{error}</p> : null}
           {preview ? (
             <div className="agent-instructions-canvas__preview-content">{markdownPreview(value)}</div>
@@ -180,10 +194,10 @@ export function AgentInstructionsEditor({ open, title, value, onChange, onClose,
               value={value}
               onChange={(event) => onChange(event.target.value)}
               className="agent-instructions-canvas__editor"
-              aria-label="Agent instructions document"
+              aria-label={editorLabel}
               spellCheck
               autoFocus
-              placeholder="Describe the agent's role, responsibilities, working habits, boundaries and safeguards…"
+              placeholder={placeholder}
             />
           )}
         </article>

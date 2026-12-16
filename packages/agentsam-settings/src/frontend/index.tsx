@@ -1,5 +1,6 @@
 import "./agent-profiles.css";
 export { AgentProfileHero } from "./agent-profile-hero";
+export { AgentInstructionsEditor } from "./agent-instructions-editor";
 import { AgentIdentitySurface, type AgentProfileTab } from "./agent-identity-surface";
 import { snapshotSettingsWithTimeout } from "./snapshot-timeout";
 import { PluginMobileFlow } from "./plugin-mobile-flow";

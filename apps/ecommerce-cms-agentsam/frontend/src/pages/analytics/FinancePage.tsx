@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FinancialMetricDeck } from "@inneranimalmedia/financial-analytics/ui";
+import { FinancialMetricDeck, FinancialSourceCoverage } from "@inneranimalmedia/financial-analytics/ui";
 import { fetchFinanceAnalytics } from "../../lib/api";
 import type { FinancialAnalyticsReadModel } from "@inneranimalmedia/financial-analytics";
 import type { RangeKey } from "../../lib/types";
@@ -9,40 +9,43 @@ type PageProps = { range: RangeKey; tenant?: string };
 export default function FinancePage({ range }: PageProps) {
   const [data, setData] = useState<FinancialAnalyticsReadModel | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     setError(null);
     fetchFinanceAnalytics(range)
       .then((result) => { if (!cancelled) setData(result); })
-      .catch((cause) => { if (!cancelled) setError(cause?.message || "Financial data unavailable"); });
+      .catch((cause) => { if (!cancelled) setError(cause?.message || "Financial data unavailable"); })
+      .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [range]);
+  }, [range, refresh]);
 
-  if (!data) return <div className="page-head"><div><h1 className="page-title">Finance</h1><p className="page-sub">{error || "Loading financial sources..."}</p></div></div>;
+  const updated = data ? new Date(data.generatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+  const stale = Boolean(data && data.range !== range);
 
-  return <>
-    <div className="page-head">
-      <div>
-        <h1 className="page-title">Finance</h1>
-        <p className="page-sub">Capability-driven metrics for {data.range}; refreshed {new Date(data.generatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>
+  return (
+    <section className="analytics-finance">
+      <div className="page-head finance-head">
+        <div>
+          <h1 className="page-title">Finance</h1>
+          <p className="page-sub">Income, expenses, sales, and recorded operating costs · {range}</p>
+          {updated && <p className="finance-updated">Updated {updated}{stale ? ` · refreshing ${range}` : ""}</p>}
+        </div>
+        <div className="page-actions">
+          <button className="btn" type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
       </div>
-    </div>
-    <FinancialMetricDeck model={data} />
-    <section className="card card-spaced">
-      <div className="card-head">
-        <div><div className="card-title">Connected financial sources</div><div className="card-sub">Only tenant-scoped, source-backed data contributes to metrics.</div></div>
-      </div>
-      <div className="card-body col">
-        {data.sources.map((source) => <div key={source.id} className="row-between text-sm">
-          <span>{source.label}</span>
-          <span className="mono muted">
-            {source.state === "available" ? `${source.recordCount ?? 0} records${source.latestAt ? ` · latest ${source.latestAt}` : ""}`
-              : source.state === "empty" ? "Connected · no records in this range"
-                : source.reason || "Unavailable"}
-          </span>
-        </div>)}
-      </div>
+      {error && <div className="card finance-error" role="alert">{error}</div>}
+      {!data && loading && <div className="card finance-loading" role="status">Loading financial sources…</div>}
+      {data && <>
+        <FinancialMetricDeck model={data} />
+        <FinancialSourceCoverage model={data} />
+      </>}
     </section>
-  </>;
+  );
 }

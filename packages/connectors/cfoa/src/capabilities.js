@@ -137,6 +137,14 @@ const CLOUDFLARE_CAPABILITIES_CURATED = {
     availability: 'generally_available',
     zoneScoped: true,
   },
+  'cloudflare.email.routing.activity': {
+    id: 'cloudflare.email.routing.activity',
+    domain: 'email',
+    label: 'Email Activity',
+    permissionLabel: 'Account → Analytics → Read',
+    availability: 'generally_available',
+    zoneScoped: true,
+  },
   'cloudflare.email.security': {
     id: 'cloudflare.email.security',
     domain: 'email',
@@ -206,6 +214,20 @@ const CLOUDFLARE_CAPABILITIES_CURATED = {
     domain: 'web',
     label: 'Tunnel',
     permissionLabel: 'Account → Cloudflare Tunnel',
+    availability: 'generally_available',
+  },
+  'cloudflare.analytics': {
+    id: 'cloudflare.analytics',
+    domain: 'analytics',
+    label: 'Account Analytics',
+    permissionLabel: 'Account → Analytics → Read',
+    availability: 'generally_available',
+  },
+  'cloudflare.workers.observability': {
+    id: 'cloudflare.workers.observability',
+    domain: 'observability',
+    label: 'Workers Observability',
+    permissionLabel: 'Account → Workers Observability → Read',
     availability: 'generally_available',
   },
   'cloudflare.workers_ai': {

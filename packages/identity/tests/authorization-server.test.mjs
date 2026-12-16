@@ -60,6 +60,17 @@ async function authorize(server, client, { actor = 'user_a', account = 'acct_a',
 const exchange = (server, client, a, over = {}) => server.token({ grant_type: 'authorization_code', client_id: client.client_id, code: a.code, code_verifier: a.verifier, redirect_uri: CB, ...over });
 const rejects = (promise, code) => assert.rejects(promise, (e) => e instanceof OAuthError && e.code === code, code);
 
+
+test('authorization server fails fast when an OAuthStore adapter is incomplete', () => {
+  assert.throws(() => createAuthorizationServer({
+    issuer: ISS,
+    store: {},
+    resources: [RES],
+    endpoints: { authorization: ISS + '/authorize', token: ISS + '/token' },
+    authorizeAccount: async () => true,
+  }), /oauth_store_contract_incomplete:getClient/);
+});
+
 test('DCR: registers a public client; rejects confidential auth, bad redirects, unknown scopes', async () => {
   const { server, sqlite } = await fixture();
   const c = await register(server, { scope: 'openid terminal.read' });

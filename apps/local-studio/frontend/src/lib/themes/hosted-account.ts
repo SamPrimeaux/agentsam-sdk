@@ -10,8 +10,9 @@ import { isPackagedDesktop } from '@/lib/desktop/tauri';
  * AgentSam) and left the dark palette while static Console routes (/admin/home)
  * rendered the saved account theme — two competing appearance authorities.
  *
- * This resolves the real account from the same IAM contract the Worker uses
- * (`/api/auth/me`). It never invents an identity: signed-out / failure → null.
+ * This resolves the canonical account (not the login-principal id) from the
+ * same IAM contract the Worker uses (`/api/auth/me`). Alias principals can
+ * have a different id from their account. Signed-out / failure → null.
  */
 let pending: Promise<string | null> | null = null;
 let known: string | null = null;
@@ -26,8 +27,8 @@ export function resolveHostedAccountId(force = false): Promise<string | null> {
   pending = fetch('/api/auth/me', { credentials: 'same-origin', headers: { accept: 'application/json' } })
     .then(async (response) => {
       if (!response.ok) return null;
-      const body = await response.json().catch(() => null) as { authenticated?: boolean; user?: { id?: string } } | null;
-      const id = body?.authenticated && typeof body.user?.id === 'string' ? body.user.id : null;
+      const body = await response.json().catch(() => null) as { authenticated?: boolean; user?: { accountId?: string } } | null;
+      const id = body?.authenticated && typeof body.user?.accountId === 'string' ? body.user.accountId : null;
       known = id;
       return id;
     })

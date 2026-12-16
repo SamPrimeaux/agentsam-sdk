@@ -107,6 +107,32 @@ describe('cloudflare capability-scoped auth', () => {
     );
   });
 
+  it('resolves Account Analytics and Workers Observability as read-only catalog capabilities', () => {
+    const observabilityCatalog = {
+      ...permissionCatalog,
+      capabilities: [
+        ...permissionCatalog.capabilities,
+        {
+          id: 'cloudflare.workers.observability',
+          scopes: ['workers-observability.read', 'workers-tail.read', 'workers-scripts.read'],
+        },
+      ],
+    };
+    const scopes = requestedCloudflareScopes({
+      permissionCatalog: observabilityCatalog,
+      capabilities: ['cloudflare.analytics', 'cloudflare.workers.observability'],
+    });
+    assert.ok(scopes.includes('account-analytics.read'));
+    assert.ok(scopes.includes('workers-observability.read'));
+    assert.ok(scopes.includes('workers-tail.read'));
+    assert.ok(scopes.includes('workers-scripts.read'));
+    assert.ok(!scopes.some((scope) => /write|send/i.test(scope)));
+    assert.deepEqual(
+      getCloudflareCapability('cloudflare.workers.observability', observabilityCatalog).oauthScopes,
+      ['workers-observability.read', 'workers-tail.read', 'workers-scripts.read'],
+    );
+  });
+
   it('resolves Images scopes from the OAuth catalog, not package constants', () => {
     const cap = getCloudflareCapability('cloudflare.images', permissionCatalog);
     assert.deepEqual(cap.oauthScopes, ['images.read', 'images.write']);

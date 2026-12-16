@@ -115,6 +115,37 @@ function firstRuntimeValue(env, names = []) {
   return '';
 }
 
+function resolveProviderAccountId(spec, options = {}, env = options.env || process.env) {
+  const names = spec?.accountEnv || [];
+  if (!names.length) return '';
+  const runtimeValue = firstRuntimeValue(env, names);
+  if (runtimeValue) return runtimeValue;
+
+  for (const secureId of [spec.provider, ...(spec.legacyIds || [])]) {
+    try {
+      const secure = getSecureProviderKey(secureId, { ...options, env });
+      const accountId = clean(secure?.accountId);
+      if (accountId) return accountId;
+    } catch {
+      /* Account identity is optional metadata; continue to the protected profile. */
+    }
+  }
+
+  const dir = agentEnvDirectory({ ...options, env });
+  for (const basename of spec.files || []) {
+    const filename = path.join(dir, basename);
+    if (!fs.existsSync(filename)) continue;
+    try {
+      if (!secureFile(filename).ok) continue;
+      const accountId = firstEnvValue(fs.readFileSync(filename, 'utf8'), names);
+      if (accountId) return accountId;
+    } catch {
+      /* A missing or unreadable profile cannot supply account identity. */
+    }
+  }
+  return '';
+}
+
 function atomicWrite(filename, source, mode = 0o600) {
   const dir = path.dirname(filename);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -297,6 +328,7 @@ export function resolveProviderCredential(provider, options = {}) {
   if (!spec) return Object.freeze({ provider: normalizeProviderId(provider), configured: false, source: null, error: 'unsupported_provider', value: '' });
   const env = options.env || process.env;
   const accountIdFromEnv = firstRuntimeValue(env, spec.accountEnv || []);
+  const accountIdFromSources = accountIdFromEnv || resolveProviderAccountId(spec, options, env);
   const envNames = [spec.env, ...(spec.envAliases || [])];
   const runtimeName = envNames.find((name) => clean(env?.[name]));
   const fromEnv = runtimeName ? clean(env[runtimeName]) : '';
@@ -310,7 +342,7 @@ export function resolveProviderCredential(provider, options = {}) {
       file: null,
       error: prefixError,
       value: prefixError ? '' : fromEnv,
-      account_id: accountIdFromEnv || null,
+      account_id: accountIdFromSources || null,
     });
   }
 
@@ -336,7 +368,7 @@ export function resolveProviderCredential(provider, options = {}) {
       file: null,
       error: prefixError,
       value: prefixError ? '' : val,
-      account_id: accountIdFromEnv || secure.accountId || null,
+      account_id: accountIdFromSources || secure.accountId || null,
     });
   }
 
@@ -353,7 +385,7 @@ export function resolveProviderCredential(provider, options = {}) {
       const source = fs.readFileSync(filename, 'utf8');
       const envName = envNames.find((name) => clean(parseEnvValue(source, name))) || spec.env;
       const value = firstEnvValue(source, envNames);
-      const accountId = accountIdFromEnv || firstEnvValue(source, spec.accountEnv || []);
+      const accountId = accountIdFromSources || firstEnvValue(source, spec.accountEnv || []);
       const prefixError = spec.tokenPrefix && value && !value.startsWith(spec.tokenPrefix) ? 'credential_prefix_required:' + spec.tokenPrefix : null;
       if (value && !prefixError) {
         return Object.freeze({ provider: spec.provider, configured: true, source: 'agentsam_env_file', env: envName, file: filename, error: null, value, account_id: accountId || null });
@@ -374,7 +406,7 @@ export function resolveProviderCredential(provider, options = {}) {
     file: missingProfile,
     error: secureError ? 'secure_credential_unavailable' : (missingProfile ? 'credential_variable_missing' : null),
     value: '',
-    account_id: accountIdFromEnv || null,
+    account_id: accountIdFromSources || null,
   });
 }
 

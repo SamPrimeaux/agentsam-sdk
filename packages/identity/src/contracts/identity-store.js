@@ -1,7 +1,10 @@
 /**
- * Portable IdentityStore contract.
- * Adapters (SQLite, portable D1, IAM-compat) implement this — the identity service
- * never imports Cloudflare/D1 APIs directly for product logic.
+ * Canonical IdentityStore contract shared by every deployment.
+ * Adapters (SQLite, portable D1, existing account-owned IAM D1) translate physical
+ * schemas only. They do not define separate identity authorities or policy.
+ * accounts.id is the account authority; user ids identify actors and memberships
+ * determine which account an actor may operate on.
+ * The identity service never imports Cloudflare/D1 APIs for product logic.
  *
  * Company / native handoff / provider-connection behavior belong on this contract
  * (not undocumented adapter-only magic). Password recovery remains a separate

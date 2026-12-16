@@ -4,6 +4,68 @@
 **Method:** static inspection only. Nothing in the clone was run, installed, built, or tested. Every claim below cites a file. Production state is explicitly out of scope and listed in §10.
 **Scope:** the Phase 0 gate from the AgentSam Communications plan (agent mini-mailbox + dedicated Mail workspace + Webhooks operations plane, one account-owned mail system across Cloudflare/Resend/Gmail). This report is the repo-side half of Phase 0, written to hand to the iMac session.
 
+## Implementation update — 2026-12-15
+
+The original sections below are the point-in-time repo audit that preceded implementation. This update records what has since been built on feat/agentsam-communications-platform-20261215 in the dedicated worktree /Users/samprimeaux/agent-worktrees/agentsam-communications-20261215. It does not claim production deployment or production acceptance.
+
+### Implemented in the feature worktree
+
+- **Migration 1474 candidate:** replaces the unsafe deferred 1437 draft with a forward-only data-preserving migration. It creates the canonical account-owned mail schema, carries forward available message/thread/event/attachment/label history, seeds Cloudflare alongside Resend provider rows, adds provider references for Gmail mailbox identities, and quarantines unresolved inbound ownership. The synthetic migration test passes. Production schema/row-count reconciliation is still required before applying it.
+- **Agent Identity:** the Local Studio handler now reads/writes email_addresses and email_domain_providers, retains the professional_emails collision guard while it remains live, and keeps reservation distinct from verified/active mailbox state. Its migration/identity tests pass.
+- **Provider contract:** Cloudflare Email Service adapter added; Resend now supports CC/BCC, provider headers and attachments; shared service accepts threading headers and attachments; Gmail send builds MIME with HTML/text alternatives, CC/BCC, attachments and reply headers. Provider selection remains explicit and there is no fallback after an ambiguous send.
+- **Initial hosted mail runtime:** GET /api/mail/addresses, POST /api/mail/messages, GET /api/mail/threads, GET /api/mail/threads/:id, PATCH /api/mail/messages/:id, the separate durable communications logical queue, a scheduled queue drain, and the native Cloudflare Worker email() ingress handler are now present. Cloudflare inbound messages are parsed with PostalMime, persisted to the canonical ledger, attachments/raw MIME go to the dedicated R2 binding, and unowned recipients are quarantined.
+- **Work Mail integration:** the initial Work surface is wired to the canonical account mail APIs for address selection, thread listing/reading, outbound compose, reply threading, archive and star. It uses theme variables rather than a hard-coded white canvas; attachment display is metadata-only at this stage.
+- **Webhook Operations:** /api/operations/webhooks is now backed by account-scoped APIs, vault-backed signing secrets, endpoint CRUD/lifecycle, test delivery, delivery receipts/history, and a separate durable webhooks queue. email.sent, email.received, workflow.completed and workflow.failed are in the event catalog; mail and workflow completion/failure paths now emit the corresponding outbound events.
+- **UI:** Operations uses theme tokens (background/card/foreground/border/muted tokens); no hardcoded white page background. Basic/Bearer credentials use the provider-style Authorization header row and no longer instruct ordinary users to encode Base64 themselves.
+
+### Verification completed
+
+- 40 targeted tests pass across migration 1474, agent identity, communications adapters/outbox, queue control, and webhook operations.
+- Changed Worker modules pass node --check; the new email runtime bundles in an isolated esbuild check.
+- The Operations page has no file-local TypeScript errors in the attempted project check.
+
+### Execution priority revised — 2026-12-16
+
+1. **Preserve and reconcile production mail data.** Establish real schemas, ownership and row counts before any production migration. This safety gate cannot be skipped.
+2. **Communications infrastructure — finish inbound and outbound email.** Complete the provider-neutral runtime on the existing communications logical queue and canonical mailbox/message contracts. Do not introduce a second email queue, provider-specific message ledger, or duplicate message schema.
+   - Outbound already has durable communications.email.send queue dispatch, shared Resend/Cloudflare/Gmail adapters, account-scoped provider resolution, bounded retry and dead-letter handling. Acceptance still needs to prove provider idempotency/unknown-delivery handling, receipts and real send paths.
+   - Cloudflare inbound currently parses and writes directly to the canonical mailbox tables from the Worker email() handler; it bypasses the Communications queue.
+   - Resend inbound is still implemented only in the CMS donor receiver, which writes the legacy mail_messages table and uses environment credentials. It is not connected to the Local Studio canonical mailbox runtime or account Vault.
+   - Gmail has an OAuth/send path and a metadata-only list helper, but no canonical inbound history synchronization or push/watch renewal.
+   - All provider ingress must converge on email_logs, email_threads, email_events and email_attachments; Work Mail must continue using the existing WorkMailMessage / WorkMailThread read contracts. Use the existing agentsam-queue-control communications queue for asynchronous ingress and egress work.
+3. **Webhooks fully operational.** Keep Gate 4 promoted to a top-level acceptance priority, immediately after the communications runtime foundation. Complete Operations UI/API lifecycle, durable signed dispatch, receipts, retries/backoff, deduplication, secret rotation, account isolation and real destination acceptance. Validate actual event producers, not just endpoint CRUD or test-button success. Use the existing webhooks logical queue and canonical agentsam_webhooks registry; do not create a parallel event system.
+4. **Finish Work Mail and agent mailboxes.** Complete drafts, reply/forward, labels, pagination/search, actual attachment download/upload, richer thread rendering and companion mini-mailbox workflows on the same canonical mailbox records.
+5. **Complete Lifecycle/workflow integration.** Connect inbound communications and application events to the canonical hook/runtime contracts; do not add local copies of hook schemas, event constants or execution protocols.
+6. **Run full acceptance and ship.** Resolve dependency/build mismatches, test real providers and production isolation, then PR, merge, deploy and verify.
+
+### Contract/dependency finding — 2026-12-16
+
+AGENT_HOOK_DEFINITION_SCHEMA was already defined in packages/agentsam-contracts/src/hooks.ts and re-exported by the canonical package entry point. The failing runtime import was caused by a stale generated @inneranimalmedia/agentsam-contracts package copy in the Local Studio backend. Rebuilding the source package and refreshing that local dependency restores the existing export; the hook-runtime and contract tests now pass. No duplicate constant or compatibility shim was added.
+
+The workflow-runtime test then exposed a separate package-version mismatch: Local Studio backend is pinned to @inneranimalmedia/agentsam-sdk 2.6.18, while the repository's current SDK source is 2.6.20 and exports executeHostedPrimeTechProcedure from src/plugins/index.js. Resolve the dependency/build alignment against the canonical SDK package; do not stub or reimplement that function in the worker.
+
+### Inbound and Gmail runtime update — 2026-12-16
+
+- Cloudflare native email ingress now stores the original RFC822 message and publishes a communications.email.ingest job. It no longer parses/writes mailbox rows inline.
+- Resend inbound/outbound callbacks now terminate on Local Studio, verify account-scoped Svix signing secrets resolved through the existing provider Vault connection, and publish jobs to the same durable communications queue. Unmapped/ambiguous inbound recipients are retained in the existing ingress quarantine. Legacy CMS webhook URLs now forward the original signed request bytes and headers to the AgentSam Worker instead of writing the legacy mail_messages ledger; newly advertised URLs target AGENTSAM_PUBLIC_URL (default https://agentsam.inneranimalmedia.com).
+- Both Cloudflare and Resend ingestion converge on one canonical persistence function for email_logs, email_threads, email_events and email_attachments. Resend attachments are downloaded through the receiving attachments API and stored in the existing Communications R2 bucket.
+- Gmail mailbox links now retain the OAuth owner and initialize durable sync state. The scheduled Worker enqueues paged full/incremental Gmail sync work; the consumer uses Gmail history for incremental updates, imports sent and received messages/attachments, updates read/star/archive labels, and falls back to a full sync when Gmail returns an expired-history 404. This is scheduled history polling; Pub/Sub push-watch provisioning/renewal is not included in this pass.
+- Resend outbound sends now include a stable provider idempotency key derived from the canonical account/message ID. Gmail send HTTP 5xx/network outcomes are treated as unknown rather than blindly retried because the Gmail send API has no matching idempotency key. Resend delivery callbacks update canonical status and event history for sent, delivered, delayed, bounced, complained, failed, opened and clicked events.
+- Targeted acceptance: 60 tests pass across migration 1474, Cloudflare/Resend ingress, Gmail full/history sync, all three outbound provider dispatch paths, provider-connection Vault storage, webhook delivery and queue retry/lease contracts. The legacy CMS forwarding test also passes. Changed Worker/CMS modules pass node --check and git diff --check.
+- These changes are repository implementation only. The Worker has not been deployed, production webhook secrets have not been checked, no live Gmail/Resend send or receive was performed, and migration 1474 has not been applied to production.
+
+### Remaining gates — not yet complete
+
+- The COMMUNICATIONS R2 binding is declared as agentsam-communications, but bucket provisioning/retention has not been verified. The EMAIL send_email binding is declared; neither has been deployed.
+- Cloudflare domain onboarding, DNS verification, sender authorization and inbound routing still require real account configuration and acceptance.
+- The new Work Mail integration is an initial functional pass, not a finished mailbox: drafts, forward, labels, actual attachment download/upload controls, pagination/search, richer thread rendering and agent mini-mailbox workflows remain.
+- Gmail Pub/Sub push-watch provisioning and renewal remain outstanding; scheduled Gmail history polling and expired-cursor recovery are implemented. Production acceptance must verify the actual scheduled cadence and account-owned Resend webhook-secret references.
+- Inbound email is persisted and emitted as a webhook event, but internal workflow/agent triggers and the separate Lifecycle-backed hooks host remain outstanding.
+- No production migration was applied, no email was sent, no R2 bucket was created, no Worker was deployed, and no PR was merged.
+- Full Wrangler dry-run remains blocked by pre-existing checkout build inputs outside this workstream (missing ecommerce @jsquash modules/WASM, SDK package export aliases, and generated .output/server/index.mjs). The frontend project typecheck is also blocked by pre-existing missing generated files and the SDK sam/background export; the modified Operations page itself did not appear in those errors. The stale installed contracts package was rebuilt/refreshed and its hook contract/runtime tests now pass; the workflow-runtime test exposes the separate backend SDK 2.6.18 vs repository source 2.6.20 export mismatch recorded above.
+
+---
+
 ## Headline findings
 
 1. **The legacy surface is small and concentrated.** The canonical 1437 tables (`email_addresses`, `email_domain_providers`, `email_threads`, `email_events`) have **zero runtime consumers** — they exist only in the deferred migration and its test. The only runtime code touching legacy mail tables is `studio-agent-identity.js` (agent reservations) and the CMS app's donor mail (`mail_messages`/`mail_mailboxes`). Reconciliation is a bounded job, not a repo-wide excavation.
@@ -213,3 +275,41 @@ Phase 1 should not "fix 1437" in place blindly; per `deferred/README.md`, rework
 7. **Docs truth pass.** Correct the communications README route claims; Operations-page fixtures either removed or marked as design data in code.
 
 Acceptance for the slice stays the plan's: migration succeeds with zero historical loss, counts reconcile, Agent Identity runs on canonical tables, account ownership and address uniqueness enforced, no legacy consumer left silently behind.
+
+
+## 2026-12-16 implementation and production preflight update
+
+### Verified in the isolated communications worktree
+
+- Full Local Studio backend suite: **634/634 passing**.
+- Communications, Vault/provider connection, Resend webhook, migration and queue-focused tests: **60/60 passing** across the communications package and backend targets.
+- Backend and frontend TypeScript checks pass.
+- `npm --prefix apps/local-studio run cf:dry-run` completes successfully: production frontend and included-app builds, Cloudflare output verification, backend acceptance tests, Worker route smoke tests and Wrangler dry-run all pass.
+- Wrangler confirms the existing `COMMUNICATIONS` binding points to the existing `agentsam-communications` R2 bucket. No parallel bucket is needed.
+
+### Provider connection authority
+
+- Resend API credentials continue to use the existing account Vault and plugin installation.
+- Existing Vault keys can now be selected without re-entering the API key; the Resend setup dialog collects the verified sender address and optional inbound/outbound Svix signing secrets.
+- Inbound and outbound signing secrets are stored as separate Vault credentials. The plugin installation retains only opaque references. The Worker no longer falls back to global `RESEND_WEBHOOK_SECRET*` environment variables.
+- Resend/Svix signature verification is owned by `packages/agentsam-communications` and reused by the CMS.
+- Gmail continues through the existing OAuth grant and durable synchronization path; a real provider refresh/sync acceptance is still required.
+
+### Latest read-only production D1 reconciliation snapshot
+
+| Resource | Records | Unambiguous owner | Unresolved |
+| --- | ---: | ---: | ---: |
+| Cloudflare domains | 21 | 18 | 3 |
+| Resend sender addresses | 27 | 20 | 7 |
+| Email logs | 31 | 31 | 0 |
+| Legacy webhook endpoints | 9 | 0 | 9 |
+| Historical webhook events | 1,048 | 333 already account-owned | 715 |
+
+The 3 unresolved domains, 7 unresolved Resend addresses, 9 legacy endpoints and 715 unowned historical webhook events remain unassigned. No ownership was guessed and this preflight performed no production writes.
+
+### Release boundary
+
+- Migration `1474_agentsam_communications_core.sql` is prepared but **not applied to production**.
+- No communications Worker deployment or PR merge has been performed from this worktree.
+- Production provider acceptance still requires the account owner to select the verified Resend sender and configure the actual Resend inbound/outbound webhook signing secrets in Vault, then exercise real send/receive and Gmail sync.
+- Apply migration 1474 only after the production migration validator/rehearsal confirms the forward-only migration against the current database snapshot. Keep unresolved ownership records quarantined for explicit reconciliation.

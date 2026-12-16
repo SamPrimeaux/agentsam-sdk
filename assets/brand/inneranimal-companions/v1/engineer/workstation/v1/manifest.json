@@ -1,0 +1,663 @@
+{
+  "id": "engineer",
+  "version": "1.1.0",
+  "name": "Engineer’s Camp",
+  "avatar": "avatar.png",
+  "format": "APNG",
+  "size": [
+    256,
+    256
+  ],
+  "states": {
+    "working": {
+      "src": "engineer-working.png",
+      "frames": 9,
+      "plays": 0,
+      "durationMs": [
+        470,
+        260,
+        370,
+        220,
+        460,
+        340,
+        320,
+        610,
+        900
+      ]
+    },
+    "blueprint-burrito": {
+      "src": "blueprint-burrito.png",
+      "frames": 4,
+      "durationMs": [
+        510,
+        430,
+        260,
+        1150
+      ],
+      "plays": 0,
+      "label": "Blueprint burrito"
+    },
+    "bridge-collapse": {
+      "src": "bridge-collapse.png",
+      "frames": 9,
+      "durationMs": [
+        950,
+        650,
+        200,
+        250,
+        300,
+        1050,
+        700,
+        800,
+        950
+      ],
+      "plays": 1,
+      "label": "Bridge collapse",
+      "reactsTo": "error"
+    },
+    "build-the-bridge": {
+      "src": "build-the-bridge.png",
+      "frames": 4,
+      "durationMs": [
+        520,
+        350,
+        300,
+        1050
+      ],
+      "plays": 0,
+      "label": "Build the bridge"
+    },
+    "concrete-makeover": {
+      "src": "concrete-makeover.png",
+      "frames": 4,
+      "durationMs": [
+        510,
+        430,
+        260,
+        1150
+      ],
+      "plays": 0,
+      "label": "Concrete makeover"
+    },
+    "draw-the-bridge": {
+      "src": "draw-the-bridge.png",
+      "frames": 4,
+      "durationMs": [
+        520,
+        350,
+        300,
+        1050
+      ],
+      "plays": 0,
+      "label": "Draw the bridge"
+    },
+    "excavator": {
+      "src": "excavator.png",
+      "frames": 4,
+      "durationMs": [
+        520,
+        350,
+        300,
+        1050
+      ],
+      "plays": 0,
+      "label": "Excavator"
+    },
+    "forklift": {
+      "src": "forklift.png",
+      "frames": 5,
+      "durationMs": [
+        430,
+        260,
+        410,
+        300,
+        820
+      ],
+      "plays": 0,
+      "label": "Forklift"
+    },
+    "load-bearing-optimism": {
+      "src": "load-bearing-optimism.png",
+      "frames": 4,
+      "durationMs": [
+        510,
+        430,
+        260,
+        1150
+      ],
+      "plays": 0,
+      "label": "Load bearing optimism"
+    },
+    "log-cabin": {
+      "src": "log-cabin.png",
+      "frames": 4,
+      "durationMs": [
+        520,
+        350,
+        300,
+        1050
+      ],
+      "plays": 0,
+      "label": "Log cabin"
+    },
+    "low-speed-setting": {
+      "src": "low-speed-setting.png",
+      "frames": 6,
+      "durationMs": [
+        480,
+        350,
+        230,
+        280,
+        190,
+        880
+      ],
+      "plays": 0,
+      "label": "Low speed setting"
+    },
+    "magnetic-personality": {
+      "src": "magnetic-personality.png",
+      "frames": 6,
+      "durationMs": [
+        480,
+        350,
+        230,
+        280,
+        190,
+        880
+      ],
+      "plays": 0,
+      "label": "Magnetic personality"
+    },
+    "pressure-test": {
+      "src": "pressure-test.png",
+      "frames": 4,
+      "durationMs": [
+        510,
+        430,
+        260,
+        1150
+      ],
+      "plays": 0,
+      "label": "Pressure test"
+    },
+    "windmill": {
+      "src": "windmill.png",
+      "frames": 4,
+      "durationMs": [
+        520,
+        350,
+        300,
+        1050
+      ],
+      "plays": 0,
+      "label": "Windmill"
+    }
+  },
+  "background": "riverside.webp",
+  "sequences": [
+    {
+      "title": "The load test",
+      "timeline": [
+        {
+          "state": "draw-the-bridge",
+          "frame": 0,
+          "durationMs": 500,
+          "caption": "A perfectly good plan"
+        },
+        {
+          "state": "draw-the-bridge",
+          "frame": 1,
+          "durationMs": 400,
+          "caption": "A perfectly good plan"
+        },
+        {
+          "state": "draw-the-bridge",
+          "frame": 2,
+          "durationMs": 450,
+          "caption": "A perfectly good plan"
+        },
+        {
+          "state": "draw-the-bridge",
+          "frame": 1,
+          "durationMs": 250,
+          "caption": "A perfectly good plan"
+        },
+        {
+          "state": "draw-the-bridge",
+          "frame": 2,
+          "durationMs": 400,
+          "caption": "A perfectly good plan"
+        },
+        {
+          "state": "draw-the-bridge",
+          "frame": 3,
+          "durationMs": 900,
+          "caption": "A perfectly good plan"
+        },
+        {
+          "state": "build-the-bridge",
+          "frame": 0,
+          "durationMs": 600,
+          "caption": "One last nail"
+        },
+        {
+          "state": "build-the-bridge",
+          "frame": 1,
+          "durationMs": 500,
+          "caption": "One last nail"
+        },
+        {
+          "state": "build-the-bridge",
+          "frame": 2,
+          "durationMs": 300,
+          "caption": "One last nail"
+        },
+        {
+          "state": "build-the-bridge",
+          "frame": 1,
+          "durationMs": 200,
+          "caption": "One last nail"
+        },
+        {
+          "state": "build-the-bridge",
+          "frame": 2,
+          "durationMs": 400,
+          "caption": "One last nail"
+        },
+        {
+          "state": "bridge-collapse",
+          "frame": 0,
+          "durationMs": 950,
+          "caption": "Rated for one beaver"
+        },
+        {
+          "state": "bridge-collapse",
+          "frame": 1,
+          "durationMs": 650,
+          "caption": "Rated for one beaver"
+        },
+        {
+          "state": "bridge-collapse",
+          "frame": 2,
+          "durationMs": 200,
+          "caption": "Recalculating…"
+        },
+        {
+          "state": "bridge-collapse",
+          "frame": 3,
+          "durationMs": 250,
+          "caption": "Recalculating…"
+        },
+        {
+          "state": "bridge-collapse",
+          "frame": 4,
+          "durationMs": 300,
+          "caption": "Recalculating…"
+        },
+        {
+          "state": "bridge-collapse",
+          "frame": 5,
+          "durationMs": 1050,
+          "caption": "Recalculating…"
+        },
+        {
+          "state": "bridge-collapse",
+          "frame": 6,
+          "durationMs": 700,
+          "caption": "Recalculating…"
+        },
+        {
+          "state": "bridge-collapse",
+          "frame": 5,
+          "durationMs": 250,
+          "caption": "Recalculating…"
+        },
+        {
+          "state": "bridge-collapse",
+          "frame": 6,
+          "durationMs": 500,
+          "caption": "Recalculating…"
+        },
+        {
+          "state": "bridge-collapse",
+          "frame": 7,
+          "durationMs": 800,
+          "caption": "Recalculating…"
+        },
+        {
+          "state": "bridge-collapse",
+          "frame": 8,
+          "durationMs": 950,
+          "caption": "Recalculating…"
+        },
+        {
+          "state": "build-the-bridge",
+          "frame": 0,
+          "durationMs": 500,
+          "caption": "Revision B"
+        },
+        {
+          "state": "build-the-bridge",
+          "frame": 1,
+          "durationMs": 450,
+          "caption": "Revision B"
+        },
+        {
+          "state": "build-the-bridge",
+          "frame": 2,
+          "durationMs": 250,
+          "caption": "Revision B"
+        },
+        {
+          "state": "build-the-bridge",
+          "frame": 1,
+          "durationMs": 200,
+          "caption": "Revision B"
+        },
+        {
+          "state": "build-the-bridge",
+          "frame": 2,
+          "durationMs": 250,
+          "caption": "Revision B"
+        },
+        {
+          "state": "build-the-bridge",
+          "frame": 3,
+          "durationMs": 1200,
+          "caption": "Revision B"
+        }
+      ]
+    },
+    {
+      "title": "The cabin crew",
+      "timeline": [
+        {
+          "state": "excavator",
+          "frame": 0,
+          "durationMs": 550,
+          "caption": "Clear the site"
+        },
+        {
+          "state": "excavator",
+          "frame": 1,
+          "durationMs": 350,
+          "caption": "Clear the site"
+        },
+        {
+          "state": "excavator",
+          "frame": 2,
+          "durationMs": 350,
+          "caption": "Clear the site"
+        },
+        {
+          "state": "excavator",
+          "frame": 3,
+          "durationMs": 650,
+          "caption": "Clear the site"
+        },
+        {
+          "state": "forklift",
+          "frame": 0,
+          "durationMs": 450,
+          "caption": "Bring in the timber"
+        },
+        {
+          "state": "forklift",
+          "frame": 1,
+          "durationMs": 350,
+          "caption": "Bring in the timber"
+        },
+        {
+          "state": "forklift",
+          "frame": 2,
+          "durationMs": 350,
+          "caption": "Bring in the timber"
+        },
+        {
+          "state": "forklift",
+          "frame": 3,
+          "durationMs": 350,
+          "caption": "Bring in the timber"
+        },
+        {
+          "state": "forklift",
+          "frame": 4,
+          "durationMs": 600,
+          "caption": "Bring in the timber"
+        },
+        {
+          "state": "magnetic-personality",
+          "frame": 0,
+          "durationMs": 650,
+          "caption": "Pick up the beam"
+        },
+        {
+          "state": "magnetic-personality",
+          "frame": 1,
+          "durationMs": 450,
+          "caption": "Pick up the beam"
+        },
+        {
+          "state": "magnetic-personality",
+          "frame": 2,
+          "durationMs": 300,
+          "caption": "Pick up the beam"
+        },
+        {
+          "state": "magnetic-personality",
+          "frame": 3,
+          "durationMs": 300,
+          "caption": "Pick up the beam"
+        },
+        {
+          "state": "magnetic-personality",
+          "frame": 4,
+          "durationMs": 250,
+          "caption": "Pick up the beam"
+        },
+        {
+          "state": "magnetic-personality",
+          "frame": 5,
+          "durationMs": 850,
+          "caption": "Pick up the beam"
+        },
+        {
+          "state": "log-cabin",
+          "frame": 0,
+          "durationMs": 700,
+          "caption": "Try it by hand"
+        },
+        {
+          "state": "log-cabin",
+          "frame": 1,
+          "durationMs": 500,
+          "caption": "Try it by hand"
+        },
+        {
+          "state": "log-cabin",
+          "frame": 2,
+          "durationMs": 500,
+          "caption": "Try it by hand"
+        },
+        {
+          "state": "log-cabin",
+          "frame": 3,
+          "durationMs": 1200,
+          "caption": "Try it by hand"
+        }
+      ]
+    },
+    {
+      "title": "Cleanup duty",
+      "timeline": [
+        {
+          "state": "concrete-makeover",
+          "frame": 0,
+          "durationMs": 750,
+          "caption": "Just a little concrete"
+        },
+        {
+          "state": "concrete-makeover",
+          "frame": 1,
+          "durationMs": 500,
+          "caption": "Just a little concrete"
+        },
+        {
+          "state": "concrete-makeover",
+          "frame": 2,
+          "durationMs": 300,
+          "caption": "Just a little concrete"
+        },
+        {
+          "state": "concrete-makeover",
+          "frame": 3,
+          "durationMs": 1250,
+          "caption": "Just a little concrete"
+        },
+        {
+          "state": "pressure-test",
+          "frame": 0,
+          "durationMs": 700,
+          "caption": "Rinse off"
+        },
+        {
+          "state": "pressure-test",
+          "frame": 1,
+          "durationMs": 650,
+          "caption": "Rinse off"
+        },
+        {
+          "state": "pressure-test",
+          "frame": 2,
+          "durationMs": 400,
+          "caption": "Rinse off"
+        },
+        {
+          "state": "pressure-test",
+          "frame": 3,
+          "durationMs": 1300,
+          "caption": "Rinse off"
+        },
+        {
+          "state": "low-speed-setting",
+          "frame": 0,
+          "durationMs": 650,
+          "caption": "Air dry on low"
+        },
+        {
+          "state": "low-speed-setting",
+          "frame": 1,
+          "durationMs": 900,
+          "caption": "Air dry on low"
+        },
+        {
+          "state": "low-speed-setting",
+          "frame": 2,
+          "durationMs": 300,
+          "caption": "Air dry on low"
+        },
+        {
+          "state": "low-speed-setting",
+          "frame": 3,
+          "durationMs": 300,
+          "caption": "Air dry on low"
+        },
+        {
+          "state": "low-speed-setting",
+          "frame": 4,
+          "durationMs": 300,
+          "caption": "Air dry on low"
+        },
+        {
+          "state": "low-speed-setting",
+          "frame": 5,
+          "durationMs": 1100,
+          "caption": "Air dry on low"
+        },
+        {
+          "state": "blueprint-burrito",
+          "frame": 0,
+          "durationMs": 800,
+          "caption": "File the incident report"
+        },
+        {
+          "state": "blueprint-burrito",
+          "frame": 1,
+          "durationMs": 300,
+          "caption": "File the incident report"
+        },
+        {
+          "state": "blueprint-burrito",
+          "frame": 2,
+          "durationMs": 400,
+          "caption": "File the incident report"
+        },
+        {
+          "state": "blueprint-burrito",
+          "frame": 3,
+          "durationMs": 1300,
+          "caption": "File the incident report"
+        }
+      ]
+    },
+    {
+      "title": "Back to the river",
+      "timeline": [
+        {
+          "state": "working",
+          "frame": 0,
+          "durationMs": 600,
+          "caption": "Find the leak"
+        },
+        {
+          "state": "working",
+          "frame": 1,
+          "durationMs": 400,
+          "caption": "Find the leak"
+        },
+        {
+          "state": "working",
+          "frame": 2,
+          "durationMs": 450,
+          "caption": "Find the leak"
+        },
+        {
+          "state": "working",
+          "frame": 3,
+          "durationMs": 350,
+          "caption": "Find the leak"
+        },
+        {
+          "state": "working",
+          "frame": 4,
+          "durationMs": 600,
+          "caption": "That made it worse"
+        },
+        {
+          "state": "working",
+          "frame": 5,
+          "durationMs": 500,
+          "caption": "That made it worse"
+        },
+        {
+          "state": "working",
+          "frame": 6,
+          "durationMs": 600,
+          "caption": "One small adjustment"
+        },
+        {
+          "state": "working",
+          "frame": 7,
+          "durationMs": 750,
+          "caption": "One small adjustment"
+        },
+        {
+          "state": "working",
+          "frame": 8,
+          "durationMs": 1200,
+          "caption": "One small adjustment"
+        }
+      ]
+    }
+  ]
+}

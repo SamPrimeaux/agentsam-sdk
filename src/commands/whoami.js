@@ -481,33 +481,63 @@ export function describeAuthShadow(status = {}) {
  * Post-login human summary — never claim OAuth is authoritative when API key still wins.
  */
 export function renderLoginResult(status = {}) {
-  const lines = ['', '  ✓ Browser OAuth login saved', ''];
+  const verified = status.login?.session_verified === true;
+  const lines = [
+    '',
+    verified ? '  ✓ AgentSam login session verified' : '  ✗ AgentSam login not verified',
+    '',
+  ];
+  if (!verified) {
+    const detail = status.login?.verification_error || status.active_auth?.error;
+    if (detail) lines.push('  Verification    ' + detail);
+    lines.push('  No successful login is reported until the new session is accepted by /api/sdk/context.');
+    lines.push('');
+    return lines.join('\n');
+  }
+
+  const sessionKind = status.login?.session_kind || status.browser_session?.kind || null;
+  lines.push('  Verified session ' + (sessionKind || 'AgentSam account session'));
+  if (status.login?.verified_account_id) lines.push('  Verified account  ' + status.login.verified_account_id);
+  lines.push('');
+
   const shadow = describeAuthShadow(status);
   if (shadow) {
     lines.push('  Current authoritative credential');
-    lines.push(`    agentsam_api_key · ${status.api_key?.source || status.active_auth?.source || 'environment'}`);
+    lines.push('    agentsam_api_key · ' + (status.api_key?.source || status.active_auth?.source || 'environment'));
+    if (status.active_auth?.valid === false && status.active_auth?.error) {
+      lines.push('    rejected · ' + status.active_auth.error);
+    }
     lines.push('');
-    lines.push('  agentsam_browser_oauth');
-    lines.push('    available but not currently authoritative');
+    lines.push('  ' + (sessionKind || 'agentsam_browser_oauth'));
+    lines.push('    saved and independently verified; not currently authoritative');
     lines.push('');
     lines.push('  Why?');
     lines.push('    AGENTSAM_API_KEY has higher precedence.');
     lines.push('');
-    lines.push('  [enter] keep API key');
-    lines.push('  [s]     use OAuth session  →  unset AGENTSAM_API_KEY && agentsam whoami');
-    lines.push('  [d]     details            →  agentsam whoami --json');
+    lines.push('  Options');
+    lines.push('    [enter] keep API key   (default — no action)');
+    lines.push('    [s]     prefer session unset AGENTSAM_API_KEY && agentsam whoami');
+    lines.push('    [d]     details        agentsam whoami --json');
+    lines.push('');
+  } else if (status.active_auth?.kind === 'agentsam_local_studio_session') {
+    lines.push('  Current authoritative credential');
+    lines.push('    agentsam_local_studio_session');
     lines.push('');
   } else if (status.active_auth?.kind === 'agentsam_browser_oauth' || status.active_auth?.kind === 'browser_oauth') {
     lines.push('  Current authoritative credential');
     lines.push('    agentsam_browser_oauth');
     lines.push('');
-    lines.push('  Next');
-    lines.push('    agentsam api-key create --store keychain --activate');
-    lines.push('    agentsam whoami');
+  } else if (status.active_auth?.kind === 'agentsam_api_key' || status.active_auth?.kind === 'api_key') {
+    lines.push('  Current authoritative credential');
+    lines.push('    agentsam_api_key · ' + (status.active_auth?.source || 'runtime'));
+    if (status.active_auth?.valid === false && status.active_auth?.error) {
+      lines.push('    rejected · ' + status.active_auth.error);
+    }
+    lines.push('    The new account session was verified independently and remains saved.');
     lines.push('');
   } else {
     lines.push('  Current authoritative credential');
-    lines.push(`    ${status.authLabel || status.active_auth?.kind || 'unknown'} · ${status.active_auth?.source || 'runtime'}`);
+    lines.push('    ' + (status.authLabel || status.active_auth?.kind || 'unknown') + ' · ' + (status.active_auth?.source || 'runtime'));
     lines.push('');
   }
   return lines.join('\n');

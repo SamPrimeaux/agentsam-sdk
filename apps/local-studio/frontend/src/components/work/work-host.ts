@@ -6,7 +6,7 @@ import { openLibraryArtifact } from "@/lib/work/artifact-launcher";
 import { localStudioProjectChats } from "@/lib/project-chat-links";
 import { downloadProjectContextFile, removeProjectContextFiles, stageProjectContextFiles } from "@/lib/content/chat-images";
 import { isPackagedDesktop, openExternalUrl } from "@/lib/desktop/tauri";
-import type { WorkHost, WorkProject, WorkProjectApp, WorkSnapshot, WorkWorkflowSummary, WorkflowProjectHost } from "@inneranimalmedia/agentsam-work/contracts";
+import type { WorkHost, WorkProject, WorkProjectApp, WorkSnapshot, WorkMailMessage, WorkWorkflowSummary, WorkflowProjectHost } from "@inneranimalmedia/agentsam-work/contracts";
 import type { WorkflowActionCatalog, WorkflowGraph, WorkflowRunControl, WorkflowRunSummary, WorkflowStudioHost, WorkflowValidationResult } from "@inneranimalmedia/agentsam-workbench/workflows";
 
 /** Work reads from the live account-owned HTTP or desktop host. */
@@ -71,10 +71,6 @@ function gmailConnectionReturnUrl(): string {
   return "agentsamstudio://connection/callback?provider=google_gmail";
 }
 
-function cloudflareConnectionReturnUrl(): string {
-  return "agentsamstudio://connection/callback?provider=cloudflare";
-}
-
 export function isWorkConnectionDeepLink(value: string): boolean {
   try {
     const url = new URL(value);
@@ -105,9 +101,6 @@ function createDesktopWorkHost(): WorkHost {
     return payload as T;
   };
 
-  const connectionRequest = async (path: string) =>
-    fetch(path, { method: "GET", credentials: "same-origin", headers: { accept: "application/json" } });
-
   return {
     async snapshot(snapshotRequest = {}) {
       const params = new URLSearchParams();
@@ -123,6 +116,40 @@ function createDesktopWorkHost(): WorkHost {
       if (payload.snapshot.activeMailConnectionId) {
         writeStoredMailConnectionId(payload.snapshot.activeMailConnectionId);
       }
+      if (snapshotRequest.surface === "mail") {
+        const [mailResult, addressResult] = await Promise.all([
+          json<{ threads: Array<Record<string, unknown>> }>(await request("/api/mail/threads")),
+          json<{ addresses: Array<Record<string, unknown>> }>(await request("/api/mail/addresses")),
+        ]);
+        const mail = (mailResult.threads || []).map((item) => ({
+          id: String(item.id || ""),
+          threadId: String(item.threadId || ""),
+          externalMessageId: item.externalMessageId == null ? undefined : String(item.externalMessageId),
+          from: String(item.from || ""),
+          to: String(item.to || ""),
+          subject: String(item.subject || "(no subject)"),
+          preview: String(item.preview || ""),
+          body: String(item.body || ""),
+          receivedLabel: String(item.receivedLabel || ""),
+          unread: item.unread === true,
+          starred: item.starred === true,
+          archived: item.archived === true,
+          direction: item.direction === "outbound" ? "outbound" as const : "inbound" as const,
+          provider: String(item.provider || ""),
+          hasAttachments: item.hasAttachments === true,
+        }));
+        const mailAddresses = (addressResult.addresses || []).map((item) => ({
+          id: String(item.id || ""),
+          address: String(item.address || ""),
+          displayName: item.display_name == null ? null : String(item.display_name),
+          provider: item.provider == null ? null : String(item.provider),
+          status: String(item.status || "pending"),
+          canSend: Number(item.can_send) === 1 || item.can_send === true,
+          canReceive: Number(item.can_receive) === 1 || item.can_receive === true,
+          agentId: item.agent_id == null ? null : String(item.agent_id),
+        }));
+        return { ...payload.snapshot, mail, mailAddresses };
+      }
       return payload.snapshot;
     },
     ...createWorkCrud(request),
@@ -131,37 +158,32 @@ function createDesktopWorkHost(): WorkHost {
     stageProjectContextFiles,
     removeProjectContextFiles,
     downloadProjectContextFile,
-    async sendMail(input, connectionId) {
-      await json(await request("/api/mail/send", "POST", {
-        ...input,
-        connection_id: connectionId || readStoredMailConnectionId(),
+    async getMailThread(threadId) {
+      const payload = await json<{ thread?: { id?: string; subject?: string }; messages?: WorkMailMessage[] }>(
+        await request("/api/mail/threads/" + encodeURIComponent(threadId)),
+      );
+      return { id: String(payload.thread?.id || threadId), subject: String(payload.thread?.subject || ""),
+        messages: payload.messages || [] };
+    },
+    async sendMail(input) {
+      if (!input.addressId) throw new Error("Select an active sender address.");
+      await json(await request("/api/mail/messages", "POST", {
+        addressId: input.addressId,
+        to: input.to.split(",").map((value) => value.trim()).filter(Boolean),
+        subject: input.subject,
+        text: input.body,
+        ...(input.threadId ? { threadId: input.threadId } : {}),
+        ...(input.inReplyTo ? { inReplyTo: input.inReplyTo } : {}),
       }));
     },
-    async archiveMail(id, connectionId) {
-      await json(await request("/api/mail/email/" + encodeURIComponent(id), "PATCH", {
-        is_archived: 1,
-        connection_id: connectionId || readStoredMailConnectionId(),
-      }));
+    async archiveMail(id) {
+      await json(await request("/api/mail/messages/" + encodeURIComponent(id), "PATCH", { is_archived: true }));
     },
-    async starMail(id, starred, connectionId) {
-      await json(await request("/api/mail/email/" + encodeURIComponent(id), "PATCH", {
-        is_starred: starred ? 1 : 0,
-        connection_id: connectionId || readStoredMailConnectionId(),
-      }));
+    async starMail(id, starred) {
+      await json(await request("/api/mail/messages/" + encodeURIComponent(id), "PATCH", { is_starred: starred }));
     },
     async connectMail(provider = "google_gmail") {
-      if (provider === "cloudflare") {
-        const returnTo = encodeURIComponent(cloudflareConnectionReturnUrl());
-        const path =
-          "/api/connections/cloudflare/start" +
-          "?capabilities=cloudflare.email.sending,cloudflare.email.routing,cloudflare.email.security" +
-          "&return_to=" + returnTo +
-          "&format=json";
-        const payload = await json<{ authorize_url: string }>(await connectionRequest(path));
-        await openExternalUrl(payload.authorize_url);
-        return;
-      }
-
+      if (provider !== "google_gmail") throw new Error("Use Email Operations to configure mail infrastructure providers.");
       const payload = await json<{ authorize_url: string }>(
         await request("/api/work/gmail/oauth/start", "POST", {
           return_to: gmailConnectionReturnUrl(),
@@ -177,7 +199,8 @@ function createDesktopWorkHost(): WorkHost {
         writeStoredMailConnectionId("");
       }
     },
-    selectMailConnection(connectionId) {
+    async selectMailConnection(connectionId) {
+      await json(await request("/api/mail/addresses", "POST", { connectionId }));
       writeStoredMailConnectionId(connectionId);
     },
   };
@@ -374,18 +397,38 @@ export function sharedLiveWorkHost(): WorkHost {
         if (snapshot.activeMailConnectionId) {
           writeStoredMailConnectionId(snapshot.activeMailConnectionId);
         }
+        if (request.surface === "mail") {
+          const [mailResponse, addressResponse] = await Promise.all([
+            fetch("/api/mail/threads", { credentials: "same-origin", cache: "no-store" }),
+            fetch("/api/mail/addresses", { credentials: "same-origin", cache: "no-store" }),
+          ]);
+          if (!mailResponse.ok || !addressResponse.ok) throw new Error("mail_snapshot_unavailable");
+          const mailPayload = await mailResponse.json() as { threads?: Array<Record<string, unknown>> };
+          const addressPayload = await addressResponse.json() as { addresses?: Array<Record<string, unknown>> };
+          const mail = (mailPayload.threads || []).map((item) => ({
+            id: String(item.id || ""), threadId: String(item.threadId || ""),
+            externalMessageId: item.externalMessageId == null ? undefined : String(item.externalMessageId),
+            from: String(item.from || ""), to: String(item.to || ""),
+            subject: String(item.subject || "(no subject)"), preview: String(item.preview || ""),
+            body: String(item.body || ""), receivedLabel: String(item.receivedLabel || ""),
+            unread: item.unread === true, starred: item.starred === true, archived: item.archived === true,
+            direction: item.direction === "outbound" ? "outbound" as const : "inbound" as const,
+            provider: String(item.provider || ""), hasAttachments: item.hasAttachments === true,
+          }));
+          const mailAddresses = (addressPayload.addresses || []).map((item) => ({
+            id: String(item.id || ""), address: String(item.address || ""),
+            displayName: item.display_name == null ? null : String(item.display_name),
+            provider: item.provider == null ? null : String(item.provider), status: String(item.status || "pending"),
+            canSend: Number(item.can_send) === 1 || item.can_send === true,
+            canReceive: Number(item.can_receive) === 1 || item.can_receive === true,
+            agentId: item.agent_id == null ? null : String(item.agent_id),
+          }));
+          return withIndexedLocalArtifacts({ ...snapshot, mail, mailAddresses });
+        }
         return withIndexedLocalArtifacts(snapshot);
       },
       async connectMail(provider = "google_gmail") {
-        if (provider === "cloudflare") {
-          const params = new URLSearchParams({
-            capabilities: "cloudflare.email.sending,cloudflare.email.routing,cloudflare.email.security",
-            return_to: "/mail",
-          });
-          window.location.assign("/api/connections/cloudflare/start?" + params.toString());
-          return;
-        }
-
+        if (provider !== "google_gmail") throw new Error("Use Email Operations to configure mail infrastructure providers.");
         const response = await fetch("/api/work/gmail/oauth/start", {
           method: "POST",
           credentials: "same-origin",
@@ -408,42 +451,61 @@ export function sharedLiveWorkHost(): WorkHost {
           writeStoredMailConnectionId("");
         }
       },
-      selectMailConnection(connectionId) {
+      async selectMailConnection(connectionId) {
+        const response = await fetch("/api/mail/addresses", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ connectionId }),
+        });
+        const payload = await response.json().catch(() => ({})) as { error?: string };
+        if (!response.ok) throw new Error(payload.error || "gmail_mailbox_link_failed");
         writeStoredMailConnectionId(connectionId);
       },
-      async sendMail(input, connectionId) {
-        const response = await fetch("/api/mail/send", {
+      async getMailThread(threadId) {
+        const response = await fetch("/api/mail/threads/" + encodeURIComponent(threadId), {
+          credentials: "same-origin", cache: "no-store",
+        });
+        const payload = await response.json().catch(() => ({})) as {
+          thread?: { id?: string; subject?: string };
+          messages?: WorkMailMessage[];
+          error?: string;
+        };
+        if (!response.ok) throw new Error(payload.error || "mail_thread_load_failed");
+        return { id: String(payload.thread?.id || threadId), subject: String(payload.thread?.subject || ""),
+          messages: payload.messages || [] };
+      },
+      async sendMail(input) {
+        if (!input.addressId) throw new Error("Select an active sender address.");
+        const response = await fetch("/api/mail/messages", {
           method: "POST",
           credentials: "same-origin",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            ...input,
-            connection_id: connectionId || readStoredMailConnectionId(),
+            addressId: input.addressId,
+            to: input.to.split(",").map((value) => value.trim()).filter(Boolean),
+            subject: input.subject,
+            text: input.body,
+            ...(input.threadId ? { threadId: input.threadId } : {}),
+            ...(input.inReplyTo ? { inReplyTo: input.inReplyTo } : {}),
           }),
         });
-        if (!response.ok) throw new Error("mail_send_failed");
+        const payload = await response.json().catch(() => ({})) as { error?: string };
+        if (!response.ok) throw new Error(payload.error || "mail_send_failed");
       },
-      async archiveMail(id, connectionId) {
-        const response = await fetch("/api/mail/email/" + encodeURIComponent(id), {
-          method: "PATCH",
-          credentials: "same-origin",
+      async archiveMail(id) {
+        const response = await fetch("/api/mail/messages/" + encodeURIComponent(id), {
+          method: "PATCH", credentials: "same-origin",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            is_archived: 1,
-            connection_id: connectionId || readStoredMailConnectionId(),
-          }),
+          body: JSON.stringify({ is_archived: true }),
         });
         if (!response.ok) throw new Error("mail_archive_failed");
       },
-      async starMail(id, starred, connectionId) {
-        const response = await fetch("/api/mail/email/" + encodeURIComponent(id), {
-          method: "PATCH",
-          credentials: "same-origin",
+      async starMail(id, starred) {
+        const response = await fetch("/api/mail/messages/" + encodeURIComponent(id), {
+          method: "PATCH", credentials: "same-origin",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            is_starred: starred ? 1 : 0,
-            connection_id: connectionId || readStoredMailConnectionId(),
-          }),
+          body: JSON.stringify({ is_starred: starred }),
         });
         if (!response.ok) throw new Error("mail_star_failed");
       },

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { handleWebhookOperations, drainWebhookDeliveries } from './webhook-operations.js';
+import { handleWebhookOperations, drainWebhookDeliveries, emitOutboundWebhookEvent } from './webhook-operations.js';
 
 function d1Database() {
   const sqlite = new DatabaseSync(':memory:');
@@ -14,6 +14,10 @@ function d1Database() {
       PRIMARY KEY(account_id,user_id)
     );
     INSERT INTO account_memberships VALUES ('acct_1','user_1','active','owner');
+    CREATE TABLE user_secrets(
+      id TEXT PRIMARY KEY,account_id TEXT NOT NULL,is_active INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
 
     CREATE TABLE agentsam_webhooks(
       id TEXT PRIMARY KEY,account_id TEXT NOT NULL,provider TEXT NOT NULL,
@@ -137,7 +141,7 @@ test('outbound webhook operations persist, enqueue, deliver, inspect, pause and 
   assert.equal(pause.status,200);
   assert.equal((await pause.json()).webhook.status,'disabled');
 
-  const remove=await handleWebhookOperations(request('/api/operations/webhooks/'+webhookId,'DELETE'),env,'acct_1','user_1');
+  const remove=await handleWebhookOperations(request('/api/operations/webhooks/'+webhookId,'DELETE',{}),env,'acct_1','user_1');
   assert.equal(remove.status,200);
   assert.equal((await remove.json()).status,'retired');
   assert.equal((await DB.prepare("SELECT COUNT(*) AS n FROM agentsam_webhook_deliveries WHERE webhook_id=?").bind(webhookId).first()).n,1);
@@ -157,7 +161,7 @@ test('HMAC credentials are stored by reference and never returned in webhook met
     url:'https://receiver.customer.net/hooks',
     auth:'hmac',
     signingSecret:'a-long-test-secret-value-12345',
-    events:['agent.run.completed'],
+    events:['workflow.completed'],
   }),env,'acct_1','user_1',null,{storeSecret});
   assert.equal(response.status,201);
   const body=await response.json();
@@ -183,4 +187,102 @@ test('account membership and public HTTPS destination checks protect webhook mut
   }),env,'acct_1','user_1');
   assert.equal(localUrl.status,400);
   assert.equal((await localUrl.json()).error,'destination_https_required');
+});
+
+
+test('webhook event choices come from the canonical producer catalog and reject unsupported events', async (t) => {
+  const DB=d1Database();
+  t.after(()=>DB.close());
+  const env={DB,AGENTSAM_ENVIRONMENT:'local'};
+  const catalog=await handleWebhookOperations(request('/api/operations/webhooks/events'),env,'acct_1','user_1');
+  assert.equal(catalog.status,200);
+  assert.deepEqual((await catalog.json()).events.map(event=>event.value),[
+    'workflow.completed','workflow.failed','email.sent','email.received',
+    'email.delivered','email.delivery_delayed','email.bounced','email.complained',
+    'email.failed','email.opened','email.clicked',
+  ]);
+  const unsupported=await handleWebhookOperations(request('/api/operations/webhooks','POST',{
+    name:'Unsupported event',url:'https://receiver.customer.net/hooks',auth:'none',events:['agent.run.completed'],
+  }),env,'acct_1','user_1');
+  assert.equal(unsupported.status,400);
+  assert.equal((await unsupported.json()).error,'webhook_event_not_supported');
+});
+
+test('workflow webhook dispatch is account-scoped and idempotent', async (t) => {
+  const DB=d1Database();
+  t.after(()=>DB.close());
+  const env={DB,AGENTSAM_ENVIRONMENT:'local'};
+  const created=await handleWebhookOperations(request('/api/operations/webhooks','POST',{
+    name:'Workflow alerts',url:'https://receiver.customer.net/workflows',auth:'none',events:['workflow.completed'],
+  }),env,'acct_1','user_1');
+  assert.equal(created.status,201);
+  await DB.prepare("INSERT INTO accounts(id,status) VALUES ('acct_2','active')").bind().run();
+  await DB.prepare(`INSERT INTO agentsam_webhooks(
+    id,account_id,provider,endpoint_url,events_json,status,signature_header,signature_algorithm,direction,metadata_json
+  ) VALUES ('awh_other','acct_2','custom','https://other.customer.net/hook','[\"workflow.completed\"]','active','X-AgentSam-Signature','sha256','outbound','{}')`).bind().run();
+
+  const first=await emitOutboundWebhookEvent(env,{
+    accountId:'acct_1',eventType:'workflow.completed',eventId:'evt_workflow_1',payload:{runId:'run_1'},
+  });
+  const second=await emitOutboundWebhookEvent(env,{
+    accountId:'acct_1',eventType:'workflow.completed',eventId:'evt_workflow_1',payload:{runId:'run_1'},
+  });
+  assert.equal(first.queued,1);
+  assert.equal(second.queued,1);
+  assert.equal(second.deliveries[0].status,'existing');
+  assert.equal((await DB.prepare("SELECT COUNT(*) AS n FROM agentsam_webhook_deliveries WHERE account_id='acct_1'").bind().first()).n,1);
+  assert.equal((await DB.prepare("SELECT COUNT(*) AS n FROM agentsam_webhook_deliveries WHERE account_id='acct_2'").bind().first()).n,0);
+});
+
+test('retry exhaustion marks the delivery failed instead of leaving it queued', async (t) => {
+  const DB=d1Database();
+  t.after(()=>DB.close());
+  const env={DB,AGENTSAM_ENVIRONMENT:'local'};
+  const created=await handleWebhookOperations(request('/api/operations/webhooks','POST',{
+    name:'Failing endpoint',url:'https://receiver.customer.net/fail',auth:'none',events:['workflow.failed'],
+  }),env,'acct_1','user_1');
+  const webhook=(await created.json()).webhook;
+  const testResponse=await handleWebhookOperations(request(`/api/operations/webhooks/${webhook.id}/test`,'POST',{}),env,'acct_1','user_1');
+  const testResult=await testResponse.json();
+  await DB.prepare("UPDATE agentsam_webhook_deliveries SET max_attempts=1 WHERE id=?").bind(testResult.delivery.id).run();
+  const drained=await drainWebhookDeliveries(env,{
+    fetchImpl:async()=>new Response('temporary failure',{status:503}),
+  });
+  assert.deepEqual(drained,{ok:true,claimed:1,completed:0,failed:1,retried:0});
+  const delivery=await DB.prepare("SELECT status,attempt_count,last_error_code,completed_at_unix FROM agentsam_webhook_deliveries WHERE id=?").bind(testResult.delivery.id).first();
+  assert.equal(delivery.status,'failed');
+  assert.equal(delivery.attempt_count,1);
+  assert.equal(delivery.last_error_code,'http_503');
+  assert.ok(delivery.completed_at_unix);
+});
+
+test('HMAC secret rotation preserves configured headers and deactivates the previous Vault credential', async (t) => {
+  const DB=d1Database();
+  t.after(()=>DB.close());
+  const env={DB,AGENTSAM_ENVIRONMENT:'local'};
+  await DB.prepare("INSERT INTO user_secrets(id,account_id,is_active) VALUES ('secret_ref_1','acct_1',1)").bind().run();
+  const storedBundles=[];
+  const storeSecret=async (_env,_accountId,input)=>{
+    storedBundles.push(JSON.parse(input.value));
+    return {credentialId:storedBundles.length===1?'secret_ref_1':'secret_ref_2'};
+  };
+  const created=await handleWebhookOperations(request('/api/operations/webhooks','POST',{
+    name:'Signed workflow alerts',url:'https://receiver.customer.net/signed',auth:'hmac',
+    signingSecret:'old-signing-secret-long-enough-123',headers:[{name:'X-Workspace',value:'operations'}],
+    events:['workflow.completed'],
+  }),env,'acct_1','user_1',null,{storeSecret});
+  assert.equal(created.status,201);
+  const webhook=(await created.json()).webhook;
+  const rotated=await handleWebhookOperations(request(`/api/operations/webhooks/${webhook.id}/rotate-secret`,'POST',{}),env,'acct_1','user_1',null,{
+    storeSecret,
+    resolveSecret:async()=>({value:JSON.stringify(storedBundles[0])}),
+  });
+  assert.equal(rotated.status,200);
+  const body=await rotated.json();
+  assert.match(body.secret,/^whsec_[a-f0-9]{64}$/);
+  assert.equal(body.webhook.secretConfigured,true);
+  assert.equal(storedBundles[1].headers['X-Workspace'],'operations');
+  assert.equal(storedBundles[1].signing_secret,body.secret);
+  assert.equal((await DB.prepare("SELECT secret_ref FROM agentsam_webhooks WHERE id=?").bind(webhook.id).first()).secret_ref,'secret_ref_2');
+  assert.equal((await DB.prepare("SELECT is_active FROM user_secrets WHERE id='secret_ref_1'").bind().first()).is_active,0);
 });

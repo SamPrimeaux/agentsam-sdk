@@ -152,5 +152,5 @@
     "optional_future_pack": "identity.recovery"
   },
   "owner": "@inneranimalmedia/agentsam-sdk/identity",
-  "notes": "Pack family for portable IdentityStore. Component IDs remain the contract units. Portable SQL SSOT is migrations/sqlite/. IAM production tables are NOT this pack \u2014 use the iam-compat adapter against hosted schema. Secrets are credential_ref / vault references, never raw tokens in rows. Password recovery stays storage-agnostic."
+  "notes": "One canonical IdentityStore and OAuth authorization-server contract across deployments. Portable SQL uses identity_* tables; the existing account-owned production D1 schema is mapped through iam-compat and the account-owned OAuth D1 adapter. Physical schema adapters do not create separate identity authorities. accounts.id is the account SSOT. Secrets are credential_ref / vault references, never raw tokens in rows. Password recovery stays storage-agnostic."
 }

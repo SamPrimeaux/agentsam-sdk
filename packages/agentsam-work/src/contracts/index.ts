@@ -220,8 +220,126 @@ export type WorkProjectInput = Partial<
   >
 >;
 
+export type WorkMailAddress = {
+  id: string;
+  address: string;
+  displayName?: string | null;
+  provider?: string | null;
+  status: string;
+  canSend: boolean;
+  canReceive: boolean;
+  agentId?: string | null;
+};
+
+
+export type WorkCloudflareEmailDomain = {
+  zoneId: string;
+  domain: string;
+  mxState: "cloudflare" | "external" | "none" | "unknown";
+  mxRecords: string[];
+  canSend: boolean;
+  canReceive: boolean;
+  verificationStatus: string;
+};
+
+export type WorkCloudflareEmailOverview = {
+  connection: {
+    status: "connected" | "needs_scope" | "disconnected";
+    accountId?: string;
+    accountLabel?: string;
+    missingScopes: string[];
+    capabilities?: string[];
+  };
+  domains: WorkCloudflareEmailDomain[];
+};
+
+export type WorkCloudflareEmailDestination = {
+  id: string;
+  email: string;
+  verified: boolean;
+  created?: string | null;
+};
+
+export type WorkCloudflareEmailRule = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  source: string;
+  priority: number;
+  matcher?: { type?: string; field?: string; value?: string } | null;
+  action?: { type?: "forward" | "worker" | "drop"; value?: string[] } | null;
+};
+
+export type WorkCloudflareEmailDnsIssue = {
+  code: string;
+  message?: string;
+  existing?: { name?: string; type?: string; content?: string; priority?: number };
+  missing?: { name?: string; type?: string; content?: string; priority?: number };
+  multiple?: Array<{ name?: string; type?: string; content?: string; priority?: number }>;
+};
+
+export type WorkCloudflareEmailSendingPreview = {
+  records: Array<{ name?: string; type?: string; content?: string; priority?: number; ttl?: number }>;
+  errors: WorkCloudflareEmailDnsIssue[];
+};
+
+export type WorkCloudflareEmailDnsRecord = {
+  name: string;
+  type: string;
+  content: string;
+  priority?: number;
+  ttl?: number;
+};
+
+export type WorkCloudflareEmailActivityEvent = {
+  datetime: string;
+  from?: string;
+  to?: string;
+  subject?: string;
+  status?: string;
+  action?: string;
+  ruleMatched?: string;
+  messageId?: string;
+  errorDetail?: string;
+  dkim?: string | boolean;
+  dmarc?: string | boolean;
+  spf?: string | boolean;
+  isSpam?: boolean;
+};
+
+export type WorkCloudflareEmailDomainDetail = {
+  domain: {
+    zoneId: string;
+    domain: string;
+    domainId?: string | null;
+    providerId?: string | null;
+    canSend?: boolean;
+    canReceive?: boolean;
+    verificationStatus?: string;
+  };
+  routing: { enabled: boolean; status: string; supportSubaddress: boolean };
+  mx: { state: "cloudflare" | "external" | "none" | "unknown"; records: string[] };
+  bounceMxRecords: string[];
+  sending: { enabled: boolean; name: string; dkimSelector?: string; returnPathDomain?: string; previewEnabled?: boolean };
+  sendingDomains: Array<{ name: string; enabled: boolean; dkimSelector?: string; returnPathDomain?: string; previewEnabled?: boolean }>;
+  rules: WorkCloudflareEmailRule[];
+  destinations: WorkCloudflareEmailDestination[];
+  routingDnsRecords?: WorkCloudflareEmailDnsRecord[];
+};
+
+export type WorkMailAttachment = {
+  id: string;
+  filename: string;
+  contentType?: string;
+  size?: number;
+  contentId?: string;
+  disposition?: string;
+};
+
 export type WorkMailMessage = {
   id: string;
+  threadId?: string;
+  externalMessageId?: string;
   from: string;
   to: string;
   subject: string;
@@ -230,6 +348,19 @@ export type WorkMailMessage = {
   receivedLabel: string;
   unread?: boolean;
   starred?: boolean;
+  archived?: boolean;
+  direction?: "inbound" | "outbound";
+  provider?: string;
+  hasAttachments?: boolean;
+  createdAt?: string;
+  status?: string;
+  attachments?: WorkMailAttachment[];
+};
+
+export type WorkMailThread = {
+  id: string;
+  subject: string;
+  messages: WorkMailMessage[];
 };
 
 export type WorkWorkflowLifecycle = "draft" | "active" | "disabled" | "retired";
@@ -270,6 +401,66 @@ export type WorkMailConnection = {
   accountLabel?: string | null;
   capabilities?: string[];
   description?: string | null;
+};
+
+export type WorkEmailOperationsRange = "1h" | "24h" | "7d" | "30d";
+
+export type WorkEmailOperationsProvider = {
+  id: string;
+  provider: string;
+  domain: string;
+  status: string;
+  verificationStatus: string;
+  canSend: boolean;
+  canReceive: boolean;
+  addressCount: number;
+};
+
+export type WorkEmailOperationsEvent = {
+  id: string;
+  emailId?: string | null;
+  provider: string;
+  eventType: string;
+  recipient?: string | null;
+  to?: string | null;
+  subject?: string | null;
+  occurredAt?: string | null;
+};
+
+export type WorkEmailQueueJob = {
+  id: string;
+  kind: string;
+  status: string;
+  attempt: number;
+  maxAttempts: number;
+  createdAt: number;
+  emailId?: string | null;
+  subject?: string | null;
+  provider?: string | null;
+  errorCode?: string | null;
+  canRetry: boolean;
+};
+
+export type WorkEmailOperationsSnapshot = {
+  range: WorkEmailOperationsRange;
+  totals: {
+    sent: number;
+    received: number;
+    failed: number;
+    queued: number;
+    unknown: number;
+  };
+  queue: {
+    queued: number;
+    claimed: number;
+    running: number;
+    retryScheduled: number;
+    failed: number;
+    deadLetter: number;
+  };
+  providers: WorkEmailOperationsProvider[];
+  events: WorkEmailOperationsEvent[];
+  jobs: WorkEmailQueueJob[];
 };
 
 export type WorkEventType =
@@ -338,6 +529,7 @@ export type WorkSnapshot = {
   projects: WorkProject[];
   mail: WorkMailMessage[];
   mailConnections?: WorkMailConnection[];
+  mailAddresses?: WorkMailAddress[];
   activeMailConnectionId?: string | null;
   calendar: WorkCalendarEvent[];
   /** Optional workflow library projection; omitted when the host does not provide it. */
@@ -438,9 +630,12 @@ export interface WorkHost {
   starMail?(id: string, starred: boolean, connectionId?: string): Promise<void>;
   connectMail?(provider?: string): Promise<void>;
   disconnectMail?(connectionId?: string): Promise<void>;
-  sendMail?(input: { to: string; subject: string; body: string }, connectionId?: string): Promise<void>;
+  sendMail?(input: { addressId?: string; to: string; subject: string; body: string; threadId?: string; inReplyTo?: string }, connectionId?: string): Promise<void>;
+  getMailThread?(threadId: string): Promise<WorkMailThread>;
   selectMailConnection?(connectionId: string): Promise<void> | void;
   openMailConnections?(): Promise<void> | void;
+  /** Open the account-owned Email Operations control plane; mailbox UI never manages DNS/provider infrastructure. */
+  openEmailOperations?(): Promise<void> | void;
 }
 
 export type WorkNavigate = (href: string) => void;

@@ -22,6 +22,8 @@ export function IntegrationsGrid() {
   const [connection, setConnection] = useState<OAuthConnectionRecord | null>(null);
   const [tab, setTab] = useState<"connected" | "available">("available");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [initialSelectedCapabilities, setInitialSelectedCapabilities] = useState<string[]>([]);
+  const [requestedReturnTo, setRequestedReturnTo] = useState("/admin/settings/integrations");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,13 +56,30 @@ export function IntegrationsGrid() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("connection") !== "cloudflare") return;
     const result = params.get("result");
-    if (result === "connected") toast.success("AgentSam MCP connected");
-    if (result === "error") toast.error(params.get("error") || "AgentSam MCP connection failed");
+    if (result === "connected") toast.success("Cloudflare connected");
+    if (result === "error") toast.error(params.get("error") || "Cloudflare connection failed");
     params.delete("connection");
     params.delete("result");
     params.delete("error");
     const query = params.toString();
     window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const capabilities = (params.get("capabilities") || "").split(",").map((value) => value.trim()).filter(Boolean);
+    const returnTo = params.get("return_to");
+    if (capabilities.length) {
+      setInitialSelectedCapabilities(capabilities);
+      setDrawerOpen(true);
+    }
+    if (returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//")) setRequestedReturnTo(returnTo);
+    if (capabilities.length || returnTo) {
+      params.delete("capabilities");
+      params.delete("return_to");
+      const query = params.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    }
   }, []);
 
   const connected = connection?.status === "connected";
@@ -70,11 +89,15 @@ export function IntegrationsGrid() {
     return connected ? [] : [connection];
   }, [connected, connection, tab]);
 
-  const connect = useCallback(async () => {
+  const connect = useCallback(async (capabilities: string[] = []) => {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch("/api/connections/cloudflare/start", {
+      const query = new URLSearchParams();
+      if (capabilities.length) query.set("capabilities", capabilities.join(","));
+      query.set("return_to", requestedReturnTo);
+      const suffix = query.toString() ? "?" + query.toString() : "";
+      const response = await fetch("/api/connections/cloudflare/start" + suffix, {
         credentials: "same-origin",
         headers: {
           Accept: "application/json",
@@ -94,7 +117,7 @@ export function IntegrationsGrid() {
       setBusy(false);
       setError(caught instanceof Error ? caught.message : "Could not start Cloudflare authorization");
     }
-  }, []);
+  }, [requestedReturnTo]);
 
   const disconnect = useCallback(async () => {
     setBusy(true);
@@ -109,7 +132,7 @@ export function IntegrationsGrid() {
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(data.error || "Could not disconnect Cloudflare");
       setDrawerOpen(false);
-      toast.success("AgentSam MCP disconnected");
+      toast.success("Cloudflare disconnected");
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not disconnect Cloudflare");
@@ -125,7 +148,7 @@ export function IntegrationsGrid() {
           <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">Settings</p>
           <h1 className="mt-2 font-display text-3xl tracking-tight text-foreground">Integrations</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            Connect provider accounts through OAuth. Each deployment keeps its own encrypted connection data.
+            Connect one Cloudflare account. Add optional capabilities through the same encrypted connection.
           </p>
         </div>
         <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => void load()}>
@@ -175,7 +198,7 @@ export function IntegrationsGrid() {
               connection={item}
               busy={busy}
               onOpen={() => setDrawerOpen(true)}
-              onConnect={() => void connect()}
+              onConnect={() => void connect([])}
             />
           ))}
         </div>
@@ -186,8 +209,8 @@ export function IntegrationsGrid() {
           </p>
           <p className="mt-2 text-sm text-muted-foreground">
             {tab === "connected"
-              ? "Open Available to connect AgentSam MCP."
-              : "Manage AgentSam MCP from the Connected tab."}
+              ? "Open Available to connect Cloudflare."
+              : "Manage Cloudflare permissions from the Connected tab."}
           </p>
           <Button
             type="button"
@@ -209,7 +232,7 @@ export function IntegrationsGrid() {
           <div>
             <h2 className="text-sm font-medium text-foreground">Provider API keys</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              OpenAI, Anthropic, Gemini, xAI, Cursor, and Cloudflare tokens live in the same deployment vault.
+              OpenAI, Anthropic, Gemini, xAI, and Cursor keys live in the deployment vault. Cloudflare access is managed by the single OAuth connection above.
             </p>
           </div>
         </div>
@@ -222,8 +245,9 @@ export function IntegrationsGrid() {
         open={drawerOpen}
         connection={connection}
         busy={busy}
+        initialSelectedCapabilities={initialSelectedCapabilities}
         onOpenChange={setDrawerOpen}
-        onConnect={() => void connect()}
+        onConnect={(capabilities) => void connect(capabilities || [])}
         onDisconnect={disconnect}
       />
     </div>

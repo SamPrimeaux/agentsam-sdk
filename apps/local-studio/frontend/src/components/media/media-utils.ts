@@ -67,18 +67,10 @@ export function resolveMediaSurface(pathname: string): MediaSurface {
   return { kind: hit.kind, title: hit.title, source: hit.source };
 }
 
-/** Keep OAuth return on Media Library even if discovery supplies Settings. */
-export function mediaConnectUrl(raw?: string | null, returnTo = "/media") {
-  const fallback = `/api/connections/cloudflare/start?packs=media,data&return_to=${encodeURIComponent(returnTo)}`;
-  if (!raw) return fallback;
-  try {
-    const url = new URL(raw, typeof window !== "undefined" ? window.location.origin : "https://agentsam.local");
-    if (url.pathname !== "/api/connections/cloudflare/start") return fallback;
-    url.searchParams.set("return_to", returnTo);
-    return `${url.pathname}${url.search}`;
-  } catch {
-    return fallback;
-  }
+/** All Cloudflare media remediation uses the single Integrations permission manager. */
+export function mediaConnectUrl(_raw?: string | null, returnTo = "/media") {
+  const capabilities = ["cloudflare.images", "cloudflare.stream", "cloudflare.r2", "cloudflare.d1"];
+  return `/admin/settings/integrations?capabilities=${encodeURIComponent(capabilities.join(","))}&return_to=${encodeURIComponent(returnTo)}`;
 }
 
 export function classifyAsset(asset: MediaAsset): MediaKind {

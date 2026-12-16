@@ -35,6 +35,7 @@ import { createPrimeTechProcedureHandler, createProcedureCatalog } from '@innera
 import { createShellSamAdapter, resolveShellSamIdentity } from '../sam/shell-host.js';
 import { preparedTurnOne, saveTurnOneLocally } from '../registry/turn-one.js';
 import { resolveProviderCredential } from '../lib/provider-credentials.js';
+import { getAccountProviderCredential } from './account-model-inventory.js';
 import { createLocalSession, saveLocalSession, localSessionElapsedMs, loadSessionContinuation } from '../lib/local-sessions.js';
 import { runtimeDatabasePath } from '../local/runtime-store.js';
 import { grantExecutionApproval, isExecutionApproved, toolApprovalKey } from '../lib/execution-approvals.js';
@@ -371,9 +372,29 @@ export async function resolveModelForTurn(cwd, state) {
     };
   }
 
-  const credential = resolveProviderCredential(model.provider, { home: state.home, env: state.env || process.env });
-  if (!credential.configured) {
-    throw processError('provider_credential_unavailable:' + model.provider + ':' + (credential.error || credential.env || 'not_configured'), { command: 'agentsam shell' });
+  const accountCredentialResolver = state.resolveAccountProviderCredential || getAccountProviderCredential;
+  const accountCredential = await accountCredentialResolver(model.provider, {
+    home: state.home,
+    env: state.env || process.env,
+    credentialId: model.credential_id || model.credentialId || null,
+    fetchImpl: state.accountCredentialFetchImpl || state.providerFetchImpl,
+    timeoutMs: state.accountCredentialTimeoutMs || 12_000,
+  });
+  if (accountCredential?.error && !['provider_credential_not_found', 'account_authority_unavailable'].includes(accountCredential.error)) {
+    // Only an actual absence of an account key (or no account authority in a
+    // standalone local run) permits machine-profile fallback. Authorization,
+    // ambiguity, identity-store and transport failures must remain visible.
+    throw new Error(accountCredential.error + ':' + model.provider);
+  }
+  const machineCredential = resolveProviderCredential(model.provider, { home: state.home, env: state.env || process.env });
+  const credential = accountCredential?.ok && accountCredential.credential?.value
+    ? accountCredential.credential
+    : {
+        ...machineCredential,
+        account_id: machineCredential.account_id || accountCredential?.account_id || null,
+      };
+  if (!credential.configured || !credential.value) {
+    throw new Error('provider_credential_unavailable:' + model.provider + ':' + (credential.error || credential.env || accountCredential?.error || 'not_configured'));
   }
 
   const discovery = await discoverProviderModels(model.provider, credential, { fetchImpl: state.providerFetchImpl || fetch });

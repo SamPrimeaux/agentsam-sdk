@@ -98,7 +98,7 @@ test('SQLite adapter can lease one logical queue and persist bounded retry attem
   const control = new QueueControl({ adapter, topology });
 
   const mail = await control.enqueue(
-    { kind: 'communications.email.send', account_id: 'acct_1' },
+    { kind: 'sample.task', account_id: 'acct_1' },
     { account_id: 'acct_1', id: 'job_mail', idempotency_key: 'mail:1', created_at: 100 },
   );
   const webhook = await control.enqueue(

@@ -1,11 +1,12 @@
 /**
- * Deployment-specific persistence adapter: the portable authorization-server store contract
- * implemented over the hosted account-owned OAuth tables (oauth_clients, oauth_authorizations,
- * oauth_access_tokens, oauth_refresh_tokens, oauth_client_grants) and the canonical
- * identity_oauth_resources / identity_oauth_scopes registry.
+ * Account-owned D1 adapter for the shared OAuthStore contract.
  *
- * This is the hosted counterpart of createPortableOAuthStore. It exists so the hosted database is
- * never given a second, parallel set of portable identity tables. Mapping:
+ * The authorization-server implementation and persistence contract live in the identity package.
+ * This adapter maps that contract onto the existing account-owned hosted tables; the portable
+ * adapter maps the same contract onto identity_oauth_* tables. Both use the same resource/scope
+ * registry and authorization-server policy. No OAuth logic belongs in the Local Studio host.
+ *
+ * Hosted mapping:
  *   code + consent record   -> oauth_authorizations (authorization_code_hash, account_id, client_pk, resource_id)
  *   consent grant           -> oauth_client_grants
  *   refresh token (+family) -> oauth_refresh_tokens (scope/resource/actor come from its authorization)
@@ -13,13 +14,13 @@
  * Public client_id (oauth_clients.client_id) and internal id (oauth_clients.id) are never mixed:
  * the AS speaks public ids, foreign keys use internal ids.
  */
-import { createPortableOAuthStore } from '../../../../packages/identity/src/oauth/oauth-store.js';
+import { createPortableOAuthStore } from './oauth-store.js';
 
 const q = (db, sql, ...params) => db.prepare(sql).bind(...params);
 const rand = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const split = (s) => String(s || '').split(/\s+/).filter(Boolean);
 
-export function createHostedOAuthStore(db, {
+export function createAccountOwnedD1OAuthStore(db, {
   dcrOwner, dcrClientIdPrefix,
 } = {}) {
   if (!db || typeof db.prepare !== 'function') throw new Error('hosted_oauth_store_requires_d1');
@@ -166,7 +167,7 @@ export function createHostedOAuthStore(db, {
 }
 
 /** Hosted compatibility adapter for the existing one-use OAuth state table. */
-export function createHostedConsentStateStore(db) {
+export function createAccountOwnedD1ConsentStateStore(db) {
   const provider = 'identity.consent.v1';
   return Object.freeze({
     issue: ({ digest, issuer, actorId, expiresAt, now }) => q(db,
@@ -183,3 +184,8 @@ export function createHostedConsentStateStore(db) {
     },
   });
 }
+
+
+/** Backwards-compatible names for existing Local Studio callers. */
+export const createHostedOAuthStore = createAccountOwnedD1OAuthStore;
+export const createHostedConsentStateStore = createAccountOwnedD1ConsentStateStore;

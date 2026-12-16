@@ -77,62 +77,7 @@ export async function sendResendEmail(env, { from, to, subject, html, text, repl
   return { ok: true, id: data.id, provider: "resend" };
 }
 
-function decodeWhsec(secret) {
-  const raw = secret.startsWith("whsec_") ? secret.slice(6) : secret;
-  const bin = atob(raw);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function timingSafeEqual(a, b) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-/** Verify Resend/Svix webhook signature. Returns parsed JSON event. */
-export async function verifyResendWebhook(request, secret) {
-  const payload = await request.text();
-  return verifyResendWebhookPayload(payload, request.headers, secret);
-}
-
-/** Verify a pre-read Resend/Svix payload (allows logging before/after verify). */
-export async function verifyResendWebhookPayload(payload, headers, secret) {
-  if (!secret) throw new Error("Webhook signing secret not configured");
-
-  const id = headers.get("svix-id");
-  const timestamp = headers.get("svix-timestamp");
-  const signature = headers.get("svix-signature");
-  if (!id || !timestamp || !signature) throw new Error("Missing Svix headers");
-
-  const now = Math.floor(Date.now() / 1000);
-  const ts = Number(timestamp);
-  if (!Number.isFinite(ts) || Math.abs(now - ts) > 300) {
-    throw new Error("Webhook timestamp outside tolerance");
-  }
-
-  const keyBytes = decodeWhsec(secret);
-  const cryptoKey = await crypto.subtle.importKey(
-    "raw",
-    keyBytes,
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signedContent = `${id}.${timestamp}.${payload}`;
-  const sigBuf = await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(signedContent));
-  const expected = btoa(String.fromCharCode(...new Uint8Array(sigBuf)));
-
-  const valid = signature.split(" ").some((part) => {
-    if (!part.startsWith("v1,")) return false;
-    return timingSafeEqual(expected, part.slice(3));
-  });
-  if (!valid) throw new Error("Invalid webhook signature");
-
-  return JSON.parse(payload);
-}
+export { verifyResendWebhook, verifyResendWebhookPayload } from "../../../../packages/agentsam-communications/src/resend-webhooks.js";
 
 /** Fetch full inbound message body from Resend receiving API. */
 export async function fetchReceivedEmail(env, emailId) {
