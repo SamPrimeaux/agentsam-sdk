@@ -87,12 +87,23 @@ test("CMS navigation CRUD uses the existing site menu table and records revision
     assert.deepEqual(primary, [{ id: "nav-1", label: "Home", href: "/" }]);
 
     const created = await createCmsNavigationMenu(adapter, site, {
-      handle: "resources", title: "Resources", status: "draft",
-      items: [{ label: "Docs", href: "/docs" }],
+      handle: "resources", title: "Resources", status: "draft", placement: "sidebar",
+      items: [{
+        id: "docs", label: "Docs", href: "/docs", icon: "book-open",
+        section: "primary", app_id: "docs-app", screen_id: "docs-app.home",
+        order: 2, hidden: true,
+      }],
     });
     assert.equal(created.ok, true);
     assert.equal(created.menu.handle, "resources");
+    assert.equal(created.menu.placement, "sidebar");
     assert.equal(created.menu.items[0].href, "/docs");
+    assert.equal(created.menu.items[0].icon, "book-open");
+    assert.equal(created.menu.items[0].section, "primary");
+    assert.equal(created.menu.items[0].app_id, "docs-app");
+    assert.equal(created.menu.items[0].screen_id, "docs-app.home");
+    assert.equal(created.menu.items[0].order, 2);
+    assert.equal(created.menu.items[0].hidden, true);
 
     const updated = await updateCmsNavigationMenu(adapter, site, created.menu.id, {
       expected_updated_at: created.menu.updated_at,
