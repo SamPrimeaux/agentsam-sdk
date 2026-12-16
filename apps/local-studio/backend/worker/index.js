@@ -96,6 +96,7 @@ import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOA
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
 import { handleStudioRules } from "./studio-rules.js";
+import { handleStudioMemory } from "./studio-memory.js";
 import { handleStudioAgentSettings } from "./studio-agents-settings.js";
 import { handleStudioUserPreferences, handleStudioNewTabPreferences, handleStudioAccountAvatar, handleStudioCompanionSettings, getStudioModelVisibilityPreferences, setStudioModelVisibilityPreference } from "./studio-user-preferences.js";
 import { handleStudioLivingPlan } from "./studio-living-plan.js";
@@ -1146,6 +1147,7 @@ export default {
     const isMcpWorkspacePolicy = url.pathname === "/api/plugins/mcp/workspace-policy";
     const isStudioRules = url.pathname === "/api/settings/rules"
       || url.pathname.startsWith("/api/settings/rules/");
+    const isStudioMemory = url.pathname === "/api/settings/memory";
     const isStudioHooks = url.pathname === "/api/settings/hooks"
       || url.pathname.startsWith("/api/settings/hooks/");
     const workspaceMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/workspace$/i.exec(url.pathname);
@@ -1865,6 +1867,14 @@ export default {
       } catch(error) {
         console.warn('studio_rules_error',String(error?.message||error).slice(0,150));
         return json({ok:false,error:'rules_unavailable'},503);
+      }
+    }
+    if (isStudioMemory) {
+      try {
+        return await handleStudioMemory(request,env,await sessionAccount());
+      } catch(error) {
+        console.warn('studio_memory_error',String(error?.message||error).slice(0,150));
+        return json({ok:false,error:'memory_unavailable'},503);
       }
     }
     if (isStudioHooks) {

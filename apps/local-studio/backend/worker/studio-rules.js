@@ -11,21 +11,28 @@ const NO_ACCESS=Object.freeze({create:false,update:false,remove:false,toggle:fal
 const FULL_ACCESS=Object.freeze({create:true,update:true,remove:true,toggle:true});
 const idPattern=/^[A-Za-z0-9][A-Za-z0-9_:.-]{2,119}$/;
 const fields='id,title,body_markdown,version,is_active,apply_mode,globs,updated_at_epoch';
+const ruleKeyPattern=/^[a-z][a-z0-9_-]{1,63}$/;
 const display=row=>({
   id:row.id,name:row.title,content:row.body_markdown,version:Number(row.version)||1,
   enabled:Number(row.is_active)===1,
   // Stored modes outside the editable set are returned as-is and preserved on save.
   applyMode:String(row.apply_mode||'always'),globs:String(row.globs||''),
+  // Designated documents (e.g. rule_key 'soul') are identified by key where
+  // the installed schema carries one; older installs read as null.
+  ruleKey:row.rule_key?String(row.rule_key):null,
   updatedAt:Number(row.updated_at_epoch)||null,
 });
-/** Capability is a fact about the installed schema, probed per request. */
-export async function studioRulesAccess(env) {
-  if(!env?.DB?.prepare)return NO_ACCESS;
+async function rulesColumns(env) {
+  if(!env?.DB?.prepare)return null;
   try {
     const info=await env.DB.prepare("PRAGMA table_info('agentsam_rules_document')").all();
     const columns=new Set((info.results||[]).map(row=>row.name));
-    return REQUIRED.every(name=>columns.has(name))?FULL_ACCESS:NO_ACCESS;
-  }catch{return NO_ACCESS;}
+    return REQUIRED.every(name=>columns.has(name))?columns:null;
+  }catch{return null;}
+}
+/** Capability is a fact about the installed schema, probed per request. */
+export async function studioRulesAccess(env) {
+  return await rulesColumns(env)?FULL_ACCESS:NO_ACCESS;
 }
 function validate(data,existingMode) {
   if(!data||typeof data!=='object'||Array.isArray(data))return null;
@@ -48,10 +55,12 @@ export async function handleStudioRules(request,env,accountId) {
     return reply({ok:false,error:'rule_path_invalid'},404);
   const id=match?decodeURIComponent(match[1]):null;
   const toggling=Boolean(match?.[2]);
-  const access=await studioRulesAccess(env);
+  const columns=await rulesColumns(env);
+  const access=columns?FULL_ACCESS:NO_ACCESS;
+  const hasRuleKey=Boolean(columns?.has('rule_key'));
   if(request.method==='GET'&&!id) {
     if(!access.update)return reply({ok:true,rules:[],access});
-    const list=await env.DB.prepare(`SELECT ${fields} FROM agentsam_rules_document
+    const list=await env.DB.prepare(`SELECT ${fields}${hasRuleKey?',rule_key':''} FROM agentsam_rules_document
        WHERE user_id=? ORDER BY is_active DESC,sort_order ASC,title COLLATE NOCASE ASC LIMIT 300`)
       .bind(accountId).all();
     return reply({ok:true,rules:(list.results||[]).map(display),access});
@@ -82,11 +91,27 @@ export async function handleStudioRules(request,env,accountId) {
   if(request.method==='POST') {
     const rule=validate(data,null);
     if(!rule)return reply({ok:false,error:'rule_validation_failed'},400);
+    const ruleKey=typeof data.ruleKey==='string'&&ruleKeyPattern.test(data.ruleKey)?data.ruleKey:null;
+    if(data.ruleKey!==undefined&&!ruleKey)return reply({ok:false,error:'rule_validation_failed'},400);
+    // A designated document is one per account: a second create for the same
+    // key returns the existing document instead of forking it.
+    if(ruleKey&&hasRuleKey) {
+      const existing=await env.DB.prepare(`SELECT ${fields},rule_key FROM agentsam_rules_document
+        WHERE user_id=? AND rule_key=? LIMIT 1`).bind(accountId,ruleKey).first();
+      if(existing)return reply({ok:false,error:'rule_key_exists',rule:display(existing)},409);
+    }
     const newId='rule_'+crypto.randomUUID().replace(/-/g,'');
-    await env.DB.prepare(`INSERT INTO agentsam_rules_document
-      (id,user_id,title,body_markdown,apply_mode,globs,is_active) VALUES (?,?,?,?,?,?,?)`)
-      .bind(newId,accountId,rule.name,rule.content,rule.applyMode,rule.globs,data.enabled===false?0:1).run();
-    return reply({ok:true,rule:{id:newId,...rule,enabled:data.enabled!==false,version:1}},201);
+    if(ruleKey&&hasRuleKey) {
+      await env.DB.prepare(`INSERT INTO agentsam_rules_document
+        (id,user_id,title,body_markdown,apply_mode,globs,is_active,rule_key) VALUES (?,?,?,?,?,?,?,?)`)
+        .bind(newId,accountId,rule.name,rule.content,rule.applyMode,rule.globs,data.enabled===false?0:1,ruleKey).run();
+    } else {
+      await env.DB.prepare(`INSERT INTO agentsam_rules_document
+        (id,user_id,title,body_markdown,apply_mode,globs,is_active) VALUES (?,?,?,?,?,?,?)`)
+        .bind(newId,accountId,rule.name,rule.content,rule.applyMode,rule.globs,data.enabled===false?0:1).run();
+    }
+    return reply({ok:true,rule:{id:newId,...rule,enabled:data.enabled!==false,version:1,
+      ruleKey:hasRuleKey?ruleKey:null}},201);
   }
   const current=await env.DB.prepare('SELECT apply_mode FROM agentsam_rules_document WHERE id=? AND user_id=?')
     .bind(id,accountId).first();

@@ -1835,8 +1835,7 @@
 }
 .agentsam-active-companion-control:hover,
 .agentsam-active-companion-control[aria-expanded="true"] { background:var(--nav-hover); }
-.agentsam-active-companion-control:focus-visible,
-.agentsam-companion-change:focus-visible { outline:2px solid var(--nav-accent); outline-offset:2px; }
+.agentsam-active-companion-control:focus-visible { outline:2px solid var(--nav-accent); outline-offset:2px; }
 .agentsam-active-companion-name { overflow:hidden; text-overflow:ellipsis; }
 .agentsam-companion-portrait { display:grid; place-items:center; flex:0 0 auto; width:46px; height:46px; overflow:hidden; }
 .agentsam-companion-portrait picture, .agentsam-companion-portrait img { display:block; width:100%; height:100%; object-fit:contain; }
@@ -1849,19 +1848,11 @@
   flex:1; min-height:0; height:100%; overflow:auto; overscroll-behavior:contain;
   padding:clamp(22px,5vw,42px) clamp(16px,4vw,34px) 32px;
 }
-.agentsam-companion-hero { margin: 0 auto 32px; }
-.agentsam-companion-hero .agent-identity-avatar {
-  width:176px; height:176px; border:0;
-  background:radial-gradient(circle at 50% 66%, var(--nav-hover), transparent 71%);
-}
-.agentsam-companion-hero .agentsam-companion-portrait { width:100%; height:100%; }
-.agentsam-companion-hero h2 { margin:0; }
 .agentsam-companion-details { max-width:38rem; margin-inline:auto; padding:16px 0; border-top:1px solid var(--nav-border); }
 .agentsam-companion-details h3 { margin:0 0 6px; font-size:14px; font-weight:650; }
 .agentsam-companion-details p { margin:0; color:var(--nav-muted); font-size:14px; line-height:1.55; }
 .agentsam-companion-details ul { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 0; padding:0; list-style:none; }
 .agentsam-companion-details li { padding:4px 8px; background:var(--nav-hover); border-radius:999px; font-size:12px; }
-.agentsam-companion-change { width:100%; display:flex; align-items:center; justify-content:space-between; min-height:40px; font-size:14px; cursor:pointer; text-align:left; }
 .agentsam-companion-picker { margin-top:12px; }
 .agentsam-compact-preview[role="dialog"] {
   inset:0; width:100%; max-width:none; height:100dvh; display:flex; flex-direction:column;
@@ -2077,13 +2068,71 @@
 /* Dialog scrims follow the active CMS theme instead of a fixed black overlay. */
 [data-radix-dialog-overlay] { background: var(--scrim, rgba(0,0,0,.46)) !important; }
 
-/* Companion inspector shares the profile hero across desktop and compact stages. */
+/* Companion inspector shares the profile hero across desktop and compact stages.
+   The companion is the presence: large, directly on the panel background,
+   never shrunk inside a grey circle frame. */
 .agentsam-companion-stage { padding:24px 16px 32px; container-type:inline-size; }
 .agentsam-companion-hero { margin:0 auto 20px; gap:6px; max-width:38rem; }
-.agentsam-companion-hero .agent-identity-avatar { width:112px; height:112px; background:var(--nav-hover); }
-.agentsam-companion-hero .agentsam-companion-portrait { border-radius:50%; }
+.agentsam-companion-hero .agent-identity-avatar {
+  width:min(216px,62vw); height:min(216px,62vw);
+  border:0; border-radius:0; background:transparent;
+}
+.agentsam-companion-hero .agentsam-companion-portrait { width:100%; height:100%; border-radius:0; }
 .agentsam-companion-hero .agent-identity-edit { width:34px; height:34px; z-index:1; }
-.agentsam-companion-hero h2 { font-size:21px; overflow-wrap:anywhere; max-width:100%; }
+.agentsam-companion-hero h2 { margin:0; font-size:21px; overflow-wrap:anywhere; max-width:100%; }
+
+/* AgentSam identity row + SOUL / MEMORY cards in the companion profile. */
+.companion-identity-name {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  margin-bottom:10px; padding:12px 14px;
+  border:1px solid var(--nav-border); border-radius:16px; background:var(--nav-hover);
+}
+.companion-identity-name__text { display:grid; gap:2px; min-width:0; }
+.companion-identity-name__text strong { font-size:15px; font-weight:650; }
+.companion-identity-name__text span { font-size:12px; color:var(--nav-muted); }
+.companion-identity-name__edit {
+  flex:none; display:inline-flex; align-items:center; gap:6px;
+  min-height:36px; padding:0 14px; cursor:pointer;
+  border:1px solid var(--nav-border); border-radius:999px;
+  background:var(--background); color:inherit; font-size:13px; font-weight:600;
+}
+.companion-identity-name__edit:hover:not(:disabled) { border-color:var(--nav-accent); }
+.companion-identity-name__edit:focus-visible { outline:2px solid var(--nav-accent); outline-offset:2px; }
+.companion-identity-name__edit:disabled { opacity:.55; cursor:default; }
+@media (pointer:coarse) { .companion-identity-name__edit { min-height:44px; } }
+.companion-identity-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.companion-identity-card {
+  display:flex; flex-direction:column; align-items:flex-start; gap:3px;
+  min-height:104px; padding:14px; text-align:left; cursor:pointer;
+  border:1px solid var(--nav-border); border-radius:16px;
+  background:var(--nav-hover); color:inherit;
+}
+.companion-identity-card:hover:not(:disabled) { border-color:var(--nav-accent); }
+.companion-identity-card:focus-visible { outline:2px solid var(--nav-accent); outline-offset:2px; }
+.companion-identity-card:disabled { opacity:.55; cursor:default; }
+.companion-identity-card__label { font-size:14px; font-weight:700; letter-spacing:.04em; }
+.companion-identity-card__sub { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--nav-muted); }
+.companion-identity-card__foot {
+  margin-top:auto; padding-top:14px; width:100%;
+  display:flex; align-items:center; justify-content:space-between;
+  font-size:12px; color:var(--nav-muted);
+}
+.companion-identity-error { margin:10px 0 0; font-size:13px; color:var(--nav-muted); }
+.companion-memory-empty { color:var(--nav-muted); font-size:14px; line-height:1.6; }
+.companion-memory-records { display:grid; gap:4px; }
+.companion-memory-record { border-top:1px solid var(--nav-border); padding:12px 0; }
+.companion-memory-record summary {
+  display:flex; align-items:baseline; justify-content:space-between; gap:12px;
+  cursor:pointer; list-style:none;
+}
+.companion-memory-record summary::-webkit-details-marker { display:none; }
+.companion-memory-record__title {
+  display:inline-flex; align-items:center; gap:6px; min-width:0;
+  font-size:14px; font-weight:600; overflow-wrap:anywhere;
+}
+.companion-memory-record__meta { flex:none; font-size:12px; color:var(--nav-muted); text-transform:capitalize; }
+.companion-memory-record__summary { margin:8px 0 0; font-size:13px; color:var(--nav-muted); line-height:1.6; }
+.companion-memory-record__content { margin:8px 0 0; font-size:14px; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
 .companion-presence { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--nav-muted); }
 .companion-presence[data-working=true] svg { color:var(--nav-accent); }
 .companion-switch { margin-top:18px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); width:100%; padding:4px; background:var(--nav-hover); border-radius:999px; }
