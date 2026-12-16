@@ -91,10 +91,12 @@ async function enqueueEmail(env, accountId, emailId, actorId) {
   return queue.enqueue({
     kind: "communications.email.send",
     account_id: accountId,
-    idempotency_key: key,
     payload: { email_id: emailId, actor_id: actorId },
+  }, {
+    account_id: accountId,
+    idempotency_key: key,
     retry: { max_attempts: 5, base_delay_ms: 2000, max_delay_ms: 300000 },
-  }, { account_id: accountId, idempotency_key: key });
+  });
 }
 async function saveAttachments(env, accountId, emailId, provider, attachments) {
   if (!attachments.length) return [];
@@ -728,10 +730,12 @@ async function enqueueCommunicationJob(env, accountId, kind, idempotencyKey, pay
   return queue.enqueue({
     kind,
     account_id: accountId,
-    idempotency_key: idempotencyKey,
     payload,
+  }, {
+    account_id: accountId,
+    idempotency_key: idempotencyKey,
     retry: { max_attempts: 5, base_delay_ms: 2000, max_delay_ms: 300000 },
-  }, { account_id: accountId, idempotency_key: idempotencyKey });
+  });
 }
 
 function headerValue(headers, name) {
