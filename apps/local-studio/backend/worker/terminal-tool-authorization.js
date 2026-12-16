@@ -564,6 +564,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
               request_hash: requestHash,
               client_id: clean(principal.client_id),
               connection_id: connection?.id || null,
+              lane: connection?.lane || null,
               source_client: sourceClient,
               operation: tool.handler_key,
               execution_id: executionId,
