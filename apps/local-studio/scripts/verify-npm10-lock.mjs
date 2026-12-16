@@ -57,6 +57,16 @@ for (const [name, resolved] of requiredLinks) {
   }
 }
 
+// A nested registry copy would shadow the canonical source link for backend
+// imports even while the top-level lock entry is correct. Reject that state.
+const backendContractsPath = path.join(appRoot, 'backend', 'node_modules', '@inneranimalmedia', 'agentsam-contracts');
+if (fs.existsSync(backendContractsPath)) {
+  const canonicalContractsPath = path.resolve(appRoot, '../../packages/agentsam-contracts');
+  if (fs.realpathSync(backendContractsPath) !== fs.realpathSync(canonicalContractsPath)) {
+    fail('Backend has a nested agentsam-contracts copy shadowing the canonical source link');
+  }
+}
+
 for (const name of ['agentsam-campaign', 'agentsam-ide']) {
   const key = 'frontend/node_modules/@inneranimalmedia/' + name;
   const resolved = '../../packages/' + name;
@@ -65,7 +75,7 @@ for (const name of ['agentsam-campaign', 'agentsam-ide']) {
   }
 }
 
-for (const key of ['backend', 'shared/agentsam']) {
+for (const key of ['frontend', 'backend', 'shared/agentsam']) {
   const manifest = JSON.parse(fs.readFileSync(path.join(appRoot, key, 'package.json'), 'utf8'));
   if (manifest.dependencies?.['@inneranimalmedia/agentsam-sdk'] !== sdkRelease.version) {
     fail(key + ' must use the published npm SDK tarball @' + sdkRelease.version + ' while ' + sdkRelease.phase);

@@ -5,7 +5,7 @@
   "kind": "app",
   "display_name": "GoalGuru",
   "package": "@inneranimalmedia/agentsam-goalguru",
-  "version": "2.6.18",
+  "version": "2.6.19",
   "icon": "target",
   "category": "productivity",
   "routes": {
