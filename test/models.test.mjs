@@ -156,8 +156,8 @@ test('Gemini and xAI discovery keep per-key limits from provider metadata', asyn
       seen.push(url);
       if (url.includes('generativelanguage.googleapis.com')) {
         return response({ models: [{
-          name: 'models/gemini-test',
-          baseModelId: 'gemini-test',
+          name: 'models/gemini-3-test',
+          baseModelId: 'gemini-3-test',
           displayName: 'Gemini Test',
           inputTokenLimit: 123456,
           outputTokenLimit: 8192,
@@ -179,10 +179,10 @@ test('Gemini and xAI discovery keep per-key limits from provider metadata', asyn
   });
 
   const gemini = status.providerModels.gemini[0];
-  assert.equal(gemini.provider_model_id, 'gemini-test');
+  assert.equal(gemini.provider_model_id, 'gemini-3-test');
   assert.equal(gemini.context_window, 123456);
   assert.equal(gemini.context_window_source, 'provider_api');
-  assert.deepEqual(gemini.reasoning_efforts, ['auto', 'low', 'medium', 'high']);
+  assert.deepEqual(gemini.reasoning_efforts, ['low', 'medium', 'high']);
 
   const grok = status.providerModels.xai[0];
   assert.equal(grok.provider_model_id, 'grok-test');

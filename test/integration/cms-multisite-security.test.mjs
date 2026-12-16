@@ -57,10 +57,15 @@ test('CMS site discovery returns real Worker authority and prevents slug-based i
   const owned = await listAuthorizedCmsSites(fakeDb([returnedSite()]), ACTOR, opts);
   assert.equal(owned.length, 1);
   assert.deepEqual(owned[0], {
-    ...site, account_id: ACCOUNT, domain: 'fuelnfreetime.com', workspace_id: 'ws_test',
-    primary_domain: 'fuelnfreetime.com', domain_aliases_json: null,
-    settings_json: null, status: 'active', is_default: false, page_count: null,
-  }, 'authenticated Worker site carries the full site-first contract');
+    id: PROJECT, account_id: ACCOUNT, slug: 'fuelnfreetime', name: site.name,
+    domain: 'fuelnfreetime.com', primary_domain: 'fuelnfreetime.com',
+    domain_aliases_json: null, settings_json: null, status: 'active',
+    is_default: false, page_count: null, project_id: PROJECT,
+    worker_id: 'fuelnfreetime', source: 'worker', role: 'owner',
+    can_edit: true, can_publish: true,
+  }, 'authenticated Worker site carries account-owned Worker authority');
+  assert.equal(owned[0].tenant_id, undefined, 'tenant IDs are not site authority');
+  assert.equal(owned[0].workspace_id, undefined, 'workspace IDs are not site authority');
   assert.equal((await requireCmsSiteAccess(fakeDb([]), ACTOR, 'fuelnfreetime')).status, 404);
   assert.equal((await requireCmsSiteAccess(fakeDb([returnedSite()]), ACTOR, 'someone-else', 'read', opts)).status, 404);
   assert.equal((await requireCmsSiteAccess(fakeDb([{ ...returnedSite(), role: 'viewer' }]), ACTOR, 'fuelnfreetime', 'write', opts)).status, 403);
