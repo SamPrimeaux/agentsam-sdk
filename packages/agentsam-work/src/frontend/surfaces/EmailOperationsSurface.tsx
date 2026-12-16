@@ -152,7 +152,7 @@ export function EmailOperationsSurface({ preview = false, onLoad, onRetry, onOpe
 
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: "overview", label: "Overview" },
-    { id: "domains", label: "Domains & routing" },
+    { id: "domains", label: "Cloudflare routing" },
     { id: "delivery", label: "Delivery activity" },
     { id: "queue", label: "Queue & recovery" },
   ];
