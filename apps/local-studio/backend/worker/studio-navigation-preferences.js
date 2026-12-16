@@ -1,4 +1,9 @@
 import { listLauncherApps, listInstalledNavigationPlugins } from './apps-launcher.js';
+import {
+  listCmsNavigationMenus,
+  createCmsNavigationMenu,
+  updateCmsNavigationMenu,
+} from '@inneranimalmedia/agentsam-cms/navigation-menus';
 import { dedupeAppNavigation } from '../../shared/dedupe-app-navigation.mjs';
 import { canonicalStudioPath } from '../../shared/studio-admin-routes.mjs';
 
