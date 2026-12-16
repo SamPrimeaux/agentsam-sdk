@@ -190,7 +190,14 @@ test('navigation API resolves installed plugin screens into their manifest-owned
 });
 
 test('AgentSam navigation persists as a site-scoped CMS sidebar menu with revision conflicts',async()=>{
-  const env=fakeEnv();
+  const installedCadCreator = {
+    id:'cad-creator', name:'CAD Creator', description:'', icon_url:null, app_icon:null,
+    launch_url:'/admin/cad', editor_url:null,
+    config_json:JSON.stringify({runtime:{manifest_id:'local-studio',screen_ids:['cad-creator.workspace']}}),
+    install_id:'inst_cad-creator', enabled:1, pinned:0,
+    install_config_json:'{}',
+  };
+  const env=fakeEnv([installedCadCreator]);
   assert.equal((await handleStudioNavigation(request(),env,null)).status,401);
   let response=await handleStudioNavigation(request(),env,'account-1');
   assert.equal(response.status,200);
