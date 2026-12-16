@@ -132,10 +132,7 @@ function normalizePolicy(raw){
 }
 async function policy(request,env,accountId){
  const read=()=>env.DB.prepare("SELECT * FROM agentsam_account_policy WHERE account_id=? LIMIT 1").bind(accountId).first();
- if(request.method==="GET"){
-  await env.DB.prepare("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES (?,'auto') ON CONFLICT(account_id) DO NOTHING").bind(accountId).run();
-  return response({ok:true,policy:normalizePolicy(await read())});
- }
+ if(request.method==="GET")return response({ok:true,policy:normalizePolicy(await read())});
  if(request.method!=="PUT")return response({ok:false,error:"method_not_allowed"},405);
  if(!mutationsAllowed(request))return response({ok:false,error:"origin_not_allowed"},403);
  if(!request.headers.get("content-type")?.startsWith("application/json"))return response({ok:false,error:"json_content_type_required"},415);
