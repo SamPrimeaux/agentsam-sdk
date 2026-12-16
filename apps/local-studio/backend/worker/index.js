@@ -1351,8 +1351,7 @@ export default {
     }
 
     if (url.pathname === '/api/studio/themes' || url.pathname.startsWith('/api/studio/themes/')) {
-      const principal = await resolveSessionUser(request, env);
-      return handleStudioThemes(request, env, principal?.id || null);
+      return handleStudioThemes(request, env, await sessionAccount());
     }
 
     // Read-only packaged theme catalog for the authenticated Sites dashboard.
@@ -2117,34 +2116,13 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const nav='/admin/settings/customize?view=plugins';
       try {
         const result=await completePluginOAuth(env,request,mcpFetch);
-        const desktop=result.source_client==='desktop';
-        // OAuth callback has already verified credentials, registered the tools,
-        // and committed the grant in the existing Studio plugin D1 registry.
-        // Redirect directly to that installed plugin. No timer, scripts or
-        // extra consent page; plugin_key is resolved from the D1 install.
-        if (!desktop) {
-          const destination=pluginOAuthReturnUrl(request.url,result.plugin_key);
-          return new Response(null,{status:303,headers:{
-            location:destination,'cache-control':'no-store',
-            'referrer-policy':'no-referrer','x-content-type-options':'nosniff',
-          }});
-        }
-        const notice=desktop
-          ? 'Your connection is ready. Return to the AgentSam desktop app to use this plugin.'
-          : 'Your permissions are saved. Returning you to the AgentSam Plugins workspace.';
-        const autoReturn=desktop?'':'<meta http-equiv="refresh" content="2;url='+nav+'">';
-        const content='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-          +autoReturn+'<title>Plugin connected · AgentSam</title><style>'
-          +'body{min-height:100vh;margin:0;background:radial-gradient(ellipse at 50% 20%,#5232aa2a,transparent 65%),#090a10;display:grid;place-items:center;color:#f3f0fc;font:15px/1.6 system-ui;padding:20px}'
-          +'main{width:min(100%,430px);border:1px solid #3c344c;background:#17151f;border-radius:20px;padding:30px;text-align:center;box-shadow:0 20px 80px #0007}'
-          +'.mark{display:grid;place-items:center;margin:0 auto 20px;width:50px;height:50px;border-radius:16px;background:#392657;color:#bca0ff;font-size:28px}'
-          +'h1{font-size:23px;margin:0 0 6px}p{color:#b7b0c4;margin:0 0 20px}'
-          +'a{display:block;background:#8646e9;color:white;padding:11px;border-radius:10px;text-decoration:none;font-weight:650}'
-          +'</style></head><body><main><div class="mark" aria-hidden="true">✓</div><h1>Plugin connected</h1><p>'+notice+'</p>'
-          +'<a href="'+nav+'">Back to AgentSam Plugins →</a></main></body></html>';
-        return new Response(content,{
-          status:200,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"},
-        });
+        // The grant and tools are already committed. Return to the originating client
+        // using only the validated plugin key and server-persisted source_client.
+        const destination=pluginOAuthReturnUrl(request.url,result.plugin_key,result.source_client);
+        return new Response(null,{status:303,headers:{
+          location:destination,'cache-control':'no-store',
+          'referrer-policy':'no-referrer','x-content-type-options':'nosniff',
+        }});
       } catch(error) {
         console.warn('plugin_oauth_callback_failed',String(error?.code||error?.message||'error').slice(0,90));
         const recovery = error?.rcStage ? nav + '&plugin=agentsam-rc' : nav;
@@ -2235,7 +2213,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
     if (isAppsLauncher) {
       if (request.method !== "GET") return json({ok:false,error:"method_not_allowed"},405,{allow:"GET"});
-      const userId = await sessionUser();
+      const userId = await sessionAccount();
       if (!userId) return json({ok:false,error:"unauthorized"},401);
       try {
         const hostCatalog = await loadStudioNavigationCatalog(request, env);
@@ -2248,7 +2226,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     if (isAppsInstall) {
       if (!["POST", "DELETE", "PATCH"].includes(request.method))
         return marketplaceJson({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST, DELETE, PATCH" });
-      const userId = await sessionUser();
+      const userId = await sessionAccount();
       if (!userId) return marketplaceJson({ ok: false, error: "unauthorized" }, 401);
       if (!isAllowedMarketplaceInstallOrigin(marketplaceInstallOrigin, url.origin))
         return marketplaceJson({ ok: false, error: "origin_not_allowed" }, 403);
@@ -2292,7 +2270,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
     if (isAppsOpen) {
       if (request.method !== "POST") return json({ok:false,error:"method_not_allowed"},405,{allow:"POST"});
-      const userId = await sessionUser();
+      const userId = await sessionAccount();
       if (!userId) return json({ok:false,error:"unauthorized"},401);
       if (request.headers.get("origin") && request.headers.get("origin") !== url.origin)
         return json({ok:false,error:"origin_not_allowed"},403);

@@ -469,7 +469,7 @@ export async function connectUnauthenticatedMcp(env,accountId,pluginId,fetcher=f
   return {plugin_key:installed.plugin_key,registered_tools:tools.length,enabled:saved.is_enabled===1};
 }
 /** Return to the installed plugin identified by Studio's existing D1 registry. */
-export function pluginOAuthReturnUrl(callbackUrl,pluginKey) {
+export function pluginOAuthReturnUrl(callbackUrl,pluginKey,sourceClient='web') {
   const source=new URL(callbackUrl);
   if(source.pathname!=='/api/plugins/oauth/callback')fail('plugin_oauth_callback_invalid');
   if(typeof pluginKey!=='string'||! /^[a-z0-9][a-z0-9_.-]{1,100}$/i.test(pluginKey))
@@ -478,6 +478,14 @@ export function pluginOAuthReturnUrl(callbackUrl,pluginKey) {
   destination.searchParams.set('view','plugins');
   destination.searchParams.set('plugin',pluginKey);
   destination.searchParams.set('connected',pluginKey);
+  if(sourceClient==='desktop') {
+    const link=new URL('agentsamstudio://connection/callback');
+    // Use a stable provider label; plugin keys may be longer than the native provider limit.
+    link.searchParams.set('provider','mcp');
+    link.searchParams.set('result','connected');
+    link.searchParams.set('to',destination.pathname+destination.search);
+    return link.href;
+  }
   return destination.href;
 }
 
