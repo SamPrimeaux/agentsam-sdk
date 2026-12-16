@@ -249,10 +249,10 @@ async function listCloudflareD1Sources(env, accountId) {
         recovery_error: credential?.error || recoveryError?.message || undefined,
         connect_url: needsSelection
           ? '/admin/settings/integrations'
-          : '/api/connections/cloudflare/start?capabilities=cloudflare.d1&return_to=/database',
+          : '/admin/settings/integrations?capabilities=cloudflare.d1&return_to=%2Fdatabase',
         reconnect_url: needsSelection
           ? '/admin/settings/integrations'
-          : '/api/connections/cloudflare/start?capabilities=cloudflare.d1&return_to=/database',
+          : '/admin/settings/integrations?capabilities=cloudflare.d1&return_to=%2Fdatabase',
       },
     };
   }
@@ -283,8 +283,8 @@ async function listCloudflareD1Sources(env, accountId) {
   return { sources, accounts, connection: {
     provider: "cloudflare", status: !records.length ? "not_connected" : accounts.some(a => !a.error) ? "connected" : "error",
     error: accounts.filter(a => a.error).map(a => a.name + ": " + a.error).join("; ") || undefined,
-    connect_url: "/api/connections/cloudflare/start?capabilities=cloudflare.d1&return_to=/database",
-    reconnect_url: "/api/connections/cloudflare/start?capabilities=cloudflare.d1&return_to=/database",
+    connect_url: "/admin/settings/integrations?capabilities=cloudflare.d1&return_to=%2Fdatabase",
+    reconnect_url: "/admin/settings/integrations?capabilities=cloudflare.d1&return_to=%2Fdatabase",
   } };
 }
 

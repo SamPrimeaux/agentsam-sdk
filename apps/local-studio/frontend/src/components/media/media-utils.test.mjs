@@ -11,9 +11,9 @@ test("expired Studio login is not treated as a Cloudflare OAuth grant failure", 
 
 test("only explicit Cloudflare OAuth errors request reconnect", () => {
   const result = toLibraryError(401, { error: "cloudflare_reconnect_required",
-    connect_url: "/api/connections/cloudflare/start?packs=media" });
+    connect_url: "/admin/settings/integrations" });
   assert.equal(result.kind, "reconnect");
-  assert.match(result.connectUrl || "", /^\/api\/connections\/cloudflare\/start/);
+  assert.equal(result.connectUrl, "/admin/settings/integrations");
   assert.equal(toLibraryError(409, { error: "cloudflare_account_selection_required" }).kind, "account");
   assert.equal(toLibraryError(403, { error: "cloudflare_permission_denied" }).kind, "reconnect");
   assert.equal(toLibraryError(502, { error: "cloudflare_network_error" }).kind, "generic");
@@ -21,10 +21,13 @@ test("only explicit Cloudflare OAuth errors request reconnect", () => {
 
 test("reconnect callback remains within app and preserves the media destination", () => {
   const result = mediaConnectUrl(
-    "https://agentsam.inneranimalmedia.com/api/connections/cloudflare/start?packs=media,data",
+    "https://agentsam.inneranimalmedia.com/admin/settings/integrations",
     "/media/images?source=r2",
   );
-  assert.equal(new URL(result, "https://agentsam.inneranimalmedia.com").searchParams.get("return_to"), "/media/images?source=r2");
+  const parsed = new URL(result, "https://agentsam.inneranimalmedia.com");
+  assert.equal(parsed.pathname, "/admin/settings/integrations");
+  assert.equal(parsed.searchParams.get("return_to"), "/media/images?source=r2");
+  assert.ok(parsed.searchParams.get("capabilities")?.includes("cloudflare.images"));
 });
 
 

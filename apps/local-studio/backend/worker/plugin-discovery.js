@@ -148,7 +148,11 @@ export async function listCatalogForAccount(env, accountId) {
     FROM agentsam_plugins p
     LEFT JOIN agentsam_plugin_installations i ON i.plugin_id=p.id AND i.account_id=?
     -- Custom MCP definitions are listed only to an account that has installed them.
-    WHERE COALESCE(json_extract(p.metadata_json,'$.custom_mcp'),0)=0 OR i.id IS NOT NULL
+    WHERE (COALESCE(json_extract(p.metadata_json,'$.custom_mcp'),0)=0 OR i.id IS NOT NULL)
+      AND NOT (
+        p.provider_key='cloudflare' AND p.plugin_kind='oauth' AND p.plugin_key<>'cloudflare'
+        AND json_type(p.config_json,'$.oauth_permissions')='object'
+      )
     GROUP BY p.id ORDER BY p.sort_priority,p.display_name
   `).bind(accountId).all();
   return {

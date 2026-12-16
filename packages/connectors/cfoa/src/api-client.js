@@ -294,8 +294,8 @@ export async function createCloudflareApiClient(opts = {}) {
       code: 'cloudflare_reconnect_required',
       capabilityId: opts.capabilityId || null,
       remediation: {
-        actions: ['Reconnect Cloudflare OAuth'],
-        authorize_hint: '/api/connections/cloudflare/start?packs=media,data',
+        actions: ['Reconnect Cloudflare OAuth from Settings → Integrations'],
+        authorize_hint: '/admin/settings/integrations',
         auth_status: cred.status,
       },
     });
@@ -309,8 +309,8 @@ export async function createCloudflareApiClient(opts = {}) {
           ? ['Set CLOUDFLARE_API_TOKEN for CLI/CI service identity']
           : ['Authorize Cloudflare capability via OAuth'],
         authorize_hint: opts.capabilityId
-          ? `/api/connections/cloudflare/start?capabilities=${encodeURIComponent(opts.capabilityId)}`
-          : 'agentsam cloudflare status',
+          ? `/admin/settings/integrations?capabilities=${encodeURIComponent(opts.capabilityId)}`
+          : '/admin/settings/integrations',
         auth_status: cred.status,
       },
     });

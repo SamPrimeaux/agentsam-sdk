@@ -14,6 +14,15 @@ const PRIVATE_HEADERS = {
 const asNumber = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
 const asNullableNumber = (value) => value == null ? null : asNumber(value);
 
+async function cloudflarePermissionCatalog(env) {
+  try {
+    const { createPluginOAuthPermissionRegistry } = await import("./cloudflare-plugin-permission-registry.js");
+    return await createPluginOAuthPermissionRegistry(env).getOAuthPermissionCatalog("cloudflare");
+  } catch {
+    return null;
+  }
+}
+
 function failureRow(row, domain = row.domain || "unknown", operation = row.operation || "unknown") {
   return {
     domain: String(domain),
@@ -47,6 +56,7 @@ async function discoverBasinForAccount(env, accountId) {
         ownerId: accountId,
         authMode: "oauth",
         capabilityId: "cloudflare.basin.read",
+        permissionCatalog: await cloudflarePermissionCatalog(env),
       });
     }
     if (!client?.accountId) {
@@ -107,7 +117,8 @@ async function queryCloudflareHttpAnalytics(env, ownerAccountId, rawRange) {
         env,
         ownerId: ownerAccountId,
         authMode: "oauth",
-        capabilityId: "cloudflare.perm.account-analytics",
+        capabilityId: "cloudflare.analytics",
+        permissionCatalog: await cloudflarePermissionCatalog(env),
       });
     }
     if (!client?.accountId) {
@@ -132,7 +143,7 @@ async function queryCloudflareHttpAnalytics(env, ownerAccountId, rawRange) {
         query,
         variables: { accountTag: client.accountId, start: startIso, end: endIso },
       },
-      capabilityId: "cloudflare.perm.account-analytics",
+      capabilityId: "cloudflare.analytics",
     });
     const graph = response?.raw || response?.result || response;
     if (Array.isArray(graph?.errors) && graph.errors.length) {

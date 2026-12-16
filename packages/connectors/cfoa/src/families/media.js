@@ -66,15 +66,18 @@ export function normalizeCloudflareReturnTo(returnTo = '', fallback = '/settings
 }
 
 /**
- * Build a Cloudflare OAuth start URL that returns to the originating product surface.
- * @param {{ packs?: string, returnTo?: string }} [opts]
+ * Build a link to the single Cloudflare Integrations permission manager.
+ * @param {{ capabilities?: string[], returnTo?: string }} [opts]
  */
-export function cloudflareMediaConnectUrl({ packs = 'store,create', returnTo = '/settings/integrations' } = {}) {
+export function cloudflareMediaConnectUrl({
+  capabilities = ["cloudflare.images", "cloudflare.stream", "cloudflare.r2", "cloudflare.d1"],
+  returnTo = "/settings/integrations",
+} = {}) {
   const params = new URLSearchParams({
-    packs: String(packs || 'store,create'),
+    capabilities: Array.isArray(capabilities) ? capabilities.join(",") : String(capabilities || ""),
     return_to: normalizeCloudflareReturnTo(returnTo),
   });
-  return `/api/connections/cloudflare/start?${params.toString()}`;
+  return `/admin/settings/integrations?${params.toString()}`;
 }
 
 /**
@@ -599,7 +602,7 @@ export async function discoverCloudflareMedia(client, opts = {}) {
   const auth = MEDIA_CAPS.map((id) => assessCapabilityAuthorization(id, scopes));
   const missingScopes = [...new Set(auth.flatMap((row) => row.missing_scopes || []))];
   const returnTo = opts.returnTo || '/settings/integrations';
-  const connectUrl = cloudflareMediaConnectUrl({ packs: 'media,data', returnTo });
+  const connectUrl = cloudflareMediaConnectUrl({ capabilities: MEDIA_CAPS, returnTo });
 
   if (!client?.accountId) {
     return {
