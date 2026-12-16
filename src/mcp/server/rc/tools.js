@@ -92,7 +92,21 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
         });
         if (!result?.ok) {
           const { ok: _ok, ...details } = result || {};
-          return fail(result?.error || 'machine_execution_failed', details);
+          const error = result?.error || 'machine_execution_failed';
+          // Approval is a resumable execution state, not a failed MCP call.
+          // Returning it as isError:true causes some MCP clients to discard the
+          // structured approval_id needed to resume the exact approved request.
+          if (error === 'approval_required') {
+            const structured = { status: 'approval_required', error, ...details };
+            return {
+              content: [{
+                type: 'text',
+                text: 'Approval required in AgentSam. Approve this operation, then repeat the same tool call with approval_id.',
+              }],
+              structuredContent: structured,
+            };
+          }
+          return fail(error, details);
         }
         if (result.result?.connection_id && result.result.connection_id !== target.id) {
           return fail('runtime_connection_mismatch', { connection_id: target.id, executed_connection_id: result.result.connection_id });
