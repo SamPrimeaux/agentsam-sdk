@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createSqliteD1 } from './work-sqlite-d1.js';
-import { recordToolCall } from '../../../../src/plugins/registry.js';
+import { recordToolCall } from '@inneranimalmedia/agentsam-sdk/plugins';
 
 const migration = name => readFileSync(new URL(`../migrations/${name}`, import.meta.url), 'utf8');
 

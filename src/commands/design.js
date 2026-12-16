@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
-import { createDesignClient } from '../lib/design-client.js';
-import { studioRequest } from '../lib/studio-client.js';
+import { createDesignClient } from '../design/client.js';
+import { studioRequest } from '../remote-control/studio-client.js';
 import { usageError } from '../errors/index.js';
 
 export const DESIGN_HELP = `AgentSam · design

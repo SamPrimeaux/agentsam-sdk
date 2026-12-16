@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { materializeCloudflarePlugin } from './plugin-registry.js';
-import { updatePluginPreferences } from '../../../../src/plugins/registry.js';
+import { updatePluginPreferences } from '@inneranimalmedia/agentsam-sdk/plugins';
 
 test('Cloudflare runtime materializes domain installs only from Local Studio-owned plugin OAuth grants and preserves disabled state', async t => {
   const { createPluginOAuthTestFixture } = await import('./plugin-oauth-test-fixture.mjs');

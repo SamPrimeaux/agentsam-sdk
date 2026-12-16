@@ -6,7 +6,7 @@ import { confirm, isCancel } from '@clack/prompts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { findOnPath, providerById, startTunnel } from './providers.js';
-import { readMachineConfig, reportMachine } from '../lib/machine-connection.js';
+import { readMachineConfig, reportMachine } from '../remote-control/machine-connection.js';
 
 const line = (write, text = '') => write(`${text}\n`);
 

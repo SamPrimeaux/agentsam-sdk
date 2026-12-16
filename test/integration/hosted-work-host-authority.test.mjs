@@ -11,9 +11,14 @@ test("LocalStudioWorkPage uses the live account-owned HTTP or desktop host witho
     join(root, "apps/local-studio/frontend/src/components/work/LocalStudioWorkPage.tsx"),
     "utf8",
   );
-  assert.match(source, /createHttpWorkHost/);
-  assert.match(source, /function sharedLiveWorkHost\(/);
+  const host = readFileSync(
+    join(root, "apps/local-studio/frontend/src/components/work/work-host.ts"),
+    "utf8",
+  );
+  assert.match(source, /sharedLiveWorkHost/);
   assert.match(source, /const host = sharedLiveWorkHost\(\)/);
+  assert.match(host, /createHttpWorkHost/);
+  assert.match(host, /function sharedLiveWorkHost\(/);
   assert.doesNotMatch(source, /resolveWorkHostMode|VITE_WORK_FIXTURE|fixture === ["']populated|createFixtureWorkHost|populatedWorkFixture/);
 });
 

@@ -100,10 +100,11 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
         const structured = result.result && typeof result.result === 'object'
           ? { ...result.result }
           : { value: result.result };
-        // Runtime clients carry account ownership internally; never echo that identifier to MCP callers.
-        delete structured.account_id;
+        const safeStructured = Object.fromEntries(
+          Object.entries(structured).filter(([key]) => key !== 'account_id' && key !== 'client_id'),
+        );
         return ok({
-          ...structured,
+          ...safeStructured,
           execution_id: result.execution_id,
           job_id: result.job_id,
           execution_step_id: result.execution_step_id,

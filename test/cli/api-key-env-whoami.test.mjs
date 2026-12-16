@@ -6,7 +6,7 @@ import test from 'node:test';
 import { runEnv } from '../../src/commands/env.js';
 import { ensureAgentEnvLoader, renderEnvShellExports, setProviderCredential, resolveProviderCredential } from '../../src/lib/provider-credentials.js';
 import { runApiKey } from '../../src/commands/api-key.js';
-import { studioRequest, StudioRequestError } from '../../src/lib/studio-client.js';
+import { studioRequest, StudioRequestError } from '../../src/remote-control/studio-client.js';
 import { collectWhoami } from '../../src/commands/whoami.js';
 
 function tmpHome() {
@@ -155,6 +155,7 @@ test('api-key revoke clears only the matching locally stored account key', async
     const result = await runApiKey(['revoke', '--id', 'aakcred_revoke', '--json'], {
       home,
       env: {},
+      disableOsStore: true,
       authorityLoader: async () => ({ value: 'oauth_session_token', kind: 'browser_oauth', source: 'test' }),
       studioRequestImpl: async (route, request) => {
         if (route === '/api/vault/credentials' && request.method === 'GET') {

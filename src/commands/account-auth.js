@@ -1,4 +1,5 @@
 import { authenticateViaBrowser, authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
+import { processError } from '../errors/index.js';
 import { resolveLocalStudioApiAudience } from '../lib/app-authority.js';
 import { clearAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
 import { collectWhoami, renderLoginResult, renderWhoami } from './whoami.js';
@@ -61,7 +62,7 @@ export async function runLogin(argv = [], options = {}) {
     if (arg.startsWith('--provider=') || arg.startsWith('--host=')) return false;
     return true;
   });
-  if (unknown.length) throw new Error(`unknown login option: ${unknown[0]}`);
+  if (unknown.length) throw processError(`unknown login option: ${unknown[0]}`, { command: 'agentsam login' });
   const write = options.write || ((text) => process.stdout.write(text));
 
   let providerFlag = null;
@@ -189,7 +190,7 @@ export async function runLogin(argv = [], options = {}) {
 export function runLogout(argv = [], options = {}) {
   const allowed = new Set(['--json']);
   const unknown = argv.filter((arg) => !allowed.has(arg));
-  if (unknown.length) throw new Error(`unknown logout option: ${unknown[0]}`);
+  if (unknown.length) throw processError(`unknown logout option: ${unknown[0]}`, { command: 'agentsam logout' });
   const write = options.write || ((text) => process.stdout.write(text));
   const removed = clearAccountSession({ home: options.home });
   const result = {

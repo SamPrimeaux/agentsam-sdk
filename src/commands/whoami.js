@@ -1,5 +1,5 @@
 import { processError, usageError } from '../../packages/agentsam-errors/src/cli.js';
-import { studioRequest } from '../lib/studio-client.js';
+import { studioRequest } from '../remote-control/studio-client.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
 import {
   describeAccountSession,

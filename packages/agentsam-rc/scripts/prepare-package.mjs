@@ -10,10 +10,9 @@ const dist = join(pkg, 'dist');
 const files = [
   'src/commands/remote.js', 'src/commands/setup.js', 'src/commands/runtime.js', 'src/commands/runtime-connect.js',
   'src/cli/command-catalog.js', 'src/lib/auth.js', 'src/lib/account-session.js', 'src/lib/app-authority.js',
-  'src/lib/studio-client.js', 'src/lib/machine-connection.js', 'src/lib/device-identity.js', 'src/lib/open-url.js', 'src/lib/remote-boot.js',
-  'packages/identity/src/contracts/auth-config.js',
+  'src/lib/open-url.js', 'packages/identity/src/contracts/auth-config.js',
 ];
-const directories = ['src/lib/setup', 'src/sam/planning', 'src/tunnel', 'packages/runtime-protocol/src', 'apps/agentsam-go-worker/runtime'];
+const directories = ['src/lib/setup', 'src/remote-control', 'src/sam/planning', 'src/tunnel', 'packages/runtime-protocol/src', 'apps/agentsam-go-worker/runtime'];
 const tracked = execFileSync('git', ['-C', root, 'ls-files', '-z', '--', ...directories], { encoding: 'utf8' }).split('\0').filter(Boolean);
 rmSync(dist, { recursive: true, force: true });
 for (const rel of new Set([...files, ...tracked])) {

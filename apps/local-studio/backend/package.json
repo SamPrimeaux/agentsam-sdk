@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-local-studio-backend",
-  "version": "2.6.20",
+  "version": "2.6.19",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,21 +11,21 @@
   },
   "dependencies": {
     "@inneranimalmedia/agentsam-analytics": "file:../../../packages/agentsam-analytics",
+    "@inneranimalmedia/agentsam-brand": "file:../../../packages/agentsam-brand",
     "@inneranimalmedia/agentsam-cms": "file:../../../packages/agentsam-cms",
     "@inneranimalmedia/agentsam-communications": "file:../../../packages/agentsam-communications",
     "@inneranimalmedia/agentsam-connector-cloudflare": "file:../../../packages/connectors/cfoa",
+    "@inneranimalmedia/agentsam-contracts": "file:../../../packages/agentsam-contracts",
     "@inneranimalmedia/agentsam-database-editor": "file:../../../packages/agentsam-database-editor",
     "@inneranimalmedia/agentsam-goap": "file:../../../packages/agentsam-goap",
+    "@inneranimalmedia/agentsam-hooks": "file:../../../packages/agentsam-hooks",
     "@inneranimalmedia/agentsam-identity": "file:../../../packages/identity",
     "@inneranimalmedia/agentsam-local-shared": "file:../shared/agentsam",
     "@inneranimalmedia/agentsam-queue-control": "file:../../../packages/agentsam-queue-control",
-    "@inneranimalmedia/agentsam-sdk": "2.6.18",
+    "@inneranimalmedia/agentsam-sdk": "2.6.19",
     "@inneranimalmedia/agentsam-vault": "file:../../../packages/agentsam-vault",
     "@inneranimalmedia/agentsam-work": "file:../../../packages/agentsam-work",
     "@inneranimalmedia/financial-analytics": "file:../../../packages/financial-analytics",
-    "@inneranimalmedia/agentsam-brand": "file:../../../packages/agentsam-brand",
-    "@inneranimalmedia/agentsam-hooks": "file:../../../packages/agentsam-hooks",
-    "@inneranimalmedia/agentsam-contracts": "file:../../../packages/agentsam-contracts",
     "postal-mime": "^4.2.1"
   },
   "devDependencies": {

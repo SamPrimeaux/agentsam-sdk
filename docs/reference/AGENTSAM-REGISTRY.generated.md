@@ -8,7 +8,7 @@
 
 | Source authority | Count | Meaning |
 | --- | ---: | --- |
-| `src/cli/command-catalog.js` | 83 | Registered top-level CLI command entries |
+| `src/cli/command-catalog.js` | 86 | Registered top-level CLI command entries |
 | `protocol/capabilities/manifest.json` | 93 | Capability and agent-primitive declarations |
 | `src/lib/setup/recipes.js` | 4 | Native prerequisite install recipes |
 | `apps/*/agentsam.app.json and packages/*/agentsam.app.json` | 7 | APP manifests discoverable from this checkout |
@@ -21,10 +21,11 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | CLI root | Topic | Catalog summary |
 | --- | --- | --- |
 | `agentsam add` | create | Add an explicit feature/capability selection |
-| `agentsam api-key` | start | Create/list/rotate AgentSam API keys (aak_*) |
+| `agentsam api-key` | start | Provision and manage account-delegated and resource-scoped AgentSam credentials |
 | `agentsam app` | create | Bundled AgentSam apps launcher |
 | `agentsam assist` | start | Choose software architecture using deterministic questions |
 | `agentsam ast` | work | Inspect live code AST and creative resource objects without an index |
+| `agentsam auth` | start | Who is authenticated, which credential is used, and how to fix it |
 | `agentsam autorag` | work | AutoRAG configure/probe helpers |
 | `agentsam billing` | runtime | Billing account relationships (not --billing-project) |
 | `agentsam brand` | work | Deterministic brand intelligence |
@@ -45,7 +46,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam design` | work | Find and read saved Local Studio designs and scenes |
 | `agentsam dev` | work | Run this project’s npm dev script |
 | `agentsam dockerize` | create | Build/run supported containers |
-| `agentsam doctor` | start | Offline toolchain diagnosis with repair commands |
+| `agentsam doctor` | start | Platform diagnostics: CLI, auth, runtime, machine, remote, MCP |
 | `agentsam document` | work | Inspect and extract PDFs locally with page-level evidence |
 | `agentsam engine` | runtime | Discover, audit, benchmark, and govern local AI engines |
 | `agentsam env` | start | Provider profile / shell loader helpers |
@@ -80,13 +81,15 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam plugins` | create | Install and manage AgentSam plugins |
 | `agentsam providers` | start | Configure machine-local provider credentials using secure OS-backed storage; account vault credentials remain Worker-owned |
 | `agentsam py` | runtime | Manage and use the native Python SDK through the main AgentSam CLI |
+| `agentsam rc` | runtime | Create, inspect, update, pair, rotate, revoke, remove and tunnel account-owned AgentSam machines |
 | `agentsam receipts` | runtime | Inspect receipt proofs and prune ephemeral AgentSam workdirs |
 | `agentsam recon` | work | Bounded-worker packets + finding reports |
+| `agentsam remote` | runtime | Start, inspect, stop and diagnose the AgentSam Remote Control runtime on this machine |
 | `agentsam repo` | work | Repository snapshot / observations |
 | `agentsam resume` | start | Resume a saved AgentSam session |
 | `agentsam robotics` | work | SAM Robotics: robotics.scene.inspect/object.locate/grasp.plan/motion.plan/validate/simulate/execute/verify, robot.home, execution.cancel (model: never) |
 | `agentsam run` | work | Inspect and control AgentSam runs across local or hosted control planes |
-| `agentsam runtime` | runtime | Connect this computer to Local Studio and manage its background service |
+| `agentsam runtime` | runtime | Manage an AgentSam runtime instance and connect it to an account-owned machine record |
 | `agentsam rust` | runtime | Rust/Wasm scaffold, doctor, check, build, dev, explicit deploy |
 | `agentsam sam` | runtime | Inspect the SAM operations runtime, installed handlers and availability |
 | `agentsam scaffold` | create | Generate CMS or worker-api starter |
@@ -98,7 +101,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam skill` | start | Create, inspect, and install a specific skill |
 | `agentsam skills` | create | List or load portable skill instructions |
 | `agentsam status` | runtime | Account, models, terminal, and deploy status |
-| `agentsam terminal` | runtime | Manage terminal identity and enrollment, distinct from PTY sessions |
+| `agentsam terminal` | runtime | Inspect local device identity; pair through the managed agentsamd runtime |
 | `agentsam tunnel` | runtime | Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address |
 | `agentsam update` | runtime | Component update preview (gcloud-like) |
 | `agentsam whoami` | start | Authenticated account + tokenPermissions |

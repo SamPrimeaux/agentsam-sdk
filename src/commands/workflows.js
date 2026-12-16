@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { processError } from '../../packages/agentsam-errors/src/cli.js';
-import { studioRequest } from '../lib/studio-client.js';
+import { studioRequest } from '../remote-control/studio-client.js';
 
 const BASE = '/api/work/workflows';
 

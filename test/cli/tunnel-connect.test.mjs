@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { buildTunnelCommand, providerById, startTunnel, TUNNEL_PROVIDERS } from '../../src/tunnel/providers.js';
 import { runTunnelSession } from '../../src/tunnel/session.js';
-import { readMachineConfig, writeMachineConfig, pairThisMachine } from '../../src/lib/machine-connection.js';
+import { readMachineConfig, writeMachineConfig, pairThisMachine } from '../../src/remote-control/machine-connection.js';
 import { runRuntime } from '../../src/commands/runtime.js';
 
 function fakeSpawn(lines, { exitAfter = 5 } = {}) {

@@ -19,8 +19,8 @@ for (const lane of ['local', 'remote', 'sandbox'] as const) {
       if (operation === 'filesystem.list') {
         assert.equal(input.path, 'nested');
         return Response.json({ ok: true, result: {
-          root: '/home/agent/nested',
-          entries: [{ kind: 'file', path: '/home/agent/nested/file.png' }],
+          root: '/tmp/agent/nested',
+          entries: [{ kind: 'file', path: '/tmp/agent/nested/file.png' }],
         } });
       }
       assert.equal(input.path, 'nested/file.png');

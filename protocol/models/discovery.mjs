@@ -69,7 +69,7 @@ function baseRecord(provider, id, values = {}) {
     knowledge_cutoff: values.knowledge_cutoff || fallback?.knowledge_cutoff || null,
     default_reasoning_effort: clean(values.default_reasoning_effort).toLowerCase() || clean(fallback?.default_reasoning_effort).toLowerCase() || null,
     reasoning_efforts: Object.freeze(
-      Array.isArray(values.reasoning_efforts) && values.reasoning_efforts.length
+      Array.isArray(values.reasoning_efforts)
         ? values.reasoning_efforts.map(value => clean(value).toLowerCase()).filter(Boolean)
         : fallback?.reasoning_efforts ? [...fallback.reasoning_efforts] : ['auto'],
     ),

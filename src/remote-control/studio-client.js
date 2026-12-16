@@ -1,7 +1,7 @@
 /** Talk to the selected AgentSam app host using the existing account authority. */
-import { resolveAccountAuthority } from './auth.js';
+import { resolveAccountAuthority } from '../lib/auth.js';
 import { resolveBridgeKey } from '../../packages/identity/src/contracts/auth-config.js';
-import { resolveLocalStudioHostOrigin } from './app-authority.js';
+import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 
 export class StudioRequestError extends Error {
   constructor(message, status = 0, endpoint = null) {

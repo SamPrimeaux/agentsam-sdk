@@ -4,7 +4,7 @@
   "name": "PrimeTech",
   "kind": "app",
   "package": "@inneranimalmedia/agentsam-cad-creator",
-  "version": "2.6.18",
+  "version": "2.6.19",
   "entrypoints": {
     "frontend": "./frontend",
     "backend": "./backend",

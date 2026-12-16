@@ -1,4 +1,5 @@
 import { createAgentControlClient, createAuthorizedAgentControlClient } from '../acp/client.js';
+import { usageError, processError } from '../errors/index.js';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function number(value, fallback) {
@@ -55,20 +56,20 @@ function parse(argv = []) {
     else if (arg.startsWith('--runtime-connection=')) out.runtimeConnection = arg.slice('--runtime-connection='.length);
     else if (arg === '--runtime-json') out.runtimeRequirements = JSON.parse(String(argv[++i] || '{}'));
     else if (arg.startsWith('--runtime-json=')) out.runtimeRequirements = JSON.parse(arg.slice(15) || '{}');
-    else throw new Error(`unknown_run_option:${arg}`);
+    else throw usageError(`unknown_run_option:${arg}`, { command: 'agentsam run' });
   }
-  if (out.localDb && out.url) throw new Error('run_local_database_conflicts_with_hosted_url');
+  if (out.localDb && out.url) throw usageError('run_local_database_conflicts_with_hosted_url', { command: 'agentsam run' });
   if (out.runtimeConnection !== null) {
-    if (!['start', 'spawn'].includes(out.command)) throw new Error('run_runtime_connection_requires_start_or_spawn');
+    if (!['start', 'spawn'].includes(out.command)) throw usageError('run_runtime_connection_requires_start_or_spawn', { command: 'agentsam run' });
     if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(out.runtimeConnection)) {
-      throw new Error('run_runtime_connection_invalid');
+      throw usageError('run_runtime_connection_invalid', { command: 'agentsam run' });
     }
     if (!out.runtimeRequirements || typeof out.runtimeRequirements !== 'object' || Array.isArray(out.runtimeRequirements)) {
-      throw new Error('sam_runtime_requirements_invalid');
+      throw usageError('sam_runtime_requirements_invalid', { command: 'agentsam run' });
     }
     for (const field of ['connection_id', 'connectionId']) {
       const declared = clean(out.runtimeRequirements[field]);
-      if (declared && declared !== out.runtimeConnection) throw new Error('run_runtime_connection_conflict');
+      if (declared && declared !== out.runtimeConnection) throw usageError('run_runtime_connection_conflict', { command: 'agentsam run' });
     }
     out.runtimeRequirements = { ...out.runtimeRequirements, connection_id: out.runtimeConnection };
     delete out.runtimeRequirements.connectionId;
@@ -129,9 +130,7 @@ function eventLine(event) {
 
 function requireId(args) {
   if (!clean(args.id)) {
-    const error = new Error(`run_id_required:${args.command}`);
-    error.hint = `Usage: agentsam run ${args.command} <run_id>`;
-    throw error;
+    throw usageError(`run_id_required:${args.command}`, { command: 'agentsam run', hint: `Usage: agentsam run ${args.command} <run_id>` });
   }
 }
 
@@ -143,7 +142,7 @@ export async function runRun(argv = [], options = {}) {
     return { ok: true, command: 'help' };
   }
   if (!['start', 'get', 'tree', 'events', 'watch', 'spawn', 'cancel', 'receipt'].includes(args.command)) {
-    throw new Error(`unknown_run_command:${args.command}`);
+    throw usageError(`unknown_run_command:${args.command}`, { command: 'agentsam run' });
   }
   if (args.command !== 'start') requireId(args);
 
@@ -158,9 +157,7 @@ export async function runRun(argv = [], options = {}) {
 
   if (args.command === 'start') {
     if (!clean(args.objective)) {
-      const error = new Error('run_objective_required');
-      error.hint = 'Usage: agentsam run start --objective <text>';
-      throw error;
+      throw usageError('run_objective_required', { command: 'agentsam run', hint: 'Usage: agentsam run start --objective <text>' });
     }
     const started = await client.start({
       objective: args.objective,
@@ -184,14 +181,14 @@ export async function runRun(argv = [], options = {}) {
 
   if (args.command === 'get') {
     const run = await client.getRun(args.id);
-    if (!run) throw new Error(`run_not_found:${args.id}`);
+    if (!run) throw processError(`run_not_found:${args.id}`, { command: 'agentsam run' });
     write(args.json ? JSON.stringify(run, null, 2) + '\n' : formatRun(run, client.kind) + '\n');
     return run;
   }
 
   if (args.command === 'tree') {
     const tree = await client.tree(args.id);
-    if (!tree) throw new Error(`run_not_found:${args.id}`);
+    if (!tree) throw processError(`run_not_found:${args.id}`, { command: 'agentsam run' });
     write(args.json ? JSON.stringify(tree, null, 2) + '\n' : treeLines(tree).join('\n') + '\n');
     return tree;
   }
@@ -204,9 +201,7 @@ export async function runRun(argv = [], options = {}) {
 
   if (args.command === 'spawn') {
     if (!clean(args.objective)) {
-      const error = new Error('child_run_objective_required');
-      error.hint = 'Usage: agentsam run spawn <parent_run_id> --objective <text>';
-      throw error;
+      throw usageError('child_run_objective_required', { command: 'agentsam run', hint: 'Usage: agentsam run spawn <parent_run_id> --objective <text>' });
     }
     const spawned = await client.spawn(args.id, {
       objective: args.objective,
@@ -231,14 +226,14 @@ export async function runRun(argv = [], options = {}) {
 
   if (args.command === 'cancel') {
     const run = await client.cancel(args.id);
-    if (!run) throw new Error(`run_not_found:${args.id}`);
+    if (!run) throw processError(`run_not_found:${args.id}`, { command: 'agentsam run' });
     write(args.json ? JSON.stringify(run, null, 2) + '\n' : formatRun(run, client.kind) + '\n');
     return run;
   }
 
   if (args.command === 'receipt') {
     const receipt = await client.receipt(args.id);
-    if (!receipt) throw new Error(`run_not_found:${args.id}`);
+    if (!receipt) throw processError(`run_not_found:${args.id}`, { command: 'agentsam run' });
     if (args.json) write(JSON.stringify(receipt, null, 2) + '\n');
     else {
       write([
@@ -265,7 +260,7 @@ export async function runRun(argv = [], options = {}) {
       write(args.json ? JSON.stringify(event) + '\n' : eventLine(event) + '\n');
     }
     const run = await client.getRun(args.id);
-    if (!run) throw new Error(`run_not_found:${args.id}`);
+    if (!run) throw processError(`run_not_found:${args.id}`, { command: 'agentsam run' });
     if (args.once || ['completed', 'failed', 'cancelled', 'timed_out'].includes(run.status)) {
       return { run, events: seen, after };
     }

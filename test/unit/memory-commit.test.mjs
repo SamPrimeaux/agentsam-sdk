@@ -140,7 +140,7 @@ test('projection target registry is pluggable with a safe default', async () => 
   assert.match(MEMORY_SCHEMA_SQL, /hash_version INTEGER NOT NULL/);
   assert.match(MEMORY_SCHEMA_SQL, /CREATE UNIQUE INDEX IF NOT EXISTS idx_agentsam_memory_records_idempotency/);
   assert.match(MEMORY_SCHEMA_SQL, /claim_token TEXT/);
-  assert.match(MEMORY_SCHEMA_SQL, /status IN \\('pending','failed','processing'\\)/);
+  assert.match(MEMORY_SCHEMA_SQL, /status IN \('pending','failed','processing'\)/);
   assert.doesNotMatch(MEMORY_SCHEMA_SQL, /projection_target = 'node_api_pgvector'/);
   assert.equal(resolveMemoryProjectionTarget('cloudflare_vectorize', { canonical: false }), 'node_api_pgvector');
   assert.equal(resolveMemoryProjectionTarget('none', { canonical: false }), 'none');

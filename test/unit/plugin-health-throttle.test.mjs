@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { recordPluginHealthCheck } from '../src/plugins/registry.js';
+import { recordPluginHealthCheck } from '../../src/plugins/registry.js';
 
 function fakeDb(currentStatus) {
   const inserts = [];

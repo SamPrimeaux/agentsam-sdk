@@ -47,8 +47,7 @@ test('AgentSam RC and API-key help expose the actual CRUD and provisioning contr
   for (const action of ['list', 'create', 'update', 'rotate', 'revoke', 'remove', 'tunnel']) {
     assert.match(rc.stdout, new RegExp(`agentsam rc machines ${action}`));
   }
-  assert.match(rc.stdout, /--substrate host\|vm\|container/);
-  assert.doesNotMatch(rc.stdout, /sandbox/);
+  assert.match(rc.stdout, /--substrate host\|vm\|container\|sandbox/);
 
   const keys = run('api-key', '--help');
   assert.equal(keys.status, 0, keys.stderr);

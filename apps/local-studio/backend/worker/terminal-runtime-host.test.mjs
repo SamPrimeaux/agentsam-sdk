@@ -458,14 +458,14 @@ test('RC terminal execution reuses the pre-authorized terminal_jobs row', async 
   state.jobs.set(jobId, {
     id: jobId, account_id: ACCOUNT, instance_id: connection.instance_id,
     connection_id: connection.id, tool_call_id: 'atcl_preapproved', status: 'running',
-    cwd: '/Users/samprimeaux/agentsam-sdk', timeout_ms: 20000, idempotency_key: 'atcl_preapproved',
+    cwd: '/tmp/agentsam-sdk', timeout_ms: 20000, idempotency_key: 'atcl_preapproved',
   });
   const handlers = createTerminalRuntimeHandlers(state.env, {
     accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true,
   });
   const result = await handlers['terminal.execute']({
     tool: { handler_config: { execution_lane: 'local' } },
-    args: { connection_id: connection.id, command: 'pwd', cwd: '/Users/samprimeaux/agentsam-sdk' },
+    args: { connection_id: connection.id, command: 'pwd', cwd: '/tmp/agentsam-sdk' },
     context: { accountId: ACCOUNT, toolCallId: 'atcl_preapproved', terminalJobId: jobId },
   });
   assert.equal(result.job_id, jobId);

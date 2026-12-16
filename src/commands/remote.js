@@ -14,14 +14,15 @@ import { confirm, isCancel, select, text } from '@clack/prompts';
 import { runSetupRuntime } from './setup.js';
 import { runRuntime, probeAgentsamd } from './runtime.js';
 import { runConnect, runDisconnect } from './runtime-connect.js';
-import { readMachineConfig, removeMachineConfig, reportMachine, normalizeServer, findMachineConnection } from '../lib/machine-connection.js';
+import { readMachineConfig, removeMachineConfig, reportMachine, normalizeServer, findMachineConnection } from '../remote-control/machine-connection.js';
 import { readAccountSession } from '../lib/account-session.js';
-import { readDeviceIdentity, writeDeviceIdentity, isDeviceInstanceId } from '../lib/device-identity.js';
-import { renderRemoteBoot, remoteBootColor } from '../lib/remote-boot.js';
+import { readDeviceIdentity, writeDeviceIdentity, isDeviceInstanceId } from '../remote-control/device-identity.js';
+import { renderRemoteBoot, remoteBootColor } from '../remote-control/remote-boot.js';
 import { authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
-import { studioRequest } from '../lib/studio-client.js';
+import { studioRequest } from '../remote-control/studio-client.js';
 import { TUNNEL_PROVIDERS } from '../tunnel/providers.js';
+import { usageError, processError } from '../errors/index.js';
 
 const execFileAsync = promisify(execFile);
 const line = (write, value = '') => write(`${value}\n`);
@@ -134,7 +135,7 @@ function parseRemoteArgs(argv = []) {
     else if (arg === '--server' || arg === '--host') flags.server = String(args[++i] || '').trim();
     else if (arg === '--instance-id' || arg === '--runtime-name') {
       const value = String(args[++i] || '').trim();
-      if (!value || value.startsWith('-')) throw new Error(`${arg} requires a value`);
+      if (!value || value.startsWith('-')) throw usageError(`${arg} requires a value`, { command: 'agentsam remote' });
       if (arg === '--instance-id') flags.instanceId = value;
       else flags.runtimeName = value;
     }
@@ -146,23 +147,23 @@ function parseRemoteArgs(argv = []) {
     else if (arg === '--address') flags.address = String(args[++i] || '').trim();
     else if (arg === '--port') flags.port = String(args[++i] || '').trim();
     else if (arg === '--remote-port') flags.remotePort = String(args[++i] || '').trim();
-    else throw new Error(`unknown remote option: ${arg}`);
+    else throw usageError(`unknown remote option: ${arg}`, { command: 'agentsam remote' });
   }
   if (!['start', 'status', 'stop', 'doctor', 'disconnect', 'logout', 'help'].includes(resolvedCommand)) {
-    throw new Error(`unknown remote command: ${command}`);
+    throw usageError(`unknown remote command: ${command}`, { command: 'agentsam remote' });
   }
-  if (flags.instanceId && !isDeviceInstanceId(flags.instanceId)) throw new Error('Invalid machine instance ID.');
-  if (flags.runtimeName && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(flags.runtimeName) || flags.runtimeName.length > 64)) throw new Error('Invalid runtime name.');
-  if ((flags.instanceId || flags.runtimeName) && resolvedCommand !== 'start') throw new Error('--instance-id and --runtime-name are only available when starting Remote Control.');
-  if (!['local', 'remote', 'sandbox'].includes(flags.lane)) throw new Error('remote lane must be local, remote, or sandbox');
-  if (flags.lane === 'sandbox' && flags.substrate === 'host') throw new Error('Sandbox execution requires a container, VM, or sandbox substrate.');
-  if (!['host', 'vm', 'container', 'sandbox'].includes(flags.substrate)) throw new Error('remote substrate must be host, vm, container, or sandbox');
-  if (flags.localOnly && flags.via) throw new Error('--local-only cannot be combined with --via');
+  if (flags.instanceId && !isDeviceInstanceId(flags.instanceId)) throw usageError('Invalid machine instance ID.', { command: 'agentsam remote' });
+  if (flags.runtimeName && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(flags.runtimeName) || flags.runtimeName.length > 64)) throw usageError('Invalid runtime name.', { command: 'agentsam remote' });
+  if ((flags.instanceId || flags.runtimeName) && resolvedCommand !== 'start') throw usageError('--instance-id and --runtime-name are only available when starting Remote Control.', { command: 'agentsam remote' });
+  if (!['local', 'remote', 'sandbox'].includes(flags.lane)) throw usageError('remote lane must be local, remote, or sandbox', { command: 'agentsam remote' });
+  if (flags.lane === 'sandbox' && flags.substrate === 'host') throw usageError('Sandbox execution requires a container, VM, or sandbox substrate.', { command: 'agentsam remote' });
+  if (!['host', 'vm', 'container', 'sandbox'].includes(flags.substrate)) throw usageError('remote substrate must be host, vm, container, or sandbox', { command: 'agentsam remote' });
+  if (flags.localOnly && flags.via) throw usageError('--local-only cannot be combined with --via', { command: 'agentsam remote' });
   if (flags.via && flags.via !== 'local' && flags.via !== 'url' && !TUNNEL_PROVIDERS.some((provider) => provider.id === flags.via)) {
-    throw new Error(`unknown remote transport "${flags.via}"; choose local, url, ${TUNNEL_PROVIDERS.map((provider) => provider.id).join(', ')}`);
+    throw usageError(`unknown remote transport "${flags.via}"; choose local, url, ${TUNNEL_PROVIDERS.map((provider) => provider.id).join(', ')}`, { command: 'agentsam remote' });
   }
-  if (flags.via === 'url' && !/^https:\/\//i.test(flags.address)) throw new Error('--via url requires --address https://…');
-  if (flags.via === 'ssh' && !flags.target) throw new Error('--via ssh requires --target user@server');
+  if (flags.via === 'url' && !/^https:\/\//i.test(flags.address)) throw usageError('--via url requires --address https://…', { command: 'agentsam remote' });
+  if (flags.via === 'ssh' && !flags.target) throw usageError('--via ssh requires --target user@server', { command: 'agentsam remote' });
   return { command: resolvedCommand, flags };
 }
 
@@ -254,7 +255,7 @@ async function remoteSnapshot({ home, env, fetchImpl, authorityLoader, root, rea
 }
 
 async function ensureRemoteAccountAuthority({ options, env, home, hostOrigin, interactive, write }) {
-  if (!hostOrigin) throw new Error('local_studio_host_required: use --server to select your AgentSam installation');
+  if (!hostOrigin) throw usageError('local_studio_host_required: use --server to select your AgentSam installation', { command: 'agentsam remote', hint: 'Run agentsam remote --server <https://your-installation>.' });
   const load = options.authorityLoader || resolveAccountAuthority;
   const sessionOnly = Boolean(options.consumerRemote);
   const args = { env, home, fetchImpl: options.fetchImpl, browserSessionOnly: sessionOnly };
@@ -265,7 +266,7 @@ async function ensureRemoteAccountAuthority({ options, env, home, hostOrigin, in
     try {
       const request = options.studioRequestImpl || studioRequest;
       const result = await request('/api/sdk/context', { env, home, hostOrigin, authorityMode: 'account', authorityLoader: async () => auth, fetchImpl: options.fetchImpl });
-      if (!result?.account_id || result.authenticated !== true) throw new Error('AgentSam did not confirm your account.');
+      if (!result?.account_id || result.authenticated !== true) throw processError('AgentSam did not confirm your account.', { command: 'agentsam remote' });
       return { ...auth, account: result.account };
     } catch (error) {
       if (error.status === 401 || error.status === 403) return null;
@@ -274,7 +275,7 @@ async function ensureRemoteAccountAuthority({ options, env, home, hostOrigin, in
   }
   let authority = await verify(await load(args));
   if (authority) return authority;
-  if (!interactive) throw new Error('Sign in to AgentSam on this computer first.');
+  if (!interactive) throw usageError('Sign in to AgentSam on this computer first.', { command: 'agentsam remote', hint: 'Run agentsam auth login, then retry.' });
   let loginProvider = 'google';
   if (options.consumerRemote) {
     loginProvider = await (options.selectFn || select)({ message: 'Sign in to AgentSam', options: [{ value: 'google', label: 'Continue with Google' }, { value: 'github', label: 'Continue with GitHub' }] });
@@ -284,7 +285,7 @@ async function ensureRemoteAccountAuthority({ options, env, home, hostOrigin, in
   const authenticate = options.authenticateViaLocalStudioImpl || authenticateViaLocalStudio;
   await authenticate({ env, home, studioHost: hostOrigin, loginProvider, input: options.input, output: options.output, openImpl: options.openImpl, promptToOpenUrlImpl: options.promptToOpenUrlImpl, fetchImpl: options.fetchImpl });
   authority = await verify(await load(args));
-  if (!authority) throw new Error('AgentSam could not verify your sign-in.');
+  if (!authority) throw processError('AgentSam could not verify your sign-in.', { command: 'agentsam remote' });
   return authority;
 }
 
@@ -400,9 +401,9 @@ export async function runRemote(argv = [], options = {}) {
       selectedHost = await (options.hostPromptImpl || text)({ message: 'AgentSam installation URL', placeholder: 'https://your-agentsam.example.com', validate: (value) => { try { normalizeServer(value); } catch (error) { return error.message; } } });
       if (isCancel(selectedHost)) return 0;
     }
-    if (!selectedHost) throw new Error('local_studio_host_required: use --server');
+    if (!selectedHost) throw usageError('local_studio_host_required: use --server', { command: 'agentsam remote', hint: 'Run agentsam remote --server <https://your-installation>.' });
     const hostOrigin = normalizeServer(selectedHost);
-    if (config?.server && new URL(config.server).origin !== new URL(hostOrigin).origin) throw new Error('machine_already_paired_to_different_installation');
+    if (config?.server && new URL(config.server).origin !== new URL(hostOrigin).origin) throw processError('machine_already_paired_to_different_installation', { command: 'agentsam remote' });
     if (showBoot) line(write, `  ◇ AgentSam  ${hostOrigin}`);
     const authority = await ensureRemoteAccountAuthority({ options, env, home, hostOrigin, interactive, write });
     if (!authority) return 0;
@@ -418,7 +419,7 @@ export async function runRemote(argv = [], options = {}) {
         if (isCancel(selected)) return 0;
         if (selected !== 'new') instanceId = selected;
       } else if (candidates.length === 1 && flags.yes) instanceId = candidates[0].instanceId || candidates[0].instance_id;
-      else if (candidates.length > 1) throw new Error('Multiple matching devices. Select your device interactively.');
+      else if (candidates.length > 1) throw usageError('Multiple matching devices. Select your device interactively.', { command: 'agentsam remote' });
     }
     if (options.consumerRemote && (await inspectManagedTunnel(statePath, options)).running) {
       line(write, '  A managed tunnel is already running. Use remote status to inspect it or remote stop before switching.');

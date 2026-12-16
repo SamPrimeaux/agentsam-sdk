@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { stopAgentsamd } from '../src/commands/runtime.js';
+import { stopAgentsamd } from '../../src/commands/runtime.js';
 
 test('runtime stop ignores a stale PID file that points at an unrelated process', async (t) => {
   if (process.platform === 'win32') t.skip('PID-file process identity is verified with ps on Unix hosts');
