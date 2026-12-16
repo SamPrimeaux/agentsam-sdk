@@ -30,7 +30,7 @@
     ]
   },
   "counts": {
-    "commands": 99,
+    "commands": 100,
     "tools": 9,
     "skills": 49,
     "scripts": 7,
@@ -162,7 +162,7 @@
       "description": "Add an explicit feature/capability selection",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "5fe4eb4cd7f16f58d12258641461844708bc039551ce5ec7d7da2ff2c3208ece",
+      "source_sha256": "365b29be14769164488d10f3985727ec845b169c77e0dbecedbe10aed01a159f",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -185,7 +185,7 @@
       "description": "Provision and manage account-delegated and resource-scoped AgentSam credentials",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "9787cdfcbe3511515ce37e47290ac9877e801bb69a90b4f440b70c374edf02d5",
+      "source_sha256": "0979dacfb36c2ed49de0d65e039ed4d45e631af789543efeb3633ffafcebe4d2",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -207,7 +207,7 @@
       "description": "Bundled AgentSam apps launcher",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "819e77e84a672f26f26751f0855c2752b94270f0b0a22d616b4a1c0c7d8d4fcf",
+      "source_sha256": "bff202727ae615e094417315ff16fe867ea68ec5bc380f83765654f2fa19edcc",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -227,7 +227,7 @@
       "description": "Choose software architecture using deterministic questions",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "5241f4501de5b070f1154126cac1a16a11adf177aa1bfdaaf6079809447bfa37",
+      "source_sha256": "abcfad2b6b4fc81bce907ead643e6d7843634599b964286c27f7937533cb854c",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -247,7 +247,27 @@
       "description": "Inspect live code AST and creative resource objects without an index",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "bd24e84043bea5d97bedde320a5923077c10ddca26fcc694ce421ffe218cb31c",
+      "source_sha256": "7cd70ee250fc9f1c9a0336424ca39605f4afe88ba96b13f866820e2533f1b730",
+      "release_state": "source_only",
+      "is_active": false,
+      "verification": null
+    },
+    {
+      "id": "cli_18dc253f85743402fcd341e2",
+      "package_manager": "npm",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.20",
+      "executable": "agentsam",
+      "command_key": "auth",
+      "command_words": [
+        "auth"
+      ],
+      "aliases": [],
+      "display_name": "agentsam auth",
+      "description": "Who is authenticated, which credential is used, and how to fix it",
+      "topic": "start",
+      "source_path": "src/cli/command-catalog.js",
+      "source_sha256": "badf80da127e90fa8776c113d986a772b1ff40b3227094845fe782de796820c9",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -267,7 +287,7 @@
       "description": "AutoRAG configure/probe helpers",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "8acf5775eb140111cd22b7999a92e6df5245efa30506e90b6a5af529b622cd77",
+      "source_sha256": "b68c5108ebcfd2b13676d9859898ab865d8416b0638940e24d128a83a865922d",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -289,7 +309,7 @@
       "description": "Billing account relationships (not --billing-project)",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "b2e46020272e9bb3bf11bec954773bed737682524689c59569b3eb8ff33e6005",
+      "source_sha256": "ccaabd15c5eb1a63e35a38d31d3c534a1c5b4983372bb933a5a45e12d79837fa",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -309,7 +329,7 @@
       "description": "Deterministic brand intelligence",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "f39006724c2341b2c2dcc9c9b65b45e55b4fed1f2e5b9602bfe8ab027336a7f2",
+      "source_sha256": "1ea96381655c790eced911bd033a71e19c00a2bac831d0207e2035eba2fed3ee",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -329,7 +349,7 @@
       "description": "CAD: project tools (design_project_*/design_model_*), Blender/OpenSCAD/FreeCAD, OCCT native via design_model_build",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "7d7189576ce91e69cb1710349f30b60b55764c2ba02b19ad42e38d6466b1e7bf",
+      "source_sha256": "8f062973ebbf3ccbde6a2cb862745d996716356983eb5faec6da0b97abf0ae38",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -349,7 +369,7 @@
       "description": "Inspect capability contracts, including experimental and package-only APIs",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "49db19493427840384b9ed52c48927171b5fb032419de913bb7b604b5b7e7973",
+      "source_sha256": "8f5df62ddac06aaf09045a9a1cc4c01b7403051c7b6b7cab32b35b5181321358",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -371,7 +391,7 @@
       "description": "Organized command groups (gcloud-like)",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "5300dd73b3042cdf646a11bfcb9caa7f6a07b83b61bd29d6c541dfe611f076ac",
+      "source_sha256": "1ae06f3f5b528119a47b6b28e23d03b8ee74f0df2e6177fd61a268ae7e4a891d",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -391,7 +411,7 @@
       "description": "Choose an execution runtime from explicit goals",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "0e8d6be3a6001a3ce1110fcc013cd135915c6d8ba8d1df087b1c62533be45e69",
+      "source_sha256": "5d94a40304fc89979cf455ef7d6e119bcb93d1415b27e1cfdc0e4a4271c59bba",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -413,7 +433,7 @@
       "description": "Wrangler reads + Worker CPU profiles",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "0f11b87fe4d9eb51b3e3147026261b37782cb80b0cac990ddbb8153ed5d08863",
+      "source_sha256": "dcdef1144c55a0b37330ec01f7cc71ff88762401fe1d258a835d3a0373846171",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -436,7 +456,7 @@
       "description": "Guided codebase ingest: materials, allowlist, embeddings, storage",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "080355daccee8eb0f4d75045641a402db949b2010ee11ba9836202590c333bd3",
+      "source_sha256": "5bf2089ccf065fac63998b7fca3d2d9fa84aec34d676295d0a74de4cfdea8b79",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -456,7 +476,7 @@
       "description": "Provider-neutral runtime inventory, capability selection and setup planning",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "725f88445ac71ba0e8e266c48c53f3863595b744416f43b1263ae530fb7a0c53",
+      "source_sha256": "a516cea1efe7d8e1914097d5618e49ad8dc30d7c79683a2130c2ca158637c158",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -478,7 +498,7 @@
       "description": "Inspect execution connections",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "195e563c084df06c4c576e00b164b5f0c277e20e316afcd721b27ce0185f9556",
+      "source_sha256": "9fa2f48cd3a8ef1776fef7883b09eaf99921fa4b82fd5155362753e9e6fb30b8",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -498,7 +518,7 @@
       "description": "Git + bridge context from any repo",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "aa2fe03af7d40c9c8eca76fe8c3a03880b8c14e6189c3df7d372df6858344a2d",
+      "source_sha256": "beb6e7fcddccac010fb4b03ae50d2af4c89342f6c886b5f1cf97064881b2ce4a",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -518,7 +538,7 @@
       "description": "Scaffold a new AgentSam project from a preset",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "0b6460356f54a27e8594a08647f583ca7262fb8f705426f982c76ec8565c58bd",
+      "source_sha256": "42ad9dcbd1eb2ddfc7af7479156f80a5b9d958634b347be6ad5126abed537d74",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -540,7 +560,7 @@
       "description": "Audit credentials, drift, and failure remediation (never prints secrets)",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "9924de9ffd6ecc8195959792a6d6c7a70752dabec739c24abb5cb112eefc72ec",
+      "source_sha256": "bf824bd6d0b5f56a64f7443595b204e36e9badb7fd17381973fb0c7371a56331",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -560,7 +580,7 @@
       "description": "Discover account-connected stores; query D1 and perform explicitly authorized writes; manage project SQLite",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "8f6770e5d26ee707b17ba90466c959be6bfec3dd17a1e162d418c964d864c471",
+      "source_sha256": "ada2282f14d32fc3a0840123814b13bf4b32910ee3020dd4aa9a21220201862d",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -580,7 +600,7 @@
       "description": "Graduate intentionally to cloud",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "b078bc6dfcfdf29cae6b23383e73d698b3ffb6b3d39193315ee4c8ba6c1ef1ca",
+      "source_sha256": "c003e7b9fbb0b27abf139d81515ee4cbe2ab1981f9bbd8791c9ad707c0a42004",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -600,7 +620,7 @@
       "description": "Merkle deploy/checkpoint receipts",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "772c48754f6005afaec91e8a3c556423a5896f61a97e4ef3946584011e5513a2",
+      "source_sha256": "aeb2cc5b9895985255cce2c132ff98156523fdcc7d5cc10651a62a7d56ee69ae",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -620,7 +640,7 @@
       "description": "Find and read saved Local Studio designs and scenes",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "f8e40a3f425d83d3f65a1f89956959308af6ec3177059bbfe7ca2f17de1690a4",
+      "source_sha256": "b1f3c62c14b074f430fda24f8670bbc70e19b35f7e8b4de1a923ece4174c0ff5",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -640,7 +660,7 @@
       "description": "Run this project’s npm dev script",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "a37326349d155fb0e30768547078e0d40c8794eed10b64d55e08d11aa9343840",
+      "source_sha256": "fee3ce7737fe1b51ae0138e91de1f18b1c2fcd32c416bd1737675a3de3c538a7",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -660,7 +680,7 @@
       "description": "Build/run supported containers",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "449774fe8a22ec728e4d50964280d69063cef775e51438a642039e3f7422f7a3",
+      "source_sha256": "986aaa68d7025ddcdee5efc3949156e0bcc9bb3e5d7b6ab6a78ccba5fc33985f",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -677,10 +697,10 @@
       ],
       "aliases": [],
       "display_name": "agentsam doctor",
-      "description": "Offline toolchain diagnosis with repair commands",
+      "description": "Platform diagnostics: CLI, auth, runtime, machine, remote, MCP",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "e22f27af51344ba9dc2e958883c3b09bb03a144de5ae0d5b20693e0288b1a7b8",
+      "source_sha256": "30b01a5ba3b7c27c089771005e4235c8dcd3225ca3e6a65dbf7fc736849a749a",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -700,7 +720,7 @@
       "description": "Inspect and extract PDFs locally with page-level evidence",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "79dcb5b620987962048d62b7939ad8b99001a2ab17fc81ef36cd8d8467fa9159",
+      "source_sha256": "0fb49c649c6f60e961b1d2a7882ec4a7e8f7957da52c4cb37dea314b2944bbfc",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -720,7 +740,7 @@
       "description": "Discover, audit, benchmark, and govern local AI engines",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "0ef8ec8801d88776c65c26e725300e562b17e46fc158a58ace8a532a1e072056",
+      "source_sha256": "7be79ba89e97a0308f4e4bf5ea5a6d67f456da800e585a93a12b9f7d53df97d5",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -740,7 +760,7 @@
       "description": "Provider profile / shell loader helpers",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "5f25b2215ebe98e13726690ffbaf11cebc6e6ea29cbfc93deca8dfa5caac17fd",
+      "source_sha256": "ebcdeb1702ea27036038d4f49260caf40e94a49ee636cc848683bec0db773f2c",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -760,7 +780,7 @@
       "description": "Context fixtures and live eval telemetry",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "34c37e4d090c90b098f32a0b50a60379636e81aae125d6991e9c55fca113edc5",
+      "source_sha256": "20c934664271d83047b18ce9ec515fd2beee6b4e0ccc678e34ce29f5a1fc218d",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -780,7 +800,7 @@
       "description": "Run the existing AgentSam coding agent noninteractively with scoped permissions",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "ce075b7baf367a70417088e6fa4c1dd36dd2e20b90f37055b439d3a9daadcad5",
+      "source_sha256": "3d204b7920fec1218061909d899b500ae1a90db793c0bece62061cd9e3beeb86",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -800,7 +820,7 @@
       "description": "Explain a runtime or package from the offline catalog",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "847ec22faec689b1d69aa3d7fe865916309fc209c4b11d57692ca7f7ab16405f",
+      "source_sha256": "e41caf10de4f5a98359ac23efacc6bffd10db2ff40b0e801acaf55f84ec5488a",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -820,7 +840,7 @@
       "description": "Go product discover/build/deploy",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "aded66ae2c6c08ad3fa45437953ba941be23292bc53996bcaa1c5d35ea9bd541",
+      "source_sha256": "12a852087f259131a83f20613b34b7c17bf322f8b03fba0fd0595181af6aaa54",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -842,7 +862,7 @@
       "description": "List and manage shared account goals",
       "topic": "inside",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "64708fa8ffdf5f8c872e802f93bc0015dc37606466f5be7033b701374d9b4483",
+      "source_sha256": "4eb743b573cfc50272a6f913c14bae2278420d4acba7eac6f1281ae7f620dafc",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -862,7 +882,7 @@
       "description": "Inspect local GOAP and manage shared repository goals",
       "topic": "inside",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "86c46c71422f7a59e6f97e94a517726340eb51ebe546b2cf9de506a9490d2a2c",
+      "source_sha256": "4a7cb293612a6f14533bc177373eedcc5d4f616f0ce650800e1cb153a6acd95d",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -885,7 +905,7 @@
       "description": "Google Cloud auth, projects, Compute Engine, IAM and billing",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "1a968df1859c4a79575318729dd4d7a82cc84d75217a8f8a9c68a015f90b4460",
+      "source_sha256": "52a15b4155cf9e2799e63d296c1a216f82aada655ea5c6e1fdf8c28fccca6ac3",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -905,7 +925,7 @@
       "description": "Interactive or topic help from this catalog",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "2706991cc813377ca6a3a4822e09f18ac83f5ed651947c6802ebbe6414a4fa82",
+      "source_sha256": "ea7360179186e49355c29b39f791a04963bfb904f22f0f6deae3d4b1dc15e117",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -927,7 +947,7 @@
       "description": "Inspect lifecycle hooks, sources, and execution receipts",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "10d315275236fb0ceb5b8cb2709d85ce5a2a71c531d63e9d04b601e2bf315e3c",
+      "source_sha256": "f8c6ea6657ace6a8150d2d08e1f2fea4cffd64aac27195ccf9bce7f2320abdd9",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -947,7 +967,7 @@
       "description": "Identity portal, providers, protocol surfaces",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "377a047eb9b21b385252b0c2511ffb918898ece2ed6ec0e3482b6e804943fe40",
+      "source_sha256": "bc51f0b2876497797fb5262d6c5d96e98e08ce6b31e9ff90f7ed0372b033f240",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -967,7 +987,7 @@
       "description": "Plan/run incremental AST (+ optional embeddings)",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "12ef9c4239dc8e871af79edbb213eb533672be61b9ac1a22379ce8a894e431ab",
+      "source_sha256": "1b09b5cd2f9828ea3006b7b560f454030d4bdf0c36159d5798b802e42e0cc1db",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -987,7 +1007,7 @@
       "description": "Knowledge setup or local scaffold",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "381dd6fe429a2cd67f3ecbe745c25b6453b1c3f75dad83f1f8e00616435852dc",
+      "source_sha256": "945050167047e7344a38e6369be1c5345c6d1ac2776fdcca809464887c1eb640",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1007,7 +1027,7 @@
       "description": "Bounded repository inspect / authority view",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "cd51eb85bad9cc24f1128ae17e8248475716c94261a6350e45407817f225b7ca",
+      "source_sha256": "49bb25067fb58f9855f4c59571492086e7937069ff15196aea874a941b1ca906",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1027,7 +1047,7 @@
       "description": "Install an explicitly selected plugin",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "9c5dcafc3a28b1c4594c2cd11fb8275cbaa46150ee5ad0e0a0a7a4d2a5ab6b39",
+      "source_sha256": "a3530e098c1f1e6fed3899815f4b41ad284d5b0a38d55bcb362232fe6ab1ce49",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1047,7 +1067,7 @@
       "description": "Sign in and persist machine-local session",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "b1e28a276a63de9a84429b7933f8e6535aa7c721cef99e65217bd1fe12e3c186",
+      "source_sha256": "498643523688ff3d60bf016d3086619e6ac0db586180a644566d7cd6bc7663a1",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1067,7 +1087,7 @@
       "description": "Sign out locally",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "3dadc751b666f242eea018ff0b5172c8bd2aa0bf80f198a6a761455520c77fe8",
+      "source_sha256": "0a2df4db5ad2236ed44254ba5ec910319e1f5496b25ae573b9ac92cf7b6459fc",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1087,7 +1107,7 @@
       "description": "Machine inspection, evidence crawl, and read-only code reuse proposals",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "fc02d632c96df6cb56a241b9f110f4ca6b916b279151626b89f723b40303642c",
+      "source_sha256": "043285243b998399ffd35d8f57b169e84a46ce76128ff1ca1bebba0d1b66f565",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1107,7 +1127,7 @@
       "description": "Create MCP servers, connect remote servers, and inspect tools",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "a181ab0ba6a0d0102a4b12ef9c7229715f772612a7e60b282d4b4eb9af701105",
+      "source_sha256": "e08b3c28bed8abeef701495b431b022eb309a4ce9d7552945e386b1992e56c06",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1127,7 +1147,7 @@
       "description": "Source-backed long-horizon memory via authorized remote MCP",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "2f56e392a034a979ddda8ef97a2107624ed9cc59c13d4683a7e1162d48ed1d15",
+      "source_sha256": "cebd4e3e68e400cbcc195d91de3c704e4ca35c52139f4219d819da554fff8ae1",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1147,7 +1167,7 @@
       "description": "Preflight designs against portable manufacturing profiles",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "1f83ed3173cd376c69b3d1a9f3eb3029125c3da00a852d7cf02983c7c7915450",
+      "source_sha256": "620836a0c29810060e15010fe5d30fe6656c2305d88cb902d5facc6862c6a477",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1167,7 +1187,7 @@
       "description": "File integrity snapshots and explorer",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "5095056722d083916d15b348a5af842537949d228d5a5c353a604fba17bb58ca",
+      "source_sha256": "ba046f45dbc9fca2e58a787f1a706a228bbdf8a130fa1abc1021451974bcf9a9",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1187,7 +1207,7 @@
       "description": "Create a small local gadget",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "a84e3d458d009a7f4a44db2eb7567aadab7899077acb324fbe3b88c2f24c1601",
+      "source_sha256": "41d84449b1aba3a0f0dbf24914ec0cc40b200ce1ceb39b39799e84612e352119",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1207,7 +1227,7 @@
       "description": "Discover machine-local provider models and signed-in account-vault model inventory",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "43159eca0edd2c08ce0d4bb14b4837cd9c31d816c792ccf05fbed5c7f6b4ca37",
+      "source_sha256": "5aa70867e03f42d46591ebc3bdb8c952f649c992eb267739f5fd69b0df4cb4d7",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1227,7 +1247,7 @@
       "description": "Local Ollama setup/status/models",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "ec1f964a7adcec93f57ed09f80ecbba734b3d0161c9cf2a6fc3d5cc4f694cc75",
+      "source_sha256": "b75e74f016ead740eaf43a1af7aeaee54d958591994a7ef23e40d66a001d69c1",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1250,7 +1270,7 @@
       "description": "Open AgentSam Local Studio (desktop app) here or at a directory",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "4abfb49dab23d8c1072d1abf271829796d1da6e6fe9fdf31ad8305da1acbeb0f",
+      "source_sha256": "ea81d253a6ea806f111234dec1f086454d83392df6d5b066d045232eb7a2c6ec",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1270,7 +1290,7 @@
       "description": "Audit, verify, and plan publication of distributable packages",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "7363315f67799ef6ac7ad1698275c500691fb9524ee6613b78bcc696e43d7a99",
+      "source_sha256": "94ebce331f8b339d9645641eca70fb6d5902817dd9e66403f885349b418b74b8",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1290,7 +1310,7 @@
       "description": "Durable project-local work plans + domain plans",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "4d315a7be0cf7da4954e99e319e368929883511dac837a358d48506620f8fa63",
+      "source_sha256": "2cad70935e5d17e1b0f48539cb97fbfa9f69818b2370fe6c2d1a052d0affda09",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1310,7 +1330,7 @@
       "description": "Inspect and verify governed plugin products",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "771270def64f51289a41c44e55a6d702bf67e044c66e5b81b726fa0d8a34e9d9",
+      "source_sha256": "fb07198ca295ec657675111e3d9203703156fab11eadd5a0af690bfd9dd613ba",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1330,7 +1350,7 @@
       "description": "Install and manage AgentSam plugins",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "44a5f2f2e600aa0a5f28632659695a110551cad76703ece066224c44300f4d75",
+      "source_sha256": "f8068c3a43b86186f994fcd73f8263e9a0c9330efb207f0f503b5c8237fbeeee",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1350,7 +1370,7 @@
       "description": "Configure machine-local provider credentials using secure OS-backed storage; account vault credentials remain Worker-owned",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "c80c9f4606f1c907e0d3ab92394563faeaaba4af59c3ec51549cb861b6095fde",
+      "source_sha256": "954c68a9f4c54c1d6a903ba10b320fb3d22e4505156f0684a8f0984f57365dd2",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1370,7 +1390,7 @@
       "description": "Manage and use the native Python SDK through the main AgentSam CLI",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "ea7c3d4de2603979b7b3e941b4c05ec5589f4f6fc4b317b2aee46d61df6958ae",
+      "source_sha256": "3f4a31d48821b0a248f99569819241f786f3e9c7d2f218e0d686d93a5a9e5179",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1392,7 +1412,7 @@
       "description": "Create, inspect, update, pair, rotate, revoke, remove and tunnel account-owned AgentSam machines",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "0952cd03b3100ae305f16cc5a7db2be7ef98f13a726779439f5cbe1e901de7e1",
+      "source_sha256": "3dbba346292a09023aa62ac0094cd35a28ffc7c0366b13eaf9b67bb3dfa95b49",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1412,7 +1432,7 @@
       "description": "Inspect receipt proofs and prune ephemeral AgentSam workdirs",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "c641385269a992a8e8f3251999b2ef33a9c122d21c74a1ae7af4b2702335767e",
+      "source_sha256": "028251b38620acffba5d6a7d0492f36975c0ca23975dd9583dfffae63494ec94",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1432,7 +1452,7 @@
       "description": "Bounded-worker packets + finding reports",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "f009bbe46c304466efe4977d81384bcc157d749eb2876b1a86afb065f42b5bab",
+      "source_sha256": "eddf670caaab6730283d03ad3f0c9e558bc3d8685c779dd8c14a13c9951e9b75",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1452,7 +1472,7 @@
       "description": "Start, inspect, stop and diagnose the AgentSam Remote Control runtime on this machine",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "81573e0c17d554ba087e67ba04f9909dea3f0fb70d69aaed22361b81c8868ee3",
+      "source_sha256": "19d878b63e97a15e9fd1d2733f2daaa9186097bbdc48218005a42dabe505fd00",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1472,7 +1492,7 @@
       "description": "Repository snapshot / observations",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "74eef769f6f197413b8678edbb37c4dd7ddb7b76731bb65dc6ecc461a0a38645",
+      "source_sha256": "85d226376468039f42c2168e8137324f7003d1707a3c62d1791d1dce8c7704fe",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1492,7 +1512,7 @@
       "description": "Resume a saved AgentSam session",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "c9d43629775205e1fc1532c132d29b990ac88eba3447169932615764b3db3639",
+      "source_sha256": "3fbfeac0cfa88a43c9a0240a8980f943a3599c7d42691ecebe732f75fe00a40b",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1512,7 +1532,7 @@
       "description": "SAM Robotics: robotics.scene.inspect/object.locate/grasp.plan/motion.plan/validate/simulate/execute/verify, robot.home, execution.cancel (model: never)",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "aabd36e7166024d1e1633494077b4bf8576dd63b66538310a2f0aaa051813fa4",
+      "source_sha256": "3935414d36eda5c948aa70330256e88844694765ad45522fb76ce8a9a642fd7f",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1534,7 +1554,7 @@
       "description": "Inspect and control AgentSam runs across local or hosted control planes",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "1587b4071a104e1247271b05b9001179bb3e1dab52e726c30af81209bd3ee680",
+      "source_sha256": "65485b3f7f8739194abfa0679a7a42c71369e7932ab0e11e91724a59dc9a1e28",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1556,7 +1576,7 @@
       "description": "Manage an AgentSam runtime instance and connect it to an account-owned machine record",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "8e789cd134b3241868aab495cee067965f923e269f6329044492f0d9dbd1ae2f",
+      "source_sha256": "43de652a5d975a5c8324445cd25abc338fb4eb0ee309c4f472ad2177b7702fb7",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1579,7 +1599,7 @@
       "description": "Rust/Wasm scaffold, doctor, check, build, dev, explicit deploy",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "ee52b849109e0859b01ec10e6898ed2d3053c535c239ea0ad53a2e9c1a7cb6bd",
+      "source_sha256": "670ed5ff71f7f1bc3a278d45283da026b1df35686ed4444fc1a884d1b2d0e960",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1601,7 +1621,7 @@
       "description": "Inspect the SAM operations runtime, installed handlers and availability",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "0dfdbc73ac2d441d049d3f2fd67089134638638e48c66a77d52c454d402c02c5",
+      "source_sha256": "8d0409e0fe0716bca359f08f7ec264dc4dd5d0d99c5470888158fd9e1ae91978",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1621,7 +1641,7 @@
       "description": "Generate CMS or worker-api starter",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "759c1c26c2808ed275dc0454c4763dad7d7562f3656993413049ad9ab62bc60d",
+      "source_sha256": "22d663ce5a6bcb8c218802060c8c838cc16f2876d81c988317c7bbdbc1107a45",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1641,7 +1661,7 @@
       "description": "Retrieve indexed code/text",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "e2980be2a3ce205630d9823e3fa8d9e7054e82204f387af3401d72c5de2e7fbc",
+      "source_sha256": "e2e726ea163d99819187976fed6fa878546c56c2b3473fd3d0e030a95bbfce69",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1663,7 +1683,7 @@
       "description": "Dependency + trust-boundary scan",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "c46ed1e456033a8fe3289fbbd04ecde34e0b2fd92d61523ef3f4ecf1c1d9d45b",
+      "source_sha256": "7fae2be0a78dc82e88827cd2f8d49e3535533cedc03df12aa46185b59be9943b",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1683,7 +1703,7 @@
       "description": "Discover → plan → approve → install capabilities (Homebrew-style)",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "e5b72867c6ffdd70077409ff14e4d391bd6567b953e5c62a994af6f753f3f598",
+      "source_sha256": "6d1fbb0af9d8528d8dedcfd47cc31fd268cd474ab1e44009ff38a8bb0b09023c",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1703,7 +1723,7 @@
       "description": "Interactive slash-command shell",
       "topic": "inside",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "d9859f994a40ecf4d2a4a3f5771423bbb60bbe92ff048c18c18e85f122eb175b",
+      "source_sha256": "b3101e60ed682fca96b564a46f61d4fbd188dcd964433eab470aa0de3ca7fba6",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1723,7 +1743,7 @@
       "description": "Project-scoped site.scrape crawl and evidence",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "30e28e96de8d180bb8dcbd47a59b8d04f72b2cdbf25c15e57e64108e16863970",
+      "source_sha256": "bf6e6afbc064f9c77ba0fca431e734f6aaebe0c1f7ff1b60fc8748f05160b2f6",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1743,7 +1763,7 @@
       "description": "Create, inspect, and install a specific skill",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "4d0c8f8e349ad7432198653a31b7e610e00e85363e28290a8ed77661c6990acf",
+      "source_sha256": "fa365dcd72e1871bf7d9d54add9827e91a644b5854ed98aae61529141ab0f3cc",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1765,7 +1785,7 @@
       "description": "List or load portable skill instructions",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "919e7318f08bd7184aa1ec0a42db120dfb11b6541168c92fc535de76e2d64fb5",
+      "source_sha256": "e958c7e52d257921260cb35a4826b77d531299dfa8c2457a9d076a377df4007a",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1785,7 +1805,7 @@
       "description": "Account, models, terminal, and deploy status",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "5fe1b770b5145530ea34bd7cddb44452ba0b938e2869d6c6ccded2395052ccd5",
+      "source_sha256": "e54707acc576d4343d59e3527248b4e37f77b63dd612119c9f8a893988681722",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1805,7 +1825,7 @@
       "description": "Inspect local device identity; pair through the managed agentsamd runtime",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "2b84c78ec2d0ca4e454c0f568af6cb369d7d6739f6b9bf3b6f9ef6e596f13c32",
+      "source_sha256": "099f176f59552e376baa52473cdf1ec65e6b8f7f3305407d38e4e738ecf70884",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1825,7 +1845,7 @@
       "description": "Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "71533b7fb7d377a9bd9eec1de25675efdfee2519badb6f2d41510dd3e6364f75",
+      "source_sha256": "7482ba453f6b644e0fc6018f85bdbd0bb466c4b5af6711f02656c81cdc7d3689",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1845,7 +1865,7 @@
       "description": "Component update preview (gcloud-like)",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "6bcbf987b0e839ee132b2f1cf3d3c3412eb8384b830b984e941230e67e406314",
+      "source_sha256": "e6bfde2c62280fad33ab962c331a8a383353edac8fb3b781d220f5a19e65d903",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1865,7 +1885,7 @@
       "description": "Authenticated account + tokenPermissions",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "6d4db9c8ea95a2bba4d522fd3cb348119796e1ab40304d7539e333ec49239bf2",
+      "source_sha256": "e9bf9679a86bea9191e8de5cee3e9d1cbddb4cd9af58e4c81f99ad6473b80f5e",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1887,7 +1907,7 @@
       "description": "See, create, review and edit your workflows, and watch their runs",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "4cafb7f6d2db532e5e27b2206f96d8337ff8dca00081c1e2bae013ea0cacd1a0",
+      "source_sha256": "6df1c0bfe1f19cf81606343e39c20d5e132294f891cbdb4021296e9c5bb29a53",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -2827,7 +2847,7 @@
       "name": "PrimeTech · Brand kit development",
       "slash_trigger": "/primetech-brand-kit",
       "npm_package_name": "@inneranimalmedia/primetech-procedures",
-      "npm_source_version": "2.6.21",
+      "npm_source_version": "2.6.22",
       "source": "@inneranimalmedia/primetech-procedures/skills/primetech-brand-kit/SKILL.md",
       "content_checksum": "17af7eee37453d7d01ff88a88720319f36b4eeed757eb956d32d7ba26f9d7b05",
       "content_markdown": "---\nname: PrimeTech · Brand kit development\ndescription: Lead a complete, approval-led brand identity project from a focused brief through concepts, systems, production checks and usable deliverables.\n---\n\n## Trigger conditions\nUse for a new brand identity, meaningful identity refresh, or complete brand kit. Do not trigger merely because a logo or brand is mentioned in an unrelated task.\n\n## Inputs\nEstablish audience, purpose, positioning, personality, use contexts, required deliverables, constraints, and what success should feel like. Ask only for missing information that materially changes the direction. Supplied assets and history are optional evidence, not mandatory research.\n\n## Prerequisites\nConfirm the brief and scope. Separate facts, user preferences, creative hypotheses, and approved decisions. Do not invent brand history, audience, values, competitors, or existing assets. Do not bulk-load archives unless the request depends on them.\n\n## Workflow\n1. Translate the brief into a concise creative thesis and 2–4 genuinely distinct directions.\n2. Explain strategic and visual trade-offs before asking the user to choose or combine a direction.\n3. Generate concept explorations with imgx_generate_image or illustration_create; keep exploration distinct from approved production masters.\n4. Iterate against explicit feedback. Change meaningful design variables, not just superficial details.\n5. Produce the approved mark, icon family, typography, color system, design tokens, supporting graphics, and usage examples as required. If no mark exists yet, create one with primetech.mark.propose and primetech.mark.select, or primetech.wordmark.build from a project font, then primetech.lockup.build. Build colorway families with primetech.iconset.build and present them with its board or primetech.sheet.render. Finish with primetech.brand.export for favicons, app icons, OG and social banners, and primetech.layout.render for launch graphics across formats. Run primetech.svg.prepare on every other SVG master first.\n6. Use the PrimeTech production board to record stages, generation IDs, decisions, artifact references, revisions and quality evidence.\n7. Run the relevant packaging operations, then inspect rendered outputs in their intended contexts.\n\n## Artifact contract\nDeliver a concise rationale, approved identity assets, editable source files, icon and logo variants, typeface source and font exports when commissioned, color and design tokens, usage guidance, application examples, a machine-readable manifest, and checksums. Omit out-of-scope deliverables and identify anything not produced.\n\n## Quality gates\nCheck distinctiveness, real-size legibility, monochrome and reversed use, clear space, contrast, typography coverage, licensing, editable sources, and exports. A generated image is a concept, not automatically a vector master or complete brand system.\n\n## Persistence\nKeep outputs under the project workspace and preserve original inputs. Use the approved asset storage path for remote handoff; do not invent bucket names or silently switch storage providers. Record source lineage and checksums.\n\n## Iteration\nKeep a decision log: approved, rejected, deferred, unresolved. Do not reintroduce rejected directions. Compare against the accepted brief and latest approved revision, not irrelevant historical material.\n\n## Handoff\nPresent actual files and previews, explain contents, list formats and source files, identify licensing or production limitations, and state exact save/publish status.\n\n## Failure handling\nDo not claim completion if a master is missing, font export failed, source files are absent, a required variant was not generated, or the package did not validate. Preserve successful outputs and resume from the last verified artifact.\n",
@@ -2843,7 +2863,7 @@
       "name": "PrimeTech · Character and sprite production",
       "slash_trigger": "/primetech-character-sprites",
       "npm_package_name": "@inneranimalmedia/primetech-procedures",
-      "npm_source_version": "2.6.21",
+      "npm_source_version": "2.6.22",
       "source": "@inneranimalmedia/primetech-procedures/skills/primetech-character-sprites/SKILL.md",
       "content_checksum": "108d3af8a5e19c7ac5bfe863f65a52fff7bd303c97a5efbae460d7d0bf73c757",
       "content_markdown": "---\nname: PrimeTech · Character and sprite production\ndescription: Create consistent character and pet identities, 2D sprite sheets, 3D companion assets, rigging and animation deliverables.\n---\n\n## Trigger conditions\nUse for a character, mascot, pet companion, sprite sheet, character states, rigged model or animation package.\n\n## Inputs\nClarify role, personality, visual identity, proportions, references, style, required states, frame dimensions, transparency, timing, and whether the result is 2D, 3D or both.\n\n## Prerequisites\nChoose the correct path. A 2D sprite request does not require a 3D model; a 3D companion request does not automatically require CAD. Establish a canonical character reference first.\n\n## Workflow\n1. Define identity: silhouette, palette, face, distinctive features, materials and non-negotiable traits. Record it with primetech.companion.plan, which writes the spec, exact frame filenames and the per-state generation prompts.\n2. Create a turnaround or pose reference where consistency requires it.\n3. For 2D, generate one strip per state with imgx_generate_image or illustration_create, attaching the approved reference image and using the planned prompt. Cut each strip with primetech.companion.slice, then check the pack with primetech.companion.validate and regenerate any state it flags.\n4. For 3D, use active Meshy tools: text-to-3D, image-to-3D or multi-image-to-3D; retain task IDs and inspect status.\n5. Use Meshy rigging and animation only when the model and requested output support them. Render or export with MovieMode where appropriate.\n6. Order 2D frames and run primetech.sprite-atlas.build for atlas, metadata and controllable preview.\n7. Track stages and approvals with primetech.production-board.manage; compare final render or atlas to the canonical reference. Render the review board with primetech.companion.sheet.\n\n## Artifact contract\nDeliver identity/reference sheet, approved source images, individual frames, sprite atlas, frame metadata, preview and requested 3D model, rig, animation or render exports. Record hashes and provider task identifiers.\n\n## Quality gates\nCheck continuity, silhouette, proportions, palette, transparent edges, frame bounds, order, cadence, model integrity and export format. A static pose sheet is not a completed animation.\n\n## Persistence\nKeep source images and original model outputs immutable. Store derivatives in the project asset pipeline. Do not assume a provider task has completed until status and files are verified.\n\n## Iteration\nRefine one dimension at a time: face, pose, material, state, timing or camera. Keep the canonical identity reference attached to each regeneration.\n\n## Handoff\nList delivered states, frame count, dimensions, FPS, loop behavior, 3D formats and preview path. Separate completed outputs from tasks still running.\n\n## Failure handling\nIf a task fails or a model is unsuitable for rigging, retain task receipt and source references. Retry from the last approved stage.\n",
@@ -2859,7 +2879,7 @@
       "name": "PrimeTech · Creative asset packaging and delivery",
       "slash_trigger": "/primetech-creative-delivery",
       "npm_package_name": "@inneranimalmedia/primetech-procedures",
-      "npm_source_version": "2.6.21",
+      "npm_source_version": "2.6.22",
       "source": "@inneranimalmedia/primetech-procedures/skills/primetech-creative-delivery/SKILL.md",
       "content_checksum": "66c3ff26eb7720eda8c3e0105aad31addb5069f203cee6a7c8c84a7769bb2149",
       "content_markdown": "---\nname: PrimeTech · Creative asset packaging and delivery\ndescription: Assemble approved creative sources and derivatives into traceable, checksummed delivery packages with explicit formats and handoff status.\n---\n\n## Trigger conditions\nUse when the user asks to package, export, hand off, archive or prepare creative assets for another person, product or release.\n\n## Inputs\nConfirm deliverables, approved source files, target formats, naming, licensing notes, recipient, output location and size constraints.\n\n## Prerequisites\nIdentify the canonical source for each asset. Confirm sources are approved and generated derivatives link to the correct source revision. Never package unrelated stock or fixture assets as user work.\n\n## Workflow\n1. Inventory requested assets and source formats.\n2. Validate each asset and record dimensions, media type, size and source checksum.\n3. Generate only requested derivatives using the appropriate PrimeTech operation.\n4. Assemble approved files with primetech.assets.package.\n5. Inspect archive, manifest, checksums and expected file count.\n6. Confirm output directory and approved storage or delivery route.\n\n## Artifact contract\nDeliver archive, machine-readable manifest, source and derivative inventory, checksums, file formats, licensing notes and validation result.\n\n## Quality gates\nCheck no source is missing, files open, names are stable, formats match, checksums are correct and no temporary or unapproved files are included.\n\n## Persistence\nPreserve original assets. Write packages to a project-relative location and use canonical asset storage for remote persistence. Do not assume Cloudflare Images is the universal destination.\n\n## Iteration\nWhen a file is rejected or replaced, update only the affected derivative and regenerate the package manifest. Keep prior approved packages available as prior revisions.\n\n## Handoff\nState exact archive path, contents, size, checksum and delivery status. Distinguish a locally created package from an uploaded or published package.\n\n## Failure handling\nIf an asset fails validation or an archive is incomplete, do not mark delivery complete. Preserve the failure report and list missing or invalid files.\n",
@@ -2875,7 +2895,7 @@
       "name": "PrimeTech · Design system production",
       "slash_trigger": "/primetech-design-systems",
       "npm_package_name": "@inneranimalmedia/primetech-procedures",
-      "npm_source_version": "2.6.21",
+      "npm_source_version": "2.6.22",
       "source": "@inneranimalmedia/primetech-procedures/skills/primetech-design-systems/SKILL.md",
       "content_checksum": "5f3dc448d86c0212e1184926a9e8efc165194f6099d0639f84fb89244fa3dcdd",
       "content_markdown": "---\nname: PrimeTech · Design system production\ndescription: Turn an approved visual direction into consistent design tokens, accessible palettes, typography rules and reusable UI foundations.\n---\n\n## Trigger conditions\nUse for a reusable design system, token set, visual language, component foundation or design-system package.\n\n## Inputs\nEstablish product or brand context, supported surfaces, theme modes, accessibility requirements, typography, color roles, spacing, radii, elevation, motion and component families.\n\n## Prerequisites\nStart from approved creative direction and actual product requirements. Do not invent a universal theme or hardcode brand colors into application code. Confirm token ownership and naming conventions.\n\n## Source of truth and handoff\nRecord the canonical source, owner, version, provenance and approval status. References and screenshots inform the work; they do not automatically constrain it or prove production readiness. Map approved choices into semantic tokens, components, assets and platform conventions. Specify component anatomy, variants, states, breakpoints, keyboard/focus behavior, content constraints, accessibility and acceptance criteria. If sources conflict, explain the conflict and recommend a source of truth instead of silently overwriting it. Mark each delivered item observed, proposed, approved or implemented.\n\n## Workflow\n1. Define semantic roles before raw values: surface, text, border, accent, status, focus and interaction states.\n2. Establish type scale, spacing, radius, shadow, stroke and motion tokens.\n3. Map component states and responsive behavior. Use Excalidraw for structural diagrams when useful, not as a substitute for implementation.\n4. Validate contrast and token references, then run primetech.design-system.package to produce CSS variables and documentation.\n5. Apply tokens in the target product using its existing theme system and component boundaries.\n6. Capture actual rendered states and use primetech.visuals.compare for reference-based checks.\n7. Package the approved token source and generated outputs.\n\n## Artifact contract\nDeliver source token JSON, semantic token map, CSS variables, contrast results, documentation, component/state inventory and package manifest.\n\n## Quality gates\nCheck contrast, focus visibility, disabled and error states, dark/light behavior, responsive typography, token naming, missing references and accidental hardcoded values. A token file not consumed by the product is not a completed implementation.\n\n## Persistence\nKeep tokens in the product's canonical theme or design-system source. Avoid parallel token authorities or per-theme CSS patches.\n\n## Iteration\nChange semantic roles deliberately and inspect affected components. Preserve token diffs and identify impacted surfaces.\n\n## Handoff\nProvide token package, documentation, contrast results, implementation locations and remaining adoption gaps.\n\n## Failure handling\nIf tokens are malformed, contrast fails or application code still uses hardcoded values, mark the package or implementation as needing review.\n",
@@ -2891,7 +2911,7 @@
       "name": "PrimeTech · Digital publication production",
       "slash_trigger": "/primetech-digital-publishing",
       "npm_package_name": "@inneranimalmedia/primetech-procedures",
-      "npm_source_version": "2.6.21",
+      "npm_source_version": "2.6.22",
       "source": "@inneranimalmedia/primetech-procedures/skills/primetech-digital-publishing/SKILL.md",
       "content_checksum": "4866db80cf1d5065d2eb1fb499db4b60ac85df8793d1595b08855126b11fabce",
       "content_markdown": "---\nname: PrimeTech · Digital publication production\ndescription: Prepare structured book content and produce validated EPUB 3 publications with navigation, preview and source provenance.\n---\n\n## Trigger conditions\nUse for a digital book, ebook, EPUB export or publication package from structured content.\n\n## Inputs\nConfirm title, author, language, chapter order, source content, images, accessibility requirements, identifier, cover requirements and intended distribution.\n\n## Prerequisites\nThe current exporter expects a structured source document. Confirm chapter content is authored and safe to package. Do not claim PDF, print-layout or DRM output unless a separate validated workflow exists.\n\n## Workflow\n1. Validate source structure, metadata, chapter order and referenced media.\n2. Generate or prepare cover art only when requested; keep concept and final production image distinct.\n3. Run primetech.ebook.package to build EPUB 3 archive, container metadata, package document, navigation, preview and manifest.\n4. Inspect archive structure and open the generated preview.\n5. Compare cover and representative pages at intended reading sizes.\n6. Package additional approved source and media files for delivery.\n\n## Artifact contract\nDeliver EPUB 3 file, HTML preview, source document, publication manifest, chapter count, archive size and validation evidence.\n\n## Quality gates\nVerify mimetype placement, container.xml, package metadata, navigation, chapter references, language, title, author, archive integrity and readable content. Do not report PDF output unless separately generated and verified.\n\n## Persistence\nPreserve source manuscript and media. Store generated publication files under project output and use approved asset pipeline for remote delivery.\n\n## Iteration\nCorrect source document and regenerate EPUB rather than editing archive in place. Re-run structural validation after each change.\n\n## Handoff\nList EPUB path, preview, metadata, validation results and unsupported formats or distribution requirements.\n\n## Failure handling\nIf source validation or EPUB structure checks fail, keep source and error evidence. Do not label a malformed archive as publishable.\n",
@@ -2907,7 +2927,7 @@
       "name": "PrimeTech · Icon and mark families",
       "slash_trigger": "/primetech-iconography",
       "npm_package_name": "@inneranimalmedia/primetech-procedures",
-      "npm_source_version": "2.6.21",
+      "npm_source_version": "2.6.22",
       "source": "@inneranimalmedia/primetech-procedures/skills/primetech-iconography/SKILL.md",
       "content_checksum": "c428362b1e1f8f0e0fa550ac16b0d13996d42bc9591b7da93061ad9f18fc7d43",
       "content_markdown": "---\nname: PrimeTech · Icon and mark families\ndescription: Develop, refine, remaster and compare logo marks, product icons and coherent icon families with vector masters and production-ready variants.\n---\n\n## Trigger conditions\nUse for a logo, symbol, app icon, product mark, pictogram set, or related family of visual marks. Do not assume an existing asset must be used as the starting point.\n\n## Inputs\nCapture meaning, audience, placement, visual character, required sizes, background contexts, color constraints, and whether the user wants exploration, refinement, remastering, or production exports.\n\n## Prerequisites\nIf no approved vector master exists, develop concepts first. Use an existing logo only when supplied or when revision is explicitly requested. Never silently trace, replace, or overwrite the source.\n\n## Workflow\n1. Translate the brief into visual principles: silhouette, geometry, rhythm, negative space, weight and recognition distance.\n2. Explore distinct directions with imgx_generate_image or illustration_create; label raster outputs as concepts.\n3. If there is no SVG master, make one: write 3–6 genuinely distinct SVG candidates yourself (simple geometry, a clear silhouette, 2–3 colors, outlined or no text, readable at 16px) and run primetech.mark.propose, passing a supplied raster logo as referencePath when redrawing or transforming an existing one. For a wordmark, use primetech.wordmark.build with a project font. To adapt a supplied raster instead, run primetech.raster.transform (removeBackground, trim, pad, square, recolor) into a new file; it never modifies the source. Review the contact sheet with the user and run primetech.mark.select on the chosen candidate, then primetech.lockup.build for horizontal and stacked lockups. For a full family, run primetech.iconset.build: give each colorway a color per facet (the mark's distinct colors in document order), a background and a label, and pass a project font to get the labeled board. Select and refine a direction with the user. Establish an SVG master, then run primetech.svg.prepare on it (including AI-generated SVGs) to sanitize, fit and check it. Resolve its warnings (live text, full-bleed background, sparse at 16px) before family production.\n4. Define colorways and usage contexts. Keep all eight PrimeTech colorway identifiers exact when using the family builder.\n5. Run primetech.icon-family.build for bare, circle and squircle variants, requested raster sizes and a manifest.\n6. Inspect transparent edges, silhouette clarity, optical balance and real-size legibility. Use primetech.visuals.compare when a reference is available.\n7. Package the approved master and derivatives with primetech.assets.package.\n\n## Artifact contract\nProvide editable SVG master, generated SVG variants, requested PNG sizes, colorway and shape metadata, source checksum, family manifest and comparison evidence when requested.\n\n## Quality gates\nCheck transparent corners, unintended matte, clipped contours, consistent weight, small-size recognition, negative space, contrast and foreground/background mapping. Crops must not damage the mark.\n\n## Persistence\nWrite derivatives to a project-relative directory. Preserve the approved source SVG and record its hash. A raster preview is not the editable master.\n\n## Iteration\nCompare meaningful design attributes, not just color. Keep rejected directions out of the final family unless asked to retain alternates.\n\n## Handoff\nList produced colorways, shapes, sizes, source files and manifest location. Identify missing formats or unapproved variants.\n\n## Failure handling\nStop if the source SVG is malformed, the required colorway set is incomplete, or transparency checks fail. Keep the original master untouched and report the failing variant.\n",
@@ -2923,7 +2943,7 @@
       "name": "PrimeTech · Media intelligence and recording analysis",
       "slash_trigger": "/primetech-media-intelligence",
       "npm_package_name": "@inneranimalmedia/primetech-procedures",
-      "npm_source_version": "2.6.21",
+      "npm_source_version": "2.6.22",
       "source": "@inneranimalmedia/primetech-procedures/skills/primetech-media-intelligence/SKILL.md",
       "content_checksum": "341112a44ae04aa038bba82546360d3774c3063bc848a015188ccaec57ab76b7",
       "content_markdown": "---\nname: PrimeTech · Media intelligence and recording analysis\ndescription: Analyze owned screenshots, recordings and audio with deterministic OCR, change-aware frame sampling and explicitly selected multimodal models.\n---\n\n## Trigger conditions\n\nUse when asked to inspect screenshots, screen recordings, product demos, UI walkthroughs, video clips, voice recordings, audio or media evidence. Use for extracting what appeared, what changed, visible text, sequence of states and reproducible observations.\n\n## Inputs\n\nIdentify the original media asset ID, media kind, desired question, relevant time window, language if known, and whether the task needs OCR only, visual interpretation, transcription or a combined report. For UI recordings, clarify the application or workflow only when the recording itself does not establish it.\n\n## Prerequisites\n\n1. Confirm the media is imported into the authenticated AgentSam Media Library and the current user has access.\n2. Preserve the original source and record its asset ID and SHA-256.\n3. Discover the exact selected model and its runtime modalities. Use a model with vision or image_input for visual interpretation and audio_input for transcription.\n4. Never assume Muse, OpenAI, Gemini, or any other provider is available. Do not switch models silently. If the selected model lacks the required modality, use available deterministic OCR/metadata or ask for an explicit model selection.\n5. Confirm any billable model operation through the host's normal approval boundary.\n\n## Workflow\n\n1. Inspect the source asset and verify its type, size, duration, dimensions and hash.\n2. For images, call media.image.ocr for deterministic text extraction when Tesseract is installed. Use media.image.analyze when a vision-capable model is explicitly selected; include OCR as corroborating evidence.\n3. For video, call media.video.inspect for metadata or media.video.sample_frames for frame derivatives. Use media.video.analyze for change-aware timecoded sampling, optional OCR and selected-model frame descriptions.\n4. For audio, call media.audio.transcribe only when the exact selected model supports audio input. Preserve provider-supplied timestamps; do not invent segment timing when the result is untimed.\n5. Build a chronological observation sequence. Link every observation to its source frame, frame index and timestamp. Distinguish direct observation, OCR output, numeric visual-change evidence and model interpretation.\n6. For UI recordings, identify visible application regions, text, controls, selected tabs, dialogs, menus and state changes. Describe actions only when a sequence of frames supports them; otherwise label them as hypotheses.\n7. If comparing a before/after render, use primetech.visuals.compare only when dimensions and capture state match. Pixel metrics and semantic review are separate evidence.\n8. Save the source-linked analysis or transcript derivative. Keep the original immutable and make the resulting report discoverable with the source asset.\n\n## Artifact contract\n\nReturn the source asset ID and hash, analysis derivative ID and hash, engine/model identity, frame indexes and timecodes, OCR text and confidence, visual descriptions, transcript and segment timing where available, limitations, and a concise chronological narrative. Use the versioned report schemas emitted by the SAM operations:\n- agentsam.media.ocr.v1\n- agentsam.media.image-analysis.v1\n- agentsam.media.video-analysis.v1\n- agentsam.media.transcript.v1\n\n## Quality gates\n\n- Do not describe a frame as proof of an action that it does not show.\n- Do not treat OCR confidence as semantic correctness.\n- Do not present estimated timestamps as exact; preserve the timestamp_estimated flag.\n- Do not infer hidden application state, user identity or intent from filenames or appearance.\n- A video analysis is incomplete if its source lineage or frame references are missing.\n- Pixel difference is not semantic quality, accessibility or workflow correctness.\n- Multi-model disagreement must be preserved as disagreement, not averaged into an invented fact.\n\n## Persistence\n\nStore reports and transcripts as derivatives of the original asset in the existing Media Library. Preserve source hash, model/provider identity, tool receipts, OCR and frame evidence. Never replace the source recording with extracted frames or an analysis report.\n\n## Iteration\n\nWhen the user requests more detail, increase sampling deliberately, inspect the relevant time window, or ask for an explicit second model review. Preserve prior reports as revisions and compare observations without overwriting the source. If two models disagree, record both outputs and their exact model identities.\n\n## Handoff\n\nDeliver a timestamped narrative, key observations, visible text, important state transitions, supporting frame links, transcript when relevant, confidence/limitations and persistent artifact references. For UI walkthroughs, organize findings by sequence rather than dumping an unstructured list of frames.\n\n## Failure handling\n\nIf the source is inaccessible, the model lacks the required modality, Tesseract/OpenCV is unavailable, transcription fails, or an operation is denied, state exactly which stage is blocked. Continue only with supported deterministic evidence. Never silently omit media, substitute a model, fabricate timestamps or claim that a recording was analyzed when only metadata was inspected.\n",
@@ -2939,7 +2959,7 @@
       "name": "PrimeTech · Custom type and letterform design",
       "slash_trigger": "/primetech-type-design",
       "npm_package_name": "@inneranimalmedia/primetech-procedures",
-      "npm_source_version": "2.6.21",
+      "npm_source_version": "2.6.22",
       "source": "@inneranimalmedia/primetech-procedures/skills/primetech-type-design/SKILL.md",
       "content_checksum": "7c009d81ad8add968adb34f0d298790025065d590f54654efd80af090be06002",
       "content_markdown": "---\nname: PrimeTech · Custom type and letterform design\ndescription: Develop custom lettering and type systems, then turn approved Typeface Studio glyph geometry into verified static font packages.\n---\n\n## Trigger conditions\nUse for a custom typeface, display lettering, wordmark letterforms, typographic identity, or production of a font from designed glyphs.\n\n## Inputs\nClarify intended role, character, language and glyph coverage, reference context, desired contrast and construction, target platforms, formats and licensing requirements.\n\n## Prerequisites\nSeparate single-word lettering from a reusable font family. Establish glyph inventory and metrics before promising broad language support. The current exporter produces static TTF, not variable fonts.\n\n## Workflow\n1. Define proportions, terminals, counters, stroke logic, spacing, rhythm and distinctive letterform rules.\n2. Explore concepts with image or illustration tools, then move approved shapes into editable glyph contours.\n3. Build a Typeface Studio source document with family/style metadata, units per em, metrics, glyph names, Unicode values, advance widths and contours.\n4. Inspect glyph consistency, spacing, counters, overshoots and representative words.\n5. Run primetech.typeface.package to validate source, compile the TTF, reparse it and verify the glyph map.\n6. Inspect specimen and package, then compare representative rendered samples.\n7. Package font, source, specimen and supplied license text.\n\n## Artifact contract\nDeliver editable typeface source JSON, verified static TTF, specimen HTML, package archive and manifest. State glyph count and coverage. Include licensing text only when supplied or confirmed.\n\n## Quality gates\nVerify unique Unicode mappings, valid contours, expected glyph count, readable counters, consistent metrics, reasonable advance widths, working cmap entries and a parseable TTF. Test representative words and sizes. Do not infer broad script coverage from a small Latin sample.\n\n## Persistence\nPreserve editable source and prior font releases. Write a new versioned package rather than silently replacing an approved font.\n\n## Iteration\nUse proof strings and targeted glyph comparisons to refine spacing and shape. Record changed glyphs and rerun validation after every export.\n\n## Handoff\nProvide TTF, source, specimen, archive, glyph coverage, license status and omissions. Explain that variable fonts or other formats require separate implementation.\n\n## Failure handling\nIf source, contours, parsing or cmap checks fail, do not distribute the TTF as approved. Preserve source and return validation evidence.\n",
@@ -2955,7 +2975,7 @@
       "name": "PrimeTech · High-fidelity UX flows and demos",
       "slash_trigger": "/primetech-ui-ux-prototypes",
       "npm_package_name": "@inneranimalmedia/primetech-procedures",
-      "npm_source_version": "2.6.21",
+      "npm_source_version": "2.6.22",
       "source": "@inneranimalmedia/primetech-procedures/skills/primetech-ui-ux-prototypes/SKILL.md",
       "content_checksum": "f4064a1db9ebbf99d039b6f525ec9cea9776d457a32d396a7ec1710cceecaab1",
       "content_markdown": "---\nname: PrimeTech · High-fidelity UX flows and demos\ndescription: Research, map, implement and verify complete responsive product flows and working demos in the actual application codebase.\n---\n\n## Trigger conditions\nUse for a product flow, interface concept, high-fidelity prototype, interactive demo, UX redesign or implementation-ready experience.\n\n## Inputs\nIdentify target application, user goal, primary journey, user roles, devices, required states, existing codebase, design constraints and what must be demonstrated.\n\n## Prerequisites\nInspect the actual application and its design system before proposing architecture. Ask for the target repository or surface only when genuinely unknown. Do not substitute a generic mockup for a working product experience.\n\n## Audit and prioritization\nWhen the request includes a review or redesign, trace the real journey before proposing polish: entry, user intent, actions, system feedback, loading/empty/validation/error/recovery states, and completion. Evaluate hierarchy, navigation, information architecture, interaction consistency, responsive behavior, accessibility, content clarity and brand fit. Separate observed behavior, inferred gaps and proposed direction. Prioritize blockers and high-friction issues first; tie each finding to evidence, user impact and a testable acceptance check.\n\n## Workflow\n1. Inspect the target codebase, routes, components, tokens, data contracts and interaction patterns with repository and browser tools.\n2. Map the journey and edge cases. Use Excalidraw or plan-map tools for flow diagrams when useful.\n3. Define screen inventory, navigation, component states, loading, empty, error, success, permission and mobile behaviors.\n4. Build the prototype in the actual product codebase using its native framework and packages. Keep data bindings and interactions real; label fixtures clearly when unavoidable.\n5. Verify keyboard behavior, focus, responsive layout, state transitions, navigation, persistence and error recovery.\n6. Run the actual app, navigate the implemented journey and capture screenshots or browser snapshots at desktop and mobile sizes.\n7. Compare key screens with approved references using primetech.visuals.compare, then record remaining gaps in the production board.\n\n## Artifact contract\nDeliver runnable prototype or implemented flow, source changes, route and component inventory, test evidence, browser screenshots, responsive states and acceptance report. A diagram or screenshot alone is not the deliverable.\n\n## Quality gates\nNo dead buttons, fake progress, placeholder-only states, blank screens, inaccessible controls, broken routes, hardcoded theme colors or unexplained fixture data. Check loading, empty, error, offline, permission and cancellation states. Verify real save and navigation behavior.\n\n## Persistence\nWork in the requested repository and preserve unrelated WIP. Use existing package and release boundaries. Keep a clean diff, test receipts and stable project identity.\n\n## Iteration\nReview each journey step against the user's goal and observed behavior. Fix the highest-impact friction first, then re-run the whole flow.\n\n## Handoff\nShow the running experience, exact route, responsive screenshots, changed files, tests and what is genuinely implemented versus still mocked or pending.\n\n## Failure handling\nIf the app cannot run or a dependency is missing, report the exact blocker and keep verified work. Never label a static design, unbuilt branch or untested route as a shipped demo.\n",
@@ -2971,7 +2991,7 @@
       "name": "PrimeTech · Visual quality assurance",
       "slash_trigger": "/primetech-visual-qa",
       "npm_package_name": "@inneranimalmedia/primetech-procedures",
-      "npm_source_version": "2.6.21",
+      "npm_source_version": "2.6.22",
       "source": "@inneranimalmedia/primetech-procedures/skills/primetech-visual-qa/SKILL.md",
       "content_checksum": "7acad23afb25ccd2e580c2b5dc1dc2c54b2360dc41d15952c9cc1e7ba40e6fd6",
       "content_markdown": "---\nname: PrimeTech · Visual quality assurance\ndescription: Compare approved references and rendered outputs with measurable image evidence and a separate semantic design review.\n---\n\n## Trigger conditions\nUse for visual QA, reference comparison, screenshot review, render verification or evidence that a design revision actually landed.\n\n## Inputs\nIdentify approved reference, candidate render, exact viewport, device scale, state, theme, browser and acceptance criteria.\n\n## Prerequisites\nCapture actual current application output. Ensure reference and candidate represent the same dimensions and state before pixel comparison. A screenshot from an old build is not proof of the current build.\n\n## Workflow\n1. Capture reference and candidate at matching viewport and state.\n2. Inspect layout, typography, hierarchy, contrast, alignment, clipping, content fidelity and interaction affordances.\n3. Run primetech.visuals.compare when dimensions match to generate diff, overlay, MAE, RMSE, changed-pixel ratio and report.\n4. Review semantic differences separately; pixel similarity cannot determine whether a workflow is correct or accessible.\n5. Record defects with screenshot evidence, location, severity, reproduction steps and expected result.\n6. Re-run the full affected flow after fixes and preserve before/after evidence.\n\n## Artifact contract\nDeliver reference and candidate paths, viewport details, diff and overlay images, machine-readable metrics, semantic findings, severity and pass/review result.\n\n## Quality gates\nDo not treat pixel metrics as a substitute for UX judgment. Flag mismatched dimensions, stale references, fixture data, hidden controls, inaccessible contrast and interaction failures. State exactly which thresholds passed or failed.\n\n## Persistence\nKeep evidence with the project or approved QA artifact store. Preserve original screenshots and hashes. Never overwrite the approved reference.\n\n## Iteration\nRe-test the same viewport and state after each change. Track resolved, regressed and open findings.\n\n## Handoff\nSummarize measurable result, semantic review, affected screens and remaining defects. Link actual evidence artifacts.\n\n## Failure handling\nIf screenshots cannot be captured or dimensions do not match, report the comparison as blocked. Do not invent metrics or claim a pass without the generated report.\n\n## Responsive browser acceptance automation\n\nUse `primetech.visual-qa.responsive` for repeatable browser-based acceptance, not a handful of manually chosen widths. The procedure is deterministic and model-independent: it uses Playwright to navigate configured routes, execute declared journey steps, capture a screenshot for each route/device pair, inspect overflow and clipped controls, check accessible names and image alt text, measure touch targets, inspect instrumented layout-region overlaps, record console/page/network errors, and optionally compare approved visual baselines.\n\nThe built-in device matrix covers compact and large phones, portrait and landscape tablets, 2-in-1 devices, compact and high-density laptops, Full HD/QHD desktops and ultrawide screens. These are browser viewport profiles, not claims of physical-device certification. Add or remove profiles per workflow.\n\nKeep routes, selectors, required text, interaction steps, touch-target thresholds, region selectors and severity gates editable in the workflow payload. Mark OAuth, destructive, publish, payment or external sync actions with `requiresOperator: true`; the runner records them as operator-required and does not click them automatically. Supply an approved Playwright storage-state file when authenticated pages must be tested; never embed credentials or cookies in the workflow payload.\n\nVisual baselines are read-only. Missing baselines produce review findings, and changed screenshots are reported as evidence; the procedure never silently replaces an approved reference. A release gate must not be marked green while required baselines are missing or critical assertions fail.\n",
