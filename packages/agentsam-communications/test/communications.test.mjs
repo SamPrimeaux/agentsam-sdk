@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import {
   createCommunications, createGmailMcpEmailAdapter, createResendEmailAdapter,
-  createPlatformEmailAdapter, createCallbackEmailAdapter, createNotificationOutboxStore,
+  createCloudflareEmailAdapter, createPlatformEmailAdapter, createCallbackEmailAdapter, createNotificationOutboxStore,
 } from '../src/index.js';
 
 function store() {
@@ -57,20 +57,73 @@ test('Resend gets current account secret and verified sender from host', async (
   const resend = createResendEmailAdapter({
     getApiKey: async ({context:ctx}) => ctx.accountId === 'account-one' ? 'account-secret' : null,
     fetchImpl: async (_url, init) => {
-      seen.push({auth:init.headers.authorization, body:JSON.parse(init.body)});
+      seen.push({auth:init.headers.authorization, body:JSON.parse(init.body), idempotencyKey:init.headers['Idempotency-Key']});
       return new Response(JSON.stringify({id:'resend-001'}),{status:200});
     },
   });
   const service = createCommunications({providers:[resend],authorize:()=>true,
     resolveSender:()=>({from:'Brand <brand@example.com>',replyTo:'support@example.com'}),
   });
-  const sent = await service.sendEmail({context, ...message});
+  const sent = await service.sendEmail({context, sourceId:'email-123', ...message,
+    cc:['copy@example.com'], bcc:['blind@example.com'],
+    headers:{'In-Reply-To':'<previous@example.com>','X-AgentSam-Thread':'thread_1'},
+    attachments:[{filename:'agenda.txt',content:'SGVsbG8=',contentType:'text/plain'}],
+    threadId:'thread_1',
+  });
   assert.equal(sent.ok,true);
   assert.equal(sent.id,'resend-001');
   assert.equal(seen[0].auth,'Bearer account-secret');
+  assert.equal(seen[0].idempotencyKey,'agentsam-email/account-one/email-123');
   assert.equal(seen[0].body.from,'Brand <brand@example.com>');
   assert.equal(seen[0].body.reply_to,'support@example.com');
   assert.equal(seen[0].body.text,'Join the meeting.');
+  assert.deepEqual(seen[0].body.cc,['copy@example.com']);
+  assert.deepEqual(seen[0].body.bcc,['blind@example.com']);
+  assert.equal(seen[0].body.headers['In-Reply-To'],'<previous@example.com>');
+  assert.equal(seen[0].body.attachments[0].content_type,'text/plain');
+});
+
+test('Cloudflare Email Service adapter sends structured recipients, headers and attachments', async () => {
+  let sent;
+  const cloudflare=createCloudflareEmailAdapter({
+    sendEmail:async ({message:email,context:ctx,purpose})=>{
+      sent={email,ctx,purpose};
+      return {messageId:'cf-email-42'};
+    },
+  });
+  const service=createCommunications({
+    providers:[cloudflare],authorize:()=>true,
+    resolveSender:()=>({from:'AgentSam <mail@example.com>',replyTo:'support@example.com'}),
+  });
+  const result=await service.sendEmail({
+    context,providerId:'cloudflare-email',
+    to:['one@example.net'],cc:['copy@example.net'],bcc:['blind@example.net'],
+    subject:'Thread update',text:'Reply body',
+    headers:{'In-Reply-To':'<prior@example.net>','X-AgentSam-Thread':'thread_42'},
+    attachments:[{filename:'note.txt',content:'SGVsbG8=',contentType:'text/plain'}],
+    purpose:'mail.reply',threadId:'thread_42',
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.id,'cf-email-42');
+  assert.equal(sent.email.from,'AgentSam <mail@example.com>');
+  assert.deepEqual(sent.email.to,['one@example.net']);
+  assert.deepEqual(sent.email.cc,['copy@example.net']);
+  assert.deepEqual(sent.email.bcc,['blind@example.net']);
+  assert.equal(sent.email.replyTo,'support@example.com');
+  assert.equal(sent.email.headers['In-Reply-To'],'<prior@example.net>');
+  assert.equal(sent.email.attachments[0].type,'text/plain');
+  assert.equal(sent.email.attachments[0].disposition,'attachment');
+  assert.equal(sent.purpose,'mail.reply');
+});
+
+test('CC-only and BCC-only recipient sets are valid when at least one recipient exists', async () => {
+  let sent;
+  const adapter=createCallbackEmailAdapter({id:'custom-mail',send:async ({message})=>{sent=message;return {id:'cc-only-1'};}});
+  const service=createCommunications({providers:[adapter],authorize:()=>true,resolveSender:()=>({from:'AgentSam <mail@example.com>'})});
+  const result=await service.sendEmail({context,to:[],cc:['copy@example.com'],subject:'Copy only',text:'A copy'});
+  assert.equal(result.ok,true);
+  assert.deepEqual(sent.to,[]);
+  assert.deepEqual(sent.cc,['copy@example.com']);
 });
 
 test('provider selection does not silently switch on failure', async () => {

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, Loader2, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { KeyRound, Loader2, RefreshCw, ShieldCheck, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input, SecretInput } from "@/components/ui/input";
 import {
   accountInventoryRequest,
   vaultRequest,
@@ -96,6 +98,11 @@ export function ApiKeysTable({
   const [revoking, setRevoking] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [resendSetupId, setResendSetupId] = useState<string | null>(null);
+  const [resendSenderEmail, setResendSenderEmail] = useState("");
+  const [resendInboundSecret, setResendInboundSecret] = useState("");
+  const [resendOutboundSecret, setResendOutboundSecret] = useState("");
+  const [savingResend, setSavingResend] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -143,6 +150,13 @@ export function ApiKeysTable({
 
   async function setDefaultConnection(provider: string, id: string) {
     setError(null);
+    if (provider === "resend") {
+      setResendSetupId(id);
+      setResendSenderEmail("");
+      setResendInboundSecret("");
+      setResendOutboundSecret("");
+      return;
+    }
     try {
       const response = await vaultRequest<{ error?: string }>(
         `/api/vault/providers/${encodeURIComponent(provider)}/connection`,
@@ -159,6 +173,38 @@ export function ApiKeysTable({
       onChanged?.();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : `Could not select ${provider} connection`);
+    }
+  }
+
+  async function confirmResendConnection() {
+    if (!resendSetupId) return;
+    if (!resendSenderEmail.trim()) {
+      setError("Enter a verified sender address for Resend.");
+      return;
+    }
+    setSavingResend(true);
+    setError(null);
+    try {
+      const response = await vaultRequest<{ error?: string }>("/api/vault/providers/resend/connection", {
+        method: "POST",
+        body: {
+          credential_id: resendSetupId,
+          from_email: resendSenderEmail.trim().toLowerCase(),
+          ...(resendInboundSecret.trim() ? { inbound_webhook_secret: resendInboundSecret.trim() } : {}),
+          ...(resendOutboundSecret.trim() ? { outbound_webhook_secret: resendOutboundSecret.trim() } : {}),
+        },
+      });
+      if (!response.ok) throw new Error(response.data.error || "Could not connect Resend");
+      setResendSetupId(null);
+      setResendSenderEmail("");
+      setResendInboundSecret("");
+      setResendOutboundSecret("");
+      await load();
+      onChanged?.();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not connect Resend");
+    } finally {
+      setSavingResend(false);
     }
   }
 
@@ -306,6 +352,47 @@ export function ApiKeysTable({
           </ul>
         </div>
       )}
+      <DialogPrimitive.Root open={Boolean(resendSetupId)} onOpenChange={(open) => { if (!open && !savingResend) setResendSetupId(null); }}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
+          <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,460px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-card p-6 shadow-2xl focus:outline-none">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <DialogPrimitive.Title className="text-base font-semibold text-foreground">Connect existing Resend key</DialogPrimitive.Title>
+                <DialogPrimitive.Description className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Select the verified sender and optionally attach Resend webhook signing secrets. All credentials are stored in the account Vault; only references are retained by the connection.
+                </DialogPrimitive.Description>
+              </div>
+              <DialogPrimitive.Close asChild>
+                <button type="button" aria-label="Close" disabled={savingResend} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"><X className="size-4" /></button>
+              </DialogPrimitive.Close>
+            </div>
+            <div className="mt-5 space-y-4">
+              <label className="block space-y-2 text-sm font-medium text-foreground">
+                <span>Verified sender address</span>
+                <Input type="email" value={resendSenderEmail} onChange={(event) => setResendSenderEmail(event.target.value)} placeholder="notifications@your-domain.com" autoComplete="email" required />
+              </label>
+              <label className="block space-y-2 text-sm font-medium text-foreground">
+                <span>Inbound email webhook signing secret <span className="font-normal text-muted-foreground">(Optional)</span></span>
+                <SecretInput revealed={false} value={resendInboundSecret} onChange={(event) => setResendInboundSecret(event.target.value)} placeholder="whsec_…" className="h-10" />
+                <span className="block text-xs font-normal text-muted-foreground">From the Resend inbound webhook configuration. Leave blank if it is not configured yet.</span>
+              </label>
+              <label className="block space-y-2 text-sm font-medium text-foreground">
+                <span>Outbound delivery webhook signing secret <span className="font-normal text-muted-foreground">(Optional)</span></span>
+                <SecretInput revealed={false} value={resendOutboundSecret} onChange={(event) => setResendOutboundSecret(event.target.value)} placeholder="whsec_…" className="h-10" />
+                <span className="block text-xs font-normal text-muted-foreground">From the Resend delivery-status webhook configuration. Leave blank if it is not configured yet.</span>
+              </label>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <Button type="button" variant="outline" disabled={savingResend} onClick={() => setResendSetupId(null)}>Cancel</Button>
+              <Button type="button" disabled={savingResend || !resendSenderEmail.trim()} onClick={() => void confirmResendConnection()}>
+                {savingResend ? <Loader2 className="size-4 animate-spin" /> : null}
+                Connect Resend
+              </Button>
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
     </div>
   );
 }

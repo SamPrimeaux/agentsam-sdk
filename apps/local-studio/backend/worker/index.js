@@ -71,6 +71,8 @@ import { loadConnectionsRegistry, safePluginSettingsRecord } from "./connections
 import { readAccountSideStageCatalog, updateAccountSideStage } from "./plugin-side-stages.js";
 import { handleDatabaseRequest, isDatabaseRequest } from "./database-service.js";
 import { handleWorkRequest, isWorkRequest } from "./work-service.js";
+import { drainWebhookDeliveries, handleWebhookOperations } from "./webhook-operations.js";
+import { handleMailApi, drainCommunicationsQueue, handleCloudflareInboundEmail, handleResendInboundWebhook, handleResendOutboundWebhook, enqueueDueGmailSyncJobs } from "./email-runtime.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
@@ -980,10 +982,25 @@ async function handleLlmInventory(env, userId, request) {
 
 export default {
   ...nitroWorker,
+  async email(message, env, context) {
+    const hostedEnv = withCloudflarePluginOAuthStore(env);
+    try { return await handleCloudflareInboundEmail(message, hostedEnv, context); }
+    catch (error) {
+      console.error("AgentSam inbound email processing failed", error?.code || error?.message || error);
+      throw error;
+    }
+  },
   async scheduled(controller, env, context) {
     // Wake the existing D1-backed queue, not a provider-specific queue or binding.
     if (typeof nitroWorker.scheduled === 'function') await nitroWorker.scheduled(controller,env,context);
-    await drainHostedAcpQueue(withCloudflarePluginOAuthStore(env));
+    const hostedEnv = withCloudflarePluginOAuthStore(env);
+    await drainHostedAcpQueue(hostedEnv);
+    try { await drainWebhookDeliveries(hostedEnv); }
+    catch (error) { console.error('AgentSam webhook delivery drain failed', error?.code || error?.message || error); }
+    try { await enqueueDueGmailSyncJobs(hostedEnv); }
+    catch (error) { console.error('AgentSam Gmail sync scheduling failed', error?.code || error?.message || error); }
+    try { await drainCommunicationsQueue(hostedEnv); }
+    catch (error) { console.error('AgentSam communications drain failed', error?.code || error?.message || error); }
   },
   async fetch(request, env, context) {
     env = withCloudflarePluginOAuthStore(env);
@@ -1276,6 +1293,15 @@ export default {
       }
       const mounted = await servePackagedConsole(request, env.ASSETS,{storeBootstrap});
       if (mounted) return mounted;
+    }
+
+    // Resend callbacks are public provider deliveries. Verify Svix signatures
+    // before resolving account-owned inboxes or queueing canonical message work.
+    if (url.pathname === "/api/webhooks/resend/inbound") {
+      return handleResendInboundWebhook(request, env, context);
+    }
+    if (url.pathname === "/api/webhooks/resend/outbound") {
+      return handleResendOutboundWebhook(request, env, context);
     }
 
     // GitHub App callbacks are public provider deliveries. Verify the raw-body
@@ -1677,6 +1703,20 @@ export default {
     async function sessionAccount() {
       if (sessionAccountId === undefined) sessionAccountId = await resolveStudioAccountIdForUser(env.DB, await sessionUser());
       return sessionAccountId;
+    }
+
+    if (url.pathname === "/api/operations/webhooks" || url.pathname.startsWith("/api/operations/webhooks/")) {
+      const accountId = await sessionAccount();
+      const actorId = await sessionUser();
+      if (!accountId || !actorId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      return handleWebhookOperations(request, env, accountId, actorId, context);
+    }
+
+    if (url.pathname === "/api/mail" || url.pathname.startsWith("/api/mail/")) {
+      const accountId = await sessionAccount();
+      const actorId = await sessionUser();
+      if (!accountId || !actorId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      return handleMailApi(request, env, accountId, actorId, context);
     }
 
     const notifyHandlers = createNotifyHost(env, { origin: url.origin, cookie: request.headers.get("cookie") || "" }).handlers;

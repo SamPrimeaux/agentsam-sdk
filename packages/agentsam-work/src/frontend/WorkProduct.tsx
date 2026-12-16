@@ -351,6 +351,7 @@ export function WorkProduct({
       {surface === "mail" ? (
         <MailSurface
           messages={snapshot.mail}
+          addresses={snapshot.mailAddresses || []}
           connections={snapshot.mailConnections || []}
           activeConnectionId={snapshot.activeMailConnectionId}
           onSelectConnection={
@@ -395,6 +396,11 @@ export function WorkProduct({
                 }
               : undefined
           }
+          onLoadThread={host.getMailThread ? async (threadId) => {
+            const thread = await host.getMailThread!(threadId);
+            await refreshSnapshot();
+            return thread;
+          } : undefined}
         />
       ) : null}
       {surface === "workflows" ? <WorkflowsSurface

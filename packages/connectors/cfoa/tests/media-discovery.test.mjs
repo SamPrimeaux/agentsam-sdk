@@ -47,7 +47,7 @@ describe('cloudflare media discovery', () => {
     );
     assert.equal(
       cloudflareMediaConnectUrl({ returnTo: '/media' }),
-      '/api/connections/cloudflare/start?packs=store%2Ccreate&return_to=%2Fmedia',
+      '/admin/settings/integrations?capabilities=cloudflare.images%2Ccloudflare.stream%2Ccloudflare.r2%2Ccloudflare.d1&return_to=%2Fmedia',
     );
   });
 
@@ -61,9 +61,11 @@ describe('cloudflare media discovery', () => {
     assert.doesNotMatch(discovery.connect_url, /settings%2Fintegrations/);
   });
 
-  it('requests the canonical Store and Create permission packs for media discovery', () => {
+  it('requests canonical media capabilities through the shared Cloudflare integration drawer', () => {
     const url = cloudflareMediaConnectUrl({ returnTo: '/media' });
-    assert.match(url, /packs=store%2Ccreate/);
+    assert.match(url, /^\/admin\/settings\/integrations\?/);
+    assert.match(url, /capabilities=cloudflare\.images%2Ccloudflare\.stream%2Ccloudflare\.r2%2Ccloudflare\.d1/);
+    assert.match(url, /return_to=%2Fmedia/);
   });
 
   it('registers resources and R2 object paths on the connector router', () => {

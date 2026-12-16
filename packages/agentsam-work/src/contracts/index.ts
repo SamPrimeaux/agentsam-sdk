@@ -220,8 +220,30 @@ export type WorkProjectInput = Partial<
   >
 >;
 
+export type WorkMailAddress = {
+  id: string;
+  address: string;
+  displayName?: string | null;
+  provider?: string | null;
+  status: string;
+  canSend: boolean;
+  canReceive: boolean;
+  agentId?: string | null;
+};
+
+export type WorkMailAttachment = {
+  id: string;
+  filename: string;
+  contentType?: string;
+  size?: number;
+  contentId?: string;
+  disposition?: string;
+};
+
 export type WorkMailMessage = {
   id: string;
+  threadId?: string;
+  externalMessageId?: string;
   from: string;
   to: string;
   subject: string;
@@ -230,6 +252,19 @@ export type WorkMailMessage = {
   receivedLabel: string;
   unread?: boolean;
   starred?: boolean;
+  archived?: boolean;
+  direction?: "inbound" | "outbound";
+  provider?: string;
+  hasAttachments?: boolean;
+  createdAt?: string;
+  status?: string;
+  attachments?: WorkMailAttachment[];
+};
+
+export type WorkMailThread = {
+  id: string;
+  subject: string;
+  messages: WorkMailMessage[];
 };
 
 export type WorkWorkflowLifecycle = "draft" | "active" | "disabled" | "retired";
@@ -338,6 +373,7 @@ export type WorkSnapshot = {
   projects: WorkProject[];
   mail: WorkMailMessage[];
   mailConnections?: WorkMailConnection[];
+  mailAddresses?: WorkMailAddress[];
   activeMailConnectionId?: string | null;
   calendar: WorkCalendarEvent[];
   /** Optional workflow library projection; omitted when the host does not provide it. */
@@ -438,7 +474,8 @@ export interface WorkHost {
   starMail?(id: string, starred: boolean, connectionId?: string): Promise<void>;
   connectMail?(provider?: string): Promise<void>;
   disconnectMail?(connectionId?: string): Promise<void>;
-  sendMail?(input: { to: string; subject: string; body: string }, connectionId?: string): Promise<void>;
+  sendMail?(input: { addressId?: string; to: string; subject: string; body: string; threadId?: string; inReplyTo?: string }, connectionId?: string): Promise<void>;
+  getMailThread?(threadId: string): Promise<WorkMailThread>;
   selectMailConnection?(connectionId: string): Promise<void> | void;
   openMailConnections?(): Promise<void> | void;
 }

@@ -89,3 +89,52 @@ test('SQLite adapter deduplicates stable idempotency keys across repeated enqueu
   assert.equal(second.existing_job_id, 'job_a');
   assert.equal(await adapter.depth(queue), 1);
 });
+
+test('SQLite adapter can lease one logical queue and persist bounded retry attempts', async (t) => {
+  const fx = await fixture();
+  t.after(fx.close);
+  const topology = buildQueueTopology({ namespace: 'test', environment: 'local' });
+  const adapter = new SqliteQueueAdapter({ database: fx.db, leaseOwner: 'webhook-worker' });
+  const control = new QueueControl({ adapter, topology });
+
+  const mail = await control.enqueue(
+    { kind: 'sample.task', account_id: 'acct_1' },
+    { account_id: 'acct_1', id: 'job_mail', idempotency_key: 'mail:1', created_at: 100 },
+  );
+  const webhook = await control.enqueue(
+    { kind: 'webhook.delivery', account_id: 'acct_1' },
+    { account_id: 'acct_1', id: 'job_webhook', idempotency_key: 'webhook:1', created_at: 100 },
+  );
+  assert.equal(mail.plan.logical_queue, 'jobs');
+  assert.equal(webhook.plan.logical_queue, 'webhooks');
+
+  const physical = webhook.plan.physical_queue;
+  const claimed = await adapter.pull(physical, 10, {
+    now: 101, logical_queue: 'webhooks', owner: 'webhook-worker',
+  });
+  assert.deepEqual(claimed.map(job => job.id), ['job_webhook']);
+
+  const retried = await adapter.retry(claimed[0], {
+    attempt: 1,
+    available_at: 200,
+    error: Object.assign(new Error('receiver_unavailable'), { code: 'receiver_unavailable' }),
+    now: 150,
+  });
+  assert.equal(retried.updated, 1);
+  assert.equal(retried.attempt, 1);
+
+  const stored = await adapter.get('job_webhook');
+  assert.equal(stored.status, 'retry_scheduled');
+  assert.equal(stored.attempt, 1);
+  assert.equal(stored.available_at, 200);
+  assert.equal(stored.metadata.last_error, 'receiver_unavailable');
+
+  assert.deepEqual(await adapter.pull(physical, 10, {
+    now: 199, logical_queue: 'webhooks', owner: 'webhook-worker',
+  }), []);
+  const due = await adapter.pull(physical, 10, {
+    now: 200, logical_queue: 'webhooks', owner: 'webhook-worker',
+  });
+  assert.deepEqual(due.map(job => job.id), ['job_webhook']);
+  assert.equal(await adapter.depth(physical), 2);
+});

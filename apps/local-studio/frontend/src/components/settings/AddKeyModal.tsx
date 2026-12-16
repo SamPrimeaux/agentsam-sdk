@@ -29,6 +29,8 @@ export function AddKeyModal({
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
   const [senderEmail, setSenderEmail] = useState("");
+  const [inboundWebhookSecret, setInboundWebhookSecret] = useState("");
+  const [outboundWebhookSecret, setOutboundWebhookSecret] = useState("");
   const [showValue, setShowValue] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +41,8 @@ export function AddKeyModal({
     setName("");
     setValue("");
     setSenderEmail("");
+    setInboundWebhookSecret("");
+    setOutboundWebhookSecret("");
     setShowValue(false);
     setService(initialService);
   }, [open, initialService]);
@@ -106,7 +110,12 @@ export function AddKeyModal({
       if (service === "resend") {
         const connection = await vaultRequest<{ error?: string }>("/api/vault/providers/resend/connection", {
           method: "POST",
-          body: { credential_id: response.data.vault_item_id, from_email: senderEmail.trim().toLowerCase() },
+          body: {
+            credential_id: response.data.vault_item_id,
+            from_email: senderEmail.trim().toLowerCase(),
+            ...(inboundWebhookSecret.trim() ? { inbound_webhook_secret: inboundWebhookSecret.trim() } : {}),
+            ...(outboundWebhookSecret.trim() ? { outbound_webhook_secret: outboundWebhookSecret.trim() } : {}),
+          },
         });
         if (!connection.ok) {
           throw new Error(`Your key was saved, but the Resend connection was not selected: ${connection.data.error || "connection_failed"}`);
@@ -114,6 +123,8 @@ export function AddKeyModal({
       }
       setValue("");
       setSenderEmail("");
+      setInboundWebhookSecret("");
+      setOutboundWebhookSecret("");
       onSaved();
       onOpenChange(false);
     } catch (caught) {
@@ -190,20 +201,48 @@ export function AddKeyModal({
               </label>
 
               {service === "resend" ? (
-                <label className="block space-y-2 text-sm font-medium text-foreground">
-                  <span>Verified sender address</span>
-                  <Input
-                    type="email"
-                    value={senderEmail}
-                    onChange={(event) => setSenderEmail(event.target.value)}
-                    placeholder="notifications@your-domain.com"
-                    autoComplete="email"
-                    required
-                  />
-                  <span className="block text-xs font-normal text-muted-foreground">
-                    Must use a domain verified in this Resend account. AgentSam notifications will send from this address.
-                  </span>
-                </label>
+                <>
+                  <label className="block space-y-2 text-sm font-medium text-foreground">
+                    <span>Verified sender address</span>
+                    <Input
+                      type="email"
+                      value={senderEmail}
+                      onChange={(event) => setSenderEmail(event.target.value)}
+                      placeholder="notifications@your-domain.com"
+                      autoComplete="email"
+                      required
+                    />
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      Must use a domain verified in this Resend account. AgentSam notifications will send from this address.
+                    </span>
+                  </label>
+                  <label className="block space-y-2 text-sm font-medium text-foreground">
+                    <span>Inbound email webhook signing secret <span className="font-normal text-muted-foreground">(Optional)</span></span>
+                    <SecretInput
+                      revealed={false}
+                      value={inboundWebhookSecret}
+                      onChange={(event) => setInboundWebhookSecret(event.target.value)}
+                      placeholder="whsec_…"
+                      className="h-11"
+                    />
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      From the Resend inbound webhook configuration. Saved in Vault; leave blank until the webhook is configured.
+                    </span>
+                  </label>
+                  <label className="block space-y-2 text-sm font-medium text-foreground">
+                    <span>Outbound delivery webhook signing secret <span className="font-normal text-muted-foreground">(Optional)</span></span>
+                    <SecretInput
+                      revealed={false}
+                      value={outboundWebhookSecret}
+                      onChange={(event) => setOutboundWebhookSecret(event.target.value)}
+                      placeholder="whsec_…"
+                      className="h-11"
+                    />
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      From the Resend delivery-status webhook configuration. Saved in Vault; leave blank until the webhook is configured.
+                    </span>
+                  </label>
+                </>
               ) : null}
 
               <label className="block space-y-2 text-sm font-medium text-foreground">

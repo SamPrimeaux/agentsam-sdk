@@ -238,30 +238,32 @@ async function handleResendChannel(request, env, { channel, webhookId, secret })
   }
 }
 
-export async function handleResendOutboundWebhook(request, env) {
-  const secret = env.RESEND_WEBHOOK_SECRET_OUTBOUND || env.RESEND_WEBHOOK_SECRET || "";
-  return handleResendChannel(request, env, {
-    channel: "outbound",
-    webhookId: WEBHOOK_ENDPOINT_IDS.resend_outbound,
-    secret,
-  });
+async function forwardResendWebhookToAgentSam(request, env, channel, fetchImpl = fetch) {
+  const base = String(env.AGENTSAM_PUBLIC_URL || "https://agentsam.inneranimalmedia.com").trim();
+  let target;
+  try {
+    target = new URL("/api/webhooks/resend/" + channel, base).toString();
+  } catch {
+    return Response.json({ ok: false, error: "agentsam_webhook_target_unconfigured" }, { status: 503 });
+  }
+  const headers = new Headers(request.headers);
+  headers.delete("host");
+  headers.delete("content-length");
+  const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
+  // Preserve the original Svix headers and exact request bytes. AgentSam owns
+  // signature verification, Vault lookup, queueing and canonical persistence.
+  return fetchImpl(target, { method: request.method, headers, body, redirect: "manual", cache: "no-store" });
 }
 
-export async function handleResendInboundWebhook(request, env) {
-  const secret = env.RESEND_WEBHOOK_SECRET_INBOUND || "";
-  return handleResendChannel(request, env, {
-    channel: "inbound",
-    webhookId: WEBHOOK_ENDPOINT_IDS.resend_inbound,
-    secret,
-  });
+export async function handleResendOutboundWebhook(request, env, dependencies = {}) {
+  return forwardResendWebhookToAgentSam(request, env, "outbound", dependencies.fetchImpl || fetch);
 }
 
-/** Legacy single endpoint — treats as outbound. */
-export async function handleResendWebhookLegacy(request, env) {
-  const secret = env.RESEND_WEBHOOK_SECRET_OUTBOUND || env.RESEND_WEBHOOK_SECRET || "";
-  return handleResendChannel(request, env, {
-    channel: "outbound",
-    webhookId: WEBHOOK_ENDPOINT_IDS.resend_legacy,
-    secret,
-  });
+export async function handleResendInboundWebhook(request, env, dependencies = {}) {
+  return forwardResendWebhookToAgentSam(request, env, "inbound", dependencies.fetchImpl || fetch);
+}
+
+/** Legacy single endpoint — forwards to the canonical outbound receipt handler. */
+export async function handleResendWebhookLegacy(request, env, dependencies = {}) {
+  return forwardResendWebhookToAgentSam(request, env, "outbound", dependencies.fetchImpl || fetch);
 }

@@ -5,6 +5,7 @@ export const DEFAULT_LOGICAL_QUEUES = Object.freeze({
   cad: { lane: 'compute', durability: 'durable' },
   indexing: { lane: 'compute', durability: 'durable' },
   cms: { lane: 'business', durability: 'durable' },
+  communications: { lane: 'communications', durability: 'durable' },
   webhooks: { lane: 'events', durability: 'durable' },
   batch_ai: { lane: 'ai', durability: 'durable' },
   dead_letter: { lane: 'failure', durability: 'durable' },

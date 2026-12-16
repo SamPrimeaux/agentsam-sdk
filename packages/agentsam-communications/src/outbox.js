@@ -10,15 +10,25 @@ export function createNotificationOutboxStore(db, { newId = () => 'nox_' + crypt
     async enqueue({ meta, message }) {
       const id = newId();
       const payload = JSON.stringify({
-        provider_id: meta.providerId, purpose: meta.purpose,
-        reply_to: message.replyTo, html: message.html || null,
+        provider_id: meta.providerId,
+        purpose: meta.purpose,
+        reply_to: message.replyTo,
+        html: message.html || null,
+        cc: message.cc || [],
+        bcc: message.bcc || [],
+        header_names: Object.keys(message.headers || {}),
+        thread_id: meta.threadId || message.threadId || null,
+        attachment_metadata: (message.attachments || []).map(({ filename, contentType, disposition, contentId }) => ({
+          filename, content_type: contentType || null, disposition: disposition || 'attachment',
+          content_id: contentId || null,
+        })),
       });
       await exec(
         'INSERT INTO notification_outbox ' +
         '(id, account_id, recipient_account_id, channel, to_address, subject, body_text, ' +
         'payload_json, status, source_id, event_type, created_by) ' +
         "VALUES (?, ?, ?, 'email', ?, ?, ?, ?, 'pending', ?, ?, ?)",
-        [id, meta.accountId, meta.recipientAccountId, message.to.join(','),
+        [id, meta.accountId, meta.recipientAccountId, [...message.to,...(message.cc||[]),...(message.bcc||[])].join(','),
           message.subject, message.text || null, payload, meta.sourceId,
           meta.purpose, meta.createdBy],
       ).run();

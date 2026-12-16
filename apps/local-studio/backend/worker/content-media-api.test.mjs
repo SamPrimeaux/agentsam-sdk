@@ -475,7 +475,8 @@ test('legacy InnerAnimalMedia media provider is rejected instead of borrowing an
     const data = await parseJson(response);
     assert.equal(response.status, 410);
     assert.equal(data.error, 'legacy_media_provider_removed');
-    assert.match(data.connect_url, /connections\/cloudflare\/start/);
+    assert.match(data.connect_url, /admin\/settings\/integrations\?capabilities=/);
+    assert.match(data.connect_url, /return_to=%2Fmedia/);
     assert.equal(Object.hasOwn(data, 'provider_api'), false);
   }
   assert.equal(iamCalls, 0);
