@@ -246,9 +246,32 @@ async function loadBase(request, env) {
 export async function loadStudioNavigationCatalog(request, env) {
   return loadBase(request, env);
 }
+function decodePreferenceDocument(value) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(value || '{}'));
+  } catch {
+    throw new Error('navigation_preferences_invalid');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('navigation_preferences_invalid');
+  }
+  return parsed;
+}
+
 async function loadRow(env, accountId) {
-  return env.DB.prepare('SELECT overrides_json, updated_at_ms FROM agentsam_platform_navigation_overrides WHERE account_id = ?')
-    .bind(accountId).first();
+  const row = await env.DB.prepare(
+    'SELECT ui_preferences_json FROM agentsam_user_ui_preferences WHERE account_id = ? LIMIT 1',
+  ).bind(accountId).first();
+  const document = decodePreferenceDocument(row?.ui_preferences_json);
+  const saved = document.navigation && typeof document.navigation === 'object' && !Array.isArray(document.navigation)
+    ? document.navigation
+    : {};
+  const revision = Number.isSafeInteger(saved.revision) && saved.revision >= 0 ? saved.revision : 0;
+  const overrides = saved.overrides && typeof saved.overrides === 'object' && !Array.isArray(saved.overrides)
+    ? saved.overrides
+    : {};
+  return { revision, overrides_json: JSON.stringify(overrides) };
 }
 function originAllowed(request) {
   const origin = request.headers.get('origin');
