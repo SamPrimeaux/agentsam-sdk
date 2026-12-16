@@ -21,6 +21,7 @@ import { isAuthorizedHostProject, projectNeedsConnection } from '@/lib/work/work
 import { createRuntimeIDEWorkspace } from '@/lib/work/ide-workspace';
 import { discoverLocalRuntime } from '@/lib/work/workspace-fs';
 import { createProjectArtifactWorkspace } from '@/lib/work/project-artifact-workspace';
+import { createMemoryWorkspace } from '@inneranimalmedia/agentsam-ide/workspace';
 import { browserFsaAvailable, chooseBrowserFsaIDEWorkspace, restoreBrowserFsaIDEWorkspace, reconnectBrowserFsaIDEWorkspace, type FileWorkspace, type WorkspaceFile, type BrowserFsaRestore } from '@inneranimalmedia/agentsam-ide/workspace';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
 import { WorkspaceGate } from '@/components/workbench/workspace-gate';
@@ -367,6 +368,18 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     [tab.attachedResource?.source,tab.attachedResource?.name,tab.attachedResource?.size,
       tab.attachedResource?.mimeType,tab.attachedResource?.kind,browserScope]);
 
+  // Floor that always works: files open in the packaged Monaco with no daemon, pairing or folder grant.
+  const scratchWorkspace = useMemo(() => createMemoryWorkspace(), []);
+  const scratchSources: AgentSamFilesystemSource[] = localSources.map(item => item.id === 'local'
+    ? { ...item, label: 'Scratch files', state: 'connected', workspace: scratchWorkspace, workspaceId: 'scratch', workspaceLabel: 'Scratch files',
+        detail: 'Files held in this browser tab. Open a folder or connect a host to work on real files.' }
+    : item);
+  const connectActions = <div className="work-files-toolbar-actions">
+    {toolbarActions}
+    {browserFsaReady ? <IconAction type="button" variant="ghost" label="Open folder" onClick={() => void openBrowserFolder()}><FolderOpen className="size-4"/></IconAction> : null}
+    <IconAction type="button" variant="ghost" label="Connect workspace" onClick={() => setConnectOpen(true)}><FolderPlus className="size-4"/></IconAction>
+  </div>;
+
   async function openBrowserFolder() {
     setSourceNotice('');
     if(!browserScope){setSourceNotice('Sign in before connecting a browser folder.');return;}
@@ -445,8 +458,8 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   // Disconnected Files remains a file-source surface, not a nested New Tab dashboard.
   if (!project || projectNeedsConnection(project) || !ready)
     return <div className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" data-surface={codeMode ? 'code' : undefined}>
-      <AgentSamFilesystem sources={localSources} sourceId="local" onSourceSelect={setSource}
-        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail explorerSide={explorerSide}
+      <AgentSamFilesystem sources={scratchSources} sourceId="local" onSourceSelect={setSource}
+        toolbarContext={toolbarContext} toolbarActions={connectActions} hideSourceRail explorerSide={explorerSide}
         editorStateKey={editorStateKey} onNewTab={onNewWorkspaceTab} palette={palette} onContextChange={publishFilesystemContext} setup={<>
       {sourceNotice?<p role="alert" className="p-3 text-xs text-destructive">{sourceNotice}</p>:null}
       <section className="mx-3 mt-3 rounded-lg border border-border bg-card/50 p-3 text-xs" aria-label="Reconnect workspace files">
