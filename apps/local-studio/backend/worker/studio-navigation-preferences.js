@@ -251,37 +251,117 @@ async function loadBase(request, env) {
 export async function loadStudioNavigationCatalog(request, env) {
   return loadBase(request, env);
 }
-function decodePreferenceDocument(value) {
-  let parsed;
+function parseObject(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
   try {
-    parsed = JSON.parse(String(value || '{}'));
-  } catch {
-    throw new Error('navigation_preferences_invalid');
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('navigation_preferences_invalid');
-  }
-  return parsed;
+    const parsed = JSON.parse(String(value || '{}'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch { return {}; }
 }
 
-async function loadRow(env, accountId) {
-  const row = await env.DB.prepare(
-    'SELECT ui_preferences_json FROM agentsam_user_ui_preferences WHERE account_id = ? LIMIT 1',
-  ).bind(accountId).first();
-  const document = decodePreferenceDocument(row?.ui_preferences_json);
-  const saved = document.navigation && typeof document.navigation === 'object' && !Array.isArray(document.navigation)
-    ? document.navigation
-    : {};
-  const revision = Number.isSafeInteger(saved.revision) && saved.revision >= 0 ? saved.revision : 0;
-  const overrides = saved.overrides && typeof saved.overrides === 'object' && !Array.isArray(saved.overrides)
-    ? saved.overrides
-    : {};
-  return { revision, overrides_json: JSON.stringify(overrides) };
+/**
+ * Every hosted surface is a site in the shared CMS site registry. AgentSam's
+ * own shell gets a reserved, account-owned site identity so its menus use the
+ * same cms_navigation_menus records and revision history as public websites.
+ */
+async function ensurePlatformNavigationSite(env, accountId) {
+  let site = await env.DB.prepare(`
+    SELECT id, account_id, name, slug, primary_domain, status, settings_json
+      FROM cms_sites
+     WHERE account_id = ?
+       AND (lower(primary_domain) = 'agentsam.inneranimalmedia.com' OR slug = 'agentsam-platform')
+     ORDER BY CASE WHEN lower(primary_domain) = 'agentsam.inneranimalmedia.com' THEN 0 ELSE 1 END
+     LIMIT 1
+  `).bind(accountId).first();
+
+  if (!site) {
+    const settings = { system: { kind: 'platform_application', surface: 'application', owner: 'agentsam' } };
+    await env.DB.prepare(`
+      INSERT OR IGNORE INTO cms_sites
+        (account_id, name, slug, status, is_default, settings_json)
+      VALUES (?, 'AgentSam', 'agentsam-platform', 'active', 0, ?)
+    `).bind(accountId, JSON.stringify(settings)).run();
+    site = await env.DB.prepare(`
+      SELECT id, account_id, name, slug, primary_domain, status, settings_json
+        FROM cms_sites WHERE account_id = ? AND slug = 'agentsam-platform' LIMIT 1
+    `).bind(accountId).first();
+  }
+  if (!site?.id || String(site.account_id) !== String(accountId)) {
+    throw new Error('navigation_site_unavailable');
+  }
+
+  const settings = parseObject(site.settings_json);
+  const system = settings.system && typeof settings.system === 'object' && !Array.isArray(settings.system)
+    ? settings.system : {};
+  const nextSettings = {
+    ...settings,
+    system: { ...system, kind: 'platform_application', surface: 'application', owner: 'agentsam' },
+  };
+  if (JSON.stringify(settings) !== JSON.stringify(nextSettings)) {
+    await env.DB.prepare(`
+      UPDATE cms_sites SET settings_json = ?, updated_at = datetime('now')
+       WHERE id = ? AND account_id = ?
+    `).bind(JSON.stringify(nextSettings), site.id, accountId).run();
+  }
+  return { ...site, settings_json: JSON.stringify(nextSettings) };
 }
+
+function menuItemsToOverrides(menu, base) {
+  const allowed = new Map(listNavigationEntries(base).map(entry => [entry.key, entry]));
+  const saved = {};
+  const walk = (node, section, path = '') => {
+    if (!node || typeof node !== 'object' || typeof node.id !== 'string') return;
+    const key = section + '/' + path + node.id;
+    const entry = allowed.get(key);
+    if (entry) {
+      const override = {};
+      if (typeof node.label === 'string' && node.label !== entry.label) override.label = node.label;
+      if (typeof node.icon === 'string' && node.icon !== entry.icon) override.icon = node.icon;
+      if (typeof node.href === 'string' && node.href !== entry.href && !entry.routeManaged) override.href = node.href;
+      if (node.hidden === true) override.hidden = true;
+      if (Number.isInteger(node.order) && node.order !== entry.order) override.order = node.order;
+      if (Object.keys(override).length) saved[key] = override;
+    }
+    for (const child of Array.isArray(node.children) ? node.children : []) {
+      walk(child, section, path + node.id + '/');
+    }
+  };
+  for (const item of Array.isArray(menu?.items) ? menu.items : []) {
+    if (GROUPS.includes(item?.section)) walk(item, item.section);
+  }
+  return withCurrentNavigationOverrides(saved, base);
+}
+
+function navigationMenuItems(base, overrides) {
+  const walk = (nodes, section, path = '') => (Array.isArray(nodes) ? nodes : []).map((node, index) => {
+    const key = section + '/' + path + node.id;
+    const override = overrides[key] || {};
+    const href = override.href ?? node.href;
+    if (typeof href !== 'string' || !href) return null;
+    const item = {
+      id: node.id,
+      label: override.label ?? node.label ?? node.name ?? node.id,
+      href,
+      ...(override.icon ?? node.icon ? { icon: override.icon ?? node.icon } : {}),
+      ...(node.app_id ? { app_id: node.app_id } : {}),
+      ...(node.screen_id ? { screen_id: node.screen_id } : {}),
+      ...(path === '' ? { section } : {}),
+      order: override.order ?? index,
+      ...(override.hidden === true ? { hidden: true } : {}),
+    };
+    if (Array.isArray(node.children)) {
+      item.children = walk(node.children, section, path + node.id + '/').filter(Boolean);
+    }
+    return item;
+  }).filter(Boolean);
+  return GROUPS.flatMap(section => walk(base?.[section], section));
+}
+
 function originAllowed(request) {
   const origin = request.headers.get('origin');
   return !origin || origin === new URL(request.url).origin || Boolean(request.headers.get('authorization'));
 }
+
 export async function handleStudioNavigation(request, env, accountId) {
   if (!accountId) return json({ok:false,error:'unauthorized'},401);
   if (!env?.DB) return json({ok:false,error:'navigation_database_unavailable'},503);
@@ -289,12 +369,17 @@ export async function handleStudioNavigation(request, env, accountId) {
   if (request.method === 'PATCH' && !originAllowed(request)) return json({ok:false,error:'origin_not_allowed'},403);
   try {
     const hostDefaults = await loadBase(request, env);
-    // The account's installation registry is the only source of optional
-    // app destinations. Failure must never invent installed apps.
+    // Installed app/plugin records determine which manifest destinations are
+    // eligible. Menus only control presentation; they never install or grant.
     const installed = await listLauncherApps(env.DB, accountId, hostDefaults.appManifests || []);
     const plugins = await listInstalledNavigationPlugins(env.DB, accountId, hostDefaults.appManifests || [], installed);
     const defaults = canonicalizeNavigation(withInstalledApps(hostDefaults, [...installed, ...plugins]));
-    let row = await loadRow(env, accountId);
+    const site = await ensurePlatformNavigationSite(env, accountId);
+    const listed = await listCmsNavigationMenus(env.DB, site);
+    if (!listed.ok) return json({ok:false,error:listed.error || 'navigation_schema_unavailable'},listed.status || 503);
+    let menu = (listed.menus || []).find(item => item.handle === 'platform-sidebar' && item.placement === 'sidebar') || null;
+    let overrides = menuItemsToOverrides(menu, defaults);
+
     if (request.method === 'PATCH') {
       const raw = await request.text();
       if (raw.length > 64_000) throw clientError('navigation_payload_too_large');
@@ -302,37 +387,36 @@ export async function handleStudioNavigation(request, env, accountId) {
       try { body = JSON.parse(raw); } catch { throw clientError('invalid_json'); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw clientError('invalid_json');
       const expected = body.expectedRevision;
-      if (!Number.isSafeInteger(expected) || expected < 0) throw clientError('navigation_revision_required');
-      if ((row?.revision || 0) !== expected) return json({ok:false,error:'navigation_stale_revision'},409);
-      const overrides = normalizeNavigationOverrides(body.overrides, defaults);
-      const nextNavigation = {
-        schema: 'agentsam.platform-navigation.v1',
-        revision: expected + 1,
-        overrides,
+      const currentRevision = menu?.updated_at || null;
+      const matches = menu
+        ? typeof expected === 'string' && expected === currentRevision
+        : expected == null || expected === 0;
+      if (!matches) return json({ok:false,error:'navigation_stale_revision',revision:currentRevision},409);
+
+      overrides = normalizeNavigationOverrides(body.overrides, defaults);
+      const payload = {
+        handle: 'platform-sidebar',
+        title: 'AgentSam sidebar',
+        status: 'active',
+        placement: 'sidebar',
+        items: navigationMenuItems(defaults, overrides),
       };
-      // JSON1 updates only the navigation namespace instead of replacing
-      // the preference document, preserving its other existing namespaces.
-      const serializedNavigation = JSON.stringify(nextNavigation);
-      const written = await env.DB.prepare(
-        `INSERT INTO agentsam_user_ui_preferences(account_id,ui_preferences_json,updated_at)
-         VALUES(?,json_object('navigation',json(?)),unixepoch())
-         ON CONFLICT(account_id) DO UPDATE SET
-           ui_preferences_json=json_set(
-             COALESCE(agentsam_user_ui_preferences.ui_preferences_json,'{}'),
-             '$.navigation',json(?)
-           ),
-           updated_at=unixepoch()
-         WHERE COALESCE(json_extract(agentsam_user_ui_preferences.ui_preferences_json,'$.navigation.revision'),0)=?`
-      ).bind(accountId, serializedNavigation, serializedNavigation, expected).run();
-      if (!written.meta?.changes) return json({ok:false,error:'navigation_stale_revision'},409);
-      row = { overrides_json: JSON.stringify(overrides), revision: nextNavigation.revision };
+      const saved = menu
+        ? await updateCmsNavigationMenu(env.DB, site, menu.id, {
+            ...payload,
+            expected_updated_at: menu.updated_at,
+          })
+        : await createCmsNavigationMenu(env.DB, site, payload);
+      if (!saved?.ok) return json({ok:false,error:saved?.error || 'navigation_save_failed'},saved?.status || 503);
+      menu = saved.menu;
+      overrides = menuItemsToOverrides(menu, defaults);
     }
-    let saved = {};
-    try { saved = JSON.parse(row?.overrides_json || '{}'); } catch { throw new Error('navigation_configuration_invalid'); }
-    const overrides = withCurrentNavigationOverrides(saved, defaults);
+
     return json({
       ok:true, ...applyNavigationOverrides(defaults,overrides),
-      defaults, overrides, revision:row?.revision || 0,
+      defaults, overrides, revision:menu?.updated_at || null,
+      menu:menu ? { id:menu.id, handle:menu.handle, placement:menu.placement, updated_at:menu.updated_at } : null,
+      site_id:site.id,
       entries:listNavigationEntries(defaults), iconChoices:ICONS,
     });
   } catch (error) {
