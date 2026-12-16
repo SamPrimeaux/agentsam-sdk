@@ -135,14 +135,20 @@ function sameEffectiveTool(current, original) {
  * Resolve one active registered tool and apply persisted tool policy, required
  * capabilities, account policy and account grants. Missing policy fails closed.
  */
-export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, { prefix = 'tool' } = {}) {
+export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, { prefix = 'tool', pluginKey = '' } = {}) {
   const owner = clean(accountId);
   const key = clean(toolKey);
+  const owningPlugin = clean(pluginKey);
   if (!owner) throw fail(prefix + '_account_required');
   if (!key) throw fail(prefix + '_tool_key_required');
 
+  // Several installed plugins can register the same tool_key (for example the
+  // account's own MCP instance and the first-party Remote Control plugin). The
+  // caller names the plugin that owns the surface being invoked, so the match is
+  // (plugin, tool) and never depends on registry sort order.
   const registry = await loadPluginRegistry(env, owner);
   const registryTool = registry.tools.find((row) => row.tool_key === key
+    && (!owningPlugin || clean(row.plugin_key) === owningPlugin)
     && Number(row.is_active) === 1 && !Number(row.is_degraded));
   if (!registry.toolsVerified || !registryTool) throw fail(prefix + '_tool_unavailable');
 
@@ -203,7 +209,7 @@ export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
 export async function resolveAuthorizedTerminalTool(env, accountId, lane, { prefix = 'terminal' } = {}) {
   const normalizedLane = clean(lane).toLowerCase();
   if (!LANES.has(normalizedLane)) throw fail(prefix + '_terminal_lane_invalid');
-  const resolved = await resolveAuthorizedRegisteredTool(env, accountId, terminalToolKey(normalizedLane), { prefix });
+  const resolved = await resolveAuthorizedRegisteredTool(env, accountId, terminalToolKey(normalizedLane), { prefix, pluginKey: RC_SOURCE_CLIENT });
   if (resolved.tool.handler_key !== 'terminal.execute') throw fail(prefix + '_terminal_tool_unavailable');
   return resolved;
 }
@@ -223,7 +229,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
   }
 
   const resolveRegistered = deps.resolveRegisteredTool
-    || ((accountId, toolKey) => resolveAuthorizedRegisteredTool(env, accountId, toolKey, { prefix: 'rc' }));
+    || ((accountId, toolKey) => resolveAuthorizedRegisteredTool(env, accountId, toolKey, { prefix: 'rc', pluginKey: RC_SOURCE_CLIENT }));
   const requestApproval = deps.requestApproval || ((input) => requestAgentApproval(env.DB, input));
   const readApproval = deps.getApproval || ((id, accountId) => getAgentApproval(env.DB, id, accountId));
   const executeTool = deps.executeTool || executeAgentSamTool;

@@ -54,15 +54,20 @@ export async function createAgentSamRcServer(c = {}) {
   const store = c.store || (c.db ? createPortableOAuthStore(c.db) : null);
   if (!store) throw new Error('rc_requires_store_or_db');
 
-  // Advertise required consent scopes to clients before dynamic registration.
+  // The advertised catalog comes from the registered resource (identity_oauth_resource_scopes);
+  // tools only contribute what they require. Defaults are the scopes read-only tools need plus the
+  // resource's required scopes: nothing is listed by hand and mutating scopes stay opt-in.
   const resource = await store.getResourceByAudience(c.resource);
-  const required = resource ? (await store.listResourceScopes(resource.id))
-    .filter(row => Number(row.required) === 1).map(row => row.scope) : [];
+  const offered = resource ? await store.listResourceScopes(resource.id) : [];
+  const required = offered.filter(row => Number(row.required) === 1).map(row => row.scope);
+  const readOnlyScopes = baseManifest.tools
+    .filter(tool => tool.annotations?.readOnlyHint === true)
+    .flatMap(tool => tool.required_scopes || []);
+  const catalog = [...new Set([...baseManifest.scopes.map(item => item.scope), ...offered.map(row => row.scope)])];
   const manifest = {
     ...baseManifest,
-    scopes: [...baseManifest.scopes, ...required.filter(scope =>
-      !baseManifest.scopes.some(item => item.scope === scope)).map(scope => ({ scope }))],
-    default_scopes: [...new Set([...baseManifest.default_scopes, ...required])],
+    scopes: catalog.map(scope => ({ scope })),
+    default_scopes: [...new Set([...readOnlyScopes, ...required])],
   };
   const holder = {};
   const key = c.resolveSigningKey ? await c.resolveSigningKey({ issuer: c.issuer }) : await importRcSigningKey(c.signingKey || {});
