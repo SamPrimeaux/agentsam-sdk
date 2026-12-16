@@ -209,7 +209,7 @@ test('AgentSamRC OAuth verifies remote tools but never creates account-scoped co
   const state=new URL(started.authorize_url).searchParams.get('state');
   const connected=await completePluginOAuth(env,new Request(callbackUrl+'?code=canonical&state='+state),fetcher);
   assert.equal(connected.canonical_tool_registry,true);
-  assert.equal(connected.registered_tools,1);
+  assert.equal(connected.registered_tools,RC_TOOLS.length);
   assert.equal(sqlite.prepare(`SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key='agentsam-rc'`).get(accountId).n,0);
   const installed=sqlite.prepare('SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=?').get(accountId,pluginId);
   assert.equal(installed.enabled,1);
