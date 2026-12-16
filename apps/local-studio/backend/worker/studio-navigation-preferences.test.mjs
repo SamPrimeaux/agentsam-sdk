@@ -15,44 +15,111 @@ const defaults = {
   ],
 };
 
-function fakeEnv(catalogRows = [], navigation = defaults, pluginRows = [], initialPreferences = {}) {
-  const preferenceRows = new Map();
-  if (initialPreferences && Object.keys(initialPreferences).length) {
-    preferenceRows.set('account-1', JSON.stringify(initialPreferences));
-  }
-  return {
-    ASSETS:{fetch:async()=>Response.json(navigation)},
-    DB:{prepare(sql) {
+function fakeEnv(catalogRows = [], navigation = defaults, pluginRows = []) {
+  const sites = new Map();
+  const menus = new Map();
+  const revisions = [];
+  const queries = [];
+  let nextSite = 0;
+  let nextMenu = 0;
+  const menuColumns = ['id','account_id','site_id','handle','title','items_json','status','metadata_json','created_at','updated_at'];
+  const DB = {
+    prepare(sql) {
+      queries.push(sql);
       let values = [];
-      return {
-        bind(...args) { values=args;return this; },
+      const statement = {
+        bind(...args) { values=args; return statement; },
         async first() {
-          if (!sql.includes('FROM agentsam_user_ui_preferences')) return null;
-          const stored = preferenceRows.get(values[0]);
-          return stored == null ? null : {ui_preferences_json:stored};
+          if (sql.includes("FROM sqlite_master") && sql.includes("cms_revisions")) {
+            return { sql: "CREATE TABLE cms_revisions(entity_type TEXT CHECK(entity_type IN ('page','section','block','global','navigation')))" };
+          }
+          if (sql.includes("FROM cms_sites")) {
+            const accountId = values[0];
+            const rows = [...sites.values()].filter(row => row.account_id === accountId);
+            if (sql.includes("lower(primary_domain)")) return rows.find(row => row.primary_domain === 'agentsam.inneranimalmedia.com') || null;
+            if (sql.includes("slug = 'agentsam-platform'")) return rows.find(row => row.slug === 'agentsam-platform') || null;
+          }
+          if (sql.includes("FROM cms_navigation_menus") && sql.includes("WHERE id=?")) {
+            const [id,accountId,siteId] = values;
+            const row = menus.get(id);
+            return row && row.account_id===accountId && row.site_id===siteId ? {...row} : null;
+          }
+          if (sql.includes("FROM cms_navigation_menus") && sql.includes("SELECT updated_at")) {
+            const [id,accountId,siteId] = values;
+            const row = menus.get(id);
+            return row && row.account_id===accountId && row.site_id===siteId ? {updated_at:row.updated_at} : null;
+          }
+          if (sql.includes("FROM cms_navigation_menus") && sql.includes("SELECT id FROM")) {
+            const [accountId,siteId,handle] = values;
+            const row = [...menus.values()].find(item=>item.account_id===accountId&&item.site_id===siteId&&item.handle===handle);
+            return row ? {id:row.id} : null;
+          }
+          if (sql.includes("FROM cms_revisions")) {
+            const [accountId,siteId,entityId] = values;
+            const row = revisions.filter(item=>item.account_id===accountId&&item.site_id===siteId&&item.entity_id===entityId)
+              .sort((a,b)=>b.revision_number-a.revision_number)[0];
+            return row ? {...row} : null;
+          }
+          return null;
         },
-        async all() {return {results: sql.includes('agentsam_plugin_installations') ? pluginRows : catalogRows};},
+        async all() {
+          if (sql.includes("PRAGMA table_info(cms_navigation_menus)")) return {results:menuColumns.map(name=>({name}))};
+          if (sql.includes("FROM cms_navigation_menus")) {
+            const [accountId,siteId] = values;
+            return {results:[...menus.values()].filter(row=>row.account_id===accountId&&row.site_id===siteId).map(row=>({...row}))};
+          }
+          if (sql.includes("agentsam_plugin_installations")) return {results:pluginRows};
+          if (sql.includes("FROM apps a")) return {results:catalogRows};
+          return {results:[]};
+        },
         async run() {
-          if (!sql.includes('INSERT INTO agentsam_user_ui_preferences')) return {meta:{changes:1}};
-          const [accountId, insertNavigation, updateNavigation, expected] = values;
-          const stored = preferenceRows.get(accountId);
-          if (stored == null) {
-            if (expected !== 0) return {meta:{changes:0}};
-            preferenceRows.set(accountId, JSON.stringify({navigation:JSON.parse(insertNavigation)}));
+          if (sql.includes("INSERT OR IGNORE INTO cms_sites")) {
+            const [accountId,settingsJson] = values;
+            if (![...sites.values()].some(row=>row.account_id===accountId&&row.slug==='agentsam-platform')) {
+              const id='site_test_'+(++nextSite);
+              sites.set(id,{id,account_id:accountId,name:'AgentSam',slug:'agentsam-platform',
+                primary_domain:null,status:'active',is_default:0,settings_json:settingsJson});
+            }
             return {meta:{changes:1}};
           }
-          const document = JSON.parse(stored);
-          const revision = Number(document.navigation?.revision || 0);
-          if (revision !== expected) return {meta:{changes:0}};
-          document.navigation = JSON.parse(updateNavigation);
-          preferenceRows.set(accountId, JSON.stringify(document));
+          if (sql.includes("UPDATE cms_sites SET settings_json")) {
+            const [settingsJson,id,accountId] = values;
+            const row=sites.get(id);
+            if(row&&row.account_id===accountId) row.settings_json=settingsJson;
+            return {meta:{changes:row?1:0}};
+          }
+          if (sql.includes("INSERT INTO cms_navigation_menus")) {
+            const match=sql.match(/INSERT INTO cms_navigation_menus\s*\(([^)]+)\)/i);
+            const columns=match[1].split(',').map(value=>value.trim());
+            const row=Object.fromEntries(columns.map((column,index)=>[column,values[index]]));
+            row.id='cmsnav_test_'+(++nextMenu);
+            menus.set(row.id,row);
+            return {meta:{changes:1}};
+          }
+          if (sql.includes("UPDATE cms_navigation_menus SET")) {
+            const setClause=sql.match(/UPDATE cms_navigation_menus SET ([\s\S]+?) WHERE id=/i)?.[1]||'';
+            const columns=setClause.split(',').map(value=>value.split('=')[0].trim());
+            const [id,accountId,siteId,expected] = values.slice(columns.length);
+            const row=menus.get(id);
+            if(!row||row.account_id!==accountId||row.site_id!==siteId||row.updated_at!==expected) return {meta:{changes:0}};
+            columns.forEach((column,index)=>{row[column]=values[index];});
+            return {meta:{changes:1}};
+          }
+          if (sql.includes("INSERT INTO cms_revisions")) {
+            const [account_id,site_id,entity_id,revision_number,revision_kind,snapshot_json,metadata_json]=values;
+            revisions.push({account_id,site_id,entity_id,revision_number,revision_kind,snapshot_json,metadata_json});
+            return {meta:{changes:1}};
+          }
           return {meta:{changes:1}};
         },
       };
-    }},
-    getPreferences(accountId = 'account-1') {
-      return JSON.parse(preferenceRows.get(accountId) || '{}');
+      return statement;
     },
+  };
+  return {
+    ASSETS:{fetch:async()=>Response.json(navigation)}, DB, queries,
+    getSites(accountId) { return [...sites.values()].filter(row=>row.account_id===accountId).map(row=>({...row})); },
+    getMenus(accountId) { return [...menus.values()].filter(row=>row.account_id===accountId).map(row=>({...row,items:JSON.parse(row.items_json)})); },
   };
 }
 const request=(method='GET',body)=>new Request('https://agentsam.inneranimalmedia.com/api/studio/navigation',{
@@ -122,39 +189,54 @@ test('navigation API resolves installed plugin screens into their manifest-owned
   assert.equal(data.channels[0].children[0].href,'/admin/growth');
 });
 
-test('authenticated navigation settings save into the shared account UI document and reject stale writes',async()=>{
-  const env=fakeEnv([],defaults,[],{
-    new_tab:{wallpaper:'aurora'},
-    voice:{consent:'granted',speaker:'asteria'},
-    model_inventory:{by_credential:{openai:{hidden_model_ids:['model-hidden']}}},
-    inneranimal_companions:{activeId:'geaux'},
-  });
+test('AgentSam navigation persists as a site-scoped CMS sidebar menu with revision conflicts',async()=>{
+  const env=fakeEnv();
   assert.equal((await handleStudioNavigation(request(),env,null)).status,401);
   let response=await handleStudioNavigation(request(),env,'account-1');
   assert.equal(response.status,200);
   let data=await response.json();
-  assert.equal(data.revision,0);
+  assert.equal(data.revision,null);
   assert.equal(data.primary[0].label,'Home');
-  response=await handleStudioNavigation(request('PATCH',{expectedRevision:0,overrides:{'primary/home':{label:'Home dashboard'}}}),env,'account-1');
+  assert.equal(env.getSites('account-1').length,1);
+  assert.equal(JSON.parse(env.getSites('account-1')[0].settings_json).system.kind,'platform_application');
+
+  response=await handleStudioNavigation(request('PATCH',{
+    expectedRevision:null,
+    overrides:{'primary/home':{label:'Home dashboard'},'primary/media':{hidden:true},'apps/cad-creator':{order:0}},
+  }),env,'account-1');
   assert.equal(response.status,200);
   data=await response.json();
   assert.equal(data.primary[0].label,'Home dashboard');
-  assert.equal(data.revision,1);
-  const preferences=env.getPreferences('account-1');
-  assert.deepEqual(preferences.navigation.overrides,{'primary/home':{label:'Home dashboard'}});
-  assert.equal(preferences.new_tab.wallpaper,'aurora','navigation writes preserve New Tab settings');
-  assert.equal(preferences.voice.speaker,'asteria','navigation writes preserve voice settings');
-  assert.deepEqual(preferences.model_inventory.by_credential.openai.hidden_model_ids,['model-hidden']);
-  assert.equal(preferences.inneranimal_companions.activeId,'geaux');
-  response=await handleStudioNavigation(request('PATCH',{expectedRevision:0,overrides:{}}),env,'account-1');
+  assert.equal(data.primary.length,1);
+  assert.equal(data.apps[0].id,'cad-creator');
+  assert.equal(data.menu.handle,'platform-sidebar');
+  assert.equal(data.menu.placement,'sidebar');
+  assert.equal(typeof data.revision,'string');
+
+  const stored=env.getMenus('account-1');
+  assert.equal(stored.length,1);
+  assert.equal(stored[0].handle,'platform-sidebar');
+  assert.equal(stored[0].status,'active');
+  assert.equal(stored[0].items.find(item=>item.id==='home').label,'Home dashboard');
+  assert.equal(stored[0].items.find(item=>item.id==='media').hidden,true);
+  assert.equal(stored[0].items.find(item=>item.id==='cad-creator').section,'apps');
+  assert.equal(env.queries.some(sql=>sql.includes('agentsam_user_ui_preferences')),false);
+
+  response=await handleStudioNavigation(request('PATCH',{expectedRevision:null,overrides:{}}),env,'account-1');
   assert.equal(response.status,409);
   response=await handleStudioNavigation(request(),env,'account-1');
-  assert.equal((await response.json()).primary[0].label,'Home dashboard');
+  assert.equal(response.status,200);
+  data=await response.json();
+  assert.equal(data.primary[0].label,'Home dashboard');
+  assert.equal(data.primary.length,1);
+
   const otherAccount=await handleStudioNavigation(request(),env,'account-2');
   const otherData=await otherAccount.json();
-  assert.equal(otherData.revision,0);
-  assert.equal(otherData.primary[0].label,'Home','another account cannot inherit saved navigation');
-  assert.deepEqual(env.getPreferences('account-2'),{});
+  assert.equal(otherData.revision,null);
+  assert.equal(otherData.primary[0].label,'Home');
+  assert.equal(env.getSites('account-2').length,1);
+  assert.equal(env.getMenus('account-2').length,0);
+  assert.notEqual(env.getSites('account-1')[0].id,env.getSites('account-2')[0].id);
 });
 test('navigation settings enforce safe same-origin paths, field limits and CSRF',async()=>{
   const env=fakeEnv();
