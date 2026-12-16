@@ -1,3 +1,4 @@
+import { handleWorkersAIMarkdownRequest, isWorkersAIMarkdownRequest } from "./work-workers-ai-markdown.js";
 import { listPluginOAuthGrants, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
 /**
  * Hosted WorkHost API — real account-owned snapshot for Artifacts / Projects / Tickets.
@@ -243,6 +244,7 @@ export async function loadProjectDraws(db,accountId) {
 export function isWorkRequest(pathname) {
   return (
     pathname === '/api/work/snapshot' ||
+    isWorkersAIMarkdownRequest(pathname) ||
     /^\/api\/work\/library\/artifacts\/[A-Za-z0-9_-]+(?:\/file)?$/.test(pathname) ||
     /^\/api\/work\/library\/media\/[A-Za-z0-9_-]+$/.test(pathname) ||
     isCanvasRequest(pathname) ||
@@ -274,6 +276,7 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
   const projectRoute = /^\/api\/work\/projects\/[^/]+\/(?:insights|draws\/\d+\/file|timer\/(?:start|stop))$/.test(url.pathname);
   const projectContextRoute = isProjectContextRequest(url.pathname);
   const workSnapshotRoute = url.pathname === '/api/work/snapshot';
+  const markdownRoute = isWorkersAIMarkdownRequest(url.pathname);
   const canvasCmsRoute = /^\/api\/work\/canvases\/([A-Za-z0-9_-]+)\/cms\/(validate|convert)$/.test(url.pathname);
   const canvasRoute = isCanvasRequest(url.pathname) || canvasCmsRoute;
   const cadRoute = isWorkCadRequest(url.pathname);
@@ -281,7 +284,7 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
   const libraryRoute = url.pathname.startsWith('/api/work/library/');
   let workAccountId = actorId;
   let workAccountRole = '';
-  if (accountScopedData || projectRoute || projectContextRoute || workSnapshotRoute || canvasRoute || cadRoute || catalogRoute || libraryRoute) {
+  if (accountScopedData || projectRoute || projectContextRoute || workSnapshotRoute || markdownRoute || canvasRoute || cadRoute || catalogRoute || libraryRoute) {
     const scope = await workflowScope(env.DB, actorId, request.headers.get(WORKFLOW_ACCOUNT_HEADER));
     if (scope.error) return json({ ok: false, error: scope.error }, scope.status || 403);
     if (!scope.account) return json({ ok: false, error: 'account_required', accounts: scope.accounts || [] }, 409);
@@ -290,6 +293,7 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
   }
 
   try {
+    if (markdownRoute) return handleWorkersAIMarkdownRequest(request, env, workAccountId);
     const canvasCms = /^\/api\/work\/canvases\/([A-Za-z0-9_-]+)\/cms\/(validate|convert)$/.exec(url.pathname);
     if (canvasCms) return handleCanvasCms(request, env, actorId, workAccountId, workAccountRole, canvasCms[1], canvasCms[2]);
     if (canvasRoute) return handleCanvasRequest(request, env, actorId, { ...context, accountId: workAccountId, accountRole: workAccountRole });

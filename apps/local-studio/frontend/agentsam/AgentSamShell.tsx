@@ -685,7 +685,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     };
   }, [embedded]);
   const desktopChrome = !embedded && usesIntegratedDesktopChrome();
-  return <CompanionProvider accountKey={hostedAccountId || user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={false} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (hostedAccountId || (user && !user.isDevFallback ? user.id : "local"))}>
+  return <CompanionProvider accountKey={hostedAccountId || user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={!compactViewport} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:v2:" + (hostedAccountId || (user && !user.isDevFallback ? user.id : "local"))}>
     <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-side-stage={state.sideOpen && !compactViewport ? "open" : "closed"} data-side-dock={resolvedSideDock} style={{ "--platform-assistant-width": sideStageWidth + "px" } as CSSProperties} data-platform-console="true" data-desktop-chrome={desktopChrome || undefined} data-conversation={isConversation ? "true" : "false"} data-application-context={isCanvasRoute ? 'primetech' : isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
       {!embedded && isPackagedDesktop() && <DesktopWindowChrome visible={desktopChrome} sideOpen={state.sideOpen} onSideToggle={toggleSharedSideStage} showAgentSamControls={isConversation} />}
       <Nav.Sidenav />
@@ -693,7 +693,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
         {isConversation && !desktopChrome ? (
           <Nav.Topbar className="platform-console-topbar" data-global-header="true">
             <div className="as-nav-topbar-leading">
-              <div className="agentsam-mobile-brand-controls agentsam-nav-compact-only">
+              <div className="agentsam-mobile-brand-controls" data-global-navigation-trigger="true">
                 <Nav.TopbarLogo toggle />
 
               </div>

@@ -319,7 +319,7 @@
   .studio-canvas-tools .studio-canvas-tool { width: 40px; height: 40px; }
 }
 
-/* The navigation trigger must remain available at every drawer breakpoint. */
+/* Compact-only secondary controls hide on desktop; the conversation header keeps its own global navigation trigger. */
 @media (min-width: 901px) {
   .platform-console .agentsam-nav-compact-only { display: none; }
 }
@@ -399,4 +399,29 @@
   }
   .agentsam-route > .agentsam-embedded-home-frame { flex: 1 1 0%; min-height: 0; height: 100%; }
   .agentsam-main:has(.agentsam-embedded-home-frame) > .as-nav-launch-dock[aria-label="Primary mobile navigation"] { flex: 0 0 auto; }
+}
+
+/* The app shell is the viewport frame, not an auto-height content wrapper.
+   Without this flex root, percentage-height Code surfaces collapse to their
+   intrinsic content and expose a large empty body below the workspace. */
+.agentsam-shell.platform-console {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  width: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
+  min-width: 0;
+  overflow: hidden;
+}
+.agentsam-shell.platform-console > .agentsam-main {
+  flex: 1 1 0%;
+  width: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.agentsam-shell.platform-console > .as-nav-sidenav-reserve {
+  flex: 0 0 auto;
+  height: 100%;
 }

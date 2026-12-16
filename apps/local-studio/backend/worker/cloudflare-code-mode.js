@@ -63,7 +63,17 @@ export async function callCloudflareMcpTool(toolName, args = {}, options = {}) {
       params: { name: clean(toolName), arguments: args },
     }),
   });
-  const payload = await response.json().catch(() => ({}));
+  let payload = {};
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('text/event-stream')) {
+    const stream = await response.text().catch(() => '');
+    const data = stream.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).filter(Boolean);
+    for (const entry of data.reverse()) {
+      try { payload = JSON.parse(entry); break; } catch { /* ignore SSE keepalives/non-JSON frames */ }
+    }
+  } else {
+    payload = await response.json().catch(() => ({}));
+  }
   if (!response.ok || payload?.error || payload?.result?.isError) {
     const message = payload?.error?.message || `cloudflare_mcp_http_${response.status}`;
     const error = new Error(message);
@@ -71,6 +81,147 @@ export async function callCloudflareMcpTool(toolName, args = {}, options = {}) {
     throw error;
   }
   return payload?.result ?? payload;
+}
+
+const READ_ONLY_RISK_LEVELS = new Set(["low", "read", "none", ""]);
+const MAX_MCP_CONNECTORS = 8;
+const MAX_MCP_TOOLS = 80;
+
+function isEnabled(value) {
+  return value === true || Number(value) === 1;
+}
+
+function connectorSlug(value) {
+  const slug = clean(value).toLowerCase().replace(/[^a-z0-9_$]+/g, "_").replace(/^_+|_+$/g, "");
+  return slug || "plugin";
+}
+
+function stableNameHash(value) {
+  let hash = 2166136261;
+  for (const char of String(value)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return (hash >>> 0).toString(36).slice(0, 7);
+}
+
+/**
+ * Adapt AgentSam's already-authorized, account-owned MCP tool registry to
+ * Cloudflare Code Mode's McpConnector contract. Only connected, read-only MCP
+ * tools are exposed. Mutations remain ordinary AgentSam tools and retain their
+ * existing approval/receipt lifecycle.
+ */
+export async function createAgentSamMcpConnectors(options = {}) {
+  const plugins = Array.isArray(options.plugins) ? options.plugins : [];
+  const tools = Array.isArray(options.tools) ? options.tools : [];
+  const dispatch = options.dispatch;
+  if (typeof dispatch !== "function") return [];
+  const availablePlugins = plugins.filter((plugin) =>
+    plugin?.plugin_key && plugin?.installation_id && isEnabled(plugin.is_enabled)
+    && String(plugin.setup_status || "").toLowerCase() === "connected"
+    && !["auth_error", "unreachable"].includes(String(plugin.health_status || "").toLowerCase()),
+  );
+  const candidates = [];
+  for (const plugin of availablePlugins) {
+    const pluginTools = tools.filter((tool) => {
+      const risk = String(tool.risk_level || "").toLowerCase();
+      const approval = isEnabled(tool.requires_approval) || isEnabled(tool.requires_confirmation);
+      return tool.plugin_key === plugin.plugin_key
+        && String(tool.dispatch_target || "").toLowerCase() === "mcp"
+        && String(tool.connector_access_class || "").toLowerCase() === "read"
+        && READ_ONLY_RISK_LEVELS.has(risk)
+        && !approval
+        && isEnabled(tool.is_active);
+    });
+    if (pluginTools.length) candidates.push({ plugin, tools: pluginTools });
+  }
+  if (!candidates.length) return [];
+
+  const McpConnector = options.McpConnector || (await import("@cloudflare/codemode")).McpConnector;
+  if (typeof McpConnector !== "function") throw new Error("cloudflare_codemode_mcp_connector_unavailable");
+  const ctx = options.executionContext || {
+    waitUntil(promise) { Promise.resolve(promise).catch(() => {}); },
+    passThroughOnException() {},
+  };
+  const connectors = [];
+  let totalTools = 0;
+
+  class AgentSamPluginConnector extends McpConnector {
+    constructor(name, instructions, connection, toolNames) {
+      super(ctx, options.env);
+      this.connectorName = name;
+      this.connectorInstructions = instructions;
+      this.connection = connection;
+      this.toolNameMap = toolNames;
+    }
+    name() { return this.connectorName; }
+    instructions() { return this.connectorInstructions; }
+    toolName(tool) {
+      const originalName = typeof tool === "string" ? tool : tool?.name;
+      return this.toolNameMap.get(String(originalName || "")) || connectorSlug(originalName || "tool");
+    }
+    createConnection() { return this.connection; }
+  }
+
+  for (const { plugin, tools: pluginTools } of candidates) {
+    if (connectors.length >= MAX_MCP_CONNECTORS || totalTools >= MAX_MCP_TOOLS) break;
+    const selected = pluginTools.slice(0, Math.min(32, MAX_MCP_TOOLS - totalTools));
+    if (!selected.length) continue;
+    const toolMap = new Map(selected.map((tool) => [String(tool.tool_key), tool]));
+    const baseNameCounts = new Map();
+    for (const tool of selected) {
+      const baseName = connectorSlug(tool.tool_key);
+      baseNameCounts.set(baseName, (baseNameCounts.get(baseName) || 0) + 1);
+    }
+    const toolNameMap = new Map(selected.map((tool) => {
+      const original = String(tool.tool_key);
+      const baseName = connectorSlug(original);
+      return [original, baseNameCounts.get(baseName) > 1 ? `${baseName}_${stableNameHash(original)}` : baseName];
+    }));
+    const connection = {
+      name: String(plugin.display_name || plugin.plugin_key),
+      instructions: `Connected AgentSam MCP tools for ${String(plugin.display_name || plugin.plugin_key)}. Only read-only tools are exposed in Code Mode. Use the ordinary AgentSam tool runtime for mutations and approval-gated actions.`,
+      tools: selected.map((tool) => ({
+        name: String(tool.tool_key),
+        description: String(tool.description || tool.display_name || tool.tool_name || tool.tool_key).slice(0, 1200),
+        inputSchema: tool.input_schema && typeof tool.input_schema === "object" ? tool.input_schema : { type: "object", properties: {} },
+        ...(tool.output_schema && typeof tool.output_schema === "object" ? { outputSchema: tool.output_schema } : {}),
+      })),
+      async listTools() { return { tools: this.tools }; },
+      async fetchTools() { return this.tools; },
+      client: {
+        listTools: async () => ({ tools: connection.tools }),
+        callTool: async ({ name, arguments: args = {} }) => {
+          const tool = toolMap.get(String(name));
+          if (!tool) throw new Error("agentsam_mcp_tool_not_exposed");
+          const startedAt = Date.now();
+          try {
+            const result = await dispatch({
+              tool,
+              args: args && typeof args === "object" && !Array.isArray(args) ? args : {},
+              context: {
+                ...(options.context || {}),
+                pluginInstallationId: plugin.installation_id,
+                sourceClient: "cloudflare-code-mode",
+                cloudflareCodeMode: true,
+              },
+            });
+            await options.recordCall?.({ tool, status: "success", durationMs: Date.now() - startedAt, context: options.context || {} });
+            if (result && typeof result === "object" && Array.isArray(result.content)) return result;
+            const serialized = typeof result === "string" ? result : JSON.stringify(result ?? null);
+            return { structuredContent: result ?? null, content: [{ type: "text", text: serialized.slice(0, 120_000) }] };
+          } catch (error) {
+            await options.recordCall?.({ tool, status: "error", durationMs: Date.now() - startedAt, error, context: options.context || {} });
+            throw error;
+          }
+        },
+      },
+    };
+    const installationSlug = connectorSlug(plugin.installation_key || plugin.installation_id);
+    const installationHash = stableNameHash(`${plugin.plugin_key}:${plugin.installation_id}`);
+    const connectorPrefix = `mcp_${connectorSlug(plugin.plugin_key)}_${installationSlug}`;
+    const connectorName = `${connectorPrefix.slice(0, 60)}_${installationHash}`;
+    connectors.push(new AgentSamPluginConnector(connectorName, connection.instructions, connection, toolNameMap));
+    totalTools += selected.length;
+  }
+  return connectors;
 }
 
 function buildApiUrl(requestOptions, accountId) {
@@ -158,6 +309,7 @@ export async function executeAgentSamCloudflareProgram(env, ownerId, code, optio
     code: source,
     executor,
     providers: [resolveProvider(cloudflareProvider(connection, options))],
+    connectors: Array.isArray(options.connectors) ? options.connectors : [],
   });
   return { ...outcome, result: truncateResult(outcome.result, { maxTokens: 8_000 }) };
 }

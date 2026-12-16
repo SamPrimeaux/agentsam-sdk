@@ -1,3 +1,4 @@
+import { recordWorkersAIUsage } from "@inneranimalmedia/agentsam-local-shared/workers-ai-accounting";
 /**
  * Voice transport for AgentSam's full-screen voice mode.
  *
@@ -20,6 +21,23 @@ const respond = (data, status = 200) => new Response(JSON.stringify(data), {
 });
 const fail = (code, status) => respond({ ok: false, error: code }, status);
 const bindingReady = env => Boolean(env?.AGENTSAM_WAI && typeof env.AGENTSAM_WAI.run === 'function');
+
+function wavDurationSeconds(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 44) return null;
+  const ascii = (start, length) => String.fromCharCode(...bytes.subarray(start, start + length));
+  if (ascii(0, 4) !== 'RIFF' || ascii(8, 4) !== 'WAVE') return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 12, byteRate = 0, dataBytes = 0;
+  while (offset + 8 <= bytes.length) {
+    const chunk = ascii(offset, 4);
+    const size = view.getUint32(offset + 4, true);
+    if (size > bytes.length || offset + 8 + size > bytes.length) break;
+    if (chunk === 'fmt ' && size >= 16) byteRate = view.getUint32(offset + 16, true);
+    if (chunk === 'data') dataBytes = size;
+    offset += 8 + size + (size % 2);
+  }
+  return byteRate > 0 && dataBytes > 0 ? dataBytes / byteRate : null;
+}
 
 function toBase64(bytes) {
   let binary = '';
@@ -64,7 +82,7 @@ async function settings(request, env, accountId) {
   return respond({ ok: true, preferences: next });
 }
 
-async function transcribe(request, env) {
+async function transcribe(request, env, accountId) {
   if (request.method !== 'POST') return fail('method_not_allowed', 405);
   if (!bindingReady(env)) return fail('voice_unavailable', 503);
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('audio/')) return fail('audio_content_type_required', 415);
@@ -74,18 +92,31 @@ async function transcribe(request, env) {
   if (bytes.length > MAX_AUDIO_BYTES) return fail('audio_too_large', 413);
   const language = new URL(request.url).searchParams.get('language');
   if (language && !/^[a-z]{2,3}$/i.test(language)) return fail('language_invalid', 400);
+  const startedAt = Date.now();
+  const audioSeconds = wavDurationSeconds(bytes);
   try {
     const result = await env.AGENTSAM_WAI.run(STT_MODEL, {
       audio: toBase64(bytes), vad_filter: true, ...(language ? { language: language.toLowerCase() } : {}),
     });
+    await recordWorkersAIUsage(env.DB, {
+      accountId, modelId: STT_MODEL, usage: result, providerRequestId: result?.id || result?.request_id || null, usageKind: 'voice_transcription',
+      eventType: 'model', sourceClient: 'voice', units: audioSeconds ? { audioSeconds } : {},
+      durationMs: Date.now() - startedAt, status: 'ok',
+    });
     return respond({ ok: true, text: String(result?.text ?? '').trim() });
   } catch (error) {
+    await recordWorkersAIUsage(env.DB, {
+      accountId, modelId: STT_MODEL, usageKind: 'voice_transcription', eventType: 'model',
+      sourceClient: 'voice', units: audioSeconds ? { audioSeconds } : {},
+      durationMs: Date.now() - startedAt, status: 'failed',
+      errorCode: String(error?.code || error?.status || 'transcription_failed').slice(0, 100),
+    });
     console.warn('voice_transcribe_error', String(error?.message || error).slice(0, 120));
     return fail('transcription_failed', 502);
   }
 }
 
-async function speak(request, env) {
+async function speak(request, env, accountId) {
   if (request.method !== 'POST') return fail('method_not_allowed', 405);
   if (!bindingReady(env)) return fail('voice_unavailable', 503);
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) return fail('json_content_type_required', 415);
@@ -94,12 +125,23 @@ async function speak(request, env) {
   const text = typeof input?.text === 'string' ? input.text.trim() : '';
   const speaker = input?.speaker ?? DEFAULT_SPEAKER;
   if (!text || text.length > MAX_SPEAK_CHARS || !VOICE_SPEAKERS.includes(speaker)) return fail('speech_invalid', 400);
+  const startedAt = Date.now();
   try {
     const out = await env.AGENTSAM_WAI.run(TTS_MODEL, { text, speaker, encoding: 'mp3' }, { returnRawResponse: true });
     const body = out instanceof Response ? out.body : out;
-    if (!body) return fail('speech_failed', 502);
+    if (!body) throw new Error('speech_response_empty');
+    await recordWorkersAIUsage(env.DB, {
+      accountId, modelId: TTS_MODEL, usage: out, usageKind: 'voice_synthesis',
+      eventType: 'model', sourceClient: 'voice', units: { characters: text.length },
+      durationMs: Date.now() - startedAt, status: 'ok',
+    });
     return new Response(body, { status: 200, headers: { 'content-type': 'audio/mpeg', 'cache-control': 'private, no-store' } });
   } catch (error) {
+    await recordWorkersAIUsage(env.DB, {
+      accountId, modelId: TTS_MODEL, usageKind: 'voice_synthesis', eventType: 'model',
+      sourceClient: 'voice', units: { characters: text.length }, durationMs: Date.now() - startedAt,
+      status: 'failed', errorCode: String(error?.code || error?.status || 'speech_failed').slice(0, 100),
+    });
     console.warn('voice_speak_error', String(error?.message || error).slice(0, 120));
     return fail('speech_failed', 502);
   }
@@ -117,8 +159,8 @@ export async function handleVoiceRequest(request, env, { userId, accountId } = {
       return respond({ ok: true, available: bindingReady(env), speakers: VOICE_SPEAKERS, preferences: normalizeVoicePreferences(previous.voice) });
     }
     case '/api/voice/settings': return settings(request, env, accountId);
-    case '/api/voice/transcribe': return transcribe(request, env);
-    case '/api/voice/speak': return speak(request, env);
+    case '/api/voice/transcribe': return transcribe(request, env, accountId);
+    case '/api/voice/speak': return speak(request, env, accountId);
     default: return fail('not_found', 404);
   }
 }

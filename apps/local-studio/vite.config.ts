@@ -286,6 +286,9 @@ export default defineConfig(({ command, isPreview }) => ({
     // DNS-rebinding guard rejects by default. Allow that proxy family
     // explicitly — not `true`, which would admit arbitrary Host headers.
     allowedHosts: [".e2b.app"],
+    proxy: {
+      "/api/analytics": { target: "http://127.0.0.1:8787", changeOrigin: false },
+    },
   },
   preview: {
     host: "127.0.0.1",
