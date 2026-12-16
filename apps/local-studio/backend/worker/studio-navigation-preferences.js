@@ -298,7 +298,7 @@ export async function handleStudioNavigation(request, env, accountId) {
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw clientError('invalid_json');
       const expected = body.expectedRevision;
       if (!Number.isSafeInteger(expected) || expected < 0) throw clientError('navigation_revision_required');
-      if ((row?.updated_at_ms || 0) !== expected) return json({ok:false,error:'navigation_stale_revision'},409);
+      if ((row?.revision || 0) !== expected) return json({ok:false,error:'navigation_stale_revision'},409);
       const overrides = normalizeNavigationOverrides(body.overrides, defaults);
       const nextNavigation = {
         schema: 'agentsam.platform-navigation.v1',
