@@ -5,11 +5,9 @@ import { ShieldCheck } from 'lucide-react';
 type PendingApproval = { id:string; nodeKey:string; title:string; actionSummary:string; targetNodeKey?:string|null; toolId?:string|null; toolKey?:string|null; capabilityKey?:string|null; authorizedOperation?:string|null; resourceType?:string|null; resourceId?:string|null; resourceRevision?:string|null; riskLevel?:string|null; revision?:number|null; createdAt:number; expiresAt:number };
 type RunStep = { id:string; nodeKey:string; kind:string; stepType?:string|null; status:string; attempt:number; toolName?:string|null; toolKey?:string|null; capabilityKey?:string|null; workflowRevision?:number|null; authorizedOperation?:string|null; resourceType?:string|null; resourceId?:string|null; resourceRevision?:string|null; approvalId?:string|null; startedAt?:number|null; completedAt?:number|null; durationMs?:number|null; input?:object; output?:object; error?:object; metadata?:object; edgeTaken?:string|null };
 type Run = { id: string; status: string; executionStatus?: string; scheduledAt?: string; output?: object; error?: string; pendingApproval?:PendingApproval|null; steps?:RunStep[] };
-type ProjectAccess = { ready:boolean; trusted:boolean; canRun:boolean; canGrant:boolean; canManage:boolean; blockedReason?:string; projects:{id:string;name:string}[] };
-async function projectAccess(accountId:string, trusted?:boolean):Promise<ProjectAccess> {
-  const response=await fetch('/api/work/workflows/project-access',{cache:'no-store',
-    headers:{'x-agentsam-account':accountId,...(trusted===undefined?{}:{'content-type':'application/json'})},
-    ...(trusted===undefined?{}:{method:'PUT',body:JSON.stringify({trusted})})});
+type ProjectAccess = { ready:boolean; canRun:boolean; blockedReason?:string; projects:{id:string;name:string}[] };
+async function projectAccess(accountId:string):Promise<ProjectAccess> {
+  const response=await fetch('/api/work/workflows/project-access',{cache:'no-store',headers:{'x-agentsam-account':accountId}});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Project access is unavailable.');
   return data;
@@ -120,10 +118,7 @@ export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, canApprove
       <strong>Account project access</strong>
       <p>Read the selected project and linked ticket statuses for the brief. No changes or external app access.</p>
       {access?.blockedReason && <p>{access.blockedReason}</p>}
-      {access?.canManage&&(access.canGrant||access.trusted)&&<button disabled={busy} onClick={()=>void action(async()=>{
-        if(!access.trusted&&!window.confirm('Allow this account’s workflows to read a selected Work project and its linked ticket statuses when an authorized member starts a run?'))return;
-        setAccess(await projectAccess(accountId,!access.trusted));
-      })}>{access.trusted?'Revoke account access':'Allow project reads'}</button>}
+      <p>Access follows account policy and project ownership. No separate per-tool trust grant is required.</p>
       {access?.canRun&&<label>Work project<select value={projectId} onChange={event=>setProjectId(event.target.value)}>
         <option value="">Select a project</option>{access.projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
       </select></label>}

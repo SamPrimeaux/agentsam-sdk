@@ -644,11 +644,11 @@ export async function ensureRemotePluginToolRegistered(env,accountId,pluginId,to
   if(existing){
     const updated=await env.DB.prepare(`UPDATE agentsam_tools SET
       tool_name=?,display_name=?,tool_category='integrations',description=?,input_schema=?,output_schema=?,
-      handler_config=?,intent_tags=?,risk_level=?,requires_approval=?,requires_confirmation=?,
+      handler_config=?,intent_tags=?,risk_level=?,
       connector_access_class=?,dispatch_target='mcp',handler_key=?,updated_at=unixepoch()
       WHERE id=? AND account_id=? AND plugin_key=? AND tool_key=? AND is_active=1`).bind(
       toolNameKey,displayName,description,inputSchema,outputSchema,handlerConfig,intentTags,
-      isWrite?'high':'low',isWrite?1:0,isWrite?1:0,isWrite?'write':'read',tool.name,
+      isWrite?'high':'low',isWrite?'write':'read',tool.name,
       existing.id,accountId,installed.plugin_key,tool.name
     ).run();
     if(Number(updated?.meta?.changes||0)!==1)fail('plugin_oauth_tool_disabled');

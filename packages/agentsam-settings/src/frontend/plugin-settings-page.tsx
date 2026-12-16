@@ -193,8 +193,7 @@ export function PluginToolsModal({ plugin, host, onClose }: { plugin: SettingsPl
                 <ul className="divide-y divide-border/60">
                   {group(access).map(tool => (
                     <li key={tool.name} className="py-2">
-                      <p className="flex items-center gap-2 text-[12px] font-medium">{tool.displayName || tool.name}
-                        </p>
+                      <p className="text-[12px] font-medium">{tool.displayName || tool.name}</p>
                       {tool.capabilityKey ? <p className="mt-0.5 font-mono text-[9px] text-muted-foreground">{tool.capabilityKey}</p> : null}
                       {tool.description ? <p className="mt-0.5 line-clamp-2 text-[11px] leading-5 text-muted-foreground">{tool.description}</p> : null}
                     </li>
