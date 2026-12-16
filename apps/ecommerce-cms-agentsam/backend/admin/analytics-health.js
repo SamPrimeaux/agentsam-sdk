@@ -7,6 +7,7 @@
 import { requireApplicationAccountId } from "../lib/account-context.js";
 import { getCompanyDomain } from "../lib/company.js";
 import { trackAgentSamEvent } from "../agentsam/analytics.js";
+import { fetchCloudflareWorkersObservability } from "./analytics-live-logs.js";
 
 const ranges = { "24h":86400, "7d":604800, "30d":2592000, "90d":7776000 };
 const number = (v) => v == null || !Number.isFinite(Number(v)) ? null : Number(v);
@@ -79,14 +80,12 @@ export function analyticsHosts(domain) {
   if (!hostname || hostname === "localhost" || !/^[a-z0-9.-]+$/.test(hostname)) return null;
   return {host:hostname,www:hostname.startsWith("www.") ? hostname.slice(4) : `www.${hostname}`};
 }
-async function cloudflare(env, start, seconds) {
+async function cloudflare(env, start, seconds, hosts) {
   if (typeof env.ANALYTICS_SQL?.query !== 'function')
     return {...unavailable("analytics_sql_binding_not_configured"),source:"Cloudflare Analytics SQL",requests:null,errors:null,errorRate:null,rpm:null,byStatus:[]};
   try {
-    // Account scope comes from Analytics SQL Worker binding; hostname filters
-    // the app on accounts where additional sites/apps are also hosted.
-    const domain = await getCompanyDomain(env);
-    const hosts = analyticsHosts(domain);
+    // Account scope comes from the existing Analytics SQL binding; hostname
+    // filters the app on accounts where additional sites/apps are also hosted.
     if (!hosts) return {...unavailable("company_domain_not_configured"),
       source:"Cloudflare Analytics SQL",requests:null,errors:null,errorRate:null,rpm:null,byStatus:[]};
     const result=await env.ANALYTICS_SQL.query({
@@ -145,10 +144,20 @@ async function basin(env) {
 export async function getHealthAnalytics(env, rawRange="30d") {
   const {range,since,start}=normalizeHealthRange(rawRange);
   const seconds=ranges[range];
-  const [app,edge,lake]=await Promise.all([ledger(env,since),cloudflare(env,start,seconds),basin(env)]);
+  let domain = null;
+  try { domain = await getCompanyDomain(env); } catch {}
+  const hosts = analyticsHosts(domain);
+  const [app,edge,lake,workers]=await Promise.all([
+    ledger(env,since),
+    cloudflare(env,start,seconds,hosts),
+    basin(env),
+    fetchCloudflareWorkersObservability(env,{windowSeconds:seconds,hosts,service:"fuelnfreetime",includeEvents:false}),
+  ]);
   return {ok:true,range,generatedAt:new Date().toISOString(),probeIntervalMinutes:30,
-    edge,app,basin:lake,origin:{edge:edge.source,app:app.source||"D1 agentsam_analytics"},
-    dataAvailability:{cloudflare:edge.available,operations:app.available,basin:lake.status==="connected"}};
+    edge,app,basin:lake,workers,
+    origin:{edge:edge.source,app:app.source||"D1 agentsam_analytics",workers:workers.source},
+    dataAvailability:{cloudflare:edge.available,operations:app.available,basin:lake.status==="connected",
+      workersObservability:workers.available}};
 }
 
 /**
