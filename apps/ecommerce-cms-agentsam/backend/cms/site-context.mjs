@@ -28,8 +28,10 @@ export async function ensureDefaultCmsSite(db, accountId, { name = "Default site
   // Only a genuinely empty merchant account gets a starter site. An
   // existing merchant's sites are never replaced by a platform/default brand.
   const { results: existingSites = [] } = await db.prepare(`
-    SELECT id, is_default FROM cms_sites WHERE account_id = ?
-    ORDER BY created_at ASC LIMIT 2
+    SELECT id, is_default FROM cms_sites
+     WHERE account_id = ?
+       AND COALESCE(json_extract(settings_json, '$.system.kind'), '') <> 'platform_application'
+     ORDER BY created_at ASC LIMIT 2
   `).bind(accountId).all();
   if (existingSites.length > 1) {
     const selected = await db.prepare(`
