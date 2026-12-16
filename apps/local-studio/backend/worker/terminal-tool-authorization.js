@@ -8,7 +8,7 @@
  */
 import { loadPluginRegistry } from './plugin-registry.js';
 import { accountPolicyFor, evaluateAccountToolPolicy, getAccountToolGrants } from './account-policy.js';
-import { createTerminalRuntimeHandlers } from './terminal-runtime-host.js';
+import { createTerminalRuntimeHandlers, isRcExecutionTarget } from './terminal-runtime-host.js';
 import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { getAgentApproval, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
 
@@ -289,16 +289,33 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
   const executeTool = deps.executeTool || executeAgentSamTool;
   const createHandlers = deps.createTerminalRuntimeHandlers || createTerminalRuntimeHandlers;
 
-  async function selectedConnection(accountId, connectionId) {
-    const rows = await runtime.list({ accountId });
-    const target = rows.find((row) => row.id === connectionId);
+  async function selectedConnection(accountId, connectionId, { lane: expectedLane = null, requireExplicit = true, allowProviderNative = false } = {}) {
+    const rows = await runtime.list({ accountId, lane: expectedLane });
+    let target = connectionId ? rows.find((row) => row.id === connectionId) : null;
+    if (connectionId && !target) throw fail('runtime_connection_not_found');
+    if (!connectionId && requireExplicit) throw fail('machine_connection_id_required');
+    if (!connectionId && expectedLane) {
+      const candidates = rows.filter((row) => isRcExecutionTarget(row, expectedLane));
+      candidates.sort((a, b) =>
+        Number(b.is_default === true || b.is_default === 1) - Number(a.is_default === true || a.is_default === 1)
+        || Number(a.priority ?? 999) - Number(b.priority ?? 999)
+        || String(a.id).localeCompare(String(b.id))
+      );
+      target = candidates[0] || null;
+      if (!target) throw fail('runtime_connection_missing');
+    }
     if (!target) throw fail('runtime_connection_not_found');
-    const lane = clean(target.lane).toLowerCase();
+    const lane = clean(target.execution_lane || target.lane).toLowerCase();
     const adapter = clean(target.runtime_adapter || target.runtimeAdapter).toLowerCase();
     if (!LANES.has(lane)) throw fail('runtime_lane_unresolved');
-    if (adapter !== 'agentsamd') throw fail('runtime_adapter_unsupported');
+    if (expectedLane && lane !== expectedLane) throw fail('runtime_lane_mismatch');
     if (Number(target.is_active) === 0) throw fail('runtime_connection_inactive');
     if (!clean(target.instance_id)) throw fail('runtime_instance_unresolved');
+    if (allowProviderNative) {
+      if (!isRcExecutionTarget(target, lane)) throw fail('runtime_adapter_unsupported');
+    } else if (adapter !== 'agentsamd') {
+      throw fail('runtime_adapter_unsupported');
+    }
     return { ...target, lane, runtime_adapter: adapter };
   }
 
@@ -415,7 +432,11 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     const needsManagedConnection = MACHINE_MANAGEMENT_HANDLERS.has(handler);
     if ((needsRuntimeConnection || needsManagedConnection) && !connectionId) throw fail('machine_connection_id_required');
     const connection = needsRuntimeConnection
-      ? await selectedConnection(accountId, connectionId)
+      ? await selectedConnection(accountId, connectionId, {
+        lane: isTerminal ? clean(config.execution_lane || config.lane).toLowerCase() : null,
+        requireExplicit: !isTerminal,
+        allowProviderNative: isTerminal,
+      })
       : needsManagedConnection ? { id: connectionId, lane: null, runtime_adapter: 'agentsamd' } : null;
 
     if (needsRuntimeConnection) {
