@@ -137,6 +137,14 @@ const CLOUDFLARE_CAPABILITIES_CURATED = {
     availability: 'generally_available',
     zoneScoped: true,
   },
+  'cloudflare.email.routing.activity': {
+    id: 'cloudflare.email.routing.activity',
+    domain: 'email',
+    label: 'Email Activity',
+    permissionLabel: 'Account → Analytics → Read',
+    availability: 'generally_available',
+    zoneScoped: true,
+  },
   'cloudflare.email.security': {
     id: 'cloudflare.email.security',
     domain: 'email',

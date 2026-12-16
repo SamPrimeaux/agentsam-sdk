@@ -283,6 +283,30 @@ export type WorkCloudflareEmailSendingPreview = {
   errors: WorkCloudflareEmailDnsIssue[];
 };
 
+export type WorkCloudflareEmailDnsRecord = {
+  name: string;
+  type: string;
+  content: string;
+  priority?: number;
+  ttl?: number;
+};
+
+export type WorkCloudflareEmailActivityEvent = {
+  datetime: string;
+  from?: string;
+  to?: string;
+  subject?: string;
+  status?: string;
+  action?: string;
+  ruleMatched?: string;
+  messageId?: string;
+  errorDetail?: string;
+  dkim?: string | boolean;
+  dmarc?: string | boolean;
+  spf?: string | boolean;
+  isSpam?: boolean;
+};
+
 export type WorkCloudflareEmailDomainDetail = {
   domain: {
     zoneId: string;
@@ -300,6 +324,7 @@ export type WorkCloudflareEmailDomainDetail = {
   sendingDomains: Array<{ name: string; enabled: boolean; dkimSelector?: string; returnPathDomain?: string; previewEnabled?: boolean }>;
   rules: WorkCloudflareEmailRule[];
   destinations: WorkCloudflareEmailDestination[];
+  routingDnsRecords?: WorkCloudflareEmailDnsRecord[];
 };
 
 export type WorkMailAttachment = {
