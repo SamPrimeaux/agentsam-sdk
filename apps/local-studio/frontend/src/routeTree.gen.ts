@@ -35,7 +35,6 @@ import { Route as appsProjectsRouteImport } from './routes/(apps)/projects'
 import { Route as appsSamsketchRouteImport } from './routes/(apps)/samsketch'
 import { Route as appsSamspeaksRouteImport } from './routes/(apps)/samspeaks'
 import { Route as appsSettingsRouteImport } from './routes/(apps)/settings'
-import { Route as appsShipRouteImport } from './routes/(apps)/ship'
 import { Route as appsSitesRouteImport } from './routes/(apps)/sites'
 import { Route as appsStoreRouteImport } from './routes/(apps)/store'
 import { Route as appsThemesRouteImport } from './routes/(apps)/themes'
@@ -74,7 +73,6 @@ import { Route as appsAdminProjectsRouteImport } from './routes/(apps)/admin/pro
 import { Route as appsAdminSamsketchRouteImport } from './routes/(apps)/admin/samsketch'
 import { Route as appsAdminSamspeaksRouteImport } from './routes/(apps)/admin/samspeaks'
 import { Route as appsAdminSettingsRouteImport } from './routes/(apps)/admin/settings'
-import { Route as appsAdminShipRouteImport } from './routes/(apps)/admin/ship'
 import { Route as appsAdminSitesRouteImport } from './routes/(apps)/admin/sites'
 import { Route as appsAdminStoreRouteImport } from './routes/(apps)/admin/store'
 import { Route as appsAdminStructureRouteImport } from './routes/(apps)/admin/structure'
@@ -258,11 +256,6 @@ const appsSamspeaksRoute = appsSamspeaksRouteImport.update({
 const appsSettingsRoute = appsSettingsRouteImport.update({
   id: '/(apps)/settings',
   path: '/settings',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const appsShipRoute = appsShipRouteImport.update({
-  id: '/(apps)/ship',
-  path: '/ship',
   getParentRoute: () => rootRouteImport,
 } as any)
 const appsSitesRoute = appsSitesRouteImport.update({
@@ -454,11 +447,6 @@ const appsAdminSamspeaksRoute = appsAdminSamspeaksRouteImport.update({
 const appsAdminSettingsRoute = appsAdminSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
-  getParentRoute: () => appsAdminRouteRoute,
-} as any)
-const appsAdminShipRoute = appsAdminShipRouteImport.update({
-  id: '/ship',
-  path: '/ship',
   getParentRoute: () => appsAdminRouteRoute,
 } as any)
 const appsAdminSitesRoute = appsAdminSitesRouteImport.update({
@@ -770,7 +758,6 @@ export interface FileRoutesByFullPath {
   '/samsketch': typeof appsSamsketchRoute
   '/samspeaks': typeof appsSamspeaksRoute
   '/settings': typeof appsSettingsRouteWithChildren
-  '/ship': typeof appsShipRoute
   '/sites': typeof appsSitesRoute
   '/store': typeof appsStoreRoute
   '/themes': typeof appsThemesRoute
@@ -808,7 +795,6 @@ export interface FileRoutesByFullPath {
   '/admin/samsketch': typeof appsAdminSamsketchRoute
   '/admin/samspeaks': typeof appsAdminSamspeaksRoute
   '/admin/settings': typeof appsAdminSettingsRouteWithChildren
-  '/admin/ship': typeof appsAdminShipRoute
   '/admin/sites': typeof appsAdminSitesRoute
   '/admin/store': typeof appsAdminStoreRoute
   '/admin/structure': typeof appsAdminStructureRoute
@@ -888,7 +874,6 @@ export interface FileRoutesByTo {
   '/media': typeof appsMediaRouteWithChildren
   '/samsketch': typeof appsSamsketchRoute
   '/samspeaks': typeof appsSamspeaksRoute
-  '/ship': typeof appsShipRoute
   '/sites': typeof appsSitesRoute
   '/store': typeof appsStoreRoute
   '/themes': typeof appsThemesRoute
@@ -923,7 +908,6 @@ export interface FileRoutesByTo {
   '/admin/operations': typeof appsAdminOperationsRoute
   '/admin/samsketch': typeof appsAdminSamsketchRoute
   '/admin/samspeaks': typeof appsAdminSamspeaksRoute
-  '/admin/ship': typeof appsAdminShipRoute
   '/admin/sites': typeof appsAdminSitesRoute
   '/admin/store': typeof appsAdminStoreRoute
   '/admin/structure': typeof appsAdminStructureRoute
@@ -1006,7 +990,6 @@ export interface FileRoutesById {
   '/(apps)/samsketch': typeof appsSamsketchRoute
   '/(apps)/samspeaks': typeof appsSamspeaksRoute
   '/(apps)/settings': typeof appsSettingsRouteWithChildren
-  '/(apps)/ship': typeof appsShipRoute
   '/(apps)/sites': typeof appsSitesRoute
   '/(apps)/store': typeof appsStoreRoute
   '/(apps)/themes': typeof appsThemesRoute
@@ -1044,7 +1027,6 @@ export interface FileRoutesById {
   '/(apps)/admin/samsketch': typeof appsAdminSamsketchRoute
   '/(apps)/admin/samspeaks': typeof appsAdminSamspeaksRoute
   '/(apps)/admin/settings': typeof appsAdminSettingsRouteWithChildren
-  '/(apps)/admin/ship': typeof appsAdminShipRoute
   '/(apps)/admin/sites': typeof appsAdminSitesRoute
   '/(apps)/admin/store': typeof appsAdminStoreRoute
   '/(apps)/admin/structure': typeof appsAdminStructureRoute
@@ -1130,7 +1112,6 @@ export interface FileRouteTypes {
     | '/samsketch'
     | '/samspeaks'
     | '/settings'
-    | '/ship'
     | '/sites'
     | '/store'
     | '/themes'
@@ -1168,7 +1149,6 @@ export interface FileRouteTypes {
     | '/admin/samsketch'
     | '/admin/samspeaks'
     | '/admin/settings'
-    | '/admin/ship'
     | '/admin/sites'
     | '/admin/store'
     | '/admin/structure'
@@ -1248,7 +1228,6 @@ export interface FileRouteTypes {
     | '/media'
     | '/samsketch'
     | '/samspeaks'
-    | '/ship'
     | '/sites'
     | '/store'
     | '/themes'
@@ -1283,7 +1262,6 @@ export interface FileRouteTypes {
     | '/admin/operations'
     | '/admin/samsketch'
     | '/admin/samspeaks'
-    | '/admin/ship'
     | '/admin/sites'
     | '/admin/store'
     | '/admin/structure'
@@ -1365,7 +1343,6 @@ export interface FileRouteTypes {
     | '/(apps)/samsketch'
     | '/(apps)/samspeaks'
     | '/(apps)/settings'
-    | '/(apps)/ship'
     | '/(apps)/sites'
     | '/(apps)/store'
     | '/(apps)/themes'
@@ -1403,7 +1380,6 @@ export interface FileRouteTypes {
     | '/(apps)/admin/samsketch'
     | '/(apps)/admin/samspeaks'
     | '/(apps)/admin/settings'
-    | '/(apps)/admin/ship'
     | '/(apps)/admin/sites'
     | '/(apps)/admin/store'
     | '/(apps)/admin/structure'
@@ -1488,7 +1464,6 @@ export interface RootRouteChildren {
   appsSamsketchRoute: typeof appsSamsketchRoute
   appsSamspeaksRoute: typeof appsSamspeaksRoute
   appsSettingsRoute: typeof appsSettingsRouteWithChildren
-  appsShipRoute: typeof appsShipRoute
   appsSitesRoute: typeof appsSitesRoute
   appsStoreRoute: typeof appsStoreRoute
   appsThemesRoute: typeof appsThemesRoute
@@ -1690,13 +1665,6 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof appsSettingsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/(apps)/ship': {
-      id: '/(apps)/ship'
-      path: '/ship'
-      fullPath: '/ship'
-      preLoaderRoute: typeof appsShipRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/(apps)/sites': {
@@ -1963,13 +1931,6 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/admin/settings'
       preLoaderRoute: typeof appsAdminSettingsRouteImport
-      parentRoute: typeof appsAdminRouteRoute
-    }
-    '/(apps)/admin/ship': {
-      id: '/(apps)/admin/ship'
-      path: '/ship'
-      fullPath: '/admin/ship'
-      preLoaderRoute: typeof appsAdminShipRouteImport
       parentRoute: typeof appsAdminRouteRoute
     }
     '/(apps)/admin/sites': {
@@ -2477,7 +2438,6 @@ interface appsAdminRouteRouteChildren {
   appsAdminSamsketchRoute: typeof appsAdminSamsketchRoute
   appsAdminSamspeaksRoute: typeof appsAdminSamspeaksRoute
   appsAdminSettingsRoute: typeof appsAdminSettingsRouteWithChildren
-  appsAdminShipRoute: typeof appsAdminShipRoute
   appsAdminSitesRoute: typeof appsAdminSitesRoute
   appsAdminStoreRoute: typeof appsAdminStoreRoute
   appsAdminStructureRoute: typeof appsAdminStructureRoute
@@ -2520,7 +2480,6 @@ const appsAdminRouteRouteChildren: appsAdminRouteRouteChildren = {
   appsAdminSamsketchRoute: appsAdminSamsketchRoute,
   appsAdminSamspeaksRoute: appsAdminSamspeaksRoute,
   appsAdminSettingsRoute: appsAdminSettingsRouteWithChildren,
-  appsAdminShipRoute: appsAdminShipRoute,
   appsAdminSitesRoute: appsAdminSitesRoute,
   appsAdminStoreRoute: appsAdminStoreRoute,
   appsAdminStructureRoute: appsAdminStructureRoute,
@@ -2661,7 +2620,6 @@ const rootRouteChildren: RootRouteChildren = {
   appsSamsketchRoute: appsSamsketchRoute,
   appsSamspeaksRoute: appsSamspeaksRoute,
   appsSettingsRoute: appsSettingsRouteWithChildren,
-  appsShipRoute: appsShipRoute,
   appsSitesRoute: appsSitesRoute,
   appsStoreRoute: appsStoreRoute,
   appsThemesRoute: appsThemesRoute,

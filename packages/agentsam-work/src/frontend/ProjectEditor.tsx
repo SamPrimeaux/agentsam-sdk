@@ -1,17 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { FileText, Plus, X } from "lucide-react";
-import { WORK_PROJECT_STATUSES, WORK_PROJECT_TYPES, type WorkProject, type WorkProjectInput, type WorkProjectStatus, type WorkArtifact } from "../contracts/index";
+import { WORK_PROJECT_STATUSES, WORK_PROJECT_TYPE_MANIFEST, DEFAULT_WORK_PROJECT_TYPE, workProjectTypeDef, defaultWorkProjectPhase, type WorkProject, type WorkProjectInput, type WorkProjectResource, type WorkProjectStatus, type WorkArtifact } from "../contracts/index";
 import { Drawer, ErrorLine, Field, useAction } from "./shared";
 
 const LABEL: Record<string, string> = {
-  discovery: "Discovery",
-  design: "Design",
-  development: "Development",
-  qa: "QA",
-  staging: "Staging",
-  production: "Production",
-  maintenance: "Maintenance",
-  archived: "Archived",
+  proposed: "Proposed",
+  active: "Active",
+  on_hold: "On hold",
+  closed: "Closed",
 };
 export const projectStatusLabel = (status: string) => LABEL[status] ?? status;
 
@@ -33,16 +29,16 @@ export function ProjectEditor({
   const [name, setName] = useState(project?.name ?? "");
   const [description, setDescription] = useState(project?.description ?? "");
   const [progress, setProgress] = useState(project?.progress ?? 0);
-  const [accent, setAccent] = useState(project?.accent ?? "");
   const [coverImageUrl, setCoverImageUrl] = useState(project?.coverImageUrl ?? "");
-  const [type, setType] = useState(project?.projectType && project.projectType !== "project" ? project.projectType : "");
-  const [status, setStatus] = useState<WorkProjectStatus>(project?.status ?? "discovery");
-  const [clientName, setClientName] = useState(project?.clientName ?? "");
-  const [domain, setDomain] = useState(project?.domain ?? "");
-  const [repo, setRepo] = useState(project?.githubRepo ?? "");
-  const [branch, setBranch] = useState(project?.branch ?? "");
+  const [type, setType] = useState(project?.projectType ?? DEFAULT_WORK_PROJECT_TYPE);
+  const [status, setStatus] = useState<WorkProjectStatus>(project?.status ?? "proposed");
+  const [phase, setPhase] = useState(project?.phase ?? defaultWorkProjectPhase(project?.projectType ?? DEFAULT_WORK_PROJECT_TYPE));
+  const [details, setDetails] = useState<Record<string, string>>(
+    Object.fromEntries(Object.entries(project?.details ?? {}).map(([k, v]) => [k, v == null ? "" : String(v)])),
+  );
+  const [resources, setResources] = useState<WorkProjectResource[]>(project?.resources ?? []);
+  const typeDef = workProjectTypeDef(type);
   const [objective, setObjective] = useState(project?.objective ?? "");
-  const [launch, setLaunch] = useState(project?.launchDate?.slice(0, 10) ?? "");
   const { busy, error, run } = useAction();
 
   return (
@@ -60,16 +56,14 @@ export function ProjectEditor({
               await onSave({
                 name: name.trim(),
                 description: description.trim(),
-                projectType: type || undefined,
+                projectType: type,
+                phase,
                 status,
+                resources: resources.filter((r) => r.provider.trim() && r.resourceType.trim() && r.resourceId.trim()),
+                details: Object.fromEntries(typeDef.fields.map((f) => [f.key, (details[f.key] ?? "").trim() || null])),
                 coverImageUrl: coverImageUrl.trim() || null,
-                ...(project ? { progress, ...(accent ? { accent } : {}) } : {}),
-                clientName: clientName.trim(),
-                domain: domain.trim(),
-                githubRepo: repo.trim(),
-                branch: branch.trim(),
+                ...(project ? { progress } : {}),
                 objective: objective.trim(),
-                launchDate: launch || null,
               });
               onClose();
             })
@@ -122,16 +116,15 @@ export function ProjectEditor({
           <Field label="Description" full>
             <textarea className="aw-textarea" style={{ minHeight: 80 }} value={description} onChange={(e) => setDescription(e.target.value)} />
           </Field>
-          {project && /^#[0-9a-f]{6}$/i.test(accent) ? (
-            <Field label="Project color">
-              <input className="aw-color-input" type="color" value={accent} onChange={(e) => setAccent(e.target.value)} aria-label="Project accent color" />
-            </Field>
-          ) : null}
           <div className="aw-grid2">
         <Field label="Type">
-          <select className="aw-select" value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="">Not set</option>
-            {WORK_PROJECT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+          <select className="aw-select" value={type} onChange={(e) => { setType(e.target.value); setPhase(defaultWorkProjectPhase(e.target.value)); }}>
+            {WORK_PROJECT_TYPE_MANIFEST.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
+        </Field>
+        <Field label="Phase">
+          <select className="aw-select" value={phase} onChange={(e) => setPhase(e.target.value)}>
+            {typeDef.phases.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </Field>
         <Field label="Status">
@@ -139,12 +132,29 @@ export function ProjectEditor({
             {WORK_PROJECT_STATUSES.map((s) => <option key={s} value={s}>{projectStatusLabel(s)}</option>)}
           </select>
         </Field>
-        <Field label="Client"><input className="aw-input" value={clientName} onChange={(e) => setClientName(e.target.value)} /></Field>
-        <Field label="Domain"><input className="aw-input" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="example.com" /></Field>
-        <Field label="Repository"><input className="aw-input" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="owner/repo" /></Field>
-        <Field label="Branch"><input className="aw-input" value={branch} onChange={(e) => setBranch(e.target.value)} /></Field>
-        <Field label="Launch date"><input className="aw-input" type="date" value={launch} onChange={(e) => setLaunch(e.target.value)} /></Field>
+        {typeDef.fields.map((f) => (
+          <Field key={f.key} label={f.label}>
+            <input className="aw-input" type={f.kind === "date" ? "date" : f.kind === "number" ? "number" : f.kind === "url" ? "url" : "text"}
+              value={details[f.key] ?? ""} placeholder={f.placeholder}
+              onChange={(e) => setDetails((cur) => ({ ...cur, [f.key]: e.target.value }))} />
+          </Field>
+        ))}
           </div>
+        <div className="aw-project-resources" role="group" aria-label="Linked resources">
+          <span className="aw-project-resources__title">Linked resources</span>
+          {resources.map((r, i) => (
+            <div className="aw-grid2" key={i}>
+              <input className="aw-input" aria-label="Provider" placeholder="provider (cloudflare, github…)" value={r.provider}
+                onChange={(e) => setResources((cur) => cur.map((x, j) => (j === i ? { ...x, provider: e.target.value } : x)))} />
+              <input className="aw-input" aria-label="Resource type" placeholder="type (worker, d1_database, repo…)" value={r.resourceType}
+                onChange={(e) => setResources((cur) => cur.map((x, j) => (j === i ? { ...x, resourceType: e.target.value } : x)))} />
+              <input className="aw-input" aria-label="Resource id" placeholder="id" value={r.resourceId}
+                onChange={(e) => setResources((cur) => cur.map((x, j) => (j === i ? { ...x, resourceId: e.target.value } : x)))} />
+              <button type="button" className="aw-btn" aria-label="Remove resource" onClick={() => setResources((cur) => cur.filter((_, j) => j !== i))}><X size={14} /></button>
+            </div>
+          ))}
+          <button type="button" className="aw-btn" onClick={() => setResources((cur) => [...cur, { provider: "", resourceType: "", resourceId: "" }])}><Plus size={14} /> Link a resource</button>
+        </div>
         </div>
       </details>
     </Drawer>
@@ -178,7 +188,7 @@ export function ProjectDeleteDialog({
             : "Archiving hides the project but keeps its tickets and events, and you can restore it any time. Deleting is permanent; its tickets stay but lose their project link, and its calendar events are unlinked."}
       </p>
       <div className="aw-actions">
-        {!deleteOnly && onArchive && project.status !== "archived" ? (
+        {!deleteOnly && onArchive && project.status !== "closed" ? (
           <button type="button" className="aw-btn aw-btn--primary" disabled={busy} onClick={() => void run(async () => { await onArchive(); onClose(); })}>Archive project</button>
         ) : null}
         {!archiveOnly && onDelete ? (
@@ -264,7 +274,7 @@ export function ProjectCreateDialog({
               await onSave({
                 name: name.trim(),
                 objective: goal.trim() || null,
-                status: "discovery",
+                status: "proposed",
               }, contextFiles);
               setContextFiles([]);
               onClose();

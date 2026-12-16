@@ -8,6 +8,7 @@ import {
   WORKERS_AI_DAILY_FREE_NEURONS,
   WORKERS_AI_MODEL_RATES,
   WORKERS_AI_NEURON_USD_PER_1000,
+  WORKERS_AI_PRICING_AS_OF,
 } from "./workers-ai-accounting.ts";
 
 describe("Workers AI usage normalization", () => {
@@ -73,6 +74,12 @@ describe("Workers AI usage normalization", () => {
     assert.equal(calculateWorkersAINeurons("@cf/openai/whisper-large-v3-turbo", {}).status, "unreported");
   });
 
+  it("does not classify an unknown model as a standard billing gate", () => {
+    const estimate = calculateWorkersAINeurons("@cf/unlisted/model", {});
+    assert.equal(estimate.status, "unpriced_model");
+    assert.equal(estimate.paidBillingMethodRequired, null);
+  });
+
   it("prefers provider-reported neurons when available", () => {
     const estimate = calculateWorkersAINeurons("@cf/moonshotai/kimi-k2.7-code", {
       inputTokens: 100,
@@ -115,7 +122,16 @@ describe("Workers AI usage normalization", () => {
     assert.equal(values.includes("aswai_hash"), true);
     assert.match(String(values[values.length - 1]), /^wai_[a-f0-9]+$/);
     assert.equal(values.length, 33);
+    assert.equal(values[31], 1);
     assert.equal(values.some(value => typeof value === "string" && value.includes("prompt")), false);
+  });
+
+  it("persists unknown billing-gate state without claiming the model is standard", async () => {
+    let values: unknown[] = [];
+    const db = { prepare() { return { bind(...args: unknown[]) { values = args; return { async run() { return { success: true }; } }; } }; } };
+    const result = await recordWorkersAIUsage(db, { accountId: "acct_1", modelId: "@cf/unlisted/model" });
+    assert.equal(result.estimate.paidBillingMethodRequired, null);
+    assert.equal(values[31], -1);
   });
 
   it("persists an explicit provider request ID and falls back to the raw usage ID", async () => {
@@ -155,8 +171,11 @@ describe("Workers AI usage normalization", () => {
     assert.equal(values.includes("workers_ai_markdown_usage_unreported"), true);
   });
 
-  it("keeps the official daily allocation and rate-card snapshot explicit", () => {
+  it("keeps the current rate-card snapshot, paid-model gates, and account-level allocation explicit", () => {
     assert.equal(WORKERS_AI_DAILY_FREE_NEURONS, 10_000);
+    assert.equal(WORKERS_AI_PRICING_AS_OF, "2026-12-14");
     assert.ok(WORKERS_AI_MODEL_RATES["@cf/meta/llama-3.3-70b-instruct-fp8-fast"]);
+    assert.equal(WORKERS_AI_MODEL_RATES["@cf/deepseek-ai/deepseek-v4.1-flash-1214"]?.paidBillingMethodRequired, true);
+    assert.equal(WORKERS_AI_MODEL_RATES["@cf/zai-org/glm-5.3-flash"]?.paidBillingMethodRequired, true);
   });
 });

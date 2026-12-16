@@ -67,24 +67,25 @@ export type AgentSamUsageReadModel = {
     pricing_source: string;
     pricing_as_of: string;
     usd_per_1000_neurons: number;
-    daily_free_neurons: number;
+    daily_free_neurons: number | null;
     total_neurons: number;
     cache_savings_neurons: number;
     cache_write_tokens: number;
     conversion_tokens: number;
     unpriced_requests: number;
     paid_billing_method_required_requests: number;
+    billing_gate_unknown_requests: number;
     estimated_gross_cost_usd: number;
-    estimated_paid_plan_overage_neurons: number;
-    estimated_paid_plan_overage_cost_usd: number;
+    estimated_paid_plan_overage_neurons: number | null;
+    estimated_paid_plan_overage_cost_usd: number | null;
     billing_note: string;
     daily: Array<{
       day: string;
       total_neurons: number;
       cache_savings_neurons: number;
-      free_allocation_neurons: number;
-      estimated_paid_plan_overage_neurons: number;
-      estimated_paid_plan_overage_cost_usd: number;
+      free_allocation_neurons: number | null;
+      estimated_paid_plan_overage_neurons: number | null;
+      estimated_paid_plan_overage_cost_usd: number | null;
     }>;
   };
   by_provider_model: Array<{
@@ -102,6 +103,7 @@ export type AgentSamUsageReadModel = {
     conversion_tokens: number;
     unpriced_requests: number;
     requires_paid_billing_method: number;
+    billing_gate_unknown_requests: number;
   }>;
 };
 

@@ -1,4 +1,7 @@
 import type { WorkflowActionCatalog, WorkflowGraph, WorkflowRunSummary, WorkflowStudioHost } from "@inneranimalmedia/agentsam-workbench/workflows";
+import { WORK_PROJECT_LIFECYCLE, WORK_PROJECT_TYPES, type WorkProjectLifecycle } from "./project-types";
+export * from "./project-types";
+
 export type WorkSurfaceId =
   | "calendar"
   | "tickets"
@@ -137,35 +140,8 @@ export type WorkArtifact = {
   cloudflareStreamUid?: string | null;
 };
 
-export type WorkProjectStatus =
-  | "discovery"
-  | "design"
-  | "development"
-  | "qa"
-  | "staging"
-  | "production"
-  | "maintenance"
-  | "archived";
-
-export const WORK_PROJECT_STATUSES: WorkProjectStatus[] = [
-  "discovery",
-  "design",
-  "development",
-  "qa",
-  "staging",
-  "production",
-  "maintenance",
-  "archived",
-];
-
-export const WORK_PROJECT_TYPES = [
-  "dashboard",
-  "landing-page",
-  "saas-product",
-  "e-commerce",
-  "internal-tool",
-  "template",
-] as const;
+export type WorkProjectStatus = WorkProjectLifecycle;
+export const WORK_PROJECT_STATUSES: WorkProjectStatus[] = [...WORK_PROJECT_LIFECYCLE];
 
 export type WorkProjectContextFile = {
   id: string;
@@ -178,6 +154,9 @@ export type WorkProjectContextFile = {
   lifetime: "project";
 };
 
+/** A provider-owned resource (worker, D1, R2, repo…) linked to a project by its real id. */
+export type WorkProjectResource = { provider: string; resourceType: string; resourceId: string };
+
 export type WorkProject = {
   id: string;
   name: string;
@@ -187,19 +166,23 @@ export type WorkProject = {
   contextFiles?: WorkProjectContextFile[];
   description?: string;
   projectType?: string;
+  /** Type-defined phase id from the project-type manifest. */
+  phase?: string;
   status: WorkProjectStatus;
   progress: number;
   coverImageUrl?: string | null;
   initials: string;
-  accent: string;
+  /** Optional per-project tint; never baked in. Unset means the host theme accent applies. */
+  accent?: string;
   githubRepo?: string | null;
   branch?: string | null;
   objective?: string | null;
   clientName?: string | null;
-  clientId?: string | null;
   domain?: string | null;
   launchDate?: string | null;
-  priority?: number;
+  /** Type-specific fields from the manifest (details_json). */
+  details?: Record<string, string | number | null>;
+  resources?: WorkProjectResource[];
   tags?: string[];
   starred?: boolean;
   openTasks: number;
@@ -223,15 +206,15 @@ export type WorkProjectInput = Partial<
     | "status"
     | "progress"
     | "coverImageUrl"
-    | "accent"
     | "githubRepo"
     | "branch"
     | "objective"
     | "clientName"
-    | "clientId"
     | "domain"
     | "launchDate"
-    | "priority"
+    | "phase"
+    | "details"
+    | "resources"
     | "tags"
     | "starred"
   >

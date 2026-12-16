@@ -5,8 +5,9 @@
  */
 
 export const WORKERS_AI_PRICING_SOURCE = "https://developers.cloudflare.com/workers-ai/platform/pricing/";
-export const WORKERS_AI_PRICING_AS_OF = "2026-12-11";
+export const WORKERS_AI_PRICING_AS_OF = "2026-12-14";
 export const WORKERS_AI_NEURON_USD_PER_1000 = 0.011;
+/** Cloudflare plan/account allocation; never subtract this per AgentSam customer account. */
 export const WORKERS_AI_DAILY_FREE_NEURONS = 10_000;
 
 export type WorkersAIUsage = {
@@ -37,7 +38,7 @@ export type WorkersAINeuronEstimate = {
   costBasis: string;
   pricingSource: string | null;
   pricingAsOf: string | null;
-  paidBillingMethodRequired: boolean;
+  paidBillingMethodRequired: boolean | null;
 };
 
 type ModelRate = {
@@ -49,10 +50,17 @@ type ModelRate = {
   paidBillingMethodRequired?: boolean;
 };
 
-/** Rate-card snapshot verified against Cloudflare's pricing page on 2026-12-15. */
+/** Rate-card snapshot from Cloudflare's pricing page last updated 2026-12-14. */
 export const WORKERS_AI_MODEL_RATES: Readonly<Record<string, ModelRate>> = Object.freeze({
   "@cf/qwen/qwen2.5-coder-32b-instruct": { inputNeuronsPerMillion: 60_000, outputNeuronsPerMillion: 90_909 },
   "@cf/moonshotai/kimi-k2.7-code": { inputNeuronsPerMillion: 86_364, cachedInputNeuronsPerMillion: 17_273, outputNeuronsPerMillion: 363_636, paidBillingMethodRequired: true },
+  "@cf/moonshotai/kimi-k2.5": { inputNeuronsPerMillion: 54_545, cachedInputNeuronsPerMillion: 9_091, outputNeuronsPerMillion: 272_727 },
+  "@cf/moonshotai/kimi-k2.6": { inputNeuronsPerMillion: 86_364, cachedInputNeuronsPerMillion: 14_545, outputNeuronsPerMillion: 363_636, paidBillingMethodRequired: true },
+  "@cf/zai-org/glm-5.2": { inputNeuronsPerMillion: 127_273, cachedInputNeuronsPerMillion: 23_636, outputNeuronsPerMillion: 400_000, paidBillingMethodRequired: true },
+  "@cf/zai-org/glm-5.3-flash": { inputNeuronsPerMillion: 13_636, cachedInputNeuronsPerMillion: 2_727, outputNeuronsPerMillion: 45_455, paidBillingMethodRequired: true },
+  "@cf/deepseek-ai/deepseek-v4.1-flash-1017": { inputNeuronsPerMillion: 27_273, cachedInputNeuronsPerMillion: 545, outputNeuronsPerMillion: 109_091, paidBillingMethodRequired: true },
+  "@cf/deepseek-ai/deepseek-v4.1-flash-1214": { inputNeuronsPerMillion: 27_273, cachedInputNeuronsPerMillion: 545, outputNeuronsPerMillion: 109_091, paidBillingMethodRequired: true },
+  "@cf/thinkingmachines/inkling-2-small": { inputNeuronsPerMillion: 27_273, cachedInputNeuronsPerMillion: 9_091, outputNeuronsPerMillion: 90_909, paidBillingMethodRequired: true },
   "@cf/zai-org/glm-5.3": { inputNeuronsPerMillion: 127_273, cachedInputNeuronsPerMillion: 23_636, outputNeuronsPerMillion: 400_000, paidBillingMethodRequired: true },
   "@cf/deepseek-ai/deepseek-v4-pro-0813": { inputNeuronsPerMillion: 120_000, cachedInputNeuronsPerMillion: 4_000, outputNeuronsPerMillion: 360_000, paidBillingMethodRequired: true },
   "@cf/deepseek-ai/deepseek-v4-flash-0731": { inputNeuronsPerMillion: 40_000, cachedInputNeuronsPerMillion: 1_273, outputNeuronsPerMillion: 120_000, paidBillingMethodRequired: true },
@@ -153,7 +161,7 @@ export function calculateWorkersAINeurons(
     costBasis: status === "provider_reported" ? "cloudflare_workers_ai_provider_reported_neurons" : status === "estimated" ? "cloudflare_workers_ai_neuron_rate_card_estimate" : "provider_usage_unreported",
     pricingSource: status === "estimated" || status === "provider_reported" ? WORKERS_AI_PRICING_SOURCE : null,
     pricingAsOf: status === "estimated" || status === "provider_reported" ? WORKERS_AI_PRICING_AS_OF : null,
-    paidBillingMethodRequired: Boolean(rate?.paidBillingMethodRequired),
+    paidBillingMethodRequired: rate ? Boolean(rate.paidBillingMethodRequired) : null,
     ...values,
   });
 
@@ -292,7 +300,7 @@ export async function recordWorkersAIUsage(
       estimate.pricingSource,
       estimate.pricingAsOf,
       input.sessionAffinityHash || null,
-      estimate.paidBillingMethodRequired ? 1 : 0,
+      estimate.paidBillingMethodRequired == null ? -1 : estimate.paidBillingMethodRequired ? 1 : 0,
       usageEventId(),
     ).run();
     return { recorded: true, estimate };

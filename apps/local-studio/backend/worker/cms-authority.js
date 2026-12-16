@@ -114,8 +114,10 @@ export async function listAuthorizedCmsSites(db, actorUserId, { remoteWorkerName
       WHERE pp.subject_type = 'user' AND pp.subject_id = ?
         AND (pp.expires_at IS NULL OR pp.expires_at > unixepoch())
     )
-    SELECT p.id AS project_id, p.name, p.domain, p.worker_id, p.metadata_json,
-           p.account_id, p.tenant_id, p.workspace_id,
+    SELECT p.id AS project_id, p.name, p.details_json AS metadata_json,
+           (SELECT d.domain_name FROM domains d WHERE d.project_id = p.id AND d.account_id = p.account_id ORDER BY d.created_at LIMIT 1) AS domain,
+           (SELECT r.resource_id FROM project_resources r WHERE r.project_id = p.id AND r.provider = 'cloudflare' AND r.resource_type = 'worker' ORDER BY r.created_at LIMIT 1) AS worker_id,
+           p.account_id,
            CASE
              WHEN EXISTS (SELECT 1 FROM actor_accounts aa WHERE aa.account_id=p.account_id AND aa.role IN ('owner','admin')) THEN 'owner'
              WHEN EXISTS (SELECT 1 FROM actor_accounts aa WHERE aa.account_id=p.account_id AND aa.role IN ('editor','member')) THEN 'editor'
@@ -124,7 +126,8 @@ export async function listAuthorizedCmsSites(db, actorUserId, { remoteWorkerName
              ELSE 'viewer'
            END AS role
     FROM projects p
-    WHERE p.worker_id IS NOT NULL
+    WHERE p.status <> 'closed'
+      AND EXISTS (SELECT 1 FROM project_resources r WHERE r.project_id = p.id AND r.provider = 'cloudflare' AND r.resource_type = 'worker')
       AND (
         EXISTS (SELECT 1 FROM actor_accounts aa WHERE aa.account_id=p.account_id)
         OR EXISTS (SELECT 1 FROM actor_project_permissions ap WHERE ap.project_id=p.id)
@@ -157,8 +160,6 @@ export async function listAuthorizedCmsSites(db, actorUserId, { remoteWorkerName
       is_default: false,
       page_count: null,
       project_id: row.project_id,
-      tenant_id: row.tenant_id,
-      workspace_id: row.workspace_id,
       worker_id: workerId || null,
       source,
       role: row.role,

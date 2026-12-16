@@ -2077,6 +2077,31 @@
 /* Dialog scrims follow the active CMS theme instead of a fixed black overlay. */
 [data-radix-dialog-overlay] { background: var(--scrim, rgba(0,0,0,.46)) !important; }
 
+/* Companion inspector shares the profile hero across desktop and compact stages. */
+.agentsam-companion-stage { padding:24px 16px 32px; container-type:inline-size; }
+.agentsam-companion-hero { margin:0 auto 20px; gap:6px; max-width:38rem; }
+.agentsam-companion-hero .agent-identity-avatar { width:112px; height:112px; background:var(--nav-hover); }
+.agentsam-companion-hero .agentsam-companion-portrait { border-radius:50%; }
+.agentsam-companion-hero .agent-identity-edit { width:34px; height:34px; z-index:1; }
+.agentsam-companion-hero h2 { font-size:21px; overflow-wrap:anywhere; max-width:100%; }
+.companion-presence { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--nav-muted); }
+.companion-presence[data-working=true] svg { color:var(--nav-accent); }
+.companion-switch { margin-top:18px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); width:100%; padding:4px; background:var(--nav-hover); border-radius:999px; }
+.companion-switch :is(button,a) { display:grid; place-items:center; min-height:36px; color:var(--nav-muted); border-radius:999px; }
+.companion-switch :is(button,a):hover { color:inherit; background:var(--nav-hover); }
+.companion-switch [aria-pressed=true] { background:var(--background); color:var(--foreground); box-shadow:0 1px 4px #0001; }
+.companion-switch :focus-visible { outline:2px solid var(--nav-accent); }
+.companion-log { max-width:38rem; margin:auto; font-size:13px; }
+.companion-log h3 { font-size:14px; font-weight:600; margin:0 0 12px; }
+.companion-log p,.companion-log small,.companion-log summary { color:var(--nav-muted); }
+.companion-log summary { cursor:pointer; padding:10px 0; font-weight:550; font-size:12px; }
+.companion-log details + details { border-top:1px solid var(--nav-border); margin-top:8px; }
+.companion-entry { display:flex; gap:12px; align-items:flex-start; padding:10px 0; }
+.companion-entry > svg { flex:none; margin-top:2px; color:var(--nav-muted); }
+.companion-entry strong { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; font-weight:500; line-height:1.45; }
+.companion-entry small { display:block; margin-top:3px; font-size:12px; }
+@media (pointer:coarse) { .companion-switch :is(button,a) { min-height:44px; } }
+
 /* Desktop finishing pass — keep the primary work surface spacious and the
    companion/side-stage split proportional instead of pinning a narrow composer. */
 @media (min-width: 1100px) {

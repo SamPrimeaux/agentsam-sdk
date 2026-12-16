@@ -98,6 +98,17 @@ export {
   normalizeOAuthConsentScope,
 } from './oauth/consent-view.js';
 export * from './contracts/auth-config.js';
+export {
+  OAUTH_STORE_METHODS,
+  assertOAuthStoreContract,
+  createPortableOAuthStore,
+} from './oauth/oauth-store.js';
+export {
+  createAccountOwnedD1OAuthStore,
+  createAccountOwnedD1ConsentStateStore,
+  createHostedOAuthStore,
+  createHostedConsentStateStore,
+} from './oauth/account-owned-d1-store.js';
 export { createPasswordResetService } from './recovery/password-reset.js';
 export {
   finalizeInboundOAuth,

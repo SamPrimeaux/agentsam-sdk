@@ -56,12 +56,16 @@ test('tickets: insert directly as shipped works (closed_at populated)', async ()
 test('projects: create, derive counts from tickets, update meta, archive, hard delete, owner isolation', async () => {
   const db = createSqliteD1();
   const coverA = 'https://media.example.test/acme-cover.webp';
-  const p = await call(db, ME, 'POST', '/api/projects', { name: 'Acme Site', projectType: 'landing-page', status: 'development', objective: 'Launch', githubRepo: 'acme/site', coverImageUrl: coverA });
+  const p = await call(db, ME, 'POST', '/api/projects', { name: 'Acme Site', projectType: 'client_site', phase: 'build', status: 'active', clientName: 'Acme', details: { production_url: 'https://acme.example.test' }, objective: 'Launch', githubRepo: 'acme/site', coverImageUrl: coverA });
   assert.equal(p.status, 201);
   const pid = p.json.project.id;
-  assert.equal(p.json.project.status, 'development');
+  assert.equal(p.json.project.status, 'active');
+  assert.equal(p.json.project.projectType, 'client_site');
+  assert.equal(p.json.project.phase, 'build');
+  assert.equal(p.json.project.clientName, 'Acme');
+  assert.equal(p.json.project.details.production_url, 'https://acme.example.test');
   assert.equal(p.json.project.objective, 'Launch');
-  assert.equal(p.json.project.coverImageUrl, coverA, 'project cover persists through the existing metadata_json record');
+  assert.equal(p.json.project.coverImageUrl, coverA, 'project cover persists in details_json');
   assert.deepEqual(p.json.project.contextFiles, [], 'new project context starts empty; file relationships live in the attachment registry');
   await db.prepare(`INSERT INTO agentsam_attachments
     (id, account_id, project_id, file_name, mime_type, file_size_bytes, r2_key, status, metadata_json)
@@ -81,6 +85,10 @@ test('projects: create, derive counts from tickets, update meta, archive, hard d
   assert.deepEqual(list[0].contextFiles, listedProject.contextFiles, 'project context references survive a fresh project list');
 
   const coverB = 'https://media.example.test/acme-cover-v2.webp';
+  const retyped = await call(db, ME, 'PATCH', `/api/projects/${pid}`, { projectType: 'architectural' });
+  assert.equal(retyped.json.project.phase, 'schematic', 'a phase foreign to the new type resets to that type\'s first phase');
+  const badPhase = await call(db, ME, 'PATCH', `/api/projects/${pid}`, { phase: 'live' });
+  assert.equal(badPhase.json.project.phase, 'schematic', 'phase is validated against the type manifest');
   const upd = await call(db, ME, 'PATCH', `/api/projects/${pid}`, { name: 'Acme Web', progress: 80, starred: true, objective: '', coverImageUrl: coverB });
   assert.equal(upd.json.project.name, 'Acme Web');
   assert.equal(upd.json.project.progress, 80);
@@ -95,7 +103,7 @@ test('projects: create, derive counts from tickets, update meta, archive, hard d
 
   const archived = await call(db, ME, 'DELETE', `/api/projects/${pid}`);
   assert.equal(archived.json.archived, true);
-  assert.equal((await call(db, ME, 'GET', `/api/projects/${pid}`)).json.project.status, 'archived');
+  assert.equal((await call(db, ME, 'GET', `/api/projects/${pid}`)).json.project.status, 'closed');
   const hard = await call(db, ME, 'DELETE', `/api/projects/${pid}?hard=1`);
   assert.equal(hard.json.deleted, true);
   assert.equal((await call(db, ME, 'GET', `/api/projects/${pid}`)).status, 404);
@@ -143,6 +151,29 @@ test('unauthenticated and unknown routes', async () => {
   assert.equal(res, null);
 });
 
+
+test('project resources: full CRUD through create/update, dedupe, cleanup on hard delete', async () => {
+  const db = createSqliteD1();
+  const created = await call(db, ME, 'POST', '/api/projects', { name: 'Res', resources: [
+    { provider: 'Cloudflare', resourceType: 'worker', resourceId: 'w1' },
+    { provider: 'cloudflare', resourceType: 'worker', resourceId: 'w1' },
+    { provider: '', resourceType: 'x', resourceId: 'y' },
+  ] });
+  const id = created.json.project.id;
+  assert.deepEqual(created.json.project.resources, [{ provider: 'cloudflare', resourceType: 'worker', resourceId: 'w1' }]);
+  const added = await call(db, ME, 'PATCH', `/api/projects/${id}`, { resources: [
+    { provider: 'cloudflare', resourceType: 'worker', resourceId: 'w1' }, { provider: 'github', resourceType: 'repo', resourceId: 'o/r' } ] });
+  assert.equal(added.json.project.resources.length, 2);
+  assert.equal((await call(db, ME, 'GET', `/api/projects/${id}`)).json.project.resources.length, 2);
+  const untouched = await call(db, ME, 'PATCH', `/api/projects/${id}`, { name: 'Res2' });
+  assert.equal(untouched.json.project.resources.length, 2, 'patches without resources leave links alone');
+  const removed = await call(db, ME, 'PATCH', `/api/projects/${id}`, { resources: [] });
+  assert.deepEqual(removed.json.project.resources, []);
+  await call(db, ME, 'PATCH', `/api/projects/${id}`, { resources: [{ provider: 'github', resourceType: 'repo', resourceId: 'o/r' }] });
+  await call(db, ME, 'DELETE', `/api/projects/${id}?hard=1`);
+  const left = await db.prepare('SELECT COUNT(*) n FROM project_resources WHERE project_id = ?').bind(id).first();
+  assert.equal(left.n, 0);
+});
 
 test('projects are owned by account_id, not the creator user id', async () => {
   const db = createSqliteD1();

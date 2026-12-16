@@ -10,7 +10,7 @@
 import { createAuthorizationServer } from '../../../../packages/identity/src/oauth/authorization-server.js';
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
 import { createAgentSamRcServer, RC_DEFAULT_PATHS } from '../../../../src/mcp/server/rc/index.js';
-import { createHostedOAuthStore, createHostedConsentStateStore } from './rc-hosted-oauth-store.js';
+import { createAccountOwnedD1OAuthStore, createAccountOwnedD1ConsentStateStore } from '../../../../packages/identity/src/oauth/account-owned-d1-store.js';
 import { createHostedIssuerVaultStore } from './issuer-vault-store.js';
 import { createIssuerKeyManager } from '../../../../packages/identity/src/oauth/issuer-keys.js';
 import { deriveVaultPurposeKey } from '../../../../packages/agentsam-vault/src/crypto/aes-gcm.js';
@@ -88,14 +88,14 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
   const bindings = createRcRuntimeBindings(env);
   return createAgentSamRcServer({
     issuer: origin, resource: `${origin}/mcp`,
-    store: createHostedOAuthStore(env.DB, {
+    store: createAccountOwnedD1OAuthStore(env.DB, {
       dcrOwner: { accountId: CONFIG.registrant_account_id },
       dcrClientIdPrefix: CONFIG.client_id_prefix,
     }),
     dcrClientIdPrefix: CONFIG.client_id_prefix,
     resolveSigningKey: async () => key,
     consentSecret: consentKey,
-    consentStateStore: createHostedConsentStateStore(env.DB),
+    consentStateStore: createAccountOwnedD1ConsentStateStore(env.DB),
     authorizeAccount: ({ actorId, accountId }) => isMember(env.DB, actorId, accountId),
     sessions: {
       sessionFromRequest: async (request) => {
@@ -144,7 +144,7 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
   try {
     if (!await isAccountOwnedOAuthSchemaReady(env.DB)) return unavailable('account_owned_oauth_schema_pending');
     const origin = url.origin;
-    const store = createHostedOAuthStore(env.DB, {
+    const store = createAccountOwnedD1OAuthStore(env.DB, {
       dcrOwner: { accountId: CONFIG.registrant_account_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
     });
     const resource = await store.getResourceByAudience(`${origin}/mcp`);
@@ -180,7 +180,7 @@ export async function verifyHostedRcGrant(env, issuer, token, pending, scopes) {
   const server = cache.get(env.DB)?.get(issuer)?.product.authorizationServer ?? createAuthorizationServer({
     issuer, resources: [issuer + '/mcp'],
     endpoints: { authorization: issuer + RC_DEFAULT_PATHS.authorize, token: issuer + RC_DEFAULT_PATHS.token },
-    store: createHostedOAuthStore(env.DB, {
+    store: createAccountOwnedD1OAuthStore(env.DB, {
       dcrOwner: { accountId: CONFIG.registrant_account_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
     }),
     authorizeAccount: ({ actorId, accountId }) => isMember(env.DB, actorId, accountId),

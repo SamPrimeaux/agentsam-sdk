@@ -10,6 +10,7 @@
  */
 import { OAuthError, oauthErrorBody } from './oauth-error.js';
 import { createClientRegistry, isLoopbackRedirect } from './client-registration.js';
+import { assertOAuthStoreContract } from './oauth-store.js';
 
 const enc = new TextEncoder();
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -34,7 +35,7 @@ export function createAuthorizationServer({
   registration = {}, ttl = {},
 } = {}) {
   if (typeof issuer !== 'string' || !/^https:\/\/[^?#]+$/.test(issuer)) throw new Error('authorization_server_issuer_required');
-  if (!store) throw new Error('authorization_server_requires_store');
+  assertOAuthStoreContract(store);
   if (typeof authorizeAccount !== 'function') throw new Error('authorization_server_requires_authorizeAccount');
   for (const k of ['authorization', 'token']) if (!/^https:\/\//.test(endpoints?.[k] || '')) throw new Error(`authorization_server_endpoint_required:${k}`);
   const life = { code: 60, access: 3600, refresh: 2592000, ...ttl };

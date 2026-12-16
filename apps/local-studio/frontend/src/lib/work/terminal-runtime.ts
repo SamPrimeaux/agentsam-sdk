@@ -211,8 +211,8 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         const owner = proj.deploy.githubOwner.trim();
         const repo = proj.deploy.githubRepo.trim() || slugify(proj.name);
         if (!owner) {
-          term.writeln("Set GitHub owner in Ship, or: git remote add origin https://github.com/owner/repo.git");
-          navigateApp("/ship");
+          term.writeln("Set GitHub owner in Settings → Keys, or: git remote add origin https://github.com/owner/repo.git");
+          navigateApp("/admin/settings/keys");
           return proj;
         }
         try {
@@ -276,8 +276,8 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         }
         const accountId = proj.deploy.cloudflareAccountId.trim();
         if (!accountId) {
-          term.writeln("Set Cloudflare account id in Ship.");
-          navigateApp("/ship");
+          term.writeln("Set Cloudflare account id in Settings → Keys.");
+          navigateApp("/admin/settings/keys");
           return proj;
         }
         const name = proj.deploy.cloudflareProject.trim() || slugify(proj.name);

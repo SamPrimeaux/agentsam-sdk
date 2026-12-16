@@ -33,7 +33,7 @@ const mime = {
   '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png',
   '.webp': 'image/webp',
 };
-const spaRoutes = new Set(['/', '/chats', '/agentsam', '/projects', '/artifacts', '/files', '/ship']);
+const spaRoutes = new Set(['/', '/chats', '/agentsam', '/projects', '/artifacts', '/files']);
 const server = createServer((req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
   const relative = spaRoutes.has(pathname) ? 'index.html' : pathname.slice(1);

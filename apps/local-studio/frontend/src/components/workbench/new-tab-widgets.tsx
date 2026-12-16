@@ -22,6 +22,7 @@ import type {WorkArtifact} from '@inneranimalmedia/agentsam-work/contracts';
 import { useWorkStore } from '@/lib/work/store';
 import { startArtifactCreation, openLibraryArtifact, openCreativeWorkspaceSideStage } from '@/lib/work/artifact-launcher';
 import { navigateApp } from '@/lib/work/navigate';
+import { sharedLiveWorkHost } from '@/components/work/work-host';
 
 /**
  * Widgets inside the existing New tab. The catalog and user state come from D1;
@@ -164,7 +165,7 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
     if(!showArtifacts)return;
     let cancelled=false;let sequence=0;
     const refreshArtifacts=()=>{const generation=++sequence;setArtifactState({owner:user?.id,status:'loading',items:[]});
-      void import('@/components/work/LocalStudioWorkPage').then(({sharedLiveWorkHost})=>sharedLiveWorkHost().snapshot({surface:'artifacts'})).then(snapshot=>{
+      void Promise.resolve().then(()=>sharedLiveWorkHost().snapshot({surface:'artifacts'})).then(snapshot=>{
         if(!cancelled&&generation===sequence)setArtifactState({owner:user?.id,status:'ready',items:snapshot.artifacts.filter(item=>!item.deleted).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)).slice(0,30)});
       }).catch(()=>{if(!cancelled&&generation===sequence)setArtifactState({owner:user?.id,status:'unavailable',items:[]});});};
     refreshArtifacts();window.addEventListener('agentsam:work-refresh',refreshArtifacts);

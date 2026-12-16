@@ -215,7 +215,9 @@ export async function createAgentSamMcpConnectors(options = {}) {
       },
     };
     const installationSlug = connectorSlug(plugin.installation_key || plugin.installation_id);
-    const connectorName = `mcp_${connectorSlug(plugin.plugin_key)}_${installationSlug}`.slice(0, 72);
+    const installationHash = stableNameHash(`${plugin.plugin_key}:${plugin.installation_id}`);
+    const connectorPrefix = `mcp_${connectorSlug(plugin.plugin_key)}_${installationSlug}`;
+    const connectorName = `${connectorPrefix.slice(0, 60)}_${installationHash}`;
     connectors.push(new AgentSamPluginConnector(connectorName, connection.instructions, connection, toolNameMap));
     totalTools += selected.length;
   }

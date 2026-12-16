@@ -89,6 +89,18 @@ test('React shell resolves the hosted account instead of skipping the registry f
   assert.ok(hosted.includes('/api/auth/me'), 'hosted account comes from the IAM session contract');
 });
 
+test('shell account switcher resolves and displays the canonical account, not an IAM login alias', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const hosted = await readFile(new URL('../frontend/src/lib/themes/hosted-account.ts', import.meta.url), 'utf8');
+  const shell = await readFile(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
+  const nav = await readFile(new URL('../../../packages/agentsam-nav/src/Surfaces.tsx', import.meta.url), 'utf8');
+  assert.match(hosted, /body\.user\?\.accountId/);
+  assert.doesNotMatch(hosted, /body\.user\?\.id/);
+  assert.match(shell, /canonicalAccountProfile\?\.email/);
+  assert.match(shell, /isCanonicalPrincipal/);
+  assert.match(nav, /account\?\.email/);
+});
+
 test('light themes with a dark rail keep page ink dark and project tailwind tokens', () => {
   const appearance = projectStudioShellAppearance({
     id: 'light-dark-rail',

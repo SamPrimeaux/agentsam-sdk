@@ -1,6 +1,7 @@
-# Identity migrations under `src/migrations/` — IAM-compat scaffold / history
+# Identity storage and migrations
 
-**This tree is NOT the portable customer D1 authority.**
+The IdentityStore contract is canonical across deployments. The migration trees and adapters
+below describe physical storage compatibility, not separate identity authorities.
 
 | Path | Authority |
 |---|---|
@@ -12,7 +13,7 @@
 | Audience | Adapter | Schema |
 |---|---|---|
 | New customer clean D1 / local SQLite | `createSqliteIdentityAdapter` / `createPortableD1IdentityAdapter` | Portable pack via `applyPortableIdentityMigrations` |
-| Existing InnerAnimalMedia / Local Studio hosted DB | `createIamCompatIdentityAdapter` (`createCloudflareD1Adapter` alias) | Live IAM tables — do not rename for portability |
+| Existing InnerAnimalMedia / Local Studio hosted DB | `createIamCompatIdentityAdapter` (`createCloudflareD1Adapter` alias) | Existing account-owned IAM tables, mapped to the same IdentityStore contract |
 
 ## IAM-shaped tables in this directory
 
@@ -28,6 +29,6 @@
 
 Audit columns (`0005_session_audit_columns.sql`): `auth_sessions.revoke_reason`, `accounts.last_active_at`.
 
-New generic scaffolds must be generated from the **portable** `agentsam.identity` pack, not by copying this tree as “portable D1.”
+New generic scaffolds are generated from the `agentsam.identity` pack. Existing hosted tables remain supported through the compatibility adapter until an explicit data migration is proven safe.
 
-Preserve these files for IAM-compat fixtures and historical feature resources. Do not delete until Lane 1 parity is proven and call sites no longer need them.
+Preserve historical migration files; do not create new product behavior in a storage adapter. Extend the shared contract and parity tests instead. OAuth authorization-server behavior is shared in `packages/identity/src/oauth/authorization-server.js`; the portable and account-owned D1 stores are adapters of the same OAuthStore contract.

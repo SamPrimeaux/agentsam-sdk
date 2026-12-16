@@ -84,7 +84,7 @@ export function EventEditor({
         <Field label="Project">
           <select className="aw-select" value={projectId} disabled={readOnly} onChange={(e) => setProjectId(e.target.value)}>
             <option value="">No project</option>
-            {projects.filter((p) => p.status !== "archived" || p.id === projectId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {projects.filter((p) => p.status !== "closed" || p.id === projectId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </Field>
         <Field label="Starts">

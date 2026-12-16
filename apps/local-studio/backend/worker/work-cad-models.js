@@ -54,7 +54,7 @@ export async function handleWorkCadRequest(request, env, owner, accountId = owne
   if (!env.DB?.prepare) return response({ ok: false, error: 'project_registry_unavailable' }, 503);
   const [, projectId, assetId] = match;
   if (projectId.length > 128 || (assetId && assetId.length > 128)) return response({ ok: false, error: 'invalid_project_reference' }, 400);
-  const project = await env.DB.prepare('SELECT id, name, tenant_id FROM projects WHERE id = ? AND account_id = ?')
+  const project = await env.DB.prepare('SELECT id, name, account_id FROM projects WHERE id = ? AND account_id = ?')
     .bind(projectId, accountId).first();
   if (!project) return response({ ok: false, error: 'project_not_found' }, 404);
   const stores = await env.DB.prepare("SELECT storage_name, metadata_json FROM project_storage WHERE project_id = ? AND storage_type = 'r2' AND status = 'active'")
@@ -166,7 +166,6 @@ async function saveDesignDocument(request, env, { owner, project, prefix, bindin
   const assetStore = env[bindingName];
   if (!assetStore || typeof assetStore.get !== 'function' || typeof assetStore.put !== 'function')
     return response({ ok: false, error: 'cad_asset_store_unavailable' }, 503);
-  if (!project.tenant_id) return response({ ok: false, error: 'project_tenant_missing' }, 409);
   const base = new URL(request.url).searchParams.get('base') || '';
   if (!REVISION_ID.test(base) || !revisions.some((r) => r.revision === base))
     return response({ ok: false, error: 'cad_base_revision_unknown' }, 400);
@@ -230,7 +229,7 @@ async function saveDesignDocument(request, env, { owner, project, prefix, bindin
   try {
     await env.DB.prepare(
       "INSERT INTO agentsam_artifacts (id, user_id, tenant_id, name, artifact_type, r2_key, source, file_size_bytes, content_hash, r2_bucket, scope, visibility, project_key, artifact_status, validation_status, mime_type, metadata_json) VALUES (?, ?, ?, 'project.design.json', 'cad-design', ?, 'cad.design.save', ?, ?, ?, 'user', 'private', ?, 'draft', ?, 'application/json', ?)",
-    ).bind(assetId, owner, project.tenant_id, key, raw.byteLength, sha256, bucket, prefix.split('/')[1],
+    ).bind(assetId, owner, project.account_id, key, raw.byteLength, sha256, bucket, prefix.split('/')[1],
       verified ? 'asset-verified' : 'untested', JSON.stringify({ parentRevision: base, label, projectId: project.id })).run();
     if (current && active) {
       const advanced = await env.DB.prepare(

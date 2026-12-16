@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -13,11 +13,10 @@ test('obsolete Ship UI cannot be opened from navigation, palette, or side-stage 
   assert.doesNotMatch(source('src/components/workbench/side-stage.tsx'), /<DeployStage|from .*workbench\/deploy/);
 });
 
-test('legacy /ship routes redirect to the supported secrets page', () => {
-  for (const file of ['src/routes/_app/ship.tsx', 'src/routes/(apps)/ship.tsx']) {
-    const route = source(file);
-    assert.match(route, /<Navigate to="\/admin\/settings\/keys"(?: search=\{true\})? replace \/>/);
-    assert.doesNotMatch(route, /DeployStage/);
+test('the retired /ship route has no route files or references', () => {
+  for (const file of ['src/routes/_app/ship.tsx', 'src/routes/(apps)/ship.tsx', 'src/routes/(apps)/admin/ship.tsx']) {
+    assert.equal(existsSync(path.join(frontend, file)), false, `${file} must stay deleted`);
   }
+  assert.doesNotMatch(source('src/lib/work/terminal-runtime.ts'), /navigateApp\("\/ship"\)/);
   assert.match(source('src/lib/work/store.ts'), /filter\(\(t\) => t\.kind !== "deploy"\)/);
 });

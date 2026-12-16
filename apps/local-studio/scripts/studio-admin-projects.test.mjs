@@ -65,7 +65,7 @@ test('Projects route uses the existing Work product and authenticated HTTP snaps
     'frontend/src/routes/(apps)/admin/projects/index.tsx',
     'frontend/src/routes/(apps)/admin/projects/$projectId.tsx',
   ]) assert.match(source(file), /LocalStudioWorkPage/);
-  assert.match(source('frontend/src/components/work/LocalStudioWorkPage.tsx'), /createHttpWorkHost/);
+  assert.match(source('frontend/src/components/work/work-host.ts'), /createHttpWorkHost/);
   assert.match(source('backend/worker/work-service.js'), /listProjects\(env\.DB, accountId, tickets\)/);
   assert.match(source('backend/worker/work-data.js'), /WHERE owner_user_id = \?/);
   const worker = source('backend/worker/index.js');

@@ -55,7 +55,7 @@ test('Code Mode exposes only connected read-only AgentSam MCP tools and records 
   });
 
   assert.equal(connectors.length, 1);
-  assert.equal(connectors[0].name(), 'mcp_github_primary');
+  assert.match(connectors[0].name(), /^mcp_github_primary_[a-z0-9]+$/);
   const connection = connectors[0].connection;
   assert.deepEqual(connection.tools.map((tool) => tool.name), ['github.search_repositories']);
   assert.deepEqual((await connection.client.listTools()).tools.map((tool) => tool.name), ['github.search_repositories']);
@@ -82,6 +82,31 @@ test('Code Mode records nested MCP failures without exposing write tools', async
     /provider failed/,
   );
   assert.equal(receipts[0].status, 'error');
+});
+
+
+test('MCP connector namespaces remain distinct for repeated plugin installations', async () => {
+  const plugins = [
+    plugin,
+    { ...plugin, id: 'plugin-github-2', installation_id: 'install-github-2' },
+  ];
+  const connectors = await createAgentSamMcpConnectors({
+    env: {},
+    McpConnector: FakeMcpConnector,
+    plugins,
+    tools: [readTool],
+    dispatch: async () => ({ ok: true }),
+  });
+  const repeated = await createAgentSamMcpConnectors({
+    env: {},
+    McpConnector: FakeMcpConnector,
+    plugins,
+    tools: [readTool],
+    dispatch: async () => ({ ok: true }),
+  });
+  assert.equal(connectors.length, 2);
+  assert.notEqual(connectors[0].name(), connectors[1].name());
+  assert.deepEqual(connectors.map((connector) => connector.name()), repeated.map((connector) => connector.name()));
 });
 
 test('MCP connector tool-name collisions receive stable unique Code Mode identifiers', async () => {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { ArrowUpRight, Lightbulb, LoaderCircle, Plus, RefreshCw } from 'lucide-react';
 import type { WorkTicket } from '@inneranimalmedia/agentsam-work/contracts';
-import { sharedLiveWorkHost } from '@/components/work/LocalStudioWorkPage';
+import { sharedLiveWorkHost } from '@/components/work/work-host';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
 import { RedirectToSignIn } from '@/lib/auth/gates';
 import { IconAction } from '@/components/ui/icon-action';

@@ -216,7 +216,6 @@ export async function handleWorkersAIMarkdownRequest(request, env, accountId) {
     await recordWorkersAIUsage(env.DB, {
       accountId,
       modelId: "@cloudflare/to-markdown",
-      providerRequestId: sourceResult.id || null,
       usageKind: "markdown_conversion",
       eventType: "conversion",
       sourceClient: "workers-ai-markdown",

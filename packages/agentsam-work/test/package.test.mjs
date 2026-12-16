@@ -36,7 +36,7 @@ test('embedded WorkShell delegates chrome to the host application', () => {
 
 test('Projects surface keeps the established Work grammar and now supports full CRUD', () => {
   const source = readFileSync(new URL('../src/frontend/surfaces/ProjectsSurface.tsx', import.meta.url), 'utf8');
-  for (const label of ['All', 'Active', 'Production', 'Starred', 'Archived']) {
+  for (const label of ['All', 'Active', 'Live', 'Starred', 'Closed']) {
     assert.match(source, new RegExp(label));
   }
   assert.match(source, /Search projects/);

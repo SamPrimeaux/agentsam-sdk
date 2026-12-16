@@ -399,7 +399,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
   }, [currentProject, filterProject, items, params, projectFilterSelected, providerFilter, query, sort, sourceFilter, tab, typeFilter, selectedBucket]);
 
   const folderProjects = useMemo(() => {
-    let rows = projects.filter((project) => project.status !== "archived");
+    let rows = projects.filter((project) => project.status !== "closed");
     if (tab === "favorites") rows = rows.filter((project) => project.starred);
     const needle = query.trim().toLowerCase();
     if (needle) rows = rows.filter((project) => [project.name, project.description, project.projectType].some((value) => String(value || "").toLowerCase().includes(needle)));
@@ -890,7 +890,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
               <DropdownMenu.Label>Project</DropdownMenu.Label>
               <DropdownMenu.RadioGroup value={projectFilterSelected ? projectFilterId : "all"} onValueChange={setProjectFilter}>
                 <DropdownMenu.RadioItem value="all"><span className="agentsam-files-radio-dot" /> All projects</DropdownMenu.RadioItem>
-                {projects.filter((project) => project.status !== "archived").map((project) => <DropdownMenu.RadioItem key={project.id} value={project.id}><span className="agentsam-files-radio-dot" /> {project.name}</DropdownMenu.RadioItem>)}
+                {projects.filter((project) => project.status !== "closed").map((project) => <DropdownMenu.RadioItem key={project.id} value={project.id}><span className="agentsam-files-radio-dot" /> {project.name}</DropdownMenu.RadioItem>)}
               </DropdownMenu.RadioGroup>
               <DropdownMenu.Separator />
               <DropdownMenu.Label>Sort by</DropdownMenu.Label>
@@ -996,7 +996,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
       </Dialog>
 
       <Dialog open={moveTargets.length > 0} onOpenChange={(open) => { if (!open) setMoveTargets([]); }}>
-        <DialogContent portalToBody className="agentsam-files-small-dialog"><DialogTitle>Move to project</DialogTitle><DialogDescription>Assign the existing file record to a project. The file bytes are not copied or moved between storage providers.</DialogDescription><select value={moveProjectId} onChange={(event) => setMoveProjectId(event.target.value)}><option value="">Remove from project</option>{projects.filter((project) => project.status !== "archived").map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select><div className="agentsam-files-dialog-actions"><button type="button" className="agentsam-files-button" onClick={() => setMoveTargets([])}>Cancel</button><button type="button" className="agentsam-files-button is-primary" onClick={() => void saveMove()}>Move {moveTargets.length} item{moveTargets.length === 1 ? "" : "s"}</button></div></DialogContent>
+        <DialogContent portalToBody className="agentsam-files-small-dialog"><DialogTitle>Move to project</DialogTitle><DialogDescription>Assign the existing file record to a project. The file bytes are not copied or moved between storage providers.</DialogDescription><select value={moveProjectId} onChange={(event) => setMoveProjectId(event.target.value)}><option value="">Remove from project</option>{projects.filter((project) => project.status !== "closed").map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select><div className="agentsam-files-dialog-actions"><button type="button" className="agentsam-files-button" onClick={() => setMoveTargets([])}>Cancel</button><button type="button" className="agentsam-files-button is-primary" onClick={() => void saveMove()}>Move {moveTargets.length} item{moveTargets.length === 1 ? "" : "s"}</button></div></DialogContent>
       </Dialog>
 
       <Dialog open={archiveTargets.length > 0} onOpenChange={(open) => { if (!open) setArchiveTargets([]); }}>

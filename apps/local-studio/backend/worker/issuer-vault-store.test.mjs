@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createHostedIssuerVaultStore } from './issuer-vault-store.js';
-import { createHostedConsentStateStore } from './rc-hosted-oauth-store.js';
+import { createHostedConsentStateStore } from '../../../../packages/identity/src/oauth/account-owned-d1-store.js';
 import { createIssuerKeyManager } from '../../../../packages/identity/src/oauth/issuer-keys.js';
 import { deriveVaultPurposeKey } from '../../../../packages/agentsam-vault/src/crypto/aes-gcm.js';
 

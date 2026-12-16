@@ -79,6 +79,7 @@ test('uploaded PDFs convert through AGENTSAM_WAI and conversion tokens are recor
   assert.equal(db.writes.length, 1);
   assert.match(db.writes[0].sql, /agentsam_usage_events/);
   assert.equal(db.writes[0].values.includes(24), true);
+  assert.equal(db.writes[0].values[8], null);
   assert.equal(db.writes[0].values.includes('workers_ai_markdown_usage_unreported'), true);
 });
 

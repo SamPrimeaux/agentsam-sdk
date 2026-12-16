@@ -183,7 +183,7 @@ function Usage({ data }: { data: AgentSamAnalyticsReadModels["usage"] }) {
             fmtNum(row.output_tokens, { compact: true }),
             row.provider === "cloudflare" ? fmtNum(row.total_neurons, { compact: true }) : "—",
             row.provider === "cloudflare" ? fmtNum(row.cache_savings_neurons, { compact: true }) : "—",
-            row.requires_paid_billing_method ? "Paid required" : "Standard",
+            row.requires_paid_billing_method === 1 ? "Paid required" : row.billing_gate_unknown_requests > 0 ? "Unknown" : "Standard",
             money(row.total_cost_usd),
           ])}
         />
@@ -202,6 +202,7 @@ function Usage({ data }: { data: AgentSamAnalyticsReadModels["usage"] }) {
           <div><span>Markdown conversion tokens</span><strong>{fmtNum(data.workers_ai.conversion_tokens, { compact: true })}</strong></div>
           <div><span>Requests without a model-level neuron estimate</span><strong>{fmtNum(data.workers_ai.unpriced_requests)}</strong></div>
           <div><span>Requests requiring a paid billing method</span><strong>{fmtNum(data.workers_ai.paid_billing_method_required_requests)}</strong></div>
+          <div><span>Requests with an unknown billing gate</span><strong>{fmtNum(data.workers_ai.billing_gate_unknown_requests)}</strong></div>
         </div>
       </section>
       <section className="aa-card">
@@ -214,7 +215,7 @@ function Usage({ data }: { data: AgentSamAnalyticsReadModels["usage"] }) {
         <div className="aa-kpis">
           <KPI label="Neurons" value={fmtNum(data.workers_ai.total_neurons, { compact: true })} icon="activity" />
           <KPI label="Gross estimate" value={money(data.workers_ai.estimated_gross_cost_usd)} icon="finance" />
-          <KPI label="Paid-plan overage" value={money(data.workers_ai.estimated_paid_plan_overage_cost_usd)} />
+          <KPI label="Paid-plan overage" value={data.workers_ai.estimated_paid_plan_overage_cost_usd == null ? "Account-level data required" : money(data.workers_ai.estimated_paid_plan_overage_cost_usd)} />
           <KPI label="Cache savings" value={fmtNum(data.workers_ai.cache_savings_neurons, { compact: true })} />
         </div>
         <div className="aa-stat-stack">
@@ -235,9 +236,9 @@ function Usage({ data }: { data: AgentSamAnalyticsReadModels["usage"] }) {
             row.day,
             fmtNum(row.total_neurons, { compact: true }),
             fmtNum(row.cache_savings_neurons, { compact: true }),
-            fmtNum(row.free_allocation_neurons, { compact: true }),
-            fmtNum(row.estimated_paid_plan_overage_neurons, { compact: true }),
-            money(row.estimated_paid_plan_overage_cost_usd),
+            row.free_allocation_neurons == null ? "Account-level" : fmtNum(row.free_allocation_neurons, { compact: true }),
+            row.estimated_paid_plan_overage_neurons == null ? "Unavailable" : fmtNum(row.estimated_paid_plan_overage_neurons, { compact: true }),
+            row.estimated_paid_plan_overage_cost_usd == null ? "Unavailable" : money(row.estimated_paid_plan_overage_cost_usd),
           ])}
         />
       </section>
