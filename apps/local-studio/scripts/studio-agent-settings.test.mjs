@@ -113,8 +113,8 @@ test("reject malformed agent writes and cross-site mutation attempts",async()=>{
 });
 test("policy is an existing account record, not a simulated UI toggle",async()=>{
  const {env}=fixture();
- const policy={approvalMode:"auto",networkEnabled:true,mcpEnabled:true,allowSubagentSpawn:true,allowFanoutExecution:false,maxSpawnDepth:2,requireAllowlistForMcp:true,externalFileProtection:true,fileDeletionProtection:true,mcpToolsProtection:true,ignoreSymlinks:true,canRunPty:true};
- assert.equal((await request(env,"au_owner","/policy","PUT",policy)).status,200);
+ const policy={approvalMode:"auto",networkEnabled:true,mcpEnabled:true,allowSubagentSpawn:true,allowFanoutExecution:false,maxSpawnDepth:2,externalFileProtection:true,fileDeletionProtection:true,mcpToolsProtection:true,ignoreSymlinks:true,canRunPty:true};
+ assert.equal((await request(env,"au_owner","/policy","PUT",{...policy,requireAllowlistForMcp:true})).status,200);
  assert.deepEqual((await (await request(env,"au_owner","/policy")).json()).policy,policy);
  assert.equal((await (await request(env,"au_other","/policy")).json()).policy.allowSubagentSpawn,false);
 });
@@ -128,18 +128,12 @@ test("approval preference patches preserve other account policies and reject inv
  assert.equal((await(await request(env,"au_other","/policy")).json()).policy.approvalMode,"ask");
 });
 
-test("trusted actions persist and revoke account-owned routine read grants",async()=>{
+test("per-tool trust endpoint is retired and cannot create allowlist grants",async()=>{
  const {env,sqlite}=fixture();
  const path="/policy/trusted-actions";
- const view=async account=>(await(await request(env,account,path)).json()).actions;
- assert.equal((await view("au_owner")).length,1);
- assert.deepEqual(await view("au_other"),[]);
- assert.equal((await request(env,"au_other",path,"PUT",{toolKey:"fixture.read",trusted:true})).status,403);
- assert.equal((await request(env,"au_owner",path,"PUT",{toolKey:"fixture.write",trusted:true})).status,403);
- assert.equal((await request(env,"au_owner",path,"PUT",{toolKey:"fixture.read",trusted:true})).status,200);
- assert.equal((await view("au_owner"))[0].trusted,true);
- assert.equal(sqlite.prepare("SELECT count(*) AS count FROM agentsam_mcp_allowlist").get().count,1);
- assert.equal((await request(env,"au_owner",path,"PUT",{toolKey:"fixture.read",trusted:false})).status,200);
- assert.equal((await view("au_owner"))[0].trusted,false);
+ const view=await request(env,"au_owner",path);
+ assert.equal(view.status,200);
+ assert.deepEqual((await view.json()).actions,[]);
+ assert.equal((await request(env,"au_owner",path,"PUT",{toolKey:"fixture.read",trusted:true})).status,410);
  assert.equal(sqlite.prepare("SELECT count(*) AS count FROM agentsam_mcp_allowlist").get().count,0);
 });

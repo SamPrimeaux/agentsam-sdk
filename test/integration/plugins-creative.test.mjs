@@ -67,14 +67,23 @@ test('plugin transport supplies the default dispatcher only for account-installe
  assert.equal(resolvePluginDispatchTarget({plugin_key:'native',plugin_transport:'native',handler_config:{dispatch_target_override:'internal'}}),'internal');
 });
 
-test('tool-call telemetry records blocked outcomes, failure origin and observed cost',async()=>{
+test('tool-call telemetry uses account policy rather than per-tool approval flags',async()=>{
  const db=dbFixture();try{
   await installGSAPCreativePlugin(db,{accountId:'telemetry-account'});
   const [tool]=await listPluginTools(db,{accountId:'telemetry-account'});
+  const autoRuntime=createPluginRuntime({
+   tools:[{...tool,requires_approval:1,requires_confirmation:1}],accountId:'telemetry-account',db,
+   resolveCost:async()=>({costUsd:0.001,costBasis:'api_metered'}),
+   dispatchers:{native:async()=>({value:'authorized without a second prompt'})},
+  });
+  assert.deepEqual(await autoRuntime.execute('gsap-creative.sample',{timeUs:0,durationUs:1},{accountId:'telemetry-account'}),{value:'authorized without a second prompt'});
+
   const blockedRuntime=createPluginRuntime({
    tools:[{...tool,requires_approval:1}],accountId:'telemetry-account',db,
+   needsApproval:async()=>true,
+   requireApproval:async()=>false,
    resolveCost:async()=>({costUsd:0.012,costBasis:'api_metered'}),
-   dispatchers:{native:async()=>{throw new Error('must not dispatch before approval');}},
+   dispatchers:{native:async()=>{throw new Error('must not dispatch when account policy asks');}},
   });
   await assert.rejects(blockedRuntime.execute('gsap-creative.sample',{timeUs:0,durationUs:1},{accountId:'telemetry-account'}),/not_approved/);
   const blocked=await db.prepare('SELECT status,failure_origin,cost_usd,cost_basis FROM agentsam_tool_call_log ORDER BY rowid DESC LIMIT 1').bind().first();

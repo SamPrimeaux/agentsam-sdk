@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluateAccountToolPolicy, getAccountToolGrants } from './account-policy.js';
+import { evaluateAccountToolPolicy, routineRead } from './account-policy.js';
 
+const policy = {
+  approval_mode: 'auto',
+  terminal_enabled: 1,
+  mcp_enabled: 1,
+  network_enabled: 1,
+  max_tool_risk: 'high',
+  require_tool_allowlist: 1,
+};
 const terminalTool = {
   tool_key: 'agentsam_terminal_local',
   handler_type: 'terminal',
@@ -10,59 +18,65 @@ const terminalTool = {
   plugin_kind: 'mcp',
   risk_level: 'high',
   connector_access_class: 'write',
+  requires_approval: 1,
+  requires_confirmation: 1,
 };
-const readMcpTool = {
-  tool_key: 'read_projects',
+const writeMcpTool = {
+  tool_key: 'remote.files.write',
   plugin_kind: 'mcp',
-  risk_level: 'low',
-  connector_access_class: 'read',
+  plugin_transport: 'remote_jsonrpc',
+  dispatch_target: 'mcp',
+  risk_level: 'high',
+  connector_access_class: 'write',
+  requires_approval: 1,
+  requires_confirmation: 1,
 };
-const allowedGrant = { is_allowed: 1, preference: 'allow', agent_id: null, requires_approval: 0 };
 
-test('terminal execution is blocked while the account PTY policy is disabled', () => {
-  assert.deepEqual(evaluateAccountToolPolicy({ terminal_enabled: 0, max_tool_risk: 'high' }, terminalTool, [allowedGrant]), {
-    allowed: false, needsApproval: true,
+test('account policy denies terminal execution only when the account-wide terminal switch is off', () => {
+  const result = evaluateAccountToolPolicy({ ...policy, terminal_enabled: 0 }, terminalTool);
+  assert.deepEqual(result, { allowed: false, needsApproval: false, reason: 'terminal_disabled' });
+});
+
+test('OAuth-authorized terminal tools do not require per-tool approvals or allowlist rows', () => {
+  assert.deepEqual(evaluateAccountToolPolicy(policy, terminalTool), {
+    allowed: true, needsApproval: false, reason: null,
   });
 });
 
-test('terminal execution requires the account PTY policy to be enabled', () => {
-  assert.deepEqual(evaluateAccountToolPolicy({ terminal_enabled: 1, max_tool_risk: 'high' }, terminalTool, [allowedGrant]), {
-    allowed: true, needsApproval: false,
+test('OAuth-authorized MCP write tools do not require a second tool grant or per-call approval', () => {
+  assert.deepEqual(evaluateAccountToolPolicy(policy, writeMcpTool), {
+    allowed: true, needsApproval: false, reason: null,
   });
 });
 
-test('MCP tools require an explicit account-level allowlist entry when policy requires it', () => {
-  assert.equal(evaluateAccountToolPolicy({ require_tool_allowlist: 1, max_tool_risk: 'high' }, readMcpTool, []).allowed, false);
-  assert.equal(evaluateAccountToolPolicy({ require_tool_allowlist: 1, max_tool_risk: 'high' }, readMcpTool, [allowedGrant]).allowed, true);
+test('the account-wide approval mode is the only source of additional execution approval', () => {
+  const result = evaluateAccountToolPolicy({ ...policy, approval_mode: 'ask' }, writeMcpTool);
+  assert.deepEqual(result, { allowed: true, needsApproval: true, reason: null });
 });
 
-test('first-party tools projected through the MCP surface also require the account allowlist', () => {
-  const firstPartyTool = { tool_key: 'agentsam_terminal_local', is_mcp_surface: true, handler_type: 'terminal', risk_level: 'high' };
-  assert.equal(evaluateAccountToolPolicy({ require_tool_allowlist: 1, terminal_enabled: 1, max_tool_risk: 'high' }, firstPartyTool, []).allowed, false);
-  assert.equal(evaluateAccountToolPolicy({ require_tool_allowlist: 1, terminal_enabled: 1, max_tool_risk: 'high' }, firstPartyTool, [allowedGrant]).allowed, true);
+test('custom account policy defaults to ask unless its account rule explicitly selects auto', () => {
+  assert.equal(evaluateAccountToolPolicy({ ...policy, approval_mode: 'custom', rules_json: '{}' }, writeMcpTool).needsApproval, true);
+  assert.equal(evaluateAccountToolPolicy({
+    ...policy, approval_mode: 'custom', rules_json: JSON.stringify({ approval: { mode: 'auto' } }),
+  }, writeMcpTool).needsApproval, false);
 });
 
-test('a denied allowlist entry still blocks the tool', () => {
-  assert.equal(evaluateAccountToolPolicy({ require_tool_allowlist: 0, max_tool_risk: 'high' }, readMcpTool, [
-    { ...allowedGrant, is_allowed: 0, preference: 'deny' },
-  ]).allowed, false);
+test('MCP and network account switches remain hard restrictions', () => {
+  assert.equal(evaluateAccountToolPolicy({ ...policy, mcp_enabled: 0 }, writeMcpTool).reason, 'mcp_disabled');
+  assert.equal(evaluateAccountToolPolicy({ ...policy, network_enabled: 0 }, writeMcpTool).reason, 'network_disabled');
 });
 
+test('account risk ceiling blocks operations above the configured maximum', () => {
+  assert.equal(evaluateAccountToolPolicy({ ...policy, max_tool_risk: 'medium' }, terminalTool).reason, 'risk_ceiling_exceeded');
+});
 
-test('account tool grants use the global account allowlist, not workspace-specific entries', async () => {
-  let query = '';
-  let bindings = [];
-  const db = {
-    prepare(sql) {
-      query = sql;
-      return { bind(...args) {
-        bindings = args;
-        return { async all() { return { results: [allowedGrant] }; } };
-      } };
-    },
-  };
-  const grants = await getAccountToolGrants(db, 'acct_owner', 'agentsam_terminal_local');
-  assert.deepEqual(bindings, ['acct_owner', 'agentsam_terminal_local']);
-  assert.match(query, /WHERE user_id=\? AND workspace_id='' AND tool_key=\?/);
-  assert.deepEqual(grants, [allowedGrant]);
+test('a missing account policy fails closed rather than inventing an approval or grant', () => {
+  assert.deepEqual(evaluateAccountToolPolicy(null, terminalTool), {
+    allowed: false, needsApproval: false, reason: 'account_policy_unavailable',
+  });
+});
+
+test('read-only classification does not depend on per-tool approval metadata', () => {
+  assert.equal(routineRead({ connector_access_class: 'read', risk_level: 'low', requires_approval: 1, requires_confirmation: 1 }), true);
+  assert.equal(routineRead({ connector_access_class: 'read', risk_level: 'medium' }), false);
 });

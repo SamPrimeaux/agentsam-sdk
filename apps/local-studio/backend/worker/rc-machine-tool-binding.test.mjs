@@ -166,7 +166,7 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
     assert.equal(typeof options.requireApproval, 'function');
     assert.equal(await options.authorizeTool({ tool: options.tool, args: options.args, context: options.context }), true);
     const needsApproval = await options.needsApproval({ tool: options.tool, args: options.args, context: options.context });
-    if (Number(options.tool.requires_approval) === 1 || Number(options.tool.requires_confirmation) === 1 || needsApproval) {
+    if (needsApproval) {
       assert.equal(await options.requireApproval({ tool: options.tool, args: options.args, context: options.context }), true);
     }
     return options.resolveDispatcher()({ tool: options.tool, args: options.args, context: options.context });
@@ -210,9 +210,9 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
   };
 }
 
-test('registered filesystem writes create one shared job, execution, step and approval before dispatch', async () => {
+test('account-wide ask mode creates one shared approval for an OAuth-authorized filesystem write', async () => {
   const tool = registeredTool('agentsam.rc.fs.write');
-  const h = harness({ tool });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true } });
   const first = await h.binding.execute({
     accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.fs.write',
     args: { path: '/tmp/example.txt', content: 'hello from AgentSam' },
@@ -260,33 +260,26 @@ test('registered filesystem writes create one shared job, execution, step and ap
   assert.equal(h.database.statements.some((entry) => entry.sql.includes("UPDATE agentsam_executions SET status='completed'")), true);
 });
 
-test('approved filesystem edit is one governed tool call with a read-before-patch hash guard', async () => {
+test('OAuth-authorized filesystem edit runs without per-tool approval and keeps its read-before-patch hash guard', async () => {
   const tool = registeredTool('agentsam.rc.fs.edit', {
     handler_key: 'filesystem.patch',
     handler_config: JSON.stringify({ mcp_name: 'rc.fs.edit', requires_read_first: true }),
   });
   const h = harness({ tool });
-  const first = await h.binding.execute({
-    accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.fs.edit',
-    args: { path: '/tmp/example.txt', old_text: 'old value', new_text: 'new value' },
-  });
-  assert.equal(first.error, 'approval_required');
-
-  h.approvalStatus = 'approved';
   const result = await h.binding.execute({
     accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.fs.edit',
     args: { path: '/tmp/example.txt', old_text: 'old value', new_text: 'new value' },
-    approvalId: first.approval_id,
   });
 
   assert.equal(result.ok, true);
   assert.equal(result.job_id, null);
   assert.ok(result.execution_id);
+  assert.equal(h.approvalInput, null, 'OAuth consent plus account auto mode is sufficient');
   assert.deepEqual(h.operations.map((entry) => entry.operation), ['filesystem.read', 'filesystem.patch']);
   assert.equal(h.operations[1].input.expected_sha256, 'sha256-before');
 });
 
-test('terminal execution reuses the approved terminal_jobs row instead of creating a second job', async () => {
+test('OAuth-authorized terminal execution reuses one terminal_jobs row without a per-command approval', async () => {
   const tool = registeredTool('agentsam_terminal_local', {
     handler_key: 'terminal.execute',
     handler_config: JSON.stringify({ execution_lane: 'local' }),
@@ -295,23 +288,15 @@ test('terminal execution reuses the approved terminal_jobs row instead of creati
   });
   const h = harness({ tool });
   const args = { command: 'pwd', cwd: '/tmp/agentsam-sdk', timeout_ms: 20000 };
-  const first = await h.binding.execute({
-    accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'agentsam_terminal_local', args,
-  });
-  assert.equal(first.error, 'approval_required');
-  assert.equal(h.approvalInput.approval_type, 'terminal');
-
-  h.approvalStatus = 'approved';
   const result = await h.binding.execute({
-    accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'agentsam_terminal_local',
-    args, approvalId: first.approval_id,
+    accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'agentsam_terminal_local', args,
   });
 
   assert.equal(result.ok, true);
   assert.equal(h.terminalCalls.length, 1);
   assert.equal(h.terminalCalls[0].context.terminalJobId, first.job_id);
   assert.equal(h.terminalCalls[0].args.connection_id, connection.id);
-  assert.equal(h.terminalCalls[0].context.toolCallId, h.approvalInput.tool_call_id);
+  assert.equal(h.approvalInput, null, 'terminal.execute scope and account auto mode authorize the command');
 });
 
 test('read-only filesystem operation uses the registry and ledger without inventing an approval', async () => {
@@ -351,10 +336,10 @@ test('terminal local lane selects the account default when connection_id is omit
     args: { command: 'pwd' },
   });
 
-  assert.equal(result.error, 'approval_required');
-  assert.equal(h.approvalInput.metadata.connection_id, connection.id);
-  assert.equal(h.approvalInput.metadata.lane, 'local');
-  assert.equal(h.approvalInput.terminal_job_id, h.database.jobId);
+  assert.equal(result.ok, true);
+  assert.equal(h.approvalInput, null);
+  assert.equal(h.terminalCalls[0].args.connection_id, connection.id);
+  assert.equal(h.terminalCalls[0].context.lane, 'local');
 });
 
 test('remote terminal lane accepts a supported provider-native runtime without falling back across lanes', async () => {
@@ -383,13 +368,13 @@ test('remote terminal lane accepts a supported provider-native runtime without f
     args: { command: 'hostname' },
   });
 
-  assert.equal(result.error, 'approval_required');
-  assert.equal(h.approvalInput.metadata.connection_id, 'conn_remote');
-  assert.equal(h.approvalInput.metadata.lane, 'remote');
-  assert.equal(h.approvalInput.terminal_job_id, h.database.jobId);
+  assert.equal(result.ok, true);
+  assert.equal(h.approvalInput, null);
+  assert.equal(h.terminalCalls[0].args.connection_id, 'conn_remote');
+  assert.equal(h.terminalCalls[0].context.lane, 'remote');
 });
 
-test('machine pairing uses the account-scoped approval ledger without inventing a terminal connection or job', async () => {
+test('OAuth-authorized machine pairing runs without a second confirmation or terminal job', async () => {
   const tool = registeredTool('agentsam.rc.machine.pair', {
     handler_key: 'terminal.machine.pair',
     capability_key: 'terminal.manage',
@@ -406,21 +391,12 @@ test('machine pairing uses the account-scoped approval ledger without inventing 
     toolKey: tool.tool_key, mcpName: 'rc.machine.pair', args,
   });
 
-  assert.equal(first.error, 'approval_required');
+  assert.equal(first.ok, true);
   assert.equal(first.job_id, null);
-  assert.equal(h.approvalInput.approval_type, 'tool');
-  assert.equal(h.approvalInput.metadata.connection_id, null);
+  assert.equal(h.approvalInput, null);
   assert.equal(h.database.statements.some((entry) => entry.sql.includes('INSERT INTO terminal_jobs')), false);
-  assert.equal(h.terminalCalls.length, 0);
-
-  h.approvalStatus = 'approved';
-  const resumed = await h.binding.execute({
-    accountId, principal: { ...principal, scopes: [...principal.scopes, 'terminal.manage'] },
-    toolKey: tool.tool_key, mcpName: 'rc.machine.pair', args, approvalId: first.approval_id,
-  });
-
-  assert.equal(resumed.ok, true);
-  assert.equal(resumed.result.code, 'one-time-pairing-code', 'the one-time code is returned to the caller');
+  assert.equal(h.terminalCalls.length, 1);
+  assert.equal(first.result.code, 'one-time-pairing-code', 'the one-time code is returned to the caller');
   assert.equal(h.terminalCalls.length, 1);
   assert.equal(h.terminalCalls[0].handler, 'terminal.machine.pair');
   const receipt = h.database.statements.find((entry) => entry.sql.includes("UPDATE agentsam_execution_steps SET status='success'"));
@@ -453,7 +429,7 @@ test('terminal output retrieval is account-scoped, ledgered and does not require
   assert.equal(receipt.params[0].includes('pwd\\n'), false, 'terminal output is not copied into the execution receipt');
 });
 
-test('machine management can request changes to an inactive connection without requiring a live runtime transport', async () => {
+test('OAuth-authorized machine management can update an inactive connection without a per-tool approval', async () => {
   const tool = registeredTool('agentsam.rc.machine.update', {
     handler_key: 'terminal.machine.update',
     capability_key: 'terminal.manage',
@@ -470,14 +446,15 @@ test('machine management can request changes to an inactive connection without r
     args: { connection_id: connection.id, name: 'Renamed Mac' },
   });
 
-  assert.equal(result.error, 'approval_required');
-  assert.equal(h.approvalInput.metadata.connection_id, connection.id);
+  assert.equal(result.ok, true);
+  assert.equal(h.approvalInput, null);
+  assert.equal(h.terminalCalls[0].handler, 'terminal.machine.update');
   assert.equal(h.database.statements.some((entry) => entry.sql.includes('INSERT INTO terminal_jobs')), false);
 });
 
-test('a completed approved filesystem execution cannot be replayed', async () => {
+test('a completed account-approved filesystem execution cannot be replayed', async () => {
   const tool = registeredTool('agentsam.rc.fs.write');
-  const h = harness({ tool, executionClaimChanges: 0, executionStatus: 'completed' });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true }, executionClaimChanges: 0, executionStatus: 'completed' });
   const first = await h.binding.execute({
     accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.fs.write',
     args: { path: '/tmp/replay.txt', content: 'once' },

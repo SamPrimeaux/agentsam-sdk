@@ -474,7 +474,7 @@ test('OAuth refuses a mismatched resource audience without enabling the plugin',
   assert.equal(sqlite.prepare('SELECT setup_status FROM agentsam_plugin_installations').get().setup_status,'unconfigured');
   sqlite.close();
 });
-test('Campaign keeps writes unavailable without scopes and requires approval after explicit upgrade',async()=>{
+test('Campaign write tools run after the user grants the write scope without a per-call approval',async()=>{
   const {DB,sqlite}=dbFixture();const env=envFor(DB);
   const campaignEndpoint=origin+'/mcp/campaign';
   const campaign={
@@ -504,14 +504,11 @@ test('Campaign keeps writes unavailable without scopes and requires approval aft
   assert.equal(new URL(elevatedStart.authorize_url).searchParams.get('scope'),'campaign:brief:write campaign:read');
   await completePluginOAuth(env,new Request('https://agentsam.inneranimalmedia.com/api/plugins/oauth/callback?code=two&state='+new URL(elevatedStart.authorize_url).searchParams.get('state')),elevated.fetcher);
   const write=sqlite.prepare("SELECT * FROM agentsam_tools WHERE tool_key='campaign.brief.save' AND plugin_key=?").get('agentsam-campaign');
-  assert.equal(write.requires_approval,1);
+  assert.equal(write.requires_approval,0);
+  assert.equal(write.requires_confirmation,0);
   assert.equal(write.connector_access_class,'write');
-  const denied=await createLocalStudioPluginRuntime(env,accountId,{
-    mcpFetch:elevated.fetcher,authorizeTool:()=>({allowed:true}),requireApproval:()=>false,
-  });
-  await assert.rejects(denied.execute('campaign.brief.save',{}, {accountId}),/tool_not_approved/);
   const allowed=await createLocalStudioPluginRuntime(env,accountId,{
-    mcpFetch:elevated.fetcher,authorizeTool:()=>({allowed:true}),requireApproval:()=>true,
+    mcpFetch:elevated.fetcher,authorizeTool:()=>({allowed:true}),
   });
   const result=await allowed.execute('campaign.brief.save',{}, {accountId});
   assert.deepEqual(result,{ok:true,tool:'campaign.brief.save'});
