@@ -269,6 +269,33 @@ test('openid/profile/email grant identity only; terminal execution needs its own
   assert.equal(calls.length, 0);
 });
 
+test('approval-required terminal calls preserve a resumable approval receipt', async () => {
+  const machineTools = {
+    execute: async () => ({
+      ok: false,
+      error: 'approval_required',
+      approval_id: 'appr_test',
+      execution_id: 'exec_test',
+      job_id: 'tjob_test',
+      execution_step_id: 'estep_test',
+    }),
+  };
+  const { rc } = await build({ machineTools });
+  const t = await tokens(rc, 'openid terminal.read terminal.execute');
+  const run = await tool(rc, t.access_token, 'rc.terminal.run', {
+    connection_id: 'conn_native',
+    command: 'pwd',
+  });
+
+  assert.notEqual(run.isError, true, 'approval is a resumable wait state, not a failed MCP call');
+  assert.equal(run.structuredContent.status, 'approval_required');
+  assert.equal(run.structuredContent.error, 'approval_required');
+  assert.equal(run.structuredContent.approval_id, 'appr_test');
+  assert.equal(run.structuredContent.execution_id, 'exec_test');
+  assert.equal(run.structuredContent.job_id, 'tjob_test');
+  assert.equal(run.structuredContent.execution_step_id, 'estep_test');
+});
+
 test('native execution: explicit connection runs on that connection with its own credential', async () => {
   const { rc, calls } = await build();
   const t = await tokens(rc, 'openid terminal.read terminal.execute');
