@@ -66,11 +66,11 @@ function canonicalizeNavigation(data) {
 export function listNavigationEntries(base) {
   const items = [];
   const walk = (rows, section, path = '', depth = 0) => {
-    for (const node of Array.isArray(rows) ? rows : []) {
+    for (const [order, node] of (Array.isArray(rows) ? rows : []).entries()) {
       if (!node || typeof node.id !== 'string') continue;
       const key = section + '/' + path + node.id;
       items.push({
-        key, section, depth, id: node.id,
+        key, section, depth, order, id: node.id,
         label: node.label || node.name || node.id,
         href: node.href || '',
         icon: node.icon || '',
