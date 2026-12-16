@@ -316,6 +316,20 @@ test("Email Operations manually retries only definitive failed sends and is idem
   assert.equal((await duplicate.json()).duplicate, true);
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_queue_job").get().n, 2);
 
+  const alreadyQueued = await handleMailApi(
+    new Request("https://studio.example/api/mail/operations/queue/q_retry_source/retry", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "mail-retry-other-key" },
+      body: "{}",
+    }),
+    f.env,
+    "acct_1",
+    "member_2",
+  );
+  assert.equal(alreadyQueued.status, 202);
+  assert.equal((await alreadyQueued.json()).duplicate, true);
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_queue_job").get().n, 2);
+
   const unknownTimestamp = new Date().toISOString();
   f.sqlite.prepare(
     "INSERT INTO email_logs(id,to_email,from_email,subject,status,created_at,updated_at,provider,account_id,direction,email_address_id) " +
