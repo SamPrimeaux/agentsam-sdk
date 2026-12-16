@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/ecommerce-cms-agentsam",
-  "version": "2.6.19",
+  "version": "2.6.20",
   "releaseTrain": "external",
   "description": "Installable AgentSam ecommerce and website CMS application with product and inventory management, theme editing, media, analytics, and provider integrations.",
   "private": false,
