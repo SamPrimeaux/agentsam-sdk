@@ -417,7 +417,7 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
     requireApproval: options.requireApproval,
     needsApproval: options.enforceAccountPolicy
       ? async entry => Boolean((await evaluate(entry.tool)).needsApproval)
-      : undefined,
+      : options.needsApproval,
     resolveCost: options.resolveCost,
   });
 }

@@ -2,7 +2,7 @@
  * Shared authorization and execution binding for account-registered machine tools.
  *
  * ACP and hosted Remote Control resolve the same registry, persisted tool policy,
- * required capabilities, account policy and grants. RC adds no alternate approval
+ * required capabilities and single account policy. RC adds no alternate approval
  * store or execution ledger: every operation gets an agentsam_executions row and
  * agentsam_execution_steps row; terminal commands additionally get terminal_jobs.
  */
@@ -184,8 +184,8 @@ function sameEffectiveTool(current, original) {
 }
 
 /**
- * Resolve one active registered tool and apply its capability requirements
- * plus the account-wide policy. OAuth scopes are checked at the authenticated boundary.
+ * Resolve one active registered tool and apply persisted tool policy, required
+ * capabilities, account policy and account grants. Missing policy fails closed.
  */
 export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, { prefix = 'tool', pluginKey = '' } = {}) {
   const owner = clean(accountId);
@@ -207,24 +207,30 @@ export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
   // agentsam_tool_policy is the persisted execution policy. Registry fields remain
   // defaults, but a missing policy row must never silently downgrade a tool.
   const policy = await env.DB.prepare(
-    'SELECT risk_level, dispatch_target, connector_access_class, oauth_visible FROM agentsam_tool_policy WHERE tool_id=? LIMIT 1'
+    'SELECT risk_level, requires_approval, requires_confirmation, dispatch_target, ' +
+    'connector_access_class, max_calls_per_session, oauth_visible FROM agentsam_tool_policy WHERE tool_id=? LIMIT 1'
   ).bind(registryTool.id).first();
   if (!policy || Number(policy.oauth_visible) !== 1 || policy.dispatch_target !== 'internal') {
     throw fail(prefix + '_tool_policy_unavailable');
   }
-  const riskLevel = clean(policy.risk_level).toLowerCase() === 'moderate' ? 'medium' : clean(policy.risk_level).toLowerCase();
+  const riskRank = { low: 0, medium: 1, high: 2, critical: 3 };
+  const riskValues = [registryTool.risk_level, policy.risk_level]
+    .map((value) => clean(value).toLowerCase() === 'moderate' ? 'medium' : clean(value).toLowerCase())
+    .filter((value) => Object.hasOwn(riskRank, value));
+  const riskLevel = riskValues.sort((a, b) => riskRank[b] - riskRank[a])[0];
   if (!riskLevel || !['read', 'write'].includes(policy.connector_access_class)) {
     throw fail(prefix + '_tool_policy_invalid');
   }
+  const maxCalls = policy.max_calls_per_session ?? registryTool.max_calls_per_session ?? null;
+  if (maxCalls != null) throw fail(prefix + '_tool_session_limit_requires_executor_support');
   const tool = {
     ...registryTool,
     risk_level: riskLevel,
-    // Per-tool approval and quota fields are retired; access is account-wide.
-    requires_approval: 0,
-    requires_confirmation: 0,
-    connector_access_class: policy.connector_access_class,
+    requires_approval: Number(registryTool.requires_approval) === 1 || Number(policy.requires_approval) === 1 ? 1 : 0,
+    requires_confirmation: Number(registryTool.requires_confirmation) === 1 || Number(policy.requires_confirmation) === 1 ? 1 : 0,
+    connector_access_class: registryTool.connector_access_class === 'write' || policy.connector_access_class === 'write' ? 'write' : 'read',
     dispatch_target: policy.dispatch_target,
-    max_calls_per_session: null,
+    max_calls_per_session: maxCalls,
   };
 
   const capabilities = await env.DB.prepare(
@@ -639,8 +645,6 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         && current.metadata?.execution_id === executionId
         && current.metadata?.job_id === jobId
         && current.metadata?.risk_level === tool.risk_level
-        && Number(current.metadata?.requires_approval) === Number(tool.requires_approval)
-        && Number(current.metadata?.requires_confirmation) === Number(tool.requires_confirmation)
         && current.metadata?.connector_access_class === tool.connector_access_class
         && current.metadata?.dispatch_target === tool.dispatch_target
         && JSON.stringify((current.metadata?.required_capabilities || []).slice().sort()) === JSON.stringify((resolved.requiredCapabilities || []).slice().sort())
