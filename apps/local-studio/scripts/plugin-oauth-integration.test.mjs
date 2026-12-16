@@ -145,7 +145,10 @@ function mockFetcher(options={}) {
       if(rpc.method==='initialize')body={jsonrpc:'2.0',id:rpc.id,result:{protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'fixture',version:'1'}}};
       else if(rpc.method==='notifications/initialized')return new Response(null,{status:202});
       else if(rpc.method==='tools/list')body={jsonrpc:'2.0',id:rpc.id,result:{tools:options.tools||[fakeTool,sharedTool]}};
-      else if(rpc.method==='tools/call')body={jsonrpc:'2.0',id:rpc.id,result:{structuredContent:rpc.params.name==='rc.health'?{ok:true,account_id:options.healthAccount||accountId}:{ok:true,tool:rpc.params.name}}};
+      else if(rpc.method==='tools/call')body={jsonrpc:'2.0',id:rpc.id,result:{structuredContent:
+        rpc.params.name==='rc.machines.list'?{ok:true,machines:[]}:
+        rpc.params.name==='rc.health'?{ok:true,account_id:options.healthAccount||accountId}:
+        {ok:true,tool:rpc.params.name}}};
       else throw new Error('unknown rpc '+rpc.method);
     }else throw new Error('unexpected test network destination '+href);
     return new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});
