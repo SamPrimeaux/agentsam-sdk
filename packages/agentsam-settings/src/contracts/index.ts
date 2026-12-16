@@ -764,8 +764,15 @@ export interface SettingsHost {
   uploadPluginVersion?(pluginId: string, file: File): Promise<{version: string}>;
   /** Add an MCP server by URL. The host discovers its OAuth requirements; no code change or deploy. */
   registerMcpServer?(input: SettingsMcpRegistrationInput): Promise<SettingsMcpRegistrationResult>;
-  /** Real MCP handshake (initialize + tools/list) against an installed server. */
-  checkPluginHealth?(id: string): Promise<{ status: string; toolCount: number | null }>;
+  /** Authenticated MCP catalog and safe-probe health check for an installed server. */
+  checkPluginHealth?(id: string): Promise<{
+    status: string;
+    toolCount: number | null;
+    expectedToolCount?: number | null;
+    missingTools?: string[];
+    unexpectedTools?: string[];
+    errorCode?: string | null;
+  }>;
   readPluginWorkspace?(pluginId: string, options?: { brandSlug?: string }): Promise<{pluginKey:string;contextTool:string;result:unknown}>;
   /** Authenticated CRUD for the existing shared brands registry. Slugs remain stable on rename. */
   createBrand?(input: Record<string, unknown>): Promise<unknown>;
