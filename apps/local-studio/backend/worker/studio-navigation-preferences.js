@@ -305,9 +305,8 @@ export async function handleStudioNavigation(request, env, accountId) {
         revision: expected + 1,
         overrides,
       };
-      // JSON1 updates only the navigation namespace atomically. Other UI
-      // preference namespaces (voice, new_tab, model_inventory, companions,
-      // etc.) survive even when another surface writes concurrently.
+      // JSON1 updates only the navigation namespace instead of replacing
+      // the preference document, preserving its other existing namespaces.
       const serializedNavigation = JSON.stringify(nextNavigation);
       const written = await env.DB.prepare(
         `INSERT INTO agentsam_user_ui_preferences(account_id,ui_preferences_json,updated_at)
