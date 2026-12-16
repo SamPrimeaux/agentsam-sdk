@@ -118,7 +118,8 @@ export function PlatformNavigationSettings() {
                 </select>
               </label>
               <label className="grid gap-1 text-xs text-muted-foreground">Route
-                <input aria-label={entry.label+' route'} className="min-w-0 rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={change.href??entry.href} onChange={event=>patch(entry.key,{href:event.target.value})}/>
+                <input aria-label={entry.label+' route'} disabled={entry.routeManaged===true} className="min-w-0 rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60" value={change.href??entry.href} onChange={event=>patch(entry.key,{href:event.target.value})}/>
+                {entry.routeManaged===true&&<span className="text-[11px]">Managed by the installed app manifest</span>}
               </label>
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
                 <input type="checkbox" checked={change.hidden??false} onChange={event=>patch(entry.key,{hidden:event.target.checked})}/>
