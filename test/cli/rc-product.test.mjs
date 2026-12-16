@@ -56,10 +56,20 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
           }],
         }));
       } else if (['agentsam_terminal_local', 'agentsam_terminal_remote', 'agentsam_terminal_sandbox'].includes(toolKey)) {
+        const lane = ({
+          agentsam_terminal_local: 'local',
+          agentsam_terminal_remote: 'remote',
+          agentsam_terminal_sandbox: 'sandbox',
+        })[toolKey];
+        const rows = await runtime.list({ accountId, lane });
+        const selected = connection || rows
+          .filter((c) => (c.runtime_adapter || c.runtimeAdapter) === 'agentsamd' && (c.lane || c.execution_lane) === lane)
+          .sort((a, b) => Number(b.is_default) - Number(a.is_default) || Number(a.priority ?? 999) - Number(b.priority ?? 999))[0];
+        if (!selected) return { ok: false, error: 'runtime_connection_missing' };
         result = unwrapRuntimeResult(await runtime.execute({
           accountId,
-          lane: connection.lane,
-          connectionId: connection.id,
+          lane,
+          connectionId: args.connection_id || selected.id,
           job: { command: args.command, cwd: args.cwd || '', timeout_ms: args.timeout_ms },
         }));
       } else {
