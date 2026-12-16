@@ -1889,7 +1889,17 @@ function PluginCustomizeView({
               ) : null}
               {installed?.kind==="mcp" && installed?.setupStatus==="connected" && host.checkPluginHealth ? (
                 <button type="button" disabled={busy}
-                  onClick={()=>void run(async()=>{const result=await host.checkPluginHealth!(installed.id);setNotice(result.status==="healthy"?`Healthy · ${result.toolCount??0} tools`:`Check failed: ${result.status}`);})}
+                  onClick={()=>void run(async()=>{
+                    const result=await host.checkPluginHealth!(installed.id);
+                    if(result.status==="healthy"){
+                      setNotice(`Healthy · ${result.toolCount??0} tools`);
+                    }else if(result.status==="degraded" && result.expectedToolCount){
+                      const missing=result.missingTools?.length ? ` Missing: ${result.missingTools.join(", ")}.` : "";
+                      setNotice(`Partial · ${result.toolCount??0}/${result.expectedToolCount} tools.${missing}`);
+                    }else{
+                      setNotice(`Check failed: ${result.status}${result.errorCode ? ` · ${result.errorCode}` : ""}`);
+                    }
+                  })}
                   className="h-9 w-full rounded-lg border border-border px-4 text-[11px] text-muted-foreground hover:bg-muted">Check connection</button>
               ) : null}
               {(installed?.disconnectUrl || installed?.kind==="oauth" || installed?.installationKey==="catalog-v1") && installed?.setupStatus==="connected" && host.disconnectPlugin ? (
