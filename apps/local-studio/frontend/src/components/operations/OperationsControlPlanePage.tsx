@@ -1,683 +1,757 @@
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  Activity, AlertTriangle, ArrowDownLeft, ArrowRight, ArrowUpRight,
-  CheckCircle2, ChevronRight, CircleDot, Clock3, Code2,
-  FileJson, Filter, GitBranch, Globe, KeyRound,
-  Layers3, LockKeyhole, Play, Plus, RefreshCw,
-  RotateCcw, Search, Send, Server, ShieldAlert, ShieldCheck, Trash2,
-  SlidersHorizontal, Webhook, Workflow, X, Zap, type LucideIcon,
+  AlertCircle,
+  ArrowLeft,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ExternalLink,
+  History,
+  Link2,
+  LoaderCircle,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Webhook,
+  X,
 } from "lucide-react";
 
-type Section = "overview" | "webhooks" | "events" | "deliveries" | "coverage" | "access";
-type Direction = "inbound" | "outbound";
-type Endpoint = {
+type AuthMethod = "none" | "basic" | "bearer" | "headers" | "hmac";
+type HeaderValue = { name: string; value: string; configured?: boolean };
+type WebhookEvent = { value: string; label: string };
+type WebhookForm = {
+  name: string;
+  url: string;
+  auth: AuthMethod;
+  secret: string;
+  secretConfigured: boolean;
+  headers: HeaderValue[];
+  events: string[];
+};
+type SavedWebhook = {
   id: string;
   name: string;
-  provider: string;
-  legacySource: string;
-  direction: Direction;
-  path: string;
-  description: string;
+  url: string;
+  auth: AuthMethod;
+  secretConfigured: boolean;
+  signatureHeader: string;
+  headers: HeaderValue[];
   events: string[];
-  received: number;
-  processed: number;
-  failed: number;
-  lastReceived: string | null;
-  enabled: boolean;
-  secretMode: string;
-  status: "historical" | "unverified" | "attention";
+  status: "active" | "disabled" | "retired";
+  lastDeliveryStatus: string | null;
+  lastDeliveryAt: number | null;
 };
-
-const OPENAI_EVENTS = [
-  "health.alert.triggered",
-  "health.alert.resolved",
-  "batch.completed",
-  "batch.failed",
-  "batch.expired",
-  "batch.cancelled",
-  "response.completed",
-  "response.failed",
-  "response.cancelled",
-  "response.incomplete",
-  "eval.run.succeeded",
-  "eval.run.failed",
-  "eval.run.canceled",
-  "fine_tuning.job.succeeded",
-  "fine_tuning.job.failed",
-  "fine_tuning.job.cancelled",
-  "realtime.call.incoming",
-  "video.completed",
-  "video.failed",
-  "agent.environment.ready",
-  "agent.environment.failed",
-  "agent.environment.suspended",
-  "agent.environment.expired",
-  "agent.session.created",
-  "agent.session.action_required",
-  "agent.session.in_progress",
-  "agent.session.idle",
-  "agent.session.failed",
-  "safety.alert.created",
-];
-
-const ENDPOINTS: Endpoint[] = [
-  {
-    id: "whe_openai_main", name: "OpenAI Webhook", provider: "OpenAI", legacySource: "custom",
-    direction: "inbound", path: "/api/hooks/openai",
-    description: "Legacy OpenAI project webhook definition. Its description maps /api/hooks/openai → /api/webhooks/openai and names OPENAI_WEBHOOK_SECRET. It lists 17 events; the supplied current API reference lists 29. Provider registration and receiver route are unverified in this SDK runtime.",
-    events: ["batch.completed", "batch.failed", "batch.expired", "batch.cancelled", "response.completed", "response.failed", "response.cancelled", "response.incomplete", "fine_tuning.job.succeeded", "fine_tuning.job.failed", "fine_tuning.job.cancelled", "eval.run.succeeded", "eval.run.failed", "eval.run.canceled", "realtime.call.incoming", "video.completed", "video.failed"],
-    received: 0, processed: 0, failed: 0, lastReceived: null, enabled: true,
-    secretMode: "Legacy worker environment secret", status: "unverified",
-  },
-  {
-    id: "whe_github_main", name: "GitHub — Main Repo", provider: "GitHub", legacySource: "github",
-    direction: "inbound", path: "/api/webhooks/github",
-    description: "Legacy GitHub endpoint with historical counters. The current SDK checkout does not contain a general GitHub webhook route.",
-    events: ["workflow_run", "push", "pull_request", "create", "delete"],
-    received: 22984, processed: 22984, failed: 0, lastReceived: "May 4, 2026", enabled: true,
-    secretMode: "Legacy worker environment secret", status: "historical",
-  },
-  {
-    id: "whe_supabase_main", name: "Supabase — DB Events", provider: "Supabase", legacySource: "supabase",
-    direction: "inbound", path: "/api/webhooks/supabase",
-    description: "Historical AutoRAG database-event endpoint. Its old counters show events received but none processed.",
-    events: ["INSERT", "UPDATE", "DELETE"],
-    received: 102, processed: 0, failed: 0, lastReceived: "May 24, 2026", enabled: true,
-    secretMode: "Legacy worker environment secret", status: "attention",
-  },
-  {
-    id: "whe_resend_main", name: "Resend — Email Events", provider: "Resend", legacySource: "resend",
-    direction: "inbound", path: "/api/webhooks/resend",
-    description: "Legacy delivery, bounce, complaint, open and click event endpoint.",
-    events: ["email.sent", "email.delivered", "email.delivery_delayed", "email.complained", "email.bounced", "email.opened", "email.clicked"],
-    received: 0, processed: 0, failed: 0, lastReceived: null, enabled: true,
-    secretMode: "Provider signing secret not verified", status: "unverified",
-  },
-  {
-    id: "whe_email_inbound", name: "Resend — Inbound Email", provider: "Resend", legacySource: "resend",
-    direction: "inbound", path: "/api/email/inbound",
-    description: "Legacy inbound-email callback configuration.",
-    events: ["email.inbound"], received: 0, processed: 0, failed: 0, lastReceived: null, enabled: true,
-    secretMode: "Legacy worker environment secret", status: "unverified",
-  },
-  {
-    id: "whe_stripe_main", name: "Stripe — Billing", provider: "Stripe", legacySource: "stripe",
-    direction: "inbound", path: "/api/webhooks/stripe",
-    description: "Legacy payment, subscription, invoice and customer event endpoint.",
-    events: ["payment_intent", "subscription", "invoice", "customer"],
-    received: 0, processed: 0, failed: 0, lastReceived: null, enabled: true,
-    secretMode: "Provider signing secret not verified", status: "unverified",
-  },
-  {
-    id: "whe_cf_main", name: "Cloudflare — Platform", provider: "Cloudflare", legacySource: "cloudflare",
-    direction: "inbound", path: "/api/webhooks/cloudflare",
-    description: "Legacy Worker deploy, D1 alert and R2 event endpoint.",
-    events: ["worker_deploy", "d1_alert", "r2_event"],
-    received: 0, processed: 0, failed: 0, lastReceived: null, enabled: true,
-    secretMode: "Legacy worker environment secret", status: "unverified",
-  },
-  {
-    id: "whe_cursor_main", name: "Cursor — Agent Hooks", provider: "Cursor", legacySource: "cursor",
-    direction: "inbound", path: "/api/webhooks/cursor",
-    description: "Legacy Cursor agent-finish, commit, deploy and review callback configuration.",
-    events: ["agent_finish", "commit", "deploy", "review_complete"],
-    received: 0, processed: 0, failed: 0, lastReceived: null, enabled: true,
-    secretMode: "Legacy worker environment secret", status: "unverified",
-  },
-  {
-    id: "whe_internal_main", name: "Internal — Agent Sam", provider: "AgentSam", legacySource: "internal",
-    direction: "inbound", path: "/api/webhooks/internal",
-    description: "Legacy internal event endpoint. Internal workflow events should eventually use the canonical event bus directly.",
-    events: ["task_complete", "memory_write", "cidi_update", "deploy_complete"],
-    received: 0, processed: 0, failed: 0, lastReceived: null, enabled: true,
-    secretMode: "Legacy worker environment secret", status: "unverified",
-  },
-];
-
-const NAV: Array<{ id: Section; label: string; icon: typeof Activity }> = [
-  { id: "overview", label: "Overview", icon: Activity },
-  { id: "webhooks", label: "Webhooks", icon: Webhook },
-  { id: "events", label: "Events", icon: Zap },
-  { id: "deliveries", label: "Deliveries", icon: Send },
-  { id: "coverage", label: "Coverage", icon: Layers3 },
-  { id: "access", label: "Access & keys", icon: KeyRound },
-];
-
-
-const LIFECYCLE_STEPS: Array<[string, string, string, LucideIcon]> = [
-  ["01", "Receive", "Provider / API / bridge", ArrowDownLeft],
-  ["02", "Verify", "Signature · auth · replay guard", ShieldCheck],
-  ["03", "Persist", "Canonical event + dedupe key", FileJson],
-  ["04", "Dispatch", "Workflow · agent · tool", Workflow],
-  ["05", "Deliver", "Attempts · retry · receipts", Send],
-];
-
-const PROVIDER_STATUS = [
-  { provider: "OpenAI", state: "Legacy definition only", detail: "Vault credential exists, but no OpenAI plugin installation, webhook adapter or receiver route was found in this SDK checkout.", tone: "attention" },
-  { provider: "Completeful", state: "Partial implementation", detail: "Native ensure/list tools and a signed inbound callback route exist.", tone: "partial" },
-  { provider: "GitHub", state: "Historical counters", detail: "Legacy endpoint counters exist; current SDK route and event ledger need reconciliation.", tone: "attention" },
-  { provider: "Supabase", state: "Processing gap", detail: "102 historical receipts and zero recorded processed events.", tone: "attention" },
-  { provider: "Stripe", state: "Legacy definition only", detail: "Endpoint and subscription rows exist; no durable delivery history.", tone: "muted" },
-  { provider: "Resend", state: "Legacy definitions", detail: "Two endpoint definitions exist; no current delivery evidence.", tone: "muted" },
-  { provider: "Cloudflare", state: "Legacy definition only", detail: "Endpoint definition exists; no current delivery evidence.", tone: "muted" },
-  { provider: "Cursor", state: "Legacy definition only", detail: "Endpoint definition exists; no current delivery evidence.", tone: "muted" },
-];
-
-const cx = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(" ");
-const number = (value: number) => new Intl.NumberFormat().format(value);
-const statusText = (endpoint: Endpoint) => {
-  if (endpoint.status === "attention") return "Processing gap";
-  if (endpoint.status === "historical") return "Historical activity";
-  return "Enabled · unverified";
+type DeliveryHistoryItem = {
+  id: string;
+  event_type: string;
+  status: string;
+  attempt_count: number;
+  response_status: number | null;
+  last_error_code: string | null;
+  last_error_message: string | null;
+  created_at_unix: number;
+  last_attempt_at_unix: number | null;
+  attempt_id: string | null;
+  attempt_number: number | null;
+  attempt_status: string | null;
+  attempt_response_status: number | null;
+  response_preview: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  started_at_unix: number | null;
+  completed_at_unix: number | null;
 };
-const statusClass = (status: Endpoint["status"]) => status === "attention"
-  ? "border-amber-500/25 bg-amber-500/10 text-amber-300"
-  : status === "historical"
-    ? "border-sky-500/25 bg-sky-500/10 text-sky-300"
-    : "border-border bg-muted/40 text-muted-foreground";
+type FieldErrors = Partial<Record<"name" | "url" | "secret" | "headers" | "events", string>>;
+type FieldKey = keyof FieldErrors;
+type Banner = { tone: "error" | "info"; message: string };
 
-function MetricCard({ label, value, detail, icon: Icon, tone = "default" }: {
-  label: string; value: string; detail: string; icon: typeof Activity; tone?: "default" | "warning";
-}) {
-  return (
-    <div className="min-w-0 rounded-xl border border-border bg-card/70 px-4 py-3.5">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs text-muted-foreground">{label}</span>
-        <Icon className={cx("size-4", tone === "warning" ? "text-amber-400" : "text-muted-foreground")} />
-      </div>
-      <div className={cx("mt-2 text-2xl font-semibold tracking-tight tabular-nums", tone === "warning" && "text-amber-300")}>{value}</div>
-      <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{detail}</p>
-    </div>
-  );
-}
+const API = "/api/operations/webhooks";
+const AUTH_METHODS: Array<{ value: AuthMethod; label: string; description: string }> = [
+  { value: "none", label: "None", description: "No authentication headers are sent" },
+  { value: "basic", label: "Basic Auth", description: "Use an Authorization header supplied by the receiving service" },
+  { value: "bearer", label: "Bearer Auth", description: "Send a token in the Authorization header" },
+  { value: "headers", label: "Static Headers", description: "Send custom name and value pairs with each request" },
+  { value: "hmac", label: "HMAC-Signing", description: "Sign each request so the receiver can verify its integrity" },
+];
+const DEFAULT_EVENTS = ["agent.run.completed", "workflow.completed"];
+const FALLBACK_EVENTS: WebhookEvent[] = [
+  { value: "agent.run.completed", label: "Agent run completed" },
+  { value: "workflow.completed", label: "Workflow completed" },
+  { value: "email.received", label: "Email received" },
+  { value: "email.delivered", label: "Email delivered" },
+  { value: "approval.granted", label: "Approval granted" },
+  { value: "form.submitted", label: "Form submitted" },
+  { value: "project.published", label: "Project published" },
+];
 
-function Pill({ children, tone = "muted" }: { children: React.ReactNode; tone?: "muted" | "green" | "amber" | "blue" }) {
-  const tones = {
-    muted: "border-border bg-muted/40 text-muted-foreground",
-    green: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300",
-    amber: "border-amber-500/25 bg-amber-500/10 text-amber-300",
-    blue: "border-sky-500/25 bg-sky-500/10 text-sky-300",
+function emptyForm(): WebhookForm {
+  return {
+    name: "",
+    url: "",
+    auth: "none",
+    secret: "",
+    secretConfigured: false,
+    headers: [{ name: "", value: "" }],
+    events: [...DEFAULT_EVENTS],
   };
-  return <span className={cx("inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-medium", tones[tone])}>{children}</span>;
 }
 
-function EmptyState({ icon: Icon, title, detail }: { icon: typeof Activity; title: string; detail: string }) {
-  return (
-    <div className="flex min-h-[280px] flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/10 px-6 py-12 text-center">
-      <div className="mb-4 grid size-11 place-items-center rounded-xl border border-border bg-card"><Icon className="size-5 text-muted-foreground" /></div>
-      <h3 className="text-sm font-semibold">{title}</h3>
-      <p className="mt-2 max-w-lg text-xs leading-5 text-muted-foreground">{detail}</p>
-    </div>
-  );
+function authLabel(value: AuthMethod): string {
+  return AUTH_METHODS.find((method) => method.value === value)?.label ?? "None";
 }
 
-function EndpointTable({ rows, onSelect, selectedId }: {
-  rows: Endpoint[]; onSelect: (id: string) => void; selectedId: string | null;
-}) {
-  return (
-    <div className="overflow-hidden rounded-xl border border-border">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[900px] border-collapse text-left text-xs">
-          <thead className="bg-muted/30 text-[10px] uppercase tracking-wide text-muted-foreground">
-            <tr>
-              <th className="px-4 py-3 font-medium">Endpoint</th>
-              <th className="px-4 py-3 font-medium">Direction</th>
-              <th className="px-4 py-3 font-medium">Status evidence</th>
-              <th className="px-4 py-3 text-right font-medium">Received</th>
-              <th className="px-4 py-3 text-right font-medium">Processed</th>
-              <th className="px-4 py-3 font-medium">Last event</th>
-              <th className="px-4 py-3 text-right font-medium"> </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {rows.map((row) => (
-              <tr key={row.id} className={cx("cursor-pointer transition-colors hover:bg-muted/25", selectedId === row.id && "bg-muted/30")} onClick={() => onSelect(row.id)}>
-                <td className="px-4 py-3.5">
-                  <div className="flex items-center gap-3">
-                    <div className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-muted/30">
-                      {row.provider === "GitHub" ? <GitBranch className="size-4 text-muted-foreground" />
-                        : row.provider === "OpenAI" ? <Zap className="size-4 text-muted-foreground" />
-                          : row.provider === "AgentSam" ? <Webhook className="size-4 text-muted-foreground" />
-                            : <Globe className="size-4 text-muted-foreground" />}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-medium text-foreground">{row.name}</div>
-                      <div className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">{row.path}</div>
-                    </div>
-                  </div>
-                </td>
-                <td className="px-4 py-3.5">
-                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                    <ArrowDownLeft className="size-3.5" /> Inbound
-                  </span>
-                </td>
-                <td className="px-4 py-3.5"><Pill tone={row.status === "attention" ? "amber" : row.status === "historical" ? "blue" : "muted"}>{statusText(row)}</Pill></td>
-                <td className="px-4 py-3.5 text-right font-mono tabular-nums">{number(row.received)}</td>
-                <td className="px-4 py-3.5 text-right font-mono tabular-nums">{number(row.processed)}</td>
-                <td className="px-4 py-3.5 text-muted-foreground">{row.lastReceived || "Never recorded"}</td>
-                <td className="px-4 py-3.5 text-right"><ChevronRight className="ml-auto size-4 text-muted-foreground" /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/15 px-4 py-2.5 text-[10px] text-muted-foreground">
-        <span>{rows.length} legacy endpoint definitions · production snapshot</span>
-        <span>Counters are historical metadata, not live health checks</span>
-      </div>
-    </div>
-  );
+function validateDestination(value: string): string | null {
+  if (!value.trim()) return "Enter a destination URL.";
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return "Enter a valid URL starting with https://.";
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== "https:") return "Use HTTPS for webhook destinations.";
+  if (url.username || url.password) return "Remove credentials from the URL and configure them under Authentication method.";
+  if ((url.port && url.port !== "443") || !host || host === "localhost" || host.endsWith(".localhost")
+    || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".lan")
+    || host.endsWith(".test") || host.endsWith(".invalid") || host.endsWith(".example")
+    || host.endsWith(".onion") || host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+    return "Enter a public HTTPS destination.";
+  }
+  return null;
 }
 
-function EndpointDetail({ endpoint, onClose, onNotice }: {
-  endpoint: Endpoint; onClose: () => void; onNotice: (message: string) => void;
-}) {
-  return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/45" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <aside className="flex h-full w-full max-w-[520px] flex-col border-l border-border bg-background shadow-2xl">
-        <div className="flex items-start justify-between border-b border-border px-5 py-4">
-          <div className="min-w-0">
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Endpoint detail · legacy record</div>
-            <h2 className="mt-1 truncate text-lg font-semibold">{endpoint.name}</h2>
-            <p className="mt-1 font-mono text-[11px] text-muted-foreground">{endpoint.id}</p>
-          </div>
-          <button className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={onClose} aria-label="Close endpoint details"><X className="size-4" /></button>
-        </div>
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Pill tone={endpoint.status === "attention" ? "amber" : endpoint.status === "historical" ? "blue" : "muted"}>{statusText(endpoint)}</Pill>
-            <Pill>{endpoint.provider}</Pill>
-            <Pill><ArrowDownLeft className="size-3" /> Inbound</Pill>
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-lg border border-border p-3"><div className="text-[10px] text-muted-foreground">Received</div><div className="mt-1 text-lg font-semibold tabular-nums">{number(endpoint.received)}</div></div>
-            <div className="rounded-lg border border-border p-3"><div className="text-[10px] text-muted-foreground">Processed</div><div className="mt-1 text-lg font-semibold tabular-nums">{number(endpoint.processed)}</div></div>
-            <div className="rounded-lg border border-border p-3"><div className="text-[10px] text-muted-foreground">Failed</div><div className="mt-1 text-lg font-semibold tabular-nums">{number(endpoint.failed)}</div></div>
-          </div>
-          <section>
-            <h3 className="text-xs font-semibold">Receiver</h3>
-            <div className="mt-2 rounded-lg border border-border bg-muted/15 p-3">
-              <div className="text-[10px] text-muted-foreground">Configured route</div>
-              <div className="mt-1 break-all font-mono text-xs">{endpoint.path}</div>
-              <div className="mt-3 text-[10px] text-muted-foreground">Last recorded event</div>
-              <div className="mt-1 text-xs">{endpoint.lastReceived || "No event has been recorded"}</div>
-            </div>
-          </section>
-          <section>
-            <h3 className="text-xs font-semibold">Subscribed event types</h3>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {endpoint.events.map((event) => <span key={event} className="rounded-md border border-border bg-muted/20 px-2 py-1 font-mono text-[10px] text-muted-foreground">{event}</span>)}
-            </div>
-          </section>
-          <section>
-            <h3 className="text-xs font-semibold">Security configuration</h3>
-            <div className="mt-2 flex items-center gap-2 rounded-lg border border-border p-3">
-              <LockKeyhole className="size-4 shrink-0 text-muted-foreground" />
-              <div className="min-w-0">
-                <div className="text-xs font-medium">{endpoint.secretMode}</div>
-                <div className="mt-0.5 text-[10px] text-muted-foreground">The secret value is deliberately not displayed in this audit preview.</div>
-              </div>
-            </div>
-          </section>
-          <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs leading-5 text-amber-200/90">
-            {endpoint.description}
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2 border-t border-border p-4">
-          <button onClick={() => onNotice("Preview only: endpoint testing is not connected to a provider API yet.")} className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-muted"><Play className="size-3.5" /> Test endpoint</button>
-          <button onClick={() => onNotice("Preview only: secret rotation will be wired through the provider adapter and Vault, including the optional 24-hour overlap window.")} className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-muted"><RotateCcw className="size-3.5" /> Rotate secret</button>
-          <button onClick={() => onNotice("Preview only: endpoint deletion is not connected. The real flow will confirm provider-side deletion and preserve the audit trail.")} className="inline-flex items-center gap-2 rounded-lg border border-rose-500/25 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/10"><Trash2 className="size-3.5" /> Delete</button>
-          <button onClick={() => onNotice("Preview only: configuration changes are not being written to production.")} className="ml-auto inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground"><SlidersHorizontal className="size-3.5" /> Configure</button>
-        </div>
-      </aside>
-    </div>
-  );
+async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    ...init,
+    headers: {
+      ...(init.body ? { "content-type": "application/json" } : {}),
+      ...(init.headers || {}),
+    },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || body?.ok === false) {
+    throw new Error(body?.error || `Request failed (${response.status})`);
+  }
+  return body as T;
 }
 
-function CreateWebhookDialog({ onClose, onNotice }: { onClose: () => void; onNotice: (message: string) => void }) {
-  const [direction, setDirection] = useState<Direction>("inbound");
-  const [provider, setProvider] = useState("OpenAI");
-  const [name, setName] = useState("OpenAI response events");
-  const [url, setUrl] = useState("");
-  const [selectedEvents, setSelectedEvents] = useState<string[]>(["response.completed", "response.failed"]);
-  const [review, setReview] = useState(false);
-  const events = provider === "OpenAI" ? OPENAI_EVENTS : ["*","workflow.completed","workflow.failed","agent.run.completed","tool.execution.failed"];
-  const toggleEvent = (event: string) => setSelectedEvents((current) => current.includes(event) ? current.filter((item) => item !== event) : [...current, event]);
+function formatTime(value: number | null | undefined): string {
+  if (!value) return "—";
+  return new Date(value * 1000).toLocaleString();
+}
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="flex max-h-[92vh] w-full max-w-[760px] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
-        <div className="flex items-start justify-between border-b border-border px-5 py-4">
-          <div>
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Webhook setup</div>
-            <h2 className="mt-1 text-lg font-semibold">{review ? "Review configuration" : "Create webhook"}</h2>
-            <p className="mt-1 text-xs text-muted-foreground">One setup flow for provider-managed inbound subscriptions and AgentSam outbound destinations.</p>
-          </div>
-          <button onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-muted" aria-label="Close create webhook dialog"><X className="size-4" /></button>
-        </div>
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
-          {!review ? (
-            <>
-              <div>
-                <label className="mb-2 block text-xs font-medium">Direction</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button onClick={() => setDirection("inbound")} className={cx("rounded-xl border p-3 text-left transition-colors", direction === "inbound" ? "border-primary/60 bg-primary/5" : "border-border hover:bg-muted/30")}>
-                    <div className="flex items-center gap-2 text-sm font-medium"><ArrowDownLeft className="size-4" /> Receive events</div>
-                    <p className="mt-1 text-[11px] leading-4 text-muted-foreground">A provider or external system sends events to AgentSam.</p>
-                  </button>
-                  <button onClick={() => setDirection("outbound")} className={cx("rounded-xl border p-3 text-left transition-colors", direction === "outbound" ? "border-primary/60 bg-primary/5" : "border-border hover:bg-muted/30")}>
-                    <div className="flex items-center gap-2 text-sm font-medium"><ArrowUpRight className="size-4" /> Send events</div>
-                    <p className="mt-1 text-[11px] leading-4 text-muted-foreground">AgentSam delivers selected events to your HTTPS destination.</p>
-                  </button>
-                </div>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block">
-                  <span className="mb-1.5 block text-xs font-medium">Provider</span>
-                  <select value={provider} onChange={(event) => { setProvider(event.target.value); setSelectedEvents(event.target.value === "OpenAI" ? ["response.completed"] : ["*"]); }} className="h-10 w-full rounded-lg border border-border bg-card px-3 text-xs outline-none focus:border-primary">
-                    {["OpenAI","GitHub","Stripe","Shopify","Cloudflare","Resend","Supabase","Custom"].map((item) => <option key={item}>{item}</option>)}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="mb-1.5 block text-xs font-medium">Display name</span>
-                  <input value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Production response events" className="h-10 w-full rounded-lg border border-border bg-card px-3 text-xs outline-none focus:border-primary" />
-                </label>
-              </div>
-              {direction === "outbound" ? (
-                <label className="block">
-                  <span className="mb-1.5 block text-xs font-medium">Destination HTTPS URL</span>
-                  <input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://your-service.example.com/webhooks/agentsam" className="h-10 w-full rounded-lg border border-border bg-card px-3 font-mono text-xs outline-none focus:border-primary" />
-                  <span className="mt-1.5 block text-[10px] text-muted-foreground">AgentSam will sign each delivery with a destination-specific secret stored in Vault.</span>
-                </label>
-              ) : (
-                <div className="rounded-xl border border-border bg-muted/15 p-3">
-                  <div className="flex items-center gap-2 text-xs font-medium"><Globe className="size-4 text-muted-foreground" /> Provider-managed receiver</div>
-                  <p className="mt-1.5 text-[11px] leading-5 text-muted-foreground">
-                    AgentSam generates the receiving URL. For OpenAI, the setup adapter will create a provider-side webhook using <span className="font-mono">POST /v1/webhook_endpoints</span>, then save the returned endpoint ID and signing secret.
-                  </p>
-                  {provider === "OpenAI" && <div className="mt-2 space-y-1.5"><div className="flex items-center gap-2 text-[10px]"><Pill tone="green"><CheckCircle2 className="size-3" /> OpenAI key in Vault</Pill><span className="text-muted-foreground">Project API credential · active</span></div><p className="text-[10px] leading-4 text-amber-300">The Vault credential is not yet attached to an OpenAI plugin installation. The provider adapter must resolve it through the plugin connection before creation is enabled.</p></div>}
-                </div>
-              )}
-              <div>
-                <div className="mb-2 flex items-center justify-between gap-3">
-                  <label className="text-xs font-medium">Event types</label>
-                  <span className="text-[10px] text-muted-foreground">{selectedEvents.length} selected</span>
-                </div>
-                <div className="max-h-44 overflow-y-auto rounded-xl border border-border p-2">
-                  <div className="grid gap-1 sm:grid-cols-2">
-                    {events.map((event) => (
-                      <label key={event} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[10px] hover:bg-muted/40">
-                        <input type="checkbox" checked={selectedEvents.includes(event)} onChange={() => toggleEvent(event)} className="size-3.5 accent-current" />
-                        <span className="font-mono">{event}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <p className="mt-1.5 text-[10px] text-muted-foreground">Event choices come from the provider adapter's advertised capabilities, not a universal hard-coded event list.</p>
-              </div>
-              <div className="rounded-xl border border-border bg-muted/15 p-3">
-                <div className="flex items-center gap-2 text-xs font-medium"><ShieldCheck className="size-4 text-muted-foreground" /> Security and delivery policy</div>
-                <div className="mt-2 grid gap-2 text-[11px] text-muted-foreground sm:grid-cols-2">
-                  <div>• Verify provider signatures before accepting events</div>
-                  <div>• Deduplicate provider event IDs</div>
-                  <div>• Store signing secrets encrypted in Vault</div>
-                  <div>• Persist delivery attempts and retry history</div>
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="space-y-3">
-              <div className="rounded-xl border border-border p-4">
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Configuration summary</div>
-                <div className="mt-3 grid grid-cols-2 gap-4 text-xs">
-                  <div><div className="text-[10px] text-muted-foreground">Direction</div><div className="mt-1 font-medium">{direction === "inbound" ? "Receive events" : "Send events"}</div></div>
-                  <div><div className="text-[10px] text-muted-foreground">Provider</div><div className="mt-1 font-medium">{provider}</div></div>
-                  <div><div className="text-[10px] text-muted-foreground">Name</div><div className="mt-1 font-medium">{name || "Untitled webhook"}</div></div>
-                  <div><div className="text-[10px] text-muted-foreground">Event types</div><div className="mt-1 font-medium">{selectedEvents.length} selected</div></div>
-                </div>
-                {url && <div className="mt-3 break-all font-mono text-[10px] text-muted-foreground">{url}</div>}
-              </div>
-              <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-xs leading-5 text-amber-200/90">
-                This is a local design preview. No provider endpoint will be created and no production configuration will be changed until the shared webhook API is implemented.
-              </div>
-            </div>
-          )}
-        </div>
-        <div className="flex items-center justify-between border-t border-border px-5 py-4">
-          {review ? <button onClick={() => setReview(false)} className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-muted">Back to setup</button> : <span className="text-[10px] text-muted-foreground">Secrets are never entered into this form.</span>}
-          {review
-            ? <button onClick={() => { onNotice("Preview saved locally in this design only. No webhook or provider API call was created."); onClose(); }} className="rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground">Finish preview</button>
-            : <button disabled={!name.trim() || selectedEvents.length === 0 || (direction === "outbound" && !url.trim())} onClick={() => setReview(true)} className="rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40">Review setup <ArrowRight className="ml-1 inline size-3.5" /></button>}
-        </div>
-      </div>
-    </div>
-  );
+function statusLabel(value: string | null | undefined): string {
+  if (!value) return "No deliveries";
+  return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 export function OperationsControlPlanePage() {
-  const [section, setSection] = useState<Section>("overview");
-  const [search, setSearch] = useState("");
-  const [providerFilter, setProviderFilter] = useState("all");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const selectedEndpoint = ENDPOINTS.find((endpoint) => endpoint.id === selectedId) || null;
-  const filteredEndpoints = useMemo(() => ENDPOINTS.filter((endpoint) => {
-    const matchesSearch = !search || [endpoint.name, endpoint.provider, endpoint.path, endpoint.id].join(" ").toLowerCase().includes(search.toLowerCase());
-    const matchesProvider = providerFilter === "all" || endpoint.provider === providerFilter;
-    return matchesSearch && matchesProvider;
-  }), [search, providerFilter]);
+  const [screen, setScreen] = useState<"list" | "form">("list");
+  const [webhooks, setWebhooks] = useState<SavedWebhook[]>([]);
+  const [events, setEvents] = useState<WebhookEvent[]>(FALLBACK_EVENTS);
+  const [form, setForm] = useState<WebhookForm>(emptyForm);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [authMenuOpen, setAuthMenuOpen] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
+  const [submitted, setSubmitted] = useState(false);
+  const [banner, setBanner] = useState<Banner | null>(null);
+  const [modal, setModal] = useState<"docs" | "support" | "delete" | "history" | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [historyWebhook, setHistoryWebhook] = useState<SavedWebhook | null>(null);
+  const [deliveryHistory, setDeliveryHistory] = useState<DeliveryHistoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
 
-  const received = ENDPOINTS.reduce((sum, endpoint) => sum + endpoint.received, 0);
-  const processed = ENDPOINTS.reduce((sum, endpoint) => sum + endpoint.processed, 0);
-  const needsAttention = ENDPOINTS.filter((endpoint) => endpoint.status === "attention").length;
+  const selectedAuth = AUTH_METHODS.find((method) => method.value === form.auth) ?? AUTH_METHODS[0];
+
+  async function refreshWebhooks() {
+    const [listResult, eventResult] = await Promise.all([
+      apiRequest<{ webhooks: SavedWebhook[] }>(API),
+      apiRequest<{ events: WebhookEvent[] }>(`${API}/events`).catch(() => ({ events: FALLBACK_EVENTS })),
+    ]);
+    setWebhooks(listResult.webhooks || []);
+    if (eventResult.events?.length) setEvents(eventResult.events);
+  }
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const [listResult, eventResult] = await Promise.all([
+          apiRequest<{ webhooks: SavedWebhook[] }>(API),
+          apiRequest<{ events: WebhookEvent[] }>(`${API}/events`).catch(() => ({ events: FALLBACK_EVENTS })),
+        ]);
+        if (!mounted) return;
+        setWebhooks(listResult.webhooks || []);
+        if (eventResult.events?.length) setEvents(eventResult.events);
+      } catch (error) {
+        if (mounted) setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to load webhooks." });
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+    return () => { mounted = false; };
+  }, []);
+
+  function beginCreate() {
+    setEditingId(null);
+    setForm(emptyForm());
+    setErrors({});
+    setTouched({});
+    setSubmitted(false);
+    setBanner(null);
+    setAuthMenuOpen(false);
+    setScreen("form");
+  }
+
+  function beginEdit(webhook: SavedWebhook) {
+    setEditingId(webhook.id);
+    setForm({
+      ...emptyForm(),
+      name: webhook.name,
+      url: webhook.url,
+      auth: webhook.auth,
+      secretConfigured: webhook.secretConfigured,
+      events: webhook.events?.length ? [...webhook.events] : [...DEFAULT_EVENTS],
+      headers: webhook.headers.length
+        ? webhook.headers.map((header) => ({ ...header, value: "", configured: true }))
+        : webhook.auth === "basic" || webhook.auth === "bearer"
+          ? [{ name: "Authorization", value: "", configured: true }]
+          : [{ name: "", value: "" }],
+    });
+    setErrors({});
+    setTouched({});
+    setSubmitted(false);
+    setBanner(null);
+    setAuthMenuOpen(false);
+    setScreen("form");
+  }
+
+  function validateForm(candidate: WebhookForm = form): FieldErrors {
+    const next: FieldErrors = {};
+    const name = candidate.name.trim();
+    if (!name) next.name = "Enter a name for this webhook.";
+    else if (webhooks.some((webhook) => webhook.name.toLowerCase() === name.toLowerCase() && webhook.id !== editingId)) {
+      next.name = "This webhook name is already in use. Choose a different name.";
+    }
+
+    const destinationError = validateDestination(candidate.url);
+    if (destinationError) next.url = destinationError;
+    if (!candidate.events.length) next.events = "Select at least one event.";
+
+    if (candidate.auth === "hmac" && !candidate.secret.trim() && !candidate.secretConfigured) {
+      next.secret = "Enter a signing secret.";
+    }
+
+    if (candidate.auth === "basic" || candidate.auth === "bearer") {
+      const authorization = candidate.headers.find((header) => header.name.trim().toLowerCase() === "authorization");
+      if (!authorization || (!authorization.value.trim() && !authorization.configured)) {
+        next.headers = "Enter the Authorization value supplied by your receiving service.";
+      }
+    }
+
+    if (["headers", "hmac", "basic", "bearer"].includes(candidate.auth)) {
+      const entered = candidate.headers.filter((header) => header.name.trim() || header.value.trim() || header.configured);
+      if (!next.headers && entered.some((header) => !header.name.trim() || (!header.value.trim() && !header.configured))) {
+        next.headers = "Complete both the header name and value for every row.";
+      } else if (!next.headers && entered.some((header) => !/^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$/.test(header.name.trim()))) {
+        next.headers = "Enter a valid HTTP header name.";
+      } else if (!next.headers && entered.some((header) => ["host", "content-length", "connection", "content-type"].includes(header.name.trim().toLowerCase()))) {
+        next.headers = "One or more header names are reserved. Choose different names.";
+      } else if (!next.headers && new Set(entered.map((header) => header.name.trim().toLowerCase())).size !== entered.length) {
+        next.headers = "Each header must have a unique name.";
+      }
+    }
+    return next;
+  }
+
+  function updateForm<K extends keyof WebhookForm>(key: K, value: WebhookForm[K]) {
+    let nextForm = { ...form, [key]: value } as WebhookForm;
+    if (key === "auth") {
+      const method = value as AuthMethod;
+      let headers = form.headers.map((header) => ({ ...header }));
+      if (method !== form.auth) {
+        if (form.auth === "basic" || form.auth === "bearer") {
+          headers = headers.filter((header) => header.name.trim().toLowerCase() !== "authorization");
+        }
+        if (method === "basic" || method === "bearer") {
+          headers = [
+            { name: "Authorization", value: "" },
+            ...headers.filter((header) => (header.name.trim() || header.value.trim() || header.configured) && header.name.trim().toLowerCase() !== "authorization"),
+          ];
+        } else if ((method === "headers" || method === "hmac") && !headers.length) {
+          headers = [{ name: "", value: "" }];
+        }
+      }
+      nextForm = { ...nextForm, auth: method, headers };
+    }
+    setForm(nextForm);
+    if (key === "name" || key === "url" || key === "secret" || key === "headers" || key === "events") {
+      setTouched((current) => ({ ...current, [key as FieldKey]: true }));
+    }
+    const nextErrors = validateForm(nextForm);
+    setErrors(nextErrors);
+    if (submitted) {
+      const count = Object.keys(nextErrors).length;
+      if (!count) setBanner(null);
+      else setBanner({ tone: "error", message: count + (count === 1 ? " field needs" : " fields need") + " attention before this webhook can be saved." });
+    } else if (key === "url" && banner?.tone === "error" && !nextErrors.url) {
+      setBanner(null);
+    }
+  }
+
+  function updateHeader(index: number, patch: Partial<HeaderValue>) {
+    updateForm("headers", form.headers.map((header, itemIndex) => itemIndex === index ? { ...header, ...patch } : header));
+  }
+
+  function touchField(field: FieldKey) {
+    setTouched((current) => ({ ...current, [field]: true }));
+    setErrors(validateForm(form));
+  }
+
+  function visibleError(field: FieldKey): string | undefined {
+    return submitted || touched[field] ? errors[field] : undefined;
+  }
+
+  async function persistWebhook(): Promise<SavedWebhook | null> {
+    const nextErrors = validateForm();
+    setErrors(nextErrors);
+    setSubmitted(true);
+    setTouched({ name: true, url: true, secret: true, headers: true, events: true });
+    const errorCount = Object.keys(nextErrors).length;
+    if (errorCount) {
+      setBanner({ tone: "error", message: errorCount + (errorCount === 1 ? " field needs" : " fields need") + " attention before this webhook can be saved." });
+      return null;
+    }
+    if (!editingId && webhooks.length >= 10) {
+      setBanner({ tone: "error", message: "You can create up to 10 webhooks. Retire an existing webhook to add another." });
+      return null;
+    }
+
+    setSaving(true);
+    try {
+      const payload = {
+        name: form.name.trim(),
+        url: form.url.trim(),
+        auth: form.auth,
+        events: form.events,
+        signingSecret: form.secret,
+        signatureHeader: "X-AgentSam-Signature",
+        headers: form.headers.map(({ name, value }) => ({ name: name.trim(), value })),
+      };
+      const result = await apiRequest<{ webhook: SavedWebhook }>(
+        editingId ? `${API}/${encodeURIComponent(editingId)}` : API,
+        { method: editingId ? "PATCH" : "POST", body: JSON.stringify(payload) },
+      );
+      const saved = result.webhook;
+      setEditingId(saved.id);
+      setForm((current) => ({
+        ...current,
+        secret: "",
+        secretConfigured: saved.secretConfigured,
+        headers: current.headers.map((header) => ({ ...header, value: "", configured: Boolean(saved.secretConfigured && header.name.trim()) })),
+      }));
+      await refreshWebhooks();
+      setErrors({});
+      setSubmitted(false);
+      setBanner(null);
+      return saved;
+    } catch (error) {
+      setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to save webhook." });
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveWebhook() {
+    const saved = await persistWebhook();
+    if (!saved) return;
+    setScreen("list");
+    setBanner({ tone: "info", message: "Webhook saved." });
+    setAuthMenuOpen(false);
+  }
+
+  async function testDelivery(webhookId = editingId) {
+    let id = webhookId;
+    if (!id) {
+      const saved = await persistWebhook();
+      if (!saved) return;
+      id = saved.id;
+    }
+    setSaving(true);
+    try {
+      await apiRequest(`${API}/${encodeURIComponent(id)}/test`, { method: "POST", body: "{}" });
+      setBanner({ tone: "info", message: "Test delivery queued. Delivery status will update when the receiver responds." });
+      await refreshWebhooks();
+    } catch (error) {
+      setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to queue test delivery." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleStatus(webhook: SavedWebhook) {
+    try {
+      await apiRequest(`${API}/${encodeURIComponent(webhook.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: webhook.status === "active" ? "disabled" : "active" }),
+      });
+      await refreshWebhooks();
+      setBanner({ tone: "info", message: webhook.status === "active" ? "Webhook paused." : "Webhook enabled." });
+    } catch (error) {
+      setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to update webhook." });
+    }
+  }
+
+  async function openHistory(webhook: SavedWebhook) {
+    setHistoryWebhook(webhook);
+    setDeliveryHistory([]);
+    setHistoryLoading(true);
+    setModal("history");
+    try {
+      const result = await apiRequest<{ deliveries: DeliveryHistoryItem[] }>(`${API}/${encodeURIComponent(webhook.id)}/deliveries`);
+      setDeliveryHistory(result.deliveries || []);
+    } catch (error) {
+      setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to load delivery history." });
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteId) return;
+    try {
+      await apiRequest(`${API}/${encodeURIComponent(deleteId)}`, { method: "DELETE" });
+      await refreshWebhooks();
+      setBanner({ tone: "info", message: "Webhook retired. Delivery history has been preserved." });
+    } catch (error) {
+      setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to retire webhook." });
+    } finally {
+      setDeleteId(null);
+      setModal(null);
+    }
+  }
+
+  const inputClass = "h-[34px] w-full rounded-lg border border-border bg-background px-[11px] text-[12px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20";
+  const fieldClass = (error?: string) => inputClass + (error ? " border-destructive bg-destructive/5 focus-visible:border-destructive focus-visible:ring-destructive/20" : "");
+  const errorClass = "mt-1 flex items-start gap-1.5 text-[11px] leading-[1.4] text-destructive";
+  const labelClass = "mb-[7px] block text-[12px] font-medium text-foreground";
+  const fieldWidth = "w-[338px] max-w-full";
+  const nameError = visibleError("name");
+  const urlError = visibleError("url");
+  const secretError = visibleError("secret");
+  const headersError = visibleError("headers");
+  const eventsError = visibleError("events");
 
   return (
-    <main className="min-h-full bg-background text-foreground">
-      <div className="mx-auto max-w-[1600px] px-5 py-6 lg:px-8">
-        <header className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="mb-2 flex items-center gap-2 text-[10px] text-muted-foreground"><span>Studio</span><ChevronRight className="size-3" /><span>Operations</span></div>
-            <div className="flex items-center gap-3">
-              <div className="grid size-10 place-items-center rounded-xl border border-border bg-card"><Activity className="size-5" /></div>
-              <div>
-                <h1 className="text-2xl font-semibold tracking-tight">Operations</h1>
-                <p className="mt-1 text-xs text-muted-foreground">Event pipeline, webhook configuration, delivery reliability and access.</p>
+    <main className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto w-full max-w-[1232px] px-6 py-8 max-sm:px-4 max-sm:py-6">
+        {screen === "list" ? (
+          <>
+            <header className="flex items-center justify-between gap-5 max-sm:flex-col max-sm:items-start">
+              <div className="flex items-center gap-2">
+                <Link2 className="size-[25px] shrink-0" strokeWidth={1.8} />
+                <h1 className="text-[27px] font-semibold tracking-[-0.8px]">Webhooks</h1>
               </div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Pill tone="amber"><CircleDot className="size-3" /> Audit preview · not live telemetry</Pill>
-            <button onClick={() => setNotice("This preview uses a read-only production snapshot. Live refresh will be connected after the canonical API is implemented.")} className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs hover:bg-muted"><RefreshCw className="size-3.5" /> Refresh</button>
-            <button onClick={() => setCreateOpen(true)} className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground"><Plus className="size-3.5" /> Create webhook</button>
-          </div>
-        </header>
+              <div className="flex items-center gap-[7px] max-sm:w-full">
+                <button type="button" onClick={() => setModal("docs")} className="inline-flex h-[35px] items-center justify-center gap-[7px] whitespace-nowrap rounded-[7px] border border-border bg-card px-3 text-[12px] font-medium text-foreground hover:bg-muted max-sm:flex-1">
+                  <BookOpen className="size-[14px]" /> Webhook documentation
+                </button>
+                <button type="button" onClick={beginCreate} disabled={webhooks.length >= 10 || loading} className="inline-flex h-[35px] items-center justify-center gap-[7px] whitespace-nowrap rounded-[7px] border border-primary bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 max-sm:flex-1">
+                  <Plus className="size-[16px]" /> Create webhook
+                </button>
+              </div>
+            </header>
 
-        <div className="mt-6 flex gap-1 overflow-x-auto border-b border-border pb-px">
-          {NAV.map(({ id, label, icon: Icon }) => (
-            <button key={id} onClick={() => setSection(id)} className={cx("inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-xs transition-colors", section === id ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
-              <Icon className="size-3.5" /> {label}
-            </button>
-          ))}
-        </div>
+            <p className="mt-[7px] text-[13px] text-muted-foreground">
+              Send real-time AgentSam events to external tools to trigger downstream workflows.
+            </p>
 
-        {notice && (
-          <div className="mt-4 flex items-start justify-between gap-3 rounded-lg border border-sky-500/20 bg-sky-500/5 px-3 py-2.5 text-xs text-sky-200">
-            <span>{notice}</span><button onClick={() => setNotice(null)} aria-label="Dismiss notice"><X className="size-3.5" /></button>
-          </div>
-        )}
+            {banner && (
+              <div role={banner.tone === "error" ? "alert" : "status"} aria-live={banner.tone === "error" ? "assertive" : "polite"} className={"mt-4 flex min-h-[42px] items-center gap-2 rounded-[7px] px-[14px] py-[10px] text-[12px] " + (banner.tone === "error" ? "bg-destructive/10 text-destructive" : "bg-muted text-foreground")}>
+                {banner.tone === "error" ? <AlertCircle className="size-4 shrink-0" /> : <span className="font-bold">●</span>}
+                <span>{banner.message}</span>
+                <button type="button" className="ml-auto text-[17px] opacity-70" onClick={() => setBanner(null)} aria-label="Dismiss message"><X className="size-4" /></button>
+              </div>
+            )}
 
-        {section === "overview" && (
-          <div className="mt-5 space-y-5">
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              <MetricCard label="Endpoint definitions" value="9" detail="Legacy provider endpoint records" icon={Webhook} />
-              <MetricCard label="Historical receipts" value={number(received)} detail="Lifetime counters stored on old endpoints" icon={ArrowDownLeft} />
-              <MetricCard label="Historical processed" value={number(processed)} detail="Not independently traceable to event rows" icon={CheckCircle2} />
-              <MetricCard label="Canonical event records" value="0" detail="agentsam_webhook_events is empty" icon={FileJson} tone="warning" />
-              <MetricCard label="Delivery executions" value="0" detail="No webhook delivery-attempt history" icon={Send} tone="warning" />
-            </div>
-
-            <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
-              <div className="flex items-start gap-3">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" />
-                <div>
-                  <div className="text-xs font-semibold text-amber-100">The existing counters are not proof of a working event pipeline</div>
-                  <p className="mt-1 max-w-5xl text-xs leading-5 text-amber-100/75">
-                    Production has 9 legacy endpoint definitions and 18 legacy subscriptions. The old endpoint counters report {number(received)} receipts, but the intended event ledger has zero rows and still carries legacy tenant_id ownership with nullable account_id. The generic delivery execution table has zero rows, and the current SDK runtime does not expose a provider-independent webhook API.
-                  </p>
+            {loading ? (
+              <section className="mt-5 flex items-center gap-2 rounded-[9px] border border-border bg-card px-5 py-8 text-[12px] text-muted-foreground">
+                <LoaderCircle className="size-4 animate-spin" /> Loading webhook destinations…
+              </section>
+            ) : webhooks.length === 0 ? (
+              <section className="mt-[15px] rounded-[9px] border border-border bg-card px-5 pb-5 pt-[22px] max-sm:px-4">
+                <div className="text-[13px] font-semibold">Automate your response to events</div>
+                <p className="mt-[5px] text-[12px] leading-[1.5] text-muted-foreground">
+                  Create custom webhook destinations for AgentSam events. Send signed JSON payloads to your existing tools or your own API.
+                </p>
+                <div className="my-[14px] h-px bg-border" />
+                <div className="mb-[17px] flex items-center gap-4 max-sm:items-start max-sm:gap-3">
+                  <div className="flex size-[49px] shrink-0 items-center justify-center rounded-full bg-muted text-primary max-sm:size-10">
+                    <Webhook className="size-7 max-sm:size-6" strokeWidth={1.4} />
+                  </div>
+                  <div>
+                    <div className="mb-1 text-[14px] font-semibold">Configure your webhook destinations</div>
+                    <ul className="list-disc pl-[23px] text-[12px] leading-[1.55] text-muted-foreground">
+                      <li>Define a name and public HTTPS destination URL. You can create up to 10 destinations.</li>
+                      <li>Choose Basic, Bearer, custom headers, or HMAC signing to match the receiving service.</li>
+                    </ul>
+                  </div>
                 </div>
-              </div>
-            </div>
-
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(320px,0.85fr)]">
-              <section className="rounded-xl border border-border bg-card/60">
+                <div className="mb-[18px] flex items-center gap-4 max-sm:items-start max-sm:gap-3">
+                  <div className="flex size-[49px] shrink-0 items-center justify-center rounded-full bg-muted text-primary max-sm:size-10">
+                    <RefreshCw className="size-7 max-sm:size-6" strokeWidth={1.4} />
+                  </div>
+                  <div>
+                    <div className="mb-1 text-[14px] font-semibold">Test and monitor delivery</div>
+                    <ul className="list-disc pl-[23px] text-[12px] leading-[1.55] text-muted-foreground">
+                      <li>Send a real test event and inspect the receiving service’s HTTP response.</li>
+                      <li>Review delivery attempts and preserve the history when a destination is retired.</li>
+                    </ul>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setModal("support")} className="inline-flex h-[35px] items-center gap-[7px] rounded-[7px] border border-border bg-background px-3 text-[12px] font-medium hover:bg-muted">
+                  Contact support <ExternalLink className="size-[12px]" />
+                </button>
+              </section>
+            ) : (
+              <section className="mt-[20px] overflow-hidden rounded-[9px] border border-border bg-card">
                 <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                  <div><h2 className="text-sm font-semibold">Endpoint activity</h2><p className="mt-0.5 text-[10px] text-muted-foreground">Historical provider counters · not a live time series</p></div>
-                  <button onClick={() => setSection("webhooks")} className="text-[11px] text-muted-foreground hover:text-foreground">View endpoints <ArrowUpRight className="ml-1 inline size-3" /></button>
+                  <div>
+                    <h2 className="text-[14px] font-semibold">Webhook destinations</h2>
+                    <p className="mt-1 text-[11px] text-muted-foreground">{webhooks.length} of 10 configured</p>
+                  </div>
+                  <button type="button" onClick={beginCreate} disabled={webhooks.length >= 10} className="inline-flex h-[32px] items-center gap-1 rounded-[7px] border border-border bg-background px-3 text-[11px] font-medium hover:bg-muted disabled:opacity-50">
+                    <Plus className="size-3.5" /> Add webhook
+                  </button>
                 </div>
                 <div className="divide-y divide-border">
-                  {ENDPOINTS.filter((endpoint) => endpoint.received > 0).map((endpoint) => (
-                    <button key={endpoint.id} onClick={() => { setSelectedId(endpoint.id); setSection("webhooks"); }} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted/20">
-                      <div className="min-w-0"><div className="text-xs font-medium">{endpoint.name}</div><div className="mt-1 text-[10px] text-muted-foreground">Last recorded event · {endpoint.lastReceived}</div></div>
-                      <div className="shrink-0 text-right"><div className="font-mono text-sm tabular-nums">{number(endpoint.received)}</div><div className="text-[10px] text-muted-foreground">received</div></div>
-                    </button>
+                  {webhooks.map((webhook) => (
+                    <div key={webhook.id} className="flex items-center justify-between gap-4 px-4 py-[14px] max-sm:items-start max-sm:flex-col">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-primary"><Link2 className="size-[18px]" /></div>
+                        <div className="min-w-0">
+                          <div className="text-[12px] font-semibold">{webhook.name}</div>
+                          <div className="mt-1 truncate text-[11px] text-muted-foreground">{webhook.url}</div>
+                          <div className="mt-1 text-[10px] text-muted-foreground">
+                            Last delivery: {statusLabel(webhook.lastDeliveryStatus)}{webhook.lastDeliveryAt ? ` · ${formatTime(webhook.lastDeliveryAt)}` : ""}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-end">
+                        <span className="rounded-full bg-muted px-2 py-1 text-[10px] font-medium text-foreground">{webhook.status === "active" ? "Enabled" : "Paused"}</span>
+                        <span className="text-[11px] text-muted-foreground">{authLabel(webhook.auth)}</span>
+                        <button type="button" onClick={() => testDelivery(webhook.id)} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">Test</button>
+                        <button type="button" onClick={() => openHistory(webhook)} className="inline-flex items-center gap-1 rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted"><History className="size-3" /> History</button>
+                        <button type="button" onClick={() => toggleStatus(webhook)} className="inline-flex items-center gap-1 rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">
+                          {webhook.status === "active" ? <Pause className="size-3" /> : <Play className="size-3" />}
+                          {webhook.status === "active" ? "Pause" : "Enable"}
+                        </button>
+                        <button type="button" onClick={() => beginEdit(webhook)} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">Edit</button>
+                        <button type="button" onClick={() => { setDeleteId(webhook.id); setModal("delete"); }} className="rounded-[6px] p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={`Retire ${webhook.name}`}><Trash2 className="size-[14px]" /></button>
+                      </div>
+                    </div>
                   ))}
-                  <div className="px-4 py-3 text-[10px] text-muted-foreground">7 other configured endpoints have no recorded receipts.</div>
                 </div>
               </section>
-
-              <section className="rounded-xl border border-border bg-card/60">
-                <div className="border-b border-border px-4 py-3"><h2 className="text-sm font-semibold">Needs investigation</h2><p className="mt-0.5 text-[10px] text-muted-foreground">Based on the current production snapshot</p></div>
-                <div className="space-y-3 p-4">
-                  <div className="flex gap-3"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" /><div><div className="text-xs font-medium">Supabase events not processed</div><p className="mt-1 text-[10px] leading-4 text-muted-foreground">102 received · 0 processed · last recorded May 24, 2026.</p></div></div>
-                  <div className="flex gap-3"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" /><div><div className="text-xs font-medium">OpenAI endpoint is unverified</div><p className="mt-1 text-[10px] leading-4 text-muted-foreground">Legacy definition exists, but no OpenAI webhook receiver was found in this SDK checkout.</p></div></div>
-                  <div className="flex gap-3"><Clock3 className="mt-0.5 size-4 shrink-0 text-sky-300" /><div><div className="text-xs font-medium">GitHub activity is historical</div><p className="mt-1 text-[10px] leading-4 text-muted-foreground">22,984 received and processed in old counters; last recorded May 4, 2026.</p></div></div>
-                  <div className="flex gap-3"><ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-300" /><div><div className="text-xs font-medium">Legacy subscriptions have no fire history</div><p className="mt-1 text-[10px] leading-4 text-muted-foreground">18 configured rules · zero recorded fires · zero generic hook executions.</p></div></div>
-                </div>
-              </section>
-            </div>
-
-            <section className="rounded-xl border border-border bg-card/60 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div><h2 className="text-sm font-semibold">Canonical event lifecycle</h2><p className="mt-0.5 text-[10px] text-muted-foreground">The path every provider and transport should use</p></div>
-                <Pill tone="amber">Target architecture · not yet wired end to end</Pill>
+            )}
+          </>
+        ) : (
+          <>
+            {banner && (
+              <div role={banner.tone === "error" ? "alert" : "status"} aria-live={banner.tone === "error" ? "assertive" : "polite"} className={"mb-4 flex min-h-[42px] items-center gap-2 rounded-[7px] px-[14px] py-[10px] text-[12px] " + (banner.tone === "error" ? "bg-destructive/10 text-destructive" : "bg-muted text-foreground")}>
+                {banner.tone === "error" ? <AlertCircle className="size-4 shrink-0" /> : <span className="font-bold">ⓘ</span>}
+                <span>{banner.message}</span>
+                <button type="button" className="ml-auto text-[17px] opacity-70" onClick={() => setBanner(null)} aria-label="Dismiss message"><X className="size-4" /></button>
               </div>
-              <div className="mt-4 grid gap-2 md:grid-cols-5">
-                {LIFECYCLE_STEPS.map(([step, title, detail, StepIcon]) => (
-                  <div key={step} className="rounded-lg border border-border bg-muted/15 p-3"><div className="flex items-center justify-between"><span className="font-mono text-[10px] text-muted-foreground">{step}</span><StepIcon className="size-4 text-muted-foreground" /></div><div className="mt-3 text-xs font-semibold">{title}</div><div className="mt-1 text-[10px] leading-4 text-muted-foreground">{detail}</div></div>
-                ))}
+            )}
+
+            <button type="button" onClick={() => { setScreen("list"); setBanner(null); setErrors({}); setTouched({}); setSubmitted(false); }} className="mb-[13px] inline-flex items-center gap-1 bg-transparent p-0 text-[12px] text-primary underline underline-offset-2 hover:opacity-80">
+              <ArrowLeft className="size-3.5" /> Back to Webhooks
+            </button>
+
+            <h1 className="m-0 text-[25px] font-semibold tracking-[-0.6px]">{editingId ? "Edit webhook" : "Create new webhook"}</h1>
+            <p className="mt-[7px] text-[13px] text-muted-foreground">
+              Send real-time AgentSam events to external tools to trigger downstream workflows.
+            </p>
+
+            <form className="mt-[15px] rounded-[8px] border border-border bg-card px-[13px] pb-[13px] pt-[17px]" onSubmit={(event) => { event.preventDefault(); void saveWebhook(); }}>
+              <div className={fieldWidth + " mb-[14px]"}>
+                <label className={labelClass} htmlFor="webhook-name">Webhook name</label>
+                <input id="webhook-name" className={fieldClass(nameError)} placeholder="Send to Slack (Sec-Alerts)" value={form.name} onChange={(event) => updateForm("name", event.target.value)} onBlur={() => touchField("name")} aria-invalid={Boolean(nameError)} aria-describedby={nameError ? "webhook-name-error" : undefined} />
+                {nameError && <p id="webhook-name-error" className={errorClass} role="alert"><AlertCircle className="mt-0.5 size-3 shrink-0" /><span>{nameError}</span></p>}
               </div>
-            </section>
-          </div>
-        )}
 
-        {section === "webhooks" && (
-          <div className="mt-5 space-y-4">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div><h2 className="text-lg font-semibold">Webhook endpoints</h2><p className="mt-1 text-xs text-muted-foreground">Inbound provider registrations and outbound customer destinations belong in one managed control plane, with direction made explicit.</p></div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative"><Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search endpoints" className="h-9 w-48 rounded-lg border border-border bg-card pl-9 pr-3 text-xs outline-none focus:border-primary" /></div>
-                <select value={providerFilter} onChange={(event) => setProviderFilter(event.target.value)} className="h-9 rounded-lg border border-border bg-card px-3 text-xs"><option value="all">All providers</option>{[...new Set(ENDPOINTS.map((endpoint) => endpoint.provider))].map((provider) => <option key={provider}>{provider}</option>)}</select>
-                <button onClick={() => setNotice("Provider test calls will be enabled after provider adapters and the shared webhook API are connected.")} className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-xs hover:bg-muted"><Play className="size-3.5" /> Test selected</button>
+              <div className={fieldWidth + " mb-[14px]"}>
+                <label className={labelClass} htmlFor="webhook-url">Destination URL</label>
+                <input id="webhook-url" type="url" className={fieldClass(urlError)} placeholder="https://hooks.example.com/webhook" value={form.url} onChange={(event) => updateForm("url", event.target.value)} onBlur={() => touchField("url")} aria-invalid={Boolean(urlError)} aria-describedby={urlError ? "webhook-url-error" : undefined} />
+                {urlError && <p id="webhook-url-error" className={errorClass} role="alert"><AlertCircle className="mt-0.5 size-3 shrink-0" /><span>{urlError}</span></p>}
               </div>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <MetricCard label="Configured" value="9" detail="All are legacy endpoint rows" icon={Webhook} />
-              <MetricCard label="With historical traffic" value="2" detail="GitHub and Supabase only" icon={Activity} />
-              <MetricCard label="Require attention" value={String(needsAttention + 1)} detail="Includes unverified OpenAI setup" icon={AlertTriangle} tone="warning" />
-            </div>
-            <EndpointTable rows={filteredEndpoints} onSelect={setSelectedId} selectedId={selectedId} />
-            <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/15 p-3 text-[10px] leading-4 text-muted-foreground">
-              <Filter className="mt-0.5 size-3.5 shrink-0" /> These are the 9 rows from the legacy <span className="font-mono">webhook_endpoints</span> table. The new account-owned <span className="font-mono">agentsam_webhooks</span> registry currently has zero records.
-            </div>
-          </div>
-        )}
 
-        {section === "events" && (
-          <div className="mt-5 space-y-4">
-            <div><h2 className="text-lg font-semibold">Event explorer</h2><p className="mt-1 text-xs text-muted-foreground">Every accepted event should be searchable, deduplicated and traceable to its source.</p></div>
-            <div className="flex flex-wrap gap-2"><Pill>All providers</Pill><Pill>All event types</Pill><Pill>All statuses</Pill><Pill>Last 30 days</Pill></div>
-            <EmptyState icon={FileJson} title="No canonical webhook events recorded" detail="The production agentsam_webhook_events ledger currently contains zero rows. Its schema still requires legacy tenant_id while account_id is nullable. Old endpoint counters cannot reconstruct event payloads, signatures, headers or processing history. The explorer will populate after ingress writes to the normalized account-owned event ledger." />
-          </div>
-        )}
-
-        {section === "deliveries" && (
-          <div className="mt-5 space-y-4">
-            <div><h2 className="text-lg font-semibold">Delivery attempts</h2><p className="mt-1 text-xs text-muted-foreground">Inspect each destination attempt, response, retry schedule and replay outcome.</p></div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <MetricCard label="Delivery records" value="0" detail="No generic webhook attempt ledger" icon={Send} tone="warning" />
-              <MetricCard label="Legacy subscriptions" value="18" detail="All show zero recorded fires" icon={Workflow} />
-              <MetricCard label="Legacy hook executions" value="0" detail="The old webhook execution table is empty" icon={Activity} tone="warning" />
-            </div>
-            <EmptyState icon={Send} title="No inspectable delivery attempts" detail="A delivery explorer needs one durable row per event × destination, plus an append-only attempt history with request time, response status, latency, error and next retry. The current endpoint counters are not enough to support replay." />
-            <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs leading-5 text-amber-100/80">
-              Schema warning: legacy hook_executions declares a foreign key to webhook_events, but that table is absent from the production schema. agentsam_webhook_events exists separately. This should be repaired as part of the consolidation, not hidden by the UI.
-            </div>
-          </div>
-        )}
-
-        {section === "coverage" && (
-          <div className="mt-5 space-y-4">
-            <div><h2 className="text-lg font-semibold">Provider coverage</h2><p className="mt-1 text-xs text-muted-foreground">Configuration, authentication, event ingestion and execution are separate health dimensions.</p></div>
-            <div className="overflow-hidden rounded-xl border border-border">
-              <table className="w-full min-w-[720px] text-left text-xs">
-                <thead className="bg-muted/30 text-[10px] uppercase tracking-wide text-muted-foreground"><tr><th className="px-4 py-3 font-medium">Provider</th><th className="px-4 py-3 font-medium">Current implementation evidence</th><th className="px-4 py-3 font-medium">Coverage</th></tr></thead>
-                <tbody className="divide-y divide-border">{PROVIDER_STATUS.map((item) => <tr key={item.provider}><td className="px-4 py-3 font-medium">{item.provider}</td><td className="px-4 py-3 text-muted-foreground">{item.detail}</td><td className="px-4 py-3"><Pill tone={item.tone === "attention" ? "amber" : item.tone === "partial" ? "blue" : "muted"}>{item.state}</Pill></td></tr>)}</tbody>
-              </table>
-            </div>
-            <div className="grid gap-3 md:grid-cols-2">
-              <div className="rounded-xl border border-border p-4"><div className="flex items-center gap-2 text-xs font-semibold"><Workflow className="size-4 text-muted-foreground" /> Internal workflow triggers</div><p className="mt-2 text-[11px] leading-5 text-muted-foreground">The workflow trigger catalog already includes generic webhook, GitHub push, API, scheduled and hook triggers. These should consume the canonical event envelope rather than create another provider-specific trigger engine.</p></div>
-              <div className="rounded-xl border border-border p-4"><div className="flex items-center gap-2 text-xs font-semibold"><Code2 className="size-4 text-muted-foreground" /> AgentSam runtime hooks</div><p className="mt-2 text-[11px] leading-5 text-muted-foreground">The 88 agentsam_hook rows and 45 agentsam_hook_execution rows belong to a separate AgentSam system/browser/runtime hook registry; the 45 recorded executions are successful post_deploy receipts. Keep that runtime distinct from HTTP webhooks, and bridge its emitted events into the canonical event bus where appropriate.</p></div>
-            </div>
-          </div>
-        )}
-
-        {section === "access" && (
-          <div className="mt-5 space-y-4">
-            <div><h2 className="text-lg font-semibold">Access & signing secrets</h2><p className="mt-1 text-xs text-muted-foreground">Three credential domains, three different jobs. They must never be interchangeable.</p></div>
-            <div className="grid gap-3 xl:grid-cols-3">
-              <div className="rounded-xl border border-border bg-card/60 p-4">
-                <div className="flex items-center justify-between"><div className="flex items-center gap-2 text-xs font-semibold"><KeyRound className="size-4" /> AGENTSAM_API_KEY</div><Pill tone="green">3 active</Pill></div>
-                <div className="mt-2 font-mono text-xs text-muted-foreground">aak_••••••••••••</div>
-                <p className="mt-3 text-[11px] leading-5 text-muted-foreground">Developer, CLI, CI and application access to AgentSam APIs. Existing keys are account-scoped and hashed in agentsam_api_credentials.</p>
-                <div className="mt-3 text-[10px] text-muted-foreground">6 total on your account · 3 revoked</div>
-                <div className="mt-3 flex flex-wrap gap-1.5">{["webhooks:read","webhooks:write","webhooks:test","webhooks:replay","webhooks:secrets:rotate","events:read","events:publish"].map((scope) => <span key={scope} className="rounded-md border border-border bg-muted/20 px-2 py-1 font-mono text-[9px]">{scope}</span>)}</div>
-                <p className="mt-2 text-[10px] text-amber-300">Proposed scopes · not yet present on existing keys</p>
-              </div>
-              <div className="rounded-xl border border-border bg-card/60 p-4">
-                <div className="flex items-center justify-between"><div className="flex items-center gap-2 text-xs font-semibold"><Server className="size-4" /> AGENTSAM_BRIDGE_KEY</div><Pill tone="amber">0 active</Pill></div>
-                <div className="mt-2 font-mono text-xs text-muted-foreground">brk_••••••••••••</div>
-                <p className="mt-3 text-[11px] leading-5 text-muted-foreground">Machine/runtime bootstrap authority. Use it to enroll a device, then exchange it for a connection-specific credential. Do not use it as a general public API key.</p>
-                <div className="mt-3 rounded-lg border border-border bg-muted/20 p-2 text-[10px] leading-4 text-muted-foreground">Existing terminal_enrollment_tokens and terminal_connection_credentials provide the foundation for one-time enrollment and per-connection rotation.</div>
-              </div>
-              <div className="rounded-xl border border-border bg-card/60 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold"><ShieldCheck className="size-4" /> Provider & webhook secrets</div>
-                <div className="mt-3 space-y-3">
-                  <div><div className="text-xs font-medium">OpenAI provider credential</div><div className="mt-1"><Pill tone="green">Vault record active</Pill></div><div className="mt-1 text-[10px] text-muted-foreground">No OpenAI plugin installation is registered yet.</div></div>
-                  <div><div className="text-xs font-medium">Webhook signing secret</div><div className="mt-1 text-[10px] leading-4 text-muted-foreground">Unique per endpoint; encrypted in Vault; shown only at creation or rotation.</div></div>
-                  <div><div className="text-xs font-medium">OpenAI admin key</div><div className="mt-1 text-[10px] leading-4 text-muted-foreground">Separate organization-admin authority. Not required for ordinary project webhook endpoint CRUD.</div></div>
+              <div className={fieldWidth + " mb-[14px]"}>
+                <label className={labelClass} htmlFor="webhook-auth-method">Authentication method</label>
+                <div className="relative">
+                  <button id="webhook-auth-method" type="button" aria-label="Authentication method" aria-haspopup="listbox" aria-expanded={authMenuOpen} onClick={() => setAuthMenuOpen((open) => !open)} className="flex h-[34px] w-full items-center justify-between rounded-[8px] border border-border bg-background px-[11px] text-left text-[12px] text-foreground hover:border-foreground/20 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20">
+                    <span>{selectedAuth.label}</span>
+                    <ChevronDown className="size-[14px] text-muted-foreground" />
+                  </button>
+                  {authMenuOpen && (
+                    <div role="listbox" className="absolute left-0 top-[38px] z-30 w-full overflow-hidden rounded-[8px] border border-border bg-card py-1 shadow-lg">
+                      {AUTH_METHODS.map((method) => (
+                        <button key={method.value} type="button" role="option" aria-selected={form.auth === method.value} onClick={() => { updateForm("auth", method.value); setAuthMenuOpen(false); }} className="flex w-full items-start justify-between gap-3 px-[11px] py-[8px] text-left hover:bg-muted">
+                          <span className="min-w-0">
+                            <span className="block text-[12px] font-medium text-foreground">{method.label}</span>
+                            <span className="mt-[2px] block text-[10px] leading-[1.4] text-muted-foreground">{method.description}</span>
+                          </span>
+                          {form.auth === method.value && <Check className="mt-1 size-[14px] shrink-0 text-primary" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
-            <div className="rounded-xl border border-border p-4">
-              <h3 className="text-xs font-semibold">Credential boundary</h3>
-              <div className="mt-3 grid gap-2 text-[11px] md:grid-cols-3">
-                <div className="rounded-lg bg-muted/20 p-3"><div className="font-mono font-semibold">aak_</div><div className="mt-1 text-muted-foreground">Calls AgentSam API</div></div>
-                <div className="rounded-lg bg-muted/20 p-3"><div className="font-mono font-semibold">brk_ → tcc_</div><div className="mt-1 text-muted-foreground">Enrolls and authenticates a machine connection</div></div>
-                <div className="rounded-lg bg-muted/20 p-3"><div className="font-mono font-semibold">whsec_ / provider secret</div><div className="mt-1 text-muted-foreground">Authenticates webhook payloads or signs outbound deliveries</div></div>
-              </div>
-            </div>
-          </div>
-        )}
 
-        <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-[10px] text-muted-foreground">
-          <span>Operations control plane · local design preview</span>
-          <span>Production D1 snapshot inspected Dec 5, 2026 · mutations disabled</span>
-        </footer>
+              {form.auth === "hmac" && (
+                <div className={fieldWidth + " mb-[14px]"}>
+                  <label className={labelClass} htmlFor="webhook-secret">Signing secret</label>
+                  <input id="webhook-secret" type="password" className={fieldClass(secretError)} placeholder={form.secretConfigured ? "Leave blank to keep existing secret" : "Signing secret"} value={form.secret} onChange={(event) => updateForm("secret", event.target.value)} onBlur={() => touchField("secret")} aria-invalid={Boolean(secretError)} aria-describedby={secretError ? "webhook-secret-error" : undefined} />
+                  {secretError && <p id="webhook-secret-error" className={errorClass} role="alert"><AlertCircle className="mt-0.5 size-3 shrink-0" /><span>{secretError}</span></p>}
+                  {form.secretConfigured && <p className="mt-1 text-[10px] text-muted-foreground">A signing secret is already configured. Enter a new value only to replace it.</p>}
+                </div>
+              )}
+
+              {["basic", "bearer", "headers", "hmac"].includes(form.auth) && (
+                <div className="mb-[14px]">
+                  <div className="mb-2 flex items-center gap-2 text-[12px] font-medium text-foreground">
+                    Headers <span className="text-[10px] font-normal text-muted-foreground">(Optional)</span>
+                  </div>
+                  <div className="w-[430px] max-w-full">
+                    <div className="mb-[6px] grid grid-cols-[1fr_1fr_58px] gap-[7px] text-[11px] font-medium text-muted-foreground">
+                      <span>Name</span><span>Value</span><span />
+                    </div>
+                    <div className="space-y-[7px]">
+                      {form.headers.map((header, index) => {
+                        const isAuthorization = header.name.trim().toLowerCase() === "authorization";
+                        const valuePlaceholder = header.configured
+                          ? "Leave blank to keep existing"
+                          : form.auth === "basic" && isAuthorization ? "Basic"
+                            : form.auth === "bearer" && isAuthorization ? "Bearer" : "Value";
+                        return (
+                          <div key={index} className="grid grid-cols-[1fr_1fr_58px] items-center gap-[7px]">
+                            <input aria-label="Header name" className={fieldClass(headersError) + " h-[33px]"} placeholder="Name" value={header.name} onChange={(event) => updateHeader(index,{name:event.target.value})} onBlur={() => touchField("headers")} aria-invalid={Boolean(headersError)} />
+                            <input aria-label="Header value" title={isAuthorization ? "Paste the Authorization value supplied by the service you are connecting." : "This value is stored securely and is never shown again."} type="password" className={fieldClass(headersError) + " h-[33px]"} placeholder={valuePlaceholder} value={header.value} onChange={(event) => updateHeader(index,{value:event.target.value,configured:false})} onBlur={() => touchField("headers")} aria-invalid={Boolean(headersError)} />
+                            <button type="button" onClick={() => updateForm("headers",form.headers.filter((_,itemIndex)=>itemIndex!==index).length?form.headers.filter((_,itemIndex)=>itemIndex!==index):[{name:"",value:""}])} className="h-[30px] rounded-md px-1 text-left text-[11px] text-muted-foreground hover:bg-muted" aria-label="Remove header">Remove</button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => updateForm("headers",[...form.headers,{name:"",value:""}])} className="mt-2 inline-flex items-center gap-1 px-1 text-[12px] text-foreground hover:underline">
+                    <Plus className="size-[13px]" /> Add header
+                  </button>
+                  {headersError && <p className={errorClass} role="alert"><AlertCircle className="mt-0.5 size-3 shrink-0" /><span>{headersError}</span></p>}
+                </div>
+              )}
+
+              {form.auth === "hmac" && <p className="-mt-1 mb-3 max-w-[520px] text-[10px] leading-[1.5] text-muted-foreground">AgentSam signs each request with HMAC-SHA256. Your receiving service can verify the signature before processing the event.</p>}
+
+              <div className="mb-[14px]">
+                <div className="mb-2 flex items-center gap-2 text-[12px] font-medium text-foreground">Events</div>
+                <div className="grid max-w-[590px] grid-cols-2 gap-x-5 gap-y-2 max-sm:grid-cols-1">
+                  {events.map((event) => (
+                    <label key={event.value} className="flex items-center gap-2 text-[11px] text-foreground">
+                      <input type="checkbox" checked={form.events.includes(event.value)} onChange={(change) => updateForm("events",change.target.checked?[...form.events,event.value]:form.events.filter(value=>value!==event.value))} className="size-3.5 accent-primary" />
+                      {event.label}
+                    </label>
+                  ))}
+                </div>
+                {eventsError && <p className={errorClass} role="alert"><AlertCircle className="mt-0.5 size-3 shrink-0" /><span>{eventsError}</span></p>}
+                <p className="mt-1 text-[10px] text-muted-foreground">Only selected event types are sent to this destination.</p>
+              </div>
+
+              <button type="button" onClick={() => void testDelivery()} disabled={!form.url.trim() || saving} className="inline-flex h-[27px] items-center gap-1.5 rounded-[5px] border border-border bg-muted/40 px-2 text-[11px] text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">
+                {saving ? <LoaderCircle className="size-3 animate-spin" /> : <RefreshCw className="size-3" />} Test delivery
+              </button>
+            </form>
+
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <button type="button" onClick={() => { setScreen("list"); setBanner(null); setErrors({}); setTouched({}); setSubmitted(false); setAuthMenuOpen(false); }} className="h-[35px] rounded-[7px] px-3 text-[12px] text-muted-foreground hover:bg-muted">Cancel</button>
+              <button type="button" onClick={() => void saveWebhook()} disabled={saving} className="inline-flex h-[35px] items-center gap-1.5 rounded-[7px] border border-primary bg-primary px-4 text-[12px] font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+                {saving && <LoaderCircle className="size-3 animate-spin" />} Save
+              </button>
+            </div>
+          </>
+        )}
       </div>
 
-      {selectedEndpoint && section === "webhooks" && <EndpointDetail endpoint={selectedEndpoint} onClose={() => setSelectedId(null)} onNotice={setNotice} />}
-      {createOpen && <CreateWebhookDialog onClose={() => setCreateOpen(false)} onNotice={setNotice} />}
+      {modal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null); }}>
+          <div role="dialog" aria-modal="true" className="max-h-[80vh] w-full max-w-[560px] overflow-auto rounded-[9px] border border-border bg-card p-5 shadow-xl">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-[16px] font-semibold text-foreground">
+                {modal === "docs" ? "Webhook documentation" : modal === "support" ? "Contact support" : modal === "history" ? `Delivery history · ${historyWebhook?.name || "Webhook"}` : "Retire webhook"}
+              </h2>
+              <button type="button" onClick={() => setModal(null)} className="rounded-md p-1 text-muted-foreground hover:bg-muted" aria-label="Close"><X className="size-4" /></button>
+            </div>
+            {modal === "docs" && (
+              <p className="mt-3 text-[12px] leading-[1.65] text-muted-foreground">
+                Add a public HTTPS destination, choose how AgentSam authenticates requests, and select the events it should receive. AgentSam sends JSON payloads with an event ID and idempotency key. Use HMAC signing when the receiver needs to verify payload integrity.
+              </p>
+            )}
+            {modal === "support" && (
+              <p className="mt-3 text-[12px] leading-[1.65] text-muted-foreground">
+                For help configuring webhook destinations or authentication, contact your AgentSam support team.
+              </p>
+            )}
+            {modal === "delete" && (
+              <p className="mt-3 text-[12px] leading-[1.65] text-muted-foreground">
+                Retire this webhook? New events will stop being sent. Existing delivery history will be preserved.
+              </p>
+            )}
+            {modal === "history" && (
+              <div className="mt-4">
+                {historyLoading ? (
+                  <div className="flex items-center gap-2 py-5 text-[12px] text-muted-foreground"><LoaderCircle className="size-4 animate-spin" /> Loading delivery history…</div>
+                ) : deliveryHistory.length === 0 ? (
+                  <p className="py-5 text-[12px] text-muted-foreground">No delivery attempts recorded yet.</p>
+                ) : (
+                  <div className="overflow-hidden rounded-md border border-border">
+                    <div className="grid grid-cols-[1.2fr_0.8fr_0.6fr] gap-3 border-b border-border bg-muted/40 px-3 py-2 text-[10px] font-medium text-muted-foreground">
+                      <span>Event</span><span>Status</span><span>HTTP</span>
+                    </div>
+                    {deliveryHistory.map((item) => (
+                      <div key={item.attempt_id || item.id} className="border-b border-border px-3 py-3 last:border-0">
+                        <div className="grid grid-cols-[1.2fr_0.8fr_0.6fr] gap-3 text-[11px]">
+                          <span className="break-all text-foreground">{item.event_type}</span>
+                          <span className="text-muted-foreground">{statusLabel(item.attempt_status || item.status)}</span>
+                          <span className="text-muted-foreground">{item.attempt_response_status || item.response_status || "—"}</span>
+                        </div>
+                        <div className="mt-1 text-[10px] text-muted-foreground">
+                          {formatTime(item.started_at_unix || item.created_at_unix)} · Attempt {item.attempt_number || item.attempt_count || 0}
+                        </div>
+                        {(item.error_message || item.last_error_message) && (
+                          <p className="mt-1 break-words text-[10px] text-destructive">{item.error_message || item.last_error_message}</p>
+                        )}
+                        {item.response_preview && <pre className="mt-2 max-h-20 overflow-auto whitespace-pre-wrap rounded bg-muted/50 p-2 text-[10px] text-muted-foreground">{item.response_preview}</pre>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setModal(null)} className="h-[34px] rounded-[7px] border border-border bg-background px-3 text-[12px] hover:bg-muted">Close</button>
+              {modal === "delete" && <button type="button" onClick={() => void confirmDelete()} className="h-[34px] rounded-[7px] border border-destructive bg-destructive px-3 text-[12px] font-medium text-destructive-foreground hover:opacity-90">Retire webhook</button>}
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

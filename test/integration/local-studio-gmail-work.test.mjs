@@ -5,7 +5,6 @@ import {
   beginGmailOAuth,
   completeGmailOAuth,
   isGmailOAuthCallbackRequest,
-  saveOauthState,
 } from "../../apps/local-studio/backend/worker/gmail-service.js";
 
 function fakeDb(calls) {
@@ -23,6 +22,7 @@ function fakeDb(calls) {
         },
         async first() {
           calls.push({ kind: "first", sql, args: this.args });
+          if (/FROM agentsam_plugins/.test(sql)) return { id: "plugin-google-gmail" };
           return null;
         },
       };
@@ -60,9 +60,9 @@ test("Gmail OAuth reuses the canonical Google callback and encrypted OAuth-state
   assert.ok(scopes.has("https://www.googleapis.com/auth/gmail.modify"));
   assert.ok(scopes.has("https://www.googleapis.com/auth/gmail.send"));
 
-  const inserted = calls.find((entry) => /INSERT INTO oauth_state_nonces/.test(entry.sql));
-  assert.ok(inserted, "PKCE state must use oauth_state_nonces");
-  assert.ok(calls.every((entry) => !/agentsam_gmail_oauth_pending/.test(entry.sql)));
+  const inserted = calls.find((entry) => /INSERT INTO agentsam_plugin_oauth_states/.test(entry.sql));
+  assert.ok(inserted, "PKCE state must use the canonical plugin OAuth state store");
+  assert.ok(calls.every((entry) => !/agentsam_gmail_oauth_pending|oauth_state_nonces/.test(entry.sql)));
   assert.ok(inserted.args.some((value) => value === "google_gmail"));
   assert.ok(!inserted.args.includes("google-web-secret"));
 });
@@ -83,36 +83,60 @@ test("Gmail callback dispatch is scoped by gmail_ state", () => {
 });
 
 
-test("Gmail provider connection metadata is owned by the Local Studio Google web client", async () => {
+test("Gmail provider connection metadata is owned by the AgentSam plugin Google web client", async () => {
   const { readFile } = await import("node:fs/promises");
   const source = await readFile(new URL("../../apps/local-studio/backend/worker/gmail-service.js", import.meta.url), "utf8");
-  assert.match(source, /oauth_owner: "local-studio"/);
+  assert.match(source, /oauth_owner:"agentsam-plugin"/);
   assert.match(source, /const clientId = clean\(env\.GOOGLE_CLIENT_ID\)/);
-  assert.match(source, /oauth_client_id: clientId/);
+  assert.match(source, /oauth_client_id:clientId/);
   assert.match(source, /isLocalStudioGmailGrant\(row, env\)/);
 });
 
-test("Gmail OAuth refuses to overwrite a Local Studio grant owned by another Google OAuth client", async (t) => {
+test("Gmail OAuth refuses to overwrite an AgentSam plugin grant owned by another Google OAuth client", async (t) => {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
-    CREATE TABLE oauth_state_nonces (
-      id TEXT PRIMARY KEY, tenant_id TEXT, user_id TEXT NOT NULL, provider TEXT NOT NULL,
-      state_hash TEXT NOT NULL, code_verifier_encrypted TEXT NOT NULL, redirect_after TEXT,
-      metadata_json TEXT NOT NULL DEFAULT '{}', expires_at INTEGER NOT NULL,
-      consumed_at INTEGER, created_at INTEGER NOT NULL
+    CREATE TABLE agentsam_plugins (
+      id TEXT PRIMARY KEY, plugin_key TEXT NOT NULL, provider_key TEXT NOT NULL,
+      plugin_kind TEXT NOT NULL, auth_type TEXT NOT NULL, display_name TEXT NOT NULL,
+      composer_visible INTEGER DEFAULT 1, settings_visible INTEGER DEFAULT 1
     );
-    CREATE TABLE user_oauth_tokens (
-      account_id TEXT NOT NULL, provider TEXT NOT NULL, account_identifier TEXT NOT NULL,
-      access_token_encrypted TEXT, refresh_token_encrypted TEXT, scopes TEXT,
-      expires_at INTEGER, is_active INTEGER DEFAULT 1, revoked_at INTEGER,
-      metadata_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER, updated_at INTEGER,
-      PRIMARY KEY (account_id, provider, account_identifier)
+    CREATE TABLE agentsam_plugin_installations (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL, plugin_id TEXT NOT NULL, instance_key TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1, setup_status TEXT NOT NULL DEFAULT 'connected',
+      secret_ref TEXT, resource_scope_json TEXT NOT NULL DEFAULT '{}', config_json TEXT NOT NULL DEFAULT '{}',
+      health_status TEXT NOT NULL DEFAULT 'unknown', composer_visible INTEGER DEFAULT 1, settings_visible INTEGER DEFAULT 1,
+      created_at INTEGER DEFAULT 0, updated_at INTEGER DEFAULT 0
     );
-    INSERT INTO user_oauth_tokens
-      (account_id, provider, account_identifier, access_token_encrypted, refresh_token_encrypted, scopes, expires_at, is_active, metadata_json)
-    VALUES
-      ('acct_test', 'google_gmail', 'sam@example.test', 'existing-access', 'existing-refresh', 'gmail.modify', 9999999999, 1,
-       '{"oauth_owner":"local-studio","oauth_client_id":"different-google-client","product":"local-studio"}');
+    CREATE TABLE agentsam_plugin_oauth_states (
+      state_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, plugin_id TEXT NOT NULL, client_id TEXT NOT NULL,
+      verifier_ciphertext TEXT NOT NULL, scopes_json TEXT NOT NULL, resource_url TEXT NOT NULL, redirect_uri TEXT NOT NULL,
+      source_client TEXT NOT NULL DEFAULT 'web', expires_at INTEGER NOT NULL, consumed_at INTEGER,
+      created_at INTEGER DEFAULT 0, flow_kind TEXT NOT NULL DEFAULT 'provider', provider_key TEXT,
+      installation_id TEXT, state_format TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE TABLE agentsam_plugin_oauth_grants (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL, plugin_id TEXT NOT NULL, installation_id TEXT NOT NULL UNIQUE,
+      grant_kind TEXT NOT NULL, provider_key TEXT NOT NULL, provider_account_id TEXT, client_id TEXT,
+      resource_url TEXT, issuer_url TEXT, credentials_ciphertext TEXT, credential_format TEXT NOT NULL,
+      scopes_json TEXT NOT NULL, expires_at INTEGER, connected_at INTEGER, updated_at INTEGER,
+      revoked_at INTEGER, last_refresh_at INTEGER, last_refresh_error_code TEXT,
+      refresh_failure_count INTEGER DEFAULT 0, metadata_json TEXT NOT NULL DEFAULT '{}'
+    );
+    INSERT INTO agentsam_plugins
+      (id,plugin_key,provider_key,plugin_kind,auth_type,display_name,composer_visible,settings_visible)
+    VALUES ('plugin-google-gmail','google-gmail','google_gmail','oauth','oauth','Gmail',1,1);
+    INSERT INTO agentsam_plugin_installations
+      (id,account_id,plugin_id,instance_key,enabled,setup_status,resource_scope_json,config_json,health_status)
+    VALUES ('pinst-existing','acct_test','plugin-google-gmail','sam@example.test',1,'connected',
+      '{"provider_account_id":"sam@example.test"}','{}','healthy');
+    INSERT INTO agentsam_plugin_oauth_grants
+      (id,account_id,plugin_id,installation_id,grant_kind,provider_key,provider_account_id,client_id,
+       resource_url,issuer_url,credentials_ciphertext,credential_format,scopes_json,expires_at,
+       connected_at,updated_at,metadata_json)
+    VALUES ('pgrant-existing','acct_test','plugin-google-gmail','pinst-existing','provider','google_gmail',
+      'sam@example.test','different-google-client','https://www.googleapis.com/','https://accounts.google.com',
+      'existing-ciphertext','oauth-envelope-v1','["https://www.googleapis.com/auth/gmail.modify"]',
+      9999999999,1,1,'{"oauth_owner":"agentsam-plugin","oauth_client_id":"different-google-client"}');
   `);
   const db = {
     prepare(sql) {
@@ -135,19 +159,22 @@ test("Gmail OAuth refuses to overwrite a Local Studio grant owned by another Goo
     GOOGLE_CLIENT_SECRET: "google-web-secret",
     VAULT_MASTER_KEY: Buffer.alloc(32, 7).toString("base64"),
   };
-  const state = "gmail_owner_conflict_state";
-  await saveOauthState(env, {
-    state,
-    userId: "acct_test",
-    verifier: "valid-pkce-verifier-for-google",
-    returnTo: "/mail",
-    provider: "google_gmail",
-  });
+  const startResponse = await beginGmailOAuth(
+    new Request("https://agentsam.inneranimalmedia.com/api/work/gmail/oauth/start", { method: "POST" }),
+    env,
+    "acct_test",
+  );
+  assert.equal(startResponse.status, 200);
+  const startPayload = await startResponse.json();
+  const state = new URL(startPayload.authorize_url).searchParams.get("state");
+  assert.match(state || "", /^gmail_/);
 
   const realFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = realFetch; sqlite.close(); });
   globalThis.fetch = async (url) => {
-    if (String(url).includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "new-google-token" });
+    if (String(url).includes("oauth2.googleapis.com/token")) {
+      return Response.json({ access_token: "new-google-token", refresh_token: "new-google-refresh", expires_in: 3600 });
+    }
     return Response.json({ email: "sam@example.test" });
   };
 
@@ -157,9 +184,9 @@ test("Gmail OAuth refuses to overwrite a Local Studio grant owned by another Goo
   );
   assert.equal(response.status, 409);
   const row = sqlite.prepare(
-    "SELECT access_token_encrypted, refresh_token_encrypted, metadata_json FROM user_oauth_tokens WHERE account_id='acct_test' AND provider='google_gmail'",
+    "SELECT client_id,credentials_ciphertext,metadata_json FROM agentsam_plugin_oauth_grants WHERE installation_id='pinst-existing'",
   ).get();
-  assert.equal(row.access_token_encrypted, "existing-access");
-  assert.equal(row.refresh_token_encrypted, "existing-refresh");
+  assert.equal(row.client_id, "different-google-client");
+  assert.equal(row.credentials_ciphertext, "existing-ciphertext");
   assert.match(row.metadata_json, /different-google-client/);
 });
