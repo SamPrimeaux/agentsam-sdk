@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { CloudflareEmailManager } from "@inneranimalmedia/agentsam-work/frontend";
+import { CloudflareEmailManager, EmailOperationsSurface } from "@inneranimalmedia/agentsam-work/frontend";
 import type {
   WorkCloudflareEmailActivityEvent,
   WorkCloudflareEmailDomainDetail,
   WorkCloudflareEmailOverview,
   WorkCloudflareEmailSendingPreview,
+  WorkEmailOperationsRange,
+  WorkEmailOperationsSnapshot,
 } from "@inneranimalmedia/agentsam-work/contracts";
 import type { CloudflareEmailPreviewState } from "./cloudflare-email-preview";
 import {
@@ -581,6 +583,20 @@ export function OperationsControlPlanePage() {
     const result = await cloudflareEmailRequest<{ events: WorkCloudflareEmailActivityEvent[] }>("/domains/" + encodeURIComponent(zoneId) + "/activity?range=" + encodeURIComponent(range));
     return result.events;
   }
+  async function loadEmailOperations(range: WorkEmailOperationsRange): Promise<WorkEmailOperationsSnapshot> {
+    const result = await apiRequest<{ snapshot: WorkEmailOperationsSnapshot }>(
+      "/api/mail/operations?range=" + encodeURIComponent(range),
+    );
+    return result.snapshot;
+  }
+
+  async function retryEmailQueueJob(jobId: string, idempotencyKey: string) {
+    await apiRequest(
+      "/api/mail/operations/queue/" + encodeURIComponent(jobId) + "/retry",
+      { method: "POST", headers: { "idempotency-key": idempotencyKey }, body: JSON.stringify({}) },
+    );
+  }
+
   function connectCloudflareEmail(extraCapability?: string) {
     if (isLocalEmailPreview) return;
     const params = new URLSearchParams({
@@ -598,145 +614,153 @@ export function OperationsControlPlanePage() {
           <button type="button" onClick={() => { setSection("email"); setScreen("list"); }} aria-current={section === "email" ? "page" : undefined} className={"border-b-2 px-3 py-2 text-[12px] font-medium transition-colors " + (section === "email" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>Email</button>
         </nav>
         {section === "email" ? (
-          <CloudflareEmailManager
-            open
-            presentation="page"
-            onClose={() => setSection("webhooks")}
-            onConnect={() => connectCloudflareEmail()}
-            onConnectActivity={() => connectCloudflareEmail("cloudflare.email.routing.activity")}
-            onLoadOverview={loadCloudflareOverview}
-            onLoadDomain={loadCloudflareDomain}
-            onLoadDestinations={loadCloudflareDestinations}
-            onLoadActivity={loadCloudflareActivity}
-            onSyncDomain={async (zoneId) => {
-              if (isLocalEmailPreview) return (await ensureEmailPreviewState()).details[zoneId];
-              return (await cloudflareEmailRequest<{ detail: WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId) + "/sync", { method: "POST", body: JSON.stringify({}) })).detail;
-            }}
-            onEnableRouting={async (zoneId) => {
-              if (isLocalEmailPreview) {
-                await ensureEmailPreviewState();
-                return updateEmailPreviewDomain(zoneId, detail => ({
-                ...detail,
-                routing: { ...detail.routing, enabled: true, status: "ready" },
-                mx: { state: "cloudflare", records: ["route1.mx.cloudflare.net", "route2.mx.cloudflare.net", "route3.mx.cloudflare.net"] },
-                routingDnsRecords: [
-                  { name: detail.domain.domain, type: "MX", content: "route1.mx.cloudflare.net", priority: 7, ttl: 1 },
-                  { name: detail.domain.domain, type: "MX", content: "route2.mx.cloudflare.net", priority: 96, ttl: 1 },
-                  { name: detail.domain.domain, type: "MX", content: "route3.mx.cloudflare.net", priority: 25, ttl: 1 },
-                  { name: detail.domain.domain, type: "TXT", content: "v=spf1 include:_spf.mx.cloudflare.net ~all", ttl: 1 },
-                ],
-              }));
-              }
-              return (await cloudflareEmailRequest<{ detail: WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId) + "/routing/enable", { method: "POST", body: JSON.stringify({}) })).detail;
-            }}
-            onUnlockRoutingDns={async (zoneId) => {
-              if (isLocalEmailPreview) {
-                await ensureEmailPreviewState();
-                updateEmailPreviewDomain(zoneId, detail => ({ ...detail, routing: { ...detail.routing, status: "unlocked" } }));
-                return;
-              }
-              await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/routing/unlock", { method: "POST", body: JSON.stringify({}) });
-            }}
-            onDisableRouting={async (zoneId) => {
-              if (isLocalEmailPreview) {
-                await ensureEmailPreviewState();
-                updateEmailPreviewDomain(zoneId, detail => ({
-                  ...detail,
-                  routing: { ...detail.routing, enabled: false, status: "disabled" },
-                  mx: { state: "none", records: [] },
-                  routingDnsRecords: [],
-                }));
-                return;
-              }
-              await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/routing", { method: "DELETE" });
-            }}
-            onUpdateSubaddressing={async (zoneId, supportSubaddress) => {
-              if (isLocalEmailPreview) {
-                await ensureEmailPreviewState();
-                updateEmailPreviewDomain(zoneId, detail => ({ ...detail, routing: { ...detail.routing, supportSubaddress } }));
-                return;
-              }
-              await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/settings", { method: "PATCH", body: JSON.stringify({ supportSubaddress }) });
-            }}
-            onPreviewSending={async (zoneId, name) => {
-              if (isLocalEmailPreview) {
-                const [state, preview] = await Promise.all([ensureEmailPreviewState(), import("./cloudflare-email-preview")]);
-                return preview.cloudflareEmailPreviewSendingRecords(name || state.details[zoneId].domain.domain);
-              }
-              return (await cloudflareEmailRequest<{ preview: WorkCloudflareEmailSendingPreview }>("/domains/" + encodeURIComponent(zoneId) + "/sending/preview", { method: "POST", body: JSON.stringify({ ...(name ? { name } : {}) }) })).preview;
-            }}
-            onEnableSending={async (zoneId, name) => {
-              if (isLocalEmailPreview) {
-                await ensureEmailPreviewState();
-                updateEmailPreviewDomain(zoneId, detail => {
-                  const sending = { enabled: true, name: name || detail.domain.domain, dkimSelector: "cf2024-1", returnPathDomain: "bounces." + (name || detail.domain.domain), previewEnabled: true };
-                  return { ...detail, sending, sendingDomains: [sending] };
-                });
-                return;
-              }
-              await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/sending", { method: "POST", body: JSON.stringify({ ...(name ? { name } : {}) }) });
-            }}
-            onCreateDestination={async (email) => {
-              if (isLocalEmailPreview) {
-                const state = await ensureEmailPreviewState();
-                const destination = { id: "destination-" + Date.now(), email, verified: false, created: new Date().toISOString() };
-                const nextDestinations = [...state.destinations, destination];
-                emailPreviewState.current = {
-                  ...state,
-                  destinations: nextDestinations,
-                  details: Object.fromEntries(Object.entries(state.details).map(([id, detail]) => [id, { ...detail, destinations: nextDestinations }])),
-                };
-                return;
-              }
-              await cloudflareEmailRequest("/destinations", { method: "POST", body: JSON.stringify({ email }) });
-            }}
-            onCreateRule={async (zoneId, input) => {
-              if (isLocalEmailPreview) {
-                await ensureEmailPreviewState();
-                updateEmailPreviewDomain(zoneId, detail => {
-                  const address = input.localPart.trim() + "@" + detail.domain.domain;
-                  const rule = {
-                    id: "rule-" + Date.now(), name: address, enabled: true, source: "api",
-                    priority: (detail.rules.length + 1) * 10,
-                    matcher: { type: "literal", field: "to", value: address },
-                    action: { type: input.action, value: input.action === "forward" ? [input.destination || ""] : [] },
-                  };
-                  return { ...detail, rules: [...detail.rules, rule] };
-                });
-                return;
-              }
-              await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules", { method: "POST", body: JSON.stringify(input) });
-            }}
-            onSaveRule={async (zoneId, ruleId, input) => {
-              if (isLocalEmailPreview) {
-                await ensureEmailPreviewState();
-                updateEmailPreviewDomain(zoneId, detail => {
-                  const address = input.localPart.trim() + "@" + detail.domain.domain;
-                  return { ...detail, rules: detail.rules.map(rule => rule.id === ruleId ? {
-                    ...rule, name: address, matcher: { type: "literal", field: "to", value: address },
-                    action: { type: input.action, value: input.action === "forward" ? [input.destination || ""] : [] },
-                  } : rule) };
-                });
-                return;
-              }
-              await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), { method: "PUT", body: JSON.stringify(input) });
-            }}
-            onUpdateRule={async (zoneId, ruleId, enabled) => {
-              if (isLocalEmailPreview) {
-                await ensureEmailPreviewState();
-                updateEmailPreviewDomain(zoneId, detail => ({ ...detail, rules: detail.rules.map(rule => rule.id === ruleId ? { ...rule, enabled } : rule) }));
-                return;
-              }
-              await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), { method: "PUT", body: JSON.stringify({ enabled }) });
-            }}
-            onDeleteRule={async (zoneId, ruleId) => {
-              if (isLocalEmailPreview) {
-                await ensureEmailPreviewState();
-                updateEmailPreviewDomain(zoneId, detail => ({ ...detail, rules: detail.rules.filter(rule => rule.id !== ruleId) }));
-                return;
-              }
-              await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), { method: "DELETE" });
-            }}
+          <EmailOperationsSurface
+            preview={isLocalEmailPreview}
+            onLoad={loadEmailOperations}
+            onRetry={retryEmailQueueJob}
+            onOpenWebhooks={() => { setSection("webhooks"); setScreen("list"); setBanner(null); }}
+            domains={
+              <CloudflareEmailManager
+                open
+                presentation="page"
+                onClose={() => undefined}
+                onConnect={() => connectCloudflareEmail()}
+                onConnectActivity={() => connectCloudflareEmail("cloudflare.email.routing.activity")}
+                onLoadOverview={loadCloudflareOverview}
+                onLoadDomain={loadCloudflareDomain}
+                onLoadDestinations={loadCloudflareDestinations}
+                onLoadActivity={loadCloudflareActivity}
+                onSyncDomain={async (zoneId) => {
+                  if (isLocalEmailPreview) return (await ensureEmailPreviewState()).details[zoneId];
+                  return (await cloudflareEmailRequest<{ detail: WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId) + "/sync", { method: "POST", body: JSON.stringify({}) })).detail;
+                }}
+                onEnableRouting={async (zoneId) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    return updateEmailPreviewDomain(zoneId, detail => ({
+                      ...detail,
+                      routing: { ...detail.routing, enabled: true, status: "ready" },
+                      mx: { state: "cloudflare", records: ["route1.mx.cloudflare.net", "route2.mx.cloudflare.net", "route3.mx.cloudflare.net"] },
+                      routingDnsRecords: [
+                        { name: detail.domain.domain, type: "MX", content: "route1.mx.cloudflare.net", priority: 7, ttl: 1 },
+                        { name: detail.domain.domain, type: "MX", content: "route2.mx.cloudflare.net", priority: 96, ttl: 1 },
+                        { name: detail.domain.domain, type: "MX", content: "route3.mx.cloudflare.net", priority: 25, ttl: 1 },
+                        { name: detail.domain.domain, type: "TXT", content: "v=spf1 include:_spf.mx.cloudflare.net ~all", ttl: 1 },
+                      ],
+                    }));
+                  }
+                  return (await cloudflareEmailRequest<{ detail: WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId) + "/routing/enable", { method: "POST", body: JSON.stringify({}) })).detail;
+                }}
+                onUnlockRoutingDns={async (zoneId) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => ({ ...detail, routing: { ...detail.routing, status: "unlocked" } }));
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/routing/unlock", { method: "POST", body: JSON.stringify({}) });
+                }}
+                onDisableRouting={async (zoneId) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => ({
+                      ...detail,
+                      routing: { ...detail.routing, enabled: false, status: "disabled" },
+                      mx: { state: "none", records: [] },
+                      routingDnsRecords: [],
+                    }));
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/routing", { method: "DELETE" });
+                }}
+                onUpdateSubaddressing={async (zoneId, supportSubaddress) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => ({ ...detail, routing: { ...detail.routing, supportSubaddress } }));
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/settings", { method: "PATCH", body: JSON.stringify({ supportSubaddress }) });
+                }}
+                onPreviewSending={async (zoneId, name) => {
+                  if (isLocalEmailPreview) {
+                    const [state, preview] = await Promise.all([ensureEmailPreviewState(), import("./cloudflare-email-preview")]);
+                    return preview.cloudflareEmailPreviewSendingRecords(name || state.details[zoneId].domain.domain);
+                  }
+                  return (await cloudflareEmailRequest<{ preview: WorkCloudflareEmailSendingPreview }>("/domains/" + encodeURIComponent(zoneId) + "/sending/preview", { method: "POST", body: JSON.stringify({ ...(name ? { name } : {}) }) })).preview;
+                }}
+                onEnableSending={async (zoneId, name) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => {
+                      const sending = { enabled: true, name: name || detail.domain.domain, dkimSelector: "cf2024-1", returnPathDomain: "bounces." + (name || detail.domain.domain), previewEnabled: true };
+                      return { ...detail, sending, sendingDomains: [sending] };
+                    });
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/sending", { method: "POST", body: JSON.stringify({ ...(name ? { name } : {}) }) });
+                }}
+                onCreateDestination={async (email) => {
+                  if (isLocalEmailPreview) {
+                    const state = await ensureEmailPreviewState();
+                    const destination = { id: "destination-" + Date.now(), email, verified: false, created: new Date().toISOString() };
+                    const nextDestinations = [...state.destinations, destination];
+                    emailPreviewState.current = {
+                      ...state,
+                      destinations: nextDestinations,
+                      details: Object.fromEntries(Object.entries(state.details).map(([id, detail]) => [id, { ...detail, destinations: nextDestinations }])),
+                    };
+                    return;
+                  }
+                  await cloudflareEmailRequest("/destinations", { method: "POST", body: JSON.stringify({ email }) });
+                }}
+                onCreateRule={async (zoneId, input) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => {
+                      const address = input.localPart.trim() + "@" + detail.domain.domain;
+                      const rule = {
+                        id: "rule-" + Date.now(), name: address, enabled: true, source: "api",
+                        priority: (detail.rules.length + 1) * 10,
+                        matcher: { type: "literal", field: "to", value: address },
+                        action: { type: input.action, value: input.action === "forward" ? [input.destination || ""] : [] },
+                      };
+                      return { ...detail, rules: [...detail.rules, rule] };
+                    });
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules", { method: "POST", body: JSON.stringify(input) });
+                }}
+                onSaveRule={async (zoneId, ruleId, input) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => {
+                      const address = input.localPart.trim() + "@" + detail.domain.domain;
+                      return { ...detail, rules: detail.rules.map(rule => rule.id === ruleId ? {
+                        ...rule, name: address, matcher: { type: "literal", field: "to", value: address },
+                        action: { type: input.action, value: input.action === "forward" ? [input.destination || ""] : [] },
+                      } : rule) };
+                    });
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), { method: "PUT", body: JSON.stringify(input) });
+                }}
+                onUpdateRule={async (zoneId, ruleId, enabled) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => ({ ...detail, rules: detail.rules.map(rule => rule.id === ruleId ? { ...rule, enabled } : rule) }));
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), { method: "PUT", body: JSON.stringify({ enabled }) });
+                }}
+                onDeleteRule={async (zoneId, ruleId) => {
+                  if (isLocalEmailPreview) {
+                    await ensureEmailPreviewState();
+                    updateEmailPreviewDomain(zoneId, detail => ({ ...detail, rules: detail.rules.filter(rule => rule.id !== ruleId) }));
+                    return;
+                  }
+                  await cloudflareEmailRequest("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), { method: "DELETE" });
+                }}
+              />
+            }
           />
         ) : screen === "list" ? (
           <>
