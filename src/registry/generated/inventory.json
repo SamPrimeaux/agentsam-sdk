@@ -6,7 +6,7 @@
     "packages/catalog/generated/packages.json"
   ],
   "counts": {
-    "commands": 83,
+    "commands": 86,
     "capabilities": 93,
     "packages": 55
   },
@@ -27,12 +27,26 @@
     {
       "id": "doctor",
       "aliases": [],
-      "summary": "Offline toolchain diagnosis with repair commands",
+      "summary": "Platform diagnostics: CLI, auth, runtime, machine, remote, MCP",
       "topic": "start",
       "usage": [
         "agentsam doctor",
         "agentsam doctor --json",
-        "agentsam doctor --teach"
+        "agentsam doctor --verbose",
+        "agentsam doctor --catalog"
+      ],
+      "operation": null
+    },
+    {
+      "id": "auth",
+      "aliases": [],
+      "summary": "Who is authenticated, which credential is used, and how to fix it",
+      "topic": "start",
+      "usage": [
+        "agentsam auth status [--json]",
+        "agentsam auth inspect [--json]",
+        "agentsam auth login",
+        "agentsam auth logout"
       ],
       "operation": null
     },
@@ -151,10 +165,10 @@
       "aliases": [
         "agentsamd"
       ],
-      "summary": "Connect this computer to Local Studio and manage its background service",
+      "summary": "Manage an AgentSam runtime instance and connect it to an account-owned machine record",
       "topic": "runtime",
       "usage": [
-        "agentsam runtime connect                connect this computer to Local Studio (guided)",
+        "agentsam runtime connect                pair this machine with an AgentSam host (guided)",
         "agentsam runtime disconnect",
         "agentsam runtime status",
         "agentsam runtime start | stop",
@@ -166,11 +180,45 @@
     {
       "id": "terminal",
       "aliases": [],
-      "summary": "Manage terminal identity and enrollment, distinct from PTY sessions",
+      "summary": "Inspect local device identity; pair through the managed agentsamd runtime",
       "topic": "runtime",
       "usage": [
         "agentsam terminal identity",
-        "agentsam terminal enroll --instance <id>"
+        "agentsam runtime connect"
+      ],
+      "operation": null
+    },
+    {
+      "id": "remote",
+      "aliases": [],
+      "summary": "Start, inspect, stop and diagnose the AgentSam Remote Control runtime on this machine",
+      "topic": "runtime",
+      "usage": [
+        "agentsam remote start [--via cloudflare|tailscale|ngrok|ssh|url] [--local-only]",
+        "agentsam remote status [--json]",
+        "agentsam remote doctor [--json]",
+        "agentsam remote stop",
+        "agentsam remote disconnect"
+      ],
+      "operation": null
+    },
+    {
+      "id": "rc",
+      "aliases": [
+        "remote-control"
+      ],
+      "summary": "Create, inspect, update, pair, rotate, revoke, remove and tunnel account-owned AgentSam machines",
+      "topic": "runtime",
+      "usage": [
+        "agentsam rc machines list [--service] [--json]",
+        "agentsam rc machines create [--name <label>] [--lane local|remote|sandbox] [--substrate host|vm|container|sandbox] [--instance-id <id>] [--runtime-name <name>]",
+        "agentsam rc machines update --connection <conn_id> [--name <label>] [--active|--inactive] [--default|--not-default] [--priority N] [--endpoint-url <https-url>]",
+        "agentsam rc machines rotate --connection <conn_id>",
+        "agentsam rc machines revoke --connection <conn_id>",
+        "agentsam rc machines remove --connection <conn_id>",
+        "agentsam rc machines tunnel --connection <conn_id> --provider <id> --url <https-url>",
+        "agentsam rc machines tunnel --connection <conn_id>  # clear tunnel",
+        "agentsam runtime connect --server <studio-origin> --code <pairing-code>"
       ],
       "operation": null
     },
@@ -289,7 +337,7 @@
       "topic": "start",
       "usage": [
         "agentsam setup [capability-id] [--dry-run|--yes]",
-        "agentsam setup runtime [--profile <id>] [--dry-run|--yes]",
+        "agentsam setup runtime [--profile native_host] [--name <label>] [--lane local|remote|sandbox] [--substrate host|vm|container|sandbox] [--host <origin>] [--endpoint-url <https-url>] [--dry-run|--yes]",
         "agentsam setup --list"
       ],
       "operation": null
@@ -422,10 +470,17 @@
         "apikey",
         "api-keys"
       ],
-      "summary": "Create/list/rotate AgentSam API keys (aak_*)",
+      "summary": "Provision and manage account-delegated and resource-scoped AgentSam credentials",
       "topic": "start",
       "usage": [
-        "agentsam api-key"
+        "agentsam api-key create [--name <label>] [--kind account|service] [--client-type cli|ci|agent|integration]",
+        "  [--scope <capability>]... [--permissions all|read-only|custom] [--expires never|30d|90d|1y]",
+        "  [--subject-type account|repo|instance|connection] [--subject-id <resource_id>]",
+        "  [--store keychain|vault|none] [--activate] [--host <studio-origin>]",
+        "agentsam api-key scopes [--json]",
+        "agentsam api-key list [--json]",
+        "agentsam api-key rotate [--id <credential_id>|--active] [--store keychain|vault|none]",
+        "agentsam api-key revoke --id <credential_id>"
       ],
       "operation": null
     },
@@ -2313,6 +2368,10 @@
         "approval_decision_schema": "packages/agentsam-contracts/schemas/approval-decision.v1.schema.json",
         "approval_schema": "packages/agentsam-contracts/schemas/approval.v1.schema.json",
         "directory": "packages/agentsam-contracts",
+        "hook_contract": "packages/agentsam-contracts/src/hooks.ts",
+        "hook_contract_tests": "packages/agentsam-contracts/test/hooks-contract.test.mjs",
+        "hook_definition_schema": "packages/agentsam-contracts/schemas/agent-hook-definition.v1.schema.json",
+        "hook_execution_receipt_schema": "packages/agentsam-contracts/schemas/agent-hook-execution-receipt.v1.schema.json",
         "purpose_source": "package-manifest-description",
         "readme": "packages/agentsam-contracts/README.md",
         "resource_ref_contract": "packages/agentsam-contracts/src/resource-ref.ts",
@@ -2377,14 +2436,16 @@
         "scene-v2",
         "agent-run",
         "spawn-jobs",
-        "approvals"
+        "approvals",
+        "hooks",
+        "hook-receipts"
       ],
       "use_when": [
         "Type-checking cross-application scene-format operation availability and loss-aware round-trip receipts without importing a scene engine.",
         "Sharing AgentSam tool, agent, event, workspace, context and resource-scope contracts across independently packaged products.",
         "Representing loose file, asset, scene and optional project references without treating project membership as an authorization grant."
       ],
-      "version": "2.6.18",
+      "version": "2.6.20",
       "readiness": "unverified"
     },
     {
@@ -4328,7 +4389,7 @@
         "Running deterministic browser acceptance across device matrices, route journeys, visual baselines and accessibility gates",
         "Run one exact, versioned PrimeTech procedure through an existing authorized SAM operation; validates inputs and output and records run evidence. Does not accept arbitrary shell commands or caller-selected project roots."
       ],
-      "version": "2.6.21",
+      "version": "2.6.22",
       "review_required": [],
       "readiness": "unverified"
     },
