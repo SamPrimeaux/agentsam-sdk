@@ -52,7 +52,7 @@ function SetupDialog({host, machine, connection, records, refresh, onClose}: {ho
   const verified = Boolean(matched && settingsMachineStatus(matched.m, matched.c) === 'Reported online');
   useEffect(() => {const dialog=ref.current; if (dialog && !dialog.open) dialog.showModal(); return () => {if(dialog?.open) dialog.close();};},[]);
   useEffect(() => {if (step===0) return; void refresh(); const timer=window.setInterval(()=>void refresh(),3500); return ()=>window.clearInterval(timer);},[step,refresh]);
-  const verify = async () => {if(!matched || !host.verifyDevice || !matched.c.endpointUrl || !matched.c.isActive) return;setChecking(true);setError('');try{await host.verifyDevice(matched.m,matched.c);await refresh();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setChecking(false);}};
+  const verify = async () => {if(!matched || !host.verifyDevice || !matched.c.endpointUrl || !matched.c.isActive) return;setChecking(true);setError('');try{await host.verifyDevice(matched.m,matched.c);await refresh();window.dispatchEvent(new Event('agentsam:runtime-health-changed'));}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setChecking(false);}};
   const copy = async () => {try {await navigator.clipboard.writeText(command);setError('');setStep(1);}catch {setError('Copy the command manually, then continue.');}};
   return <dialog ref={ref} onCancel={e=>{e.preventDefault();onClose();}} aria-labelledby="device-setup-title" className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/60">
     <div className="grid gap-5 p-5 sm:p-6">
