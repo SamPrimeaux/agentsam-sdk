@@ -100,8 +100,8 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
     const machine = registeredMachine(item.id);
     const activeSession = sessions.find((session) => isConnectedRuntimeSession(item.id, session));
     const state: RuntimeState = activeSession ? "online"
-      : item.id === "local" && nativeStatus ? (nativeStatus.online ? "available" : "offline")
       : healthyMachine(machine) ? "available"
+      : item.id === "local" && nativeStatus ? (nativeStatus.online ? "available" : "offline")
       : "unknown";
     return {
       ...item,
