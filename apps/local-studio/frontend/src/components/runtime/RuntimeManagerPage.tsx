@@ -71,7 +71,14 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
     setLoading(false);
   }
 
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    void refresh();
+    const onRuntimeHealthChanged = () => {
+      void listLocalStudioConnections().then(result => setMachines(result.machines)).catch(() => undefined);
+    };
+    window.addEventListener("agentsam:runtime-health-changed", onRuntimeHealthChanged);
+    return () => window.removeEventListener("agentsam:runtime-health-changed", onRuntimeHealthChanged);
+  }, []);
   // Machine-registry evidence is distinct from an attached PTY session. A
   // recently healthy, account-scoped machine may be selected for connection;
   // only the actual terminal handshake can mark it connected.
