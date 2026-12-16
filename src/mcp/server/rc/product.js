@@ -63,7 +63,11 @@ export async function createAgentSamRcServer(c = {}) {
   const readOnlyScopes = baseManifest.tools
     .filter(tool => tool.annotations?.readOnlyHint === true)
     .flatMap(tool => tool.required_scopes || []);
-  const catalog = [...new Set([...baseManifest.scopes.map(item => item.scope), ...offered.map(row => row.scope)])];
+  const toolScopes = baseManifest.scopes.map(item => item.scope);
+  const registered = new Set(offered.map(row => row.scope));
+  // Advertise only what an RC tool needs and the registry still offers, plus required rows
+  // and the OIDC scope the mounted userinfo/id-token flow requires when offered.
+  const catalog = resource ? [...new Set([...toolScopes.filter(scope => registered.has(scope)), ...(registered.has('openid') ? ['openid'] : []), ...required])] : toolScopes;
   const manifest = {
     ...baseManifest,
     scopes: catalog.map(scope => ({ scope })),
