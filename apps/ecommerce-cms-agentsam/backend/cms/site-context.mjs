@@ -170,6 +170,7 @@ export async function resolveCmsSite(db, { accountId = null, siteId = null, host
   const { results = [] } = await db.prepare(`
     SELECT id, account_id, name, slug, primary_domain, status, is_default
     FROM cms_sites WHERE account_id = ? AND status = 'active'
+      AND COALESCE(json_extract(settings_json, '$.system.kind'), '') <> 'platform_application'
     ORDER BY created_at ASC LIMIT 2
   `).bind(accountId).all();
   if (results.length === 1) return results[0];
