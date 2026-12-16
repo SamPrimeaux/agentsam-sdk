@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createTerminalRuntimeHandlers, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
+import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
 import { mintVaultMasterKeyV1 } from '@inneranimalmedia/agentsam-vault';
 
 const ACCOUNT = 'acct_owner';
