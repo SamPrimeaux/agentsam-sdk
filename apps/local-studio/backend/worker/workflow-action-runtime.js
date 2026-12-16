@@ -92,7 +92,7 @@ async function loadActionRegistry(env, accountId, loadRegistry = loadPluginRegis
     mappings.push(...(result.results || []));
   }
   const policy = await accountPolicyFor(env.DB, accountId);
-apps/local-studio/backend/worker/workflow-action-runtime.js:grant_query  const mappingsByTool = new Map();
+  const mappingsByTool = new Map();
   for (const mapping of mappings) {
     const list = mappingsByTool.get(mapping.tool_id) || [];
     list.push(mapping);
