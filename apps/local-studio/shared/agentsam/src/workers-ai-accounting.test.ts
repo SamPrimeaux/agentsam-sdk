@@ -118,6 +118,26 @@ describe("Workers AI usage normalization", () => {
     assert.equal(values.some(value => typeof value === "string" && value.includes("prompt")), false);
   });
 
+  it("persists an explicit provider request ID and falls back to the raw usage ID", async () => {
+    let values: unknown[] = [];
+    const db = { prepare() { return { bind(...args: unknown[]) { values = args; return { async run() { return { success: true }; } }; } }; } };
+
+    await recordWorkersAIUsage(db, {
+      accountId: "acct_1",
+      modelId: "@cf/qwen/qwen2.5-coder-32b-instruct",
+      usage: { id: "req_from_payload", usage: { prompt_tokens: 10, completion_tokens: 5 } },
+      providerRequestId: "  req_from_adapter  ",
+    });
+    assert.equal(values[8], "req_from_adapter");
+
+    await recordWorkersAIUsage(db, {
+      accountId: "acct_1",
+      modelId: "@cf/qwen/qwen2.5-coder-32b-instruct",
+      usage: { id: "req_from_payload", usage: { prompt_tokens: 10, completion_tokens: 5 } },
+    });
+    assert.equal(values[8], "req_from_payload");
+  });
+
   it("records Markdown conversion tokens without inventing hidden model neurons", async () => {
     let values: unknown[] = [];
     const db = { prepare() { return { bind(...args: unknown[]) { values = args; return { async run() { return { success: true }; } }; } }; } };

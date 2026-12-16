@@ -217,6 +217,7 @@ export async function recordWorkersAIUsage(
     accountId: string;
     modelId: string;
     usage?: unknown;
+    providerRequestId?: string | null;
     usageKind?: string;
     eventType?: string;
     sourceClient?: string;
@@ -233,6 +234,14 @@ export async function recordWorkersAIUsage(
   },
 ): Promise<{ recorded: boolean; estimate: WorkersAINeuronEstimate }> {
   const normalized = normalizeWorkersAIUsage(input.usage);
+  // Some Workers AI adapters expose the provider request ID beside the raw
+  // usage payload (for example, a response header). Prefer that explicit ID,
+  // while retaining IDs embedded in the usage response as a backwards-safe
+  // fallback for callers that only have the raw binding result.
+  const explicitRequestId = typeof input.providerRequestId === "string" && input.providerRequestId.trim()
+    ? input.providerRequestId.trim().slice(0, 180)
+    : null;
+  const providerRequestId = explicitRequestId || normalized.providerRequestId;
   const calculated = calculateWorkersAINeurons(input.modelId, normalized, input.units);
   const estimate = input.usageKind === "markdown_conversion"
     ? { ...calculated, status: "unreported" as const, estimatedCostUsd: 0, totalNeurons: 0, costBasis: "workers_ai_markdown_usage_unreported", pricingSource: null, pricingAsOf: null }
@@ -260,7 +269,7 @@ export async function recordWorkersAIUsage(
       input.usageKind || "agent_chat",
       input.modelId,
       input.modelCallIndex ?? null,
-      normalized.providerRequestId,
+      providerRequestId,
       input.eventType || "model",
       normalized.inputTokens,
       normalized.cachedInputTokens,
