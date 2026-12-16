@@ -21,6 +21,7 @@
     "./chat-storage": "./src/chat-storage.js",
     "./site-settings": "./src/site-settings-contract.js",
     "./site-nav-defaults": "./src/site-nav-defaults.js",
+    "./navigation-menus": "./src/navigation-menus.js",
     "./application": {
       "types": "./src/index.d.ts",
       "import": "./src/application.js"
