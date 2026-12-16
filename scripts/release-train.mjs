@@ -81,6 +81,7 @@ function coordinatedFeaturePackets() {
 }
 
 const localStudioSdkDependencyFiles = [
+  'apps/local-studio/frontend/package.json',
   'apps/local-studio/backend/package.json',
   'apps/local-studio/shared/agentsam/package.json',
 ];

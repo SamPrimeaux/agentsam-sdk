@@ -70,6 +70,7 @@ import { loadConnectionsRegistry, safePluginSettingsRecord } from "./connections
 import { readAccountSideStageCatalog, updateAccountSideStage } from "./plugin-side-stages.js";
 import { handleDatabaseRequest, isDatabaseRequest } from "./database-service.js";
 import { handleWorkRequest, isWorkRequest } from "./work-service.js";
+import { drainWebhookDeliveries, handleWebhookOperations } from "./webhook-operations.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
@@ -982,7 +983,10 @@ export default {
   async scheduled(controller, env, context) {
     // Wake the existing D1-backed queue, not a provider-specific queue or binding.
     if (typeof nitroWorker.scheduled === 'function') await nitroWorker.scheduled(controller,env,context);
-    await drainHostedAcpQueue(withCloudflarePluginOAuthStore(env));
+    const hostedEnv = withCloudflarePluginOAuthStore(env);
+    await drainHostedAcpQueue(hostedEnv);
+    try { await drainWebhookDeliveries(hostedEnv); }
+    catch (error) { console.error('AgentSam webhook delivery drain failed', error?.code || error?.message || error); }
   },
   async fetch(request, env, context) {
     env = withCloudflarePluginOAuthStore(env);
@@ -1676,6 +1680,13 @@ export default {
     async function sessionAccount() {
       if (sessionAccountId === undefined) sessionAccountId = await resolveStudioAccountIdForUser(env.DB, await sessionUser());
       return sessionAccountId;
+    }
+
+    if (url.pathname === "/api/operations/webhooks" || url.pathname.startsWith("/api/operations/webhooks/")) {
+      const accountId = await sessionAccount();
+      const actorId = await sessionUser();
+      if (!accountId || !actorId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      return handleWebhookOperations(request, env, accountId, actorId, context);
     }
 
     const notifyHandlers = createNotifyHost(env, { origin: url.origin, cookie: request.headers.get("cookie") || "" }).handlers;

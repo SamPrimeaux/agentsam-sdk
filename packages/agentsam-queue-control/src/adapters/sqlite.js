@@ -140,42 +140,58 @@ export class SqliteQueueAdapter {
     now = Math.floor(Date.now() / 1000),
     owner = this.leaseOwner,
     ttl_seconds = this.leaseTtlSeconds,
+    logical_queue = null,
   } = {}) {
     const physicalQueue = clean(queue);
     const leaseOwner = clean(owner);
+    const logicalQueue = clean(logical_queue);
     if (!physicalQueue) throw new TypeError('queue is required');
     if (!leaseOwner) throw new TypeError('lease owner is required');
 
     const limit = Math.max(1, Math.floor(Number(max) || 1));
     const ttl = Math.max(1, Math.floor(Number(ttl_seconds) || this.leaseTtlSeconds));
+    const filters = [
+      'physical_queue = ?',
+      "status IN ('queued','retry_scheduled','waiting','claimed')",
+      'available_at <= ?',
+      '(lease_expires_at IS NULL OR lease_expires_at <= ?)',
+    ];
+    const values = [physicalQueue, now, now];
+    if (logicalQueue) {
+      filters.splice(1, 0, 'logical_queue = ?');
+      values.splice(1, 0, logicalQueue);
+    }
     const selectSql = [
       'SELECT * FROM agentsam_queue_job',
-      'WHERE physical_queue = ?',
-      "AND status IN ('queued','retry_scheduled','waiting','claimed')",
-      'AND available_at <= ?',
-      'AND (lease_expires_at IS NULL OR lease_expires_at <= ?)',
+      'WHERE ' + filters.join(' AND '),
       'ORDER BY ' + PRIORITY_SQL + ' DESC, available_at ASC, created_at_unix ASC',
-      'LIMIT ?'
+      'LIMIT ?',
     ].join(' ');
+    values.push(limit);
 
-    const result = await this.database.prepare(selectSql).bind(
-      physicalQueue, now, now, limit
-    ).all();
-
+    const result = await this.database.prepare(selectSql).bind(...values).all();
     const claimed = [];
     for (const row of rows(result)) {
       const leaseExpiresAt = now + ttl;
+      const updateFilters = [
+        'id = ?',
+        "status IN ('queued','retry_scheduled','waiting','claimed')",
+        'available_at <= ?',
+        '(lease_expires_at IS NULL OR lease_expires_at <= ?)',
+      ];
+      const updateValues = [row.id, now, now];
+      if (logicalQueue) {
+        updateFilters.splice(1, 0, 'logical_queue = ?');
+        updateValues.splice(1, 0, logicalQueue);
+      }
       const updateSql = [
         "UPDATE agentsam_queue_job SET status = 'claimed',",
         'lease_owner = ?, lease_expires_at = ?,',
         'lease_generation = lease_generation + 1, updated_at_unix = ?',
-        'WHERE id = ?',
-        "AND status IN ('queued','retry_scheduled','waiting','claimed')",
-        'AND available_at <= ?',
-        'AND (lease_expires_at IS NULL OR lease_expires_at <= ?)'
+        'WHERE ' + updateFilters.join(' AND '),
       ].join(' ');
       const update = await this.database.prepare(updateSql).bind(
-        leaseOwner, leaseExpiresAt, now, row.id, now, now
+        leaseOwner, leaseExpiresAt, now, ...updateValues,
       ).run();
 
       if (changes(update) !== 1) continue;
@@ -185,6 +201,79 @@ export class SqliteQueueAdapter {
       if (current) claimed.push(parseJob(current));
     }
     return claimed;
+  }
+
+  async retry(jobOrId, {
+    attempt = null,
+    available_at = Math.floor(Date.now() / 1000),
+    error = null,
+    status = 'retry_scheduled',
+    now = Math.floor(Date.now() / 1000),
+  } = {}) {
+    const id = typeof jobOrId === 'string' ? jobOrId : jobOrId?.id;
+    if (!clean(id)) throw new TypeError('job id is required');
+    if (!['queued', 'retry_scheduled', 'waiting'].includes(status)) {
+      throw new TypeError('retry status must be queued, retry_scheduled, or waiting');
+    }
+    const row = await this.database.prepare(
+      'SELECT job_json,attempt,lease_owner,lease_generation FROM agentsam_queue_job WHERE id = ? LIMIT 1'
+    ).bind(id).first();
+    if (!row) return { provider: this.provider, job_id: id, updated: 0, status };
+    const nextAttempt = Math.max(
+      Number(row.attempt || 0) + 1,
+      Number.isInteger(attempt) ? attempt : 0,
+    );
+    const availableAt = Math.max(0, Math.floor(Number(available_at) || now));
+    const body = JSON.parse(row.job_json);
+    const nextBody = {
+      ...body,
+      status,
+      attempt: nextAttempt,
+      available_at: availableAt,
+      lease_owner: null,
+      lease_expires_at: null,
+      metadata: {
+        ...(body.metadata || {}),
+        ...(error ? { last_error: String(error?.message || error) } : {}),
+      },
+    };
+    const owner = typeof jobOrId === 'string' ? null : clean(jobOrId?.lease_owner);
+    const generation = typeof jobOrId === 'string' ? null : Number(jobOrId?.lease_generation);
+    const filters = ['id = ?', "status = 'claimed'"];
+    const values = [
+      status,
+      availableAt,
+      nextAttempt,
+      JSON.stringify(nextBody),
+      error == null ? null : JSON.stringify({
+        message: String(error?.message || error),
+        code: clean(error?.code) || null,
+      }),
+      now,
+      id,
+    ];
+    if (owner) {
+      filters.push('lease_owner = ?');
+      values.push(owner);
+    }
+    if (Number.isFinite(generation)) {
+      filters.push('lease_generation = ?');
+      values.push(generation);
+    }
+    const sql = [
+      'UPDATE agentsam_queue_job SET status = ?, available_at = ?, attempt = ?,',
+      'job_json = ?, error_json = ?, lease_owner = NULL, lease_expires_at = NULL,',
+      'updated_at_unix = ? WHERE ' + filters.join(' AND '),
+    ].join(' ');
+    const update = await this.database.prepare(sql).bind(...values).run();
+    return {
+      provider: this.provider,
+      job_id: id,
+      status,
+      attempt: nextAttempt,
+      available_at: availableAt,
+      updated: changes(update),
+    };
   }
 
   async ack(jobOrId, {
