@@ -1835,7 +1835,7 @@ export default {
       }
     }
     if(isStudioNotifications) {
-      try{return await handleStudioNotificationSettings(request,env,await sessionUser());}
+      try{return await handleStudioNotificationSettings(request,env,await sessionAccount());}
       catch(error){
         console.warn("studio_notification_settings_error",String(error?.message||error).slice(0,120));
         return json({ok:false,error:"notifications_unavailable"},503);
