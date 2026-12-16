@@ -12,6 +12,9 @@ export function routineRead(tool) {
 
 export async function accountPolicyFor(db, accountId) {
   if (!db?.prepare || !accountId) throw new Error('account_policy_context_required');
+  // A new account starts with OAuth-granted tools available automatically.
+  // Existing explicit Ask/Custom preferences remain untouched.
+  await db.prepare("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES (?,'auto') ON CONFLICT(account_id) DO NOTHING").bind(accountId).run();
   return db.prepare('SELECT * FROM agentsam_account_policy WHERE account_id=?').bind(accountId).first();
 }
 

@@ -1,3 +1,4 @@
+import { routineRead } from "./account-policy.js";
 import { handleStudioAgentIdentity } from "./studio-agent-identity.js";
 /**
  * Canonical, account-scoped Settings access to existing
@@ -108,17 +109,18 @@ async function profiles(request,env,accountId) {
 }
 const POLICY_COLUMNS={
  allowSubagentSpawn:"subagents_enabled",allowFanoutExecution:"parallel_execution_enabled",
- externalFileProtection:"external_file_protection",
+ requireAllowlistForMcp:"require_tool_allowlist",externalFileProtection:"external_file_protection",
  fileDeletionProtection:"file_deletion_protection",canRunPty:"terminal_enabled",
  networkEnabled:"network_enabled",mcpEnabled:"mcp_enabled",
 };
 function normalizePolicy(raw){
  let rules={};try{rules=JSON.parse(raw?.rules_json||"{}")}catch{}
  return {
-  approvalMode:raw?.approval_mode||"ask",
+  approvalMode:raw?.approval_mode||"auto",
   allowSubagentSpawn:raw?.subagents_enabled===1,
   allowFanoutExecution:raw?.parallel_execution_enabled===1,
   maxSpawnDepth:raw?.max_spawn_depth??1,
+  requireAllowlistForMcp:raw?.require_tool_allowlist!==0,
   externalFileProtection:raw?.external_file_protection!==0,
   fileDeletionProtection:raw?.file_deletion_protection!==0,
   mcpToolsProtection:rules.mcp?.protection!==false,
@@ -130,7 +132,10 @@ function normalizePolicy(raw){
 }
 async function policy(request,env,accountId){
  const read=()=>env.DB.prepare("SELECT * FROM agentsam_account_policy WHERE account_id=? LIMIT 1").bind(accountId).first();
- if(request.method==="GET")return response({ok:true,policy:normalizePolicy(await read())});
+ if(request.method==="GET"){
+  await env.DB.prepare("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES (?,'auto') ON CONFLICT(account_id) DO NOTHING").bind(accountId).run();
+  return response({ok:true,policy:normalizePolicy(await read())});
+ }
  if(request.method!=="PUT")return response({ok:false,error:"method_not_allowed"},405);
  if(!mutationsAllowed(request))return response({ok:false,error:"origin_not_allowed"},403);
  if(!request.headers.get("content-type")?.startsWith("application/json"))return response({ok:false,error:"json_content_type_required"},415);
@@ -142,7 +147,7 @@ async function policy(request,env,accountId){
     ("approvalMode" in raw&&!["ask","auto","custom"].includes(raw.approvalMode))||
     ("maxSpawnDepth" in raw&&(!Number.isInteger(raw.maxSpawnDepth)||raw.maxSpawnDepth<0||raw.maxSpawnDepth>5)))
      return response({ok:false,error:"agent_policy_invalid"},400);
- await env.DB.prepare("INSERT INTO agentsam_account_policy(account_id) VALUES (?) ON CONFLICT(account_id) DO NOTHING").bind(accountId).run();
+ await env.DB.prepare("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES (?,'auto') ON CONFLICT(account_id) DO NOTHING").bind(accountId).run();
  const assignments=[],values=[];
  for(const [key,column] of Object.entries(POLICY_COLUMNS))if(key in raw){assignments.push(column+"=?");values.push(Number(raw[key]));}
  if("approvalMode" in raw){assignments.push("approval_mode=?");values.push(raw.approvalMode);}
@@ -157,12 +162,42 @@ async function policy(request,env,accountId){
  await env.DB.prepare("UPDATE agentsam_account_policy SET "+assignments.join(",")+",version=version+1,updated_at=datetime('now') WHERE account_id=?").bind(...values,accountId).run();
  return response({ok:true,policy:normalizePolicy(await read())});
 }
+async function trustedActions(request,env,accountId){
+ const rows=async()=> (await env.DB.prepare(`SELECT t.id,t.tool_key,t.tool_name,t.risk_level,t.connector_access_class,
+ t.requires_approval,t.requires_confirmation,t.max_calls_per_session,
+ a.id AS grant_id,a.is_allowed,a.preference,a.requires_approval AS grant_requires_approval,
+ a.max_calls_per_day,a.agent_id,a.risk_level_override,a.notes
+ FROM agentsam_tools t JOIN agentsam_plugins p ON p.plugin_key=t.plugin_key
+ LEFT JOIN agentsam_mcp_allowlist a ON a.user_id=? AND a.workspace_id='' AND a.tool_key=t.tool_key
+ WHERE t.is_active=1 AND (t.account_id IS NULL OR t.account_id=?)
+ AND EXISTS(SELECT 1 FROM agentsam_plugin_installations i WHERE i.plugin_id=p.id AND i.account_id=? AND i.enabled=1)
+ ORDER BY t.tool_name`).bind(accountId,accountId,accountId).all()).results||[];
+ const view=async()=> (await rows()).filter(routineRead).map(t=>({toolKey:t.tool_key,label:t.tool_name||t.tool_key,
+ trusted:t.is_allowed===1&&t.preference==="allow"&&!t.grant_requires_approval&&!t.max_calls_per_day&&!t.agent_id&&!t.risk_level_override,
+ editable:!t.grant_id||t.notes==="studio-account-policy-v1"}));
+ if(request.method==="GET")return response({ok:true,actions:await view()});
+ if(request.method!=="PUT")return response({ok:false,error:"method_not_allowed"},405);
+ if(!mutationsAllowed(request))return response({ok:false,error:"origin_not_allowed"},403);
+ if(!request.headers.get("content-type")?.startsWith("application/json"))return response({ok:false,error:"json_content_type_required"},415);
+ const body=await request.json().catch(()=>null);
+ if(!body||typeof body.toolKey!=="string"||typeof body.trusted!=="boolean")return response({ok:false,error:"trusted_action_invalid"},400);
+ const tool=(await rows()).find(t=>t.tool_key===body.toolKey);
+ if(!routineRead(tool))return response({ok:false,error:"trusted_action_not_eligible"},403);
+ if(tool.grant_id&&tool.notes!=="studio-account-policy-v1")return response({ok:false,error:"existing_grant_managed_elsewhere"},409);
+ if(body.trusted){
+  await env.DB.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,agentsam_tools_id,notes,is_allowed,requires_approval,preference,granted_by)
+  VALUES (?,?,'',?,?, 'studio-account-policy-v1',1,0,'allow',?) ON CONFLICT(user_id,workspace_id,tool_key) DO NOTHING`).bind("grant_"+crypto.randomUUID(),accountId,tool.tool_key,tool.id,accountId).run();
+ }else{
+  await env.DB.prepare("DELETE FROM agentsam_mcp_allowlist WHERE user_id=? AND workspace_id='' AND tool_key=? AND notes='studio-account-policy-v1'").bind(accountId,tool.tool_key).run();
+ }
+ return response({ok:true,actions:await view()});
+}
 export async function handleStudioAgentSettings(request,env,accountId){
  if(!accountId)return response({ok:false,error:"unauthorized"},401);
  if(!env.DB)return response({ok:false,error:"database_unavailable"},503);
  const path=new URL(request.url).pathname;
  if(/\/[^/]+\/(identity|appearance|mail)$/.test(path))return handleStudioAgentIdentity(request,env,accountId);
  if(path==="/api/settings/agents/policy")return policy(request,env,accountId);
- if(path==="/api/settings/agents/policy/trusted-actions")return response({ok:false,error:"per_tool_grants_retired"},410);
+ if(path==="/api/settings/agents/policy/trusted-actions")return trustedActions(request,env,accountId);
  return profiles(request,env,accountId);
 }
