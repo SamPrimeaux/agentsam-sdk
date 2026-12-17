@@ -19,38 +19,20 @@ function fg(hex) {
   return `\x1b[38;2;${(n >> 16) & 255};${(n >> 8) & 255};${n & 255}m`;
 }
 
-function resizeMark(mark, width, height) {
-  const sourceHeight = mark.length;
-  const sourceWidth = Math.max(...mark.map((row) => row.length));
-  return Object.freeze(Array.from({ length: height }, (_, y) => {
-    const sourceY = Math.min(sourceHeight - 1, Math.floor(((y + 0.5) * sourceHeight) / height));
-    const sourceRow = String(mark[sourceY] || '').padEnd(sourceWidth, ' ');
-    let row = '';
-    for (let x = 0; x < width; x += 1) {
-      const sourceX = Math.min(sourceWidth - 1, Math.floor(((x + 0.5) * sourceWidth) / width));
-      row += sourceRow[sourceX] || ' ';
-    }
-    return row;
-  }));
-}
+// Rasterize each size from the registered vector source at build time.
+// Never resample Unicode glyphs: the quadrant geometry is part of each cell.
+export const COMPACT_MARK = AGENTSAM_MARK.compact;
 
-/** Compact 26-column watermark: about 15% of a 178-column desktop terminal. */
-export const COMPACT_MARK = resizeMark(AGENTSAM_MARK.medium, 26, 9);
-
-/** A restrained watermark, never the largest logo that happens to fit. */
 export function pickMark(cols, rows, markSet = AGENTSAM_MARK, compactWidth = 26) {
   if (!markSet) return null;
   const room = rows - HOME_RESERVED_ROWS - HEADER_ROWS;
-  const compact = markSet === AGENTSAM_MARK && compactWidth === 26
-    ? COMPACT_MARK
-    : resizeMark(markSet.medium || markSet.small, compactWidth, 9);
-  const compactFits = cols >= 150 && rows >= 50
-    && compact.length + 2 <= room
-    && compact[0].length + 4 <= cols;
-  if (compactFits) return compact;
-
+  const width = mark => Math.max(...mark.map(row => row.length));
+  const fits = mark => Array.isArray(mark) && mark.length > 0
+    && mark.length + 2 <= room && width(mark) + 4 <= cols;
+  const compact = markSet.compact;
+  if (cols >= 150 && rows >= 50 && fits(compact) && width(compact) <= compactWidth) return compact;
   const small = markSet.small || markSet.medium;
-  if (cols >= 64 && rows >= 20 && small.length + 2 <= room && small[0].length + 4 <= cols) return small;
+  if (cols >= 64 && rows >= 20 && fits(small)) return small;
   return null;
 }
 
@@ -76,7 +58,8 @@ export function renderHomeScreen(options = {}) {
   const body = rows - HOME_RESERVED_ROWS - HEADER_ROWS;
   for (let i = Math.floor((body - mark.length) / 2); i > 0; i -= 1) lines.push('');
   const left = ' '.repeat(Math.max(0, Math.floor((cols - mark[0].length) / 2)));
-  for (const row of mark) lines.push(left + paint(row, fg(PALETTE.ghost)));
+  // Use the terminal's foreground, not a fixed gray that vanishes on custom themes.
+  for (const row of mark) lines.push(left + paint(row, '\x1b[39m'));
   while (lines.length < rows - HOME_RESERVED_ROWS) lines.push('');
   return lines.join('\n') + '\n';
 }

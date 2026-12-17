@@ -212,3 +212,38 @@ test('a per-invocation authorization callback cannot override the configured hos
   assert.equal(result.error.code, 'sam_operation_not_authorized');
   assert.equal(executed, false);
 });
+
+test('registered operations cannot dispatch after cancellation during authorization', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const os = createSamOS({ core: false, authorize: async () => {
+    controller.abort();
+    return true;
+  } });
+  os.install([operation('fixture.cancel_after_auth', async () => { calls += 1; return {}; })]);
+  const sam = new AgentSamClient({ os });
+  const result = await sam.invoke('fixture.cancel_after_auth', {}, { signal: controller.signal });
+  assert.equal(result.error.code, 'sam_operation_cancelled');
+  assert.equal(result.receipt.status, 'cancelled');
+  assert.equal(calls, 0);
+});
+
+test('registered operation status distinguishes declared lanes from bound execution lanes', async () => {
+  let calls = 0;
+  const os = createSamOS({ core: false });
+  os.install([{
+    ...operation('fixture.remote_only', async () => { calls += 1; return {}; }),
+    execution: { lanes: ['remote'], model: 'never', network: 'none', sideEffects: 'none' },
+  }, operation('fixture.local')]);
+  const sam = new AgentSamClient({ os });
+  const status = await sam.status('fixture.remote_only');
+  assert.equal(status.registered, true);
+  assert.equal(status.bound, false);
+  assert.equal(status.ready, false);
+  assert.equal(status.readiness, 'unavailable');
+  assert.deepEqual(status.declared_lanes, ['remote']);
+  assert.deepEqual(status.bound_lanes, []);
+  const conflict = await sam.invoke('fixture.local', {}, { lane: 'local', execution: { lane: 'remote' } });
+  assert.equal(conflict.error.code, 'sam_execution_lane_conflict');
+  assert.equal(calls, 0);
+});

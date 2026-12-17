@@ -266,7 +266,7 @@ export async function collectWhoami(options = {}) {
       const { projectTerminalCapability } = await import('../lib/terminal-scopes.js');
       capabilities = { ...capabilities, terminal: projectTerminalCapability(tokenPermissions) };
     }
-    const ownerAccountId = context?.owner_account_id || context?.account_id || context?.user_id || null;
+    const ownerAccountId = context?.owner_account_id || context?.account_id || null;
     const email = context?.email || context?.user?.email || active.session?.email || browserSession.email || null;
 
     if (email) {
@@ -287,7 +287,7 @@ export async function collectWhoami(options = {}) {
       authType,
       authLabel: authLabelFor(activeKind, authType),
       identity: {
-        user_id: context?.user_id || ownerAccountId || null,
+        user_id: context?.user_id || context?.user?.id || null,
         account_id: ownerAccountId,
         owner_account_id: ownerAccountId,
         email,

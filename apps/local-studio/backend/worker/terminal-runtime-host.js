@@ -1,8 +1,9 @@
-import { createRuntimeClient, selectRuntimeConnection } from '../../../../packages/runtime-protocol/src/client.js';
+import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
 import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js';
 import { discoverAgentsamdOperations } from '../../../../packages/runtime-protocol/src/adapters/agentsamd.js';
-import { normalizeTerminalRuntime } from '@inneranimalmedia/agentsam-sdk/acp/runtime-candidates';
+import { normalizeTerminalRuntime } from '../../../../packages/runtime-protocol/src/candidates.js';
 import { runtimeLane } from '../../../../packages/runtime-protocol/src/client.js';
+import { RUNTIME_OPERATION_IDS, RUNTIME_PROVIDER_OPERATION_ALIASES } from '../../../../packages/runtime-protocol/src/operations.js';
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
@@ -44,36 +45,7 @@ function accountFrom(entry) {
   return accountId;
 }
 
-const IDE_RUNTIME_OPERATIONS = new Set([
-  'runtime.exec',
-  'terminal.exec',
-  'container.exec',
-  'container.create',
-  'container.connect',
-  'container.delete',
-  'filesystem.list',
-  'filesystem.search',
-  'filesystem.read',
-  'filesystem.stat',
-  'filesystem.hash',
-  'filesystem.preview',
-  'filesystem.write',
-  'filesystem.create',
-  'filesystem.patch',
-  'filesystem.rename',
-  'filesystem.remove',
-  'filesystem.mkdir',
-  'git.status',
-  'git.diff',
-  'terminal.sessions.list',
-  'terminal.sessions.create',
-  'terminal.sessions.close',
-  'terminal.sessions.input',
-  'terminal.sessions.output',
-  'terminal.sessions.signal',
-  'process.list',
-  'process.kill',
-]);
+const IDE_RUNTIME_OPERATIONS = new Set([...RUNTIME_OPERATION_IDS, ...RUNTIME_PROVIDER_OPERATION_ALIASES]);
 
 // Runtime operations come from the registered tool mapping. A capability grants
 // permission; it does not imply which operations a tool implements.
@@ -102,11 +74,14 @@ export function runtimeToolsFromPluginMappings(rows, pluginRuntime) {
 }
 
 export function resolveRuntimeAdapterForConnection(row = {}, pluginInstallationId = '') {
-  const declared = clean(row.runtime_adapter || (clean(row.transport) === 'container' ? 'provider_native' : 'agentsamd')).toLowerCase();
-  // Any account-owned plugin installation can supply the runtime adapter.
-  // Provider names are metadata, never adapter-selection logic.
-  return clean(pluginInstallationId) && !['agentsamd', 'execos_legacy'].includes(declared)
-    ? 'provider_native' : declared;
+  const declared = clean(row.runtime_adapter).toLowerCase();
+  if (declared) return declared;
+  // Compatibility only for pre-protocol records. Never rewrite an explicit
+  // adapter because a plugin happens to be installed on the account.
+  if (clean(row.transport) === 'container') return 'provider_native';
+  if (clean(row.provider) === 'agentsam') return 'agentsamd';
+  if (clean(pluginInstallationId)) return 'provider_native';
+  return null;
 }
 
 async function runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, installationId) {
@@ -389,14 +364,12 @@ async function writeJobOutput(env, bucket, prefix, accountId, jobId, result) {
 }
 
 export function isRcExecutionTarget(connection, lane = runtimeLane(connection)) {
-  if (runtimeLane(connection) !== lane) return false;
-  const adapter = connection.runtime_adapter;
-  const substrate = clean(connection.substrate).toLowerCase();
-  if (lane === 'local') return adapter === 'agentsamd' && ['host', 'workstation'].includes(substrate);
-  if (lane === 'sandbox' && !['sandbox', 'container', 'vm', 'microvm'].includes(substrate)) return false;
-  if (lane !== 'remote' && lane !== 'sandbox') return false;
-  return adapter === 'agentsamd'
-    || (adapter === 'provider_native' && Boolean(connection.runtime_tools?.['runtime.exec']));
+  if (!connection) return false;
+  const executionLane = runtimeLane(connection);
+  const expectedLane = clean(lane).toLowerCase();
+  // Product surfaces do not own adapter allowlists. Adapter availability and
+  // operation support are evaluated by the runtime-protocol registry.
+  return Boolean(clean(connection.runtime_adapter) && executionLane && (!expectedLane || executionLane === expectedLane));
 }
 
 async function executeTerminalCommand(env, entry, { remoteControl = false } = {}) {
@@ -414,14 +387,14 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
   const outputRetentionDays = terminalOutputRetentionDays(env);
   const outputStorage = terminalOutputStorage(env);
   const client = await runtimeClient(env, accountId);
-  const candidates = await client.list({ accountId, lane });
   const requiredRuntimeAdapter = clean(context.require_runtime_adapter || context.requireRuntimeAdapter).toLowerCase();
-  const eligibleCandidates = requiredRuntimeAdapter
-    ? candidates.filter((candidate) => clean(candidate?.runtime_adapter || candidate?.runtimeAdapter).toLowerCase() === requiredRuntimeAdapter)
-    : candidates;
-  const targets = remoteControl ? eligibleCandidates.filter((candidate) => isRcExecutionTarget(candidate, lane)) : eligibleCandidates;
-  if ((requiredRuntimeAdapter || remoteControl) && targets.length === 0) throw fail('runtime_adapter_not_available');
-  const selected = selectRuntimeConnection(targets, { accountId, lane, connectionId });
+  const selected = await client.select({
+    accountId,
+    lane,
+    connectionId,
+    operation: 'terminal.execute',
+    runtimeAdapter: requiredRuntimeAdapter || null,
+  });
   const instanceId = selected?.instance_id || null;
   const requestedJobId = clean(context.terminalJobId || context.terminal_job_id || args.job_id || args.jobId);
   const jobId = requestedJobId || `tjob_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
@@ -457,7 +430,7 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
       lane,
       connectionId: selected.id,
       job: { command, cwd, timeout_ms: timeoutMs || undefined },
-      authorizeConnection: remoteControl ? (connection) => isRcExecutionTarget(connection, lane) : undefined,
+      authorizeConnection: (connection) => client.supports(connection, 'terminal.execute') === true && runtimeLane(connection) === lane,
     });
     let outputRef = null;
     let outputPersistError = null;
@@ -719,18 +692,14 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
       const [machines, candidates] = await Promise.all([
         listMachines(env, accountId), client.list({ accountId }),
       ]);
-      const providerTargets = new Map(candidates
-        .filter((candidate) => candidate.runtime_adapter === 'provider_native' && isRcExecutionTarget(candidate))
-        .map((candidate) => [candidate.id, candidate]));
-      return machines.flatMap((machine) => machine.connections
-        .filter((connection) => connection.runtimeAdapter === 'agentsamd' || providerTargets.has(connection.connectionId))
-        .map((connection) => {
-          const candidate = providerTargets.get(connection.connectionId);
-          const runtime = candidate
-            ? { ...connection, runtimeAdapter: candidate.runtime_adapter, executionLane: candidate.lane }
-            : connection;
-          return { ...machine, ...runtime, name: machine.name, connections: [runtime] };
-        }));
+      const runtimeTargets = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+      return machines.flatMap((machine) => machine.connections.map((connection) => {
+        const candidate = runtimeTargets.get(connection.connectionId);
+        const runtime = candidate
+          ? { ...connection, runtimeAdapter: candidate.runtime_adapter, executionLane: candidate.lane }
+          : connection;
+        return { ...machine, ...runtime, name: machine.name, connections: [runtime] };
+      }));
     },
     'terminal.machine.pair': (entry) => {
       const args = entry?.args || {};

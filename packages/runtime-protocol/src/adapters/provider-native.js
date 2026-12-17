@@ -37,11 +37,12 @@ function toolMap(connection = {}) {
 
 function resolveToolKey(connection, operation) {
   const tools = toolMap(connection);
-  const direct = clean(tools[operation]);
+  const operationKey = operation === "terminal.execute" ? "runtime.exec" : operation;
+  const direct = clean(tools[operationKey]);
   if (direct) return direct;
-  const [domain, action] = operation.split(".", 2);
+  const [domain, action] = operationKey.split(".", 2);
   const nested = objectValue(tools[domain]);
-  return clean(nested[action] || tools[operation.replace(/\./g, "_")]);
+  return clean(nested[action] || tools[operationKey.replace(/\./g, "_")]);
 }
 
 function adapterError(code, message) {
@@ -91,11 +92,14 @@ export function createProviderNativeAdapter(pluginToolExecutor) {
 
   return Object.freeze({
     ADAPTER_ID,
+    supportsOperation(operation, connection) {
+      return Boolean(resolveToolKey(connection, clean(operation)));
+    },
     invoke,
     async execute({ connection, job }) {
       const result = await invoke({
         connection,
-        operation: "runtime.exec",
+        operation: "terminal.execute",
         input: {
           command: job.command,
           cwd: job.cwd || null,

@@ -10,7 +10,7 @@ export const CLI_BRAND_PROFILES = Object.freeze({
     accent: PALETTE.teal300,
     mark: AGENTSAM_MARK,
     compactWidth: 26,
-    markSource: 'assets/brand/AgentSam-Mark.svg',
+    markSource: 'packages/agentsam-brand/assets/iconography/v1/sources/agentsam-mark.svg',
   }),
   primetech: Object.freeze({
     id: 'primetech',

@@ -37,8 +37,8 @@ function fixture() {
   sqlite.exec(SCHEMA_1462);
   sqlite.exec(`ALTER TABLE terminal_sessions ADD COLUMN daemon_session_id TEXT;`);
   sqlite.exec(`INSERT INTO accounts(id,status) VALUES ('acct-owner','active'),('acct-other','active');`);
-  sqlite.exec(`INSERT INTO terminal_instances(id,account_id,name,provider,substrate,status,hostname)
-    VALUES ('tinst_imac','acct-owner','Sam iMac','local','host','ready','Sams-iMac');`);
+  sqlite.exec(`INSERT INTO terminal_instances(id,account_id,name,provider,substrate,status,hostname,capabilities_json)
+    VALUES ('tinst_imac','acct-owner','Sam iMac','local','host','ready','Sams-iMac','{"pty.sessions":true,"pty.io":true}');`);
   sqlite.exec(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,endpoint_url,auth_mode,credential_ref,is_active,is_default)
     VALUES ('conn_live','acct-owner','tinst_imac','iMac agentsamd','agentsamd','direct_https','https://imac.example.com','connection_token','cred-1',1,1);`);
   sqlite.exec(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_active)
@@ -105,7 +105,7 @@ test('create refuses a foreign connection id', async () => {
   const { env, vaultResolveImpl } = fixture();
   await assert.rejects(
     createTerminalSession(env, 'acct-other', { connection_id: 'conn_live' }, { vaultResolveImpl, daemonFetchImpl: daemon() }),
-    /agentsamd_machine_not_found/,
+    /runtime_connection_not_found/,
   );
 });
 

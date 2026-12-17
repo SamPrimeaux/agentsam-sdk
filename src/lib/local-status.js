@@ -12,6 +12,7 @@ import {
   tryReadProjectConfig,
 } from './project-config.js';
 import { findCliProjectRoot } from './cli-preferences.js';
+import { probeAgentsamd } from '../commands/runtime.js';
 
 export function findAgentSamProjectRoot(startDir = process.cwd()) {
   return findCliProjectRoot(startDir);
@@ -32,7 +33,7 @@ function resolveLiveHealthUrl(config) {
   return null;
 }
 
-export async function collectLocalStatus(cwd = process.cwd()) {
+export async function collectLocalStatus(cwd = process.cwd(), { offline = false } = {}) {
   const root = findAgentSamProjectRoot(cwd);
   const config = tryReadProjectConfig(root);
   const git = tryResolveGitContext({ cwd: root });
@@ -48,12 +49,16 @@ export async function collectLocalStatus(cwd = process.cwd()) {
   const liveUrl = resolveLiveHealthUrl(config);
   const probes = [
     probe(`http://127.0.0.1:${devPort}/api/health`),
-    probe(`http://127.0.0.1:${ptyPort}/health`),
+    probeAgentsamd({ env: { ...process.env, AGENTSAMD_LISTEN: '127.0.0.1:' + ptyPort } }),
   ];
-  if (liveUrl) probes.push(probe(liveUrl));
+  if (liveUrl && !offline) probes.push(probe(liveUrl));
   const results = await Promise.all(probes);
   const api = results[0];
-  const pty = results[1];
+  const pty = {
+    online: Boolean(results[1]?.ok),
+    status: results[1]?.status ?? null,
+    url: results[1]?.url ?? ('http://127.0.0.1:' + ptyPort + '/health'),
+  };
   const live = liveUrl ? results[2] : null;
 
   return {
@@ -75,6 +80,7 @@ export async function collectLocalStatus(cwd = process.cwd()) {
         }
       : null,
     db: {
+      exists: db.exists === true,
       ready: Boolean(
         db.exists &&
           db.tables?.includes('agentsam_schema_migrations') &&

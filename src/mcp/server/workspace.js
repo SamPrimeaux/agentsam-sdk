@@ -37,30 +37,21 @@ function relativePath(root, requested = '.') {
   return { absolute, relative: relative.split(path.sep).join('/') || '.' };
 }
 
-async function runtimeRequest(grant, action, input = {}) {
-  if (!grant?.origin || !grant?.token || !grant?.root) throw new Error('mcp_agentsamd_grant_required');
-  const url = new URL('/v1/fs/' + action, grant.origin);
-  url.searchParams.set('path', input.path || '.');
-  url.searchParams.set('base', grant.root);
-  for (const key of ['depth', 'limit', 'hash', 'max_bytes', 'encoding']) {
-    if (input[key] !== undefined) url.searchParams.set(key, String(input[key]));
+async function runtimeOperation(grant, operation, input = {}) {
+  if (!grant?.runtime || !grant?.accountId || !grant?.connectionId || !grant?.root) {
+    throw new Error('workspace_runtime_unavailable');
   }
-  const response = await fetch(url, {
-    redirect: 'error',
-    signal: AbortSignal.timeout(8000),
-    headers: { 'X-Agentsamd-Token': grant.token, accept: 'application/json' },
+  return grant.runtime.invoke({
+    accountId: grant.accountId,
+    connectionId: grant.connectionId,
+    operation,
+    input: { ...input, base: grant.root },
   });
-  const result = await response.json().catch(() => null);
-  if (!response.ok || result?.ok !== true) {
-    const detail = result?.error && typeof result.error === 'object' ? result.error : {};
-    throw new Error(detail.code || detail.message || 'agentsamd_filesystem_operation_failed');
-  }
-  return result;
 }
 
 async function readWorkspaceFile(input, grant) {
   const target = relativePath(grant.root, input.path);
-  const result = await runtimeRequest(grant, 'read', { path: target.relative, max_bytes: MAX_BYTES, encoding: 'text' });
+  const result = await runtimeOperation(grant, 'filesystem.read', { path: target.relative, max_bytes: MAX_BYTES, encoding: 'text' });
   if (typeof result.content !== 'string' || result.content.includes('\0')) throw new Error('workspace_binary_file_unsupported');
   return {
     path: target.relative,
@@ -73,7 +64,7 @@ async function readWorkspaceFile(input, grant) {
 
 async function statWorkspaceFile(input, grant) {
   const target = relativePath(grant.root, input.path);
-  const result = await runtimeRequest(grant, 'stat', { path: target.relative });
+  const result = await runtimeOperation(grant, 'filesystem.stat', { path: target.relative });
   const entry = result.entry || {};
   if (entry.kind === 'directory') return { path: target.relative, type: 'directory', bytes: null, sha256: null };
   if (entry.kind !== 'file') throw new Error('workspace_not_regular_file');
@@ -89,7 +80,7 @@ async function listWorkspaceFiles(input, grant) {
   const target = relativePath(grant.root, input.path || '.');
   const maxEntries = Math.max(1, Math.min(300, Number.isInteger(input.max_entries) ? input.max_entries : 100));
   const maxDepth = Math.max(1, Math.min(5, Number.isInteger(input.depth) ? input.depth : 3));
-  const result = await runtimeRequest(grant, 'list', {
+  const result = await runtimeOperation(grant, 'filesystem.list', {
     path: target.relative,
     depth: maxDepth,
     limit: maxEntries,
@@ -121,7 +112,8 @@ async function listWorkspaceFiles(input, grant) {
 /**
  * The MCP surface is deliberately read-only and workspace-scoped. Account
  * policy is checked on every call, then the operation is delegated to
- * agentsamd; this adapter does not implement a second filesystem.
+ * the selected runtime adapter through agentsam.runtime.v1; this adapter
+ * does not implement a second filesystem or runtime dispatcher.
  */
 export function registerWorkspaceReadTools(server, { manifest, principal, authorize }) {
   if (typeof authorize !== 'function') throw new Error('mcp_workspace_authority_required');

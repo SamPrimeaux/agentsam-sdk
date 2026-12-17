@@ -139,6 +139,7 @@ export function getCurrentPlan(ctx) {
     "WHERE json_extract(p.metadata_json, '$.repository_id') = ? " +
     "AND p.status IN ('active','draft') " +
     "ORDER BY " +
+    "CASE WHEN json_extract(p.metadata_json, '$.selected') = 1 THEN 0 ELSE 1 END, " +
     "EXISTS(SELECT 1 FROM agentsam_todo t WHERE t.plan_id = p.id AND t.status = 'running') DESC, " +
     "CASE p.status WHEN 'active' THEN 0 ELSE 1 END, p.updated_at_unix DESC, p.created_at_unix DESC LIMIT 1"
   ).get(ctx.repositoryId);
@@ -405,4 +406,85 @@ export function setPlanStatus(ctx, planId, status) {
   }
   ctx.db.prepare('UPDATE agentsam_plans SET status = ?, updated_at_unix = unixepoch() WHERE id = ?').run(status, plan.id);
   return getPlan(ctx, plan.id);
+}
+
+
+/** Explicit repository selection, stored with the existing plan, not a new ledger. */
+export function selectPlan(ctx, planId) {
+  if (ctx.readOnly || !ctx.db) throw new Error('plan_write_context_required');
+  ctx.db.exec('BEGIN IMMEDIATE');
+  try {
+    const plan = getPlan(ctx, planId);
+    if (!plan || !['active', 'draft'].includes(plan.status)) throw new Error('active_plan_required');
+    for (const row of listPlans(ctx, { all: true })) {
+      if (row.id !== plan.id && row.metadata?.selected !== true) continue;
+      const metadata = { ...row.metadata, selected: row.id === plan.id };
+      ctx.db.prepare('UPDATE agentsam_plans SET metadata_json = ?, updated_at_unix = unixepoch() WHERE id = ?').run(JSON.stringify(metadata), row.id);
+    }
+    ctx.db.exec('COMMIT');
+    return getPlan(ctx, plan.id);
+  } catch (error) { ctx.db.exec('ROLLBACK'); throw error; }
+}
+
+/** Revision is a validated transaction. Existing evidence, IDs and status are retained. */
+export function revisePlan(ctx, planId, input, { apply = false } = {}) {
+  const text = (value, label, limit) => {
+    if (typeof value !== 'string' || !value.trim() || value.length > limit) throw new Error(label + '_invalid');
+    return value.trim();
+  };
+  const list = (value, label) => {
+    if (!Array.isArray(value) || !value.length || value.length > 40) throw new Error(label + '_invalid');
+    return [...new Set(value.map(v => text(v, label, 2000)))];
+  };
+  function prepare() {
+    const plan = getPlan(ctx, planId);
+    if (!plan || !['active', 'draft'].includes(plan.status)) throw new Error('active_plan_required');
+    if (input.expected_title && input.expected_title !== plan.title) throw new Error('plan_revision_conflict');
+    if (input.expected_updated_at_unix != null && input.expected_updated_at_unix !== plan.updated_at_unix) throw new Error('plan_revision_conflict');
+    const title = text(input.title, 'plan_title', 180);
+    const goal = text(input.goal, 'plan_goal', 4000);
+    const acceptance = list(input.acceptance, 'plan_acceptance');
+    if (!Array.isArray(input.tasks) || !input.tasks.length) throw new Error('plan_revision_tasks_required');
+    const seen = new Set();
+    const tasks = input.tasks.map(update => {
+      const task = plan.tasks.find(t => t.id === update.id);
+      if (!task || seen.has(task.id)) throw new Error('plan_revision_task_invalid');
+      seen.add(task.id);
+      if (!['open', 'blocked'].includes(task.status)) throw new Error('plan_revision_task_not_open:' + task.id);
+      if ((task.metadata.acceptance || []).some(a => a?.status === 'accepted')) throw new Error('plan_revision_requires_acceptance_review:' + task.id);
+      if (update.expected_status && task.status !== update.expected_status) throw new Error('plan_revision_conflict:' + task.id);
+      const criteria = list(update.acceptance, 'task_acceptance');
+      return { task, title: text(update.title || task.title, 'task_title', 180),
+        description: text(update.description, 'task_description', 12000),
+        acceptance: criteria.map(criterion => ({ criterion, required: true, status: 'pending' })) };
+    });
+    return { plan, title, goal, acceptance, tasks };
+  }
+  if (apply) {
+    if (ctx.readOnly || !ctx.db) throw new Error('plan_write_context_required');
+    ctx.db.exec('BEGIN IMMEDIATE');
+  }
+  try {
+    const change = prepare();
+    const preview = { plan_id: change.plan.id, title: change.title, goal: change.goal,
+      acceptance: change.acceptance, tasks: change.tasks.map(t => ({ id: t.task.id, title: t.title, description: t.description, acceptance: t.acceptance })), applied: apply };
+    if (!apply) return preview;
+    const at = Math.floor(Date.now() / 1000);
+    const previous = change.plan.metadata;
+    const metadata = { ...previous, goal: change.goal, acceptance: change.acceptance,
+      revisions: [...(previous.revisions || []), { at, title: change.plan.title, goal: previous.goal,
+        acceptance: previous.acceptance, scope: previous.scope, source_revision: ctx.git?.revisionSha || null }] };
+    ctx.db.prepare('UPDATE agentsam_plans SET title = ?, summary_text = ?, metadata_json = ?, updated_at_unix = unixepoch() WHERE id = ?')
+      .run(change.title, change.goal, JSON.stringify(metadata), change.plan.id);
+    for (const update of change.tasks) {
+      const old = update.task.metadata;
+      const next = { ...old, acceptance: update.acceptance,
+        revisions: [...(old.revisions || []), { at, title: update.task.title, description: update.task.description,
+          acceptance: old.acceptance, source_revision: ctx.git?.revisionSha || null }] };
+      ctx.db.prepare('UPDATE agentsam_todo SET title = ?, description = ?, metadata_json = ?, updated_at_unix = unixepoch() WHERE id = ?')
+        .run(update.title, update.description, JSON.stringify(next), update.task.id);
+    }
+    ctx.db.exec('COMMIT');
+    return preview;
+  } catch (error) { if (apply) ctx.db.exec('ROLLBACK'); throw error; }
 }

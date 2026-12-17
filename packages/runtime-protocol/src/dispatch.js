@@ -2,13 +2,11 @@
  * SDK terminal dispatcher. Pure: the caller supplies resolved connections and a fetch.
  * No environment variables, hosts or tokens are read here.
  *
- *   dispatch({ connections, job, fetch, maxAttempts, backoffMs, sleep })
+ *   dispatch({ connection, job, fetch, maxAttempts, backoffMs, sleep })
  *
- * `connections` is an ordered list (primary first, then fallbacks). Each item:
- *   { id, runtime_adapter, base_url, token, token_header?, shell?, shell_args? }
- * A command that RAN and exited non-zero is a result, never a retry or fallback.
- * Transport failures (network error, 5xx) retry up to maxAttempts on the same connection,
- * then fall through to the next connection.
+ * Dispatch accepts exactly one already-selected connection. Runtime selection
+ * happens before dispatch; transport failure may retry that same connection,
+ * but must never silently move execution to another machine or provider.
  */
 import * as agentsamd from './adapters/agentsamd.js';
 import * as execosLegacy from './adapters/execos-legacy.js';
@@ -54,28 +52,84 @@ async function attemptOnce(adapter, connection, job, fetchImpl) {
   return adapter.parseResponse(res, data);
 }
 
-export async function dispatch({ connections, job, fetch: fetchImpl = globalThis.fetch, maxAttempts = 1, backoffMs = 250, sleep = defaultSleep, adapters = ADAPTERS }) {
-  if (!Array.isArray(connections) || connections.length === 0) {
+export async function dispatch({ connection, connections, job, fetch: fetchImpl = globalThis.fetch, maxAttempts = 1, backoffMs = 250, sleep = defaultSleep, adapters = ADAPTERS }) {
+  const targets = Array.isArray(connections) ? connections : (connection ? [connection] : []);
+  if (targets.length === 0) {
     return { ok: false, error: { code: 'no_connection', message: 'no runtime connection available' }, attempts: [] };
+  }
+  if (targets.length !== 1) {
+    return {
+      ok: false,
+      error: {
+        code: 'runtime_connection_selection_required',
+        message: 'select exactly one runtime connection before dispatch; cross-connection fallback is forbidden',
+      },
+      attempts: [],
+    };
   }
   if (!job || (!String(job.command || '').trim() && !String(job.operation || '').trim())) {
     return { ok: false, error: { code: 'input_invalid', message: 'command or runtime operation is required' }, attempts: [] };
   }
-  const attempts = [];
-  for (const connection of connections) {
-    const adapter = adapters?.[connection.runtime_adapter];
-    if (!adapter) {
-      attempts.push({ connection_id: connection.id, adapter: connection.runtime_adapter, ok: false, error: { code: 'adapter_unsupported', message: `no adapter for ${connection.runtime_adapter}` } });
-      continue;
-    }
-    for (let n = 1; n <= Math.max(1, maxAttempts); n += 1) {
-      const out = await attemptOnce(adapter, connection, job, fetchImpl);
-      attempts.push({ connection_id: connection.id, adapter: connection.runtime_adapter, attempt: n, ok: out.ok, error: out.error });
-      if (out.ok) return { ...out, connection_id: connection.id, runtime_adapter: connection.runtime_adapter, attempts };
-      if (!out.retryable) break;
-      if (n < maxAttempts) await sleep(backoffMs * 2 ** (n - 1));
-    }
+
+  const target = targets[0];
+  const adapter = adapters?.[target.runtime_adapter];
+  if (!adapter) {
+    return {
+      ok: false,
+      connection_id: target.id,
+      runtime_adapter: target.runtime_adapter,
+      error: { code: 'runtime_adapter_unsupported', message: 'no adapter for ' + (target.runtime_adapter || 'the selected connection') },
+      attempts: [],
+    };
   }
-  const last = attempts[attempts.length - 1];
-  return { ok: false, error: last?.error || { code: 'dispatch_failed', message: 'all connections failed' }, attempts };
+
+  const requiredOperation = String(job.operation || 'terminal.execute').trim();
+  if (typeof adapter.supportsOperation === 'function' && !adapter.supportsOperation(requiredOperation, target)) {
+    return {
+      ok: false,
+      connection_id: target.id,
+      runtime_adapter: target.runtime_adapter,
+      error: { code: 'runtime_operation_unsupported', message: 'adapter ' + target.runtime_adapter + ' does not support ' + requiredOperation },
+      attempts: [],
+    };
+  }
+  if (job.operation && typeof adapter.invoke !== 'function') {
+    return {
+      ok: false,
+      connection_id: target.id,
+      runtime_adapter: target.runtime_adapter,
+      error: { code: 'runtime_operation_unsupported', message: 'adapter ' + target.runtime_adapter + ' does not implement runtime operations' },
+      attempts: [],
+    };
+  }
+  if (!job.operation && typeof adapter.execute !== 'function' && typeof adapter.buildRequest !== 'function') {
+    return {
+      ok: false,
+      connection_id: target.id,
+      runtime_adapter: target.runtime_adapter,
+      error: { code: 'runtime_operation_unsupported', message: 'adapter ' + target.runtime_adapter + ' does not implement terminal execution' },
+      attempts: [],
+    };
+  }
+
+  const attempts = [];
+  let lastOut = null;
+  const attemptLimit = Math.max(1, Number(maxAttempts) || 1);
+  for (let n = 1; n <= attemptLimit; n += 1) {
+    const out = await attemptOnce(adapter, target, job, fetchImpl);
+    lastOut = out;
+    attempts.push({ connection_id: target.id, adapter: target.runtime_adapter, attempt: n, ok: out.ok, status: out.status, error: out.error });
+    if (out.ok) return { ...out, connection_id: target.id, runtime_adapter: target.runtime_adapter, attempts };
+    if (!out.retryable || n === attemptLimit) break;
+    await sleep(backoffMs * 2 ** (n - 1));
+  }
+  return {
+    ok: false,
+    connection_id: target.id,
+    runtime_adapter: target.runtime_adapter,
+    status: lastOut?.status,
+    result: lastOut?.result,
+    error: lastOut?.error || { code: 'dispatch_failed', message: 'runtime connection failed' },
+    attempts,
+  };
 }

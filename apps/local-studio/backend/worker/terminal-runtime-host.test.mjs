@@ -5,15 +5,17 @@ import { mintVaultMasterKeyV1 } from '@inneranimalmedia/agentsam-vault';
 
 const ACCOUNT = 'acct_owner';
 
-test('provider runtime adapter selection is independent of provider names', () => {
-  assert.equal(resolveRuntimeAdapterForConnection({ runtime_adapter: 'docker_engine' }, 'install_docker'), 'provider_native');
-  assert.equal(resolveRuntimeAdapterForConnection({ runtime_adapter: 'cloudflare_sandbox' }, 'install_cf'), 'provider_native');
-  assert.equal(resolveRuntimeAdapterForConnection({ runtime_adapter: 'fly_machine_runtime' }, 'install_fly'), 'provider_native');
+test('runtime adapter identity is preserved and legacy inference is explicit', () => {
+  assert.equal(resolveRuntimeAdapterForConnection({ runtime_adapter: 'docker_engine' }, 'install_docker'), 'docker_engine');
+  assert.equal(resolveRuntimeAdapterForConnection({ runtime_adapter: 'cloudflare_sandbox' }, 'install_cf'), 'cloudflare_sandbox');
+  assert.equal(resolveRuntimeAdapterForConnection({ runtime_adapter: 'fly_machine_runtime' }, 'install_fly'), 'fly_machine_runtime');
   assert.equal(resolveRuntimeAdapterForConnection({ runtime_adapter: 'agentsamd' }, 'install_cloud_host'), 'agentsamd');
-  assert.equal(resolveRuntimeAdapterForConnection({ runtime_adapter: 'docker_engine' }, ''), 'docker_engine');
+  assert.equal(resolveRuntimeAdapterForConnection({ transport: 'container' }, ''), 'provider_native');
+  assert.equal(resolveRuntimeAdapterForConnection({ provider: 'agentsam' }, ''), 'agentsamd');
+  assert.equal(resolveRuntimeAdapterForConnection({}, 'legacy_plugin_install'), 'provider_native');
 });
 
-test('provider runtime operations come only from the registered tool operation mappings', () => {
+test('provider runtime mappings expose canonical operations and exclude unimplemented container operations', () => {
   const available = new Set(['provider.run', 'provider.create', 'provider.terminal', 'provider.files', 'provider.unavailable']);
   const pluginRuntime = { resolveTool: (toolKey) => available.has(toolKey) ? { tool_key: toolKey } : null };
   const tools = runtimeToolsFromPluginMappings([
@@ -25,8 +27,6 @@ test('provider runtime operations come only from the registered tool operation m
   ], pluginRuntime);
   assert.deepEqual(tools, {
     'runtime.exec': 'provider.run',
-    'container.exec': 'provider.run',
-    'container.create': 'provider.create',
     'terminal.sessions.create': 'provider.terminal',
     'terminal.sessions.close': 'provider.terminal',
     'filesystem.read': 'provider.files',
@@ -39,7 +39,7 @@ const connection = {
   priority: 10, health_status: 'healthy', provider_metadata_json: '{"execution_lane":"local"}',
   instance_id: 'instance_local', provider: 'local', substrate: 'host',
   provider_product: 'agentsamd', lifecycle: 'persistent', status: 'ready',
-  hostname: 'machine', platform: 'darwin', arch: 'arm64', capabilities_json: '{"exec":true}', last_seen_at: 1,
+  hostname: 'machine', platform: 'darwin', arch: 'arm64', capabilities_json: '{"exec":true,"pty.sessions":true,"pty.io":true}', last_seen_at: 1,
 };
 
 function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null, storagePrefix = 'terminal-outputs/', retentionDays = '3', provider = null,
@@ -398,7 +398,7 @@ test('terminal execution requires a real selected connection and never silently 
   await assert.rejects(() => ambiguousHandlers['terminal.execute']({
     tool: { handler_config: { execution_lane: 'local' } },
     args: { command: 'hostname' }, context: { accountId: ACCOUNT },
-  }), { code: 'runtime_default_ambiguous' });
+  }), { code: 'runtime_connection_ambiguous' });
   assert.equal(ambiguous.jobs.size, 0);
 });
 
@@ -416,19 +416,19 @@ test('credential-backed terminal connections fail closed when their account Vaul
 });
 
 
-test('AgentSam RC lists only agentsamd machines and never exposes legacy adapters', async () => {
+test('AgentSam RC lists all account-owned runtime adapters while keeping adapter-specific lifecycle actions scoped', async () => {
   const legacy = { ...connection, id: 'conn_legacy', name: 'Legacy ExecOS', runtime_adapter: 'execos_legacy' };
   const state = makeEnv({ connections: [connection, legacy] });
   const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
   const machines = await handlers['terminal.machine.list']({ context: { accountId: ACCOUNT } });
-  assert.deepEqual(machines.map((machine) => machine.connectionId), ['conn_local']);
+  assert.deepEqual(new Set(machines.map((machine) => machine.connectionId)), new Set(['conn_local', 'conn_legacy']));
   await assert.rejects(
     handlers['terminal.machine.update']({ args: { connection_id: 'conn_legacy', name: 'Nope' }, context: { accountId: ACCOUNT } }),
     { code: 'agentsamd_machine_not_found' },
   );
 });
 
-test('AgentSam RC reuses canonical terminal.execute and restricts it to agentsamd connections', async () => {
+test('AgentSam RC reuses canonical terminal.execute across adapters that implement the operation', async () => {
   const state = makeEnv();
   const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
   assert.equal(handlers['terminal.machine.execute'], undefined);
@@ -446,15 +446,15 @@ test('AgentSam RC reuses canonical terminal.execute and restricts it to agentsam
   const legacy = { ...connection, id: 'conn_legacy', runtime_adapter: 'execos_legacy' };
   const legacyState = makeEnv({ connections: [legacy] });
   const legacyHandlers = createTerminalRuntimeHandlers(legacyState.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
-  await assert.rejects(
-    legacyHandlers['terminal.execute']({
-      tool: { handler_config: { execution_lane: 'local' } },
-      args: { connection_id: 'conn_legacy', command: 'pwd' },
-      context: { accountId: ACCOUNT },
-    }),
-    { code: 'runtime_adapter_not_available' },
-  );
-  assert.equal(legacyState.jobs.size, 0);
+  const legacyResult = await legacyHandlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { connection_id: 'conn_legacy', command: 'pwd' },
+    context: { accountId: ACCOUNT },
+  });
+  assert.equal(legacyResult.connection_id, 'conn_legacy');
+  assert.equal(legacyResult.runtime_adapter, 'execos_legacy');
+  assert.equal(legacyResult.exit_code, 0);
+  assert.equal(legacyState.jobs.get(legacyResult.job_id).connection_id, 'conn_legacy');
 });
 
 test('retired relay connections cannot execute or substitute a different machine', async () => {
@@ -551,7 +551,7 @@ test('RC routes each lane to its account-owned target and binds the sandbox reso
   };
   const sandbox = {
     ...connection, id: 'conn_experiment', substrate: 'container', provider: 'fixture',
-    provider_resource_id: 'sandbox-example', runtime_adapter: 'fixture_container', transport: 'provider_api',
+    provider_resource_id: 'sandbox-example', runtime_adapter: 'provider_native', transport: 'provider_api',
     endpoint_url: null,
     provider_metadata_json: '{"execution_lane":"sandbox","plugin_id":"plg_fixture","plugin_installation_id":"pinst_fixture"}',
   };
@@ -598,7 +598,7 @@ test('RC routes each lane to its account-owned target and binds the sandbox reso
   assert.equal(calls.at(-1).body.params.arguments.sandbox_id, 'sandbox-example');
   const output = await handlers['terminal.output.get']({ args: { job_id: result.job_id }, context: { accountId: ACCOUNT } });
   assert.match(JSON.stringify(output), /sandbox stdout/);
-  await assert.rejects(run('sandbox', connection.id), { code: 'runtime_connection_not_found' });
+  await assert.rejects(run('sandbox', connection.id), { code: 'runtime_connection_not_selectable' });
   assert.equal(calls.length, 3);
 });
 

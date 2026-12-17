@@ -33,7 +33,7 @@ export function knowledgeFreshness(snapshot = {}) {
 }
 
 export async function buildLocalGoapState({ cwd = process.cwd(), snapshot = null } = {}) {
-  const ctx = openPlanLedger(cwd);
+  const ctx = openPlanLedger(cwd, { readOnly: true });
   try {
     const plan = getPlan(ctx, 'current');
     if (!plan) return null;

@@ -1,27 +1,19 @@
 import { processError, usageError } from '../../packages/agentsam-errors/src/cli.js';
-import { resolveAccountAuthority } from '../lib/auth.js';
-import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
+import { studioRequest } from '../remote-control/studio-client.js';
 import { getCliCommand } from '../cli/command-catalog.js';
 
 export async function requestSharedGoals(path = '', { method = 'GET', body, command = 'agentsam goals', ...options } = {}) {
-  const loginHint = { command, hints: { next: 'Run agentsam login.' } };
-  const authority = await resolveAccountAuthority({ ...options, explicit: '', env: {
-    ...process.env, ...options.env, AGENTSAM_API_KEY: '',
-  } });
-  if (authority.kind !== 'agentsam_browser_oauth' || !authority.value) {
-    throw processError('Shared goals require AgentSam account sign-in.',loginHint);
+  try {
+    const data = await studioRequest('/api/studio/living-plan' + path, {
+      ...options, method, body, authorityMode: 'account',
+    });
+    if (!data?.ok) throw new Error(data?.error || 'Invalid account goals response.');
+    return data;
+  } catch (error) {
+    throw processError(error.message, { command, hints: {
+      next: error.status === 401 ? 'Run agentsam auth inspect to check the active account credential.' : 'Inspect the connected account and retry; no local goal store was used.',
+    } });
   }
-  const url = new URL('/api/studio/living-plan' + path,resolveLocalStudioHostOrigin());
-  const response = await (options.fetchImpl || fetch)(url, {
-    method, redirect: 'error', signal: AbortSignal.timeout(15_000),
-    headers: { authorization: 'Bearer ' + authority.value, accept: 'application/json',
-      ...(body ? { 'content-type': 'application/json' } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  if (response.status === 401) throw processError('Studio rejected the account session.',loginHint);
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data?.ok) throw processError(data?.error || `Goals request failed (HTTP ${response.status}).`,{command});
-  return data;
 }
 
 export async function runGoals(args = [], options = {}) {

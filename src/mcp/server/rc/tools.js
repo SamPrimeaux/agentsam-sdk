@@ -111,40 +111,6 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
     const registerRcTool = (name, inputSchema, handler) =>
       registerAuthorizedTool(server, manifest, principal, name, inputSchema, handler, { allowMissingScopes: true });
 
-    async function selectedMachine(connection_id, lane = null, requireExplicit = false) {
-      if (!account()) return { error: 'account_required' };
-      try {
-        const rows = await runtime.list({ accountId: account() });
-        let target = connection_id ? rows.find((c) => c.id === connection_id) : null;
-        if (connection_id && !target) return { error: 'runtime_connection_not_found', details: { connection_id } };
-        if (!connection_id && requireExplicit) return { error: 'machine_connection_id_required' };
-        if (!connection_id && lane) {
-          const candidates = rows.filter((c) =>
-            (c.runtime_adapter || c.runtimeAdapter) === 'agentsamd'
-            && (c.lane || c.execution_lane) === lane
-            && Number(c.is_active ?? 1) !== 0
-          );
-          candidates.sort((a, b) =>
-            Number(b.is_default === true || b.is_default === 1) - Number(a.is_default === true || a.is_default === 1)
-            || Number(a.priority ?? 999) - Number(b.priority ?? 999)
-            || String(a.id).localeCompare(String(b.id))
-          );
-          target = candidates[0] || null;
-          if (!target) return { error: 'runtime_connection_missing', details: { lane } };
-        }
-        if (!target) return { error: 'machine_connection_id_required' };
-        const adapter = target.runtime_adapter || target.runtimeAdapter;
-        if (adapter !== 'agentsamd') return { error: 'runtime_adapter_unsupported', details: { connection_id: target.id, runtime_adapter: adapter || null } };
-        const targetLane = target.lane || target.execution_lane;
-        if (!targetLane) return { error: 'runtime_lane_unresolved', details: { connection_id: target.id } };
-        if (lane && targetLane !== lane) return { error: 'runtime_lane_mismatch', details: { connection_id: target.id, expected_lane: lane, actual_lane: targetLane } };
-        if (Number(target.is_active) === 0) return { error: 'runtime_connection_inactive', details: { connection_id: target.id } };
-        return { target: { ...target, lane: targetLane } };
-      } catch (error) {
-        return { error: error?.code || 'runtime_list_failed', details: { message: String(error?.message || error) } };
-      }
-    }
-
     async function executeRegistered({ mcpName, toolKey, args = {}, approval_id = null, target = null }) {
       if (!account()) return fail('account_required');
       if (!machineTools) return fail('rc_machine_tool_binding_required');
@@ -159,7 +125,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
           args,
           approvalId: approval_id || null,
         });
-        return resultToMcp(result, target?.id || args.connection_id || null);
+        return resultToMcp(result, result?.connection_id || target?.id || args.connection_id || null);
       } catch (error) {
         return fail(error?.code || 'machine_execution_failed', { message: String(error?.message || error) });
       }
@@ -217,21 +183,14 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.machine.tunnel', toolKey: machineToolKeys['rc.machine.tunnel'], args, approval_id,
     }));
 
-    async function executeMachine({ mcpName, toolKey, connection_id, lane = null, requireExplicit = false, args, approval_id }) {
-      // Terminal lanes are selected by the shared runtime policy so supported
-      // agentsamd and provider-native targets can coexist without cross-lane fallback.
-      if (lane && !requireExplicit) {
-        return executeRegistered({
-          mcpName,
-          toolKey,
-          args: { ...args, ...(connection_id ? { connection_id } : {}) },
-          approval_id,
-        });
-      }
-      const selected = await selectedMachine(connection_id, lane, requireExplicit);
-      if (selected.error) return fail(selected.error, selected.details);
+    async function executeMachine({ mcpName, toolKey, connection_id, args, approval_id }) {
+      // Runtime selection, lane validation and operation support belong to the
+      // shared machine-tool binding and runtime-protocol selector.
       return executeRegistered({
-        mcpName, toolKey, args: { ...args, connection_id: selected.target.id }, approval_id, target: selected.target,
+        mcpName,
+        toolKey,
+        args: { ...args, ...(connection_id ? { connection_id } : {}) },
+        approval_id,
       });
     }
 

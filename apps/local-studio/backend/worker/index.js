@@ -12,7 +12,7 @@ import { serveStudioNavigationAsset } from "./studio-navigation-asset.js";
 import { serveDesignCanvasAdminRoute } from "./design-canvas-admin-route.js";
 import { decideChatIdentity } from "./studio-chat-gate.js";
 import { requireStudioBridgeKey } from "./studio-bridge-auth.js";
-import { resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
+import { resolveStudioSessionUser, resolveStudioSessionContext, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
 import { handleSdkContextRequest } from "./sdk-context.js";
 import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
@@ -1346,15 +1346,17 @@ export default {
     // Authenticated identity for Studio routes. Resolved lazily (single D1
     // session lookup, skipped entirely when no Cookie header is present) so
     // static-asset traffic through the Worker pays nothing.
-    let sessionUserId;
-    let sessionAccountId;
-    async function sessionUser() {
-      if (sessionUserId === undefined) sessionUserId = await resolveSessionUserId(request, env);
-      return sessionUserId;
+    let sessionContextPromise;
+    let sessionAccountPromise;
+    function sessionContext() {
+      return sessionContextPromise ??= resolveStudioSessionContext(request, env, { app: APP, routeRegistry: ROUTE_REGISTRY });
     }
-    async function sessionAccount() {
-      if (sessionAccountId === undefined) sessionAccountId = await resolveStudioAccountIdForUser(env.DB, await sessionUser());
-      return sessionAccountId;
+    async function sessionUser() {
+      return (await sessionContext())?.user?.id || null;
+    }
+    function sessionAccount() {
+      return sessionAccountPromise ??= sessionContext().then(ctx =>
+        resolveStudioAccountIdForUser(env.DB, ctx?.user?.id, ctx?.session?.account_id || null));
     }
 
     if (url.pathname === '/api/studio/navigation') {
@@ -1802,7 +1804,7 @@ export default {
     }
     if (url.pathname === "/api/studio/living-plan" || url.pathname.startsWith("/api/studio/living-plan/")) {
       try {
-        const accountId = await sessionUser() || await resolveStudioGoalsCliAccount(request,env);
+        const accountId = await sessionAccount() || await resolveStudioGoalsCliAccount(request,env);
         return await handleStudioLivingPlan(request,env,accountId);
       }
       catch (error) { console.warn("studio_living_plan_unavailable", String(error?.message || error).slice(0, 100));

@@ -159,3 +159,168 @@ test('Host approval callback does not replace downstream authority',async()=>{
   assert.equal(result.receipt.status,'failed');
   assert.equal((await sam.status('test.write')).verified,false);
 });
+
+function hostFixture(sideEffects = 'network-read', extra = {}) {
+  const spec = { id: 'fixture.host', domain: 'test', side_effects: sideEffects, ...extra };
+  let calls = 0;
+  return {
+    adapter: {
+      list: () => [spec],
+      canInvoke: id => id === spec.id,
+      describe: () => spec,
+      async invoke() {
+        calls += 1;
+        return { result: { ok: true, fixture: true } };
+      },
+    },
+    calls: () => calls,
+  };
+}
+
+test('host-bound operations obey kernel authority and request restrictions', async () => {
+  const fixture = hostFixture();
+  const os = createSamOS({ authorize: async () => ({
+    allow: false, code: 'fixture_kernel_denied', message: 'Kernel restriction',
+  }) });
+  const sam = makeClient({ os, capabilityAdapter: fixture.adapter, authorizeCapability: async () => true });
+  const denied = await sam.invoke('fixture.host', {}, { authorizeCapability: async () => true });
+  assert.equal(denied.error.code, 'fixture_kernel_denied');
+  assert.equal(fixture.calls(), 0);
+  const read = makeClient({ capabilityAdapter: fixture.adapter });
+  const requestDenied = await read.invoke('fixture.host', {}, {
+    authorizeCapability: async () => ({ allow: false, code: 'fixture_request_denied' }),
+  });
+  assert.equal(requestDenied.error.code, 'fixture_request_denied');
+  assert.equal(fixture.calls(), 0);
+});
+
+test('host mutation requires trusted authorization; request approval cannot replace it', async () => {
+  const fixture = hostFixture('filesystem-write');
+  const sam = makeClient({ capabilityAdapter: fixture.adapter });
+  const denied = await sam.invoke('fixture.host', {}, { authorizeCapability: async () => true });
+  assert.equal(denied.error.code, 'sam_host_approval_required');
+  assert.equal(fixture.calls(), 0);
+  const trusted = makeClient({
+    capabilityAdapter: fixture.adapter, authorizeCapability: async () => ({ allow: true }),
+  });
+  const restricted = await trusted.invoke('fixture.host', {}, {
+    authorizeCapability: async () => ({ allow: false, code: 'fixture_request_denied' }),
+  });
+  assert.equal(restricted.error.code, 'fixture_request_denied');
+  assert.equal(fixture.calls(), 0);
+  assert.equal((await trusted.invoke('fixture.host')).ok, true);
+  assert.equal(fixture.calls(), 1);
+});
+
+test('host authorization exceptions and missing descriptions return structured failures', async () => {
+  const fixture = hostFixture('external-write');
+  const sam = makeClient({
+    capabilityAdapter: fixture.adapter,
+    authorizeCapability: async () => { throw Object.assign(new Error('Policy unavailable'), { code: 'fixture_policy_unavailable' }); },
+  });
+  const failed = await sam.invoke('fixture.host');
+  assert.equal(failed.ok, false);
+  assert.equal(failed.error.code, 'fixture_policy_unavailable');
+  assert.equal(failed.receipt.status, 'failed');
+  assert.equal(fixture.calls(), 0);
+  const missing = makeClient({ capabilityAdapter: { ...fixture.adapter, describe: () => undefined } });
+  assert.equal((await missing.invoke('fixture.host')).error.code, 'sam_host_contract_missing');
+  assert.equal(fixture.calls(), 0);
+});
+
+test('host cancellation is checked before dispatch, including after asynchronous authorization', async () => {
+  const fixture = hostFixture('filesystem-write');
+  const controller = new AbortController();
+  const sam = makeClient({
+    capabilityAdapter: fixture.adapter,
+    authorizeCapability: async () => { controller.abort(); return true; },
+  });
+  const cancelled = await sam.invoke('fixture.host', {}, { signal: controller.signal });
+  assert.equal(cancelled.error.code, 'sam_operation_cancelled');
+  assert.equal(cancelled.receipt.status, 'cancelled');
+  assert.equal(fixture.calls(), 0);
+});
+
+test('host dispatch cannot silently satisfy a different requested lane', async () => {
+  const fixture = hostFixture();
+  const sam = makeClient({ capabilityAdapter: fixture.adapter });
+  const failed = await sam.invoke('fixture.host', {}, { lane: 'remote' });
+  assert.equal(failed.error.code, 'sam_execution_lane_unavailable');
+  const conflict = await sam.invoke('fixture.host', {}, { lane: 'local', execution: { lane: 'remote' } });
+  assert.equal(conflict.error.code, 'sam_execution_lane_conflict');
+  assert.equal(fixture.calls(), 0);
+});
+
+test('host execution receipts pass through the kernel persistence hook', async () => {
+  const fixture = hostFixture();
+  const receipts = [];
+  const os = createSamOS({ persistReceipt: async (result, context) => receipts.push({ result, context }) });
+  const sam = makeClient({ os, capabilityAdapter: fixture.adapter });
+  const result = await sam.invoke('fixture.host');
+  assert.equal(result.ok, true);
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].result.receipt.id, result.receipt.id);
+  assert.equal(receipts[0].context.operation.id, 'fixture.host');
+});
+
+test('readiness reports authorization requirements without inventing approval decisions', async () => {
+  const sam = makeClient();
+  const status = await sam.status('terminal.exec');
+  assert.equal(status.authorized, null);
+  assert.equal(status.authorization_required, true);
+  assert.equal(status.approval_state, 'not_evaluated');
+  assert.equal(status.readiness, 'available');
+  assert.equal(status.ready, false);
+  assert.deepEqual(status.bound_lanes, ['local']);
+  const fixture = hostFixture('none', { risk: 'write' });
+  const host = makeClient({ capabilityAdapter: fixture.adapter });
+  assert.equal((await host.invoke('fixture.host')).error.code, 'sam_host_approval_required');
+  assert.equal(fixture.calls(), 0);
+});
+
+test('current host readiness cannot be overwritten by historical success', async () => {
+  const fixture = hostFixture();
+  let readiness = 'available';
+  const adapter = {
+    ...fixture.adapter,
+    canInvoke: id => id === 'capability.status' || fixture.adapter.canInvoke(id),
+    async invoke(id, input) {
+      if (id === 'capability.status') return { result: {
+        id: input.id, readiness,
+        ...(readiness === 'available' ? {} : { reason: 'fixture_disconnected', next: 'Reconnect the fixture' }),
+      } };
+      return fixture.adapter.invoke(id, input);
+    },
+  };
+  const sam = makeClient({ capabilityAdapter: adapter });
+  assert.equal((await sam.invoke('fixture.host')).ok, true);
+  assert.equal((await sam.status('fixture.host')).ready, true);
+  readiness = 'needs_setup';
+  const status = await sam.status('fixture.host');
+  assert.equal(status.verified, true);
+  assert.equal(status.available, false);
+  assert.equal(status.ready, false);
+  assert.equal(status.readiness, 'needs_setup');
+  assert.equal(status.reason, 'fixture_disconnected');
+  assert.equal(status.next, 'Reconnect the fixture');
+});
+
+test('failed current host probe does not reuse success as current readiness', async () => {
+  const fixture = hostFixture();
+  const adapter = {
+    ...fixture.adapter,
+    canInvoke: id => id === 'capability.status' || fixture.adapter.canInvoke(id),
+    async invoke(id, input) {
+      if (id === 'capability.status') throw new Error('fixture unavailable');
+      return fixture.adapter.invoke(id, input);
+    },
+  };
+  const sam = makeClient({ capabilityAdapter: adapter });
+  assert.equal((await sam.invoke('fixture.host')).ok, true);
+  const status = await sam.status('fixture.host');
+  assert.equal(status.verified, true);
+  assert.equal(status.available, false);
+  assert.equal(status.ready, false);
+  assert.equal(status.readiness, 'unverified');
+  assert.equal(status.reason, 'capability_status_probe_failed');
+});

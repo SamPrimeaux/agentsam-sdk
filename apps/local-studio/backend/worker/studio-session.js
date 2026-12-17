@@ -5,7 +5,7 @@ export class StudioIdentityUnavailableError extends Error {
   constructor() { super('identity_unavailable'); this.name = 'StudioIdentityUnavailableError'; }
 }
 
-export async function resolveStudioSessionUser(request, env, options) {
+export async function resolveStudioSessionContext(request, env, options) {
   if (!request.headers.get('cookie') && !request.headers.get('authorization')) return null;
   if (!env.DB) throw new StudioIdentityUnavailableError();
   try {
@@ -13,12 +13,16 @@ export async function resolveStudioSessionUser(request, env, options) {
       adapter: createCloudflareD1Adapter(env.DB), app: options.app, routeRegistry: options.routeRegistry,
     });
     const ctx = await identity.sessionFromRequest(request);
-    return ctx?.user?.id ? ctx.user : null;
+    return ctx?.user?.id ? ctx : null;
   } catch {
     // A storage/adapter failure must not revoke identity or become a login loop.
     // Do not expose database errors, cookies or bearer values in the response.
     throw new StudioIdentityUnavailableError();
   }
+}
+
+export async function resolveStudioSessionUser(request, env, options) {
+  return (await resolveStudioSessionContext(request, env, options))?.user || null;
 }
 
 /** Null permits rendering. Only verified absence redirects to the owned portal. */
@@ -61,19 +65,18 @@ export async function guardStudioAdminBoundary(request, { resolveUser, loginPath
 }
 
 /** Resolve the canonical accounts.id for an already-verified session principal. */
-export async function resolveStudioAccountIdForUser(db, userId) {
+export async function resolveStudioAccountIdForUser(db, userId, selectedAccountId = null) {
   if (!userId) return null;
   if (!db || typeof db.prepare !== 'function') throw new StudioIdentityUnavailableError();
   try {
     const account = await db.prepare(
       `SELECT a.id
        FROM auth_users u
-       JOIN accounts a ON a.id = COALESCE(u.default_account_id, u.id) AND a.status = 'active'
-       LEFT JOIN account_memberships m
-         ON m.account_id = a.id AND m.user_id = u.id AND m.status = 'active'
-       WHERE u.id = ? AND (m.user_id IS NOT NULL OR a.id = u.id)
+       JOIN account_memberships m ON m.user_id = u.id AND m.status = 'active'
+       JOIN accounts a ON a.id = m.account_id AND a.status = 'active'
+       WHERE u.id = ? AND a.id = COALESCE(?, u.default_account_id)
        LIMIT 1`,
-    ).bind(userId).first();
+    ).bind(userId, selectedAccountId || null).first();
     return account?.id ? String(account.id) : null;
   } catch {
     throw new StudioIdentityUnavailableError();
