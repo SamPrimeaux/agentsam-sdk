@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { StudioIdentityUnavailableError, resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from './studio-session.js';
+import { DatabaseSync } from 'node:sqlite';
+import { StudioIdentityUnavailableError, resolveStudioSession, resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from './studio-session.js';
 
 const app = {id:'local-studio'};
 const DB = {prepare(){throw new Error('identity test factory owns the session lookup');}};
@@ -95,14 +96,32 @@ test('admin routing requires verified identity and fails closed when identity is
 });
 
 
-test('analytics account identity is resolved from accounts.id, not accepted from a request', async () => {
-  const seen = [];
-  const db = { prepare(sql) { return { bind(...values) { seen.push({ sql, values }); return { first: async () => values[0] === 'au_session' ? { id: 'au_session' } : null }; } }; } };
-  assert.equal(await resolveStudioAccountIdForUser(db, 'au_session'), 'au_session');
-  assert.equal(await resolveStudioAccountIdForUser(db, 'au_missing'), null);
-  assert.equal(seen.length, 2);
-  assert.ok(seen.every((entry) => entry.sql.includes('FROM auth_users u') && entry.sql.includes('JOIN accounts a') && entry.sql.includes('account_memberships')));
-  assert.deepEqual(seen.map((entry) => entry.values[0]), ['au_session', 'au_missing']);
+test('account-owned settings use the verified session account and membership', async t => {
+  const sqlite = new DatabaseSync(':memory:');
+  t.after(() => sqlite.close());
+  sqlite.exec(`
+    CREATE TABLE accounts(id TEXT, status TEXT);
+    CREATE TABLE auth_users(id TEXT, default_account_id TEXT);
+    CREATE TABLE account_memberships(account_id TEXT, user_id TEXT, status TEXT);
+    INSERT INTO auth_users VALUES ('user-1','account-default'),('user-2','account-default'),('user-3',NULL);
+    INSERT INTO accounts VALUES
+      ('user-1','active'),('user-3','active'),('account-default','active'),('account-selected','active'),
+      ('account-unowned','active'),('account-inactive','disabled');
+    INSERT INTO account_memberships VALUES
+      ('account-default','user-1','active'),('account-selected','user-1','active'),
+      ('account-unowned','user-1','revoked'),('account-inactive','user-1','active');
+  `);
+  const db = { prepare: sql => ({ bind: (...values) => ({ first: () => sqlite.prepare(sql).get(...values) }) }) };
+  const ctx = await resolveStudioSession(request(), { DB:db }, options(async () => ({
+    user:{ id:'user-1' }, session:{ account_id:'account-selected' },
+  })));
+  assert.equal(await resolveStudioAccountIdForUser(db, ctx.user.id, ctx.session.account_id), 'account-selected');
+  assert.equal(await resolveStudioAccountIdForUser(db, ctx.user.id), 'account-default');
+  assert.equal(await resolveStudioAccountIdForUser(db, ctx.user.id, 'account-unowned'), null);
+  assert.equal(await resolveStudioAccountIdForUser(db, ctx.user.id, 'account-inactive'), null);
+  assert.equal(await resolveStudioAccountIdForUser(db, ctx.user.id, ctx.user.id), null);
+  assert.equal(await resolveStudioAccountIdForUser(db, 'user-2'), null);
+  assert.equal(await resolveStudioAccountIdForUser(db, 'user-3'), null);
   assert.equal(await resolveStudioAccountIdForUser(db, null), null);
-  await assert.rejects(resolveStudioAccountIdForUser(null, 'au_session'), StudioIdentityUnavailableError);
+  await assert.rejects(resolveStudioAccountIdForUser(null, 'user-1'), StudioIdentityUnavailableError);
 });
