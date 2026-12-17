@@ -133,8 +133,8 @@ test('sensitivity downgrade is detected, upgrade is not', () => {
 test('projection target registry is pluggable with a safe default', async () => {
   assert.equal(resolveMemoryProjectionTarget('cloudflare_vectorize'), 'cloudflare_vectorize');
   assert.equal(resolveMemoryProjectionTarget('none'), 'none');
-  assert.equal(resolveMemoryProjectionTarget('bogus'), 'cloudflare_vectorize');
-  assert.equal(resolveMemoryProjectionTarget(undefined), 'cloudflare_vectorize');
+  assert.throws(() => resolveMemoryProjectionTarget('bogus'), /target_unknown/);
+  assert.equal(resolveMemoryProjectionTarget(undefined), 'none');
   assert.equal(resolveMemoryProjectionTarget('node_api_pgvector'), 'node_api_pgvector');
   assert.match(MEMORY_SCHEMA_SQL, /agentsam_memory_records/);
   assert.match(MEMORY_SCHEMA_SQL, /hash_version INTEGER NOT NULL/);
@@ -142,6 +142,6 @@ test('projection target registry is pluggable with a safe default', async () => 
   assert.match(MEMORY_SCHEMA_SQL, /claim_token TEXT/);
   assert.match(MEMORY_SCHEMA_SQL, /status IN \('pending','failed','processing'\)/);
   assert.doesNotMatch(MEMORY_SCHEMA_SQL, /projection_target = 'node_api_pgvector'/);
-  assert.equal(resolveMemoryProjectionTarget('cloudflare_vectorize', { canonical: false }), 'node_api_pgvector');
+  assert.throws(() => resolveMemoryProjectionTarget('cloudflare_vectorize', { canonical: false }), /incompatible_schema/);
   assert.equal(resolveMemoryProjectionTarget('none', { canonical: false }), 'none');
 });
