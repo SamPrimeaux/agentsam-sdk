@@ -460,8 +460,9 @@ test('legacy Local Studio MCP never lists or executes canonical RC machine tools
   assert.equal(alternateHandler.error.code, -32602, 'renaming a terminal handler cannot bypass the canonical product boundary');
 });
 
-test('approval gates and execution receipts are delegated to the generic AgentSam tool runtime', async () => {
+test('account-wide approval gates and execution receipts are delegated to the generic AgentSam tool runtime', async () => {
   const { sqlite, env } = fixture();
+  sqlite.prepare("UPDATE agentsam_account_policy SET approval_mode='ask' WHERE account_id=?").run(A);
   const writeKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: [WRITE_SCOPE] });
   const list = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/list', {})).json();
   assert.deepEqual(list.result.tools.map((tool) => tool.name), ['agentsam.test.write']);
@@ -485,6 +486,14 @@ test('approval gates and execution receipts are delegated to the generic AgentSa
     WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY rowid DESC LIMIT 1`).get(A);
   assert.equal(successReceipt.status, 'success');
   assert.equal(successReceipt.source_client, 'agentsamrc-mcp');
+
+  // Auto is an explicit account preference; the same authorized write must
+  // not be blocked by the legacy per-tool requires_approval flag.
+  sqlite.prepare("UPDATE agentsam_account_policy SET approval_mode='auto' WHERE account_id=?").run(A);
+  const automatic = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/call', {
+    name: 'agentsam.test.write', arguments: { value: 'automatic change' }, id: 3,
+  })).json();
+  assert.deepEqual(automatic.result.structuredContent, { written: 'automatic change', account_id: A });
 });
 
 test('the Remote Control plugin definition is registered without seeding platform capabilities or tools', async () => {
@@ -768,6 +777,8 @@ test('RC terminal resolver uses the persisted tool policy and required capabilit
   const resolved = await resolveAuthorizedTerminalTool(env, A, 'local', { prefix: 'rc' });
   assert.equal(resolved.tool.tool_key, 'agentsam_terminal_local');
   assert.equal(resolved.tool.requires_approval, undefined);
+  assert.equal(resolved.tool.requires_confirmation, undefined);
+  assert.equal(resolved.decision.needsApproval, false);
   assert.equal(resolved.tool.risk_level, 'high');
   assert.equal(resolved.tool.connector_access_class, 'write');
   assert.deepEqual(resolved.requiredCapabilities, ['terminal.execute']);

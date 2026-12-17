@@ -206,7 +206,7 @@ test('project reader follows account policy and project ownership without a per-
     CREATE TABLE agentsam_tool_policy(tool_id TEXT PRIMARY KEY,risk_level TEXT,dispatch_target TEXT,connector_access_class TEXT,
       requires_approval INT DEFAULT 0,requires_confirmation INT DEFAULT 0,max_calls_per_session INT,oauth_visible INT DEFAULT 0,connector_visible INT DEFAULT 0,updated_at INT);
     CREATE TABLE agentsam_tool_capabilities(tool_id TEXT,capability_key TEXT,is_primary INT,requirement_type TEXT DEFAULT 'required',PRIMARY KEY(tool_id,capability_key));
-    CREATE TABLE agentsam_account_policy(account_id TEXT,approval_mode TEXT,max_tool_risk TEXT,network_enabled INT,max_cost_per_call_usd REAL,max_cost_per_session_usd REAL);
+    CREATE TABLE agentsam_account_policy(account_id TEXT PRIMARY KEY,approval_mode TEXT,max_tool_risk TEXT,network_enabled INT,max_cost_per_call_usd REAL,max_cost_per_session_usd REAL);
     CREATE TABLE agentsam_mcp_allowlist(id TEXT,user_id TEXT,workspace_id TEXT,tool_key TEXT,agentsam_tools_id TEXT,notes TEXT,is_allowed INT,
       requires_approval INT,preference TEXT,granted_by TEXT,max_calls_per_day INT,risk_level_override TEXT,agent_id TEXT,UNIQUE(user_id,workspace_id,tool_key));
     INSERT INTO agentsam_account_policy(account_id,approval_mode,max_tool_risk,network_enabled) VALUES ('acct_b','auto','medium',1);
