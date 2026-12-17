@@ -688,6 +688,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         && current.metadata?.connector_access_class === tool.connector_access_class
         && current.metadata?.dispatch_target === tool.dispatch_target
         && JSON.stringify((current.metadata?.required_capabilities || []).slice().sort()) === JSON.stringify((resolved.requiredCapabilities || []).slice().sort())
+        && (resolved.missingScopes || []).every(scope => (current.metadata?.missing_scopes || []).includes(scope))
         && (!current.expiresAt || Number(current.expiresAt) > Date.now()));
     };
 
@@ -711,13 +712,13 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         authorizeTool: async ({ tool: candidate, context }) => {
           if (candidate?.id !== tool.id || clean(context?.accountId) !== accountId
             || clean(context?.connectionId) !== clean(connection?.id)) return false;
-          const current = await resolveRegistered(accountId, toolKey);
+          const current = await resolveRegistered(accountId, toolKey, principal);
           return sameEffectiveTool(current, tool);
         },
         needsApproval: async () => {
-          const current = await resolveRegistered(accountId, toolKey);
+          const current = await resolveRegistered(accountId, toolKey, principal);
           if (current.decision?.allowed !== true) throw fail('rc_policy_denied');
-          return Boolean(current.decision.needsApproval);
+          return Boolean(current.decision.needsApproval || current.missingScopes?.length);
         },
         requireApproval: async ({ tool: candidate, context }) => candidate?.id === tool.id
           && clean(context?.accountId) === accountId
