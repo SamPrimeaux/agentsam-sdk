@@ -12,6 +12,8 @@ import {
   projectionRetryDelaySeconds,
   resolveRetrievalOptions,
   vectorMetadataForRecord,
+  resolveCloudflareMemoryProfile,
+  embedCloudflareMemoryText,
 } from '../../src/memory/retrieval.js';
 
 /* ------------------------------------------------------------------ */
@@ -201,4 +203,60 @@ test('external backends are opt-in; zero-config backends require nothing', () =>
   assert.equal(MEMORY_BACKENDS.supabase_pgvector.requiresIntegration, true);
   assert.equal(MEMORY_BACKENDS.postgres_pgvector.requiresIntegration, true);
   assert.throws(() => assertMemoryBackend({ name: 'bogus' }), /missing|unknown/);
+});
+
+test('Cloudflare memory uses direct Workers AI by default; gateway is opt-in', async () => {
+  const calls = [];
+  const ai = { async run(...args) {
+    calls.push(args);
+    return { data: [Array(1024).fill(0.1)] };
+  }};
+  const direct = resolveCloudflareMemoryProfile();
+  assert.equal(direct.gatewayId, '');
+  await embedCloudflareMemoryText(ai, 'test', direct);
+  assert.deepEqual(calls[0], ['@cf/baai/bge-m3', { text: ['test'] }]);
+  const gated = resolveCloudflareMemoryProfile({ AGENTSAM_MEMORY_AI_GATEWAY_ID: 'owner-configured' });
+  assert.equal(gated.key, direct.key);
+  await embedCloudflareMemoryText(ai, 'test', gated);
+  assert.deepEqual(calls[1][2], { gateway: { id: 'owner-configured', skipCache: false } });
+  let attempts = 0;
+  await assert.rejects(embedCloudflareMemoryText({async run() {
+    attempts++; throw Error('gateway unavailable');
+  }}, 'test', gated), /gateway unavailable/);
+  assert.equal(attempts, 1);
+});
+
+test('embedding profile requires compatible model dimensions and separate index', async () => {
+  assert.throws(() => resolveCloudflareMemoryProfile({AGENTSAM_MEMORY_EMBED_DIMS: 384}),
+    /requires_separate_index/);
+  assert.throws(() => resolveCloudflareMemoryProfile({AGENTSAM_MEMORY_EMBED_DIMS: 'invalid'}),
+    /profile_invalid/);
+  const profile = resolveCloudflareMemoryProfile({
+    AGENTSAM_MEMORY_EMBED_MODEL: '@example/model',
+    AGENTSAM_MEMORY_EMBED_DIMS: '3',
+    AGENTSAM_MEMORY_VECTORIZE_INDEX: 'another-index',
+  });
+  assert.equal(profile.dimensions, 3);
+  assert.notEqual(profile.key, resolveCloudflareMemoryProfile().key);
+  assert.deepEqual(await embedCloudflareMemoryText({async run(model) {
+    assert.equal(model, '@example/model'); return { data: [[0, 1, 0]] };
+  }}, 'test', profile), [0, 1, 0]);
+  await assert.rejects(embedCloudflareMemoryText({async run() {
+    return {data:[[1, 2]]};
+  }}, 'test', profile), /unexpected_embedding_dimensions/);
+  await assert.rejects(embedCloudflareMemoryText({async run() {
+    return {data:[[1, NaN, 2]]};
+  }}, 'test', profile), /unexpected_embedding_dimensions/);
+});
+
+test('embedding reuse is isolated by profile', () => {
+  const current = record({ semantic_hash: 'hash' });
+  const previous = {
+    operation: 'upsert', status: 'completed', semantic_hash: 'hash',
+    payload_json: JSON.stringify({...vectorMetadataForRecord(current), embedding_profile:'profile-a'}),
+  };
+  assert.equal(canReuseProjection(previous, current, 'profile-a'), true);
+  assert.equal(canReuseProjection(previous, current, 'profile-b'), false);
+  assert.equal(canReuseProjection({...previous,payload_json:JSON.stringify(vectorMetadataForRecord(current))},
+    current, 'profile-a'), false);
 });

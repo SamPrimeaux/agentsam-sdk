@@ -29,7 +29,45 @@ import { PANEL_SENSITIVITIES, WITHHELD_SENSITIVITIES } from './commit.js';
 export const MEMORY_VECTORIZE_INDEX = 'agentsam-memory-bge-m3-1024';
 export const MEMORY_EMBED_MODEL = '@cf/baai/bge-m3';
 export const MEMORY_EMBED_DIMS = 1024;
-export const MEMORY_AI_GATEWAY_ID = 'ember-agentsam';
+// Compatibility export: a gateway is optional, never a required service.
+export const MEMORY_AI_GATEWAY_ID = '';
+
+/** Cloudflare deployment defaults, not memory-system invariants.
+ * A different embedding space must use a separate, correctly provisioned
+ * index. Changing a profile requires reprojecting canonical text.
+ */
+export function resolveCloudflareMemoryProfile(env = {}) {
+  const model = String(env.AGENTSAM_MEMORY_EMBED_MODEL ?? MEMORY_EMBED_MODEL).trim();
+  const dimensions = Number(env.AGENTSAM_MEMORY_EMBED_DIMS ?? MEMORY_EMBED_DIMS);
+  const index = String(env.AGENTSAM_MEMORY_VECTORIZE_INDEX ?? MEMORY_VECTORIZE_INDEX).trim();
+  const gatewayId = String(env.AGENTSAM_MEMORY_AI_GATEWAY_ID ?? '').trim();
+  if (!model || !index || !Number.isInteger(dimensions) || dimensions <= 0) {
+    throw new Error('memory_embedding_profile_invalid');
+  }
+  if (index === MEMORY_VECTORIZE_INDEX &&
+      (model !== MEMORY_EMBED_MODEL || dimensions !== MEMORY_EMBED_DIMS)) {
+    throw new Error('memory_embedding_profile_requires_separate_index');
+  }
+  return { model, dimensions, index, gatewayId,
+    key: JSON.stringify(['cloudflare_workers_ai', model, dimensions, 'cosine', index]) };
+}
+
+/** Provider-specific embedding adapter. Never silently retry via a different
+ * provider or omit an explicitly requested gateway on failure.
+ */
+export async function embedCloudflareMemoryText(ai, text, profile) {
+  if (typeof ai?.run !== 'function') throw new Error('workers_ai_binding_missing');
+  const input = { text: [text] };
+  const response = profile.gatewayId
+    ? await ai.run(profile.model, input, { gateway: { id: profile.gatewayId, skipCache: false } })
+    : await ai.run(profile.model, input);
+  const embedding = response?.data?.[0] ?? response?.result?.[0];
+  if (!Array.isArray(embedding) || embedding.length !== profile.dimensions ||
+      !embedding.every(Number.isFinite)) {
+    throw new Error(`unexpected_embedding_dimensions:${embedding?.length ?? 0}`);
+  }
+  return embedding;
+}
 
 export const RETRIEVAL_DEFAULTS = Object.freeze({
   limit: 8,
@@ -109,12 +147,13 @@ export function vectorMetadataForRecord(record) {
   };
 }
 
-export function canReuseProjection(previous, record) {
+export function canReuseProjection(previous, record, profileKey = null) {
   if (!previous || previous.status !== 'completed' || previous.operation !== 'upsert') return false;
   if (String(previous.semantic_hash ?? '') !== String(record?.semantic_hash ?? '')) return false;
   let metadata;
   try { metadata = JSON.parse(previous.payload_json || '{}'); } catch { return false; }
-  return metadata?.account_id === record.account_id
+  return (!profileKey || metadata?.embedding_profile === profileKey)
+    && metadata?.account_id === record.account_id
     && metadata?.memory_key === record.memory_key
     && metadata?.memory_type === record.memory_type
     && (metadata?.sensitivity ?? 'normal') === (record.sensitivity ?? 'normal');
