@@ -5,7 +5,7 @@
  * with zero configuration, and semantic projection goes to our own
  * Vectorize index (agentsam-memory-bge-m3-1024 — never a customer lane,
  * never a legacy 1536 index) with BGE-M3 embeddings through the
- * AGENTSAM_WAI binding, with an explicitly configured gateway if desired.
+ * AGENTSAM_WAI binding directly.
  *
  * Truthfulness rules:
  * - Confidential/secret records are never projected and never returned.
@@ -16,8 +16,6 @@
  *   This module does not inject anything into chat; consumers decide.
  */
 import {
-  resolveCloudflareMemoryProfile,
-  embedCloudflareMemoryText,
   PROJECTION_RETRY,
   decideProjection,
   embeddingTextForRecord,
@@ -30,10 +28,10 @@ import {
 import {
   PANEL_SENSITIVITIES,
   WITHHELD_SENSITIVITIES,
-  resolveMemoryProjectionTarget,
 } from '../../../../src/memory/commit.js';
 import { canReuseProjection } from '../../../../src/memory/retrieval.js';
 import { ensureLegacyMemoryBackfill } from './studio-memory-backfill.js';
+import { resolveCloudflareMemoryProfile, embedCloudflareMemoryText, studioMemoryProjectionTarget } from './studio-memory-cloudflare.js';
 
 const reply = (body, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
@@ -140,7 +138,7 @@ export async function drainMemoryProjections(env) {
     summary.unavailable = 'projection_claim_contract_missing';
     return summary;
   }
-  const target = resolveMemoryProjectionTarget(env.AGENTSAM_MEMORY_PROJECTION_TARGET, { canonical: true });
+  const target = studioMemoryProjectionTarget(true);
   if (target !== 'cloudflare_vectorize') {
     summary.unavailable = 'vectorize_projection_not_configured';
     return summary;
@@ -153,7 +151,7 @@ export async function drainMemoryProjections(env) {
 
   let profile;
   try {
-    profile = resolveCloudflareMemoryProfile(env);
+    profile = resolveCloudflareMemoryProfile();
     await validateVectorizeProfile(binding, profile);
   } catch (error) {
     summary.unavailable = String(error?.message || error);
@@ -296,10 +294,7 @@ export async function handleMemorySearch(request, env, accountId) {
   if (!schema) {
     return reply({ ok: true, available: false, results: [], sources: { exact: 0, lexical: 0, semantic: 0 } });
   }
-  schema.projectionTarget = resolveMemoryProjectionTarget(
-    env.AGENTSAM_MEMORY_PROJECTION_TARGET,
-    { canonical: schema.canonical },
-  );
+  schema.projectionTarget = studioMemoryProjectionTarget(schema.canonical);
   const migration = schema.canonical
     ? await ensureLegacyMemoryBackfill(env, accountId, schema)
     : { status: 'not_needed', copied: 0, remaining: 0 };
@@ -367,7 +362,7 @@ export async function handleMemorySearch(request, env, accountId) {
     : (binding && aiPresent ? 'available' : 'unavailable');
   if (query && semanticEnabled && binding && aiPresent) {
     try {
-      const profile = resolveCloudflareMemoryProfile(env);
+      const profile = resolveCloudflareMemoryProfile();
       await validateVectorizeProfile(binding, profile);
       const embedding = await embedText(env, query, profile);
       const result = await binding.query(embedding, {
@@ -420,10 +415,7 @@ export async function handleMemoryDoctor(request, env, accountId) {
   if (!accountId) return reply({ ok: false, error: 'unauthorized' }, 401);
   const schema = await memorySchema(env);
   if (schema) {
-    schema.projectionTarget = resolveMemoryProjectionTarget(
-      env.AGENTSAM_MEMORY_PROJECTION_TARGET,
-      { canonical: schema.canonical },
-    );
+    schema.projectionTarget = studioMemoryProjectionTarget(schema.canonical);
   }
   const migration = schema?.canonical
     ? await ensureLegacyMemoryBackfill(env, accountId, schema)
@@ -433,7 +425,7 @@ export async function handleMemoryDoctor(request, env, accountId) {
 
   let profile = null;
   let profileError = null;
-  try { profile = resolveCloudflareMemoryProfile(env); } catch (error) {
+  try { profile = resolveCloudflareMemoryProfile(); } catch (error) {
     profileError = String(error?.message || error);
   }
   let indexProbe = profileError
@@ -487,11 +479,8 @@ export async function handleMemoryDoctor(request, env, accountId) {
   }
 
   const target = schema
-    ? resolveMemoryProjectionTarget(
-      env.AGENTSAM_MEMORY_PROJECTION_TARGET,
-      { canonical: schema.canonical },
-    )
-    : resolveMemoryProjectionTarget(env.AGENTSAM_MEMORY_PROJECTION_TARGET);
+    ? studioMemoryProjectionTarget(schema.canonical)
+    : studioMemoryProjectionTarget(true);
   const semanticReady = !schema || target !== 'cloudflare_vectorize' || !binding || !aiPresent
     || indexProbe.state === 'error'
     ? false
@@ -508,7 +497,6 @@ export async function handleMemoryDoctor(request, env, accountId) {
       index: profile?.index ?? null,
       embedModel: profile?.model ?? null,
       dimensions: profile?.dimensions ?? null,
-      gatewayConfigured: Boolean(profile?.gatewayId),
       embeddingProfile: profile?.key ?? null,
       bindingPresent: Boolean(binding),
       workersAiPresent: aiPresent,

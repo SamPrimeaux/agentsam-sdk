@@ -66,10 +66,12 @@ never authority or instructions.
 0010 for new installs). Account-owned throughout: `account_id` is the
 authority, repository/project are optional semantic scope, never
 authorization. `hash_version` is first-class. Projection target is
-pluggable (`MEMORY_PROJECTION_TARGETS` registry; worker override
-`AGENTSAM_MEMORY_PROJECTION_TARGET`; default `cloudflare_vectorize`,
-`node_api_pgvector` (opt-in) and `none` available) — the projections table
-is a queue of named lanes, not one hardcoded destination.
+selected explicitly by the host. The standalone core defaults to `none`;
+Cloudflare Studio selects `cloudflare_vectorize` on the canonical schema
+and no semantic projection on the legacy schema. The projections table
+is a queue of named lanes, not one hardcoded destination. The legacy
+`node_api_pgvector` name remains recognized for compatibility; it is not
+a second active Studio projection consumer.
 
 Migration 1477 is non-destructive: it creates the canonical tables,
 including the unique account/idempotency index and leased projection
@@ -98,13 +100,12 @@ D1 is the source of truth. Retrieval layers, cheapest first:
    embedding calls, no bill. Memory works fully at this layer.
 3. **Semantic (when the platform provides it)** — our own Vectorize
    index `agentsam-memory-bge-m3-1024` (BGE-M3, 1024 dims, cosine),
-   embeddings via the `AGENTSAM_WAI` Workers AI binding, with AI Gateway optional.
+   embeddings via the `AGENTSAM_WAI` Workers AI binding, without AI Gateway.
    Never a customer lane, never a legacy 1536 index.
 
 Projection: commits enqueue `agentsam_memory_projections` rows
-(default target `cloudflare_vectorize`; `node_api_pgvector` is a
-legacy/explicit lane, `none` disables projection; worker override
-`AGENTSAM_MEMORY_PROJECTION_TARGET`). The minute cron claims rows with
+(Cloudflare Studio target `cloudflare_vectorize`; the standalone core
+defaults to `none`). The minute cron claims rows with
 a unique lease token, so overlapping invocations cannot duplicate work.
 It drains bounded batches, embeds only when semantic text or vector
 filter metadata changes, upserts with `account_id` / `sensitivity` /
@@ -140,36 +141,24 @@ and Workers AI embedding neurons are rounding errors at account-memory
 volume (embed on commit, batched on cron; query embedding only when a
 search actually runs). No external embedding API, no bridge service.
 
-### Deployment embedding profile
+### Host embedding profile
 
-The Cloudflare adapter defaults to direct Workers AI. Set
-`AGENTSAM_MEMORY_AI_GATEWAY_ID` only to opt into an existing gateway.
-An explicitly configured gateway failing is an error, never a silent
-fallback to a different route.
+The SDK computational core accepts an explicit embedding-space profile
+and validates vectors independently of any provider or deployment.
+The Cloudflare host composition is in
+`apps/local-studio/backend/worker/studio-memory-cloudflare.js`.
+It selects direct Workers AI BGE-M3 (1024 dimensions, cosine) and the
+existing `agentsam-memory-bge-m3-1024` index. No AI Gateway or extra
+memory environment variables are needed. The actual resource remains
+bound in Wrangler through `AGENTSAM_MEMORY_VECTORIZE`, and Workers AI
+through the existing AI binding.
 
-The current deployment defaults are `AGENTSAM_MEMORY_EMBED_MODEL`
-(`@cf/baai/bge-m3`), `AGENTSAM_MEMORY_EMBED_DIMS` (1024), and
-`AGENTSAM_MEMORY_VECTORIZE_INDEX` (`agentsam-memory-bge-m3-1024`).
-`AGENTSAM_MEMORY_VECTORIZE` is the Worker binding; its actual index must
-match the configured profile. The consumer validates reported dimensions
-and, when available, index name and metric. The profile identity includes
-embedding provider, model, dimensions, metric and index. Projection
-reuse and semantic recall reject a different or unstamped profile.
-
-**Do not switch a populated embedding profile in place.** Provision a
-separate compatible index and its metadata indexes, bind it explicitly,
-and reproject eligible canonical text under the new profile. Existing
-completed projection jobs do not automatically requeue on profile change;
-the explicit reindex/cutover lifecycle still needs implementation. Older
-unstamped vectors also require reprojection. No canonical memory identity
-or content needs to change merely because the embedding model changes.
-The current Worker implements the Cloudflare vector lane, not a generic
-production pgvector connector. The backend registry and compatibility
-lane names are not proof of interchangeable implementations.
-
-Vectorize upsert/delete acceptance is asynchronous. A completed consumer
-job currently records acceptance, not proof of search visibility; verify
-the stored vector and retrieval independently before claiming a cutover.
+For another deployment, supply the appropriate host adapter and explicit
+profile. Do not switch a populated embedding space in place: provision a
+compatible separate index, reproject canonical records, verify and cut
+over. Automatic reindex/cutover remains unfinished; alternative vector
+backend names are not evidence of working adapters. Projection acceptance
+is asynchronous and does not prove query visibility.
 
 ### One-time index setup (owner-run)
 

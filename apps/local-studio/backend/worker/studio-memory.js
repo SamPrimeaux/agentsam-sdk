@@ -9,9 +9,8 @@
  * agentsam_memory / agentsam_memory_outbox pair, probed per request so
  * code and migration can land in either order. Account-owned throughout:
  * account_id is the authenticated account, resolved by the host; callers
- * never supply a tenant. Projection target is pluggable via
- * AGENTSAM_MEMORY_PROJECTION_TARGET (core registry; default
- * cloudflare_vectorize — see studio-memory-retrieval.js).
+ * never supply a tenant. The host adapter selects its projection target;
+ * canonical Cloudflare deployments queue Vectorize, legacy schemas stay lexical.
  *
  * Sensitivity: confidential and secret rows are never rendered or edited
  * by this surface — excluded from the list, reported only as a count,
@@ -23,10 +22,10 @@ import {
   WITHHELD_SENSITIVITIES,
   decideMemoryCommit,
   hashMemoryRecord,
-  resolveMemoryProjectionTarget,
   sensitivityDowngrade,
   validateMemoryInput,
 } from '../../../../src/memory/commit.js';
+import { studioMemoryProjectionTarget } from './studio-memory-cloudflare.js';
 import { handleMemoryDoctor, handleMemorySearch } from './studio-memory-retrieval.js';
 import { ensureLegacyMemoryBackfill } from './studio-memory-backfill.js';
 
@@ -218,10 +217,7 @@ export async function handleStudioMemory(request, env, accountId) {
   const schema = await memorySchema(env);
   let migration = { status: 'not_needed', copied: 0, remaining: 0 };
   if (schema) {
-    schema.projectionTarget = resolveMemoryProjectionTarget(
-      env.AGENTSAM_MEMORY_PROJECTION_TARGET,
-      { canonical: schema.canonical },
-    );
+    schema.projectionTarget = studioMemoryProjectionTarget(schema.canonical);
     const requiredOutbox = schema.canonical ? CANONICAL_OUTBOX_REQUIRED : OUTBOX_REQUIRED;
     schema.outboxReady = schema.projectionTarget === 'none'
       || Boolean(schema.outbox && requiredOutbox.every(name => schema.outbox.has(name)));
