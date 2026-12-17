@@ -356,6 +356,7 @@ async function seedKnownCloudflareResources(env, ownerId, connectionId, cloudfla
  *   },
  *   app?: { id: string },
  *   routeRegistry?: object,
+ *   resolveAccountIdForUser?: (db: object, userId: string, selectedAccountId: string) => Promise<string|null>,
  *   loginPath?: string,
  * }} [options]
  *   The host injects its provider permission catalog and active-grant reader.
@@ -388,6 +389,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     ownerId = await resolveAuthenticatedOwner(request, env, ownerUrl, body, {
       app: options.app,
       routeRegistry: options.routeRegistry,
+      resolveAccountIdForUser: options.resolveAccountIdForUser,
     });
   } catch (err) {
     if (!isCallback || err.code === 'untrusted_owner_hint') {

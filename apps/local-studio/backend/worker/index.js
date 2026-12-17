@@ -12,7 +12,7 @@ import { serveStudioNavigationAsset } from "./studio-navigation-asset.js";
 import { serveDesignCanvasAdminRoute } from "./design-canvas-admin-route.js";
 import { decideChatIdentity } from "./studio-chat-gate.js";
 import { requireStudioBridgeKey } from "./studio-bridge-auth.js";
-import { resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
+import { resolveStudioSession, resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
 import { handleSdkContextRequest } from "./sdk-context.js";
 import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
@@ -1346,14 +1346,20 @@ export default {
     // Authenticated identity for Studio routes. Resolved lazily (single D1
     // session lookup, skipped entirely when no Cookie header is present) so
     // static-asset traffic through the Worker pays nothing.
-    let sessionUserId;
+    let studioSession;
     let sessionAccountId;
+    async function sessionContext() {
+      studioSession ??= resolveStudioSession(request, env, { app: APP, routeRegistry: ROUTE_REGISTRY });
+      return studioSession;
+    }
     async function sessionUser() {
-      if (sessionUserId === undefined) sessionUserId = await resolveSessionUserId(request, env);
-      return sessionUserId;
+      return (await sessionContext())?.user?.id ?? null;
     }
     async function sessionAccount() {
-      if (sessionAccountId === undefined) sessionAccountId = await resolveStudioAccountIdForUser(env.DB, await sessionUser());
+      if (sessionAccountId === undefined) {
+        const ctx = await sessionContext();
+        sessionAccountId = await resolveStudioAccountIdForUser(env.DB, ctx?.user?.id, ctx?.session?.account_id);
+      }
       return sessionAccountId;
     }
 
@@ -1601,6 +1607,7 @@ export default {
     if (isCfConnection) {
       return handleCloudflareConnectionRequest(request, env, {
         permissionRegistry: createPluginOAuthPermissionRegistry(env),
+        resolveAccountIdForUser: resolveStudioAccountIdForUser,
         app: APP,
         routeRegistry: ROUTE_REGISTRY,
         loginPath: LOGIN_PATH,
@@ -2084,11 +2091,11 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     // This view must not depend on OAuth probes or plugin registration side effects.
     if (isSideStageCatalog) {
       if (request.method !== "GET") return json({ok:false,error:"method_not_allowed"},405,{allow:"GET"});
-      const userId = await sessionUser();
-      if (!userId) return json({ok:false,error:"unauthorized"},401);
+      const accountId = await sessionAccount();
+      if (!accountId) return json({ok:false,error:"unauthorized"},401);
       if (!env.DB) return json({ok:false,error:"panel_registry_unavailable"},503);
       try {
-        return json(await readAccountSideStageCatalog(env.DB,userId));
+        return json(await readAccountSideStageCatalog(env.DB,accountId));
       } catch (err) {
         console.error("side_stage_catalog_error",String(err));
         return json({ok:false,error:"panel_registry_unavailable"},503);
@@ -2101,10 +2108,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           allow: "GET",
         });
       }
-      const userId = await sessionUser();
-      if (!userId) return json({ ok: false, error: "unauthorized" }, 401);
+      const accountId = await sessionAccount();
+      if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
       try {
-        return json({ ok: true, ...(await loadConnectionsRegistry(env, userId)) });
+        return json({ ok: true, ...(await loadConnectionsRegistry(env, accountId)) });
       } catch (err) {
         console.error("connections_registry_error", String(err));
         return json({ ok: false, error: "internal_error" }, 500);
@@ -2162,7 +2169,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     if (machineAccountResponse) return machineAccountResponse;
     if (isCustomMcpRegister || pluginHealthMatch) {
       if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
-      const accountId=await sessionUser();
+      const accountId=await sessionAccount();
       if(!accountId)return json({ok:false,error:'unauthorized'},401);
       const origin=request.headers.get('origin');
       if(origin&&origin!==url.origin)return json({ok:false,error:'origin_not_allowed'},403);
@@ -2545,14 +2552,14 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     // credentials; this route does not proxy through the InnerAnimalMedia API.
     if (url.pathname === "/api/sdk/context") {
       return handleSdkContextRequest(request, env, {
-        resolveSessionUser: () => resolveSessionUser(request, env),
-        resolveAccountIdForUser: resolveStudioAccountIdForUser,
+        resolveSessionUser: async () => (await sessionContext())?.user ?? null,
+        resolveAccountIdForUser: sessionAccount,
       });
     }
     if (url.pathname === "/api/sdk/provider-credentials/resolve") {
       return handleSdkProviderCredentialRequest(request, env, {
-        resolveSessionUser: () => resolveSessionUser(request, env),
-        resolveAccountIdForUser: resolveStudioAccountIdForUser,
+        resolveSessionUser: async () => (await sessionContext())?.user ?? null,
+        resolveAccountIdForUser: sessionAccount,
       });
     }
 
