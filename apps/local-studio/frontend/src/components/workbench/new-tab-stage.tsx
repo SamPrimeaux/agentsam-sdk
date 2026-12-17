@@ -12,7 +12,6 @@ import { StudioMark } from "@/components/mark";
 import { cn } from "@/lib/utils";
 import { useWorkStore } from "@/lib/work/store";
 import { useCurrentUser } from "@/lib/auth/use-current-user";
-import { dayPartFromHour, greetingForDayPart, greetingNameFromDisplay } from "@/lib/day-part";
 import { markAccountAppOpened, reloadAccountApps, useAccountApps } from "@/lib/apps-account";
 import { loadBrowserHistory, removeBrowserHistoryEntry, type BrowserHistoryEntry } from "@/lib/browser-history";
 import { orderTools, useToolUsage } from "@/lib/new-tab-tools";
@@ -30,31 +29,16 @@ import "./new-tab-appearance.css";
 
 
 
-const START_CHIPS = [
-  { id: "code", label: "Code", prefix: null },
-  { id: "write", label: "Write", prefix: "Help me write: " },
-  { id: "create", label: "Create", prefix: "Help me create: " },
-  { id: "learn", label: "Learn", prefix: "I want to learn about: " },
-  { id: "life", label: "Life stuff", prefix: "Life stuff — " },
-] as const;
 
 /** Settings panes reachable from the New tab; labels come from the Settings manifest. */
 const CUSTOMIZE_PANES: { unit: string; view?: string }[] = [
   { unit: "customize", view: "plugins" },
   { unit: "customize", view: "apps" },
-  { unit: "customize", view: "companions" },
+  { unit: "agents", view: "agents" },
   { unit: "network" },
   { unit: "runtime" },
 ];
 
-function useGreeting() {
-  const user = useCurrentUser();
-  const [hour, setHour] = useState<number | null>(null);
-  // Local time exists only in the browser; render a neutral line until mounted.
-  useEffect(() => { setHour(new Date().getHours()); }, []);
-  if (hour === null) return "Welcome";
-  return greetingForDayPart(dayPartFromHour(hour), greetingNameFromDisplay(user?.isDevFallback ? null : user?.displayName));
-}
 
 function appForUrl(url: string, apps: AdminInstallableApp[]): AdminInstallableApp | null {
   try {
@@ -87,7 +71,6 @@ export function NewTabStage({ tab, omitKinds = [], onConnectProject, onOpenFolde
   onConnectProject?: () => void;
   onOpenFolder?: () => void;
 }) {
-  const greeting = useGreeting();
   const user = useCurrentUser();
   const openSideTab = useWorkStore((s) => s.openSideTab);
   const convertSideTab = useWorkStore((s) => s.convertSideTab);
@@ -172,11 +155,6 @@ export function NewTabStage({ tab, omitKinds = [], onConnectProject, onOpenFolde
   const openPage = (entry: BrowserHistoryEntry) => become("browser", {
     title: entry.title, url: entry.url, history: [entry.url], historyIndex: 0,
   });
-  const startChip = (chip: (typeof START_CHIPS)[number]) => {
-    if (chip.prefix === null) { openSideTab("files", { ephemeral: false }); return; }
-    const s = useWorkStore.getState();
-    s.setDraft(s.activeChatId, chip.prefix);
-  };
   const forgetPage = (entry: BrowserHistoryEntry) => {
     setHistory((current) => current?.filter((item) => item.url !== entry.url) ?? current);
     void removeBrowserHistoryEntry(entry.url);
@@ -205,13 +183,9 @@ export function NewTabStage({ tab, omitKinds = [], onConnectProject, onOpenFolde
     <div className="as-new-tab-stage scrollbar-thin h-full overflow-y-auto" data-testid="new-tab-stage"
       data-wallpaper={wallpaperPreview?"photo":appearance.wallpaper}
       style={{'--new-tab-photo': 'url(' + JSON.stringify(wallpaperPreview || appearance.imageUrl || '') + ')'} as CSSProperties}>
-      <div className="relative mx-auto flex max-w-3xl flex-col gap-7 px-4 py-6">
-        <header>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="text-lg font-semibold">{greeting}</h2>
-              <p className="mt-0.5 text-sm text-muted-foreground">Start something, open a tool, or pick up where you left off.</p>
-            </div>
+      <div className="relative mx-auto flex max-w-3xl flex-col gap-4 px-4 py-4">
+        <div aria-label="Workspace appearance">
+          <div className="flex items-center justify-end gap-2">
             <div className="as-workspace-edit-actions">
               <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="as-workspace-round" aria-label="Customize workspace"><Paintbrush size={20}/></button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="as-workspace-glass-menu">
@@ -226,12 +200,7 @@ export function NewTabStage({ tab, omitKinds = [], onConnectProject, onOpenFolde
           {appearanceOpen&&<WorkspaceMediaPicker wallpaper onPreview={setWallpaperPreview} onClose={()=>{setAppearanceOpen(false);setWallpaperPreview(null)}} onChoose={async choice=>{await changeAppearance({wallpaper:'photo',imageUrl:choice.url});setAppearanceOpen(false);setWallpaperPreview(null)}}/>}
           {appearanceError&&<p role="alert" className="text-xs text-destructive">{appearanceError}</p>}
           <p aria-live="polite" className="sr-only">{appearanceSaving ? "Saving wallpaper" : ""}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {START_CHIPS.map((chip) => (
-              <Button key={chip.id} type="button" size="sm" variant="chip" onClick={() => startChip(chip)}>{chip.label}</Button>
-            ))}
-          </div>
-        </header>
+        </div>
 
         <NewTabWidgets arranging={arranging} onArrangingChange={setArranging} addRequest={addRequest} onOpenGallery={() => openSettings("customize", "widgets")} />
 

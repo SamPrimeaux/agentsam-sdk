@@ -253,16 +253,18 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
     <Nav.ModeSwitcher />
   </div> : null;
   const companionOpen = state.sideOpen && activeStage?.kind === 'companion';
+  const toggleCompanionStage = () => {
+    if (companionOpen) state.setSideOpen(false);
+    else {
+      state.setSideFocused(false);
+      state.openSideTab('companion');
+      state.setSideOpen(true);
+    }
+  };
   const activeCompanionControl = isAgentSamConversationRoute && !empty ? <button
     type="button" className="agentsam-active-companion-control" data-mobile-header-state={mobileHeaderState}
     aria-label={`${companionOpen ? "Close" : "Open"} ${companion.name} profile`} aria-expanded={companionOpen}
-    onClick={() => {
-      if (companionOpen) state.setSideOpen(false);
-      else {
-        state.setSideFocused(false);
-        state.openSideTab('companion');
-      }
-    }}>
+    onClick={toggleCompanionStage}>
     <CompanionPortrait key={companion.id} companion={companion} state={motion && motion.surface === chat?.id ? motion.state : streaming ? 'working' : 'idle'} animate />
     <span className="agentsam-active-companion-name">{companion.name}</span>
   </button> : null;
@@ -399,9 +401,11 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
           thread={<MessageList messages={chat.messages} chatId={chat.id} streaming={streaming} readingMode={data.mode === 'work'} />}
           emptyState={<div className="agentsam-welcome-heading">
             {data.mode === 'work' ? <div className="agentsam-work-welcome" data-companion-id={companion.id}>
-              <div className="agentsam-work-welcome-art" aria-hidden="true">
+              <button type="button" className="agentsam-work-welcome-art"
+                aria-label={`${companionOpen ? "Close" : "Open"} ${companion.name} profile`}
+                aria-expanded={companionOpen} onClick={toggleCompanionStage}>
                 <CompanionPortrait key={companion.id} companion={companion} animate />
-              </div>
+              </button>
               <div className="agentsam-work-welcome-copy">
                 <h1>What should we work on?</h1>
 

@@ -1,9 +1,10 @@
 import { useCompanionMotion } from './CompanionMotion';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useWorkStore } from '@/lib/work/store';
 import type { ChatAttachmentReference } from '@/lib/content/chat-images';
 import { ConversationAttachmentCard } from '@/components/workbench/thread';
-import { List, Paperclip, UserRound, Settings, Pencil, MessageSquare, LoaderCircle, Target } from 'lucide-react';
+import { List, ShieldCheck, Fingerprint, Mail, Settings, Pencil, MessageSquare, LoaderCircle, Target } from 'lucide-react';
+import { CodeApprovalMenu } from '@/components/workbench/code-approval-menu';
 import { CompanionIdentityCards } from './CompanionIdentityCards';
 import { AgentProfileHero } from '@inneranimalmedia/agentsam-settings/frontend';
 import '@inneranimalmedia/agentsam-settings/frontend/styles.css';
@@ -40,12 +41,12 @@ export function CompanionStage() {
   const chat = useWorkStore(s => s.chats.find(c => c.id === (s.activeApplication === 'code' ? s.activeCodeSessionId : s.activeChatId)));
   const working = useWorkStore(s => !!chat && s.streamingIds.includes(chat.id));
   const goal = useWorkStore(s => chat ? s.goals[chat.id] : undefined);
-  const [panel, setPanel] = useState<'Activity' | 'Files' | 'Profile'>('Activity');
+  const [panel, setPanel] = useState<'Activity' | 'Approvals' | 'Identity' | 'Mail'>('Activity');
   const [choosing, setChoosing] = useState(false);
   const messages = chat?.messages ?? [];
   const requests = messages.filter(m => m.role === 'user' && m.id !== 'welcome-msg').reverse();
   const files = new Map<string, ChatAttachmentReference>();
-  if (panel === 'Files') {
+  if (panel === 'Activity') {
     for (const message of messages) {
       const attachments = message.metadata?.attachments;
       if (Array.isArray(attachments)) for (const file of attachments as ChatAttachmentReference[]) {
@@ -76,14 +77,13 @@ export function CompanionStage() {
         {working ? 'Working' : 'Ready'}
       </span>}
       actions={<button type="button" className="agent-identity-edit" aria-label="Change companion"
-        onClick={() => { setPanel('Profile'); setChoosing(true); }}><Pencil size={15} /></button>}
+        onClick={() => { setPanel('Identity'); setChoosing(true); }}><Pencil size={15} /></button>}
       portrait={<CompanionPortrait key={activeCompanion.id} companion={activeCompanion}
         state={motion && motion.surface === chat?.id ? motion.state : working ? 'working' : 'idle'} animate />}>
       <nav className="companion-switch" aria-label="Companion views">
-        {([['Activity', List], ['Files', Paperclip], ['Profile', UserRound]] as const).map(([name, Icon]) =>
+        {([['Activity', List], ['Approvals', ShieldCheck], ['Identity', Fingerprint], ['Mail', Mail]] as const).map(([name, Icon]) =>
           <button type="button" key={name} title={name} aria-label={name} aria-pressed={panel === name}
-            onClick={() => setPanel(name)}><Icon size={17} /></button>)}
-        <a href="/admin/settings/agents" title="Agent settings" aria-label="Agent settings"><Settings size={17} /></a>
+            onClick={() => setPanel(name)}><Icon size={18} /><span>{name}</span></button>)}
       </nav>
     </AgentProfileHero>
     {panel === 'Activity' && <section className="companion-log" aria-label="Conversation activity">
@@ -101,13 +101,15 @@ export function CompanionStage() {
         </div>)}
       </details>)}
     </section>}
-    {panel === 'Files' && <section className="companion-log" aria-label="Conversation files">
+    {panel === 'Activity' && <section className="companion-log" aria-label="Conversation files">
       <h3>Uploaded files</h3>
       {!files.size && <p>No uploads in this conversation.</p>}
       {chat && Array.from(files.values(), file =>
         <ConversationAttachmentCard key={file.id} refInfo={file} chatId={chat.id} />)}
     </section>}
-    {panel === 'Profile' && <>
+    {panel === 'Approvals' && <section className="companion-log" aria-label="Account approvals"><CodeApprovalMenu inline /></section>}
+    {panel === 'Mail' && <CompanionMail />}
+    {panel === 'Identity' && <>
     <section className="agentsam-companion-details" aria-label="Companion profile">
       <h3>{activeCompanion.role}</h3>
       <p>{activeCompanion.description}</p>
@@ -116,6 +118,7 @@ export function CompanionStage() {
       </ul> : null}
     </section>
     <section className="agentsam-companion-details" aria-label="SOUL and MEMORY">
+      <a className="companion-settings-link" href="/admin/settings/agents"><Settings size={16} /> Agent settings</a>
       <CompanionIdentityCards />
       {choosing && <div className="agent-companion-picker agentsam-companion-picker" aria-label="Change companion">
         {choices.map(profile => <button type="button" key={profile.id} disabled={saving || loading}
@@ -132,4 +135,68 @@ export function CompanionStage() {
     </section>
     </>}
   </div>;
+}
+
+type AgentMailbox = { id: string; address: string; display_name?: string; agent_id: string; status: string; can_receive?: number | boolean; can_send?: number | boolean; verification_status?: string };
+type MailPreview = { id: string; subject: string; from: string; receivedLabel?: string; body?: string; preview?: string; unread?: boolean };
+async function companionMailRequest<T>(path: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal });
+  if (!response.ok) throw new Error('Mail service unavailable (' + response.status + ')');
+  const data = await response.json();
+  if (data?.ok !== true) throw new Error('Mail service returned an invalid response');
+  return data as T;
+}
+function CompanionMail() {
+  const [addresses, setAddresses] = useState<AgentMailbox[] | null>(null);
+  const [selected, setSelected] = useState('');
+  const [threads, setThreads] = useState<{ addressId: string; items: MailPreview[] } | null>(null);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const abort = new AbortController();
+    setError('');
+    setAddresses(null);
+    companionMailRequest<{ addresses: AgentMailbox[] }>('/api/mail/addresses', abort.signal)
+      .then(data => {
+        if (abort.signal.aborted) return;
+        if (!Array.isArray(data.addresses)) throw new Error('Invalid mailbox list');
+        const owned = data.addresses.filter(item => item.agent_id && item.id && item.address);
+        setAddresses(owned);
+        setSelected(previous => owned.some(item => item.id === previous) ? previous : owned[0]?.id || '');
+      }).catch(e => { if (!abort.signal.aborted) setError(String(e.message || e)); });
+    return () => abort.abort();
+  }, [revision]);
+  const mailbox = addresses?.find(item => item.id === selected);
+  const activeAddressId = mailbox?.status === 'active' ? mailbox.id : '';
+  useEffect(() => {
+    setThreads(null);
+    if (!activeAddressId) return;
+    const abort = new AbortController();
+    setError('');
+    companionMailRequest<{ threads: MailPreview[] }>('/api/mail/threads?addressId=' + encodeURIComponent(activeAddressId), abort.signal)
+      .then(data => {
+        if (abort.signal.aborted) return;
+        if (!Array.isArray(data.threads)) throw new Error('Invalid mailbox response');
+        setThreads({ addressId: activeAddressId, items: data.threads });
+      }).catch(e => { if (!abort.signal.aborted) setError(String(e.message || e)); });
+    return () => abort.abort();
+  }, [activeAddressId, revision]);
+  const items = threads?.addressId === activeAddressId ? threads.items : null;
+  return <section className="companion-log companion-mail" aria-label="Agent mail">
+    <div className="companion-panel-heading"><h3>Agent mail</h3><button type="button" onClick={() => setRevision(v => v + 1)}>Refresh</button></div>
+    {error && <p role="alert">{error}</p>}
+    {addresses === null && !error && <p role="status">Loading agent mailboxes…</p>}
+    {addresses?.length === 0 && <p>No agent mailboxes yet. Reserve an address in Agent settings.</p>}
+    {addresses && addresses.length > 0 && <label>Agent mailbox<select value={selected} onChange={e => { setError(''); setSelected(e.target.value); }}>
+      {addresses.map(item => <option key={item.id} value={item.id}>{item.address}</option>)}
+    </select></label>}
+    {mailbox && <p role="status">{mailbox.status === 'pending' ? 'Address reserved — routing and sender verification still required.' : 'Mailbox status: ' + mailbox.status}</p>}
+    {activeAddressId && !items && !error && <p role="status">Loading messages…</p>}
+    {items?.length === 0 && <p>No messages in this mailbox.</p>}
+    {items?.map(item => <details key={item.id} className="companion-mail-message">
+      <summary><strong>{item.subject || '(no subject)'}</strong>{item.unread ? ' · Unread' : ''}<small>{item.from} · {item.receivedLabel}</small></summary>
+      <p>{item.body || item.preview || 'No message body.'}</p>
+    </details>)}
+    <div className="companion-panel-links"><a href="/admin/mail">Open Mail</a><a href="/admin/settings/agents">Manage agent email</a></div>
+  </section>;
 }

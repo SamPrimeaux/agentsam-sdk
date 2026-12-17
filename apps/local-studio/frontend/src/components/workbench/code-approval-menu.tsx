@@ -22,7 +22,7 @@ const MODE_LABEL: Record<ApprovalMode, string> = {
   custom: "Custom",
 };
 
-export function CodeApprovalMenu({ sessionId }: { sessionId: string }) {
+export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: string; inline?: boolean }) {
   const [open, setOpen] = useState(false);
   const [mobile, setMobile] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches);
   const [items, setItems] = useState<Approval[]>([]);
@@ -40,6 +40,7 @@ export function CodeApprovalMenu({ sessionId }: { sessionId: string }) {
   }, []);
 
   useEffect(() => {
+    if (inline) return;
     const abort = new AbortController();
     fetch(policyEndpoint, { credentials: "same-origin", signal: abort.signal })
       .then(async response => {
@@ -49,32 +50,34 @@ export function CodeApprovalMenu({ sessionId }: { sessionId: string }) {
       })
       .catch(() => {});
     return () => abort.abort();
-  }, []);
+  }, [inline]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open && !inline) return;
     const abort = new AbortController();
     setBusy(true);
     setError("");
     Promise.all([
-      fetch(policyEndpoint, { credentials: "same-origin", signal: abort.signal }),
+      inline ? Promise.resolve(null) : fetch(policyEndpoint, { credentials: "same-origin", signal: abort.signal }),
       fetch(endpoint + "?status=pending&limit=100", { credentials: "same-origin", signal: abort.signal }),
     ]).then(async ([policyResponse, approvalResponse]) => {
-      if (!policyResponse.ok) throw Error("Account policy service unavailable");
       if (!approvalResponse.ok) throw Error("Approval service unavailable (" + approvalResponse.status + ")");
-      const policyBody = await policyResponse.json();
+      if (policyResponse) {
+        if (!policyResponse.ok) throw Error("Account policy service unavailable");
+        const policyBody = await policyResponse.json();
+        if (!["ask", "auto", "custom"].includes(policyBody.policy?.approvalMode)) throw Error("Invalid account policy response");
+        if (!abort.signal.aborted) setMode(policyBody.policy.approvalMode);
+      }
       const approvalBody = await approvalResponse.json();
-      if (!["ask", "auto", "custom"].includes(policyBody.policy?.approvalMode)) throw Error("Invalid account policy response");
       if (!Array.isArray(approvalBody)) throw Error("Unexpected approval response");
-      setMode(policyBody.policy.approvalMode);
-      setItems(approvalBody.filter((item: Approval) => item.conversationId === sessionId || item.sessionId === sessionId));
+      if (!abort.signal.aborted) setItems(inline ? approvalBody : approvalBody.filter((item: Approval) => Boolean(sessionId) && (item.conversationId === sessionId || item.sessionId === sessionId)));
     }).catch(error => {
       if (!abort.signal.aborted) setError(error instanceof Error ? error.message : String(error));
     }).finally(() => {
       if (!abort.signal.aborted) setBusy(false);
     });
     return () => abort.abort();
-  }, [open, sessionId, revision]);
+  }, [open, inline, sessionId, revision]);
 
   async function saveMode(next: ApprovalMode) {
     setBusy(true);
@@ -125,7 +128,7 @@ export function CodeApprovalMenu({ sessionId }: { sessionId: string }) {
   );
   const panel = (
     <div className="code-approval-panel">
-      <header className="code-approval-header">
+      {!inline && <><header className="code-approval-header">
         <div>
           <h2 id="code-approval-title">How should AgentSam run authorized tools?</h2>
           <p id="code-approval-description">Plugin installation and accepted OAuth scopes authorize tool access. This is the single account-wide execution preference; individual tool definitions do not add approval prompts.</p>
@@ -150,29 +153,31 @@ export function CodeApprovalMenu({ sessionId }: { sessionId: string }) {
           <span><strong>Custom</strong><small>Apply configured account-wide policy rules.</small></span>
           {mode === "custom" && <Check size={19} aria-hidden="true" />}
         </button>
-      </div>
+      </div></>}
       <div className="code-approval-section-header">
-        <strong>Session approvals</strong>
+        <strong>{inline ? "Pending account approvals" : "Session approvals"}</strong>
         <button type="button" className="code-approval-refresh" aria-label="Refresh pending approvals" disabled={busy} onClick={() => setRevision(value => value + 1)}>
           <RefreshCw size={16} />
         </button>
       </div>
       {error && <p role="alert" className="code-approval-error">{error}</p>}
-      {!items.length && !busy && !error && <p className="code-approval-empty">No pending approvals for this session.</p>}
+      {busy && <p role="status" className="code-approval-empty">Loading approvals…</p>}
+      {!items.length && !busy && !error && <p className="code-approval-empty">{inline ? "No pending approvals for this account." : "No pending approvals for this session."}</p>}
       {items.map(item => (
         <div key={item.id} className="code-approval-request">
           <strong>{item.actionSummary || item.toolName || item.toolKey || "Action approval"}</strong>
           <small>{item.riskLevel || "Review required"}</small>
           {item.sanitizedInput && <pre>{JSON.stringify(item.sanitizedInput, null, 2)}</pre>}
           <div className="flex justify-end gap-2">
-            <button type="button" disabled={busy} onClick={() => void decide(item.id, "denied")}>Deny</button>
-            <button type="button" disabled={busy} onClick={() => void decide(item.id, "approved")}>Approve this action</button>
+            <button type="button" disabled={busy || Boolean(error)} onClick={() => void decide(item.id, "denied")}>Deny</button>
+            <button type="button" disabled={busy || Boolean(error)} onClick={() => void decide(item.id, "approved")}>Approve this action</button>
           </div>
         </div>
       ))}
     </div>
   );
 
+  if (inline) return panel;
   return mobile ? (
     <>
       <button type="button" className="code-approval-trigger" onClick={() => setOpen(true)} data-mode={shown} aria-label={"Account execution policy: " + MODE_LABEL[shown]}>

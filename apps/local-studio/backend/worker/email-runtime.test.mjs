@@ -555,3 +555,22 @@ test("Resend webhook verification ignores global environment secrets and require
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error, "resend_not_connected");
 });
+
+test("mailbox-scoped thread previews return the last message for that exact account-owned address", async (t) => {
+  const f = fixture();
+  t.after(() => f.close());
+  const ts = "2026-12-16T12:00:00Z";
+  f.sqlite.prepare("INSERT INTO email_threads(id,account_id,subject,last_message_id,last_message_at,updated_at) VALUES (?,?,?,?,?,?)")
+    .run("shared_thread","acct_1","Shared thread","m_other","2026-12-16T13:00:00Z",ts);
+  const insert = f.sqlite.prepare("INSERT INTO email_logs(id,account_id,thread_id,email_address_id,subject,text_content,created_at,direction) VALUES (?,?,?,?,?,?,?,?)");
+  insert.run("m_ours","acct_1","shared_thread","addr_cf","Our message","Our body",ts,"inbound");
+  insert.run("m_other","acct_1","shared_thread","addr_rs","Other mailbox","Other body","2026-12-16T13:00:00Z","inbound");
+  const request = (suffix, actor="member_2") => handleMailApi(new Request("https://studio.example/api/mail/threads"+suffix),f.env,"acct_1",actor);
+  const scoped = await request("?addressId=addr_cf");
+  assert.equal(scoped.status,200);
+  assert.deepEqual((await scoped.json()).threads.map(row=>row.id),["m_ours"]);
+  const all = await request("");
+  assert.deepEqual((await all.json()).threads.map(row=>row.id),["m_other"]);
+  assert.equal((await request("?addressId=missing")).status,404);
+  assert.equal((await request("?addressId=addr_cf","foreign")).status,403);
+});

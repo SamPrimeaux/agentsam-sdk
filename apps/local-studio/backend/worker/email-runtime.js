@@ -286,14 +286,20 @@ async function linkGmailMailbox(request, env, accountId, actorId) {
   return reply({ ok: true, address: linked, alreadyLinked: false }, 201);
 }
 
-async function listMailThreads(env, accountId) {
+async function listMailThreads(env, accountId, addressId = null) {
+  // Select the latest message belonging to the requested mailbox, not the
+  // account-wide latest message of a thread shared with another mailbox.
+  const lastMessage = addressId
+    ? "(SELECT m.id FROM email_logs m WHERE m.account_id=t.account_id AND m.thread_id=t.id AND m.email_address_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT 1)"
+    : "t.last_message_id";
+  const lastAt = addressId ? "l.created_at" : "t.last_message_at";
   const result = await env.DB.prepare(
-    "SELECT t.id AS thread_id,t.subject AS thread_subject,t.last_message_at,l.id AS message_id,l.from_email,l.to_email," +
+    "SELECT t.id AS thread_id,t.subject AS thread_subject," + lastAt + " AS last_message_at,l.id AS message_id,l.from_email,l.to_email," +
     "l.subject,l.text_content,l.html_content,l.body_storage_key,l.external_message_id,l.direction,l.status,l.is_read,l.is_starred,l.is_archived," +
     "l.provider,l.created_at,l.has_attachments " +
-    "FROM email_threads t JOIN email_logs l ON l.id=t.last_message_id AND l.account_id=t.account_id " +
-    "WHERE t.account_id=? ORDER BY COALESCE(t.last_message_at,t.updated_at) DESC LIMIT 200",
-  ).bind(accountId).all();
+    "FROM email_threads t JOIN email_logs l ON l.id=" + lastMessage + " AND l.account_id=t.account_id " +
+    "WHERE t.account_id=? ORDER BY COALESCE(" + lastAt + ",t.updated_at) DESC LIMIT 200",
+  ).bind(...(addressId ? [addressId, accountId] : [accountId])).all();
   const threads = [];
   for (const row of result.results || []) {
     let text = row.text_content || "";
@@ -605,7 +611,15 @@ export async function handleMailApi(request, env, accountId, actorId, ctx = null
     return retryEmailDelivery(request, env, accountId, actorId, decodeURIComponent(retryMatch[1]));
   }
   if (request.method === "POST" && route === "addresses") return linkGmailMailbox(request, env, accountId, actorId);
-  if (request.method === "GET" && route === "threads") return listMailThreads(env, accountId);
+  if (request.method === "GET" && route === "threads") {
+    const addressId = url.searchParams.get("addressId");
+    if (addressId !== null) {
+      if (!addressId || addressId.length > 256) return reply({ ok: false, error: "mail_address_invalid" }, 400);
+      const address = await getSender(env.DB, accountId, addressId);
+      if (!address) return reply({ ok: false, error: "mail_address_not_found" }, 404);
+    }
+    return listMailThreads(env, accountId, addressId);
+  }
   if (request.method === "GET" && route.startsWith("threads/")) {
     return getMailThread(env, accountId, decodeURIComponent(route.slice("threads/".length)));
   }
