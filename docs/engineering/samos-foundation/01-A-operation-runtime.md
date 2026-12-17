@@ -1,0 +1,44 @@
+# Lane A — assignment control
+
+**Branch:** `samos/foundation-a-operation-runtime`  
+**Source baseline:** `abc11f61a514571f639fe5884d408bcc1c1540c6`  
+**Status:** AWAITING FOUNDER APPROVAL — documentation only.
+
+Read this complete brief and respond with the concise approval proposal; do not implement, mutate production, or publish until Sam explicitly approves your lane. The branch is already prepared; use it rather than branching again from main. Work in a separate worktree/checkout. Coordinate shared files through Agent F; never independently edit another lane's files.
+
+**Founder clarification (2026-12-17):** ExecOS is an active service Worker and long-running VM-backed execution service. Its adapter label `execos-legacy` describes an existing implementation, not an obsolete product or permission to retire it. Preserve and repair its supported functionality alongside PTY_SERVICE, agentsamd, and provider-native runtimes. Do not delete bindings, rename persisted IDs, or replace transports merely because of the label. Remote Control is a plugin/connector, not the runtime owner. Verify actual capability support and preserve authority boundaries.
+
+---
+
+# Agent A — Canonical operation/runtime boundary
+
+## Supplied findings
+- `src/sam/client.js:296–340`: invocation still branches on registered/host-bound operations; `src/sam/os.js:337,506` dispatches to a distinct host execution method. Authorization is partly shared but lifecycle/results remain split. The client still owns ACP polling (`client.js:262`, `EXECUTION_TIMEOUTS`). It has no `sam.filesystem` projection.
+- `packages/runtime-protocol/src/operations.js:15–29` already enumerates the complete filesystem vocabulary. `selection.js:152` selects candidates; `client.js:63` selects connections. They are in one package but their semantics need a common eligibility model, not another selector.
+- `dispatch.js:14` registers agentsamd and execos_legacy; `client.js:253` conditionally registers provider_native with the plugin executor. Unsupported adapter/operation errors exist at client.js:322–326,380. Explicit adapter identity is important; registration does not imply live support.
+- `apps/local-studio/backend/worker/index.js:1933–1946` directly uses EXECOS for terminal connection. `backend/wrangler.jsonc:129` configures PTY_SERVICE; Studio direct execution support not proven. `public-config.js:30–31` advertises both. These are not grounds for removal. Retain protocol/streaming behavior, not RC-specific restrictions.
+
+## Proposed change set
+A1. Make `sam.invoke()` use one kernel execution entry. Move binding resolution into existing SamOS registry/host integration; share validation, authority, cancellation, result/receipt construction and error handling. Preserve the registered operation's priority and trusted host authorizer requirement; request-supplied data cannot confer authority. Preserve downstream authorization. Do not move network implementation into the public client. Keep compatibility for injected existing SamOS instances only where demonstrated by tests.
+A2. Bind all supported filesystem IDs to existing runtime dispatch, expose `sam.filesystem` methods and declare precise request/result contracts. Reuse `resource-ref.ts`, `resource-scope.ts` and existing protocol schema where possible; identity includes selected resource authority and connection, not an arbitrary user-provided root. Unsupported operations return explicit stable errors. Agree exact fields with B/D/E before editing; no duplicated operation manifests. Separate operation ID, requested path, base, trusted confinement, revision token and execution placement. Preserve existing text/base64, list/search limits, expected_sha256, overwrite and no-clobber behavior; resolve write/create semantics consistently with existing callers.
+A3. Align candidate and connection eligibility in the existing Runtime Protocol, preserving appropriate differences (planning vs live execution). Enforce account ownership, explicit target, registered adapter, transport, support, availability and no fallback. Host-supplied bindings can plug in executable adapters; do not silently coerce named provider adapters to agentsamd. Preserve existing ExecOS dispatch and terminal-connect route until equivalent streaming adapter is verified. Map PTY_SERVICE transport at host boundary; do not claim VPC socket is an HTTP filesystem executor. F handles actual Worker binding route integration; give F exact required interface.
+A4. Delegate ACP wait/polling lifecycle to existing ACP control-plane code. Client retains run handle interface; runtime-protocol owns timeout defaults. No new runtime state machine.
+A5. Update existing shared conformance fixtures only after agreeing migration with D/E; retain tests for old confined contract until canonical parity passes. No wholesale file rename based on naming alone.
+
+## Owned files
+`src/sam/client.js`, `src/sam/os.js`, `src/sam/registry.js`, affected `src/sam/packs/`, `src/acp/` lifecycle/candidate adapters as needed, `packages/runtime-protocol/src/{operations,schema,normalize,candidates,selection,dispatch,client,timeouts}.js`, `packages/runtime-protocol/src/adapters/`, `packages/agentsam-contracts/src/{operations,tools,resource-ref,resource-scope}.ts`, `protocol/runtime/{agentsam.runtime.v1.schema.json,workspace-fs.v1.schema.json,workspace-fs.conformance.v1.json}`. Do not edit B/C/D/E/F implementation files independently.
+
+## Acceptance and commands
+- Both direct invoke and projection yield same normalized contract/receipt and same authorization. Registered and host paths enforce equivalent rules. Unauthorized host mutation, conflict, cancellation and unsupported adapter tests. Explicit selected connection never silently replaced. Existing ExecOS and provider-native behaviors retained; PTY support capability evidence, no invented success.
+- `node --test packages/runtime-protocol/tests/*.test.mjs test/integration/{sam-kernel-boundaries,sam-kernel,sam-input-validation,sam-operation-failure,sam-machine-public-api,acp-runtime-registry,acp-runtime-selection}.test.mjs test/cli/sam-os.test.mjs`
+- Add actual filesystem canonical invocation conformance to existing suites, not only mock catalog assertions. F runs final cross-consumer tests.
+
+Dependency: contract agreement first; B/D/E may build against approved contract. Report exact interface and file-level changes for approval, not another inventory.
+
+## Shared directive
+- Before edits, respond with a short approval request: accept or correct the stated design, enumerate intended file changes, dependencies, test commands, and any genuinely unresolved decision. Do not repeat the supplied audit. Do not implement before Sam approves.
+- Public SDK owner: `src/sam/client.js`; SamOS operation boundary: `src/sam/os.js`; runtime system authority: `packages/runtime-protocol`; portable contracts: `packages/agentsam-contracts`. Native engines implement computation. Remote Control is a plugin/tool projection, not runtime authority. ExecOS, PTY_SERVICE, agentsamd and provider-native implementations are eligible according to actual support and authenticated resource authority.
+- Canonical filesystem operations are the 13 existing IDs in `packages/runtime-protocol/src/operations.js`: capabilities, list, search, stat, hash, preview, read, write, create, patch, rename, remove, mkdir (all `filesystem.` prefixed). Placement is context, not vocabulary. Distinguish permission grants from operations. A path base is never a trusted confinement grant.
+- Do not create competing clients, registries, execution engines or redundant tables. Migrate, verify and remove superseded code; keep necessary compatibility only until consumers and persisted grants migrate. Preserve existing functionality, not all old code. No automatic permission widening, publication, deployment, version bumps, destructive cleanup or production mutations.
+- A owns runtime-protocol/SamOS/contracts; B owns Go filesystem; C owns Rust Machine Core; D owns authority/catalog; E owns language and UI consumers; F owns integration and generated projections. Shared edits go through the owner. Worktrees branch from the approved SHA after approval. Use isolated temporary fixtures; never exercise destructive operations against real user files. Do not stop the running development daemon.
+- Scope of audit: targeted source inspection and read-only D1 mapping query, not an exhaustive security audit or newly executed conformance suite. The preceding reconciliation suite passed 186 focused and 113 broader tests; one broader test skipped and the runtime-stop PID-file isolation test remained failing. Treat current behavior as source-backed, not end-to-end proven. Native scope, concurrent external writers and crash guarantees must be demonstrated rather than promised. No production mutation or new test execution occurred during preparation of these briefs.
