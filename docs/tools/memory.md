@@ -98,7 +98,7 @@ D1 is the source of truth. Retrieval layers, cheapest first:
    embedding calls, no bill. Memory works fully at this layer.
 3. **Semantic (when the platform provides it)** — our own Vectorize
    index `agentsam-memory-bge-m3-1024` (BGE-M3, 1024 dims, cosine),
-   embeddings via the `AGENTSAM_WAI` Workers AI binding + AI Gateway.
+   embeddings via the `AGENTSAM_WAI` Workers AI binding, with AI Gateway optional.
    Never a customer lane, never a legacy 1536 index.
 
 Projection: commits enqueue `agentsam_memory_projections` rows
@@ -139,6 +139,37 @@ Cost shape: D1 + FTS5 free at memory scale; Vectorize storage/query
 and Workers AI embedding neurons are rounding errors at account-memory
 volume (embed on commit, batched on cron; query embedding only when a
 search actually runs). No external embedding API, no bridge service.
+
+### Deployment embedding profile
+
+The Cloudflare adapter defaults to direct Workers AI. Set
+`AGENTSAM_MEMORY_AI_GATEWAY_ID` only to opt into an existing gateway.
+An explicitly configured gateway failing is an error, never a silent
+fallback to a different route.
+
+The current deployment defaults are `AGENTSAM_MEMORY_EMBED_MODEL`
+(`@cf/baai/bge-m3`), `AGENTSAM_MEMORY_EMBED_DIMS` (1024), and
+`AGENTSAM_MEMORY_VECTORIZE_INDEX` (`agentsam-memory-bge-m3-1024`).
+`AGENTSAM_MEMORY_VECTORIZE` is the Worker binding; its actual index must
+match the configured profile. The consumer validates reported dimensions
+and, when available, index name and metric. The profile identity includes
+embedding provider, model, dimensions, metric and index. Projection
+reuse and semantic recall reject a different or unstamped profile.
+
+**Do not switch a populated embedding profile in place.** Provision a
+separate compatible index and its metadata indexes, bind it explicitly,
+and reproject eligible canonical text under the new profile. Existing
+completed projection jobs do not automatically requeue on profile change;
+the explicit reindex/cutover lifecycle still needs implementation. Older
+unstamped vectors also require reprojection. No canonical memory identity
+or content needs to change merely because the embedding model changes.
+The current Worker implements the Cloudflare vector lane, not a generic
+production pgvector connector. The backend registry and compatibility
+lane names are not proof of interchangeable implementations.
+
+Vectorize upsert/delete acceptance is asynchronous. A completed consumer
+job currently records acceptance, not proof of search visibility; verify
+the stored vector and retrieval independently before claiming a cutover.
 
 ### One-time index setup (owner-run)
 
