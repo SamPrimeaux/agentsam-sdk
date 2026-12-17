@@ -15,7 +15,7 @@ function toolError(error, details = {}) {
   };
 }
 
-export function registerAuthorizedTool(server, manifest, principal, name, inputSchema, handler) {
+export function registerAuthorizedTool(server, manifest, principal, name, inputSchema, handler, { allowMissingScopes = false } = {}) {
   const definition = manifest.tools.find((item) => item.name === name);
   if (!definition) throw new Error('mcp_tool_manifest_entry_missing:' + name);
 
@@ -28,7 +28,7 @@ export function registerAuthorizedTool(server, manifest, principal, name, inputS
     const granted = new Set(principal?.scopes || []);
     const required = definition.required_scopes || [];
     const missing = principal?.kind === 'public' ? [] : required.filter((scope) => !granted.has(scope));
-    if (missing.length) return toolError('insufficient_scope', { missing_scopes: missing });
+    if (missing.length && !allowMissingScopes) return toolError('insufficient_scope', { missing_scopes: missing });
     return handler(input);
   });
 }
