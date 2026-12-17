@@ -17,7 +17,7 @@ function parseArgs(argv = []) {
     command: 'help', name: '', id: '', store: null, storeExplicit: false, activate: false,
     active: false, json: false, host: '', kind: 'account', clientType: '',
     subjectType: 'account', subjectId: '', permissions: '', expires: 'never',
-    scopes: [], positionals: [],
+    scopes: [], positionals: [], authorityMode: null,
   };
   const [command = 'help', ...rest] = argv;
   out.command = command;
@@ -25,6 +25,7 @@ function parseArgs(argv = []) {
     const arg = rest[i];
     if (arg === '--name') out.name = String(rest[++i] || '').trim();
     else if (arg === '--id') out.id = String(rest[++i] || '').trim();
+    else if (arg === '--authority') out.authorityMode = String(rest[++i] || '');
     else if (arg === '--host') out.host = String(rest[++i] || '').trim();
     else if (arg === '--store') { out.store = String(rest[++i] || 'keychain').trim().toLowerCase(); out.storeExplicit = true; }
     else if (arg === '--kind') out.kind = String(rest[++i] || '').trim().toLowerCase();
@@ -55,6 +56,8 @@ function parseArgs(argv = []) {
   if (!['account', 'repo', 'instance', 'connection'].includes(out.subjectType)) throw usageError('api-key subject type must be account, repo, instance, or connection', { command: 'agentsam api-key' });
   if (out.permissions && !['all', 'read-only', 'custom'].includes(out.permissions)) throw usageError('api-key permissions must be all, read-only, or custom', { command: 'agentsam api-key' });
   if (out.expires && !['never', '30d', '90d', '1y'].includes(out.expires)) throw usageError('api-key expiration must be never, 30d, 90d, or 1y', { command: 'agentsam api-key' });
+  if (out.authorityMode != null && !['account','api-key','session'].includes(out.authorityMode)) throw usageError('api-key --authority requires account, api-key or session', { command: 'agentsam api-key' });
+  if (out.authorityMode && !['scopes','capabilities'].includes(out.command)) throw usageError('credential administration uses its interactive session; --authority is for scope inspection', { command: 'agentsam api-key' });
   if (out.kind === 'account' && (out.subjectType !== 'account' || out.subjectId)) throw usageError('account credentials must use the account subject', { command: 'agentsam api-key' });
   if (out.kind === 'service' && out.subjectType !== 'account' && !out.subjectId && out.command === 'create') throw usageError('resource-bound service credentials require --subject-id', { command: 'agentsam api-key' });
   if (out.kind === 'service' && ['all', 'custom'].includes(out.permissions) && out.scopes.length === 0) throw usageError('service credentials require explicit --scope values; wildcard/all scopes are not permitted', { command: 'agentsam api-key' });
@@ -72,7 +75,7 @@ function requestStudio(path, method, body, parsed, options = {}) {
     home: options.home,
     fetchImpl: options.fetchImpl,
     authorityLoader: options.authorityLoader,
-    authorityMode: 'session',
+    authorityMode: parsed.authorityMode || 'session',
     hostOrigin: parsed.host || options.hostOrigin || '',
     root: options.root,
     signal: options.signal,
@@ -143,7 +146,7 @@ function renderCreate(result) {
 }
 
 function renderScopes(rows = []) {
-  const lines = ['', '  AgentSam · active credential scopes', ''];
+  const lines = ['', '  AgentSam · live scope catalog (not all granted)', ''];
   for (const row of rows) {
     const mutation = row.is_mutating ? 'write' : 'read';
     lines.push(`  ${String(row.capability_key || '').padEnd(38)} ${String(row.domain || '').padEnd(20)} ${mutation}`);
@@ -156,7 +159,10 @@ function renderScopes(rows = []) {
 
 export async function runApiKey(argv = [], options = {}) {
   const write = options.write || ((text) => process.stdout.write(text));
-  const parsed = parseArgs(argv);
+  const bridge = argv[0] === 'bridge';
+  const parsed = parseArgs(bridge ? ['create', ...argv.slice(1), '--kind', 'service'] : argv);
+  if (bridge && argv.includes('--kind')) throw usageError('api-key bridge always mints a service credential', { command: 'agentsam api-key' });
+  if (bridge && !parsed.scopes.length) throw usageError('api-key bridge requires explicit --scope values', { command: 'agentsam api-key' });
 
   if (parsed.command === 'help' || parsed.command === '--help' || parsed.command === '-h') {
     writeLine(write, 'agentsam api-key create [--name <label>] [--kind account|service] [--client-type cli|ci|agent|integration]');
@@ -164,7 +170,10 @@ export async function runApiKey(argv = [], options = {}) {
     writeLine(write, '  [--subject-type account|repo|instance|connection] [--subject-id <resource_id>]');
     writeLine(write, '  [--store keychain|vault|none] [--activate] [--host <studio-origin>]');
     writeLine(write, '  Account credentials default to keychain; service credentials default to one-time display to avoid replacing the existing bridge slot.');
-    writeLine(write, 'agentsam api-key scopes [--json]');
+    writeLine(write, 'agentsam api-key scopes [--authority api-key|session|account] [--json]  # credential + live catalog');
+    writeLine(write, 'agentsam api-key bridge --scope <capability> [--scope <capability>] --store keychain --activate');
+    writeLine(write, '  Bridge credentials are scoped service credentials; they never replace AGENTSAM_API_KEY.');
+    writeLine(write, '  Mint, rotate and revoke use the interactive administration session.');
     writeLine(write, 'agentsam api-key list [--json]');
     writeLine(write, 'agentsam api-key rotate [--id <credential_id>|--active] [--store keychain]');
     writeLine(write, 'agentsam api-key revoke --id <credential_id>');
@@ -172,11 +181,24 @@ export async function runApiKey(argv = [], options = {}) {
   }
 
   if (parsed.command === 'scopes' || parsed.command === 'capabilities') {
-    const response = await requestStudio('/api/vault/credentials/capabilities', 'GET', undefined, parsed, options);
-    const rows = response?.capabilities || [];
-    if (parsed.json) writeLine(write, JSON.stringify({ ok: true, capabilities: rows }, null, 2));
-    else write(renderScopes(rows));
-    return { ok: true, capabilities: rows };
+    const response = await requestStudio('/api/sdk/context?include=capabilities', 'GET', undefined, { ...parsed, authorityMode: parsed.authorityMode || 'account' }, options);
+    if (!response?.account_id || response.authenticated !== true) {
+      throw processError('account_context_unverified', { command: 'agentsam api-key' });
+    }
+    const catalog = response.capability_catalog;
+    const scopes = response.tokenPermissions || response.token_permissions || [];
+    const result = { ok: catalog?.state === 'verified', account_id: response.account_id,
+      auth_type: response.auth_type, tokenPermissions: scopes,
+      catalog_state: catalog?.state || 'unavailable',
+      capabilities: catalog?.capabilities || [],
+      note: 'Credential scopes are not resource grants, handler readiness, or execution approval.' };
+    if (parsed.json) writeLine(write, JSON.stringify(result, null, 2));
+    else {
+      writeLine(write, '  Current credential scopes: ' + (scopes.join(', ') || '(none)'));
+      if (!result.ok) writeLine(write, '  Live scope catalog unavailable. Update the selected AgentSam host; credential identity was verified.');
+      else write(renderScopes(result.capabilities));
+    }
+    return result;
   }
 
   if (parsed.command === 'create') {
@@ -233,8 +255,8 @@ export async function runApiKey(argv = [], options = {}) {
     let target = parsed.id ? rows.find((row) => row.id === parsed.id) : null;
     if (parsed.active) {
       const env = options.env || process.env;
-      const accountKey = resolveProviderCredential('agentsam', { home: options.home, env });
-      const bridgeKey = resolveProviderCredential('agentsam-bridge', { home: options.home, env });
+      const accountKey = resolveProviderCredential('agentsam', { ...options, home: options.home, env });
+      const bridgeKey = resolveProviderCredential('agentsam-bridge', { ...options, home: options.home, env });
       const matches = rows.filter((row) => {
         if (row.status !== 'active') return false;
         const isService = row.kind === 'service' || row.authority_type === 'service' || String(row.prefix || '').startsWith('brk_');
@@ -278,7 +300,7 @@ export async function runApiKey(argv = [], options = {}) {
     if (response?.ok) {
       const isService = target.kind === 'service' || target.authority_type === 'service' || String(target.prefix || '').startsWith('brk_');
       const provider = isService ? 'agentsam-bridge' : 'agentsam';
-      const local = resolveProviderCredential(provider, { home: options.home, env: options.env || process.env });
+      const local = resolveProviderCredential(provider, { ...options, home: options.home, env: options.env || process.env });
       const prefix = String(target.prefix || '').replace(/…+$/, '');
       if (local?.configured && local.value && prefix && local.value.startsWith(prefix)) {
         removeProviderCredential(provider, { ...options, home: options.home, env: options.env || process.env });

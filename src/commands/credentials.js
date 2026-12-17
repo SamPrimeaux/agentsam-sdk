@@ -16,7 +16,7 @@ function parseArgs(argv = []) {
   const out = {
     action: 'audit',
     json: false,
-    verify: false,
+    verify: true,
     drift: true,
     namesOnly: false,
     noNetwork: false,
@@ -39,6 +39,7 @@ function parseArgs(argv = []) {
     const arg = args[i];
     if (arg === '--json') out.json = true;
     else if (arg === '--verify') out.verify = true;
+    else if (arg === '--no-verify') out.verify = false;
     else if (arg === '--drift') out.drift = true;
     else if (arg === '--no-drift') out.drift = false;
     else if (arg === '--names-only') out.namesOnly = true;
@@ -56,7 +57,7 @@ function printHelp(write = (s) => process.stdout.write(s)) {
   writeLine(write, '  agentsam credentials audit [--verify] [--drift] [--names-only] [--no-network] [--json]');
   writeLine(write, '  agentsam credentials remediate -- <provider argv…>');
   writeLine(write, '');
-  writeLine(write, '  Never prints secret values. Prefer --names-only for shareable receipts.');
+  writeLine(write, '  Defaults to read-only verification; --no-network or --no-verify skips live probes. Never prints secret values.');
   writeLine(write, '  Example remediation fixture:');
   writeLine(write, '    agentsam credentials remediate -- gcloud edge-cloud service-accounts keys create');
   writeLine(write, '');
@@ -100,6 +101,7 @@ export async function runCredentials(argv = [], options = {}) {
     drift: parsed.drift,
     namesOnly: parsed.namesOnly,
     noNetwork: parsed.noNetwork || !parsed.verify,
+    disableOsStore: options.disableOsStore, execute: options.execute, requestStudio: options.requestStudio, modelStatusLoader: options.modelStatusLoader, fetchImpl: options.fetchImpl,
   });
 
   if (parsed.json) {

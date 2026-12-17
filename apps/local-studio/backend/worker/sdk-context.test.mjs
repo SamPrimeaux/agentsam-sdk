@@ -2,13 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleSdkContextRequest } from './sdk-context.js';
 
-function dbFixture({ credential = null, account = null } = {}) {
+function dbFixture({ credential = null, account = null, catalog = [], plugins = [], grants = [] } = {}) {
   const updates = [];
   const db = {
     prepare(sql) {
       return {
+        async all() { return { results: catalog }; },
         bind(...values) {
           return {
+            async all() {
+              if (sql.includes('FROM agentsam_plugin_installations')) {
+                assert.equal(values[0], account.id);
+                return { results: plugins };
+              }
+              if (sql.includes('FROM agentsam_plugin_oauth_grants')) {
+                assert.equal(values[0], account.id);
+                return { results: grants };
+              }
+              return { results: [] };
+            },
             async first() {
               if (sql.includes('FROM agentsam_api_credentials')) return credential;
               if (sql.includes('FROM accounts')) return account;
@@ -26,8 +38,8 @@ function dbFixture({ credential = null, account = null } = {}) {
   return { DB: db, updates };
 }
 
-function request(authorization = '') {
-  return new Request('https://agentsam.example.test/api/sdk/context', {
+function request(authorization = '', suffix = '') {
+  return new Request('https://agentsam.example.test/api/sdk/context' + suffix, {
     headers: authorization ? { authorization } : {},
   });
 }
@@ -100,4 +112,40 @@ test('missing or invalid account credentials are rejected', async () => {
   });
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, 'invalid_account_credential');
+});
+
+test('scope catalog is readable with an account API credential and does not enlarge its granted scopes', async () => {
+  const env = dbFixture({
+    credential: { id:'cred', account_id:'acct_main', prefix:'aak_fixture', authority_type:'delegated',
+      client_type:'cli', subject_type:'account', subject_id:'acct_main', scopes_json:'["memory.read"]' },
+    account: { id:'acct_main', status:'active' },
+    catalog:[{capability_key:'memory.read'},{capability_key:'memory.write'}],
+  });
+  const response = await handleSdkContextRequest(request('Bearer aak_fixture','?include=capabilities'), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.tokenPermissions, ['memory.read']);
+  assert.equal(body.capability_catalog.state, 'verified');
+  assert.equal(body.capability_catalog.capabilities.length, 2);
+  assert.equal(body.provider_inventory.state, 'not_requested_by_authority');
+});
+
+test('account-wide provider metadata is account scoped and excludes secret fields', async () => {
+  const env = dbFixture({
+    account:{id:'acct_main',status:'active'},
+    catalog:[{capability_key:'memory.read'}],
+    plugins:[{id:'plg_1',plugin_key:'provider',provider_key:'provider',installation_id:'install_1',
+      is_enabled:1,setup_status:'connected',health_status:'healthy',secret_ref:'SECRET_REF',config_json:'{"secret":"SECRET_CONFIG"}'}],
+    grants:[{plugin_id:'plg_1',installation_id:'install_1',provider_key:'provider',
+      scopes_json:'["resource.read"]',credentials_ciphertext:'SECRET_CIPHER'}],
+  });
+  const response = await handleSdkContextRequest(request('Bearer session','?include=capabilities'), env,{
+    resolveSessionUser: async()=>({id:'user_1'}),
+    resolveAccountIdForUser: async()=> 'acct_main',
+  });
+  const body = await response.json();
+  assert.equal(body.provider_inventory.state,'observed');
+  assert.equal(body.provider_inventory.installations[0].enabled,true);
+  assert.deepEqual(body.provider_inventory.grants[0].scopes,['resource.read']);
+  assert.doesNotMatch(JSON.stringify(body), /SECRET_REF|SECRET_CONFIG|SECRET_CIPHER/);
 });

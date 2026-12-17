@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { listProviderCredentialStatus, PROVIDER_CREDENTIALS } from './provider-credentials.js';
-import { resolveAccountApiKey } from './account-session.js';
+import { resolveAccountApiKey, describeAccountSession } from './account-session.js';
+import { studioRequest } from '../remote-control/studio-client.js';
+import { collectModelsStatus } from '../commands/models.js';
 import {
   remediateGithubTokenShadow,
   remediateProviderFailure,
@@ -78,7 +80,7 @@ function envdVarNames(home) {
   return byFile;
 }
 
-async function auditGithub({ env, verify, noNetwork }) {
+async function auditGithub({ env, verify, noNetwork, execute = tryExec }) {
   const envTokenPresent = presence(env, 'GITHUB_TOKEN') || presence(env, 'GH_TOKEN') || presence(env, 'GITHUB_PAT');
   const row = {
     provider: 'github',
@@ -97,6 +99,7 @@ async function auditGithub({ env, verify, noNetwork }) {
   }
 
   if (noNetwork || !verify) {
+    if (!envTokenPresent) row.configured = null;
     if (envTokenPresent) {
       row.drift.push({
         code: 'env_token_may_shadow_keyring',
@@ -107,17 +110,16 @@ async function auditGithub({ env, verify, noNetwork }) {
     return row;
   }
 
-  const withEnv = await tryExec('gh', ['auth', 'status'], { env });
-  const withoutEnv = await tryExec('gh', ['auth', 'status'], { env, stripGithubToken: true });
+  const withEnv = await execute('gh', ['auth', 'status'], { env });
+  const withoutEnv = await execute('gh', ['auth', 'status'], { env, stripGithubToken: true });
 
   const envHealthy = withEnv.ok && /Logged in to github\.com/i.test(`${withEnv.stdout}\n${withEnv.stderr}`) && !/token in GITHUB_TOKEN is invalid/i.test(`${withEnv.stdout}\n${withEnv.stderr}`);
   const keyringHealthy =
     withoutEnv.ok &&
-    /Logged in to github\.com/i.test(`${withoutEnv.stdout}\n${withoutEnv.stderr}`) &&
-    /keyring/i.test(`${withoutEnv.stdout}\n${withoutEnv.stderr}`);
+    /Logged in to github\.com/i.test(`${withoutEnv.stdout}\n${withoutEnv.stderr}`);
 
   if (keyringHealthy) {
-    row.mechanisms.push({ type: 'keyring_oauth', vars: [] });
+    row.mechanisms.push({ type: /keyring/i.test(`${withoutEnv.stdout}\n${withoutEnv.stderr}`) ? 'keyring_oauth' : 'native_cli_session', vars: [] });
     row.configured = true;
     const scopeMatch = `${withoutEnv.stdout}\n${withoutEnv.stderr}`.match(/Token scopes:\s*'([^']+)'/i)
       || `${withoutEnv.stdout}\n${withoutEnv.stderr}`.match(/Token scopes:\s*([^\n]+)/i);
@@ -144,17 +146,24 @@ async function auditGithub({ env, verify, noNetwork }) {
     row.verified = true;
   } else if (keyringHealthy) {
     row.verified = true;
-  } else if (envTokenPresent) {
+  } else if (envTokenPresent && !['ENOENT','ETIMEDOUT'].includes(withEnv.code)) {
     row.verified = false;
     row.drift.push({
-      code: 'env_token_invalid',
+      code: 'env_token_not_confirmed',
       severity: 'high',
-      message: 'GITHUB_TOKEN/GH_TOKEN appears configured but gh auth status failed.',
+      message: 'GITHUB_TOKEN/GH_TOKEN is present; gh did not confirm this credential.',
     });
   }
 
+  if (envTokenPresent && ['ENOENT','ETIMEDOUT'].includes(withEnv.code)) row.probe_error = 'native_github_probe_unavailable';
+  if (!envTokenPresent && !keyringHealthy) {
+    row.configured = null;
+    row.verified = false;
+    row.probe_error = 'native_github_session_not_confirmed';
+  }
+
   if (verify && keyringHealthy) {
-    const user = await tryExec('gh', ['api', 'user', '--jq', '{login:.login,type:.type}'], {
+    const user = await execute('gh', ['api', 'user', '--jq', '{login:.login,type:.type}'], {
       env,
       stripGithubToken: envTokenPresent && !envHealthy,
     });
@@ -171,7 +180,7 @@ async function auditGithub({ env, verify, noNetwork }) {
   return row;
 }
 
-async function auditGcloud({ env, verify, noNetwork }) {
+async function auditGcloud({ env, verify, noNetwork, execute = tryExec }) {
   const row = {
     provider: 'google_cloud',
     configured: false,
@@ -185,35 +194,42 @@ async function auditGcloud({ env, verify, noNetwork }) {
     instances_visible: null,
   };
 
-  if (noNetwork && !verify) {
-    row.mechanisms.push({ type: 'gcloud_cli_expected', vars: [] });
+  if (noNetwork || !verify) {
+    row.configured = null;
+    row.mechanisms.push({ type: 'gcloud_cli_unprobed', vars: [] });
     return row;
   }
 
-  const auth = await tryExec('gcloud', ['auth', 'list', '--filter=status:ACTIVE', '--format=value(account)'], { env });
+  const auth = await execute('gcloud', ['auth', 'list', '--filter=status:ACTIVE', '--format=value(account)'], { env });
   if (auth.ok && auth.stdout) {
     row.configured = true;
     row.mechanisms.push({ type: 'gcloud_user_session', vars: [] });
-    row.verified = true;
+    // Local active-account discovery does not verify the Google credential.
     // Do not store the account email in names-only mode callers can strip; keep for verify.
     row.account_configured = true;
   }
 
-  const project = await tryExec('gcloud', ['config', 'get-value', 'project'], { env });
+  const project = await execute('gcloud', ['config', 'get-value', 'project'], { env });
   if (project.ok && project.stdout && project.stdout !== '(unset)') {
     row.project_id = project.stdout;
   }
-  const region = await tryExec('gcloud', ['config', 'get-value', 'compute/region'], { env });
+  const region = await execute('gcloud', ['config', 'get-value', 'compute/region'], { env });
   if (region.ok && region.stdout && region.stdout !== '(unset)') row.region = region.stdout;
-  const zone = await tryExec('gcloud', ['config', 'get-value', 'compute/zone'], { env });
+  const zone = await execute('gcloud', ['config', 'get-value', 'compute/zone'], { env });
   if (zone.ok && zone.stdout && zone.stdout !== '(unset)') row.zone = zone.stdout;
 
-  if (verify && !noNetwork && row.project_id) {
-    const projects = await tryExec('gcloud', ['projects', 'list', '--format=value(projectId)'], { env, timeoutMs: 20000 });
+  if (!row.configured) row.configured = null;
+  if (verify && !noNetwork && row.configured) {
+    const projects = await execute('gcloud', ['projects', 'list', '--format=value(projectId)'], { env, timeoutMs: 20000 });
     if (projects.ok) {
       row.projects_visible = projects.stdout.split('\n').filter(Boolean).length;
+      row.verified = true;
+    } else {
+      row.verified = false;
+      row.probe_error = 'gcloud_project_list_not_confirmed';
     }
-    const instances = await tryExec(
+    if (!row.project_id) return row;
+    const instances = await execute(
       'gcloud',
       ['compute', 'instances', 'list', '--project', row.project_id, '--format=value(name)'],
       { env, timeoutMs: 20000 },
@@ -238,7 +254,7 @@ async function auditGcloud({ env, verify, noNetwork }) {
   return row;
 }
 
-async function auditCloudflare({ env, verify, noNetwork, providers }) {
+async function auditCloudflare({ env, home, verify, noNetwork, providers, execute = tryExec, fetchImpl, disableOsStore }) {
   const status = providers.find((p) => p.provider === 'cloudflare') || {};
   const row = {
     provider: 'cloudflare',
@@ -254,18 +270,68 @@ async function auditCloudflare({ env, verify, noNetwork, providers }) {
     drift: [],
   };
 
-  if (!verify || noNetwork || !row.configured) return row;
-
-  const whoami = await tryExec('npx', ['wrangler', 'whoami'], { env, timeoutMs: 20000 });
-  if (whoami.ok || /logged in/i.test(`${whoami.stdout}\n${whoami.stderr}`)) {
-    row.verified = true;
-    if (/Account API Token/i.test(`${whoami.stdout}\n${whoami.stderr}`)) row.auth_type = 'account_api_token';
-    else if (/OAuth/i.test(`${whoami.stdout}\n${whoami.stderr}`)) row.auth_type = 'oauth';
-  } else {
-    row.verified = false;
-    row.drift.push({ code: 'wrangler_whoami_failed', severity: 'high', message: 'wrangler whoami did not confirm login.' });
+  row.direct_token = { configured: row.configured, source: row.source, verified: null };
+  row.native_oauth = { configured: null, verified: null };
+  if (!verify || noNetwork) {
+    if (!row.configured) row.configured = null;
+    return row;
   }
+
+  const nativeEnv = { ...env };
+  delete nativeEnv.CLOUDFLARE_API_TOKEN;
+  delete nativeEnv.CLOUDFLARE_API_KEY;
+  delete nativeEnv.CF_API_TOKEN;
+  delete nativeEnv.CF_API_KEY;
+  const native = await execute('wrangler', ['whoami'], { env: nativeEnv, timeoutMs: 12000 });
+  const nativeText = native.stdout + '\n' + native.stderr;
+  if (native.ok && /OAuth/i.test(nativeText) && /logged in/i.test(nativeText)) {
+    row.native_oauth = { configured: true, verified: true };
+    row.mechanisms.push({ type: 'wrangler_oauth', vars: [] });
+  } else row.native_oauth = { configured: null, verified: false, reason: 'native_oauth_not_confirmed' };
+  // A native OAuth result must not certify a separately stored BYOK API token.
+  if (row.direct_token.configured) {
+    const { resolveProviderCredential } = await import('./provider-credentials.js');
+    const credential = resolveProviderCredential('cloudflare', { env, home, disableOsStore });
+    if (credential.value && credential.account_id) {
+      try {
+        const { CloudflareApiClient } = await import('../../packages/connectors/cfoa/src/index.js');
+        const { probeCloudflareCore } = await import('../commands/cloudflare.js');
+        const probes = await probeCloudflareCore(new CloudflareApiClient({ apiToken: credential.value, accountId: credential.account_id, fetchImpl: fetchImpl || globalThis.fetch }));
+        row.direct_token = { ...row.direct_token, probes,
+          verified: Object.values(probes).some(probe => probe.verified === true) ? true : null };
+      } catch { row.direct_token.reason = 'direct_token_probe_unavailable'; }
+    } else row.direct_token.reason = 'provider_account_unresolved';
+  }
+  row.configured = row.direct_token.configured || row.native_oauth.configured || null;
+  row.verified = row.direct_token.verified === true || row.native_oauth.verified === true
+    ? true : row.native_oauth.verified === false ? false : null;
+  row.auth_type = row.native_oauth.verified ? 'oauth' : row.direct_token.verified ? 'api_token_read_probe' : null;
+  // Report exact probe state; never infer complete token permissions from whoami.
+
   return row;
+}
+
+async function auditPlatformRole(role, configured, options) {
+  const result = { configured: Boolean(configured), verified: null,
+    state: configured ? 'configured_unverified' : 'not_configured' };
+  if (!configured || options.noNetwork) return result;
+  try {
+    const data = await (options.requestStudio || studioRequest)('/api/sdk/context?include=capabilities', {
+      authorityMode: role, env: options.env, home: options.home,
+      root: options.root, fetchImpl: options.fetchImpl,
+    });
+    if (data?.authenticated !== true || !data?.account_id) return { ...result, state: 'unverified' };
+    return { configured: true, verified: true, state: 'identity_verified',
+      account_id: data.account_id, auth_type: data.auth_type || null,
+      scopes: data.tokenPermissions || data.token_permissions || [],
+      catalog_state: data.capability_catalog?.state || 'unavailable',
+      provider_inventory_state: data.provider_inventory?.state || 'unavailable',
+      recorded_installations: data.provider_inventory?.installations?.length ?? null,
+      recorded_grants: data.provider_inventory?.grants?.length ?? null };
+  } catch (error) {
+    return { ...result, verified: false, state: error?.status === 401 || error?.status === 403 ? 'rejected' : 'probe_failed',
+      http_status: error?.status || null };
+  }
 }
 
 /**
@@ -287,8 +353,11 @@ export async function collectCredentialsAudit(options = {}) {
   // Network probes only when --verify is set (unless --no-network forces offline).
   const noNetwork = options.noNetwork === true || !verify;
 
-  const providers = listProviderCredentialStatus({ env, home });
+  const providers = listProviderCredentialStatus({ env, home, disableOsStore: options.disableOsStore });
   const apiKey = resolveAccountApiKey({ env, home });
+  const browserSession = describeAccountSession({ env, home });
+  const bridge = providers.find(row => row.provider === 'agentsam-bridge') || {};
+  const storedAccount = providers.find(row => row.provider === 'agentsam') || {};
 
   const shellPresence = {
     AGENTSAM_API_KEY: presence(env, 'AGENTSAM_API_KEY'),
@@ -307,9 +376,15 @@ export async function collectCredentialsAudit(options = {}) {
     IAM_ORIGIN: presence(env, 'IAM_ORIGIN'),
   };
 
-  const github = await auditGithub({ env, verify, noNetwork: noNetwork || !verify });
-  const google_cloud = await auditGcloud({ env, verify, noNetwork: noNetwork || !verify });
-  const cloudflare = await auditCloudflare({ env, verify, noNetwork: noNetwork || !verify, providers });
+  const probeOptions = { env, home, verify, noNetwork, execute: options.execute, fetchImpl: options.fetchImpl, disableOsStore: options.disableOsStore };
+  const [github, google_cloud, cloudflare, accountRole, sessionRole, modelStatus] = await Promise.all([
+    auditGithub(probeOptions),
+    auditGcloud(probeOptions),
+    auditCloudflare({ ...probeOptions, providers }),
+    auditPlatformRole('api-key', Boolean(apiKey.value || apiKey.error), { ...options, env, home, noNetwork }),
+    auditPlatformRole('session', browserSession.configured, { ...options, env, home, noNetwork }),
+    !noNetwork ? (options.modelStatusLoader || collectModelsStatus)({ env, home, discoverRemote: true, includeLocal: false, includeAccount: false, providerFetchImpl: options.fetchImpl }).catch(() => null) : Promise.resolve(null),
+  ]);
 
   const driftRows = [];
   if (drift) {
@@ -342,10 +417,15 @@ export async function collectCredentialsAudit(options = {}) {
       no_network: noNetwork || !verify,
     },
     agentsam: {
-      api_key_configured: Boolean(apiKey.value || apiKey.source),
-      api_key_source: apiKey.source || null,
+      api_key_configured: Boolean(apiKey.value || apiKey.source || storedAccount.configured),
+      api_key_source: apiKey.source || storedAccount.source || null,
       api_key_error: apiKey.error || null,
-      bridge_key_configured: shellPresence.AGENTSAM_BRIDGE_KEY,
+      bridge_key_configured: Boolean(bridge.configured),
+      bridge_key_source: bridge.source || null,
+      roles: { account: !apiKey.value && !apiKey.error && storedAccount.configured ? { ...accountRole, configured: true, state: 'stored_not_loaded' } : accountRole, session: sessionRole, service: {
+        configured: Boolean(bridge.configured), verified: null,
+        state: bridge.configured ? 'requires_subject_specific_probe' : 'optional_not_configured',
+      } },
     },
     shell_presence: shellPresence,
     env_d_variable_names: envdVarNames(home),
@@ -357,17 +437,30 @@ export async function collectCredentialsAudit(options = {}) {
       env: row.env,
       account_id: row.account_id || null,
       error: row.error || null,
+      verification: modelStatus?.discovery?.[row.provider]?.ok ? 'inventory_verified'
+        : modelStatus?.discovery?.[row.provider]?.attempted ? 'probe_failed'
+        : row.configured ? 'unverified' : 'not_configured',
     })),
     provider_catalog: Object.keys(PROVIDER_CREDENTIALS),
     github,
     google_cloud,
     cloudflare,
     drift: driftRows,
+    coverage: {
+      state: 'partial',
+      network: noNetwork ? 'skipped' : 'read_probes_attempted',
+      unchecked: [
+        ...(noNetwork ? ['account_and_provider_live_credentials', 'github_native_session', 'gcloud_native_session', 'wrangler_native_oauth'] : []),
+        'service_subject_authorization', 'hosted_plugin_effective_grants', 'resource_level_write_authority',
+      ],
+      note: 'No drift finding is not proof of complete credential or permission coverage.',
+    },
     remediations: [github.remediation, google_cloud.remediation].filter(Boolean),
   };
 
   if (namesOnly) {
     // Strip any accidental identity detail beyond names/counts.
+    for (const role of Object.values(report.agentsam.roles || {})) { if (role.account_id) role.account_id = '[resolved]'; }
     if (report.github) {
       report.github.account = report.github.account ? '[resolved]' : null;
     }
@@ -391,25 +484,29 @@ export function renderCredentialsAudit(report) {
 
   lines.push('  Platform');
   lines.push(`    AGENTSAM_API_KEY     ${report.agentsam.api_key_configured ? 'configured' : 'missing'}${report.agentsam.api_key_source ? ` · ${report.agentsam.api_key_source}` : ''}`);
-  lines.push(`    AGENTSAM_BRIDGE_KEY  ${report.agentsam.bridge_key_configured ? 'configured' : 'missing'}`);
+  lines.push(`    AGENTSAM_BRIDGE_KEY  ${report.agentsam.bridge_key_configured ? 'configured' : 'optional; not configured'}${report.agentsam.bridge_key_source ? ' · ' + report.agentsam.bridge_key_source : ''}`);
+  for (const [role, state] of Object.entries(report.agentsam.roles || {})) {
+    lines.push(`    ${role.padEnd(20)} ${state.state}${state.scopes ? ' · scopes: ' + (state.scopes.join(', ') || '(none)') : ''}`);
+    if (state.catalog_state) lines.push(`      catalog: ${state.catalog_state} · hosted provider inventory: ${state.provider_inventory_state}`);
+  }
   lines.push('');
 
   lines.push('  Providers');
   for (const row of report.provider_credentials || []) {
-    const mark = row.configured ? '✓' : '○';
-    lines.push(`    ${mark} ${String(row.label || row.provider).padEnd(18)} ${row.configured ? (row.source || 'configured') : 'not configured'}`);
+    const mark = row.verification === 'inventory_verified' ? '✓' : row.configured ? '?' : '○';
+    lines.push(`    ${mark} ${String(row.label || row.provider).padEnd(18)} ${row.configured ? (row.source || 'configured') + ' · ' + row.verification : 'not configured'}`);
   }
   lines.push('');
 
   lines.push('  GitHub');
-  lines.push(`    configured   ${report.github?.configured ? 'yes' : 'no'}`);
+  lines.push(`    configured   ${report.github?.configured == null ? 'unknown' : report.github?.configured ? 'yes' : 'no'}`);
   lines.push(`    verified     ${report.github?.verified == null ? 'skipped' : report.github.verified ? 'yes' : 'no'}`);
   if (report.github?.scopes?.length) lines.push(`    scopes       ${report.github.scopes.join(', ')}`);
   if (report.github?.account && !report.options.names_only) lines.push(`    account      ${report.github.account}`);
   lines.push('');
 
   lines.push('  Google Cloud');
-  lines.push(`    configured   ${report.google_cloud?.configured ? 'yes' : 'no'}`);
+  lines.push(`    configured   ${report.google_cloud?.configured == null ? 'unknown' : report.google_cloud?.configured ? 'yes' : 'no'}`);
   lines.push(`    verified     ${report.google_cloud?.verified == null ? 'skipped' : report.google_cloud.verified ? 'yes' : 'no'}`);
   if (report.google_cloud?.project_id) lines.push(`    project      ${report.google_cloud.project_id}`);
   if (report.google_cloud?.projects_visible != null) lines.push(`    projects     ${report.google_cloud.projects_visible} visible`);
@@ -417,8 +514,11 @@ export function renderCredentialsAudit(report) {
   lines.push('');
 
   lines.push('  Cloudflare');
-  lines.push(`    configured   ${report.cloudflare?.configured ? 'yes' : 'no'}`);
+  lines.push(`    configured   ${report.cloudflare?.configured == null ? 'unknown' : report.cloudflare?.configured ? 'yes' : 'no'}`);
   lines.push(`    verified     ${report.cloudflare?.verified == null ? 'skipped' : report.cloudflare.verified ? 'yes' : 'no'}`);
+  for (const [label, item] of [['direct token', report.cloudflare?.direct_token], ['native OAuth', report.cloudflare?.native_oauth]]) {
+    if (item) lines.push(`    ${label.padEnd(14)} ${item.verified === true ? 'verified (read)' : item.verified === false ? 'not confirmed' : 'unverified'}`);
+  }
   if (report.cloudflare?.auth_type) lines.push(`    auth type    ${report.cloudflare.auth_type}`);
   lines.push('');
 
@@ -430,7 +530,7 @@ export function renderCredentialsAudit(report) {
     lines.push('');
   } else {
     lines.push('  Drift');
-    lines.push('    ✓ none detected in this pass');
+    lines.push('    No findings in checked sources; verification is incomplete.');
     lines.push('');
   }
 
@@ -442,8 +542,19 @@ export function renderCredentialsAudit(report) {
     lines.push('');
   }
 
+  lines.push('  Coverage');
+  lines.push(`    ${report.coverage?.state || 'unknown'} · network ${report.coverage?.network || 'unknown'}`);
+  for (const item of report.coverage?.unchecked || []) lines.push('    Unverified: ' + item);
+  lines.push('');
   lines.push('  Next');
-  lines.push('    agentsam credentials audit --verify --drift');
+  if (report.options.no_network) lines.push('    agentsam credentials audit --verify --drift');
+  lines.push('    agentsam whoami --authority api-key');
+  lines.push('    agentsam whoami --authority session');
+  if (!report.agentsam.bridge_key_configured) lines.push('    agentsam api-key bridge --scope health.diagnostics.read --store keychain --activate');
+  if (report.github?.verified !== true) lines.push('    gh auth status  # inspect the native GitHub session');
+  if (report.google_cloud?.verified !== true) lines.push('    gcloud auth list  # inspect the native Google Cloud session');
+  if (report.cloudflare?.verified !== true) lines.push('    agentsam cloudflare status --probe');
+
   lines.push('    agentsam cheat-sheet');
   lines.push('    docs: docs/contracts/environment-vocabulary.md');
   lines.push('');

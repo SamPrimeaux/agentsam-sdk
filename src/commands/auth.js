@@ -1,12 +1,9 @@
 /**
  * agentsam auth — one understandable authentication experience.
  *
- * Deterministic precedence (never silent substitution):
- *   1. --api-key <explicit aak_*> (explicit flag)
- *   2. AGENTSAM_API_KEY env (user/agent CLI authentication)
- *   3. Stored browser OAuth session (~/.agentsam/auth/session.json)
- *   4. Stored Local Studio native session (host-bound session_id)
- * AGENTSAM_BRIDGE_KEY (brk_*) is service-to-service only and is never used here.
+ * Account API credentials, interactive sessions and scoped service credentials
+ * have different roles. The compatibility account transport accepts the
+ * first two; explicit inspection can select either without unsetting keys.
  * Machine credentials and runtime tokens are never CLI credentials.
  * Raw credential material is never printed.
  */
@@ -20,6 +17,7 @@ import {
 } from '../lib/account-session.js';
 import { isApiKey } from '../../packages/identity/src/contracts/auth-config.js';
 import { usageError } from '../errors/index.js';
+import { studioRequest } from '../remote-control/studio-client.js';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function writeLine(write, value = '') { write(`${value}\n`); }
@@ -49,7 +47,7 @@ function maskSession(session) {
 
 function precedenceDoc() {
   return [
-    'Precedence: --api-key flag > AGENTSAM_API_KEY env > browser OAuth session > Local Studio native session.',
+    'Account requests accept the account credential or a compatible session. Select the role explicitly with --authority api-key or --authority session.',
     'AGENTSAM_BRIDGE_KEY (brk_*) is service authority and is never accepted as CLI auth.',
     'Machine credentials and agentsamd runtime tokens are never CLI credentials.',
   ];
@@ -70,7 +68,25 @@ export async function runAuth(argv = [], options = {}) {
     })();
     const apiKey = resolveAccountApiKey({ env, explicit });
     const browser = resolveBrowserSessionCredential({ env, home: options.home });
-    const authority = await resolveAccountAuthority({ env, home: options.home, explicit: explicit || undefined });
+    const roleIndex = rest.indexOf('--authority');
+    const credentialRole = roleIndex >= 0 ? rest[roleIndex + 1] : 'account';
+    if (!['account','api-key','session'].includes(credentialRole)) throw usageError('auth --authority requires account, api-key or session', { command: 'agentsam auth' });
+    const authority = rest.includes('--no-network')
+      ? (credentialRole === 'session' ? browser : credentialRole === 'api-key' ? apiKey : apiKey.value ? apiKey : browser)
+      : await (options.authorityLoader || resolveAccountAuthority)({ env, home: options.home, explicit: explicit || undefined, credentialRole });
+    let verified = false, verification = authority.value ? 'unverified' : 'not_configured';
+    if (authority.value && !rest.includes('--no-network')) {
+      try {
+        const context = await (options.studioRequestImpl || studioRequest)('/api/sdk/context', {
+          authorityMode: credentialRole, authorityLoader: async () => authority,
+          env, home: options.home, hostOrigin: authority.session?.host_origin || '', root: options.root, fetchImpl: options.fetchImpl,
+        });
+        verified = context?.authenticated === true && Boolean(context.account_id);
+        verification = verified ? 'identity_verified' : 'unverified';
+      } catch (error) {
+        verification = error?.status === 401 || error?.status === 403 ? 'rejected' : 'probe_failed';
+      }
+    }
     const sessionInfo = describeAccountSession({ env, home: options.home });
     const rawSession = readAccountSession({ env, home: options.home });
 
@@ -80,7 +96,9 @@ export async function runAuth(argv = [], options = {}) {
 
     const report = {
       schema: 'agentsam.auth-status.v1',
-      authenticated: Boolean(authority.value),
+      authenticated: verified,
+      verification,
+      credential_role: credentialRole,
       selected_source: selected.source,
       selected_kind: selected.kind,
       found: {
@@ -96,7 +114,7 @@ export async function runAuth(argv = [], options = {}) {
       authority_error: authority.error || null,
       authority_fallback_error: authority.fallback_error || null,
       next: authority.value
-        ? 'Authenticated. Try: agentsam status / agentsam rc machines list'
+        ? (verified ? 'Identity verified. Try: agentsam capabilities --account' : 'Credential present; identity not verified. Try: agentsam credentials audit')
         : (apiKey.error === 'invalid_api_key_prefix'
           ? 'AGENTSAM_API_KEY does not look like an aak_* key. Check agentsam api-key list from a signed-in host.'
           : (!sessionInfo.configured ? 'No CLI credential found. Run: agentsam login' : 'Stored session expired or invalid. Run: agentsam login')),
@@ -109,7 +127,7 @@ export async function runAuth(argv = [], options = {}) {
       writeLine(write, '');
       writeLine(write, '  AgentSam · auth');
       writeLine(write, '');
-      writeLine(write, `  Authenticated  ${report.authenticated ? '✓' : '✗'}`);
+      writeLine(write, `  Authentication ${report.verification}`);
       writeLine(write, `  Source         ${report.selected_source || '—'}${report.selected_kind ? ` (${report.selected_kind})` : ''}`);
       if (report.api_key.fingerprint) writeLine(write, `  API key        ${report.api_key.fingerprint} via ${report.api_key.source}`);
       else if (report.api_key.error) writeLine(write, `  API key        ${report.api_key.error} (${report.api_key.source || 'env'})`);
@@ -135,7 +153,7 @@ export async function runAuth(argv = [], options = {}) {
   }
 
   if (sub === '--help' || sub === '-h' || sub === 'help') {
-    writeLine(write, '  AgentSam · auth\n\n    agentsam auth status [--json]      which credential is selected and whether it works\n    agentsam auth inspect [--json]      verbose source diagnostics (never prints secrets)\n    agentsam auth login [--provider google|github]   sign in\n    agentsam auth logout               sign out locally\n');
+    writeLine(write, '  AgentSam · auth\n\n    agentsam auth status [--authority api-key|session|account] [--json]  verify selected role\n    agentsam auth inspect [--json]      verbose source diagnostics (never prints secrets)\n    agentsam auth login [--provider google|github]   sign in\n    agentsam auth logout               sign out locally\n');
     return 0;
   }
 

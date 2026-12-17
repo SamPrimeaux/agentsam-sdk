@@ -39,7 +39,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam connections` | runtime | Inspect execution connections |
 | `agentsam context` | work | Git + bridge context from any repo |
 | `agentsam create` | create | Scaffold a new AgentSam project from a preset |
-| `agentsam credentials` | start | Audit credentials, drift, and failure remediation (never prints secrets) |
+| `agentsam credentials` | start | Audit credential evidence, verification coverage and drift (never prints secrets) |
 | `agentsam db` | runtime | Discover account-connected stores; query D1 and perform explicitly authorized writes; manage project SQLite |
 | `agentsam deploy` | runtime | Graduate intentionally to cloud |
 | `agentsam deploy-receipt` | runtime | Merkle deploy/checkpoint receipts |
@@ -104,7 +104,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam terminal` | runtime | Inspect local device identity; pair through the managed agentsamd runtime |
 | `agentsam tunnel` | runtime | Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address |
 | `agentsam update` | runtime | Component update preview (gcloud-like) |
-| `agentsam whoami` | start | Authenticated account + tokenPermissions |
+| `agentsam whoami` | start | Verified account identity, credential scopes and observed capabilities |
 | `agentsam workflows` | work | See, create, review and edit your workflows, and watch their runs |
 
 ## Protocol capabilities and primitives

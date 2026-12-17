@@ -150,6 +150,14 @@ import { createRegistry } from '../registry/index.js';
 
 export async function runCapabilities(argv = []) {
   const opts = parseCommon(argv);
+  if (argv.includes('--account') || argv.includes('--effective')) {
+    const { collectWhoami, renderWhoami } = await import('./whoami.js');
+    const result = await collectWhoami({ cwd: opts.cwd });
+    const view = result;
+    if (opts.json) console.log(JSON.stringify(view, null, 2));
+    else console.log(renderWhoami(result));
+    return view;
+  }
   const registry = createRegistry();
   if (argv.includes('--inventory') || argv.includes('--commands') || argv.includes('--packages') || argv.includes('--search')) {
     const kind = argv.includes('--commands') ? 'command' : argv.includes('--packages') ? 'package' : null;
@@ -165,6 +173,7 @@ export async function runCapabilities(argv = []) {
   }
   if (argv.includes('--help')) {
     console.log('agentsam capabilities [capability-id] [--all] [--json]');
+    console.log('agentsam capabilities --account [--json]  # observed resources and credential scopes');
     console.log('agentsam capabilities --inventory [--commands|--packages] [--search <text>] [--json]');
     return null;
   }
@@ -176,6 +185,7 @@ export async function runCapabilities(argv = []) {
   else {
     console.log(argv.includes('--all') ? '\nAgentSam declared capabilities (including experimental package APIs)\n' : '\nAgentSam stable capabilities\n');
     for (const row of listCapabilities({status:argv.includes('--all') ? null : 'stable'})) console.log(`  ${row.id.padEnd(26)} ${row.description}${row.api_only ? ' (package API; no host handler)' : ''}`);
+    console.log('  Inspect your actual account and machine: agentsam capabilities --account');
     console.log('');
   }
   return result;
