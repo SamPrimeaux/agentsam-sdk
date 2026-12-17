@@ -251,7 +251,7 @@ test('machine HTTP routes reject missing sessions, identity failures, and cross-
 test('the Local Studio Worker delegates machine management to the account-scoped route handler', () => {
   const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   assert.match(source, /handleMachineAccountRoute\(request,\s*env,\s*\{\s*sessionAccount\s*\}\)/);
-  assert.match(source, /async function sessionAccount\(\)[\s\S]*?resolveStudioAccountIdForUser\(env\.DB, await sessionUser\(\)\)/);
+  assert.match(source, /async function sessionAccount\(\)[\s\S]*?resolveStudioAccountIdForUser\(env\.DB,\s*ctx\?\.user\?\.id,\s*ctx\?\.session\?\.account_id\)/);
 });
 
 
