@@ -230,8 +230,10 @@ export async function drainMemoryProjections(env) {
       await markProjection(env, schema, row.id, claimToken, [
         "status = 'completed'", 'attempts = 0', 'locked_at = NULL',
         'claim_token = NULL', 'last_error = NULL', 'next_attempt_at = NULL',
-        "payload_json = json_set(payload_json, '$.embedding_profile', ?)",
-      ], [profile.key]);
+        ...(decision.action === 'upsert'
+          ? ["payload_json = json_set(payload_json, '$.embedding_profile', ?)"]
+          : ["payload_json = json_remove(payload_json, '$.embedding_profile')"]),
+      ], decision.action === 'upsert' ? [profile.key] : []);
     } catch (error) {
       summary.failed += 1;
       const attempts = Math.max(1, Number(row.attempts) || 1);
