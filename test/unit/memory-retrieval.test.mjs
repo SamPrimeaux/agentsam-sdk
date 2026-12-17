@@ -12,12 +12,14 @@ import {
   projectionRetryDelaySeconds,
   resolveRetrievalOptions,
   vectorMetadataForRecord,
-  resolveCloudflareMemoryProfile,
-  embedCloudflareMemoryText,
+  createEmbeddingProfile,
+  validateEmbeddingVector,
 } from '../../src/memory/retrieval.js';
 
-/* ------------------------------------------------------------------ */
-/* Projection decisions + sensitivity                                  */
+import { STUDIO_MEMORY_PROFILE, embedCloudflareMemoryText, studioMemoryProjectionTarget } from '../../apps/local-studio/backend/worker/studio-memory-cloudflare.js';
+
+ /* ------------------------------------------------------------------ */
+ /* Projection decisions + sensitivity                                  */
 /* ------------------------------------------------------------------ */
 
 const record = (overrides = {}) => ({
@@ -205,48 +207,31 @@ test('external backends are opt-in; zero-config backends require nothing', () =>
   assert.throws(() => assertMemoryBackend({ name: 'bogus' }), /missing|unknown/);
 });
 
-test('Cloudflare memory uses direct Workers AI by default; gateway is opt-in', async () => {
+test('Cloudflare host calls Workers AI directly without gateway configuration', async () => {
   const calls = [];
   const ai = { async run(...args) {
     calls.push(args);
     return { data: [Array(1024).fill(0.1)] };
   }};
-  const direct = resolveCloudflareMemoryProfile();
-  assert.equal(direct.gatewayId, '');
-  await embedCloudflareMemoryText(ai, 'test', direct);
-  assert.deepEqual(calls[0], ['@cf/baai/bge-m3', { text: ['test'] }]);
-  const gated = resolveCloudflareMemoryProfile({ AGENTSAM_MEMORY_AI_GATEWAY_ID: 'owner-configured' });
-  assert.equal(gated.key, direct.key);
-  await embedCloudflareMemoryText(ai, 'test', gated);
-  assert.deepEqual(calls[1][2], { gateway: { id: 'owner-configured', skipCache: false } });
-  let attempts = 0;
-  await assert.rejects(embedCloudflareMemoryText({async run() {
-    attempts++; throw Error('gateway unavailable');
-  }}, 'test', gated), /gateway unavailable/);
-  assert.equal(attempts, 1);
+  await embedCloudflareMemoryText(ai, 'test', STUDIO_MEMORY_PROFILE);
+  assert.deepEqual(calls, [['@cf/baai/bge-m3', { text: ['test'] }]]);
+  assert.equal(studioMemoryProjectionTarget(true), 'cloudflare_vectorize');
+  assert.equal(studioMemoryProjectionTarget(false), 'none');
+  await assert.rejects(embedCloudflareMemoryText({ async run() {
+    throw Error('provider unavailable');
+  }}, 'test', STUDIO_MEMORY_PROFILE), /provider unavailable/);
 });
 
-test('embedding profile requires compatible model dimensions and separate index', async () => {
-  assert.throws(() => resolveCloudflareMemoryProfile({AGENTSAM_MEMORY_EMBED_DIMS: 384}),
-    /requires_separate_index/);
-  assert.throws(() => resolveCloudflareMemoryProfile({AGENTSAM_MEMORY_EMBED_DIMS: 'invalid'}),
-    /profile_invalid/);
-  const profile = resolveCloudflareMemoryProfile({
-    AGENTSAM_MEMORY_EMBED_MODEL: '@example/model',
-    AGENTSAM_MEMORY_EMBED_DIMS: '3',
-    AGENTSAM_MEMORY_VECTORIZE_INDEX: 'another-index',
+test('embedding profile and vector validation are provider-independent', () => {
+  const profile = createEmbeddingProfile({
+    provider:'local', model:'example', dimensions:3, metric:'cosine', index:'fixture'
   });
   assert.equal(profile.dimensions, 3);
-  assert.notEqual(profile.key, resolveCloudflareMemoryProfile().key);
-  assert.deepEqual(await embedCloudflareMemoryText({async run(model) {
-    assert.equal(model, '@example/model'); return { data: [[0, 1, 0]] };
-  }}, 'test', profile), [0, 1, 0]);
-  await assert.rejects(embedCloudflareMemoryText({async run() {
-    return {data:[[1, 2]]};
-  }}, 'test', profile), /unexpected_embedding_dimensions/);
-  await assert.rejects(embedCloudflareMemoryText({async run() {
-    return {data:[[1, NaN, 2]]};
-  }}, 'test', profile), /unexpected_embedding_dimensions/);
+  assert.notEqual(profile.key, STUDIO_MEMORY_PROFILE.key);
+  assert.deepEqual(validateEmbeddingVector([0,1,0], profile), [0,1,0]);
+  assert.throws(() => validateEmbeddingVector([1,2], profile), /unexpected_embedding_dimensions/);
+  assert.throws(() => validateEmbeddingVector([1,NaN,2], profile), /unexpected_embedding_dimensions/);
+  assert.throws(() => createEmbeddingProfile({...profile, dimensions:0}), /profile_invalid/);
 });
 
 test('embedding reuse is isolated by profile', () => {
