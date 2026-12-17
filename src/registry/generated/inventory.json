@@ -439,7 +439,7 @@
       "summary": "Audit credential evidence, verification coverage and drift (never prints secrets)",
       "topic": "start",
       "usage": [
-        "agentsam credentials audit [--no-network|--no-verify] [--names-only] [--json]",
+        "agentsam credentials audit [--local] [--no-network|--no-verify] [--names-only] [--json]",
         "agentsam credentials remediate -- <provider argv>"
       ],
       "operation": null
@@ -513,7 +513,7 @@
       "summary": "Verified account identity, credential scopes and observed capabilities",
       "topic": "start",
       "usage": [
-        "agentsam whoami [--authority api-key|session|account] [--json]"
+        "agentsam whoami [--authority api-key|session|account] [--local] [--json]"
       ],
       "operation": null
     },

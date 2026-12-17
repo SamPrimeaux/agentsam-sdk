@@ -285,6 +285,10 @@ export async function runCloudflareBrowserOAuthLogin(argv = [], options = {}) {
       plugin_keys: (catalog.registered_packs || []).map((plugin) => plugin.plugin_key || plugin.pack_id),
       packs: catalog.registered_packs || [],
       available_capabilities: catalog.available_capabilities || [],
+      available_permissions: catalog.available_permissions || [],
+      granted_scopes: catalog.granted_scopes || [],
+      connection_id: catalog.connection_id || null,
+      account_selection_required: catalog.account_selection_required === true,
       permissions_url: new URL('/api/connections/cloudflare/permissions', hostOrigin + '/').toString(),
     };
     write(args.json ? JSON.stringify(payload, null, 2) + '\n' : LOGIN_HELP + '\nRegistered plugin identities are loaded from the Local Studio agentsam_plugins catalog.\n');

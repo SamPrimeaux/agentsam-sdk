@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import { tryResolveGitContext } from '../../packages/agentsam-repository/src/git-context.js';
 import { collectModelsStatus } from '../commands/models.js';
+import { collectHostedCloudflare } from './account-provider-evidence.js';
 import { resolveProviderCredential, listProviderCredentialStatus } from './provider-credentials.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { resolveAccountAuthority } from './auth.js';
@@ -75,15 +76,15 @@ export async function projectWhoamiCapabilities(options = {}) {
   const tokenPermissions = Array.isArray(options.tokenPermissions) ? options.tokenPermissions : [];
   const context = options.accountContext || {};
   const git = tryResolveGitContext({ cwd });
-  const [stores, modelsStatus, cf, runtime, machines] = await Promise.all([
+  const [stores, modelsStatus, cf, runtime, machines, machineCf] = await Promise.all([
     (options.storeLoader || discoverStores)(cwd, env).catch(() => ({ candidates: [], warnings: ['store_discovery_failed'] })),
     (options.modelStatusLoader || collectModelsStatus)({
-      env, home: options.home, discoverRemote, includeLocal: discoverRemote,
+      env, home: options.home, discoverRemote: discoverRemote && options.local === true, includeLocal: discoverRemote && options.local === true,
       includeAccount: discoverRemote && context.authenticated === true,
       accountAuthority: options.accountAuthority, accountFetchImpl: options.accountFetchImpl,
       providerFetchImpl: options.providerFetchImpl, fetchImpl: options.localFetchImpl,
     }).catch(() => null),
-    (options.cloudflareProbe || probeCloudflare)({ env, home: options.home, disableOsStore: options.disableOsStore, discoverRemote, providerFetchImpl: options.providerFetchImpl }).catch(() => ({ state: 'unverified', probes: {} })),
+    (options.cloudflareProbe || collectHostedCloudflare)({ env, home: options.home, disableOsStore: options.disableOsStore, discoverRemote, providerFetchImpl: options.providerFetchImpl, accountAuthority:options.accountAuthority, accountFetchImpl:options.accountFetchImpl, root:options.root }).catch(() => ({ state: 'unverified', probes: {} })),
     discoverRemote ? (options.runtimeProbe || localRuntime)(env).catch(() => unknown('runtime_probe_failed')) : Promise.resolve(unknown('runtime_probe_skipped')),
     discoverRemote && typeof options.machineLoader === 'function'
       ? options.machineLoader().then(data => ({ state: data?.ok === true ? 'verified' : 'unverified',
@@ -98,6 +99,9 @@ export async function projectWhoamiCapabilities(options = {}) {
           })),
         })) })).catch(error => ({ state: error?.status === 403 ? 'needs_authorization' : 'unverified', instances: [] }))
       : Promise.resolve({ state: 'unverified', instances: [] }),
+    options.local === true && discoverRemote
+      ? probeCloudflare({env,home:options.home,disableOsStore:options.disableOsStore,discoverRemote,providerFetchImpl:options.providerFetchImpl}).catch(()=>({state:'unverified'}))
+      : Promise.resolve(null),
   ]);
   const candidates = (stores.candidates || []).map(localStoreEvidence).filter(Boolean);
   const dbDrivers = candidates.filter(row => ['sqlite','d1','postgres','postgres-hyperdrive'].includes(row.driver));
@@ -131,7 +135,7 @@ export async function projectWhoamiCapabilities(options = {}) {
         provider, state: result.ok ? 'inventory_verified' : result.attempted ? 'probe_failed' : 'skipped',
         count: result.returnedModelCount || 0,
       })),
-      next: 'agentsam models', note: 'A verified inventory is not proof of model invocation.',
+      next: 'agentsam models', note: 'Account inventory is primary; local inventory is explicitly selected. Neither proves model invocation.',
     }),
     terminal: observed(runtime.verified ? 'local_health_responded' : machines.state === 'verified' ? 'account_inventory_verified' : 'unverified', {
       scopes: terminalGrant.scopes, lanes: terminalGrant.lanes, credential_grant: terminalGrant.available,
@@ -148,7 +152,7 @@ export async function projectWhoamiCapabilities(options = {}) {
     account: observed(catalog?.state === 'verified' ? 'scope_catalog_verified' : context.account_id ? 'identity_confirmed' : 'unverified', {
       tokenPermissions, capability_catalog: catalog || null, provider_inventory: context.provider_inventory || null,
     }),
-    cloudflare: observed(cf.state, { ...cf, available: null, next: 'agentsam cloudflare status --probe' }),
+    cloudflare: observed(cf.state, { ...cf, available: null, next: 'agentsam cloudflare status', ...(machineCf?{machine_local:machineCf}:{}) }),
     tools: { note: 'Resolve tool handlers and authority through the runtime, not this summary.' },
     edit: {
       providers: 'agentsam providers', models: 'agentsam models',
@@ -412,6 +416,8 @@ export async function collectWhoami(options = {}) {
         tokenPermissions,
         accountContext: context,
         accountAuthority: active,
+        local: options.local === true,
+        root: options.root,
         machineLoader: context?.authenticated === true ? () => studioRequest('/api/machines', {
           env, home: options.home, authorityMode: 'account', authorityLoader: async () => active,
           hostOrigin: active.session?.host_origin || '', root: options.root,
