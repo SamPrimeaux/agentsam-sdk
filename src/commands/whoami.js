@@ -77,6 +77,7 @@ export function renderWhoami(status) {
     for (const row of inventory.installations || []) lines.push(`    ${row.plugin_key} · ${row.setup_status} · ${row.health_status} · ${row.enabled ? 'enabled' : 'disabled'}`);
     for (const grant of inventory.grants || []) lines.push(`    ${grant.provider_key} grant · ${grant.revoked_at ? 'revoked' : 'recorded'} · ${grant.scopes.length} scopes`);
   }
+  if (caps.cloudflare?.granted_count != null) lines.push(`  Cloudflare hosted grant: ${caps.cloudflare.granted_count} / ${caps.cloudflare.offered_count??'unknown'} offered scopes`);
   for (const [id, probe] of Object.entries(caps.cloudflare?.probes || {})) {
     lines.push(`    ${id} · ${probe.verified ? 'read probe verified' : probe.status || 'unverified'}`);
   }
@@ -204,10 +205,10 @@ export async function runWhoami(argv = [], options = {}) {
   const credentialRole = roleIndex >= 0 ? args.splice(roleIndex, 2)[1] : options.credentialRole;
   if (roleIndex >= 0 && !credentialRole) throw usageError('whoami --authority requires a role', { command: 'whoami' });
   if (credentialRole && !['api-key', 'session', 'account'].includes(credentialRole)) throw usageError('whoami --authority requires api-key, session or account', { command: 'whoami' });
-  const allowed = new Set(['--json']);
+  const allowed = new Set(['--json','--local']);
   const unknown = args.filter((arg) => !allowed.has(arg));
   if (unknown.length) throw usageError(`unknown whoami option: ${unknown[0]}`, { command: 'whoami' });
-  const status = await collectWhoami({ ...options, credentialRole });
+  const status = await collectWhoami({ ...options, credentialRole, local:args.includes('--local') });
   const write = options.write || ((text) => process.stdout.write(text));
   if (argv.includes('--json')) writeLine(write, JSON.stringify(status, null, 2));
   else write(renderWhoami(status));

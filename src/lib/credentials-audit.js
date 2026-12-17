@@ -10,6 +10,7 @@ import { listProviderCredentialStatus, PROVIDER_CREDENTIALS } from './provider-c
 import { resolveAccountApiKey, describeAccountSession } from './account-session.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { collectModelsStatus } from '../commands/models.js';
+import { collectHostedProviderEvidence } from './account-provider-evidence.js';
 import {
   remediateGithubTokenShadow,
   remediateProviderFailure,
@@ -376,14 +377,15 @@ export async function collectCredentialsAudit(options = {}) {
     IAM_ORIGIN: presence(env, 'IAM_ORIGIN'),
   };
 
-  const probeOptions = { env, home, verify, noNetwork, execute: options.execute, fetchImpl: options.fetchImpl, disableOsStore: options.disableOsStore };
-  const [github, google_cloud, cloudflare, accountRole, sessionRole, modelStatus] = await Promise.all([
+  const probeOptions = { env, home, verify, noNetwork: noNetwork || options.local !== true, execute: options.execute, fetchImpl: options.fetchImpl, disableOsStore: options.disableOsStore };
+  const [github, google_cloud, cloudflare, accountRole, sessionRole, modelStatus, hosted] = await Promise.all([
     auditGithub(probeOptions),
     auditGcloud(probeOptions),
     auditCloudflare({ ...probeOptions, providers }),
     auditPlatformRole('api-key', Boolean(apiKey.value || apiKey.error), { ...options, env, home, noNetwork }),
     auditPlatformRole('session', browserSession.configured, { ...options, env, home, noNetwork }),
-    !noNetwork ? (options.modelStatusLoader || collectModelsStatus)({ env, home, discoverRemote: true, includeLocal: false, includeAccount: false, providerFetchImpl: options.fetchImpl }).catch(() => null) : Promise.resolve(null),
+    !noNetwork && options.local === true ? (options.modelStatusLoader || collectModelsStatus)({ env, home, discoverRemote: true, includeLocal: false, includeAccount: false, providerFetchImpl: options.fetchImpl }).catch(() => null) : Promise.resolve(null),
+    (options.hostedLoader || collectHostedProviderEvidence)({...options,env,home,noNetwork}).catch(()=>({state:'unavailable',plane:'account'})),
   ]);
 
   const driftRows = [];
@@ -415,7 +417,9 @@ export async function collectCredentialsAudit(options = {}) {
       drift,
       names_only: namesOnly,
       no_network: noNetwork || !verify,
+      local_probe: options.local === true,
     },
+    hosted: namesOnly ? {state:hosted.state,plane:'account',cloudflare:{state:hosted.cloudflare?.state,granted_count:hosted.cloudflare?.granted_count,offered_count:hosted.cloudflare?.offered_count},model_inventory:hosted.model_inventory} : hosted,
     agentsam: {
       api_key_configured: Boolean(apiKey.value || apiKey.source || storedAccount.configured),
       api_key_source: apiKey.source || storedAccount.source || null,
@@ -452,6 +456,8 @@ export async function collectCredentialsAudit(options = {}) {
       unchecked: [
         ...(noNetwork ? ['account_and_provider_live_credentials', 'github_native_session', 'gcloud_native_session', 'wrangler_native_oauth'] : []),
         'service_subject_authorization', 'hosted_plugin_effective_grants', 'resource_level_write_authority',
+        ...(options.local !== true ? ['machine_local_live_provider_probes'] : []),
+        ...(hosted.provider_inventory?.verification?.state!=='observed'?['github_and_google_cloud_live_hosted_resource_probes']:[]),
       ],
       note: 'No drift finding is not proof of complete credential or permission coverage.',
     },
@@ -491,21 +497,46 @@ export function renderCredentialsAudit(report) {
   }
   lines.push('');
 
-  lines.push('  Providers');
+  lines.push('  Hosted account connections (primary)');
+  lines.push('    '+(report.hosted?.state || 'unverified'));
+  const inv=report.hosted?.provider_inventory;
+  if(inv) {
+    lines.push('    plugin grant inventory: '+inv.state);
+    for(const grant of inv.grants||[]) lines.push(`    ${grant.provider_key} · ${grant.revoked_at?'revoked':'recorded OAuth grant'} · ${grant.scopes?.length||0} scopes`);
+    lines.push('    vault: '+(inv.vault?.state||'unavailable')+' · '+(inv.vault?.credentials?.length??'unknown')+' records');
+    for(const row of inv.vault?.credentials||[]) lines.push('      '+(row.provider||'unclassified')+' · stored credential; operation unverified');
+    lines.push('    sign-in provider links: '+(inv.identity_connections?.state||'unavailable'));
+    for(const row of inv.identity_connections?.connections||[]) lines.push('      '+row.provider+' · recorded link; resource access unverified');
+    lines.push('    cloud connections: '+(inv.cloud_connections?.state||'unavailable'));
+    lines.push('    hosted provider probes: '+(inv.verification?.state||'unavailable on host'));
+    for(const [provider,view] of Object.entries(inv.verification?.providers||{})) {
+      lines.push('      '+provider+' · '+view.state);
+      for(const conn of view.connections||[]) lines.push('        '+conn.status+' · '+(conn.resource_probe?.operation||'resource probe')+' · '+conn.resource_probe?.state);
+    }
+    for(const row of inv.cloud_connections?.connections||[]) lines.push('      '+row.provider+' · '+row.status+' · recorded connection');
+  }
+  const cf=report.hosted?.cloudflare;
+  if(cf) {
+    lines.push(`    Cloudflare selected grant: ${cf.granted_count??'unknown'} / ${cf.offered_count??'unknown'} offered scopes · ${cf.state}`);
+    for(const [key,probe] of Object.entries(cf.probes||{})) lines.push('      '+key+' · '+(probe.verified?'read verified':probe.status));
+  }
+  lines.push('    account models: '+(report.hosted?.model_inventory?.count??'unverified'));
+  lines.push('');
+  lines.push('  Machine-local providers (independent; never override account settings)');
   for (const row of report.provider_credentials || []) {
     const mark = row.verification === 'inventory_verified' ? '✓' : row.configured ? '?' : '○';
     lines.push(`    ${mark} ${String(row.label || row.provider).padEnd(18)} ${row.configured ? (row.source || 'configured') + ' · ' + row.verification : 'not configured'}`);
   }
   lines.push('');
 
-  lines.push('  GitHub');
+  lines.push('  Local GitHub');
   lines.push(`    configured   ${report.github?.configured == null ? 'unknown' : report.github?.configured ? 'yes' : 'no'}`);
   lines.push(`    verified     ${report.github?.verified == null ? 'skipped' : report.github.verified ? 'yes' : 'no'}`);
   if (report.github?.scopes?.length) lines.push(`    scopes       ${report.github.scopes.join(', ')}`);
   if (report.github?.account && !report.options.names_only) lines.push(`    account      ${report.github.account}`);
   lines.push('');
 
-  lines.push('  Google Cloud');
+  lines.push('  Local Google Cloud');
   lines.push(`    configured   ${report.google_cloud?.configured == null ? 'unknown' : report.google_cloud?.configured ? 'yes' : 'no'}`);
   lines.push(`    verified     ${report.google_cloud?.verified == null ? 'skipped' : report.google_cloud.verified ? 'yes' : 'no'}`);
   if (report.google_cloud?.project_id) lines.push(`    project      ${report.google_cloud.project_id}`);
@@ -513,7 +544,7 @@ export function renderCredentialsAudit(report) {
   if (report.google_cloud?.instances_visible != null) lines.push(`    instances    ${report.google_cloud.instances_visible} visible`);
   lines.push('');
 
-  lines.push('  Cloudflare');
+  lines.push('  Local Cloudflare');
   lines.push(`    configured   ${report.cloudflare?.configured == null ? 'unknown' : report.cloudflare?.configured ? 'yes' : 'no'}`);
   lines.push(`    verified     ${report.cloudflare?.verified == null ? 'skipped' : report.cloudflare.verified ? 'yes' : 'no'}`);
   for (const [label, item] of [['direct token', report.cloudflare?.direct_token], ['native OAuth', report.cloudflare?.native_oauth]]) {
@@ -551,9 +582,9 @@ export function renderCredentialsAudit(report) {
   lines.push('    agentsam whoami --authority api-key');
   lines.push('    agentsam whoami --authority session');
   if (!report.agentsam.bridge_key_configured) lines.push('    agentsam api-key bridge --scope health.diagnostics.read --store keychain --activate');
-  if (report.github?.verified !== true) lines.push('    gh auth status  # inspect the native GitHub session');
-  if (report.google_cloud?.verified !== true) lines.push('    gcloud auth list  # inspect the native Google Cloud session');
-  if (report.cloudflare?.verified !== true) lines.push('    agentsam cloudflare status --probe');
+  if (report.options.local_probe && report.github?.verified !== true) lines.push('    gh auth status  # inspect the native GitHub session');
+  if (report.options.local_probe && report.google_cloud?.verified !== true) lines.push('    gcloud auth list  # inspect the native Google Cloud session');
+  if (report.options.local_probe && report.cloudflare?.verified !== true) lines.push('    agentsam cloudflare status --probe');
 
   lines.push('    agentsam cheat-sheet');
   lines.push('    docs: docs/contracts/environment-vocabulary.md');
