@@ -1,4 +1,16 @@
-# AgentSam SDK - REPO RULE/LAW -- An unfinished backend is an acceptable development state. An intentionally incomplete interface is not. !!!!!!!!!!!!!!!
+# AgentSam SDK
+
+**SamOS (sam.os)** is the long-term systems engineering project behind AgentSam: a programmable, distributed operational system that implements durable computational machinery for managing resources, executing and composing operations, observing state, and verifying outcomes across existing operating systems and execution environments. It operates in host user space; it is not a replacement for the host kernel. AgentSam is a product and developer-facing ecosystem built on that machinery, not the limit of its purpose.
+
+**Engineering principle:** Resources are addressable. Operations are composable. Outcomes are observable. Authority is explicit. State is verifiable.
+
+The objective is independent software that developers can install, program, extend and verify without depending on the founder's infrastructure, a graphical application, or a language model for deterministic operations. We aim for the discipline of mature operating-system and distributed-systems projects, not feature-count or infrastructure-size parity. This is a development direction, not a claim of completed system capabilities.
+
+Read the [SAM system architecture](docs/architecture/SAM_KERNEL.md) and [product acceptance model](docs/architecture/SAMOS_PRODUCT_MODEL.md).
+
+## Product experience standard
+
+An unfinished backend is an acceptable development state. An intentionally incomplete interface is not.
 We're not trying to borrow credibility from companies we've worked with. We're trying to earn credibility through the unmistakable quality of what we've built ourselves. Depth communicates capability
 
 The layered interfaces look like physical objects. Their perspective, spacing, lighting, and separation explain a complex software ecosystem without relying on paragraphs of feature descriptions.
@@ -31,7 +43,7 @@ The film becomes the application, without making the user feel as though they've
 
 That's the distinction between visual spectacle and a compelling product experience. The goal isn't to convince people that InnerAnimalMedia is a major company. It's to build something that makes them wonder how a company they haven't heard of yet created an experience this refined.                                                                                                                                                    
  
-**SAM** = **Systematic Autonomous Machinery** — the execution spine under AgentSam (not a person).
+**SAM** = **Systematic Autonomous Machinery** — the computational machinery of SamOS, exposed through AgentSam's public interfaces (not a person).
 The conventional client variable is `sam`:
 
 ```js
