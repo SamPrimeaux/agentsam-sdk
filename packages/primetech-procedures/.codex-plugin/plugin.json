@@ -1,12 +1,29 @@
 {
   "interface": {
-    "capabilities": [],
+    "capabilities": [
+      "Develop brand identities, visual concepts and production-ready brand kits",
+      "Design logo marks, wordmarks, lockups and coherent icon families",
+      "Create custom lettering, typography systems and typeface delivery packages",
+      "Prepare clean SVG vector masters and responsive artwork variants",
+      "Develop accessible color palettes, design tokens and reusable UI systems",
+      "Prototype responsive product interfaces and interactive user journeys",
+      "Audit accessibility, responsive behavior and visual consistency",
+      "Create consistent characters, pets and companion asset concepts",
+      "Plan sprite sheets, animation states and game-ready atlas deliverables",
+      "Prepare editorial layouts, structured publications and EPUB deliverables",
+      "Analyze images and extract text with available vision and OCR tools",
+      "Analyze video scenes and organize timecoded media evidence",
+      "Transcribe and organize audio using available transcription tools",
+      "Compare design iterations against approved visual references",
+      "Plan creative production boards and organize source-to-delivery workflows",
+      "Package approved assets, variants, source files and delivery documentation"
+    ],
     "category": "Creativity",
     "composerIcon": "./assets/primetech-design-studio.svg",
     "defaultPrompt": [
-      "Build or refine a brand kit, icon family, or custom type system.",
-      "Create a character identity, sprite atlas, or digital publication.",
-      "Audit, prototype, and verify a high-fidelity product experience."
+      "Create a complete brand system from my brief: logo concepts, icon family, typography, accessible tokens and asset handoff.",
+      "Audit my product interface, implement a responsive prototype, and verify the real user journey with visual QA.",
+      "Develop a consistent character or companion, plan its animation states, and prepare a sprite atlas and asset delivery kit."
     ],
     "developerName": "Sam Primeaux",
     "displayName": "PrimeTech Design Studio",
