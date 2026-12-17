@@ -73,7 +73,20 @@ function fixture() {
       state_format TEXT NOT NULL DEFAULT 'legacy_plugin_v1',metadata_json TEXT NOT NULL DEFAULT '{}'
     );
   `);
-  const DB = { prepare: (sql) => new D1Statement(sqlite, sql) };
+  const DB = {
+    prepare: (sql) => new D1Statement(sqlite, sql),
+    batch(statements) {
+      sqlite.exec('BEGIN');
+      try {
+        const results = statements.map(statement => statement.run());
+        sqlite.exec('COMMIT');
+        return results;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
   return { sqlite, env: { DB, VAULT_MASTER_KEY: 'agentsam-plugin-oauth-store-test-key' } };
 }
 
@@ -243,4 +256,63 @@ test('disabled catalog installation skips MCP probes', async () => {
   const result = await checkMcpHealth({ DB: db }, 'au_owner', 'plg_test', () => { requests++; });
   assert.equal(result.status, 'disabled');
   assert.equal(requests, 0);
+});
+
+test('failed plugin provisioning rolls back the grant and keeps the previous authorization', async t => {
+  const { sqlite, env } = fixture();
+  t.after(() => sqlite.close());
+  const { plugin, installation } = await ensurePluginOAuthInstallation(env, {
+    accountId: 'au_owner', pluginKey: 'google-gmail', providerKey: 'google_gmail',
+  });
+  const input = {
+    accountId: 'au_owner', pluginId: plugin.id, installationId: installation.id,
+    providerKey: 'google_gmail', credentials: { access_token: 'previous-token' }, scopes: ['mail.read'],
+  };
+  const previous = await savePluginOAuthGrant(env, input);
+  sqlite.exec(`CREATE TRIGGER fail_installation_update BEFORE UPDATE ON agentsam_plugin_installations
+    BEGIN SELECT RAISE(ABORT, 'installation projection failed'); END;`);
+  await assert.rejects(savePluginOAuthGrant(env, {
+    ...input, credentials: { access_token: 'replacement-token' }, scopes: ['mail.read', 'mail.send'],
+  }), /installation projection failed/);
+  const stored = await getPluginOAuthGrant(env, input.accountId, input.installationId);
+  assert.equal(stored.id, previous.id);
+  assert.deepEqual(JSON.parse(stored.scopes_json), ['mail.read']);
+  assert.equal((await getPluginOAuthCredentials(env, stored)).access_token, 'previous-token');
+});
+
+test('remote OAuth cannot replace a grant after disconnect cancelled its state', async t => {
+  const { sqlite, env } = fixture();
+  t.after(() => sqlite.close());
+  const { plugin, installation } = await ensurePluginOAuthInstallation(env, {
+    accountId: 'au_owner', pluginKey: 'google-gmail', providerKey: 'google_gmail',
+  });
+  sqlite.prepare("UPDATE agentsam_plugins SET plugin_kind='mcp' WHERE id=?").run(plugin.id);
+  sqlite.exec('CREATE TABLE projected_mcp_tools (name TEXT NOT NULL)');
+  const input = {
+    accountId: 'au_owner', pluginId: plugin.id, installationId: installation.id,
+    providerKey: 'google_gmail', grantKind: 'remote_plugin', credentials: { access_token: 'previous-token' },
+  };
+  const stateHash = 'test-consumed-state';
+  await savePluginOAuthState(env, {
+    ...input, stateHash, clientId: 'test-client', resourceUrl: 'https://example.com/mcp',
+    redirectUri: 'https://example.com/oauth/callback', verifier: 'test-verifier',
+    flowKind: 'remote_plugin', expiresAt: Math.floor(Date.now() / 1000) + 60,
+  });
+  await consumePluginOAuthState(env, stateHash);
+  const options = {
+    stateHash,
+    project: authorization => [
+      env.DB.prepare(`INSERT INTO projected_mcp_tools SELECT 'mail.read' WHERE ${authorization.sql}`)
+        .bind(...authorization.args),
+    ],
+  };
+  const previous = await savePluginOAuthGrant(env, input, options);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM projected_mcp_tools').get().n, 1);
+  sqlite.prepare('DELETE FROM agentsam_plugin_oauth_states WHERE state_hash=?').run(stateHash);
+  const replacement = { ...input, credentials: { access_token: 'replacement-token' } };
+  await assert.rejects(savePluginOAuthGrant(env, replacement, options), /plugin_oauth_state_cancelled/);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM projected_mcp_tools').get().n, 1);
+  const stored = await getPluginOAuthGrant(env, input.accountId, input.installationId);
+  assert.equal(stored.id, previous.id);
+  assert.equal((await getPluginOAuthCredentials(env, stored)).access_token, 'previous-token');
 });

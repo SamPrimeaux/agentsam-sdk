@@ -111,6 +111,17 @@ export function createPluginOAuthTestFixture(options = {}) {
     prepare(sql) {
       return new D1Statement(sqlite, sql, log);
     },
+    batch(statements) {
+      sqlite.exec('BEGIN');
+      try {
+        const results = statements.map(statement => statement.run());
+        sqlite.exec('COMMIT');
+        return results;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
   };
   const env = {
     DB,
