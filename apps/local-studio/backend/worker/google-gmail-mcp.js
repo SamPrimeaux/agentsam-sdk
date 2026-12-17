@@ -83,7 +83,7 @@ function displayArguments(args) {
 
 function approvalDetails(result) {
   const request = object(object(result?.inputRequests)[APPROVAL_KEY]);
-  const params = object(request.params);
+  const params = object(request.params || request);
   const choiceSchema = object(object(params.requestedSchema).properties?.[APPROVAL_KEY]);
   const values = Array.isArray(choiceSchema.enum) ? choiceSchema.enum : [];
   const labels = Array.isArray(choiceSchema.enumNames) ? choiceSchema.enumNames : [];
@@ -204,7 +204,13 @@ export async function syncGoogleGmailMcpTools(env, accountId, accountEmail, fetc
   const plugin = await env.DB.prepare(
     "SELECT id, endpoint_url FROM agentsam_plugins WHERE plugin_key = 'google-gmail' AND provider_key = 'google_gmail' LIMIT 1"
   ).first();
-  const endpoint = clean(plugin?.endpoint_url);
+  let endpoint = clean(plugin?.endpoint_url);
+  if (!endpoint && plugin?.id) {
+    const existingTool = await env.DB.prepare(
+      "SELECT mcp_service_url FROM agentsam_tools WHERE plugin_id = ? AND mcp_service_url IS NOT NULL LIMIT 1"
+    ).bind(plugin.id).first();
+    endpoint = clean(existingTool?.mcp_service_url);
+  }
   if (!plugin?.id || !endpoint) throw new Error("google_gmail_mcp_endpoint_unconfigured");
   const token = await getGmailMcpAccessToken(env, accountId, accountEmail);
   const catalog = await listGoogleWorkspaceMcpTools(endpoint, token, fetcher);
@@ -265,8 +271,6 @@ async function createProviderApproval(env, accountId, tool, context, owner, remo
   }
   const now = Math.floor(Date.now() / 1000);
   const email = clean(owner?.installation_key || "").toLowerCase();
-  const requestAgentApproval = await import("@inneranimalmedia/agentsam-sdk/acp/dependencies")
-    .then((module) => module.requestAgentApproval);
   const approval = await requestAgentApproval(env.DB, {
     account_id: accountId,
     session_id: context?.sessionId || context?.session_id,
