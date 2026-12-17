@@ -103,7 +103,7 @@ D1 is the source of truth. Retrieval layers, cheapest first:
 Projection: commits enqueue `agentsam_memory_projections` rows
 (default target `cloudflare_vectorize`; `node_api_pgvector` is a
 legacy/explicit lane, `none` disables projection; worker override
-`AGENTSAM_MEMORY_PROJECTION_TARGET`). The minute cron claims rows with
+the host adapter). The minute cron claims rows with
 a unique lease token, so overlapping invocations cannot duplicate work.
 It drains bounded batches, embeds only when semantic text or vector
 filter metadata changes, upserts with `account_id` / `sensitivity` /
