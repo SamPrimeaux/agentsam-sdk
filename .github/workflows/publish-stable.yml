@@ -49,8 +49,6 @@ jobs:
         run: npm install --global npm@^11.21.0
       - name: Install exact dependency graph
         run: npm ci
-      - name: Verify clean SDK Canvas provider import
-        run: node --test --test-name-pattern='real generation orchestrator' test/integration/canvas-work-runtime.test.mjs
       # The npm root workspaces do not include installable applications.
       # Prepare their own locked dependencies before verifying public packages.
       - name: Install standalone app release dependencies
@@ -58,6 +56,12 @@ jobs:
           npm ci --prefix apps/cad-creator --ignore-scripts --no-audit --no-fund
           npm ci --prefix apps/local-studio --ignore-scripts --no-audit --no-fund
           npm ci --prefix apps/design-canvas --ignore-scripts --no-audit --no-fund
+      - name: Prepare checked-out SDK and contracts for Canvas integration test
+        run: |
+          node apps/local-studio/scripts/link-local-sdk.mjs
+          npm --prefix packages/agentsam-contracts run build
+      - name: Verify clean SDK Canvas provider import
+        run: node --test --test-name-pattern='real generation orchestrator' test/integration/canvas-work-runtime.test.mjs
       - name: Set up Go for Desktop Shell sidecars
         uses: actions/setup-go@v5
         with:
