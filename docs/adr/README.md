@@ -28,6 +28,9 @@ Use ADRs for durable architecture, trust-boundary, authority, portability, and p
 | ADR-0012-repository-intelligence-and-knowledge-lane-authority.md | Proposed | Live AST, structural graph, knowledge stores, semantic retrieval |
 | ADR-0013-local-studio-identity-and-provider-grant-ownership.md | Accepted | Local Studio identity authority and provider OAuth grant ownership |
 
+| ADR-0014-samos-system-architecture-and-runtime-authority.md | Accepted | SamOS purpose, kernel ownership, runtime authority and system invariants |
+| ADR-0015-native-first-polyglot-computational-architecture.md | Accepted | Language responsibilities, ABI, interoperability and native conformance |
+
 ## Historical numbering collision
 
 Two accepted records currently use the ADR-0003 sequence: the CoPro architecture record and the product portfolio record. Their complete filenames are distinct, but number-only references are ambiguous. This is a historical collision; do not silently renumber either accepted record or change cross-repository references. Resolve it through a deliberate numbering decision if/when the cross-repository references are reconciled.
