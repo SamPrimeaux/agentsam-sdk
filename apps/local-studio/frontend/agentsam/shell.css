@@ -2232,3 +2232,23 @@
   .companion-memory-form__actions button,
   .companion-memory-record__actions button { min-height:44px; }
 }
+
+/* The welcome portrait is the companion entry point; preserve its artwork sizing. */
+button.agentsam-work-welcome-art { padding:0; border:0; background:transparent; cursor:pointer; border-radius:16px; }
+button.agentsam-work-welcome-art:focus-visible { outline:2px solid var(--nav-accent); outline-offset:3px; }
+.companion-switch button { gap:3px; padding:8px 2px; min-width:0; }
+.companion-switch button span { font-size:clamp(10px, 3cqi, 12px); line-height:1.25; }
+.companion-settings-link,.companion-panel-links { display:flex; align-items:center; gap:8px; margin:12px 0; color:var(--nav-accent); }
+.companion-panel-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.companion-panel-heading button { color:var(--nav-accent); padding:6px; }
+.companion-mail { display:grid; gap:12px; }
+.companion-mail label { display:grid; gap:6px; min-width:0; }
+.companion-mail select { width:100%; background:var(--background); color:var(--foreground); border:1px solid var(--nav-border); border-radius:8px; padding:8px; }
+.companion-mail-message { border-bottom:1px solid var(--nav-border); overflow-wrap:anywhere; }
+.companion-mail-message small { display:block; }
+.companion-mail-message p { white-space:pre-wrap; overflow-wrap:anywhere; padding-bottom:10px; }
+.agentsam-companion-stage .code-approval-panel { padding:0; display:grid; gap:12px; overflow:visible; }
+.agentsam-companion-stage .code-approval-request { max-height:none; overflow:visible; display:grid; gap:8px; padding:12px; border:1px solid var(--nav-border); border-radius:10px; overflow-wrap:anywhere; }
+.agentsam-companion-stage .code-approval-request pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; max-height:180px; overflow:auto; }
+.agentsam-companion-stage .code-approval-request button { padding:8px; border:1px solid var(--nav-border); border-radius:8px; }
+.agentsam-companion-stage .code-approval-section-header { display:flex; align-items:center; justify-content:space-between; gap:8px; }

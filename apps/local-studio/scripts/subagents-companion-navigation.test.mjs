@@ -34,3 +34,21 @@ test('Agents and Subagents share the inline companion picker and live Side Stage
     assert.ok(existsSync(resolve(root, `assets/brand/inneranimal-companions/v1/${id}/animations/${id}-communicating.png`)), `missing communicating artwork for ${id}`);
   }
 });
+
+test('welcome companion opens the existing four-tab stage and the New Tab keeps only purposeful controls', () => {
+  const page=read('apps/local-studio/frontend/agentsam/AgentSamPage.tsx');
+  const stage=read('apps/local-studio/frontend/agentsam/CompanionStage.tsx');
+  const newTab=read('apps/local-studio/frontend/src/components/workbench/new-tab-stage.tsx');
+  const approval=read('apps/local-studio/frontend/src/components/workbench/code-approval-menu.tsx');
+  assert.match(page, /<button type="button" className="agentsam-work-welcome-art"[\s\S]*?onClick=\{toggleCompanionStage\}/);
+  assert.match(page, /state\.openSideTab\('companion'\)/);
+  assert.ok(stage.includes("[['Activity', List], ['Approvals', ShieldCheck], ['Identity', Fingerprint], ['Mail', Mail]]"));
+  assert.match(stage, /<CodeApprovalMenu inline \/>/);
+  assert.match(stage, /<CompanionIdentityCards \/>/);
+  assert.ok(stage.includes('/api/mail/threads?addressId='));
+  assert.ok(approval.includes('setItems(inline ? approvalBody : approvalBody.filter'));
+  assert.ok(approval.includes('if (inline) return panel'));
+  assert.doesNotMatch(newTab, /START_CHIPS|Start something, open a tool/);
+  assert.match(newTab, /<NewTabWidgets/);
+  assert.match(newTab, /aria-label="Customize workspace"/);
+});
