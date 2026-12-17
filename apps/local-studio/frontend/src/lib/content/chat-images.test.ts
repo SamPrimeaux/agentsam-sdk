@@ -1,3 +1,4 @@
+import { MEDIA_LIMITS } from "@inneranimalmedia/agentsam-assets-core";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -49,9 +50,11 @@ test("source and configuration formats are passed as readable text context", () 
   assert.equal(isTextChatFile("deck.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"), false);
 });
 
-test("composer enforces 20 total attachments and 10 image attachments", () => {
-  assert.equal(MAX_CHAT_ATTACHMENTS_PER_MESSAGE, 20);
-  assert.equal(MAX_CHAT_IMAGES_PER_MESSAGE, 10);
+test("composer limits come from the shared media limits and allow 20 images", () => {
+  assert.equal(MAX_CHAT_IMAGES_PER_MESSAGE, MEDIA_LIMITS.image.perMessage);
+  assert.equal(MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MEDIA_LIMITS.attachmentsPerMessage);
+  assert.equal(MAX_CHAT_IMAGES_PER_MESSAGE, 20);
+  assert.ok(MAX_CHAT_ATTACHMENTS_PER_MESSAGE >= MAX_CHAT_IMAGES_PER_MESSAGE);
 });
 
 test("PNG, JPEG and WebP are direct vision inputs; AVIF and SVG are normalized for vision", () => {

@@ -1,3 +1,4 @@
+import { MEDIA_LIMITS } from "@inneranimalmedia/agentsam-assets-core";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   Check, Circle, Download, Eraser, GripVertical, ImagePlus, LoaderCircle, Maximize2, Minus, Plus,
@@ -215,7 +216,7 @@ export function ImageLightbox({
       const previewUrl = URL.createObjectURL(blob);
       useWorkStore.getState().setPendingComposerAttachments(annotationChatId, (items) => {
         if (items.some((item) => item.name === ref.name && item.size === ref.size)) return items;
-        return [...items, { ...ref, previewUrl }].slice(0, 20);
+        return [...items, { ...ref, previewUrl }].slice(0, MEDIA_LIMITS.attachmentsPerMessage);
       });
       setActiveAttachment(ref);
     } catch (error) {

@@ -1,3 +1,4 @@
+import { MEDIA_LIMITS } from "@inneranimalmedia/agentsam-assets-core";
 import { createIndexedDbContentStorage } from "@inneranimalmedia/agentsam-content";
 import type { WorkProjectContextFile } from "@inneranimalmedia/agentsam-work/contracts";
 
@@ -33,12 +34,12 @@ const IMAGE_FILE_PATTERN = /\.(png|jpe?g|webp|gif|avif|bmp|ico|tiff?|heic|heif|s
 const VIDEO_FILE_PATTERN = /\.(mp4|webm|mov|m4v|avi|mkv|mpeg|mpg|ogv|3gp)$/i;
 const AUDIO_FILE_PATTERN = /\.(mp3|wav|m4a|aac|oga|ogg|flac|opus|mid|midi)$/i;
 
-export const MAX_CHAT_ATTACHMENTS_PER_MESSAGE = 20;
-export const MAX_CHAT_IMAGES_PER_MESSAGE = 10;
-export const MAX_CHAT_FILE_BYTES = 20 * 1024 * 1024;
-export const MAX_CHAT_VIDEO_BYTES = 50 * 1024 * 1024;
-export const MAX_CHAT_AUDIO_BYTES = 25 * 1024 * 1024;
-export const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_CHAT_ATTACHMENTS_PER_MESSAGE = MEDIA_LIMITS.attachmentsPerMessage;
+export const MAX_CHAT_IMAGES_PER_MESSAGE = MEDIA_LIMITS.image.perMessage;
+export const MAX_CHAT_FILE_BYTES = MEDIA_LIMITS.file.bytesEach;
+export const MAX_CHAT_VIDEO_BYTES = MEDIA_LIMITS.video.bytesEach;
+export const MAX_CHAT_AUDIO_BYTES = MEDIA_LIMITS.audio.bytesEach;
+export const MAX_CHAT_IMAGE_BYTES = MEDIA_LIMITS.image.bytesEach;
 export const CHAT_ATTACHMENT_ACCEPT = [
   "image/*", ".avif", "video/*", "audio/*", "application/pdf",
   ".doc", ".docx", ".docm", ".odt", ".rtf", ".pages",

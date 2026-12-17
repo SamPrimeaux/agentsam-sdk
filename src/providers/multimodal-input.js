@@ -70,10 +70,11 @@ export function supportsAudioInput(record = {}) {
  * { role, content, images?: [{ mimeType, dataUrl }], audio?: [{ mimeType, dataUrl }] }
  * Secrets and provider wire formats never enter this contract.
  */
-export function normalizeMultimodalMessages(input, modelRecord, { maxImages = 4, maxImageBytes = 5 * 1024 * 1024, maxAudioBytes = 25 * 1024 * 1024 } = {}) {
+export function normalizeMultimodalMessages(input, modelRecord, { maxImages = 20, maxImageBytes = 5 * 1024 * 1024, maxTotalImageBytes = 24 * 1024 * 1024, maxAudioBytes = 25 * 1024 * 1024 } = {}) {
   if (!Array.isArray(input)) return { messages: input, hasImages: false, hasAudio: false };
   let imageCount = 0;
   let audioCount = 0;
+  let imageBytes = 0;
   const messages = input.map((row) => {
     if (!row || typeof row !== "object" || !("role" in row)) return row;
     const images = Array.isArray(row.images) ? row.images : [];
@@ -92,6 +93,8 @@ export function normalizeMultimodalMessages(input, modelRecord, { maxImages = 4,
     const normalizedImages = images.map((image) => decodeDataUrl(
       image?.dataUrl, image?.mimeType, IMAGE_TYPES, maxImageBytes, "image",
     ));
+    imageBytes += normalizedImages.reduce((sum, image) => sum + image.bytes, 0);
+    if (imageBytes > maxTotalImageBytes) throw new Error("provider_image_budget_exceeded");
     const normalizedAudio = audio.map((item) => decodeDataUrl(
       item?.dataUrl, item?.mimeType, AUDIO_TYPES, maxAudioBytes, "audio",
     ));

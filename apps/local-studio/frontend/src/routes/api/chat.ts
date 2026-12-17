@@ -1,3 +1,4 @@
+import { MEDIA_LIMITS, checkImageBudget } from "@inneranimalmedia/agentsam-assets-core";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import {
@@ -38,8 +39,8 @@ const Body = z.object({
         tool_call_id: z.string().max(200).optional(),
         images: z.array(z.object({
           mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]),
-          dataUrl: z.string().max(7_100_000),
-        })).max(4).optional(),
+          dataUrl: z.string().max(MEDIA_LIMITS.image.dataUrlMaxChars),
+        })).max(MEDIA_LIMITS.image.perMessage).optional(),
       }),
     )
     .min(1)
@@ -209,18 +210,22 @@ export const Route = createFileRoute("/api/chat")({
         const modelId = parsed.model_id.trim();
         const imageMessages = parsed.messages.filter((m) => m.images?.length);
         const images = imageMessages.flatMap((m) => m.images || []);
-        if (images.length > 4) return Response.json({ error: "too_many_images" }, { status: 400 });
+        if (images.length > MEDIA_LIMITS.image.perMessage) return Response.json({ error: "too_many_images" }, { status: 400 });
+        const imageSizes: number[] = [];
         for (const image of images) {
           const prefix = "data:" + image.mimeType + ";base64,";
           const encoded = image.dataUrl.startsWith(prefix) ? image.dataUrl.slice(prefix.length) : "";
-          if (!encoded || encoded.length > 7_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+          if (!encoded || encoded.length > MEDIA_LIMITS.image.base64MaxChars || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
             return Response.json({ error: "image_data_invalid" }, { status: 400 });
           }
           const estimatedBytes = Math.floor(encoded.length * 3 / 4) - (encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0);
-          if (estimatedBytes < 1 || estimatedBytes > 5 * 1024 * 1024) {
+          if (estimatedBytes < 1 || estimatedBytes > MEDIA_LIMITS.image.bytesEach) {
             return Response.json({ error: "image_size_invalid" }, { status: 400 });
           }
+          imageSizes.push(estimatedBytes);
         }
+        const imageBudget = checkImageBudget(imageSizes);
+        if (!imageBudget.ok) return Response.json({ error: imageBudget.code }, { status: 400 });
 
         // Session → accounts.id (au_*) → user_secrets.account_id → unwrap.
         // Preserve all keys: model discovery selects the exact credential that exposed the model.
