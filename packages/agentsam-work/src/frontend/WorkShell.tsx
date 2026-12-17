@@ -248,7 +248,12 @@ export function WorkShell({
 
   if (presentation === "embedded") {
     return (
-      <div className="agentsam-work agentsam-work-shell" data-presentation="embedded" data-right-rail="false">
+      <div
+        className="agentsam-work agentsam-work-shell"
+        data-presentation="embedded"
+        data-right-rail="false"
+        data-surface={surface}
+      >
         <section className="agentsam-work-stage">
           <div className="agentsam-work-stage__body">{children}</div>
         </section>
