@@ -97,7 +97,7 @@ func Handler(checkAuth AuthChecker) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"schema":             "agentsam.machine-fs.v1",
 			"engine":             "agentsamd-go-fs-v1",
-			"operations":         []string{"list", "read", "stat", "hash", "write", "create", "patch", "rename", "remove", "mkdir"},
+			"operations":         []string{"list", "read", "stat", "hash", "write", "create", "patch", "rename", "remove", "mkdir", "search"},
 			"path_model":         "operating_system",
 			"workspace_required": false,
 			"symlink_policy":     "operating_system",
@@ -115,6 +115,7 @@ func Handler(checkAuth AuthChecker) http.Handler {
 	mux.HandleFunc("/v1/fs/mkdir", mkdirHandler(checkAuth))
 	mux.HandleFunc("/v1/fs/rename", renameHandler(checkAuth))
 	mux.HandleFunc("/v1/fs/remove", removeHandler(checkAuth))
+	mux.HandleFunc("/v1/fs/search", searchHandler(checkAuth))
 	return mux
 }
 

@@ -174,6 +174,7 @@ func main() {
 	mux.Handle("/v1/pty/sessions", execapi.PTYSessionsHandler(checkHeaderAuth, ptySessions))
 	mux.Handle("/v1/pty/sessions/", execapi.PTYSessionsHandler(checkHeaderAuth, ptySessions))
 	// Native machine filesystem. Paths use ordinary OS semantics; no workspace or project is required.
+	mux.HandleFunc("/v1/proc", execapi.ProcHandler(checkHeaderAuth))
 	mux.Handle("/v1/fs/", fsapi.Handler(checkHeaderAuth))
 	// Git inspection runs the installed Git CLI in the explicitly requested OS directory.
 	mux.Handle("/v1/git/", gitapi.Handler(checkHeaderAuth))

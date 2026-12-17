@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/creack/pty"
@@ -63,15 +64,16 @@ type managedPTYSession struct {
 	master    *os.File
 	createdAt time.Time
 
-	mu         sync.Mutex
-	state      string
-	exitCode   *int
-	exitedAt   *time.Time
-	lastActive time.Time
-	clients    map[*ptyClient]struct{}
-	output     []ptyOutputChunk
-	outputSize int
-	finishOnce sync.Once
+	mu          sync.Mutex
+	state       string
+	exitCode    *int
+	exitedAt    *time.Time
+	lastActive  time.Time
+	clients     map[*ptyClient]struct{}
+	output      []ptyOutputChunk
+	outputSize  int
+	outputTotal int64
+	finishOnce  sync.Once
 }
 
 type PTYSessionManager struct {
@@ -205,6 +207,7 @@ func (s *managedPTYSession) publish(data []byte) {
 	s.lastActive = time.Now().UTC()
 	s.output = append(s.output, ptyOutputChunk{data: chunk})
 	s.outputSize += len(chunk)
+	s.outputTotal += int64(len(chunk))
 	for s.outputSize > ptyOutputBufferBytes && len(s.output) > 1 {
 		s.outputSize -= len(s.output[0].data)
 		s.output = s.output[1:]
@@ -508,9 +511,14 @@ func PTYSessionsHandler(checkAuth RequestAuthChecker, manager *PTYSessionManager
 			}
 			return
 		}
-		id := strings.Split(path, "/")[0]
+		parts := strings.Split(path, "/")
+		id := parts[0]
 		if id == "" {
 			writeJSON(w, 400, map[string]any{"ok": false, "error": "session_id_required"})
+			return
+		}
+		if len(parts) > 1 && parts[1] != "" {
+			handlePTYSessionAction(w, r, manager, id, parts[1])
 			return
 		}
 		switch r.Method {
@@ -540,4 +548,154 @@ func intQuery(r *http.Request, key string, fallback int) int {
 		return fallback
 	}
 	return value
+}
+
+// readOutputFrom returns buffered output starting at an absolute byte offset.
+// Offsets count every byte the session has produced since it started, so a
+// caller keeps next_offset and asks only for what is new. When the requested
+// offset has already been dropped from the ring buffer, reading starts at the
+// oldest byte still held and truncated is true.
+func (s *managedPTYSession) readOutputFrom(offset int64, limit int) (data []byte, start, next, total int64, truncated bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	total = s.outputTotal
+	oldest := total - int64(s.outputSize)
+	if offset < 0 {
+		offset = total - int64(limit)
+	}
+	if offset < oldest {
+		offset = oldest
+		truncated = true
+	}
+	if offset > total {
+		offset = total
+	}
+	joined := make([]byte, 0, s.outputSize)
+	for _, chunk := range s.output {
+		joined = append(joined, chunk.data...)
+	}
+	from := int(offset - oldest)
+	end := from + limit
+	if end > len(joined) {
+		end = len(joined)
+	}
+	data = append([]byte(nil), joined[from:end]...)
+	return data, offset, offset + int64(len(data)), total, truncated
+}
+
+func (s *managedPTYSession) signal(name string) error {
+	s.mu.Lock()
+	cmd := s.cmd
+	running := s.state == "running"
+	s.mu.Unlock()
+	if !running || cmd == nil || cmd.Process == nil {
+		return errors.New("pty_session_not_running")
+	}
+	switch strings.ToLower(strings.TrimPrefix(strings.ToLower(name), "sig")) {
+	case "int":
+		return cmd.Process.Signal(syscall.SIGINT)
+	case "term":
+		return cmd.Process.Signal(syscall.SIGTERM)
+	case "hup":
+		return cmd.Process.Signal(syscall.SIGHUP)
+	case "kill":
+		return cmd.Process.Signal(syscall.SIGKILL)
+	}
+	return errors.New("signal_unsupported")
+}
+
+const (
+	ptyOutputDefaultLimit = 16000
+	ptyOutputMaxLimit     = 64000
+	ptyInputMaxBytes      = 64 << 10
+)
+
+// handlePTYSessionAction serves the request/response surface of a session so
+// clients without a websocket (the RC MCP server, the CLI) can drive it:
+//
+//	GET  /v1/pty/sessions/{id}/output?offset=&limit=
+//	POST /v1/pty/sessions/{id}/input   {"data": "...", "enter": true}
+//	POST /v1/pty/sessions/{id}/signal  {"signal": "int|term|hup|kill"}
+func handlePTYSessionAction(w http.ResponseWriter, r *http.Request, manager *PTYSessionManager, id, action string) {
+	session, ok := manager.Get(id)
+	if !ok {
+		writeJSON(w, 404, map[string]any{"ok": false, "error": "pty_session_not_found"})
+		return
+	}
+	switch action {
+	case "output":
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			writeJSON(w, 405, map[string]any{"ok": false, "error": "method_not_allowed"})
+			return
+		}
+		limit := intQuery(r, "limit", ptyOutputDefaultLimit)
+		if limit > ptyOutputMaxLimit {
+			limit = ptyOutputMaxLimit
+		}
+		offset := int64(-1)
+		if raw := r.URL.Query().Get("offset"); raw != "" {
+			parsed, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || parsed < 0 {
+				writeJSON(w, 400, map[string]any{"ok": false, "error": "offset_invalid"})
+				return
+			}
+			offset = parsed
+		}
+		data, start, next, total, truncated := session.readOutputFrom(offset, limit)
+		snap := session.snapshot()
+		writeJSON(w, 200, map[string]any{
+			"ok": true, "session_id": id, "state": snap.State, "exit_code": snap.ExitCode,
+			"data":   strings.ToValidUTF8(string(data), "\uFFFD"),
+			"offset": start, "next_offset": next, "total": total, "truncated": truncated,
+		})
+	case "input":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			writeJSON(w, 405, map[string]any{"ok": false, "error": "method_not_allowed"})
+			return
+		}
+		var input struct {
+			Data  string `json:"data"`
+			Enter bool   `json:"enter"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, ptyInputMaxBytes+1024)).Decode(&input); err != nil || len(input.Data) > ptyInputMaxBytes {
+			writeJSON(w, 400, map[string]any{"ok": false, "error": "input_invalid"})
+			return
+		}
+		if snap := session.snapshot(); snap.State != "running" {
+			writeJSON(w, 409, map[string]any{"ok": false, "error": "pty_session_not_running", "state": snap.State})
+			return
+		}
+		payload := input.Data
+		if input.Enter {
+			payload += "\n"
+		}
+		session.writeInput([]byte(payload))
+		writeJSON(w, 200, map[string]any{"ok": true, "session_id": id, "written": len(payload)})
+	case "signal":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			writeJSON(w, 405, map[string]any{"ok": false, "error": "method_not_allowed"})
+			return
+		}
+		var input struct {
+			Signal string `json:"signal"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&input); err != nil || input.Signal == "" {
+			writeJSON(w, 400, map[string]any{"ok": false, "error": "input_invalid"})
+			return
+		}
+		if err := session.signal(input.Signal); err != nil {
+			status := 400
+			if err.Error() == "pty_session_not_running" {
+				status = 409
+			}
+			writeJSON(w, status, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "session_id": id, "signal": strings.ToLower(input.Signal)})
+	default:
+		writeJSON(w, 404, map[string]any{"ok": false, "error": "pty_session_action_unknown"})
+	}
 }
