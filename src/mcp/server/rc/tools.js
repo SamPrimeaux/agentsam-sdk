@@ -109,7 +109,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
     const path = z.string().min(1).max(4096).describe('Path on that machine. "~" is its home directory; relative paths resolve from home.');
     const approvalId = z.string().min(1).optional().describe('After approving the operation in AgentSam, repeat the same call with the returned approval_id.');
     const registerRcTool = (name, inputSchema, handler) =>
-      registerRcTool( name, inputSchema, handler, { allowMissingScopes: true });
+      registerAuthorizedTool(server, manifest, principal, name, inputSchema, handler, { allowMissingScopes: true });
 
     async function selectedMachine(connection_id, lane = null, requireExplicit = false) {
       if (!account()) return { error: 'account_required' };
