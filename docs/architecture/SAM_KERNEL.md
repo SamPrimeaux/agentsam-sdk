@@ -22,6 +22,39 @@ The goal is to create software machinery whose usefulness survives any particula
 - Go `agentsamd`, Rust Machine Core and Node machinery have complementary responsibilities to verify against their actual implementations. Do not presume they are interchangeable terminal executors. Host OS retains hardware-privileged process, memory and device management.
 - Existing identity, account policy, grants, resource ownership, durable run ledgers and domain services retain their legitimate authority. A shared system contract is not permission to bypass security or duplicate durable stores.
 
+### Native-first, language-independent computation (2026-12-17)
+
+SamOS is a polyglot systems project, not a JavaScript-only implementation or a language-specific application framework. Prefer durable native machinery for foundational computation when its correctness, safety, latency, resource usage or portability warrants it. Preserve working implementations; language selection is a responsibility-based engineering decision, not a mandate to rewrite.
+
+| Language | Intended responsibility | Existing foundation / status |
+|---|---|---|
+| C | C-compatible binary interfaces, host-system interoperability and native library integration | Proposed strengthening area; no standalone C engine claimed |
+| C++ | Geometry, simulation, numerical computation, graphics and vision | OCCT integration; other engines require evidence |
+| Rust | Resource perception, integrity, state and safety-sensitive computation | Machine Core; CAD Kernel |
+| Go | Concurrent machine services, process/PTY, filesystem and distributed execution | agentsamd |
+| JavaScript / TypeScript | System programming interfaces, operation composition, extensions and application integration | AgentSamClient and existing SAM kernel |
+| Python | Independent programming interface, scientific computation and machine intelligence | Published Python SDK; native parity remains to verify |
+
+A computational operation has one canonical semantic contract and an accountable implementation owner. Bindings and transports expose that contract; they do not independently recreate the algorithm, authorization or lifecycle. Compatible alternative implementations are permitted when their behavior is defined and conformance-tested. Runtime-protocol remains authoritative for runtime selection, adapters, dispatch and runtime lifecycle; SamOS owns its operational kernel and system operation semantics.
+
+#### Interoperability boundaries
+
+- In-process engines may expose a versioned C-compatible ABI, consumed through appropriate language bindings (e.g. Node-API, Python extensions, Rust or C++). C ABI is an interface convention, not a requirement to implement engines in C or expose every operation through FFI.
+- Specify opaque handle lifetimes, allocation and deallocation ownership, byte encodings, fixed-width types, error representation, concurrency, cancellation and ABI compatibility before publishing native interfaces. Prevent exceptions or panics crossing unsupported ABI boundaries.
+- Out-of-process or distributed machinery uses versioned runtime/service protocols with explicit authentication, authorization, resource identity and failure semantics. A binary ABI is not a network protocol.
+- In-process bindings must not weaken authority, isolation or resource budgets; use appropriate process isolation where untrusted work or host restrictions require it. Host OS enforcement is authoritative.
+- Keep language SDKs independently usable for their supported capabilities. npm, PyPI, Cargo and native artifacts are distribution channels, not competing implementations.
+
+#### First native interoperability milestone
+
+Use existing Rust Machine Core resource inspection as the initial bounded, read-only conformance target. Inventory its public types, actual implementation and published artifacts before defining any new interface. Compare native Rust/CLI behavior with Node and Python access to the same implementation (through existing bridges where appropriate, or a reviewed binding). Specify resource identity, scope, traversal, budgets, cancellation, errors, evidence and cache freshness. Use the same controlled fixture and semantic assertions for each supported interface, excluding documented volatile receipt metadata. C/C++ consumer bindings are subsequent targets, not current availability claims.
+
+In parallel, preserve Go agentsamd as the existing filesystem/process executor and validate its runtime-protocol integration. Do not introduce a second filesystem executor merely to expose Machine Core inspection. A native language choice does not itself enforce containment or network isolation.
+
+#### Release gates
+
+For each supported native artifact and language interface, verify platform/architecture compatibility, dependencies, memory ownership, contract conformance, clean installation and actual invocation. Require negative tests for unauthorized scope, invalid input, unsupported capability and partial failure. Benchmark before migrating an existing algorithm on performance grounds. Document supported targets, unsupported targets and unverified claims explicitly.
+
 ### System specification program
 
 Each chapter must record existing code, computational model, public contract, invariants, dependencies, failure semantics, limitations and tests. Status below is preliminary from the December 17 audit, not exhaustive verification.
