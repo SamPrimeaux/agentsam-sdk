@@ -132,9 +132,9 @@ const GOOGLE_MCP_CLIENT_INFO = Object.freeze({
 
 function googleMcpMeta() {
   return {
-    protocolVersion: GOOGLE_MCP_PROTOCOL_VERSION,
-    clientInfo: GOOGLE_MCP_CLIENT_INFO,
-    clientCapabilities: {
+    "io.modelcontextprotocol/protocolVersion": GOOGLE_MCP_PROTOCOL_VERSION,
+    "io.modelcontextprotocol/clientInfo": GOOGLE_MCP_CLIENT_INFO,
+    "io.modelcontextprotocol/clientCapabilities": {
       elicitation: { form: {} },
     },
   };
