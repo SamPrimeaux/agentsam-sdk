@@ -3,6 +3,7 @@ import { oauthAad, sealOauthToken, unsealOauthToken } from '@inneranimalmedia/ag
 
 const GRANT_FORMAT = 'oauth-envelope-v1';
 const STATE_FORMAT = 'oauth-envelope-v1';
+const LEGACY_OAUTH_CLIENT_ID = 'legacy-inneranimalmedia';
 const now = () => Math.floor(Date.now() / 1000);
 
 export function clean(value) {
@@ -21,6 +22,19 @@ function parseObject(value) {
   } catch {
     return {};
   }
+}
+
+/** Identifies grants from the retired Local Studio OAuth client. Callers must still require a successful explicit callback before replacing credentials. */
+export function isLegacyPluginOAuthGrant(row) {
+  if (!row) return false;
+  const metadata = parseObject(row.metadata_json);
+  const clientId = clean(row.client_id);
+  const legacyClientId = clean(metadata.legacy_oauth_client_id);
+  const metadataClientId = clean(metadata.oauth_client_id);
+  const markedLegacy = clientId === LEGACY_OAUTH_CLIENT_ID || legacyClientId === LEGACY_OAUTH_CLIENT_ID;
+  return markedLegacy
+    && (!clientId || clientId === LEGACY_OAUTH_CLIENT_ID)
+    && (!metadataClientId || metadataClientId === LEGACY_OAUTH_CLIENT_ID);
 }
 
 export function normalizePluginOAuthScopes(value) {

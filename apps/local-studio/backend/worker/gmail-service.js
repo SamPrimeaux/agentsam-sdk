@@ -4,6 +4,7 @@ import {
   ensurePluginOAuthInstallation,
   getPluginOAuthCredentials,
   getPluginOAuthGrantByProviderAccount,
+  isLegacyPluginOAuthGrant,
   listPluginOAuthGrants,
   markPluginOAuthGrantRefreshFailure,
   markPluginOAuthGrantRefreshSuccess,
@@ -140,6 +141,18 @@ export function isLocalStudioGmailGrant(row, env) {
     && clean(row.client_id) === clean(env?.GOOGLE_CLIENT_ID);
 }
 
+export function selectReadableGmailConnection(connections, requestedId = "") {
+  const usable = (Array.isArray(connections) ? connections : []).filter((connection) =>
+    connection?.status === "connected"
+      && clean(connection.id)
+      && Array.isArray(connection.capabilities)
+      && connection.capabilities.includes("mail.read"),
+  );
+  const requested = clean(requestedId);
+  if (requested && usable.some((connection) => connection.id === requested)) return requested;
+  return usable.length === 1 ? clean(usable[0].id) : "";
+}
+
 async function activeRow(env, userId, accountIdentifier = "") {
   try {
     if (clean(accountIdentifier)) {
@@ -225,9 +238,12 @@ async function persistGrant(env, userId, tokens, profile) {
   const existing = await getPluginOAuthGrantByProviderAccount(env,userId,PROVIDER,account,{pluginKey:"google-gmail"});
   const existingMetadata = grantMetadata(existing);
   const existingClientId = clean(existing?.client_id || existingMetadata.oauth_client_id || existingMetadata.legacy_oauth_client_id);
-  if (existing && existingClientId !== clientId) throw new Error("gmail_oauth_client_changed");
-  const existingCredentials = existing ? await getPluginOAuthCredentials(env,existing) : {};
-  const refreshToken = clean(tokens.refresh_token) || clean(existingCredentials.refresh_token);
+  const legacyAdoption = Boolean(existing && isLegacyPluginOAuthGrant(existing));
+  if (existing && existingClientId !== clientId && !legacyAdoption) throw new Error("gmail_oauth_client_changed");
+  const existingCredentials = existing && !legacyAdoption ? await getPluginOAuthCredentials(env,existing) : {};
+  // Refresh tokens are client-bound. A legacy grant can be adopted only with
+  // the fresh refresh token returned by this explicit OAuth authorization.
+  const refreshToken = clean(tokens.refresh_token) || (legacyAdoption ? "" : clean(existingCredentials.refresh_token));
   if (!refreshToken) throw new Error("gmail_oauth_refresh_token_missing");
   const accessToken = clean(tokens.access_token);
   if (!accessToken) throw new Error("gmail_oauth_access_token_missing");
@@ -338,7 +354,10 @@ export async function completeGmailOAuth(request, env) {
   try {
     await persistGrant(env,clean(pending.account_id),tokens,{...profile,email,identifier:email});
   } catch (error) {
-    if (error?.message === "gmail_oauth_refresh_token_missing" || error?.message === "gmail_oauth_client_changed") {
+    if (error?.message === "gmail_oauth_client_changed") {
+      return new Response("This Gmail account is still bound to a different OAuth client. Reconnect with the configured AgentSam client; existing credentials were not overwritten.",{status:409});
+    }
+    if (error?.message === "gmail_oauth_refresh_token_missing") {
       return new Response("Google did not return a refresh token for this connection. Reconnect and approve offline access; existing credentials were not overwritten.",{status:409});
     }
     throw error;
