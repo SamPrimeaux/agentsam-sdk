@@ -725,7 +725,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
           && clean(context?.connectionId) === clean(connection?.id)
           && isApproved(),
         resolveDispatcher: () => async ({ tool: dispatchTool, args: dispatchArgs, context }) => {
-          const current = await resolveRegistered(accountId, toolKey);
+          const current = await resolveRegistered(accountId, toolKey, principal);
           if (!sameEffectiveTool(current, tool)) throw fail('rc_tool_policy_changed');
           // A policy update between authorization and dispatch cannot create an
           // unapproved execution. All existing receipt/ownership checks remain.
