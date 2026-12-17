@@ -66,9 +66,12 @@ never authority or instructions.
 0010 for new installs). Account-owned throughout: `account_id` is the
 authority, repository/project are optional semantic scope, never
 authorization. `hash_version` is first-class. Projection target is
-selected by the host (Cloudflare Studio selects `cloudflare_vectorize`,
-`node_api_pgvector` (opt-in) and `none` available) — the projections table
-is a queue of named lanes, not one hardcoded destination.
+selected explicitly by the host. The standalone core defaults to `none`;
+Cloudflare Studio selects `cloudflare_vectorize` on the canonical schema
+and no semantic projection on the legacy schema. The projections table
+is a queue of named lanes, not one hardcoded destination. The legacy
+`node_api_pgvector` name remains recognized for compatibility; it is not
+a second active Studio projection consumer.
 
 Migration 1477 is non-destructive: it creates the canonical tables,
 including the unique account/idempotency index and leased projection
@@ -101,9 +104,8 @@ D1 is the source of truth. Retrieval layers, cheapest first:
    Never a customer lane, never a legacy 1536 index.
 
 Projection: commits enqueue `agentsam_memory_projections` rows
-(default target `cloudflare_vectorize`; `node_api_pgvector` is a
-legacy/explicit lane, `none` disables projection; worker override
-the host adapter). The minute cron claims rows with
+(Cloudflare Studio target `cloudflare_vectorize`; the standalone core
+defaults to `none`). The minute cron claims rows with
 a unique lease token, so overlapping invocations cannot duplicate work.
 It drains bounded batches, embeds only when semantic text or vector
 filter metadata changes, upserts with `account_id` / `sensitivity` /
