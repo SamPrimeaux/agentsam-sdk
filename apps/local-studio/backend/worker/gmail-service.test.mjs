@@ -6,6 +6,7 @@ import {
   gmailConnectionStatus,
   isLocalStudioGmailGrant,
   listGmailConnections,
+  selectReadableGmailConnection,
 } from './gmail-service.js';
 import {
   ensurePluginOAuthInstallation,
@@ -164,7 +165,7 @@ test('Gmail will not overwrite an existing provider grant owned by another OAuth
   }
 });
 
-test('legacy Gmail grant metadata is recognized and never silently adopted by the new OAuth client', async () => {
+test('legacy Gmail grant is adopted only after explicit OAuth reauthorization with a fresh refresh token', async () => {
   const fixture = createPluginOAuthTestFixture();
   try {
     const { plugin, installation } = await ensurePluginOAuthInstallation(fixture.env, {
@@ -192,16 +193,77 @@ test('legacy Gmail grant metadata is recognized and never silently adopted by th
 
     const { authorize, state } = await start(fixture);
     const response = await withFetch(gmailFetch(authorize.searchParams.get('scope')), () => completeGmailOAuth(callback(state), fixture.env));
-    assert.equal(response.status, 409);
-    const unchanged = fixture.sqlite.prepare(
-      'SELECT client_id,metadata_json FROM agentsam_plugin_oauth_grants WHERE installation_id=?',
+    assert.equal(response.status, 302);
+
+    const updated = fixture.sqlite.prepare(
+      'SELECT * FROM agentsam_plugin_oauth_grants WHERE installation_id=?',
     ).get(installation.id);
-    assert.equal(unchanged.client_id, null);
-    assert.equal(JSON.parse(unchanged.metadata_json).legacy_oauth_client_id, 'legacy-inneranimalmedia');
-    assert.equal(JSON.parse(unchanged.metadata_json).oauth_owner, 'inneranimalmedia');
+    assert.equal(updated.client_id, fixture.env.GOOGLE_CLIENT_ID);
+    const metadata = JSON.parse(updated.metadata_json);
+    assert.equal(metadata.oauth_client_id, fixture.env.GOOGLE_CLIENT_ID);
+    assert.equal(metadata.legacy_oauth_client_id, undefined);
+    const credentials = await getPluginOAuthCredentials(fixture.env, updated);
+    assert.equal(credentials.access_token, 'gmail-access-token');
+    assert.equal(credentials.refresh_token, 'gmail-refresh-token');
   } finally {
     fixture.sqlite.close();
   }
+});
+
+test('legacy Gmail credentials are preserved when reauthorization does not return a new-client refresh token', async () => {
+  const fixture = createPluginOAuthTestFixture();
+  try {
+    const { plugin, installation } = await ensurePluginOAuthInstallation(fixture.env, {
+      accountId: 'au_test',
+      pluginKey: 'google-gmail',
+      providerKey: 'google_gmail',
+      instanceKey: 'info@inneranimals.com',
+      providerAccountId: 'info@inneranimals.com',
+    });
+    await savePluginOAuthGrant(fixture.env, {
+      accountId: 'au_test', pluginId: plugin.id, installationId: installation.id,
+      providerKey: 'google_gmail', providerAccountId: 'info@inneranimals.com',
+      clientId: 'legacy-inneranimalmedia', resourceUrl: 'https://www.googleapis.com/',
+      issuerUrl: 'https://accounts.google.com',
+      credentials: { access_token: 'legacy-access', refresh_token: 'legacy-refresh', expires_at: 2000000000, scopes: ['gmail.readonly'] },
+      scopes: ['gmail.readonly'], expiresAt: 2000000000,
+      metadata: { legacy_oauth_client_id: 'legacy-inneranimalmedia', oauth_owner: 'inneranimalmedia' },
+    });
+    fixture.sqlite.prepare(`UPDATE agentsam_plugin_oauth_grants SET client_id=NULL WHERE installation_id=?`).run(installation.id);
+
+    const { authorize, state } = await start(fixture);
+    const response = await withFetch(
+      gmailFetch(authorize.searchParams.get('scope'), { refreshToken: false }),
+      () => completeGmailOAuth(callback(state), fixture.env),
+    );
+    assert.equal(response.status, 409);
+
+    const unchanged = fixture.sqlite.prepare(
+      'SELECT * FROM agentsam_plugin_oauth_grants WHERE installation_id=?',
+    ).get(installation.id);
+    assert.equal(unchanged.client_id, null);
+    const credentials = await getPluginOAuthCredentials(fixture.env, unchanged);
+    assert.equal(credentials.access_token, 'legacy-access');
+    assert.equal(credentials.refresh_token, 'legacy-refresh');
+    assert.equal(JSON.parse(unchanged.metadata_json).legacy_oauth_client_id, 'legacy-inneranimalmedia');
+  } finally {
+    fixture.sqlite.close();
+  }
+});
+
+test('mailbox auto-selection ignores reconnect and insufficient-scope records', () => {
+  const connections = [
+    { id: 'legacy', status: 'reconnect_required', capabilities: [] },
+    { id: 'identity-only', status: 'needs_scope', capabilities: [] },
+    { id: 'usable', status: 'connected', capabilities: ['mail.read', 'mail.send'] },
+  ];
+  assert.equal(selectReadableGmailConnection(connections), 'usable');
+  assert.equal(selectReadableGmailConnection(connections, 'legacy'), 'usable');
+  assert.equal(selectReadableGmailConnection(connections, 'usable'), 'usable');
+  assert.equal(selectReadableGmailConnection([
+    ...connections,
+    { id: 'second-usable', status: 'connected', capabilities: ['mail.read'] },
+  ]), '');
 });
 
 test('Gmail grant identity requires the exact google-gmail plugin and configured client', () => {
