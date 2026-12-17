@@ -204,7 +204,7 @@ function sameEffectiveTool(current, original) {
  * Resolve one active registered tool and apply persisted tool policy, required
  * capabilities, account policy and account grants. Missing policy fails closed.
  */
-export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, { prefix = 'tool', pluginKey = '' } = {}) {
+export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, { prefix = 'tool', pluginKey = '', principal = null } = {}) {
   const owner = clean(accountId);
   const key = clean(toolKey);
   const owningPlugin = clean(pluginKey);
@@ -265,7 +265,23 @@ export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
   tool.required_capabilities = requiredCapabilities;
   const decision = evaluateAccountToolPolicy(await accountPolicyFor(env.DB, owner), tool);
   if (!decision.allowed) throw fail(prefix + '_policy_denied');
-  return { tool, requiredCapabilities, decision };
+
+  // The verified OAuth principal is built from oauth_access_tokens.scopes_json.
+  // The token row is the persisted connection grant; DB capability requirements
+  // are the authority for what this registered tool needs.
+  const hasPersistedOAuthGrant = principal?.kind === 'oauth' && Boolean(clean(principal.client_id));
+  const grantedScopes = new Set(Array.isArray(principal?.scopes) ? principal.scopes.map(clean).filter(Boolean) : []);
+  const missingScopes = hasPersistedOAuthGrant
+    ? requiredCapabilities.filter((capability) => !grantedScopes.has(capability))
+    : [];
+  const effectiveDecision = {
+    ...decision,
+    // A scope granted at connection time is already approved. Account-wide
+    // allow/deny restrictions above still apply; only the redundant per-call
+    // prompt is skipped. Calls outside the grant go through the approval queue.
+    needsApproval: hasPersistedOAuthGrant ? missingScopes.length > 0 : decision.needsApproval,
+  };
+  return { tool, requiredCapabilities, decision: effectiveDecision, missingScopes };
 }
 
 /**
@@ -295,7 +311,9 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
   }
 
   const resolveRegistered = deps.resolveRegisteredTool
-    || ((accountId, toolKey) => resolveAuthorizedRegisteredTool(env, accountId, toolKey, { prefix: 'rc', pluginKey: RC_SOURCE_CLIENT }));
+    || ((accountId, toolKey, principal) => resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
+      prefix: 'rc', pluginKey: RC_SOURCE_CLIENT, principal,
+    }));
   const requestApproval = deps.requestApproval || ((input) => requestAgentApproval(env.DB, input));
   const readApproval = deps.getApproval || ((id, accountId) => getAgentApproval(env.DB, id, accountId));
   const executeTool = deps.executeTool || executeAgentSamTool;
@@ -430,7 +448,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     if (!accountId || clean(principal.account_id) !== accountId) throw fail('account_context_mismatch');
     if (!clean(principal.client_id)) throw fail('rc_client_required');
 
-    const resolved = await resolveRegistered(accountId, toolKey);
+    const resolved = await resolveRegistered(accountId, toolKey, principal);
     if (resolved.decision?.allowed !== true) throw fail('rc_policy_denied');
     const tool = resolved.tool;
     const config = parseObject(tool.handler_config);
@@ -496,7 +514,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
       : isFilesystem
         ? (tool.display_name || tool.tool_key) + ' on ' + (connection.name || connection.id) + ': ' + (clean(args.path) || '/')
         : (tool.display_name || tool.tool_key) + (connection?.id ? ' for machine ' + connection.id : ' for this AgentSam account');
-    const approvalRequired = Boolean(resolved.decision.needsApproval);
+    const approvalRequired = Boolean(resolved.decision.needsApproval || resolved.missingScopes?.length);
     const sourceClient = clean(tool.plugin_key) || RC_SOURCE_CLIENT;
 
     let executionId;
@@ -518,6 +536,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         || approval.metadata?.connector_access_class !== tool.connector_access_class
         || approval.metadata?.dispatch_target !== tool.dispatch_target
         || JSON.stringify((approval.metadata?.required_capabilities || []).slice().sort()) !== JSON.stringify((resolved.requiredCapabilities || []).slice().sort())
+        || (resolved.missingScopes || []).some(scope => !(approval.metadata?.missing_scopes || []).includes(scope))
         || !approval.executionStepId
         || !approval.toolCallId) {
         throw fail('approval_request_mismatch');
@@ -582,6 +601,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
               connector_access_class: tool.connector_access_class,
               dispatch_target: tool.dispatch_target,
               required_capabilities: resolved.requiredCapabilities,
+              missing_scopes: resolved.missingScopes || [],
             },
             risk_level: approvalRisk(tool.risk_level),
             approval_type: isTerminal ? 'terminal' : 'tool',
@@ -668,6 +688,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         && current.metadata?.connector_access_class === tool.connector_access_class
         && current.metadata?.dispatch_target === tool.dispatch_target
         && JSON.stringify((current.metadata?.required_capabilities || []).slice().sort()) === JSON.stringify((resolved.requiredCapabilities || []).slice().sort())
+        && (resolved.missingScopes || []).every(scope => (current.metadata?.missing_scopes || []).includes(scope))
         && (!current.expiresAt || Number(current.expiresAt) > Date.now()));
     };
 
@@ -691,20 +712,20 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         authorizeTool: async ({ tool: candidate, context }) => {
           if (candidate?.id !== tool.id || clean(context?.accountId) !== accountId
             || clean(context?.connectionId) !== clean(connection?.id)) return false;
-          const current = await resolveRegistered(accountId, toolKey);
+          const current = await resolveRegistered(accountId, toolKey, principal);
           return sameEffectiveTool(current, tool);
         },
         needsApproval: async () => {
-          const current = await resolveRegistered(accountId, toolKey);
+          const current = await resolveRegistered(accountId, toolKey, principal);
           if (current.decision?.allowed !== true) throw fail('rc_policy_denied');
-          return Boolean(current.decision.needsApproval);
+          return Boolean(current.decision.needsApproval || current.missingScopes?.length);
         },
         requireApproval: async ({ tool: candidate, context }) => candidate?.id === tool.id
           && clean(context?.accountId) === accountId
           && clean(context?.connectionId) === clean(connection?.id)
           && isApproved(),
         resolveDispatcher: () => async ({ tool: dispatchTool, args: dispatchArgs, context }) => {
-          const current = await resolveRegistered(accountId, toolKey);
+          const current = await resolveRegistered(accountId, toolKey, principal);
           if (!sameEffectiveTool(current, tool)) throw fail('rc_tool_policy_changed');
           // A policy update between authorization and dispatch cannot create an
           // unapproved execution. All existing receipt/ownership checks remain.

@@ -135,6 +135,39 @@ test('RC composes DCR -> authorize -> token -> MCP call -> refresh -> revoke wit
   assert.equal(after.status, 401, 'revoking the family kills the access token');
 });
 
+test('RC may route a missing granted scope into its durable approval flow while generic MCP tools stay scope-gated', async () => {
+  const definition = {
+    name: 'scope.write',
+    title: 'Write',
+    description: 'Write',
+    required_scopes: ['file.write'],
+    annotations: { readOnlyHint: false },
+  };
+  const testManifest = { ...manifest, tools: [definition] };
+  let allowedHandler;
+  const allowedServer = { registerTool(_name, _meta, handler) { allowedHandler = handler; } };
+  registerAuthorizedTool(
+    allowedServer, testManifest, { kind: 'oauth', account_id: 'acct_a', scopes: ['terminal.read'] },
+    'scope.write', {}, async () => ({
+      content: [{ type: 'text', text: 'Approval required in AgentSam.' }],
+      structuredContent: { status: 'approval_required', approval_id: 'appr_scope_test' },
+    }), { allowMissingScopes: true },
+  );
+  const pending = await allowedHandler({});
+  assert.equal(pending.structuredContent.status, 'approval_required');
+  assert.equal(pending.structuredContent.approval_id, 'appr_scope_test');
+
+  let deniedHandler;
+  const deniedServer = { registerTool(_name, _meta, handler) { deniedHandler = handler; } };
+  registerAuthorizedTool(
+    deniedServer, testManifest, { kind: 'oauth', account_id: 'acct_a', scopes: ['terminal.read'] },
+    'scope.write', {}, async () => ({ content: [{ type: 'text', text: 'must not run' }] }),
+  );
+  const denied = await deniedHandler({});
+  assert.equal(denied.structuredContent.error, 'insufficient_scope');
+  assert.deepEqual(denied.structuredContent.missing_scopes, ['file.write']);
+});
+
 test('a token without the tool scope cannot call the tool; unknown and wrong-resource tokens are 401', async () => {
   const { handler: h } = await build();
   const { tokens } = await lifecycle(h, 'openid');

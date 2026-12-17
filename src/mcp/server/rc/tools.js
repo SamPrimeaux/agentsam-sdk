@@ -108,6 +108,8 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
     const optionalConnectionId = z.string().min(1).optional().describe('Optional account-owned connection id. If omitted, use the selected connection for this lane.');
     const path = z.string().min(1).max(4096).describe('Path on that machine. "~" is its home directory; relative paths resolve from home.');
     const approvalId = z.string().min(1).optional().describe('After approving the operation in AgentSam, repeat the same call with the returned approval_id.');
+    const registerRcTool = (name, inputSchema, handler) =>
+      registerAuthorizedTool(server, manifest, principal, name, inputSchema, handler, { allowMissingScopes: true });
 
     async function selectedMachine(connection_id, lane = null, requireExplicit = false) {
       if (!account()) return { error: 'account_required' };
@@ -163,13 +165,13 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       }
     }
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.machines.list', {}, () => executeRegistered({
+    registerRcTool( 'rc.machines.list', {}, () => executeRegistered({
       mcpName: 'rc.machines.list',
       toolKey: 'agentsam.rc.machines.list',
       args: {},
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.machine.pair', {
+    registerRcTool( 'rc.machine.pair', {
       name: z.string().min(1).max(80),
       instance_id: z.string().min(1).optional(),
       runtime_name: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(64).optional(),
@@ -180,7 +182,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.machine.pair', toolKey: machineToolKeys['rc.machine.pair'], args, approval_id,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.machine.update', {
+    registerRcTool( 'rc.machine.update', {
       connection_id: connectionId,
       name: z.string().min(1).max(80).optional(),
       execution_lane: z.enum(['local', 'remote', 'sandbox']).optional(),
@@ -198,7 +200,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       ['rc.machine.revoke', machineToolKeys['rc.machine.revoke']],
       ['rc.machine.remove', machineToolKeys['rc.machine.remove']],
     ]) {
-      registerAuthorizedTool(server, manifest, principal, name, {
+      registerRcTool( name, {
         connection_id: connectionId,
         approval_id: approvalId,
       }, ({ approval_id, ...args }) => executeRegistered({
@@ -206,7 +208,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       }));
     }
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.machine.tunnel', {
+    registerRcTool( 'rc.machine.tunnel', {
       connection_id: connectionId,
       provider: z.string().min(1).max(80).optional(),
       public_url: z.string().url().optional(),
@@ -233,7 +235,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       });
     }
 
-    registerAuthorizedTool(server, manifest, principal, 'agentsam_terminal_local', {
+    registerRcTool( 'agentsam_terminal_local', {
       command: z.string().min(1).max(20000),
       cwd: z.string().max(4096).optional(),
       timeout_ms: z.number().int().positive().optional(),
@@ -248,7 +250,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       approval_id,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'agentsam_terminal_remote', {
+    registerRcTool( 'agentsam_terminal_remote', {
       command: z.string().min(1).max(20000),
       cwd: z.string().max(4096).optional(),
       timeout_ms: z.number().int().positive().optional(),
@@ -263,7 +265,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       approval_id,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'agentsam_terminal_sandbox', {
+    registerRcTool( 'agentsam_terminal_sandbox', {
       command: z.string().min(1).max(20000),
       cwd: z.string().max(4096).optional(),
       timeout_ms: z.number().int().positive().optional(),
@@ -282,7 +284,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
     // Resolve the explicit account-owned target first, then use the same registry
     // key, scope, request hash, approval, ledger and execution handler as its lane.
     // This is not an alternate tool registration in the database.
-    registerAuthorizedTool(server, manifest, principal, 'rc.terminal.run', {
+    registerRcTool( 'rc.terminal.run', {
       connection_id: connectionId,
       command: z.string().min(1).max(20000),
       cwd: z.string().max(4096).optional(),
@@ -311,7 +313,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       }
     });
 
-    registerAuthorizedTool(server, manifest, principal, 'agentsam_terminal_output_get', {
+    registerRcTool( 'agentsam_terminal_output_get', {
       job_id: z.string().min(12),
       stream: z.enum(['stdout', 'stderr']).optional(),
       offset: z.number().int().min(0).optional(),
@@ -323,7 +325,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
     }));
 
     // Search, inspect and remove: same explicit-machine path as the other rc.fs tools.
-    registerAuthorizedTool(server, manifest, principal, 'rc.fs.search', {
+    registerRcTool( 'rc.fs.search', {
       connection_id: connectionId,
       path: path.default('~'),
       q: z.string().min(1).max(1000).describe('File-name substring, or content text when mode is "content".'),
@@ -339,14 +341,14 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.fs.search', toolKey: filesystemToolKeys['rc.fs.search'], connection_id, requireExplicit: true, args,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.fs.stat', {
+    registerRcTool( 'rc.fs.stat', {
       connection_id: connectionId,
       path,
     }, ({ connection_id, path: filePath }) => executeMachine({
       mcpName: 'rc.fs.stat', toolKey: filesystemToolKeys['rc.fs.stat'], connection_id, requireExplicit: true, args: { path: filePath },
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.fs.remove', {
+    registerRcTool( 'rc.fs.remove', {
       connection_id: connectionId,
       path,
       recursive: z.boolean().optional().describe('Required to remove a non-empty directory.'),
@@ -355,7 +357,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.fs.remove', toolKey: filesystemToolKeys['rc.fs.remove'], connection_id, requireExplicit: true, args, approval_id,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.process.list', {
+    registerRcTool( 'rc.process.list', {
       connection_id: connectionId,
       q: z.string().max(200).optional().describe('Case-insensitive command substring.'),
       limit: z.number().int().min(1).max(2000).optional(),
@@ -363,7 +365,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.process.list', toolKey: filesystemToolKeys['rc.process.list'], connection_id, requireExplicit: true, args,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.process.kill', {
+    registerRcTool( 'rc.process.kill', {
       connection_id: connectionId,
       pid: z.number().int().min(2),
       signal: z.enum(['term', 'int', 'hup', 'kill']).optional().describe('Default "term".'),
@@ -374,7 +376,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
 
     // Persistent terminal sessions: a long-running shell the agent starts once, types into,
     // and reads by byte offset. The account ledger owns the session id.
-    registerAuthorizedTool(server, manifest, principal, 'rc.session.start', {
+    registerRcTool( 'rc.session.start', {
       connection_id: connectionId,
       cwd: z.string().max(4096).optional(),
       cols: z.number().int().min(1).max(500).optional(),
@@ -384,7 +386,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.session.start', toolKey: sessionToolKeys['rc.session.start'], args, approval_id,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.session.list', {
+    registerRcTool( 'rc.session.list', {
       connection_id: optionalConnectionId,
       status: z.enum(['active', 'closed']).optional(),
     }, (args) => executeRegistered({
@@ -392,7 +394,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
     }));
 
     const sessionId = z.string().min(1).max(128).describe('Session id returned by rc.session.start.');
-    registerAuthorizedTool(server, manifest, principal, 'rc.session.input', {
+    registerRcTool( 'rc.session.input', {
       session_id: sessionId,
       data: z.string().max(65536).describe('Keystrokes to send, e.g. a command, or "\\u0003" for Ctrl-C.'),
       enter: z.boolean().optional().describe('Append a newline, which runs the line.'),
@@ -401,7 +403,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.session.input', toolKey: sessionToolKeys['rc.session.input'], args, approval_id,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.session.output', {
+    registerRcTool( 'rc.session.output', {
       session_id: sessionId,
       offset: z.number().int().min(0).optional().describe('Byte offset; pass next_offset from the previous read to get only new output. Omit for the latest output.'),
       limit: z.number().int().min(1).max(64000).optional(),
@@ -409,7 +411,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.session.output', toolKey: sessionToolKeys['rc.session.output'], args,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.session.signal', {
+    registerRcTool( 'rc.session.signal', {
       session_id: sessionId,
       signal: z.enum(['int', 'term', 'hup', 'kill']),
       approval_id: approvalId,
@@ -417,14 +419,14 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'rc.session.signal', toolKey: sessionToolKeys['rc.session.signal'], args, approval_id,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.session.close', {
+    registerRcTool( 'rc.session.close', {
       session_id: sessionId,
       approval_id: approvalId,
     }, ({ approval_id, ...args }) => executeRegistered({
       mcpName: 'rc.session.close', toolKey: sessionToolKeys['rc.session.close'], args, approval_id,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.fs.list', {
+    registerRcTool( 'rc.fs.list', {
       connection_id: connectionId,
       path: path.default('~'),
       depth: z.number().int().min(1).max(8).optional(),
@@ -437,7 +439,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       args,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.fs.read', {
+    registerRcTool( 'rc.fs.read', {
       connection_id: connectionId,
       path,
       max_bytes: z.number().int().positive().max(8 * 1024 * 1024).optional().describe('Refuse files larger than this. Default 1 MiB.'),
@@ -449,7 +451,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       args: { path: filePath, max_bytes: max_bytes || 1024 * 1024 },
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.fs.write', {
+    registerRcTool( 'rc.fs.write', {
       connection_id: connectionId,
       path,
       content: z.string().max(4 * 1024 * 1024),
@@ -465,7 +467,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       approval_id,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.fs.edit', {
+    registerRcTool( 'rc.fs.edit', {
       connection_id: connectionId,
       path,
       old_text: z.string().min(1).max(200000),
@@ -480,7 +482,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       approval_id,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.fs.mkdir', {
+    registerRcTool( 'rc.fs.mkdir', {
       connection_id: connectionId,
       path,
       approval_id: approvalId,
@@ -493,7 +495,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       approval_id,
     }));
 
-    registerAuthorizedTool(server, manifest, principal, 'rc.fs.move', {
+    registerRcTool( 'rc.fs.move', {
       connection_id: connectionId,
       path,
       new_path: z.string().min(1).max(4096).describe('Destination path on that machine.'),
