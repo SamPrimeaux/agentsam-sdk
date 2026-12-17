@@ -141,14 +141,16 @@ func main() {
 		refreshLangPackStatus()
 		langMu.Lock()
 		caps := map[string]any{
-			"exec":         true,
-			"pty":          runtime.GOOS != "windows",
-			"pty.sessions": runtime.GOOS != "windows",
-			"filesystem":   true, // native machine filesystem API; no workspace registration required
-			"git":          true, // native Git status and diff API
-			"process":      true,
-			"hash":         true,
-			"inspect":      true,
+			"exec":            true,
+			"pty":             runtime.GOOS != "windows",
+			"pty.sessions":    runtime.GOOS != "windows",
+			"pty.io":          runtime.GOOS != "windows", // HTTP input, offset output and signal on PTY sessions
+			"process.control": runtime.GOOS != "windows", // /v1/proc list and signal
+			"filesystem":      true,                      // native machine filesystem API; no workspace registration required
+			"git":             true,                      // native Git status and diff API
+			"process":         true,
+			"hash":            true,
+			"inspect":         true,
 		}
 		for k, v := range langState {
 			caps[k] = v.Status

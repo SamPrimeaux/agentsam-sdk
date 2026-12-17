@@ -14,7 +14,7 @@ export function discoverAgentsamdOperations(files, capabilities = {}) {
   const operations = new Set();
   const filesystemOperations = [
     "list", "read", "stat", "hash", "write", "create", "patch",
-    "rename", "remove", "mkdir",
+    "rename", "remove", "mkdir", "search",
   ];
   if (files?.schema === "agentsam.machine-fs.v1" && Array.isArray(files.operations)) {
     const available = new Set(files.operations);
@@ -31,6 +31,15 @@ export function discoverAgentsamdOperations(files, capabilities = {}) {
     operations.add("terminal.sessions.list");
     operations.add("terminal.sessions.create");
     operations.add("terminal.sessions.close");
+  }
+  if (capabilities["pty.io"] === true) {
+    operations.add("terminal.sessions.input");
+    operations.add("terminal.sessions.output");
+    operations.add("terminal.sessions.signal");
+  }
+  if (capabilities["process.control"] === true) {
+    operations.add("process.list");
+    operations.add("process.kill");
   }
   return [...operations];
 }
@@ -93,6 +102,14 @@ function operationRequest(connection, operation, input = {}) {
       withPath();
       for (const key of ["encoding", "max_bytes"]) if (input[key] !== undefined) query.set(key, String(input[key]));
       return route(`/v1/fs/${operation.split(".")[1]}`);
+    case "filesystem.search":
+      withPath();
+      if (!input.q) throw dispatchError("search_query_required", "q is required");
+      for (const key of ["q", "mode", "regex", "case_sensitive", "include", "hidden", "limit", "offset", "timeout_ms"]) {
+        if (input[key] === undefined || input[key] === null) continue;
+        query.set(key, typeof input[key] === "boolean" ? (input[key] ? "1" : "0") : String(input[key]));
+      }
+      return route("/v1/fs/search");
     case "filesystem.preview":
       withPath();
       query.set("encoding", "base64");
@@ -123,6 +140,25 @@ function operationRequest(connection, operation, input = {}) {
     case "terminal.sessions.close":
       if (!input.session_id) throw dispatchError("session_id_required", "session_id is required");
       return route(`/v1/pty/sessions/${encodeURIComponent(String(input.session_id))}`, "DELETE");
+    case "terminal.sessions.input":
+    case "terminal.sessions.output":
+    case "terminal.sessions.signal": {
+      if (!input.session_id) throw dispatchError("session_id_required", "session_id is required");
+      const action = operation.split(".")[2];
+      const target = `/v1/pty/sessions/${encodeURIComponent(String(input.session_id))}/${action}`;
+      if (action === "output") {
+        for (const key of ["offset", "limit"]) if (input[key] !== undefined && input[key] !== null) query.set(key, String(input[key]));
+        return route(target);
+      }
+      if (action === "input") return route(target, "POST", { data: String(input.data ?? ""), enter: input.enter === true });
+      return route(target, "POST", { signal: String(input.signal || "") });
+    }
+    case "process.list":
+      for (const key of ["q", "limit"]) if (input[key] !== undefined && input[key] !== null) query.set(key, String(input[key]));
+      return route("/v1/proc");
+    case "process.kill":
+      if (!Number.isInteger(input.pid)) throw dispatchError("pid_required", "pid must be an integer");
+      return route("/v1/proc", "POST", { pid: input.pid, signal: input.signal || "term" });
     default:
       throw dispatchError("runtime_operation_unsupported", `agentsamd does not implement ${operation}`);
   }
