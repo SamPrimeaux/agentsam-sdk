@@ -22,6 +22,11 @@ const FILESYSTEM_HANDLERS = new Set([
   'filesystem.patch',
   'filesystem.mkdir',
   'filesystem.rename',
+  'filesystem.search',
+  'filesystem.stat',
+  'filesystem.remove',
+  'process.list',
+  'process.kill',
 ]);
 const CONTROL_HANDLERS = new Set([
   'terminal.machine.list',
@@ -32,6 +37,12 @@ const CONTROL_HANDLERS = new Set([
   'terminal.machine.remove',
   'terminal.machine.tunnel',
   'terminal.output.get',
+  'terminal.sessions.create',
+  'terminal.sessions.list',
+  'terminal.sessions.input',
+  'terminal.sessions.output',
+  'terminal.sessions.signal',
+  'terminal.sessions.close',
 ]);
 const MACHINE_MANAGEMENT_HANDLERS = new Set([
   'terminal.machine.update',
@@ -49,6 +60,12 @@ const CONTROL_TOOL_MAPPINGS = Object.freeze({
   'terminal.machine.remove': { toolKey: 'agentsam.rc.machine.remove', mcpName: 'rc.machine.remove' },
   'terminal.machine.tunnel': { toolKey: 'agentsam.rc.machine.tunnel', mcpName: 'rc.machine.tunnel' },
   'terminal.output.get': { toolKey: 'agentsam_terminal_output_get', mcpName: 'agentsam_terminal_output_get' },
+  'terminal.sessions.create': { toolKey: 'agentsam.rc.session.start', mcpName: 'rc.session.start' },
+  'terminal.sessions.list': { toolKey: 'agentsam.rc.session.list', mcpName: 'rc.session.list' },
+  'terminal.sessions.input': { toolKey: 'agentsam.rc.session.input', mcpName: 'rc.session.input' },
+  'terminal.sessions.output': { toolKey: 'agentsam.rc.session.output', mcpName: 'rc.session.output' },
+  'terminal.sessions.signal': { toolKey: 'agentsam.rc.session.signal', mcpName: 'rc.session.signal' },
+  'terminal.sessions.close': { toolKey: 'agentsam.rc.session.close', mcpName: 'rc.session.close' },
 });
 
 export const RC_SOURCE_CLIENT = 'agentsam-rc';

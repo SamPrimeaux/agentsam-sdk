@@ -141,14 +141,16 @@ func main() {
 		refreshLangPackStatus()
 		langMu.Lock()
 		caps := map[string]any{
-			"exec":         true,
-			"pty":          runtime.GOOS != "windows",
-			"pty.sessions": runtime.GOOS != "windows",
-			"filesystem":   true, // native machine filesystem API; no workspace registration required
-			"git":          true, // native Git status and diff API
-			"process":      true,
-			"hash":         true,
-			"inspect":      true,
+			"exec":            true,
+			"pty":             runtime.GOOS != "windows",
+			"pty.sessions":    runtime.GOOS != "windows",
+			"pty.io":          runtime.GOOS != "windows", // HTTP input, offset output and signal on PTY sessions
+			"process.control": runtime.GOOS != "windows", // /v1/proc list and signal
+			"filesystem":      true,                      // native machine filesystem API; no workspace registration required
+			"git":             true,                      // native Git status and diff API
+			"process":         true,
+			"hash":            true,
+			"inspect":         true,
 		}
 		for k, v := range langState {
 			caps[k] = v.Status
@@ -174,6 +176,7 @@ func main() {
 	mux.Handle("/v1/pty/sessions", execapi.PTYSessionsHandler(checkHeaderAuth, ptySessions))
 	mux.Handle("/v1/pty/sessions/", execapi.PTYSessionsHandler(checkHeaderAuth, ptySessions))
 	// Native machine filesystem. Paths use ordinary OS semantics; no workspace or project is required.
+	mux.HandleFunc("/v1/proc", execapi.ProcHandler(checkHeaderAuth))
 	mux.Handle("/v1/fs/", fsapi.Handler(checkHeaderAuth))
 	// Git inspection runs the installed Git CLI in the explicitly requested OS directory.
 	mux.Handle("/v1/git/", gitapi.Handler(checkHeaderAuth))

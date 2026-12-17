@@ -209,6 +209,61 @@ export async function attachTerminalSession(env, accountId, sessionId, presented
 
 const CLOSE_REASONS = new Set(['user_closed', 'daemon_restarted', 'process_exited', 'connection_lost', 'expired', 'error']);
 
+async function daemonSessionCall(env, accountId, sessionId, action, { method = 'GET', body, query, ...options } = {}) {
+  const owner = clean(accountId);
+  if (!owner) fail('authenticated_account_required');
+  const row = await env.DB.prepare('SELECT * FROM terminal_sessions WHERE id=? AND account_id=?')
+    .bind(clean(sessionId), owner).first();
+  if (!row) fail('terminal_session_not_found');
+  if (row.status !== 'active') fail('terminal_session_not_active');
+  if (row.expires_at && Number(row.expires_at) <= nowSeconds(options.now)) fail('terminal_session_expired');
+  const connection = await ownedAgentsamdConnection(env, owner, row.connection_id);
+  const token = await resolveRuntimeToken(env, owner, connection.credentialRef, options.vaultResolveImpl);
+  if (!token) fail('runtime_credential_missing');
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query || {})) if (value !== undefined && value !== null) params.set(key, String(value));
+  const suffix = params.size ? `?${params}` : '';
+  const response = await daemonRequest(
+    connection.endpointUrl, token,
+    `/v1/pty/sessions/${encodeURIComponent(row.daemon_session_id)}/${action}${suffix}`,
+    { method, body, fetchImpl: options.daemonFetchImpl },
+  );
+  if (response.status === 404) {
+    // The daemon no longer has this session (restart or prune): settle the ledger row.
+    const now = nowSeconds(options.now);
+    await env.DB.prepare(`UPDATE terminal_sessions SET status='closed',close_reason='daemon_restarted',closed_at=?,updated_at=? WHERE id=? AND account_id=?`)
+      .bind(now, now, row.id, owner).run();
+    fail('terminal_session_gone');
+  }
+  if (response.status >= 400 && response.status !== 409) {
+    fail(`daemon_session_rejected:${clean(response.payload?.error || response.status).slice(0, 80)}`);
+  }
+  const { ok: _ok, ...rest } = response.payload || {};
+  return { ...rest, session_id: row.id, ok: response.status < 400 };
+}
+
+/** POST input to the PTY. `enter` appends a newline. Returns ok:false with the session state when it already exited. */
+export async function writeTerminalSessionInput(env, accountId, sessionId, input = {}, options = {}) {
+  const data = input.data == null ? '' : String(input.data);
+  if (!data && input.enter !== true) fail('terminal_session_input_required');
+  return daemonSessionCall(env, accountId, sessionId, 'input', {
+    ...options, method: 'POST', body: { data, enter: input.enter === true },
+  });
+}
+
+/** Read buffered PTY output from an absolute byte offset; keep next_offset for the following read. */
+export async function readTerminalSessionOutput(env, accountId, sessionId, input = {}, options = {}) {
+  return daemonSessionCall(env, accountId, sessionId, 'output', {
+    ...options, query: { offset: input.offset, limit: input.limit },
+  });
+}
+
+export async function signalTerminalSession(env, accountId, sessionId, input = {}, options = {}) {
+  const signal = clean(input.signal);
+  if (!signal) fail('terminal_session_signal_required');
+  return daemonSessionCall(env, accountId, sessionId, 'signal', { ...options, method: 'POST', body: { signal } });
+}
+
 export async function closeTerminalSession(env, accountId, sessionId, input = {}, options = {}) {
   const row = await env.DB.prepare('SELECT * FROM terminal_sessions WHERE id=? AND account_id=?')
     .bind(clean(sessionId), clean(accountId)).first();

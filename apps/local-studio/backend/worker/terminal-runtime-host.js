@@ -7,7 +7,7 @@ import { createAccountProviderCredentialResolver } from './provider-credential-r
 import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
 import { listMachines, mintMachineEnrollment, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel } from './machine-pairing.js';
-import { createTerminalSession, listTerminalSessions, closeTerminalSession } from './terminal-sessions.js';
+import { createTerminalSession, listTerminalSessions, closeTerminalSession, writeTerminalSessionInput, readTerminalSessionOutput, signalTerminalSession } from './terminal-sessions.js';
 
 import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
 
@@ -68,6 +68,11 @@ const IDE_RUNTIME_OPERATIONS = new Set([
   'terminal.sessions.list',
   'terminal.sessions.create',
   'terminal.sessions.close',
+  'terminal.sessions.input',
+  'terminal.sessions.output',
+  'terminal.sessions.signal',
+  'process.list',
+  'process.kill',
 ]);
 
 // Runtime operations come from the registered tool mapping. A capability grants
@@ -790,6 +795,18 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
         connection_id: args.connection_id || args.connectionId,
         status: args.status,
       });
+    },
+    'terminal.sessions.input': async (entry) => {
+      const args = entry?.args || {};
+      return writeTerminalSessionInput(env, ownerFor(entry), args.session_id || args.sessionId, { data: args.data, enter: args.enter });
+    },
+    'terminal.sessions.output': async (entry) => {
+      const args = entry?.args || {};
+      return readTerminalSessionOutput(env, ownerFor(entry), args.session_id || args.sessionId, { offset: args.offset, limit: args.limit });
+    },
+    'terminal.sessions.signal': async (entry) => {
+      const args = entry?.args || {};
+      return signalTerminalSession(env, ownerFor(entry), args.session_id || args.sessionId, { signal: args.signal });
     },
     'terminal.sessions.close': async (entry) => {
       const accountId = ownerFor(entry);
