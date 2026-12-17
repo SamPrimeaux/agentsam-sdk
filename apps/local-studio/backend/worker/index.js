@@ -1343,6 +1343,20 @@ export default {
       return handleStudioNotifications(request, env, principal?.id || null);
     }
 
+    // Authenticated identity for Studio routes. Resolved lazily (single D1
+    // session lookup, skipped entirely when no Cookie header is present) so
+    // static-asset traffic through the Worker pays nothing.
+    let sessionUserId;
+    let sessionAccountId;
+    async function sessionUser() {
+      if (sessionUserId === undefined) sessionUserId = await resolveSessionUserId(request, env);
+      return sessionUserId;
+    }
+    async function sessionAccount() {
+      if (sessionAccountId === undefined) sessionAccountId = await resolveStudioAccountIdForUser(env.DB, await sessionUser());
+      return sessionAccountId;
+    }
+
     if (url.pathname === '/api/studio/navigation') {
       // Navigation preferences are account-owned. Resolve the canonical
       // accounts.id through the validated session membership, not auth_users.id.
@@ -1697,20 +1711,6 @@ export default {
     if (request.method === "GET" && isProtectedAppPath(url.pathname)) {
       const denied = await guardStudioDocument(request, env);
       if (denied) return denied;
-    }
-
-    // Authenticated identity for Studio routes. Resolved lazily (single D1
-    // session lookup, skipped entirely when no Cookie header is present) so
-    // static-asset traffic through the Worker pays nothing.
-    let sessionUserId;
-    let sessionAccountId;
-    async function sessionUser() {
-      if (sessionUserId === undefined) sessionUserId = await resolveSessionUserId(request, env);
-      return sessionUserId;
-    }
-    async function sessionAccount() {
-      if (sessionAccountId === undefined) sessionAccountId = await resolveStudioAccountIdForUser(env.DB, await sessionUser());
-      return sessionAccountId;
     }
 
     if (url.pathname === "/api/operations/webhooks" || url.pathname.startsWith("/api/operations/webhooks/")) {
