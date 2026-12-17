@@ -428,7 +428,6 @@ export async function handleWorkflowCanvasRequest(request, env, actorId, workflo
   if (!scope.account) return json({ ok: false, error: "Choose an account to continue." }, 409);
   const { accountId, role } = scope.account;
   if (path === PATH + "/project-access") {
-    if (request.method === "PUT" && !canManageWorkflowGrants(role)) return json({ ok: false, error: "Only account owners and admins can change workflow access." }, 403);
     try { return await workflowProjectSettings(request, env.DB, scope.account, actorId); }
     catch { return json({ ok: false, error: "Workflow project permissions are unavailable." }, 503); }
   }

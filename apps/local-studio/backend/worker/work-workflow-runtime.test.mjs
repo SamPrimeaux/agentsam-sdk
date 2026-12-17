@@ -229,7 +229,7 @@ test('project reader follows account policy and project ownership without a per-
   assert.equal(allowed.canRun,true);
   assert.deepEqual(allowed.projects.map(p=>p.id),['p1']);
   assert.equal((await invoke('/project-access','PUT',{trusted:true},member)).status,405);
-  assert.equal(DB.prepare('SELECT COUNT(*) AS n FROM agentsam_mcp_allowlist').first().n,0);
+  assert.equal((await DB.prepare('SELECT COUNT(*) AS n FROM agentsam_mcp_allowlist').first()).n,0);
   const draft={...graph,workflowKey:'project.catch_up',inputSchema:{type:'object',required:['project_id','evidence']},outputSchema:{}};
   await invoke('','PUT',draft,editor);
   await invoke('/'+id+'/publish','POST',{revision:1},editor);
