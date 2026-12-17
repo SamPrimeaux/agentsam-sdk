@@ -9,9 +9,7 @@ export const MAX_ARCHIVE_UNPACKED_BYTES = 200 * 1024 * 1024;
 const MAX_TEXT_BYTES = 3 * 1024 * 1024;
 const MAX_SEARCH_FILE_BYTES = 512 * 1024;
 
-export function isArchiveFile(name: string, mimeType = ""): boolean {
-  return /\.zip$/i.test(name) || /^application\/(x-)?zip(-compressed)?$/i.test(mimeType);
-}
+export { isArchiveFile } from "@inneranimalmedia/agentsam-assets-core";
 
 /** Zip-slip safe: absolute paths, traversal, backslashes and junk entries are skipped. */
 function cleanName(raw: string): string | null {

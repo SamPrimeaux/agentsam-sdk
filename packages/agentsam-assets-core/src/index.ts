@@ -142,3 +142,4 @@ export function isAssetId(value: unknown): value is AssetId {
 
 export * from "./input.js";
 export * from "./limits.js";
+export * from "./classify.js";
