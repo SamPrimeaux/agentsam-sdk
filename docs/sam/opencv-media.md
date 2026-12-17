@@ -83,7 +83,7 @@ This path is wired into the desktop local-provider bridge and Local Studio chat 
 
 - Video source limit: 50 MiB; maximum 12 sampled frames; JPEG width up to 960 px; two concurrent jobs; 45-second processing timeout.
 - Image OCR limit: 10 MiB per image; audio transcription limit: 25 MiB per asset.
-- Image chat payload limit: four images, 5 MiB each.
+- Image chat payload limit: 20 images, 5 MiB each, 24 MiB total. The numbers live in `MEDIA_LIMITS` (`@inneranimalmedia/agentsam-assets-core`).
 - OpenCV visual-change scores are numeric evidence, not scene labels, object tracking, optical flow, or proof of user interaction.
 - OCR is engine output and may misread text. Vision model descriptions are model interpretations, not verified facts. UI action sequences require evidence across multiple frames and should distinguish observed states from inferred transitions.
 - Variable-frame-rate video may not expose reliable decoder timestamps. Estimated values remain explicitly marked.

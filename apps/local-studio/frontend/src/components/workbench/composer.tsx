@@ -13,6 +13,7 @@ import { PluginPicker } from '../../../agentsam/PluginPicker';
 import { ProjectPicker } from '../../../agentsam/ProjectPicker';
 import { toast } from "sonner";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
+import { MEDIA_LIMITS } from "@inneranimalmedia/agentsam-assets-core";
 import { resolveChatImages, stageChatImage, stageChatFile, CHAT_ATTACHMENT_ACCEPT, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, isVisionChatImage, isTextChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import { mediaKindForPath, mimeTypeForPath } from "@inneranimalmedia/agentsam-ide/workspace";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
@@ -129,6 +130,7 @@ export function Composer({
       }
       if (selected.length > capacity) toast.message(`Only the first ${capacity} file(s) were added. The limit is ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} per message.`);
       let imageCount = currentAttachments.filter(attachment => isChatImageFile({ name: attachment.name, type: attachment.mimeType })).length;
+      let imageBytes = currentAttachments.reduce((sum, attachment) => attachment.kind === 'image' ? sum + attachment.size : sum, 0);
       let attachedNonVisionImage = false;
       for (const file of selected.slice(0, capacity)) {
         const inferredMime = file.type || mimeTypeForPath(file.name);
@@ -144,6 +146,8 @@ export function Composer({
           const visionImage = isVisionChatImage(stagedFile);
           if (visionImage) {
             const image = await stageChatImage(stagedFile, user?.id || '');
+            if (imageBytes + image.size > MEDIA_LIMITS.image.bytesTotal) throw new Error(`Images in one message can total up to ${Math.round(MEDIA_LIMITS.image.bytesTotal / (1024 * 1024))} MB.`);
+            imageBytes += image.size;
             next.push({ ...image, previewUrl: URL.createObjectURL(stagedFile) });
             continue;
           }

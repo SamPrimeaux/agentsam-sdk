@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -109,4 +110,21 @@ test('audio modality is advertised only when a real provider adapter exists', ()
   assert.equal(supportsAudioInput({ provider: 'openai', capabilities: { audio_input: true } }), false);
   const audioTurn = [{ role: 'user', content: 'Transcribe.', audio: [{ mimeType: 'audio/wav', dataUrl: 'data:audio/wav;base64,' + Buffer.from('wav').toString('base64') }] }];
   assert.throws(() => toOpenAIResponsesInput(audioTurn, { provider: 'openai', capabilities: { audio_input: true } }), /provider_audio_input_not_supported_for_selected_model/);
+});
+
+test('SDK image defaults match the shared MEDIA_LIMITS source', () => {
+  const src = readFileSync(new URL('../../packages/agentsam-assets-core/src/limits.ts', import.meta.url), 'utf8');
+  const MiB = 1024 * 1024;
+  const perMessage = Number(/perMessage:\s*(\d+)/.exec(src)[1]);
+  const bytesEach = Number(/bytesEach:\s*(\d+)\s*\*\s*MiB/.exec(src)[1]) * MiB;
+  const bytesTotal = Number(/bytesTotal:\s*(\d+)\s*\*\s*MiB/.exec(src)[1]) * MiB;
+  const turn = (count, dataUrl) => [{ role: 'user', content: 'x', images: Array.from({ length: count }, () => ({ mimeType: 'image/png', dataUrl })) }];
+  assert.equal(normalizeMultimodalMessages(turn(perMessage, png), vision).hasImages, true);
+  assert.throws(() => normalizeMultimodalMessages(turn(perMessage + 1, png), vision), /provider_image_input_limit_exceeded/);
+  const big = 'data:image/png;base64,' + Buffer.alloc(bytesEach, 1).toString('base64');
+  const fits = Math.floor(bytesTotal / bytesEach);
+  assert.ok(fits + 1 <= perMessage);
+  assert.equal(normalizeMultimodalMessages(turn(fits, big), vision).hasImages, true);
+  assert.throws(() => normalizeMultimodalMessages(turn(fits + 1, big), vision), /provider_image_budget_exceeded/);
+  assert.throws(() => normalizeMultimodalMessages(turn(1, 'data:image/png;base64,' + Buffer.alloc(bytesEach + 1, 1).toString('base64')), vision), /provider_image_size_invalid/);
 });
