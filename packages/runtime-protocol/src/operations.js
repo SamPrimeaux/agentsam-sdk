@@ -64,10 +64,14 @@ export const RUNTIME_OPERATION_IDS = Object.freeze([
 export const RUNTIME_OPERATION_ID_SET = new Set(RUNTIME_OPERATION_IDS);
 
 /**
- * Provider-specific operation names accepted only as compatibility projections.
+ * Provider-specific operation names accepted only with a registered tool mapping.
  * They are not canonical logical runtime operations.
  */
 export const RUNTIME_PROVIDER_OPERATION_ALIASES = Object.freeze([
   'runtime.exec',
   'terminal.exec',
+  'container.exec',
+  'container.create',
+  'container.connect',
+  'container.delete',
 ]);

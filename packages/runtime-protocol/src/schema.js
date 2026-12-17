@@ -179,4 +179,3 @@ export function capabilitiesSatisfy(required = {}, available = {}) {
   }
   return { ok: missing.length === 0, missing };
 }
-

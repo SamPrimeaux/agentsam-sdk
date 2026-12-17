@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { handleStudioLivingPlan } from '../../apps/local-studio/backend/worker/studio-living-plan.js';
 import { resolveStudioGoalsCliAccount } from '../../apps/local-studio/backend/worker/studio-goals-auth.js';
-import { resolveStudioSessionContext, resolveStudioAccountIdForUser } from '../../apps/local-studio/backend/worker/studio-session.js';
+import { resolveStudioSession, resolveStudioAccountIdForUser } from '../../apps/local-studio/backend/worker/studio-session.js';
 import { createLivingPlanFixture } from '../../apps/local-studio/backend/worker/studio-living-plan.fixture.mjs';
 import { runGoals } from '../../src/commands/goals.js';
 import { runGoap } from '../../src/commands/goap.js';
@@ -29,7 +29,7 @@ test('CLI account goals use the same persistence as Studio and ignore caller-sup
     };
     const transport = async (url,init) => {
       const request = new Request(url,init);
-      const context = await resolveStudioSessionContext(request,env,{
+      const context = await resolveStudioSession(request,env,{
         app:{id:'agentsam-local-studio'},
         routeRegistry:{assertAuthCapable(){}},
         createIdentity:()=>localIdentity,

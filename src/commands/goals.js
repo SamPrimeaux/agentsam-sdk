@@ -7,7 +7,7 @@ export async function requestSharedGoals(path = '', { method = 'GET', body, comm
     const data = await studioRequest('/api/studio/living-plan' + path, {
       ...options, method, body, authorityMode: 'account',
     });
-    if (!data?.ok) throw new Error(data?.error || 'Invalid account goals response.');
+    if (!data?.ok) throw processError(data?.error || 'Invalid account goals response.', { command, reason: 'upstream_invalid_response' });
     return data;
   } catch (error) {
     throw processError(error.message, { command, hints: {

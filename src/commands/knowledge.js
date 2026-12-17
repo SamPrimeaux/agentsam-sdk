@@ -1,3 +1,4 @@
+import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -52,7 +53,7 @@ export async function runRepositoryInit(argv, options = {}) {
   const { values: opts, positionals } = flags(argv, { offline: { type: 'boolean' }, live: { type: 'boolean' }, 'no-discover': { type: 'boolean' }, existing: { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, include: { type: 'string' }, exclude: { type: 'string' }, scope: { type: 'string' }, target: { type: 'string' }, dimensions: { type: 'string' } });
   if (opts.help) { console.log('agentsam init [.] [--cwd PATH] [--yes] [--include src,docs] [--exclude src/generated] [--scope NAME] [--target local|production] [--dimensions 768] [--offline|--live] [--no-discover] [--json]'); return; }
   if (positionals.length > 1 || (positionals[0] && positionals[0] !== '.')) throw new Error('Use init . --cwd PATH to adopt an existing repository, or init --name NAME to scaffold.');
-  if (opts.offline && opts.live) throw new Error('Choose either --offline or --live.');
+  if (opts.offline && opts.live) throw usageError('Choose either --offline or --live.', { command: 'init' });
   const root = repositoryRoot(opts.cwd);
   const knowledgePath = path.join(root, CONFIG_PATH);
   const existingKnowledge = fs.existsSync(knowledgePath) ? readConfig(root) : null;

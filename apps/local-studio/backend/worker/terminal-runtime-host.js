@@ -45,7 +45,11 @@ function accountFrom(entry) {
   return accountId;
 }
 
-const IDE_RUNTIME_OPERATIONS = new Set([...RUNTIME_OPERATION_IDS, ...RUNTIME_PROVIDER_OPERATION_ALIASES]);
+// Runtime health and capability probes are internal observations, not IDE actions.
+const IDE_RUNTIME_OPERATIONS = new Set([
+  ...RUNTIME_OPERATION_IDS.filter(name => name !== 'runtime.health' && name !== 'filesystem.capabilities'),
+  ...RUNTIME_PROVIDER_OPERATION_ALIASES,
+]);
 
 // Runtime operations come from the registered tool mapping. A capability grants
 // permission; it does not imply which operations a tool implements.

@@ -1,3 +1,4 @@
+import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 import fs from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { planLedgerRoute } from '../sam/planning/goap.js';
@@ -42,9 +43,9 @@ function taskLabel(plan, task) {
 }
 
 function taskRef(plan, ref) {
-  if (!plan) throw new Error('No active plan. Run agentsam plan select.');
+  if (!plan) throw usageError('No active plan. Run agentsam plan select.', { command: 'plan' });
   const matches = plan.tasks.filter(t => t.id === ref || taskLabel(plan,t).toLowerCase() === String(ref).toLowerCase() || t.title.toLowerCase() === String(ref).toLowerCase());
-  if (matches.length !== 1) throw new Error('Task not uniquely identified. Run agentsam plan to see available task labels.');
+  if (matches.length !== 1) throw usageError('Task not uniquely identified. Run agentsam plan to see available task labels.', { command: 'plan' });
   return matches[0];
 }
 
@@ -52,7 +53,7 @@ function planRef(ctx, ref = 'current') {
   if (ref === 'current' || String(ref).startsWith('plan_')) return getPlan(ctx, ref);
   const rows = listPlans(ctx, { all: true });
   const matches = rows.filter(p => p.id === ref || p.title.toLowerCase() === String(ref).toLowerCase());
-  if (matches.length !== 1) throw new Error('Plan not uniquely identified. Run agentsam plan list.');
+  if (matches.length !== 1) throw usageError('Plan not uniquely identified. Run agentsam plan list.', { command: 'plan' });
   return getPlan(ctx, matches[0].id);
 }
 
@@ -168,9 +169,9 @@ export async function runPlan(argv = [], options = {}) {
       if (typeof ref === 'string' && ref.startsWith('todo_')) return ref;
       const plan = planRef(ctx,opts.plan || 'current');
       if (ref === 'next') {
-        if (!plan) throw new Error('No matching active plan. Run agentsam plan select.');
+        if (!plan) throw usageError('No matching active plan. Run agentsam plan select.', { command: 'plan' });
         const next = getNextPlanStep(ctx,{planId:plan.id});
-        if (!next.step) throw new Error('No executable task. Run agentsam plan goap.');
+        if (!next.step) throw usageError('No executable task. Run agentsam plan goap.', { command: 'plan' });
         return next.step.id;
       }
       return taskRef(plan,ref).id;
@@ -188,13 +189,13 @@ export async function runPlan(argv = [], options = {}) {
         if (!ref) return;
       }
       const plan = planRef(ctx,ref);
-      if (!plan) throw new Error('No matching plan. Run agentsam plan list.');
+      if (!plan) throw usageError('No matching plan. Run agentsam plan list.', { command: 'plan' });
       result = selectPlan(ctx,plan.id);
     } else if (sub === 'revise') {
-      if (!opts.file || opts.file === true) throw new Error('Specify --file with a revision JSON document.');
+      if (!opts.file || opts.file === true) throw usageError('Specify --file with a revision JSON document.', { command: 'plan' });
       const input = JSON.parse(fs.readFileSync(opts.file,'utf8'));
       const plan = planRef(ctx,rest.join(' ') || opts.plan || input.plan_id || 'current');
-      if (!plan) throw new Error('No matching plan.');
+      if (!plan) throw usageError('No matching plan.', { command: 'plan' });
       result = revisePlan(ctx,plan.id,input,{apply:Boolean(opts.apply)});
       if (opts.json) log(JSON.stringify(result,null,2));
       else {
@@ -243,10 +244,10 @@ export async function runPlan(argv = [], options = {}) {
         acceptance: opts.acceptance ? [{ criterion: String(opts.acceptance), required: true, status: 'pending' }] : [],
       });
     } else if (sub === 'evidence') {
-      if (!rest[0]) throw new Error('TODO_ID is required');
+      if (!rest[0]) throw usageError('TODO_ID is required', { command: 'plan' });
       result = addPlanStepEvidence(ctx, taskIdFor(rest[0]), { type: opts.type, ref: opts.ref, note: opts.note, hash: opts.hash });
     } else if (sub === 'accept') {
-      if (!rest[0]) throw new Error('TODO_ID is required');
+      if (!rest[0]) throw usageError('TODO_ID is required', { command: 'plan' });
       const taskId = taskIdFor(rest[0]);
       let criterion = rest.slice(1).join(' ');
       if (/^\d+$/.test(criterion)) {
@@ -256,16 +257,16 @@ export async function runPlan(argv = [], options = {}) {
       }
       result = acceptPlanStep(ctx, taskId, criterion, { evidenceRef: opts.evidence || null });
     } else if (sub === 'depends') {
-      if (!rest[0] || !rest[1]) throw new Error('TODO_ID and DEPENDENCY_ID are required');
+      if (!rest[0] || !rest[1]) throw usageError('TODO_ID and DEPENDENCY_ID are required', { command: 'plan' });
       result = addPlanDependency(ctx, taskIdFor(rest[0]), taskIdFor(rest[1]));
     } else if (['start', 'done', 'block', 'cancel', 'reopen'].includes(sub)) {
       const taskId = taskIdFor(rest[0]);
-      if (!taskId) throw new Error('TODO_ID is required');
+      if (!taskId) throw usageError('TODO_ID is required', { command: 'plan' });
       const status = { start: 'running', done: 'complete', block: 'blocked', cancel: 'cancelled', reopen: 'open' }[sub];
       result = setPlanStepStatus(ctx, taskId, status, { reason: opts.reason || null });
     } else if (sub === 'complete' || sub === 'abandon') {
       const plan = planRef(ctx,rest.join(' ') || 'current');
-      if (!plan) throw new Error('No matching plan.');
+      if (!plan) throw usageError('No matching plan.', { command: 'plan' });
       result = setPlanStatus(ctx, plan.id, sub === 'complete' ? 'complete' : 'abandoned');
     } else {
       return help(log);

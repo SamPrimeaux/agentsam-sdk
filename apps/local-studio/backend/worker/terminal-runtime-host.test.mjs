@@ -15,7 +15,7 @@ test('runtime adapter identity is preserved and legacy inference is explicit', (
   assert.equal(resolveRuntimeAdapterForConnection({}, 'legacy_plugin_install'), 'provider_native');
 });
 
-test('provider runtime mappings expose canonical operations and exclude unimplemented container operations', () => {
+test('provider runtime mappings expose registered operations, including provider compatibility operations', () => {
   const available = new Set(['provider.run', 'provider.create', 'provider.terminal', 'provider.files', 'provider.unavailable']);
   const pluginRuntime = { resolveTool: (toolKey) => available.has(toolKey) ? { tool_key: toolKey } : null };
   const tools = runtimeToolsFromPluginMappings([
@@ -27,6 +27,8 @@ test('provider runtime mappings expose canonical operations and exclude unimplem
   ], pluginRuntime);
   assert.deepEqual(tools, {
     'runtime.exec': 'provider.run',
+    'container.exec': 'provider.run',
+    'container.create': 'provider.create',
     'terminal.sessions.create': 'provider.terminal',
     'terminal.sessions.close': 'provider.terminal',
     'filesystem.read': 'provider.files',

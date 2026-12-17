@@ -803,10 +803,11 @@
     {
       "id": "init",
       "aliases": [],
-      "summary": "Knowledge setup or local scaffold",
+      "summary": "Adopt or reconcile an existing repository and observe system status; scaffold new projects",
       "topic": "create",
       "usage": [
-        "agentsam init"
+        "agentsam init [.] [--cwd PATH] [--yes] [--offline|--live] [--no-discover] [--json]",
+        "agentsam init --name NAME"
       ],
       "operation": null
     },
@@ -874,10 +875,15 @@
     {
       "id": "plan",
       "aliases": [],
-      "summary": "Durable project-local work plans + domain plans",
+      "summary": "Inspect, select, revise and advance your engineering mission",
       "topic": "work",
       "usage": [
-        "agentsam plan"
+        "agentsam plan",
+        "agentsam plan select",
+        "agentsam plan next",
+        "agentsam plan goap",
+        "agentsam plan review",
+        "agentsam plan start next"
       ],
       "operation": null
     },
@@ -1017,8 +1023,10 @@
       "summary": "Inspect local GOAP and manage shared repository goals",
       "topic": "inside",
       "usage": [
-        "agentsam goap [status|goal] [--shared] [--json]",
-        "agentsam goap [why|plan] [--json]",
+        "agentsam goap status --json",
+        "agentsam goap goal",
+        "agentsam goap plan --local",
+        "agentsam goap why --local",
         "agentsam goap list [--json]",
         "agentsam goap new \"<title>\" [--priority P1] [--subsystem <name>]",
         "agentsam goap switch <ticket-id>",

@@ -4,6 +4,7 @@ import {
   RUNTIME_PROVIDERS,
   RUNTIME_PROTOCOL_SCHEMA,
   RUNTIME_SUBSTRATES,
+  RUNTIME_TRANSPORTS,
   normalizeArch,
   normalizeLegacyConnection,
   substrateFromLegacyKind,
@@ -98,7 +99,11 @@ export function normalizeRuntimeCandidate(instance = {}, connection = {}) {
     connection.runtime_adapter || instance.runtime_adapter || normalizedLegacy.runtime_adapter,
   ).toLowerCase();
   const rawTransport = clean(connection.transport || connection.transport_provider).toLowerCase();
-  const transport = rawTransport || normalizedLegacy.transport;
+  // A registration or pairing label is not an executable transport.
+  const transport = RUNTIME_TRANSPORTS.includes(rawTransport)
+    ? rawTransport
+    : (!rawTransport || ['container', 'platform_vpc', 'execos'].includes(rawTransport))
+      ? normalizedLegacy.transport : null;
   const lifecycle = normalizeLifecycle(
     instance.lifecycle || connection.lifecycle,
     substrate,
