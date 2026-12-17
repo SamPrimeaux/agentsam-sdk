@@ -1,10 +1,55 @@
 # SAM Kernel — Systematic Autonomous Machinery
 
-**Status:** LOCKED vocabulary + seed contracts (2026-09-25)  
+**Status:** Existing locked vocabulary and seed contracts (2026-09-25); expanded system design direction (2026-12-17). Target architecture is not a release-readiness claim.  
 **Product:** AgentSam (`@inneranimalmedia/agentsam-sdk`)  
 **Machinery:** SAM = **Systematic Autonomous Machinery**
 
-This document is the canonical architecture for how AgentSam exposes work. It does **not** replace `AGENTSAM.md` runtime agent law; it defines the developer-facing execution spine.
+This document is the canonical architecture for the SamOS system and its public operation interface. It does **not** replace `AGENTSAM.md` runtime agent law or the existing host authorization contract.
+
+## System charter (2026-12-17)
+
+**SamOS (sam.os)** is the long-term systems engineering project behind AgentSam: a programmable, distributed operational system that implements durable computational machinery for managing resources, executing and composing operations, observing state, and verifying outcomes across existing operating systems and execution environments. It operates in host user space; it is not a replacement for the host kernel. AgentSam is a product and developer-facing ecosystem built on that machinery, not the limit of its purpose.
+
+**Resources are addressable. Operations are composable. Outcomes are observable. Authority is explicit. State is verifiable.**
+
+The goal is to create software machinery whose usefulness survives any particular application, model provider, transport, or hosted deployment. System quality is determined by computational correctness, explicit contracts, portability, composability, security, recoverability and independent reproducibility. Scripts and graphical applications are consumers and extensions of the system, not substitutes for its primitives.
+
+### Ownership and boundaries
+
+- SamOS owns substantive operational machinery: operation registration and invocation semantics, resource and execution abstractions, state evaluation, composition and verification. Existing implemented behavior and proposed subsystems must be distinguished.
+- `@inneranimalmedia/runtime-protocol` is the canonical runtime subsystem for selection, adapter interfaces, runtime dispatch and lifecycle; it remains independently consumable. SamOS must not duplicate its runtime machinery.
+- AgentSamClient is a public system programming interface, not a second executor. CLI, MCP, RPC, Python and application surfaces are projections of supported contracts.
+- Go `agentsamd`, Rust Machine Core and Node machinery have complementary responsibilities to verify against their actual implementations. Do not presume they are interchangeable terminal executors. Host OS retains hardware-privileged process, memory and device management.
+- Existing identity, account policy, grants, resource ownership, durable run ledgers and domain services retain their legitimate authority. A shared system contract is not permission to bypass security or duplicate durable stores.
+
+### System specification program
+
+Each chapter must record existing code, computational model, public contract, invariants, dependencies, failure semantics, limitations and tests. Status below is preliminary from the December 17 audit, not exhaustive verification.
+
+| Domain | Baseline / starting point |
+|---|---|
+| 01 Object model | Partial — protocol/sam, runtime-protocol |
+| 02 Kernel internals | Core exists — src/sam/os.js |
+| 03 System operation interface | Core exists — client.js, define.js |
+| 04 Execution and process model | Partial — SAM, ACP, agentsamd |
+| 05 Resource ownership and lifetime | Audit required — runtime registry, native machinery |
+| 06 Concurrency and scheduling | Audit required — queues, ACP, workflows |
+| 07 Filesystem and storage | Partial — runtime filesystem and storage adapters |
+| 08 Runtime and native machinery | Partial — runtime-protocol, native/ |
+| 09 IPC and distributed communication | Partial — SAM bridge, RPC/MCP, transports |
+| 10 Security and isolation | Partial — identity, grants, account and host policy |
+| 11 Initialization and lifecycle | Partial — ensureOS(), createSamOS() |
+| 12 Failure and recovery | Partial — agentsam-errors, SAM results/activity |
+| 13 Deterministic intelligence and planning | Core exists — decision/, planning/ |
+| 14 Extension and packages | Partial — operation packs and registry |
+| 15 Language interoperability | Partial — Node, Python, Rust, Go |
+| 16 Distribution and compatibility | Partial — registries and CI |
+
+### First engineering milestone
+
+Specify the object model, operation execution semantics and initialization/readiness transitions against existing implementations. Then verify one vertical slice from an independent SDK install: initialize, discover a resource, register and invoke a typed operation, compose its output, observe evidence and exercise a recoverable failure. Use a real supported local and remote environment where available. Do not infer readiness from registration; distinguish binding, health, capability, authority and approval. A receipt or hash alone is not proof of an external side effect. Preserve public compatibility and distinguish confirmed implementation from design targets.
+
+Follow the [product acceptance model](SAMOS_PRODUCT_MODEL.md) for consumer journeys; keep release fixes independent of the full specification program.
 
 ---
 
@@ -13,7 +58,8 @@ This document is the canonical architecture for how AgentSam exposes work. It do
 | Term | Meaning |
 |------|---------|
 | **AgentSam** | Product / SDK / CLI / platform |
-| **SAM** | **Systematic Autonomous Machinery** — the execution architecture underneath AgentSam |
+| **SamOS (sam.os)** | User-space programmable operational system; the long-term systems project |
+| **SAM** | **Systematic Autonomous Machinery** — the computational machinery of SamOS |
 | **`sam`** | Conventional client variable for that machinery — **not** a human identity or owner name |
 | **`sam.invoke()`** | Universal normalized execution doorway |
 
@@ -125,7 +171,7 @@ interface SamResult<T> {
 }
 ```
 
-`data` is what the caller asked for. `receipt` is how SAM proves what happened.
+`data` is what the caller asked for. `receipt` records execution evidence; external effects require appropriate independent verification.
 
 ---
 
