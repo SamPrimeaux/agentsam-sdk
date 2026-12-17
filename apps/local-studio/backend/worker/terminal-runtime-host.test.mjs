@@ -105,6 +105,10 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
                   && args[2] === provider.installation.id) {
                 return { id: args[0], plugin_id: args[2], enabled: 1, setup_status: 'connected' };
               }
+              if (sql.includes('FROM agentsam_account_policy')) return {
+                account_id: args[0], approval_mode: 'auto', mcp_enabled: 1, network_enabled: 1,
+                terminal_enabled: 1, max_tool_risk: 'high',
+              };
               if (sql.includes('FROM user_secrets')) return null;
               return null;
             },
@@ -560,7 +564,8 @@ test('RC routes each lane to its account-owned target and binds the sandbox reso
     },
     tool: {
       tool_key: 'fixture.sandbox.exec', plugin_key: 'fixture', plugin_id: 'plg_fixture',
-      handler_type: 'mcp', plugin_transport: 'remote_jsonrpc', handler_key: 'exec', is_active: 1,
+      handler_type: 'mcp', plugin_transport: 'remote_jsonrpc', handler_key: 'exec', is_active: 1, risk_level: 'medium',
+      connector_access_class: 'write',
       input_schema: '{"type":"object","properties":{"sandbox_id":{"type":"string"},"command":{"type":"string"},"cwd":{"type":"string"},"timeout_ms":{"type":"number"},"env":{"type":"object"}}}',
       handler_config: '{"server_url":"https://sandbox-provider.example/mcp"}',
     },

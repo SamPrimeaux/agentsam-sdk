@@ -178,7 +178,6 @@ function sameEffectiveTool(current, original) {
     && current.tool.handler_key === original.handler_key
     && clean(current.tool.plugin_key) === clean(original.plugin_key)
     && current.tool.risk_level === original.risk_level
-    && Number(current.tool.requires_approval) === Number(original.requires_approval)
     && Number(current.tool.requires_confirmation) === Number(original.requires_confirmation)
     && current.tool.connector_access_class === original.connector_access_class
     && current.tool.dispatch_target === original.dispatch_target
@@ -225,8 +224,11 @@ export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
   }
   const maxCalls = policy.max_calls_per_session ?? registryTool.max_calls_per_session ?? null;
   if (maxCalls != null) throw fail(prefix + '_tool_session_limit_requires_executor_support');
+  // Consent (OAuth scope + account approval mode) is the only gate; a per-tool
+  // requires_approval flag is never carried into the resolved tool.
+  const { requires_approval: _perToolApproval, ...registryFields } = registryTool;
   const tool = {
-    ...registryTool,
+    ...registryFields,
     risk_level: riskLevel,
     connector_access_class: registryTool.connector_access_class === 'write' || policy.connector_access_class === 'write' ? 'write' : 'read',
     dispatch_target: policy.dispatch_target,
@@ -477,8 +479,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
       : isFilesystem
         ? (tool.display_name || tool.tool_key) + ' on ' + (connection.name || connection.id) + ': ' + (clean(args.path) || '/')
         : (tool.display_name || tool.tool_key) + (connection?.id ? ' for machine ' + connection.id : ' for this AgentSam account');
-    const approvalRequired = Number(tool.requires_approval) === 1
-      || Number(tool.requires_confirmation) === 1
+    const approvalRequired = Number(tool.requires_confirmation) === 1
       || Boolean(resolved.decision?.needsApproval);
     const sourceClient = clean(tool.plugin_key) || RC_SOURCE_CLIENT;
 
@@ -498,7 +499,6 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         || approval.metadata?.client_id !== clean(principal.client_id)
         || approval.metadata?.connection_id !== (connection?.id || null)
         || approval.metadata?.risk_level !== tool.risk_level
-        || Number(approval.metadata?.requires_approval) !== Number(tool.requires_approval)
         || Number(approval.metadata?.requires_confirmation) !== Number(tool.requires_confirmation)
         || approval.metadata?.connector_access_class !== tool.connector_access_class
         || approval.metadata?.dispatch_target !== tool.dispatch_target
@@ -564,7 +564,6 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
               execution_id: executionId,
               job_id: jobId,
               risk_level: tool.risk_level,
-              requires_approval: Number(tool.requires_approval) === 1,
               requires_confirmation: Number(tool.requires_confirmation) === 1,
               connector_access_class: tool.connector_access_class,
               dispatch_target: tool.dispatch_target,
@@ -652,7 +651,6 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         && current.metadata?.execution_id === executionId
         && current.metadata?.job_id === jobId
         && current.metadata?.risk_level === tool.risk_level
-        && Number(current.metadata?.requires_approval) === Number(tool.requires_approval)
         && Number(current.metadata?.requires_confirmation) === Number(tool.requires_confirmation)
         && current.metadata?.connector_access_class === tool.connector_access_class
         && current.metadata?.dispatch_target === tool.dispatch_target
@@ -685,8 +683,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         },
         needsApproval: async () => {
           const current = await resolveRegistered(accountId, toolKey);
-          return Number(current.tool.requires_approval) === 1
-            || Number(current.tool.requires_confirmation) === 1
+          return Number(current.tool.requires_confirmation) === 1
             || Boolean(current.decision?.needsApproval);
         },
         requireApproval: async ({ tool: candidate, context }) => candidate?.id === tool.id

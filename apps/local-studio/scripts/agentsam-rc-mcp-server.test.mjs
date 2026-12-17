@@ -460,29 +460,38 @@ test('legacy Local Studio MCP never lists or executes canonical RC machine tools
   assert.equal(alternateHandler.error.code, -32602, 'renaming a terminal handler cannot bypass the canonical product boundary');
 });
 
-test('approval gates and execution receipts are delegated to the generic AgentSam tool runtime', async () => {
+test('the account approval mode is the only gate and receipts come from the generic AgentSam tool runtime', async () => {
   const { sqlite, env } = fixture();
   const writeKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: [WRITE_SCOPE] });
   const list = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/list', {})).json();
   assert.deepEqual(list.result.tools.map((tool) => tool.name), ['agentsam.test.write']);
+  const latestReceipt = () => sqlite.prepare(`SELECT status,error_code,source_client FROM agentsam_tool_call_log
+    WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY rowid DESC LIMIT 1`).get(A);
 
+  // Consent (the granted scope) authorizes the tool; auto mode never prompts.
+  sqlite.prepare(`UPDATE agentsam_account_policy SET approval_mode='auto' WHERE account_id=?`).run(A);
+  const auto = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/call', {
+    name: 'agentsam.test.write', arguments: { value: 'auto change' }, id: 1,
+  })).json();
+  assert.deepEqual(auto.result.structuredContent, { written: 'auto change', account_id: A });
+  assert.equal(latestReceipt().status, 'success');
+
+  // Ask mode is the single account-wide approval decision.
+  sqlite.prepare(`UPDATE agentsam_account_policy SET approval_mode='ask' WHERE account_id=?`).run(A);
   const denied = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/call', {
-    name: 'agentsam.test.write', arguments: { value: 'do not write' },
+    name: 'agentsam.test.write', arguments: { value: 'do not write' }, id: 2,
   })).json();
   assert.equal(denied.result.isError, true);
   assert.match(denied.result.content[0].text, /AGENTSAM_TOOL_NOT_APPROVED|tool_not_approved/);
-  const blockedReceipt = sqlite.prepare(`SELECT status,error_code,source_client FROM agentsam_tool_call_log
-    WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY created_at_unix DESC LIMIT 1`).get(A);
+  const blockedReceipt = latestReceipt();
   assert.equal(blockedReceipt.status, 'blocked');
   assert.equal(blockedReceipt.source_client, 'agentsamrc-mcp');
 
-  const approvedContext = ctxFor(A, { requireApproval: async () => true });
-  const approved = await (await rpc(env, approvedContext, writeKey.secret_once, 'tools/call', {
-    name: 'agentsam.test.write', arguments: { value: 'approved change' }, id: 2,
+  const approved = await (await rpc(env, ctxFor(A, { requireApproval: async () => true }), writeKey.secret_once, 'tools/call', {
+    name: 'agentsam.test.write', arguments: { value: 'approved change' }, id: 3,
   })).json();
   assert.deepEqual(approved.result.structuredContent, { written: 'approved change', account_id: A });
-  const successReceipt = sqlite.prepare(`SELECT status,source_client FROM agentsam_tool_call_log
-    WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY rowid DESC LIMIT 1`).get(A);
+  const successReceipt = latestReceipt();
   assert.equal(successReceipt.status, 'success');
   assert.equal(successReceipt.source_client, 'agentsamrc-mcp');
 });

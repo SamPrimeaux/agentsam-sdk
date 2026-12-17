@@ -136,7 +136,10 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
   };
   const resolveRegisteredTool = async (_accountId, toolKey) => {
     assert.equal(toolKey, tool.tool_key);
-    return { tool, requiredCapabilities: [tool.capability_key], decision };
+    // Fixtures flag the tools that run under an account in Ask mode; production
+    // reads that single decision from the account policy, never from the tool.
+    return { tool, requiredCapabilities: [tool.capability_key],
+      decision: { ...decision, needsApproval: Boolean(decision.needsApproval) || Number(tool.requires_approval) === 1 } };
   };
   const requestApproval = async (input) => {
     approvalInput = input;
