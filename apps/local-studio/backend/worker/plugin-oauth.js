@@ -318,7 +318,7 @@ function checkedTools(tools,entry,granted){
   if(result.length===0)fail('plugin_oauth_no_authorized_tools');
   return result;
 }
-function toolStatements(db,entry,installed,accountId,tools,authorizationStateHash=null){
+function toolStatements(db,entry,installed,accountId,tools,authorization=null){
   const statements=[];
   for(const tool of tools){
     const name='remote_'+installed.id+'_'+tool.name.replace(/[^a-z0-9_]/gi,'_');
@@ -337,14 +337,10 @@ function toolStatements(db,entry,installed,accountId,tools,authorizationStateHas
       JSON.stringify([installed.plugin_key]),isWrite?'high':'low',
       1,1,isWrite?'write':'read','mcp',tool.name,
     ];
-    if(authorizationStateHash){
+    if(authorization){
       statements.push(db.prepare(`INSERT INTO agentsam_tools (${columns})
         SELECT ${values.map(()=>'?').join(',')},unixepoch(),unixepoch()
-        WHERE EXISTS (
-          SELECT 1 FROM agentsam_plugin_oauth_states
-          WHERE state_hash=? AND account_id=? AND plugin_id=?
-            AND consumed_at IS NOT NULL AND expires_at>unixepoch()
-        )`).bind(...values,authorizationStateHash,accountId,installed.id));
+        WHERE ${authorization.sql}`).bind(...values,...authorization.args));
     }else{
       statements.push(db.prepare(`INSERT INTO agentsam_tools (${columns})
         VALUES (${values.map(()=>'?').join(',')},unixepoch(),unixepoch())`).bind(...values));
@@ -375,11 +371,6 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
     authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
     expectedIssuer:entry.oauthIssuer,
   });
-  const stateGuard=`EXISTS (
-    SELECT 1 FROM agentsam_plugin_oauth_states
-    WHERE state_hash=? AND account_id=? AND plugin_id=?
-      AND consumed_at IS NOT NULL AND expires_at>unixepoch()
-  )`;
   await savePluginOAuthGrant(env,{
     accountId:pending.account_id,
     pluginId:pending.plugin_id,
@@ -400,46 +391,41 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
     scopes,
     expiresAt:until,
     metadata:{identity_mode:entry.identityMode,standard:entry.standard===true},
+  },{
+    stateHash,
+    project(authorization) {
+      const statements=[];
+      if(!canonicalRegistryPlugin){
+        statements.push(
+          env.DB.prepare(`DELETE FROM agentsam_tools
+            WHERE account_id=? AND plugin_key=? AND ${authorization.sql}`).bind(
+            pending.account_id,installed.plugin_key,...authorization.args
+          ),
+          ...toolStatements(env.DB,entry,installed,pending.account_id,tools,authorization),
+        );
+      }
+      statements.push(env.DB.prepare(`UPDATE agentsam_plugin_installations SET
+          config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
+          enabled=1,setup_status='connected',
+          composer_visible=COALESCE((SELECT composer_visible FROM agentsam_plugins WHERE id=?),1),
+          health_status=?,last_health_at=unixepoch()
+          WHERE id=? AND account_id=? AND plugin_id=? AND ${authorization.sql}`).bind(
+          pending.plugin_id,listed.length?'unknown':'degraded',
+          installed.installation_id,pending.account_id,pending.plugin_id,...authorization.args
+        ));
+      return statements;
+    },
   });
-  try{
-    const statements=[];
-    if(!canonicalRegistryPlugin){
-      statements.push(
-        env.DB.prepare(`DELETE FROM agentsam_tools
-          WHERE account_id=? AND plugin_key=? AND ${stateGuard}`).bind(
-          pending.account_id,installed.plugin_key,stateHash,pending.account_id,pending.plugin_id
-        ),
-        ...toolStatements(env.DB,entry,installed,pending.account_id,tools,stateHash),
-      );
-    }
-    const healthStatus=listed.length>0?'unknown':'degraded';
-    statements.push(env.DB.prepare(`UPDATE agentsam_plugin_installations SET
-        config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
-        enabled=1,setup_status='connected',
-        composer_visible=COALESCE((SELECT composer_visible FROM agentsam_plugins WHERE id=?),1),
-        health_status=?,last_health_at=unixepoch(),
-        last_healthy_at=NULL,
-        consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
-        WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1' AND ${stateGuard}`).bind(
-        pending.plugin_id,healthStatus,pending.plugin_id,pending.account_id,stateHash,pending.account_id,pending.plugin_id
-      ));
-    const results=await env.DB.batch(statements);
-    const finalChanges=Number(results?.[results.length-1]?.meta?.changes??results?.[results.length-1]?.changes??0);
-    if(finalChanges!==1)fail('plugin_oauth_state_cancelled');
-    try { await env.DB.prepare(`INSERT INTO agentsam_plugin_health_checks (
-        plugin_id,plugin_key,account_id,environment,check_kind,check_source,status,
-        started_at,completed_at,latency_ms,details_json
-      ) SELECT p.id,p.plugin_key,?,'production','mcp_ping','manual',?,?,?,?,?
-      FROM agentsam_plugins p WHERE p.id=?`).bind(
-        pending.account_id,listed.length?'healthy':'degraded',Math.floor(healthStartedAtMs/1000),now(),
-        Math.max(0,Date.now()-healthStartedAtMs),
-        JSON.stringify({tool_count:listed.length,granted_scopes:scopes,resource_url:pending.resource_url}),
-        pending.plugin_id
-      ).run(); } catch { /* telemetry cannot invalidate an authorized grant */ }
-  }catch(error){
-    await revokePluginOAuthGrant(env,pending.account_id,installed.installation_id).catch(()=>null);
-    throw error;
-  }
+  try { await env.DB.prepare(`INSERT INTO agentsam_plugin_health_checks (
+      plugin_id,plugin_key,account_id,environment,check_kind,check_source,status,
+      started_at,completed_at,latency_ms,details_json
+    ) SELECT p.id,p.plugin_key,?,'production','mcp_ping','manual',?,?,?,?,?
+    FROM agentsam_plugins p WHERE p.id=?`).bind(
+      pending.account_id,listed.length?'healthy':'degraded',Math.floor(healthStartedAtMs/1000),now(),
+      Math.max(0,Date.now()-healthStartedAtMs),
+      JSON.stringify({tool_count:listed.length,granted_scopes:scopes,resource_url:pending.resource_url}),
+      pending.plugin_id
+    ).run(); } catch { /* telemetry cannot invalidate an authorized grant */ }
   return {
     plugin_key:installed.plugin_key,
     registered_tools:canonicalRegistryPlugin?listed.length:tools.length,

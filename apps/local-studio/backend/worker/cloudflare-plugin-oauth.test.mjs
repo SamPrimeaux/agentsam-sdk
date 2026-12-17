@@ -55,3 +55,65 @@ test('Cloudflare reconnect refuses to overwrite a grant owned by a different OAu
   assert.equal(grant.client_id, 'old-cloudflare-client');
   assert.equal(JSON.parse(grant.metadata_json).oauth_client_id, 'old-cloudflare-client');
 });
+
+test('Cloudflare upgrades one existing grant and reconciles the selected permission pack', async t => {
+  const fixture = createPluginOAuthTestFixture({ providers: [{
+    id: 'plg_cloudflare', pluginKey: 'cloudflare', provider: 'cloudflare',
+    connectUrl: '/api/oauth/cloudflare/start', defaults: ['offline_access'],
+    available: ['offline_access'], required: [],
+  }] });
+  t.after(() => fixture.sqlite.close());
+  const { env, sqlite } = fixture;
+  const accountId = 'au_test';
+  const providerAccountId = '0123456789abcdef0123456789abcdef';
+  const developerScopes = ['offline_access', 'workers-scripts.read'];
+  const mediaScopes = ['email-routing-rule.read', 'email-sending.write'];
+  sqlite.prepare(`INSERT INTO agentsam_plugins
+      (id,plugin_key,provider_key,plugin_kind,auth_type,config_json,display_name)
+    VALUES ('plg_media','cloudflare-media-messaging','cloudflare','oauth','oauth',?,'Cloudflare Media & Messaging')`)
+    .run(JSON.stringify({
+      oauth_permissions: {
+        baseline_scopes: ['offline_access'],
+        packs: [{ id: 'cloudflare-media-messaging', scopes: mediaScopes }],
+      },
+    }));
+  const { plugin, installation } = await ensurePluginOAuthInstallation(env, {
+    accountId, pluginKey: 'cloudflare', providerKey: 'cloudflare',
+    instanceKey: `cloudflare:${providerAccountId}`, providerAccountId,
+  });
+  const oldGrant = await savePluginOAuthGrant(env, {
+    accountId, pluginId: plugin.id, installationId: installation.id,
+    providerKey: 'cloudflare', providerAccountId, clientId: env.CLOUDFLARE_OAUTH_CLIENT_ID,
+    credentials: { access_token: 'previous-access', refresh_token: 'previous-refresh' }, scopes: developerScopes,
+  });
+  // Production contains older grants with one space-delimited array entry.
+  sqlite.prepare('UPDATE agentsam_plugin_oauth_grants SET scopes_json=? WHERE id=?')
+    .run(JSON.stringify([developerScopes.join(' ')]), oldGrant.id);
+  let projectionAvailable = false;
+  const store = createCloudflarePluginOAuthStore(env, {
+    installPlugin: async () => {
+      if (!projectionAvailable) throw new Error('temporary installation failure');
+      return { plugin_id: 'plg_runtime', plugin_key: 'cloudflare-api-runtime' };
+    },
+  });
+  const input = {
+    ownerId: accountId, accountId: providerAccountId, accountIdVerified: true,
+    accessToken: 'replacement-access', refreshToken: 'replacement-refresh',
+    requestedPacks: ['cloudflare-media-messaging'], scopes: [...developerScopes, ...mediaScopes].join(' '),
+  };
+  await assert.rejects(store.saveGrant({ ...input, scopes: mediaScopes }), /cloudflare_existing_permissions_not_preserved/);
+  const outcome = await store.saveGrant(input);
+  assert.deepEqual(outcome, { ok: false, error: 'cloudflare_installation_sync_failed' });
+  const upgraded = await getPluginOAuthGrantByProviderAccount(env, accountId, 'cloudflare', providerAccountId);
+  assert.equal(upgraded.id, oldGrant.id);
+  assert.deepEqual(JSON.parse(upgraded.scopes_json), [...developerScopes, ...mediaScopes]);
+  assert.deepEqual(JSON.parse(upgraded.metadata_json).last_requested_permission_packs, input.requestedPacks);
+  projectionAvailable = true;
+  const retried = await store.saveGrant({ ...input, refreshToken: null });
+  assert.equal(retried.status, 'connected');
+  const child = sqlite.prepare('SELECT secret_ref,setup_status,enabled FROM agentsam_plugin_installations WHERE plugin_id=?').get('plg_media');
+  assert.equal(child.secret_ref, upgraded.secret_ref);
+  assert.equal(child.setup_status, 'connected');
+  assert.equal(child.enabled, 1);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM agentsam_plugin_oauth_grants').get().n, 1);
+});
