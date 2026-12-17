@@ -21,6 +21,19 @@ const filesystemToolKeys = Object.freeze({
   'rc.fs.edit': 'agentsam.rc.fs.edit',
   'rc.fs.mkdir': 'agentsam.rc.fs.mkdir',
   'rc.fs.move': 'agentsam.rc.fs.move',
+  'rc.fs.search': 'agentsam.rc.fs.search',
+  'rc.fs.stat': 'agentsam.rc.fs.stat',
+  'rc.fs.remove': 'agentsam.rc.fs.remove',
+  'rc.process.list': 'agentsam.rc.process.list',
+  'rc.process.kill': 'agentsam.rc.process.kill',
+});
+const sessionToolKeys = Object.freeze({
+  'rc.session.start': 'agentsam.rc.session.start',
+  'rc.session.list': 'agentsam.rc.session.list',
+  'rc.session.input': 'agentsam.rc.session.input',
+  'rc.session.output': 'agentsam.rc.session.output',
+  'rc.session.signal': 'agentsam.rc.session.signal',
+  'rc.session.close': 'agentsam.rc.session.close',
 });
 const terminalTools = Object.freeze({
   agentsam_terminal_local: { lane: 'local' },
@@ -144,7 +157,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
           args,
           approvalId: approval_id || null,
         });
-        return resultToMcp(result, target?.id || null);
+        return resultToMcp(result, target?.id || args.connection_id || null);
       } catch (error) {
         return fail(error?.code || 'machine_execution_failed', { message: String(error?.message || error) });
       }
@@ -307,6 +320,108 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       mcpName: 'agentsam_terminal_output_get',
       toolKey: 'agentsam_terminal_output_get',
       args,
+    }));
+
+    // Search, inspect and remove: same explicit-machine path as the other rc.fs tools.
+    registerAuthorizedTool(server, manifest, principal, 'rc.fs.search', {
+      connection_id: connectionId,
+      path: path.default('~'),
+      q: z.string().min(1).max(1000).describe('File-name substring, or content text when mode is "content".'),
+      mode: z.enum(['name', 'content']).optional().describe('Default "name".'),
+      regex: z.boolean().optional(),
+      case_sensitive: z.boolean().optional(),
+      include: z.string().min(1).max(200).optional().describe('Filename glob such as *.ts.'),
+      hidden: z.boolean().optional().describe('Also search dot-directories, node_modules, dist and similar.'),
+      limit: z.number().int().min(1).max(1000).optional(),
+      offset: z.number().int().min(0).optional().describe('Use next_offset from the previous page.'),
+      timeout_ms: z.number().int().min(100).max(120000).optional(),
+    }, ({ connection_id, ...args }) => executeMachine({
+      mcpName: 'rc.fs.search', toolKey: filesystemToolKeys['rc.fs.search'], connection_id, requireExplicit: true, args,
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.fs.stat', {
+      connection_id: connectionId,
+      path,
+    }, ({ connection_id, path: filePath }) => executeMachine({
+      mcpName: 'rc.fs.stat', toolKey: filesystemToolKeys['rc.fs.stat'], connection_id, requireExplicit: true, args: { path: filePath },
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.fs.remove', {
+      connection_id: connectionId,
+      path,
+      recursive: z.boolean().optional().describe('Required to remove a non-empty directory.'),
+      approval_id: approvalId,
+    }, ({ connection_id, approval_id, ...args }) => executeMachine({
+      mcpName: 'rc.fs.remove', toolKey: filesystemToolKeys['rc.fs.remove'], connection_id, requireExplicit: true, args, approval_id,
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.process.list', {
+      connection_id: connectionId,
+      q: z.string().max(200).optional().describe('Case-insensitive command substring.'),
+      limit: z.number().int().min(1).max(2000).optional(),
+    }, ({ connection_id, ...args }) => executeMachine({
+      mcpName: 'rc.process.list', toolKey: filesystemToolKeys['rc.process.list'], connection_id, requireExplicit: true, args,
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.process.kill', {
+      connection_id: connectionId,
+      pid: z.number().int().min(2),
+      signal: z.enum(['term', 'int', 'hup', 'kill']).optional().describe('Default "term".'),
+      approval_id: approvalId,
+    }, ({ connection_id, approval_id, ...args }) => executeMachine({
+      mcpName: 'rc.process.kill', toolKey: filesystemToolKeys['rc.process.kill'], connection_id, requireExplicit: true, args, approval_id,
+    }));
+
+    // Persistent terminal sessions: a long-running shell the agent starts once, types into,
+    // and reads by byte offset. The account ledger owns the session id.
+    registerAuthorizedTool(server, manifest, principal, 'rc.session.start', {
+      connection_id: connectionId,
+      cwd: z.string().max(4096).optional(),
+      cols: z.number().int().min(1).max(500).optional(),
+      rows: z.number().int().min(1).max(300).optional(),
+      approval_id: approvalId,
+    }, ({ approval_id, ...args }) => executeRegistered({
+      mcpName: 'rc.session.start', toolKey: sessionToolKeys['rc.session.start'], args, approval_id,
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.session.list', {
+      connection_id: optionalConnectionId,
+      status: z.enum(['active', 'closed']).optional(),
+    }, (args) => executeRegistered({
+      mcpName: 'rc.session.list', toolKey: sessionToolKeys['rc.session.list'], args,
+    }));
+
+    const sessionId = z.string().min(1).max(128).describe('Session id returned by rc.session.start.');
+    registerAuthorizedTool(server, manifest, principal, 'rc.session.input', {
+      session_id: sessionId,
+      data: z.string().max(65536).describe('Keystrokes to send, e.g. a command, or "\\u0003" for Ctrl-C.'),
+      enter: z.boolean().optional().describe('Append a newline, which runs the line.'),
+      approval_id: approvalId,
+    }, ({ approval_id, ...args }) => executeRegistered({
+      mcpName: 'rc.session.input', toolKey: sessionToolKeys['rc.session.input'], args, approval_id,
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.session.output', {
+      session_id: sessionId,
+      offset: z.number().int().min(0).optional().describe('Byte offset; pass next_offset from the previous read to get only new output. Omit for the latest output.'),
+      limit: z.number().int().min(1).max(64000).optional(),
+    }, (args) => executeRegistered({
+      mcpName: 'rc.session.output', toolKey: sessionToolKeys['rc.session.output'], args,
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.session.signal', {
+      session_id: sessionId,
+      signal: z.enum(['int', 'term', 'hup', 'kill']),
+      approval_id: approvalId,
+    }, ({ approval_id, ...args }) => executeRegistered({
+      mcpName: 'rc.session.signal', toolKey: sessionToolKeys['rc.session.signal'], args, approval_id,
+    }));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.session.close', {
+      session_id: sessionId,
+      approval_id: approvalId,
+    }, ({ approval_id, ...args }) => executeRegistered({
+      mcpName: 'rc.session.close', toolKey: sessionToolKeys['rc.session.close'], args, approval_id,
     }));
 
     registerAuthorizedTool(server, manifest, principal, 'rc.fs.list', {

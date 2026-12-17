@@ -8,7 +8,10 @@ import {
   createTerminalSession,
   getTerminalSession,
   listTerminalSessions,
+  readTerminalSessionOutput,
+  signalTerminalSession,
   sweepExpiredTerminalSessions,
+  writeTerminalSessionInput,
   syncTerminalSession,
 } from './terminal-sessions.js';
 
@@ -176,4 +179,73 @@ test('list filters by connection and sweep expires stale rows', async () => {
   const remaining = await listTerminalSessions(env, 'acct-owner', { status: 'active' });
   assert.equal(remaining.length, 1);
   assert.equal(remaining[0].daemon_session_id, 'pty_other');
+});
+
+function ioDaemon(seen, handler = () => jsonResponse(200, { ok: true })) {
+  const base = daemon();
+  return async (url, init = {}) => {
+    const path = new URL(url).pathname + new URL(url).search;
+    if (/\/v1\/pty\/sessions\/pty_abc123\/(input|output|signal)/.test(path)) {
+      seen.push({ method: init.method || 'GET', path, body: init.body ? JSON.parse(init.body) : null, token: init.headers?.['X-Agentsamd-Token'] });
+      return handler(path, init);
+    }
+    return base(url, init);
+  };
+}
+
+test('session input, output and signal resolve the account session id to the daemon session', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const seen = [];
+  const daemonFetchImpl = ioDaemon(seen, (path) => path.includes('/output')
+    ? jsonResponse(200, { ok: true, data: 'hi', offset: 0, next_offset: 2, total: 2, state: 'running', exit_code: null, truncated: false })
+    : jsonResponse(200, { ok: true, written: 3 }));
+  const { session } = await createTerminalSession(env, 'acct-owner', { connection_id: 'conn_live' }, { vaultResolveImpl, daemonFetchImpl });
+  const options = { vaultResolveImpl, daemonFetchImpl };
+
+  const wrote = await writeTerminalSessionInput(env, 'acct-owner', session.id, { data: 'ls', enter: true }, options);
+  assert.equal(wrote.ok, true);
+  assert.equal(wrote.session_id, session.id, 'callers see the account id, never the daemon id');
+  const read = await readTerminalSessionOutput(env, 'acct-owner', session.id, { offset: 0, limit: 100 }, options);
+  assert.equal(read.next_offset, 2);
+  assert.equal(read.data, 'hi');
+  await signalTerminalSession(env, 'acct-owner', session.id, { signal: 'int' }, options);
+
+  assert.deepEqual(seen.map((c) => [c.method, c.path]), [
+    ['POST', '/v1/pty/sessions/pty_abc123/input'],
+    ['GET', '/v1/pty/sessions/pty_abc123/output?offset=0&limit=100'],
+    ['POST', '/v1/pty/sessions/pty_abc123/signal'],
+  ]);
+  assert.deepEqual(seen[0].body, { data: 'ls', enter: true });
+  assert.equal(seen[0].token, 'daemon-runtime-token');
+});
+
+test('session I/O refuses other accounts, closed sessions, empty input and a vanished daemon session', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const seen = [];
+  const daemonFetchImpl = ioDaemon(seen);
+  const { session } = await createTerminalSession(env, 'acct-owner', { connection_id: 'conn_live' }, { vaultResolveImpl, daemonFetchImpl });
+  const options = { vaultResolveImpl, daemonFetchImpl };
+
+  await assert.rejects(writeTerminalSessionInput(env, 'acct-other', session.id, { data: 'x' }, options), /terminal_session_not_found/);
+  await assert.rejects(writeTerminalSessionInput(env, 'acct-owner', session.id, { data: '' }, options), /terminal_session_input_required/);
+  await assert.rejects(signalTerminalSession(env, 'acct-owner', session.id, {}, options), /terminal_session_signal_required/);
+  assert.equal(seen.length, 0, 'rejections never reach the daemon');
+
+  // The daemon forgot the session (restart): the ledger settles instead of looping forever.
+  const gone = ioDaemon([], () => jsonResponse(404, { ok: false, error: 'pty_session_not_found' }));
+  await assert.rejects(readTerminalSessionOutput(env, 'acct-owner', session.id, {}, { vaultResolveImpl, daemonFetchImpl: gone }), /terminal_session_gone/);
+  const row = env.DB.prepare('SELECT status, close_reason FROM terminal_sessions WHERE id=?').bind(session.id).first();
+  assert.equal(row.status, 'closed');
+  assert.equal(row.close_reason, 'daemon_restarted');
+  await assert.rejects(readTerminalSessionOutput(env, 'acct-owner', session.id, {}, options), /terminal_session_not_active/);
+});
+
+test('input to an exited shell reports the state instead of throwing', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const daemonFetchImpl = ioDaemon([], () => jsonResponse(409, { ok: false, error: 'pty_session_not_running', state: 'exited' }));
+  const { session } = await createTerminalSession(env, 'acct-owner', { connection_id: 'conn_live' }, { vaultResolveImpl, daemonFetchImpl });
+  const result = await writeTerminalSessionInput(env, 'acct-owner', session.id, { data: 'x' }, { vaultResolveImpl, daemonFetchImpl });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'pty_session_not_running');
+  assert.equal(result.state, 'exited');
 });
