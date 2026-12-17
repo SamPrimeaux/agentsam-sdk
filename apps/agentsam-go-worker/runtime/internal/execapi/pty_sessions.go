@@ -586,6 +586,7 @@ func (s *managedPTYSession) readOutputFrom(offset int64, limit int) (data []byte
 func (s *managedPTYSession) signal(name string) error {
 	s.mu.Lock()
 	cmd := s.cmd
+	master := s.master
 	running := s.state == "running"
 	s.mu.Unlock()
 	if !running || cmd == nil || cmd.Process == nil {
@@ -593,6 +594,11 @@ func (s *managedPTYSession) signal(name string) error {
 	}
 	switch strings.ToLower(strings.TrimPrefix(strings.ToLower(name), "sig")) {
 	case "int":
+		// Interrupt whatever is in the foreground (Ctrl-C semantics); fall back
+		// to the shell when the foreground group cannot be determined.
+		if err := signalForeground(master, syscall.SIGINT); err == nil {
+			return nil
+		}
 		return cmd.Process.Signal(syscall.SIGINT)
 	case "term":
 		return cmd.Process.Signal(syscall.SIGTERM)

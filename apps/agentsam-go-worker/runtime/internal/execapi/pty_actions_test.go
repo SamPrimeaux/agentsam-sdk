@@ -117,3 +117,43 @@ func TestPTYReadOutputFromReportsTruncation(t *testing.T) {
 		t.Fatalf("expected truncation, start=%d total=%d truncated=%v", start, total, truncated)
 	}
 }
+
+func TestPTYSignalIntInterruptsForegroundProgram(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	manager := NewPTYSessionManager()
+	defer manager.CloseAll()
+	h := PTYSessionsHandler(func(*http.Request) bool { return true }, manager)
+
+	_, created := ptyCall(t, h, http.MethodPost, "/v1/pty/sessions", `{"cwd":"`+t.TempDir()+`"}`)
+	id := created["session"].(map[string]any)["id"].(string)
+	base := "/v1/pty/sessions/" + id
+
+	waitFor := func(substr string) bool {
+		deadline := time.Now().Add(4 * time.Second)
+		for time.Now().Before(deadline) {
+			_, out := ptyCall(t, h, http.MethodGet, base+"/output?offset=0", "")
+			if strings.Contains(out["data"].(string), substr) {
+				return true
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		return false
+	}
+
+	// A foreground program that only exits on SIGINT; the shell is waiting on it.
+	ptyCall(t, h, http.MethodPost, base+"/input", `{"data":"sh -c 'trap \"echo got-$((1+1))-int; exit 0\" INT; echo fg-$((3*3))-ready; while :; do sleep 0.1; done'","enter":true}`)
+	if !waitFor("fg-9-ready") {
+		t.Fatal("foreground program never started")
+	}
+	if code, out := ptyCall(t, h, http.MethodPost, base+"/signal", `{"signal":"int"}`); code != 200 {
+		t.Fatalf("signal: %d %v", code, out)
+	}
+	if !waitFor("got-2-int") {
+		t.Fatal("int never reached the foreground program")
+	}
+	// The shell must survive and still run commands.
+	ptyCall(t, h, http.MethodPost, base+"/input", `{"data":"echo alive-$((6*7))","enter":true}`)
+	if !waitFor("alive-42") {
+		t.Fatal("session did not survive the interrupt")
+	}
+}
