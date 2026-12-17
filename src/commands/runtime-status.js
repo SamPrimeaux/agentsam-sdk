@@ -118,9 +118,9 @@ export async function collectRuntimeStatus(options = {}) {
   const projectConfig = options.projectConfig || tryReadProjectConfig(local.root);
   const [identity, models, cloudflare] = await Promise.all([
     offline
-      ? identityCollector({ ...options, env: options.env || process.env, contextLoader: async () => { throw new Error('offline'); } })
+      ? identityCollector({ ...options, discoverRemote: false, env: options.env || process.env, contextLoader: async () => { throw new Error('offline'); } })
       : identityCollector(options),
-    modelCollector({ ...options, discoverRemote: !offline && options.discoverModels !== false }),
+    modelCollector({ ...options, includeLocal: !offline, discoverRemote: !offline && options.discoverModels !== false }),
     cloudflareCollector({ ...options, root: local.root, projectConfig, offline }),
   ]);
   const terminal = identity.authenticated

@@ -84,7 +84,7 @@ function yesNo(value, yes = 'ready', no = 'not ready') {
 export function renderRuntimeStatus(status) {
   const lines = [
     `  ${pc.bold(`Agent Sam · ${status.local?.project || 'runtime'}`)}`,
-    `  ${status.ready ? pc.green('Ready for authenticated model + terminal work') : status.local_ready ? pc.green('Local Agent Sam available · connected features need setup') : pc.yellow('Local state needs setup or repair')}`,
+    `  ${status.ready ? pc.green('Discovery checks passed · operation readiness evaluated separately') : status.local_ready ? pc.green('Local Agent Sam available · connected features need setup') : pc.yellow('Local state needs setup or repair')}`,
     '',
     `  account      ${yesNo(status.checks?.account, status.identity?.active_auth?.kind || 'authenticated', 'not authenticated')}`,
   ];

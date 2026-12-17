@@ -1,4 +1,5 @@
 import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
+import { listPlugins } from '../../../../src/plugins/registry.js';
 
 function bearerFrom(request) {
   const value = String(request?.headers?.get?.('authorization') || '');
@@ -95,6 +96,50 @@ export async function handleSdkContextRequest(request, env, options = {}) {
     principal?.display_name || principal?.displayName || account.display_name || email || accountId,
   ).trim();
 
+  let capabilityCatalog;
+  let providerInventory;
+  if (new URL(request.url).searchParams.get('include') === 'capabilities') {
+    try {
+      const result = await env.DB.prepare(
+        'SELECT capability_key, domain, verb, description, is_mutating FROM agentsam_capabilities WHERE is_active = 1 ORDER BY domain, verb'
+      ).all();
+      capabilityCatalog = { state: 'verified', observed_at: new Date().toISOString(),
+        source: 'agentsam_capabilities', capabilities: result.results || [] };
+    } catch {
+      capabilityCatalog = { state: 'unavailable', reason: 'capability_catalog_unavailable', capabilities: [] };
+    }
+    // Account-wide inventory is deliberately distinct from the public scope
+    // vocabulary. Do not expose provider grants to a narrowly scoped key.
+    if (tokenPermissions.includes('*')) {
+      try {
+        const [plugins, grants] = await Promise.all([
+          listPlugins(env.DB, { accountId, includeDisabled: true }),
+          env.DB.prepare(
+            'SELECT plugin_id, installation_id, provider_key, provider_account_id, scopes_json, expires_at, revoked_at, last_refresh_at FROM agentsam_plugin_oauth_grants WHERE account_id = ? ORDER BY provider_key, installation_id'
+          ).bind(accountId).all(),
+        ]);
+        providerInventory = {
+          state: 'observed', observed_at: new Date().toISOString(),
+          installations: plugins.map(row => ({
+            plugin_id: row.id, plugin_key: row.plugin_key, provider_key: row.provider_key,
+            installation_id: row.installation_id, enabled: Number(row.is_enabled) === 1,
+            setup_status: row.setup_status, health_status: row.health_status, last_health_at: row.last_health_at,
+          })),
+          grants: (grants.results || []).map(row => {
+            let scopes = [];
+            try { const parsed = JSON.parse(row.scopes_json); if (Array.isArray(parsed)) scopes = parsed.filter(value => typeof value === 'string'); } catch {}
+            return { plugin_id: row.plugin_id, installation_id: row.installation_id,
+              provider_key: row.provider_key, provider_account_id: row.provider_account_id,
+              scopes, expires_at: row.expires_at, revoked_at: row.revoked_at, last_refresh_at: row.last_refresh_at };
+          }),
+          note: 'Recorded grants and health are not live provider authorization or effective shared-grant resolution.',
+        };
+      } catch {
+        providerInventory = { state: 'unavailable', reason: 'account_provider_inventory_unavailable' };
+      }
+    } else providerInventory = { state: 'not_requested_by_authority', reason: 'account_wide_inventory_requires_account_authority' };
+  }
+
   return json({
     ok: true,
     authenticated: true,
@@ -116,5 +161,7 @@ export async function handleSdkContextRequest(request, env, options = {}) {
     credential,
     tokenPermissions,
     token_permissions: tokenPermissions,
+    ...(capabilityCatalog ? { capability_catalog: capabilityCatalog } : {}),
+    ...(providerInventory ? { provider_inventory: providerInventory } : {}),
   });
 }
