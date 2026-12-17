@@ -178,11 +178,9 @@ function sameEffectiveTool(current, original) {
     && current.tool.handler_key === original.handler_key
     && clean(current.tool.plugin_key) === clean(original.plugin_key)
     && current.tool.risk_level === original.risk_level
-    && Number(current.tool.requires_approval) === Number(original.requires_approval)
-    && Number(current.tool.requires_confirmation) === Number(original.requires_confirmation)
     && current.tool.connector_access_class === original.connector_access_class
     && current.tool.dispatch_target === original.dispatch_target
-    && current.decision?.allowed !== false;
+    && current.decision?.allowed === true;
 }
 
 /**
@@ -225,8 +223,11 @@ export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
   }
   const maxCalls = policy.max_calls_per_session ?? registryTool.max_calls_per_session ?? null;
   if (maxCalls != null) throw fail(prefix + '_tool_session_limit_requires_executor_support');
+  // The account policy is the sole approval decision. Legacy registry approval
+  // flags are not part of the effective executable tool contract.
+  const { requires_approval: _legacyApproval, requires_confirmation: _legacyConfirmation, ...registered } = registryTool;
   const tool = {
-    ...registryTool,
+    ...registered,
     risk_level: riskLevel,
     connector_access_class: registryTool.connector_access_class === 'write' || policy.connector_access_class === 'write' ? 'write' : 'read',
     dispatch_target: policy.dispatch_target,
@@ -413,6 +414,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     if (!clean(principal.client_id)) throw fail('rc_client_required');
 
     const resolved = await resolveRegistered(accountId, toolKey);
+    if (resolved.decision?.allowed !== true) throw fail('rc_policy_denied');
     const tool = resolved.tool;
     const config = parseObject(tool.handler_config);
     const handler = clean(tool.handler_key);
@@ -477,9 +479,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
       : isFilesystem
         ? (tool.display_name || tool.tool_key) + ' on ' + (connection.name || connection.id) + ': ' + (clean(args.path) || '/')
         : (tool.display_name || tool.tool_key) + (connection?.id ? ' for machine ' + connection.id : ' for this AgentSam account');
-    const approvalRequired = Number(tool.requires_approval) === 1
-      || Number(tool.requires_confirmation) === 1
-      || Boolean(resolved.decision?.needsApproval);
+    const approvalRequired = Boolean(resolved.decision.needsApproval);
     const sourceClient = clean(tool.plugin_key) || RC_SOURCE_CLIENT;
 
     let executionId;
@@ -498,8 +498,6 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         || approval.metadata?.client_id !== clean(principal.client_id)
         || approval.metadata?.connection_id !== (connection?.id || null)
         || approval.metadata?.risk_level !== tool.risk_level
-        || Number(approval.metadata?.requires_approval) !== Number(tool.requires_approval)
-        || Number(approval.metadata?.requires_confirmation) !== Number(tool.requires_confirmation)
         || approval.metadata?.connector_access_class !== tool.connector_access_class
         || approval.metadata?.dispatch_target !== tool.dispatch_target
         || JSON.stringify((approval.metadata?.required_capabilities || []).slice().sort()) !== JSON.stringify((resolved.requiredCapabilities || []).slice().sort())
@@ -564,8 +562,6 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
               execution_id: executionId,
               job_id: jobId,
               risk_level: tool.risk_level,
-              requires_approval: Number(tool.requires_approval) === 1,
-              requires_confirmation: Number(tool.requires_confirmation) === 1,
               connector_access_class: tool.connector_access_class,
               dispatch_target: tool.dispatch_target,
               required_capabilities: resolved.requiredCapabilities,
@@ -652,8 +648,6 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         && current.metadata?.execution_id === executionId
         && current.metadata?.job_id === jobId
         && current.metadata?.risk_level === tool.risk_level
-        && Number(current.metadata?.requires_approval) === Number(tool.requires_approval)
-        && Number(current.metadata?.requires_confirmation) === Number(tool.requires_confirmation)
         && current.metadata?.connector_access_class === tool.connector_access_class
         && current.metadata?.dispatch_target === tool.dispatch_target
         && JSON.stringify((current.metadata?.required_capabilities || []).slice().sort()) === JSON.stringify((resolved.requiredCapabilities || []).slice().sort())
@@ -685,9 +679,8 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         },
         needsApproval: async () => {
           const current = await resolveRegistered(accountId, toolKey);
-          return Number(current.tool.requires_approval) === 1
-            || Number(current.tool.requires_confirmation) === 1
-            || Boolean(current.decision?.needsApproval);
+          if (current.decision?.allowed !== true) throw fail('rc_policy_denied');
+          return Boolean(current.decision.needsApproval);
         },
         requireApproval: async ({ tool: candidate, context }) => candidate?.id === tool.id
           && clean(context?.accountId) === accountId
@@ -696,6 +689,9 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         resolveDispatcher: () => async ({ tool: dispatchTool, args: dispatchArgs, context }) => {
           const current = await resolveRegistered(accountId, toolKey);
           if (!sameEffectiveTool(current, tool)) throw fail('rc_tool_policy_changed');
+          // A policy update between authorization and dispatch cannot create an
+          // unapproved execution. All existing receipt/ownership checks remain.
+          if (current.decision.needsApproval && !(await isApproved())) throw fail('AGENTSAM_TOOL_NOT_APPROVED');
           if (dispatchTool.handler_key === 'terminal.execute') {
             const handlers = createHandlers(env, { accountId, sourceClient, remoteControl: true });
             return handlers['terminal.execute']({

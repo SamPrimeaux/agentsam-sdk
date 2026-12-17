@@ -42,7 +42,8 @@ const connection = {
   hostname: 'machine', platform: 'darwin', arch: 'arm64', capabilities_json: '{"exec":true}', last_seen_at: 1,
 };
 
-function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null, storagePrefix = 'terminal-outputs/', retentionDays = '3', provider = null } = {}) {
+function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null, storagePrefix = 'terminal-outputs/', retentionDays = '3', provider = null,
+  accountPolicy = { account_id: ACCOUNT, approval_mode: 'auto', terminal_enabled: 1, network_enabled: 1, mcp_enabled: 1, max_tool_risk: 'high' } } = {}) {
   const jobs = new Map();
   const objects = new Map();
   const calls = [];
@@ -89,6 +90,7 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
               return { results: [] };
             },
             async first() {
+              if (sql.includes('FROM agentsam_account_policy')) return args[0] === ACCOUNT ? accountPolicy : null;
               if (sql.includes('FROM terminal_jobs') && sql.includes('JOIN terminal_connections')) {
                 const row = jobs.get(args[0]);
                 const machine = row && connections.find((candidate) => candidate.id === row.connection_id && candidate.account_id === row.account_id);
@@ -561,6 +563,7 @@ test('RC routes each lane to its account-owned target and binds the sandbox reso
     tool: {
       tool_key: 'fixture.sandbox.exec', plugin_key: 'fixture', plugin_id: 'plg_fixture',
       handler_type: 'mcp', plugin_transport: 'remote_jsonrpc', handler_key: 'exec', is_active: 1,
+      risk_level: 'high', connector_access_class: 'write',
       input_schema: '{"type":"object","properties":{"sandbox_id":{"type":"string"},"command":{"type":"string"},"cwd":{"type":"string"},"timeout_ms":{"type":"number"},"env":{"type":"object"}}}',
       handler_config: '{"server_url":"https://sandbox-provider.example/mcp"}',
     },

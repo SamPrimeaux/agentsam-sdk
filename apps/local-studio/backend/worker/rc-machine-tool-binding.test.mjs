@@ -166,7 +166,7 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
     assert.equal(typeof options.requireApproval, 'function');
     assert.equal(await options.authorizeTool({ tool: options.tool, args: options.args, context: options.context }), true);
     const needsApproval = await options.needsApproval({ tool: options.tool, args: options.args, context: options.context });
-    if (Number(options.tool.requires_approval) === 1 || Number(options.tool.requires_confirmation) === 1 || needsApproval) {
+    if (needsApproval) {
       assert.equal(await options.requireApproval({ tool: options.tool, args: options.args, context: options.context }), true);
     }
     return options.resolveDispatcher()({ tool: options.tool, args: options.args, context: options.context });
@@ -216,7 +216,7 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
 
 test('registered filesystem writes create one shared job, execution, step and approval before dispatch', async () => {
   const tool = registeredTool('agentsam.rc.fs.write');
-  const h = harness({ tool });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true } });
   const first = await h.binding.execute({
     accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.fs.write',
     args: { path: '/tmp/example.txt', content: 'hello from AgentSam' },
@@ -269,7 +269,7 @@ test('approved filesystem edit is one governed tool call with a read-before-patc
     handler_key: 'filesystem.patch',
     handler_config: JSON.stringify({ mcp_name: 'rc.fs.edit', requires_read_first: true }),
   });
-  const h = harness({ tool });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true } });
   const first = await h.binding.execute({
     accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.fs.edit',
     args: { path: '/tmp/example.txt', old_text: 'old value', new_text: 'new value' },
@@ -297,7 +297,7 @@ test('terminal execution reuses the approved terminal_jobs row instead of creati
     requires_approval: 1,
     capability_key: 'terminal.execute',
   });
-  const h = harness({ tool });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true } });
   const args = { command: 'pwd', cwd: '/tmp/agentsam-sdk', timeout_ms: 20000 };
   const first = await h.binding.execute({
     accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'agentsam_terminal_local', args,
@@ -349,7 +349,7 @@ test('terminal local lane selects the account default when connection_id is omit
     requires_approval: 1,
     handler_config: JSON.stringify({ execution_lane: 'local' }),
   });
-  const h = harness({ tool });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true } });
   const result = await h.binding.execute({
     accountId, principal, toolKey: tool.tool_key, mcpName: 'agentsam_terminal_local',
     args: { command: 'pwd' },
@@ -381,7 +381,7 @@ test('remote terminal lane accepts a supported provider-native runtime without f
     requires_approval: 1,
     handler_config: JSON.stringify({ execution_lane: 'remote' }),
   });
-  const h = harness({ tool, runtimeConnection: remote });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true }, runtimeConnection: remote });
   const result = await h.binding.execute({
     accountId, principal, toolKey: tool.tool_key, mcpName: 'agentsam_terminal_remote',
     args: { command: 'hostname' },
@@ -424,7 +424,7 @@ test('machine pairing uses the account-scoped approval ledger without inventing 
     risk_level: 'high',
     handler_config: '{}',
   });
-  const h = harness({ tool });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true } });
   const args = { name: 'New Mac', execution_lane: 'local', substrate: 'host' };
   const first = await h.binding.execute({
     accountId, principal: { ...principal, scopes: [...principal.scopes, 'terminal.manage'] },
@@ -488,7 +488,7 @@ test('machine management can request changes to an inactive connection without r
     handler_config: '{}',
   });
   const inactive = { ...connection, is_active: 0 };
-  const h = harness({ tool, runtimeConnection: inactive });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true }, runtimeConnection: inactive });
   const result = await h.binding.execute({
     accountId, principal: { ...principal, scopes: [...principal.scopes, 'terminal.manage'] },
     toolKey: tool.tool_key, mcpName: 'rc.machine.update',
@@ -502,7 +502,7 @@ test('machine management can request changes to an inactive connection without r
 
 test('a completed approved filesystem execution cannot be replayed', async () => {
   const tool = registeredTool('agentsam.rc.fs.write');
-  const h = harness({ tool, executionClaimChanges: 0, executionStatus: 'completed' });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true }, executionClaimChanges: 0, executionStatus: 'completed' });
   const first = await h.binding.execute({
     accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.fs.write',
     args: { path: '/tmp/replay.txt', content: 'once' },
@@ -531,5 +531,30 @@ test('RC machine binding rejects ExecOS and other non-agentsamd connections', as
     connection: unsupportedConnection,
     toolKey: tool.tool_key, mcpName: 'rc.fs.read', args: { path: '/tmp/a' },
   }), (error) => error.code === 'runtime_adapter_unsupported');
+  assert.equal(h.executeCount, 0);
+});
+
+test('auto policy executes OAuth-authorized writes despite legacy tool approval metadata', async () => {
+  const tool = registeredTool('agentsam.rc.fs.write', { requires_approval: 1, requires_confirmation: 1 });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: false } });
+  const result = await h.binding.execute({
+    accountId, principal: { ...principal, scopes: [...principal.scopes, 'file.write'] },
+    connection, toolKey: tool.tool_key, mcpName: 'rc.fs.write',
+    args: { path: '/tmp/auto-policy.txt', content: 'authorized' },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(h.approvalInput, null);
+  assert.equal(h.operations.length, 1);
+});
+
+test('account policy denial never reaches a registered runtime operation', async () => {
+  const tool = registeredTool('agentsam.rc.fs.write');
+  const h = harness({ tool, decision: { allowed: false, needsApproval: false } });
+  await assert.rejects(h.binding.execute({
+    accountId, principal: { ...principal, scopes: [...principal.scopes, 'file.write'] },
+    connection, toolKey: tool.tool_key, mcpName: 'rc.fs.write',
+    args: { path: '/tmp/denied-policy.txt', content: 'must not execute' },
+  }), { code: 'rc_policy_denied' });
+  assert.equal(h.operations.length, 0);
   assert.equal(h.executeCount, 0);
 });
