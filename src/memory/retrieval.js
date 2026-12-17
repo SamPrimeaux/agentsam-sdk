@@ -26,42 +26,17 @@
 
 import { PANEL_SENSITIVITIES, WITHHELD_SENSITIVITIES } from './commit.js';
 
-export const MEMORY_VECTORIZE_INDEX = 'agentsam-memory-bge-m3-1024';
-export const MEMORY_EMBED_MODEL = '@cf/baai/bge-m3';
-export const MEMORY_EMBED_DIMS = 1024;
-// Compatibility export: a gateway is optional, never a required service.
-export const MEMORY_AI_GATEWAY_ID = '';
-
-/** Cloudflare deployment defaults, not memory-system invariants.
- * A different embedding space must use a separate, correctly provisioned
- * index. Changing a profile requires reprojecting canonical text.
- */
-export function resolveCloudflareMemoryProfile(env = {}) {
-  const model = String(env.AGENTSAM_MEMORY_EMBED_MODEL ?? MEMORY_EMBED_MODEL).trim();
-  const dimensions = Number(env.AGENTSAM_MEMORY_EMBED_DIMS ?? MEMORY_EMBED_DIMS);
-  const index = String(env.AGENTSAM_MEMORY_VECTORIZE_INDEX ?? MEMORY_VECTORIZE_INDEX).trim();
-  const gatewayId = String(env.AGENTSAM_MEMORY_AI_GATEWAY_ID ?? '').trim();
-  if (!model || !index || !Number.isInteger(dimensions) || dimensions <= 0) {
+/** Explicit embedding-space identity supplied by a host, not deployment discovery. */
+export function createEmbeddingProfile({ provider, model, dimensions, metric, index } = {}) {
+  if (![provider, model, metric, index].every(v => typeof v === 'string' && v.trim()) ||
+      !Number.isInteger(dimensions) || dimensions <= 0) {
     throw new Error('memory_embedding_profile_invalid');
   }
-  if (index === MEMORY_VECTORIZE_INDEX &&
-      (model !== MEMORY_EMBED_MODEL || dimensions !== MEMORY_EMBED_DIMS)) {
-    throw new Error('memory_embedding_profile_requires_separate_index');
-  }
-  return { model, dimensions, index, gatewayId,
-    key: JSON.stringify(['cloudflare_workers_ai', model, dimensions, 'cosine', index]) };
+  return Object.freeze({ provider, model, dimensions, metric, index,
+    key: JSON.stringify([provider, model, dimensions, metric, index]) });
 }
 
-/** Provider-specific embedding adapter. Never silently retry via a different
- * provider or omit an explicitly requested gateway on failure.
- */
-export async function embedCloudflareMemoryText(ai, text, profile) {
-  if (typeof ai?.run !== 'function') throw new Error('workers_ai_binding_missing');
-  const input = { text: [text] };
-  const response = profile.gatewayId
-    ? await ai.run(profile.model, input, { gateway: { id: profile.gatewayId, skipCache: false } })
-    : await ai.run(profile.model, input);
-  const embedding = response?.data?.[0] ?? response?.result?.[0];
+export function validateEmbeddingVector(embedding, profile) {
   if (!Array.isArray(embedding) || embedding.length !== profile.dimensions ||
       !embedding.every(Number.isFinite)) {
     throw new Error(`unexpected_embedding_dimensions:${embedding?.length ?? 0}`);
