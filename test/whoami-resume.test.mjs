@@ -81,15 +81,15 @@ test('whoami sends the exact authority returned by the resolver to the default c
       source: 'test_authority',
     }),
     fetchImpl: async (url, init) => {
-      request = { url, init };
+      if (!request) request = { url, init };
       return {
         ok: true,
         status: 200,
-        json: async () => ({ user_id: 'au_server', account_id: 'acct_server' }),
+        json: async () => ({ authenticated: true, user_id: 'au_server', account_id: 'acct_server' }),
       };
     },
   });
-  assert.equal(String(request.url), 'https://agentsam.inneranimalmedia.com/api/sdk/context');
+  assert.equal(String(request.url), 'https://agentsam.inneranimalmedia.com/api/sdk/context?include=capabilities');
   assert.equal(request.init.headers.authorization, 'Bearer resolved_authority_token');
   assert.equal(status.authenticated, true);
   assert.equal(status.identity.account_id, 'acct_server');

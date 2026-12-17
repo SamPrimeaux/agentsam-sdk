@@ -13,7 +13,7 @@
     "@inneranimalmedia/financial-analytics/server": "../../../packages/financial-analytics/src/server/index.ts"
   },
   "compatibility_date": "2026-09-11",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
   "rules": [
     {
       "type": "Text",

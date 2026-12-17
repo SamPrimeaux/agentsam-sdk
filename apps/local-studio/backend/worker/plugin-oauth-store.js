@@ -409,7 +409,7 @@ export async function getPluginOAuthCredentials(env, grant) {
   return credentials;
 }
 
-export async function savePluginOAuthGrant(env, input = {}) {
+export async function savePluginOAuthGrant(env, input = {}, options = {}) {
   const accountId = clean(input.accountId);
   const pluginId = clean(input.pluginId);
   const installationId = clean(input.installationId);
@@ -429,10 +429,7 @@ export async function savePluginOAuthGrant(env, input = {}) {
   }
   const credentials = input.credentials && typeof input.credentials === 'object' ? input.credentials : {};
   if (!Object.keys(credentials).length) throw new Error('plugin_oauth_credentials_required');
-  const existing = await env.DB.prepare(
-    'SELECT id,connected_at FROM agentsam_plugin_oauth_grants WHERE installation_id=? LIMIT 1',
-  ).bind(installationId).first();
-  const grantId = clean(existing?.id) || ('pgrant_' + crypto.randomUUID().replace(/-/g,'').slice(0,16));
+  const grantId = 'pgrant_' + crypto.randomUUID().replace(/-/g,'').slice(0,16);
   const ciphertext = await sealPluginOAuthPayload(env,accountId,installationId,credentials);
   const scopes = normalizePluginOAuthScopes(input.scopes ?? credentials.scopes);
   const metadata = {
@@ -443,13 +440,32 @@ export async function savePluginOAuthGrant(env, input = {}) {
     ? (credentials.expires_at == null ? null : Number(credentials.expires_at))
     : Number(input.expiresAt);
   const timestamp = now();
-  await env.DB.prepare(
+  const stateGuard = options.stateHash ? {
+    sql: `EXISTS (
+      SELECT 1 FROM agentsam_plugin_oauth_states
+      WHERE state_hash=? AND account_id=? AND plugin_id=? AND (installation_id=? OR installation_id IS NULL)
+        AND flow_kind='remote_plugin' AND consumed_at IS NOT NULL AND expires_at>?
+    )`,
+    args: [options.stateHash,accountId,pluginId,installationId,timestamp],
+  } : {sql:'1',args:[]};
+  let scopeGuard = {sql:'',args:[]};
+  if (options.previousScopesJson === null) {
+    scopeGuard = {sql:'WHERE agentsam_plugin_oauth_grants.revoked_at IS NOT NULL',args:[]};
+  } else if (options.previousScopesJson !== undefined) {
+    scopeGuard = {
+      sql:'WHERE agentsam_plugin_oauth_grants.revoked_at IS NULL AND agentsam_plugin_oauth_grants.scopes_json=?',
+      args:[options.previousScopesJson],
+    };
+  }
+  const writeGrant = env.DB.prepare(
     `INSERT INTO agentsam_plugin_oauth_grants (
        id,account_id,plugin_id,installation_id,grant_kind,provider_key,provider_account_id,
        client_id,resource_url,issuer_url,credentials_ciphertext,credential_format,scopes_json,
        expires_at,connected_at,updated_at,revoked_at,last_refresh_at,last_refresh_error_code,
        refresh_failure_count,metadata_json
-     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,0,?)
+     )
+     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,0,?
+     WHERE ${stateGuard.sql}
      ON CONFLICT(installation_id) DO UPDATE SET
        grant_kind=excluded.grant_kind,provider_key=excluded.provider_key,
        provider_account_id=excluded.provider_account_id,client_id=excluded.client_id,
@@ -457,18 +473,15 @@ export async function savePluginOAuthGrant(env, input = {}) {
        credentials_ciphertext=excluded.credentials_ciphertext,
        credential_format=excluded.credential_format,scopes_json=excluded.scopes_json,
        expires_at=excluded.expires_at,updated_at=excluded.updated_at,revoked_at=NULL,
-       last_refresh_error_code=NULL,refresh_failure_count=0,metadata_json=excluded.metadata_json`,
+       last_refresh_error_code=NULL,refresh_failure_count=0,metadata_json=excluded.metadata_json
+     ${scopeGuard.sql}`,
   ).bind(
     grantId,accountId,pluginId,installationId,clean(input.grantKind) || 'provider',providerKey,
     clean(input.providerAccountId) || null,clean(input.clientId) || null,
     clean(input.resourceUrl) || null,clean(input.issuerUrl) || null,ciphertext,GRANT_FORMAT,
     JSON.stringify(scopes),Number.isFinite(expiresAt) ? expiresAt : null,
-    Number(existing?.connected_at || timestamp),timestamp,JSON.stringify(metadata),
-  ).run();
-  const stored = await env.DB.prepare(
-    'SELECT id FROM agentsam_plugin_oauth_grants WHERE installation_id=? LIMIT 1',
-  ).bind(installationId).first();
-  if (!stored?.id) throw new Error('plugin_oauth_grant_write_failed');
+    timestamp,timestamp,JSON.stringify(metadata),...stateGuard.args,...scopeGuard.args,
+  );
   const resourceScope = {
     ...parseObject(input.resourceScope),
     owner: 'account',
@@ -476,9 +489,10 @@ export async function savePluginOAuthGrant(env, input = {}) {
     provider_account_id: clean(input.providerAccountId) || null,
     credential_authority: 'agentsam_plugin_oauth_grants',
   };
-  await env.DB.prepare(
+  const updateInstallation = env.DB.prepare(
     `UPDATE agentsam_plugin_installations
-     SET secret_ref=?,
+     SET secret_ref=(SELECT 'plugin-oauth-grant:' || g.id FROM agentsam_plugin_oauth_grants g
+                     WHERE g.installation_id=agentsam_plugin_installations.id),
          enabled=CASE WHEN COALESCE(
            CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
            0
@@ -494,11 +508,16 @@ export async function savePluginOAuthGrant(env, input = {}) {
            )=1 THEN 'disabled' ELSE 'connected' END,
          resource_scope_json=?,health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'unknown' END,last_health_at=NULL,last_healthy_at=NULL,
          consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=?
-     WHERE id=? AND account_id=? AND plugin_id=?`,
-  ).bind(
-    'plugin-oauth-grant:' + stored.id,JSON.stringify(resourceScope),timestamp,
-    installationId,accountId,pluginId,
-  ).run();
+     WHERE id=? AND account_id=? AND plugin_id=?
+       AND EXISTS (SELECT 1 FROM agentsam_plugin_oauth_grants g
+                   WHERE g.installation_id=agentsam_plugin_installations.id AND g.credentials_ciphertext=?)`,
+  ).bind(JSON.stringify(resourceScope),timestamp,installationId,accountId,pluginId,ciphertext);
+  // A failed installation or tool projection must leave the previous grant usable.
+  const projections = options.project?.(stateGuard) || [];
+  const results = await env.DB.batch([writeGrant,updateInstallation,...projections]);
+  if (Number(results[0]?.meta?.changes ?? results[0]?.changes ?? 0)!==1) {
+    throw new Error(options.stateHash ? 'plugin_oauth_state_cancelled' : 'plugin_oauth_grant_changed');
+  }
   return getPluginOAuthGrant(env,accountId,installationId);
 }
 

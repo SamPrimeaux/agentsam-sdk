@@ -43,8 +43,8 @@
       "summary": "Who is authenticated, which credential is used, and how to fix it",
       "topic": "start",
       "usage": [
-        "agentsam auth status [--json]",
-        "agentsam auth inspect [--json]",
+        "agentsam auth status [--authority api-key|session|account] [--json]",
+        "agentsam auth inspect [--authority api-key|session|account] [--json]",
         "agentsam auth login",
         "agentsam auth logout"
       ],
@@ -324,6 +324,7 @@
       "topic": "create",
       "usage": [
         "agentsam capabilities",
+        "agentsam capabilities --account [--json]",
         "agentsam capabilities --all",
         "agentsam capabilities --inventory --search iamscene",
         "agentsam capabilities iamscene.format.import --json"
@@ -435,10 +436,11 @@
       "aliases": [
         "credential"
       ],
-      "summary": "Audit credentials, drift, and failure remediation (never prints secrets)",
+      "summary": "Audit credential evidence, verification coverage and drift (never prints secrets)",
       "topic": "start",
       "usage": [
-        "agentsam credentials"
+        "agentsam credentials audit [--local] [--no-network|--no-verify] [--names-only] [--json]",
+        "agentsam credentials remediate -- <provider argv>"
       ],
       "operation": null
     },
@@ -477,7 +479,8 @@
         "  [--scope <capability>]... [--permissions all|read-only|custom] [--expires never|30d|90d|1y]",
         "  [--subject-type account|repo|instance|connection] [--subject-id <resource_id>]",
         "  [--store keychain|vault|none] [--activate] [--host <studio-origin>]",
-        "agentsam api-key scopes [--json]",
+        "agentsam api-key scopes [--authority api-key|session|account] [--json]",
+        "agentsam api-key bridge --scope <capability> --store keychain --activate",
         "agentsam api-key list [--json]",
         "agentsam api-key rotate [--id <credential_id>|--active] [--store keychain|vault|none]",
         "agentsam api-key revoke --id <credential_id>"
@@ -507,10 +510,10 @@
     {
       "id": "whoami",
       "aliases": [],
-      "summary": "Authenticated account + tokenPermissions",
+      "summary": "Verified account identity, credential scopes and observed capabilities",
       "topic": "start",
       "usage": [
-        "agentsam whoami"
+        "agentsam whoami [--authority api-key|session|account] [--local] [--json]"
       ],
       "operation": null
     },

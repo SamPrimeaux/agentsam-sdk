@@ -133,6 +133,17 @@ export class AgentSamClient {
   }
 
   /**
+   * Inspect account, machine and resource observations through the same
+   * collector used by the CLI. Diagnostic evidence never grants authority.
+   * Explicit credential roles are independent of operation-level permission.
+   */
+  async inspectContext(options = {}) {
+    const { collectWhoami } = await import('../lib/whoami-capabilities.js');
+    return collectWhoami({ ...options, cwd: options.cwd || this.cwd,
+      env: options.env || this.env, token: options.token ?? this.apiKey ?? '' });
+  }
+
+  /**
    * Report what this host actually knows, not what the global manifest promises.
    * Authorization is actor/request-specific and must be rechecked at invocation.
    */

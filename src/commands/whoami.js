@@ -1,364 +1,8 @@
-import { processError, usageError } from '../../packages/agentsam-errors/src/cli.js';
-import { studioRequest } from '../remote-control/studio-client.js';
-import { resolveAccountAuthority } from '../lib/auth.js';
-import {
-  describeAccountSession,
-  resolveAccountApiKey,
-  readAccountSession,
-  saveAccountSession,
-} from '../lib/account-session.js';
-import { listProviderCredentialStatus } from '../lib/provider-credentials.js';
-import { projectWhoamiCapabilities } from '../lib/whoami-capabilities.js';
-import { collectLocalTerminalContext, mergeTerminalContexts } from '../lib/terminal-local.js';
-import {
-  resolveCurrentAppContext,
-  resolvePlatformAccountIssuer,
-} from '../lib/app-authority.js';
+import { usageError } from '../../packages/agentsam-errors/src/cli.js';
+import { collectWhoami } from '../lib/whoami-capabilities.js';
+export { collectWhoami } from '../lib/whoami-capabilities.js';
 
 function writeLine(write, value = '') { write(`${value}\n`); }
-
-const SIGN_IN_AGAIN = { command: 'whoami', reason: 'auth_invalid', hints: { why: 'Local Studio did not accept this session.', next: 'Sign in again.', example: 'agentsam login' } };
-
-function epochToIso(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return null;
-  const ms = n > 1e12 ? n : n * 1000;
-  try {
-    return new Date(ms).toISOString();
-  } catch {
-    return null;
-  }
-}
-
-function safeTerminalContext(value = {}) {
-  return {
-    available: value?.available === true,
-    instances: (value?.instances || []).map((row) => {
-      const lastSeen = row?.last_seen_at ?? null;
-      const id = row?.id || row?.instance_id || null;
-      const compute = row?.compute_provider || row?.provider || null;
-      return {
-        id,
-        instance_id: id,
-        name: row?.name || null,
-        kind: row?.kind || null,
-        provider: compute,
-        compute_provider: compute,
-        status: row?.status || null,
-        hostname: row?.hostname || null,
-        platform: row?.platform || null,
-        arch: row?.arch || null,
-        hw_model: row?.hw_model || null,
-        active_connection_count: Number(row?.active_connection_count || 0),
-        default_connection_id: row?.default_connection_id || null,
-        last_seen_at: lastSeen,
-        last_seen_at_iso: row?.last_seen_at_iso || epochToIso(lastSeen),
-      };
-    }),
-    connections: (value?.connections || []).map((row) => {
-      const lastSeen = row?.last_seen_at ?? null;
-      const id = row?.id || row?.connection_id || null;
-      const compute = row?.compute_provider || row?.provider || null;
-      return {
-        id,
-        connection_id: id,
-        instance_id: row?.instance_id || null,
-        name: row?.name || null,
-        kind: row?.kind || null,
-        provider: compute,
-        compute_provider: compute,
-        transport: row?.transport || null,
-        transport_provider: row?.transport_provider || null,
-        endpoint_url: row?.endpoint_url || null,
-        route_hostname: row?.route_hostname || null,
-        public_url: row?.public_url || row?.endpoint_url || null,
-        is_active: row?.is_active === true,
-        is_default: row?.is_default === true,
-        health_status: row?.health_status || 'unknown',
-        last_seen_at: lastSeen,
-        last_seen_at_iso: row?.last_seen_at_iso || epochToIso(lastSeen),
-      };
-    }),
-  };
-}
-
-function attachOwnerAccountId(credentials = [], ownerAccountId) {
-  const owner = ownerAccountId == null ? '' : String(ownerAccountId).trim();
-  if (!owner) return credentials;
-  return (credentials || []).map((row) => {
-    const next = {
-      ...row,
-      owner_account_id: owner,
-    };
-    if (row.provider === 'cloudflare' && row.account_id && row.account_id !== owner) {
-      next.cloudflare_account_id = row.account_id;
-    }
-    // Platform + all providers: account_id means AgentSam au_* for this user
-    next.account_id = owner;
-    return next;
-  });
-}
-
-function normalizeAuthKind(kind) {
-  const raw = String(kind || '').trim();
-  if (raw === 'api_key') return 'agentsam_api_key';
-  if (raw === 'browser_oauth' || raw === 'oauth_session') return 'agentsam_browser_oauth';
-  if (raw === 'local_studio_native_session' || raw === 'native_session') return 'agentsam_local_studio_session';
-  return raw || null;
-}
-
-function authLabelFor(kind, authType) {
-  const k = normalizeAuthKind(kind) || normalizeAuthKind(authType);
-  if (k === 'agentsam_api_key') return 'AgentSam API Key';
-  if (k === 'agentsam_browser_oauth') return 'AgentSam Browser OAuth';
-  if (k === 'agentsam_local_studio_session') return 'AgentSam Local Studio Session';
-  if (k === 'agentsam_cf_browser_oauth') return 'Cloudflare Browser OAuth';
-  return k || String(authType || 'unknown');
-}
-
-function patchBrowserSessionEmail(email, options = {}) {
-  const cleanEmail = email == null ? '' : String(email).trim();
-  if (!cleanEmail) return;
-  try {
-    const session = readAccountSession(options);
-    if (!session?.access_token && !session?.session_id) return;
-    if (session.email === cleanEmail) return;
-    saveAccountSession({ ...session, email: cleanEmail }, options);
-  } catch {
-    /* best effort — do not fail whoami */
-  }
-}
-
-export async function collectWhoami(options = {}) {
-  const env = options.env || process.env;
-  const apiKey = resolveAccountApiKey({ env, explicit: options.token || '', home: options.home });
-  let browserSession = describeAccountSession({ env, home: options.home });
-  const authorityLoader = options.authorityLoader || resolveAccountAuthority;
-  const active = await authorityLoader({
-    env,
-    explicit: options.token || '',
-    home: options.home,
-    nowMs: options.nowMs,
-    skewMs: options.skewMs,
-    refreshImpl: options.refreshImpl,
-    fetchImpl: options.fetchImpl,
-    signal: options.signal,
-  });
-  const credentials = listProviderCredentialStatus({ env, home: options.home });
-  const localTerminal = options.localTerminal
-    || await collectLocalTerminalContext({ env, home: options.home });
-  const platformIssuer = resolvePlatformAccountIssuer(env);
-  const appContext = resolveCurrentAppContext({
-    root: options.root,
-    cwd: options.cwd || process.cwd(),
-  });
-
-  const activeKind = normalizeAuthKind(active.kind);
-  // Project capabilities after we know tokenPermissions (below) when possible.
-  let capabilities = options.capabilities || null;
-  const base = {
-    schema_version: 4,
-    ok: false,
-    command_id: 'whoami',
-    risk: 'read',
-    exit_code: 1,
-    format: 'json',
-    loggedIn: false,
-    authenticated: false,
-    authType: null,
-    authLabel: null,
-    authority: 'agentsam',
-    namespaces: {
-      platform_issuer: platformIssuer,
-      app_id: appContext.app_id,
-      host_origin: appContext.host_origin,
-      app_context_source: appContext.source,
-      note: 'PLATFORM issuer ≠ APP HOST — do not alias',
-    },
-    identity: null,
-    account: null,
-    credential: null,
-    tokenPermissions: [],
-    capabilities,
-    active_auth: {
-      configured: Boolean(active.value || active.error),
-      kind: activeKind,
-      source: active.source || null,
-      valid: null,
-      error: active.error || null,
-    },
-    api_key: {
-      configured: Boolean(apiKey.value || apiKey.error),
-      kind: 'agentsam_api_key',
-      source: apiKey.source || null,
-      valid: apiKey.error ? false : null,
-      error: apiKey.error || null,
-    },
-    browser_session: {
-      ...browserSession,
-      kind: browserSession.kind || (browserSession.configured ? 'agentsam_browser_oauth' : null),
-    },
-    cf_browser_oauth: {
-      kind: 'agentsam_cf_browser_oauth',
-      configured: false,
-      source: null,
-      next: 'agentsam cloudflare login --pack agentsam',
-    },
-    provider_credentials: credentials,
-    // Local ExecOS profiles stay visible even when remote context fails.
-    terminal: safeTerminalContext(localTerminal),
-  };
-
-  if (!active.value) {
-    if (!capabilities) {
-      capabilities = await projectWhoamiCapabilities({
-        env,
-        home: options.home,
-        cwd: options.cwd,
-        discoverRemote: options.discoverRemote !== false,
-        tokenPermissions: [],
-      });
-      base.capabilities = capabilities;
-    }
-    if (/IAM_OAUTH_ISSUER/i.test(String(active.error || ''))) {
-      base.active_auth.next =
-        'source ~/.agentsam/load-agent-env.sh   # loads AGENTSAM_API_KEY + IAM_OAUTH_ISSUER';
-    } else if (!apiKey.value) {
-      base.active_auth.next =
-        'agentsam api-key create --store keychain --activate && eval "$(agentsam env shell --profile default)"';
-    }
-    return base;
-  }
-
-  try {
-    // Account context is owned by Local Studio, the AgentSam app host.
-    // The platform issuer remains the shared identity authority; it is not
-    // the API host for Local Studio's SDK context endpoint.
-    const loader = options.contextLoader || (() => studioRequest('/api/sdk/context', {
-      env,
-      home: options.home,
-      authorityMode: 'account',
-      authorityLoader: async () => active,
-      hostOrigin: active.session?.host_origin || '',
-      root: options.root,
-      fetchImpl: options.fetchImpl,
-      signal: options.signal,
-    }));
-    const context = await loader(active.value);
-    const authType = String(context?.auth_type || '').trim()
-      || (activeKind === 'agentsam_api_key' ? 'api_key'
-        : activeKind === 'agentsam_local_studio_session' ? 'local_studio_session'
-          : 'browser_oauth');
-    const tokenPermissions = Array.isArray(context?.tokenPermissions)
-      ? context.tokenPermissions
-      : Array.isArray(context?.credential?.scopes)
-        ? context.credential.scopes
-        : [];
-    if (!capabilities) {
-      capabilities = await projectWhoamiCapabilities({
-        env,
-        home: options.home,
-        cwd: options.cwd,
-        discoverRemote: options.discoverRemote !== false,
-        tokenPermissions,
-      });
-    } else if (capabilities.terminal == null) {
-      const { projectTerminalCapability } = await import('../lib/terminal-scopes.js');
-      capabilities = { ...capabilities, terminal: projectTerminalCapability(tokenPermissions) };
-    }
-    const ownerAccountId = context?.owner_account_id || context?.account_id || null;
-    const email = context?.email || context?.user?.email || active.session?.email || browserSession.email || null;
-
-    if (email) {
-      patchBrowserSessionEmail(email, { env, home: options.home });
-      browserSession = describeAccountSession({ env, home: options.home });
-    }
-
-    const cfConnected = context?.cloudflare?.ok === true
-      || context?.cloudflare?.status === 'connected'
-      || Boolean(context?.cloudflare?.connection);
-
-    return {
-      ...base,
-      ok: true,
-      exit_code: 0,
-      loggedIn: true,
-      authenticated: true,
-      authType,
-      authLabel: authLabelFor(activeKind, authType),
-      identity: {
-        user_id: context?.user_id || context?.user?.id || null,
-        account_id: ownerAccountId,
-        owner_account_id: ownerAccountId,
-        email,
-      },
-      account: {
-        id: ownerAccountId,
-        display_name: email || ownerAccountId || null,
-        email,
-      },
-      credential: context?.credential
-        ? {
-            id: context.credential.id || null,
-            name: context.credential.name || null,
-            prefix: context.credential.prefix || null,
-            environment: context.credential.environment || null,
-            status: context.credential.status || 'active',
-            created_at: context.credential.created_at || null,
-            expires_at: context.credential.expires_at || null,
-            last_used_at: context.credential.last_used_at || null,
-          }
-        : activeKind === 'agentsam_api_key'
-          ? { id: null, name: null, prefix: null, status: 'active' }
-          : null,
-      tokenPermissions,
-      capabilities,
-      active_auth: { ...base.active_auth, kind: activeKind, valid: true, error: null },
-      api_key: activeKind === 'agentsam_api_key'
-        ? { ...base.api_key, valid: true, error: null }
-        : base.api_key,
-      browser_session: {
-        ...browserSession,
-        kind: browserSession.kind || activeKind || 'agentsam_browser_oauth',
-        email: email || browserSession.email || null,
-        user_id: browserSession.user_id || ownerAccountId || null,
-        account_id: browserSession.account_id || ownerAccountId || null,
-      },
-      cf_browser_oauth: {
-        kind: 'agentsam_cf_browser_oauth',
-        configured: cfConnected,
-        source: cfConnected ? 'agentsam_plugin_oauth_grants' : null,
-        next: cfConnected
-          ? 'agentsam cloudflare permissions --json'
-          : 'agentsam cloudflare login --pack agentsam',
-      },
-      provider_credentials: attachOwnerAccountId(credentials, ownerAccountId),
-      cloudflare_connected: cfConnected,
-      byok: context?.byok && typeof context.byok === 'object'
-        ? Object.fromEntries(Object.entries(context.byok).map(([key, value]) => [key, { configured: value?.configured === true }]))
-        : {},
-      terminal: safeTerminalContext(mergeTerminalContexts(context?.terminal, localTerminal)),
-    };
-  } catch (error) {
-    const rawMessage = error?.message || String(error);
-    const message = error?.status
-      ? `${rawMessage} (HTTP ${error.status} from ${error.endpoint || 'server'})`
-      : rawMessage;
-    return {
-      ...base,
-      active_auth: {
-        ...base.active_auth,
-        valid: false,
-        error: message,
-        next: /IAM_OAUTH_ISSUER/i.test(message)
-          ? 'source ~/.agentsam/load-agent-env.sh'
-          : 'agentsam login  # or agentsam whoami --json for detail',
-      },
-      api_key: activeKind === 'agentsam_api_key' ? { ...base.api_key, valid: false, error: message } : base.api_key,
-      terminal: safeTerminalContext(localTerminal),
-    };
-  }
-}
 
 export function renderWhoami(status) {
   const lines = ['', '  Agent Sam · whoami', ''];
@@ -408,13 +52,13 @@ export function renderWhoami(status) {
   const caps = status.capabilities || {};
   for (const [key, value] of Object.entries(caps)) {
     if (key === 'edit' || key === 'tools' || key === 'cloudflare') continue;
-    const available = value?.available === true ? 'yes' : 'no';
+    const available = value?.state || (value?.available === true ? 'yes' : value?.available === false ? 'no' : 'unverified');
     let extra = '';
     if (key === 'terminal' && value?.lanes) {
       const lanes = Object.entries(value.lanes)
         .filter(([, on]) => on)
         .map(([lane]) => lane);
-      extra = lanes.length ? ` · ${lanes.join(', ')}` : ' · (no terminal:* on this key)';
+      extra = lanes.length ? ` · granted lanes: ${lanes.join(', ')}` : ' · (no terminal grant on this credential)';
     } else if (Array.isArray(value?.configuredProviders)) {
       extra = ` · providers ${value.configuredProviders.join(',') || 0}`;
     } else if (value?.configuredProviders != null) {
@@ -424,6 +68,18 @@ export function renderWhoami(status) {
       if (ids.length) extra = ` · ${ids.join(', ')}`;
     }
     lines.push(`  ${key.padEnd(14)} ${available}${extra}`);
+  }
+  const catalog = caps.account?.capability_catalog;
+  if (catalog?.state === 'verified') lines.push(`  Live scope catalog: ${catalog.capabilities.length} definitions (not executable permissions)`);
+  const inventory = caps.account?.provider_inventory;
+  if (inventory?.state === 'observed') {
+    lines.push('  Account plugin installations (recorded state)');
+    for (const row of inventory.installations || []) lines.push(`    ${row.plugin_key} · ${row.setup_status} · ${row.health_status} · ${row.enabled ? 'enabled' : 'disabled'}`);
+    for (const grant of inventory.grants || []) lines.push(`    ${grant.provider_key} grant · ${grant.revoked_at ? 'revoked' : 'recorded'} · ${grant.scopes.length} scopes`);
+  }
+  if (caps.cloudflare?.granted_count != null) lines.push(`  Cloudflare hosted grant: ${caps.cloudflare.granted_count} / ${caps.cloudflare.offered_count??'unknown'} offered scopes`);
+  for (const [id, probe] of Object.entries(caps.cloudflare?.probes || {})) {
+    lines.push(`    ${id} · ${probe.verified ? 'read probe verified' : probe.status || 'unverified'}`);
   }
   if (status.capabilities?.edit) {
     lines.push('');
@@ -447,7 +103,7 @@ export function renderWhoami(status) {
 }
 
 /**
- * When browser OAuth exists but API key won authority — explain, don't imply login failed.
+ * Describe the account-key operation context without invalidating a separate session.
  */
 export function describeAuthShadow(status = {}) {
   const browser = status.browser_session || {};
@@ -455,7 +111,7 @@ export function describeAuthShadow(status = {}) {
   const apiKey = status.api_key || {};
   if (!browser.configured) return null;
   if (active.kind === 'agentsam_browser_oauth' || active.kind === 'browser_oauth') return null;
-  if (!(active.kind === 'agentsam_api_key' || active.kind === 'api_key' || apiKey.configured)) return null;
+  if (!(active.kind === 'agentsam_api_key' || active.kind === 'api_key')) return null;
 
   const lines = [
     '  Authority lanes',
@@ -466,19 +122,19 @@ export function describeAuthShadow(status = {}) {
     `    available${browser.expired ? ' · expired' : ''}${browser.refreshable ? ' · refreshable' : ''} but not currently authoritative`,
     browser.email ? `    email ${browser.email}` : '    email (resolve via agentsam whoami after login)',
     '',
-    '  Why?',
-    '    AGENTSAM_API_KEY (or an explicit aak_* token) has higher precedence than browser OAuth.',
+    '  Credential roles',
+    '    AGENTSAM_API_KEY is the account credential; the browser session is independent interactive authority.',
     '',
     '  Options',
-    '    keep API key   (default — no action)',
-    '    prefer session unset AGENTSAM_API_KEY && agentsam whoami',
-    '    details        agentsam whoami --json',
+    '    agentsam whoami --authority api-key',
+    '    agentsam whoami --authority session',
+    '    agentsam credentials audit',
   ];
   return lines;
 }
 
 /**
- * Post-login human summary — never claim OAuth is authoritative when API key still wins.
+ * Post-login summary: verify the session independently of the account key.
  */
 export function renderLoginResult(status = {}) {
   const verified = status.login?.session_verified === true;
@@ -512,12 +168,12 @@ export function renderLoginResult(status = {}) {
     lines.push('    saved and independently verified; not currently authoritative');
     lines.push('');
     lines.push('  Why?');
-    lines.push('    AGENTSAM_API_KEY has higher precedence.');
+    lines.push('    The account request selected AGENTSAM_API_KEY. Both credential roles remain configured.');
     lines.push('');
     lines.push('  Options');
-    lines.push('    [enter] keep API key   (default — no action)');
-    lines.push('    [s]     prefer session unset AGENTSAM_API_KEY && agentsam whoami');
-    lines.push('    [d]     details        agentsam whoami --json');
+    lines.push('    agentsam whoami --authority api-key');
+    lines.push('    agentsam whoami --authority session');
+    lines.push('    agentsam credentials audit');
     lines.push('');
   } else if (status.active_auth?.kind === 'agentsam_local_studio_session') {
     lines.push('  Current authoritative credential');
@@ -544,10 +200,15 @@ export function renderLoginResult(status = {}) {
 }
 
 export async function runWhoami(argv = [], options = {}) {
-  const allowed = new Set(['--json']);
-  const unknown = argv.filter((arg) => !allowed.has(arg));
+  const args = [...argv];
+  const roleIndex = args.indexOf('--authority');
+  const credentialRole = roleIndex >= 0 ? args.splice(roleIndex, 2)[1] : options.credentialRole;
+  if (roleIndex >= 0 && !credentialRole) throw usageError('whoami --authority requires a role', { command: 'whoami' });
+  if (credentialRole && !['api-key', 'session', 'account'].includes(credentialRole)) throw usageError('whoami --authority requires api-key, session or account', { command: 'whoami' });
+  const allowed = new Set(['--json','--local']);
+  const unknown = args.filter((arg) => !allowed.has(arg));
   if (unknown.length) throw usageError(`unknown whoami option: ${unknown[0]}`, { command: 'whoami' });
-  const status = await collectWhoami(options);
+  const status = await collectWhoami({ ...options, credentialRole, local:args.includes('--local') });
   const write = options.write || ((text) => process.stdout.write(text));
   if (argv.includes('--json')) writeLine(write, JSON.stringify(status, null, 2));
   else write(renderWhoami(status));

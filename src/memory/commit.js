@@ -198,17 +198,19 @@ export const MEMORY_PROJECTION_TARGETS = Object.freeze({
   cloudflare_vectorize: { kind: 'vector', description: 'Cloudflare Vectorize lane' },
   none: { kind: 'none', description: 'No projection; D1 record only' },
 });
-// Cloudflare-native by default: Vectorize lane in the same account,
-// no external integration. node_api_pgvector stays registered for
-// installs that explicitly choose it; it is never the default.
-export const DEFAULT_MEMORY_PROJECTION_TARGET = 'cloudflare_vectorize';
+// A standalone memory system does not require semantic infrastructure.
+// Hosts explicitly select a supported projection adapter.
+export const DEFAULT_MEMORY_PROJECTION_TARGET = 'none';
 
 export function resolveMemoryProjectionTarget(requested, { canonical = true } = {}) {
-  const target = Object.hasOwn(MEMORY_PROJECTION_TARGETS, requested)
-    ? requested
-    : DEFAULT_MEMORY_PROJECTION_TARGET;
-  // The legacy outbox CHECK only permits node_api_pgvector.
-  return !canonical && target === 'cloudflare_vectorize' ? 'node_api_pgvector' : target;
+  const target = requested ?? DEFAULT_MEMORY_PROJECTION_TARGET;
+  if (!Object.hasOwn(MEMORY_PROJECTION_TARGETS, target)) {
+    throw new Error('memory_projection_target_unknown');
+  }
+  if (!canonical && target === 'cloudflare_vectorize') {
+    throw new Error('memory_projection_target_incompatible_schema');
+  }
+  return target;
 }
 
 /* ------------------------------------------------------------------ */

@@ -1,12 +1,12 @@
 # SAM Runtime and AgentSam SDK Execution Plan
 
-Status: Batch 1 in progress
+Status: Historical implementation plan and 2026-12-06 verification snapshot; ownership clarified 2026-12-17. Revalidate historical blockers against the current checkout before acting.
 Scope: `src/sam/`, ACP integration, public JavaScript/Python SDKs
-Decision: SamOS owns operation execution; AgentSamClient is the public resource-oriented SDK; ACP owns durable run lifecycle.
+Decision: SamOS owns operation execution semantics and its kernel; runtime-protocol owns runtime selection, adapter contracts, dispatch and runtime lifecycle; AgentSamClient is the public resource-oriented SDK; ACP owns durable agent run lifecycle. See [system charter](SAM_KERNEL.md).
 
 ## Architecture boundaries
 
-- **SamOS** owns the isolated operation registry, pack binding, execution dispatch, input/output validation, host authorization enforcement, lane selection, cancellation context, and normalized execution results.
+- **SamOS** owns the isolated operation registry, pack binding, operation-handler invocation, input/output validation, host authorization enforcement, cancellation context, and normalized execution results. Runtime selection and runtime dispatch use canonical runtime-protocol bindings; no parallel runtime selector or dispatcher.
 - **AgentSamClient** exposes discovery, inspection, invocation, and resource-oriented APIs. It does not call operation handlers directly.
 - **ACP** owns durable run identity, queueing, dependencies, approvals, events, cancellation, and run history. A run being accepted is not proof that its objective or operations executed.
 - **Capability/plugin adapters** expose external integrations. Their grants and host policy remain authoritative; installing an operation pack does not grant access to account resources.
@@ -14,7 +14,7 @@ Decision: SamOS owns operation execution; AgentSamClient is the public resource-
 
 ## Batch 1 — Runtime execution foundation
 
-### Implemented in the current working tree
+### Implemented in the historical working tree (revalidate current state)
 
 - Added `SamOS.execute()` as the single local handler-dispatch boundary.
 - Moved registered-operation dispatch out of `AgentSamClient.invoke()`.
@@ -38,7 +38,7 @@ Decision: SamOS owns operation execution; AgentSamClient is the public resource-
 
 ## Batch 2 — ACP durable execution
 
-Verified blocker in this checkout: `createAgentRunJobHandler` is exported and covered by tests, but its only code references are its definition/export and tests; no production queue consumer binds it. `createRootRun()` writes an `agent.run` job, while `AgentSamClient.run()` starts that control-plane job and returns a queued handle. The Local Studio Worker entrypoint has no matching `queue()` consumer.
+Historical blocker reported in the 2026-12-06 checkout (not a current finding): `createAgentRunJobHandler` is exported and covered by tests, but its only code references are its definition/export and tests; no production queue consumer binds it. `createRootRun()` writes an `agent.run` job, while `AgentSamClient.run()` starts that control-plane job and returns a queued handle. The Local Studio Worker entrypoint has no matching `queue()` consumer.
 
 - Locate the canonical production queue/consumer before adding any new queue or worker.
 - Bind that consumer to the existing `createAgentRunJobHandler` and the real model-agent executor.

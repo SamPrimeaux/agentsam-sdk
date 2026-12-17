@@ -1,6 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
-import { collectWhoami } from '../commands/whoami.js';
+import { collectWhoami } from '../lib/whoami-capabilities.js';
 import { collectModelsStatus } from '../commands/models.js';
 import { collectCloudflareDeploymentStatus } from '../cloudflare/index.js';
 import { getJson } from '../lib/core-client.js';

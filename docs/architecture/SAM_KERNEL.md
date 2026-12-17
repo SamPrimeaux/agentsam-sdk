@@ -1,10 +1,88 @@
 # SAM Kernel — Systematic Autonomous Machinery
 
-**Status:** LOCKED vocabulary + seed contracts (2026-09-25)  
+**Status:** Existing locked vocabulary and seed contracts (2026-09-25); expanded system design direction (2026-12-17). Target architecture is not a release-readiness claim.
 **Product:** AgentSam (`@inneranimalmedia/agentsam-sdk`)  
 **Machinery:** SAM = **Systematic Autonomous Machinery**
 
-This document is the canonical architecture for how AgentSam exposes work. It does **not** replace `AGENTSAM.md` runtime agent law; it defines the developer-facing execution spine.
+This document is the canonical architecture for the SamOS system and its public operation interface. It does **not** replace `AGENTSAM.md` runtime agent law or the existing host authorization contract.
+
+## System charter (2026-12-17)
+
+**SamOS (sam.os)** is the long-term systems engineering project behind AgentSam: a programmable, distributed operational system that implements durable computational machinery for managing resources, executing and composing operations, observing state, and verifying outcomes across existing operating systems and execution environments. It operates in host user space; it is not a replacement for the host kernel. AgentSam is a product and developer-facing ecosystem built on that machinery, not the limit of its purpose.
+
+**Resources are addressable. Operations are composable. Outcomes are observable. Authority is explicit. State is verifiable.**
+
+The goal is to create software machinery whose usefulness survives any particular application, model provider, transport, or hosted deployment. System quality is determined by computational correctness, explicit contracts, portability, composability, security, recoverability and independent reproducibility. Scripts and graphical applications are consumers and extensions of the system, not substitutes for its primitives.
+
+### Ownership and boundaries
+
+- SamOS owns substantive operational machinery: operation registration and invocation semantics, resource and execution abstractions, state evaluation, composition and verification. Existing implemented behavior and proposed subsystems must be distinguished.
+- `@inneranimalmedia/runtime-protocol` is the canonical runtime subsystem for selection, adapter interfaces, runtime dispatch and lifecycle; it remains independently consumable. SamOS must not duplicate its runtime machinery.
+- AgentSamClient is a public system programming interface, not a second executor. CLI, MCP, RPC, Python and application surfaces are projections of supported contracts.
+- Go `agentsamd`, Rust Machine Core and Node machinery have complementary responsibilities to verify against their actual implementations. Do not presume they are interchangeable terminal executors. Host OS retains hardware-privileged process, memory and device management.
+- Existing identity, account policy, grants, resource ownership, durable run ledgers and domain services retain their legitimate authority. A shared system contract is not permission to bypass security or duplicate durable stores.
+
+### Native-first, language-independent computation (2026-12-17)
+
+SamOS is a polyglot systems project, not a JavaScript-only implementation or a language-specific application framework. Prefer durable native machinery for foundational computation when its correctness, safety, latency, resource usage or portability warrants it. Preserve working implementations; language selection is a responsibility-based engineering decision, not a mandate to rewrite.
+
+| Language | Intended responsibility | Existing foundation / status |
+|---|---|---|
+| C | C-compatible binary interfaces, host-system interoperability and native library integration | Proposed strengthening area; no standalone C engine claimed |
+| C++ | Geometry, simulation, numerical computation, graphics and vision | OCCT integration; other engines require evidence |
+| Rust | Resource perception, integrity, state and safety-sensitive computation | Machine Core; CAD Kernel |
+| Go | Concurrent machine services, process/PTY, filesystem and distributed execution | agentsamd |
+| JavaScript / TypeScript | System programming interfaces, operation composition, extensions and application integration | AgentSamClient and existing SAM kernel |
+| Python | Independent programming interface, scientific computation and machine intelligence | Published Python SDK; native parity remains to verify |
+
+A computational operation has one canonical semantic contract and an accountable implementation owner. Bindings and transports expose that contract; they do not independently recreate the algorithm, authorization or lifecycle. Compatible alternative implementations are permitted when their behavior is defined and conformance-tested. Runtime-protocol remains authoritative for runtime selection, adapters, dispatch and runtime lifecycle; SamOS owns its operational kernel and system operation semantics.
+
+#### Interoperability boundaries
+
+- In-process engines may expose a versioned C-compatible ABI, consumed through appropriate language bindings (e.g. Node-API, Python extensions, Rust or C++). C ABI is an interface convention, not a requirement to implement engines in C or expose every operation through FFI.
+- Specify opaque handle lifetimes, allocation and deallocation ownership, byte encodings, fixed-width types, error representation, concurrency, cancellation and ABI compatibility before publishing native interfaces. Prevent exceptions or panics crossing unsupported ABI boundaries.
+- Out-of-process or distributed machinery uses versioned runtime/service protocols with explicit authentication, authorization, resource identity and failure semantics. A binary ABI is not a network protocol.
+- In-process bindings must not weaken authority, isolation or resource budgets; use appropriate process isolation where untrusted work or host restrictions require it. Host OS enforcement is authoritative.
+- Keep language SDKs independently usable for their supported capabilities. npm, PyPI, Cargo and native artifacts are distribution channels, not competing implementations.
+
+#### First native interoperability milestone
+
+Use existing Rust Machine Core resource inspection as the initial bounded, read-only conformance target. Inventory its public types, actual implementation and published artifacts before defining any new interface. Compare native Rust/CLI behavior with Node and Python access to the same implementation (through existing bridges where appropriate, or a reviewed binding). Specify resource identity, scope, traversal, budgets, cancellation, errors, evidence and cache freshness. Use the same controlled fixture and semantic assertions for each supported interface, excluding documented volatile receipt metadata. C/C++ consumer bindings are subsequent targets, not current availability claims.
+
+In parallel, preserve Go agentsamd as the existing filesystem/process executor and validate its runtime-protocol integration. Do not introduce a second filesystem executor merely to expose Machine Core inspection. A native language choice does not itself enforce containment or network isolation.
+
+#### Release gates
+
+For each supported native artifact and language interface, verify platform/architecture compatibility, dependencies, memory ownership, contract conformance, clean installation and actual invocation. Require negative tests for unauthorized scope, invalid input, unsupported capability and partial failure. Benchmark before migrating an existing algorithm on performance grounds. Document supported targets, unsupported targets and unverified claims explicitly.
+
+### System specification program
+
+Each chapter must record existing code, computational model, public contract, invariants, dependencies, failure semantics, limitations and tests. Status below is preliminary from the December 17 audit, not exhaustive verification.
+
+| Domain | Baseline / starting point |
+|---|---|
+| 01 Object model | Partial — protocol/sam, runtime-protocol |
+| 02 Kernel internals | Core exists — src/sam/os.js |
+| 03 System operation interface | Core exists — client.js, define.js |
+| 04 Execution and process model | Partial — SAM, ACP, agentsamd |
+| 05 Resource ownership and lifetime | Audit required — runtime registry, native machinery |
+| 06 Concurrency and scheduling | Audit required — queues, ACP, workflows |
+| 07 Filesystem and storage | Partial — runtime filesystem and storage adapters |
+| 08 Runtime and native machinery | Partial — runtime-protocol, native/ |
+| 09 IPC and distributed communication | Partial — SAM bridge, RPC/MCP, transports |
+| 10 Security and isolation | Partial — identity, grants, account and host policy |
+| 11 Initialization and lifecycle | Partial — ensureOS(), createSamOS() |
+| 12 Failure and recovery | Partial — agentsam-errors, SAM results/activity |
+| 13 Deterministic intelligence and planning | Core exists — decision/, planning/ |
+| 14 Extension and packages | Partial — operation packs and registry |
+| 15 Language interoperability | Partial — Node, Python, Rust, Go |
+| 16 Distribution and compatibility | Partial — registries and CI |
+
+### First engineering milestone
+
+Specify the object model, operation execution semantics and initialization/readiness transitions against existing implementations. Then verify one vertical slice from an independent SDK install: initialize, discover a resource, register and invoke a typed operation, compose its output, observe evidence and exercise a recoverable failure. Use a real supported local and remote environment where available. Do not infer readiness from registration; distinguish binding, health, capability, authority and approval. A receipt or hash alone is not proof of an external side effect. Preserve public compatibility and distinguish confirmed implementation from design targets.
+
+Follow the [product acceptance model](SAMOS_PRODUCT_MODEL.md) for consumer journeys; keep release fixes independent of the full specification program.
 
 ---
 
@@ -13,7 +91,8 @@ This document is the canonical architecture for how AgentSam exposes work. It do
 | Term | Meaning |
 |------|---------|
 | **AgentSam** | Product / SDK / CLI / platform |
-| **SAM** | **Systematic Autonomous Machinery** — the execution architecture underneath AgentSam |
+| **SamOS (sam.os)** | User-space programmable operational system; the long-term systems project |
+| **SAM** | **Systematic Autonomous Machinery** — the computational machinery of SamOS |
 | **`sam`** | Conventional client variable for that machinery — **not** a human identity or owner name |
 | **`sam.invoke()`** | Universal normalized execution doorway |
 
@@ -162,7 +241,7 @@ interface SamResult<T> {
 }
 ```
 
-`data` is what the caller asked for. `receipt` is how SAM proves what happened.
+`data` is what the caller asked for. `receipt` records execution evidence; external effects require appropriate independent verification.
 
 ---
 
