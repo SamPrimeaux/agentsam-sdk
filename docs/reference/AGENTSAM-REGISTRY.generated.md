@@ -61,7 +61,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam hooks` | runtime | Inspect lifecycle hooks, sources, and execution receipts |
 | `agentsam identity` | create | Identity portal, providers, protocol surfaces |
 | `agentsam index` | work | Plan/run incremental AST (+ optional embeddings) |
-| `agentsam init` | create | Knowledge setup or local scaffold |
+| `agentsam init` | create | Adopt or reconcile an existing repository and observe system status; scaffold new projects |
 | `agentsam inspect` | work | Bounded repository inspect / authority view |
 | `agentsam install` | create | Install an explicitly selected plugin |
 | `agentsam login` | start | Sign in and persist machine-local session |
@@ -76,7 +76,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam ollama` | runtime | Local Ollama setup/status/models |
 | `agentsam open` | start | Open AgentSam Local Studio (desktop app) here or at a directory |
 | `agentsam package` | work | Audit, verify, and plan publication of distributable packages |
-| `agentsam plan` | work | Durable project-local work plans + domain plans |
+| `agentsam plan` | work | Inspect, select, revise and advance your engineering mission |
 | `agentsam plugin` | create | Inspect and verify governed plugin products |
 | `agentsam plugins` | create | Install and manage AgentSam plugins |
 | `agentsam providers` | start | Configure machine-local provider credentials using secure OS-backed storage; account vault credentials remain Worker-owned |

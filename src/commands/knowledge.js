@@ -1,3 +1,4 @@
+import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -15,6 +16,7 @@ import { createProviderRegistry } from '../../packages/agentsam-knowledge/src/pr
 import { compareObservations } from '../knowledge/evolution.js';
 import { ensureProjectManifest, getProjectName, getRepositoryId, portableRepositoryIdFromGit, tryReadProjectConfig } from '../lib/project-config.js';
 import { ensureProjectRules } from '../lib/project-rules.js';
+import { collectRuntimeStatus, describeRepositoryInitialization, initializationSystemView } from '../sam/system-status.js';
 
 const execute = promisify(execFile);
 const split = text => text.split(',').map(s => s.trim()).filter(Boolean);
@@ -47,10 +49,11 @@ function resolveKnowledgeConfig(root) {
   return defaultConfig({ repositoryId });
 }
 
-export async function runRepositoryInit(argv) {
-  const { values: opts, positionals } = flags(argv, { existing: { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, include: { type: 'string' }, exclude: { type: 'string' }, scope: { type: 'string' }, target: { type: 'string' }, dimensions: { type: 'string' } });
-  if (opts.help) { console.log('agentsam init [.] [--cwd PATH] [--yes] [--include src,docs] [--exclude src/generated] [--scope NAME] [--target local|production] [--dimensions 768]'); return; }
+export async function runRepositoryInit(argv, options = {}) {
+  const { values: opts, positionals } = flags(argv, { offline: { type: 'boolean' }, live: { type: 'boolean' }, 'no-discover': { type: 'boolean' }, existing: { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, include: { type: 'string' }, exclude: { type: 'string' }, scope: { type: 'string' }, target: { type: 'string' }, dimensions: { type: 'string' } });
+  if (opts.help) { console.log('agentsam init [.] [--cwd PATH] [--yes] [--include src,docs] [--exclude src/generated] [--scope NAME] [--target local|production] [--dimensions 768] [--offline|--live] [--no-discover] [--json]'); return; }
   if (positionals.length > 1 || (positionals[0] && positionals[0] !== '.')) throw new Error('Use init . --cwd PATH to adopt an existing repository, or init --name NAME to scaffold.');
+  if (opts.offline && opts.live) throw usageError('Choose either --offline or --live.', { command: 'init' });
   const root = repositoryRoot(opts.cwd);
   const knowledgePath = path.join(root, CONFIG_PATH);
   const existingKnowledge = fs.existsSync(knowledgePath) ? readConfig(root) : null;
@@ -60,18 +63,41 @@ export async function runRepositoryInit(argv) {
   });
   ensureProjectRules(root, getProjectName(projectManifest));
   const projectRepositoryId = getRepositoryId(projectManifest);
+  const tty = options.tty ?? Boolean(process.stdout.isTTY);
+  const write = options.write || (value => process.stdout.write(value));
+  // Existing installations refresh observations. Preserve offline setup
+  // semantics for fresh noninteractive adoption unless explicitly requested live.
+  const offline = opts.offline === true || (!opts.live && !existingKnowledge && !tty);
+  async function finish(result) {
+    let system;
+    try {
+      system = await (options.collectRuntime || collectRuntimeStatus)({
+        cwd: root, offline, discoverModels: opts['no-discover'] !== true,
+      });
+    } catch {
+      system = { schema_version: 'agentsam-runtime-status-v1', ready: false,
+        observation_error: 'system_observation_failed', offline };
+    }
+    const description = await describeRepositoryInitialization({
+      root, projectConfig: projectManifest, knowledgeConfig: readConfig(root),
+      system, collectSnapshot: options.collectSnapshot,
+    });
+    const { config: knowledge_config_path, storage: knowledge_storage_driver, ...legacy } = result;
+    const output = { ...legacy, knowledge_config_path, knowledge_storage_driver, ...description, system: initializationSystemView(system) };
+    write(JSON.stringify(output, null, 2) + '\n');
+    return output;
+  }
   if (existingKnowledge) {
     if (projectRepositoryId && existingKnowledge.repository_id !== projectRepositoryId) {
       throw new Error(`repository_identity_mismatch: project=${projectRepositoryId} knowledge=${existingKnowledge.repository_id}`);
     }
-    show({
+    return finish({
       root,
       config: CONFIG_PATH,
       storage: existingKnowledge.storage?.driver || 'sqlite',
       status: 'already_initialized',
       note: `${CONFIG_PATH} already exists; existing configuration was preserved.`,
     });
-    return;
   }
   let include = opts.include, exclude = opts.exclude, target = opts.target, dimensions = opts.dimensions;
   if (!opts.yes) {
@@ -81,7 +107,7 @@ export async function runRepositoryInit(argv) {
       console.log(`Agent Sam knowledge setup\nRepository: ${root}\nAST/text indexing is local and costs no embedding tokens. Embeddings require a later --embed run.`);
       include ??= await prompt.question('1) Include files/directories, comma-separated [.]: ') || '.';
       exclude ??= await prompt.question('2) Exclude files/directories [none]: ') || '';
-      target ??= await prompt.question('3) Storage: local or production [local]: ') || 'local';
+      target ??= await prompt.question('3) Knowledge index target (local default; existing deployment storage is preserved) [local]: ') || 'local';
       dimensions ??= await prompt.question('4) Gemini Embedding 2 dimensions [768]: ') || '768';
     } finally { prompt.close(); }
   }
@@ -93,7 +119,7 @@ export async function runRepositoryInit(argv) {
     dimensions: Number(dimensions || 768),
     repositoryId: projectRepositoryId,
   });
-  show({ root, config: CONFIG_PATH, storage: config.storage.driver, next: config.storage.driver === 'postgres' ? ['agentsam ast symbols NAME', 'agentsam index setup-store', 'agentsam index plan', 'agentsam index run'] : ['agentsam ast symbols NAME', 'agentsam index plan', 'agentsam index run', 'agentsam search "your symbol"'], note: 'No indexing, credentials, network calls, or source-file changes during setup. Live AST is immediately available with agentsam ast symbols NAME or agentsam ast match --pattern PATTERN --lang LANGUAGE.' });
+  return finish({ root, config: CONFIG_PATH, storage: config.storage.driver, status: 'initialized', next: config.storage.driver === 'postgres' ? ['agentsam ast symbols NAME', 'agentsam index setup-store', 'agentsam index plan', 'agentsam index run'] : ['agentsam ast symbols NAME', 'agentsam index plan', 'agentsam index run', 'agentsam search "your symbol"'], note: 'No indexing, dependency installation, or source-file changes during setup. Operational status is observed separately. Live AST is immediately available with agentsam ast symbols NAME or agentsam ast match --pattern PATTERN --lang LANGUAGE.' });
 }
 
 export async function runKnowledge(argv) {

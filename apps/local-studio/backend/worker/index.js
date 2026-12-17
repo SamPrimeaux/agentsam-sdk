@@ -1809,7 +1809,7 @@ export default {
     }
     if (url.pathname === "/api/studio/living-plan" || url.pathname.startsWith("/api/studio/living-plan/")) {
       try {
-        const accountId = await sessionUser() || await resolveStudioGoalsCliAccount(request,env);
+        const accountId = await sessionAccount() || await resolveStudioGoalsCliAccount(request,env);
         return await handleStudioLivingPlan(request,env,accountId);
       }
       catch (error) { console.warn("studio_living_plan_unavailable", String(error?.message || error).slice(0, 100));

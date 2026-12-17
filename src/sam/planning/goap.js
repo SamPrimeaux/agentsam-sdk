@@ -4,6 +4,7 @@
  */
 
 import { planAStar, ASTAR_ENGINE } from './astar.js';
+import { projectPlanActions } from '../../../packages/agentsam-goap/src/world.js';
 import {
   applyEffects,
   cloneState,
@@ -174,4 +175,25 @@ export function planGoap(opts = {}) {
     astar_engine: ASTAR_ENGINE,
     error: result.error,
   };
+}
+
+
+/** Forecast durable task dependencies using the existing GOAP/A* engine.
+ * Effects are hypothetical. Only the ledger's accepted completion changes reality.
+ */
+export function planLedgerRoute(plan, { maxExpansions = 10000 } = {}) {
+  if (!plan?.id || !Array.isArray(plan.tasks)) throw new Error('plan_required');
+  const facts = rows => Object.fromEntries(rows.map(row => [row.fact + ':' + row.todo_id, row.value]));
+  // An executing task can appear in the forecast, but is not a new start candidate.
+  const projection = projectPlanActions({ ...plan, tasks: plan.tasks.map(t => t.status === 'running' ? { ...t, status: 'open' } : t) });
+  const actions = [...projection.available, ...projection.blocked].map(a => ({
+    id: a.id, cost: a.spec.cost, preconditions: facts(a.spec.preconditions), effects: facts(a.spec.effects),
+  }));
+  const initialState = Object.fromEntries(plan.tasks.map(t => ['todo.complete:' + t.id, t.status === 'complete']));
+  const goal = Object.fromEntries(plan.tasks.filter(t => t.status !== 'cancelled').map(t => ['todo.complete:' + t.id, true]));
+  const result = planGoap({ initialState, goal, actions, maxExpansions });
+  return { ...result, plan_id: plan.id, simulated: true,
+    eligible: projection.available.filter(a => plan.tasks.find(t => t.id === a.id)?.status === 'open').map(a => a.id),
+    blocked: projection.blocked.map(a => ({ id: a.id, blockers: a.blockers })),
+    unresolved: plan.tasks.filter(t => t.status === 'blocked').map(t => ({ id: t.id, reason: t.metadata?.blocker_reason || 'blocked' })) };
 }

@@ -11,10 +11,11 @@ const files = { schema: 'agentsam.machine-fs.v1', operations: [
 test('native discovery advertises only operations implemented by the adapter', async () => {
   const actual = discoverAgentsamdOperations(files, { git: true, 'pty.sessions': true, 'pty.io': true, 'process.control': true });
   assert.deepEqual(actual, [
+    'runtime.health',
     'filesystem.list', 'filesystem.read', 'filesystem.stat', 'filesystem.hash',
     'filesystem.write', 'filesystem.create', 'filesystem.patch', 'filesystem.rename',
     'filesystem.remove', 'filesystem.mkdir', 'filesystem.search', 'filesystem.preview', 'git.status', 'git.diff',
-    'terminal.sessions.list', 'terminal.sessions.create', 'terminal.sessions.close',
+    'terminal.sessions.list', 'terminal.sessions.get', 'terminal.sessions.create', 'terminal.sessions.close',
     'terminal.sessions.input', 'terminal.sessions.output', 'terminal.sessions.signal',
     'process.list', 'process.kill',
   ]);
@@ -35,13 +36,13 @@ test('native discovery advertises only operations implemented by the adapter', a
 });
 
 test('missing or incompatible filesystem capability receipts do not invent access', () => {
-  assert.deepEqual(discoverAgentsamdOperations(null, { filesystem: true }), []);
-  assert.deepEqual(discoverAgentsamdOperations({ schema: 'unknown', operations: ['read'] }), []);
-  assert.deepEqual(discoverAgentsamdOperations({ schema: files.schema, operations: ['preview', 'future-operation'] }), []);
+  assert.deepEqual(discoverAgentsamdOperations(null, { filesystem: true }), ['runtime.health']);
+  assert.deepEqual(discoverAgentsamdOperations({ schema: 'unknown', operations: ['read'] }), ['runtime.health']);
+  assert.deepEqual(discoverAgentsamdOperations({ schema: files.schema, operations: ['preview', 'future-operation'] }), ['runtime.health']);
   assert.deepEqual(discoverAgentsamdOperations({ schema: files.schema, operations: ['read'] }), [
-    'filesystem.read', 'filesystem.preview',
+    'runtime.health', 'filesystem.read', 'filesystem.preview',
   ]);
-  assert.deepEqual(discoverAgentsamdOperations(null, { git: true }), ['git.status', 'git.diff']);
+  assert.deepEqual(discoverAgentsamdOperations(null, { git: true }), ['runtime.health', 'git.status', 'git.diff']);
 });
 
 test('an operation the adapter does not implement never dispatches a request', async () => {

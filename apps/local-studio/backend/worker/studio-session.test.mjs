@@ -125,3 +125,24 @@ test('account-owned settings use the verified session account and membership', a
   assert.equal(await resolveStudioAccountIdForUser(db, null), null);
   await assert.rejects(resolveStudioAccountIdForUser(null, 'user-1'), StudioIdentityUnavailableError);
 });
+
+
+test('verified account selection requires real active membership, never same-string user ID', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  try {
+    sqlite.exec(`
+      CREATE TABLE auth_users(id TEXT PRIMARY KEY,default_account_id TEXT);
+      CREATE TABLE accounts(id TEXT PRIMARY KEY,status TEXT);
+      CREATE TABLE account_memberships(user_id TEXT,account_id TEXT,status TEXT);
+      INSERT INTO auth_users VALUES('user-a','au_default'),('au_collision',NULL),('user-b','au_default');
+      INSERT INTO accounts VALUES('au_default','active'),('au_selected','active'),('au_collision','active'),('au_disabled','disabled'),('au_revoked','active');
+      INSERT INTO account_memberships VALUES('user-a','au_default','active'),('user-a','au_selected','active'),('user-a','au_disabled','active'),('user-a','au_revoked','revoked');
+    `);
+    const db={prepare(sql){return {bind(...args){return {first:async()=>sqlite.prepare(sql).get(...args)||null};}};}};
+    assert.equal(await resolveStudioAccountIdForUser(db,'user-a'),'au_default');
+    assert.equal(await resolveStudioAccountIdForUser(db,'user-a','au_selected'),'au_selected');
+    for(const id of ['au_disabled','au_revoked','au_collision','missing']) assert.equal(await resolveStudioAccountIdForUser(db,'user-a',id),null);
+    assert.equal(await resolveStudioAccountIdForUser(db,'au_collision'),null);
+    assert.equal(await resolveStudioAccountIdForUser(db,'user-b'),null);
+  } finally { sqlite.close(); }
+});

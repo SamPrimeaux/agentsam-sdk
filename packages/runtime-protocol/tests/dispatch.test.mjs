@@ -25,7 +25,7 @@ describe('dispatch', () => {
   });
   it('returns exit 7 as a result without retry or fallback', async () => {
     let calls = 0; const fetch = async () => { calls++; return json(200, { exit_code: 7, stderr: 'x' }); };
-    const out = await dispatch({ connections: [agentsamd, execos], job: { command: 'exit 7' }, fetch, maxAttempts: 3 });
+    const out = await dispatch({ connections: [agentsamd], job: { command: 'exit 7' }, fetch, maxAttempts: 3 });
     assert.equal(out.ok, true); assert.equal(out.exit_code, 7); assert.equal(calls, 1);
   });
   it('execos_legacy posts /run with the key header', async () => {
@@ -39,15 +39,29 @@ describe('dispatch', () => {
     const out = await dispatch({ connections: [agentsamd], job: { command: 'x' }, fetch, maxAttempts: 3, sleep: noSleep });
     assert.equal(out.ok, true); assert.equal(n, 3); assert.equal(out.attempts.length, 3);
   });
-  it('falls back to the next connection when the primary stays down', async () => {
-    const fetch = async url => url.startsWith('http://d.test') ? json(502, {}) : json(200, { ok: true, exit_code: 0, stdout: 'fb' });
-    const out = await dispatch({ connections: [agentsamd, execos], job: { command: 'x' }, fetch, maxAttempts: 2, sleep: noSleep });
-    assert.equal(out.stdout, 'fb'); assert.equal(out.runtime_adapter, 'execos_legacy');
+  it('rejects multiple connection targets before executing either machine', async () => {
+    let calls = 0;
+    const out = await dispatch({
+      connections: [agentsamd, execos],
+      job: { command: 'x' },
+      fetch: async () => { calls++; return json(200, { exit_code: 0 }); },
+    });
+    assert.equal(out.ok, false);
+    assert.equal(out.error.code, 'runtime_connection_selection_required');
+    assert.equal(calls, 0);
   });
-  it('does not retry auth failures but still falls back', async () => {
-    let d = 0; const fetch = async url => { if (url.startsWith('http://d.test')) { d++; return json(401, { error: { code: 'auth_required', message: 'no' } }); } return json(200, { ok: true, exit_code: 0 }); };
-    const out = await dispatch({ connections: [agentsamd, execos], job: { command: 'x' }, fetch, maxAttempts: 3, sleep: noSleep });
-    assert.equal(d, 1); assert.equal(out.ok, true);
+  it('does not retry or switch machines after an authentication failure', async () => {
+    let calls = 0;
+    const out = await dispatch({
+      connections: [agentsamd],
+      job: { command: 'x' },
+      fetch: async () => { calls++; return json(401, { error: { code: 'auth_required', message: 'no' } }); },
+      maxAttempts: 3,
+      sleep: noSleep,
+    });
+    assert.equal(calls, 1);
+    assert.equal(out.ok, false);
+    assert.equal(out.error.code, 'auth_required');
   });
   it('reports failure with attempts when everything is down; rejects empty input', async () => {
     const out = await dispatch({ connections: [agentsamd], job: { command: 'x' }, fetch: async () => json(500, {}), maxAttempts: 2, sleep: noSleep });

@@ -10,8 +10,18 @@ export const TOKEN_HEADER = "X-Agentsamd-Token";
  * The daemon's authenticated capability response supplies the live half of
  * the contract; neither stale enrollment metadata nor provider tools qualify.
  */
+export function supportsOperation(operation, connection = {}) {
+  const name = String(operation || '').trim();
+  if (name === 'runtime.health' || name === 'terminal.execute' || name === 'filesystem.capabilities') return true;
+  const files = connection.filesystem_capabilities || connection.filesystem_capabilities_json || {};
+  const capabilities = connection.capabilities || connection.capabilities_json || {};
+  const parsedFiles = typeof files === 'string' ? (() => { try { return JSON.parse(files); } catch { return {}; } })() : files;
+  const parsedCapabilities = typeof capabilities === 'string' ? (() => { try { return JSON.parse(capabilities); } catch { return {}; } })() : capabilities;
+  return discoverAgentsamdOperations(parsedFiles, parsedCapabilities).includes(name);
+}
+
 export function discoverAgentsamdOperations(files, capabilities = {}) {
-  const operations = new Set();
+  const operations = new Set(['runtime.health']);
   const filesystemOperations = [
     "list", "read", "stat", "hash", "write", "create", "patch",
     "rename", "remove", "mkdir", "search",
@@ -27,8 +37,9 @@ export function discoverAgentsamdOperations(files, capabilities = {}) {
     operations.add("git.status");
     operations.add("git.diff");
   }
-  if (capabilities["pty.sessions"] === true) {
+  if (capabilities["pty.sessions"] === true || capabilities.pty === true) {
     operations.add("terminal.sessions.list");
+    operations.add("terminal.sessions.get");
     operations.add("terminal.sessions.create");
     operations.add("terminal.sessions.close");
   }
@@ -37,7 +48,7 @@ export function discoverAgentsamdOperations(files, capabilities = {}) {
     operations.add("terminal.sessions.output");
     operations.add("terminal.sessions.signal");
   }
-  if (capabilities["process.control"] === true) {
+  if (capabilities["process.control"] === true || capabilities.process === true) {
     operations.add("process.list");
     operations.add("process.kill");
   }
@@ -88,6 +99,8 @@ function operationRequest(connection, operation, input = {}) {
     if (basePath) query.set("base", String(basePath));
   };
   switch (operation) {
+    case "runtime.health":
+      return route("/health");
     case "filesystem.capabilities": {
       const request = route("/v1/fs/capabilities");
       return { ...request, init: { ...request.init, redirect: "error", signal: AbortSignal.timeout(2500) } };
@@ -137,6 +150,9 @@ function operationRequest(connection, operation, input = {}) {
       return route("/v1/pty/sessions");
     case "terminal.sessions.create":
       return route("/v1/pty/sessions", "POST", input);
+    case "terminal.sessions.get":
+      if (!input.session_id) throw dispatchError("session_id_required", "session_id is required");
+      return route("/v1/pty/sessions/" + encodeURIComponent(String(input.session_id)));
     case "terminal.sessions.close":
       if (!input.session_id) throw dispatchError("session_id_required", "session_id is required");
       return route(`/v1/pty/sessions/${encodeURIComponent(String(input.session_id))}`, "DELETE");
@@ -178,6 +194,8 @@ export async function invoke({ connection, operation, input, fetch: fetchImpl = 
     return {
       ok: false,
       retryable: response.status >= 500,
+      status: response.status,
+      result: data,
       error: {
         code: detail.code || data?.code || `http_${response.status}`,
         message: detail.message || data?.message || `agentsamd responded ${response.status}`,

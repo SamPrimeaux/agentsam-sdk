@@ -1,5 +1,10 @@
 import { dispatch, ADAPTERS } from './dispatch.js';
 import { createProviderNativeAdapter } from './adapters/provider-native.js';
+import { runtimeLane } from './normalize.js';
+import { normalizeRuntimeCandidate } from './candidates.js';
+import { selectRuntimeCandidate } from './selection.js';
+
+export { runtimeLane } from './normalize.js';
 
 function clean(value) {
   return value == null ? '' : String(value).trim();
@@ -14,28 +19,6 @@ function objectValue(value) {
   } catch {
     return {};
   }
-}
-
-/**
- * Resolve a connection's execution lane from an explicit registration field.
- * Substrate is only a fallback vocabulary; provider identity is never used to
- * infer a lane.
- */
-export function runtimeLane(connection = {}) {
-  const metadata = objectValue(connection.metadata_json || connection.metadata);
-  const explicit = clean(
-    connection.execution_lane || connection.lane || metadata.execution_lane || metadata.lane
-      || metadata.runtime?.execution_lane || metadata.runtime?.lane,
-  ).toLowerCase();
-  const substrate = clean(connection.substrate || connection.instance_substrate).toLowerCase();
-  if (explicit === 'sandbox') {
-    return ['sandbox', 'container', 'vm', 'microvm'].includes(substrate) ? 'sandbox' : null;
-  }
-  if (['local', 'remote'].includes(explicit)) return explicit;
-  if (['host', 'workstation'].includes(substrate)) return 'local';
-  if (['vm', 'microvm', 'kubernetes'].includes(substrate)) return 'remote';
-  if (substrate === 'sandbox') return 'sandbox';
-  return null;
 }
 
 function isActive(connection) {
@@ -59,6 +42,19 @@ function runtimeError(code, message, details = {}) {
   return error;
 }
 
+function adapterSupportsOperation(runtimeAdapters, connection, operation) {
+  const adapterId = clean(connection?.runtime_adapter).toLowerCase();
+  const adapter = runtimeAdapters?.[adapterId];
+  if (!adapter) return false;
+  if (typeof adapter.supportsOperation === 'function') {
+    return adapter.supportsOperation(clean(operation), connection) === true;
+  }
+  if (clean(operation) === 'terminal.execute') {
+    return typeof adapter.execute === 'function' || typeof adapter.buildRequest === 'function';
+  }
+  return false;
+}
+
 /**
  * Select exactly one account-owned connection. An explicit connection wins;
  * otherwise a unique default wins, then a sole candidate. Ambiguity is an
@@ -68,54 +64,129 @@ export function selectRuntimeConnection(connections = [], {
   accountId,
   lane,
   connectionId = null,
+  operation = null,
+  runtimeAdapter = null,
+  supportsOperation = null,
 } = {}) {
   const owner = clean(accountId);
   const targetLane = clean(lane).toLowerCase();
+  const requestedId = clean(connectionId);
+  const operationName = clean(operation);
+  const requiredAdapter = clean(runtimeAdapter).toLowerCase();
   if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
-  if (!['local', 'remote', 'sandbox'].includes(targetLane)) {
+  if (!targetLane && !requestedId) {
+    throw runtimeError('runtime_lane_required', 'lane is required when a connection is not explicitly selected');
+  }
+  if (targetLane && !['local', 'remote', 'sandbox'].includes(targetLane)) {
     throw runtimeError('runtime_lane_invalid', 'lane must be local, remote, or sandbox');
   }
   if (!Array.isArray(connections)) {
     throw runtimeError('runtime_connection_store_invalid', 'connection store must return an array');
   }
+  if (connections.some((connection) => !clean(connection?.account_id))) {
+    throw runtimeError('runtime_connection_account_missing', 'runtime connection records must declare their owning account');
+  }
+  if (connections.some((connection) => clean(connection.account_id) !== owner)) {
+    throw runtimeError('runtime_connection_account_mismatch', 'connection store returned a connection owned by another account');
+  }
 
-  const foreign = connections.find((connection) => clean(connection?.account_id) && clean(connection.account_id) !== owner);
-  if (foreign) throw runtimeError('runtime_connection_account_mismatch', 'connection store returned a connection owned by another account');
+  const accountRows = connections.filter((connection) => clean(connection.account_id) === owner);
+  const normalizeRow = (connection) => normalizeRuntimeCandidate(connection, connection);
+  const requested = requestedId
+    ? accountRows.find((connection) => clean(connection.id || connection.connection_id) === requestedId)
+    : null;
+  if (requestedId && !requested) {
+    throw runtimeError('runtime_connection_not_found', 'selected connection does not belong to this account or does not exist');
+  }
 
-  const candidates = connections.filter((connection) =>
-    (!clean(connection?.account_id) || clean(connection.account_id) === owner)
-    && isActive(connection)
-    && isReady(connection)
-    && runtimeLane(connection) === targetLane,
-  );
-
-  const requestedId = clean(connectionId);
-  if (requestedId) {
-    const selected = candidates.find((connection) => clean(connection.id || connection.connection_id) === requestedId);
-    if (!selected) {
-      const exists = connections.some((connection) => clean(connection.id || connection.connection_id) === requestedId);
-      throw runtimeError(
-        exists ? 'runtime_connection_not_selectable' : 'runtime_connection_not_found',
-        exists ? 'selected connection is not active, ready, and in the requested lane' : 'selected connection does not belong to this account or does not exist',
-      );
+  if (requested) {
+    const normalized = normalizeRow(requested);
+    if (!normalized || !isActive(requested) || !isReady(requested)) {
+      throw runtimeError('runtime_connection_not_selectable', 'selected connection is not active, ready, and registered with the runtime protocol');
     }
-    return selected;
+    if (!normalized.execution_lane || (targetLane && normalized.execution_lane !== targetLane)) {
+      throw runtimeError('runtime_connection_not_selectable', 'selected connection is not in the requested execution lane');
+    }
+    if (requiredAdapter && normalized.runtime_adapter !== requiredAdapter) {
+      throw runtimeError('runtime_adapter_mismatch', 'selected connection does not use the requested runtime adapter', {
+        connectionId: requestedId,
+        requiredAdapter,
+        actualAdapter: normalized.runtime_adapter || null,
+      });
+    }
+    if (operationName && typeof supportsOperation === 'function' && !supportsOperation(requested, operationName)) {
+      throw runtimeError('runtime_operation_unsupported', 'selected runtime adapter does not support ' + operationName, {
+        connectionId: requestedId,
+        runtimeAdapter: normalized.runtime_adapter || null,
+        operation: operationName,
+      });
+    }
+    try {
+      selectRuntimeCandidate([{ id: normalized.runtime_id, runtime: normalized }], {
+        connection_id: requestedId,
+        execution_lane: targetLane || normalized.execution_lane,
+        runtime_adapter: requiredAdapter || undefined,
+        statuses: ['ready', 'online', 'sleeping'],
+        selection_mode: 'explicit',
+      });
+    } catch (error) {
+      throw runtimeError('runtime_connection_not_selectable', error.message, {
+        connectionId: requestedId,
+        diagnostics: error.diagnostics || [],
+      });
+    }
+    return requested;
   }
 
-  if (!candidates.length) {
-    throw runtimeError('runtime_connection_missing', `no active ${targetLane} runtime connection is registered for this account`);
+  const normalizedRows = accountRows
+    .map((connection) => ({ connection, runtime: normalizeRow(connection) }))
+    .filter(({ connection, runtime }) => runtime && isActive(connection) && isReady(connection))
+    .filter(({ runtime }) => !targetLane || runtime.execution_lane === targetLane);
+
+  if (!normalizedRows.length) {
+    throw runtimeError('runtime_connection_missing', 'no active ' + targetLane + ' runtime connection is registered for this account');
   }
-  const defaults = candidates.filter((connection) => connection.is_default === true || Number(connection.is_default) === 1 || connection.default === true);
-  if (defaults.length > 1) {
-    throw runtimeError('runtime_default_ambiguous', `more than one ${targetLane} connection is marked as default`, {
-      connectionIds: defaults.map((connection) => clean(connection.id || connection.connection_id)).filter(Boolean),
+
+  const adapterRows = requiredAdapter
+    ? normalizedRows.filter(({ runtime }) => runtime.runtime_adapter === requiredAdapter)
+    : normalizedRows;
+  if (!adapterRows.length) {
+    throw runtimeError('runtime_adapter_unavailable', 'no active ' + targetLane + ' connection uses adapter ' + requiredAdapter, {
+      runtimeAdapter: requiredAdapter,
     });
   }
-  if (defaults.length === 1) return defaults[0];
-  if (candidates.length === 1) return candidates[0];
-  throw runtimeError('runtime_connection_selection_required', `choose a ${targetLane} connection`, {
-    connectionIds: candidates.map((connection) => clean(connection.id || connection.connection_id)).filter(Boolean),
-  });
+
+  const operationRows = operationName && typeof supportsOperation === 'function'
+    ? adapterRows.filter(({ connection }) => supportsOperation(connection, operationName))
+    : adapterRows;
+  if (!operationRows.length) {
+    throw runtimeError('runtime_operation_unavailable', 'no active ' + targetLane + ' connection supports ' + operationName, {
+      operation: operationName,
+      connectionIds: adapterRows.map(({ connection }) => clean(connection.id || connection.connection_id)),
+    });
+  }
+
+  const candidates = operationRows.map(({ runtime }) => ({ id: runtime.runtime_id, runtime }));
+  let selection;
+  try {
+    selection = selectRuntimeCandidate(candidates, {
+      execution_lane: targetLane,
+      runtime_adapter: requiredAdapter || undefined,
+      statuses: ['ready', 'online', 'sleeping'],
+      selection_mode: 'explicit',
+    });
+  } catch (error) {
+    if (error.code === 'runtime_selection_ambiguous') {
+      throw runtimeError('runtime_connection_ambiguous', 'choose a runtime connection; multiple eligible connections are available', {
+        connectionIds: error.diagnostics?.map((row) => row.id).filter(Boolean) || [],
+      });
+    }
+    throw runtimeError(error.code || 'runtime_connection_missing', error.message, {
+      diagnostics: error.diagnostics || [],
+    });
+  }
+
+  return operationRows.find(({ runtime }) => runtime.runtime_id === selection.runtime_id)?.connection || null;
 }
 
 async function resolveCredential(resolver, connection, accountId) {
@@ -174,22 +245,49 @@ export function createRuntimeClient({
   if (typeof listConnections !== 'function') {
     throw runtimeError('runtime_connection_store_required', 'provide connectionStore.list({ accountId })');
   }
-  const runtimeAdapters = pluginToolExecutor
-    ? { ...adapters, provider_native: createProviderNativeAdapter(pluginToolExecutor) }
-    : adapters;
+  // Compose one runtime registry. Consumers may add adapters, but a partial
+  // product-specific map must never remove a built-in adapter.
+  const runtimeAdapters = Object.freeze({
+    ...ADAPTERS,
+    ...(adapters && typeof adapters === 'object' ? adapters : {}),
+    ...(pluginToolExecutor ? { provider_native: createProviderNativeAdapter(pluginToolExecutor) } : {}),
+  });
+  const supports = (connection, operation) => adapterSupportsOperation(runtimeAdapters, connection, operation);
+  const select = async ({ accountId, lane, connectionId = null, operation = null, runtimeAdapter = null } = {}) => {
+    const owner = clean(accountId);
+    if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
+    const rows = await listConnections({ accountId: owner, lane: lane || null });
+    const selected = selectRuntimeConnection(rows, {
+      accountId: owner,
+      lane,
+      connectionId,
+      operation,
+      runtimeAdapter,
+      supportsOperation: supports,
+    });
+    const selectedLane = runtimeLane(selected);
+    return { ...selected, lane: selectedLane, execution_lane: selected.execution_lane || selectedLane };
+  };
 
   return Object.freeze({
+    listAdapters() { return Object.keys(runtimeAdapters); },
+    supports,
+    select,
     async list({ accountId, lane } = {}) {
       const owner = clean(accountId);
       if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
       const rows = await listConnections({ accountId: owner, lane: lane || null });
       if (!Array.isArray(rows)) throw runtimeError('runtime_connection_store_invalid', 'connection store must return an array');
-      const foreign = rows.find((row) => clean(row?.account_id) && clean(row.account_id) !== owner);
-      if (foreign) throw runtimeError('runtime_connection_account_mismatch', 'connection store returned a connection owned by another account');
+      if (rows.some((row) => !clean(row?.account_id))) {
+        throw runtimeError('runtime_connection_account_missing', 'runtime connection records must declare their owning account');
+      }
+      if (rows.some((row) => clean(row.account_id) !== owner)) {
+        throw runtimeError('runtime_connection_account_mismatch', 'connection store returned a connection owned by another account');
+      }
       return rows.filter((row) => !lane || runtimeLane(row) === lane).map((row) => ({
         id: clean(row.id || row.connection_id),
         instance_id: clean(row.instance_id) || null,
-        account_id: clean(row.account_id) || owner,
+        account_id: clean(row.account_id),
         name: clean(row.name),
         lane: runtimeLane(row),
         runtime_adapter: clean(row.runtime_adapter).toLowerCase(),
@@ -213,7 +311,13 @@ export function createRuntimeClient({
       const owner = clean(accountId);
       if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
       const rows = await listConnections({ accountId: owner, lane: lane || null });
-      const selected = selectRuntimeConnection(rows, { accountId: owner, lane, connectionId });
+      const selected = selectRuntimeConnection(rows, {
+        accountId: owner,
+        lane,
+        connectionId,
+        operation: 'terminal.execute',
+        supportsOperation: supports,
+      });
       if (authorizeConnection && !(await authorizeConnection(selected))) {
         throw runtimeError('runtime_adapter_not_available', 'the selected connection no longer supports this execution route');
       }
@@ -263,7 +367,13 @@ export function createRuntimeClient({
       const operationName = clean(operation);
       if (!operationName) throw runtimeError('runtime_operation_required', 'operation is required');
       const rows = await listConnections({ accountId: owner, lane: lane || null });
-      const selected = selectRuntimeConnection(rows, { accountId: owner, lane, connectionId });
+      const selected = selectRuntimeConnection(rows, {
+        accountId: owner,
+        lane,
+        connectionId,
+        operation: operationName,
+        supportsOperation: supports,
+      });
       const adapterId = clean(selected.runtime_adapter).toLowerCase();
       const adapter = runtimeAdapters?.[adapterId];
       if (!adapter || typeof adapter.invoke !== 'function') {
@@ -289,6 +399,8 @@ export function createRuntimeClient({
       });
       if (!result.ok) throw runtimeError(result.error?.code || 'runtime_dispatch_failed', result.error?.message || 'runtime operation failed', {
         connectionId: hydrated.id,
+        status: result.status,
+        result: result.result,
         attempts: result.attempts || [],
       });
       const payload = result.result && typeof result.result === 'object' ? result.result : { value: result.result };

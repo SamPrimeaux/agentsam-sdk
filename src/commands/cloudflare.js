@@ -1,3 +1,4 @@
+import { processError } from '../../packages/agentsam-errors/src/cli.js';
 import path from 'node:path';
 import { collectHostedCloudflare } from '../lib/account-provider-evidence.js';
 import { studioRequest } from '../remote-control/studio-client.js';
@@ -515,12 +516,12 @@ export async function runCloudflare(argv = [], options = {}) {
       // Existing hosted routes select the account-owned connection and enforce
       // provider authorization. No provider credential is handed to the CLI.
       const authority = await (options.authorityLoader || resolveAccountAuthority)({env:options.env,home:options.home});
-      if(!authority?.value) throw new Error('account_auth_required');
+      if(!authority?.value) throw processError('account_auth_required', { command: 'cloudflare' });
       const request = options.requestStudio || studioRequest;
       const requestOptions = {...options,authorityMode:'account',authorityLoader:async()=>authority,
         hostOrigin:options.hostOrigin||authority.session?.host_origin||undefined};
       const selected = await request('/api/connections/cloudflare',requestOptions);
-      if(args.family==='resources' && (!selected.connection?.connection_id||selected.account_selection_required)) throw new Error('cloudflare_account_selection_required');
+      if(args.family==='resources' && (!selected.connection?.connection_id||selected.account_selection_required)) throw processError('cloudflare_account_selection_required', { command: 'cloudflare' });
       result = await request('/api/connections/cloudflare/'+args.family+
         (args.family==='resources'?'?connection_id='+encodeURIComponent(selected.connection.connection_id):''),requestOptions);
     } else if (args.family === 'status' && !args.action) {
@@ -588,7 +589,7 @@ export async function runCloudflare(argv = [], options = {}) {
       result = summarizeCloudflareCpuProfileFile({ cwd: path.resolve(args.cwd), file: args.file });
     } else {
       if (!local && !['permissions','capabilities'].includes(args.family)) {
-        throw new Error('hosted_cloudflare_operation_not_wired: use the account connection resource commands, or explicitly select machine credentials with --local');
+        throw processError('hosted_cloudflare_operation_not_wired: use the account connection resource commands, or explicitly select machine credentials with --local', { command: 'cloudflare' });
       }
       result = await dispatchFamily(args, options);
       if (result == null) {

@@ -6,10 +6,13 @@ export async function runIamLocal(env, { accountId, actorId, connectionId, insta
   }
   try {
     const runtime = makeRuntime(env);
-    const target = (await runtime.list({ accountId })).find(row => row.id === connectionId);
-    if (target?.lane !== 'local' || target.instance_id !== instanceId || target.runtime_adapter !== 'agentsamd') {
-      return { ok: false, error: 'local_target_mismatch' };
-    }
+    const target = await runtime.select({
+      accountId,
+      lane: 'local',
+      connectionId,
+      operation: 'terminal.execute',
+    });
+    if (target.instance_id !== instanceId) return { ok: false, error: 'local_target_mismatch' };
     const receipt = await makeBinding(env, runtime).execute({
       accountId, connectionId, approvalId,
       principal: { account_id: accountId, sub: actorId, client_id: 'inneranimalmedia-mcp-server:' + actorId },
@@ -18,7 +21,8 @@ export async function runIamLocal(env, { accountId, actorId, connectionId, insta
     });
     if (!receipt.ok) return receipt;
     const result = receipt.result;
-    if (result?.connection_id !== connectionId || result.runtime_adapter !== 'agentsamd') {
+    if (result?.connection_id !== connectionId
+      || (result.runtime_adapter && result.runtime_adapter !== target.runtime_adapter)) {
       return { ok: false, error: 'local_result_mismatch', job_id: receipt.job_id };
     }
     return { ...result, ok: !result.timed_out, job_id: receipt.job_id, execution_id: receipt.execution_id,

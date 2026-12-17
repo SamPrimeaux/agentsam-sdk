@@ -1,0 +1,77 @@
+/**
+ * Canonical agentsam.runtime.v1 operation vocabulary.
+ *
+ * This list describes protocol operations, not the operations every adapter
+ * implements. Adapter capability discovery remains authoritative per connection.
+ */
+export const RUNTIME_HEALTH_OPERATIONS = Object.freeze([
+  'runtime.health',
+]);
+
+export const RUNTIME_TERMINAL_OPERATIONS = Object.freeze([
+  'terminal.execute',
+]);
+
+export const RUNTIME_FILESYSTEM_OPERATIONS = Object.freeze([
+  'filesystem.capabilities',
+  'filesystem.list',
+  'filesystem.search',
+  'filesystem.stat',
+  'filesystem.hash',
+  'filesystem.preview',
+  'filesystem.read',
+  'filesystem.write',
+  'filesystem.create',
+  'filesystem.patch',
+  'filesystem.rename',
+  'filesystem.remove',
+  'filesystem.mkdir',
+]);
+
+export const RUNTIME_PROCESS_OPERATIONS = Object.freeze([
+  'process.list',
+  'process.kill',
+]);
+
+export const RUNTIME_GIT_OPERATIONS = Object.freeze([
+  'git.status',
+  'git.diff',
+]);
+
+export const RUNTIME_PTY_OPERATIONS = Object.freeze([
+  'terminal.sessions.list',
+  'terminal.sessions.get',
+  'terminal.sessions.create',
+  'terminal.sessions.input',
+  'terminal.sessions.output',
+  'terminal.sessions.signal',
+  'terminal.sessions.close',
+]);
+
+export const RUNTIME_MACHINE_OPERATIONS = Object.freeze([
+  ...RUNTIME_FILESYSTEM_OPERATIONS,
+  ...RUNTIME_PROCESS_OPERATIONS,
+  ...RUNTIME_GIT_OPERATIONS,
+]);
+
+export const RUNTIME_OPERATION_IDS = Object.freeze([
+  ...RUNTIME_HEALTH_OPERATIONS,
+  ...RUNTIME_TERMINAL_OPERATIONS,
+  ...RUNTIME_MACHINE_OPERATIONS,
+  ...RUNTIME_PTY_OPERATIONS,
+]);
+
+export const RUNTIME_OPERATION_ID_SET = new Set(RUNTIME_OPERATION_IDS);
+
+/**
+ * Provider-specific operation names accepted only with a registered tool mapping.
+ * They are not canonical logical runtime operations.
+ */
+export const RUNTIME_PROVIDER_OPERATION_ALIASES = Object.freeze([
+  'runtime.exec',
+  'terminal.exec',
+  'container.exec',
+  'container.create',
+  'container.connect',
+  'container.delete',
+]);

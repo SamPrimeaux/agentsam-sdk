@@ -351,7 +351,8 @@
     "packages/copro-storage",
     "packages/agentsam-occt",
     "packages/agentsam-3d-viewer",
-    "packages/iamscene"
+    "packages/iamscene",
+    "packages/runtime-protocol"
   ],
   "scripts": {
     "verify:ui-quality": "node --test scripts/ui-quality/*.test.mjs && node scripts/ui-quality/contrast.mjs",

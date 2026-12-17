@@ -1,6 +1,6 @@
 # SAM Kernel — Systematic Autonomous Machinery
 
-**Status:** Existing locked vocabulary and seed contracts (2026-09-25); expanded system design direction (2026-12-17). Target architecture is not a release-readiness claim.  
+**Status:** Existing locked vocabulary and seed contracts (2026-09-25); expanded system design direction (2026-12-17). Target architecture is not a release-readiness claim.
 **Product:** AgentSam (`@inneranimalmedia/agentsam-sdk`)  
 **Machinery:** SAM = **Systematic Autonomous Machinery**
 
@@ -185,6 +185,43 @@ Alias ≠ authority. Human CLI aliases (`agentsam inspect`, `agentsam sca`) rema
 ### Session vs operations
 
 `login`, `logout`, `whoami`, shell preferences, and help are **client/session/runtime** controls. Do not force them through `sam.invoke('auth.login')`.
+
+---
+
+## Kernel execution boundary (2026-12-17)
+
+The public client projects domain methods into the kernel; it is not an
+independent executor. The compatibility catalog bootstrapped by `ensureOS()`
+registers definitions, not authorization, runtime bindings or verified readiness.
+An isolated `createSamOS()` instance owns registered handlers and their bindings.
+
+Registered operations and explicitly supplied legacy host capabilities share
+authorization evaluation. The kernel's trusted host decision, configured client
+decision and additional request restriction are conjunctive: a later allow
+cannot override an earlier denial. An additional request callback cannot
+substitute for the configured trusted client authorizer on legacy host writes.
+Domain adapters retain their own downstream resource and grant enforcement.
+Cancellation is checked before dispatch and after asynchronous authorization.
+Cancellation of an already dispatched legacy host operation is not implied.
+
+The current kernel binds the local operation-handler lane only. A declared lane
+is not a bound lane. Conflicting lane requests and unavailable lanes fail before
+dispatch. Legacy host adapter receipt labels are compatibility metadata, not
+proof of machine placement. Their migration to canonical runtime placement and
+the common operation binding contract remains outstanding.
+
+Readiness reports distinguish registration, bound lanes, technical availability,
+authorization requirements and historical execution evidence. Authorization is
+request-specific; `approval_state: not_evaluated` does not imply a required or
+granted approval. Explicit current host readiness takes precedence over recent
+successful receipts. Historical verification is not current availability.
+
+Host execution results pass through the same kernel receipt persistence hook.
+The next integration milestone is to bind supported machine operations through
+`@inneranimalmedia/runtime-protocol`, preserving authorization and native
+resource constraints, without adding another runtime selector or fallback.
+This is not yet a complete initialization, network enforcement, or distributed
+recovery contract.
 
 ---
 

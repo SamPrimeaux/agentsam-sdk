@@ -12,6 +12,7 @@ import { resolveCliBrandProfile } from './brand-profile.js';
 export const MENU_ROWS = 8;
 export const PLACEHOLDER = 'Ask AgentSam to do anything';
 const RESET = '\x1b[0m';
+const TERMINAL_FOREGROUND = '\x1b[39m';
 const hex = (h) => { const n = parseInt(h.replace('#', ''), 16); return `\x1b[38;2;${(n >> 16) & 255};${(n >> 8) & 255};${n & 255}m`; };
 const paint = (text, code, color) => (color ? code + text + RESET : text);
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
@@ -42,7 +43,7 @@ export function renderStatusLine({ model = 'auto', cwd = '', cols = 80, color = 
 }
 
 export function renderSlashMenu({ items, selected = 0, offset = 0, cols = 80, rows = MENU_ROWS, color = true, brand: brandInput = null }) {
-  if (!items.length) return [paint('  No matching commands', hex(PALETTE.dim), color)];
+  if (!items.length) return [paint('  No matching commands', TERMINAL_FOREGROUND, color)];
   const brand = resolveCliBrandProfile(brandInput);
   const accent = brand.accent || PALETTE.teal300;
   const start = windowFor(items.length, selected, rows, offset);
@@ -54,9 +55,9 @@ export function renderSlashMenu({ items, selected = 0, offset = 0, cols = 80, ro
     const desc = String(c.description).slice(0, room);
     const body = '  ' + c.cmd.padEnd(width) + desc;
     const line = label && cols - body.length > label.length + 2 ? body + ' '.repeat(cols - body.length - label.length - 2) + label : body;
-    return active ? paint(line, hex(accent) + '\x1b[1m', color) : paint(line, hex(PALETTE.dim), color);
+    return active ? paint(line, hex(accent) + '\x1b[1m', color) : paint(line, TERMINAL_FOREGROUND, color);
   });
-  if (items.length > rows) out.push(paint('  ' + (selected + 1) + '/' + items.length + ' · ↑↓ scroll · tab complete · esc close', hex(PALETTE.subtle), color));
+  if (items.length > rows) out.push(paint('  ' + (selected + 1) + '/' + items.length + ' · ↑↓ scroll · tab complete · esc close', TERMINAL_FOREGROUND, color));
   return out;
 }
 

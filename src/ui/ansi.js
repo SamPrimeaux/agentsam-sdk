@@ -81,7 +81,7 @@ function yesNo(value, yes = 'ready', no = 'not ready') {
   return value ? pc.green(`● ${yes}`) : pc.yellow(`○ ${no}`);
 }
 
-export function renderRuntimeStatus(status) {
+export function renderRuntimeStatus(status, { includeNext = true } = {}) {
   const lines = [
     `  ${pc.bold(`Agent Sam · ${status.local?.project || 'runtime'}`)}`,
     `  ${status.ready ? pc.green('Discovery checks passed · operation readiness evaluated separately') : status.local_ready ? pc.green('Local Agent Sam available · connected features need setup') : pc.yellow('Local state needs setup or repair')}`,
@@ -102,7 +102,7 @@ export function renderRuntimeStatus(status) {
   lines.push(`  providers    ${configuredProviders.length ? configuredProviders.join(', ') : pc.dim('none configured')}`);
 
   const terminal = status.terminal || {};
-  lines.push(`  terminal     ${yesNo(status.checks?.terminal, `${terminal.active_connection_count || 0} active remote · local PTY ${terminal.local_pty?.online ? 'online' : 'offline'}`, 'no usable connection')}`);
+  lines.push(`  terminal     ${yesNo(status.checks?.terminal, `${terminal.active_connection_count || 0} active connections · local PTY ${terminal.local_pty?.online ? 'online' : 'offline'}`, 'no usable connection')}`);
   for (const connection of (terminal.connections || []).filter((row) => row.active).slice(0, 6)) {
     lines.push(`    ${connection.default ? '★' : '•'} ${connection.name || connection.id} · ${connection.kind || 'terminal'} · ${connection.health || 'unknown'}`);
   }
@@ -175,7 +175,6 @@ export function renderRuntimeStatus(status) {
   lines.push(`  project      ${status.local?.root || ''}`);
   if (status.offline) lines.push(`  mode         ${pc.dim('offline snapshot; live identity/models/terminal/deployment not verified')}`);
 
-  const plan = buildStatusActionPlan(status);
-  lines.push(formatStatusNextSteps(plan));
+  if (includeNext) lines.push(formatStatusNextSteps(buildStatusActionPlan(status)));
   return lines.join('\n');
 }
