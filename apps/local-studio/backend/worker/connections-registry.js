@@ -220,7 +220,7 @@ export async function loadConnectionsRegistry(env, userId) {
   const isInstall = row => row.installation_key !== 'side-stage-v1';
   const settingsPlugins = pluginRegistry.plugins
     .filter((row) => isInstall(row) && (row.settings_visible === 1 || row.settings_visible === true)
-      && !nativeSideStage(row) && !nativeAdminApp(row) && !isCloudflarePermissionDefinition(row))
+      && !nativeSideStage(row) && !nativeAdminApp(row))
     .map((row) => safePluginSettingsRecord(row, pluginRegistry.tools));
   const composerPlugins = pluginRegistry.plugins
     // Public catalog plugins and explicitly composer-visible installations are

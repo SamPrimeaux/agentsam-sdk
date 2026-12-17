@@ -1104,9 +1104,6 @@ export const localStudioSettingsHost: SettingsHost = {
     if (!plugin) throw new Error("plugin_not_found");
     // Cloudflare owns a dedicated PKCE + resource-account connection; route it BEFORE
     // the generic OAuth adapters, which intentionally support only Google/GitHub.
-    if (plugin.providerKey === "cloudflare" && plugin.pluginKey !== "cloudflare") {
-      throw new Error("cloudflare_permissions_managed_by_single_connection");
-    }
     const settingsReturnTo = options.returnTo || `/settings/plugins-settings/${encodeURIComponent(id)}`;
     if (plugin.providerKey === "cloudflare") {
       const pluginsView = "/admin/settings/customize?view=plugins";
@@ -1171,10 +1168,10 @@ export const localStudioSettingsHost: SettingsHost = {
     // Cloudflare has its own PKCE/account-selection flow. Every other connectable
     // plugin goes through the registered-plugin OAuth endpoint, which re-validates it server-side.
     if (provider === "cloudflare") {
-      if (plugin.pluginKey && plugin.pluginKey !== "cloudflare") {
-        throw new Error("cloudflare_permissions_managed_by_single_connection");
-      }
-      await startLocalStudioProviderConnection("cloudflare", { returnTo });
+      // Each Cloudflare domain plugin owns a registered permission pack; connect
+      // requests that pack's scopes instead of the baseline.
+      const packs = plugin.pluginKey && plugin.pluginKey !== "cloudflare" ? [plugin.pluginKey] : [];
+      await startLocalStudioProviderConnection("cloudflare", { returnTo, ...(packs.length ? { packs } : {}) });
       return;
     }
     if (!plugin.id) throw new Error("platform_plugin_id_missing");
