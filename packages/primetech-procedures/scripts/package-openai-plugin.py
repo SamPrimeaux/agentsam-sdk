@@ -30,6 +30,22 @@ def main() -> int:
     if interface['category'] != 'Creativity' or len(interface['shortDescription']) > 30:
         raise SystemExit('OpenAI listing metadata does not satisfy the listing constraints.')
 
+    if codex['interface'] != interface:
+        raise SystemExit('OpenAI compatibility listing is stale. Run npm run sync:plugin.')
+    # PrimeTech has substantive skills. A schema-valid empty listing is not a
+    # release-quality plugin. Keep the public listing distinct from runtime scopes.
+    for field, minimum, maximum, length in (
+        ('capabilities', 1, 20, 120),
+        ('defaultPrompt', 3, 3, 128),
+    ):
+        values = interface.get(field)
+        if not isinstance(values, list) or not minimum <= len(values) <= maximum:
+            raise SystemExit(f'PrimeTech listing requires {minimum}-{maximum} {field} entries.')
+        if any(not isinstance(v, str) or not v.strip() or len(v) > length or '\n' in v or '\r' in v for v in values):
+            raise SystemExit(f'Invalid PrimeTech {field} entry.')
+        if len({v.strip().casefold() for v in values}) != len(values):
+            raise SystemExit(f'Duplicate PrimeTech {field} entries.')
+
     skill_dirs = sorted(p for p in (package_root / 'skills').iterdir() if p.is_dir() and (p / 'SKILL.md').is_file())
     if len(skill_dirs) != 10:
         raise SystemExit(f'Expected exactly ten canonical skills, found {len(skill_dirs)}.')
