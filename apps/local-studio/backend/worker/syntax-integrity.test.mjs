@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 
@@ -16,4 +16,12 @@ test("every Worker module parses", () => {
     if (result.status !== 0) broken.push(name + ": " + result.stderr.split("\n").find((line) => /Error/.test(line)));
   }
   assert.deepEqual(broken, []);
+});
+
+test('request-scoped session helpers are declared before their first use', () => {
+  const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  const declared = source.indexOf('let sessionAccountId');
+  const firstUse = source.indexOf('sessionAccount()');
+  assert.ok(declared !== -1 && firstUse !== -1);
+  assert.ok(declared < firstUse, '`let sessionAccountId` must precede the first sessionAccount() call (temporal dead zone)');
 });
