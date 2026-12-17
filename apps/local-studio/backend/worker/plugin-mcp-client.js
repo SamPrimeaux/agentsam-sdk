@@ -117,3 +117,154 @@ export async function callRemoteMcpTool(endpoint,resource,token,name,args,fetche
   if(result.isError===true)throw new Error('plugin_mcp_tool_failed');
   return result.structuredContent??result.content??result;
 }
+
+/**
+ * Google Workspace MCP uses stateless Streamable HTTP rather than the
+ * initialize/session lifecycle used by generic remote MCP servers.
+ * Keep this transport in the shared plugin MCP client so provider adapters
+ * do not grow their own JSON-RPC implementations.
+ */
+const GOOGLE_MCP_PROTOCOL_VERSION = "2026-07-28";
+const GOOGLE_MCP_CLIENT_INFO = Object.freeze({
+  name: "AgentSam",
+  version: "1.0.0",
+});
+
+function googleMcpMeta() {
+  return {
+    protocolVersion: GOOGLE_MCP_PROTOCOL_VERSION,
+    clientInfo: GOOGLE_MCP_CLIENT_INFO,
+    clientCapabilities: {
+      elicitation: { form: {} },
+    },
+  };
+}
+
+function parseGoogleMcpEventStream(body, requestId) {
+  const messages = [];
+  for (const block of String(body || "").split(/\r?\n\r?\n/)) {
+    const data = block
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim())
+      .join("\n");
+    if (!data || data === "[DONE]") continue;
+    try {
+      messages.push(JSON.parse(data));
+    } catch {
+      // Ignore non-JSON SSE events; the matching JSON-RPC response is required.
+    }
+  }
+  return messages.find((message) => String(message?.id) === String(requestId))
+    || messages.find((message) => message?.result || message?.error)
+    || null;
+}
+
+async function googleMcpRequest(endpoint, accessToken, method, params = {}, fetcher = fetch) {
+  const url = boundedUrl(endpoint, endpoint);
+  if (!url || url.protocol !== "https:" || url.hostname !== "gmailmcp.googleapis.com") {
+    throw new Error("google_mcp_endpoint_invalid");
+  }
+  const token = String(accessToken || "").trim();
+  if (!token) throw new Error("google_mcp_access_token_required");
+
+  const id = globalThis.crypto?.randomUUID?.()
+    || "gmcp_" + Math.random().toString(36).slice(2);
+  const requestParams = {
+    ...params,
+    _meta: {
+      ...(params?._meta && typeof params._meta === "object" ? params._meta : {}),
+      ...googleMcpMeta(),
+    },
+  };
+  const response = await fetcher(url.toString(), {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + token,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": GOOGLE_MCP_PROTOCOL_VERSION,
+      "accept-language": "en-US",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method,
+      params: requestParams,
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+
+  const contentType = String(response.headers?.get?.("content-type") || "").toLowerCase();
+  const body = await response.text();
+  if (!response.ok) {
+    const error = new Error("google_mcp_http_" + response.status);
+    error.code = "google_mcp_http_error";
+    error.status = response.status;
+    error.details = body.slice(0, 1200);
+    throw error;
+  }
+
+  let message;
+  if (contentType.includes("text/event-stream")) {
+    message = parseGoogleMcpEventStream(body, id);
+  } else {
+    try {
+      message = JSON.parse(body);
+    } catch {
+      throw new Error("google_mcp_response_invalid_json");
+    }
+  }
+  if (!message) throw new Error("google_mcp_response_missing");
+  if (message.error) {
+    const error = new Error(String(message.error.message || "google_mcp_rpc_error"));
+    error.code = "google_mcp_rpc_error";
+    error.rpcCode = message.error.code;
+    error.details = message.error.data;
+    throw error;
+  }
+  return message.result ?? {};
+}
+
+/** Fetch the provider's current tool catalog, including every cursor page. */
+export async function listGoogleWorkspaceMcpTools(endpoint, accessToken, fetcher = fetch) {
+  const discovery = await googleMcpRequest(endpoint, accessToken, "server/discover", {}, fetcher);
+  const tools = [];
+  let cursor = null;
+  do {
+    const page = await googleMcpRequest(
+      endpoint,
+      accessToken,
+      "tools/list",
+      cursor ? { cursor } : {},
+      fetcher,
+    );
+    if (Array.isArray(page.tools)) tools.push(...page.tools);
+    cursor = page.nextCursor || null;
+  } while (cursor);
+  return { discovery, tools };
+}
+
+/**
+ * Invoke a provider-managed tool. Google may return input_required with an
+ * opaque requestState; the caller persists that state in the existing
+ * approval queue and retries with inputResponses after the user decides.
+ */
+export async function callGoogleWorkspaceMcpTool(
+  endpoint,
+  accessToken,
+  toolName,
+  args = {},
+  options = {},
+  fetcher = fetch,
+) {
+  const params = {
+    name: String(toolName || "").trim(),
+    arguments: args && typeof args === "object" ? args : {},
+  };
+  if (!params.name) throw new Error("google_mcp_tool_name_required");
+  if (options.requestState) params.requestState = options.requestState;
+  if (options.inputResponses) params.inputResponses = options.inputResponses;
+  return googleMcpRequest(endpoint, accessToken, "tools/call", params, fetcher);
+}
+
