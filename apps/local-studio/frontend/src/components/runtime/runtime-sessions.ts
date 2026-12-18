@@ -17,7 +17,7 @@ export function isConnectedRuntimeSession(id: RuntimeKind, session: RuntimeSessi
   if (session.runtimeProviderId) return session.runtimeProviderId === RUNTIME_PROVIDER_IDS[id];
   if (id === "local") return session.lane === "local";
   const source = [session.runtimeLabel, session.connectionId, session.instanceId].filter(Boolean).join(" ");
-  if (id === "gcp") return session.lane === "remote" && /google|gcp|iam-tunnel/i.test(source);
+  if (id === "gcp") return session.lane === "remote" && /google|gcp/i.test(source);
   // A local CLI with Docker installed is not a running Docker container.
   if (id === "docker") return /^docker[:/-]/i.test(session.connectionId) || /^docker container\b/i.test(session.runtimeLabel || "");
   if (id === "cf-sandbox") return session.lane === "sandbox" && /sandbox/i.test(source);
