@@ -211,3 +211,40 @@ test('workspace policy denies anonymous callers, mutations and unrecognized oper
   assert.equal((await handleMcpWorkspacePolicy(request(suffix, 'POST'), env, 'a')).status, 405);
   assert.equal((await handleMcpWorkspacePolicy(request(suffix), env, 'a')).status, 400);
 });
+
+test('canonical filesystem operation names authorize through the same exact grants, with no widening', async () => {
+  const cases = [
+    ['filesystem.read', 'workspace.read'],
+    ['filesystem.list', 'workspace.list'],
+    ['filesystem.stat', 'workspace.stat'],
+  ];
+  for (const [operation, grant] of cases) {
+    for (const [other] of cases) {
+      const holder = accountRow({ scopes_json: JSON.stringify([grant, 'terminal.execute']) });
+      const expected = other === operation ? 'a' : null;
+      assert.equal(
+        await resolveMcpCliAccount(workspaceRequest(other), keyEnv({ account: holder }), 'workspace'),
+        expected,
+        `${grant} holder on ${other}`,
+      );
+    }
+  }
+  // Mutating and non-MCP canonical operations have no grant on this surface.
+  const broad = accountRow({ scopes_json: JSON.stringify(['account.read', 'terminal.execute', 'file.write']) });
+  for (const operation of ['filesystem.write', 'filesystem.patch', 'filesystem.remove', 'filesystem.search', 'filesystem.hash', 'nonsense']) {
+    assert.equal(await resolveMcpCliAccount(workspaceRequest(operation), keyEnv({ account: broad }), 'workspace'), null, operation);
+  }
+  // Service bridge keys: canonical name needs the exact workspace grant too.
+  const suffix = '/workspace-policy?workspace_id=w&connection_id=c&operation=filesystem.read';
+  assert.equal(await resolveMcpCliAccount(request(suffix, 'GET', SERVICE_KEY), keyEnv(), 'workspace'), 'a');
+  assert.equal(
+    await resolveMcpCliAccount(request(suffix.replace('filesystem.read', 'filesystem.write'), 'GET', SERVICE_KEY), keyEnv(), 'workspace'),
+    null,
+  );
+});
+
+test('workspace policy endpoint rejects canonical mutating operations', async () => {
+  const suffix = op => `/workspace-policy?workspace_id=w&connection_id=c&operation=${op}`;
+  assert.equal((await handleMcpWorkspacePolicy(request(suffix('filesystem.write')), keyEnv(), 'a')).status, 400);
+  assert.equal((await handleMcpWorkspacePolicy(request(suffix('filesystem.search')), keyEnv(), 'a')).status, 400);
+});

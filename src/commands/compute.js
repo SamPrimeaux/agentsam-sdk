@@ -479,7 +479,7 @@ export async function runCompute(argv = [], options = {}) {
         const missing = row.mismatches.map((item) => item.field).join(', ');
         writeLine(write, `    ${row.id || 'unknown'} · ${row.provider || 'unknown'} / ${row.substrate || 'unknown'} · ${missing}`);
       }
-      writeLine(write, '  Start/enroll a runtime or choose a different provider/substrate.');
+      writeLine(write, '  Choose a different provider or substrate, or add a runtime (adding your own machine is optional).');
       writeLine(write, '');
     }
     return 2;

@@ -11,3 +11,4 @@ export * from './candidates.js';
 export * from './selection.js';
 export { dispatch, ADAPTERS } from './dispatch.js';
 export { createRuntimeClient, runtimeLane, selectRuntimeConnection } from './client.js';
+export { isActiveConnection, isReadyConnection, isLiveEligible } from './eligibility.js';
