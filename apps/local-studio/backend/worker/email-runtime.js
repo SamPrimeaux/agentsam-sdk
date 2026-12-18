@@ -4,6 +4,7 @@ import {
   createCloudflareEmailAdapter,
   createGmailMcpEmailAdapter,
   createResendEmailAdapter,
+  renderEmailTemplate,
   verifyResendWebhookPayload,
 } from "../../../../packages/agentsam-communications/src/index.js";
 import {
@@ -148,6 +149,16 @@ async function createMailMessage(request, env, accountId, actorId, ctx) {
   if (blocked) return blocked;
   let input;
   try { input = await request.json(); } catch { return reply({ ok: false, error: "invalid_json" }, 400); }
+  const out = await composeMailMessage(env, accountId, actorId, input, ctx);
+  return reply(out.body, out.status);
+}
+async function loadEmailTemplate(db, id) {
+  return db.prepare("SELECT id,subject,html_content,text_content,variables FROM email_templates WHERE id=? AND is_active=1").bind(id).first();
+}
+// Shared by the HTTP route and the communications.email.template job. Returns {body,status}.
+async function composeMailMessage(env, accountId, actorId, input, ctx) {
+  const reply = (body, status = 200) => ({ body, status });
+  input = input && typeof input === "object" ? input : {};
   const addressId = clean(input.addressId || input.emailAddressId);
   const address = addressId ? await getSender(env.DB, accountId, addressId) : null;
   if (!address || address.status !== "active") return reply({ ok: false, error: "active_email_address_required" }, 404);
@@ -172,9 +183,15 @@ async function createMailMessage(request, env, accountId, actorId, ctx) {
       new Set(recipients.map(value => value.toLowerCase())).size !== recipients.length) {
     return reply({ ok: false, error: "invalid_email_recipients" }, 400);
   }
-  const subject = clean(input.subject);
+  let subject = clean(input.subject);
   let html = typeof input.html === "string" ? input.html : "";
   let text = typeof input.text === "string" ? input.text : "";
+  if (input.templateId) {
+    const template = await loadEmailTemplate(env.DB, clean(input.templateId));
+    if (!template) return reply({ ok: false, error: "email_template_not_found" }, 404);
+    try { ({ subject, html, text } = renderEmailTemplate(template, input.data)); }
+    catch (error) { return reply({ ok: false, error: error?.code || "email_template_invalid" }, 400); }
+  }
   if (input.attachments != null && !Array.isArray(input.attachments)) return reply({ ok: false, error: "invalid_email_attachments" }, 400);
   if (!subject || (!html && !text)) return reply({ ok: false, error: "email_subject_and_body_required" }, 400);
 
@@ -1301,8 +1318,25 @@ async function dispatchResendStatus(env, job) {
   return { ok: true, email_id: emailId, status, updated: newer };
 }
 
+// Hook entry: anything (an agent, a lifecycle event, a schedule) can queue a template send.
+export async function enqueueTemplatedEmail(env, accountId, { actorId, addressId, to, templateId, data = {}, threadId = null, idempotencyKey = null }) {
+  return enqueueCommunicationJob(env, accountId, "communications.email.template",
+    idempotencyKey || "communications.email.template:" + uuid(""),
+    { actor_id: actorId, address_id: addressId, to, template_id: templateId, data, thread_id: threadId });
+}
+async function dispatchTemplateMail(env, job) {
+  const p = job.payload || {};
+  const out = await composeMailMessage(env, job.account_id, p.actor_id,
+    { addressId: p.address_id, to: p.to, templateId: p.template_id, data: p.data, threadId: p.thread_id || undefined }, null);
+  if (out.status >= 300) {
+    const code = out.body?.error || "template_mail_failed";
+    throw Object.assign(new Error(code), { code, retryable: out.status >= 500 });
+  }
+  return { email_id: out.body.message.id };
+}
 async function dispatchCommunicationsJob(env, job, dependencies = {}, nowFn = () => Math.floor(Date.now() / 1000)) {
   if (job.kind === "communications.email.send") return dispatchMailSend(env, job, dependencies);
+  if (job.kind === "communications.email.template") return dispatchTemplateMail(env, job);
   if (job.kind === "communications.email.ingest") return dispatchMailIngest(env, job, dependencies);
   if (job.kind === "communications.email.resend_status") return dispatchResendStatus(env, job);
   if (job.kind === "communications.email.gmail_sync") return dispatchGmailSync(env, job, dependencies, nowFn);

@@ -5,3 +5,4 @@ export { createImessageChannel, createImessagePump, createDaemonClient, DaemonEr
 export { createPushChannel, sendWebPush, encryptPayload, generateVapidKeys, vapidPublicKey } from './push.js';
 export { verifyResendWebhook, verifyResendWebhookPayload } from './resend-webhooks.js';
 export { normalizeCloudflareEmailEvent, projectEmailLifecycle } from './email-lifecycle.js';
+export { renderEmailTemplate } from './templates.js';
