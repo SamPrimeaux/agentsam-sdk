@@ -2,16 +2,10 @@ import {
   insertAgentSamWebhookEvent,
   updateAgentSamWebhookEvent,
 } from "../../../ecommerce-cms-agentsam/backend/agentsam/webhook-events.js";
+import { consumeProviderWebhookEvent } from "./provider-webhook-consumers.js";
 
 const MAX_WEBHOOK_BODY_BYTES = 25 * 1024 * 1024;
 const DAY_SECONDS = 86400;
-
-const LEDGER_EVENTS = new Set([
-  "push", "create", "delete", "repository", "fork", "pull_request",
-  "pull_request_review", "pull_request_review_comment", "issues",
-  "issue_comment", "check_suite", "check_run", "workflow_run",
-  "workflow_job", "release", "deployment", "deployment_status", "member",
-]);
 
 function clean(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -670,17 +664,15 @@ export async function handleGitHubAppWebhook(request, env) {
           repository_count: applied.repositoryCount,
         };
       }
-    } else if (LEDGER_EVENTS.has(eventType)) {
-      status = "no_consumer";
-      errorCode = "github_event_consumer_not_configured";
-      errorMessage = "The delivery was authenticated and recorded, but no downstream AgentSam consumer is configured for this event type yet.";
-      processingMetadata.consumer = "event-ledger-only";
-      processingMetadata.dispatch_status = "not_configured";
     } else {
-      status = "no_consumer";
-      errorCode = "github_event_unsupported";
-      errorMessage = "The delivery was authenticated and recorded, but this event type has no AgentSam consumer.";
-      processingMetadata.reason = "unsupported_event";
+      const outcome = await consumeProviderWebhookEvent(env, {
+        accountId, webhookId: webhook.id, provider: "github", eventType, deliveryId, ledgerId: claim.id, payload,
+        occurredAtUnix: unixTime(payload.created_at),
+      });
+      status = outcome.status;
+      errorCode = outcome.errorCode;
+      errorMessage = outcome.errorMessage;
+      processingMetadata = { ...processingMetadata, ...outcome.metadata };
     }
 
     const updated = await updateAgentSamWebhookEvent(env, claim.id, {
