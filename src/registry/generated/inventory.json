@@ -43,8 +43,8 @@
       "summary": "Who is authenticated, which credential is used, and how to fix it",
       "topic": "start",
       "usage": [
-        "agentsam auth status [--json]",
-        "agentsam auth inspect [--json]",
+        "agentsam auth status [--authority api-key|session|account] [--json]",
+        "agentsam auth inspect [--authority api-key|session|account] [--json]",
         "agentsam auth login",
         "agentsam auth logout"
       ],
@@ -324,6 +324,7 @@
       "topic": "create",
       "usage": [
         "agentsam capabilities",
+        "agentsam capabilities --account [--json]",
         "agentsam capabilities --all",
         "agentsam capabilities --inventory --search iamscene",
         "agentsam capabilities iamscene.format.import --json"
@@ -435,10 +436,11 @@
       "aliases": [
         "credential"
       ],
-      "summary": "Audit credentials, drift, and failure remediation (never prints secrets)",
+      "summary": "Audit credential evidence, verification coverage and drift (never prints secrets)",
       "topic": "start",
       "usage": [
-        "agentsam credentials"
+        "agentsam credentials audit [--local] [--no-network|--no-verify] [--names-only] [--json]",
+        "agentsam credentials remediate -- <provider argv>"
       ],
       "operation": null
     },
@@ -477,7 +479,8 @@
         "  [--scope <capability>]... [--permissions all|read-only|custom] [--expires never|30d|90d|1y]",
         "  [--subject-type account|repo|instance|connection] [--subject-id <resource_id>]",
         "  [--store keychain|vault|none] [--activate] [--host <studio-origin>]",
-        "agentsam api-key scopes [--json]",
+        "agentsam api-key scopes [--authority api-key|session|account] [--json]",
+        "agentsam api-key bridge --scope <capability> --store keychain --activate",
         "agentsam api-key list [--json]",
         "agentsam api-key rotate [--id <credential_id>|--active] [--store keychain|vault|none]",
         "agentsam api-key revoke --id <credential_id>"
@@ -507,10 +510,10 @@
     {
       "id": "whoami",
       "aliases": [],
-      "summary": "Authenticated account + tokenPermissions",
+      "summary": "Verified account identity, credential scopes and observed capabilities",
       "topic": "start",
       "usage": [
-        "agentsam whoami"
+        "agentsam whoami [--authority api-key|session|account] [--local] [--json]"
       ],
       "operation": null
     },
@@ -800,10 +803,11 @@
     {
       "id": "init",
       "aliases": [],
-      "summary": "Knowledge setup or local scaffold",
+      "summary": "Adopt or reconcile an existing repository and observe system status; scaffold new projects",
       "topic": "create",
       "usage": [
-        "agentsam init"
+        "agentsam init [.] [--cwd PATH] [--yes] [--offline|--live] [--no-discover] [--json]",
+        "agentsam init --name NAME"
       ],
       "operation": null
     },
@@ -871,10 +875,15 @@
     {
       "id": "plan",
       "aliases": [],
-      "summary": "Durable project-local work plans + domain plans",
+      "summary": "Inspect, select, revise and advance your engineering mission",
       "topic": "work",
       "usage": [
-        "agentsam plan"
+        "agentsam plan",
+        "agentsam plan select",
+        "agentsam plan next",
+        "agentsam plan goap",
+        "agentsam plan review",
+        "agentsam plan start next"
       ],
       "operation": null
     },
@@ -1014,8 +1023,10 @@
       "summary": "Inspect local GOAP and manage shared repository goals",
       "topic": "inside",
       "usage": [
-        "agentsam goap [status|goal] [--shared] [--json]",
-        "agentsam goap [why|plan] [--json]",
+        "agentsam goap status --json",
+        "agentsam goap goal",
+        "agentsam goap plan --local",
+        "agentsam goap why --local",
         "agentsam goap list [--json]",
         "agentsam goap new \"<title>\" [--priority P1] [--subsystem <name>]",
         "agentsam goap switch <ticket-id>",

@@ -10,6 +10,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { createMcpServerProject } from '../../src/lib/scaffold/mcp-server.js';
 import { validateMcpProject } from '../../src/lib/scaffold/mcp-project.js';
 import { registerWorkspaceReadTools } from '../../src/mcp/server/workspace.js';
+import { createNativeWorkspaceGrant } from '../../src/mcp/server/studio-host.js';
 import { authorizeMcpRequest } from '../../src/mcp/server/oauth.js';
 
 async function fixture(t, runtime, transport) {
@@ -71,22 +72,27 @@ test('workspace tool needs declared tool, scope and fresh host grant', async t =
 
   let allow = false;
   let authorizationCalls = 0;
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    assert.equal(new URL(url).pathname, '/v1/fs/read');
-    assert.equal(init.headers['X-Agentsamd-Token'], 'agsc_test_runtime_token');
-    return new Response(JSON.stringify({ ok: true, content: 'example', sha256: 'a'.repeat(64), bytes: 7 }), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    });
-  };
   try {
     registerWorkspaceReadTools(server, {
       manifest,
       principal,
       authorize: async () => {
         authorizationCalls += 1;
-        return { allowed: allow, root, origin: 'http://127.0.0.1:18765', token: 'agsc_test_runtime_token' };
+        return {
+          allowed: allow,
+          root,
+          accountId: 'acct-workspace',
+          connectionId: 'conn-workspace',
+          runtime: {
+            invoke: async ({ accountId, connectionId, operation, input }) => {
+              assert.equal(accountId, 'acct-workspace');
+              assert.equal(connectionId, 'conn-workspace');
+              assert.equal(operation, 'filesystem.read');
+              assert.equal(input.base, root);
+              return { ok: true, content: 'example', sha256: 'a'.repeat(64), bytes: 7 };
+            },
+          },
+        };
       },
     });
     assert.equal((await handlers.get('workspace.read')({ path: 'example.txt' })).isError, true);
@@ -97,7 +103,7 @@ test('workspace tool needs declared tool, scope and fresh host grant', async t =
     assert.equal((await handlers.get('workspace.read')({ path: 'example.txt' })).isError, true);
     assert.equal(authorizationCalls, 4, 'host authorization is rechecked on every tool call');
   } finally {
-    globalThis.fetch = originalFetch;
+    // Workspace tools now dispatch through the canonical runtime client.
   }
 });
 
@@ -140,4 +146,65 @@ test('explicit local project connection invokes real declared tools without trus
   const result=await runMcp(['project-call',root,'--trust-project','--tool','math.calculate','--input','{"left":6,"right":7,"operation":"multiply"}'],options);
   assert.equal(result.result.result,42);
   await assert.rejects(runMcp(['project-call',root,'--trust-project','--tool','workspace.read'],options),/tool_not_declared/);
+});
+
+
+test('native workspace grant validates filesystem through the canonical runtime protocol', async t => {
+  const root = await fs.mkdtemp(path.join(process.cwd(), '.mcp-native-workspace-test-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const accountId = 'acct-workspace';
+  const connectionId = 'conn-workspace';
+  const workspaceId = 'ws-workspace';
+  const instanceId = 'tinst-workspace';
+  const calls = [];
+  const grant = createNativeWorkspaceGrant({
+    root,
+    workspaceId,
+    connectionId,
+    requestPolicy: async () => ({
+      ok: true,
+      accountId,
+      workspaceId,
+      connectionId,
+      instanceId,
+      root,
+    }),
+    collectDeviceContext: async () => ({
+      instances: [{
+        instance_id: instanceId,
+        connection_id: connectionId,
+        account_id: accountId,
+        status: 'paired',
+      }],
+    }),
+    readToken: () => 'a'.repeat(64),
+    deviceFetch: async (url, init = {}) => {
+      const parsed = new URL(url);
+      calls.push({ path: parsed.pathname, headers: init.headers || {} });
+      if (parsed.pathname === '/health') {
+        return new Response(JSON.stringify({ ok: true, implementation: 'agentsamd' }), { status: 200 });
+      }
+      if (parsed.pathname === '/v1/fs/capabilities') {
+        return new Response(JSON.stringify({
+          ok: true,
+          schema: 'agentsam.machine-fs.v1',
+          operations: ['list', 'read', 'stat'],
+        }), { status: 200 });
+      }
+      if (parsed.pathname === '/v1/fs/stat') {
+        return new Response(JSON.stringify({ ok: true, entry: { kind: 'directory' } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: false, error: { code: 'not_found' } }), { status: 404 });
+    },
+  });
+  const result = await grant({
+    principal: { account_id: accountId },
+    operation: 'workspace.read',
+  });
+  assert.equal(result.allowed, true);
+  assert.equal(result.accountId, accountId);
+  assert.equal(result.connectionId, connectionId);
+  assert.ok(result.runtime);
+  assert.deepEqual(calls.map(call => call.path), ['/health', '/v1/fs/capabilities', '/v1/fs/stat']);
+  assert.ok(calls.every(call => call.headers['X-Agentsamd-Token'] === 'a'.repeat(64)));
 });

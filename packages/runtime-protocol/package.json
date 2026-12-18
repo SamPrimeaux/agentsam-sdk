@@ -9,7 +9,12 @@
     "./dispatch": "./src/dispatch.js",
     "./adapters/agentsamd": "./src/adapters/agentsamd.js",
     "./adapters/execos-legacy": "./src/adapters/execos-legacy.js",
-    "./client": "./src/client.js"
+    "./client": "./src/client.js",
+    "./operations": "./src/operations.js",
+    "./schema": "./src/schema.js",
+    "./normalize": "./src/normalize.js",
+    "./candidates": "./src/candidates.js",
+    "./selection": "./src/selection.js"
   },
   "files": [
     "src"

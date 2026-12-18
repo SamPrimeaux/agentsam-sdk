@@ -122,7 +122,13 @@
         "scripts/build.mjs"
       ],
       "output": "dist",
-      "index": "index.html"
+      "index": "index.html",
+      "inputs": [
+        "packages/agentsam-workbench",
+        "apps/local-studio/package.json",
+        "apps/local-studio/package-lock.json",
+        "apps/local-studio/frontend/package.json"
+      ]
     }
   },
   "product_id": "design-canvas",

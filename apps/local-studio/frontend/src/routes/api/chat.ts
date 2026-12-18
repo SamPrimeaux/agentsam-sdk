@@ -25,8 +25,8 @@ import {
   createWorkersAISessionAffinity,
   recordWorkersAIUsage,
 } from "@inneranimalmedia/agentsam-local-shared/workers-ai-accounting";
-import { createToolCallCollector, providerSupportsUiTools, toProviderMessages, uiToolsForProvider, type ToolWireMessage } from "./chat-tools";
-import { applyStudioModelControls, buildStudioChatBody, translateStudioChatUpstreamBody } from "./chat-upstream";
+import { createToolCallCollector, providerSupportsUiTools, toProviderMessages, uiToolsForProvider, type ToolWireMessage } from "../../lib/chat/chat-tools";
+import { applyStudioModelControls, buildStudioChatBody, translateStudioChatUpstreamBody } from "../../lib/chat/chat-upstream";
 import { resolveDiscoveredModelExecution } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 
 const Body = z.object({
@@ -335,7 +335,6 @@ export const Route = createFileRoute("/api/chat")({
                 DB: bindings.db,
                 AGENTSAM_WAI: bindings.workersAI,
                 AGENTSAM_MEMORY_VECTORIZE: bindings.memoryVectorize,
-                AGENTSAM_MEMORY_PROJECTION_TARGET: bindings.env.AGENTSAM_MEMORY_PROJECTION_TARGET,
               },
               accountId,
             );

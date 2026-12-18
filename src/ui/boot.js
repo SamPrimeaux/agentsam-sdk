@@ -3,6 +3,7 @@ import pc from 'picocolors';
 import pkg from '../../package.json' with { type: 'json' };
 import { renderHomeScreen } from './home-screen.js';
 import { resolveCliBrandProfile } from './cli/brand-profile.js';
+import { renderRuntimeStatus } from './ansi.js';
 
 
 function compactHome(value) {
@@ -37,6 +38,8 @@ export function renderBootSummary({ identity, preferences, brand: brandInput = n
 
 export async function runBootScene({
   identity,
+  systemStatus = null,
+  observationError = null,
   brand: brandInput = null,
   write = process.stderr.write.bind(process.stderr),
 }) {
@@ -44,6 +47,16 @@ export async function runBootScene({
   if (!process.stderr.isTTY || process.env.CI) return;
   const brand = resolveCliBrandProfile(brandInput);
   const color = !process.env.NO_COLOR && process.env.TERM !== 'dumb';
+  if (systemStatus) {
+    // The repository status is the home context, not a hidden scrollback screen.
+    write('\n  ' + pc.bold(brand.name) + ' ' + pc.dim('v' + pkg.version) + '\n' +
+      renderRuntimeStatus(systemStatus, { includeNext: false }) + '\n\n');
+    return;
+  }
+  if (observationError) {
+    write('\n  ' + pc.yellow(observationError) + '\n\n');
+    return;
+  }
   const rows = process.stderr.rows || 24;
   // Scroll earlier output into scrollback instead of erasing it, then draw from the top.
   write('\n'.repeat(rows) + '\x1b[H' + renderHomeScreen({

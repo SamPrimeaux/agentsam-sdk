@@ -205,10 +205,14 @@ export async function refreshAccountSession(options = {}) {
 
 /**
  * Canonical SDK account authority resolution.
- * explicit aak_* -> AGENTSAM_API_KEY -> stored browser OAuth -> OAuth refresh.
+ * Credential roles are selected by the operation: account key, interactive
+ * session, or the compatibility account transport (either accepted role).
  */
 export async function resolveAccountAuthority(options = {}) {
-  const apiKey = options.browserSessionOnly ? {} : resolveAccountApiKey(options);
+  const role = options.credentialRole || (options.browserSessionOnly ? 'session' : 'account');
+  if (!['account', 'api-key', 'session'].includes(role)) throw new Error('invalid_account_credential_role');
+  const apiKey = role === 'session' ? {} : resolveAccountApiKey(options);
+  if (role === 'api-key') return apiKey.value ? apiKey : { ...apiKey, error: apiKey.error || 'account_api_key_missing' };
   if (apiKey.value) return apiKey;
   if (clean(options.explicit) && apiKey.error) return apiKey;
 

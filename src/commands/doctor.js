@@ -8,20 +8,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { resolveAccountAuthority } from '../lib/auth.js';
 import { describeAccountSession } from '../lib/account-session.js';
+import { probeAgentsamd } from './runtime.js';
 
 function clean(v) { return v == null ? '' : String(v).trim(); }
 function writeLine(write, v = '') { write(`${v}\n`); }
 
 async function checkRuntime(env) {
   const addr = clean(env.AGENTSAMD_LISTEN || '127.0.0.1:18765');
-  const url = addr.startsWith('http') ? `${addr}/health` : `http://${addr}/health`;
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
-    const body = await res.json().catch(() => ({}));
-    return { ok: res.ok, endpoint: url, detail: body && typeof body === 'object' ? (body.status || body.version || 'responded') : String(body || '') };
-  } catch (e) {
-    return { ok: false, endpoint: url, detail: e?.message || String(e) };
-  }
+  const url = addr.startsWith('http') ? addr + '/health' : 'http://' + addr + '/health';
+  const probe = await probeAgentsamd({ env });
+  const body = probe.body || {};
+  return {
+    ok: probe.ok,
+    endpoint: url,
+    detail: probe.ok ? (body.status || body.version || 'responded') : (probe.error || body.error || 'runtime_unavailable'),
+  };
 }
 
 function checkAgentsamdBinary(home, env) {

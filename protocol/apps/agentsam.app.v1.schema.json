@@ -139,6 +139,11 @@
           "required": ["command", "output"],
           "properties": {
             "cwd": { "type": "string", "description": "Relative to the APP directory." },
+            "inputs": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "Additional repository-relative files or directories consumed by the build command; included in incremental build fingerprints."
+            },
             "install": {
               "type": "object",
               "required": ["command"],

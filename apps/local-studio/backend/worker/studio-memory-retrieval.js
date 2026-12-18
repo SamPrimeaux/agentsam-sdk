@@ -5,7 +5,7 @@
  * with zero configuration, and semantic projection goes to our own
  * Vectorize index (agentsam-memory-bge-m3-1024 — never a customer lane,
  * never a legacy 1536 index) with BGE-M3 embeddings through the
- * AGENTSAM_WAI binding + AI Gateway, the commerce lane's proven pattern.
+ * AGENTSAM_WAI binding directly.
  *
  * Truthfulness rules:
  * - Confidential/secret records are never projected and never returned.
@@ -16,10 +16,6 @@
  *   This module does not inject anything into chat; consumers decide.
  */
 import {
-  MEMORY_AI_GATEWAY_ID,
-  MEMORY_EMBED_DIMS,
-  MEMORY_EMBED_MODEL,
-  MEMORY_VECTORIZE_INDEX,
   PROJECTION_RETRY,
   decideProjection,
   embeddingTextForRecord,
@@ -32,10 +28,10 @@ import {
 import {
   PANEL_SENSITIVITIES,
   WITHHELD_SENSITIVITIES,
-  resolveMemoryProjectionTarget,
 } from '../../../../src/memory/commit.js';
 import { canReuseProjection } from '../../../../src/memory/retrieval.js';
 import { ensureLegacyMemoryBackfill } from './studio-memory-backfill.js';
+import { resolveCloudflareMemoryProfile, embedCloudflareMemoryText, studioMemoryProjectionTarget } from './studio-memory-cloudflare.js';
 
 const reply = (body, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
@@ -95,19 +91,19 @@ function vectorizeBinding(env) {
   return binding?.query && binding?.upsert && binding?.deleteByIds ? binding : null;
 }
 
-async function embedText(env, text) {
-  const ai = env?.AGENTSAM_WAI || env?.AI;
-  if (!ai?.run) throw new Error('workers_ai_binding_missing');
-  const resp = await ai.run(
-    MEMORY_EMBED_MODEL,
-    { text: [text] },
-    { gateway: { id: MEMORY_AI_GATEWAY_ID, skipCache: false } },
-  );
-  const embedding = resp?.data?.[0] ?? resp?.result?.[0];
-  if (!Array.isArray(embedding) || embedding.length !== MEMORY_EMBED_DIMS) {
-    throw new Error(`unexpected_embedding_dimensions:${embedding?.length ?? 0}`);
-  }
-  return embedding;
+async function validateVectorizeProfile(binding, profile) {
+  if (typeof binding?.describe !== 'function') throw new Error('memory_vectorize_describe_unavailable');
+  const described = await binding.describe();
+  const dimensions = Number(described?.dimensions ?? described?.config?.dimensions);
+  const name = described?.name ?? described?.config?.name;
+  if (dimensions !== profile.dimensions) throw new Error('memory_vectorize_dimensions_mismatch');
+  if (name && name !== profile.index) throw new Error('memory_vectorize_index_mismatch');
+  const metric = described?.metric ?? described?.config?.metric;
+  if (metric && metric !== 'cosine') throw new Error('memory_vectorize_metric_mismatch');
+}
+
+async function embedText(env, text, profile) {
+  return embedCloudflareMemoryText(env?.AGENTSAM_WAI || env?.AI, text, profile);
 }
 
 /* ------------------------------------------------------------------ */
@@ -142,7 +138,7 @@ export async function drainMemoryProjections(env) {
     summary.unavailable = 'projection_claim_contract_missing';
     return summary;
   }
-  const target = resolveMemoryProjectionTarget(env.AGENTSAM_MEMORY_PROJECTION_TARGET, { canonical: true });
+  const target = studioMemoryProjectionTarget(true);
   if (target !== 'cloudflare_vectorize') {
     summary.unavailable = 'vectorize_projection_not_configured';
     return summary;
@@ -153,6 +149,14 @@ export async function drainMemoryProjections(env) {
     return summary;
   }
 
+  let profile;
+  try {
+    profile = resolveCloudflareMemoryProfile();
+    await validateVectorizeProfile(binding, profile);
+  } catch (error) {
+    summary.unavailable = String(error?.message || error);
+    return summary;
+  }
   const leaseSeconds = 300;
   await env.DB.prepare(
     `UPDATE ${schema.projectionsTable}
@@ -204,14 +208,14 @@ export async function drainMemoryProjections(env) {
              AND revision < ?
            ORDER BY revision DESC LIMIT 1`,
         ).bind(row.memory_id, row.revision).first();
-        if (canReuseProjection(previous, record)) {
+        if (canReuseProjection(previous, record, profile.key)) {
           summary.reused += 1;
         } else {
-          const embedding = await embedText(env, embeddingTextForRecord(record));
+          const embedding = await embedText(env, embeddingTextForRecord(record), profile);
           await binding.upsert([{
             id: record.id,
             values: embedding,
-            metadata: vectorMetadataForRecord(record),
+            metadata: { ...vectorMetadataForRecord(record), embedding_profile: profile.key },
           }]);
           summary.upserted += 1;
         }
@@ -224,7 +228,10 @@ export async function drainMemoryProjections(env) {
       await markProjection(env, schema, row.id, claimToken, [
         "status = 'completed'", 'attempts = 0', 'locked_at = NULL',
         'claim_token = NULL', 'last_error = NULL', 'next_attempt_at = NULL',
-      ], []);
+        ...(decision.action === 'upsert'
+          ? ["payload_json = json_set(payload_json, '$.embedding_profile', ?)"]
+          : ["payload_json = json_remove(payload_json, '$.embedding_profile')"]),
+      ], decision.action === 'upsert' ? [profile.key] : []);
     } catch (error) {
       summary.failed += 1;
       const attempts = Math.max(1, Number(row.attempts) || 1);
@@ -287,10 +294,7 @@ export async function handleMemorySearch(request, env, accountId) {
   if (!schema) {
     return reply({ ok: true, available: false, results: [], sources: { exact: 0, lexical: 0, semantic: 0 } });
   }
-  schema.projectionTarget = resolveMemoryProjectionTarget(
-    env.AGENTSAM_MEMORY_PROJECTION_TARGET,
-    { canonical: schema.canonical },
-  );
+  schema.projectionTarget = studioMemoryProjectionTarget(schema.canonical);
   const migration = schema.canonical
     ? await ensureLegacyMemoryBackfill(env, accountId, schema)
     : { status: 'not_needed', copied: 0, remaining: 0 };
@@ -358,7 +362,9 @@ export async function handleMemorySearch(request, env, accountId) {
     : (binding && aiPresent ? 'available' : 'unavailable');
   if (query && semanticEnabled && binding && aiPresent) {
     try {
-      const embedding = await embedText(env, query);
+      const profile = resolveCloudflareMemoryProfile();
+      await validateVectorizeProfile(binding, profile);
+      const embedding = await embedText(env, query, profile);
       const result = await binding.query(embedding, {
         topK: limit * 2,
         returnMetadata: 'all',
@@ -369,6 +375,7 @@ export async function handleMemorySearch(request, env, accountId) {
       });
       semantic = (result?.matches || [])
         .filter(m => m?.metadata?.account_id === accountId
+          && m?.metadata?.embedding_profile === profile.key
           && !WITHHELD_SENSITIVITIES.includes(m?.metadata?.sensitivity))
         .map(m => ({ id: m.id, score: Number(m.score) }));
       semanticState = 'ok';
@@ -408,10 +415,7 @@ export async function handleMemoryDoctor(request, env, accountId) {
   if (!accountId) return reply({ ok: false, error: 'unauthorized' }, 401);
   const schema = await memorySchema(env);
   if (schema) {
-    schema.projectionTarget = resolveMemoryProjectionTarget(
-      env.AGENTSAM_MEMORY_PROJECTION_TARGET,
-      { canonical: schema.canonical },
-    );
+    schema.projectionTarget = studioMemoryProjectionTarget(schema.canonical);
   }
   const migration = schema?.canonical
     ? await ensureLegacyMemoryBackfill(env, accountId, schema)
@@ -419,19 +423,29 @@ export async function handleMemoryDoctor(request, env, accountId) {
   const binding = vectorizeBinding(env);
   const aiPresent = Boolean(env?.AGENTSAM_WAI?.run || env?.AI?.run);
 
-  let indexProbe = { state: 'unknown', detail: 'binding_missing' };
-  if (binding) {
+  let profile = null;
+  let profileError = null;
+  try { profile = resolveCloudflareMemoryProfile(); } catch (error) {
+    profileError = String(error?.message || error);
+  }
+  let indexProbe = profileError
+    ? { state: 'error', detail: profileError }
+    : { state: 'unknown', detail: 'binding_missing' };
+  if (binding && profile) {
     if (typeof binding.describe === 'function') {
       try {
         const described = await binding.describe();
         const name = described?.name ?? described?.config?.name ?? null;
         const dimensions = Number(described?.dimensions ?? described?.config?.dimensions) || null;
-        if (name && name !== MEMORY_VECTORIZE_INDEX) {
+        const metric = described?.metric ?? described?.config?.metric;
+        if (metric && metric !== 'cosine') {
+          indexProbe = { state: 'error', detail: 'index_metric_mismatch', name, dimensions };
+        } else if (name && name !== profile.index) {
           indexProbe = { state: 'error', detail: 'index_name_mismatch', name, dimensions };
-        } else if (dimensions && dimensions !== MEMORY_EMBED_DIMS) {
+        } else if (dimensions && dimensions !== profile.dimensions) {
           indexProbe = { state: 'error', detail: 'index_dimensions_mismatch', name, dimensions };
-        } else if (dimensions === MEMORY_EMBED_DIMS) {
-          indexProbe = { state: 'ok', detail: name || MEMORY_VECTORIZE_INDEX, dimensions };
+        } else if (dimensions === profile.dimensions) {
+          indexProbe = { state: 'ok', detail: name || profile.index, dimensions };
         } else {
           indexProbe = { state: 'unknown', detail: 'incomplete_index_probe', name, dimensions };
         }
@@ -465,11 +479,8 @@ export async function handleMemoryDoctor(request, env, accountId) {
   }
 
   const target = schema
-    ? resolveMemoryProjectionTarget(
-      env.AGENTSAM_MEMORY_PROJECTION_TARGET,
-      { canonical: schema.canonical },
-    )
-    : resolveMemoryProjectionTarget(env.AGENTSAM_MEMORY_PROJECTION_TARGET);
+    ? studioMemoryProjectionTarget(schema.canonical)
+    : studioMemoryProjectionTarget(true);
   const semanticReady = !schema || target !== 'cloudflare_vectorize' || !binding || !aiPresent
     || indexProbe.state === 'error'
     ? false
@@ -483,9 +494,10 @@ export async function handleMemoryDoctor(request, env, accountId) {
     },
     semantic: {
       backend: 'cloudflare_vectorize',
-      index: MEMORY_VECTORIZE_INDEX,
-      embedModel: MEMORY_EMBED_MODEL,
-      dimensions: MEMORY_EMBED_DIMS,
+      index: profile?.index ?? null,
+      embedModel: profile?.model ?? null,
+      dimensions: profile?.dimensions ?? null,
+      embeddingProfile: profile?.key ?? null,
       bindingPresent: Boolean(binding),
       workersAiPresent: aiPresent,
       indexProbe,

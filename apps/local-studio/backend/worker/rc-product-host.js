@@ -150,7 +150,7 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
     const resource = await store.getResourceByAudience(`${origin}/mcp`);
     if (!resource) return unavailable('resource_not_registered');
     const deploymentId = `${appManifest.id}:${host.host_id}`;
-    const vault = await createHostedIssuerVaultStore(env.DB, { root: env.VAULT_MASTER_KEY, deploymentId, issuer: origin });
+    const vault = await createHostedIssuerVaultStore(env.DB, { root: env.VAULT_MASTER_KEY, accountId: CONFIG.registrant_account_id, deploymentId, issuer: origin });
     const manager = createIssuerKeyManager({ issuer: origin, store: vault });
     // Explicit host configuration authorizes idempotent issuer provisioning;
     // registration is required and no OAuth routes are served while inactive.

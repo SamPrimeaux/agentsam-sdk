@@ -137,7 +137,7 @@ test('source safety and setup preserve repository files; read-only plan creates 
   fs.symlinkSync(path.join(root, '.env.js'), path.join(root, 'src/link.ts'));
   const initial = fs.readFileSync(path.join(root, 'package.json'), 'utf8');
   const output = execFileSync(process.execPath, [cli, 'init', '--yes', '--include', 'src'], { cwd: root, encoding: 'utf8' });
-  assert.equal(JSON.parse(output).storage, 'sqlite');
+  assert.equal(JSON.parse(output).storage.knowledge.driver, 'sqlite');
   assert.equal(fs.readFileSync(path.join(root, 'package.json'), 'utf8'), initial);
   assert.throws(() => initRepository(root), /EEXIST/);
   const plan = JSON.parse(execFileSync(process.execPath, [cli, 'index', 'plan'], { cwd: root, encoding: 'utf8' }));

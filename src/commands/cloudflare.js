@@ -1,4 +1,8 @@
+import { processError } from '../../packages/agentsam-errors/src/cli.js';
 import path from 'node:path';
+import { collectHostedCloudflare } from '../lib/account-provider-evidence.js';
+import { studioRequest } from '../remote-control/studio-client.js';
+import { resolveAccountAuthority } from '../lib/auth.js';
 import fs from 'node:fs';
 import { listWranglerNativeCommands, runWranglerNative, summarizeCloudflareCpuProfileFile, WRANGLER_OPERATION_FAMILIES } from '../cloudflare/index.js';
 import { renderDiagnosticError } from '../errors/index.js';
@@ -128,6 +132,9 @@ Account & access
   agentsam cloudflare login --list-plugins
   agentsam cloudflare authorize --plugin cloudflare-zone-management  # alias of login
   agentsam cloudflare permissions [--plugin PLUGIN_KEY] [--json]
+  agentsam cloudflare status [--no-probe] [--local] [--json]
+  agentsam cloudflare resources [--json]  # hosted account resources
+  agentsam cloudflare accounts [--json]   # hosted provider accounts
   agentsam cloudflare capabilities [--json]
   agentsam cloudflare plugins [--json]
   agentsam cloudflare commands [--json]
@@ -259,7 +266,7 @@ async function dispatchFamily(args, options) {
   const id = args.id || args.rest[1] || args.rest[0] || '';
 
   if (family === 'permissions' || family === 'capabilities') {
-    const catalog = await runCloudflareBrowserOAuthLogin(['--list-packs', '--json'], options);
+    const catalog = await runCloudflareBrowserOAuthLogin(['--list-packs', '--json'], {...options,write:()=>{}});
     const packs = catalog.packs || [];
     const capabilities = catalog.available_capabilities || [];
     if (family === 'capabilities' || action === 'list' || (!args.capability && !args.pack)) {
@@ -275,7 +282,13 @@ async function dispatchFamily(args, options) {
         plugin_keys: packs.map((plugin) => plugin.plugin_key || plugin.pack_id),
         permission_packs: packs,
         feature_packs: packs, // compatibility alias
-        capabilities,
+        capabilities:capabilities.map(row=>({...row,grant_state:catalog.connection_id&&!catalog.account_selection_required&&Array.isArray(row.scopes)&&row.scopes.length
+          ? row.scopes.every(scope=>(catalog.granted_scopes||[]).includes(scope))?'granted':'missing_scope':'unknown'})),
+        granted_scopes:catalog.granted_scopes||[],
+        granted_count:(catalog.granted_scopes||[]).length,
+        offered_count:(catalog.available_permissions||[]).length,
+        connection_id:catalog.connection_id,
+        account_selection_required:catalog.account_selection_required,
         tag_vocabulary: TAG_VOCAB,
         source: 'agentsam_plugins.config_json.oauth_permissions',
       };
@@ -475,7 +488,10 @@ export async function runCloudflare(argv = [], options = {}) {
     return runCloudflareBrowserOAuthLogin(loginArgv, options);
   }
 
-  const args = parse(argv);
+  // Machine credentials are never selected merely because they are present.
+  // Programmatic apiToken injection is an explicit direct-token selection.
+  const local = argv.includes('--local') || options.local === true || Boolean(options.apiToken);
+  const args = parse(argv.filter(arg => arg !== '--local'));
   if (options.cwd && !argv.includes('--cwd')) args.cwd = path.resolve(options.cwd);
   const write = options.write || ((value) => process.stdout.write(value));
   if (args.help || args.family === 'help') {
@@ -486,8 +502,30 @@ export async function runCloudflare(argv = [], options = {}) {
   try {
     let result;
 
-    if (args.family === 'status' && !args.action) {
-      // Prefer API token probe when present; else Wrangler whoami
+    if (args.family === 'status' && !args.action && !local) {
+      result = await (options.hostedLoader || collectHostedCloudflare)({ ...options, probe:args.probe });
+      if (!args.json) {
+        write('AgentSam · Cloudflare account connection\n');
+        write('  '+result.state+' · hosted account authority\n');
+        if(result.granted_count != null) write('  '+result.granted_count+' granted / '+result.offered_count+' offered scopes\n');
+        for(const [key,probe] of Object.entries(result.probes||{})) write('  '+key+' · '+(probe.verified?'read verified':probe.status)+'\n');
+        write('  Machine-local credentials are not used. Use --local explicitly.\n');
+        return result;
+      }
+    } else if (['resources','accounts'].includes(args.family) && !local) {
+      // Existing hosted routes select the account-owned connection and enforce
+      // provider authorization. No provider credential is handed to the CLI.
+      const authority = await (options.authorityLoader || resolveAccountAuthority)({env:options.env,home:options.home});
+      if(!authority?.value) throw processError('account_auth_required', { command: 'cloudflare' });
+      const request = options.requestStudio || studioRequest;
+      const requestOptions = {...options,authorityMode:'account',authorityLoader:async()=>authority,
+        hostOrigin:options.hostOrigin||authority.session?.host_origin||undefined};
+      const selected = await request('/api/connections/cloudflare',requestOptions);
+      if(args.family==='resources' && (!selected.connection?.connection_id||selected.account_selection_required)) throw processError('cloudflare_account_selection_required', { command: 'cloudflare' });
+      result = await request('/api/connections/cloudflare/'+args.family+
+        (args.family==='resources'?'?connection_id='+encodeURIComponent(selected.connection.connection_id):''),requestOptions);
+    } else if (args.family === 'status' && !args.action) {
+      // Explicit machine-local direct API token or native Wrangler session.
       if (process.env.CLOUDFLARE_API_TOKEN || options.apiToken) {
         const client = clientFromArgs(args, options);
         // API-token grants are not enumerable OAuth scopes. Start as unknown,
@@ -550,6 +588,9 @@ export async function runCloudflare(argv = [], options = {}) {
     } else if (args.family === 'cpu' && args.action === 'analyze') {
       result = summarizeCloudflareCpuProfileFile({ cwd: path.resolve(args.cwd), file: args.file });
     } else {
+      if (!local && !['permissions','capabilities'].includes(args.family)) {
+        throw processError('hosted_cloudflare_operation_not_wired: use the account connection resource commands, or explicitly select machine credentials with --local', { command: 'cloudflare' });
+      }
       result = await dispatchFamily(args, options);
       if (result == null) {
         write(help);

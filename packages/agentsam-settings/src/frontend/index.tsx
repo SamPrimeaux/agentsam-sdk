@@ -65,6 +65,7 @@ import {
   SquareTerminal,
   X,
   type LucideIcon,
+  Webhook,
 } from "lucide-react";
 import {
   Fragment,
@@ -118,6 +119,7 @@ const ICONS: Record<string, LucideIcon> = {
   code: Code2,
   network: Globe2,
   runtime: Cpu,
+  webhook: Webhook,
   theme: Paintbrush,
   storage: Database,
   key: KeyRound,
@@ -3022,6 +3024,7 @@ function GeneralView({
         { icon: GitPullRequest, label: "Git & PRs", description: "Repositories, branches and pull requests", onClick: () => openUnit("git-prs") },
         { icon: Code2, label: "Codebase", description: "Repository indexing and code intelligence", onClick: () => openUnit("codebase") },
         { icon: Cpu, label: "Machines & Runtimes", description: "Local and cloud execution environments", onClick: () => openUnit("runtime") },
+        { icon: Webhook, label: "Operations", description: "Webhooks, email routing and delivery activity", onClick: () => openUnit("operations") },
         { icon: BookOpen, label: "Docs", description: "AgentSam capability and product documentation", onClick: () => openUnit("docs") },
       ],
     },
@@ -3535,12 +3538,11 @@ function NotificationsView({
                 trailing={
                   <Toggle
                     enabled={profile.channels[row.id]}
-                    onChange={(enabled) =>
-                      setProfile((current) => ({
-                        ...current,
-                        channels: { ...current.channels, [row.id]: enabled },
-                      }))
-                    }
+                    onChange={(enabled) => {
+                      const next = { ...profile, channels: { ...profile.channels, [row.id]: enabled } };
+                      setProfile(next);
+                      void persist(next);
+                    }}
                   />
                 }
               />
@@ -3570,14 +3572,16 @@ function NotificationsView({
               trailing={
                 <Toggle
                   enabled={item.enabled}
-                  onChange={(enabled) =>
-                    setProfile((current) => ({
-                      ...current,
-                      events: current.events.map((candidate) =>
+                  onChange={(enabled) => {
+                    const next = {
+                      ...profile,
+                      events: profile.events.map((candidate) =>
                         candidate.id === item.id ? { ...candidate, enabled } : candidate,
                       ),
-                    }))
-                  }
+                    };
+                    setProfile(next);
+                    void persist(next);
+                  }}
                 />
               }
             />
@@ -3592,9 +3596,9 @@ function NotificationsView({
           type="button"
           disabled={busy || !canSave}
           onClick={() => void save()}
-          className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-[11px] font-medium text-white disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+          className="mt-4 rounded-lg bg-foreground px-4 py-2 text-[11px] font-medium text-background disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
         >
-          Save notification settings
+          Save contact details
         </button>
       </Section>
     </>

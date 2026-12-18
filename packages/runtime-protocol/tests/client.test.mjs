@@ -4,7 +4,7 @@ import { createRuntimeClient, runtimeLane, selectRuntimeConnection } from '../sr
 
 const accountId = 'acct_alpha';
 const local = {
-  id: 'conn_local', account_id: accountId, name: 'Mac', execution_lane: 'local',
+  id: 'conn_local', account_id: accountId, name: 'Mac', execution_lane: 'local', substrate: 'host',
   runtime_adapter: 'test_adapter', transport: 'direct_https', auth_mode: 'connection_token',
   credential_ref: 'vault_ref_local', endpoint_url: 'https://machine.example', is_active: 1,
   is_default: 1, status: 'ready', health_status: 'healthy',
@@ -34,10 +34,10 @@ test('runtime selection uses an account-owned lane default and rejects ambiguous
   assert.equal(selectRuntimeConnection([local, remote], { accountId, lane: 'remote' }).id, 'conn_remote');
   assert.throws(() => selectRuntimeConnection([
     local, { ...local, id: 'conn_local_2', is_default: 1 },
-  ], { accountId, lane: 'local' }), { code: 'runtime_default_ambiguous' });
+  ], { accountId, lane: 'local' }), { code: 'runtime_connection_ambiguous' });
   assert.throws(() => selectRuntimeConnection([
     { ...local, is_default: 0 }, { ...local, id: 'conn_local_2', is_default: 0 },
-  ], { accountId, lane: 'local' }), { code: 'runtime_connection_selection_required' });
+  ], { accountId, lane: 'local' }), { code: 'runtime_connection_ambiguous' });
 });
 
 test('a sandbox label cannot admit an unisolated host or fall back to its filesystem', async () => {
@@ -154,7 +154,7 @@ test('provider-native container runtimes delegate execution to the selected inst
   const calls = [];
   const container = {
     id: 'conn_fly_container', account_id: accountId, name: 'Fly app container',
-    execution_lane: 'sandbox', substrate: 'container', provider: 'fly',
+    execution_lane: 'sandbox', substrate: 'container', lifecycle: 'ephemeral', provider: 'fly',
     runtime_adapter: 'provider_native', transport: 'provider_api', auth_mode: 'none',
     plugin_id: 'plg_fly', plugin_installation_id: 'pinst_fly',
     runtime_tools: { 'runtime.exec': 'fly-container.exec', 'filesystem.read': 'fly-container.files.read' },
@@ -179,7 +179,7 @@ test('provider-native container runtimes delegate execution to the selected inst
 test('provider-native filesystem operations use the same plugin installation and tool registry', async () => {
   const calls = [];
   const container = {
-    id: 'conn_custom_container', account_id: accountId, execution_lane: 'remote', substrate: 'container',
+    id: 'conn_custom_container', account_id: accountId, execution_lane: 'remote', substrate: 'container', lifecycle: 'ephemeral',
     provider: 'custom', runtime_adapter: 'provider_native', transport: 'provider_api', auth_mode: 'none',
     plugin_id: 'plg_custom', plugin_installation_id: 'pinst_custom',
     runtime_tools: { 'filesystem.read': 'custom-container.files.read' },
@@ -207,6 +207,7 @@ test('agentsamd adapter exposes authenticated filesystem operations over its exi
     credential_ref: 'usec_machine_runtime',
     auth_mode: 'connection_token',
     endpoint_url: 'https://machine.example',
+    filesystem_capabilities: { schema: 'agentsam.machine-fs.v1', operations: ['read'] },
   };
   const client = createRuntimeClient({
     connectionStore: async () => [machine],
@@ -226,4 +227,41 @@ test('agentsamd adapter exposes authenticated filesystem operations over its exi
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://machine.example/v1/fs/read?path=readme.md&base=%2Ftmp%2Fproject');
   assert.equal(calls[0].init.headers['X-Agentsamd-Token'], 'machine-runtime-secret');
+});
+
+test('runtime adapter overrides extend rather than replace the canonical registry', () => {
+  const client = createRuntimeClient({
+    connectionStore: async () => [],
+    adapters: { test_adapter: adapter },
+  });
+  assert.deepEqual(new Set(client.listAdapters()), new Set(['agentsamd', 'execos_legacy', 'test_adapter']));
+});
+
+test('runtime selection chooses adapters by the requested operation, not product allowlists', async () => {
+  const native = {
+    ...local,
+    runtime_adapter: 'agentsamd',
+    filesystem_capabilities: { schema: 'agentsam.machine-fs.v1', operations: ['read'] },
+  };
+  const execosRemote = { ...remote, runtime_adapter: 'execos_legacy' };
+  const client = createRuntimeClient({ connectionStore: async () => [native, execosRemote] });
+
+  const terminalTarget = await client.select({ accountId, lane: 'remote', operation: 'terminal.execute' });
+  assert.equal(terminalTarget.id, 'conn_remote');
+  assert.equal(terminalTarget.runtime_adapter, 'execos_legacy');
+
+  const filesystemTarget = await client.select({ accountId, lane: 'local', operation: 'filesystem.read' });
+  assert.equal(filesystemTarget.id, 'conn_local');
+
+  await assert.rejects(
+    client.select({ accountId, connectionId: 'conn_remote', operation: 'filesystem.read' }),
+    (error) => error.code === 'runtime_operation_unsupported',
+  );
+});
+
+test('explicit runtime connection selection can derive its lane without selecting a different connection', async () => {
+  const nativeLocal = { ...local, runtime_adapter: 'agentsamd' };
+  const client = createRuntimeClient({ connectionStore: async () => [nativeLocal, remote] });
+  const selected = await client.select({ accountId, connectionId: 'conn_local', operation: 'terminal.execute' });
+  assert.equal(selected.id, 'conn_local');
 });

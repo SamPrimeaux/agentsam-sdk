@@ -29,6 +29,9 @@ export function makeCredentialRef(input: {
   id: string;
 }): string;
 
+export function sealVaultSecret(material: string, plaintext: string, aad: string): Promise<string>;
+export function vaultFormatForRow(row: { secret_value_encrypted: string; metadata_json?: unknown }): string;
+export const VAULT_FORMAT_V2: "v2-aad";
 export const VAULT_FORMAT_CANONICAL: "v1-aad";
 export const VAULT_FORMAT_LEGACY_IAM: "hkdf-noaad";
 export const VAULT_FORMAT_UNKNOWN: "unknown";
@@ -39,8 +42,9 @@ export function vaultKeyMaterials(
 ): string[];
 export function openVaultRow(
   env: { VAULT_MASTER_KEY?: unknown; VAULT_KEY?: unknown },
-  row: { secret_value_encrypted: string; metadata_json?: unknown },
+  row: { secret_value_encrypted: string; metadata_json?: unknown; id?: string; account_id?: string; service_name?: string; secret_name?: string },
   aad: string,
+  options?: { db?: { prepare(sql: string): { bind(...args: any[]): { run(): Promise<unknown> } } }; accountId?: string },
 ): Promise<{ value: string; format: string }>;
 export function openVaultSecret(
   masterKeyMaterials: string | string[],

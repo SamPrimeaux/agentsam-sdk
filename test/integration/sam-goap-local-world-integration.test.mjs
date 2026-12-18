@@ -29,7 +29,7 @@ test('real local GOAP world projects evidence-gated Plan selection and reports m
     const activate=run(root,['plan','add','Certify public renderer before activation','--plan',plan.id,
       '--acceptance','Public renderer accepted','--json']);
     run(root,['plan','depends',activate.id,inspect.id,'--json']);
-    const first=run(root,['goap','status','--json']);
+    const first=run(root,['goap','status','--local','--json']);
     assert.equal(first.source,'local_world');
     assert.equal(first.localPlan.id,plan.id);
     assert.equal(first.localStep.id,inspect.id);
@@ -42,7 +42,7 @@ test('real local GOAP world projects evidence-gated Plan selection and reports m
     run(root,['plan','evidence',inspect.id,'--type','test','--ref','cms-schema.test.mjs','--json']);
     run(root,['plan','accept',inspect.id,'D1 authority verified','--evidence','cms-schema.test.mjs','--json']);
     run(root,['plan','done',inspect.id,'--json']);
-    const second=run(root,['goap','status','--json']);
+    const second=run(root,['goap','status','--local','--json']);
     assert.equal(second.localStep.id,activate.id);
     assert.equal(second.canonicalWorld.goal.id,activate.id);
     assert.equal(second.canonicalWorld.goal.spec.constraints[0].todo_id,inspect.id);

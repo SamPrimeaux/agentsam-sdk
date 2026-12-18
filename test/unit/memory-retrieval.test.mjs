@@ -12,10 +12,14 @@ import {
   projectionRetryDelaySeconds,
   resolveRetrievalOptions,
   vectorMetadataForRecord,
+  createEmbeddingProfile,
+  validateEmbeddingVector,
 } from '../../src/memory/retrieval.js';
 
-/* ------------------------------------------------------------------ */
-/* Projection decisions + sensitivity                                  */
+import { STUDIO_MEMORY_PROFILE, embedCloudflareMemoryText, studioMemoryProjectionTarget } from '../../apps/local-studio/backend/worker/studio-memory-cloudflare.js';
+
+ /* ------------------------------------------------------------------ */
+ /* Projection decisions + sensitivity                                  */
 /* ------------------------------------------------------------------ */
 
 const record = (overrides = {}) => ({
@@ -201,4 +205,43 @@ test('external backends are opt-in; zero-config backends require nothing', () =>
   assert.equal(MEMORY_BACKENDS.supabase_pgvector.requiresIntegration, true);
   assert.equal(MEMORY_BACKENDS.postgres_pgvector.requiresIntegration, true);
   assert.throws(() => assertMemoryBackend({ name: 'bogus' }), /missing|unknown/);
+});
+
+test('Cloudflare host calls Workers AI directly without gateway configuration', async () => {
+  const calls = [];
+  const ai = { async run(...args) {
+    calls.push(args);
+    return { data: [Array(1024).fill(0.1)] };
+  }};
+  await embedCloudflareMemoryText(ai, 'test', STUDIO_MEMORY_PROFILE);
+  assert.deepEqual(calls, [['@cf/baai/bge-m3', { text: ['test'] }]]);
+  assert.equal(studioMemoryProjectionTarget(true), 'cloudflare_vectorize');
+  assert.equal(studioMemoryProjectionTarget(false), 'none');
+  await assert.rejects(embedCloudflareMemoryText({ async run() {
+    throw Error('provider unavailable');
+  }}, 'test', STUDIO_MEMORY_PROFILE), /provider unavailable/);
+});
+
+test('embedding profile and vector validation are provider-independent', () => {
+  const profile = createEmbeddingProfile({
+    provider:'local', model:'example', dimensions:3, metric:'cosine', index:'fixture'
+  });
+  assert.equal(profile.dimensions, 3);
+  assert.notEqual(profile.key, STUDIO_MEMORY_PROFILE.key);
+  assert.deepEqual(validateEmbeddingVector([0,1,0], profile), [0,1,0]);
+  assert.throws(() => validateEmbeddingVector([1,2], profile), /unexpected_embedding_dimensions/);
+  assert.throws(() => validateEmbeddingVector([1,NaN,2], profile), /unexpected_embedding_dimensions/);
+  assert.throws(() => createEmbeddingProfile({...profile, dimensions:0}), /profile_invalid/);
+});
+
+test('embedding reuse is isolated by profile', () => {
+  const current = record({ semantic_hash: 'hash' });
+  const previous = {
+    operation: 'upsert', status: 'completed', semantic_hash: 'hash',
+    payload_json: JSON.stringify({...vectorMetadataForRecord(current), embedding_profile:'profile-a'}),
+  };
+  assert.equal(canReuseProjection(previous, current, 'profile-a'), true);
+  assert.equal(canReuseProjection(previous, current, 'profile-b'), false);
+  assert.equal(canReuseProjection({...previous,payload_json:JSON.stringify(vectorMetadataForRecord(current))},
+    current, 'profile-a'), false);
 });

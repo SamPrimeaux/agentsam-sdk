@@ -12,8 +12,8 @@
  * check + last_attached_at) but never releases the daemon runtime token.
  */
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
+import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
 
-const TOKEN_HEADER = 'X-Agentsamd-Token';
 const RUNTIME_TOKEN_PURPOSE = 'terminal.runtime';
 const DEFAULT_TTL_SECONDS = 24 * 3600;
 const MAX_TTL_SECONDS = 7 * 24 * 3600;
@@ -36,21 +36,33 @@ function randomToken(bytes = 32) {
 export async function findOwnedConnection(env, accountId, connectionId) {
   const id = clean(connectionId);
   if (!/^conn_[a-z0-9]+$/i.test(id)) fail('machine_connection_id_required');
-  const row = await env.DB.prepare(`SELECT c.id,c.instance_id,c.runtime_adapter,c.transport,c.credential_ref,c.endpoint_url,c.is_active
-      FROM terminal_connections c WHERE c.account_id=? AND c.id=?`).bind(clean(accountId), id).first();
-  if (!row || clean(row.runtime_adapter).toLowerCase() !== 'agentsamd') fail('agentsamd_machine_not_found');
-  return {
+  const row = await env.DB.prepare(
+    'SELECT tc.*, ti.provider AS instance_provider, ti.substrate AS instance_substrate, ' +
+    'ti.lifecycle AS instance_lifecycle, ti.status AS instance_status, ' +
+    'ti.capabilities_json AS instance_capabilities_json ' +
+    'FROM terminal_connections tc JOIN terminal_instances ti ' +
+    'ON ti.id=tc.instance_id AND ti.account_id=tc.account_id ' +
+    'WHERE tc.account_id=? AND tc.id=? LIMIT 1'
+  ).bind(clean(accountId), id).first();
+  if (!row) fail('runtime_connection_not_found');
+  const connection = {
+    ...row,
+    provider: row.provider || row.instance_provider,
+    substrate: row.substrate || row.instance_substrate,
+    lifecycle: row.lifecycle || row.instance_lifecycle,
+    status: row.status || row.instance_status || row.health_status,
+    capabilities_json: row.capabilities_json || row.instance_capabilities_json,
     connectionId: row.id,
     instanceId: row.instance_id,
     runtimeAdapter: row.runtime_adapter,
-    transport: row.transport,
     endpointUrl: clean(row.endpoint_url),
     credentialRef: row.credential_ref || null,
     isActive: Number(row.is_active) === 1,
   };
+  return connection;
 }
 
-async function ownedAgentsamdConnection(env, accountId, connectionId) {
+async function ownedRuntimeConnection(env, accountId, connectionId) {
   const connection = await findOwnedConnection(env, accountId, connectionId);
   if (!connection.endpointUrl) fail('machine_endpoint_required');
   if (!connection.isActive) fail('machine_disabled');
@@ -71,22 +83,43 @@ async function resolveRuntimeToken(env, accountId, credentialRef, resolverImpl) 
   }
 }
 
-async function daemonRequest(endpoint, token, path, { method = 'GET', body, fetchImpl } = {}) {
-  const fetchFn = fetchImpl || fetch;
-  const url = `${String(endpoint).replace(/\/+$/, '')}${path}`;
-  let response;
-  try {
-    response = await fetchFn(url, {
-      method,
-      headers: { [TOKEN_HEADER]: token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15_000) : undefined,
-    });
-  } catch (error) {
-    fail(`daemon_unreachable:${clean(error?.message).slice(0, 120) || 'fetch failed'}`);
-  }
-  const payload = await response.json().catch(() => ({}));
-  return { status: response.status, payload };
+function createSessionRuntime(env, options = {}) {
+  const query =
+    'SELECT tc.*, ti.provider AS instance_provider, ti.substrate AS instance_substrate, ' +
+    'ti.lifecycle AS instance_lifecycle, ti.status AS instance_status, ' +
+    'ti.capabilities_json AS instance_capabilities_json ' +
+    'FROM terminal_connections tc JOIN terminal_instances ti ' +
+    'ON ti.id=tc.instance_id AND ti.account_id=tc.account_id WHERE tc.account_id=?';
+  return createRuntimeClient({
+    connectionStore: {
+      async list({ accountId }) {
+        const result = await env.DB.prepare(query).bind(clean(accountId)).all();
+        return (result?.results || []).map((row) => ({
+          ...row,
+          provider: row.provider || row.instance_provider,
+          substrate: row.substrate || row.instance_substrate,
+          lifecycle: row.lifecycle || row.instance_lifecycle,
+          status: row.status || row.instance_status || row.health_status,
+          capabilities_json: row.capabilities_json && row.capabilities_json !== '{}' ? row.capabilities_json : row.instance_capabilities_json,
+        }));
+      },
+    },
+    credentialResolver: async (query, connection) => {
+      const value = await resolveRuntimeToken(
+        env,
+        query?.accountId,
+        connection?.credential_ref || connection?.credentialRef || query?.credentialRef,
+        options.vaultResolveImpl,
+      );
+      return value ? { value } : null;
+    },
+    fetch: options.daemonFetchImpl || globalThis.fetch,
+  });
+}
+
+async function invokeSessionRuntime(env, accountId, connectionId, operation, input, options = {}) {
+  const runtime = createSessionRuntime(env, options);
+  return runtime.invoke({ accountId, connectionId, operation, input });
 }
 
 function publicSession(row) {
@@ -98,9 +131,7 @@ function publicSession(row) {
 export async function createTerminalSession(env, accountId, input = {}, options = {}) {
   const owner = clean(accountId);
   if (!owner) fail('authenticated_account_required');
-  const connection = await ownedAgentsamdConnection(env, owner, input.connection_id || input.connectionId);
-  const token = await resolveRuntimeToken(env, owner, connection.credentialRef, options.vaultResolveImpl);
-  if (!token) fail('runtime_credential_missing');
+  const connection = await ownedRuntimeConnection(env, owner, input.connection_id || input.connectionId);
 
   const cols = Number.isInteger(input.cols) && input.cols > 0 ? input.cols : 220;
   const rows = Number.isInteger(input.rows) && input.rows > 0 ? input.rows : 50;
@@ -109,13 +140,25 @@ export async function createTerminalSession(env, accountId, input = {}, options 
   const ttl = Number.isFinite(Number(input.ttl_seconds || input.ttlSeconds)) ? Math.floor(Number(input.ttl_seconds || input.ttlSeconds)) : DEFAULT_TTL_SECONDS;
   if (ttl < 60 || ttl > MAX_TTL_SECONDS) fail('terminal_session_ttl_invalid');
 
-  const created = await daemonRequest(connection.endpointUrl, token, '/v1/pty/sessions', {
-    method: 'POST', body: { cwd: clean(input.cwd) || undefined, cols, rows }, fetchImpl: options.daemonFetchImpl,
+  const runtime = createSessionRuntime(env, options);
+  const target = await runtime.select({
+    accountId: owner,
+    connectionId: connection.id,
+    operation: 'terminal.sessions.create',
   });
-  if (created.status !== 201 || !created.payload?.session?.id) {
-    fail(`daemon_session_rejected:${clean(created.payload?.error || created.status).slice(0, 80)}`);
+  let created;
+  try {
+    created = await runtime.invoke({
+      accountId: owner,
+      connectionId: target.id,
+      operation: 'terminal.sessions.create',
+      input: { cwd: clean(input.cwd) || undefined, cols, rows },
+    });
+  } catch (error) {
+    fail('daemon_session_rejected:' + clean(error?.code || error?.message || 'runtime_operation_failed').slice(0, 80));
   }
-  const daemonSession = created.payload.session;
+  const daemonSession = created?.session || created;
+  if (!daemonSession?.id) fail('daemon_session_rejected:session_id_missing');
 
   const attachToken = randomToken(32);
   const now = nowSeconds(options.now);
@@ -136,7 +179,7 @@ export async function createTerminalSession(env, accountId, input = {}, options 
     updated_at: now,
   };
   const columns = Object.keys(row);
-  await env.DB.prepare(`INSERT INTO terminal_sessions(${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`)
+  await env.DB.prepare('INSERT INTO terminal_sessions(' + columns.join(',') + ') VALUES (' + columns.map(() => '?').join(',') + ')')
     .bind(...columns.map((key) => row[key])).run();
   const saved = await env.DB.prepare('SELECT * FROM terminal_sessions WHERE account_id=? AND connection_id=? AND daemon_session_id=?')
     .bind(owner, connection.connectionId, row.daemon_session_id).first();
@@ -167,26 +210,29 @@ export async function syncTerminalSession(env, accountId, sessionId, options = {
     .bind(clean(sessionId), clean(accountId)).first();
   if (!row) fail('terminal_session_not_found');
   if (row.status === 'closed' || row.status === 'expired') return { session: publicSession(row), daemon: null };
-  let connection = null;
+  let connection;
   try {
-    connection = await findOwnedConnection(env, clean(accountId), row.connection_id);
+    connection = await ownedRuntimeConnection(env, clean(accountId), row.connection_id);
   } catch {
     return { session: publicSession(row), daemon: null, note: 'connection_detached' };
   }
-  if (!connection.endpointUrl) {
-    return { session: publicSession(row), daemon: null, note: 'connection_detached' };
+  let live;
+  try {
+    live = await invokeSessionRuntime(env, clean(accountId), connection.connectionId, 'terminal.sessions.get', {
+      session_id: row.daemon_session_id,
+    }, options);
+  } catch (error) {
+    const code = clean(error?.code);
+    if (error?.status === 404 || code === 'http_404' || code === 'pty_session_not_found') {
+      const now = nowSeconds(options.now);
+      await env.DB.prepare("UPDATE terminal_sessions SET status='closed',close_reason='daemon_restarted',closed_at=?,updated_at=? WHERE id=? AND account_id=?")
+        .bind(now, now, row.id, clean(accountId)).run();
+      return { session: publicSession({ ...row, status: 'closed', close_reason: 'daemon_restarted', closed_at: now }), daemon: null, note: 'daemon_session_gone' };
+    }
+    return { session: publicSession(row), daemon: null, note: 'daemon_unreachable' };
   }
-  const token = await resolveRuntimeToken(env, clean(accountId), connection.credentialRef, options.vaultResolveImpl);
-  if (!token) return { session: publicSession(row), daemon: null, note: 'credential_unavailable' };
-  const live = await daemonRequest(connection.endpointUrl, token, `/v1/pty/sessions/${encodeURIComponent(row.daemon_session_id)}`, { fetchImpl: options.daemonFetchImpl });
-  if (live.status === 404) {
-    const now = nowSeconds(options.now);
-    await env.DB.prepare(`UPDATE terminal_sessions SET status='closed',close_reason='daemon_restarted',closed_at=?,updated_at=? WHERE id=? AND account_id=?`)
-      .bind(now, now, row.id, clean(accountId)).run();
-    return { session: publicSession({ ...row, status: 'closed', close_reason: 'daemon_restarted', closed_at: now }), daemon: null, note: 'daemon_session_gone' };
-  }
-  if (!live.payload?.session) return { session: publicSession(row), daemon: null, note: 'daemon_unreachable' };
-  return { session: publicSession(row), daemon: live.payload.session };
+  const daemonSession = live?.session || live || null;
+  return { session: publicSession(row), daemon: daemonSession };
 }
 
 export async function attachTerminalSession(env, accountId, sessionId, presentedToken, options = {}) {
@@ -202,6 +248,8 @@ export async function attachTerminalSession(env, accountId, sessionId, presented
   }
   const presentedHash = await shaHex(clean(presentedToken));
   if (presentedHash !== row.auth_token_hash) fail('terminal_session_forbidden');
+  const runtime = createSessionRuntime(env, options);
+  await runtime.select({ accountId: clean(accountId), connectionId: row.connection_id, operation: 'terminal.sessions.get' });
   await env.DB.prepare('UPDATE terminal_sessions SET last_attached_at=?,updated_at=? WHERE id=? AND account_id=?')
     .bind(now, now, row.id, clean(accountId)).run();
   return { ok: true, session_id: row.id, daemon_session_id: row.daemon_session_id, connection_id: row.connection_id };
@@ -217,29 +265,36 @@ async function daemonSessionCall(env, accountId, sessionId, action, { method = '
   if (!row) fail('terminal_session_not_found');
   if (row.status !== 'active') fail('terminal_session_not_active');
   if (row.expires_at && Number(row.expires_at) <= nowSeconds(options.now)) fail('terminal_session_expired');
-  const connection = await ownedAgentsamdConnection(env, owner, row.connection_id);
-  const token = await resolveRuntimeToken(env, owner, connection.credentialRef, options.vaultResolveImpl);
-  if (!token) fail('runtime_credential_missing');
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query || {})) if (value !== undefined && value !== null) params.set(key, String(value));
-  const suffix = params.size ? `?${params}` : '';
-  const response = await daemonRequest(
-    connection.endpointUrl, token,
-    `/v1/pty/sessions/${encodeURIComponent(row.daemon_session_id)}/${action}${suffix}`,
-    { method, body, fetchImpl: options.daemonFetchImpl },
-  );
-  if (response.status === 404) {
-    // The daemon no longer has this session (restart or prune): settle the ledger row.
-    const now = nowSeconds(options.now);
-    await env.DB.prepare(`UPDATE terminal_sessions SET status='closed',close_reason='daemon_restarted',closed_at=?,updated_at=? WHERE id=? AND account_id=?`)
-      .bind(now, now, row.id, owner).run();
-    fail('terminal_session_gone');
+  await ownedRuntimeConnection(env, owner, row.connection_id);
+
+  const operation = action === 'input' ? 'terminal.sessions.input'
+    : action === 'output' ? 'terminal.sessions.output'
+      : action === 'signal' ? 'terminal.sessions.signal'
+        : null;
+  if (!operation) fail('runtime_operation_unsupported');
+  const input = {
+    session_id: row.daemon_session_id,
+    ...(query || {}),
+    ...(body || {}),
+  };
+  let response;
+  try {
+    response = await invokeSessionRuntime(env, owner, row.connection_id, operation, input, options);
+  } catch (error) {
+    const code = clean(error?.code);
+    if (error?.status === 404 || code === 'http_404' || code === 'pty_session_not_found') {
+      const now = nowSeconds(options.now);
+      await env.DB.prepare("UPDATE terminal_sessions SET status='closed',close_reason='daemon_restarted',closed_at=?,updated_at=? WHERE id=? AND account_id=?")
+        .bind(now, now, row.id, owner).run();
+      fail('terminal_session_gone');
+    }
+    if (error?.status === 409 || code === 'http_409') {
+      const { ok: _ok, ...rest } = error.result || {};
+      return { ...rest, session_id: row.id, ok: false };
+    }
+    fail('daemon_session_rejected:' + clean(code || error?.message || 'runtime_operation_failed').slice(0, 80));
   }
-  if (response.status >= 400 && response.status !== 409) {
-    fail(`daemon_session_rejected:${clean(response.payload?.error || response.status).slice(0, 80)}`);
-  }
-  const { ok: _ok, ...rest } = response.payload || {};
-  return { ...rest, session_id: row.id, ok: response.status < 400 };
+  return { ...response, session_id: row.id, ok: response?.ok !== false };
 }
 
 /** POST input to the PTY. `enter` appends a newline. Returns ok:false with the session state when it already exited. */
@@ -273,26 +328,20 @@ export async function closeTerminalSession(env, accountId, sessionId, input = {}
   let daemonClosed = false;
   let daemonGone = false;
   try {
-    let connection = null;
-    try {
-      connection = await findOwnedConnection(env, clean(accountId), row.connection_id);
-    } catch {
-      connection = null;
+    const connection = await ownedRuntimeConnection(env, clean(accountId), row.connection_id);
+    if (connection && row.daemon_session_id) {
+      const closed = await invokeSessionRuntime(env, clean(accountId), row.connection_id, 'terminal.sessions.close', {
+        session_id: row.daemon_session_id,
+      }, options);
+      daemonClosed = closed?.ok === true || closed?.closed === true;
     }
-    const token = connection?.endpointUrl
-      ? await resolveRuntimeToken(env, clean(accountId), connection.credentialRef, options.vaultResolveImpl)
-      : null;
-    if (connection?.endpointUrl && token && row.daemon_session_id) {
-      const closed = await daemonRequest(connection.endpointUrl, token, `/v1/pty/sessions/${encodeURIComponent(row.daemon_session_id)}`, { method: 'DELETE', fetchImpl: options.daemonFetchImpl });
-      daemonClosed = closed.status === 200;
-      daemonGone = closed.status === 404;
-    }
-  } catch {
+  } catch (error) {
     daemonClosed = false;
+    daemonGone = error?.status === 404 || ['http_404', 'pty_session_not_found'].includes(clean(error?.code));
   }
   const now = nowSeconds(options.now);
   const finalReason = daemonGone && reason === 'user_closed' ? 'daemon_restarted' : reason;
-  await env.DB.prepare(`UPDATE terminal_sessions SET status='closed',close_reason=?,closed_at=?,updated_at=? WHERE id=? AND account_id=?`)
+  await env.DB.prepare("UPDATE terminal_sessions SET status='closed',close_reason=?,closed_at=?,updated_at=? WHERE id=? AND account_id=?")
     .bind(finalReason, now, now, row.id, clean(accountId)).run();
   return { session: publicSession({ ...row, status: 'closed', close_reason: finalReason, closed_at: now }), daemon_closed: daemonClosed };
 }

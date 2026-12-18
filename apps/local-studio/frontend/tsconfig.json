@@ -78,6 +78,12 @@
       "@inneranimalmedia/agentsam-design-canvas/react": [
         "../../../apps/design-canvas/src/index.ts"
       ],
+      "@inneranimalmedia/agentsam-design-canvas/core": [
+        "../../../apps/design-canvas/src/core.ts"
+      ],
+      "@inneranimalmedia/agentsam-design-canvas/app": [
+        "../../../apps/design-canvas/src/app.ts"
+      ],
       "@inneranimalmedia/agentsam-workbench": [
         "../../../packages/agentsam-workbench/src/index.ts"
       ],

@@ -5,8 +5,8 @@
 import {
   hashMemoryRecord,
   PANEL_SENSITIVITIES,
-  resolveMemoryProjectionTarget,
 } from '../../../../src/memory/commit.js';
+import { studioMemoryProjectionTarget } from './studio-memory-cloudflare.js';
 
 const BATCH_SIZE = 50;
 const MAX_BATCHES = 20;
@@ -126,7 +126,7 @@ export async function ensureLegacyMemoryBackfill(env, accountId, schema) {
   const projections = schema.projections || schema.outbox || null;
   const projectionsTable = schema.projectionsTable || 'agentsam_memory_projections';
   const projectionTarget = schema.projectionTarget
-    || resolveMemoryProjectionTarget(env.AGENTSAM_MEMORY_PROJECTION_TARGET, { canonical: true });
+    || studioMemoryProjectionTarget(true);
   if (projectionTarget !== 'none'
       && (!projections || !PROJECTION_REQUIRED.every(name => projections.has(name)))) {
     return { status: 'unavailable', reason: 'projection_schema_incomplete', copied: 0, remaining: null };

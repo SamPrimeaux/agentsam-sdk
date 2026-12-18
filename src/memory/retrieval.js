@@ -26,10 +26,23 @@
 
 import { PANEL_SENSITIVITIES, WITHHELD_SENSITIVITIES } from './commit.js';
 
-export const MEMORY_VECTORIZE_INDEX = 'agentsam-memory-bge-m3-1024';
-export const MEMORY_EMBED_MODEL = '@cf/baai/bge-m3';
-export const MEMORY_EMBED_DIMS = 1024;
-export const MEMORY_AI_GATEWAY_ID = 'ember-agentsam';
+/** Explicit embedding-space identity supplied by a host, not deployment discovery. */
+export function createEmbeddingProfile({ provider, model, dimensions, metric, index } = {}) {
+  if (![provider, model, metric, index].every(v => typeof v === 'string' && v.trim()) ||
+      !Number.isInteger(dimensions) || dimensions <= 0) {
+    throw new Error('memory_embedding_profile_invalid');
+  }
+  return Object.freeze({ provider, model, dimensions, metric, index,
+    key: JSON.stringify([provider, model, dimensions, metric, index]) });
+}
+
+export function validateEmbeddingVector(embedding, profile) {
+  if (!Array.isArray(embedding) || embedding.length !== profile.dimensions ||
+      !embedding.every(Number.isFinite)) {
+    throw new Error(`unexpected_embedding_dimensions:${embedding?.length ?? 0}`);
+  }
+  return embedding;
+}
 
 export const RETRIEVAL_DEFAULTS = Object.freeze({
   limit: 8,
@@ -109,12 +122,13 @@ export function vectorMetadataForRecord(record) {
   };
 }
 
-export function canReuseProjection(previous, record) {
+export function canReuseProjection(previous, record, profileKey = null) {
   if (!previous || previous.status !== 'completed' || previous.operation !== 'upsert') return false;
   if (String(previous.semantic_hash ?? '') !== String(record?.semantic_hash ?? '')) return false;
   let metadata;
   try { metadata = JSON.parse(previous.payload_json || '{}'); } catch { return false; }
-  return metadata?.account_id === record.account_id
+  return (!profileKey || metadata?.embedding_profile === profileKey)
+    && metadata?.account_id === record.account_id
     && metadata?.memory_key === record.memory_key
     && metadata?.memory_type === record.memory_type
     && (metadata?.sensitivity ?? 'normal') === (record.sensitivity ?? 'normal');

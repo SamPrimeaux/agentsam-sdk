@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
+import { planLedgerRoute } from '../../src/sam/planning/goap.js';
 import { createLocalSqliteDatabaseSync } from '../../src/local/sqlite.js';
 import { applyRuntimeMigrationsSync } from '../../src/local/migrations.js';
 import {
@@ -18,6 +19,7 @@ import {
   openPlanLedger,
   setPlanStatus,
   setPlanStepStatus,
+  selectPlan, revisePlan, getCurrentPlan,
 } from '../../src/commands/plan-ledger.js';
 
 function makeRepo() {
@@ -148,4 +150,51 @@ test('plan acceptance and evidence turn TODO completion into a gated ledger', ()
     ctx.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+
+test('mission revision preserves IDs, evidence and task status; explicit selection wins over stale running work', () => {
+  const root = makeRepo();
+  const ctx = openPlanLedger(root);
+  try {
+    const mission = createPlan(ctx,{title:'Old mission',goal:'Old goal'});
+    const first = addPlanStep(ctx,{planId:mission.id,title:'AR-001 Audit',acceptance:[{criterion:'Old criterion',required:true,status:'pending'}]});
+    const second = addPlanStep(ctx,{planId:mission.id,title:'AR-002 Verify'});
+    addPlanDependency(ctx,second.id,first.id);
+    addPlanStepEvidence(ctx,first.id,{type:'source',ref:'src/original.js'});
+    const other = createPlan(ctx,{title:'Other mission'});
+    const stale = addPlanStep(ctx,{planId:other.id,title:'Stale work'});
+    setPlanStepStatus(ctx,stale.id,'running');
+    assert.equal(getCurrentPlan(ctx).id,other.id);
+    const before = getPlan(ctx,mission.id);
+    const revision = {expected_title:before.title,expected_updated_at_unix:before.updated_at_unix,title:'Operational readiness',goal:'Operate the same project across interfaces',acceptance:['Shared operation semantics'],
+      tasks:[{id:first.id,description:'Audit handlers and compare authority paths.',acceptance:['Contract tests pass']},{id:second.id,description:'Run an end-to-end verification.',acceptance:['Receipt records the observed result']}]};
+    assert.equal(revisePlan(ctx,mission.id,revision).applied,false);
+    assert.deepEqual(getPlan(ctx,mission.id),before);
+    assert.throws(()=>revisePlan(ctx,mission.id,{...revision,tasks:[...revision.tasks,{id:stale.id,description:'Not ours',acceptance:['No']} ]},{apply:true}),/plan_revision_task_invalid/);
+    assert.deepEqual(getPlan(ctx,mission.id),before);
+    revisePlan(ctx,mission.id,revision,{apply:true});
+    const updated = selectPlan(ctx,mission.id);
+    assert.equal(getCurrentPlan(ctx).id,mission.id);
+    assert.equal(updated.title,revision.title);
+    assert.equal(updated.tasks[0].id,first.id);
+    assert.equal(updated.tasks[0].status,'open');
+    assert.deepEqual(updated.tasks[0].metadata.evidence,before.tasks[0].metadata.evidence);
+    assert.equal(updated.tasks[0].metadata.revisions[0].acceptance[0].criterion,'Old criterion');
+    assert.deepEqual(updated.tasks[1].metadata.depends_on,[first.id]);
+    assert.throws(()=>revisePlan(ctx,mission.id,revision,{apply:true}),/plan_revision_conflict/);
+    const forecast = planLedgerRoute(updated);
+    assert.deepEqual(forecast.action_ids,[first.id,second.id]);
+    assert.equal(forecast.simulated,true);
+    assert.equal(getPlan(ctx,mission.id).tasks_done,0);
+    assert.throws(()=>setPlanStepStatus(ctx,first.id,'complete'),/step_acceptance_incomplete/);
+    addPlanStepEvidence(ctx,first.id,{type:'test',ref:'fixture:verified'});
+    acceptPlanStep(ctx,first.id,'Contract tests pass',{evidenceRef:'fixture:verified'});
+    setPlanStepStatus(ctx,first.id,'complete');
+    assert.deepEqual(planLedgerRoute(getPlan(ctx,mission.id)).action_ids,[second.id]);
+    setPlanStepStatus(ctx,second.id,'blocked',{reason:'Missing test environment'});
+    const blocked=planLedgerRoute(getPlan(ctx,mission.id));
+    assert.equal(blocked.ok,false);
+    assert.equal(blocked.unresolved[0].reason,'Missing test environment');
+  } finally { ctx.close(); fs.rmSync(root,{recursive:true,force:true}); }
 });

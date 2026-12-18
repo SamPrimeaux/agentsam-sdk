@@ -8,8 +8,8 @@
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createRuntimeSelector } from '../acp/runtime-selection.js';
-import { terminalRuntimesFromAuthorityStatus } from '../acp/runtime-registry.js';
+import { createRuntimeSelector } from '../../packages/runtime-protocol/src/selection.js';
+import { terminalRuntimesFromAuthorityStatus } from '../../packages/runtime-protocol/src/candidates.js';
 import {
   RUNTIME_PROTOCOL_SCHEMA,
   RUNTIME_PROVIDERS,

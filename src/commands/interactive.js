@@ -5,6 +5,7 @@ import { runBootScene } from '../ui/boot.js';
 import { checkForUpdate, promptForUpdate } from '../cli/update-check.js';
 import { select, isCancel } from '@clack/prompts';
 import { discoverProjectCapabilities } from '../agent/project-discovery.js';
+import { collectRuntimeStatus } from '../sam/system-status.js';
 
 export async function runInteractive(options = {}) {
   let identity = detectCliProject(options.cwd || process.cwd());
@@ -38,6 +39,18 @@ export async function runInteractive(options = {}) {
     const update = await checkForUpdate().catch(() => null);
     if (update) await promptForUpdate(update).catch(() => {});
   }
-  await runBootScene({ identity, preferences, animate: options.animate !== false });
-  await runShell([], { cwd: identity.root, intro: 'quiet' });
+  let systemStatus = null;
+  let observationError = null;
+  if (preferences?.trustedDirectory === true) {
+    try {
+      if (process.stderr.isTTY) process.stderr.write('  Inspecting project and connected services…\n');
+      systemStatus = await (options.collectRuntime || collectRuntimeStatus)({
+        cwd: identity.root, offline: options.offline === true,
+      });
+    } catch {
+      observationError = 'System observation unavailable. Run agentsam status to diagnose.';
+    }
+  }
+  await (options.renderBoot || runBootScene)({ identity, preferences, systemStatus, observationError, animate: options.animate !== false });
+  await (options.shell || runShell)([], { cwd: identity.root, intro: 'quiet' });
 }

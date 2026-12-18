@@ -329,7 +329,7 @@ export async function collectCloudflareDeploymentStatus(options = {}) {
     return { configured: true, connected: false, contract_error: error?.message || String(error), worker_name: null, bindings: null, health: null, error: 'deployment_contract_invalid' };
   }
   if (!contract.configured) return { ...contract, connected: false, offline: options.offline === true, bindings: null, health: null, error: null };
-  if (options.offline === true) return { ...contract, connected: false, offline: true, bindings: null, health: null, error: null };
+  if (options.offline === true) return { ...contract, connected: false, offline: true, bindings: { declared: contract.bindings, live: [], match: null }, health: null, error: null };
 
   const runner = options.runWrangler || runWranglerNative;
   const base = { cwd: root, config: contract.config, name: contract.worker_name };
@@ -389,6 +389,6 @@ export async function collectCloudflareDeploymentStatus(options = {}) {
       error: null,
     };
   } catch (error) {
-    return { ...contract, connected: false, offline: false, bindings: null, health: await probeHealth(contract.health_url, options.fetchImpl || fetch), error: error?.message || String(error) };
+    return { ...contract, connected: false, offline: false, bindings: { declared: contract.bindings, live: [], match: null }, health: await probeHealth(contract.health_url, options.fetchImpl || fetch), error: error?.message || String(error) };
   }
 }

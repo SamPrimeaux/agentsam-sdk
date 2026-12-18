@@ -6,7 +6,6 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { createThreeViewport, createConfiguredGLTFLoader, createStrokeTubeGeometry } from "@inneranimalmedia/agentsam-3d-viewer";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
-import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { createBooleanGLB, type CadParameters } from "./cad";
 import { templateCatalog, findTemplate, getTemplateModel, instanceTemplateModel } from "./templates";
 import { findInventoryEntry, modelLabel } from "./model-inventory";
@@ -1197,7 +1196,7 @@ function undo(){if(!history.length)return;future.push(JSON.stringify(doc));doc=n
 function redo(){if(!future.length)return;history.push(JSON.stringify(doc));doc=normalizeDocument(JSON.parse(future.pop()!) as DocumentInput);selectedId=doc.items[0]?.id||"";selectedPartId=null;renderAll();}
 async function exportGLB(){
  announce("Preparing scene GLB...");
- try{const exporter=new GLTFExporter();const brushParent=brushGroup.parent;stage.add(brushGroup);
+ try{const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");const exporter=new GLTFExporter();const brushParent=brushGroup.parent;stage.add(brushGroup);
  let output:ArrayBuffer;
  try{output=await exporter.parseAsync(stage,{binary:true,onlyVisible:true}) as ArrayBuffer;}
  finally{if(brushParent)brushParent.add(brushGroup);else stage.remove(brushGroup);}const bytes=output as ArrayBuffer;download(new Blob([bytes],{type:"model/gltf-binary"}),"iam-showcase-scene.glb");announce("Visible geometry exported as GLB.");}

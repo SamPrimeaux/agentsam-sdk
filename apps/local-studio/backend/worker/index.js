@@ -12,7 +12,7 @@ import { serveStudioNavigationAsset } from "./studio-navigation-asset.js";
 import { serveDesignCanvasAdminRoute } from "./design-canvas-admin-route.js";
 import { decideChatIdentity } from "./studio-chat-gate.js";
 import { requireStudioBridgeKey } from "./studio-bridge-auth.js";
-import { resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
+import { resolveStudioSession, resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
 import { handleSdkContextRequest } from "./sdk-context.js";
 import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
@@ -39,7 +39,7 @@ import {
 import { mountRequiresAuth } from "@inneranimalmedia/agentsam-identity/server/mount-policy";
 import {
   importVaultMasterKey,
-  encryptVaultSecret,
+  sealVaultSecret,
   openVaultRow,
   classifyVaultRow,
   summarizeVaultReport,
@@ -71,7 +71,8 @@ import { loadConnectionsRegistry, safePluginSettingsRecord } from "./connections
 import { readAccountSideStageCatalog, updateAccountSideStage } from "./plugin-side-stages.js";
 import { handleDatabaseRequest, isDatabaseRequest } from "./database-service.js";
 import { handleWorkRequest, isWorkRequest } from "./work-service.js";
-import { drainWebhookDeliveries, handleWebhookOperations } from "./webhook-operations.js";
+import { drainWebhookDeliveries, handleWebhookOperations, handleInboundWebhook } from "./webhook-operations.js";
+import { consumeCloudflareEmailEvents } from "./email-lifecycle.js";
 import { handleMailApi, drainCommunicationsQueue, handleCloudflareInboundEmail, handleResendInboundWebhook, handleResendOutboundWebhook, enqueueDueGmailSyncJobs } from "./email-runtime.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 export { IamLocalTerminal } from "./iam-local-terminal.js";
@@ -323,13 +324,12 @@ function last4(value) {
 }
 
 async function encryptSecret(env, plaintext, aad) {
-  const key = await importVaultMasterKey(env.VAULT_MASTER_KEY);
-  return encryptVaultSecret(key, plaintext, aad);
+  return sealVaultSecret(env.VAULT_MASTER_KEY, plaintext, aad);
 }
 
-async function decryptSecret(env, packedB64, aad, metadataJson = null) {
-  // Provenance and key candidates are decided in agentsam-vault, shared with Studio chat.
-  return (await openVaultRow(env, { secret_value_encrypted: packedB64, metadata_json: metadataJson }, aad)).value;
+async function decryptSecret(env, row, accountId) {
+  const aad = accountId + ":" + row.service_name + ":" + row.secret_name;
+  return (await openVaultRow(env, row, aad, { db: env.DB, accountId })).value;
 }
 
 
@@ -544,7 +544,8 @@ async function handleCreate(env, accountId, body) {
       now,
       now,
       JSON.stringify({
-        key_version: 1,
+        key_version: 2,
+        crypto_format: "v2-aad",
         aad_bound: true,
         source: STUDIO_VAULT_ACTOR,
         kind,
@@ -631,7 +632,7 @@ function createIdentityCredentialResolver(env) {
            FROM user_secrets WHERE id = ? AND account_id = ? AND is_active = 1`,
         ).bind(ref, accountId).first();
         if (!row) return null;
-        const value = await decryptSecret(env, row.secret_value_encrypted, `${row.account_id}:${row.service_name}:${row.secret_name}`, row.metadata_json);
+        const value = await decryptSecret(env, row, accountId);
         await env.DB.prepare(
           `UPDATE user_secrets SET last_used_at = unixepoch(), usage_count = COALESCE(usage_count,0) + 1 WHERE id = ?`,
         ).bind(row.id).run();
@@ -654,6 +655,46 @@ async function handleSetProviderConnection(env, accountId, provider, body = {}) 
   return json(selected.body, selected.statusCode);
 }
 
+const CLOUDFLARE_DEPLOY_HOOK_RE = /^https:\/\/api\.cloudflare\.com\/client\/v4\/workers\/builds\/deploy_hooks\/[A-Za-z0-9-]+$/;
+
+/**
+ * Cloudflare provider secrets are either API tokens or Workers Builds deploy-hook
+ * URLs. A deploy hook is triggered (POST); a token is verified. The secret value
+ * never appears in the response, logs or stored metadata.
+ */
+async function testCloudflareProviderSecret(env, accountId, row) {
+  let metadata = {};
+  try { metadata = JSON.parse(row.metadata_json || "{}"); } catch { metadata = {}; }
+  if (metadata.kind && metadata.kind !== "provider_key") {
+    return json({ ok: false, error: "provider_test_not_supported", provider: "cloudflare" }, 400);
+  }
+  let outcome;
+  try {
+    const credential = await resolveAccountProviderCredential(env, accountId, {
+      provider: "cloudflare", kind: "provider_api_key", credentialId: row.id, allowEnvironmentFallback: false,
+    });
+    const value = String(credential?.value || "").trim();
+    if (!value) return json({ ok: false, error: "provider_credential_missing" }, 409);
+    const isHook = CLOUDFLARE_DEPLOY_HOOK_RE.test(value);
+    const response = isHook
+      ? await fetch(value, { method: "POST" })
+      : await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", { headers: { Authorization: `Bearer ${value}` } });
+    outcome = { kind: isHook ? "deploy_hook" : "api_token", status: response.status, ok: response.ok };
+  } catch (error) {
+    outcome = { kind: "unknown", status: 0, ok: false, code: String(error?.code || "provider_connection_failed").slice(0, 100) };
+  }
+  metadata.validation_status = outcome.ok ? "connected" : (outcome.status === 401 || outcome.status === 403 || outcome.status === 404 ? "auth_error" : "degraded");
+  metadata.validated_at = Math.floor(Date.now() / 1000);
+  if (outcome.ok) delete metadata.last_validation_error; else metadata.last_validation_error = outcome.code || `http_${outcome.status}`;
+  await env.DB.prepare(
+    "UPDATE user_secrets SET metadata_json = ?, updated_at = unixepoch() WHERE id = ? AND account_id = ?",
+  ).bind(JSON.stringify(metadata), row.id, accountId).run().catch(() => {});
+  if (!outcome.ok) {
+    return json({ ok: false, error: outcome.status === 401 || outcome.status === 403 || outcome.status === 404 ? "provider_credential_rejected" : "provider_connection_failed", kind: outcome.kind }, 502);
+  }
+  return json({ ok: true, provider: "cloudflare", status: outcome.kind === "deploy_hook" ? "build_triggered" : "connected", kind: outcome.kind });
+}
+
 async function handleTestProviderSecret(env, accountId, secretId) {
   const row = await env.DB.prepare(
     `SELECT id, service_name, metadata_json FROM user_secrets
@@ -665,6 +706,7 @@ async function handleTestProviderSecret(env, accountId, secretId) {
     const result = await testResendProviderConnection(env, accountId, row.id);
     return json(result.body, result.statusCode);
   }
+  if (provider === "cloudflare") return testCloudflareProviderSecret(env, accountId, row);
   if (provider !== "completeful") {
     return json({ ok: false, error: "provider_test_not_supported", provider }, 400);
   }
@@ -722,7 +764,7 @@ async function handleUnwrap(env, accountId, body) {
   if (!secretId) return json({ ok: false, error: "id required" }, 400);
 
   const row = await env.DB.prepare(
-    `SELECT id, secret_name, service_name, secret_value_encrypted, metadata_json, is_active
+    `SELECT id, account_id, secret_name, service_name, secret_value_encrypted, metadata_json, is_active
      FROM user_secrets WHERE id = ? AND account_id = ?`,
   )
     .bind(secretId, accountId)
@@ -733,7 +775,7 @@ async function handleUnwrap(env, accountId, body) {
   const aad = `${accountId}:${row.service_name}:${row.secret_name}`;
   let plaintext;
   try {
-    plaintext = await decryptSecret(env, row.secret_value_encrypted, aad, row.metadata_json);
+    plaintext = await decryptSecret(env, row, accountId);
   } catch (err) {
     await audit(env, {
       secret_id: secretId,
@@ -785,7 +827,7 @@ const SERVICE_TO_PROVIDER = Object.freeze(
 
 async function loadVaultCredentialsForAccount(env, accountId) {
   const { results } = await env.DB.prepare(
-    "SELECT us.id, us.secret_name, us.service_name, us.secret_value_encrypted, us.metadata_json, "
+    "SELECT us.id, us.account_id, us.secret_name, us.service_name, us.secret_value_encrypted, us.metadata_json, "
       + "sr.kind AS service_kind, sr.metadata_json AS service_metadata_json "
       + "FROM user_secrets us LEFT JOIN agentsam_service_registry sr ON sr.service_name = us.service_name "
       + "WHERE us.account_id = ? AND us.is_active = 1 AND us.kind = 'provider_key' "
@@ -813,7 +855,7 @@ async function loadVaultCredentialsForAccount(env, accountId) {
     if (modelDiscovery && modelDiscovery.enabled === false) continue;
     const aad = accountId + ":" + row.service_name + ":" + row.secret_name;
     try {
-      const value = await decryptSecret(env, row.secret_value_encrypted, aad, row.metadata_json);
+      const value = await decryptSecret(env, row, accountId);
       if (!String(value || '').trim()) continue;
       credentials.push({
         id: String(row.id || (serviceName + ":" + row.secret_name)),
@@ -992,6 +1034,9 @@ export default {
       console.error("AgentSam inbound email processing failed", error?.code || error?.message || error);
       throw error;
     }
+  },
+  async queue(batch,env,context) {
+    return consumeCloudflareEmailEvents(batch,withCloudflarePluginOAuthStore(env));
   },
   async scheduled(controller, env, context) {
     // Wake the existing D1-backed queue, not a provider-specific queue or binding.
@@ -1314,6 +1359,7 @@ export default {
     // GitHub App callbacks are public provider deliveries. Verify the raw-body
     // signature and resolve the App installation to its account-owned plugin
     // connection before recording or processing the delivery.
+    if (url.pathname.startsWith("/api/webhooks/inbound/")) return handleInboundWebhook(request,env);
     if (url.pathname === "/api/webhooks/github") {
       if (!env.DB) return json({ ok: false, error: "webhook_database_unavailable" }, 503);
       return handleGitHubAppWebhook(request, env);
@@ -1346,14 +1392,20 @@ export default {
     // Authenticated identity for Studio routes. Resolved lazily (single D1
     // session lookup, skipped entirely when no Cookie header is present) so
     // static-asset traffic through the Worker pays nothing.
-    let sessionUserId;
+    let studioSession;
     let sessionAccountId;
+    async function sessionContext() {
+      studioSession ??= resolveStudioSession(request, env, { app: APP, routeRegistry: ROUTE_REGISTRY });
+      return studioSession;
+    }
     async function sessionUser() {
-      if (sessionUserId === undefined) sessionUserId = await resolveSessionUserId(request, env);
-      return sessionUserId;
+      return (await sessionContext())?.user?.id ?? null;
     }
     async function sessionAccount() {
-      if (sessionAccountId === undefined) sessionAccountId = await resolveStudioAccountIdForUser(env.DB, await sessionUser());
+      if (sessionAccountId === undefined) {
+        const ctx = await sessionContext();
+        sessionAccountId = await resolveStudioAccountIdForUser(env.DB, ctx?.user?.id, ctx?.session?.account_id);
+      }
       return sessionAccountId;
     }
 
@@ -1601,6 +1653,7 @@ export default {
     if (isCfConnection) {
       return handleCloudflareConnectionRequest(request, env, {
         permissionRegistry: createPluginOAuthPermissionRegistry(env),
+        resolveAccountIdForUser: resolveStudioAccountIdForUser,
         app: APP,
         routeRegistry: ROUTE_REGISTRY,
         loginPath: LOGIN_PATH,
@@ -1802,7 +1855,7 @@ export default {
     }
     if (url.pathname === "/api/studio/living-plan" || url.pathname.startsWith("/api/studio/living-plan/")) {
       try {
-        const accountId = await sessionUser() || await resolveStudioGoalsCliAccount(request,env);
+        const accountId = await sessionAccount() || await resolveStudioGoalsCliAccount(request,env);
         return await handleStudioLivingPlan(request,env,accountId);
       }
       catch (error) { console.warn("studio_living_plan_unavailable", String(error?.message || error).slice(0, 100));
@@ -2084,11 +2137,11 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     // This view must not depend on OAuth probes or plugin registration side effects.
     if (isSideStageCatalog) {
       if (request.method !== "GET") return json({ok:false,error:"method_not_allowed"},405,{allow:"GET"});
-      const userId = await sessionUser();
-      if (!userId) return json({ok:false,error:"unauthorized"},401);
+      const accountId = await sessionAccount();
+      if (!accountId) return json({ok:false,error:"unauthorized"},401);
       if (!env.DB) return json({ok:false,error:"panel_registry_unavailable"},503);
       try {
-        return json(await readAccountSideStageCatalog(env.DB,userId));
+        return json(await readAccountSideStageCatalog(env.DB,accountId));
       } catch (err) {
         console.error("side_stage_catalog_error",String(err));
         return json({ok:false,error:"panel_registry_unavailable"},503);
@@ -2101,10 +2154,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           allow: "GET",
         });
       }
-      const userId = await sessionUser();
-      if (!userId) return json({ ok: false, error: "unauthorized" }, 401);
+      const accountId = await sessionAccount();
+      if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
       try {
-        return json({ ok: true, ...(await loadConnectionsRegistry(env, userId)) });
+        return json({ ok: true, ...(await loadConnectionsRegistry(env, accountId)) });
       } catch (err) {
         console.error("connections_registry_error", String(err));
         return json({ ok: false, error: "internal_error" }, 500);
@@ -2162,7 +2215,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     if (machineAccountResponse) return machineAccountResponse;
     if (isCustomMcpRegister || pluginHealthMatch) {
       if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
-      const accountId=await sessionUser();
+      const accountId=await sessionAccount();
       if(!accountId)return json({ok:false,error:'unauthorized'},401);
       const origin=request.headers.get('origin');
       if(origin&&origin!==url.origin)return json({ok:false,error:'origin_not_allowed'},403);
@@ -2545,14 +2598,14 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     // credentials; this route does not proxy through the InnerAnimalMedia API.
     if (url.pathname === "/api/sdk/context") {
       return handleSdkContextRequest(request, env, {
-        resolveSessionUser: () => resolveSessionUser(request, env),
-        resolveAccountIdForUser: resolveStudioAccountIdForUser,
+        resolveSessionUser: async () => (await sessionContext())?.user ?? null,
+        resolveAccountIdForUser: sessionAccount,
       });
     }
     if (url.pathname === "/api/sdk/provider-credentials/resolve") {
       return handleSdkProviderCredentialRequest(request, env, {
-        resolveSessionUser: () => resolveSessionUser(request, env),
-        resolveAccountIdForUser: resolveStudioAccountIdForUser,
+        resolveSessionUser: async () => (await sessionContext())?.user ?? null,
+        resolveAccountIdForUser: sessionAccount,
       });
     }
 

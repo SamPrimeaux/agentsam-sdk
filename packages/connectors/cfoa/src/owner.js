@@ -37,7 +37,7 @@ export function rejectUntrustedOwnerHints(request, url, body = {}) {
  * @param {object} env
  * @param {URL} url
  * @param {object} body
- * @param {{ app?: { id: string }, routeRegistry?: object }} [options]
+ * @param {{ app?: { id: string }, routeRegistry?: object, resolveAccountIdForUser?: Function }} [options]
  */
 export async function resolveAuthenticatedOwner(request, env, url, body, options = {}) {
   rejectUntrustedOwnerHints(request, url, body);
@@ -68,10 +68,20 @@ export async function resolveAuthenticatedOwner(request, env, url, body, options
   const identity = createIdentityService({ adapter, env, app, routeRegistry });
   const ctx = await identity.sessionFromRequest(request);
   if (ctx?.user?.id) {
-    const account = await env.DB.prepare(
-      "SELECT id FROM accounts WHERE id=? AND status='active' LIMIT 1",
-    ).bind(ctx.user.id).first();
-    if (account?.id) return String(account.id);
+    const selectedAccountId = ctx.session?.account_id || '';
+    let accountId;
+    if (options.resolveAccountIdForUser) {
+      accountId = await options.resolveAccountIdForUser(env.DB, ctx.user.id, selectedAccountId);
+    } else {
+      const account = await env.DB.prepare(
+        `SELECT a.id FROM auth_users u
+         JOIN accounts a ON a.id=COALESCE(NULLIF(?,''),u.default_account_id) AND a.status='active'
+         JOIN account_memberships m ON m.account_id=a.id AND m.user_id=u.id AND m.status='active'
+         WHERE u.id=? LIMIT 1`,
+      ).bind(selectedAccountId,ctx.user.id).first();
+      accountId = account?.id;
+    }
+    if (accountId) return String(accountId);
     const err = new Error('unauthenticated');
     err.code = 'unauthenticated';
     throw err;

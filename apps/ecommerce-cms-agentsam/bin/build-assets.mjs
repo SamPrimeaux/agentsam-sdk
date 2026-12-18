@@ -8,6 +8,7 @@ import { build as bundle } from "esbuild";
 import { execFileSync } from "node:child_process";
 
 import { STARTER_PRODUCT_ILLUSTRATIONS } from '../frontend/theme-editor/starter-products.mjs';
+import { renderHostAdminAssets } from '../scripts/host-assets.mjs';
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dest = path.join(app, "dist/assets");
 const source = (name) => path.join(app, name);
@@ -102,12 +103,25 @@ if (!Array.isArray(manifest.dock?.tabs) || !manifest.dock.tabs.length) {
 await writeFile(path.join(dest, "admin/dock/dock.config.json"),
   JSON.stringify(manifest.dock, null, 2) + "\n");
 await copy(source("frontend/dist"), path.join(dest, "admin/_spa"));
-// The admin SPA shell imports these original app-owned runtime controllers.
+// The admin SPA shell imports these original app-owned classic controllers.
 // They are not in frontend/static and must be shipped explicitly rather than
 // allowing an included-app build to report success with broken URLs.
 for (const name of ["shell.js", "inspector.js"]) {
   await copy(source(`frontend/${name}`), path.join(dest, "admin/js", name));
 }
+// Global styles and classic scripts are intentionally not Vite modules. Verify
+// their final release paths, then inject the references into the built SPA.
+for (const relative of [
+  "admin/css/admin.css", "admin/css/console.css",
+  "admin/js/shell.js", "admin/js/inspector.js",
+]) {
+  if (!fs.existsSync(path.join(dest, relative))) {
+    throw new Error(`Ecommerce host-admin asset missing from release: ${relative}`);
+  }
+}
+const spaIndex = path.join(dest, "admin/_spa/index.html");
+if (!fs.existsSync(spaIndex)) throw new Error("Ecommerce SPA build produced no admin/_spa/index.html");
+await writeFile(spaIndex, renderHostAdminAssets(await readFile(spaIndex, "utf8")));
 // Media Library uses browser ES imports. These must ship with the release,
 // not be resolved from FuelNFreetime's surrounding monorepo at runtime.
 await copy(source("packages/media-kit/src"), path.join(dest, "admin/media-kit"));
