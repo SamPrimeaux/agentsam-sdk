@@ -6,6 +6,7 @@
 export * from './schema.js';
 export * from './normalize.js';
 export * from './operations.js';
+export * from './filesystem.js';
 export * from './candidates.js';
 export * from './selection.js';
 export { dispatch, ADAPTERS } from './dispatch.js';

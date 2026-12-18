@@ -333,8 +333,20 @@ export function createSamOS({
       const requestedLane = options.lane || options.execution?.lane || defaultLane;
       const lane = requestedLane || 'local';
 
-      if (!def && capabilityAdapter && os.hasHostBinding(operationId)) {
-        return os.executeHostCapability(capabilityAdapter, operationId, input, options);
+      if (!def) {
+        // One kernel entry: an owned binding wins, then a host adapter supplied
+        // by the calling client. The adapter stays the downstream authority.
+        const hostAdapter = capabilityAdapter || options.hostCapabilityAdapter || null;
+        let bound = false;
+        try { bound = !!hostAdapter && hostAdapter.canInvoke?.(operationId) === true; }
+        catch {
+          return failure({
+            id: operationId, def: null, startedAt, lane, input,
+            code: 'sam_host_binding_unavailable',
+            message: 'Unable to resolve the host capability binding',
+          });
+        }
+        if (bound) return os.executeHostCapability(hostAdapter, operationId, input, options);
       }
       if (!def) {
         return failure({
@@ -393,7 +405,8 @@ export function createSamOS({
         }
         const authorizers = [
           ['host', authorize],
-          ['client', options.authorizeCapability],
+          ['client', options.hostAuthorizeCapability],
+          ['request', options.authorizeCapability],
         ].filter(([, candidate]) => typeof candidate === 'function');
         if (operationRequiresAuthorization(def) && !operationHost && authorizers.length === 0) {
           return failure({
