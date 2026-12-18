@@ -25,8 +25,8 @@ import {
   createWorkersAISessionAffinity,
   recordWorkersAIUsage,
 } from "@inneranimalmedia/agentsam-local-shared/workers-ai-accounting";
-import { createToolCallCollector, providerSupportsUiTools, toProviderMessages, uiToolsForProvider, type ToolWireMessage } from "./chat-tools";
-import { applyStudioModelControls, buildStudioChatBody, translateStudioChatUpstreamBody } from "./chat-upstream";
+import { createToolCallCollector, providerSupportsUiTools, toProviderMessages, uiToolsForProvider, type ToolWireMessage } from "../../lib/chat/chat-tools";
+import { applyStudioModelControls, buildStudioChatBody, translateStudioChatUpstreamBody } from "../../lib/chat/chat-upstream";
 import { resolveDiscoveredModelExecution } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 
 const Body = z.object({

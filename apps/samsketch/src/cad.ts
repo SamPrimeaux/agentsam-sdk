@@ -1,6 +1,7 @@
 /* SamSketch has two CAD delivery profiles:
    - Packaged Desktop: the full native AgentSam OCCT engine.
    - Browser: a minimal, app-owned WebAssembly profile, loaded on demand. */
+import * as THREE from 'three';
 import { createOcctBrowserProvider, type CadParameters } from '@inneranimalmedia/agentsam-occt/browser';
 
 type NativeMesh = { positions: number[]; normals: number[]; indices: number[]; volume_mm3: number; units: string; axes: string };
@@ -37,10 +38,7 @@ async function createNativeBooleanGLB(parameters: CadParameters): Promise<ArrayB
   if (!Array.isArray(mesh?.positions) || !Array.isArray(mesh?.normals) || !Array.isArray(mesh?.indices) || !mesh.indices.length) {
     throw new Error('occt_native_mesh_contract_invalid');
   }
-  const [{ GLTFExporter }, THREE] = await Promise.all([
-    import('three/examples/jsm/exporters/GLTFExporter.js'),
-    import('three'),
-  ]);
+  const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(mesh.positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(mesh.normals, 3));

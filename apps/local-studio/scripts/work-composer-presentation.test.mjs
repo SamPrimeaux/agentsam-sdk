@@ -13,15 +13,14 @@ const picker = read('frontend/agentsam/PluginPicker.tsx');
 const composer = read('frontend/src/components/workbench/composer.tsx');
 const styles = read('frontend/agentsam/shell.css');
 
-test('Work greeting renders the selected companion inline beside the prompt', () => {
-  assert.match(page, /const companionArt = companionStateAsset\(companion/);
-  assert.match(page, /<img src=\{companionArt\} alt="" draggable=\{false\}/);
+test('Work greeting makes the selected companion portrait the accessible stage entry point', () => {
+  assert.match(page, /className="agentsam-work-welcome-art"/);
+  assert.match(page, /aria-expanded=\{companionOpen\} onClick=\{toggleCompanionStage\}/);
+  assert.match(page, /<CompanionPortrait key=\{companion\.id\} companion=\{companion\} animate \/>/);
   assert.match(page, /<h1>What should we work on\?<\/h1>/);
   assert.doesNotMatch(page, /agentsam-work-welcome-eyebrow/);
-  assert.match(styles, /\.agentsam-work-welcome-art \{[^}]*width: 30px; height: 38px;[^}]*border: 0;[^}]*background: transparent;/s);
-  assert.match(styles, /transform: translateY\(-5px\) scale\(2\)/);
-  assert.match(styles, /align-items: flex-start/);
-  assert.doesNotMatch(styles, /\.agentsam-work-welcome-art \{[^}]*width: clamp\(112px/);
+  assert.match(styles, /\.agentsam-work-welcome-art \{[^}]*width: 100px; height: 100px; flex: 0 0 100px/);
+  assert.match(styles, /button\.agentsam-work-welcome-art:focus-visible/);
 });
 
 test('plugins and connected services are available from the plus/@ menu, not persistent chips', () => {
@@ -29,7 +28,7 @@ test('plugins and connected services are available from the plus/@ menu, not per
   assert.match(picker, /<Plus size=\{19\}\/>/);
   assert.match(picker, /aria-haspopup="dialog"/);
   assert.match(picker, /const match=mentionFromComposer \? value\.slice\(0,cursor\)\.match\(\/\(\?:\^\|\\s\)@/);
-  assert.match(picker, /className="agentsam-plugin-menu"/);
+  assert.match(picker, /className="agentsam-popup-surface agentsam-plugin-menu"/);
   assert.match(picker, /entry\.label/);
   assert.match(picker, /entry\.description\|\|entry\.status/);
   assert.match(picker, /const shownGroups=COMPOSER_GROUPS\.map/);
@@ -50,7 +49,7 @@ test('plugins and connected services are available from the plus/@ menu, not per
   assert.match(styles, /\.agentsam-plugin-menu\[data-section="mention"\] \.agentsam-plugin-results/);
   assert.doesNotMatch(styles, /max-height:min\(530px,62dvh\)/);
   assert.match(styles, /\.agentsam-conversation-dock \.agentsam-plugin-menu \{ top: auto; bottom: calc\(100% \+ \.5rem\); \}/);
-  assert.match(styles, /\.agentsam-plugin-row \{[^}]*min-height: 44px/);
+  assert.match(styles, /\.agentsam-plugin-row \{[^}]*min-height: 40px/);
 });
 
 test('file and image attachments use compact neutral cards above the draft', () => {
@@ -122,8 +121,8 @@ test('Side Stage opens from one header toggle, then offers its own full-view con
   assert.match(page, /onClick=\{toggleSideWorkspace\}/);
   assert.match(shell, /state\.sideOpen && !compactViewport && resolvedSideDock === 'left'/);
   assert.match(shell, /<SideStage workFocused=\{globalAssistantFocused\} onFocusToggle=\{toggleSideStageFocus\}/);
-  assert.match(stage, /onFocusToggle && \(/);
-  assert.match(stage, /aria-label=\{workFocused \? "Exit fullscreen" : "Enter fullscreen"\}/);
+  assert.match(stage, /onFocusToggle \? <IconAction/);
+  assert.match(stage, /label=\{workFocused \? "Exit fullscreen" : "Enter fullscreen"\}/);
   assert.doesNotMatch(page, /hint="Toggle focused Side Stage"/);
 });
 
@@ -188,11 +187,11 @@ test('Selected annotation cards are portable context, not exposed JSON in the dr
 });
 
 
-test('model controls are provider-declared, discrete, animated and confirmation-aware', () => {
+test('model controls are provider-declared while approvals remain one account-wide gate', () => {
   const modelSelect = read('frontend/src/components/workbench/model-select.tsx');
   const modelControls = read('frontend/src/lib/work/model-controls.ts');
   const controlStyles = read('frontend/src/components/workbench/model-select.css');
-  const upstream = read('frontend/src/routes/api/chat-upstream.ts');
+  const upstream = read('frontend/src/lib/chat/chat-upstream.ts');
   const approval = read('frontend/src/components/workbench/code-approval-menu.tsx');
 
   assert.match(modelSelect, /reasoningEffortOptions\(current\)/);
@@ -201,14 +200,16 @@ test('model controls are provider-declared, discrete, animated and confirmation-
   assert.match(modelSelect, /as-model-effort__rail/);
   assert.match(modelSelect, /setView\("models"\)/);
   assert.match(modelSelect, /Reset model controls to provider defaults/);
-  assert.match(modelControls, /model\.capabilities\?\.reasoning_effort === true/);
+  assert.match(modelControls, /model\.capabilities\?\.reasoning_effort !== true/);
   assert.match(modelControls, /service_tier_adapter === true/);
   assert.match(modelControls, /speed_multiplier/);
   assert.match(controlStyles, /\.as-model-effort__rail\.is-fast \.as-model-effort__progress::after/);
   assert.match(controlStyles, /prefers-reduced-motion:reduce/);
   assert.match(upstream, /applyStudioModelControls/);
   assert.match(upstream, /generationConfig/);
-  assert.match(approval, /Use \{modelContext\} with Full access\?/);
-  assert.match(approval, /Confirm Full access/);
-  assert.match(approval, /Existing tool authorization, required confirmations and operating-system permissions remain in force/);
+  assert.match(approval, /Plugin installation and accepted OAuth scopes authorize tool access/);
+  assert.match(approval, /single account-wide execution preference/);
+  assert.match(approval, /individual tool definitions do not add approval prompts/);
+  assert.match(approval, /Account execution policy/);
+  assert.match(approval, /async function decide\(id: string, decision: \"approved\" \| \"denied\"\)/);
 });
