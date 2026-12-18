@@ -654,6 +654,46 @@ async function handleSetProviderConnection(env, accountId, provider, body = {}) 
   return json(selected.body, selected.statusCode);
 }
 
+const CLOUDFLARE_DEPLOY_HOOK_RE = /^https:\/\/api\.cloudflare\.com\/client\/v4\/workers\/builds\/deploy_hooks\/[A-Za-z0-9-]+$/;
+
+/**
+ * Cloudflare provider secrets are either API tokens or Workers Builds deploy-hook
+ * URLs. A deploy hook is triggered (POST); a token is verified. The secret value
+ * never appears in the response, logs or stored metadata.
+ */
+async function testCloudflareProviderSecret(env, accountId, row) {
+  let metadata = {};
+  try { metadata = JSON.parse(row.metadata_json || "{}"); } catch { metadata = {}; }
+  if (metadata.kind && metadata.kind !== "provider_key") {
+    return json({ ok: false, error: "provider_test_not_supported", provider: "cloudflare" }, 400);
+  }
+  let outcome;
+  try {
+    const credential = await resolveAccountProviderCredential(env, accountId, {
+      provider: "cloudflare", kind: "provider_api_key", credentialId: row.id, allowEnvironmentFallback: false,
+    });
+    const value = String(credential?.value || "").trim();
+    if (!value) return json({ ok: false, error: "provider_credential_missing" }, 409);
+    const isHook = CLOUDFLARE_DEPLOY_HOOK_RE.test(value);
+    const response = isHook
+      ? await fetch(value, { method: "POST" })
+      : await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", { headers: { Authorization: `Bearer ${value}` } });
+    outcome = { kind: isHook ? "deploy_hook" : "api_token", status: response.status, ok: response.ok };
+  } catch (error) {
+    outcome = { kind: "unknown", status: 0, ok: false, code: String(error?.code || "provider_connection_failed").slice(0, 100) };
+  }
+  metadata.validation_status = outcome.ok ? "connected" : (outcome.status === 401 || outcome.status === 403 || outcome.status === 404 ? "auth_error" : "degraded");
+  metadata.validated_at = Math.floor(Date.now() / 1000);
+  if (outcome.ok) delete metadata.last_validation_error; else metadata.last_validation_error = outcome.code || `http_${outcome.status}`;
+  await env.DB.prepare(
+    "UPDATE user_secrets SET metadata_json = ?, updated_at = unixepoch() WHERE id = ? AND account_id = ?",
+  ).bind(JSON.stringify(metadata), row.id, accountId).run().catch(() => {});
+  if (!outcome.ok) {
+    return json({ ok: false, error: outcome.status === 401 || outcome.status === 403 || outcome.status === 404 ? "provider_credential_rejected" : "provider_connection_failed", kind: outcome.kind }, 502);
+  }
+  return json({ ok: true, provider: "cloudflare", status: outcome.kind === "deploy_hook" ? "build_triggered" : "connected", kind: outcome.kind });
+}
+
 async function handleTestProviderSecret(env, accountId, secretId) {
   const row = await env.DB.prepare(
     `SELECT id, service_name, metadata_json FROM user_secrets
@@ -665,6 +705,7 @@ async function handleTestProviderSecret(env, accountId, secretId) {
     const result = await testResendProviderConnection(env, accountId, row.id);
     return json(result.body, result.statusCode);
   }
+  if (provider === "cloudflare") return testCloudflareProviderSecret(env, accountId, row);
   if (provider !== "completeful") {
     return json({ ok: false, error: "provider_test_not_supported", provider }, 400);
   }
