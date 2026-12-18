@@ -145,6 +145,7 @@ import { handleMediaServe } from "../../../ecommerce-cms-agentsam/backend/assets
 import { handleStudioContentMediaApi, resolveCloudflareProductMediaReference } from "./content-media-api.js";
 import { handleCompletefulWebhook } from "../../../ecommerce-cms-agentsam/backend/webhooks/completeful.js";
 import { handleGitHubAppWebhook } from "./github-app-webhooks.js";
+import { handleOpenAIWebhook } from "./openai-webhooks.js";
 import { handleGitHubAppSettingsRequest } from "./github-app-settings.js";
 import { serveCatalogImage } from "../../../ecommerce-cms-agentsam/backend/completeful/images.js";
 import { completefulRequest } from "../../../ecommerce-cms-agentsam/backend/completeful/client.js";
@@ -1361,6 +1362,10 @@ export default {
     // signature and resolve the App installation to its account-owned plugin
     // connection before recording or processing the delivery.
     if (url.pathname.startsWith("/api/webhooks/inbound/")) return handleInboundWebhook(request,env);
+    if (url.pathname === "/api/webhooks/openai") {
+      if (!env.DB) return json({ ok: false, error: "webhook_database_unavailable" }, 503);
+      return handleOpenAIWebhook(request, env);
+    }
     if (url.pathname === "/api/webhooks/github") {
       if (!env.DB) return json({ ok: false, error: "webhook_database_unavailable" }, 503);
       return handleGitHubAppWebhook(request, env);

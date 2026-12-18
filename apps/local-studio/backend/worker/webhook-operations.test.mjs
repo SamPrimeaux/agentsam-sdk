@@ -306,7 +306,7 @@ test("generic inbound static-header webhook mints opaque URL, verifies, deduplic
  const first=await (await deliver(secret)).json(); assert.equal(first.verified,true);assert.equal(first.duplicate,false);
  assert.equal((await (await deliver(secret)).json()).duplicate,true);
  const rows=(await DB.prepare("SELECT signature_valid,status,payload_json,headers_json FROM agentsam_webhook_events ORDER BY signature_valid").bind().all()).results;
- assert.deepEqual(rows.map(r=>[r.signature_valid,r.status]),[[0,"failed"],[1,"no_consumer"]]);
+ assert.deepEqual(rows.map(r=>[r.signature_valid,r.status]),[[0,"failed"],[1,"processed"]]);
  assert.equal(rows[0].payload_json,null);assert.equal(rows[0].headers_json,null);
  const row=await DB.prepare("SELECT status,last_verified_at_unix FROM agentsam_webhooks WHERE id=?").bind(webhook.id).first();
  assert.equal(row.status,"active");assert.ok(row.last_verified_at_unix);
