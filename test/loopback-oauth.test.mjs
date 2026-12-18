@@ -51,3 +51,40 @@ describe('loopback OAuth callback', () => {
     }
   });
 });
+
+
+describe('native loopback resilience', () => {
+  it('ignores wrong-state and HEAD probes without consuming the valid callback', async () => {
+    const listener = await createLoopbackCallbackListener({ state: 'expected', timeoutMs: 1000 });
+    try {
+      const wait = listener.waitForCallback();
+      assert.equal((await fetch(listener.redirectUri + '?state=wrong&handoff=bogus')).status, 400);
+      assert.equal((await fetch(listener.redirectUri + '?state=expected&handoff=bogus', { method: 'HEAD' })).status, 405);
+      assert.equal((await fetch(listener.redirectUri + '?state=expected&handoff=valid&flow_id=test')).status, 200);
+      assert.deepEqual(await wait, { handoff: 'valid', state: 'expected', flowId: 'test', mode: 'native_handoff' });
+    } finally { await listener.close(); }
+  });
+
+  it('starts the timeout when the caller waits, not while the browser prompt is displayed', async () => {
+    const listener = await createLoopbackCallbackListener({ state: 'expected', timeoutMs: 30 });
+    try {
+      await new Promise(resolve => setTimeout(resolve, 60));
+      const response = await fetch(listener.redirectUri + '?state=expected&handoff=valid');
+      assert.equal(response.status, 200);
+      assert.equal((await listener.waitForCallback()).handoff, 'valid');
+    } finally { await listener.close(); }
+  });
+
+  it('reports matching consent denial rather than hanging or creating a session', async () => {
+    const listener = await createLoopbackCallbackListener({ state: 'expected', timeoutMs: 1000 });
+    try {
+      // The browser can finish even before waitForCallback is invoked.
+      assert.equal((await fetch(listener.redirectUri + '?state=expected&error=provider_denied')).status, 400);
+      await assert.rejects(listener.waitForCallback(), /provider_denied/);
+    } finally { await listener.close(); }
+  });
+
+  it('rejects non-loopback listener hosts', async () => {
+    await assert.rejects(createLoopbackCallbackListener({ state: 'expected', host: '0.0.0.0' }), /oauth_loopback_host_invalid/);
+  });
+});

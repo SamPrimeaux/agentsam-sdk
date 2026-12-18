@@ -281,7 +281,10 @@ export async function resolveAccountAuthority(options = {}) {
 }
 
 export async function createLoopbackCallbackListener(options = {}) {
-  const host = clean(options.host) || '127.0.0.1';
+  const requestedHost = clean(options.host) || '127.0.0.1';
+  const host = requestedHost === '[::1]' ? '::1' : requestedHost;
+  if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('oauth_loopback_host_invalid');
+  const urlHost = host === '::1' ? '[::1]' : host;
   const callbackPath = clean(options.callbackPath) || AGENTSAM_OAUTH_CALLBACK_PATH;
   const expectedState = clean(options.state);
   if (!expectedState) throw new Error('oauth_state_required');
@@ -300,17 +303,20 @@ export async function createLoopbackCallbackListener(options = {}) {
       else resolve(result);
     };
   });
+  // A browser can return an error while the terminal is still opening it.
+  // Attach a rejection handler now, but preserve the original promise for waiters.
+  callbackPromise.catch(() => {});
 
   const server = createServerImpl((req, res) => {
     try {
       const method = String(req.method || 'GET').toUpperCase();
-      if (method !== 'GET' && method !== 'HEAD') {
+      if (method !== 'GET') {
         res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', Allow: 'GET' });
         res.end('Method not allowed');
         return;
       }
 
-      const requestUrl = new URL(req.url || '/', `http://${host}`);
+      const requestUrl = new URL(req.url || '/', `http://${urlHost}`);
       if (requestUrl.pathname !== callbackPath) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Not found');
@@ -325,8 +331,9 @@ export async function createLoopbackCallbackListener(options = {}) {
 
       if (!returnedState || returnedState !== expectedState) {
         res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Invalid OAuth state. Return to the terminal and retry.');
-        settle(new Error('oauth_state_mismatch'));
+        // Browser probes and unrelated requests must never consume a pending
+        // authorization. Only the expected state can settle the listener.
+        res.end('Invalid OAuth state. Return to the original authorization tab.');
         return;
       }
       if (oauthError) {
@@ -391,16 +398,23 @@ export async function createLoopbackCallbackListener(options = {}) {
     server.close();
     throw new Error('oauth_loopback_listener_address_unavailable');
   }
-  const redirectUri = `http://${host}:${address.port}${callbackPath}`;
-  timer = setTimeout(() => settle(new Error('oauth_callback_timeout')), Math.max(1, timeoutMs));
-  timer.unref?.();
-
+  const redirectUri = `http://${urlHost}:${address.port}${callbackPath}`;
   return {
     redirectUri,
-    waitForCallback: () => callbackPromise,
+    waitForCallback: () => {
+      // The listener must exist before opening the browser, but the consent
+      // budget begins when the CLI waits, not while the user reads its prompt.
+      if (!settled && !timer) {
+        timer = setTimeout(() => settle(new Error('oauth_callback_timeout')), Math.max(1, timeoutMs));
+        timer.unref?.();
+      }
+      return callbackPromise;
+    },
     close: () => new Promise((resolve) => {
+      if (timer) clearTimeout(timer);
       if (!server.listening) return resolve();
       server.close(() => resolve());
+      server.closeIdleConnections?.();
     }),
   };
 }

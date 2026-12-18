@@ -45,3 +45,7 @@ Addressed in this change:
 - The shared Vite config does not force Rolldown code splitting, avoiding a conflict with Nitro's inline server output; client feature boundaries use dynamic imports.
 
 Large editor, rendering and simulation assets may still produce chunk-size advisories. They must remain behind their owning feature/app boundary and should not become eager Local Studio shell dependencies. The CAD simulation runtime still emits a browser-externalization warning for a Node built-in; it is deliberately not suppressed or replaced with a browser shim until its loader compatibility can be verified in a real browser build and smoke test.
+
+## Production deploy requests
+
+Cloudflare Workers Builds is the build owner. GitHub Actions' explicit production release job POSTs the branch-scoped hook from the Actions secret `CLOUDFLARE_DEPLOY_HOOK_URL` after verifying the requested SHA is current main. It does not build the same source again, need an account API token, or print the hook URL. Cloudflare must be configured to run `npm run cf:build:source` and `node scripts/deploy-cloudflare.mjs` from `apps/local-studio`. The job verifies the served revision and deployment ID via the production host from the APP manifest. A hook response is only a build request, not proof of delivery. Ordinary pushes are handled by the configured Cloudflare Git integration; explicit release requests are separate.
