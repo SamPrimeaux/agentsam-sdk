@@ -77,7 +77,7 @@ test('Local Studio owns all admin URLs, while Ecommerce documents render outside
     '/admin/analytics', '/admin/analytics/overview', '/admin/products', '/admin/orders', '/admin/pages']) {
     assert.equal(isStudioAdminPath(pathname), true, `host URL authority: ${pathname}`);
   }
-  for (const pathname of ['/media', '/media/images', '/admin/media/images', '/admin/settings/general', '/admin/chats/chat_123', '/admin/analytics']) {
+  for (const pathname of ['/media', '/media/images', '/admin/media/images', '/admin/settings/general', '/admin/chats/chat_123', '/admin/analytics', '/admin/subscribers']) {
     assert.equal(isStudioShellAdminPath(pathname), true, `Studio shell: ${pathname}`);
   }
   for (const pathname of ['/admin/analytics/overview', '/admin/products', '/admin/orders', '/admin/pages']) {
@@ -99,4 +99,10 @@ test('retired Structure bookmarks resolve to existing destinations without a Str
   assert.equal(resolveRetiredStructurePath('/admin/preferences', new URLSearchParams()), null);
   assert.equal(isStudioShellAdminPath('/admin/structure'), false);
   assert.equal(STUDIO_ADMIN_PRERENDERED_ROUTES.includes('/admin/structure'), false);
+});
+
+test('Subscribers opens the Studio audience page and retains its legacy alias', () => {
+  assert.equal(canonicalStudioPath('/subscribers'), '/admin/subscribers');
+  assert.equal(isStudioShellAdminPath('/admin/subscribers'), true);
+  assert.equal(canonicalStudioPath('/admin/subscribers'), null);
 });

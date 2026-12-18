@@ -82,11 +82,11 @@ test('studio installer reuses both matching app and frontend dependency trees', 
   const appDirectory = makeFixture();
   try {
     const calls = [];
-    const results = installStudioDependencies({ appDirectory, npmVersion: '10.9.11', run: fakeInstaller(calls), log: () => {} });
+    const results = installStudioDependencies({ appDirectory, environment: {}, npmVersion: '10.9.11', run: fakeInstaller(calls), log: () => {} });
     assert.equal(results.every((result) => result.reused), true);
     assert.equal(results.every((result) => result.adopted), true);
     assert.equal(calls.length, 0);
-    const second = installStudioDependencies({ appDirectory, npmVersion: '10.9.11', run: fakeInstaller(calls), log: () => {} });
+    const second = installStudioDependencies({ appDirectory, environment: {}, npmVersion: '10.9.11', run: fakeInstaller(calls), log: () => {} });
     assert.equal(second.every((result) => result.reused), true);
     assert.equal(second.some((result) => result.adopted), false);
     assert.equal(calls.length, 0);
@@ -98,13 +98,13 @@ test('studio installer invalidates only the changed package lock and CI forces c
   try {
     const calls = [];
     const run = fakeInstaller(calls);
-    installStudioDependencies({ appDirectory, npmVersion: '10.9.11', run, log: () => {} });
+    installStudioDependencies({ appDirectory, environment: {}, npmVersion: '10.9.11', run, log: () => {} });
     calls.length = 0;
     const frontendLock = path.join(appDirectory, 'frontend/package-lock.json');
     const lock = JSON.parse(readFileSync(frontendLock, 'utf8'));
     lock.packages['node_modules/vite'].version = '2.0.0';
     writeFileSync(frontendLock, JSON.stringify(lock, null, 2));
-    const changed = installStudioDependencies({ appDirectory, npmVersion: '10.9.11', run, log: () => {} });
+    const changed = installStudioDependencies({ appDirectory, environment: {}, npmVersion: '10.9.11', run, log: () => {} });
     assert.equal(changed[0].reused, true);
     assert.equal(changed[1].installed, true);
     assert.equal(calls.length, 1);

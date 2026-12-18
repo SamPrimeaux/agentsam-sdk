@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LocalStudioSettingsPage } from "@/components/settings/LocalStudioSettingsPage";
+import { LocalStudioSettingsSurface } from "@/components/settings/LocalStudioSettingsSurface";
 
 type SettingsSearch = {
   view?: string;
@@ -16,5 +16,5 @@ export const Route = createFileRoute("/(apps)/admin/settings/keys")({
 
 function KeysSettingsPage() {
   const { view } = Route.useSearch();
-  return <LocalStudioSettingsPage unitId="keys" requestedView={view} />;
+  return <LocalStudioSettingsSurface unitId="keys" requestedView={view} />;
 }
