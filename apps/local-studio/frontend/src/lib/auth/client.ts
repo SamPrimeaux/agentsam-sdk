@@ -2,6 +2,9 @@ import { genericOAuthClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { runPreSignInSignOut, runSignOut } from "../../../../scripts/sign-out-plan.mjs";
 import { GROK_PROVIDERS } from "./providers";
+import { browserIdentity } from "./use-current-user";
+import { authEnabled, getBearerToken, isHostedBrowserAuthSurface, setBearerToken } from "./browser-auth-state";
+export { authEnabled, getBearerToken } from "./browser-auth-state";
 
 /**
  * Compatibility client for the original local/preview Better Auth runtime.
@@ -33,10 +36,6 @@ function createBrowserAuthClient() {
 
 type BrowserAuthClient = ReturnType<typeof createBrowserAuthClient>;
 
-function isHostedBrowserAuthSurface(): boolean {
-  if (typeof window === "undefined") return true;
-  return window.location.protocol === "http:" || window.location.protocol === "https:";
-}
 
 let browserAuthClient: BrowserAuthClient | null = null;
 
@@ -63,45 +62,8 @@ export const authClient = new Proxy({} as BrowserAuthClient, {
   },
 });
 
-/**
- * True when sign-in UI should be shown — i.e. whenever `VITE_AUTH_ENABLED` is
- * not `"false"`. The shipped template sets it to `"false"`
- * (`.grok/app-env.json`), which selects the dev user (see `use-current-user`);
- * with the key removed, sign-in is real in preview (baked preview client) and
- * when deployed (injected per-app client).
- */
-export const authEnabled =
-  import.meta.env.VITE_AUTH_ENABLED !== "false" && isHostedBrowserAuthSurface();
-
 /** The upstream providers to render sign-in buttons for. */
 export { GROK_PROVIDERS };
-
-// ── Live-preview bearer token ────────────────────────────────────────────────
-// The embedded preview iframe has partitioned cookies, so we keep the session's
-// bearer token in sessionStorage and attach it to every Better Auth request (and
-// to server functions, via `@/lib/auth/middleware`). Empty everywhere except the
-// preview after a popup sign-in, so the cookie path is untouched elsewhere.
-const BEARER_KEY = "grok-auth.bearer-token";
-
-/** The stored preview bearer token, or null. */
-export function getBearerToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.sessionStorage.getItem(BEARER_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function setBearerToken(token: string | null): void {
-  if (typeof window === "undefined") return;
-  try {
-    if (token) window.sessionStorage.setItem(BEARER_KEY, token);
-    else window.sessionStorage.removeItem(BEARER_KEY);
-  } catch {
-    /* storage unavailable — ignore */
-  }
-}
 
 /**
  * The sandbox live preview runs this app inside an iframe on a `*.grok-sandbox.com`
@@ -140,7 +102,6 @@ export async function signIn(
   const errorCallbackURL = opts.errorCallbackURL ?? "/";
 
   if (!inLivePreview()) {
-    const { browserIdentity } = await import("./use-current-user");
     if (!browserIdentity.getRuntime()) await browserIdentity.refresh();
     if (browserIdentity.getRuntime() === 'iam') {
       // The installed host owns provider discovery and OAuth consent. Broker
@@ -179,8 +140,7 @@ export async function signIn(
     // Avoid a full iframe reload when we're already on the destination — that
     // reload was the slow "still loading after the popup closed" feeling.
     try {
-      const { browserIdentity } = await import("./use-current-user");
-      await browserIdentity.refresh(true);
+        await browserIdentity.refresh(true);
     } catch {
       /* session store will recover on next useSession fetch */
     }
@@ -278,8 +238,7 @@ export async function signOut(redirectTo = "/"): Promise<void> {
     requestSignOut: async () => {
       // Browser identity negotiates the existing host authority: IAM's logout
       // endpoint on the Worker, Better Auth's sign-out on the local/preview host.
-      const { browserIdentity } = await import("./use-current-user");
-      await browserIdentity.signOut();
+        await browserIdentity.signOut();
     },
     clearToken: () => setBearerToken(null),
     redirect: () => {
