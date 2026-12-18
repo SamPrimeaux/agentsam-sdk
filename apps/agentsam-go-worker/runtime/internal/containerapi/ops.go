@@ -3,9 +3,12 @@ package containerapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/dockerapi"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/execapi"
@@ -22,6 +25,50 @@ var Operations = []string{
 type Service struct {
 	Backends []Backend
 	PTY      *execapi.PTYSessionManager
+
+	mu    sync.Mutex
+	cache map[string]cachedStatus
+}
+
+type cachedStatus struct {
+	at     time.Time
+	status Status
+}
+
+const statusTTL = 2 * time.Second
+
+// status probes a backend, reusing a result younger than statusTTL so one
+// operation does not probe the same substrate several times.
+func (s *Service) status(ctx context.Context, b Backend) Status {
+	s.mu.Lock()
+	if c, ok := s.cache[b.Provider()]; ok && time.Since(c.at) < statusTTL {
+		s.mu.Unlock()
+		return c.status
+	}
+	s.mu.Unlock()
+	st := b.Status(ctx)
+	s.mu.Lock()
+	if s.cache == nil {
+		s.cache = map[string]cachedStatus{}
+	}
+	s.cache[b.Provider()] = cachedStatus{at: time.Now(), status: st}
+	s.mu.Unlock()
+	return st
+}
+
+func (s *Service) forget(b Backend) {
+	s.mu.Lock()
+	delete(s.cache, b.Provider())
+	s.mu.Unlock()
+}
+
+// Statuses reports every substrate, ready or not, with the reason and next step.
+func (s *Service) Statuses(ctx context.Context) []Status {
+	out := make([]Status, 0, len(s.Backends))
+	for _, b := range s.Backends {
+		out = append(out, s.status(ctx, b))
+	}
+	return out
 }
 
 // NewDefault returns a service over every supported substrate.
@@ -29,16 +76,18 @@ func NewDefault(pty *execapi.PTYSessionManager) *Service {
 	return &Service{Backends: []Backend{&Apple{}, &Docker{Client: dockerapi.LocalClient}}, PTY: pty}
 }
 
-// Capabilities reports which substrates are usable right now.
+// Capabilities reports which substrates are usable right now, and why not for the rest.
 func (s *Service) Capabilities(ctx context.Context) map[string]any {
 	caps := map[string]any{"container": false}
-	for _, b := range s.Backends {
-		ok := b.Available(ctx)
-		caps["container."+b.Provider()] = ok
-		if ok {
+	providers := map[string]Status{}
+	for _, st := range s.Statuses(ctx) {
+		caps["container."+st.Provider] = st.Ready
+		providers[st.Provider] = st
+		if st.Ready {
 			caps["container"] = true
 		}
 	}
+	caps["container.providers"] = providers
 	return caps
 }
 
@@ -47,6 +96,7 @@ type input struct {
 	ID       string `json:"id"`
 	Force    bool   `json:"force"`
 	Shell    string `json:"shell"`
+	Scope    string `json:"scope"`
 	CWD      string `json:"cwd"`
 	Cols     int    `json:"cols"`
 	Rows     int    `json:"rows"`
@@ -68,39 +118,123 @@ func decode(raw json.RawMessage) (input, error) {
 
 func fail(status int, code, msg string) error { return runtimeops.NewError(status, code, msg) }
 
-func (s *Service) pick(ctx context.Context, provider string) (Backend, error) {
-	for _, b := range s.Backends {
-		if (provider == "" || provider == b.Provider()) && b.Available(ctx) {
-			return b, nil
-		}
+func describe(st Status) string {
+	msg := st.Provider + " is " + strings.ReplaceAll(st.State, "_", " ")
+	if st.Detail != "" {
+		msg += ": " + st.Detail
 	}
-	if provider != "" {
-		return nil, fail(http.StatusServiceUnavailable, "container_provider_unavailable", provider+" is not available on this machine")
+	if st.Remediation != "" {
+		msg += " " + st.Remediation
 	}
-	return nil, fail(http.StatusServiceUnavailable, "container_provider_unavailable", "no container substrate is available on this machine")
+	return msg
 }
 
-// find locates the backend that owns a container.
+// pick chooses where a new container goes. It never moves work between
+// placements on its own: with several ready substrates the caller must say which.
+func (s *Service) pick(ctx context.Context, provider string) (Backend, error) {
+	var ready []Backend
+	var named *Status
+	for _, b := range s.Backends {
+		st := s.status(ctx, b)
+		if provider != "" && provider == b.Provider() {
+			named = &st
+		}
+		if (provider == "" || provider == b.Provider()) && st.Ready {
+			ready = append(ready, b)
+		}
+	}
+	switch {
+	case provider != "" && named == nil:
+		return nil, fail(http.StatusBadRequest, "container_provider_unknown", "unknown container provider "+provider)
+	case provider != "" && len(ready) == 0:
+		return nil, fail(http.StatusServiceUnavailable, "container_provider_unavailable", describe(*named))
+	case len(ready) == 1:
+		return ready[0], nil
+	case len(ready) == 0:
+		parts := []string{}
+		for _, st := range s.Statuses(ctx) {
+			parts = append(parts, describe(st))
+		}
+		return nil, fail(http.StatusServiceUnavailable, "container_provider_unavailable", "no container substrate is ready. "+strings.Join(parts, " "))
+	}
+	names := []string{}
+	for _, b := range ready {
+		names = append(names, b.Provider())
+	}
+	return nil, fail(http.StatusBadRequest, "container_provider_required", "several substrates are ready ("+strings.Join(names, ", ")+"); set provider")
+}
+
+// find locates the one backend that owns a container.
 func (s *Service) find(ctx context.Context, in input) (Backend, Container, error) {
 	if in.ID == "" {
 		return nil, Container{}, fail(http.StatusBadRequest, "container_id_required", "id is required")
 	}
+	if err := ValidID(in.ID); err != nil {
+		return nil, Container{}, fail(http.StatusBadRequest, "container_id_invalid", err.Error())
+	}
+	type match struct {
+		b Backend
+		c Container
+	}
+	var matches []match
 	var last error
 	for _, b := range s.Backends {
-		if in.Provider != "" && in.Provider != b.Provider() || !b.Available(ctx) {
+		if in.Provider != "" && in.Provider != b.Provider() || !s.status(ctx, b).Ready {
 			continue
 		}
 		c, err := b.Inspect(ctx, in.ID)
-		if err == nil {
-			return b, c, nil
+		if err != nil {
+			last = err
+			continue
 		}
-		last = err
+		matches = append(matches, match{b, c})
 	}
-	msg := "container not found: " + in.ID
-	if last != nil {
-		msg += " (" + last.Error() + ")"
+	switch len(matches) {
+	case 1:
+		return matches[0].b, matches[0].c, nil
+	case 0:
+		msg := "container not found: " + in.ID
+		if last != nil {
+			msg += " (" + last.Error() + ")"
+		}
+		return nil, Container{}, fail(http.StatusNotFound, "container_not_found", msg)
 	}
-	return nil, Container{}, fail(http.StatusNotFound, "container_not_found", msg)
+	return nil, Container{}, fail(http.StatusConflict, "container_provider_ambiguous", fmt.Sprintf("%s exists on more than one substrate; set provider", in.ID))
+}
+
+func (s *Service) lifecycleOp(ctx context.Context, in input, act func(Backend, context.Context, string) error) (any, error) {
+	b, _, err := s.find(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := act(b, ctx, in.ID); err != nil {
+		return nil, fail(http.StatusBadGateway, "container_provider_error", err.Error())
+	}
+	c, err := b.Inspect(ctx, in.ID)
+	if err != nil {
+		return map[string]any{"id": in.ID, "provider": b.Provider()}, nil
+	}
+	return map[string]any{"container": c}, nil
+}
+
+// prepare brings a substrate's own service up. It runs only on an explicit request.
+func (s *Service) prepare(ctx context.Context, provider string) (any, error) {
+	if provider == "" {
+		return nil, fail(http.StatusBadRequest, "container_provider_required", "provider is required to start a substrate")
+	}
+	for _, b := range s.Backends {
+		if b.Provider() != provider {
+			continue
+		}
+		err := b.Prepare(ctx)
+		s.forget(b)
+		st := s.status(ctx, b)
+		if err != nil && !st.Ready {
+			return nil, fail(http.StatusBadGateway, "container_provider_prepare_failed", err.Error())
+		}
+		return map[string]any{"provider": st}, nil
+	}
+	return nil, fail(http.StatusBadRequest, "container_provider_unknown", "unknown container provider "+provider)
 }
 
 func (s *Service) Register(r *runtimeops.Registry) {
@@ -111,7 +245,7 @@ func (s *Service) Register(r *runtimeops.Registry) {
 		}
 		all := []Container{}
 		for _, b := range s.Backends {
-			if (in.Provider != "" && in.Provider != b.Provider()) || !b.Available(ctx) {
+			if (in.Provider != "" && in.Provider != b.Provider()) || !s.status(ctx, b).Ready {
 				continue
 			}
 			list, err := b.List(ctx)
@@ -120,7 +254,7 @@ func (s *Service) Register(r *runtimeops.Registry) {
 			}
 			all = append(all, list...)
 		}
-		return map[string]any{"containers": all}, nil
+		return map[string]any{"containers": all, "providers": s.Statuses(ctx)}, nil
 	})
 	r.Register("container.inspect", func(ctx context.Context, raw json.RawMessage) (any, error) {
 		in, err := decode(raw)
@@ -147,6 +281,9 @@ func (s *Service) Register(r *runtimeops.Registry) {
 		}
 		spec := in.CreateSpec
 		spec.Name = in.Name
+		if err := spec.Validate(); err != nil {
+			return nil, fail(http.StatusBadRequest, "container_invalid_input", err.Error())
+		}
 		if len(spec.Command) == 0 && (spec.KeepAlive == nil || *spec.KeepAlive) {
 			spec.Command = []string{"tail", "-f", "/dev/null"}
 		}
@@ -165,28 +302,23 @@ func (s *Service) Register(r *runtimeops.Registry) {
 		}
 		return map[string]any{"container": c}, nil
 	})
-	lifecycle := func(name string, act func(Backend, context.Context, string) error) {
-		r.Register(name, func(ctx context.Context, raw json.RawMessage) (any, error) {
-			in, err := decode(raw)
-			if err != nil {
-				return nil, err
-			}
-			b, _, err := s.find(ctx, in)
-			if err != nil {
-				return nil, err
-			}
-			if err := act(b, ctx, in.ID); err != nil {
-				return nil, fail(http.StatusBadGateway, "container_provider_error", err.Error())
-			}
-			c, err := b.Inspect(ctx, in.ID)
-			if err != nil {
-				return map[string]any{"id": in.ID, "provider": b.Provider()}, nil
-			}
-			return map[string]any{"container": c}, nil
-		})
-	}
-	lifecycle("container.start", func(b Backend, ctx context.Context, id string) error { return b.Start(ctx, id) })
-	lifecycle("container.stop", func(b Backend, ctx context.Context, id string) error { return b.Stop(ctx, id) })
+	r.Register("container.start", func(ctx context.Context, raw json.RawMessage) (any, error) {
+		in, err := decode(raw)
+		if err != nil {
+			return nil, err
+		}
+		if in.Scope == "provider" {
+			return s.prepare(ctx, in.Provider)
+		}
+		return s.lifecycleOp(ctx, in, func(b Backend, ctx context.Context, id string) error { return b.Start(ctx, id) })
+	})
+	r.Register("container.stop", func(ctx context.Context, raw json.RawMessage) (any, error) {
+		in, err := decode(raw)
+		if err != nil {
+			return nil, err
+		}
+		return s.lifecycleOp(ctx, in, func(b Backend, ctx context.Context, id string) error { return b.Stop(ctx, id) })
+	})
 	r.Register("container.delete", func(ctx context.Context, raw json.RawMessage) (any, error) {
 		in, err := decode(raw)
 		if err != nil {
@@ -219,6 +351,9 @@ func (s *Service) Register(r *runtimeops.Registry) {
 		shell := in.Shell
 		if shell == "" {
 			shell = "/bin/sh"
+		}
+		if err := validShell(shell); err != nil {
+			return nil, fail(http.StatusBadRequest, "container_invalid_input", err.Error())
 		}
 		cwd := in.CWD
 		if cwd == "" {

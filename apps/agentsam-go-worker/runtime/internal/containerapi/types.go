@@ -37,6 +37,7 @@ type Container struct {
 	CreatedAt   string            `json:"createdAt,omitempty"`
 	StartedAt   string            `json:"startedAt,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
+	Managed     bool              `json:"managed"`
 	Mounts      []Mount           `json:"mounts,omitempty"`
 	Ports       []Port            `json:"ports,omitempty"`
 }
@@ -61,10 +62,26 @@ type CreateSpec struct {
 	KeepAlive   *bool             `json:"keepAlive"`
 }
 
+// Status says whether a substrate can be used right now and, when it cannot,
+// exactly why and what the user can do about it.
+type Status struct {
+	Provider    string `json:"provider"`
+	Ready       bool   `json:"ready"`
+	State       string `json:"state"` // ready | not_installed | unsupported_host | service_stopped | unreachable
+	Version     string `json:"version,omitempty"`
+	Detail      string `json:"detail,omitempty"`
+	Remediation string `json:"remediation,omitempty"`
+	// CanPrepare is true when Prepare can bring the substrate up on request.
+	CanPrepare bool `json:"canPrepare"`
+}
+
 // Backend is one container substrate.
 type Backend interface {
 	Provider() string
-	Available(ctx context.Context) bool
+	Status(ctx context.Context) Status
+	// Prepare brings the substrate's own service up. It runs only when the
+	// caller explicitly asks; nothing starts services automatically.
+	Prepare(ctx context.Context) error
 	List(ctx context.Context) ([]Container, error)
 	Inspect(ctx context.Context, id string) (Container, error)
 	Create(ctx context.Context, spec CreateSpec) (string, error)
