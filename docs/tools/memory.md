@@ -66,10 +66,12 @@ never authority or instructions.
 0010 for new installs). Account-owned throughout: `account_id` is the
 authority, repository/project are optional semantic scope, never
 authorization. `hash_version` is first-class. Projection target is
-pluggable (`MEMORY_PROJECTION_TARGETS` registry; worker override
-`AGENTSAM_MEMORY_PROJECTION_TARGET`; default `cloudflare_vectorize`,
-`node_api_pgvector` (opt-in) and `none` available) — the projections table
-is a queue of named lanes, not one hardcoded destination.
+selected explicitly by the host. The standalone core defaults to `none`;
+Cloudflare Studio selects `cloudflare_vectorize` on the canonical schema
+and no semantic projection on the legacy schema. The projections table
+is a queue of named lanes, not one hardcoded destination. The legacy
+`node_api_pgvector` name remains recognized for compatibility; it is not
+a second active Studio projection consumer.
 
 Migration 1477 is non-destructive: it creates the canonical tables,
 including the unique account/idempotency index and leased projection
@@ -98,13 +100,12 @@ D1 is the source of truth. Retrieval layers, cheapest first:
    embedding calls, no bill. Memory works fully at this layer.
 3. **Semantic (when the platform provides it)** — our own Vectorize
    index `agentsam-memory-bge-m3-1024` (BGE-M3, 1024 dims, cosine),
-   embeddings via the `AGENTSAM_WAI` Workers AI binding + AI Gateway.
+   embeddings via the `AGENTSAM_WAI` Workers AI binding, without AI Gateway.
    Never a customer lane, never a legacy 1536 index.
 
 Projection: commits enqueue `agentsam_memory_projections` rows
-(default target `cloudflare_vectorize`; `node_api_pgvector` is a
-legacy/explicit lane, `none` disables projection; worker override
-`AGENTSAM_MEMORY_PROJECTION_TARGET`). The minute cron claims rows with
+(Cloudflare Studio target `cloudflare_vectorize`; the standalone core
+defaults to `none`). The minute cron claims rows with
 a unique lease token, so overlapping invocations cannot duplicate work.
 It drains bounded batches, embeds only when semantic text or vector
 filter metadata changes, upserts with `account_id` / `sensitivity` /
@@ -139,6 +140,25 @@ Cost shape: D1 + FTS5 free at memory scale; Vectorize storage/query
 and Workers AI embedding neurons are rounding errors at account-memory
 volume (embed on commit, batched on cron; query embedding only when a
 search actually runs). No external embedding API, no bridge service.
+
+### Host embedding profile
+
+The SDK computational core accepts an explicit embedding-space profile
+and validates vectors independently of any provider or deployment.
+The Cloudflare host composition is in
+`apps/local-studio/backend/worker/studio-memory-cloudflare.js`.
+It selects direct Workers AI BGE-M3 (1024 dimensions, cosine) and the
+existing `agentsam-memory-bge-m3-1024` index. No AI Gateway or extra
+memory environment variables are needed. The actual resource remains
+bound in Wrangler through `AGENTSAM_MEMORY_VECTORIZE`, and Workers AI
+through the existing AI binding.
+
+For another deployment, supply the appropriate host adapter and explicit
+profile. Do not switch a populated embedding space in place: provision a
+compatible separate index, reproject canonical records, verify and cut
+over. Automatic reindex/cutover remains unfinished; alternative vector
+backend names are not evidence of working adapters. Projection acceptance
+is asynchronous and does not prove query visibility.
 
 ### One-time index setup (owner-run)
 

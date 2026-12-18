@@ -335,7 +335,6 @@ export const Route = createFileRoute("/api/chat")({
                 DB: bindings.db,
                 AGENTSAM_WAI: bindings.workersAI,
                 AGENTSAM_MEMORY_VECTORIZE: bindings.memoryVectorize,
-                AGENTSAM_MEMORY_PROJECTION_TARGET: bindings.env.AGENTSAM_MEMORY_PROJECTION_TARGET,
               },
               accountId,
             );

@@ -356,6 +356,7 @@ async function seedKnownCloudflareResources(env, ownerId, connectionId, cloudfla
  *   },
  *   app?: { id: string },
  *   routeRegistry?: object,
+ *   resolveAccountIdForUser?: (db: object, userId: string, selectedAccountId: string) => Promise<string|null>,
  *   loginPath?: string,
  * }} [options]
  *   The host injects its provider permission catalog and active-grant reader.
@@ -388,6 +389,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     ownerId = await resolveAuthenticatedOwner(request, env, ownerUrl, body, {
       app: options.app,
       routeRegistry: options.routeRegistry,
+      resolveAccountIdForUser: options.resolveAccountIdForUser,
     });
   } catch (err) {
     if (!isCallback || err.code === 'untrusted_owner_hint') {
@@ -524,7 +526,10 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     }
     const scopes = unionCloudflareScopes(alreadyGranted, selection.scopes);
     const stateMetadata = buildCloudflareOAuthStateMetadata({
-      scopes, selection, selectedAccountId, previouslyGrantedScopes: alreadyGranted,
+      scopes, selection,
+      selectedAccountId: selectedAccountId
+        || (existingConnection && !existingConnection.account_selection_required ? existingConnection.connectionId : ''),
+      previouslyGrantedScopes: alreadyGranted,
     });
     const saved = pluginOAuthStore
       ? await pluginOAuthStore.saveState({
@@ -705,6 +710,10 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       },
       fetchImpl:fetch,
     };
+    const recordOutcome = async (status,stage,error=null) => {
+      try { await pluginOAuthStore?.recordCallbackOutcome?.(state,ownerId,status,stage,error); }
+      catch { /* A telemetry write cannot affect the authorization result. */ }
+    };
     let spine = null;
     try {
       if (pluginOAuthStore) {
@@ -719,19 +728,25 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
         if (spine?.ok) await setPreferredCloudflareAccount(env,ownerId,spine.accountId);
       }
       if (spine?.account_selection_required) {
+        await recordOutcome('account_selection_required','installation');
         return settingsRedirect(url,'account_selection_required','',stored.return_to||'');
       }
       if (!spine?.ok) {
-        console.error('cloudflare_plugin_oauth_grant_write_failed',spine?.error||'unknown');
-        return settingsRedirect(url,'error',spine?.error||'connection_persist_failed',stored.return_to||'');
-      }
-      if (pluginOAuthStore && spine.accountId) {
-        await pluginOAuthStore.setPreferred(ownerId,spine.accountId);
+        const error = spine?.error || 'connection_persist_failed';
+        const stage = error === 'cloudflare_installation_sync_failed' ? 'installation' : 'grant';
+        await recordOutcome('error',stage,error);
+        console.error('cloudflare_plugin_oauth_callback_failed',stage,error);
+        return settingsRedirect(url,'error',error,stored.return_to||'');
       }
     } catch (err) {
-      const code = err?.message === 'cloudflare_oauth_client_changed'
-        ? 'oauth_client_changed'
-        : 'connection_persist_failed';
+      const errors = {
+        cloudflare_oauth_client_changed: 'oauth_client_changed',
+        cloudflare_existing_permissions_not_preserved: 'cloudflare_existing_permissions_not_preserved',
+        cloudflare_refresh_token_missing: 'cloudflare_refresh_token_missing',
+        plugin_oauth_grant_changed: 'cloudflare_grant_changed_retry',
+      };
+      const code = Object.hasOwn(errors,err?.message) ? errors[err.message] : 'connection_persist_failed';
+      await recordOutcome('error','grant',code);
       console.error('cloudflare_plugin_oauth_grant_write_failed',String(err?.message||err));
       return settingsRedirect(url,'error',code,stored.return_to||'');
     }
@@ -747,6 +762,12 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     } catch (err) {
       console.error('cloudflare_resource_seed_failed', String(err?.message || err));
     }
+    if (requestedScopes.some(scope=>scope!=='offline_access'&&!grantedSet.has(scope))) {
+      const error = 'cloudflare_requested_permissions_not_granted';
+      await recordOutcome('error','installation',error);
+      return settingsRedirect(url, 'error', error, stored.return_to || '');
+    }
+    await recordOutcome('connected','installation');
     return settingsRedirect(url, 'connected', '', stored.return_to || '');
   }
 

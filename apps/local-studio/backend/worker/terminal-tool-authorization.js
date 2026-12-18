@@ -8,21 +8,17 @@
  */
 import { loadPluginRegistry } from './plugin-registry.js';
 import { accountPolicyFor, evaluateAccountToolPolicy } from './account-policy.js';
-import { createTerminalRuntimeHandlers, isRcExecutionTarget } from './terminal-runtime-host.js';
+import { createTerminalRuntimeHandlers } from './terminal-runtime-host.js';
+import { RUNTIME_CONTAINER_OPERATIONS, RUNTIME_MACHINE_OPERATIONS } from '../../../../packages/runtime-protocol/src/operations.js';
+import { reconcileContainerInstances } from './container-instances.js';
 import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { getAgentApproval, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
 
 const clean = (value) => String(value ?? '').trim();
 const fail = (code) => Object.assign(new Error(code), { code });
 const LANES = new Set(['local', 'remote', 'sandbox']);
-const FILESYSTEM_HANDLERS = new Set([
-  'filesystem.list',
-  'filesystem.read',
-  'filesystem.write',
-  'filesystem.patch',
-  'filesystem.mkdir',
-  'filesystem.rename',
-]);
+// Machine operations run on an explicit account-owned connection; containers are one of them.
+const FILESYSTEM_HANDLERS = new Set([...RUNTIME_MACHINE_OPERATIONS, ...RUNTIME_CONTAINER_OPERATIONS]);
 const CONTROL_HANDLERS = new Set([
   'terminal.machine.list',
   'terminal.machine.pair',
@@ -32,6 +28,12 @@ const CONTROL_HANDLERS = new Set([
   'terminal.machine.remove',
   'terminal.machine.tunnel',
   'terminal.output.get',
+  'terminal.sessions.create',
+  'terminal.sessions.list',
+  'terminal.sessions.input',
+  'terminal.sessions.output',
+  'terminal.sessions.signal',
+  'terminal.sessions.close',
 ]);
 const MACHINE_MANAGEMENT_HANDLERS = new Set([
   'terminal.machine.update',
@@ -49,6 +51,12 @@ const CONTROL_TOOL_MAPPINGS = Object.freeze({
   'terminal.machine.remove': { toolKey: 'agentsam.rc.machine.remove', mcpName: 'rc.machine.remove' },
   'terminal.machine.tunnel': { toolKey: 'agentsam.rc.machine.tunnel', mcpName: 'rc.machine.tunnel' },
   'terminal.output.get': { toolKey: 'agentsam_terminal_output_get', mcpName: 'agentsam_terminal_output_get' },
+  'terminal.sessions.create': { toolKey: 'agentsam.rc.session.start', mcpName: 'rc.session.start' },
+  'terminal.sessions.list': { toolKey: 'agentsam.rc.session.list', mcpName: 'rc.session.list' },
+  'terminal.sessions.input': { toolKey: 'agentsam.rc.session.input', mcpName: 'rc.session.input' },
+  'terminal.sessions.output': { toolKey: 'agentsam.rc.session.output', mcpName: 'rc.session.output' },
+  'terminal.sessions.signal': { toolKey: 'agentsam.rc.session.signal', mcpName: 'rc.session.signal' },
+  'terminal.sessions.close': { toolKey: 'agentsam.rc.session.close', mcpName: 'rc.session.close' },
 });
 
 export const RC_SOURCE_CLIENT = 'agentsam-rc';
@@ -152,6 +160,16 @@ function outputReceipt(result, tool, jobId, executionId) {
       ok: value.ok === undefined ? true : Boolean(value.ok),
     };
   }
+  if (tool.handler_key.startsWith('container.')) {
+    return {
+      execution_id: executionId,
+      operation: tool.handler_key,
+      container_id: value.id || value.container?.id || null,
+      provider: value.provider || value.container?.provider || null,
+      container_count: Array.isArray(value.containers) ? value.containers.length : undefined,
+      ok: value.ok === undefined ? true : Boolean(value.ok),
+    };
+  }
   return {
     execution_id: executionId,
     operation: tool.handler_key,
@@ -173,6 +191,7 @@ function sameEffectiveTool(current, original) {
   const currentCapabilities = (current.requiredCapabilities || []).slice().sort();
   const originalCapabilities = (original.required_capabilities || []).slice().sort();
   return JSON.stringify(currentCapabilities) === JSON.stringify(originalCapabilities)
+    && !(current.missingScopes || []).length
     && current.tool.id === original.id
     && current.tool.tool_key === original.tool_key
     && current.tool.handler_key === original.handler_key
@@ -187,7 +206,7 @@ function sameEffectiveTool(current, original) {
  * Resolve one active registered tool and apply persisted tool policy, required
  * capabilities, account policy and account grants. Missing policy fails closed.
  */
-export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, { prefix = 'tool', pluginKey = '' } = {}) {
+export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, { prefix = 'tool', pluginKey = '', principal = null } = {}) {
   const owner = clean(accountId);
   const key = clean(toolKey);
   const owningPlugin = clean(pluginKey);
@@ -248,7 +267,20 @@ export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
   tool.required_capabilities = requiredCapabilities;
   const decision = evaluateAccountToolPolicy(await accountPolicyFor(env.DB, owner), tool);
   if (!decision.allowed) throw fail(prefix + '_policy_denied');
-  return { tool, requiredCapabilities, decision };
+
+  // The verified OAuth principal is built from oauth_access_tokens.scopes_json.
+  // The token row is the persisted connection grant; DB capability requirements
+  // are the authority for what this registered tool needs.
+  const hasPersistedOAuthGrant = principal?.kind === 'oauth' && Boolean(clean(principal.client_id));
+  const grantedScopes = new Set(Array.isArray(principal?.scopes) ? principal.scopes.map(clean).filter(Boolean) : []);
+  const missingScopes = hasPersistedOAuthGrant
+    ? requiredCapabilities.filter((capability) => !grantedScopes.has(capability))
+    : [];
+  // OAuth scopes and human approval are separate authorization dimensions.
+  // A missing scope is an OAuth grant failure, never an approval request. The
+  // caller rejects it before creating an execution or approval. Account-wide
+  // Ask policy remains effective even when the OAuth grant includes the capability.
+  return { tool, requiredCapabilities, decision, missingScopes };
 }
 
 /**
@@ -278,39 +310,30 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
   }
 
   const resolveRegistered = deps.resolveRegisteredTool
-    || ((accountId, toolKey) => resolveAuthorizedRegisteredTool(env, accountId, toolKey, { prefix: 'rc', pluginKey: RC_SOURCE_CLIENT }));
+    || ((accountId, toolKey, principal) => resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
+      prefix: 'rc', pluginKey: RC_SOURCE_CLIENT, principal,
+    }));
   const requestApproval = deps.requestApproval || ((input) => requestAgentApproval(env.DB, input));
   const readApproval = deps.getApproval || ((id, accountId) => getAgentApproval(env.DB, id, accountId));
   const executeTool = deps.executeTool || executeAgentSamTool;
   const createHandlers = deps.createTerminalRuntimeHandlers || createTerminalRuntimeHandlers;
 
-  async function selectedConnection(accountId, connectionId, { lane: expectedLane = null, requireExplicit = true, allowProviderNative = false } = {}) {
-    const rows = await runtime.list({ accountId, lane: expectedLane });
-    let target = connectionId ? rows.find((row) => row.id === connectionId) : null;
-    if (connectionId && !target) throw fail('runtime_connection_not_found');
+  async function selectedConnection(accountId, connectionId, { lane: expectedLane = null, requireExplicit = true, operation } = {}) {
     if (!connectionId && requireExplicit) throw fail('machine_connection_id_required');
-    if (!connectionId && expectedLane) {
-      const candidates = rows.filter((row) => isRcExecutionTarget(row, expectedLane));
-      candidates.sort((a, b) =>
-        Number(b.is_default === true || b.is_default === 1) - Number(a.is_default === true || a.is_default === 1)
-        || Number(a.priority ?? 999) - Number(b.priority ?? 999)
-        || String(a.id).localeCompare(String(b.id))
-      );
-      target = candidates[0] || null;
-      if (!target) throw fail('runtime_connection_missing');
-    }
-    if (!target) throw fail('runtime_connection_not_found');
+    if (!connectionId && !expectedLane) throw fail('runtime_lane_required');
+    if (!clean(operation)) throw fail('runtime_operation_required');
+
+    const target = await runtime.select({
+      accountId,
+      lane: expectedLane || null,
+      connectionId: connectionId || null,
+      operation,
+    });
     const lane = clean(target.execution_lane || target.lane).toLowerCase();
     const adapter = clean(target.runtime_adapter || target.runtimeAdapter).toLowerCase();
     if (!LANES.has(lane)) throw fail('runtime_lane_unresolved');
     if (expectedLane && lane !== expectedLane) throw fail('runtime_lane_mismatch');
-    if (Number(target.is_active) === 0) throw fail('runtime_connection_inactive');
     if (!clean(target.instance_id)) throw fail('runtime_instance_unresolved');
-    if (allowProviderNative) {
-      if (!isRcExecutionTarget(target, lane)) throw fail('runtime_adapter_unsupported');
-    } else if (adapter !== 'agentsamd') {
-      throw fail('runtime_adapter_unsupported');
-    }
     return { ...target, lane, runtime_adapter: adapter };
   }
 
@@ -413,8 +436,17 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     if (!accountId || clean(principal.account_id) !== accountId) throw fail('account_context_mismatch');
     if (!clean(principal.client_id)) throw fail('rc_client_required');
 
-    const resolved = await resolveRegistered(accountId, toolKey);
+    const resolved = await resolveRegistered(accountId, toolKey, principal);
     if (resolved.decision?.allowed !== true) throw fail('rc_policy_denied');
+    if (resolved.missingScopes?.length) {
+      return {
+        ok: false,
+        error: 'insufficient_scope',
+        missing_scopes: resolved.missingScopes,
+        required_capabilities: resolved.requiredCapabilities || [],
+        authorization_action: 'reauthorize_connection',
+      };
+    }
     const tool = resolved.tool;
     const config = parseObject(tool.handler_config);
     const handler = clean(tool.handler_key);
@@ -431,7 +463,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
       ? await selectedConnection(accountId, connectionId, {
         lane: isTerminal ? clean(config.execution_lane || config.lane).toLowerCase() : null,
         requireExplicit: !isTerminal,
-        allowProviderNative: isTerminal,
+        operation: handler,
       })
       : needsManagedConnection ? { id: connectionId, lane: null, runtime_adapter: 'agentsamd' } : null;
 
@@ -674,12 +706,14 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         authorizeTool: async ({ tool: candidate, context }) => {
           if (candidate?.id !== tool.id || clean(context?.accountId) !== accountId
             || clean(context?.connectionId) !== clean(connection?.id)) return false;
-          const current = await resolveRegistered(accountId, toolKey);
+          const current = await resolveRegistered(accountId, toolKey, principal);
+          if (current.missingScopes?.length) throw fail('insufficient_scope');
           return sameEffectiveTool(current, tool);
         },
         needsApproval: async () => {
-          const current = await resolveRegistered(accountId, toolKey);
+          const current = await resolveRegistered(accountId, toolKey, principal);
           if (current.decision?.allowed !== true) throw fail('rc_policy_denied');
+          if (current.missingScopes?.length) throw fail('insufficient_scope');
           return Boolean(current.decision.needsApproval);
         },
         requireApproval: async ({ tool: candidate, context }) => candidate?.id === tool.id
@@ -687,7 +721,8 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
           && clean(context?.connectionId) === clean(connection?.id)
           && isApproved(),
         resolveDispatcher: () => async ({ tool: dispatchTool, args: dispatchArgs, context }) => {
-          const current = await resolveRegistered(accountId, toolKey);
+          const current = await resolveRegistered(accountId, toolKey, principal);
+          if (current.missingScopes?.length) throw fail('insufficient_scope');
           if (!sameEffectiveTool(current, tool)) throw fail('rc_tool_policy_changed');
           // A policy update between authorization and dispatch cannot create an
           // unapproved execution. All existing receipt/ownership checks remain.
@@ -745,6 +780,9 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
 
       if (connection?.id && result?.connection_id && result.connection_id !== connection.id) throw fail('runtime_connection_mismatch');
       if (isTerminal && result?.job_id && result.job_id !== jobId) throw fail('terminal_job_mismatch');
+      if (handler.startsWith('container.')) {
+        await reconcileContainerInstances(env, { accountId, connection, operation: handler, input: args, result });
+      }
       const receipt = outputReceipt(result, tool, jobId, executionId);
       const finishedAt = Math.floor(Date.now() / 1000);
       await env.DB.prepare(

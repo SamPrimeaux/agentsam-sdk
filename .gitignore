@@ -108,3 +108,6 @@ apps/local-studio/.local-media-intake/
 
 # Generated standalone AgentSam Work curation preview
 /packages/agentsam-work/preview-dist/
+
+# CAD kernel build output
+/native/cad-kernel/target/

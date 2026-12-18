@@ -7,7 +7,7 @@ import { createAgentSamRcServer, generateRcSigningKey } from '../../src/mcp/serv
 const ORIGIN = 'https://rc.example.test';
 const RES = ORIGIN + '/mcp';
 const CB = 'https://app.example.test/cb';
-const SCOPES = ['openid', 'profile', 'email', 'terminal.read', 'terminal.execute', 'terminal.manage', 'file.read', 'file.write'];
+const SCOPES = ['openid', 'profile', 'email', 'terminal.read', 'terminal.execute', 'terminal.manage', 'file.read', 'file.write', 'container.read', 'container.manage', 'container.execute'];
 const DAEMON_TOKEN = 'daemon-secret-token-value';
 
 function d1(sqlite) {
@@ -28,7 +28,7 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
   for (const u of ['user_a', 'user_b']) sqlite.prepare(`INSERT INTO identity_users (id,email,created_at,updated_at) VALUES (?,?,?,?)`).run(u, u + '@x.test', t, t);
   sqlite.prepare(`INSERT INTO identity_oauth_resources (id,audience,display_name,created_at,updated_at) VALUES ('res_rc',?,?,?,?)`).run(RES, 'AgentSam Remote Control', t, t);
   SCOPES.forEach((s, i) => {
-    sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,sensitivity,created_at,updated_at) VALUES (?,?,?,?,?,?)`).run(s, `Label for ${s}`, `Describes ${s}`, s === 'terminal.execute' ? 'sensitive' : s === 'file.write' ? 'elevated' : 'normal', t, t);
+    sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,sensitivity,created_at,updated_at) VALUES (?,?,?,?,?,?)`).run(s, `Label for ${s}`, `Describes ${s}`, s === 'terminal.execute' || s === 'container.execute' ? 'sensitive' : s === 'file.write' || s === 'container.manage' ? 'elevated' : 'normal', t, t);
     sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_rc',?,?,?)`).run(s, s === 'openid' ? 1 : 0, i);
   });
   const members = new Set(['user_a:acct_a', 'user_b:acct_b']);
@@ -80,6 +80,11 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
           'agentsam.rc.fs.edit': 'filesystem.patch',
           'agentsam.rc.fs.mkdir': 'filesystem.mkdir',
           'agentsam.rc.fs.move': 'filesystem.rename',
+          'agentsam.rc.fs.search': 'filesystem.search',
+          'agentsam.rc.fs.stat': 'filesystem.stat',
+          'agentsam.rc.fs.remove': 'filesystem.remove',
+          'agentsam.rc.process.list': 'process.list',
+          'agentsam.rc.process.kill': 'process.kill',
         })[toolKey];
         if (toolKey === 'agentsam.rc.fs.edit') {
           const read = unwrapRuntimeResult(await runtime.invoke({
@@ -226,7 +231,7 @@ test('the authenticated RC catalog exposes canonical tools and the legacy termin
   const { rc } = await build();
   const t = await tokens(rc, 'openid terminal.read terminal.execute terminal.manage file.read file.write');
   const listed = await rpcResult(rc, t.access_token, 'tools/list', {});
-  const names = listed.tools.map(tool => tool.name).sort();
+  const names = listed.result.tools.map(tool => tool.name).sort();
   const expected = [
     'rc.machines.list',
     'rc.machine.pair',
@@ -241,6 +246,17 @@ test('the authenticated RC catalog exposes canonical tools and the legacy termin
     'rc.fs.edit',
     'rc.fs.mkdir',
     'rc.fs.move',
+    'rc.fs.search',
+    'rc.fs.stat',
+    'rc.fs.remove',
+    'rc.process.list',
+    'rc.process.kill',
+    'rc.session.start',
+    'rc.session.list',
+    'rc.session.input',
+    'rc.session.output',
+    'rc.session.signal',
+    'rc.session.close',
     'agentsam_terminal_sandbox',
     'agentsam_terminal_local',
     'agentsam_terminal_remote',
@@ -248,9 +264,9 @@ test('the authenticated RC catalog exposes canonical tools and the legacy termin
     'rc.terminal.run',
   ].sort();
   assert.deepEqual(names, expected);
-  assert.equal(names.length, 18);
+  assert.equal(names.length, 29);
   const health = await (await req(rc, '/health')).json();
-  assert.equal(health.tool_count, 18);
+  assert.equal(health.tool_count, 36);
 
   const readOnly = await tokens(rc, 'openid terminal.read');
   const denied = await tool(rc, readOnly.access_token, 'rc.machine.pair', {
@@ -523,4 +539,53 @@ test('legacy terminal calls reach the canonical registered lane and exact author
   const denied = await tool(rc, read.access_token, 'rc.terminal.run', { connection_id: 'conn_native', command: 'pwd' });
   assert.equal(denied.structuredContent.error, 'insufficient_scope');
   assert.equal(calls.length, 1);
+});
+
+test('machine tools for search, process control and terminal sessions reach the registry with their own scopes', async () => {
+  const calls = [];
+  const machineTools = ({ runtime }) => ({
+    execute: async ({ toolKey, mcpName, args }) => {
+      calls.push({ toolKey, mcpName, args });
+      return { ok: true, result: { ok: true }, execution_id: 'exec_t', execution_step_id: 'estep_t', tool_call_id: 'atcl_t', tool_key: toolKey };
+    },
+  });
+  const { rc } = await build({ machineTools });
+  const full = await tokens(rc, 'openid terminal.read terminal.execute file.read file.write');
+  const runs = [
+    ['rc.fs.search', { connection_id: 'conn_native', path: '/home/u', q: 'TODO', mode: 'content' }, 'agentsam.rc.fs.search'],
+    ['rc.fs.stat', { connection_id: 'conn_native', path: '/home/u/a.txt' }, 'agentsam.rc.fs.stat'],
+    ['rc.fs.remove', { connection_id: 'conn_native', path: '/home/u/old', recursive: true }, 'agentsam.rc.fs.remove'],
+    ['rc.process.list', { connection_id: 'conn_native', q: 'node' }, 'agentsam.rc.process.list'],
+    ['rc.process.kill', { connection_id: 'conn_native', pid: 4242, signal: 'term' }, 'agentsam.rc.process.kill'],
+    ['rc.session.start', { connection_id: 'conn_native', cwd: '/home/u' }, 'agentsam.rc.session.start'],
+    ['rc.session.list', {}, 'agentsam.rc.session.list'],
+    ['rc.session.input', { session_id: 'tsess_1', data: 'ls', enter: true }, 'agentsam.rc.session.input'],
+    ['rc.session.output', { session_id: 'tsess_1', offset: 10 }, 'agentsam.rc.session.output'],
+    ['rc.session.signal', { session_id: 'tsess_1', signal: 'int' }, 'agentsam.rc.session.signal'],
+    ['rc.session.close', { session_id: 'tsess_1' }, 'agentsam.rc.session.close'],
+  ];
+  for (const [name, args, toolKey] of runs) {
+    const out = await tool(rc, full.access_token, name, args);
+    assert.equal(out.structuredContent.ok, true, name);
+    const call = calls.at(-1);
+    assert.equal(call.mcpName, name);
+    assert.equal(call.toolKey, toolKey);
+    for (const [key, value] of Object.entries(args)) assert.deepEqual(call.args[key], value, name + '.' + key);
+  }
+
+  // Reading is separate from acting: a read-only grant can list and read, never type or kill.
+  const readOnly = await tokens(rc, 'openid terminal.read file.read');
+  for (const [name, args] of [
+    ['rc.session.list', {}],
+    ['rc.session.output', { session_id: 'tsess_1' }],
+    ['rc.process.list', { connection_id: 'conn_native' }],
+    ['rc.fs.search', { connection_id: 'conn_native', path: '/home/u', q: 'x' }],
+  ]) assert.equal((await tool(rc, readOnly.access_token, name, args)).structuredContent.ok, true, name);
+  for (const [name, args] of [
+    ['rc.session.start', { connection_id: 'conn_native' }],
+    ['rc.session.input', { session_id: 'tsess_1', data: 'x' }],
+    ['rc.session.signal', { session_id: 'tsess_1', signal: 'kill' }],
+    ['rc.process.kill', { connection_id: 'conn_native', pid: 4242 }],
+    ['rc.fs.remove', { connection_id: 'conn_native', path: '/home/u/a' }],
+  ]) assert.equal((await tool(rc, readOnly.access_token, name, args)).structuredContent.error, 'insufficient_scope', name);
 });

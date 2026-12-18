@@ -1,4 +1,4 @@
-import { collectRuntimeStatus } from './runtime-status.js';
+import { collectRuntimeStatus } from '../sam/system-status.js';
 import { renderRuntimeStatus } from '../ui/ansi.js';
 import { buildStatusActionPlan } from '../status/actions.js';
 import { openExternalUrl } from '../lib/open-url.js';

@@ -12,7 +12,6 @@ import { createConsentFlow } from '../../../../packages/identity/src/oauth/conse
 import { createPortableConsentStateStore } from '../../../../packages/identity/src/oauth/consent-state.js';
 import { generateIssuerSigningKey, importIssuerSigningKey } from '../../../../packages/identity/src/oauth/issuer-keys.js';
 import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
-import * as agentsamd from '../../../../packages/runtime-protocol/src/adapters/agentsamd.js';
 import { createAuthorizingMcpHandler } from '../compose.js';
 import { buildRcManifest } from './manifest.js';
 import { createRcToolRegistrar } from './tools.js';
@@ -102,11 +101,11 @@ export async function createAgentSamRcServer(c = {}) {
     ...(c.now ? { now: c.now } : {}),
   });
 
-  // Only the agentsamd adapter is registered: an explicitly selected connection on any other
-  // adapter fails with runtime_adapter_unsupported rather than running somewhere else.
+  // Use the canonical runtime registry. Product composition may provide
+  // environment services, but cannot replace the registered adapter set.
   const runtime = createRuntimeClient({
     connectionStore: c.connectionStore, credentialResolver: c.credentialResolver,
-    adapters: { [agentsamd.ADAPTER_ID]: agentsamd }, ...(c.fetch ? { fetch: c.fetch } : {}),
+    ...(c.fetch ? { fetch: c.fetch } : {}),
   });
 
   const machineTools = typeof c.machineTools === 'function' ? c.machineTools({ runtime }) : c.machineTools || null;

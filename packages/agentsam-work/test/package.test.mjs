@@ -34,6 +34,29 @@ test('embedded WorkShell delegates chrome to the host application', () => {
 });
 
 
+test('embedded Work surfaces retain host height and Mail owns its pane scrolling', () => {
+  const theme = readFileSync(new URL('../dist/frontend/theme.css', import.meta.url), 'utf8');
+  const workShell = readFileSync(new URL('../src/frontend/WorkShell.tsx', import.meta.url), 'utf8');
+
+  const embeddedRoot = theme.match(/\.agentsam-work-shell\[data-presentation="embedded"\]\s*\{([^}]*)\}/)?.[1] || '';
+  const embeddedStage = theme.match(/\.agentsam-work-shell\[data-presentation="embedded"\] \.agentsam-work-stage\s*\{([^}]*)\}/)?.[1] || '';
+  const embeddedBody = theme.match(/\.agentsam-work-shell\[data-presentation="embedded"\] \.agentsam-work-stage__body\s*\{([^}]*)\}/)?.[1] || '';
+  const mailBody = theme.match(/\.agentsam-work-shell\[data-presentation="embedded"\]\[data-surface="mail"\] \.agentsam-work-stage__body\s*\{([^}]*)\}/)?.[1] || '';
+
+  assert.match(embeddedRoot, /height:\s*100%/);
+  assert.match(embeddedRoot, /min-height:\s*0/);
+  assert.match(embeddedRoot, /overflow:\s*hidden/);
+  assert.match(embeddedStage, /height:\s*100%/);
+  assert.match(embeddedStage, /min-height:\s*0/);
+  assert.match(embeddedBody, /height:\s*100%/);
+  assert.match(embeddedBody, /min-height:\s*0/);
+  assert.match(mailBody, /overflow:\s*hidden/);
+  assert.match(workShell, /data-surface=\{surface\}/);
+
+  assert.match(theme, /grid-template-columns:\s*minmax\(220px, 250px\)/);
+  assert.match(theme, /overflow-x:\s*hidden/);
+});
+
 test('Projects surface keeps the established Work grammar and now supports full CRUD', () => {
   const source = readFileSync(new URL('../src/frontend/surfaces/ProjectsSurface.tsx', import.meta.url), 'utf8');
   for (const label of ['All', 'Active', 'Live', 'Starred', 'Closed']) {

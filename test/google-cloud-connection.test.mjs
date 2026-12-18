@@ -66,7 +66,7 @@ test('insufficient access card matches product UX', () => {
   assert.match(text, /\[c\]/);
 });
 
-test('login result explains API key shadowing OAuth', () => {
+test('login result explains independently selectable account and session roles', () => {
   const status = {
     login: { session_verified: true, session_kind: 'agentsam_local_studio_session' },
     active_auth: { kind: 'api_key', source: 'environment', valid: true },
@@ -76,8 +76,9 @@ test('login result explains API key shadowing OAuth', () => {
   const text = renderLoginResult(status);
   assert.match(text, /AgentSam login session verified/);
   assert.match(text, /not currently authoritative/);
-  assert.match(text, /AGENTSAM_API_KEY has higher precedence/);
-  assert.match(text, /\[enter\] keep API key/);
+  assert.match(text, /Both credential roles remain configured/);
+  assert.match(text, /agentsam whoami --authority session/);
+  assert.doesNotMatch(text, /unset AGENTSAM_API_KEY|higher precedence/);
   const shadow = describeAuthShadow(status);
   assert.ok(shadow);
   assert.match(shadow.join('\n'), /Authority lanes/);

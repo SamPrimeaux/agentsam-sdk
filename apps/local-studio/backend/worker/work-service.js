@@ -18,7 +18,7 @@ import { handleProjectContextRequest, isProjectContextRequest } from './work-pro
 import { handleWorkData, isWorkDataRequest, listEvents, listProjects, listTickets, ticketAnalytics } from './work-data.js';
 import { handleConnectorWorkRequest, isConnectorWorkRequest } from './connector-oauth.js';
 import { handleIdeSourceRequest, isIdeSourceRequest } from './ide-source-service.js';
-import { beginGmailOAuth, disconnectGmail, listGmailConnections, loadGmailMessages, mutateGmailMessage, sendGmailMessage } from './gmail-service.js';
+import { beginGmailOAuth, disconnectGmail, listGmailConnections, loadGmailMessages, mutateGmailMessage, selectReadableGmailConnection, sendGmailMessage } from './gmail-service.js';
 
 const DEFAULT_NAV = Object.freeze([
   { id: 'calendar', label: 'Calendar', href: '/admin/collaborate', group: 'work' },
@@ -349,9 +349,7 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
         ? [...gmailConnections, ...(cloudflareMail ? [cloudflareMail] : [])]
         : [];
       const requestedMailConnectionId = clean(url.searchParams.get('mail_connection'));
-      const selectedGmailId = requestedMailConnectionId && gmailConnections.some((item) => item.id === requestedMailConnectionId)
-        ? requestedMailConnectionId
-        : (gmailConnections.length === 1 ? gmailConnections[0].id : '');
+      const selectedGmailId = selectReadableGmailConnection(gmailConnections, requestedMailConnectionId);
       const selectedGmailAccount = gmailAccountFromConnectionId(selectedGmailId);
       const [projects, mail, calendar] = await Promise.all([
         needsProjects ? listProjects(env.DB, workAccountId, tickets) : Promise.resolve([]),

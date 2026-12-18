@@ -3,6 +3,8 @@
  * same authenticated daemon protocol. A base_url can be loopback, relay or
  * remote HTTPS; paths retain ordinary OS semantics on the selected machine.
  */
+import { RUNTIME_OPERATION_ID_SET } from "../operations.js";
+
 export const ADAPTER_ID = "agentsamd";
 export const TOKEN_HEADER = "X-Agentsamd-Token";
 
@@ -10,11 +12,21 @@ export const TOKEN_HEADER = "X-Agentsamd-Token";
  * The daemon's authenticated capability response supplies the live half of
  * the contract; neither stale enrollment metadata nor provider tools qualify.
  */
+export function supportsOperation(operation, connection = {}) {
+  const name = String(operation || '').trim();
+  if (name === 'runtime.health' || name === 'terminal.execute' || name === 'filesystem.capabilities') return true;
+  const files = connection.filesystem_capabilities || connection.filesystem_capabilities_json || {};
+  const capabilities = connection.capabilities || connection.capabilities_json || {};
+  const parsedFiles = typeof files === 'string' ? (() => { try { return JSON.parse(files); } catch { return {}; } })() : files;
+  const parsedCapabilities = typeof capabilities === 'string' ? (() => { try { return JSON.parse(capabilities); } catch { return {}; } })() : capabilities;
+  return discoverAgentsamdOperations(parsedFiles, parsedCapabilities).includes(name);
+}
+
 export function discoverAgentsamdOperations(files, capabilities = {}) {
-  const operations = new Set();
+  const operations = new Set(['runtime.health']);
   const filesystemOperations = [
     "list", "read", "stat", "hash", "write", "create", "patch",
-    "rename", "remove", "mkdir",
+    "rename", "remove", "mkdir", "search",
   ];
   if (files?.schema === "agentsam.machine-fs.v1" && Array.isArray(files.operations)) {
     const available = new Set(files.operations);
@@ -27,10 +39,28 @@ export function discoverAgentsamdOperations(files, capabilities = {}) {
     operations.add("git.status");
     operations.add("git.diff");
   }
-  if (capabilities["pty.sessions"] === true) {
+  // agentsamd declares the canonical operations it serves. Anything it names that
+  // belongs to the protocol vocabulary dispatches through one generic route, so no
+  // second per-operation vocabulary is needed for first-party operations.
+  if (Array.isArray(capabilities.operations)) {
+    for (const name of capabilities.operations) {
+      if (RUNTIME_OPERATION_ID_SET.has(name)) operations.add(name);
+    }
+  }
+  if (capabilities["pty.sessions"] === true || capabilities.pty === true) {
     operations.add("terminal.sessions.list");
+    operations.add("terminal.sessions.get");
     operations.add("terminal.sessions.create");
     operations.add("terminal.sessions.close");
+  }
+  if (capabilities["pty.io"] === true) {
+    operations.add("terminal.sessions.input");
+    operations.add("terminal.sessions.output");
+    operations.add("terminal.sessions.signal");
+  }
+  if (capabilities["process.control"] === true || capabilities.process === true) {
+    operations.add("process.list");
+    operations.add("process.kill");
   }
   return [...operations];
 }
@@ -58,6 +88,15 @@ export function buildRequest(connection, job) {
   };
 }
 
+function declaredOperations(connection = {}) {
+  let capabilities = connection.capabilities || connection.capabilities_json || {};
+  if (typeof capabilities === "string") {
+    try { capabilities = JSON.parse(capabilities); } catch { capabilities = {}; }
+  }
+  const names = Array.isArray(capabilities?.operations) ? capabilities.operations : [];
+  return new Set(names.filter((name) => RUNTIME_OPERATION_ID_SET.has(name)));
+}
+
 function operationRequest(connection, operation, input = {}) {
   const base = String(connection.base_url || "").replace(/\/+$/, "");
   if (!base) throw dispatchError("connection_incomplete", "agentsamd connection has no base_url");
@@ -79,6 +118,8 @@ function operationRequest(connection, operation, input = {}) {
     if (basePath) query.set("base", String(basePath));
   };
   switch (operation) {
+    case "runtime.health":
+      return route("/health");
     case "filesystem.capabilities": {
       const request = route("/v1/fs/capabilities");
       return { ...request, init: { ...request.init, redirect: "error", signal: AbortSignal.timeout(2500) } };
@@ -93,6 +134,14 @@ function operationRequest(connection, operation, input = {}) {
       withPath();
       for (const key of ["encoding", "max_bytes"]) if (input[key] !== undefined) query.set(key, String(input[key]));
       return route(`/v1/fs/${operation.split(".")[1]}`);
+    case "filesystem.search":
+      withPath();
+      if (!input.q) throw dispatchError("search_query_required", "q is required");
+      for (const key of ["q", "mode", "regex", "case_sensitive", "include", "hidden", "limit", "offset", "timeout_ms"]) {
+        if (input[key] === undefined || input[key] === null) continue;
+        query.set(key, typeof input[key] === "boolean" ? (input[key] ? "1" : "0") : String(input[key]));
+      }
+      return route("/v1/fs/search");
     case "filesystem.preview":
       withPath();
       query.set("encoding", "base64");
@@ -120,10 +169,35 @@ function operationRequest(connection, operation, input = {}) {
       return route("/v1/pty/sessions");
     case "terminal.sessions.create":
       return route("/v1/pty/sessions", "POST", input);
+    case "terminal.sessions.get":
+      if (!input.session_id) throw dispatchError("session_id_required", "session_id is required");
+      return route("/v1/pty/sessions/" + encodeURIComponent(String(input.session_id)));
     case "terminal.sessions.close":
       if (!input.session_id) throw dispatchError("session_id_required", "session_id is required");
       return route(`/v1/pty/sessions/${encodeURIComponent(String(input.session_id))}`, "DELETE");
+    case "terminal.sessions.input":
+    case "terminal.sessions.output":
+    case "terminal.sessions.signal": {
+      if (!input.session_id) throw dispatchError("session_id_required", "session_id is required");
+      const action = operation.split(".")[2];
+      const target = `/v1/pty/sessions/${encodeURIComponent(String(input.session_id))}/${action}`;
+      if (action === "output") {
+        for (const key of ["offset", "limit"]) if (input[key] !== undefined && input[key] !== null) query.set(key, String(input[key]));
+        return route(target);
+      }
+      if (action === "input") return route(target, "POST", { data: String(input.data ?? ""), enter: input.enter === true });
+      return route(target, "POST", { signal: String(input.signal || "") });
+    }
+    case "process.list":
+      for (const key of ["q", "limit"]) if (input[key] !== undefined && input[key] !== null) query.set(key, String(input[key]));
+      return route("/v1/proc");
+    case "process.kill":
+      if (!Number.isInteger(input.pid)) throw dispatchError("pid_required", "pid must be an integer");
+      return route("/v1/proc", "POST", { pid: input.pid, signal: input.signal || "term" });
     default:
+      if (declaredOperations(connection).has(operation)) {
+        return route("/v1/runtime/invoke", "POST", { operation, input });
+      }
       throw dispatchError("runtime_operation_unsupported", `agentsamd does not implement ${operation}`);
   }
 }
@@ -142,6 +216,8 @@ export async function invoke({ connection, operation, input, fetch: fetchImpl = 
     return {
       ok: false,
       retryable: response.status >= 500,
+      status: response.status,
+      result: data,
       error: {
         code: detail.code || data?.code || `http_${response.status}`,
         message: detail.message || data?.message || `agentsamd responded ${response.status}`,

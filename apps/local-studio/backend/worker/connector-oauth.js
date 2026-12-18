@@ -13,6 +13,7 @@ import {
   ensurePluginOAuthInstallation,
   getPluginOAuthCredentials,
   getPluginOAuthGrantByProviderAccount,
+  isLegacyPluginOAuthGrant,
   listPluginOAuthGrants,
   markPluginOAuthGrantRefreshFailure,
   markPluginOAuthGrantRefreshSuccess,
@@ -259,10 +260,13 @@ async function scopesForSelectedConnector(env,userId,def,connectionId,requestedS
   }
   let prior=[];
   if (selected.provider) {
-    // Only the exact Local Studio owner/client grant may influence a reconnect.
-    // Legacy product labels are not proof of credential ownership.
-    const row = await findGoogleGrant(env, userId, def, selected.accountIdentifier);
-    if (row?.scopes_json && isLocalStudioProviderGrant(row, env, def)) {
+    // A current-client grant or the explicitly marked legacy Local Studio grant
+    // may preserve requested scopes. Grants owned by another real OAuth client
+    // never influence a reconnect.
+    const row = await getPluginOAuthGrantByProviderAccount(
+      env,userId,def.provider,selected.accountIdentifier,{pluginKey:def.pluginKey},
+    );
+    if (row?.scopes_json && (isLocalStudioProviderGrant(row, env, def) || isLegacyPluginOAuthGrant(row))) {
       prior = grantScopes(row);
     }
   }
@@ -385,9 +389,12 @@ async function persistConnectorGrant(env, userId, def, tokens, profile, requeste
   const existing = await getPluginOAuthGrantByProviderAccount(env,userId,def.provider,account,{pluginKey:def.pluginKey});
   const existingMetadata = grantMetadata(existing);
   const existingClientId = clean(existing?.client_id || existingMetadata.oauth_client_id || existingMetadata.legacy_oauth_client_id);
-  if (existing && existingClientId !== clientId) throw new Error("oauth_client_changed");
-  const existingCredentials = existing ? await getPluginOAuthCredentials(env,existing) : {};
-  const refreshToken = clean(tokens.refresh_token) || clean(existingCredentials.refresh_token);
+  const legacyAdoption = Boolean(existing && isLegacyPluginOAuthGrant(existing));
+  if (existing && existingClientId !== clientId && !legacyAdoption) throw new Error("oauth_client_changed");
+  const existingCredentials = existing && !legacyAdoption ? await getPluginOAuthCredentials(env,existing) : {};
+  // A refresh token issued to the legacy client cannot be reused with the
+  // configured web client. Require a fresh token before replacing that grant.
+  const refreshToken = clean(tokens.refresh_token) || (legacyAdoption ? "" : clean(existingCredentials.refresh_token));
   if (def.kind !== "github" && !refreshToken) throw new Error("oauth_refresh_token_missing");
   const accessToken = clean(tokens.access_token);
   if (!accessToken) throw new Error("oauth_access_token_missing");

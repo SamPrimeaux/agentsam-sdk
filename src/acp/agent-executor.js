@@ -1,5 +1,5 @@
 import { runWithSubagentHooks } from '../../packages/agentsam-hooks/src/adapters/agents.js';
-import { createRuntimeSelector } from './runtime-selection.js';
+import { createRuntimeSelector } from '../../packages/runtime-protocol/src/selection.js';
 
 function clean(value) {
   return value == null ? '' : String(value).trim();

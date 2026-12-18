@@ -5,6 +5,10 @@
 export const ADAPTER_ID = 'execos_legacy';
 export const KEY_HEADER = 'X-ExecOS-Key';
 
+export function supportsOperation(operation) {
+  return String(operation || '').trim() === 'terminal.execute';
+}
+
 export function buildRequest(connection, job) {
   const base = String(connection.base_url || '').replace(/\/+$/, '');
   if (!base) {

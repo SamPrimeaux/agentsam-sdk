@@ -50,18 +50,18 @@ function makeDb({ webhooks = [], secrets = [] } = {}) {
             },
             async run() {
               if (sql.includes('INSERT INTO agentsam_webhook_events')) {
-                const [id, tenant_id, account_id, webhook_id, provider, event_type,
-                  event_id, provider_event_id, provider_object_id, dedupe_key, status,
+                const [id, account_id, webhook_id, provider, event_type,
+                  provider_event_id, provider_object_id, dedupe_key, status,
                   signature_valid, payload_json, headers_json, metadata_json, error_code,
-                  error_message, processing_error, provider_created_at_unix,
+                  error_message, provider_created_at_unix,
                   received_at_unix, processed_at_unix, payload_expires_at_unix, expires_at_unix] = args;
                 if (events.some((row) => row.account_id === account_id && row.provider === provider && row.dedupe_key === dedupe_key)) {
                   return { meta: { changes: 0 } };
                 }
-                events.push({ id, tenant_id, account_id, webhook_id, provider, event_type,
-                  event_id, provider_event_id, provider_object_id, dedupe_key, status,
+                events.push({ id, account_id, webhook_id, provider, event_type,
+                  provider_event_id, provider_object_id, dedupe_key, status,
                   signature_valid, payload_json, headers_json, metadata_json, error_code,
-                  error_message, processing_error, provider_created_at_unix,
+                  error_message, provider_created_at_unix,
                   received_at_unix, processed_at_unix, payload_expires_at_unix, expires_at_unix });
                 return { meta: { changes: 1 } };
               }
@@ -136,7 +136,7 @@ test('Completeful receiver resolves the exact account Vault secret and records a
   assert.equal(db.events[0].status, 'received');
   assert.equal(db.events[0].signature_valid, 1);
   assert.equal(db.webhookUpdates.length, 1);
-  assert.equal(db.usage.length, 1);
+  assert.equal(db.usage.filter(args => args.length === 2).length, 1);
   assert.equal(db.audits.length, 1);
 });
 

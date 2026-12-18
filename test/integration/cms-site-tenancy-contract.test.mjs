@@ -258,7 +258,13 @@ test('Local Studio canonical homepage serves with edge HTMLRewriter partial inje
     ['sites/agentsam-sdk/partials/header.html', '<header id="live-header">SDK Header</header>'],
     ['sites/agentsam-sdk/partials/footer.html', '<footer id="live-footer">SDK Footer</footer>'],
   ]);
-  const env = { WEBSITE_ASSETS: r2Stub(store) };
+  const homepage = read('apps', 'local-studio', 'frontend', 'public', 'site', 'home', 'index.html');
+  const env = {
+    WEBSITE_ASSETS: r2Stub(store),
+    ASSETS: { fetch: async request => new URL(request.url).pathname === '/site/home/index.html'
+      ? new Response(homepage, { headers: { 'content-type': 'text/html' } })
+      : new Response(null, { status: 404 }) },
+  };
 
   const rootReq = new Request('https://agentsam.inneranimalmedia.com/', { method: 'GET' });
   const rootRes = await serveCanonicalHomepage(rootReq, env, 'agentsam-sdk');
@@ -268,6 +274,8 @@ test('Local Studio canonical homepage serves with edge HTMLRewriter partial inje
   assert.ok(rootText.includes('<header id="live-header">SDK Header</header>'), 'Edge injection must inject header at /');
   assert.ok(rootText.includes('<footer id="live-footer">SDK Footer</footer>'), 'Edge injection must inject footer at /');
   assert.ok(rootText.includes('@inneranimalmedia/agentsam-sdk'), 'Canonical homepage content must be present');
+  assert.match(rootText, /href="\/primetech\/experience\/#tour"/, 'Public PrimeTech tour must be discoverable from the homepage');
+  assert.match(rootText, /href="\/primetech\/experience\/"/, 'Public PrimeTech onboarding must be discoverable from the homepage');
 
   // Verify index.js routes / and /index.html to serveCanonicalHomepage
   const indexJsContent = fs.readFileSync(at('apps/local-studio/backend/worker/index.js'), 'utf8');

@@ -1,4 +1,4 @@
-import { MEDIA_LIMITS } from "@inneranimalmedia/agentsam-assets-core";
+import { MEDIA_LIMITS, classifyMedia, isImageFile, isTextFile } from "@inneranimalmedia/agentsam-assets-core";
 import { createIndexedDbContentStorage } from "@inneranimalmedia/agentsam-content";
 import type { WorkProjectContextFile } from "@inneranimalmedia/agentsam-work/contracts";
 
@@ -24,15 +24,9 @@ export type ChatFileReference = {
 export type ChatAttachmentReference = ChatImageReference | ChatFileReference;
 export type ChatImagePayload = { mimeType: string; dataUrl: string };
 
-const TEXT_FILE_PATTERN = /\.(txt|text|md|markdown|mdx|csv|tsv|json|jsonl|ipynb|yaml|yml|toml|ini|cfg|conf|properties|env|log|lock|diff|patch|html?|xml|svg|css|scss|sass|less|tsx?|jsx?|mjs|cjs|vue|svelte|astro|graphql|gql|proto|py|pyi|rs|go|sql|sh|zsh|bash|ps1|bat|cmd|java|kt|kts|swift|c|h|cc|cpp|hpp|m|mm|rb|php|pl|r|lua|ex|exs|erl|hrl|clj|cljs|scala|dart|elm|sol|tf|hcl|gradle)$/i;
-const TEXT_BASENAME_PATTERN = /^(dockerfile|containerfile|dockerignore|makefile|gemfile|procfile|justfile|readme|license|changelog)(\..*)?$/i;
-const TEXT_DOTFILE_PATTERN = /^\.(env|gitignore|gitattributes|editorconfig|npmrc|nvmrc|prettierrc|eslintrc|dockerignore)(\..*)?$/i;
 const ACCEPTED_VISION_IMAGES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const CONVERTIBLE_VISION_IMAGES = new Set([...ACCEPTED_VISION_IMAGES, "image/avif", "image/svg+xml"]);
 const VISION_IMAGE_EXTENSIONS: Record<string, string> = { avif: "image/avif", svg: "image/svg+xml" };
-const IMAGE_FILE_PATTERN = /\.(png|jpe?g|webp|gif|avif|bmp|ico|tiff?|heic|heif|svg)$/i;
-const VIDEO_FILE_PATTERN = /\.(mp4|webm|mov|m4v|avi|mkv|mpeg|mpg|ogv|3gp)$/i;
-const AUDIO_FILE_PATTERN = /\.(mp3|wav|m4a|aac|oga|ogg|flac|opus|mid|midi)$/i;
 
 export const MAX_CHAT_ATTACHMENTS_PER_MESSAGE = MEDIA_LIMITS.attachmentsPerMessage;
 export const MAX_CHAT_IMAGES_PER_MESSAGE = MEDIA_LIMITS.image.perMessage;
@@ -57,12 +51,10 @@ export const CHAT_ATTACHMENT_ACCEPT = [
 ].join(",");
 
 export function isTextChatFile(name: string, mime: string): boolean {
-  const basename = name.split(/[\\/]/).pop() || name;
-  return TEXT_FILE_PATTERN.test(basename) || TEXT_BASENAME_PATTERN.test(basename) || TEXT_DOTFILE_PATTERN.test(basename)
-    || /^(text\/|application\/(json|xml|javascript|x-javascript|yaml|x-yaml|toml|x-toml|x-sh|x-python)$)/.test(mime.toLowerCase());
+  return isTextFile(name, mime);
 }
 export function isChatImageFile(file: Pick<File, "name" | "type">): boolean {
-  return file.type.toLowerCase().startsWith("image/") || IMAGE_FILE_PATTERN.test(file.name);
+  return isImageFile(file.name, file.type);
 }
 function visionImageMime(file: Pick<File, "name" | "type">): string | null {
   const mime = file.type.toLowerCase().split(";", 1)[0]?.trim() || "";
@@ -164,9 +156,9 @@ async function normalizeVisionImage(blob: Blob, name: string, mimeType: string):
   throw new Error(`Could not convert ${name} into a vision-compatible image under 5 MB.`);
 }
 export function maxChatFileBytes(file: Pick<File, "name" | "type">): number {
-  const mime = file.type.toLowerCase();
-  if (mime.startsWith("video/") || VIDEO_FILE_PATTERN.test(file.name)) return MAX_CHAT_VIDEO_BYTES;
-  if (mime.startsWith("audio/") || AUDIO_FILE_PATTERN.test(file.name)) return MAX_CHAT_AUDIO_BYTES;
+  const { kind } = classifyMedia({ name: file.name, mime: file.type });
+  if (kind === "video") return MAX_CHAT_VIDEO_BYTES;
+  if (kind === "audio") return MAX_CHAT_AUDIO_BYTES;
   return MAX_CHAT_FILE_BYTES;
 }
 export function acceptsChatFile(name: string, mime: string): boolean {

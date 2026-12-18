@@ -34,8 +34,8 @@ export async function studioRequest(pathname, options = {}) {
       throw new StudioRequestError('An AgentSam service credential (brk_*) is required in AGENTSAM_BRIDGE_KEY.', 401, pathname);
     }
     auth = { value, kind: 'agentsam_service_credential', source: 'environment' };
-  } else if (authorityMode === 'account') {
-    auth = await authorityLoader({ env, home, signal });
+  } else if (authorityMode === 'account' || authorityMode === 'api-key') {
+    auth = await authorityLoader({ env, home, signal, ...(authorityMode === 'api-key' ? { credentialRole: 'api-key' } : {}) });
   } else if (authorityMode === 'session') {
     auth = await authorityLoader({ env, home, browserSessionOnly: true, signal });
   } else {

@@ -1,7 +1,7 @@
 import { EXECUTION_TIMEOUTS } from '../../packages/runtime-protocol/src/timeouts.js';
 import { listSamOperations, toSamOperationCard } from './registry.js';
 import { buildSamResult } from './result.js';
-import { createSamOS, ensureOS } from './os.js';
+import { createSamOS, ensureOS, evaluateSamAuthorizers, operationRequiresAuthorization, hostCapabilityRequiresAuthorization } from './os.js';
 import { evaluate as evaluateSamDecisions } from './decision/evaluate.js';
 
 // Runtime-owned observation, never evidence handed in by the caller.
@@ -61,8 +61,21 @@ export class AgentSamClient {
       this.os = createSamOS({
         core: false,
         operations: options.autoSeed === false ? [] : listSamOperations(),
+        capabilityAdapter: this.capabilityAdapter,
+        authorizeHostCapability: this.authorizeCapability,
       });
     }
+
+    this.system = Object.freeze({
+      status: (options = {}) => {
+        if (typeof this.os?.observeSystem !== 'function') {
+          throw Object.assign(new Error('This SamOS instance does not expose system observation'), {
+            code: 'sam_system_observation_unavailable',
+          });
+        }
+        return this.os.observeSystem({ ...options, cwd: this.cwd, env: this.env });
+      },
+    });
 
     /** Domain projections → sam.invoke(canonicalId, …) */
     this.projects = Object.freeze({
@@ -120,6 +133,17 @@ export class AgentSamClient {
   }
 
   /**
+   * Inspect account, machine and resource observations through the same
+   * collector used by the CLI. Diagnostic evidence never grants authority.
+   * Explicit credential roles are independent of operation-level permission.
+   */
+  async inspectContext(options = {}) {
+    const { collectWhoami } = await import('../lib/whoami-capabilities.js');
+    return collectWhoami({ ...options, cwd: options.cwd || this.cwd,
+      env: options.env || this.env, token: options.token ?? this.apiKey ?? '' });
+  }
+
+  /**
    * Report what this host actually knows, not what the global manifest promises.
    * Authorization is actor/request-specific and must be rechecked at invocation.
    */
@@ -129,25 +153,38 @@ export class AgentSamClient {
       const adapter=this.capabilityAdapter;
       let reported=null;
       try {
-        const row=await adapter.invoke('capability.status',{id:operationId});
-        reported=row?.result||row;
-      } catch { /* no claim without host readiness */ }
-      const bound=adapter.canInvoke(operationId)===true;
+        if (adapter.canInvoke?.('capability.status') === true) {
+          const row=await adapter.invoke('capability.status',{id:operationId});
+          reported=row?.result||row;
+          if (row?.ok === false || !reported?.readiness) {
+            reported={readiness:'unverified',reason:'capability_status_probe_failed'};
+          }
+        }
+      } catch {
+        reported={readiness:'unverified',reason:'capability_status_probe_failed'};
+      }
       const observed=observedReceipts.get(this).get(operationId)||null;
-      const readiness=reported?.readiness||'unverified';
       const fresh=Boolean(observed && Date.now()-Date.parse(observed.completed_at)<60_000);
-      let effect='unknown';
-      try { effect=adapter.describe(operationId)?.side_effects||'unknown'; } catch {}
-      const readOnly=['none','network-read'].includes(effect);
+      let spec=null, bound=false;
+      try {
+        spec=adapter.describe(operationId);
+        bound=Boolean(spec && adapter.canInvoke?.(operationId)===true);
+      } catch {}
+      const readOnly=!hostCapabilityRequiresAuthorization(spec);
+      // Historical success cannot overrule a current explicit probe result.
+      const readiness=reported?.readiness||(fresh?'available':'unverified');
+      const available=bound && readiness==='available';
       return {
         schema:'sam.capability.readiness.v1',id:operationId,
-        declared:Boolean(reported?.id||reported?.capability_id),
-        registered:Boolean(reported?.id||reported?.capability_id),bound,
+        declared:Boolean(spec||reported?.id||reported?.capability_id),
+        registered:Boolean(spec||reported?.id||reported?.capability_id),bound,
         authorized:null,authorization_state:'requires_execution_check',
-        available:bound && (readiness==='available'||fresh),
-        verified:Boolean(observed),ready:bound && readOnly && fresh,
-        readiness:!bound?'unavailable':fresh?'available':readiness,
-        reason:!bound?'capability_handler_unavailable':fresh?null:reported?.reason||null,
+        authorization_required:!readOnly,approval_state:'not_evaluated',
+        available,
+        verified:Boolean(observed),ready:available && readOnly && fresh,
+        readiness:!bound?'unavailable':readiness,
+        reason:!bound?'capability_handler_unavailable':reported?.reason||null,
+        ...(reported?.next ? {next:reported.next} : {}),
         evidence_refs:observed?[observed.id]:[],last_verified_at:observed?.completed_at||null,
       };
     }
@@ -159,14 +196,24 @@ export class AgentSamClient {
     const needsRemote = def.execution.network === 'required' ||
       def.execution.model === 'required' || def.auth?.account === true ||
       def.execution.sideEffects === 'remote_read';
-    const needsApproval = !['none','remote_read'].includes(def.execution.sideEffects);
+    const requiresAuthorization = operationRequiresAuthorization(def);
+    const kernel = this.os?.status?.();
+    const boundLanes = Array.isArray(kernel?.execution_lanes)
+      ? def.execution.lanes.filter(lane => kernel.execution_lanes.includes(lane)) : null;
+    const defaultBound = boundLanes === null ? null
+      : boundLanes.includes(kernel.default_lane || 'local');
+    const available = defaultBound === true && !needsRemote;
     const actual = observedReceipts.get(this).get(operationId) || null;
     return {
-      schema:'sam.capability.readiness.v1',id:def.id,version:def.version,declared:true,registered:true,bound:true,
-      authorized:null,authorization_state:'requires_execution_check',available:!needsRemote,
-      verified:Boolean(actual),ready:!needsRemote && !needsApproval,
-      readiness:needsRemote?'unverified':needsApproval?'needs_approval':'available',
-      reason:needsRemote?'dependency_not_probed':needsApproval?'request_authorization_required':null,
+      schema:'sam.capability.readiness.v1',id:def.id,version:def.version,declared:true,registered:true,
+      bound:boundLanes === null ? true : boundLanes.length > 0,
+      declared_lanes:[...def.execution.lanes],bound_lanes:boundLanes,
+      authorized:null,authorization_state:'requires_execution_check',available,
+      authorization_required:requiresAuthorization,approval_state:'not_evaluated',
+      verified:Boolean(actual),ready:available && !requiresAuthorization,
+      readiness:defaultBound === false?'unavailable':!available?'unverified':'available',
+      reason:defaultBound === false?'sam_execution_lane_unavailable':
+        !available?'dependency_not_probed':requiresAuthorization?'request_authorization_required':null,
       evidence_refs:actual?[actual.id]:[], last_verified_at:actual?.completed_at||null,
     };
   }
@@ -238,57 +285,6 @@ export class AgentSamClient {
   }
 
   /**
-   * Delegate to a supplied host-backed operation adapter. No ambient cloud
-   * credentials, no raw SQL fallback, and no automatic write approval.
-   */
-  async #invokeHostCapability(id,input,options={}) {
-    const start=new Date().toISOString();
-    const adapter=this.capabilityAdapter;
-    let spec;
-    try { spec=adapter.describe(id); } catch {
-      return buildSamResult({operation:id,ok:false,data:null,startedAt:start,
-        error:{code:'sam_host_contract_missing',message:'Host adapter has no contract'},status:'failed'});
-    }
-    const effects=String(spec.side_effects||'unknown');
-    const readOnly=['none','network-read'].includes(effects);
-    if(!readOnly){
-      const approved=typeof this.authorizeCapability==='function' &&
-        await this.authorizeCapability({id,input,side_effects:effects,contract:spec})===true;
-      if(!approved)return buildSamResult({
-        operation:id,ok:false,data:null,startedAt:start,
-        error:{code:'sam_host_approval_required',message:'Explicit host operation approval is required'},
-        status:'failed',sideEffects:[effects],
-      });
-    }
-    try{
-      const raw=await adapter.invoke(id,input);
-      const data=raw?.result ?? raw;
-      const failed=raw?.ok===false || data?.ok===false;
-      const result=buildSamResult({
-        operation:id,module:spec.domain||'host',ok:!failed,data,
-        startedAt:start,lane:id.startsWith('agentsam_d1_')||id==='agentsam_cf_d1_list'?'mcp':'local',
-        deterministic:spec.deterministic===true,modelUsed:false,
-        sideEffects:effects==='none'?[]:[effects],input,
-        ...(failed?{status:'failed',error:{code:String(data?.error||raw?.error||'sam_host_operation_failed')}}:{}),
-      });
-      if(result.ok && result.receipt.output_hash){
-        observedReceipts.get(this).set(id,{
-          id:result.receipt.id,completed_at:result.receipt.completed_at,
-          hash:result.receipt.output_hash,
-        });
-      }
-      return result;
-    }catch(error){
-      return buildSamResult({
-        operation:id,module:spec.domain||'host',ok:false,data:null,startedAt:start,
-        lane:'local',sideEffects:effects==='none'?[]:[effects],
-        error:{code:error?.code||'sam_host_operation_failed',message:String(error?.message||error).slice(0,500)},
-        status:'failed',
-      });
-    }
-  }
-
-  /**
    * Universal SAM execution doorway.
    * @param {string} operationId
    * @param {unknown} [input]
@@ -299,18 +295,24 @@ export class AgentSamClient {
    */
   async invoke(operationId, input = {}, options = {}) {
     const def = this.os?.get?.(operationId) || null;
-    if (!def && this.capabilityAdapter?.canInvoke?.(operationId)) {
-      return this.#invokeHostCapability(operationId, input, options);
-    }
-    if (typeof this.os?.execute !== 'function') {
+    let hostBound = false;
+    try {
+      hostBound = !def && this.capabilityAdapter?.canInvoke?.(operationId) === true;
+    } catch {
       return buildSamResult({
-        operation: operationId,
-        ok: false,
-        data: null,
+        operation: operationId, ok: false, data: null, startedAt: new Date().toISOString(),
+        error: { code: 'sam_host_binding_unavailable', message: 'Unable to resolve the host capability binding' },
+        status: 'failed',
+      });
+    }
+    if (typeof this.os?.execute !== 'function' ||
+        (hostBound && typeof this.os?.executeHostCapability !== 'function')) {
+      return buildSamResult({
+        operation: operationId, ok: false, data: null,
         startedAt: new Date().toISOString(),
         error: {
           code: 'sam_os_executor_required',
-          message: 'This SamOS instance does not expose the canonical execution engine',
+          message: 'This SamOS instance does not expose the required kernel execution boundary',
         },
         status: 'failed',
       });
@@ -318,19 +320,24 @@ export class AgentSamClient {
 
     const hostAuthorization = this.authorizeCapability;
     const additionalAuthorization = options.authorizeCapability;
-    const authorizers = [...new Set([hostAuthorization, additionalAuthorization].filter(fn => typeof fn === 'function'))];
-    const outcome = await this.os.execute(operationId, input, {
-      ...options,
-      cwd: this.cwd,
-      env: this.env,
-      authorizeCapability: authorizers.length ? async context => {
-        for (const authorize of authorizers) {
-          const decision = await authorize(context);
-          if (decision !== true && decision?.allow !== true) return decision;
-        }
-        return true;
-      } : null,
-    });
+    const authorizers = [
+      ['client', hostAuthorization], ['request', additionalAuthorization],
+    ].filter(([, fn]) => typeof fn === 'function');
+    const kernelOwnsHost = hostBound && this.os.hasHostBinding?.(operationId) === true;
+    const outcome = kernelOwnsHost
+      ? await this.os.execute(operationId, input, { ...options, cwd: this.cwd, env: this.env })
+      : hostBound
+      ? await this.os.executeHostCapability(this.capabilityAdapter, operationId, input, {
+          ...options, cwd: this.cwd, env: this.env,
+          hostAuthorizeCapability: hostAuthorization,
+        })
+      : await this.os.execute(operationId, input, {
+          ...options, cwd: this.cwd, env: this.env,
+          authorizeCapability: authorizers.length ? async context => {
+            const authorization = await evaluateSamAuthorizers(authorizers, context, options.signal);
+            return authorization.allowed ? true : authorization.denial;
+          } : null,
+        });
     if (outcome?.ok && outcome.receipt?.output_hash) {
       observedReceipts.get(this).set(def?.id || operationId, {
         id: outcome.receipt.id,
@@ -352,6 +359,15 @@ export class AgentSamClient {
       try { return {ok:true,...this.capabilityAdapter.describe(operationId),id:operationId,
         owner:'injected-capability-adapter'}; }
       catch { return {ok:false,error:{code:'sam_host_contract_missing'}}; }
+    }
+    if (!def && this.os?.catalog) {
+      const row = this.os.catalog().find(item => item.id === operationId);
+      if (row && !row.handler_bound) return {
+        ok: false, id: operationId, declared: true, executable: false,
+        handler_bound: false, reason: 'handler_not_installed',
+        sources: row.sources, implementation_owner: row.implementation_owner,
+        contract: row.contract || null,
+      };
     }
     if (!def) {
       return {
@@ -399,19 +415,26 @@ export class AgentSamClient {
     const q = String(query.query || '').trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
     const limit = Number.isInteger(query.limit) ? query.limit : 20;
-    let cards = (this.os?.list?.() || []).map(toSamOperationCard);
-    const known=new Set(cards.map(x=>x.id));
-    if(this.capabilityAdapter?.list && this.capabilityAdapter?.canInvoke){
-      for(const row of this.capabilityAdapter.list({status:null})){
-        if(known.has(row.id)||!this.capabilityAdapter.canInvoke(row.id))continue;
+    // The kernel owns the union of registered and declared operations. Tool
+    // discovery defaults to bound handlers; inventory may include unavailable
+    // contracts without making them model-callable.
+    let cards = this.os?.catalog
+      ? this.os.catalog({includeUnbound: query.includeUnbound === true})
+      : (this.os?.list?.() || []).map(toSamOperationCard);
+    // Explicit custom OS integrations predating host binding keep their
+    // compatibility projection. They cannot inject executable kernel handlers.
+    const known = new Set(cards.map(x=>x.id));
+    if (this.capabilityAdapter?.list && this.capabilityAdapter?.canInvoke) {
+      for (const row of this.capabilityAdapter.list({status:null})) {
+        if (known.has(row.id) || !this.capabilityAdapter.canInvoke(row.id)) continue;
         cards.push({
           id:row.id,module:row.domain||'host',
           action:row.id.split('.').at(-1),summary:row.description||row.id,
           model:row.model_required?'required':'never',
-          risk:['none','network-read'].includes(row.side_effects)?'read_only':'write',
+          risk:hostCapabilityRequiresAuthorization(row)?'write':'read_only',
           network:row.side_effects==='network-read'?'required':'optional',
-          side_effects:row.side_effects||'unknown',lanes:['platform'],
-          status:row.status||'stable',host_bound:true,cli:[],
+          side_effects:row.side_effects||'unknown',lanes:[],
+          status:row.status||'stable',handler_bound:true,binding_kind:'host',cli:[],
         });
         known.add(row.id);
       }

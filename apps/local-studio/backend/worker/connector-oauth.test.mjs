@@ -274,6 +274,91 @@ test('registered OAuth plugin entrypoints are constrained to the same Local Stud
   }
 });
 
+test('Google Drive explicit reauthorization adopts a marked legacy grant and preserves its requested scopes', async () => {
+  const fixture = createPluginOAuthTestFixture();
+  try {
+    const { plugin, installation } = await ensurePluginOAuthInstallation(fixture.env, {
+      accountId: 'au_test', pluginKey: 'google-drive', providerKey: 'google_drive',
+      instanceKey: 'info@inneranimals.com', providerAccountId: 'info@inneranimals.com',
+    });
+    await savePluginOAuthGrant(fixture.env, {
+      accountId: 'au_test', pluginId: plugin.id, installationId: installation.id,
+      providerKey: 'google_drive', providerAccountId: 'info@inneranimals.com',
+      clientId: 'legacy-inneranimalmedia', resourceUrl: 'https://www.googleapis.com/',
+      issuerUrl: 'https://accounts.google.com',
+      credentials: { access_token: 'legacy-access', refresh_token: 'legacy-refresh', expires_at: 2000000000, scopes: ['openid','email','https://www.googleapis.com/auth/drive'] },
+      scopes: ['openid','email','https://www.googleapis.com/auth/drive'], expiresAt: 2000000000,
+      metadata: { legacy_oauth_client_id: 'legacy-inneranimalmedia', oauth_owner: 'inneranimalmedia' },
+    });
+    fixture.sqlite.prepare('UPDATE agentsam_plugin_oauth_grants SET client_id=NULL WHERE installation_id=?').run(installation.id);
+
+    const start = await beginConnectorOAuth(
+      post('/api/work/connect/google_drive/start', { connection_id: 'google_drive:info@inneranimals.com' }),
+      fixture.env, 'au_test', 'google_drive',
+    );
+    const authorize = new URL((await start.json()).authorize_url);
+    const requestedScopes = authorize.searchParams.get('scope').split(' ');
+    assert.ok(requestedScopes.includes('https://www.googleapis.com/auth/drive'));
+    assert.ok(requestedScopes.includes('https://www.googleapis.com/auth/drive.file'));
+    const state = authorize.searchParams.get('state');
+    const callback = new Request(ORIGIN + '/api/oauth/google/callback?code=sample-code&state=' + encodeURIComponent(state));
+    const response = await withFetch(providerFetch('google_drive'), () => completeConnectorOAuth(callback, fixture.env));
+    assert.equal(response.status, 302);
+
+    const updated = fixture.sqlite.prepare('SELECT * FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installation.id);
+    assert.equal(updated.client_id, fixture.env.GOOGLE_CLIENT_ID);
+    const metadata = JSON.parse(updated.metadata_json);
+    assert.equal(metadata.oauth_client_id, fixture.env.GOOGLE_CLIENT_ID);
+    assert.equal(metadata.legacy_oauth_client_id, undefined);
+    const credentials = await getPluginOAuthCredentials(fixture.env, updated);
+    assert.equal(credentials.refresh_token, 'provider-refresh-token');
+  } finally {
+    fixture.sqlite.close();
+  }
+});
+
+test('Google Drive legacy credentials are not replaced without a fresh refresh token', async () => {
+  const fixture = createPluginOAuthTestFixture();
+  try {
+    const { plugin, installation } = await ensurePluginOAuthInstallation(fixture.env, {
+      accountId: 'au_test', pluginKey: 'google-drive', providerKey: 'google_drive',
+      instanceKey: 'info@inneranimals.com', providerAccountId: 'info@inneranimals.com',
+    });
+    await savePluginOAuthGrant(fixture.env, {
+      accountId: 'au_test', pluginId: plugin.id, installationId: installation.id,
+      providerKey: 'google_drive', providerAccountId: 'info@inneranimals.com',
+      clientId: 'legacy-inneranimalmedia', resourceUrl: 'https://www.googleapis.com/',
+      issuerUrl: 'https://accounts.google.com',
+      credentials: { access_token: 'legacy-access', refresh_token: 'legacy-refresh', expires_at: 2000000000, scopes: ['drive.file'] },
+      scopes: ['drive.file'], expiresAt: 2000000000,
+      metadata: { legacy_oauth_client_id: 'legacy-inneranimalmedia', oauth_owner: 'inneranimalmedia' },
+    });
+    fixture.sqlite.prepare('UPDATE agentsam_plugin_oauth_grants SET client_id=NULL WHERE installation_id=?').run(installation.id);
+
+    const start = await beginConnectorOAuth(
+      post('/api/work/connect/google_drive/start', { connection_id: 'google_drive:info@inneranimals.com' }),
+      fixture.env, 'au_test', 'google_drive',
+    );
+    const authorize = new URL((await start.json()).authorize_url);
+    const callback = new Request(ORIGIN + '/api/oauth/google/callback?code=sample-code&state=' + encodeURIComponent(authorize.searchParams.get('state')));
+    const noRefreshToken = async (input) => {
+      if (String(input).includes('/token')) return Response.json({ access_token: 'new-access', expires_in: 3600, scope: 'openid email profile drive.file' });
+      if (String(input).includes('openidconnect.googleapis.com')) return Response.json({ email: 'info@inneranimals.com' });
+      throw new Error('unexpected_provider_request:' + String(input));
+    };
+    const response = await withFetch(noRefreshToken, () => completeConnectorOAuth(callback, fixture.env));
+    assert.equal(response.status, 409);
+
+    const unchanged = fixture.sqlite.prepare('SELECT * FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installation.id);
+    assert.equal(unchanged.client_id, null);
+    const credentials = await getPluginOAuthCredentials(fixture.env, unchanged);
+    assert.equal(credentials.access_token, 'legacy-access');
+    assert.equal(credentials.refresh_token, 'legacy-refresh');
+  } finally {
+    fixture.sqlite.close();
+  }
+});
+
 test('Google Drive reconnect retains the previously granted full-drive scope', async () => {
   const fixture = createPluginOAuthTestFixture();
   try {

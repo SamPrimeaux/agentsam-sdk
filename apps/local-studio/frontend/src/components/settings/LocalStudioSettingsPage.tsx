@@ -12,6 +12,7 @@ import { BrowserSettings } from "./BrowserSettings";
 import { RuntimeManagerPage } from "@/components/runtime/RuntimeManagerPage";
 import { PlatformNavigationSettings } from "./PlatformNavigationSettings";
 import { HooksManagementPage } from "./HooksManagementPage";
+import { OperationsControlPlanePage } from "@/components/operations/OperationsControlPlanePage";
 import { GitHubAppSettingsPage } from "./GitHubAppSettingsPage";
 
 export function LocalStudioSettingsPage({
@@ -99,6 +100,7 @@ export function LocalStudioSettingsPage({
       renderCustomView={(unit, view) => {
         if (unit === "keys") return <LiveKeysSettingsPage view={view} embedded />;
         if (unit === "runtime") return <RuntimeManagerPage embedded />;
+        if (unit === "operations") return <OperationsControlPlanePage />;
         if (unit === "themes" && view === "navigation") return <PlatformNavigationSettings />;
         if (unit === "customize" && view === "apps") return <AppsManagementPage />;
         if (unit === "customize" && view === "hooks") return <HooksManagementPage />;

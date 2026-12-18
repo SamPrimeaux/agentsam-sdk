@@ -495,9 +495,11 @@ export async function syncGitHubWebhookRegistration(env, accountId, appInfo) {
     : remoteActive === true && !remoteUrl ? 'github_webhook_url_missing'
     : remoteUrl && !urlMatches ? 'github_webhook_url_mismatch'
     : null;
+  const previous = parseObject(row.metadata_json);
+  const signedVerified = previous.subscription_verification === 'signed_delivery_verified' && Number(row.last_verified_at_unix) > 0;
   const status = remoteActive === false ? 'disabled'
     : errorCode ? 'failed'
-    : remoteActive === true && urlMatches ? 'active'
+    : (remoteActive === true && urlMatches) || signedVerified ? 'active'
     : 'pending';
   const events = Array.isArray(appInfo?.events)
     ? [...new Set(appInfo.events.map(clean).filter(Boolean))].sort()
@@ -511,7 +513,7 @@ export async function syncGitHubWebhookRegistration(env, accountId, appInfo) {
     remote_webhook_active: remoteActive,
     remote_webhook_url: remoteUrl || null,
     events_verified_from_github_api: Array.isArray(appInfo?.events),
-    subscription_verification: status === 'active' ? 'remote_api_verified' : 'not_verified',
+    subscription_verification: status === 'active' ? (signedVerified ? 'signed_delivery_verified' : 'remote_api_verified') : 'not_verified',
     secret_source: 'worker_env',
     secret_binding: 'GITHUB_WEBHOOK_SECRET',
     secret_configured: secretConfigured,

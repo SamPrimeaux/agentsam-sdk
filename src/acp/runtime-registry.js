@@ -1,8 +1,8 @@
 import { getJson } from '../lib/core-client.js';
 import { createRuntimeSelector } from './runtime-selection.js';
-import { terminalRuntimesFromAuthorityStatus } from './runtime-candidates.js';
+import { terminalRuntimesFromAuthorityStatus } from '../../packages/runtime-protocol/src/candidates.js';
 
-export { normalizeTerminalRuntime, terminalRuntimesFromAuthorityStatus } from './runtime-candidates.js';
+export { normalizeTerminalRuntime, terminalRuntimesFromAuthorityStatus } from '../../packages/runtime-protocol/src/candidates.js';
 
 /**
  * Production registry adapter for the existing terminal_* authority.

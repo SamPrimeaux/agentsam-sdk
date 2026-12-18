@@ -13,9 +13,10 @@ function fixture(t) {
   const sqlite=new DatabaseSync(':memory:');
   t.after(()=>sqlite.close());
   sqlite.exec(`
-    CREATE TABLE env_secrets (id TEXT PRIMARY KEY, key_name TEXT NOT NULL,
-      key_type TEXT NOT NULL, provider TEXT, label TEXT, scope TEXT, encrypted_value TEXT,
-      is_active INTEGER DEFAULT 1, updated_at TEXT, last_rotated_at TEXT);
+    CREATE TABLE user_secrets (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, secret_name TEXT NOT NULL,
+      secret_value_encrypted TEXT NOT NULL, secret_type TEXT, kind TEXT NOT NULL, description TEXT, service_name TEXT,
+      is_active INTEGER DEFAULT 1, metadata_json TEXT DEFAULT '{}', updated_at INTEGER DEFAULT 0,
+      UNIQUE(account_id, secret_name, service_name));
     CREATE TABLE oauth_state_nonces (id TEXT PRIMARY KEY, user_id TEXT, provider TEXT NOT NULL,
       state_hash TEXT NOT NULL, metadata_json TEXT, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER);
   `);
@@ -25,7 +26,7 @@ function fixture(t) {
   };}};}};
   return {sqlite,db};
 }
-const opts={root,deploymentId:'deployment-a',issuer};
+const opts={root,accountId:'system_dcr',deploymentId:'deployment-a',issuer};
 test('issuer provisioning is durable, concurrent-safe and encrypted; wrong root fails closed',async t=>{
   const {db,sqlite}=fixture(t);
   const one=await createHostedIssuerVaultStore(db,opts);
@@ -34,17 +35,19 @@ test('issuer provisioning is durable, concurrent-safe and encrypted; wrong root 
   const [x,y]=await Promise.all([a.resolve({provisionIfMissing:true}),b.resolve({provisionIfMissing:true})]);
   assert.equal(x.activeKid,y.activeKid);
   assert.equal((await a.resolve()).activeKid,x.activeKid);
-  const rows=sqlite.prepare('SELECT * FROM env_secrets').all();
+  const rows=sqlite.prepare('SELECT * FROM user_secrets').all();
   assert.equal(rows.length,1);
-  assert.equal(rows[0].key_type,'encrypted_d1');
-  assert.ok(!rows[0].encrypted_value.includes('privateJwk'));
-  assert.ok(!rows[0].encrypted_value.includes(x.activeKid));
+  assert.equal(rows[0].service_name,'agentsam-identity-issuer');
+  assert.equal(rows[0].kind,'credential_bundle');
+  assert.equal(rows[0].account_id,'system_dcr');
+  assert.ok(!rows[0].secret_value_encrypted.includes('privateJwk'));
+  assert.ok(!rows[0].secret_value_encrypted.includes(x.activeKid));
   assert.equal(x.signingKey.extractable,false);
   const wrong=await createHostedIssuerVaultStore(db,{...opts,root:otherRoot});
   await assert.rejects(wrong.read());
   const independent=await createHostedIssuerVaultStore(db,{...opts,deploymentId:'deployment-b'});
   assert.equal(await independent.read(),null);
-  sqlite.prepare('UPDATE env_secrets SET is_active=0').run();
+  sqlite.prepare('UPDATE user_secrets SET is_active=0').run();
   await assert.rejects(a.resolve({provisionIfMissing:true}),/issuer_vault_record_invalid/);
 });
 test('rotation retains the previous public key, requires the expected kid and rejects stale rotation',async t=>{

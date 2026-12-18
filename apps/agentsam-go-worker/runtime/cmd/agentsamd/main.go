@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/inneranimalmedia/agentsam-go-worker/internal/containerapi"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/dockerapi"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/execapi"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/fsapi"
@@ -23,6 +24,7 @@ import (
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/localauth"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/pairing"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/runtimeinfo"
+	"github.com/inneranimalmedia/agentsam-go-worker/internal/runtimeops"
 )
 
 // agentsamd — AgentSam machine/runtime daemon (local host).
@@ -66,6 +68,13 @@ func main() {
 		log.Fatalf("agentsamd: imessage init failed: %v", err)
 	}
 
+	// Canonical operations are registered once, under their agentsam.runtime.v1 IDs.
+	operations := runtimeops.New()
+	gitapi.Register(operations)
+	ptySessions := execapi.NewPTYSessionManager()
+	containers := containerapi.NewDefault(ptySessions)
+	containers.Register(operations)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/auth/revoke", tokenRevokeHandler(tokenStore))
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +105,34 @@ func main() {
 		}
 		snap := runtimeinfo.Snapshot()
 		dockerReady := localDockerAvailable(r.Context())
+		caps := map[string]any{
+			"exec":         true,
+			"pty":          runtime.GOOS != "windows",
+			"pty.sessions": runtime.GOOS != "windows",
+			"filesystem":   true, // native machine filesystem API; ordinary OS paths and OS-user permissions
+			"process":      true, // authenticated /v1/exec
+
+			"ports":               false, // port forwarding belongs to the terminal control plane
+			"hash":                true,  // /v1/fs/hash and content hashes from /v1/fs/read
+			"inspect":             true,
+			"docker":              dockerReady,
+			"docker.filesystem":   dockerReady,
+			"language.typescript": "ready",
+			"language.javascript": "ready",
+			"language.json":       "ready",
+			"language.html":       "ready",
+			"language.css":        "ready",
+			"language.go":         "missing",
+			"language.rust":       "missing",
+			"language.python":     "missing",
+		}
+		for key, value := range gitapi.Capabilities() {
+			caps[key] = value
+		}
+		for key, value := range containers.Capabilities(r.Context()) {
+			caps[key] = value
+		}
+		caps["operations"] = advertisedOperations(operations, caps)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"schema": "agentsam.runtime.v1",
 			"runtime": map[string]any{
@@ -109,28 +146,8 @@ func main() {
 				"arch": runtime.GOARCH,
 				"cpus": runtime.NumCPU(),
 			},
-			"capabilities": map[string]any{
-				"exec":                true,
-				"pty":                 runtime.GOOS != "windows",
-				"pty.sessions":        runtime.GOOS != "windows",
-				"filesystem":          true,  // native machine filesystem API; ordinary OS paths and OS-user permissions
-				"process":             true,  // authenticated /v1/exec
-				"git":                 true,  // authenticated /v1/git status and diff over ordinary machine paths
-				"ports":               false, // port forwarding belongs to the terminal control plane
-				"hash":                true,  // /v1/fs/hash and content hashes from /v1/fs/read
-				"inspect":             true,
-				"docker":              dockerReady,
-				"docker.filesystem":   dockerReady,
-				"language.typescript": "ready",
-				"language.javascript": "ready",
-				"language.json":       "ready",
-				"language.html":       "ready",
-				"language.css":        "ready",
-				"language.go":         "missing",
-				"language.rust":       "missing",
-				"language.python":     "missing",
-			},
-			"status": "online",
+			"capabilities": caps,
+			"status":       "online",
 		})
 	})
 	mux.HandleFunc("/v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
@@ -141,14 +158,16 @@ func main() {
 		refreshLangPackStatus()
 		langMu.Lock()
 		caps := map[string]any{
-			"exec":         true,
-			"pty":          runtime.GOOS != "windows",
-			"pty.sessions": runtime.GOOS != "windows",
-			"filesystem":   true, // native machine filesystem API; no workspace registration required
-			"git":          true, // native Git status and diff API
-			"process":      true,
-			"hash":         true,
-			"inspect":      true,
+			"exec":            true,
+			"pty":             runtime.GOOS != "windows",
+			"pty.sessions":    runtime.GOOS != "windows",
+			"pty.io":          runtime.GOOS != "windows", // HTTP input, offset output and signal on PTY sessions
+			"process.control": runtime.GOOS != "windows", // /v1/proc list and signal
+			"filesystem":      true,                      // native machine filesystem API; no workspace registration required
+
+			"process": true,
+			"hash":    true,
+			"inspect": true,
 		}
 		for k, v := range langState {
 			caps[k] = v.Status
@@ -157,7 +176,14 @@ func main() {
 		dockerReady := localDockerAvailable(r.Context())
 		caps["docker"] = dockerReady
 		caps["docker.filesystem"] = dockerReady
+		for key, value := range gitapi.Capabilities() {
+			caps[key] = value
+		}
 		caps["imessage"] = messages.CapabilityState(r.Context())
+		for key, value := range containers.Capabilities(r.Context()) {
+			caps[key] = value
+		}
+		caps["operations"] = advertisedOperations(operations, caps)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"schema":       "agentsam.runtime.v1",
 			"capabilities": caps,
@@ -169,14 +195,16 @@ func main() {
 
 	// Real exec/pty surfaces. Both require the local pairing token.
 	mux.HandleFunc("/v1/exec", execapi.ExecHandler(checkHeaderAuth))
-	ptySessions := execapi.NewPTYSessionManager()
 	mux.HandleFunc("/v1/pty", execapi.PersistentPTYHandler(checkQueryAuth, ptySessions))
 	mux.Handle("/v1/pty/sessions", execapi.PTYSessionsHandler(checkHeaderAuth, ptySessions))
 	mux.Handle("/v1/pty/sessions/", execapi.PTYSessionsHandler(checkHeaderAuth, ptySessions))
 	// Native machine filesystem. Paths use ordinary OS semantics; no workspace or project is required.
+	mux.HandleFunc("/v1/proc", execapi.ProcHandler(checkHeaderAuth))
 	mux.Handle("/v1/fs/", fsapi.Handler(checkHeaderAuth))
 	// Git inspection runs the installed Git CLI in the explicitly requested OS directory.
 	mux.Handle("/v1/git/", gitapi.Handler(checkHeaderAuth))
+	// Generic canonical operation endpoint: POST {"operation": "<id>", "input": {...}}.
+	mux.Handle("/v1/runtime/invoke", operations.Handler(checkHeaderAuth))
 	// One-click pairing: the token is released only after an Allow on this computer.
 	pairSvc := pairing.New(pairing.NativeApprover(), tokenStore.Token)
 	mux.Handle("/v1/pair/request", pairSvc.Handler())
@@ -259,4 +287,21 @@ func localDockerAvailable(ctx context.Context) bool {
 	defer client.CloseIdleConnections()
 	version, err := client.Version(ctx)
 	return err == nil && version != ""
+}
+
+// advertisedOperations lists the canonical operations this machine can actually
+// serve right now. An operation is advertised only when the capability behind it
+// is ready, so clients never discover an ID that would fail on first use.
+func advertisedOperations(registry *runtimeops.Registry, caps map[string]any) []string {
+	available := []string{}
+	for _, name := range registry.Names() {
+		if strings.HasPrefix(name, "git.") && caps["git"] != true {
+			continue
+		}
+		if strings.HasPrefix(name, "container.") && caps["container"] != true {
+			continue
+		}
+		available = append(available, name)
+	}
+	return available
 }

@@ -47,3 +47,20 @@ test('no remote MCP manifest is advertised until a verified PrimeTech tool servi
   assert.equal(fs.existsSync(path.join(root, '.mcp.json')), false);
   assert.equal(fs.existsSync(path.join(root, 'mcp.json')), false);
 });
+
+test('PrimeTech public listing describes real skill workflows and uses all three starter prompts', () => {
+  const listing = read('plugin.json').extensions['com.openai'].interface;
+  assert.deepEqual(read('.codex-plugin/plugin.json').interface, listing);
+  assert.ok(listing.capabilities.length >= 10 && listing.capabilities.length <= 20);
+  assert.equal(listing.defaultPrompt.length, 3);
+  for (const [items, limit] of [[listing.capabilities, 120], [listing.defaultPrompt, 128]]) {
+    assert.equal(new Set(items.map(item => item.trim().toLowerCase())).size, items.length);
+    for (const item of items) {
+      assert.ok(item.trim() && item.length <= limit);
+      assert.doesNotMatch(item, /[\r\n]/);
+    }
+  }
+  for (const domain of ['brand', 'icon', 'typography', 'UI', 'responsive', 'character', 'sprite', 'EPUB', 'OCR', 'video', 'audio']) {
+    assert.ok(listing.capabilities.some(label => label.toLowerCase().includes(domain.toLowerCase())), domain);
+  }
+});

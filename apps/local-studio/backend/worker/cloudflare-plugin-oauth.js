@@ -129,12 +129,18 @@ async function saveGrant(env,input,account) {
   const existingMetadata=metadata(existing);
   const existingClientId=clean(existing?.client_id||existingMetadata.oauth_client_id||existingMetadata.legacy_oauth_client_id);
   if(existing&&existingClientId!==clientId)throw new Error("cloudflare_oauth_client_changed");
-  const existingCredentials=existing?await getPluginOAuthCredentials(env,existing):{};
-  const refreshToken=clean(input.refreshToken)||clean(existingCredentials.refresh_token);
+  const scopes=normalizePluginOAuthScopes(input.scopes);
+  const granted=new Set(scopes);
+  if (existing && parseScopes(existing).some(scope=>scope!=="offline_access"&&!granted.has(scope))) {
+    throw new Error("cloudflare_existing_permissions_not_preserved");
+  }
+  let refreshToken=clean(input.refreshToken);
+  if (!refreshToken && existing) {
+    refreshToken=clean((await getPluginOAuthCredentials(env,existing)).refresh_token);
+  }
   if (!refreshToken) throw new Error("cloudflare_refresh_token_missing");
   const now=Math.floor(Date.now()/1000);
   const expiresAt=input.expiresAt==null?null:Number(input.expiresAt);
-  const scopes=normalizePluginOAuthScopes(input.scopes);
   const meta={
     ...metadata(existing),
     ...(input.metadata&&typeof input.metadata==="object"?input.metadata:{}),
@@ -164,7 +170,7 @@ async function saveGrant(env,input,account) {
     },
     scopes,expiresAt,metadata:meta,
     resourceScope:{provider_account_id:id,account_label:meta.display,is_preferred:meta.is_preferred},
-  });
+  },{previousScopesJson:existing?.scopes_json ?? null});
 }
 
 async function refreshGrant(env,ownerId,grant,options={}) {
@@ -328,7 +334,7 @@ async function revoke(env,ownerId,requestedAccountId) {
   return revokePluginOAuthGrant(env,ownerId,selected.installation_id);
 }
 
-export function createCloudflarePluginOAuthStore(env) {
+export function createCloudflarePluginOAuthStore(env, options = {}) {
   return {
     listConnections:(ownerId,options)=>listConnections(env,ownerId,options),
     loadConnection:(ownerId,options)=>loadConnection(env,ownerId,options),
@@ -344,6 +350,13 @@ export function createCloudflarePluginOAuthStore(env) {
     },
     saveState:(input)=>saveState(env,input),
     consumeState:(state)=>consumeState(env,state),
+    recordCallbackOutcome:async(state,ownerId,status,stage,code=null)=>{
+      await env.DB.prepare(`UPDATE agentsam_plugin_oauth_states
+        SET metadata_json=json_set(metadata_json,
+          '$.callback_status',?,'$.callback_stage',?,'$.callback_error_code',?)
+        WHERE state_hash=? AND account_id=? AND provider_key=? AND consumed_at IS NOT NULL`)
+        .bind(status,stage,code,await hashState(state),ownerId,PROVIDER).run();
+    },
     saveGrant:async(input)=>{
       const selected=accountId(input.accountId);
       let authorized=[];
@@ -361,13 +374,20 @@ export function createCloudflarePluginOAuthStore(env) {
         const grant=await saveGrant(env,input,account);
         grants.push(grant);
       }
-      if (!selected&&grants.length>1) {
-        await materializeCloudflarePlugin(env,input.ownerId).catch(()=>null);
+      const needsSelection=!selected&&grants.length>1;
+      const selectedGrant=grants[0];
+      if (!needsSelection) {
+        const preference=await setPreferred(env,input.ownerId,selectedGrant.provider_account_id);
+        if (!preference.ok) return preference;
+      }
+      try {
+        await materializeCloudflarePlugin(env,input.ownerId,options);
+      } catch {
+        return {ok:false,error:"cloudflare_installation_sync_failed"};
+      }
+      if (needsSelection) {
         return {ok:true,account_selection_required:true,accounts:grants.map(row=>accountRecord(row))};
       }
-      const selectedGrant=grants[0];
-      await setPreferred(env,input.ownerId,selectedGrant.provider_account_id);
-      await materializeCloudflarePlugin(env,input.ownerId).catch(()=>null);
       return {
         ok:true,accountId:selectedGrant.provider_account_id,
         connectionId:selectedGrant.provider_account_id,

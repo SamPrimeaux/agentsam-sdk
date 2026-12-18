@@ -83,3 +83,80 @@ External provider credentials (OpenAI, Anthropic, Google, Cloudflare, GitHub, et
 ## Retired contracts
 
 The retired `AGENTSAM_SDK_KEY`, `AGENTSAM_SDK_TOKEN`, `sdk_*` bearer, and `agentsam_sdk_tokens` account-auth contract is not read by the current SDK. Existing `AGENTSAM_API_KEY`, `AGENTSAM_BRIDGE_KEY`, and terminal connection lifecycle names remain in place.
+
+## CLI authority roles and capability evidence
+
+The account API key is one reusable account credential (the `aak_`
+prefix is its format, not a second credential). Browser sessions and
+service credentials retain their separate roles. Compatibility account
+requests retain their existing resolution order; operations that require
+a specific role select it explicitly. Inspection never requires unsetting
+another valid credential.
+
+```sh
+agentsam whoami --authority api-key
+agentsam whoami --authority session
+agentsam api-key scopes --authority api-key --json
+agentsam credentials audit
+agentsam credentials audit --no-network --names-only
+agentsam capabilities --account
+```
+
+Read-only scope discovery uses the authenticated app-host SDK context
+with `include=capabilities`. The active catalog and the current credential's
+scopes are distinct; neither proves resource access, handler readiness or
+permission to execute an operation. Account-wide provider metadata is
+reported as recorded installation/grant state, not a live provider grant
+or an automatic permission decision. Never return grant ciphertext,
+secret references, or raw credentials.
+
+Minting/rotation/revocation retain the interactive administration boundary.
+For a service credential, select its actual subject and explicit supported
+scopes. The shorthand uses the existing issuance implementation:
+
+```sh
+agentsam api-key bridge --scope health.diagnostics.read --store keychain --activate
+source ~/.agentsam/load-agent-env.sh
+```
+
+The bridge key is optional for account CLI work and is not a machine
+enrollment token. Inspect its subject-specific authorization at the
+consumer; presence is not verification.
+
+`AgentSamClient.inspectContext()` uses the same shared observation
+collector as whoami and the account capability view. The portable
+declaration inventory remains available through the existing capabilities
+commands; operation authorization remains checked at execution.
+Credential audit defaults to read-only probes and reports skipped,
+failed and unverified coverage rather than declaring a clean audit.
+
+### Hosted provider authority
+
+The selected AgentSam account's existing provider connections and vault are
+the primary CLI provider plane. Native GitHub, Google Cloud, Wrangler, and
+machine environment credentials remain independent; they cannot override the
+account settings or silently repair a denied hosted operation.
+
+```sh
+agentsam credentials audit
+agentsam credentials audit --local
+agentsam cloudflare status --json
+agentsam cloudflare capabilities --json
+agentsam cloudflare accounts --json
+agentsam cloudflare resources --json
+agentsam cloudflare status --local
+```
+
+The Cloudflare offerable permission catalog is not the grant. Match the
+selected connection and the granted scopes, and verify specific operations
+through the hosted provider routes. Unwired semantic command families must
+fail explicitly or use a deliberately selected machine-local mode; they must
+not quietly consume ambient provider keys.
+
+The SDK context provides account-owned installation, OAuth grant, vault,
+sign-in link and cloud connection metadata. With explicit provider probing,
+it reuses GitHub's repository-read service and Google Cloud's OAuth resolver
+to verify bounded reads. A login identity link or stored credential is not a
+provider resource grant. Scope and health observations never elevate a
+credential or replace execution-time authorization. This is a discovery
+projection, not a new credential store or authorization system.

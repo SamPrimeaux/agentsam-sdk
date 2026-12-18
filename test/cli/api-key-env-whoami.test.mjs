@@ -168,7 +168,7 @@ test('api-key revoke clears only the matching locally stored account key', async
       write: () => {},
     });
     assert.equal(result.local_credential_cleared, true);
-    assert.equal(resolveProviderCredential('agentsam', { home, env: {} }).configured, false);
+    assert.equal(resolveProviderCredential('agentsam', { home, env: {}, disableOsStore: true }).configured, false);
   } finally {
     if (previous === undefined) delete process.env.AGENTSAM_API_KEY;
     else process.env.AGENTSAM_API_KEY = previous;

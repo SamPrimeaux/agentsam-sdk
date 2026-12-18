@@ -4,6 +4,7 @@ import { collectLocalTerminalContext } from '../../lib/terminal-local.js';
 import os from 'node:os';
 import { createMcpServer } from './index.js';
 import { registerWorkspaceReadTools } from './workspace.js';
+import { createRuntimeClient } from '../../../packages/runtime-protocol/src/client.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -65,15 +66,49 @@ export function createNativeWorkspaceGrant({ root, workspaceId, connectionId, ..
       if(!token)return {allowed:false};
       const origin=options.agentsamdOrigin||AGENTSD_ORIGIN;
       const fetcher=options.deviceFetch||fetch;
-      const health=await fetcher(origin+'/health',{redirect:'error',signal:AbortSignal.timeout(2000)});
-      const status=await health.json();
-      if(!health.ok||!status.ok||status.implementation!=='agentsamd')return {allowed:false};
-      const check=await fetcher(origin+'/v1/fs/stat?path='+encodeURIComponent(boundRoot),{
-        headers:{'X-Agentsamd-Token':token},redirect:'error',signal:AbortSignal.timeout(2000),
+      const runtimeConnection = {
+        id: connectionId,
+        account_id: principal.account_id,
+        instance_id: decision.instanceId,
+        provider: 'local',
+        substrate: 'host',
+        lifecycle: 'persistent',
+        runtime_adapter: 'agentsamd',
+        transport: origin.includes('127.0.0.1') || origin.includes('localhost') ? 'loopback_http' : 'cloudflare_tunnel',
+        auth_mode: 'connection_token',
+        endpoint_url: origin,
+        execution_lane: 'local',
+        status: 'ready',
+        health_status: 'healthy',
+        is_active: 1,
+      };
+      const runtime = createRuntimeClient({
+        connectionStore: {
+          list: async ({ accountId }) => accountId === principal.account_id ? [runtimeConnection] : [],
+        },
+        credentialResolver: async () => ({ value: token }),
+        fetch: fetcher,
       });
-      const result=await check.json().catch(()=>null);
-      if(!check.ok||result?.ok!==true||!['directory','symlink_directory'].includes(result.entry?.kind))return {allowed:false};
-      return {allowed:true,root:boundRoot,origin,token};
+      const status = await runtime.invoke({
+        accountId: principal.account_id,
+        connectionId,
+        operation: 'runtime.health',
+      });
+      if(status?.ok!==true||status.implementation!=='agentsamd')return {allowed:false};
+      const filesystemCapabilities = await runtime.invoke({
+        accountId: principal.account_id,
+        connectionId,
+        operation: 'filesystem.capabilities',
+      });
+      runtimeConnection.filesystem_capabilities = filesystemCapabilities;
+      const result = await runtime.invoke({
+        accountId: principal.account_id,
+        connectionId,
+        operation: 'filesystem.stat',
+        input: { path: boundRoot, base: boundRoot },
+      });
+      if(!['directory','symlink_directory'].includes(result.entry?.kind))return {allowed:false};
+      return {allowed:true,root:boundRoot,accountId:principal.account_id,connectionId,runtime};
     } catch {return {allowed:false};}
   };
 }

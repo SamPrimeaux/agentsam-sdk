@@ -120,6 +120,27 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
     async list() {
       return [runtimeConnection];
     },
+    async select({ accountId: owner, lane, connectionId, operation }) {
+      assert.equal(owner, accountId);
+      if (connectionId && connectionId !== runtimeConnection.id) {
+        throw Object.assign(new Error('runtime_connection_not_found'), { code: 'runtime_connection_not_found' });
+      }
+      const selectedLane = runtimeConnection.execution_lane || runtimeConnection.lane;
+      if (lane && lane !== selectedLane) {
+        throw Object.assign(new Error('runtime_connection_not_selectable'), { code: 'runtime_connection_not_selectable' });
+      }
+      const supported = runtimeConnection.runtime_adapter === 'agentsamd'
+        ? operation === 'terminal.execute' || operation.startsWith('filesystem.') || operation.startsWith('process.') || operation.startsWith('container.')
+        : runtimeConnection.runtime_adapter === 'execos_legacy'
+          ? operation === 'terminal.execute'
+          : runtimeConnection.runtime_adapter === 'provider_native'
+            ? operation === 'terminal.execute' && Boolean(runtimeConnection.runtime_tools?.['runtime.exec'])
+            : false;
+      if (!supported) {
+        throw Object.assign(new Error('runtime_operation_unsupported'), { code: 'runtime_operation_unsupported' });
+      }
+      return { ...runtimeConnection, lane: selectedLane, execution_lane: selectedLane };
+    },
     async invoke(input) {
       operations.push(input);
       if (input.operation === 'filesystem.read') {
@@ -134,9 +155,20 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
       return { path: input.input?.path || '~', entries: [] };
     },
   };
-  const resolveRegisteredTool = async (_accountId, toolKey) => {
+  const resolveRegisteredTool = async (_accountId, toolKey, principalForCall) => {
     assert.equal(toolKey, tool.tool_key);
-    return { tool, requiredCapabilities: [tool.capability_key], decision };
+    const requiredCapabilities = tool.required_capabilities || [tool.capability_key];
+    const hasGrant = principalForCall?.kind === 'oauth' && Boolean(principalForCall.client_id);
+    const granted = new Set(principalForCall?.scopes || []);
+    const missingScopes = hasGrant ? requiredCapabilities.filter((capability) => !granted.has(capability)) : [];
+    return {
+      tool,
+      requiredCapabilities,
+      missingScopes,
+      // OAuth scope failures are not approval decisions. The production
+      // resolver returns missingScopes separately and the executor rejects them.
+      decision: { ...decision },
+    };
   };
   const requestApproval = async (input) => {
     approvalInput = input;
@@ -213,6 +245,94 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
     get executeCount() { return executeCount; },
   };
 }
+
+test('OAuth-granted read capability executes without a per-call prompt', async () => {
+  const tool = registeredTool('agentsam.rc.fs.list', {
+    handler_key: 'filesystem.list',
+    handler_config: JSON.stringify({ mcp_name: 'rc.fs.list' }),
+    capability_key: 'file.read',
+    required_capabilities: ['file.read'],
+    risk_level: 'low',
+  });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: false } });
+  const grantedPrincipal = { ...principal, kind: 'oauth', scopes: [...principal.scopes, 'file.read'] };
+  const result = await h.binding.execute({
+    accountId, principal: grantedPrincipal, connection, toolKey: tool.tool_key,
+    mcpName: 'rc.fs.list', args: { path: '~', depth: 1, limit: 10 },
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(h.approvalInput, null, 'the accepted connection grant is already authorization');
+  assert.equal(h.executeCount, 1);
+  assert.equal(h.operations[0].operation, 'filesystem.list');
+});
+
+test('a missing OAuth capability scope returns insufficient_scope without creating an approval', async () => {
+  const tool = registeredTool('agentsam.rc.fs.write', {
+    handler_key: 'filesystem.write',
+    handler_config: JSON.stringify({ mcp_name: 'rc.fs.write' }),
+    capability_key: 'file.write',
+    required_capabilities: ['file.write'],
+  });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: false } });
+  const incompletePrincipal = { ...principal, kind: 'oauth', scopes: [...principal.scopes] };
+  const result = await h.binding.execute({
+    accountId, principal: incompletePrincipal, connection, toolKey: tool.tool_key,
+    mcpName: 'rc.fs.write', args: { path: '/tmp/scope-probe.txt', content: 'not dispatched' },
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'insufficient_scope');
+  assert.deepEqual(result.missing_scopes, ['file.write']);
+  assert.deepEqual(result.required_capabilities, ['file.write']);
+  assert.equal(result.authorization_action, 'reauthorize_connection');
+  assert.equal(h.approvalInput, null, 'OAuth scope failure must never enter the human approval queue');
+  assert.equal(h.executeCount, 0);
+  assert.equal(h.database.statements.some(({ sql }) => sql.includes('INSERT INTO agentsam_executions')), false);
+  assert.equal(h.database.statements.some(({ sql }) => sql.includes('INSERT INTO agentsam_approval_queue')), false);
+});
+
+test('a reauthorized OAuth connection executes a write capability without a per-call approval in Auto mode', async () => {
+  const tool = registeredTool('agentsam.rc.fs.write', {
+    handler_key: 'filesystem.write',
+    handler_config: JSON.stringify({ mcp_name: 'rc.fs.write' }),
+    capability_key: 'file.write',
+    required_capabilities: ['file.write'],
+  });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: false } });
+  const reauthorizedPrincipal = { ...principal, kind: 'oauth', scopes: [...principal.scopes, 'file.write'] };
+  const result = await h.binding.execute({
+    accountId, principal: reauthorizedPrincipal, connection, toolKey: tool.tool_key,
+    mcpName: 'rc.fs.write', args: { path: '/tmp/scope-probe.txt', content: 'authorized' },
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(h.approvalInput, null);
+  assert.equal(h.executeCount, 1);
+  assert.equal(h.operations[0].operation, 'filesystem.write');
+});
+
+test('account-wide Ask policy still requires central approval when OAuth scope is granted', async () => {
+  const tool = registeredTool('agentsam.rc.fs.write', {
+    handler_key: 'filesystem.write',
+    handler_config: JSON.stringify({ mcp_name: 'rc.fs.write' }),
+    capability_key: 'file.write',
+    required_capabilities: ['file.write'],
+  });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true } });
+  const grantedPrincipal = { ...principal, kind: 'oauth', scopes: [...principal.scopes, 'file.write'] };
+  const result = await h.binding.execute({
+    accountId, principal: grantedPrincipal, connection, toolKey: tool.tool_key,
+    mcpName: 'rc.fs.write', args: { path: '/tmp/scope-probe.txt', content: 'ask mode' },
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'approval_required');
+  assert.ok(result.approval_id);
+  assert.deepEqual(h.approvalInput.metadata.required_capabilities, ['file.write']);
+  assert.equal('missing_scopes' in h.approvalInput.metadata, false);
+  assert.equal(h.executeCount, 0);
+});
 
 test('registered filesystem writes create one shared job, execution, step and approval before dispatch', async () => {
   const tool = registeredTool('agentsam.rc.fs.write');
@@ -517,21 +637,45 @@ test('a completed approved filesystem execution cannot be replayed', async () =>
   assert.equal(h.executeCount, 0);
 });
 
-test('RC machine binding rejects ExecOS and other non-agentsamd connections', async () => {
+test('RC machine binding rejects an adapter that does not implement the requested filesystem operation', async () => {
   const tool = registeredTool('agentsam.rc.fs.read', {
     handler_key: 'filesystem.read',
     handler_config: JSON.stringify({ mcp_name: 'rc.fs.read' }),
     capability_key: 'file.read',
     requires_approval: 0,
   });
-  const unsupportedConnection = { ...connection, runtime_adapter: 'execos_legacy' };
-  const h = harness({ tool, runtimeConnection: unsupportedConnection });
+  const execOnlyConnection = { ...connection, runtime_adapter: 'execos_legacy' };
+  const h = harness({ tool, runtimeConnection: execOnlyConnection });
   await assert.rejects(() => h.binding.execute({
     accountId, principal,
-    connection: unsupportedConnection,
+    connection: execOnlyConnection,
     toolKey: tool.tool_key, mcpName: 'rc.fs.read', args: { path: '/tmp/a' },
-  }), (error) => error.code === 'runtime_adapter_unsupported');
+  }), (error) => error.code === 'runtime_operation_unsupported');
   assert.equal(h.executeCount, 0);
+});
+
+test('RC machine binding accepts ExecOS for terminal execution when that adapter supports the operation', async () => {
+  const remoteConnection = {
+    ...connection,
+    id: 'conn_execos',
+    lane: 'remote',
+    execution_lane: 'remote',
+    runtime_adapter: 'execos_legacy',
+  };
+  const tool = registeredTool('agentsam_terminal_remote', {
+    handler_key: 'terminal.execute',
+    capability_key: 'terminal.execute',
+    handler_config: JSON.stringify({ execution_lane: 'remote' }),
+    requires_approval: 0,
+  });
+  const h = harness({ tool, runtimeConnection: remoteConnection });
+  const result = await h.binding.execute({
+    accountId, principal,
+    toolKey: tool.tool_key, mcpName: 'agentsam_terminal_remote',
+    args: { command: 'pwd' },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(h.terminalCalls[0].args.connection_id, 'conn_execos');
 });
 
 test('auto policy executes OAuth-authorized writes despite legacy tool approval metadata', async () => {
@@ -557,4 +701,49 @@ test('account policy denial never reaches a registered runtime operation', async
   }), { code: 'rc_policy_denied' });
   assert.equal(h.operations.length, 0);
   assert.equal(h.executeCount, 0);
+});
+
+const containerTool = (name, overrides = {}) => registeredTool('agentsam.container.' + name, {
+  handler_key: 'container.' + name,
+  capability_key: 'container.read',
+  requires_approval: 0,
+  risk_level: 'low',
+  ...overrides,
+  handler_config: JSON.stringify({
+    runtime_contract: 'agentsam.runtime.v1',
+    execution_lane: 'local',
+    connection_source: 'account_registry',
+    connection_selection: 'explicit',
+    allow_connection_override: true,
+    operation: 'container.' + name,
+    mcp_name: 'container.' + name,
+  }),
+});
+
+test('container operations are machine operations owned once by the RC host, whatever the substrate', async () => {
+  const tool = containerTool('list');
+  const h = harness({ tool });
+  const result = await h.binding.execute({
+    accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'container.list', args: { provider: 'apple_container' },
+  });
+  assert.equal(result.ok, true);
+  assert.ok(h.executeCount >= 1);
+  const call = h.operations.at(-1);
+  assert.equal(call.operation, 'container.list');
+  assert.equal(call.accountId, accountId);
+  assert.deepEqual(call.input, { provider: 'apple_container' });
+});
+
+test('a provider-named tool is not a machine operation and is rejected before it runs', async () => {
+  const tool = registeredTool('agentsam.apple.container.list', {
+    handler_key: 'apple_container.list',
+    capability_key: 'container.read',
+    requires_approval: 0,
+    risk_level: 'low',
+  });
+  const h = harness({ tool });
+  await assert.rejects(
+    h.binding.execute({ accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'apple.container.list', args: {} }),
+    /rc_tool_handler_unsupported/,
+  );
 });

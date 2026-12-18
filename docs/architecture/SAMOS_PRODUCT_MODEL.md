@@ -1,10 +1,12 @@
-# SamOS — complete product before isolated operation
+# SamOS — product acceptance and independent usability
 
-Status: **direction + scoped contract**, not a claim that all lifecycle operations have been implemented.
+Status: **consumer experience and acceptance direction**, clarified 2026-12-17; not a claim that all lifecycle operations have been implemented. The canonical system charter and computational architecture live in [SAM_KERNEL.md](SAM_KERNEL.md).
 
 ## Operating-system analogy
 
-InnerAnimalMedia owns the platform; **SamOS** is the coherent installed environment; **AgentSam SDK** is the portable developer and runtime interface; apps/extension packages are experiences available within it. Existing ACP runs, IAM identity, host permissions, app and package manifests, existing registries and project stores retain their authority. SamOS composes them; it must not become a parallel database, orchestration engine or subscription trap.
+**SamOS (sam.os)** is the long-term systems engineering project behind AgentSam: a programmable, distributed operational system that implements durable computational machinery for managing resources, executing and composing operations, observing state, and verifying outcomes across existing operating systems and execution environments. It operates in host user space; it is not a replacement for the host kernel. AgentSam is a product and developer-facing ecosystem built on that machinery, not the limit of its purpose.
+
+An installed environment is one manifestation of SamOS, not its definition. AgentSam SDK is a public interface; desktop, CLI, apps and extensions are consumers. SamOS owns substantive operational system machinery while preserving existing ACP run authority, identity, host permissions, manifests, resource stores and the canonical runtime subsystem (`@inneranimalmedia/runtime-protocol`). This document describes product acceptance, not a competing kernel specification.
 
 A fresh user should be able to install the SDK, initialize an authorized workspace, discover installed and available functions, run a useful workflow with native capabilities, inspect outputs, save and reopen their work, and understand dependency/permission requirements. Optional providers extend capabilities; missing paid providers must not make basic installed workflows unusable.
 
@@ -24,7 +26,7 @@ A fresh user should be able to install the SDK, initialize an authorized workspa
 1. **Boot/initialize:** local workspace, readable configuration, environment health, supported host lanes, optional cloud sign-in; never require company-owned ExecOS for customer use.
 2. **Home/workspace:** named projects, recent work, installed experiences, approvals, operation status and receipts.
 3. **Product modules:** useful first-run journeys, sensible defaults, progressive detail and command/API parity where supported.
-4. **Trusted execution:** distinguish declared, registered, bound, dependencies ready, authorized, tested and verified; request effect-specific approvals; preserve actor/tenant scopes.
+4. **Trusted execution:** distinguish declared, registered, bound, dependencies ready, authorized, tested and verified; apply legitimate account policy and required review; preserve principal and account ownership boundaries. Missing scope is a permission-acquisition problem, not an approval grant.
 5. **User-facing outputs:** searchable saved assets, versioned artifacts, previews and restore; real failure/recovery states.
 6. **Updates/installations:** app/package manifest authority and hosted/local installation truth; no silently promised deployment.
 
@@ -41,6 +43,10 @@ A fresh user should be able to install the SDK, initialize an authorized workspa
 | Execution | run list/get/cancel under ACP | plan/approve/execute/verify | durable actor-scoped run receipts |
 
 This table describes **experiences to close**, not license to add same-named CRUD operations, database tables, or new privileged services without source audit.
+
+## Independent system acceptance (target)
+
+An independent developer should be able to install without Desktop, initialize the kernel, discover and inspect resources, register and execute operations, compose typed operations and streams, consume native machinery through documented interfaces, extend the system with distributed packages, observe and recover executions, develop without founder-specific infrastructure, and understand the system through public technical documentation. Test these claims from actual released artifacts. The target does not imply all capabilities exist today.
 
 ## Release condition for any user-visible surface
 
