@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { CheckCircle2, KeyRound, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SecretInput } from "@/components/ui/input";
@@ -68,7 +68,6 @@ function keyIsSynced(local: ProviderKeyStatus, account: VaultSecret | null): boo
 }
 
 export function DeviceProviderKeys({
-  refreshToken = 0,
   onAccountChanged,
 }: {
   refreshToken?: number;
@@ -85,8 +84,9 @@ export function DeviceProviderKeys({
   );
   const [signedIn, setSignedIn] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [deviceChecked, setDeviceChecked] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (sync = false) => {
     setRefreshing(true);
     try {
       const connected = await identitySessionExists().catch(() => false);
@@ -114,7 +114,7 @@ export function DeviceProviderKeys({
         let status = await providerKeyStatus(id);
         let accountSecret = account.get(id) || null;
 
-        if (connected && accountReady) {
+        if (sync && connected && accountReady) {
           try {
             const action = planProviderSync(
               status,
@@ -228,15 +228,12 @@ export function DeviceProviderKeys({
     }
   }, [onAccountChanged]);
 
-  useEffect(() => {
+  // Opening Settings must not access the OS credential store or run provider
+  // discovery. Device access starts with the user's explicit action.
+  function checkDevice() {
+    setDeviceChecked(true);
     void refresh();
-  }, [refresh, refreshToken]);
-
-  useEffect(() => {
-    const onFocus = () => void refresh();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [refresh]);
+  }
 
   async function save(provider: DeviceProviderId) {
     const value = drafts[provider].trim();
@@ -310,15 +307,30 @@ export function DeviceProviderKeys({
           variant="ghost"
           size="sm"
           disabled={refreshing}
-          onClick={() => void refresh()}
+          onClick={checkDevice}
           className="gap-1.5"
         >
           <RefreshCw className={refreshing ? "size-3.5 animate-spin" : "size-3.5"} aria-hidden="true" />
-          Sync
+          {deviceChecked ? "Refresh device status" : "Check this device"}
         </Button>
       </div>
 
-      <div className="overflow-hidden rounded-2xl bg-card shadow-hairline">
+      {deviceChecked && signedIn ? (
+        <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          <span>Sync reconciles device copies with your account vault.</span>
+          <Button type="button" variant="secondary" size="sm" disabled={refreshing}
+            onClick={() => void refresh(true)}>Sync device keys</Button>
+        </div>
+      ) : null}
+      {!deviceChecked ? (
+        <div className="rounded-2xl border border-border bg-card p-5">
+          <p className="text-sm font-medium text-foreground">Device keys have not been checked</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Checking this device may request access to your operating system credential store.
+          </p>
+        </div>
+      ) : null}
+      {deviceChecked && <div className="overflow-hidden rounded-2xl bg-card shadow-hairline">
         {DEVICE_PROVIDERS.map(({ id, label }, index) => {
           const state = rows[id];
           return (
@@ -383,7 +395,7 @@ export function DeviceProviderKeys({
             </div>
           );
         })}
-      </div>
+      </div>}
     </section>
   );
 }

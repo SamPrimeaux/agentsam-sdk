@@ -11,6 +11,7 @@ import {
   Globe,
   Images,
   LayoutTemplate,
+  Mail,
   Megaphone,
   MessageSquare,
   Palette,
@@ -34,7 +35,8 @@ const ITEMS = [
   { to: "/admin/cms", label: "CMS", icon: LayoutTemplate, match: (p: string) => p.startsWith("/admin/cms") },
   { to: "/admin/sites", label: "Sites", icon: Globe, match: (p: string) => p.startsWith("/admin/sites") },
   { to: "/admin/library", label: "Library", icon: Images, match: (p: string) => p.startsWith("/admin/library") || p.startsWith("/media") || p.startsWith("/admin/artifacts") || p.startsWith("/admin/content") },
-  { to: "/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fgrowth", label: "Growth", icon: Megaphone, match: (p: string) => p === "/admin/campaigns" || (p.startsWith("/admin/apps/ecommerce-cms-agentsam") && new URLSearchParams(window.location.search).get("page") === "/admin/growth") },
+  { to: "/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fgrowth", label: "Growth", icon: Megaphone, match: (p: string) => p === "/admin/campaigns" },
+  { to: "/admin/subscribers", label: "Subscribers", icon: Mail, match: (p: string) => p.startsWith("/admin/subscribers") },
   { to: "/admin/database", label: "Database", icon: Database, match: (p: string) => p.startsWith("/admin/database") },
   { to: "/admin/collaborate", label: "Work", icon: CalendarDays, match: (p: string) => p.startsWith("/admin/collaborate") || p.startsWith("/admin/mail") },
   { to: "/admin/projects", label: "Projects", icon: FolderGit2, match: (p: string) => p.startsWith("/admin/projects") },
@@ -44,6 +46,7 @@ const ITEMS = [
 
 export function NavRail() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr });
   const terminalOpen = useWorkStore((s) => s.terminalOpen);
   const sideOpen = useWorkStore((s) => s.sideOpen);
   const sideTabs = useWorkStore((s) => s.sideTabs);
@@ -67,7 +70,9 @@ export function NavRail() {
           <Nav.Menu>
             {ITEMS.map((item) => (
               <Nav.MenuItem key={item.to}>
-                <Nav.MenuButton icon={item.icon} active={item.match(pathname)} itemId={item.label.toLowerCase()} onClick={() => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: item.to } }))}>
+                <Nav.MenuButton icon={item.icon} active={item.match(pathname) || (item.label === "Growth" &&
+                  pathname.startsWith("/admin/apps/ecommerce-cms-agentsam") &&
+                  new URLSearchParams(searchStr).get("page") === "/admin/growth")} itemId={item.label.toLowerCase()} onClick={() => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: item.to } }))}>
                   {item.label}
                 </Nav.MenuButton>
               </Nav.MenuItem>

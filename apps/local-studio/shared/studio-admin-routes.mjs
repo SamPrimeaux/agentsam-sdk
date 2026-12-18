@@ -42,6 +42,7 @@ export const STUDIO_ADMIN_MOUNTS = Object.freeze([
   Object.freeze({ id: 'samsketch', flat: '/samsketch', canonical: '/admin/samsketch' }),
   Object.freeze({ id: 'settings', flat: '/settings', canonical: '/admin/settings' }),
   Object.freeze({ id: 'sites', flat: '/sites', canonical: '/admin/sites' }),
+  Object.freeze({ id: 'subscribers', flat: '/subscribers', canonical: '/admin/subscribers', exactOnly: true }),
   Object.freeze({ id: 'theme-store', flat: '/store', canonical: '/admin/themes' }),
   Object.freeze({ id: 'themes', flat: '/themes', canonical: '/admin/themes' }),
   Object.freeze({ id: 'tickets', flat: '/tickets', canonical: '/admin/tickets' }),
