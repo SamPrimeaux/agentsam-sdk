@@ -43,7 +43,7 @@ function providerStatus(
   selected: boolean,
 ): string {
   const provider = canonicalProvider(secret.service);
-  if (provider === "completeful") {
+  if (provider === "completeful" || provider === "cloudflare") {
     if (secret.validation_status === "connected") return "Connected";
     if (secret.validation_status === "auth_error") return "Authentication failed";
     if (secret.validation_status === "degraded") return "Connection check failed";
@@ -302,7 +302,7 @@ export function ApiKeysTable({
                   </p>
                   <p className="text-sm text-muted-foreground">{formatUnixDate(secret.updated_at)}</p>
                   <div className="flex flex-wrap justify-start gap-1 md:justify-end">
-                    {providerId === "completeful" || providerId === "resend" ? (
+                    {providerId === "completeful" || providerId === "resend" || (providerId === "cloudflare" && secret.type !== "credential") ? (
                       <>
                         <Button
                           type="button"

@@ -18,7 +18,7 @@
   "scripts": {
     "dev": "npm run build:settings && node scripts/with-app-env.mjs vite dev --host 0.0.0.0 --port 8080",
     "dev:cf-preview": "bash scripts/with-cloudflare-env.sh node_modules/.bin/wrangler dev --config backend/wrangler.preview.jsonc --ip 127.0.0.1 --port 8787",
-    "build": "npm run build:settings && node scripts/stage-console-host.mjs && NODE_ENV=production node scripts/with-app-env.mjs vite build && node scripts/stage-shell-assets.mjs && node scripts/copy-auth-portal.mjs && node scripts/build-included-apps.mjs --all && node scripts/build-included-apps.mjs --stage && node scripts/stage-console-host.mjs --stage && node scripts/stage-settings-shell.mjs",
+    "build": "npm run build:settings && node scripts/stage-console-host.mjs && NODE_ENV=production node scripts/with-app-env.mjs vite build && node scripts/stage-shell-assets.mjs && node scripts/copy-auth-portal.mjs && node scripts/build-included-apps.mjs --changed && node scripts/build-included-apps.mjs --stage && node scripts/stage-console-host.mjs --stage && node scripts/stage-settings-shell.mjs",
     "build:desktop": "npm run build:settings && node scripts/stage-console-host.mjs && node scripts/generate-routes.mjs && NODE_ENV=production vite build --config vite.desktop.config.ts && node scripts/copy-auth-portal.mjs --out=desktop-dist --desktop && node scripts/stage-console-host.mjs --desktop",
     "build:settings": "node scripts/link-local-sdk.mjs && node ../design-canvas/scripts/generate-documents.mjs && npm --prefix ../../packages/agentsam-contracts run build && npm --prefix ../../packages/agentsam-assets-core run build && npm --prefix ../../packages/agentsam-scoring run build && npm --prefix ../../packages/agentsam-cloudflare-images run build && npm --prefix ../../packages/agentsam-content run build && npm --prefix ../../packages/analytics-ui run build && npm --prefix ../../packages/financial-analytics run build && npm --prefix ../../packages/agentsam-analytics run build && node ../../scripts/build-canvas-knowledge.mjs && node scripts/stage-inneranimal-companions.mjs && npm run build:ide && npm run build:nav && npm --prefix ../../packages/agentsam-workbench run build && npm --prefix ../../packages/agentsam-work run build && npm --prefix ../../packages/agentsam-settings run build && npm --prefix ../../packages/agentsam-goalguru run build",
     "site:sync": "node ../../scripts/sync-public-site.mjs",
@@ -60,7 +60,7 @@
     "smoke:work-chats": "node --test scripts/work-chats-contract.test.mjs",
     "smoke:work-project-scroll": "node scripts/work-project-scroll-smoke.mjs",
     "smoke:desktop-cad": "node scripts/smoke-desktop-cad.mjs",
-    "build:included": "node scripts/build-included-apps.mjs",
+    "build:included": "node scripts/build-included-apps.mjs --changed",
     "build:included:all": "node scripts/build-included-apps.mjs --all",
     "verify:desktop:all": "npm run verify:brand-assets && npm run build:desktop && npm run smoke:desktop && npm run smoke:desktop-cad && npm run smoke:themes && npm run smoke:cms-site-fidelity && npm run smoke:creator-suite && npm run smoke:desktop-auth",
     "verify:desktop:cad": "npm run verify:desktop && npm run smoke:desktop-cad",
@@ -71,7 +71,8 @@
     "dev:media-intake": "npm run build:settings && python3 scripts/unpack-local-media-archives.py && node scripts/build-local-media-intake.mjs && node scripts/build-local-product-intake.mjs && AGENTSAM_MEDIA_INTAKE=1 node scripts/with-app-env.mjs vite dev --host 127.0.0.1 --port 8080",
     "build:ide": "node scripts/ensure-aliased-deps.mjs && npm --prefix ../../packages/agentsam-ide run build",
     "build:nav": "node scripts/ensure-aliased-deps.mjs && npm --prefix ../../packages/agentsam-nav run build",
-    "link:sdk:local": "node scripts/link-local-sdk.mjs"
+    "link:sdk:local": "node scripts/link-local-sdk.mjs",
+    "cf:build:source:clean": "node scripts/cloudflare-source-build.mjs --clean"
   },
   "dependencies": {
     "@cloudflare/codemode": "^0.5.2",

@@ -415,6 +415,14 @@ export default defineConfig(({ command, isPreview }) => ({
         replacement: resolvePath(designCanvasPackageRoot, "src/index.ts"),
       },
       {
+        find: /^@inneranimalmedia\/agentsam-design-canvas\/core$/,
+        replacement: resolvePath(designCanvasPackageRoot, "src/core.ts"),
+      },
+      {
+        find: /^@inneranimalmedia\/agentsam-design-canvas\/app$/,
+        replacement: resolvePath(designCanvasPackageRoot, "src/app.ts"),
+      },
+      {
         find: /^@inneranimalmedia\/agentsam-workbench\/capabilities$/,
         replacement: resolvePath(workbenchSource, "agent/capability-catalog.ts"),
       },
@@ -558,27 +566,11 @@ export default defineConfig(({ command, isPreview }) => ({
     ],
   },
   build: {
-    // Local Studio shell + nav + workbench legitimately exceeds the default 500 kB
-    // advisory; keep the warning from masking real failures while Rolldown splits vendors.
+    // Keep Vite's advisory for very large feature chunks visible. This is not
+    // a pass/fail budget or permission to ship oversized eager entrypoints.
+    // Do not set Rolldown codeSplitting in this shared config: Nitro's server
+    // build owns inline output, while Vite handles client dynamic-import splits.
     chunkSizeWarningLimit: 1200,
-    rolldownOptions: {
-      output: {
-        codeSplitting: {
-          groups: [
-            {
-              name: "vendor-radix",
-              test: /node_modules[\\/]@radix-ui[\\/]/,
-              priority: 20,
-            },
-            {
-              name: "vendor-lucide",
-              test: /node_modules[\\/]lucide-react[\\/]/,
-              priority: 15,
-            },
-          ],
-        },
-      },
-    },
   },
   ssr: {
     // Keep bare React peer imports external at the Vite SSR boundary. Nitro

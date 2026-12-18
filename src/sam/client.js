@@ -1,7 +1,8 @@
+import { RUNTIME_FILESYSTEM_OPERATIONS } from '../../packages/runtime-protocol/src/operations.js';
 import { EXECUTION_TIMEOUTS } from '../../packages/runtime-protocol/src/timeouts.js';
 import { listSamOperations, toSamOperationCard } from './registry.js';
 import { buildSamResult } from './result.js';
-import { createSamOS, ensureOS, evaluateSamAuthorizers, operationRequiresAuthorization, hostCapabilityRequiresAuthorization } from './os.js';
+import { createSamOS, ensureOS, operationRequiresAuthorization, hostCapabilityRequiresAuthorization } from './os.js';
 import { evaluate as evaluateSamDecisions } from './decision/evaluate.js';
 
 // Runtime-owned observation, never evidence handed in by the caller.
@@ -76,6 +77,10 @@ export class AgentSamClient {
         return this.os.observeSystem({ ...options, cwd: this.cwd, env: this.env });
       },
     });
+
+    /** sam.filesystem.<op>(input, opts) → sam.invoke('filesystem.<op>', input, opts); no second path. */
+    this.filesystem = Object.freeze(Object.fromEntries(RUNTIME_FILESYSTEM_OPERATIONS.map(id =>
+      [id.slice('filesystem.'.length), (input = {}, opts) => this.invoke(id, input, opts)])));
 
     /** Domain projections → sam.invoke(canonicalId, …) */
     this.projects = Object.freeze({
@@ -295,18 +300,7 @@ export class AgentSamClient {
    */
   async invoke(operationId, input = {}, options = {}) {
     const def = this.os?.get?.(operationId) || null;
-    let hostBound = false;
-    try {
-      hostBound = !def && this.capabilityAdapter?.canInvoke?.(operationId) === true;
-    } catch {
-      return buildSamResult({
-        operation: operationId, ok: false, data: null, startedAt: new Date().toISOString(),
-        error: { code: 'sam_host_binding_unavailable', message: 'Unable to resolve the host capability binding' },
-        status: 'failed',
-      });
-    }
-    if (typeof this.os?.execute !== 'function' ||
-        (hostBound && typeof this.os?.executeHostCapability !== 'function')) {
+    if (typeof this.os?.execute !== 'function') {
       return buildSamResult({
         operation: operationId, ok: false, data: null,
         startedAt: new Date().toISOString(),
@@ -317,27 +311,13 @@ export class AgentSamClient {
         status: 'failed',
       });
     }
-
-    const hostAuthorization = this.authorizeCapability;
-    const additionalAuthorization = options.authorizeCapability;
-    const authorizers = [
-      ['client', hostAuthorization], ['request', additionalAuthorization],
-    ].filter(([, fn]) => typeof fn === 'function');
-    const kernelOwnsHost = hostBound && this.os.hasHostBinding?.(operationId) === true;
-    const outcome = kernelOwnsHost
-      ? await this.os.execute(operationId, input, { ...options, cwd: this.cwd, env: this.env })
-      : hostBound
-      ? await this.os.executeHostCapability(this.capabilityAdapter, operationId, input, {
-          ...options, cwd: this.cwd, env: this.env,
-          hostAuthorizeCapability: hostAuthorization,
-        })
-      : await this.os.execute(operationId, input, {
-          ...options, cwd: this.cwd, env: this.env,
-          authorizeCapability: authorizers.length ? async context => {
-            const authorization = await evaluateSamAuthorizers(authorizers, context, options.signal);
-            return authorization.allowed ? true : authorization.denial;
-          } : null,
-        });
+    // Single kernel entry for registered and host-bound operations. Trusted
+    // client authority and request-supplied authority travel as separate layers.
+    const outcome = await this.os.execute(operationId, input, {
+      ...options, cwd: this.cwd, env: this.env,
+      hostCapabilityAdapter: this.capabilityAdapter,
+      hostAuthorizeCapability: this.authorizeCapability,
+    });
     if (outcome?.ok && outcome.receipt?.output_hash) {
       observedReceipts.get(this).set(def?.id || operationId, {
         id: outcome.receipt.id,

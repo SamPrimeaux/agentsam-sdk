@@ -7,6 +7,7 @@ import {
   handleResendInboundWebhook,
   handleResendOutboundWebhook,
   drainCommunicationsQueue,
+  enqueueTemplatedEmail,
   enqueueDueGmailSyncJobs,
   handleMailApi,
 } from "./email-runtime.js";
@@ -573,4 +574,26 @@ test("mailbox-scoped thread previews return the last message for that exact acco
   assert.deepEqual((await all.json()).threads.map(row=>row.id),["m_other"]);
   assert.equal((await request("?addressId=missing")).status,404);
   assert.equal((await request("?addressId=addr_cf","foreign")).status,403);
+});
+
+test("email templates render at compose time, via the API and via the queued hook, and fail closed", async (t) => {
+  const f = fixture();
+  t.after(() => f.close());
+  f.sqlite.exec("CREATE TABLE email_templates(id TEXT PRIMARY KEY,subject TEXT,html_content TEXT,text_content TEXT,variables TEXT,is_active INTEGER DEFAULT 1);" +
+    "INSERT INTO email_templates VALUES ('tpl_hello','Hello {{name}}','<p>Hi {{name}}</p>','Hi {{name}}','[\"name\"]',1);");
+  const post = body => handleMailApi(new Request("https://studio.example/api/mail/messages", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), f.env, "acct_1", "member_2");
+  const bad = await post({ addressId: "addr_gmail", to: ["buyer@example.net"], templateId: "tpl_hello", data: {} });
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).error, "email_template_variable_missing");
+  assert.equal((await post({ addressId: "addr_gmail", to: ["buyer@example.net"], templateId: "nope" })).status, 404);
+  const ok = await post({ addressId: "addr_gmail", to: ["buyer@example.net"], templateId: "tpl_hello", data: { name: "<Sam>" } });
+  assert.equal(ok.status, 202);
+  let row = f.sqlite.prepare("SELECT subject,html_content,text_content FROM email_logs ORDER BY rowid DESC LIMIT 1").get();
+  assert.deepEqual([row.subject, row.html_content, row.text_content], ["Hello <Sam>", "<p>Hi &lt;Sam&gt;</p>", "Hi <Sam>"]);
+  await enqueueTemplatedEmail(f.env, "acct_1", { actorId: "member_2", addressId: "addr_gmail", to: ["hook@example.net"], templateId: "tpl_hello", data: { name: "Hook" } });
+  await drainCommunicationsQueue(f.env);
+  assert.equal(f.sqlite.prepare("SELECT status FROM agentsam_queue_job WHERE kind='communications.email.template'").get().status, "completed");
+  row = f.sqlite.prepare("SELECT subject,to_email FROM email_logs WHERE to_email='hook@example.net'").get();
+  assert.deepEqual([row.subject, row.to_email], ["Hello Hook", "hook@example.net"]);
 });

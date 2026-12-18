@@ -8,7 +8,7 @@ export const WEBHOOK_ENDPOINT_IDS = {
 };
 
 const DAY = 86400;
-const WEBHOOK_EVENT_STATUSES = new Set(["received", "processed", "failed", "ignored"]);
+const WEBHOOK_EVENT_STATUSES = new Set(["received", "processed", "failed", "ignored", "no_consumer"]);
 
 function newRowId() {
   return `whe_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -111,7 +111,6 @@ export async function insertAgentSamWebhookEvent(
     webhookId = null,
     endpointId = null,
     accountId = null,
-    tenantId = null,
     provider,
     eventType,
     providerEventId = null,
@@ -130,10 +129,10 @@ export async function insertAgentSamWebhookEvent(
     retryFailed = true,
   }
 ) {
+  if (headers) headers = Object.fromEntries(Object.entries(headers).filter(([k])=>!/(authorization|cookie|signature|secret|token|auth)/i.test(k)));
   const id = newRowId();
   const now = Math.floor(Date.now() / 1000);
   const resolvedAccountId = accountId || requireApplicationAccountId();
-  const resolvedTenantId = tenantId || resolvedAccountId;
   const resolvedWebhookId = webhookId || endpointId || null;
   const resolvedObjectId = providerObjectId || eventId || null;
   const resolvedDedupeKey = await resolveDedupeKey({
@@ -147,30 +146,28 @@ export async function insertAgentSamWebhookEvent(
     headers,
   });
   const { payloadExpiresAt, expiresAt } = retentionForStatus(status, now);
-  const terminal = new Set(["processed", "failed", "ignored"]);
+  const terminal = new Set(["processed", "failed", "ignored", "no_consumer"]);
   const processedAt = terminal.has(status) ? now : null;
 
   try {
     const result = await env.DB.prepare(
       `INSERT INTO agentsam_webhook_events (
-         id, tenant_id, account_id, webhook_id, provider, event_type,
-         event_id, provider_event_id, provider_object_id, dedupe_key,
+         id, account_id, webhook_id, provider, event_type,
+         provider_event_id, provider_object_id, dedupe_key,
          status, signature_valid, attempt_count,
          payload_json, headers_json, metadata_json,
-         error_code, error_message, processing_error,
+         error_code, error_message,
          provider_created_at_unix, received_at_unix, processed_at_unix,
          payload_expires_at_unix, expires_at_unix
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(account_id, provider, dedupe_key) DO NOTHING`
     )
       .bind(
         id,
-        resolvedTenantId,
         resolvedAccountId,
         resolvedWebhookId,
         provider,
         eventType,
-        providerEventId,
         providerEventId,
         resolvedObjectId,
         resolvedDedupeKey,
@@ -180,8 +177,7 @@ export async function insertAgentSamWebhookEvent(
         headers != null ? JSON.stringify(headers) : null,
         JSON.stringify(metadata || {}),
         errorCode,
-        errorMessage,
-        processingError,
+        errorMessage ?? processingError,
         providerCreatedAtUnix,
         now,
         processedAt,
@@ -191,7 +187,7 @@ export async function insertAgentSamWebhookEvent(
       .run();
 
     if ((result.meta?.changes ?? 0) > 0) {
-      if (resolvedWebhookId) {
+      if (resolvedWebhookId && signatureValid === true) {
         await env.DB.prepare(
           `UPDATE agentsam_webhooks
            SET last_event_at_unix = ?, updated_at_unix = ?
@@ -225,7 +221,7 @@ export async function insertAgentSamWebhookEvent(
       existing.status === "failed"
     ) {
       const retryRetention = retentionForStatus("received", now);
-      await env.DB.prepare(
+      const retried = await env.DB.prepare(
         `UPDATE agentsam_webhook_events
          SET status = 'received',
              attempt_count = COALESCE(attempt_count, 0) + 1,
@@ -235,11 +231,10 @@ export async function insertAgentSamWebhookEvent(
              metadata_json = ?,
              error_code = NULL,
              error_message = NULL,
-             processing_error = NULL,
              processed_at_unix = NULL,
              payload_expires_at_unix = ?,
              expires_at_unix = ?
-         WHERE id = ? AND account_id = ?`
+         WHERE id = ? AND account_id = ? AND status = 'failed'`
       )
         .bind(
           signatureValid == null ? null : signatureValid ? 1 : 0,
@@ -252,7 +247,8 @@ export async function insertAgentSamWebhookEvent(
           resolvedAccountId
         )
         .run();
-      if (resolvedWebhookId) {
+      if (!Number(retried?.meta?.changes ?? 0)) return { id: existing.id, duplicate: true, retry: false, status: "received", dedupeKey: resolvedDedupeKey };
+      if (resolvedWebhookId && signatureValid === true) {
         await env.DB.prepare(
           `UPDATE agentsam_webhooks
            SET last_event_at_unix = ?, updated_at_unix = ?
@@ -306,7 +302,7 @@ export async function updateAgentSamWebhookEvent(
 
   const now = Math.floor(Date.now() / 1000);
   const { payloadExpiresAt, expiresAt } = retentionForStatus(status, now);
-  const terminal = new Set(["processed", "failed", "ignored"]);
+  const terminal = new Set(["processed", "failed", "ignored", "no_consumer"]);
   const processedAt = terminal.has(status) ? now : null;
 
   try {
@@ -315,7 +311,6 @@ export async function updateAgentSamWebhookEvent(
        SET status = ?,
            error_code = CASE WHEN ? IS NOT NULL THEN ? ELSE error_code END,
            error_message = CASE WHEN ? IS NOT NULL THEN ? ELSE error_message END,
-           processing_error = CASE WHEN ? IS NOT NULL THEN ? ELSE processing_error END,
            metadata_json = CASE WHEN ? IS NOT NULL THEN ? ELSE metadata_json END,
            processed_at_unix = ?,
            payload_expires_at_unix = ?,
@@ -326,10 +321,8 @@ export async function updateAgentSamWebhookEvent(
         status,
         errorCode,
         errorCode,
-        errorMessage,
-        errorMessage,
-        processingError,
-        processingError,
+        errorMessage ?? processingError,
+        errorMessage ?? processingError,
         metadata != null ? 1 : null,
         metadata != null ? JSON.stringify(metadata) : null,
         processedAt,

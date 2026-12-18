@@ -26,10 +26,12 @@
  *   node scripts/build-included-apps.mjs                 refuse implicit all-product rebuild
  *   node scripts/build-included-apps.mjs --stage         copy frontend/public/<stage> into .output/public/<stage>
  *   node scripts/build-included-apps.mjs --dry-run       print the resolved plan, run nothing
- *   node scripts/build-included-apps.mjs --only <app-id> build only that product
- *   node scripts/build-included-apps.mjs --all           explicit full product release
+ *   node scripts/build-included-apps.mjs --changed      build only stale/missing app bundles
+ *   node scripts/build-included-apps.mjs --only <app-id> force-build that product
+ *   node scripts/build-included-apps.mjs --all           force full product release
  *   node scripts/build-included-apps.mjs --manifest <path-to-desktop-manifest.json>
  */
+import { createHash } from 'node:crypto';
 import { constants, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -37,6 +39,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { listAppManifests, isHostComponentOnlyApp } from '../../../packages/agentsam-desktop-shell/scripts/app-discovery.mjs';
+import { cleanInstallEnvironment, ensureNpmDependencies, isCleanInstallRequested } from './npm-dependencies.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const LOCAL_STUDIO = path.resolve(HERE, '..');
@@ -45,6 +48,7 @@ export const DEFAULT_MANIFEST = path.join(
   REPO_ROOT,
   'packages/agentsam-desktop-shell/manifests/local-studio.json',
 );
+export const BUILD_CACHE_FILE = path.join(LOCAL_STUDIO, '.cache/included-apps.json');
 const STAGE = /^[a-z0-9][a-z0-9-]*$/;
 // App-owned standalone public pages can be mounted outside an authenticated app's
 // asset namespace without creating a second copy of the source experience.
@@ -130,10 +134,21 @@ export function planIncludedApps({
     stages.set(embed.stage, id);
     const b = embed.build;
     const cwd = within(app.dir, b.cwd ?? '.', `app "${id}" embed.build.cwd`);
+    const inputRefs = b.inputs ?? [];
+    if (!Array.isArray(inputRefs) || inputRefs.some((input) => typeof input !== 'string' || !input)) {
+      throw new Error(`app "${id}" embed.build.inputs must be an array of repository-relative paths`);
+    }
+    const inputs = inputRefs.map((input) => {
+      const resolved = within(repoRoot, input, `app "${id}" embed.build.inputs`);
+      if (!existsSync(resolved)) throw new Error(`app "${id}" build input does not exist: ${input}`);
+      return resolved;
+    });
     const base = `/${embed.stage}/`;
     plans.push({
       id,
       kind: app.type,
+      sourceDir: app.dir,
+      inputs,
       owner_app_id: app.type === 'module' ? app.manifest.owner_app_id : id,
       stage: embed.stage,
       base,
@@ -177,25 +192,187 @@ export function planIncludedApps({
   return { skipped: null, plans, hostApps };
 }
 
-function childEnv() {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) {
-    if (key.toLowerCase() === 'npm_config_allow_scripts') delete env[key];
+const BUILD_IGNORED_DIRS = new Set([
+  'node_modules', '.git', '.cache', '.agentsam', '.output', 'dist', 'coverage',
+  '.turbo', '.next', '.nuxt', 'target',
+]);
+
+function isWithinRoot(root, candidate) {
+  const relative = path.relative(root, candidate);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+function readJson(file) {
+  try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+function sourceFiles(directory) {
+  const files = [];
+  if (!existsSync(directory)) return files;
+  const visit = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.isSymbolicLink()) continue;
+      const file = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (!BUILD_IGNORED_DIRS.has(entry.name)) visit(file);
+      } else if (entry.isFile() && entry.name !== '.DS_Store' && !entry.name.endsWith('.log')) {
+        files.push(file);
+      }
+    }
+  };
+  visit(directory);
+  return files;
+}
+
+function packageJsonFiles(directory) {
+  return sourceFiles(directory).filter((file) => path.basename(file) === 'package.json');
+}
+
+function workspacePackages(repoRoot) {
+  const lock = readJson(path.join(repoRoot, 'package-lock.json'));
+  const packages = new Map();
+  for (const [relative, entry] of Object.entries(lock?.packages ?? {})) {
+    if (!relative || relative.startsWith('node_modules/') || !entry?.name) continue;
+    const directory = path.resolve(repoRoot, relative);
+    if (isWithinRoot(repoRoot, directory) && existsSync(path.join(directory, 'package.json'))) {
+      packages.set(entry.name, directory);
+    }
   }
-  return env;
+  return packages;
+}
+
+function npmPrefixTargets(script) {
+  const targets = [];
+  const pattern = /\bnpm(?:\.cmd)?\s+--prefix\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g;
+  for (const match of String(script).matchAll(pattern)) targets.push(match[1] ?? match[2] ?? match[3]);
+  return targets;
+}
+
+/** Include the app plus every local workspace package its manifests/build scripts consume. */
+export function collectBuildInputRoots(sourceDir, repoRoot = REPO_ROOT) {
+  const workspaceMap = workspacePackages(repoRoot);
+  const queue = [sourceDir];
+  const roots = new Set();
+  while (queue.length) {
+    const directory = path.resolve(queue.shift());
+    if (roots.has(directory) || !isWithinRoot(repoRoot, directory) || !existsSync(directory)) continue;
+    roots.add(directory);
+    for (const packageFile of packageJsonFiles(directory)) {
+      const packageDir = path.dirname(packageFile);
+      const manifest = readJson(packageFile);
+      if (!manifest) continue;
+      for (const [name, spec] of Object.entries({
+        ...(manifest.dependencies ?? {}),
+        ...(manifest.devDependencies ?? {}),
+        ...(manifest.optionalDependencies ?? {}),
+      })) {
+        const workspace = workspaceMap.get(name);
+        if (workspace && !roots.has(workspace)) queue.push(workspace);
+        if (typeof spec === 'string' && spec.startsWith('file:')) {
+          const local = path.resolve(packageDir, spec.slice(5));
+          if (isWithinRoot(repoRoot, local) && existsSync(path.join(local, 'package.json')) && !roots.has(local)) queue.push(local);
+        }
+      }
+      for (const script of Object.values(manifest.scripts ?? {})) {
+        for (const prefix of npmPrefixTargets(script)) {
+          const local = path.resolve(packageDir, prefix);
+          if (isWithinRoot(repoRoot, local) && existsSync(path.join(local, 'package.json')) && !roots.has(local)) queue.push(local);
+        }
+      }
+    }
+  }
+  return [...roots].sort();
+}
+
+/** Fingerprint only app-owned source and its declared local workspace dependencies. */
+export function computeBuildFingerprint(plan, { repoRoot = REPO_ROOT } = {}) {
+  const hash = createHash('sha256');
+  const roots = new Set(collectBuildInputRoots(plan.sourceDir ?? plan.cwd, repoRoot));
+  const declaredFiles = new Set();
+  for (const input of plan.inputs ?? []) {
+    if (!existsSync(input)) throw new Error(`declared build input missing for ${plan.id}: ${input}`);
+    if (statSync(input).isDirectory()) {
+      for (const root of collectBuildInputRoots(input, repoRoot)) roots.add(root);
+    } else if (statSync(input).isFile()) {
+      declaredFiles.add(input);
+    } else {
+      throw new Error(`declared build input is not a file or directory for ${plan.id}: ${input}`);
+    }
+  }
+  const orderedRoots = [...roots].sort();
+  const rootLockfile = path.join(repoRoot, 'package-lock.json');
+  const sourceDir = plan.sourceDir ?? plan.cwd;
+  const hasWorkspaceInputs = orderedRoots.some((root) => root !== sourceDir && !root.startsWith(path.join(sourceDir, path.sep))) ||
+    [...declaredFiles].some((file) => !isWithinRoot(sourceDir, file));
+  const files = new Set(declaredFiles);
+  for (const root of orderedRoots) for (const file of sourceFiles(root)) files.add(file);
+  if (hasWorkspaceInputs && existsSync(rootLockfile)) {
+    files.add(rootLockfile);
+    const rootPackage = path.join(repoRoot, 'package.json');
+    if (existsSync(rootPackage)) files.add(rootPackage);
+  }
+  if (plan.install?.lockfile && existsSync(plan.install.lockfile)) files.add(plan.install.lockfile);
+
+  hash.update(JSON.stringify({
+    id: plan.id, stage: plan.stage, base: plan.base, command: plan.command,
+    output: path.relative(plan.cwd, plan.output), scopeAssetUrls: plan.scopeAssetUrls,
+    gzipOversizedWasm: plan.gzipOversizedWasm, publicMounts: plan.publicMounts,
+    inputs: (plan.inputs ?? []).map((input) => path.relative(repoRoot, input)).sort(),
+    node: process.version, platform: process.platform, arch: process.arch,
+    roots: orderedRoots.map((root) => path.relative(repoRoot, root)),
+  }));
+  for (const file of [...files].sort()) {
+    hash.update('\0').update(path.relative(repoRoot, file).split(path.sep).join('/')).update('\0');
+    hash.update(readFileSync(file));
+  }
+  return `sha256:${hash.digest('hex')}`;
+}
+
+export function readBuildCache(cacheFile = BUILD_CACHE_FILE) {
+  const cache = readJson(cacheFile);
+  return cache?.version === 1 && cache.apps && typeof cache.apps === 'object'
+    ? cache
+    : { version: 1, apps: {} };
+}
+
+export function isBuildCacheCurrent(plan, cache, { repoRoot = REPO_ROOT } = {}) {
+  const fingerprint = computeBuildFingerprint(plan, { repoRoot });
+  const outputExists = existsSync(plan.publicDir) && readdirSync(plan.publicDir).length > 0;
+  return {
+    current: outputExists && cache?.apps?.[plan.id]?.fingerprint === fingerprint,
+    fingerprint,
+    outputExists,
+    reason: !outputExists ? 'built app assets are missing' : cache?.apps?.[plan.id]?.fingerprint !== fingerprint ? 'app source or local dependency changed' : 'fingerprint unchanged',
+  };
+}
+
+function writeBuildCache(cache, cacheFile = BUILD_CACHE_FILE) {
+  mkdirSync(path.dirname(cacheFile), { recursive: true });
+  writeFileSync(cacheFile, JSON.stringify(cache, null, 2) + '\n');
+}
+
+function childEnv() {
+  return cleanInstallEnvironment(process.env);
 }
 
 function run(command, cwd) {
   execFileSync(command[0], command.slice(1), { cwd, stdio: 'inherit', env: childEnv() });
 }
 
-function build(plan) {
+function build(plan, cache, cacheFile = BUILD_CACHE_FILE) {
   if (plan.install) {
-    if (plan.install.check.length > 0 && plan.install.check.every((f) => existsSync(f))) {
-      console.log(`[included-apps] ${plan.id}: dependencies present — skipping install`);
+    if (/^npm(?:\.cmd)?$/i.test(path.basename(plan.install.command[0])) && plan.install.command[1] === 'ci') {
+      ensureNpmDependencies({
+        cwd: plan.cwd,
+        lockfile: plan.install.lockfile,
+        requiredPaths: plan.install.check,
+        installCommand: plan.install.command,
+        forceClean: isCleanInstallRequested(process.env),
+        label: `${plan.id} dependencies`,
+      });
     } else {
-      if (!existsSync(plan.install.lockfile)) throw new Error(`missing ${plan.install.lockfile}`);
-      console.log(`[included-apps] ${plan.id}: installing (${plan.install.command.join(' ')})`);
+      // Product-owned installers (e.g. Ecommerce's two-lockfile installer) own
+      // their own cache policy and remain independently executable.
       run(plan.install.command, plan.cwd);
     }
   }
@@ -214,8 +391,13 @@ function build(plan) {
     }
     writeFileSync(path.join(plan.publicDir, 'index.html'), html);
   }
+  cache.apps[plan.id] = {
+    fingerprint: computeBuildFingerprint(plan),
+    builtAt: new Date().toISOString(),
+    output: path.relative(LOCAL_STUDIO, plan.publicDir).split(path.sep).join('/'),
+  };
+  writeBuildCache(cache, cacheFile);
 }
-
 function stage(plan) {
   if (!existsSync(plan.publicDir)) {
     throw new Error(`${plan.publicDir} is missing — run without --stage first`);
@@ -258,6 +440,7 @@ function main() {
     options: {
       stage: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
+      changed: { type: 'boolean', default: false },
       manifest: { type: 'string' },
       only: { type: 'string' },
       all: { type: 'boolean', default: false },
@@ -290,32 +473,46 @@ function main() {
     console.error(`[included-apps] ERROR: included app "${flags.only}" is not registered for a separate embed build`);
     process.exit(1);
   }
-  if (flags.only && flags.all) {
-    console.error('[included-apps] ERROR: --only and --all are mutually exclusive');
+  if ((flags.only && flags.all) || (flags.only && flags.changed) || (flags.all && flags.changed)) {
+    console.error('[included-apps] ERROR: --only, --changed and --all are mutually exclusive');
     process.exit(1);
   }
-  // Packaging existing staged assets never rebuilds them. Any *build* must
-  // identify an owner or explicitly opt into a full release.
-  if (!flags.stage && !flags['dry-run'] && !flags.only && !flags.all) {
-    console.error('[included-apps] Refusing to rebuild every installed app. Pass --only <app-id> or --all for an explicitly approved full release.');
+  if (flags.stage && flags.changed) {
+    console.error('[included-apps] ERROR: --stage stages all existing bundles; do not combine it with --changed');
     process.exit(1);
   }
-  // Scoped product releases include their declared modules, not unrelated
-  // applications. A module can still be rebuilt directly with --only <module>.
+  // Local and CI releases build only missing or changed embedded app assets.
+  // `--all` remains the explicit force-rebuild for a complete product release.
+  if (!flags.stage && !flags['dry-run'] && !flags.only && !flags.all && !flags.changed) {
+    console.error('[included-apps] Refusing an implicit all-product rebuild. Pass --changed, --only <app-id>, or --all for a forced full release.');
+    process.exit(1);
+  }
   const selected = flags.only
-    ? result.plans.filter(plan => plan.id === flags.only || plan.kind === 'module' && plan.owner_app_id === flags.only)
+    ? result.plans.filter((plan) => plan.id === flags.only || plan.kind === 'module' && plan.owner_app_id === flags.only)
     : result.plans;
+  const cache = readBuildCache();
+  const decisions = selected.map((plan) => ({ plan, ...isBuildCacheCurrent(plan, cache) }));
   if (flags['dry-run']) {
-    console.log(JSON.stringify(selected, null, 2));
+    const output = flags.changed
+      ? decisions.map(({ plan, current, fingerprint, reason }) => ({ id: plan.id, build: !current, fingerprint, reason, stage: plan.stage }))
+      : selected;
+    console.log(JSON.stringify(output, null, 2));
     return;
   }
   for (const app of result.hostApps ?? []) {
     console.log(`[included-apps] ${app.id}: host-component screen bundled with Local Studio — no separate asset build`);
   }
-  for (const plan of selected) {
+  for (const decision of decisions) {
+    const { plan } = decision;
     try {
-      if (flags.stage) stage(plan);
-      else build(plan);
+      if (flags.stage) {
+        stage(plan);
+      } else if (flags.changed && decision.current) {
+        console.log(`[included-apps] ${plan.id}: unchanged — reusing ${decision.reason}`);
+        continue;
+      } else {
+        build(plan, cache);
+      }
       console.log(`[included-apps] ${plan.id}: ${flags.stage ? 'staged' : 'built'} -> /${plan.stage}/`);
     } catch (err) {
       console.error(`[included-apps] ERROR (${plan.id}): ${err.message}`);
@@ -323,5 +520,4 @@ function main() {
     }
   }
 }
-
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main();

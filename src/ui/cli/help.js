@@ -59,33 +59,62 @@ export function resolveHelpTopic(value) {
     .find((topic) => topic.rows.some(([cmd, description]) => clean(cmd).includes(query) || clean(description).includes(query))) || null;
 }
 
+export const CLI_TAGLINE = 'The AgentSam CLI — manage your account, zones, and developer platform.';
+
+/** Gorilla + diamond mark; plain text when piped or NO_COLOR is set so scripts stay clean. */
+export function cliMark(stream = process.stdout, env = process.env) {
+  return stream?.isTTY && !env.NO_COLOR ? '🦍💎  ' : '';
+}
+
+function truncate(text, width) {
+  const value = String(text || '');
+  return value.length > width ? value.slice(0, Math.max(0, width - 1)) + '…' : value;
+}
+
+/** Global commands: every catalog entry, alphabetical, one aligned row each (cf-style). */
+export function globalCommandRows() {
+  return [...CLI_COMMAND_CATALOG]
+    .filter((entry) => entry && entry.id)
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((entry) => [`agentsam ${entry.id}`, entry.summary || '']);
+}
+
+export const CLI_GLOBAL_FLAGS = Object.freeze([
+  ['--json', 'Machine-readable output where the command supports it'],
+  ['-h, --help', 'Show help (agentsam <command> --help for one command)'],
+  ['-v, --version', 'Show version number'],
+]);
+
 export function renderHelpOverview(version, options = {}) {
-  const common = listCliCommands({ common: true });
+  const columns = Math.max(60, Math.min(options.columns || process.stdout.columns || 100, 140));
+  const rows = globalCommandRows();
+  const nameWidth = Math.min(40, Math.max(...rows.map(([name]) => name.length), 0));
+  const descWidth = Math.max(20, columns - nameWidth - 6);
   const lines = [
     '',
-    '  ' + pc.bold('Agent Sam') + ' ' + pc.dim('v' + version),
-    '  ' + pc.dim('SAM = Systematic Autonomous Machinery · help is generated from the command catalog.'),
+    cliMark(options.stream) + pc.bold('agentsam') + pc.dim(' · v' + version),
+    pc.dim('─'.repeat(17)),
+    pc.bold('agentsam <command> [options]'),
     '',
-    '  ' + pc.bold('Start'),
-    '    ' + pc.cyan('agentsam') + '                         ' + pc.dim('enter the interactive experience'),
-    '    ' + pc.cyan('agentsam resume') + '                  ' + pc.dim('continue saved work'),
-    '    ' + pc.cyan('agentsam help <topic>') + '            ' + pc.dim('focused help from catalog'),
-    '    ' + pc.cyan('agentsam skills <id>') + '             ' + pc.dim('load how-to skill instructions'),
+    CLI_TAGLINE,
+    pc.dim('SAM = Systematic Autonomous Machinery \u00b7 help is generated from the command catalog.'),
     '',
-    '  ' + pc.bold('Common'),
+    pc.bold('Get started'),
+    '  ' + pc.cyan('agentsam').padEnd(30) + pc.dim('Enter the interactive experience'),
+    '  ' + pc.cyan('agentsam login').padEnd(30) + pc.dim('Authenticate with your AgentSam account'),
+    '  ' + pc.cyan('agentsam settings').padEnd(30) + pc.dim('Notifications, runtime, terminal and model preferences'),
+    '  ' + pc.cyan('agentsam help <topic>').padEnd(30) + pc.dim('Grouped help: ' + CLI_HELP_TOPICS.map((topic) => topic.id).join(' · ')),
+    '',
+    pc.bold('Commands'),
+    ...rows.map(([name, description]) => '  ' + pc.cyan(name.padEnd(nameWidth)) + '  ' + pc.dim(truncate(description, descWidth))),
+    '',
+    pc.bold('Global flags'),
+    ...CLI_GLOBAL_FLAGS.map(([flag, description]) => '  ' + flag.padEnd(nameWidth) + '  ' + pc.dim(description)),
+    '',
+    pc.dim('Every command prints: tip: use skill <id>  \u2014 machine baseline for in-CLI guidance.'),
+    pc.dim('Inside Agent Sam, press / for the command picker.'),
+    '',
   ];
-  for (const entry of common) {
-    lines.push('    ' + pc.cyan(('agentsam ' + entry.id).padEnd(34)) + '  ' + pc.dim(entry.summary));
-  }
-  lines.push(
-    '',
-    '  ' + pc.dim('Every command prints: tip: use skill <id>  — machine baseline for in-CLI guidance.'),
-    '  ' + pc.dim('Inside Agent Sam: press / for the command picker.'),
-  );
-  if (options.showTopics !== false) {
-    lines.push('', '  ' + pc.dim('Topics: ' + CLI_HELP_TOPICS.map((topic) => topic.id).join(' · ') + ' · all · skills'));
-  }
-  lines.push('');
   return lines.join('\n');
 }
 

@@ -324,3 +324,122 @@ test('failed current host probe does not reuse success as current readiness', as
   assert.equal(status.readiness, 'unverified');
   assert.equal(status.reason, 'capability_status_probe_failed');
 });
+
+// ---- Canonical filesystem invocation: real temp-dir fixture behind a runtime client ----
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRuntimeClient, createRuntimeFilesystemAdapter, RUNTIME_FILESYSTEM_OPERATIONS } from '../../packages/runtime-protocol/src/index.js';
+
+function fsFixture({ operations = ['list', 'read', 'stat', 'write', 'remove'], accountId = 'acct_fs', connectionId = 'conn_fs' } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'samos-fs-'));
+  const hits = [];
+  // In-process daemon double that really touches the temp root and refuses escapes.
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : {};
+    const rel = u.searchParams.get('path') ?? body.path ?? '.';
+    const abs = path.resolve(root, rel);
+    hits.push(`${init.method} ${u.pathname}`);
+    const reply = (status, data) => ({ ok: status < 400, status, json: async () => data });
+    if (abs !== root && !abs.startsWith(root + path.sep)) {
+      return reply(403, { ok: false, error: { code: 'path_outside_scope', message: 'outside confinement' } });
+    }
+    if (u.pathname === '/v1/fs/write') {
+      if (fs.existsSync(abs) && body.overwrite === false) return reply(409, { ok: false, error: { code: 'exists', message: 'exists' } });
+      fs.writeFileSync(abs, body.content ?? '');
+      return reply(200, { ok: true, path: rel, bytes: Buffer.byteLength(body.content ?? '') });
+    }
+    if (u.pathname === '/v1/fs/read') return reply(200, { ok: true, path: rel, content: fs.readFileSync(abs, 'utf8') });
+    if (u.pathname === '/v1/fs/remove') { fs.rmSync(abs); return reply(200, { ok: true, path: rel }); }
+    if (u.pathname === '/v1/fs/stat') return reply(200, { ok: true, path: rel, size: fs.statSync(abs).size });
+    if (u.pathname === '/v1/fs/list') return reply(200, { ok: true, entries: fs.readdirSync(abs) });
+    return reply(404, { ok: false, error: { code: 'not_found', message: u.pathname } });
+  };
+  const connection = {
+    id: connectionId, account_id: accountId, name: 'fixture', runtime_adapter: 'agentsamd',
+    execution_lane: 'local', substrate: 'host', auth_mode: 'none', transport: 'direct_https', status: 'ready', health_status: 'healthy', is_active: 1, endpoint_url: 'http://daemon.fixture',
+    filesystem_capabilities: { schema: 'agentsam.machine-fs.v1', operations },
+  };
+  const runtimeClient = createRuntimeClient({ connectionStore: async () => [connection], fetch: fetchImpl });
+  const adapter = createRuntimeFilesystemAdapter({ runtimeClient, accountId, connectionId });
+  return { root, hits, adapter, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+
+test('filesystem: all 13 canonical IDs are bound with explicit contracts; projection == sam.invoke', async () => {
+  const f = fsFixture();
+  try {
+    const sam = makeClient({ capabilityAdapter: f.adapter, authorizeCapability: async () => true });
+    assert.equal(RUNTIME_FILESYSTEM_OPERATIONS.length, 13);
+    for (const id of RUNTIME_FILESYSTEM_OPERATIONS) {
+      assert.equal(f.adapter.canInvoke(id), true, id);
+      assert.equal(typeof sam.filesystem[id.slice('filesystem.'.length)], 'function', id);
+    }
+    fs.writeFileSync(path.join(f.root, 'a.txt'), 'hello');
+    const direct = await sam.invoke('filesystem.read', { path: 'a.txt' });
+    const projected = await sam.filesystem.read({ path: 'a.txt' });
+    assert.equal(direct.ok, true);
+    assert.equal(projected.ok, true);
+    assert.deepEqual(projected.data, direct.data);
+    assert.equal(projected.data.content, 'hello');
+    assert.equal(projected.operation, direct.operation);
+  } finally { f.cleanup(); }
+});
+
+test('filesystem: write is denied without trusted host authority and request approval cannot replace it', async () => {
+  const f = fsFixture();
+  try {
+    const sam = makeClient({ capabilityAdapter: f.adapter });
+    const denied = await sam.filesystem.write({ path: 'x.txt', content: 'no' }, { authorizeCapability: async () => true });
+    assert.equal(denied.ok, false);
+    assert.equal(denied.error.code, 'sam_host_approval_required');
+    assert.equal(fs.existsSync(path.join(f.root, 'x.txt')), false);
+    assert.equal(f.hits.length, 0);
+    const trusted = makeClient({ capabilityAdapter: f.adapter, authorizeCapability: async () => true });
+    const ok = await trusted.filesystem.write({ path: 'x.txt', content: 'yes' });
+    assert.equal(ok.ok, true);
+    assert.equal(fs.readFileSync(path.join(f.root, 'x.txt'), 'utf8'), 'yes');
+    const removed = await trusted.filesystem.remove({ path: 'x.txt' });
+    assert.equal(removed.ok, true);
+    assert.equal(fs.existsSync(path.join(f.root, 'x.txt')), false);
+  } finally { f.cleanup(); }
+});
+
+test('filesystem: requests cannot supply authority; confinement escapes and unsupported ops fail with stable codes', async () => {
+  const f = fsFixture({ operations: ['list', 'read'] });
+  try {
+    const sam = makeClient({ capabilityAdapter: f.adapter, authorizeCapability: async () => true });
+    for (const field of ['account_id', 'connection_id', 'runtime_adapter', 'confinement', 'root']) {
+      const r = await sam.filesystem.list({ path: '.', [field]: 'other' });
+      assert.equal(r.error.code, 'filesystem_input_authority_forbidden', field);
+    }
+    assert.equal(f.hits.length, 0);
+    const escape = await sam.filesystem.read({ path: '../outside.txt' });
+    assert.equal(escape.ok, false);
+    assert.equal(escape.error.code, 'path_outside_scope');
+    const unsupported = await sam.filesystem.write({ path: 'w.txt', content: 'x' });
+    assert.equal(unsupported.ok, false);
+    assert.equal(unsupported.error.code, 'runtime_operation_unsupported');
+    assert.equal(fs.existsSync(path.join(f.root, 'w.txt')), false);
+  } finally { f.cleanup(); }
+});
+
+test('filesystem: an explicit connection is never silently replaced and cancellation stops dispatch', async () => {
+  const f = fsFixture({ connectionId: 'conn_a' });
+  try {
+    const other = createRuntimeFilesystemAdapter({
+      runtimeClient: createRuntimeClient({ connectionStore: async () => [], fetch: async () => { throw new Error('unreachable'); } }),
+      accountId: 'acct_fs', connectionId: 'conn_missing',
+    });
+    const sam = makeClient({ capabilityAdapter: other, authorizeCapability: async () => true });
+    const missing = await sam.filesystem.list({ path: '.' });
+    assert.equal(missing.ok, false);
+    assert.equal(f.hits.length, 0);
+    const live = makeClient({ capabilityAdapter: f.adapter, authorizeCapability: async () => true });
+    const ac = new AbortController(); ac.abort();
+    const cancelled = await live.filesystem.list({ path: '.' }, { signal: ac.signal });
+    assert.equal(cancelled.ok, false);
+    assert.equal(cancelled.error.code, 'sam_operation_cancelled');
+    assert.equal(f.hits.length, 0);
+  } finally { f.cleanup(); }
+});

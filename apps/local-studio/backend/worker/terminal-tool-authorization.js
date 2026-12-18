@@ -9,14 +9,16 @@
 import { loadPluginRegistry } from './plugin-registry.js';
 import { accountPolicyFor, evaluateAccountToolPolicy } from './account-policy.js';
 import { createTerminalRuntimeHandlers } from './terminal-runtime-host.js';
-import { RUNTIME_MACHINE_OPERATIONS } from '../../../../packages/runtime-protocol/src/operations.js';
+import { RUNTIME_CONTAINER_OPERATIONS, RUNTIME_MACHINE_OPERATIONS } from '../../../../packages/runtime-protocol/src/operations.js';
+import { reconcileContainerInstances } from './container-instances.js';
 import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { getAgentApproval, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
 
 const clean = (value) => String(value ?? '').trim();
 const fail = (code) => Object.assign(new Error(code), { code });
 const LANES = new Set(['local', 'remote', 'sandbox']);
-const FILESYSTEM_HANDLERS = new Set(RUNTIME_MACHINE_OPERATIONS);
+// Machine operations run on an explicit account-owned connection; containers are one of them.
+const FILESYSTEM_HANDLERS = new Set([...RUNTIME_MACHINE_OPERATIONS, ...RUNTIME_CONTAINER_OPERATIONS]);
 const CONTROL_HANDLERS = new Set([
   'terminal.machine.list',
   'terminal.machine.pair',
@@ -155,6 +157,16 @@ function outputReceipt(result, tool, jobId, executionId) {
       connection_id: value.connectionId || value.connection_id || null,
       instance_id: value.instanceId || value.instance_id || null,
       machine_count: Array.isArray(value) ? value.length : undefined,
+      ok: value.ok === undefined ? true : Boolean(value.ok),
+    };
+  }
+  if (tool.handler_key.startsWith('container.')) {
+    return {
+      execution_id: executionId,
+      operation: tool.handler_key,
+      container_id: value.id || value.container?.id || null,
+      provider: value.provider || value.container?.provider || null,
+      container_count: Array.isArray(value.containers) ? value.containers.length : undefined,
       ok: value.ok === undefined ? true : Boolean(value.ok),
     };
   }
@@ -768,6 +780,9 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
 
       if (connection?.id && result?.connection_id && result.connection_id !== connection.id) throw fail('runtime_connection_mismatch');
       if (isTerminal && result?.job_id && result.job_id !== jobId) throw fail('terminal_job_mismatch');
+      if (handler.startsWith('container.')) {
+        await reconcileContainerInstances(env, { accountId, connection, operation: handler, input: args, result });
+      }
       const receipt = outputReceipt(result, tool, jobId, executionId);
       const finishedAt = Math.floor(Date.now() / 1000);
       await env.DB.prepare(

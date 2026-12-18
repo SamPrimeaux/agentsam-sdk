@@ -1,17 +1,23 @@
 #!/usr/bin/env node
 /**
- * Clean, product-owned Ecommerce installs for Local Studio release staging.
+ * Product-owned dependency installs for Local Studio release staging.
  *
- * npm run sets npm_config_allow_scripts from package allowScripts/.npmrc.
- * Forwarding that inherited setting to a nested npm ci produces EALLOWSCRIPTS
- * on npm 11. The install policy is taken from each package.json instead.
+ * This installer remains inside the Ecommerce package so the app can still be
+ * installed and built independently of the SDK checkout. CI always performs
+ * clean lockfile installs; local Studio builds reuse only verified trees.
  */
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, '..');
+const NPM_CI_ARGS = [
+  'ci', '--ignore-scripts', '--no-audit', '--no-fund',
+  '--prefer-offline', '--fetch-retries=4', '--fetch-timeout=120000',
+];
 
 export function cleanInstallEnvironment(source = process.env) {
   const result = { ...source };
@@ -21,20 +27,92 @@ export function cleanInstallEnvironment(source = process.env) {
   return result;
 }
 
+function installFingerprint(cwd, npmVersion) {
+  const lockfile = path.join(cwd, 'package-lock.json');
+  if (!existsSync(lockfile)) throw new Error(`Required Ecommerce lockfile missing: ${lockfile}`);
+  const hash = createHash('sha256').update(readFileSync(lockfile));
+  const lock = JSON.parse(readFileSync(lockfile, 'utf8'));
+  const manifests = new Set([path.join(cwd, 'package.json'), path.join(cwd, '.npmrc')]);
+  for (const relative of Object.keys(lock.packages ?? {})) {
+    if (!relative || relative.startsWith('node_modules/')) continue;
+    const manifest = path.join(path.resolve(cwd, relative), 'package.json');
+    if (existsSync(manifest)) manifests.add(manifest);
+  }
+  for (const manifest of [...manifests].filter(existsSync).sort()) {
+    hash.update('\0').update(path.relative(cwd, manifest)).update('\0').update(readFileSync(manifest));
+  }
+  return hash.update('\0').update(process.version).update('\0').update(npmVersion)
+    .update('\0').update(process.platform).update('\0').update(process.arch).digest('hex');
+}
+
+function installedTreeMatches(cwd, requiredPaths) {
+  const lockfile = path.join(cwd, 'package-lock.json');
+  const hiddenPath = path.join(cwd, 'node_modules', '.package-lock.json');
+  if (!existsSync(hiddenPath) || requiredPaths.some((entry) => !existsSync(path.join(cwd, entry)))) return false;
+  let expected;
+  let installed;
+  try {
+    expected = JSON.parse(readFileSync(lockfile, 'utf8'));
+    installed = JSON.parse(readFileSync(hiddenPath, 'utf8'));
+  } catch {
+    return false;
+  }
+  if (!expected.packages || !installed.packages || expected.lockfileVersion !== installed.lockfileVersion) return false;
+  for (const [relative, actual] of Object.entries(installed.packages)) {
+    if (!relative) continue;
+    const locked = expected.packages[relative];
+    if (!locked) return false;
+    for (const field of ['version', 'resolved', 'integrity']) {
+      if (locked[field] && actual[field] && locked[field] !== actual[field]) return false;
+      if (field === 'version' && locked[field] && !actual[field]) return false;
+    }
+  }
+  // npm ci is authoritative for optional, peer, and platform-specific omissions.
+  // Verify the installed subset against the lock and the build-critical paths above.
+  return true;
+}
+
+function ensurePackageInstall({ cwd, requiredPaths, npm, npmVersion, environment, forceClean, run, label, log }) {
+  const fingerprint = installFingerprint(cwd, npmVersion);
+  const markerPath = path.join(cwd, 'node_modules', '.agentsam-install.json');
+  let marker = null;
+  try { marker = JSON.parse(readFileSync(markerPath, 'utf8')); } catch { /* no reusable marker */ }
+  const treeMatches = installedTreeMatches(cwd, requiredPaths);
+  if (!forceClean && marker?.version === 1 && marker.fingerprint === fingerprint && treeMatches) {
+    log(`[ecommerce-deps] ${label}: reusing verified node_modules`);
+    return { installed: false, reused: true };
+  }
+  if (!forceClean && !marker && treeMatches) {
+    mkdirSync(path.dirname(markerPath), { recursive: true });
+    writeFileSync(markerPath, JSON.stringify({ version: 1, fingerprint, nodeVersion: process.version, npmVersion, adopted: true }, null, 2) + '\n');
+    log(`[ecommerce-deps] ${label}: existing npm tree matches lockfile; reusing it`);
+    return { installed: false, reused: true, adopted: true };
+  }
+  log(`[ecommerce-deps] ${label}: clean npm ci${forceClean ? ' (CI)' : ' (lockfile/tree changed)'}`);
+  run(npm, NPM_CI_ARGS, { cwd, stdio: 'inherit', env: environment });
+  if (!installedTreeMatches(cwd, requiredPaths)) throw new Error(`Ecommerce npm install did not verify: ${label}`);
+  mkdirSync(path.dirname(markerPath), { recursive: true });
+  writeFileSync(markerPath, JSON.stringify({ version: 1, fingerprint, nodeVersion: process.version, npmVersion, adopted: false }, null, 2) + '\n');
+  return { installed: true, reused: false };
+}
+
 export function installStudioDependencies({
   appDirectory = APP,
   environment = process.env,
   run = execFileSync,
+  npmVersion,
+  forceClean,
+  log = console.log,
 } = {}) {
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   const env = cleanInstallEnvironment(environment);
-  for (const cwd of [appDirectory, path.join(appDirectory, 'frontend')]) {
-    run(npm, ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
-      cwd,
-      stdio: 'inherit',
-      env,
-    });
-  }
+  const version = npmVersion ?? run(npm, ['--version'], { cwd: appDirectory, encoding: 'utf8', env }).trim();
+  const clean = forceClean ?? (environment.CI === 'true' || environment.AGENTSAM_CLEAN_INSTALL === '1');
+  const targets = [
+    { cwd: appDirectory, label: 'Ecommerce app', requiredPaths: ['node_modules/esbuild/package.json'] },
+    { cwd: path.join(appDirectory, 'frontend'), label: 'Ecommerce frontend', requiredPaths: ['node_modules/vite/package.json', 'node_modules/react/package.json'] },
+  ];
+  return targets.map((target) => ensurePackageInstall({ ...target, npm, npmVersion: version, environment: env, forceClean: clean, run, log }));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
