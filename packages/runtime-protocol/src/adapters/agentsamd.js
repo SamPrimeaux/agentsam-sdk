@@ -3,6 +3,8 @@
  * same authenticated daemon protocol. A base_url can be loopback, relay or
  * remote HTTPS; paths retain ordinary OS semantics on the selected machine.
  */
+import { RUNTIME_OPERATION_ID_SET } from "../operations.js";
+
 export const ADAPTER_ID = "agentsamd";
 export const TOKEN_HEADER = "X-Agentsamd-Token";
 
@@ -36,6 +38,14 @@ export function discoverAgentsamdOperations(files, capabilities = {}) {
   if (capabilities.git === true) {
     operations.add("git.status");
     operations.add("git.diff");
+  }
+  // agentsamd declares the canonical operations it serves. Anything it names that
+  // belongs to the protocol vocabulary dispatches through one generic route, so no
+  // second per-operation vocabulary is needed for first-party operations.
+  if (Array.isArray(capabilities.operations)) {
+    for (const name of capabilities.operations) {
+      if (RUNTIME_OPERATION_ID_SET.has(name)) operations.add(name);
+    }
   }
   if (capabilities["pty.sessions"] === true || capabilities.pty === true) {
     operations.add("terminal.sessions.list");
@@ -76,6 +86,15 @@ export function buildRequest(connection, job) {
       }),
     },
   };
+}
+
+function declaredOperations(connection = {}) {
+  let capabilities = connection.capabilities || connection.capabilities_json || {};
+  if (typeof capabilities === "string") {
+    try { capabilities = JSON.parse(capabilities); } catch { capabilities = {}; }
+  }
+  const names = Array.isArray(capabilities?.operations) ? capabilities.operations : [];
+  return new Set(names.filter((name) => RUNTIME_OPERATION_ID_SET.has(name)));
 }
 
 function operationRequest(connection, operation, input = {}) {
@@ -176,6 +195,9 @@ function operationRequest(connection, operation, input = {}) {
       if (!Number.isInteger(input.pid)) throw dispatchError("pid_required", "pid must be an integer");
       return route("/v1/proc", "POST", { pid: input.pid, signal: input.signal || "term" });
     default:
+      if (declaredOperations(connection).has(operation)) {
+        return route("/v1/runtime/invoke", "POST", { operation, input });
+      }
       throw dispatchError("runtime_operation_unsupported", `agentsamd does not implement ${operation}`);
   }
 }
