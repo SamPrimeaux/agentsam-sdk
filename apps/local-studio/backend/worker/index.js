@@ -132,6 +132,7 @@ import { handleStudioNavigation, loadStudioNavigationCatalog } from "./studio-na
 import { listLauncherApps, installNativeAdminApp, removeNativeAdminApp, setNativeAdminAppEnabled, setNativeAdminAppPinned, touchNativeAdminAppOpened } from "./apps-launcher.js";
 import { listBrowserHistory, recordBrowserVisit, removeBrowserHistoryEntry } from "./browser-history.js";
 import { handleAccountWidgetsRequest } from "./account-widgets.js";
+import { handleNewsletterSubscribers } from "./newsletter-subscribers.js";
 import { handleVoiceRequest } from "./voice.js";
 import { handleStudioWidgetData } from "./studio-widget-data.js";
 import { listEmbedPolicy, listTrustedOrigins, trustOrigin, untrustOrigin } from "./browser-trust.js";
@@ -2313,6 +2314,13 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       catch (error) {
         console.warn("voice_api_error", String(error?.message || error).slice(0, 120));
         return json({ ok: false, error: "voice_unavailable" }, 503);
+      }
+    }
+    if (url.pathname === "/api/newsletter/subscribers" || url.pathname.startsWith("/api/newsletter/subscribers/")) {
+      try { return await handleNewsletterSubscribers(request, env.DB, await sessionAccount()); }
+      catch (error) {
+        console.warn("newsletter_subscribers_unavailable", String(error?.message || error).slice(0, 120));
+        return json({ ok: false, error: "subscriber_service_unavailable" }, 503);
       }
     }
     if (url.pathname === "/api/widgets/data") {
