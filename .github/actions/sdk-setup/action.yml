@@ -27,7 +27,7 @@ runs:
         # Retry only actual network failures; never retry lockfile, auth,
         # registry-version, or deterministic package-script failures.
         for attempt in 1 2 3; do
-          if npm ci 2>&1 | tee "$RUNNER_TEMP/npm-ci.log"; then
+          if npm ci --prefer-offline --fetch-retries=4 --fetch-timeout=120000 2>&1 | tee "$RUNNER_TEMP/npm-ci.log"; then
             exit 0
           fi
           if [[ "$attempt" -eq 3 ]] || ! grep -Eq 'ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND' "$RUNNER_TEMP/npm-ci.log"; then
@@ -47,4 +47,4 @@ runs:
     - name: Install Studio runtime dependencies
       if: inputs.studio == 'true'
       shell: bash
-      run: npm ci --prefix apps/local-studio --ignore-scripts --no-audit --no-fund
+      run: npm ci --prefix apps/local-studio --ignore-scripts --no-audit --no-fund --prefer-offline --fetch-retries=4 --fetch-timeout=120000

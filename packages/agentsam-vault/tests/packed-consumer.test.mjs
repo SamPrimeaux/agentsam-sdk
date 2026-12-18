@@ -50,7 +50,10 @@ test('packed vault exposes every declared public subpath to a clean consumer', (
     if (!root.createCredentialResolver || !root.encryptVaultSecret) throw new Error('root vault exports incomplete');
     if (!contracts.normalizeCredentialRecord) throw new Error('contracts export missing');
     if (!providers.createProviderRegistry) throw new Error('providers export missing');
-    if (!crypto.encryptVaultSecret) throw new Error('crypto export missing');
+    if (!crypto.encryptVaultSecret || !root.sealVaultSecret) throw new Error('crypto export missing');
+    const key = root.mintVaultMasterKeyV1();
+    const blob = await root.sealVaultSecret(key, 'fixture', 'account:provider:name');
+    if (!blob.startsWith('v2:') || (await root.openVaultRow({ VAULT_MASTER_KEY: key }, { secret_value_encrypted: blob }, 'account:provider:name')).value !== 'fixture') throw new Error('v2 packed roundtrip failed');
     if (!resolver.createCredentialResolver) throw new Error('resolver export missing');
     if (!oauth.sealOauthToken) throw new Error('oauth export missing');
     if (pkg.default.name !== '@inneranimalmedia/agentsam-vault') throw new Error('package identity mismatch');

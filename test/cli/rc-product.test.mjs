@@ -7,7 +7,7 @@ import { createAgentSamRcServer, generateRcSigningKey } from '../../src/mcp/serv
 const ORIGIN = 'https://rc.example.test';
 const RES = ORIGIN + '/mcp';
 const CB = 'https://app.example.test/cb';
-const SCOPES = ['openid', 'profile', 'email', 'terminal.read', 'terminal.execute', 'terminal.manage', 'file.read', 'file.write'];
+const SCOPES = ['openid', 'profile', 'email', 'terminal.read', 'terminal.execute', 'terminal.manage', 'file.read', 'file.write', 'container.read', 'container.manage', 'container.execute'];
 const DAEMON_TOKEN = 'daemon-secret-token-value';
 
 function d1(sqlite) {
@@ -28,7 +28,7 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
   for (const u of ['user_a', 'user_b']) sqlite.prepare(`INSERT INTO identity_users (id,email,created_at,updated_at) VALUES (?,?,?,?)`).run(u, u + '@x.test', t, t);
   sqlite.prepare(`INSERT INTO identity_oauth_resources (id,audience,display_name,created_at,updated_at) VALUES ('res_rc',?,?,?,?)`).run(RES, 'AgentSam Remote Control', t, t);
   SCOPES.forEach((s, i) => {
-    sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,sensitivity,created_at,updated_at) VALUES (?,?,?,?,?,?)`).run(s, `Label for ${s}`, `Describes ${s}`, s === 'terminal.execute' ? 'sensitive' : s === 'file.write' ? 'elevated' : 'normal', t, t);
+    sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,sensitivity,created_at,updated_at) VALUES (?,?,?,?,?,?)`).run(s, `Label for ${s}`, `Describes ${s}`, s === 'terminal.execute' || s === 'container.execute' ? 'sensitive' : s === 'file.write' || s === 'container.manage' ? 'elevated' : 'normal', t, t);
     sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_rc',?,?,?)`).run(s, s === 'openid' ? 1 : 0, i);
   });
   const members = new Set(['user_a:acct_a', 'user_b:acct_b']);
@@ -266,7 +266,7 @@ test('the authenticated RC catalog exposes canonical tools and the legacy termin
   assert.deepEqual(names, expected);
   assert.equal(names.length, 29);
   const health = await (await req(rc, '/health')).json();
-  assert.equal(health.tool_count, 29);
+  assert.equal(health.tool_count, 36);
 
   const readOnly = await tokens(rc, 'openid terminal.read');
   const denied = await tool(rc, readOnly.access_token, 'rc.machine.pair', {

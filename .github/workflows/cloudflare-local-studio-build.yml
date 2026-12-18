@@ -33,7 +33,31 @@ jobs:
         with:
           node-version-file: 'apps/local-studio/.nvmrc'
           cache: npm
-          cache-dependency-path: apps/local-studio/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            apps/local-studio/package-lock.json
+            apps/ecommerce-cms-agentsam/package-lock.json
+            apps/ecommerce-cms-agentsam/frontend/package-lock.json
+
+      - name: Prepare independently built app asset cache
+        run: mkdir -p .cache frontend/public/cad-creator frontend/public/ecommerce-cms-agentsam frontend/public/moviemode frontend/public/samsketch frontend/public/samspeaks frontend/public/design-canvas
+
+      # This cache contains only build outputs for the fixed Local Studio
+      # bootstrap manifest. Account-installed apps and plugins are never added here.
+      - name: Restore unchanged bootstrap app bundles
+        uses: actions/cache@v4
+        with:
+          path: |
+            apps/local-studio/.cache/included-apps.json
+            apps/local-studio/frontend/public/cad-creator
+            apps/local-studio/frontend/public/ecommerce-cms-agentsam
+            apps/local-studio/frontend/public/moviemode
+            apps/local-studio/frontend/public/samsketch
+            apps/local-studio/frontend/public/samspeaks
+            apps/local-studio/frontend/public/design-canvas
+          key: agentsam-studio-app-assets-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            agentsam-studio-app-assets-${{ runner.os }}-
 
       # A published SDK is insufficient: Studio independently pins public
       # packages (Campaign, IDE, Nav, etc). Respect npm integrity and never
@@ -45,7 +69,7 @@ jobs:
       # Never build Local Studio against an unpublished SDK or fake lock digest.
       - name: Install app-only dependencies
         if: steps.sdk_registry.outputs.ready == 'true'
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-audit --no-fund --prefer-offline --fetch-retries=4 --fetch-timeout=120000
 
       - name: Compile Local Studio and verify Worker assets
         if: steps.sdk_registry.outputs.ready == 'true'
@@ -96,6 +120,30 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: apps/local-studio/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/local-studio/package-lock.json
+            apps/ecommerce-cms-agentsam/package-lock.json
+            apps/ecommerce-cms-agentsam/frontend/package-lock.json
+
+      - name: Prepare independently built app asset cache
+        run: mkdir -p .cache frontend/public/cad-creator frontend/public/ecommerce-cms-agentsam frontend/public/moviemode frontend/public/samsketch frontend/public/samspeaks frontend/public/design-canvas
+
+      - name: Restore unchanged bootstrap app bundles
+        uses: actions/cache@v4
+        with:
+          path: |
+            apps/local-studio/.cache/included-apps.json
+            apps/local-studio/frontend/public/cad-creator
+            apps/local-studio/frontend/public/ecommerce-cms-agentsam
+            apps/local-studio/frontend/public/moviemode
+            apps/local-studio/frontend/public/samsketch
+            apps/local-studio/frontend/public/samspeaks
+            apps/local-studio/frontend/public/design-canvas
+          key: agentsam-studio-app-assets-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            agentsam-studio-app-assets-${{ runner.os }}-
 
       - name: Check existing deployment credential before building
         env:

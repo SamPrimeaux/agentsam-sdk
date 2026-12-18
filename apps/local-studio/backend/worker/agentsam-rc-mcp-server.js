@@ -11,6 +11,8 @@ import { mintStudioCredential } from './agentsam-credentials-mint.js';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
 import { accountPolicyFor, evaluateAccountToolPolicy } from './account-policy.js';
 
+import { RUNTIME_CONTAINER_OPERATIONS } from '../../../../packages/runtime-protocol/src/operations.js';
+
 const APP_MANIFEST = Object.freeze(appManifest);
 const STUDIO_MCP_IDENTITY = Object.freeze(APP_MANIFEST.integrations?.mcp || {});
 if (!String(STUDIO_MCP_IDENTITY.plugin_key || '').trim()) {
@@ -46,6 +48,7 @@ const RC_MACHINE_TOOL_KEYS = new Set([
   'agentsam.rc.session.output',
   'agentsam.rc.session.signal',
   'agentsam.rc.session.close',
+  ...RUNTIME_CONTAINER_OPERATIONS.map((operation) => 'agentsam.' + operation),
 ]);
 const RC_MACHINE_TOOL_KEY_SQL = [...RC_MACHINE_TOOL_KEYS].map((key) => "'" + key + "'").join(',');
 const RC_MACHINE_HANDLER_KEYS = new Set([
@@ -67,6 +70,7 @@ const RC_MACHINE_HANDLER_KEYS = new Set([
   'terminal.sessions.output',
   'terminal.sessions.signal',
   'terminal.sessions.close',
+  ...RUNTIME_CONTAINER_OPERATIONS,
 ]);
 const RC_MACHINE_HANDLER_KEY_SQL = [...RC_MACHINE_HANDLER_KEYS].map((key) => "'" + key + "'").join(',');
 

@@ -3,7 +3,6 @@
  * separately referenced as immutable assets. No model bytes live in scene JSON.
  */
 import * as THREE from 'three';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
@@ -90,6 +89,7 @@ async function convertToGlb(file: File, batch: File[]): Promise<Uint8Array> {
   }
   root.name ||= file.name.replace(/\.[^.]+$/, '');
   root.updateMatrixWorld(true);
+  const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
   const glb = await new GLTFExporter().parseAsync(root, { binary: true, animations });
   if (!(glb instanceof ArrayBuffer)) throw new Error('Model conversion failed to produce a binary GLB.');
   const output = new Uint8Array(glb);

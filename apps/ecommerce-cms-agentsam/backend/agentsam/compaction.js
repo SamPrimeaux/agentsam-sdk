@@ -437,7 +437,7 @@ export async function trimHotLogs(env, dateKey) {
        WHERE account_id = ?
          AND expires_at_unix IS NOT NULL
          AND expires_at_unix <= unixepoch()
-         AND status IN ('processed','ignored','failed','dead_letter')
+         AND status IN ('processed','ignored','failed','no_consumer')
        ORDER BY expires_at_unix
        LIMIT ?
      )`

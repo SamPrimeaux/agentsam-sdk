@@ -62,7 +62,7 @@ function safeDelivery(row) {
   const metadata = parseObject(row.metadata_json);
   return {
     id: clean(row.id),
-    deliveryId: clean(row.event_id || row.provider_event_id),
+    deliveryId: clean(row.provider_event_id),
     eventType: clean(row.event_type),
     action: row.account_id ? clean(metadata.action) || null : null,
     repository: row.account_id ? clean(metadata.repository) || null : null,
@@ -78,7 +78,7 @@ function safeDelivery(row) {
     processedAt: number(row.processed_at_unix) || null,
     redeliverable: Boolean(row.account_id)
       && Number(row.signature_valid) === 1
-      && Boolean(clean(row.event_id || row.provider_event_id))
+      && Boolean(clean(row.provider_event_id))
       && (row.status === 'failed'
         || metadata.recovered_from_unassigned === true
         || Number(metadata.recovered_from_unassigned) === 1
@@ -162,7 +162,7 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
        GROUP BY ownership, status
     `).bind(accountId, since, accountId, registeredAppId, hookId, hookId, registeredAppId, hookId).all(),
     env.DB.prepare(`
-      SELECT id, account_id, event_type, event_id, provider_event_id, status, signature_valid,
+      SELECT id, account_id, event_type, provider_event_id, status, signature_valid,
              attempt_count, error_code, error_message, received_at_unix, processed_at_unix, metadata_json
         FROM agentsam_webhook_events
        WHERE ${eventWhere}
@@ -170,8 +170,8 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
     `).bind(since, accountId, registeredAppId, hookId, hookId, registeredAppId, hookId).all(),
   ]);
   const totals = {
-    accountMapped: { total: 0, received: 0, processed: 0, failed: 0, ignored: 0 },
-    unassigned: { total: 0, received: 0, processed: 0, failed: 0, ignored: 0 },
+    accountMapped: { total: 0, received: 0, processed: 0, failed: 0, ignored: 0, no_consumer: 0 },
+    unassigned: { total: 0, received: 0, processed: 0, failed: 0, ignored: 0, no_consumer: 0 },
   };
   for (const row of groups?.results || []) {
     const bucket = row.ownership === 'account_mapped' ? totals.accountMapped : totals.unassigned;

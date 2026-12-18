@@ -1,24 +1,24 @@
 import { localTemplateDraftEnabled, saveTemplateDraft } from '@/lib/work/template-draft-workspace';
 import { WorkspaceOpeningField } from "@/components/runtime/LocalStudioRuntimeField";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, LoaderCircle, Maximize2, MessageSquare, RefreshCw } from "lucide-react";
 import type { SideTab } from "@inneranimalmedia/agentsam-local-shared";
 import { useNav } from "@inneranimalmedia/agentsam-nav";
 import {
-  DesignCanvasApp,
   makeId,
   reidentifyCreativeData,
   getCreativeKind,
   isCreativeType,
   type CreativeArtifact,
   type CreativeType,
-} from "@inneranimalmedia/agentsam-design-canvas/react";
+} from "@inneranimalmedia/agentsam-design-canvas/core";
 import { AnnotationToggle } from "../../../agentsam/AnnotationHelper";
-import { CanvasEntryStage } from "./canvas-entry-stage";
 import { useWorkStore } from "@/lib/work/store";
 import { workflowCreationSkill } from "@/lib/work/creation-skill";
 
 const API = "/api/work/canvases";
+const LazyDesignCanvasApp = lazy(() => import("@inneranimalmedia/agentsam-design-canvas/app").then((module) => ({ default: module.DesignCanvasApp })));
+const LazyCanvasEntryStage = lazy(() => import("./canvas-entry-stage").then((module) => ({ default: module.CanvasEntryStage })));
 const CREATIVE_SCHEMA = "agentsam.creative-workspace.v1";
 type CanvasSummary = { id: string; contentHash: string; name: string; revision: number };
 type CanvasRecord = { etag: string; serialized: string; serverSerialized: string };
@@ -162,7 +162,7 @@ export function CreativeWorkspaceStage({ tab, ...presentation }: CreativeWorkspa
   const host = params.get("host");
   const creativeHost = isCreativeType(host) ? host : null;
   if (params.has("site_id") || (host && !creativeHost)) {
-    return <CanvasEntryStage tab={tab}/>;
+    return <Suspense fallback={<div className="flex h-full min-h-0 items-center justify-center text-xs text-muted-foreground">Loading canvas…</div>}><LazyCanvasEntryStage tab={tab}/></Suspense>;
   }
   if (creativeHost && getCreativeKind(creativeHost).launch === "work-ide") {
     return <CreativeCodeHandoffStage tab={tab}/>;
@@ -635,7 +635,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, showStageChatTo
     urlPinned.current = true;
   }, [setTabUrl, tab.id]);
 
-  if (legacyCanvas) return <CanvasEntryStage tab={tab}/>;
+  if (legacyCanvas) return <Suspense fallback={<div className="flex h-full min-h-0 items-center justify-center text-xs text-muted-foreground">Loading canvas…</div>}><LazyCanvasEntryStage tab={tab}/></Suspense>;
   if (loadingError && !ready) {
     return <div className="flex h-full min-h-0 items-center justify-center p-6">
       <div className="max-w-md rounded-lg border border-border bg-card p-5">
@@ -648,7 +648,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, showStageChatTo
   if (!ready) return <div className="flex h-full min-h-0 items-center justify-center bg-background text-xs text-muted-foreground" role="status">Loading canvas…</div>;
 
   return <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-    <div className="min-h-0 min-w-0 flex-1 overflow-hidden"><DesignCanvasApp
+    <div className="min-h-0 min-w-0 flex-1 overflow-hidden"><Suspense fallback={<div className="flex h-full min-h-0 items-center justify-center text-xs text-muted-foreground">Loading Design Canvas…</div>}><LazyDesignCanvasApp
       key={loadAttempt}
       embedded
       canvasTools={<div className="studio-canvas-tools" role="group" aria-label="Canvas tools">
@@ -746,7 +746,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, showStageChatTo
         if (current?.kind === "files") store.setActiveSideTab(tab.id);
         else store.openSideTab("files", { ephemeral: false });
       }}
-    /></div>
+    /></Suspense></div>
     {documentActionMessage ? <div role="status" className="shrink-0 border-t border-border/70 bg-background px-3 py-2 text-xs text-muted-foreground">{documentActionMessage}</div> : null}
     <div role="status" className="sr-only">
       {localFallback ? <>Local draft · not synced</> :

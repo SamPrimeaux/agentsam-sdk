@@ -1,8 +1,23 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { renderHostAdminAssets } from "../scripts/host-assets.mjs";
+
+function hostAdminAssetsPlugin(command: string) {
+  return {
+    name: "ecommerce-host-admin-assets",
+    transformIndexHtml: {
+      order: "post" as const,
+      handler(html: string) {
+        // Vite dev serves these host-owned assets through the configured proxy.
+        // Production injection happens after build-assets has assembled /admin.
+        return command === "serve" ? renderHostAdminAssets(html) : html;
+      },
+    },
+  };
+}
 
 export default defineConfig(({ command }) => ({
-  plugins: [react()],
+  plugins: [react(), hostAdminAssetsPlugin(command)],
   resolve: {
     // Local file packages are symlinked into this app. Keep their logical
     // node_modules location so peer dependencies resolve to the app runtime.
