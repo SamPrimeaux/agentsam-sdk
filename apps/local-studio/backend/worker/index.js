@@ -71,7 +71,8 @@ import { loadConnectionsRegistry, safePluginSettingsRecord } from "./connections
 import { readAccountSideStageCatalog, updateAccountSideStage } from "./plugin-side-stages.js";
 import { handleDatabaseRequest, isDatabaseRequest } from "./database-service.js";
 import { handleWorkRequest, isWorkRequest } from "./work-service.js";
-import { drainWebhookDeliveries, handleWebhookOperations } from "./webhook-operations.js";
+import { drainWebhookDeliveries, handleWebhookOperations, handleInboundWebhook } from "./webhook-operations.js";
+import { consumeCloudflareEmailEvents } from "./email-lifecycle.js";
 import { handleMailApi, drainCommunicationsQueue, handleCloudflareInboundEmail, handleResendInboundWebhook, handleResendOutboundWebhook, enqueueDueGmailSyncJobs } from "./email-runtime.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 export { IamLocalTerminal } from "./iam-local-terminal.js";
@@ -1034,6 +1035,9 @@ export default {
       throw error;
     }
   },
+  async queue(batch,env,context) {
+    return consumeCloudflareEmailEvents(batch,withCloudflarePluginOAuthStore(env));
+  },
   async scheduled(controller, env, context) {
     // Wake the existing D1-backed queue, not a provider-specific queue or binding.
     if (typeof nitroWorker.scheduled === 'function') await nitroWorker.scheduled(controller,env,context);
@@ -1355,6 +1359,7 @@ export default {
     // GitHub App callbacks are public provider deliveries. Verify the raw-body
     // signature and resolve the App installation to its account-owned plugin
     // connection before recording or processing the delivery.
+    if (url.pathname.startsWith("/api/webhooks/inbound/")) return handleInboundWebhook(request,env);
     if (url.pathname === "/api/webhooks/github") {
       if (!env.DB) return json({ ok: false, error: "webhook_database_unavailable" }, 503);
       return handleGitHubAppWebhook(request, env);

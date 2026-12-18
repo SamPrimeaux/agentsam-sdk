@@ -645,7 +645,7 @@ async function dispatchMailSend(env, job, dependencies = {}) {
   const row = await env.DB.prepare("SELECT * FROM email_logs WHERE id=? AND account_id=? AND direction='outbound' LIMIT 1")
     .bind(emailId, job.account_id).first();
   if (!row) throw Object.assign(new Error("email_message_not_found"), { code: "email_message_not_found" });
-  if (["accepted", "sent", "unknown"].includes(row.status)) return { skipped: true };
+  if (row.status !== "queued") return { skipped: true };
   const address = await getSender(env.DB, job.account_id, row.email_address_id);
   if (!address || address.status !== "active") throw Object.assign(new Error("email_sender_unavailable"), { code: "email_sender_unavailable" });
   const selectedProvider = providerId(address);
