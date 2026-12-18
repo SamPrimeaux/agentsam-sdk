@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type ReactNode } from "react";
+import { BrowserStage, FilesStage, DatabaseStage, TerminalPane, CreativeWorkspaceStage } from "@/components/workbench/deferred-surfaces";
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import { AgentConversationSurface } from "@inneranimalmedia/agentsam-workbench/agent";
 import { Box, Database, ExternalLink, FileCode, Film, Globe, Layers, Maximize2, Minimize2, MoreHorizontal, Plus, Target, Users, X, LayoutGrid, ArrowLeft, ArrowRight, GripVertical, LoaderCircle, CheckCircle2, PanelLeftClose, PanelRightClose } from "lucide-react";
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
@@ -16,28 +17,17 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Composer } from "@/components/workbench/composer";
 import { GoalGuruHost } from "@/components/goals/GoalGuruHost";
 import { MessageList } from "@/components/workbench/thread";
-import { BrowserStage } from "@/components/workbench/browser";
 import { CompanionStage } from "../../../agentsam/CompanionStage";
 import { ConversationDocumentStage } from "@/components/workbench/conversation-document-stage";
-import { FilesStage } from "@/components/workbench/files";
 import { ArtifactsStage } from "@/components/workbench/artifacts";
 import { AppLibraryStage } from "@/components/workbench/app-library-stage";
 import { NewTabStage } from "@/components/workbench/new-tab-stage";
 import { ItemStage } from "@/components/workbench/item-stage";
 import { StageIcon, TabItemIcon } from "@/components/workbench/stage-icons";
 import { AppPreviewStage } from "@/components/workbench/app-preview-stage";
-// Creative Workspace ships a large design/editor runtime. Keep it out of the
-// AgentSam boot bundle and fetch it only when a design tab is actually opened.
-const CreativeWorkspaceStage = lazy(() =>
-  import("@/components/workbench/creative-workspace-stage").then((module) => ({
-    default: module.CreativeWorkspaceStage,
-  })),
-);
 import { PluginSideStage } from "@/components/workbench/plugin-side-stage";
 import { MovieModeSurface } from "@/components/media/MovieModeSurface";
-import { DatabaseStage } from "@/components/workbench/database-stage";
 import { DataArtifactStage } from "@/components/workbench/data-artifact-stage";
-import { TerminalPane } from "@/components/workbench/terminal";
 import { cn } from "@/lib/utils";
 import { useWorkStore } from "@/lib/work/store";
 import { getTauriInvoke } from "@/lib/desktop/tauri";
@@ -458,10 +448,8 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         {tab?.kind === "artifacts" ? <ArtifactsStage tab={tab} /> : null}
         {tab?.kind === "app" ? <AppPreviewStage tab={tab} /> : null}
         {tab?.kind === "design" ? (
-          <Suspense fallback={<div role="status" aria-label="Loading editor" className="h-full min-h-0 w-full bg-background" />}>
-            <CreativeWorkspaceStage tab={tab}
+          <CreativeWorkspaceStage tab={tab}
               onShowChat={onFocusToggle ? () => { if (workFocused) onFocusToggle(); } : undefined} />
-          </Suspense>
         ) : null}
         {tab?.kind === "plugin" ? <PluginSideStage stage={stages.find(stage => stage.pluginId === tab.pluginId && stage.stageId === tab.stageId)} /> : null}
         {tab?.kind === "media" ? <MovieModeSurface workPane /> : null}

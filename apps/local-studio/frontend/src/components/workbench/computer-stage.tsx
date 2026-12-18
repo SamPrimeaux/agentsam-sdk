@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Maximize2, Minimize2, MonitorPlay } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Composer } from "@/components/workbench/composer";
-import { BrowserStage } from "@/components/workbench/browser";
+import { BrowserStage } from "@/components/workbench/deferred-surfaces";
 import { useActiveSideTab, useWorkStore } from "@/lib/work/store";
 import {
   COMPUTER_PROVIDERS,

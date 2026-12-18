@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LocalStudioSettingsPage } from "@/components/settings/LocalStudioSettingsPage";
+import { LocalStudioSettingsPage } from "@/components/settings/DeferredLocalStudioSettingsPage";
 
 type SettingsSearch = { view?: string };
 

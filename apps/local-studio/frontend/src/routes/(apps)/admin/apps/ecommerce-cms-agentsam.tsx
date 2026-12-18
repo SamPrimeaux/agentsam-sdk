@@ -7,7 +7,7 @@ import { RedirectToSignIn } from '@/lib/auth/gates';
 import { resolveEcommerceAdminPath, resolveEcommerceAssetPath } from '@/lib/apps/ecommerce-routing';
 import { shouldRedirectEcommerceAppHost } from '@/lib/apps/ecommerce-routing';
 import { themeStoreTrySelection } from '@/lib/apps/theme-store-selection';
-import { CmsThemeCodeEditor } from '@/components/themes/CmsThemeCodeEditor';
+import { CmsThemeCodeEditor } from '@/components/workbench/deferred-surfaces';
 import { runCommand } from '@/lib/commands/native-commands';
 import { AlertCircle, ArrowLeft, Package, RefreshCw } from 'lucide-react';
 

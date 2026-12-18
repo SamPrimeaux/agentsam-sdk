@@ -18,7 +18,7 @@ import { CompanionStage } from './CompanionStage';
 import { ConversationDocumentStage } from '@/components/workbench/conversation-document-stage';
 import { SideStage, MobileStageActions } from '@/components/workbench/side-stage';
 import { CanvasConversation } from '@/components/workbench/canvas-conversation';
-import { CodeWorkspace } from '@/components/workbench/code-workspace';
+import { CodeWorkspace } from '@/components/workbench/deferred-surfaces';
 
 import { CliDrawer } from '@/components/shell/cli-drawer';
 import { OfflineBanner } from '@/components/shell/offline-banner';
