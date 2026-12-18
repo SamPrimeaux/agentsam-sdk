@@ -1,10 +1,11 @@
 import {
   VAULT_FORMAT_CANONICAL,
+  VAULT_FORMAT_V2,
+  vaultFormatForRow,
   VAULT_FORMAT_LEGACY_IAM,
   VAULT_FORMAT_UNKNOWN,
   openVaultSecret,
   probeVaultSecret,
-  vaultFormatForMetadata,
   vaultKeyMaterials,
 } from './aes-gcm.js';
 
@@ -44,7 +45,7 @@ export async function classifyVaultRow(env, row, aad, nowSec = Math.floor(Date.n
   const expiresAt = Number(row?.expires_at);
   const expired = Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt < nowSec;
   const meta = parseMetadata(row?.metadata_json);
-  const format = meta.ok ? vaultFormatForMetadata(meta.value) : VAULT_FORMAT_UNKNOWN;
+  const format = vaultFormatForRow(row);
   const result = (status, opens = []) => ({ status, format, opens_as: opens, expired });
 
   const anyMaterial = vaultKeyMaterials(env, VAULT_FORMAT_LEGACY_IAM);
@@ -63,7 +64,7 @@ export async function classifyVaultRow(env, row, aad, nowSec = Math.floor(Date.n
   try {
     await openVaultSecret(materials, String(row?.secret_value_encrypted || ''), aad, format);
     return result(
-      format === VAULT_FORMAT_CANONICAL ? VAULT_ROW_STATUS.canonical_verified : VAULT_ROW_STATUS.legacy_verified,
+      (format === VAULT_FORMAT_CANONICAL || format === VAULT_FORMAT_V2) ? VAULT_ROW_STATUS.canonical_verified : VAULT_ROW_STATUS.legacy_verified,
       [format],
     );
   } catch {

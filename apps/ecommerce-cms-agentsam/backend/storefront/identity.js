@@ -113,13 +113,14 @@ function createStorefrontCredentialResolver(env, company) {
         env,
         row,
         `${row.account_id}:${row.service_name}:${row.secret_name}`,
+        { db: env.DB, accountId },
       );
       await env.DB.prepare(
         `UPDATE user_secrets
          SET last_used_at = unixepoch(), usage_count = COALESCE(usage_count, 0) + 1
          WHERE id = ? AND account_id = ?`,
       ).bind(row.id, accountId).run();
-      return value;
+      return value.value;
     },
   });
   return ({ provider, capability }) => resolver.resolve({ provider, capability });
