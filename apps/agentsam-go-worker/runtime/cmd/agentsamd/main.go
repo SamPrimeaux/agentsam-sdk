@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/inneranimalmedia/agentsam-go-worker/internal/containerapi"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/dockerapi"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/execapi"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/fsapi"
@@ -70,6 +71,9 @@ func main() {
 	// Canonical operations are registered once, under their agentsam.runtime.v1 IDs.
 	operations := runtimeops.New()
 	gitapi.Register(operations)
+	ptySessions := execapi.NewPTYSessionManager()
+	containers := containerapi.NewDefault(ptySessions)
+	containers.Register(operations)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/auth/revoke", tokenRevokeHandler(tokenStore))
@@ -125,6 +129,9 @@ func main() {
 		for key, value := range gitapi.Capabilities() {
 			caps[key] = value
 		}
+		for key, value := range containers.Capabilities(r.Context()) {
+			caps[key] = value
+		}
 		caps["operations"] = advertisedOperations(operations, caps)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"schema": "agentsam.runtime.v1",
@@ -173,6 +180,9 @@ func main() {
 			caps[key] = value
 		}
 		caps["imessage"] = messages.CapabilityState(r.Context())
+		for key, value := range containers.Capabilities(r.Context()) {
+			caps[key] = value
+		}
 		caps["operations"] = advertisedOperations(operations, caps)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"schema":       "agentsam.runtime.v1",
@@ -185,7 +195,6 @@ func main() {
 
 	// Real exec/pty surfaces. Both require the local pairing token.
 	mux.HandleFunc("/v1/exec", execapi.ExecHandler(checkHeaderAuth))
-	ptySessions := execapi.NewPTYSessionManager()
 	mux.HandleFunc("/v1/pty", execapi.PersistentPTYHandler(checkQueryAuth, ptySessions))
 	mux.Handle("/v1/pty/sessions", execapi.PTYSessionsHandler(checkHeaderAuth, ptySessions))
 	mux.Handle("/v1/pty/sessions/", execapi.PTYSessionsHandler(checkHeaderAuth, ptySessions))
@@ -287,6 +296,9 @@ func advertisedOperations(registry *runtimeops.Registry, caps map[string]any) []
 	available := []string{}
 	for _, name := range registry.Names() {
 		if strings.HasPrefix(name, "git.") && caps["git"] != true {
+			continue
+		}
+		if strings.HasPrefix(name, "container.") && caps["container"] != true {
 			continue
 		}
 		available = append(available, name)

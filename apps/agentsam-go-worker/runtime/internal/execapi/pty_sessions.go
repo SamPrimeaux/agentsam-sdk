@@ -101,6 +101,24 @@ func newPTYSessionID() (string, error) {
 }
 
 func (m *PTYSessionManager) Create(cwd string, cols, rows int) (*managedPTYSession, error) {
+	return m.create(cwd, cols, rows, nil)
+}
+
+// CreateCommand starts a persistent PTY session that runs argv instead of the
+// login shell, for example an interactive shell inside a container. The session
+// is managed exactly like any other: list, input, output, signal and close.
+func (m *PTYSessionManager) CreateCommand(cwd string, cols, rows int, argv []string) (PTYSessionSnapshot, error) {
+	if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
+		return PTYSessionSnapshot{}, errors.New("terminal_command_required")
+	}
+	session, err := m.create(cwd, cols, rows, argv)
+	if err != nil {
+		return PTYSessionSnapshot{}, err
+	}
+	return session.snapshot(), nil
+}
+
+func (m *PTYSessionManager) create(cwd string, cols, rows int, argv []string) (*managedPTYSession, error) {
 	if runtime.GOOS == "windows" {
 		return nil, errors.New("native_conpty_unavailable")
 	}
@@ -145,6 +163,10 @@ func (m *PTYSessionManager) Create(cwd string, cols, rows int) (*managedPTYSessi
 	}
 
 	cmd := exec.Command(shell)
+	if len(argv) > 0 {
+		cmd = exec.Command(argv[0], argv[1:]...)
+		shell = argv[0]
+	}
 	cmd.Dir = absolute
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "AGENTSAM_PTY_SESSION_ID="+id)
 	master, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})

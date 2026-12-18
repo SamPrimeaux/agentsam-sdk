@@ -126,3 +126,24 @@ test('legacy git.status and git.diff keep their routes for daemons that predate 
     fetch: async () => assert.fail('an undeclared operation must not reach the daemon'),
   }), { code: 'runtime_operation_unsupported' });
 });
+
+test('container operations are discovered from the daemon and dispatch through the generic route', async () => {
+  const operations = ['container.list', 'container.inspect', 'container.create', 'container.start', 'container.stop', 'container.connect', 'container.delete'];
+  assert.deepEqual(discoverAgentsamdOperations(null, { container: true, operations }), ['runtime.health', ...operations]);
+  const declared = { ...connection, capabilities: { operations } };
+  for (const operation of operations) {
+    const result = await invoke({
+      connection: declared, operation, input: { provider: 'apple_container', id: 'web' },
+      fetch: async (url, init) => {
+        assert.equal(new URL(url).pathname, '/v1/runtime/invoke');
+        assert.deepEqual(JSON.parse(init.body), { operation, input: { provider: 'apple_container', id: 'web' } });
+        return new Response('{"ok":true,"result":{}}');
+      },
+    });
+    assert.equal(result.ok, true, operation);
+  }
+  await assert.rejects(invoke({
+    connection, operation: 'container.create', input: { image: 'node:22' },
+    fetch: async () => assert.fail('an undeclared container operation must not reach the daemon'),
+  }), { code: 'runtime_operation_unsupported' });
+});

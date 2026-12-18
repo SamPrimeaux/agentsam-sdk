@@ -53,7 +53,11 @@ export const RUNTIME_GIT_OPERATIONS = Object.freeze([
 ]);
 
 export const RUNTIME_CONTAINER_OPERATIONS = Object.freeze([
+  'container.list',
+  'container.inspect',
   'container.create',
+  'container.start',
+  'container.stop',
   'container.connect',
   'container.delete',
 ]);
