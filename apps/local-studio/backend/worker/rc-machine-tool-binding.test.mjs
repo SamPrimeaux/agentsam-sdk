@@ -130,7 +130,7 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
         throw Object.assign(new Error('runtime_connection_not_selectable'), { code: 'runtime_connection_not_selectable' });
       }
       const supported = runtimeConnection.runtime_adapter === 'agentsamd'
-        ? operation === 'terminal.execute' || operation.startsWith('filesystem.') || operation.startsWith('process.')
+        ? operation === 'terminal.execute' || operation.startsWith('filesystem.') || operation.startsWith('process.') || operation.startsWith('container.')
         : runtimeConnection.runtime_adapter === 'execos_legacy'
           ? operation === 'terminal.execute'
           : runtimeConnection.runtime_adapter === 'provider_native'
@@ -701,4 +701,49 @@ test('account policy denial never reaches a registered runtime operation', async
   }), { code: 'rc_policy_denied' });
   assert.equal(h.operations.length, 0);
   assert.equal(h.executeCount, 0);
+});
+
+const containerTool = (name, overrides = {}) => registeredTool('agentsam.container.' + name, {
+  handler_key: 'container.' + name,
+  capability_key: 'container.read',
+  requires_approval: 0,
+  risk_level: 'low',
+  ...overrides,
+  handler_config: JSON.stringify({
+    runtime_contract: 'agentsam.runtime.v1',
+    execution_lane: 'local',
+    connection_source: 'account_registry',
+    connection_selection: 'explicit',
+    allow_connection_override: true,
+    operation: 'container.' + name,
+    mcp_name: 'container.' + name,
+  }),
+});
+
+test('container operations are machine operations owned once by the RC host, whatever the substrate', async () => {
+  const tool = containerTool('list');
+  const h = harness({ tool });
+  const result = await h.binding.execute({
+    accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'container.list', args: { provider: 'apple_container' },
+  });
+  assert.equal(result.ok, true);
+  assert.ok(h.executeCount >= 1);
+  const call = h.operations.at(-1);
+  assert.equal(call.operation, 'container.list');
+  assert.equal(call.accountId, accountId);
+  assert.deepEqual(call.input, { provider: 'apple_container' });
+});
+
+test('a provider-named tool is not a machine operation and is rejected before it runs', async () => {
+  const tool = registeredTool('agentsam.apple.container.list', {
+    handler_key: 'apple_container.list',
+    capability_key: 'container.read',
+    requires_approval: 0,
+    risk_level: 'low',
+  });
+  const h = harness({ tool });
+  await assert.rejects(
+    h.binding.execute({ accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'apple.container.list', args: {} }),
+    /rc_tool_handler_unsupported/,
+  );
 });

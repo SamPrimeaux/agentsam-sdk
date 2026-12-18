@@ -8,6 +8,9 @@ export const RC_SCOPES = Object.freeze({
   terminalExecute: 'terminal.execute',
   filesRead: 'file.read',
   filesWrite: 'file.write',
+  containersRead: 'container.read',
+  containersManage: 'container.manage',
+  containerExecute: 'container.execute',
 });
 
 const readOnly = Object.freeze({ readOnlyHint: true, idempotentHint: true, openWorldHint: false });
@@ -222,6 +225,55 @@ export const RC_TOOLS = Object.freeze([
     description: 'Read a bounded page of retained stdout or stderr for an account-owned terminal job. Full output is encrypted and retained for three days.',
     required_scopes: [RC_SCOPES.machinesRead],
     annotations: readOnly,
+  },
+  {
+    name: 'container.list',
+    title: 'List containers',
+    description: 'List containers on the machine behind an explicit connection_id, with each container substrate readiness and setup guidance.',
+    required_scopes: [RC_SCOPES.containersRead],
+    annotations: readOnly,
+  },
+  {
+    name: 'container.inspect',
+    title: 'Inspect a container',
+    description: 'Image, resources, mounts, published ports and state of one container.',
+    required_scopes: [RC_SCOPES.containersRead],
+    annotations: readOnly,
+  },
+  {
+    name: 'container.create',
+    title: 'Create a container',
+    description: 'Create a container from an image on a ready substrate. Nothing is mounted, published or made read-only unless requested.',
+    required_scopes: [RC_SCOPES.containersManage],
+    annotations: write,
+  },
+  {
+    name: 'container.start',
+    title: 'Start a container',
+    description: 'Start a container, or with scope provider start the container substrate service itself.',
+    required_scopes: [RC_SCOPES.containersManage],
+    annotations: write,
+  },
+  {
+    name: 'container.stop',
+    title: 'Stop a container',
+    description: 'Stop a running container.',
+    required_scopes: [RC_SCOPES.containersManage],
+    annotations: write,
+  },
+  {
+    name: 'container.connect',
+    title: 'Open a container shell',
+    description: 'Open an interactive shell session in a running container. Returns the session to attach to.',
+    required_scopes: [RC_SCOPES.containerExecute],
+    annotations: write,
+  },
+  {
+    name: 'container.delete',
+    title: 'Delete a container',
+    description: 'Delete a container.',
+    required_scopes: [RC_SCOPES.containersManage],
+    annotations: write,
   },
 ]);
 
