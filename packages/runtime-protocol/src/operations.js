@@ -34,8 +34,28 @@ export const RUNTIME_PROCESS_OPERATIONS = Object.freeze([
 ]);
 
 export const RUNTIME_GIT_OPERATIONS = Object.freeze([
+  'git.discover',
+  'git.execute',
+  'git.inspect',
   'git.status',
   'git.diff',
+  'git.log',
+  'git.resolve',
+  'git.refs',
+  'git.branches',
+  'git.worktrees',
+  'git.show',
+  'git.tree',
+  'git.object',
+  'git.index',
+  'git.reflog',
+  'git.blame',
+]);
+
+export const RUNTIME_CONTAINER_OPERATIONS = Object.freeze([
+  'container.create',
+  'container.connect',
+  'container.delete',
 ]);
 
 export const RUNTIME_PTY_OPERATIONS = Object.freeze([
@@ -59,6 +79,7 @@ export const RUNTIME_OPERATION_IDS = Object.freeze([
   ...RUNTIME_TERMINAL_OPERATIONS,
   ...RUNTIME_MACHINE_OPERATIONS,
   ...RUNTIME_PTY_OPERATIONS,
+  ...RUNTIME_CONTAINER_OPERATIONS,
 ]);
 
 export const RUNTIME_OPERATION_ID_SET = new Set(RUNTIME_OPERATION_IDS);
@@ -71,7 +92,4 @@ export const RUNTIME_PROVIDER_OPERATION_ALIASES = Object.freeze([
   'runtime.exec',
   'terminal.exec',
   'container.exec',
-  'container.create',
-  'container.connect',
-  'container.delete',
 ]);
