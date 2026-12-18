@@ -136,6 +136,13 @@ export const localStudioSettingsManifest = defineSettingsManifest({
       icon: "runtime",
     },
     {
+      id: "operations",
+      label: "Operations",
+      group: "Developer",
+      description: "Webhooks, email routing and delivery activity.",
+      icon: "webhook",
+    },
+    {
       id: "docs",
       label: "Docs",
       group: "Developer",

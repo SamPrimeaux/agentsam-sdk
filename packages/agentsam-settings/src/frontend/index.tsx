@@ -65,6 +65,7 @@ import {
   SquareTerminal,
   X,
   type LucideIcon,
+  Webhook,
 } from "lucide-react";
 import {
   Fragment,
@@ -118,6 +119,7 @@ const ICONS: Record<string, LucideIcon> = {
   code: Code2,
   network: Globe2,
   runtime: Cpu,
+  webhook: Webhook,
   theme: Paintbrush,
   storage: Database,
   key: KeyRound,
@@ -3022,6 +3024,7 @@ function GeneralView({
         { icon: GitPullRequest, label: "Git & PRs", description: "Repositories, branches and pull requests", onClick: () => openUnit("git-prs") },
         { icon: Code2, label: "Codebase", description: "Repository indexing and code intelligence", onClick: () => openUnit("codebase") },
         { icon: Cpu, label: "Machines & Runtimes", description: "Local and cloud execution environments", onClick: () => openUnit("runtime") },
+        { icon: Webhook, label: "Operations", description: "Webhooks, email routing and delivery activity", onClick: () => openUnit("operations") },
         { icon: BookOpen, label: "Docs", description: "AgentSam capability and product documentation", onClick: () => openUnit("docs") },
       ],
     },
