@@ -2032,7 +2032,6 @@ export default {
           domain: "analytics",
           operation: "basin_smoke_test",
           outcome: "passed",
-          repository_id: "github:samprimeaux/agentsam-sdk",
           git_sha: versionMetadata.tag || null,
           source_client: "operator_smoke",
           duration_ms: 1,

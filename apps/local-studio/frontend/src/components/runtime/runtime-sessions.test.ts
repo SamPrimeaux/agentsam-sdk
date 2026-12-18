@@ -42,3 +42,7 @@ test("provider identity is independent from location and isolation", () => {
   assert.equal(isConnectedRuntimeSession("cf-container", cloudflareContainer), true);
   assert.equal(isConnectedRuntimeSession("cf-sandbox", cloudflareContainer), false);
 });
+
+test("provider matching never depends on a platform owner's host naming", () => {
+  assert.equal(isConnectedRuntimeSession("gcp", { ...session, lane: "remote", connectionId: "conn_1", instanceId: "iam-tunnel" }), false);
+});
