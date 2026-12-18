@@ -161,7 +161,8 @@ function parseGoogleMcpEventStream(body, requestId) {
 }
 
 async function googleMcpRequest(endpoint, accessToken, method, params = {}, fetcher = fetch) {
-  const url = boundedUrl(endpoint, endpoint);
+  let url = null;
+  try { url = new URL(boundedUrl(endpoint, endpoint)); } catch { url = null; }
   if (!url || url.protocol !== "https:" || url.hostname !== "gmailmcp.googleapis.com") {
     throw new Error("google_mcp_endpoint_invalid");
   }

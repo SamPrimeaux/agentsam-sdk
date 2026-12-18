@@ -157,7 +157,7 @@ async function upsertProviderTool(db, plugin, endpoint, remoteTool, availableCap
     json(inputSchema),
     outputSchema ? json(outputSchema) : null,
     endpoint,
-    json({ provider: "google_gmail", remote_tool: name, annotations }),
+    json({ provider: "google_gmail", remote_tool: name, annotations, dispatch_target_override: "mcp" }),
     json(["gmail", "email"]),
     json(["communications"]),
     toolName,

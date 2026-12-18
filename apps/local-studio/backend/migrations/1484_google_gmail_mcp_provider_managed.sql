@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Google Gmail MCP is the provider-managed toolset for the existing Google Gmail plugin.
 -- Keep the plugin OAuth-owned; Google hosts the stateless MCP endpoint.
 -- Capabilities remain sourced from agentsam_capabilities and policies from agentsam_tool_policy.
@@ -39,7 +40,8 @@ SET
   handler_config = json_set(
     CASE WHEN json_valid(handler_config) THEN handler_config ELSE '{}' END,
     '$.provider', 'google_gmail',
-    '$.remote_tool', substr(tool_name, length('agentsam_gmail_mcp_') + 1)
+    '$.remote_tool', substr(tool_name, length('agentsam_gmail_mcp_') + 1),
+    '$.dispatch_target_override', 'mcp'
   ),
   mcp_service_url = 'https://gmailmcp.googleapis.com/mcp/v1',
   updated_at = unixepoch()
