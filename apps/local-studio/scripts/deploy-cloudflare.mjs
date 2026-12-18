@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { assertCurrentMainDeployment, parseRemoteMainRef } from "./deploy-main-guard.mjs";
 
 const git = (args) => execFileSync("git", args, {
@@ -7,7 +8,7 @@ const git = (args) => execFileSync("git", args, {
   env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
 }).trim();
 
-// Verify actual remote main immediately before Wrangler: another agent may
+// Verify actual remote main immediately before cf: another agent may
 // already have merged a newer release during the build.
 const gitSha = git(["rev-parse", "HEAD"]);
 const remoteMainSha = parseRemoteMainRef(git(["ls-remote", "--exit-code", "origin", "refs/heads/main"]));
@@ -16,14 +17,14 @@ assertCurrentMainDeployment(gitSha, remoteMainSha);
 execFileSync(
   process.platform === "win32" ? "npx.cmd" : "npx",
   [
-    "wrangler",
+    "--no-install",
+    "cf",
     "deploy",
-    "-c",
-    "backend/wrangler.jsonc",
+    "--provision=false",
     "--tag",
     gitSha,
     "--message",
     "git_sha=" + gitSha,
   ],
-  { stdio: "inherit", env: process.env },
+  { cwd: fileURLToPath(new URL("../backend/", import.meta.url)), stdio: "inherit", env: process.env },
 );

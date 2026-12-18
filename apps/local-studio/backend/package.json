@@ -30,6 +30,8 @@
   },
   "devDependencies": {
     "@types/node": "^22.16.5",
-    "typescript": "^5.7.0"
+    "cf": "^1.2.0",
+    "typescript": "^5.7.0",
+    "wrangler": "^4.176.0"
   }
 }
