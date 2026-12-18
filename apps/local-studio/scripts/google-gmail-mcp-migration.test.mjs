@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { isEngineEligible, migrationEngine, POSTGRES_ENGINE } from "./migration-plan.mjs";
 
 const MIGRATIONS = new URL("../backend/migrations/", import.meta.url);
-const FILE = "1484_google_gmail_mcp_provider_managed.sql";
+const FILE = "1485_google_gmail_mcp_provider_managed.sql";
 const sql = readFileSync(new URL(FILE, MIGRATIONS), "utf8");
 
 const SCHEMA = `
