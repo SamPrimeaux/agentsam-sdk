@@ -1,3 +1,5 @@
+import { oauthKeyId } from './oauth-envelope.js';
+
 /**
  * AES-256-GCM vault crypto.
  * VAULT_MASTER_KEY must be an explicit versioned 32-byte key:
@@ -109,6 +111,7 @@ export async function decryptVaultSecret(key, packedB64, aad) {
  * A canonical row is never opened without its AAD. Unknown/failed rows throw.
  */
 export const VAULT_FORMAT_CANONICAL = 'v1-aad';
+export const VAULT_FORMAT_V2 = 'v2-aad';
 export const VAULT_FORMAT_LEGACY_IAM = 'hkdf-noaad';
 const LEGACY_HKDF_INFO = 'iam-vault-v1';
 
@@ -132,7 +135,7 @@ export function vaultFormatForMetadata(metadata) {
     }
   }
   if (!m || typeof m !== 'object') return VAULT_FORMAT_UNKNOWN;
-  if (m.crypto_format === VAULT_FORMAT_CANONICAL || m.crypto_format === VAULT_FORMAT_LEGACY_IAM) return m.crypto_format;
+  if (m.crypto_format === VAULT_FORMAT_V2 || m.crypto_format === VAULT_FORMAT_CANONICAL || m.crypto_format === VAULT_FORMAT_LEGACY_IAM) return m.crypto_format;
   if (m.aad_bound === true || m.aad_bound === 1) return VAULT_FORMAT_CANONICAL;
   if (typeof m.migrated_from === 'string' && m.migrated_from.trim()) return VAULT_FORMAT_LEGACY_IAM;
   return VAULT_FORMAT_UNKNOWN;
@@ -146,7 +149,7 @@ export function vaultFormatForMetadata(metadata) {
 export function vaultKeyMaterials(env, format) {
   const clean = (v) => String(v ?? '').trim();
   const master = clean(env?.VAULT_MASTER_KEY);
-  if (format === VAULT_FORMAT_CANONICAL) return master ? [master] : [];
+  if (format === VAULT_FORMAT_CANONICAL || format === VAULT_FORMAT_V2) return master ? [master] : [];
   if (format === VAULT_FORMAT_LEGACY_IAM) return [master, clean(env?.VAULT_KEY)].filter(Boolean);
   return [];
 }
@@ -156,14 +159,46 @@ export function vaultKeyMaterials(env, format) {
  * @param {{ VAULT_MASTER_KEY?: unknown, VAULT_KEY?: unknown }} env
  * @param {{ secret_value_encrypted: string, metadata_json?: unknown }} row
  */
-export async function openVaultRow(env, row, aad) {
-  const format = vaultFormatForMetadata(row?.metadata_json);
+export async function sealVaultSecret(material, plaintext, aad) {
+  if (!String(aad || '')) throw new Error('vault_aad_required');
+  const key = await importVaultMasterKey(material);
+  const kid = await oauthKeyId(material);
+  return 'v2:' + kid + ':' + await encryptVaultSecret(key, plaintext, aad);
+}
+
+export function vaultFormatForRow(row) {
+  return String(row?.secret_value_encrypted || '').startsWith('v2:')
+    ? VAULT_FORMAT_V2 : vaultFormatForMetadata(row?.metadata_json);
+}
+
+export async function openVaultRow(env, row, aad, options = {}) {
+  const format = vaultFormatForRow(row);
   if (format === VAULT_FORMAT_UNKNOWN) {
     const err = new Error('VAULT_PROVENANCE_UNKNOWN: row has no verified format marker');
     err.code = 'vault_provenance_unknown';
     throw err;
   }
-  return openVaultSecret(vaultKeyMaterials(env, format), row.secret_value_encrypted, aad, format);
+  const opened = await openVaultSecret(vaultKeyMaterials(env, format), row.secret_value_encrypted, aad, format);
+  // Only an authorized, persisted row may be upgraded. Never overwrite a rotated,
+  // renamed, deactivated or concurrently updated secret; preserve unrelated metadata.
+  const { db, accountId } = options;
+  if (format !== VAULT_FORMAT_V2 && db?.prepare && row.id && accountId &&
+      row.account_id === accountId && row.service_name && row.secret_name &&
+      aad === accountId + ':' + row.service_name + ':' + row.secret_name) {
+    try {
+      const metadata = typeof row.metadata_json === 'string' ? JSON.parse(row.metadata_json) : row.metadata_json;
+      const ciphertext = await sealVaultSecret(env.VAULT_MASTER_KEY, opened.value, aad);
+      await db.prepare(
+        'UPDATE user_secrets SET secret_value_encrypted = ?, metadata_json = ?, updated_at = unixepoch() ' +
+        'WHERE id = ? AND account_id = ? AND service_name = ? AND secret_name = ? AND is_active = 1 ' +
+        'AND secret_value_encrypted = ? AND metadata_json IS ?'
+      ).bind(ciphertext, JSON.stringify({ ...metadata, crypto_format: VAULT_FORMAT_V2, key_version: 2, aad_bound: true }),
+        row.id, accountId, row.service_name, row.secret_name, row.secret_value_encrypted, row.metadata_json ?? null).run();
+    } catch {
+      // Read availability is independent of a best-effort format upgrade.
+    }
+  }
+  return opened;
 }
 
 async function deriveHkdfKey(material) {
@@ -192,6 +227,17 @@ function materialList(materials) {
 async function openAs(format, materials, packedB64, aad) {
   const list = materialList(materials);
   if (!list.length) throw new Error('VAULT_MASTER_KEY_MISSING');
+  if (format === VAULT_FORMAT_V2) {
+    const match = /^v2:(k1-[0-9a-f]{16}):([A-Za-z0-9+/_=-]+)$/.exec(String(packedB64));
+    if (!match) throw new Error('VAULT_PAYLOAD_INVALID');
+    if (match[1] !== await oauthKeyId(list[0])) {
+      const err = new Error('vault_kid_mismatch');
+      err.code = 'vault_kid_mismatch';
+      throw err;
+    }
+    if (!String(aad || '')) throw new Error('vault_aad_required');
+    return openPacked(await importVaultMasterKey(list[0]), match[2], aad);
+  }
   if (format === VAULT_FORMAT_CANONICAL) {
     return openPacked(await importVaultMasterKey(list[0]), packedB64, aad);
   }
@@ -218,8 +264,10 @@ async function openAs(format, materials, packedB64, aad) {
  */
 export async function openVaultSecret(masterKeyMaterials, packedB64, aad, format = VAULT_FORMAT_CANONICAL) {
   try {
+    if (String(packedB64 || "").startsWith("v2:")) format = VAULT_FORMAT_V2;
     return { value: await openAs(format, masterKeyMaterials, packedB64, aad), format };
   } catch (cause) {
+    if (cause?.code === "vault_kid_mismatch") throw cause;
     const err = new Error(`VAULT_DECRYPT_FAILED: row did not open as ${format}`);
     err.code = 'vault_decrypt_failed';
     err.format = format;

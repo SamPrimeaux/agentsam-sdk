@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from "node:fs";
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { handleWebhookOperations, drainWebhookDeliveries, emitOutboundWebhookEvent } from './webhook-operations.js';
+import { handleWebhookOperations, drainWebhookDeliveries, emitOutboundWebhookEvent, handleInboundWebhook } from './webhook-operations.js';
 
 function d1Database() {
   const sqlite = new DatabaseSync(':memory:');
@@ -24,9 +25,12 @@ function d1Database() {
       endpoint_url TEXT NOT NULL,events_json TEXT NOT NULL,secret_ref TEXT,
       status TEXT NOT NULL,signature_header TEXT,signature_algorithm TEXT,
       direction TEXT NOT NULL,metadata_json TEXT NOT NULL,
+      last_verified_at_unix INTEGER,last_event_at_unix INTEGER,last_error_code TEXT,last_error_message TEXT,
       created_at_unix INTEGER NOT NULL DEFAULT (unixepoch()),
       updated_at_unix INTEGER NOT NULL DEFAULT (unixepoch())
     );
+    CREATE TABLE agentsam_webhook_events(id TEXT PRIMARY KEY);
+    CREATE TABLE agentsam_service_registry(service_name TEXT PRIMARY KEY,label TEXT,kind TEXT,metadata_json TEXT,updated_at INTEGER);
     CREATE TABLE agentsam_webhook_deliveries(
       id TEXT PRIMARY KEY,account_id TEXT NOT NULL,webhook_id TEXT NOT NULL,
       event_id TEXT,event_type TEXT NOT NULL,idempotency_key TEXT NOT NULL,
@@ -61,6 +65,7 @@ function d1Database() {
     CREATE UNIQUE INDEX idx_test_queue_idempotency
       ON agentsam_queue_job(account_id,idempotency_key);
   `);
+  sqlite.exec(readFileSync(new URL("../migrations/1480_webhook_event_canonical.sql",import.meta.url),"utf8"));
   return {
     exec: sql => sqlite.exec(sql),
     prepare(sql) {
@@ -103,7 +108,7 @@ test('outbound webhook operations persist, enqueue, deliver, inspect, pause and 
   assert.equal(create.status,201);
   const created=await create.json();
   assert.equal(created.webhook.name,'Order alerts');
-  assert.equal(created.webhook.direction,undefined);
+  assert.equal(created.webhook.direction,"outbound");
   assert.equal(created.webhook.secretConfigured,false);
 
   const list=await handleWebhookOperations(request('/api/operations/webhooks'),env,'acct_1','user_1');
@@ -285,4 +290,37 @@ test('HMAC secret rotation preserves configured headers and deactivates the prev
   assert.equal(storedBundles[1].signing_secret,body.secret);
   assert.equal((await DB.prepare("SELECT secret_ref FROM agentsam_webhooks WHERE id=?").bind(webhook.id).first()).secret_ref,'secret_ref_2');
   assert.equal((await DB.prepare("SELECT is_active FROM user_secrets WHERE id='secret_ref_1'").bind().first()).is_active,0);
+});
+
+test("generic inbound static-header webhook mints opaque URL, verifies, deduplicates and records bad auth without secrets",async t=>{
+ const DB=d1Database();t.after(()=>DB.close()); const env={DB};
+ let bundle;
+ const storeSecret=async(_e,_a,input)=>{bundle=input.value;return {credentialId:"ref_in"}};
+ const resolveSecret=async()=>({value:bundle});
+ const create=await handleWebhookOperations(request("/api/operations/webhooks","POST",{name:"Cloudflare",direction:"inbound",provider:"cloudflare",auth:"headers"}),env,"acct_1","user_1",null,{storeSecret});
+ assert.equal(create.status,201);const {webhook,secret}=await create.json();
+ assert.match(webhook.url,/api\/webhooks\/inbound\/awh_in_[a-z0-9]+$/);
+ assert.equal(webhook.status,"pending");
+ const deliver=token=>handleInboundWebhook(new Request(webhook.url,{method:"POST",headers:{"cf-webhook-auth":token},body:JSON.stringify({id:"provider-event",type:"test"})}),env,{resolveSecret});
+ assert.equal((await deliver("wrong")).status,401);
+ const first=await (await deliver(secret)).json(); assert.equal(first.verified,true);assert.equal(first.duplicate,false);
+ assert.equal((await (await deliver(secret)).json()).duplicate,true);
+ const rows=(await DB.prepare("SELECT signature_valid,status,payload_json,headers_json FROM agentsam_webhook_events ORDER BY signature_valid").bind().all()).results;
+ assert.deepEqual(rows.map(r=>[r.signature_valid,r.status]),[[0,"failed"],[1,"no_consumer"]]);
+ assert.equal(rows[0].payload_json,null);assert.equal(rows[0].headers_json,null);
+ const row=await DB.prepare("SELECT status,last_verified_at_unix FROM agentsam_webhooks WHERE id=?").bind(webhook.id).first();
+ assert.equal(row.status,"active");assert.ok(row.last_verified_at_unix);
+});
+
+test("secret URL is never returned or persisted in plaintext and resolves only for actual delivery",async t=>{
+ const DB=d1Database();t.after(()=>DB.close());const env={DB,AGENTSAM_ENVIRONMENT:"local"};let bundle;
+ const storeSecret=async(_e,_a,input)=>{bundle=input.value;return {credentialId:"ref_url"}};
+ const resolveSecret=async()=>({value:bundle});
+ const url="https://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/test-secret-url";
+ const created=await handleWebhookOperations(request("/api/operations/webhooks","POST",{name:"build",url,auth:"none"}),env,"acct_1","user_1",null,{storeSecret});
+ assert.equal(created.status,201);const {webhook}=await created.json();assert.equal(webhook.url,"https://api.cloudflare.com");
+ const queued=await handleWebhookOperations(request("/api/operations/webhooks/"+webhook.id+"/test","POST",{}),env,"acct_1","user_1");assert.equal(queued.status,200);
+ const summary=await drainWebhookDeliveries(env,{resolveSecret,fetchImpl:async(target)=>{assert.equal(target,url);return new Response(url,{status:200})}});
+ assert.equal(summary.completed,1);
+ const attempt=await DB.prepare("SELECT response_preview FROM agentsam_webhook_delivery_attempts").bind().first();assert.equal(attempt.response_preview,"");
 });

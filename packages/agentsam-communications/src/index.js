@@ -4,3 +4,4 @@ export { createNotificationOutboxStore } from './outbox.js';
 export { createImessageChannel, createImessagePump, createDaemonClient, DaemonError, parseApprovalReply, normalizeHandle } from './imessage.js';
 export { createPushChannel, sendWebPush, encryptPayload, generateVapidKeys, vapidPublicKey } from './push.js';
 export { verifyResendWebhook, verifyResendWebhookPayload } from './resend-webhooks.js';
+export { normalizeCloudflareEmailEvent, projectEmailLifecycle } from './email-lifecycle.js';

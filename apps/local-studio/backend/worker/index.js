@@ -39,7 +39,7 @@ import {
 import { mountRequiresAuth } from "@inneranimalmedia/agentsam-identity/server/mount-policy";
 import {
   importVaultMasterKey,
-  encryptVaultSecret,
+  sealVaultSecret,
   openVaultRow,
   classifyVaultRow,
   summarizeVaultReport,
@@ -71,7 +71,8 @@ import { loadConnectionsRegistry, safePluginSettingsRecord } from "./connections
 import { readAccountSideStageCatalog, updateAccountSideStage } from "./plugin-side-stages.js";
 import { handleDatabaseRequest, isDatabaseRequest } from "./database-service.js";
 import { handleWorkRequest, isWorkRequest } from "./work-service.js";
-import { drainWebhookDeliveries, handleWebhookOperations } from "./webhook-operations.js";
+import { drainWebhookDeliveries, handleWebhookOperations, handleInboundWebhook } from "./webhook-operations.js";
+import { consumeCloudflareEmailEvents } from "./email-lifecycle.js";
 import { handleMailApi, drainCommunicationsQueue, handleCloudflareInboundEmail, handleResendInboundWebhook, handleResendOutboundWebhook, enqueueDueGmailSyncJobs } from "./email-runtime.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 export { IamLocalTerminal } from "./iam-local-terminal.js";
@@ -323,13 +324,12 @@ function last4(value) {
 }
 
 async function encryptSecret(env, plaintext, aad) {
-  const key = await importVaultMasterKey(env.VAULT_MASTER_KEY);
-  return encryptVaultSecret(key, plaintext, aad);
+  return sealVaultSecret(env.VAULT_MASTER_KEY, plaintext, aad);
 }
 
-async function decryptSecret(env, packedB64, aad, metadataJson = null) {
-  // Provenance and key candidates are decided in agentsam-vault, shared with Studio chat.
-  return (await openVaultRow(env, { secret_value_encrypted: packedB64, metadata_json: metadataJson }, aad)).value;
+async function decryptSecret(env, row, accountId) {
+  const aad = accountId + ":" + row.service_name + ":" + row.secret_name;
+  return (await openVaultRow(env, row, aad, { db: env.DB, accountId })).value;
 }
 
 
@@ -544,7 +544,8 @@ async function handleCreate(env, accountId, body) {
       now,
       now,
       JSON.stringify({
-        key_version: 1,
+        key_version: 2,
+        crypto_format: "v2-aad",
         aad_bound: true,
         source: STUDIO_VAULT_ACTOR,
         kind,
@@ -631,7 +632,7 @@ function createIdentityCredentialResolver(env) {
            FROM user_secrets WHERE id = ? AND account_id = ? AND is_active = 1`,
         ).bind(ref, accountId).first();
         if (!row) return null;
-        const value = await decryptSecret(env, row.secret_value_encrypted, `${row.account_id}:${row.service_name}:${row.secret_name}`, row.metadata_json);
+        const value = await decryptSecret(env, row, accountId);
         await env.DB.prepare(
           `UPDATE user_secrets SET last_used_at = unixepoch(), usage_count = COALESCE(usage_count,0) + 1 WHERE id = ?`,
         ).bind(row.id).run();
@@ -763,7 +764,7 @@ async function handleUnwrap(env, accountId, body) {
   if (!secretId) return json({ ok: false, error: "id required" }, 400);
 
   const row = await env.DB.prepare(
-    `SELECT id, secret_name, service_name, secret_value_encrypted, metadata_json, is_active
+    `SELECT id, account_id, secret_name, service_name, secret_value_encrypted, metadata_json, is_active
      FROM user_secrets WHERE id = ? AND account_id = ?`,
   )
     .bind(secretId, accountId)
@@ -774,7 +775,7 @@ async function handleUnwrap(env, accountId, body) {
   const aad = `${accountId}:${row.service_name}:${row.secret_name}`;
   let plaintext;
   try {
-    plaintext = await decryptSecret(env, row.secret_value_encrypted, aad, row.metadata_json);
+    plaintext = await decryptSecret(env, row, accountId);
   } catch (err) {
     await audit(env, {
       secret_id: secretId,
@@ -826,7 +827,7 @@ const SERVICE_TO_PROVIDER = Object.freeze(
 
 async function loadVaultCredentialsForAccount(env, accountId) {
   const { results } = await env.DB.prepare(
-    "SELECT us.id, us.secret_name, us.service_name, us.secret_value_encrypted, us.metadata_json, "
+    "SELECT us.id, us.account_id, us.secret_name, us.service_name, us.secret_value_encrypted, us.metadata_json, "
       + "sr.kind AS service_kind, sr.metadata_json AS service_metadata_json "
       + "FROM user_secrets us LEFT JOIN agentsam_service_registry sr ON sr.service_name = us.service_name "
       + "WHERE us.account_id = ? AND us.is_active = 1 AND us.kind = 'provider_key' "
@@ -854,7 +855,7 @@ async function loadVaultCredentialsForAccount(env, accountId) {
     if (modelDiscovery && modelDiscovery.enabled === false) continue;
     const aad = accountId + ":" + row.service_name + ":" + row.secret_name;
     try {
-      const value = await decryptSecret(env, row.secret_value_encrypted, aad, row.metadata_json);
+      const value = await decryptSecret(env, row, accountId);
       if (!String(value || '').trim()) continue;
       credentials.push({
         id: String(row.id || (serviceName + ":" + row.secret_name)),
@@ -1033,6 +1034,9 @@ export default {
       console.error("AgentSam inbound email processing failed", error?.code || error?.message || error);
       throw error;
     }
+  },
+  async queue(batch,env,context) {
+    return consumeCloudflareEmailEvents(batch,withCloudflarePluginOAuthStore(env));
   },
   async scheduled(controller, env, context) {
     // Wake the existing D1-backed queue, not a provider-specific queue or binding.
@@ -1355,6 +1359,7 @@ export default {
     // GitHub App callbacks are public provider deliveries. Verify the raw-body
     // signature and resolve the App installation to its account-owned plugin
     // connection before recording or processing the delivery.
+    if (url.pathname.startsWith("/api/webhooks/inbound/")) return handleInboundWebhook(request,env);
     if (url.pathname === "/api/webhooks/github") {
       if (!env.DB) return json({ ok: false, error: "webhook_database_unavailable" }, 503);
       return handleGitHubAppWebhook(request, env);

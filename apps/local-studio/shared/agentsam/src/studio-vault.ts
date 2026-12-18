@@ -11,8 +11,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
-  importVaultMasterKey,
-  encryptVaultSecret as encryptWithVaultKey,
+  sealVaultSecret,
   openVaultRow,
 } from "@inneranimalmedia/agentsam-vault/crypto";
 
@@ -69,8 +68,7 @@ export async function encryptVaultSecret(
   aad: string,
   masterKeyMaterial: string,
 ): Promise<string> {
-  const key = await importVaultMasterKey(masterKeyMaterial);
-  return encryptWithVaultKey(key, plaintext, aad);
+  return sealVaultSecret(masterKeyMaterial, plaintext, aad);
 }
 
 export async function decryptVaultSecret(
@@ -120,6 +118,7 @@ export type StudioModelProviderDefinition = {
 
 export interface VaultSecretRow {
   id?: unknown;
+  account_id?: unknown;
   secret_name?: unknown;
   service_name?: unknown;
   secret_value_encrypted?: unknown;
@@ -129,7 +128,7 @@ export interface VaultSecretRow {
 }
 
 export const VAULT_SECRETS_QUERY = [
-  "SELECT us.id, us.secret_name, us.service_name, us.secret_value_encrypted, us.metadata_json,",
+  "SELECT us.id, us.account_id, us.secret_name, us.service_name, us.secret_value_encrypted, us.metadata_json,",
   "sr.kind AS service_kind, sr.metadata_json AS service_metadata_json",
   "FROM user_secrets us LEFT JOIN agentsam_service_registry sr ON sr.service_name = us.service_name",
   "WHERE us.account_id = ? AND us.is_active = 1 AND us.kind = 'provider_key'",
@@ -194,7 +193,10 @@ export async function loadVaultCredentialRecords(options: {
     if (modelDiscovery && modelDiscovery.enabled === false) continue;
     const aad = vaultAad(accountId, serviceName, secretName);
     try {
-      const value = await decryptVaultSecret(ciphertext, aad, masterKey, row.metadata_json ?? null, options.legacyKey);
+      const value = (await openVaultRow({ VAULT_MASTER_KEY: masterKey, VAULT_KEY: options.legacyKey }, {
+        id: clean(row.id), account_id: clean(row.account_id), service_name: clean(row.service_name),
+        secret_name: secretName, secret_value_encrypted: ciphertext, metadata_json: row.metadata_json
+      }, aad, { db, accountId })).value;
       if (!value.trim()) continue;
       let metadata: Record<string, unknown> = {};
       try {

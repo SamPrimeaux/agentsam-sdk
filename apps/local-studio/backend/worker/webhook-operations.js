@@ -1,11 +1,13 @@
 import { AGENT_WEBHOOK_EVENT_CATALOG } from "@inneranimalmedia/agentsam-contracts/events";
 import { QueueControl, SqliteQueueAdapter, buildQueueTopology, computeRetryDelayMs, resolvePhysicalQueue } from "../../../../packages/agentsam-queue-control/src/index.js";
 import { resolveAccountProviderCredential, storeAccountProviderSecret } from "./provider-credential-runtime.js";
+import { insertAgentSamWebhookEvent } from "../../../ecommerce-cms-agentsam/backend/agentsam/webhook-events.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";
 
 const PREFIX = "/api/operations/webhooks";
 const SECRET_PROVIDER = "agentsam-webhooks";
 const SECRET_PURPOSE = "webhook_delivery_auth";
+const INBOUND_PREFIX = "/api/webhooks/inbound/";
 const MAX_PAYLOAD_BYTES = 512 * 1024;
 const MAX_RESPONSE_PREVIEW = 2048;
 const DEFAULT_EVENTS = AGENT_WEBHOOK_EVENT_CATALOG.filter(event => event.default).map(event => event.value);
@@ -36,6 +38,9 @@ function parseWebhook(row) {
     id: row.id,
     name: clean(metadata.name) || "AgentSam webhook",
     url: row.endpoint_url,
+    direction: row.direction,
+    provider: row.provider,
+    secretDestination: metadata.secret_destination === true,
     auth: clean(metadata.auth_method) || "none",
     signatureHeader: row.signature_header || "X-AgentSam-Signature",
     headers: headerNames.map(name => ({ name: String(name), value: "", configured: true })),
@@ -48,6 +53,8 @@ function parseWebhook(row) {
     lastDeliveryAt: row.last_delivery_at == null ? null : Number(row.last_delivery_at),
   };
 }
+
+function mintSigningSecret() { return "whsec_" + hex(crypto.getRandomValues(new Uint8Array(32))); }
 
 function normalizeAuth(value) {
   const key = clean(value).toLowerCase().replace(/[^a-z]/g, "");
@@ -73,6 +80,11 @@ function validateDestination(value) {
     throw Object.assign(new Error("destination_host_not_allowed"), { code: "destination_host_not_allowed" });
   }
   return url.toString();
+}
+
+function privateDestination(url, explicit = false) {
+  const parsed = new URL(url);
+  return explicit === true || Boolean(parsed.search || parsed.hash) || /\/deploy_hooks\//i.test(parsed.pathname);
 }
 
 function normalizeEvents(value, fallback = DEFAULT_EVENTS) {
@@ -181,7 +193,7 @@ async function persistSecret(env, accountId, webhookId, bundle, actor, storeSecr
     kind: "app_secret",
     secretType: "token",
     purpose: SECRET_PURPOSE,
-    description: "AgentSam outbound webhook authentication",
+    description: "AgentSam webhook authentication and private endpoint",
     actor: actor || "agentsam:webhook-operations",
   });
   const credentialId = clean(stored?.credentialId || stored?.id);
@@ -233,7 +245,7 @@ async function listWebhooks(db, accountId) {
        WHERE d.webhook_id=w.id AND d.account_id=w.account_id
        ORDER BY d.created_at_unix DESC LIMIT 1) AS last_delivery_at
     FROM agentsam_webhooks w
-    WHERE w.account_id=? AND w.direction='outbound' AND w.status<>'retired'
+    WHERE w.account_id=? AND w.status<>'retired' AND (w.direction='outbound' OR json_extract(w.metadata_json,'$.managed_by')='webhook-operations')
     ORDER BY w.updated_at_unix DESC
   `).bind(accountId).all();
   return (result.results || []).map(parseWebhook);
@@ -261,7 +273,7 @@ async function enqueueDelivery(env, accountId, webhook, {
       payload_storage_key,status,attempt_count,max_attempts,next_attempt_at_unix,
       created_at_unix,updated_at_unix,payload_expires_at_unix
     ) VALUES (?,?,?,?,?,?,?,?,'queued',0,5,?,?,?,?)
-  `).bind(deliveryId,accountId,webhook.id,eventId,eventType,key,payloadJson,payloadStorageKey,now,now,now+30*86400).run();
+  `).bind(deliveryId,accountId,webhook.id,eventId,eventType,key,payloadJson,payloadStorageKey,now,now,now,now+30*86400).run();
 
   const insertedChanges=Number(inserted?.meta?.changes ?? inserted?.changes ?? 0);
   let delivery = insertedChanges
@@ -328,7 +340,7 @@ function hex(bytes) {
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2,"0")).join("");
 }
 
-async function webhookHeaders(env, accountId, webhook, payload, rawBody, resolveSecret = resolveAccountProviderCredential) {
+async function webhookHeaders(env, accountId, webhook, payload, rawBody, bundle) {
   const metadata = json(webhook.metadata_json,{}) || {};
   const auth = normalizeAuth(metadata.auth_method);
   const headers = new Headers({
@@ -338,14 +350,8 @@ async function webhookHeaders(env, accountId, webhook, payload, rawBody, resolve
     "x-agentsam-delivery": webhook.id,
     "idempotency-key": webhook.idempotency_key,
   });
-  if (webhook.secret_ref) {
-    const credential = await resolveSecret(env,accountId,{
-      provider:SECRET_PROVIDER,kind:"app_secret",purpose:SECRET_PURPOSE,
-      credentialId:webhook.secret_ref,actor:"agentsam:webhook-delivery",
-    });
-    if (!credential?.value) throw Object.assign(new Error("webhook_secret_unavailable"),{code:"webhook_secret_unavailable"});
-    const bundle = json(credential.value,null);
-    if (!bundle) throw Object.assign(new Error("webhook_secret_invalid"),{code:"webhook_secret_invalid"});
+  if (auth !== "none" || webhook.secret_ref) {
+    if (!bundle) throw Object.assign(new Error('webhook_secret_unavailable'),{code:'webhook_secret_unavailable'});
     if (bundle.headers && typeof bundle.headers === "object") {
       for (const [name,value] of Object.entries(bundle.headers)) headers.set(name,String(value));
     }
@@ -377,6 +383,11 @@ async function dispatchWebhookDelivery(env, job, {
     "SELECT * FROM agentsam_webhook_deliveries WHERE id=? AND account_id=? LIMIT 1",
   ).bind(deliveryId,accountId).first();
   if (!delivery) throw Object.assign(new Error("webhook_delivery_not_found"),{code:"webhook_delivery_not_found"});
+  if (["delivered","failed","unknown","cancelled"].includes(delivery.status)) return { alreadyTerminal:true };
+  if (delivery.status === "processing") {
+    await env.DB.prepare("UPDATE agentsam_webhook_deliveries SET status='unknown',last_error_code='delivery_interrupted',completed_at_unix=?,updated_at_unix=? WHERE id=? AND account_id=? AND status='processing'").bind(now(),now(),deliveryId,accountId).run();
+    return { unknown:true };
+  }
   const webhook = await getWebhook(env.DB,accountId,delivery.webhook_id);
   if (!webhook || webhook.status !== "active") {
     await env.DB.prepare(
@@ -391,22 +402,6 @@ async function dispatchWebhookDelivery(env, job, {
     "UPDATE agentsam_webhook_deliveries SET status='processing',attempt_count=?,last_attempt_at_unix=?,updated_at_unix=? WHERE id=? AND account_id=?",
   ).bind(attemptNumber,startedAt,startedAt,deliveryId,accountId).run();
 
-  let payloadText = delivery.payload_json || "{}";
-  if (delivery.payload_storage_key) {
-    const object = await env.COMMUNICATIONS?.get(delivery.payload_storage_key);
-    if (!object) throw Object.assign(new Error("webhook_payload_unavailable"),{code:"webhook_payload_unavailable"});
-    payloadText = await object.text();
-  }
-  let payload = json(payloadText,{});
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) payload = { data: payload };
-  const endpointUrl = validateDestination(webhook.endpoint_url);
-  const deliveryContext = {
-    ...webhook,
-    id: delivery.id,
-    event_type: delivery.event_type,
-    idempotency_key: delivery.idempotency_key,
-  };
-  const headers = await webhookHeaders(env,accountId,deliveryContext,payload,payloadText,resolveSecret);
   let responseStatus = null;
   let responseHeaders = {};
   let responsePreview = "";
@@ -414,7 +409,33 @@ async function dispatchWebhookDelivery(env, job, {
   let outcome = "failed";
   let retryable = false;
   let unknown = false;
+  let networkStarted=false;
   try {
+    let payloadText = delivery.payload_json || "{}";
+    if (delivery.payload_storage_key) {
+      const object = await env.COMMUNICATIONS?.get(delivery.payload_storage_key);
+      if (!object) throw Object.assign(new Error("webhook_payload_unavailable"),{code:"webhook_payload_unavailable"});
+      payloadText = await object.text();
+    }
+    let payload = json(payloadText,{});
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) payload = { data: payload };
+    let bundle = null;
+    if (webhook.secret_ref) {
+      const credential = await resolveSecret(env,accountId,{provider:SECRET_PROVIDER,kind:"app_secret",purpose:SECRET_PURPOSE,
+        credentialId:webhook.secret_ref,actor:"agentsam:webhook-delivery"});
+      bundle = json(credential?.value,null);
+      if (!bundle) throw Object.assign(new Error("webhook_secret_unavailable"),{code:"webhook_secret_unavailable"});
+    }
+    const endpointUrl = validateDestination(bundle?.destination_url || webhook.endpoint_url);
+    if (json(webhook.metadata_json,{}).secret_destination && !bundle?.destination_url) throw new Error("webhook_destination_unavailable");
+    const deliveryContext = {
+      ...webhook,
+      id: delivery.id,
+      event_type: delivery.event_type,
+      idempotency_key: delivery.idempotency_key,
+    };
+    const headers = await webhookHeaders(env,accountId,deliveryContext,payload,payloadText,bundle);
+    networkStarted=true;
     const response = await fetchImpl(endpointUrl,{
       method:"POST",headers,body:payloadText,redirect:"manual",
       signal:AbortSignal.timeout(10000),
@@ -422,19 +443,18 @@ async function dispatchWebhookDelivery(env, job, {
     responseStatus = response.status;
     for (const key of ["content-type","x-request-id","x-correlation-id","retry-after"]) {
       const value = response.headers.get(key);
-      if (value) responseHeaders[key] = value;
+      if (value && !bundle) responseHeaders[key] = value;
     }
-    responsePreview = await readBodyPreview(response);
+    responsePreview = bundle ? "" : await readBodyPreview(response);
     if (response.status >= 200 && response.status < 300) outcome = "succeeded";
     else {
       error = Object.assign(new Error(`webhook_http_${response.status}`),{code:`http_${response.status}`});
       retryable = response.status===408 || response.status===429 || response.status>=500;
     }
   } catch (cause) {
-    error = Object.assign(new Error("webhook_delivery_outcome_unknown"),{
-      code:"webhook_delivery_outcome_unknown",cause,
-    });
-    unknown = true;
+    const code = networkStarted ? "webhook_delivery_outcome_unknown" : "webhook_delivery_preflight_failed";
+    error = Object.assign(new Error(code),{code});
+    unknown = networkStarted;
   }
 
   const completedAt = now();
@@ -595,20 +615,24 @@ export async function handleWebhookOperations(request,env,accountId,actor,ctx=nu
     if (!raw||typeof raw!=="object"||Array.isArray(raw)) return reply({ok:false,error:"invalid_request"},400);
     try {
       const existingCount=await env.DB.prepare(
-        "SELECT COUNT(*) AS count FROM agentsam_webhooks WHERE account_id=? AND direction='outbound' AND status<>'retired'",
+        "SELECT COUNT(*) AS count FROM agentsam_webhooks WHERE account_id=? AND (direction='outbound' OR (direction='inbound' AND json_extract(metadata_json,'$.managed_by')='webhook-operations')) AND status<>'retired'",
       ).bind(accountId).first();
       if (Number(existingCount?.count||0)>=10) throw Object.assign(new Error("webhook_limit_reached"),{code:"webhook_limit_reached"});
       const name=clean(raw.name);
       if (!name||name.length>100||/[\r\n]/.test(name)) throw Object.assign(new Error("webhook_name_required"),{code:"webhook_name_required"});
+      if (raw.direction === "inbound") return await createInboundWebhook(request,env,accountId,actor,raw,dependencies);
       const endpointUrl=validateDestination(raw.url||raw.endpoint_url);
       const auth=normalizeAuth(raw.auth||raw.authMethod);
       const events=normalizeEvents(raw.events,DEFAULT_EVENTS);
       const id=uuid("awh_out_");
-      const authResult=buildAuthBundle(auth,raw,null,null);
+      const generated = auth === "hmac" && !clean(raw.signingSecret || raw.secret) ? mintSigningSecret() : null;
+      const authResult=buildAuthBundle(auth,generated ? {...raw,signingSecret:generated} : raw,null,null);
+      const secretDestination=privateDestination(endpointUrl,raw.secretDestination);
+      if (secretDestination) authResult.bundle={...authResult.bundle,destination_url:endpointUrl};
       const secretRef=authResult.bundle
         ? await persistSecret(env,accountId,id,authResult.bundle,actor,dependencies.storeSecret)
         : null;
-      const metadata=metadataFor({name,auth,headerNames:authResult.headerNames,actor});
+      const metadata={...metadataFor({name,auth,headerNames:authResult.headerNames,actor}),secret_destination:secretDestination};
       const signatureHeader=clean(raw.signatureHeader)||"X-AgentSam-Signature";
       await env.DB.prepare(`
         INSERT INTO agentsam_webhooks (
@@ -616,16 +640,20 @@ export async function handleWebhookOperations(request,env,accountId,actor,ctx=nu
           signature_header,signature_algorithm,direction,metadata_json,
           created_at_unix,updated_at_unix
         ) VALUES (?,?,'custom',?,?,?,'active',?,'sha256','outbound',?,unixepoch(),unixepoch())
-      `).bind(id,accountId,endpointUrl,JSON.stringify(events),secretRef,signatureHeader,JSON.stringify(metadata)).run();
+      `).bind(id,accountId,secretDestination?new URL(endpointUrl).origin:endpointUrl,JSON.stringify(events),secretRef,signatureHeader,JSON.stringify(metadata)).run();
       const saved=await getWebhook(env.DB,accountId,id);
-      return reply({ok:true,webhook:parseWebhook(saved)},201);
+      return reply({ok:true,webhook:parseWebhook(saved),...(generated?{secret:generated}:{})},201);
     } catch(error) {
       return reply({ok:false,error:error?.code||"webhook_create_failed"},400);
     }
   }
 
   const webhook=await getWebhook(env.DB,accountId,id);
-  if (!webhook) return reply({ok:false,error:"webhook_not_found"},404);
+  if (!webhook) {
+    const inbound=await env.DB.prepare("SELECT * FROM agentsam_webhooks WHERE id=? AND account_id=? AND direction='inbound' AND json_extract(metadata_json,'$.managed_by')='webhook-operations' LIMIT 1").bind(id,accountId).first();
+    if(inbound)return manageInboundWebhook(request,env,accountId,actor,inbound,parts,dependencies);
+    return reply({ok:false,error:"webhook_not_found"},404);
+  }
 
   if (parts[1] === "deliveries" && request.method === "GET") {
     const rows=await env.DB.prepare(`
@@ -665,7 +693,8 @@ export async function handleWebhookOperations(request,env,accountId,actor,ctx=nu
       if (ctx?.waitUntil) ctx.waitUntil(drainWebhookDeliveries(env));
       return reply({ok:true,delivery});
     } catch(error) {
-      return reply({ok:false,error:error?.code||"webhook_test_enqueue_failed"},503);
+      console.error("webhook_test_enqueue_failed",{webhookId:id, code:error?.code||"webhook_delivery_persist_failed"});
+      return reply({ok:false,error:error?.code||"webhook_delivery_persist_failed",message:"Test delivery could not be queued. Review the delivery history and retry."},503);
     }
   }
 
@@ -708,13 +737,13 @@ export async function handleWebhookOperations(request,env,accountId,actor,ctx=nu
       const previous=json(webhook.metadata_json,{})||{};
       const name=raw.name===undefined?clean(previous.name):clean(raw.name);
       if (!name||name.length>100||/[\r\n]/.test(name)) throw Object.assign(new Error("webhook_name_required"),{code:"webhook_name_required"});
-      const endpointUrl=raw.url===undefined?webhook.endpoint_url:validateDestination(raw.url);
+      const endpointUrl=raw.url===undefined||raw.url===webhook.endpoint_url?webhook.endpoint_url:validateDestination(raw.url);
       const auth=raw.auth===undefined&&raw.authMethod===undefined
         ? normalizeAuth(previous.auth_method) : normalizeAuth(raw.auth||raw.authMethod);
       const events=raw.events===undefined?json(webhook.events_json,DEFAULT_EVENTS):normalizeEvents(raw.events);
       const previousAuth=normalizeAuth(previous.auth_method);
       let existingBundle=null;
-      if (webhook.secret_ref && auth===previousAuth && auth!=="none" && raw.headers!==undefined) {
+      if (webhook.secret_ref && (previous.secret_destination || (auth===previousAuth && auth!=="none" && (raw.headers!==undefined || raw.signingSecret!==undefined)))) {
         const resolveSecret=dependencies.resolveSecret || resolveAccountProviderCredential;
         const credential=await resolveSecret(env,accountId,{
           provider:SECRET_PROVIDER,kind:"app_secret",purpose:SECRET_PURPOSE,
@@ -723,20 +752,25 @@ export async function handleWebhookOperations(request,env,accountId,actor,ctx=nu
         existingBundle=json(credential?.value,{})||{};
       }
       const authResult=buildAuthBundle(auth,raw,previousAuth,webhook.secret_ref,existingBundle);
+      const actualUrl = previous.secret_destination && endpointUrl===webhook.endpoint_url
+        ? existingBundle?.destination_url : endpointUrl;
+      if (!actualUrl) throw new Error("webhook_destination_unavailable");
+      const secretDestination=privateDestination(actualUrl,raw.secretDestination===true || previous.secret_destination===true);
+      if (secretDestination) authResult.bundle={...(authResult.keepExisting?existingBundle:authResult.bundle),destination_url:actualUrl};
       let secretRef=webhook.secret_ref;
-      if (auth==="none") secretRef=null;
-      else if (authResult.bundle) secretRef=await persistSecret(env,accountId,id,authResult.bundle,actor,dependencies.storeSecret);
+      if (authResult.bundle) secretRef=await persistSecret(env,accountId,id,authResult.bundle,actor,dependencies.storeSecret);
+      else if (auth==="none") secretRef=null;
       else if (!secretRef) throw Object.assign(new Error("webhook_auth_secret_required"),{code:"webhook_auth_secret_required"});
       const headerNames=authResult.keepExisting
         ? (Array.isArray(previous.header_names)?previous.header_names:[])
         : authResult.headerNames;
-      const metadata=metadataFor({name,auth,headerNames,actor,previous});
+      const metadata={...metadataFor({name,auth,headerNames,actor,previous}),secret_destination:secretDestination};
       const status=raw.status===undefined?webhook.status:(["active","disabled"].includes(raw.status)?raw.status:webhook.status);
       await env.DB.prepare(`
         UPDATE agentsam_webhooks SET endpoint_url=?,events_json=?,secret_ref=?,status=?,
           signature_header=?,metadata_json=?,updated_at_unix=unixepoch()
         WHERE id=? AND account_id=? AND direction='outbound'
-      `).bind(endpointUrl,JSON.stringify(events),secretRef,status,clean(raw.signatureHeader)||webhook.signature_header||"X-AgentSam-Signature",JSON.stringify(metadata),id,accountId).run();
+      `).bind(secretDestination?new URL(actualUrl).origin:actualUrl,JSON.stringify(events),secretRef,status,clean(raw.signatureHeader)||webhook.signature_header||"X-AgentSam-Signature",JSON.stringify(metadata),id,accountId).run();
       if (webhook.secret_ref && webhook.secret_ref !== secretRef) {
         await deactivateSecret(env,accountId,webhook.secret_ref);
       }
@@ -747,4 +781,122 @@ export async function handleWebhookOperations(request,env,accountId,actor,ctx=nu
   }
 
   return reply({ok:false,error:"method_not_allowed"},405);
+}
+
+async function createInboundWebhook(request,env,accountId,actor,raw,dependencies) {
+  const auth=normalizeAuth(raw.auth||raw.authMethod||(clean(raw.provider).toLowerCase()==="cloudflare"?"headers":"hmac"));
+  if (auth==="none") return reply({ok:false,error:"inbound_auth_required"},400);
+  if (!["hmac","headers","bearer","basic"].includes(auth)) return reply({ok:false,error:"inbound_auth_invalid"},400);
+  const id=uuid("awh_in_");
+  const provider=clean(raw.provider||"custom").toLowerCase();
+  if (!/^[a-z][a-z0-9_-]{0,63}$/.test(provider)) return reply({ok:false,error:"webhook_provider_invalid"},400);
+  const secret=mintSigningSecret();
+  const header=clean(raw.signatureHeader)||(provider==="cloudflare"?"cf-webhook-auth":auth==="hmac"?"X-AgentSam-Signature":"Authorization");
+  if (!/^[a-zA-Z0-9-]{1,128}$/.test(header)) return reply({ok:false,error:"webhook_header_name_invalid"},400);
+  const headerValue=auth==="bearer"?"Bearer "+secret:auth==="basic"?"Basic "+btoa(id+":"+secret):secret;
+  const bundle=auth==="hmac"?{signing_secret:secret}:{headers:{[header]:headerValue}};
+  const ref=await persistSecret(env,accountId,id,bundle,actor,dependencies.storeSecret);
+  const endpoint=new URL(INBOUND_PREFIX+id,request.url).toString();
+  const metadata={name:clean(raw.name),auth_method:auth,direction:"inbound",managed_by:"webhook-operations",header_names:auth==="hmac"?[]:[header]};
+  try {
+    await env.DB.prepare("INSERT INTO agentsam_webhooks(id,account_id,provider,endpoint_url,events_json,secret_ref,status,signature_header,signature_algorithm,direction,metadata_json,created_at_unix,updated_at_unix) VALUES (?,?,?,?,?,?,'pending',?,?,'inbound',?,unixepoch(),unixepoch())")
+      .bind(id,accountId,provider,endpoint,"[]",ref,header,auth==="hmac"?"hmac-sha256":"static-header",JSON.stringify(metadata)).run();
+  } catch(error) { await deactivateSecret(env,accountId,ref).catch(()=>{}); throw error; }
+  const saved=await env.DB.prepare("SELECT * FROM agentsam_webhooks WHERE id=? AND account_id=?").bind(id,accountId).first();
+  return reply({ok:true,webhook:parseWebhook(saved),secret,...(auth==="basic"?{username:id}:{}),...(auth==="hmac"?{}:{headerName:header,headerValue})},201);
+}
+
+async function staticEqual(a,b) {
+  const enc=new TextEncoder();
+  const [x,y]=await Promise.all([a,b].map(v=>crypto.subtle.digest("SHA-256",enc.encode(v))));
+  const u=new Uint8Array(x),v=new Uint8Array(y); let diff=0;
+  for(let i=0;i<u.length;i++)diff|=u[i]^v[i];
+  return diff===0;
+}
+
+export async function handleInboundWebhook(request,env,{resolveSecret=resolveAccountProviderCredential}={}) {
+  const id=new URL(request.url).pathname.slice(INBOUND_PREFIX.length);
+  if(request.method!=="POST")return reply({ok:false,error:"method_not_allowed"},405);
+  if(!/^awh_in_[a-f0-9]{32}$/.test(id))return reply({ok:false,error:"webhook_not_found"},404);
+  if(!env?.DB?.prepare)return reply({ok:false,error:"database_unavailable"},503);
+  const row=await env.DB.prepare("SELECT * FROM agentsam_webhooks WHERE id=? AND direction='inbound' AND status IN ('pending','active')").bind(id).first();
+  if(!row?.account_id||!row.secret_ref)return reply({ok:false,error:"webhook_not_found"},404);
+  if(Number(request.headers.get("content-length"))>MAX_PAYLOAD_BYTES)return reply({ok:false,error:"webhook_payload_too_large"},413);
+  // Bound streaming reads even on a missing/incorrect Content-Length.
+  const reader=request.body?.getReader(); const chunks=[]; let size=0;
+  if(reader)try { for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_PAYLOAD_BYTES)return reply({ok:false,error:"webhook_payload_too_large"},413);chunks.push(value);} } finally { await reader.cancel().catch(()=>{}); }
+  const raw=new Uint8Array(size);let offset=0;for(const chunk of chunks){raw.set(chunk,offset);offset+=chunk.length;}
+  const body=new TextDecoder().decode(raw);
+  let bundle;
+  try { const credential=await resolveSecret(env,row.account_id,{provider:SECRET_PROVIDER,kind:"app_secret",purpose:SECRET_PURPOSE,credentialId:row.secret_ref});bundle=json(credential?.value,null); }
+  catch { return reply({ok:false,error:"webhook_secret_unavailable"},503); }
+  if(!bundle)return reply({ok:false,error:"webhook_secret_unavailable"},503);
+  let valid=false;
+  const header=clean(row.signature_header);
+  if(row.signature_algorithm==="static-header") {
+    const expected=bundle.headers?.[header], presented=request.headers.get(header);
+    if(expected&&presented)valid=await staticEqual(expected,presented);
+  } else if(row.signature_algorithm==="hmac-sha256"&&bundle.signing_secret){
+    const m=/^t=(\d+),v1=([a-f0-9]{64})$/i.exec(request.headers.get(header)||"");
+    if(m&&Math.abs(Math.floor(Date.now()/1000)-Number(m[1]))<=300){
+      const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(bundle.signing_secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+      const prefix=new TextEncoder().encode(m[1]+".");const input=new Uint8Array(prefix.length+raw.length);input.set(prefix);input.set(raw,prefix.length);
+      valid=await crypto.subtle.verify("HMAC",key,Uint8Array.from(m[2].match(/../g),v=>parseInt(v,16)),input);
+    }
+  }
+  if(!valid) {
+    // Bounded authentication-failure evidence, no payload or credential headers.
+    await insertAgentSamWebhookEvent(env,{accountId:row.account_id,webhookId:id,provider:row.provider,eventType:"webhook.authentication_failed",
+      dedupeKey:id+":invalid:"+Math.floor(Date.now()/60000),signatureValid:false,status:"failed",retryFailed:false,errorCode:"webhook_authentication_failed"}).catch(()=>{});
+    return reply({ok:false,error:"webhook_authentication_failed"},401);
+  }
+  const payload=json(body,null);
+  if(!payload||typeof payload!=="object"||Array.isArray(payload))return reply({ok:false,error:"webhook_payload_invalid"},400);
+  const eventType=clean(payload.type||payload.event_type||payload.alert_type||request.headers.get("x-agentsam-event"))||"webhook.received";
+  const eventId=clean(payload.id||request.headers.get("x-agentsam-delivery"))||null;
+  const hash=hex(await crypto.subtle.digest("SHA-256",raw));
+  const recorded=await insertAgentSamWebhookEvent(env,{accountId:row.account_id,webhookId:id,provider:row.provider,eventType,
+    providerEventId:eventId,dedupeKey:id+":"+(eventId||hash),payload,signatureValid:true,status:"no_consumer",retryFailed:false,
+    metadata:{receiver:"generic",dispatch_status:"not_configured"}});
+  if(!recorded.id||recorded.error)return reply({ok:false,error:"webhook_event_ledger_unavailable"},503);
+  await env.DB.prepare("UPDATE agentsam_webhooks SET status='active',last_verified_at_unix=unixepoch(),last_event_at_unix=unixepoch(),last_error_code=NULL,last_error_message=NULL,updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND status IN ('pending','active')")
+    .bind(id,row.account_id).run();
+  return reply({ok:true,received:true,verified:true,duplicate:recorded.duplicate,eventId:recorded.id,status:"no_consumer"},200);
+}
+
+async function manageInboundWebhook(request,env,accountId,actor,row,parts,dependencies) {
+  if(parts[1]==="deliveries"&&request.method==="GET"){
+    const rows=await env.DB.prepare("SELECT id,event_type,status,signature_valid,attempt_count,error_code,error_message,received_at_unix AS created_at_unix FROM agentsam_webhook_events WHERE account_id=? AND webhook_id=? ORDER BY received_at_unix DESC LIMIT 100").bind(accountId,row.id).all();
+    return reply({ok:true,deliveries:rows.results||[]});
+  }
+  if(!await authorize(env.DB,accountId,actor,true))return reply({ok:false,error:"account_admin_required"},403);
+  const blocked=assertMutationGuards(request);if(blocked)return blocked;
+  if(request.method==="DELETE"){
+    await env.DB.prepare("UPDATE agentsam_webhooks SET status='retired',updated_at_unix=unixepoch() WHERE id=? AND account_id=?").bind(row.id,accountId).run();
+    await deactivateSecret(env,accountId,row.secret_ref);
+    return reply({ok:true,id:row.id,status:"retired"});
+  }
+  if(request.method==="PATCH"){
+    const raw=await request.json().catch(()=>null);
+    if(!raw||row.status==="retired")return reply({ok:false,error:"invalid_request"},400);
+    const metadata=json(row.metadata_json,{});
+    const name=raw.name===undefined?metadata.name:clean(raw.name);
+    if(!name||name.length>100||/[\r\n]/.test(name))return reply({ok:false,error:"webhook_name_required"},400);
+    const status=raw.status==="disabled"?"disabled":raw.status==="active"?(row.last_verified_at_unix?"active":"pending"):row.status;
+    await env.DB.prepare("UPDATE agentsam_webhooks SET status=?,metadata_json=?,updated_at_unix=unixepoch() WHERE id=? AND account_id=?").bind(status,JSON.stringify({...metadata,name}),row.id,accountId).run();
+    const saved=await env.DB.prepare("SELECT * FROM agentsam_webhooks WHERE id=? AND account_id=?").bind(row.id,accountId).first();
+    return reply({ok:true,webhook:parseWebhook(saved)});
+  }
+  if(parts[1]==="rotate-secret"&&request.method==="POST"){
+    const metadata=json(row.metadata_json,{}),auth=normalizeAuth(metadata.auth_method);
+    const secret=mintSigningSecret(),header=row.signature_header;
+    const headerValue=auth==="bearer"?"Bearer "+secret:auth==="basic"?"Basic "+btoa(row.id+":"+secret):secret;
+    const bundle=auth==="hmac"?{signing_secret:secret}:{headers:{[header]:headerValue}};
+    const ref=await persistSecret(env,accountId,row.id,bundle,actor,dependencies.storeSecret);
+    await env.DB.prepare("UPDATE agentsam_webhooks SET secret_ref=?,status='pending',last_verified_at_unix=NULL,updated_at_unix=unixepoch() WHERE id=? AND account_id=?").bind(ref,row.id,accountId).run();
+    await deactivateSecret(env,accountId,row.secret_ref);
+    return reply({ok:true,secret,...(auth==="basic"?{username:row.id}:{}),...(auth==="hmac"?{}:{headerName:header,headerValue})});
+  }
+  // An inbound receiver should be tested by its real provider, not by a fabricated receipt.
+  return reply({ok:false,error:"webhook_provider_test_required"},409);
 }
