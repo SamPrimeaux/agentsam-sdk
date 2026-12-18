@@ -5,7 +5,8 @@
 | **IAM platform (default)** | `IAM_CLIENT_ID` + `IAM_CLIENT_SECRET` | Minted at install/build for every customer worker |
 | Developer Google (web) | `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` | Takes `/api/oauth/google/start` when set |
 | Google Desktop / CLI | `GOOGLE_DESKTOP_CLIENT_ID` | Public Authorization Code + PKCE with loopback redirect; no desktop secret |
-| Developer GitHub | `GITHUB_CLIENT_ID` + `GITHUB_CLIENT_SECRET` | Takes `/api/oauth/github/start` when set |
+| Standalone GitHub OAuth App | `GITHUB_OAUTH_CLIENT_ID` + `GITHUB_OAUTH_CLIENT_SECRET` + `GITHUB_OAUTH_REDIRECT_URI` | Preferred browser, desktop and CLI sign-in, dedicated HTTPS callback `/api/auth/github/oauth/callback` |
+| Legacy GitHub App sign-in | `GITHUB_CLIENT_ID` + `GITHUB_CLIENT_SECRET` | Only when no dedicated identity binding is provided; plugin keeps its existing pair |
 | Cloudflare sign-in | `CLOUDFLARE_OAUTH_CLIENT_ID` (+ optional secret) | Takes `/api/oauth/cloudflare/start` when set |
 
 Optional: `IAM_ORIGIN` (default `https://inneranimalmedia.com`).
@@ -27,9 +28,9 @@ These routes live in the **customer** worker (`handleIdentityWorkerRequest`):
    - Legacy alias: `/api/oauth/iam/start`
 2. `/api/oauth/google/start` → BYOK Google if `GOOGLE_*` set, else platform lane if minted, else 503
 3. `/api/oauth/google/desktop-exchange` → CLI/desktop PKCE broker (`GOOGLE_DESKTOP_CLIENT_ID`; loopback only)
-4. `/api/oauth/github/start` → same for GitHub
+4. `/api/oauth/github/start` → standalone OAuth App when configured, otherwise legacy GitHub App. Partial dedicated configuration fails closed. The plugin retains its own `ghub_` state and app credentials. Native clients reuse the existing one-time PKCE handoff.
 5. `/api/oauth/cloudflare/start` → Cloudflare sign-in when `CLOUDFLARE_OAUTH_CLIENT_ID` set
-6. Callback: `/api/oauth/inneranimalmedia/callback` (platform lane) or `/api/oauth/{google|github|cloudflare}/callback` (BYOK)
+6. Callback: `/api/auth/github/oauth/callback` (standalone GitHub OAuth App), `/api/oauth/inneranimalmedia/callback` (platform lane), or `/api/oauth/{google|github|cloudflare}/callback` (legacy BYOK)
    - Legacy alias: `/api/oauth/iam/callback`
 
 Register platform redirect URI on the IAM client:

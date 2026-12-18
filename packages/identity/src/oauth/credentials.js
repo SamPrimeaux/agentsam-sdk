@@ -9,11 +9,17 @@ import { resolveIamOrigin } from '../contracts/auth-config.js';
  *   — ISSUER has no DEFAULT_* — unset means not configured.
  *
  * Developer BYOK:
- *   GOOGLE_CLIENT_* / GITHUB_CLIENT_* — browser OAuth start buttons
+ *   GOOGLE_CLIENT_* / GITHUB_OAUTH_CLIENT_* — browser OAuth start buttons
+ *   GITHUB_CLIENT_* — legacy GitHub App sign-in for deployments without a dedicated OAuth App
  *   GOOGLE_DESKTOP_CLIENT_ID — CLI/desktop PKCE (+ optional DESKTOP secret)
  *   CLOUDFLARE_OAUTH_CLIENT_ID — Cloudflare sign-in (secret optional for PKCE)
- * When unset, Google/GitHub buttons fall back to the IAM platform lane.
+ * Missing provider configuration fails closed; IAM remains an explicit sign-in choice.
  */
+
+// Standalone OAuth App identity uses a different registration and callback from
+// the GitHub App's repository connector. Neither credential pair is mixed.
+export const GITHUB_OAUTH_CALLBACK_PATH = '/api/auth/github/oauth/callback';
+export const GITHUB_OAUTH_STATE_PREFIX = 'github_login_';
 
 export const IAM_PLATFORM_STATE_PROVIDER = 'iam_platform';
 /** Canonical platform OAuth callback (protocol id = inneranimalmedia). */
@@ -54,9 +60,10 @@ export function requireIamPlatformCredentials(env) {
  * @param {Record<string, unknown> | null | undefined} env
  * @param {'google' | 'google_desktop' | 'github' | 'cloudflare' | 'inneranimalmedia' | 'iam'} provider
  * @returns {{
- *   lane: 'iam_platform' | 'byok_google' | 'byok_google_desktop' | 'byok_github' | 'byok_cloudflare',
+ *   lane: 'iam_platform' | 'byok_google' | 'byok_google_desktop' | 'byok_github' | 'byok_github_oauth' | 'byok_cloudflare',
  *   clientId: string,
  *   clientSecret: string,
+ *   redirectUri?: string,
  *   origin?: string,
  *   issuer?: string,
  *   provider: string,
@@ -101,6 +108,19 @@ export function resolveOAuthCredentialLane(env, provider) {
   }
 
   if (key === 'github') {
+    const oauthId = String(env?.GITHUB_OAUTH_CLIENT_ID || '').trim();
+    const oauthSecret = String(env?.GITHUB_OAUTH_CLIENT_SECRET || '').trim();
+    const redirectUri = String(env?.GITHUB_OAUTH_REDIRECT_URI || '').trim();
+    if (oauthId || oauthSecret || redirectUri) {
+      if (!oauthId || !oauthSecret || !redirectUri) return null;
+      try {
+        const callback = new URL(redirectUri);
+        if (callback.protocol !== 'https:' || callback.pathname !== GITHUB_OAUTH_CALLBACK_PATH ||
+            callback.username || callback.password || callback.search || callback.hash) return null;
+      } catch { return null; }
+      return { lane: 'byok_github_oauth', clientId: oauthId, clientSecret: oauthSecret,
+        redirectUri, provider: 'github' };
+    }
     const clientId = String(env?.GITHUB_CLIENT_ID || '').trim();
     const clientSecret = String(env?.GITHUB_CLIENT_SECRET || '').trim();
     if (clientId && clientSecret) {

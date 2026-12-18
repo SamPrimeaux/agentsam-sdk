@@ -328,6 +328,15 @@ const LANES = [
     env: { GITHUB_CLIENT_ID: 'gh-client', GITHUB_CLIENT_SECRET: 'gh-secret' },
   },
   {
+    name: 'github (dedicated OAuth App alongside GitHub App)',
+    start: '/api/oauth/github/start', callback: '/api/auth/github/oauth/callback', sessionProvider: 'github',
+    env: {
+      GITHUB_OAUTH_CLIENT_ID: 'identity-client', GITHUB_OAUTH_CLIENT_SECRET: 'identity-secret',
+      GITHUB_OAUTH_REDIRECT_URI: 'https://studio.test/api/auth/github/oauth/callback',
+      GITHUB_CLIENT_ID: 'gh-app-client', GITHUB_CLIENT_SECRET: 'gh-app-secret',
+    },
+  },
+  {
     name: 'inneranimalmedia (optional IAM platform lane)',
     start: '/api/oauth/inneranimalmedia/start', callback: '/api/oauth/inneranimalmedia/callback', sessionProvider: 'iam',
     env: { IAM_CLIENT_ID: 'iam-client', IAM_CLIENT_SECRET: 'iam-secret', IAM_OAUTH_ISSUER: 'https://iam.test' },
@@ -353,6 +362,13 @@ async function withAllProviderStubs(fn) {
   try { return await fn(); } finally { globalThis.fetch = realFetch; }
 }
 
+// Run the same successful identity flow through the CLI's ephemeral loopback
+// redirect as well as the Tauri scheme used by all the original cases.
+LANES.push({ ...LANES.find(l => l.env.GITHUB_OAUTH_CLIENT_ID),
+  name: 'github (dedicated OAuth App CLI loopback)',
+  nativeRedirect: 'http://127.0.0.1:58395/callback?state=cli-state',
+});
+
 for (const lane of LANES) {
   test(`[${lane.name}] native login: desktop session → handoff → PKCE exchange, no grant writes`, async () => {
     const db = createTestD1();
@@ -362,10 +378,22 @@ for (const lane of LANES) {
     const startUrl = new URL(`https://studio.test${lane.start}`);
     startUrl.searchParams.set('client', 'native');
     startUrl.searchParams.set('native_challenge', await pkceChallenge(verifier));
-    startUrl.searchParams.set('native_redirect', REDIRECT);
+    const nativeRedirect = lane.nativeRedirect || REDIRECT;
+    startUrl.searchParams.set('native_redirect', nativeRedirect);
     const start = await handleIdentityWorkerRequest(new Request(startUrl), env, options);
     assert.equal(start.status, 302);
-    const state = new URL(start.headers.get('location')).searchParams.get('state');
+    const authorize = new URL(start.headers.get('location'));
+    const state = authorize.searchParams.get('state');
+    if (lane.env.GITHUB_OAUTH_CLIENT_ID) {
+      assert.equal(authorize.searchParams.get('client_id'), 'identity-client');
+      assert.equal(authorize.searchParams.get('redirect_uri'), lane.env.GITHUB_OAUTH_REDIRECT_URI);
+      assert.equal(authorize.searchParams.get('scope'), 'read:user user:email');
+      assert.match(state, /^github_login_/);
+    }
+    if (lane.name === 'github (BYOK)') {
+      assert.equal(authorize.searchParams.get('client_id'), 'gh-client');
+      assert.equal(authorize.searchParams.get('scope'), null);
+    }
     assert.equal(db.sqlite.prepare('SELECT client_type FROM identity_oauth_states WHERE state = ?').get(state).client_type, 'desktop');
 
     const cb = await withAllProviderStubs(() => handleIdentityWorkerRequest(
@@ -374,7 +402,9 @@ for (const lane of LANES) {
     assert.equal(cb.status, 302);
     assert.equal(cb.headers.get('set-cookie'), null, 'no browser cookie on native login');
     const location = new URL(cb.headers.get('location'));
-    assert.equal(`${location.protocol}//${location.host}${location.pathname}`, REDIRECT);
+    const expected = new URL(nativeRedirect);
+    assert.equal(location.protocol + '//' + location.host + location.pathname, expected.protocol + '//' + expected.host + expected.pathname);
+    if (lane.nativeRedirect) assert.equal(location.searchParams.get('state'), 'cli-state');
     const handoff = location.searchParams.get('handoff');
     assert.ok(handoff);
 
@@ -464,4 +494,86 @@ test('browser OAuth records account, app, device and verified session lifecycle'
   assert.ok(events.filter((event) => event.session_id).every((event) => event.session_id === session.id));
   assert.ok(events.filter((event) => event.account_id).every((event) => event.account_id === session.account_id));
   assert.ok(events.filter((event) => event.client_id).every((event) => event.client_id === 'local-studio:web'));
+});
+
+
+test('dedicated GitHub OAuth browser sign-in exchanges with identity credentials and never writes plugin grants', async () => {
+  const db = createTestD1();
+  const env = { DB: db, ...LANES.find(l => l.env.GITHUB_OAUTH_CLIENT_ID).env };
+  const start = await handleIdentityWorkerRequest(new Request('https://studio.test/api/oauth/github/start'), env, options);
+  assert.equal(start.status, 302);
+  const authorize = new URL(start.headers.get('location'));
+  const state = authorize.searchParams.get('state');
+  const cbUrl = new URL(env.GITHUB_OAUTH_REDIRECT_URI);
+  cbUrl.searchParams.set('code', 'abc');
+  cbUrl.searchParams.set('state', state);
+  const wrong = await handleIdentityWorkerRequest(new Request('https://studio.test/api/oauth/github/callback?code=abc&state=' + state), env, options);
+  assert.match(wrong.headers.get('location'), /oauth_callback_mismatch/);
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) c FROM identity_oauth_states').get().c, 1);
+  const realFetch = globalThis.fetch;
+  let exchanged = 0;
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = String(input?.url || input);
+      if (url.includes('github.com/login/oauth/access_token')) {
+        exchanged++;
+        const params = new URLSearchParams(init.body);
+        assert.equal(params.get('client_id'), 'identity-client');
+        assert.equal(params.get('client_secret'), 'identity-secret');
+        assert.equal(params.get('redirect_uri'), env.GITHUB_OAUTH_REDIRECT_URI);
+        assert.ok(params.get('code_verifier'));
+        return Response.json({ access_token: 'gh_access' });
+      }
+      if (url.includes('api.github.com/user/emails')) return Response.json([{ email: EMAIL, primary: true, verified: true }]);
+      if (url.includes('api.github.com/user')) return Response.json({ id: 42, login: 'sam', name: 'Sam' });
+      throw new Error('unexpected provider request');
+    };
+    const response = await handleIdentityWorkerRequest(new Request(cbUrl), env, options);
+    assert.equal(response.status, 302);
+    assert.match(response.headers.get('set-cookie') || '', /HttpOnly/);
+    assert.equal(db.sqlite.prepare('SELECT type FROM auth_sessions').get().type, 'browser');
+    assert.equal(exchanged, 1);
+    const replay = await handleIdentityWorkerRequest(new Request(cbUrl), env, options);
+    assert.match(replay.headers.get('location'), /oauth_state_invalid/);
+    assert.equal(exchanged, 1);
+    assert.equal(db.log.some(s => /user_oauth_tokens/i.test(s)), false);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test('partial dedicated GitHub config and mismatched callback host fail closed', async () => {
+  const env = { DB: createTestD1(), GITHUB_CLIENT_ID: 'legacy', GITHUB_CLIENT_SECRET: 'legacy-secret',
+    GITHUB_OAUTH_CLIENT_ID: 'identity-client' };
+  const request = new Request('https://studio.test/api/oauth/github/start');
+  const incomplete = await handleIdentityWorkerRequest(request, env, options);
+  assert.equal(incomplete.status, 503);
+  assert.equal((await incomplete.json()).error, 'github_oauth_not_configured');
+  const mismatched = await handleIdentityWorkerRequest(request, {
+    ...env, GITHUB_OAUTH_CLIENT_SECRET: 'identity-secret',
+    GITHUB_OAUTH_REDIRECT_URI: 'https://other.test/api/auth/github/oauth/callback',
+  }, options);
+  assert.equal(mismatched.status, 503);
+  assert.equal((await mismatched.json()).error, 'github_oauth_redirect_uri_mismatch');
+});
+
+
+test('GitHub native CLI consent denial returns a state-bound error to the loopback listener', async () => {
+  const db = createTestD1();
+  const env = { DB: db, ...LANES.find(l => l.env.GITHUB_OAUTH_CLIENT_ID).env };
+  const redirect = 'http://127.0.0.1:58395/callback?state=cli-state';
+  const startUrl = new URL('https://studio.test/api/oauth/github/start');
+  startUrl.searchParams.set('client', 'native');
+  startUrl.searchParams.set('native_challenge', await pkceChallenge(pkceVerifier()));
+  startUrl.searchParams.set('native_redirect', redirect);
+  const response = await handleIdentityWorkerRequest(new Request(startUrl), env, options);
+  const state = new URL(response.headers.get('location')).searchParams.get('state');
+  const callback = new URL(env.GITHUB_OAUTH_REDIRECT_URI);
+  callback.searchParams.set('error', 'access_denied');
+  callback.searchParams.set('state', state);
+  const denied = await handleIdentityWorkerRequest(new Request(callback), env, options);
+  const location = new URL(denied.headers.get('location'));
+  assert.equal(location.origin + location.pathname, 'http://127.0.0.1:58395/callback');
+  assert.equal(location.searchParams.get('state'), 'cli-state');
+  assert.equal(location.searchParams.get('error'), 'provider_denied');
+  assert.equal(location.searchParams.get('handoff'), null);
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) c FROM auth_sessions').get().c, 0);
 });

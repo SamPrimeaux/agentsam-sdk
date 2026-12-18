@@ -76,6 +76,10 @@ export default defineConfig({
 			GOOGLE_DESKTOP_CLIENT_ID: bindings.text("246811022042-cckq00b5seekpkv0in358jhu42n0b6u9.apps.googleusercontent.com"),
 			GITHUB_APP_ID: bindings.text("5151862"),
 			GITHUB_CLIENT_ID: bindings.text("Iv23likfrsHDFXHiiXAK"),
+			// Standalone OAuth App: identity only. GitHub App credentials remain separate.
+			GITHUB_OAUTH_CLIENT_ID: bindings.secret(),
+			GITHUB_OAUTH_CLIENT_SECRET: bindings.secret(),
+			GITHUB_OAUTH_REDIRECT_URI: bindings.secret(),
 			CLOUDFLARE_ACCOUNT_ID: bindings.text("ede6590ac0d2fb7daf155b35653457b2"),
 			TERMINAL_OUTPUT_STORAGE_PREFIX: bindings.text("terminal-outputs/"),
 			TERMINAL_OUTPUT_RETENTION_DAYS: bindings.text("3"),

@@ -160,7 +160,9 @@ function callbackPath(def) {
 export function connectorForCallback(request) {
   const url = new URL(request.url);
   const state = clean(url.searchParams.get("state"));
-  if (url.pathname === "/api/oauth/github/callback") return CONNECTOR_PROVIDERS.github;
+  if (url.pathname === "/api/oauth/github/callback") {
+    return state.startsWith(CONNECTOR_PROVIDERS.github.statePrefix) ? CONNECTOR_PROVIDERS.github : null;
+  }
   if (url.pathname !== "/api/oauth/google/callback") return null;
   return Object.values(CONNECTOR_PROVIDERS).find(def =>
     def.kind === "google" && state.startsWith(def.statePrefix),

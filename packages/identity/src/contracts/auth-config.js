@@ -25,6 +25,9 @@ export const AGENTSAM_AUTH_ENV = Object.freeze({
   googleDesktopClientId: 'GOOGLE_DESKTOP_CLIENT_ID',
   githubClientId: 'GITHUB_CLIENT_ID',
   githubClientSecret: 'GITHUB_CLIENT_SECRET',
+  githubOAuthClientId: 'GITHUB_OAUTH_CLIENT_ID',
+  githubOAuthClientSecret: 'GITHUB_OAUTH_CLIENT_SECRET',
+  githubOAuthRedirectUri: 'GITHUB_OAUTH_REDIRECT_URI',
   cloudflareOauthClientId: 'CLOUDFLARE_OAUTH_CLIENT_ID',
   cloudflareOauthClientSecret: 'CLOUDFLARE_OAUTH_CLIENT_SECRET',
 });
