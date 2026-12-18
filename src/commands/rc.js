@@ -66,7 +66,7 @@ function request(path, method, body, parsed, options = {}) {
 
 function renderMachines(rows = []) {
   const lines = ['', '  AgentSam Remote Control · machines', ''];
-  if (!rows.length) lines.push('  No machines registered. Create one with agentsam rc machines create.');
+  if (!rows.length) lines.push('  No machines added yet. Your own machine is optional: add one with agentsam rc machines create.');
   for (const machine of rows) {
     const lane = machine.executionLane || 'unknown';
     const status = `${machine.status || 'unknown'}${machine.isActive ? ' · active' : ''}${machine.isDefault ? ' · default' : ''}`;
