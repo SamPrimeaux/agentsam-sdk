@@ -2,7 +2,10 @@ import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/ac
 import { lookupServiceApiKey } from '@inneranimalmedia/agentsam-identity/core/service-api-key';
 import { createAccountWorkspacePolicy } from '@inneranimalmedia/agentsam-identity/server/mcp-workspace-policy';
 
-const WORKSPACE_OPERATIONS = new Set(['workspace.read', 'workspace.stat', 'workspace.list']);
+import { mcpWorkspaceGrantFor } from '../../../../packages/runtime-protocol/src/filesystem-grants.js';
+
+// Callers may name an operation canonically (filesystem.read) or by the legacy
+// workspace.* alias; the exact persisted grant is the same either way.
 
 function scopeAllows(scopes, required) {
   const requested = String(required || '').trim();
@@ -68,8 +71,8 @@ export async function resolveMcpCliAccount(request, env, purpose) {
     // operation; workspace.read does not silently grant list/stat.
     if (purpose !== 'workspace') return null;
     const requestUrl = new URL(request.url);
-    const operation = requestUrl.searchParams.get('operation') || '';
-    if (!WORKSPACE_OPERATIONS.has(operation)) return null;
+    const operation = mcpWorkspaceGrantFor(requestUrl.searchParams.get('operation'));
+    if (!operation) return null;
 
     const hasLocalExecution = scopes.includes('terminal:exec:local') ||
       scopes.includes('terminal:exec:*') || scopeAllows(scopes, 'terminal.execute');
@@ -84,7 +87,7 @@ export async function resolveMcpCliAccount(request, env, purpose) {
   } else if (context.auth_type === 'agentsam_bridge_key') {
     if (purpose !== 'workspace') return null;
     const requestUrl = new URL(request.url);
-    const operation = requestUrl.searchParams.get('operation') || '';
+    const operation = mcpWorkspaceGrantFor(requestUrl.searchParams.get('operation'));
     const requestedConnectionId = requestUrl.searchParams.get('connection_id') || '';
     if (context.subjectType === 'connection') {
       if (requestedConnectionId !== context.subjectId) return null;
@@ -98,7 +101,7 @@ export async function resolveMcpCliAccount(request, env, purpose) {
       // projection has no repository binding. Do not widen them to account scope.
       return null;
     }
-    if (!['workspace.read', 'workspace.stat', 'workspace.list'].includes(operation)) return null;
+    if (!operation) return null;
     if (!scopeAllows(scopes, 'mcp.servers.read')) return null;
     const required = operation;
 
@@ -129,9 +132,8 @@ export async function handleMcpWorkspacePolicy(request, env, accountId) {
   const q = new URL(request.url).searchParams;
   const workspaceId = q.get('workspace_id');
   const connectionId = q.get('connection_id');
-  const operation = q.get('operation');
-  if (![workspaceId, connectionId].every((value) => typeof value === 'string' && /^[a-z0-9_-]{1,128}$/i.test(value)) ||
-    !['workspace.read', 'workspace.stat', 'workspace.list'].includes(operation)) {
+  const operation = mcpWorkspaceGrantFor(q.get('operation'));
+  if (![workspaceId, connectionId].every((value) => typeof value === 'string' && /^[a-z0-9_-]{1,128}$/i.test(value)) || !operation) {
     return reply({ ok: false, error: 'mcp_workspace_context_invalid' }, 400);
   }
   const decision = await createAccountWorkspacePolicy({ db: env.DB, accountId, workspaceId, connectionId })({
