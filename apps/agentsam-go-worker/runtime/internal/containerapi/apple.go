@@ -6,29 +6,76 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // Apple drives the Apple `container` CLI. All reads use its JSON output.
 type Apple struct {
-	// Binary is the CLI path; empty means `container` on PATH.
+	// Binary is the CLI path; empty means a trusted install location.
 	Binary string
-}
-
-func (a *Apple) bin() string {
-	if a.Binary != "" {
-		return a.Binary
-	}
-	return "container"
+	// HostInfo reports the host platform; nil means the real host.
+	HostInfo func(ctx context.Context) (goos, goarch, macVersion string)
 }
 
 func (a *Apple) Provider() string { return ProviderApple }
 
+var appleInstallPaths = []string{"/opt/homebrew/bin/container", "/usr/local/bin/container", "/usr/bin/container"}
+
+// trustedFile is true for a regular executable that neither it nor its
+// directory lets group or others modify.
+func trustedFile(p string) bool {
+	info, err := os.Stat(p)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 || info.Mode().Perm()&0o022 != 0 {
+		return false
+	}
+	dir, err := os.Stat(filepath.Dir(p))
+	return err == nil && dir.Mode().Perm()&0o002 == 0
+}
+
+// bin resolves the CLI to an absolute, trusted path. It never runs whatever
+// happens to be first on a caller-influenced PATH.
+func (a *Apple) bin() string {
+	if a.Binary != "" {
+		return a.Binary
+	}
+	for _, candidate := range appleInstallPaths {
+		if trustedFile(candidate) {
+			return candidate
+		}
+	}
+	if found, err := exec.LookPath("container"); err == nil {
+		if resolved, err := filepath.EvalSymlinks(found); err == nil && filepath.IsAbs(resolved) && trustedFile(resolved) {
+			return resolved
+		}
+	}
+	return ""
+}
+
+// cliEnv is the only environment the CLI sees: no inherited tokens or keys.
+func cliEnv() []string {
+	env := []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"}
+	for _, key := range []string{"HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TERM"} {
+		if v := os.Getenv(key); v != "" {
+			env = append(env, key+"="+v)
+		}
+	}
+	return env
+}
+
 func (a *Apple) run(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, a.bin(), args...)
+	bin := a.bin()
+	if bin == "" {
+		return nil, errors.New("Apple container CLI is not installed")
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = cliEnv()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second
@@ -42,15 +89,66 @@ func (a *Apple) run(ctx context.Context, args ...string) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
-// Available is true when the CLI exists and its system service answers.
-func (a *Apple) Available(ctx context.Context) bool {
-	if _, err := exec.LookPath(a.bin()); err != nil {
-		return false
+func realHostInfo(ctx context.Context) (string, string, string) {
+	version := ""
+	if runtime.GOOS == "darwin" {
+		if out, err := exec.CommandContext(ctx, "/usr/bin/sw_vers", "-productVersion").Output(); err == nil {
+			version = strings.TrimSpace(string(out))
+		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	return runtime.GOOS, runtime.GOARCH, version
+}
+
+const appleRemedyInstall = "Install Apple's container tool from https://github.com/apple/container/releases, then check again."
+
+// Status reports readiness and, when not ready, the exact reason and next step.
+func (a *Apple) Status(ctx context.Context) Status {
+	st := Status{Provider: ProviderApple}
+	info := a.HostInfo
+	if info == nil {
+		info = realHostInfo
+	}
+	goos, goarch, mac := info(ctx)
+	if goos != "darwin" || goarch != "arm64" {
+		st.State, st.Detail = "unsupported_host", "Apple Container runs on Macs with Apple silicon."
+		return st
+	}
+	if major, err := strconv.Atoi(strings.SplitN(mac, ".", 2)[0]); err != nil || major < 26 {
+		st.State, st.Detail = "unsupported_host", "Apple Container needs macOS 26 or later (this Mac reports "+strings.TrimSpace(mac)+")."
+		return st
+	}
+	if a.bin() == "" {
+		st.State, st.Detail, st.Remediation = "not_installed", "Apple's container tool was not found.", appleRemedyInstall
+		return st
+	}
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	_, err := a.run(ctx, "ls", "--format", "json")
-	return err == nil
+	if out, err := a.run(probe, "--version"); err == nil {
+		if i := strings.Index(string(out), "version "); i >= 0 {
+			st.Version = strings.Fields(string(out)[i+len("version "):])[0]
+		}
+	}
+	if _, err := a.run(probe, "ls", "--format", "json"); err != nil {
+		st.State, st.Detail, st.CanPrepare = "service_stopped", err.Error(), true
+		st.Remediation = "Start the container service from Machines & Runtimes. The first start downloads a Linux kernel."
+		return st
+	}
+	st.State, st.Ready = "ready", true
+	return st
+}
+
+// Prepare starts the container service. It also installs Apple's default Linux
+// kernel on first run, which is why it only runs on an explicit request.
+func (a *Apple) Prepare(ctx context.Context) error {
+	if st := a.Status(ctx); st.State == "ready" {
+		return nil
+	} else if !st.CanPrepare {
+		return errors.New(st.Detail)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	_, err := a.run(ctx, "system", "start", "--enable-kernel-install", "--timeout", "120")
+	return err
 }
 
 type appleRecord struct {
@@ -107,6 +205,7 @@ func (r appleRecord) container() Container {
 		ID: id, Provider: ProviderApple, Image: c.Image.Reference, State: r.Status.State,
 		CPUs: c.Resources.CPUs, MemoryBytes: c.Resources.MemoryInBytes, ReadOnly: c.ReadOnly,
 		CreatedAt: c.CreationDate, StartedAt: r.Status.StartedDate, Labels: c.Labels,
+		Managed: c.Labels[LabelManaged] == "true",
 	}
 	if c.Platform.OS != "" {
 		out.Platform = c.Platform.OS + "/" + c.Platform.Architecture
@@ -147,6 +246,9 @@ func (a *Apple) List(ctx context.Context) ([]Container, error) {
 }
 
 func (a *Apple) Inspect(ctx context.Context, id string) (Container, error) {
+	if err := ValidID(id); err != nil {
+		return Container{}, err
+	}
 	b, err := a.run(ctx, "inspect", id)
 	if err != nil {
 		return Container{}, err
@@ -167,6 +269,7 @@ func (a *Apple) createArgs(spec CreateSpec) []string {
 	if spec.Name != "" {
 		args = append(args, "--name", spec.Name)
 	}
+	args = append(args, "-l", LabelManaged+"=true")
 	if spec.CPUs > 0 {
 		args = append(args, "-c", fmt.Sprint(int(spec.CPUs+0.999)))
 	}
@@ -210,6 +313,9 @@ func (a *Apple) createArgs(spec CreateSpec) []string {
 }
 
 func (a *Apple) Create(ctx context.Context, spec CreateSpec) (string, error) {
+	if err := spec.Validate(); err != nil {
+		return "", err
+	}
 	b, err := a.run(ctx, a.createArgs(spec)...)
 	if err != nil {
 		return "", err
@@ -228,16 +334,25 @@ func (a *Apple) Create(ctx context.Context, spec CreateSpec) (string, error) {
 }
 
 func (a *Apple) Start(ctx context.Context, id string) error {
+	if err := ValidID(id); err != nil {
+		return err
+	}
 	_, err := a.run(ctx, "start", id)
 	return err
 }
 
 func (a *Apple) Stop(ctx context.Context, id string) error {
+	if err := ValidID(id); err != nil {
+		return err
+	}
 	_, err := a.run(ctx, "stop", id)
 	return err
 }
 
 func (a *Apple) Delete(ctx context.Context, id string, force bool) error {
+	if err := ValidID(id); err != nil {
+		return err
+	}
 	args := []string{"delete"}
 	if force {
 		args = append(args, "--force")

@@ -27,16 +27,30 @@ func (d *Docker) client() (*dockerapi.Client, error) {
 
 func (d *Docker) Provider() string { return ProviderDocker }
 
-func (d *Docker) Available(ctx context.Context) bool {
+func (d *Docker) Status(ctx context.Context) Status {
+	st := Status{Provider: ProviderDocker}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	c, err := d.client()
 	if err != nil {
-		return false
+		st.State, st.Detail = "not_installed", "No Docker-compatible engine socket was found."
+		st.Remediation = "Install and start Docker Desktop, Colima or another Docker-compatible engine."
+		return st
 	}
 	defer c.CloseIdleConnections()
 	v, err := c.Version(ctx)
-	return err == nil && v != ""
+	if err != nil || v == "" {
+		st.State, st.Detail = "unreachable", "The Docker engine did not answer."
+		st.Remediation = "Start your Docker engine, then check again."
+		return st
+	}
+	st.State, st.Ready, st.Version = "ready", true, v
+	return st
+}
+
+// Prepare is not supported: Docker engines are started by their own app.
+func (d *Docker) Prepare(ctx context.Context) error {
+	return errors.New("the Docker engine is started from its own application")
 }
 
 func (d *Docker) with(fn func(*dockerapi.Client) error) error {
@@ -75,7 +89,7 @@ func (d *Docker) Inspect(ctx context.Context, id string) (Container, error) {
 		out = Container{
 			ID: in.Name, Provider: ProviderDocker, Image: in.Image, State: in.State, IPAddress: in.IPAddress,
 			CPUs: float64(in.NanoCPUs) / 1e9, MemoryBytes: in.MemoryBytes, ReadOnly: in.ReadOnly,
-			CreatedAt: in.Created, StartedAt: in.StartedAt, Labels: in.Labels,
+			CreatedAt: in.Created, StartedAt: in.StartedAt, Labels: in.Labels, Managed: in.Labels[LabelManaged] == "true",
 		}
 		if out.ID == "" {
 			out.ID = in.ID
@@ -89,6 +103,13 @@ func (d *Docker) Inspect(ctx context.Context, id string) (Container, error) {
 }
 
 func (d *Docker) Create(ctx context.Context, spec CreateSpec) (string, error) {
+	if err := spec.Validate(); err != nil {
+		return "", err
+	}
+	if spec.Labels == nil {
+		spec.Labels = map[string]string{}
+	}
+	spec.Labels[LabelManaged] = "true"
 	opts := dockerapi.CreateOptions{
 		Name: spec.Name, Image: spec.Image, Cmd: spec.Command, Labels: spec.Labels,
 		WorkingDir: spec.WorkingDir, MemoryBytes: spec.MemoryBytes, NanoCPUs: int64(spec.CPUs * 1e9),
@@ -122,14 +143,23 @@ func (d *Docker) Create(ctx context.Context, spec CreateSpec) (string, error) {
 }
 
 func (d *Docker) Start(ctx context.Context, id string) error {
+	if err := ValidID(id); err != nil {
+		return err
+	}
 	return d.with(func(c *dockerapi.Client) error { return c.Lifecycle(ctx, id, "start") })
 }
 
 func (d *Docker) Stop(ctx context.Context, id string) error {
+	if err := ValidID(id); err != nil {
+		return err
+	}
 	return d.with(func(c *dockerapi.Client) error { return c.Lifecycle(ctx, id, "stop") })
 }
 
 func (d *Docker) Delete(ctx context.Context, id string, force bool) error {
+	if err := ValidID(id); err != nil {
+		return err
+	}
 	return d.with(func(c *dockerapi.Client) error { return c.RemoveContainer(ctx, id, force) })
 }
 
