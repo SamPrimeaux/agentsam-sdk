@@ -49,6 +49,16 @@ const machineToolKeys = Object.freeze({
   'rc.machine.tunnel': 'agentsam.rc.machine.tunnel',
 });
 
+const containerToolKeys = Object.freeze({
+  'container.list': 'agentsam.container.list',
+  'container.inspect': 'agentsam.container.inspect',
+  'container.create': 'agentsam.container.create',
+  'container.start': 'agentsam.container.start',
+  'container.stop': 'agentsam.container.stop',
+  'container.connect': 'agentsam.container.connect',
+  'container.delete': 'agentsam.container.delete',
+});
+
 function resultToMcp(result, targetConnectionId = null) {
   if (!result?.ok) {
     const { ok: _ok, ...details } = result || {};
@@ -332,6 +342,45 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
     }, ({ connection_id, approval_id, ...args }) => executeMachine({
       mcpName: 'rc.process.kill', toolKey: filesystemToolKeys['rc.process.kill'], connection_id, requireExplicit: true, args, approval_id,
     }));
+
+    // Containers are a runtime capability, not a provider feature: one canonical operation set. The
+    // substrate (Apple Container, Docker, ...) is chosen by the machine's own readiness, never by a tool name.
+    const containerProvider = z.string().min(1).max(40).optional().describe('Substrate to use. Omit when exactly one is ready on the machine.');
+    const containerRef = z.string().min(1).max(128).describe('Container id or name.');
+    const registerContainerTool = (name, shape = {}, { approval = false } = {}) => registerRcTool(name, {
+      connection_id: connectionId,
+      provider: containerProvider,
+      ...shape,
+      ...(approval ? { approval_id: approvalId } : {}),
+    }, ({ connection_id, approval_id, ...args }) => executeMachine({
+      mcpName: name, toolKey: containerToolKeys[name], connection_id, requireExplicit: true, args, approval_id,
+    }));
+    registerContainerTool('container.list');
+    registerContainerTool('container.inspect', { id: containerRef });
+    registerContainerTool('container.create', {
+      image: z.string().min(1).max(512),
+      name: z.string().min(1).max(128).optional(),
+      command: z.array(z.string().max(4096)).max(64).optional(),
+      env: z.record(z.string().max(4096)).optional(),
+      workingDir: z.string().max(4096).optional(),
+      cpus: z.number().min(1).max(64).optional(),
+      memoryBytes: z.number().int().min(64 * 1024 * 1024).optional(),
+      keepAlive: z.boolean().optional().describe('Default true: the container idles so it can be connected to.'),
+      start: z.boolean().optional(),
+    }, { approval: true });
+    registerContainerTool('container.start', {
+      id: containerRef.optional(),
+      scope: z.enum(['container', 'provider']).optional().describe('provider starts the substrate service instead of a container.'),
+    }, { approval: true });
+    registerContainerTool('container.stop', { id: containerRef }, { approval: true });
+    registerContainerTool('container.connect', {
+      id: containerRef,
+      shell: z.string().min(1).max(256).optional(),
+      cwd: z.string().max(4096).optional(),
+      cols: z.number().int().min(1).max(500).optional(),
+      rows: z.number().int().min(1).max(500).optional(),
+    }, { approval: true });
+    registerContainerTool('container.delete', { id: containerRef, force: z.boolean().optional() }, { approval: true });
 
     // Persistent terminal sessions: a long-running shell the agent starts once, types into,
     // and reads by byte offset. The account ledger owns the session id.
