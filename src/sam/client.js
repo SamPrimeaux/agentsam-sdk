@@ -1,5 +1,5 @@
 import { RUNTIME_FILESYSTEM_OPERATIONS } from '../../packages/runtime-protocol/src/operations.js';
-import { EXECUTION_TIMEOUTS } from '../../packages/runtime-protocol/src/timeouts.js';
+import { waitForRun } from '../acp/wait.js';
 import { listSamOperations, toSamOperationCard } from './registry.js';
 import { buildSamResult } from './result.js';
 import { createSamOS, ensureOS, operationRequiresAuthorization, hostCapabilityRequiresAuthorization } from './os.js';
@@ -264,19 +264,9 @@ export class AgentSamClient {
       get:()=>control.getRun(runId),
       events:(options={})=>control.events(runId,options),
       cancel:()=>control.cancel(runId),
-      async wait({maxAttempts=EXECUTION_TIMEOUTS.runWaitAttempts,intervalMs=EXECUTION_TIMEOUTS.runWaitIntervalMs,signal}={}) {
-        const terminal=new Set(['completed','failed','cancelled','timed_out','partial']);
-        for(let attempt=0;attempt<maxAttempts;attempt++){
-          if(signal?.aborted) throw Object.assign(new Error('sam_run_wait_cancelled'),{code:'sam_run_wait_cancelled'});
-          const state=await control.getRun(runId);
-          if(state && terminal.has(state.status)){
-            const receipt=typeof control.receipt==='function'?await control.receipt(runId):null;
-            return {id:runId,status:state.status,run:state,receipt,
-              deliverables:[],note:'Only executor-persisted artifacts may be included; request alone never creates a report.'};
-          }
-          if(attempt+1<maxAttempts) await new Promise(resolve=>setTimeout(resolve,intervalMs));
-        }
-        throw Object.assign(new Error('sam_run_wait_timeout'),{code:'sam_run_wait_timeout'});
+      async wait(options={}) {
+        const done=await waitForRun(control,runId,options);
+        return {...done,deliverables:[],note:'Only executor-persisted artifacts may be included; request alone never creates a report.'};
       },
     };
     return Object.freeze(handle);
