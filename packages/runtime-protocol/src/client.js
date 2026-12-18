@@ -3,6 +3,7 @@ import { createProviderNativeAdapter } from './adapters/provider-native.js';
 import { runtimeLane } from './normalize.js';
 import { normalizeRuntimeCandidate } from './candidates.js';
 import { selectRuntimeCandidate } from './selection.js';
+import { isActiveConnection as isActive, isReadyConnection as isReady } from './eligibility.js';
 
 export { runtimeLane } from './normalize.js';
 
@@ -19,20 +20,6 @@ function objectValue(value) {
   } catch {
     return {};
   }
-}
-
-function isActive(connection) {
-  return connection?.active === true
-    || connection?.is_active === true
-    || Number(connection?.is_active) === 1;
-}
-
-function isReady(connection) {
-  const status = clean(connection?.status || connection?.instance_status).toLowerCase();
-  const health = clean(connection?.health_status).toLowerCase();
-  if (['offline', 'error', 'failed', 'stopped', 'deleting', 'provisioning'].includes(status)) return false;
-  if (['unhealthy', 'unreachable', 'auth_error', 'disabled'].includes(health)) return false;
-  return true;
 }
 
 function runtimeError(code, message, details = {}) {

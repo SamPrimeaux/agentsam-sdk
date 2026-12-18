@@ -1,3 +1,4 @@
+import { isActiveConnection } from './eligibility.js';
 import { runtimeLane } from './normalize.js';
 import {
   RUNTIME_LIFECYCLES,
@@ -127,9 +128,7 @@ export function normalizeRuntimeCandidate(instance = {}, connection = {}) {
     connection.health || connection.health_status || connection.last_health_status,
     instance.status,
   );
-  const active = connection.active === true
-    || connection.is_active === true
-    || Number(connection.is_active) === 1;
+  const active = isActiveConnection(connection);
 
   // Incomplete/legacy rows remain visible to provider-specific diagnostics,
   // but are not emitted as protocol candidates until their identity is clear.
@@ -190,9 +189,7 @@ export function terminalRuntimesFromAuthorityStatus(status = {}) {
 
   const runtimes = [];
   for (const connection of connections) {
-    const active = connection.active === true
-      || connection.is_active === true
-      || Number(connection.is_active) === 1;
+    const active = isActiveConnection(connection);
     if (!active) continue;
     const instance = byId.get(clean(connection.instance_id));
     if (!instance) continue;
