@@ -61,6 +61,8 @@ import { runCatalog } from './commands/catalog.js';
 import { runAuth } from './commands/auth.js';
 import { runDoctor } from './commands/doctor.js';
 import { runHooks } from './commands/hooks.js';
+import { runImessage } from './commands/imessage.js';
+import { runSettings } from './commands/settings.js';
 import { runCompute } from './commands/compute.js';
 import { runGoogleCloud } from './commands/google-cloud.js';
 import { runBilling } from './commands/billing.js';
@@ -470,6 +472,14 @@ if (command === 'ast') {
   } catch (e) {
     reportCliError(e);
     process.exit(1);
+  }
+} else if (command === 'imessage' || command === 'settings') {
+  try {
+    const code = await (command === 'imessage' ? runImessage(rest) : runSettings(rest));
+    if (typeof code === 'number' && code !== 0) process.exitCode = code;
+  } catch (e) {
+    reportCliError(e);
+    process.exitCode = 1;
   }
 } else if (command === 'hooks' || command === 'hook') {
   try {
