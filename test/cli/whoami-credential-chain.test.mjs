@@ -54,7 +54,7 @@ import { buildReauthFailure } from '../../src/lib/reauth.js';
 test('reauth failure carries what was rejected and a sign-in link, never credential values', () => {
   const r = buildReauthFailure({ rejected: [{ kind: 'agentsam_api_key', source: 'environment', status: 401 }], env: { IAM_OAUTH_ISSUER: 'https://id.example' } });
   assert.equal(r.code, 'reauthentication_required');
-  assert.equal(r.login_url, 'https://id.example/auth/login');
+  assert.equal(r.login_url, 'https://agentsam.inneranimalmedia.com/auth/login?next=/agentsam');
   assert.equal(r.rejected[0].kind, 'agentsam_api_key');
   const app = buildReauthFailure({ rejected: [], env: {}, hostOrigin: 'https://agentsam.inneranimalmedia.com' });
   assert.equal(app.login_url, 'https://agentsam.inneranimalmedia.com/auth/login?next=/agentsam');

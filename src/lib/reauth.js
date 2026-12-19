@@ -1,4 +1,5 @@
 import { resolveIamIssuer } from '../../packages/identity/src/contracts/auth-config.js';
+import { resolveLocalStudioHostOrigin } from './app-authority.js';
 
 /**
  * Structured "every credential was rejected" failure. Carries what was
@@ -10,6 +11,7 @@ export function buildReauthFailure({ rejected = [], env = process.env, issuer = 
   // user to /agentsam. Fall back to the platform issuer only when no host is known.
   let loginUrl = null;
   try {
+    hostOrigin = hostOrigin || resolveLocalStudioHostOrigin();
     if (hostOrigin) {
       loginUrl = `${new URL('/auth/login', `${new URL(hostOrigin).origin}/`).toString()}?next=/agentsam`;
     }
