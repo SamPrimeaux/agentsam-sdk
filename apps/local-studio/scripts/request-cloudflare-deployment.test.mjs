@@ -46,3 +46,8 @@ test('waits for exact main SHA and a new deployment, not just HTTP 200 or old he
   await assert.rejects(waitForProduction({ origin: 'https://studio.example', sha, previousDeploymentId: 'old',
     attempts: 2, sleepImpl: async () => {}, fetchImpl: async () => Response.json({ ok: true, git_sha: sha, deployment_id: 'old' }) }), /cloudflare_release_sha_not_verified/);
 });
+
+test('hook response that omits branch/worker is accepted; health verification stays the guarantee', async () => {
+  const receipt = await triggerCloudflareDeployHook({ ...options, fetchImpl: async () => Response.json({ success: true, result: { build_uuid: 'test-build' } }) });
+  assert.equal(receipt.build_uuid, 'test-build');
+});
