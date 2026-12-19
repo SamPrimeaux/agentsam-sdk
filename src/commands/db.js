@@ -156,6 +156,94 @@ function normalizeSingleStatement(sql, code = 'db_query_single_statement_only') 
   return normalized;
 }
 
+function assertReadOnlyStatement(statement) {
+  if (!/^(SELECT|EXPLAIN)\b/i.test(statement)) {
+    throw usageError('db_query_read_only_only', {
+      command: 'agentsam db query',
+      hints: { note: 'Query remains read-only. Use agentsam db write for CREATE/INSERT/UPDATE/ALTER when your selected connection and provider authorize the operation.' },
+    });
+  }
+}
+
+function assertWriteStatement(statement) {
+  if (!/^(CREATE|INSERT|UPDATE|REPLACE|ALTER)\b/i.test(statement)) {
+    throw usageError('db_write_statement_not_supported', {
+      command: 'agentsam db write',
+      hints: { note: 'db write accepts CREATE, INSERT, UPDATE, REPLACE and ALTER. DELETE and DROP are deliberately excluded.' },
+    });
+  }
+  if (/^UPDATE\b/i.test(statement) && !/\bWHERE\b/i.test(statement)) {
+    throw usageError('db_write_update_where_required', {
+      command: 'agentsam db write',
+      hints: { note: 'UPDATE requires a WHERE clause to prevent accidental full-table changes.' },
+    });
+  }
+}
+
+function assertDeleteStatement(statement) {
+  if (!/^DELETE\s+FROM\b/i.test(statement)) {
+    throw usageError('db_delete_statement_not_supported', {
+      command: 'agentsam db delete',
+      hints: { note: 'db delete accepts one DELETE FROM statement. DROP/TRUNCATE are not exposed through this command.' },
+    });
+  }
+  if (!/\bWHERE\b/i.test(statement)) {
+    throw usageError('db_delete_where_required', {
+      command: 'agentsam db delete',
+      hints: { note: 'A WHERE clause is required to prevent accidental full-table deletion.' },
+    });
+  }
+}
+
+/**
+ * One selector space for every SQL source. A selector names a project SQLite
+ * store (`local`, a discovered store id/role/name) or an explicit existing
+ * .sqlite/.db file; anything else is a connected Cloudflare D1 database.
+ * Both lanes share the same statement guards.
+ */
+export async function resolveLocalSqliteTarget(selector, cwd) {
+  const wanted = clean(selector);
+  if (!wanted) return null;
+  const explicit = path.resolve(cwd, wanted);
+  if (/\.(sqlite3?|db)$/i.test(wanted) && fs.existsSync(explicit)) return { name: path.basename(explicit), path: explicit };
+  let project = null;
+  try { project = await discoverProjectStores(cwd); } catch { project = null; }
+  const stores = (project?.candidates || []).filter((row) => row.driver === 'sqlite' && row.path);
+  if (wanted === 'local' || wanted === 'sqlite') {
+    const runtime = stores.find((row) => row.role === 'runtime') || stores[0];
+    if (runtime) return { name: runtime.id || 'runtime:sqlite', path: path.resolve(cwd, runtime.path) };
+    try {
+      const root = findProjectRoot(cwd);
+      return { name: 'runtime:sqlite', path: resolveDb(root, readProjectConfig(root)).dbPath };
+    } catch { return null; }
+  }
+  const match = stores.find((row) => row.id === wanted || row.name === wanted || `${row.role}:sqlite` === wanted);
+  return match ? { name: match.id || wanted, path: path.resolve(cwd, match.path) } : null;
+}
+
+async function runLocalSql(kind, target, sql) {
+  const statement = normalizeSingleStatement(sql, kind === 'delete' ? 'db_delete_single_statement_only' : kind === 'write' ? 'db_write_single_statement_only' : undefined);
+  if (kind === 'query') assertReadOnlyStatement(statement);
+  else if (kind === 'write') assertWriteStatement(statement);
+  else assertDeleteStatement(statement);
+  if (!fs.existsSync(target.path)) {
+    throw processError('Local SQLite database not found: ' + target.path, {
+      command: 'agentsam db ' + kind, reason: 'target_not_found',
+      hints: { next: 'Run agentsam db init, or pass an existing .sqlite file.' },
+    });
+  }
+  const db = await createLocalSqliteDatabase(target.path);
+  try {
+    const prepared = db.prepare(statement);
+    const result = kind === 'query'
+      ? { rows: (await prepared.all()).results }
+      : (({ changes, lastInsertRowid }) => ({ changes: Number(changes ?? 0), last_insert_rowid: lastInsertRowid == null ? null : Number(lastInsertRowid) }))(await prepared.run());
+    return { database: { name: target.name, driver: 'sqlite', path: target.path }, sql: statement, result };
+  } finally {
+    db.close();
+  }
+}
+
 async function resolveConnectedDatabase(selector, opts, bridge) {
   const databaseSelector = clean(selector);
   if (!databaseSelector) throw usageError('connected_d1_database_required', { command: 'agentsam db' });
@@ -221,12 +309,7 @@ async function runConnectedD1Query(selector, sql, opts = {}) {
       },
     });
   }
-  if (!/^(SELECT|EXPLAIN)\b/i.test(singleStatement)) {
-    throw usageError('db_query_read_only_only', {
-      command: 'agentsam db query',
-      hints: { note: 'Query remains read-only. Use agentsam db write for CREATE/INSERT/UPDATE/ALTER when your selected connection and provider authorize the operation.' },
-    });
-  }
+  assertReadOnlyStatement(singleStatement);
 
   const bridge = resolveD1Bridge(opts);
   const database = await resolveConnectedDatabase(databaseSelector, opts, bridge);
@@ -244,18 +327,7 @@ async function runConnectedD1Query(selector, sql, opts = {}) {
 
 async function runConnectedD1Write(selector, sql, opts = {}) {
   const statement = normalizeSingleStatement(sql, 'db_write_single_statement_only');
-  if (!/^(CREATE|INSERT|UPDATE|REPLACE|ALTER)\b/i.test(statement)) {
-    throw usageError('db_write_statement_not_supported', {
-      command: 'agentsam db write',
-      hints: { note: 'db write accepts CREATE, INSERT, UPDATE, REPLACE and ALTER. DELETE and DROP are deliberately excluded.' },
-    });
-  }
-  if (/^UPDATE\b/i.test(statement) && !/\bWHERE\b/i.test(statement)) {
-    throw usageError('db_write_update_where_required', {
-      command: 'agentsam db write',
-      hints: { note: 'UPDATE requires a WHERE clause to prevent accidental full-table changes.' },
-    });
-  }
+  assertWriteStatement(statement);
   const bridge = resolveD1Bridge(opts);
   if (!bridge?.available || typeof bridge.invoke !== 'function') {
     throw processError('The connected Cloudflare D1 source is unavailable: ' + (bridge?.reason || 'authorize the AgentSam MCP Cloudflare connection'), {
@@ -285,18 +357,7 @@ async function runConnectedD1Write(selector, sql, opts = {}) {
 
 async function runConnectedD1Delete(selector, sql, opts = {}) {
   const statement = normalizeSingleStatement(sql, 'db_delete_single_statement_only');
-  if (!/^DELETE\s+FROM\b/i.test(statement)) {
-    throw usageError('db_delete_statement_not_supported', {
-      command: 'agentsam db delete',
-      hints: { note: 'db delete accepts one DELETE FROM statement. DROP/TRUNCATE are not exposed through this command.' },
-    });
-  }
-  if (!/\bWHERE\b/i.test(statement)) {
-    throw usageError('db_delete_where_required', {
-      command: 'agentsam db delete',
-      hints: { note: 'A WHERE clause is required to prevent accidental full-table deletion.' },
-    });
-  }
+  assertDeleteStatement(statement);
   const bridge = resolveD1Bridge(opts);
   if (!bridge?.available || typeof bridge.invoke !== 'function') {
     throw processError('The connected Cloudflare D1 source is unavailable: ' + (bridge?.reason || 'authorize the AgentSam MCP Cloudflare connection'), {
@@ -402,13 +463,19 @@ export async function runDb(argv = [], opts = {}) {
   if (sub === 'query') {
     const args = argv.slice(1).filter((value) => value !== '--json');
     const selector = args.shift();
-    const result = await runConnectedD1Query(selector, args.join(' '), opts);
+    const localTarget = await resolveLocalSqliteTarget(selector, cwd);
+    const result = localTarget
+      ? await runLocalSql('query', localTarget, args.join(' '))
+      : await runConnectedD1Query(selector, args.join(' '), opts);
     write(JSON.stringify(result, null, 2) + '\n');
     return result;
   }
 
   if (sub === 'inspect') {
-    const result = await runConnectedD1Query(argv[1], D1_SCHEMA_SQL, opts);
+    const localTarget = await resolveLocalSqliteTarget(argv[1], cwd);
+    const result = localTarget
+      ? await runLocalSql('query', localTarget, D1_SCHEMA_SQL)
+      : await runConnectedD1Query(argv[1], D1_SCHEMA_SQL, opts);
     write(JSON.stringify(result, null, 2) + '\n');
     return result;
   }
@@ -417,9 +484,12 @@ export async function runDb(argv = [], opts = {}) {
     const args = argv.slice(1).filter((value) => value !== '--json');
     const selector = args.shift();
     const sql = args.join(' ');
-    const result = sub === 'write'
-      ? await runConnectedD1Write(selector, sql, opts)
-      : await runConnectedD1Delete(selector, sql, opts);
+    const localTarget = await resolveLocalSqliteTarget(selector, cwd);
+    const result = localTarget
+      ? await runLocalSql(sub, localTarget, sql)
+      : sub === 'write'
+        ? await runConnectedD1Write(selector, sql, opts)
+        : await runConnectedD1Delete(selector, sql, opts);
     write(JSON.stringify(result, null, 2) + '\n');
     return result;
   }
@@ -470,7 +540,7 @@ export async function runDb(argv = [], opts = {}) {
       command: 'agentsam db',
       hints: {
         example: 'agentsam db sources | agentsam db inspect example-db | agentsam db query example-db "SELECT name FROM sqlite_schema" | agentsam db write example-db "INSERT INTO example_table (id) VALUES (1)"',
-        note: 'init and migrate operate on project-local SQLite. Connected D1 writes/deletes require effective write authorization on the selected connection.',
+        note: 'query, inspect, write and delete take one selector: `local` (or a project store id / .sqlite path) or a connected D1 database. Connected D1 writes/deletes require effective write authorization on the selected connection.',
       },
     });
   }
