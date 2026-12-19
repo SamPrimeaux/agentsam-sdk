@@ -34,6 +34,7 @@ export function createAccountOwnedD1OAuthStore(db, {
     registered_scope: split((() => { try { return JSON.parse(r.allowed_scopes || '[]').join(' '); } catch { return ''; } })()).join(' ') || null,
     registration_method: r.client_id.startsWith(dcrClientIdPrefix) ? 'dcr' : 'static',
     metadata_expires_at: null, token_endpoint_auth_method: r.token_endpoint_auth_method,
+    client_secret_hash: r.client_secret_hash || null, owner_account_id: r.owner_account_id || null,
   });
 
   const refreshRowSql = `
