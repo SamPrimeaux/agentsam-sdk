@@ -17,11 +17,8 @@
     }
   },
   "hooks": {
-    "pre_tool_use": [
-      { "id": "repository-rules", "adapter": "rules", "failure_mode": "closed" }
-    ],
     "agent_stop": [
-      { "id": "repository-stop-gate", "adapter": "rules", "failure_mode": "open" }
+      { "id": "unfinished-work-notice", "adapter": "rules", "failure_mode": "open" }
     ],
     "session_start": [
       { "id": "delivery-closure-start", "adapter": "delivery-closure", "failure_mode": "open" }

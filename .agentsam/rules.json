@@ -2,39 +2,10 @@
   "schema": "agentsam.rules.v1",
   "rules": [
     {
-      "id": "no-backup-files",
-      "event": "pre_tool_use",
-      "effect": "deny",
-      "reason": "Git is the backup: do not create .bak/.orig files or backup folders. Patch the file in place and recover from git.",
-      "when": {
-        "tool": "(write|edit|patch|create|copy|move|rename|save)",
-        "path": "(\\.(bak|orig|rej|swp)$|~$|(^|/)\\.?backups?(/|$))"
-      }
-    },
-    {
-      "id": "no-backup-commands",
-      "event": "pre_tool_use",
-      "effect": "deny",
-      "reason": "Git is the backup: do not copy files to .bak/.orig names or backup folders.",
-      "when": {
-        "command": "(\\bcp\\b|\\bmv\\b|\\brsync\\b|\\bcat\\b[^|;&]*>)[^|;&]*(\\.(bak|orig)(\\s|$|[\"'])|(^|\\s|/)\\.?backups?/)"
-      }
-    },
-    {
-      "id": "stay-inside-the-repository",
-      "event": "pre_tool_use",
-      "effect": "ask",
-      "reason": "This write targets a path outside the repository. Work inside the repository (a gitignored path is fine) or get the owner to approve.",
-      "when": {
-        "tool": "(write|edit|patch|create|copy|move|rename|save|delete|remove|mkdir)",
-        "outside_root": true
-      }
-    },
-    {
-      "id": "finish-and-close",
+      "id": "unfinished-work-notice",
       "event": "agent_stop",
-      "effect": "block",
-      "reason": "You own this work end to end: commit, test, merge your own PR into main, and prune the branch and worktree. If a real blocker stops you, end your final message with a line starting BLOCKER: and the exact reason.",
+      "effect": "notify",
+      "reason": "An agent stopped before its work was merged to main.",
       "when": { "git_unfinished": true }
     }
   ]

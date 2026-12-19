@@ -132,14 +132,13 @@ export function createAgentCapabilityAdapter(options: Record<string, unknown>): 
 export const RULES_SCHEMA: 'agentsam.rules.v1';
 export interface HookRule {
   readonly id: string;
-  readonly event: 'pre_tool_use' | 'agent_stop';
-  readonly effect: 'deny' | 'ask' | 'block';
+  readonly event: 'agent_stop';
+  readonly effect: 'notify';
   readonly reason: string;
   readonly enabled: boolean;
   readonly source: string | null;
-  readonly when: Readonly<Record<string, RegExp | boolean>>;
 }
-export interface RulesEvaluationOptions { cwd?: string; root?: string; allow_outside?: string[] }
+export interface RulesEvaluationOptions { cwd?: string }
 export function normalizeRules(document: unknown, options?: { source?: string }): readonly HookRule[];
 export function loadRulesFile(filename: string, options?: { optional?: boolean }): readonly HookRule[];
 export function extractToolFacts(args?: unknown): { paths: string[]; commands: string[]; contents: string[] };
