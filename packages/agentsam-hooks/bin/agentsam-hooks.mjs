@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import { createHookRuntimeFromConfig, findHookConfig, loadHookConfig } from '../src/index.js';
+import { createHookRuntimeFromConfig, evaluateRules, findHookConfig, loadHookConfig, loadRulesFile } from '../src/index.js';
 
 function usage() {
-  return `AgentSam Hooks\n\nUsage:\n  agentsam-hooks validate [config]\n  agentsam-hooks list [config]\n  agentsam-hooks invoke <hook> [config]\n\n'invoke' reads one JSON object from stdin and writes one JSON dispatch result.\nConfig discovery checks agentsam.hooks.json and .agentsam/hooks.json from cwd upward.\n`;
+  return `AgentSam Hooks\n\nUsage:\n  agentsam-hooks validate [config]\n  agentsam-hooks list [config]\n  agentsam-hooks invoke <hook> [config]\n  agentsam-hooks rules <rules.json> [--optional <rules.json>]...\n\n'invoke' reads one JSON object from stdin and writes one JSON dispatch result.\n'rules' is a command adapter: it reads one hook envelope on stdin and writes one hook output.\nConfig discovery checks agentsam.hooks.json and .agentsam/hooks.json from cwd upward.\n`;
 }
 
 function resolveConfig(argument) {
@@ -53,6 +53,19 @@ async function main(argv) {
       { cwd: isEnvelope ? payload.cwd : process.cwd() },
     );
     process.stdout.write(`${JSON.stringify(result)}\n`);
+    return;
+  }
+  if (command === 'rules') {
+    const rules = [];
+    for (let index = 0; index < args.length; index += 1) {
+      const optional = args[index] === '--optional';
+      const file = optional ? args[++index] : args[index];
+      if (!file) throw new Error('rules requires at least one rules file');
+      rules.push(...loadRulesFile(file, { optional }));
+    }
+    if (!rules.length && !args.includes('--optional')) throw new Error('rules requires at least one rules file');
+    const envelope = await readStdin();
+    process.stdout.write(`${JSON.stringify(evaluateRules(rules, envelope))}\n`);
     return;
   }
   throw new Error(`Unknown command '${command}'.\n\n${usage()}`);

@@ -128,3 +128,21 @@ export interface SubagentHookRunOptions {
 }
 export function runWithSubagentHooks(options: SubagentHookRunOptions): Promise<unknown>;
 export function createAgentCapabilityAdapter(options: Record<string, unknown>): CapabilityAdapter;
+
+export const RULES_SCHEMA: 'agentsam.rules.v1';
+export interface HookRule {
+  readonly id: string;
+  readonly event: 'pre_tool_use' | 'agent_stop';
+  readonly effect: 'deny' | 'ask' | 'block';
+  readonly reason: string;
+  readonly enabled: boolean;
+  readonly source: string | null;
+  readonly when: Readonly<Record<string, RegExp | boolean>>;
+}
+export interface RulesEvaluationOptions { cwd?: string; root?: string; allow_outside?: string[] }
+export function normalizeRules(document: unknown, options?: { source?: string }): readonly HookRule[];
+export function loadRulesFile(filename: string, options?: { optional?: boolean }): readonly HookRule[];
+export function extractToolFacts(args?: unknown): { paths: string[]; commands: string[]; contents: string[] };
+export function evaluateRules(rules: readonly HookRule[], envelope: { hook: string; cwd?: string; input?: Record<string, unknown> }, options?: RulesEvaluationOptions): Record<string, unknown>;
+export function createRulesHandler(rules: readonly HookRule[] | (() => Promise<readonly HookRule[]> | readonly HookRule[]), options?: RulesEvaluationOptions): HookHandler;
+export function createStoredRuleResolver(options?: RulesEvaluationOptions): (row: { handler_type: string; hook_key: string; event_type: string; handler_config: Record<string, unknown> }) => HookHandler | undefined;
