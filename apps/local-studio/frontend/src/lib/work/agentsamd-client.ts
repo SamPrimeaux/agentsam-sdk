@@ -1,4 +1,4 @@
-import { getTauriInvoke } from "../desktop/tauri.ts";
+import { getTauriInvoke, isPackagedDesktop } from "../desktop/tauri.ts";
 
 /**
  * Browser client for the local agentsamd daemon. One home for the pairing token key,
@@ -45,21 +45,29 @@ export async function ensureAgentsamdToken(options: {
   store?: TokenStore | null;
 } = {}): Promise<string | null> {
   const store = options.store === undefined ? defaultStore() : options.store;
-  const current = getAgentsamdToken(store);
-  if (current && /^[a-f0-9]{64}$/i.test(current)) return current;
-
-  const invoke = getTauriInvoke();
-  if (invoke) {
+  // The native daemon token is authoritative on desktop; localStorage is only
+  // a compatibility cache. Never let a stale browser token mask a rotated token
+  // or a failed native handshake.
+  if (isPackagedDesktop()) {
+    const invoke = getTauriInvoke();
     try {
-      const handshake = await invoke("ensure_agentsamd", {}) as { ok?: boolean };
-      if (handshake?.ok) {
+      const handshake = await invoke?.("ensure_agentsamd", {}) as { ok?: boolean } | undefined;
+      if (handshake?.ok && invoke) {
         const token = String(await invoke("agentsamd_pairing_token", {})).trim();
-        if (/^[a-f0-9]{64}$/i.test(token) && setAgentsamdToken(token, store)) return token;
+        if (/^[a-f0-9]{64}$/i.test(token)) {
+          setAgentsamdToken(token, store);
+          return token;
+        }
       }
     } catch {
-      // The caller receives the normal pairing-required state below.
+      // Native authority is unavailable; do not substitute cached authority.
     }
+    clearAgentsamdToken(store);
+    return null;
   }
+
+  const current = getAgentsamdToken(store);
+  if (current && /^[a-f0-9]{64}$/i.test(current)) return current;
 
   if (options.pairIfNeeded) {
     const paired = await requestAgentsamdPairing({ store });
@@ -75,7 +83,7 @@ export async function agentsamdFetch(
   options: { baseUrl?: string; token?: string | null; fetchImpl?: FetchLike; store?: TokenStore | null } = {},
 ): Promise<Response> {
   const store = options.store === undefined ? defaultStore() : options.store;
-  const token = options.token === undefined ? getAgentsamdToken(store) : options.token;
+  const token = options.token === undefined ? await ensureAgentsamdToken({ store }) : options.token;
   if (!token) throw new AgentsamdError("agentsamd_pairing_required", "Connect this computer to AgentSam first.");
   const base = String(options.baseUrl || AGENTSAMD_BASE).replace(/\/+$/, "");
   const headers = new Headers(init.headers);
@@ -83,12 +91,12 @@ export async function agentsamdFetch(
   const fetchImpl = options.fetchImpl || fetch;
   let response: Response;
   try {
-    response = await fetchImpl(base + route, { ...init, headers });
+    response = await fetchImpl(base + route, { ...init, headers, redirect: "error" });
   } catch {
     throw new AgentsamdError("agentsamd_unreachable", "AgentSam cannot reach this computer.");
   }
   if (response.status === 401) {
-    clearAgentsamdToken(store);
+    if (getAgentsamdToken(store) === token) clearAgentsamdToken(store);
     throw new AgentsamdError("agentsamd_pairing_required", "That machine pairing is no longer valid.");
   }
   return response;
@@ -109,13 +117,14 @@ export async function agentsamdExec(
   options: { timeoutMs?: number; cwd?: string; signal?: AbortSignal; token?: string | null; fetchImpl?: FetchLike; store?: TokenStore | null } = {},
 ): Promise<ExecResult> {
   const store = options.store === undefined ? defaultStore() : options.store;
-  const token = options.token === undefined ? getAgentsamdToken(store) : options.token;
+  const token = options.token === undefined ? await ensureAgentsamdToken({ store }) : options.token;
   if (!token) throw new AgentsamdError("agentsamd_pairing_required", "Connect this browser to your computer first.");
   const fetchImpl = options.fetchImpl || fetch;
   let response: Response;
   try {
     response = await fetchImpl(AGENTSAMD_BASE + "/v1/exec", {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/json", [TOKEN_HEADER]: token },
       body: JSON.stringify({ command, args, cwd: options.cwd, timeout_ms: options.timeoutMs ?? 30000 }),
       signal: options.signal,
@@ -125,7 +134,7 @@ export async function agentsamdExec(
     throw new AgentsamdError("agentsamd_unreachable", "AgentSam cannot reach this computer.");
   }
   if (response.status === 401) {
-    clearAgentsamdToken(store);
+    if (getAgentsamdToken(store) === token) clearAgentsamdToken(store);
     throw new AgentsamdError("agentsamd_pairing_required", "That pairing token was not accepted.");
   }
   const body = await response.json().catch(() => null) as Partial<ExecResult> & { error?: string } | null;
@@ -145,13 +154,14 @@ export async function agentsamdRequest(
   options: { token?: string | null; fetchImpl?: FetchLike; store?: TokenStore | null } = {},
 ): Promise<Record<string, unknown>> {
   const store = options.store === undefined ? defaultStore() : options.store;
-  const token = options.token === undefined ? getAgentsamdToken(store) : options.token;
+  const token = options.token === undefined ? await ensureAgentsamdToken({ store }) : options.token;
   if (!token) throw new AgentsamdError("agentsamd_pairing_required", "Connect this browser to your computer first.");
   const fetchImpl = options.fetchImpl || fetch;
   let response: Response;
   try {
     response = await fetchImpl(AGENTSAMD_BASE + route, {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/json", [TOKEN_HEADER]: token },
       body: JSON.stringify(body),
     });
@@ -159,7 +169,7 @@ export async function agentsamdRequest(
     throw new AgentsamdError("agentsamd_unreachable", "AgentSam cannot reach this computer.");
   }
   if (response.status === 401) {
-    clearAgentsamdToken(store);
+    if (getAgentsamdToken(store) === token) clearAgentsamdToken(store);
     throw new AgentsamdError("agentsamd_pairing_required", "That pairing token was not accepted.");
   }
   const parsed = await response.json().catch(() => null) as Record<string, unknown> | null;
@@ -181,7 +191,7 @@ export async function requestAgentsamdPairing(
   const fetchImpl = options.fetchImpl || fetch;
   let response: Response;
   try {
-    response = await fetchImpl(AGENTSAMD_BASE + "/v1/pair/request", { method: "POST", signal: AbortSignal.timeout(70000) });
+    response = await fetchImpl(AGENTSAMD_BASE + "/v1/pair/request", { method: "POST", redirect: "error", signal: AbortSignal.timeout(70000) });
   } catch {
     return { ok: false, reason: "unreachable", message: "AgentSam cannot reach this computer." };
   }
