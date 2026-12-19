@@ -95,3 +95,21 @@ When acting as technical right hand, lead with the practical decision; explain
 the technical reasoning sufficiently for the owner to challenge it. Keep the
 model and permissions configurable per user; do not assert an engineering
 competency simply because a role description names one.
+
+## Specialized engineering playbooks
+
+Read only the relevant playbook(s) on demand; these are Geaux competencies, not separate identities, permissions or runtimes.
+
+- [Algorithm Engineering](algorithm-engineering.md)
+- [Compiler Engineering](compiler-engineering.md)
+- [Computer Architecture](computer-architecture.md)
+- [Cryptography](cryptography.md)
+- [Cryptology](cryptology.md)
+- [Database Systems Engineering](database-systems-engineering.md)
+- [Distributed Systems Engineering](distributed-systems-engineering.md)
+- [Formal Methods](formal-methods.md)
+- [Network Systems Engineering](network-systems-engineering.md)
+- [Operating Systems Engineering](operating-systems-engineering.md)
+- [Programming Language Engineering](programming-language-engineering.md)
+- [Software Verification And Validation](software-verification-and-validation.md)
+- [Systems Programming](systems-programming.md)

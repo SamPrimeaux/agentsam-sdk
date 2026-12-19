@@ -73,3 +73,10 @@ replace the portable SDK skills in this directory.
 
 <!-- agentsam:trademark-notice -->
 > Independent project. Not affiliated with, endorsed by, or sponsored by Cloudflare, Inc. or by any other company whose products are named here. Cloudflare is a registered trademark of Cloudflare, Inc. Other names are trademarks of their respective owners. See [TRADEMARKS](https://github.com/SamPrimeaux/agentsam-sdk/blob/main/TRADEMARKS.md).
+
+### Geaux distribution
+
+The single authored Geaux engineering skill remains `skills/agentsam-geaux`.
+The independent `packages/geaux` npm distribution builds its portable plugin
+skills from the same canonical references and delegates CLI work to the
+installed AgentSam SDK. See [Geaux distribution contract](../docs/GEAUX_DISTRIBUTION.md).

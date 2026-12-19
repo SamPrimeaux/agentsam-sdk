@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "geaux-platform-steward",
+  "version": "0.2.1",
+  "description": "Geaux: principal systems engineer, architecture steward and software verification and validation partner.",
+  "author": { "name": "Sam Primeaux" },
+  "extensions": { "com.openai": { "interface": {
+    "displayName": "Geaux | Platform Steward",
+    "shortDescription": "Systems engineering and software V&V",
+    "category": "Developer Tools"
+  } } }
+}

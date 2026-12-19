@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+const root = path.resolve(fileURLToPath(new URL('../',import.meta.url)));
+const args = process.argv.slice(2);
+const core = path.join(root,'skills/agentsam-geaux');
+const references = path.join(core,'references');
+const help = 'Geaux — AgentSam coding partner\nUsage:\n  geaux --prompt "task" [SDK exec options]\n  geaux exec --prompt "task"\n  geaux run <ACP command> [options]\n  geaux skills [--references]\n  geaux doctor\n  geaux plugin-path\n';
+async function main() {
+  if (!args.length || ['--help','-h','help'].includes(args[0])) return console.log(help);
+  if (args[0] === 'plugin-path') return console.log(root);
+  if (args[0] === 'skills') {
+    process.stdout.write(fs.readFileSync(path.join(core,'SKILL.md'),'utf8'));
+    if (args.includes('--references')) for(const name of fs.readdirSync(references).sort()) {
+      console.log('\n--- '+name+' ---\n');
+      process.stdout.write(fs.readFileSync(path.join(references,name),'utf8'));
+    }
+    return;
+  }
+  // Assert the installed SDK really includes this same source. Do not inject a
+  // second runner or replace a user-curated skill registry entry.
+  const sdk = await import('@inneranimalmedia/agentsam-sdk/skills');
+  const selected = sdk.loadSkill('geaux',{references:true});
+  if (selected.instructions !== fs.readFileSync(path.join(core,'SKILL.md'),'utf8')) throw new Error('Geaux SDK core mismatch; install the SDK release containing this Geaux version.');
+  const expected = new Map(fs.readdirSync(references).map(name=>[name,fs.readFileSync(path.join(references,name),'utf8')]));
+  const actual = new Map(selected.references.map(ref=>[path.basename(ref.path),ref.content]));
+  if (expected.size!==actual.size || [...expected].some(([name,body])=>actual.get(name)!==body)) throw new Error('Geaux SDK reference mismatch; install the matching SDK release.');
+  const sdkRoot=path.resolve(path.dirname(fileURLToPath(import.meta.resolve('@inneranimalmedia/agentsam-sdk/skills'))),'../..');
+  const sdkPackage=JSON.parse(fs.readFileSync(path.join(sdkRoot,'package.json'),'utf8'));
+  const sdkBin=path.resolve(sdkRoot,sdkPackage.bin.agentsam);
+  if (!sdkBin.startsWith(sdkRoot+path.sep) || !fs.existsSync(sdkBin)) throw new Error('AgentSam CLI missing');
+  if (args[0]==='doctor') return console.log(JSON.stringify({skill:'agentsam-geaux',sdk:sdkPackage.version,referenceCount:expected.size,packagedSourceMatches:true,liveRuntimeVerified:false},null,2));
+  let forwarded;
+  if(args[0]==='run') forwarded=args;
+  else {
+    const input=args[0]==='exec'?args.slice(1):args;
+    if(input.some(arg=>arg==='--skill'||arg.startsWith('--skill='))) throw new Error('Geaux selects its own skill; use the SDK directly to choose a different skill.');
+    forwarded=['exec','--skill','geaux',...input];
+  }
+  const result=spawnSync(process.execPath,[sdkBin,...forwarded],{stdio:'inherit',env:process.env,cwd:process.cwd()});
+  if(result.error) throw result.error;
+  if (result.signal) { process.exitCode=1; console.error('AgentSam terminated by '+result.signal); }
+  else process.exitCode=result.status??1;
+}
+main().catch(err=>{console.error('Geaux: '+err.message);process.exitCode=1;});

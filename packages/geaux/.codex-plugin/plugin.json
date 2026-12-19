@@ -1,0 +1,13 @@
+{
+  "name": "geaux-platform-steward",
+  "version": "0.2.1",
+  "description": "Geaux: principal systems engineer, architecture steward and software verification and validation partner.",
+  "skills": "./skills",
+  "interface": {
+    "displayName": "Geaux | Platform Steward",
+    "shortDescription": "Systems engineering and software V&V",
+    "longDescription": "Geaux combines thirteen engineering disciplines with technical stewardship and the existing AgentSam coding runtime. Skills authorize no new tools. ChatGPT execution requires the host's installed, authorized runtime connector.",
+    "category": "Developer Tools",
+    "defaultPrompt": ["Design and verify a resilient multi-agent runtime.", "Investigate and repair this engineering regression."]
+  }
+}

@@ -676,7 +676,20 @@
         "agentsam-geaux/references/git-performance-and-regressions.md",
         "agentsam-geaux/references/distributed-runtime.md",
         "agentsam-geaux/references/maintainer-and-evaluation.md",
-        "agentsam-geaux/references/research-and-reading.md"
+        "agentsam-geaux/references/research-and-reading.md",
+        "agentsam-geaux/references/algorithm-engineering.md",
+        "agentsam-geaux/references/compiler-engineering.md",
+        "agentsam-geaux/references/computer-architecture.md",
+        "agentsam-geaux/references/cryptography.md",
+        "agentsam-geaux/references/cryptology.md",
+        "agentsam-geaux/references/database-systems-engineering.md",
+        "agentsam-geaux/references/distributed-systems-engineering.md",
+        "agentsam-geaux/references/formal-methods.md",
+        "agentsam-geaux/references/network-systems-engineering.md",
+        "agentsam-geaux/references/operating-systems-engineering.md",
+        "agentsam-geaux/references/programming-language-engineering.md",
+        "agentsam-geaux/references/software-verification-and-validation.md",
+        "agentsam-geaux/references/systems-programming.md"
       ],
       "user_invocable": true
     }

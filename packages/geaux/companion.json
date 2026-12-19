@@ -1,0 +1,6 @@
+{
+  "schema_version": "1.0.0",
+  "companion": { "name": "Geaux", "species": "silverback gorilla", "role": "principal systems engineering partner and platform steward" },
+  "plugin": { "name": "geaux-platform-steward", "version": "0.2.1" },
+  "skills": ["agentsam-geaux"]
+}
