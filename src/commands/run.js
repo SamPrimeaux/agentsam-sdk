@@ -26,6 +26,7 @@ function parse(argv = []) {
     modelKey: '',
     runtimeRequirements: {},
     runtimeConnection: null,
+    children: null,
   };
   let i = 1;
   if (!['help', 'start'].includes(out.command) && argv[i] && !String(argv[i]).startsWith('-')) out.id = String(argv[i++]);
@@ -42,6 +43,18 @@ function parse(argv = []) {
     else if (arg.startsWith('--limit=')) out.limit = number(arg.slice(8), 200);
     else if (arg === '--interval-ms') out.intervalMs = number(argv[++i], 1000);
     else if (arg.startsWith('--interval-ms=')) out.intervalMs = number(arg.slice(14), 1000);
+    else if (arg === '--children-json' || arg.startsWith('--children-json=')) {
+      try { out.children = JSON.parse(arg === '--children-json' ? String(argv[++i] || '') : arg.slice('--children-json='.length)); }
+      catch { throw usageError('run_children_json_invalid', { command: 'agentsam run' }); }
+      if (!Array.isArray(out.children) || !out.children.length || out.children.length > 100 ||
+          out.children.some(child => !child || typeof child !== 'object' || Array.isArray(child) ||
+            typeof child.objective !== 'string' || !child.objective.trim() ||
+            Object.keys(child).some(key => !['objective','role','model_key'].includes(key)) ||
+            (child.role != null && (typeof child.role !== 'string' || !child.role.trim())) ||
+            (child.model_key != null && (typeof child.model_key !== 'string' || !child.model_key.trim())))) {
+        throw usageError('run_children_json_invalid', { command: 'agentsam run' });
+      }
+    }
     else if (arg === '--objective') out.objective = String(argv[++i] || '');
     else if (arg.startsWith('--objective=')) out.objective = arg.slice(12);
     else if (arg === '--role') out.role = String(argv[++i] || '');
@@ -58,6 +71,10 @@ function parse(argv = []) {
     else if (arg.startsWith('--runtime-json=')) out.runtimeRequirements = JSON.parse(arg.slice(15) || '{}');
     else throw usageError(`unknown_run_option:${arg}`, { command: 'agentsam run' });
   }
+  if (out.children && (out.command !== 'spawn' || out.role || out.modelKey || out.workItemId || out.stepId))
+    throw usageError('run_children_json_conflicting_options', { command: 'agentsam run' });
+  if (out.children && out.localDb)
+    throw usageError('run_children_requires_hosted_policy', { command: 'agentsam run' });
   if (out.localDb && out.url) throw usageError('run_local_database_conflicts_with_hosted_url', { command: 'agentsam run' });
   if (out.runtimeConnection !== null) {
     if (!['start', 'spawn'].includes(out.command)) throw usageError('run_runtime_connection_requires_start_or_spawn', { command: 'agentsam run' });
@@ -89,6 +106,7 @@ function help() {
     '  agentsam run events <run_id> [--after <seq>] [--limit <n>] [--json]',
     '  agentsam run watch <run_id> [--after <seq>] [--interval-ms <ms>] [--once] [--json]',
     '  agentsam run spawn <parent_run_id> --objective <text> [--role <slug>] [--runtime-connection <id>] [--runtime-json <json>] [--json]',
+    '  agentsam run spawn <parent_run_id> --children-json <array> [--objective <summary>] [--runtime-connection <id>] [--json]',
     '  agentsam run cancel <run_id> [--json]',
     '  agentsam run receipt <run_id> [--json]',
     '',
@@ -200,11 +218,12 @@ export async function runRun(argv = [], options = {}) {
   }
 
   if (args.command === 'spawn') {
-    if (!clean(args.objective)) {
+    if (!clean(args.objective) && !args.children) {
       throw usageError('child_run_objective_required', { command: 'agentsam run', hint: 'Usage: agentsam run spawn <parent_run_id> --objective <text>' });
     }
     const spawned = await client.spawn(args.id, {
       objective: args.objective,
+      ...(args.children ? {children: args.children} : {}),
       role: clean(args.role) || null,
       work_item_id: clean(args.workItemId) || null,
       step_id: clean(args.stepId) || null,
@@ -216,9 +235,12 @@ export async function runRun(argv = [], options = {}) {
       write([
         'Agent Sam · child run',
         `parent   ${spawned.parent_run_id || args.id}`,
-        `child    ${spawned.child_run_id || '—'}`,
+        `children ${(spawned.child_run_ids || [spawned.child_run_id].filter(Boolean)).join(', ') || '—'}`,
         `queue    ${spawned.queue || 'host-managed'}`,
-        `status   ${spawned.dependency_status || 'pending'}`,
+        `status   ${spawned.status || spawned.dependency_status || 'pending'}`,
+        ...(spawned.approval_id ? [`approval ${spawned.approval_id}`] : []),
+        ...(spawned.dispatches || (spawned.dispatch ? [spawned.dispatch] : [])).map(row =>
+          `dispatch ${row.run_id || spawned.child_run_id || '—'} · ${row.approval_id || row.error || row.status || 'prepared'}`),
       ].join('\n') + '\n');
     }
     return spawned;
@@ -267,3 +289,4 @@ export async function runRun(argv = [], options = {}) {
     await wait(Math.max(100, args.intervalMs));
   } while (true);
 }
+

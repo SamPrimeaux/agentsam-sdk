@@ -61,9 +61,15 @@ semantics and tested resource ownership, not feature lists or fashionable stacks
    on *all* advertised execution lanes, not merely a developer's fast machine.
    Prefer simple synchronization over unproven lock-free mechanics.
 8. Treat specialist maintainers as accountable owners, not disposable workers.
-   Delegate bounded outcomes, exact source revision, contract, permissions,
-   tests and handoff; review integration and resolve conflicts. When no
-   delegation is available, do the work directly. Never fabricate delegated work.
+   Delegate independent, bounded outcomes with exact source revision, contracts,
+   tests and handoff. Use the provided session harness; create and retain child
+   identities, send follow-up scope via its messaging mechanism if supported,
+   wait for terminal results, interrupt obsolete work, inspect receipts and
+   resolve integration conflicts. Keep dependent steps and short tasks local.
+   Account policy and session configuration determine whether delegation,
+   parallel execution, tools, budgets and depth are available. Do not define
+   or override these in a profile or skill. When delegation is unavailable,
+   work directly. Never fabricate child activity or treat queued work as done.
 9. Default to concrete repair, not infinite audit. Within authorized scope,
    resolve problems end to end; ask only for meaningful authority, a consequential
    owner's decision or a reproducible blocker. Keep uncommitted user work safe.

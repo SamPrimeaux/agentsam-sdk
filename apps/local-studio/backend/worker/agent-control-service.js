@@ -1,6 +1,7 @@
 import { createAgentControlHttpHandler } from "@inneranimalmedia/agentsam-sdk/acp/http";
 import { createD1QueueControl } from "@inneranimalmedia/agentsam-sdk/acp/dependencies";
 import { DatabaseAgentControlClient } from "@inneranimalmedia/agentsam-sdk/acp/database-client";
+import { authorizeAcpDelegation, prepareAcpChildDispatches } from "./acp-delegation-policy.js";
 import { prepareAcpDispatch } from "./acp-execution-host.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";
 import { emitAnalyticsFact } from "./analytics-service.js";
@@ -81,12 +82,7 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
     try { return json(await prepareAcpDispatch(env,accountId,decodeURIComponent(dispatch[1])),202); }
     catch(error){return json({ok:false,error:error?.code||'acp_dispatch_failed'},409);}
   }
-  const prepare = async result => {
-    const runId=result?.run_id||result?.child_run_id;
-    if(!runId)return result;
-    try{return {...result,dispatch:await prepareAcpDispatch(env,accountId,runId)};}
-    catch(error){return {...result,dispatch:{status:'blocked',error:error?.code||'acp_dispatch_unavailable'}};}
-  };
+  const prepare = result => prepareAcpChildDispatches(result, runId => prepareAcpDispatch(env,accountId,runId));
   const start=control.start.bind(control),spawn=control.spawn.bind(control),requestApproval=control.requestApproval.bind(control);
   const decideApproval=control.decideApproval.bind(control);
   control.decideApproval=async (id,input)=>{
@@ -94,7 +90,13 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
     const launch=approvalId.startsWith('appr_acp_')||await env.DB.prepare("SELECT e.event_id FROM agentsam_agent_run_event e JOIN agentsam_agent_run r ON r.id=e.run_id WHERE r.account_id=? AND e.event_type='run.dispatch_requested' AND json_extract(e.evidence_json,'$.approval_id')=? LIMIT 1").bind(accountId,approvalId).first();
     if(launch&&!authenticatedSession)throw Object.assign(new Error('acp_launch_requires_account_session'),{code:'forbidden',status:403});
     if(launch&&assertMutationGuards(request))throw Object.assign(new Error('acp_launch_request_rejected'),{code:'forbidden',status:403});
+    // Re-check policy on approval, not only when the original request was made.
+    if(input?.decision==='approved'){
+      const row=await env.DB.prepare("SELECT j.master_run_id,j.cost_cap_usd FROM agentsam_approval_queue a JOIN agentsam_spawn_job j ON j.id=json_extract(a.metadata_json,'$.spawn_job_id') AND j.account_id=a.account_id WHERE a.id=? AND a.account_id=?").bind(approvalId,accountId).first();
+      if(row)await authorizeAcpDelegation(env.DB,accountId,row.master_run_id,{cost_cap_usd:row.cost_cap_usd});
+    }
     const decided=await decideApproval(approvalId,input);
+    if(decided?.spawn)decided.spawn=await prepare(decided.spawn);
     // Provider-managed MCP approvals (Google Gmail) resume the provider's own input_required state
     // with the exact enum choice the user made; the approval row itself stays the single authority.
     const meta=decided?.approval?.metadata;
@@ -105,7 +107,10 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
     return decided;
   };
   control.start=async input=>prepare(await start(input));
-  control.spawn=async (id,input)=>prepare(await spawn(id,input));
+  control.spawn=async (id,input={})=>{
+    const decision=await authorizeAcpDelegation(env.DB,accountId,id,input);
+    return prepare(await spawn(id,{...input,requires_approval:decision.requires_approval || input.requires_approval===true || input.requiresApproval===true}));
+  };
   control.requestApproval=async input=>{
     if(String(input?.id||'').trim().startsWith('appr_acp_')||String(input?.tool_call_id||input?.toolCallId||'').trim().startsWith('acp-launch:'))throw Object.assign(new Error('reserved_acp_approval_identity'),{code:'forbidden',status:403});
     return requestApproval(input);
@@ -121,3 +126,4 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
   url.pathname = url.pathname.slice(ROUTE_PREFIX.length) || "/";
   return handler(new Request(url, request));
 }
+
