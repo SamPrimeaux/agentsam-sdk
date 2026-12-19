@@ -39,3 +39,11 @@ test('a network failure never marks the API key invalid', async () => {
   assert.notEqual(status.api_key.valid, false);
   assert.match(status.active_auth.error, /ENOTFOUND/);
 });
+
+import { describeNetworkError } from '../../src/lib/auth.js';
+test('network errors surface the underlying cause and are marked transport', () => {
+  const wrapped = describeNetworkError(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }), 'https://x.example');
+  assert.equal(wrapped.code, 'network_unreachable');
+  assert.equal(wrapped.transport, true);
+  assert.match(wrapped.message, /ECONNRESET/);
+});

@@ -102,6 +102,17 @@ export function buildNativeAuthorizationUrl(options = {}) {
   return url.toString();
 }
 
+/** Wrap a network failure so the underlying cause (DNS, TLS, reset, timeout) is visible. */
+export function describeNetworkError(error, target = '') {
+  const cause = error?.cause?.code || error?.cause?.message || '';
+  const what = error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timed out' : (error?.message || 'network error');
+  const wrapped = new Error(`Could not reach ${target || 'the AgentSam server'} (${[what, cause].filter(Boolean).join(': ')}). Credentials were not rejected; check your connection and retry.`);
+  wrapped.code = 'network_unreachable';
+  wrapped.transport = true;
+  wrapped.cause = error;
+  return wrapped;
+}
+
 async function oauthTokenRequest(params, options = {}) {
   const env = options.env || process.env;
   const issuer = resolveIamIssuer(env, options.issuer || '');
@@ -119,7 +130,7 @@ async function oauthTokenRequest(params, options = {}) {
     },
     body: body.toString(),
     signal: options.signal || (typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15_000) : undefined),
-  });
+  }).catch((error) => { throw describeNetworkError(error, issuer); });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(oauthErrorMessage(data, response.status));
@@ -405,7 +416,11 @@ export async function createLoopbackCallbackListener(options = {}) {
       // The listener must exist before opening the browser, but the consent
       // budget begins when the CLI waits, not while the user reads its prompt.
       if (!settled && !timer) {
-        timer = setTimeout(() => settle(new Error('oauth_callback_timeout')), Math.max(1, timeoutMs));
+        timer = setTimeout(() => {
+          const error = new Error(`oauth_callback_timeout: no sign-in completed within ${Math.round(timeoutMs / 1000)}s. Run \`agentsam login\` again and finish the browser step.`);
+          error.code = 'oauth_callback_timeout';
+          settle(error);
+        }, Math.max(1, timeoutMs));
         timer.unref?.();
       }
       return callbackPromise;
@@ -523,8 +538,8 @@ export async function authenticateViaLocalStudio(options = {}) {
         ...deviceMetadata,
         auth_method: 'oauth',
       }),
-      signal: options.signal,
-    });
+      signal: options.signal || (typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(20_000) : undefined),
+    }).catch((error) => { throw describeNetworkError(error, hostOrigin); });
     const body = await response.json().catch(() => ({}));
     if (!response.ok || !body?.ok || !clean(body.session_id)) {
       throw new Error(`native_exchange_failed: ${clean(body?.error) || `HTTP ${response.status}`}`);
