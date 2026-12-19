@@ -253,7 +253,7 @@ export const INNERANIMAL_COMPANIONS: CompanionProfile[] = [
     'The spatial thinker. Observant and deliberate; studies proportion, tests the composition and sees the whole.', 'InnerAnimal-Architect-v0.1.0.zip', {
       habitatIds: ['founding-family', 'night-shift'], capabilities: ['architecture', 'systems-design', 'planning', 'orchestration'],
     }),
-  builtIn('engineer', 'Engineer', 'Beaver', 'Practical building · tools & implementation',
+  builtIn('engineer', 'Boudreaux', 'Beaver', 'Practical building · tools & implementation',
     'The practical inventor. Measures carefully, tests the connection and keeps adjusting until the idea works.', 'InnerAnimal-Engineer-v0.1.0.zip', {
       habitatIds: ['founding-family'], capabilities: ['implementation', 'prototyping', 'integration', 'construction'],
     }),

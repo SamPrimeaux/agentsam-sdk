@@ -8,6 +8,10 @@ import { fileURLToPath } from 'node:url';
 
 const packageRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
+// Every companion's avatar and scene files come from companion.json, so a new companion or scene needs no edit here.
+const companionArt = JSON.parse(fs.readFileSync(path.join(packageRoot, 'companion.json'), 'utf8')).companions
+  .flatMap(companion => [companion.avatar, ...Object.values(companion.scenes).map(scene => scene.src)]);
+
 test('npm tarball includes AgentSam and OpenAI manifests, skills, and TypeScript declarations', () => {
   const result = spawnSync('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], {
     cwd: packageRoot,
@@ -22,7 +26,6 @@ test('npm tarball includes AgentSam and OpenAI manifests, skills, and TypeScript
     'agents/openai.yaml',
     '.codex-plugin/plugin.json',
     '.claude-plugin/plugin.json',
-    'assets/architect-icon.svg',
     'assets/primetech-design-studio.svg',
     'companion.json',
     'plugin.README.md',
@@ -33,6 +36,7 @@ test('npm tarball includes AgentSam and OpenAI manifests, skills, and TypeScript
     'src/creative/index.d.ts',
     'skills/primetech-brand-kit/SKILL.md',
     'skills/primetech-iconography/SKILL.md',
+    ...companionArt,
   ]) assert.ok(files.has(required), `missing from npm tarball: ${required}`);
   assert.equal(files.has('test/typescript-consumer.mts'), false, 'test fixture must not ship');
 
@@ -93,6 +97,7 @@ test('OpenAI plugin archive contains the ten canonical skills without AgentSam-o
       'primetech-design-studio/companion.json',
       'primetech-design-studio/skills/primetech-brand-kit/SKILL.md',
       'primetech-design-studio/skills/primetech-visual-qa/SKILL.md',
+      ...companionArt.map(rel => `primetech-design-studio/${rel}`),
     ]) assert.ok(paths.has(required), `missing from OpenAI plugin archive: ${required}`);
     assert.equal([...paths].filter(name => /\/skills\/[^/]+\/SKILL\.md$/.test(name)).length, 10);
     assert.equal([...paths].some(name => name.endsWith('agentsam.skill.json')), false);

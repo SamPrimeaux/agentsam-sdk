@@ -1,40 +1,278 @@
 {
-  "schema_version": "1.0.0",
-  "companion": {
-    "name": "Architect",
-    "species": "great horned owl",
-    "role": "product architecture, UX and design-system stewardship",
-    "activation_status": "referenced_family_member_unverified_in_this_package",
-    "visual_reference": "assets/architect-icon.svg",
-    "visual_description": "Great horned owl companion concept badge; final Companion Studio artwork not included in the supplied files.",
-    "state_mapping_status": "proposed"
-  },
+  "schema_version": "3.0.0",
   "plugin": {
     "name": "primetech-design-studio",
     "display_name": "PrimeTech Design Studio",
     "version": "2.6.22"
   },
-  "tool_domains": {
-    "primary": [
-      "PrimeTech creative-production procedures",
-      "AgentSam host-native creative tools"
-    ],
-    "optional_handoffs": [
-      "Figma only when explicitly requested and connected",
-      "Google Drive for requested file delivery"
-    ],
-    "execution_policy": "Use PrimeTech workflows and the current host native tools first. External design providers are optional handoff targets only when explicitly requested or necessary and connected; this plugin does not claim a remote MCP endpoint."
-  },
-  "progression": {
-    "states": [
-      "idle",
-      "planning",
-      "executing",
-      "needs-review",
-      "blocked",
-      "verified",
-      "handoff"
-    ],
-    "implementation_status": "proposed_mapping_not_connected_to_companion_studio"
-  }
+  "companions": [
+    {
+      "id": "meaux",
+      "name": "Meaux",
+      "animal": "raccoon",
+      "title": "The Artist",
+      "roles": [
+        "Creative direction",
+        "Brand identity and illustration",
+        "Iconography and type",
+        "Character and sprite art"
+      ],
+      "frame_size": [
+        256,
+        256
+      ],
+      "avatar": "assets/companion/meaux/avatar.png",
+      "scenes": {
+        "frustrated": {
+          "src": "assets/companion/meaux/meaux-frustrated.png",
+          "frames": 19,
+          "plays": 1,
+          "durationMs": [
+            550,
+            220,
+            560,
+            160,
+            220,
+            180,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            210,
+            720,
+            460,
+            240,
+            200,
+            350
+          ]
+        },
+        "working": {
+          "src": "assets/companion/meaux/meaux-working.png",
+          "frames": 14,
+          "plays": 0,
+          "durationMs": [
+            430,
+            250,
+            190,
+            150,
+            190,
+            170,
+            520,
+            270,
+            220,
+            170,
+            190,
+            370,
+            390,
+            1150
+          ]
+        }
+      }
+    },
+    {
+      "id": "engineer",
+      "name": "Boudreaux",
+      "animal": "beaver",
+      "title": "Chief Dam Engineer",
+      "roles": [
+        "CAD and engineering design",
+        "Systems architecture",
+        "Quality assurance",
+        "Reliability and incident response"
+      ],
+      "frame_size": [
+        256,
+        256
+      ],
+      "avatar": "assets/companion/engineer/avatar.png",
+      "scenes": {
+        "working": {
+          "src": "assets/companion/engineer/engineer-working.png",
+          "frames": 9,
+          "plays": 0,
+          "durationMs": [
+            470,
+            260,
+            370,
+            220,
+            460,
+            340,
+            320,
+            610,
+            900
+          ]
+        },
+        "blueprint-burrito": {
+          "src": "assets/companion/engineer/blueprint-burrito.png",
+          "frames": 4,
+          "plays": 0,
+          "durationMs": [
+            510,
+            430,
+            260,
+            1150
+          ],
+          "label": "Blueprint burrito"
+        },
+        "bridge-collapse": {
+          "src": "assets/companion/engineer/bridge-collapse.png",
+          "frames": 9,
+          "plays": 1,
+          "durationMs": [
+            950,
+            650,
+            200,
+            250,
+            300,
+            1050,
+            700,
+            800,
+            950
+          ],
+          "label": "Bridge collapse",
+          "reactsTo": "error"
+        },
+        "build-the-bridge": {
+          "src": "assets/companion/engineer/build-the-bridge.png",
+          "frames": 4,
+          "plays": 0,
+          "durationMs": [
+            520,
+            350,
+            300,
+            1050
+          ],
+          "label": "Build the bridge"
+        },
+        "concrete-makeover": {
+          "src": "assets/companion/engineer/concrete-makeover.png",
+          "frames": 4,
+          "plays": 0,
+          "durationMs": [
+            510,
+            430,
+            260,
+            1150
+          ],
+          "label": "Concrete makeover"
+        },
+        "draw-the-bridge": {
+          "src": "assets/companion/engineer/draw-the-bridge.png",
+          "frames": 4,
+          "plays": 0,
+          "durationMs": [
+            520,
+            350,
+            300,
+            1050
+          ],
+          "label": "Draw the bridge"
+        },
+        "excavator": {
+          "src": "assets/companion/engineer/excavator.png",
+          "frames": 4,
+          "plays": 0,
+          "durationMs": [
+            520,
+            350,
+            300,
+            1050
+          ],
+          "label": "Excavator"
+        },
+        "forklift": {
+          "src": "assets/companion/engineer/forklift.png",
+          "frames": 5,
+          "plays": 0,
+          "durationMs": [
+            430,
+            260,
+            410,
+            300,
+            820
+          ],
+          "label": "Forklift"
+        },
+        "load-bearing-optimism": {
+          "src": "assets/companion/engineer/load-bearing-optimism.png",
+          "frames": 4,
+          "plays": 0,
+          "durationMs": [
+            510,
+            430,
+            260,
+            1150
+          ],
+          "label": "Load bearing optimism"
+        },
+        "log-cabin": {
+          "src": "assets/companion/engineer/log-cabin.png",
+          "frames": 4,
+          "plays": 0,
+          "durationMs": [
+            520,
+            350,
+            300,
+            1050
+          ],
+          "label": "Log cabin"
+        },
+        "low-speed-setting": {
+          "src": "assets/companion/engineer/low-speed-setting.png",
+          "frames": 6,
+          "plays": 0,
+          "durationMs": [
+            480,
+            350,
+            230,
+            280,
+            190,
+            880
+          ],
+          "label": "Low speed setting"
+        },
+        "magnetic-personality": {
+          "src": "assets/companion/engineer/magnetic-personality.png",
+          "frames": 6,
+          "plays": 0,
+          "durationMs": [
+            480,
+            350,
+            230,
+            280,
+            190,
+            880
+          ],
+          "label": "Magnetic personality"
+        },
+        "pressure-test": {
+          "src": "assets/companion/engineer/pressure-test.png",
+          "frames": 4,
+          "plays": 0,
+          "durationMs": [
+            510,
+            430,
+            260,
+            1150
+          ],
+          "label": "Pressure test"
+        },
+        "windmill": {
+          "src": "assets/companion/engineer/windmill.png",
+          "frames": 4,
+          "plays": 0,
+          "durationMs": [
+            520,
+            350,
+            300,
+            1050
+          ],
+          "label": "Windmill"
+        }
+      }
+    }
+  ]
 }

@@ -1,4 +1,4 @@
-# Engineer — InnerAnimal v0.1.0
+# Boudreaux — InnerAnimal v0.1.0
 
 The practical inventor. Measures carefully, tests the connection and keeps adjusting until the idea works.
 

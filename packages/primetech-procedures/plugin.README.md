@@ -1,7 +1,7 @@
 # PrimeTech Design Studio
 
 **Creative system:** PrimeTech
-**Companion:** Architect — great horned owl
+**Companions:** Meaux the artist and Boudreaux the engineer
 **Workbench:** brand identity, iconography, typography, character and sprite production, design systems, UI/UX, visual QA, media intelligence, creative delivery and digital publishing
 
 PrimeTech is an agent-native creative-production system, not a thin wrapper around Figma or another design provider. Its ten reusable skills define the creative workflows; the `@inneranimalmedia/primetech-procedures` package supplies AgentSam procedure manifests, local execution adapters, builders and evidence contracts.

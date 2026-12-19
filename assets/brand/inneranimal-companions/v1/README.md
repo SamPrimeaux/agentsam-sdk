@@ -4,7 +4,7 @@ The canonical catalog now separates **runtime-ready companions**, **approved art
 
 ## Runtime-ready family
 
-Geaux, Meaux, Coder, Architect, Engineer, Py, Bella, Roux, Bruneaux, Nyra, and Toro are eleven selectable local-preview profiles. Geaux remains the default. Their existing runtime assets and visual-review status are preserved.
+Geaux, Meaux, Coder, Architect, Boudreaux, Py, Bella, Roux, Bruneaux, Nyra, and Toro are eleven selectable local-preview profiles. Geaux remains the default. Their existing runtime assets and visual-review status are preserved.
 
 ## Py costume expansion
 
@@ -32,7 +32,7 @@ The public asset library is in Cloudflare R2 bucket `brand`, which is served by 
 - [Character/habitat/story catalog](https://brand.inneranimalmedia.com/companions/kingdom/v1/index.json)
 - [Immutable media inventory](https://brand.inneranimalmedia.com/companions/kingdom/v1/assets.json)
 
-Launch publication includes **1,014 unique media objects**, five habitat documents, separate character/lineage documents, 52 existing source JSON metadata documents, plus the historic Geaux, Meaux, Coder, Architect, Engineer, Py, Bella, Field Operations, Gorilla and Explore artwork. The publisher hashes the media and collapses **byte-identical** duplicates, but it does not collapse meaningful frames, GIF previews, source editions, storyboard concepts, or variants. Legacy images remain visibly labeled as editions, not promoted to approved runtime assets. Planned character briefs stay planned.
+Launch publication includes **1,014 unique media objects**, five habitat documents, separate character/lineage documents, 52 existing source JSON metadata documents, plus the historic Geaux, Meaux, Coder, Architect, Boudreaux, Py, Bella, Field Operations, Gorilla and Explore artwork. The publisher hashes the media and collapses **byte-identical** duplicates, but it does not collapse meaningful frames, GIF previews, source editions, storyboard concepts, or variants. Legacy images remain visibly labeled as editions, not promoted to approved runtime assets. Planned character briefs stay planned.
 
 Run `python3 scripts/publish-companion-kingdom.py` to create a **local dry-run** plan. Run `python3 scripts/publish-companion-kingdom.py --publish` with authorized `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` in the operator environment (Python `boto3` required) to perform a resumable publish. The script writes only derived manifests and content-addressed originals to the `companions/kingdom/v1/` prefix, updating `latest.json` only after every media upload succeeds. On subsequent publishes it reads the public R2 manifest and preserves verified historic cloud-only media even when their original Mac Downloads archives are absent, so a new workstation cannot accidentally erase old editions from the catalog. Do not commit credentials or local intake indexes. Raw downloaded archives are not exposed as ZIP downloads; their curated media is extracted and published without private files, unrelated project QA screenshots, or personal photos.
 
@@ -46,7 +46,7 @@ Run `python3 scripts/publish-companion-kingdom.py` to create a **local dry-run**
 
 ## Workstations
 
-The staging script reads each runtime companion’s highest numbered workstation manifest. Run `node apps/local-studio/scripts/stage-inneranimal-companions.mjs` and commit the regenerated index with manifest changes. Optional clip field `reactsTo` assigns a runtime state to a named animation. Engineer keeps the original dam for working and uses bridge-collapse for error. Account overrides take precedence.
+The staging script reads each runtime companion’s highest numbered workstation manifest. Run `node apps/local-studio/scripts/stage-inneranimal-companions.mjs` and commit the regenerated index with manifest changes. Optional clip field `reactsTo` assigns a runtime state to a named animation. Boudreaux keeps the original dam for working and uses bridge-collapse for error. Account overrides take precedence.
 
 For workstation-only releases use `python3 scripts/publish-companion-kingdom.py --workstations-only` for a local plan. Add `--publish` with signed-in Wrangler to merge the live archive, verify SHA-256 over public HTTPS and update the pointer last. The kingdom index exposes URL-resolved manifests under `workstations`. Use `--refresh-workstations` with both flags when reapplying cache headers.
 - Milestone unlock definitions are catalogued, but verified GitHub/runtime metrics and unlock persistence are not yet wired. Habitat collection keys and `included` / `collectible` access modes are metadata only; checkout and entitlement enforcement are not wired.

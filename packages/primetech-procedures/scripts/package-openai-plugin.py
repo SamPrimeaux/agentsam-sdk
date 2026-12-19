@@ -61,7 +61,9 @@ def main() -> int:
     add(package_root / '.codex-plugin' / 'plugin.json', '.codex-plugin/plugin.json')
     add(package_root / 'agents' / 'openai.yaml', 'agents/openai.yaml')
     add(package_root / 'companion.json', 'companion.json')
-    add(package_root / 'assets' / 'architect-icon.svg', 'assets/architect-icon.svg')
+    for companion in json.loads((package_root / 'companion.json').read_text())['companions']:
+        for art_path in (companion['avatar'], *(scene['src'] for scene in companion['scenes'].values())):
+            add(package_root / art_path, art_path)
     add(package_root / 'assets' / 'primetech-design-studio.svg', 'assets/primetech-design-studio.svg')
     for variant in ('light', 'dark'):
         name = f'primetech-design-studio-{variant}.svg'
