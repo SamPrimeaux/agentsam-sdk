@@ -6,7 +6,7 @@
     "packages/catalog/generated/packages.json"
   ],
   "counts": {
-    "commands": 86,
+    "commands": 88,
     "capabilities": 93,
     "packages": 55
   },
@@ -403,6 +403,30 @@
         "agentsam models",
         "agentsam models --json",
         "agentsam models --local-only"
+      ],
+      "operation": null
+    },
+    {
+      "id": "settings",
+      "aliases": [],
+      "summary": "Notification channels, contact details and event subscriptions",
+      "topic": "start",
+      "usage": [
+        "agentsam settings notifications",
+        "agentsam settings notifications --channel push=on --phone +15551234567"
+      ],
+      "operation": null
+    },
+    {
+      "id": "imessage",
+      "aliases": [],
+      "summary": "iMessage notifications on this Mac: status, test, allowlist, pump, install",
+      "topic": "runtime",
+      "usage": [
+        "agentsam imessage status",
+        "agentsam imessage test",
+        "agentsam imessage pump [--once]",
+        "agentsam imessage install"
       ],
       "operation": null
     },
