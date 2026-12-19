@@ -22,7 +22,8 @@ export function printMerklePersistHelp() {
   --capture-kind <kind>       deploy|manual|agent|index (default manual)
   --connection-id <id>        Execution provenance for non-deploy captures
   --runtime-lease-id <id>     Alternative execution provenance for non-deploy captures
-  --deployment-id <id>        Optional deployment linkage
+  --deployment-id <id>        Optional deployment linkage (recorded in metadata_json)
+  --parent-snapshot-id <id>   Parent snapshot in this account's Merkle DAG (adds the parent edge)
   --worker-version <id>       Optional provider worker version linkage
   --reference-label <label>   Optional human/audit label
   --source <source>           github|gitlab|bitbucket|local|upload (default local)
@@ -59,7 +60,7 @@ function parse(args) {
     const map = {
       '--wrangler-config': 'wranglerConfig',
       '--capture-kind': 'captureKind', '--connection-id': 'connectionId', '--runtime-lease-id': 'runtimeLeaseId',
-      '--deployment-id': 'deploymentId', '--worker-version': 'workerVersionId', '--reference-label': 'referenceLabel',
+      '--deployment-id': 'deploymentId', '--worker-version': 'workerVersionId', '--reference-label': 'referenceLabel', '--parent-snapshot-id': 'parentSnapshotId',
       '--source': 'source', '--prefix': 'storagePrefix', '--r2-binding': 'r2Binding', '--d1-binding': 'd1Binding',
       '--environment': 'environment', '--wrangler-bin': 'wranglerBin', '--root': 'root',
     };
@@ -116,6 +117,7 @@ export async function runMerklePersist(args = []) {
     connectionId: opts.connectionId,
     runtimeLeaseId: opts.runtimeLeaseId,
     deploymentId: opts.deploymentId,
+    parentSnapshotId: opts.parentSnapshotId,
     workerVersionId: opts.workerVersionId,
     referenceLabel: opts.referenceLabel,
     storagePrefix: opts.storagePrefix,

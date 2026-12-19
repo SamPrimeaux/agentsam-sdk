@@ -21,11 +21,14 @@ test('portable Merkle persistence names one table, prefix, and logical asset rol
   assert.equal(MERKLE_SNAPSHOT_STORAGE_PREFIX, 'agentsam_fs_merkle_snapshots');
   assert.equal(MERKLE_WEBSITE_ASSETS_BINDING, 'WEBSITE_ASSETS');
   assert.match(MERKLE_SNAPSHOT_SCHEMA_SQL, /account_id TEXT NOT NULL/);
-  assert.match(MERKLE_SNAPSHOT_SCHEMA_SQL, /repository_id TEXT NOT NULL/);
+  assert.match(MERKLE_SNAPSHOT_SCHEMA_SQL, /repository_id TEXT,/);
+  assert.match(MERKLE_SNAPSHOT_SCHEMA_SQL, /agentsam_fs_merkle_edges/);
+  assert.match(MERKLE_SNAPSHOT_SCHEMA_SQL, /manifest_hash TEXT/);
   assert.doesNotMatch(MERKLE_SNAPSHOT_SCHEMA_SQL, /owner_user_id|\brepo_id\b/);
   assert.match(MERKLE_SNAPSHOT_SCHEMA_SQL, /metadata_root TEXT/);
   assert.match(MERKLE_SNAPSHOT_SCHEMA_SQL, /classifier_format TEXT/);
-  assert.match(MERKLE_SNAPSHOT_SCHEMA_SQL, /storage_bucket TEXT/);
+  assert.match(MERKLE_SNAPSHOT_SCHEMA_SQL, /storage_namespace TEXT/);
+  assert.doesNotMatch(MERKLE_SNAPSHOT_SCHEMA_SQL, /resolved_commit_sha|storage_backend|storage_bucket/);
 });
 
 test('snapshot storage keys stay beneath the canonical prefix and encode repo identity', () => {
@@ -76,12 +79,37 @@ test('persistence plan keeps content, policy, and metadata identities separate',
   assert.equal(plan.row.policy_hash, snapshot.policyHash);
   assert.equal(plan.row.metadata_root, snapshot.semantic.rootHash);
   assert.equal(plan.row.classifier_format, 'agentsam-filemeta');
-  assert.equal(plan.row.storage_bucket, 'customer-assets');
+  assert.equal(plan.row.storage_namespace, 'customer-assets');
+  assert.equal(plan.row.storage_provider, 'r2');
+  assert.equal(plan.row.status, 'ready');
+  assert.match(plan.row.manifest_hash, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(plan.row.capture_source_kind, 'repository');
   assert.match(plan.row.storage_key, /^agentsam_fs_merkle_snapshots\//);
   const sql = merklePersistenceUpsertSql(plan.row);
   assert.match(sql, /INSERT INTO agentsam_fs_merkle_snapshots/);
   assert.match(sql, /metadata_root/);
   assert.match(sql, /classifier_source/);
+  assert.match(sql, /\(SELECT id FROM code_repositories WHERE account_id = 'au_test'/);
+  assert.doesNotMatch(sql, /resolved_commit_sha|storage_bucket|storage_backend/);
+  assert.doesNotMatch(sql, /agentsam_fs_merkle_edges/);
+});
+
+test('deploy captures map to manual with linkage in metadata, and a parent adds a DAG edge', () => {
+  const snapshot = {
+    format: 'agentsam-merkle', version: 1, algorithm: 'sha256', rootHash: `sha256:${'1'.repeat(64)}`,
+    entries: [], stats: { files: 0, directories: 0, symlinks: 0, bytes: 0 },
+  };
+  const plan = buildMerklePersistencePlan({
+    snapshot, root: process.cwd(), accountId: 'au_test', repositoryId: 'local:demo', source: 'local',
+    captureKind: 'deploy', deploymentId: 'dep1', parentSnapshotId: 'mrs_parent',
+    wrangler: { storage_bucket: 'b', r2_binding: 'WEBSITE_ASSETS', database_name: 'd', d1_binding: 'DB' },
+  });
+  assert.equal(plan.row.capture_kind, 'manual');
+  assert.equal(plan.row.capture_source_kind, 'filesystem');
+  assert.equal(plan.row.metadata.deployment_id, 'dep1');
+  const sql = merklePersistenceUpsertSql(plan.row);
+  assert.match(sql, /INSERT OR IGNORE INTO agentsam_fs_merkle_edges/);
+  assert.match(sql, /graph_generation FROM agentsam_fs_merkle_snapshots/);
 });
 
 test('non-deploy persistence requires execution provenance', () => {

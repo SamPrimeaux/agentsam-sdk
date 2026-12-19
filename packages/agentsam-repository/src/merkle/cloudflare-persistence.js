@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { resolveGitContext } from '../git-context.js';
 import {
   MERKLE_SNAPSHOT_STORAGE_PREFIX,
+  MERKLE_EDGE_TABLE,
   MERKLE_SNAPSHOT_TABLE,
   MERKLE_WEBSITE_ASSETS_BINDING,
   merkleSnapshotStorageKey,
@@ -15,6 +16,7 @@ import {
 const D1_BINDING = 'DB';
 const CAPTURE_KINDS = new Set(['deploy', 'manual', 'agent', 'index']);
 const SOURCES = new Set(['github', 'gitlab', 'bitbucket', 'local', 'upload']);
+const SOURCE_KIND = { github: 'repository', gitlab: 'repository', bitbucket: 'repository', local: 'filesystem', upload: 'upload' };
 
 function clean(value) {
   return value == null ? '' : String(value).trim();
@@ -166,6 +168,7 @@ export function buildMerklePersistencePlan({
   deploymentId = null,
   workerVersionId = null,
   referenceLabel = null,
+  parentSnapshotId = null,
   storagePrefix = MERKLE_SNAPSHOT_STORAGE_PREFIX,
   wrangler,
 } = {}) {
@@ -184,75 +187,108 @@ export function buildMerklePersistencePlan({
   const storageKey = merkleSnapshotStorageKey({ accountId: account, repositoryId: repository, snapshotId, prefix });
   const createdAt = Math.floor(Date.now() / 1000);
   const classifier = snapshot.semantic?.classifier || null;
+  const commit = git?.revisionSha || null;
   const row = {
     snapshot_id: snapshotId,
     account_id: account,
-    repository_id: repository,
-    repository: git?.remoteUrl || null,
-    source,
+    // Portable repository identity (github:owner/repo). The D1 repository_id FK is
+    // resolved from code_repositories at write time; see merklePersistenceUpsertSql.
+    repository_ref: repository,
+    repository_provider: source,
+    snapshot_kind: git?.dirty ? 'working_tree' : commit ? 'git_commit' : 'filesystem',
+    merkle_spec: 'agentsam.fs.v1',
     manifest_format: snapshot.format || 'agentsam-merkle',
     manifest_version: snapshot.version || 1,
     hash_algorithm: snapshot.algorithm || 'sha256',
     root_hash: snapshot.rootHash,
-    policy_hash: snapshot.policyHash || null,
-    resolved_commit_sha: git?.revisionSha || null,
-    resolved_tree_sha: null,
+    manifest_hash: `sha256:${createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')}`,
+    git_object_format: commit ? (commit.length === 64 ? 'sha256' : 'sha1') : null,
+    git_native_commit_sha: commit,
+    git_native_tree_sha: null,
     git_branch: git?.branch || null,
+    git_ref: null,
     working_tree_dirty: git?.dirty ? 1 : 0,
+    parent_snapshot_id: clean(parentSnapshotId) || null,
+    branch_key: git?.branch || null,
+    capture_source_kind: SOURCE_KIND[source],
+    capture_source_provider: source,
+    capture_source_ref: repository,
     connection_id: clean(connectionId) || null,
     runtime_lease_id: clean(runtimeLeaseId) || null,
-    storage_backend: 'r2',
-    storage_bucket: wrangler.storage_bucket,
-    storage_key: storageKey,
-    entry_count: snapshot.entries.length,
-    file_count: snapshot.stats?.files ?? null,
-    directory_count: snapshot.stats?.directories ?? null,
-    symlink_count: snapshot.stats?.symlinks ?? 0,
-    total_bytes: snapshot.stats?.bytes ?? null,
-    capture_kind: captureKind,
-    deployment_id: clean(deploymentId) || null,
-    worker_version_id: clean(workerVersionId) || null,
-    reference_label: clean(referenceLabel) || `${captureKind}:${snapshotId}`,
-    created_at: createdAt,
-    persisted_at: createdAt,
+    // The rebuilt table has no 'deploy' capture kind; deploys are manual captures
+    // whose trigger and linkage live in metadata_json.
+    capture_kind: captureKind === 'deploy' ? 'manual' : captureKind,
+    policy_hash: snapshot.policyHash || null,
     metadata_root: snapshot.semantic?.rootHash || null,
     classifier_format: classifier?.format || null,
     classifier_version: classifier?.version ?? null,
     classifier_source: classifier?.source || null,
+    storage_mode: 'external',
+    storage_provider: 'r2',
+    storage_namespace: wrangler.storage_bucket,
+    storage_key: storageKey,
+    entry_count: snapshot.entries.length,
+    file_count: snapshot.stats?.files ?? 0,
+    directory_count: snapshot.stats?.directories ?? 0,
+    symlink_count: snapshot.stats?.symlinks ?? 0,
+    total_bytes: snapshot.stats?.bytes ?? 0,
+    status: 'ready',
+    metadata: {
+      repository_url: git?.remoteUrl || null,
+      capture_trigger: captureKind,
+      deployment_id: clean(deploymentId) || null,
+      worker_version_id: clean(workerVersionId) || null,
+      reference_label: clean(referenceLabel) || `${captureKind}:${snapshotId}`,
+    },
+    created_at: createdAt,
+    completed_at: createdAt,
+    persisted_at: createdAt,
   };
   return { snapshot_id: snapshotId, storage_key: storageKey, row, wrangler, prefix };
 }
 
 export function merklePersistenceUpsertSql(row) {
-  return `INSERT INTO ${MERKLE_SNAPSHOT_TABLE} (
-  snapshot_id, account_id, repository_id, source,
-  manifest_format, manifest_version, hash_algorithm, root_hash, policy_hash,
-  resolved_commit_sha, resolved_tree_sha, git_branch, working_tree_dirty,
-  connection_id, runtime_lease_id, storage_backend, storage_bucket, storage_key,
+  const parent = sqlText(row.parent_snapshot_id);
+  const repoId = `(SELECT id FROM code_repositories WHERE account_id = ${sqlText(row.account_id)} AND provider = ${sqlText(row.repository_provider)} AND ${sqlText(row.repository_ref)} IN (repo_full_name, provider || ':' || repo_full_name, source_uri) LIMIT 1)`;
+  const generation = row.parent_snapshot_id
+    ? `COALESCE((SELECT graph_generation FROM ${MERKLE_SNAPSHOT_TABLE} WHERE snapshot_id = ${parent} AND account_id = ${sqlText(row.account_id)}), -1) + 1`
+    : '0';
+  const insert = `INSERT INTO ${MERKLE_SNAPSHOT_TABLE} (
+  snapshot_id, account_id, repository_id, snapshot_kind,
+  merkle_spec, manifest_format, manifest_version, hash_algorithm, root_hash, manifest_hash,
+  git_object_format, git_native_commit_sha, git_native_tree_sha, git_branch, git_ref, working_tree_dirty,
+  parent_snapshot_id, graph_generation, branch_key,
+  capture_source_kind, capture_source_provider, capture_source_ref, connection_id, runtime_lease_id, capture_kind,
+  policy_hash, metadata_root, classifier_format, classifier_version, classifier_source,
+  storage_mode, storage_provider, storage_namespace, storage_key,
   entry_count, file_count, directory_count, symlink_count, total_bytes,
-  capture_kind, deployment_id, worker_version_id, reference_label,
-  created_at, persisted_at, metadata_root, classifier_format, classifier_version, classifier_source
+  status, metadata_json, created_at, completed_at, persisted_at
 ) VALUES (
-  ${sqlText(row.snapshot_id)}, ${sqlText(row.account_id)}, ${sqlText(row.repository_id)}, ${sqlText(row.source)},
-  ${sqlText(row.manifest_format)}, ${sqlInt(row.manifest_version)}, ${sqlText(row.hash_algorithm)}, ${sqlText(row.root_hash)}, ${sqlText(row.policy_hash)},
-  ${sqlText(row.resolved_commit_sha)}, ${sqlText(row.resolved_tree_sha)}, ${sqlText(row.git_branch)}, ${sqlInt(row.working_tree_dirty)},
-  ${sqlText(row.connection_id)}, ${sqlText(row.runtime_lease_id)}, ${sqlText(row.storage_backend)}, ${sqlText(row.storage_bucket)}, ${sqlText(row.storage_key)},
+  ${sqlText(row.snapshot_id)}, ${sqlText(row.account_id)}, ${repoId}, ${sqlText(row.snapshot_kind)},
+  ${sqlText(row.merkle_spec)}, ${sqlText(row.manifest_format)}, ${sqlInt(row.manifest_version)}, ${sqlText(row.hash_algorithm)}, ${sqlText(row.root_hash)}, ${sqlText(row.manifest_hash)},
+  ${sqlText(row.git_object_format)}, ${sqlText(row.git_native_commit_sha)}, ${sqlText(row.git_native_tree_sha)}, ${sqlText(row.git_branch)}, ${sqlText(row.git_ref)}, ${sqlInt(row.working_tree_dirty)},
+  ${parent}, ${generation}, ${sqlText(row.branch_key)},
+  ${sqlText(row.capture_source_kind)}, ${sqlText(row.capture_source_provider)}, ${sqlText(row.capture_source_ref)}, ${sqlText(row.connection_id)}, ${sqlText(row.runtime_lease_id)}, ${sqlText(row.capture_kind)},
+  ${sqlText(row.policy_hash)}, ${sqlText(row.metadata_root)}, ${sqlText(row.classifier_format)}, ${sqlInt(row.classifier_version)}, ${sqlText(row.classifier_source)},
+  ${sqlText(row.storage_mode)}, ${sqlText(row.storage_provider)}, ${sqlText(row.storage_namespace)}, ${sqlText(row.storage_key)},
   ${sqlInt(row.entry_count)}, ${sqlInt(row.file_count)}, ${sqlInt(row.directory_count)}, ${sqlInt(row.symlink_count)}, ${sqlInt(row.total_bytes)},
-  ${sqlText(row.capture_kind)}, ${sqlText(row.deployment_id)}, ${sqlText(row.worker_version_id)}, ${sqlText(row.reference_label)},
-  ${sqlInt(row.created_at)}, ${sqlInt(row.persisted_at)}, ${sqlText(row.metadata_root)}, ${sqlText(row.classifier_format)}, ${sqlInt(row.classifier_version)}, ${sqlText(row.classifier_source)}
+  ${sqlText(row.status)}, ${sqlText(JSON.stringify(row.metadata || {}))}, ${sqlInt(row.created_at)}, ${sqlInt(row.completed_at)}, ${sqlInt(row.persisted_at)}
 )
 ON CONFLICT(snapshot_id) DO UPDATE SET
-  storage_backend=excluded.storage_backend,
-  storage_bucket=excluded.storage_bucket,
+  storage_provider=excluded.storage_provider,
+  storage_namespace=excluded.storage_namespace,
   storage_key=excluded.storage_key,
   persisted_at=excluded.persisted_at,
-  deployment_id=excluded.deployment_id,
-  worker_version_id=excluded.worker_version_id,
-  reference_label=excluded.reference_label,
+  metadata_json=excluded.metadata_json,
   metadata_root=excluded.metadata_root,
   classifier_format=excluded.classifier_format,
   classifier_version=excluded.classifier_version,
-  classifier_source=excluded.classifier_source;`;
+  classifier_source=excluded.classifier_source,
+  revision=revision + 1;`;
+  if (!row.parent_snapshot_id) return insert;
+  return `${insert}
+INSERT OR IGNORE INTO ${MERKLE_EDGE_TABLE} (account_id, child_snapshot_id, parent_snapshot_id, edge_kind)
+VALUES (${sqlText(row.account_id)}, ${sqlText(row.snapshot_id)}, ${parent}, 'parent');`;
 }
 
 function wranglerArgs(base, wrangler) {
@@ -271,6 +307,8 @@ export function persistMerkleSnapshotCloudflare({
 } = {}) {
   const filename = path.resolve(snapshotPath);
   if (!fs.existsSync(filename)) throw new Error('snapshot_file_not_found');
+  // The stored object is the file itself, so its bytes are the manifest identity.
+  plan.row.manifest_hash = `sha256:${createHash('sha256').update(fs.readFileSync(filename)).digest('hex')}`;
   const result = {
     provider: 'cloudflare',
     binding: plan.wrangler.r2_binding,
