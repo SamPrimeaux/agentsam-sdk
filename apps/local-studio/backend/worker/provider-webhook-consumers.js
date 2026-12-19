@@ -1,4 +1,5 @@
 import { dispatchStudioHookEvent } from "./studio-hook-runtime.js";
+import { captureOpenAIUsage } from "./openai-usage-capture.js";
 
 // One consumer for every authenticated provider delivery (GitHub, OpenAI, and
 // generic inbound providers such as Cloudflare). A receiver verifies the
@@ -146,6 +147,11 @@ export async function consumeProviderWebhookEvent(env, {
     };
   } catch { dispatchError = "hook_dispatch_threw"; }
 
+  let usageCapture = null;
+  if (clean(provider) === "openai" && normalized.eventKey === "openai.response.completed") {
+    usageCapture = await captureOpenAIUsage(env, { accountId, responseId: normalized.summary.objectId, ledgerId });
+  }
+
   return {
     status: "processed",
     errorCode: null,
@@ -155,6 +161,7 @@ export async function consumeProviderWebhookEvent(env, {
       event_key: normalized.eventKey,
       analytics: normalized.summary,
       dispatch: { ...dispatch, ...(dispatchError ? { error: dispatchError } : {}) },
+      ...(usageCapture ? { usage_capture: usageCapture } : {}),
     },
   };
 }
