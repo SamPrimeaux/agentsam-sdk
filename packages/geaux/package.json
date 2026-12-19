@@ -13,11 +13,14 @@
   "files": [
     "bin/",
     "skills/",
+    ".claude-plugin/",
     ".codex-plugin/",
+    ".agentsam-plugin/",
     "plugin.json",
     "README.md",
     "LICENSE",
-    "companion.json"
+    "companion.json",
+    "assets/"
   ],
   "scripts": {
     "build": "node scripts/stage.mjs",

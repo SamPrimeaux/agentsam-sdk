@@ -1,13 +1,19 @@
 {
-  "name": "geaux-platform-steward",
-  "version": "0.3.0",
-  "description": "Geaux: principal systems engineer and founder’s executive operating partner.",
-  "skills": "./skills",
   "interface": {
     "displayName": "Geaux | Platform Steward",
     "shortDescription": "Systems engineering and executive operations",
     "longDescription": "Geaux combines sixteen engineering specialties and thirty-six executive procedures with the existing AgentSam coding runtime. Skills authorize no new tools. ChatGPT execution requires the host's installed, authorized runtime connector.",
     "category": "Developer Tools",
-    "defaultPrompt": ["Design and verify a resilient multi-agent runtime.", "Investigate and repair this engineering regression."]
-  }
+    "defaultPrompt": [
+      "Design and verify a resilient multi-agent runtime.",
+      "Investigate and repair this engineering regression."
+    ]
+  },
+  "name": "geaux-platform-steward",
+  "version": "0.3.0",
+  "description": "Geaux: principal systems engineer and founder’s executive operating partner.",
+  "author": {
+    "name": "Sam Primeaux"
+  },
+  "skills": "./skills"
 }

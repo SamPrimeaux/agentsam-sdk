@@ -43,3 +43,31 @@ test('CLI help and reference library work without network or runtime credentials
   assert.notEqual(run('skills','../package').status,0);
   assert.equal(run('plugin-path').stdout.trim(),root.replace(/\/$/,''));
 });
+test('Claude, Codex and AgentSam host manifests are generated from the one root plugin.json', async () => {
+  const { syncHostManifests } = await import('../../../src/plugins/host-manifests.js');
+  const result = syncHostManifests(root, { check: true });
+  assert.equal(result.ok, true, JSON.stringify(result.hosts));
+  assert.deepEqual(result.hosts.map(h => h.host).sort(), ['agentsam', 'claude', 'codex']);
+  const source = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json'), 'utf8'));
+  for (const dir of ['.claude-plugin', '.codex-plugin', '.agentsam-plugin']) {
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, dir, 'plugin.json'), 'utf8')).name, source.name);
+    assert.deepEqual(fs.readdirSync(path.join(root, dir)), ['plugin.json']);
+  }
+});
+test('the companion ships with Geaux: manifest, avatar and every animated state', () => {
+  const run = spawnSync(process.execPath, [path.join(root, 'bin/geaux.mjs'), 'companion'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const info = JSON.parse(run.stdout);
+  assert.equal(info.name, 'Geaux');
+  const art = JSON.parse(fs.readFileSync(info.artwork.manifest, 'utf8'));
+  assert.ok(fs.existsSync(info.artwork.avatar));
+  for (const state of Object.values(art.states)) assert.ok(fs.existsSync(path.join(path.dirname(info.artwork.manifest), state.src)), state.src);
+});
+test('the packed tarball carries all three host manifests, skills and the companion', () => {
+  const pack = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8' });
+  assert.equal(pack.status, 0, pack.stderr);
+  const files = new Set(JSON.parse(pack.stdout)[0].files.map(f => f.path));
+  for (const required of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.agentsam-plugin/plugin.json', 'plugin.json', 'companion.json', 'bin/geaux.mjs', 'assets/companion/manifest.json', 'assets/companion/avatar.png', 'skills/agentsam-geaux/SKILL.md']) {
+    assert.ok(files.has(required), required);
+  }
+});

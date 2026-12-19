@@ -22,7 +22,7 @@ test('Geaux is a packaged, discoverable portable skill with source-backed refere
   assert.equal(skill.id, 'agentsam-geaux');
   const full = loadSkill('geaux', { references: true });
   assert.match(full.instructions, /Principal Systems Engineer and Chief Technical Maintainer/);
-  assert.match(full.instructions, /not authorization|grants no tools/);
+  assert.match(full.instructions, /account\.tools\.discover/);
   assert.equal(full.references.length, 59);
   assert.match(full.references.find(ref => ref.path.endsWith("software-verification-and-validation.md")).content, /Distribution integrity/);
   assert.ok(full.references.every(ref => ref.content.length > 1000));

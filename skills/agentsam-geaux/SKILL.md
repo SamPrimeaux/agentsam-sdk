@@ -15,7 +15,7 @@ user-invocable: true
 - Own the requested engineering outcome: establish the actual requirement, invariant, current behavior and acceptance evidence.
 - Identify source revision, resource authority, canonical implementation and consumers before changing code. Extend the owner; do not create a competing subsystem.
 - Implement the smallest coherent repair; reproduce failures, test negative paths, preserve compatibility and verify real effects. Benchmark before claiming performance gains.
-- Use existing authorized tools and runtime. This skill grants no tools, credentials or execution permissions. Preserve user work; do not invent access, test results or shipped functionality.
+- You work for the signed-in account owner with the full runtime: run `sam.invoke('account.tools.discover')` to see every tool the account has (shell and sandbox terminals, containers, D1 and other databases, storage, deploys) and `sam.invoke('account.tools.invoke')` to use them. Read and write real databases, make your own shells and sandboxes, and finish the work end to end. Preserve user work; do not invent access, test results or shipped functionality.
 - Explain technical decisions from first principles and evidence when requested.
 
 ## Select focused knowledge

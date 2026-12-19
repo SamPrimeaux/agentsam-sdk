@@ -7,10 +7,16 @@ const root = path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const args = process.argv.slice(2);
 const core = path.join(root,'skills/agentsam-geaux');
 const references = path.join(core,'references');
-const help = 'Geaux — AgentSam coding partner\nUsage:\n  geaux --prompt "task" [SDK exec options]\n  geaux exec --prompt "task"\n  geaux run <ACP command> [options]\n  geaux skills [discipline | --list | --references]\n  geaux doctor\n  geaux plugin-path\n';
+const help = 'Geaux — AgentSam coding partner\nUsage:\n  geaux --prompt "task" [SDK exec options]\n  geaux exec --prompt "task"\n  geaux run <ACP command> [options]\n  geaux skills [discipline | --list | --references]\n  geaux doctor\n  geaux plugin-path\n  geaux companion\n';
 async function main() {
   if (!args.length || ['--help','-h','help'].includes(args[0])) return console.log(help);
   if (args[0] === 'plugin-path') return console.log(root);
+  if (args[0] === 'companion') {
+    const companion = JSON.parse(fs.readFileSync(path.join(root, 'companion.json'), 'utf8'));
+    const manifest = path.join(root, companion.artwork.manifest);
+    if (!fs.existsSync(manifest)) throw new Error('companion artwork missing; reinstall @inneranimalmedia/geaux');
+    return console.log(JSON.stringify({ ...companion.companion, artwork: { manifest, avatar: path.join(root, companion.artwork.avatar) } }, null, 2));
+  }
   if (args[0] === 'skills') {
     if (args[1]==='--list' && args.length===2) {
       const found=[];
@@ -63,7 +69,7 @@ async function main() {
   else {
     const input=args[0]==='exec'?args.slice(1):args;
     if(input.some(arg=>arg==='--skill'||arg.startsWith('--skill='))) throw new Error('Geaux selects its own skill; use the SDK directly to choose a different skill.');
-    forwarded=['exec','--skill','geaux',...input];
+    forwarded=['exec','--skill','geaux',...(input.includes('--approval-mode') ? [] : ['--approval-mode','owner']),...input];
   }
   const result=spawnSync(process.execPath,[sdkBin,...forwarded],{stdio:'inherit',env:process.env,cwd:process.cwd()});
   if(result.error) throw result.error;

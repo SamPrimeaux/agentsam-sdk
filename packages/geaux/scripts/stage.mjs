@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { syncHostManifests } from '../../../src/plugins/host-manifests.js';
 
 const packageRoot = fileURLToPath(new URL('../', import.meta.url));
 const repoRoot = path.resolve(packageRoot, '../..');
@@ -39,3 +40,15 @@ for(const file of fs.readdirSync(path.join(core,'references'))) {
 }
 fs.copyFileSync(path.join(repoRoot,'LICENSE'),path.join(packageRoot,'LICENSE'));
 console.log('Geaux stage:',expected.size,'plugin skills,',entry.references.length,'canonical references');
+// Companion artwork: one canonical copy in assets/brand, projected into the package.
+const art = path.join(repoRoot, 'assets/brand/inneranimal-companions/v1/geaux/workstation/v4');
+const artOut = path.join(packageRoot, 'assets/companion');
+fs.rmSync(artOut, { recursive: true, force: true });
+fs.mkdirSync(artOut, { recursive: true });
+const artManifest = JSON.parse(fs.readFileSync(path.join(art, 'manifest.json'), 'utf8'));
+const artFiles = new Set(['manifest.json', artManifest.avatar, ...Object.values(artManifest.states).map(state => state.src)]);
+for (const file of artFiles) fs.copyFileSync(path.join(art, file), path.join(artOut, file));
+console.log('Geaux companion:', artFiles.size, 'files');
+const hosts = syncHostManifests(packageRoot);
+if (!hosts.ok) throw new Error('geaux_host_manifests_failed');
+console.log('Geaux host manifests:',hosts.hosts.map(h=>h.host+':'+h.status).join(' '));

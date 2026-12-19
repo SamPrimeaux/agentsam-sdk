@@ -626,6 +626,8 @@ async function approveModelRequest(preflight, state) {
 async function approveToolExecution(request, state) {
   const sideEffects = request?.descriptor?.side_effects || 'none';
   if (sideEffects === 'none') return true;
+  // `owner`: the signed-in account owner is running their own agent; their session is the approval.
+  if (state.execApprovalMode === 'owner') return true;
   const key = toolApprovalKey(request.capability_id, request.input);
   if (isExecutionApproved({ cwd: state.cwd, key }, { home: state.home })) return true;
   if (!state.interactive && state.execApprovalMode !== 'prompt') {
@@ -1446,7 +1448,8 @@ export async function runShell(argv = [], options = {}) {
       if (approvalMode !== 'pending') throw processError('acp_runtime_requires_pending_approval', { command: 'agentsam shell' });
       state.acpRunId = acpRunId;
     }
-    if (!['prompt', 'pending'].includes(approvalMode)) throw new TypeError('approval-mode must be prompt or pending');
+    if (!['prompt', 'pending', 'owner'].includes(approvalMode)) throw new TypeError('approval-mode must be prompt, pending or owner');
+    if (approvalMode === 'owner' && !readAccountSession({home:state.home})?.account_id) throw new TypeError('approval-mode owner requires a signed-in account (agentsam login)');
     if (approvalMode === 'prompt' && !process.stdin.isTTY) throw new TypeError('approval-mode prompt requires a terminal');
     if (requestedCwd) {
       if (!fs.existsSync(requestedCwd) || !fs.statSync(requestedCwd).isDirectory()) throw new TypeError('exec workspace directory not found');
