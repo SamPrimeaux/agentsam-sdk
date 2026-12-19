@@ -29,7 +29,12 @@ export async function triggerCloudflareDeployHook({ hookUrl, expectedWorker, fet
   if (body?.success !== true || !/^[A-Za-z0-9-]{1,128}$/.test(String(result?.build_uuid || ''))) {
     throw new Error('cloudflare_deploy_hook_not_accepted');
   }
-  if (result.branch !== 'main' || result.worker !== expectedWorker) throw new Error('cloudflare_deploy_hook_target_mismatch');
+  if (result.branch !== 'main' || result.worker !== expectedWorker) {
+    // Branch and worker names are not secrets; naming the differing value makes the failure actionable.
+    const safe = value => String(value ?? '').replace(/[^A-Za-z0-9._/-]/g, '?').slice(0, 64);
+    throw new Error('cloudflare_deploy_hook_target_mismatch:branch=' + safe(result.branch) + ':worker=' + safe(result.worker) +
+      ':expected_branch=main:expected_worker=' + safe(expectedWorker));
+  }
   return { build_uuid: result.build_uuid, branch: result.branch, worker: result.worker };
 }
 
