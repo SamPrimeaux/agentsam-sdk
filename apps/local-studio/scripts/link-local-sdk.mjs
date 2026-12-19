@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 const SDK_NAME = '@inneranimalmedia/agentsam-sdk';
 const CONTRACTS_NAME = '@inneranimalmedia/agentsam-contracts';
-const CONSUMERS = ['backend', 'frontend', 'shared/agentsam'];
+// Root-level Studio scripts also consume the public SDK, not monorepo deep imports.
+const CONSUMERS = ['.', 'backend', 'frontend', 'shared/agentsam'];
 
 function lstatOrNull(target) {
   try { return fs.lstatSync(target); }
