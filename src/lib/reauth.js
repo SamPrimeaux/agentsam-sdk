@@ -1,24 +1,24 @@
-import { resolveIamIssuer } from '../../packages/identity/src/contracts/auth-config.js';
-import { resolveLocalStudioHostOrigin } from './app-authority.js';
+import { resolveLocalStudioHostOrigin, resolveAppRoutePath, LOCAL_STUDIO_APP_ID } from './app-authority.js';
 
 /**
  * Structured "every credential was rejected" failure. Carries what was
  * rejected and a sign-in link, so any surface (CLI, ACP, desktop, web) can offer
  * a one-click re-login instead of an opaque 401. Never contains credential values.
  */
-export function buildReauthFailure({ rejected = [], env = process.env, issuer = '', hostOrigin = '' } = {}) {
-  // The AgentSam app host (Local Studio) owns the interactive login and returns the
-  // user to /agentsam. Fall back to the platform issuer only when no host is known.
+export function buildReauthFailure({ rejected = [], hostOrigin = '' } = {}) {
+  // Everything comes from the app manifest (hosts[], routes['identity.login'],
+  // routes['app.authenticated']); nothing here names a host or path.
   let loginUrl = null;
   try {
     hostOrigin = hostOrigin || resolveLocalStudioHostOrigin();
-    if (hostOrigin) {
-      loginUrl = `${new URL('/auth/login', `${new URL(hostOrigin).origin}/`).toString()}?next=/agentsam`;
+    const loginPath = resolveAppRoutePath(LOCAL_STUDIO_APP_ID, 'identity.login');
+    const landing = resolveAppRoutePath(LOCAL_STUDIO_APP_ID, 'app.authenticated');
+    if (hostOrigin && loginPath) {
+      const url = new URL(loginPath, `${new URL(hostOrigin).origin}/`);
+      if (landing) url.search = `?next=${landing}`;
+      loginUrl = url.toString();
     }
   } catch { loginUrl = null; }
-  if (!loginUrl) {
-    try { loginUrl = new URL('/auth/login', `${resolveIamIssuer(env || {}, issuer)}/`).toString(); } catch { loginUrl = null; }
-  }
   const kinds = rejected.map((row) => row.kind).filter(Boolean);
   return Object.freeze({
     ok: false,
