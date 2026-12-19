@@ -6,7 +6,7 @@ const image=/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 const root="/api/settings/agents/";
 
 async function ownedAgent(db,actor,id){
- return db.prepare("SELECT p.id,p.user_id AS account_id,p.slug,p.display_name,p.access_mode FROM agentsam_subagent_profile p JOIN accounts a ON a.id=p.user_id AND a.status='active' JOIN account_memberships m ON m.account_id=a.id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin') WHERE p.id=? AND p.is_platform_global=0 AND p.is_active=1 LIMIT 1").bind(actor,id).first();
+ return db.prepare("SELECT p.id,p.account_id,p.slug,p.display_name FROM agentsam_subagent_profile p JOIN accounts a ON a.id=p.account_id AND a.status='active' JOIN account_memberships m ON m.account_id=a.id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin') WHERE p.id=? AND p.ownership_scope='account' AND p.status='active' LIMIT 1").bind(actor,id).first();
 }
 
 async function domains(db,account){
@@ -69,7 +69,7 @@ export async function handleStudioAgentIdentity(request,env,actor){
  const agent=await ownedAgent(env.DB,actor,id);
  if(!agent)return reply({ok:false,error:"agent_not_found_or_not_authorized"},404);
  if(section==="identity"&&request.method==="GET")return reply(await readIdentity(env.DB,agent));
- if(agent.access_mode!=="read_write")return reply({ok:false,error:"agent_read_only"},403);
+ // ownedAgent only returns account-scoped agents; platform agents are never matched, so they stay read-only.
  const origin=request.headers.get("origin");
  if((origin&&origin!==new URL(request.url).origin)||request.headers.get("sec-fetch-site")==="cross-site")return reply({ok:false,error:"origin_not_allowed"},403);
 

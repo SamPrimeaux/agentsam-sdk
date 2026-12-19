@@ -6,20 +6,23 @@ import { handleStudioAgentIdentity } from "./studio-agent-identity.js";
  * One service, shared by browser and Tauri native-session bridge.
  */
 const response=(body,status=200)=>Response.json(body,{status,headers:{"cache-control":"no-store"}});
-const fields="id,slug,display_name,description,instructions_markdown,default_model_id,allowed_tool_globs,workspace_id,is_active,access_mode,run_in_background,sandbox_mode,model_reasoning_effort,max_concurrent_threads,max_spawn_depth,tool_profile_key,updated_at,instruction_version";
-const parseJson=(value,fallback=[])=>{try{return JSON.parse(value||"[]")}catch{return fallback}};
+const fields="id,slug,display_name,description,instructions_markdown,model,allowed_tools_json,config_json,ownership_scope,status,sort_order,revision,updated_at";
+const parseJson=(value,fallback=[])=>{try{const v=JSON.parse(value||"null");return v==null?fallback:v}catch{return fallback}};
+const isoFromUnix=n=>Number(n)>0?new Date(Number(n)*1000).toISOString():null;
+// Runtime knobs live in config_json (one purpose-built column), not in per-knob columns.
 function fromRow(row,template=false) {
+ const cfg=parseJson(row.config_json,{});
  return {
    id:row.id,slug:row.slug,name:row.display_name,description:row.description||"",
-   instructions:row.instructions_markdown||"",modelId:row.default_model_id||"",
-   allowedTools:parseJson(row.allowed_tool_globs,[]),
-   workspaceId:row.workspace_id||"",active:row.is_active===1,
-   readOnly:template||row.access_mode==="read_only",template,
-   runInBackground:row.run_in_background===1,sandboxMode:row.sandbox_mode||"workspace-write",
-   reasoningEffort:row.model_reasoning_effort||"auto",
-   maxConcurrentThreads:row.max_concurrent_threads??6,maxSpawnDepth:row.max_spawn_depth??1,
-   toolProfileKey:row.tool_profile_key||null,
-   updatedAt:row.updated_at,version:row.instruction_version||1
+   instructions:row.instructions_markdown||"",modelId:row.model||"",
+   allowedTools:parseJson(row.allowed_tools_json,[]),
+   workspaceId:"",active:row.status==="active",
+   readOnly:template||row.ownership_scope==="platform",template,
+   runInBackground:cfg.run_in_background===true,sandboxMode:cfg.sandbox_mode||"workspace-write",
+   reasoningEffort:cfg.reasoning_effort||"auto",
+   maxConcurrentThreads:cfg.max_concurrent_threads??6,maxSpawnDepth:cfg.max_spawn_depth??1,
+   toolProfileKey:cfg.tool_profile_key||null,
+   updatedAt:isoFromUnix(row.updated_at),version:row.revision||1
  };
 }
 const slugPattern=/^[a-z0-9][a-z0-9-]{0,58}$/;
@@ -43,7 +46,9 @@ function validate(body) {
    !["read-only","workspace-write"].includes(sandbox)||
    !Number.isInteger(threads)||threads<1||threads>12) return null;
  return {name,slug,description,instructions,modelId,tools,effort,sandbox,threads,
-   runInBackground:body.runInBackground===true};
+   runInBackground:body.runInBackground===true,
+   jobTitle:String(body.jobTitle||"").trim().slice(0,120)||"Custom agent",
+   specialty:String(body.specialty||"").trim().slice(0,120)||"general"};
 }
 function mutationsAllowed(request){
  const origin=request.headers.get("origin");
@@ -56,8 +61,8 @@ async function profiles(request,env,accountId) {
  if(id!==null&&!idPattern.test(id))return response({ok:false,error:"agent_id_invalid"},404);
  if(request.method==="GET"&&!id){
    const [owned,platform]=await Promise.all([
-    env.DB.prepare(`SELECT ${fields} FROM agentsam_subagent_profile WHERE user_id=? ORDER BY is_active DESC, sort_order ASC, display_name COLLATE NOCASE ASC LIMIT 200`).bind(accountId).all(),
-    env.DB.prepare(`SELECT ${fields} FROM agentsam_subagent_profile WHERE user_id='platform' AND is_platform_global=1 AND is_active=1 ORDER BY sort_order ASC, display_name COLLATE NOCASE ASC LIMIT 120`).all(),
+    env.DB.prepare(`SELECT ${fields} FROM agentsam_subagent_profile WHERE ownership_scope='account' AND account_id=? AND status IN ('active','disabled') ORDER BY status ASC, sort_order ASC, display_name COLLATE NOCASE ASC LIMIT 200`).bind(accountId).all(),
+    env.DB.prepare(`SELECT ${fields} FROM agentsam_subagent_profile WHERE ownership_scope='platform' AND status='active' ORDER BY sort_order ASC, display_name COLLATE NOCASE ASC LIMIT 120`).all(),
    ]);
    return response({ok:true,agents:(owned.results||[]).map(row=>fromRow(row)),
      templates:(platform.results||[]).map(row=>fromRow(row,true))});
@@ -67,8 +72,8 @@ async function profiles(request,env,accountId) {
    return response({ok:false,error:"method_not_allowed"},405);
  if(!mutationsAllowed(request))return response({ok:false,error:"origin_not_allowed"},403);
  if(request.method==="DELETE"){
-   const r=await env.DB.prepare(`UPDATE agentsam_subagent_profile SET is_active=0,updated_at=datetime('now')
-     WHERE id=? AND user_id=? AND access_mode='read_write' AND is_active=1`).bind(id,accountId).run();
+   const r=await env.DB.prepare(`UPDATE agentsam_subagent_profile SET status='archived',archived_at=unixepoch(),updated_at=unixepoch(),revision=revision+1
+     WHERE id=? AND account_id=? AND ownership_scope='account' AND status!='archived'`).bind(id,accountId).run();
    return Number(r.meta?.changes||0)===1?response({ok:true,archived:true}):
      response({ok:false,error:"agent_not_found_or_read_only"},404);
  }
@@ -80,24 +85,25 @@ async function profiles(request,env,accountId) {
  try {
    if(request.method==="POST"){
      const newId="asp_"+crypto.randomUUID().replace(/-/g,"");
+     const config=JSON.stringify({run_in_background:data.runInBackground,sandbox_mode:data.sandbox,
+       reasoning_effort:data.effort,max_concurrent_threads:data.threads});
      await env.DB.prepare(`INSERT INTO agentsam_subagent_profile
-       (id,user_id,workspace_id,slug,display_name,description,instructions_markdown,
-        default_model_id,allowed_tool_globs,run_in_background,sandbox_mode,
-        model_reasoning_effort,max_concurrent_threads,is_active,is_platform_global,access_mode)
-       VALUES (?,?, '',?,?,?,?,?,?,?,?,?,?,?,0,'read_write')`)
-       .bind(newId,accountId,data.slug,data.name,data.description,data.instructions,
-         data.modelId||null,JSON.stringify(data.tools),Number(data.runInBackground),
-         data.sandbox,data.effort,data.threads,raw.active===false?0:1).run();
+       (id,ownership_scope,account_id,slug,display_name,job_title,description,specialty,
+        instructions_markdown,model,allowed_tools_json,config_json,status)
+       VALUES (?,'account',?,?,?,?,?,?,?,?,?,?,?)`)
+       .bind(newId,accountId,data.slug,data.name,data.jobTitle,data.description,data.specialty,
+         data.instructions,data.modelId||null,JSON.stringify(data.tools),config,
+         raw.active===false?"disabled":"active").run();
      return response({ok:true,agentId:newId},201);
    }
    const updated=await env.DB.prepare(`UPDATE agentsam_subagent_profile SET
-      slug=?,display_name=?,description=?,instructions_markdown=?,default_model_id=?,
-      allowed_tool_globs=?,run_in_background=?,sandbox_mode=?,model_reasoning_effort=?,
-      max_concurrent_threads=?,is_active=?,instruction_version=instruction_version+1,
-      updated_at=datetime('now') WHERE id=? AND user_id=? AND access_mode='read_write'`)
+      slug=?,display_name=?,description=?,instructions_markdown=?,model=?,allowed_tools_json=?,
+      config_json=json_set(config_json,'$.run_in_background',json(?),'$.sandbox_mode',?,'$.reasoning_effort',?,'$.max_concurrent_threads',json(?)),
+      status=?,revision=revision+1,updated_at=unixepoch()
+      WHERE id=? AND account_id=? AND ownership_scope='account' AND status!='archived'`)
      .bind(data.slug,data.name,data.description,data.instructions,data.modelId||null,
-       JSON.stringify(data.tools),Number(data.runInBackground),data.sandbox,data.effort,
-       data.threads,raw.active===false?0:1,id,accountId).run();
+       JSON.stringify(data.tools),JSON.stringify(data.runInBackground),data.sandbox,data.effort,
+       JSON.stringify(data.threads),raw.active===false?"disabled":"active",id,accountId).run();
    return Number(updated.meta?.changes||0)===1?response({ok:true,agentId:id}):
      response({ok:false,error:"agent_not_found_or_read_only"},404);
  }catch(error){
