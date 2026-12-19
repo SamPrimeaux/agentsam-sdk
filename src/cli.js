@@ -91,6 +91,16 @@ import { renderCliError } from '../packages/agentsam-errors/src/cli.js';
 
 const VERSION = pkg.version;
 
+// Node's fetch throws a bare "fetch failed"; the real reason (ECONNREFUSED, ENOTFOUND, TLS) lives on error.cause.
+function causeDetail(error) {
+  const cause = error?.cause;
+  if (!cause) return '';
+  const code = cause.code ? String(cause.code) : '';
+  const message = cause.message && cause.message !== error.message ? String(cause.message) : '';
+  const detail = [code, message].filter(Boolean).join(' ');
+  return detail ? ' (' + detail + ')' : '';
+}
+
 function reportCliError(error) {
   if (error?.reported) return;
   const json = process.argv.includes('--json');
@@ -98,7 +108,7 @@ function reportCliError(error) {
     ? renderCliError(error, { json })
     : ['provider','transport'].includes(error?.domain)
       ? renderDiagnosticError(error)
-      : '✗ ' + (error?.message || String(error)) + '\n  next: Run agentsam ' +
+      : '✗ ' + (error?.message || String(error)) + causeDetail(error) + '\n  next: Run agentsam ' +
         (process.argv[2] || 'help') + ' --help for usage.';
   console.error('\n' + rendered.split('\n').map(line => '  ' + line).join('\n') + '\n');
 }
