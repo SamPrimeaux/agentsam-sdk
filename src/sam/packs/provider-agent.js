@@ -18,21 +18,27 @@ export function createProviderAgentOperations(provider) {
     ['session.list','listSessions',false,value,i=>[i]],
     ['session.get','getSession',false,resource,i=>[i.id]],
     ['session.delete','deleteSession',true,resource,i=>[i.id]],
+    // These are the existing runtime protocol lifecycle IDs. An adapter that
+    // cannot expose native start/stop/exec must not advertise them.
+    ['container.create','createContainer',true,value,i=>[i]],
+    ['container.list','listContainers',false,value,i=>[i]],
+    ['container.inspect','getContainer',false,resource,i=>[i.id]],
+    ['container.delete','deleteContainer',true,resource,i=>[i.id]],
   ];
   return descriptors.filter(([, method])=>typeof provider[method]==='function').map(
     ([action,method,write,input_schema,args])=>defineSamOperation({
-      id:'agent.'+action,module:'agent',action,version:1,
-      summary:'Manage provider agent '+action,
+      id:action.startsWith('container.')?action:'agent.'+action,module:action.startsWith('container.')?'container':'agent',action,version:1,
+      summary:'Manage provider resource '+action,
       input_schema,auth:{account:true,provider:[provider.provider]},
       risk:write?'write':'read_only',
       execution:{lanes:['local'],model:'never',network:'required',
         sideEffects:write?'remote_write':'remote_read',
-        provider_spend:action==='session.create'?'optional':'never'},
+        provider_spend:['session.create','container.create'].includes(action)?'optional':'never'},
       async handler(input,context) {
         // Secret injection belongs to the trusted host, never serialized inputs.
         const body = input?.body || input;
         const settings = body?.default_environment || body?.environment;
-        if (settings?.env && Object.keys(settings.env).length)
+        if ((settings?.env && Object.keys(settings.env).length) || body?.network_policy?.domain_secrets?.length)
           throw Object.assign(new Error('Use the host credential resolver for environment secrets'),{code:'agent_inline_environment_secrets_forbidden'});
         return provider[method](...args(input), {signal:context.signal});
       },

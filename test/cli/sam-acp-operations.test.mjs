@@ -45,3 +45,23 @@ test('provider agent definitions and sessions require host authorization and dis
   assert.equal((await client.invoke('agent.definition.create',{default_environment:{env:{SECRET:'fixture'}}})).ok,false);
   assert.equal(seen.length,1);
 });
+
+test('provider-managed container lifecycle uses canonical runtime operation IDs', async()=>{
+  const seen=[];
+  const agentProvider={provider:'openai',createContainer:async body=>{seen.push(body);return {id:'cntr_fixture'};},
+    listContainers:async()=>({data:[{id:'cntr_fixture'}]}),
+    getContainer:async id=>({id}),
+    deleteContainer:async id=>({id,deleted:true})};
+  const client=new AgentSamClient({autoSeed:false,agentProvider,authorizeCapability:async()=>true});
+  const ids=(await client.discover({module:'container',limit:100})).operations.map(x=>x.id);
+  assert.deepEqual(ids.sort(),['container.create','container.delete','container.inspect','container.list']);
+  const container=await client.invoke('container.create',{name:'fixture',memory_limit:'4g',network_policy:{type:'disabled'}});
+  assert.equal(container.ok,true); assert.equal(container.data.id,'cntr_fixture');
+  assert.equal((await client.invoke('container.inspect',{id:container.data.id})).data.id,container.data.id);
+  assert.equal((await client.invoke('container.delete',{id:container.data.id})).data.deleted,true);
+  assert.equal((await client.invoke('container.create',{network_policy:{domain_secrets:[{value:'fixture'}]}})).ok,false);
+  assert.equal(seen.length,1);
+  assert.equal((await client.invoke('container.exec',{id:container.data.id,command:'ls'})).ok,false);
+  const blocked=new AgentSamClient({autoSeed:false,agentProvider});
+  assert.equal((await blocked.invoke('container.create',{name:'fixture'})).ok,false);
+});
