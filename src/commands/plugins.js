@@ -1,8 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST,
-  BROWSER_MCP_PLUGIN_MANIFEST,
   buildPluginQualityReceipt,
   syncHostManifests,
   inspectPluginProduct,
@@ -10,15 +8,30 @@ import {
   normalizePluginKey,
   verifyPluginProduct,
 } from '../plugins/index.js';
+import * as pluginModules from '../plugins/index.js';
 import { authenticateViaBrowser } from '../lib/auth.js';
 import { runMcp } from './mcp.js';
 import { readMcpServer } from '../mcp/index.js';
 import { promptToOpenUrl } from '../lib/open-url.js';
 import { readAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
+import {
+  loadAccountCatalog, findCatalogPlugin, installCatalogPlugin, connectCatalogPlugin,
+  disconnectCatalogPlugin, renderCatalog, renderPluginInfo,
+} from './plugins-catalog.js';
 import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 
-const CATALOG = Object.freeze({ 'cloudflare-api-runtime': CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST, browsermcp: BROWSER_MCP_PLUGIN_MANIFEST });
+/**
+ * Local-install manifests are discovered from the plugin modules, never listed here:
+ * any export shaped like a normalized manifest is installable by its plugin_key.
+ * The account registry remains the list of what is offered.
+ */
+const isManifest = (value) => value && typeof value === 'object' && typeof value.plugin_key === 'string' && typeof value.display_name === 'string' && Array.isArray(value.tools);
+const CATALOG = new Proxy({}, {
+  get: (_, key) => (typeof key === 'string' ? Object.values(pluginModules).find((value) => isManifest(value) && value.plugin_key === key) : undefined),
+  ownKeys: () => [...new Set(Object.values(pluginModules).filter(isManifest).map((value) => value.plugin_key))],
+  getOwnPropertyDescriptor: (_, key) => (typeof key === 'string' && Object.values(pluginModules).some((value) => isManifest(value) && value.plugin_key === key) ? { enumerable: true, configurable: true } : undefined),
+});
 const PLUGIN_MIGRATION = '0001_agentsam_plugin_runtime.sql';
 
 function statePath(cwd) { return path.join(path.resolve(cwd), '.agentsam', 'plugins.json'); }
@@ -39,7 +52,7 @@ function installMigration(cwd) {
 }
 function parse(argv) {
   const out = {
-    action: argv[0] || 'list', key: '', cwd: process.cwd(), json: false,
+    action: (['available', 'ls', 'browse'].includes(argv[0]) ? 'list' : argv[0]) || 'list', key: '', cwd: process.cwd(), json: false,
     client: 'agentsam',
     origin: '', evidence: '',
     timeoutMs: 180_000, noOpen: false, pack: '', check: false,
@@ -53,6 +66,7 @@ function parse(argv) {
     else if (argv[i] === '--evidence') out.evidence = argv[++i] || out.evidence;
     else if (argv[i] === '--timeout') out.timeoutMs = Math.max(1_000, Number(argv[++i]) || out.timeoutMs);
     else if (argv[i] === '--no-open') out.noOpen = true;
+    else if (argv[i] === '--allow-writes') out.allowWrites = true;
     else if (argv[i] === '--plugin' || argv[i] === '--plugins' || argv[i] === '--pack') out.pack = argv[++i] || out.pack;
     else if (argv[i].startsWith('--plugin=') || argv[i].startsWith('--plugins=') || argv[i].startsWith('--pack=')) out.pack = argv[i].slice(argv[i].indexOf('=') + 1) || out.pack;
     else if (!out.key) out.key = argv[i];
@@ -239,7 +253,9 @@ async function connectHostedPlugin(opts, hosted) {
 }
 
 async function connectPlugin(opts, key, hostOptions = {}) {
-  if (key !== 'cloudflare-api-runtime' && key !== 'browsermcp') throw new Error(`plugin_connect_not_supported:${key}`);
+  const manifest = CATALOG[key];
+  const serverName = manifest?.config?.protocol === 'stdio' ? manifest.config.server_name : '';
+  if (!serverName && manifest?.provider_key !== 'cloudflare') throw new Error(`plugin_connect_not_supported:${key} — use \`agentsam plugins connect ${key}\` against the account catalog (agentsam login)`);
   const state = readState(opts.cwd);
   if (!state.plugins[key]) {
     state.plugins[key] = { plugin_key: key, installed_at: new Date().toISOString(), manifest: CATALOG[key] };
@@ -249,21 +265,21 @@ async function connectPlugin(opts, key, hostOptions = {}) {
     if (!opts.json) console.log(`\n  Installed @${key}.`);
   }
 
-  if (key === 'browsermcp') {
-    const result = await runMcp(['add', 'browsermcp', '--client', opts.client, '--json'], {
+  if (serverName) {
+    const result = await runMcp(['add', serverName, '--client', opts.client, '--json'], {
       ...hostOptions,
       home: hostOptions.home,
       write: () => {},
     });
     const payload = {
-      ok: Boolean(result.ok), plugin_key: key, provider: 'browsermcp',
+      ok: Boolean(result.ok), plugin_key: key, provider: manifest.provider_key,
       status: 'configured', pairing_status: 'unverified',
       server_initialized: result.ping?.ok === true,
       adapters: result.syncedAdapters,
-      next: 'In Chrome open the Browser MCP extension, compare the six-digit code, click Allow, then run agentsam mcp doctor browsermcp.',
+      next: `Finish authorizing ${manifest.display_name} on this device, then run: ${manifest.config.status_command || `agentsam plugins status @${key}`}`,
     };
     if (opts.json) writeJson(payload);
-    else console.log(`\n  Browser MCP configured locally. ${payload.next}\n`);
+    else console.log(`\n  ${manifest.display_name} configured locally. ${payload.next}\n`);
     return payload;
   }
 
@@ -321,24 +337,26 @@ async function connectPlugin(opts, key, hostOptions = {}) {
 }
 
 async function statusPlugin(opts, key, hostOptions = {}) {
-  if (key === 'browsermcp') {
-    const server = readMcpServer('browsermcp', { home: hostOptions.home });
-    const probe = server ? await runMcp(['status', 'browsermcp', '--json'], {
+  const manifest = CATALOG[key];
+  const serverName = manifest?.config?.protocol === 'stdio' ? manifest.config.server_name : '';
+  if (serverName) {
+    const server = readMcpServer(serverName, { home: hostOptions.home });
+    const probe = server ? await runMcp(['status', serverName, '--json'], {
       ...hostOptions, home: hostOptions.home, write: () => {},
     }) : null;
     const result = {
-      ok: Boolean(server), plugin_key: key, provider: 'browsermcp',
+      ok: Boolean(server), plugin_key: key, provider: manifest.provider_key,
       status: server ? 'configured' : 'unconfigured',
       server_initialized: probe?.ping?.ok === true,
       pairing_status: 'unverified',
       adapters: probe?.clients || [],
-      next: server ? 'Approve the six-digit code in the Chrome extension and verify a real browser tool call.' : 'Run agentsam plugins connect @browsermcp',
+      next: server ? `Finish authorizing ${manifest.display_name} on this device, then verify a real tool call.` : `Run agentsam plugins connect @${key}`,
     };
     if (opts.json) writeJson(result);
-    else console.log(`\n  @browsermcp: ${result.status} (${result.server_initialized ? 'MCP server initialized' : 'server not verified'}; browser pairing unverified)\n`);
+    else console.log(`\n  @${key}: ${result.status} (${result.server_initialized ? 'MCP server initialized' : 'server not verified'}; authorization unverified)\n`);
     return result;
   }
-  if (key !== 'cloudflare-api-runtime') throw new Error(`unknown_plugin:${key}`);
+  if (manifest?.provider_key !== 'cloudflare') throw new Error(`unknown_plugin:${key}`);
   const { token } = await resolveCliBearer(opts);
   const response = await fetchConnector(opts, token, '/api/connections/cloudflare');
   const body = await response.json().catch(() => ({}));
@@ -396,6 +414,15 @@ export async function runPlugins(argv = [], hostOptions = {}) {
     for (const hostedPlugin of Object.values(HOSTED_OAUTH_PLUGINS)) {
       rows.push({ plugin_key: hostedPlugin.plugin_key, display_name: hostedPlugin.display_name, description: 'Hosted OAuth plugin; use `agentsam plugins status ' + hostedPlugin.plugin_key + ' --origin <host>`', installed: false, hosted: true, tools: [] });
     }
+    const catalog = await loadAccountCatalog(opts);
+    if (catalog.rows) {
+      const local = new Map(rows.map((row) => [row.plugin_key, row]));
+      const merged = catalog.rows.map((row) => ({ ...row, installed: row.state !== 'available', local: local.has(row.plugin_key) }));
+      for (const row of rows) if (!catalog.rows.some((entry) => entry.plugin_key === row.plugin_key)) merged.push({ plugin_key: row.plugin_key, name: row.display_name, description: row.description, state: row.installed ? 'installed' : 'available', installed: row.installed, local: true });
+      if (opts.json) writeJson(merged);
+      else process.stdout.write(renderCatalog(merged));
+      return merged;
+    }
     const { registry, reason } = await readAccountRegistry(opts);
     const merged = mergeRegistryPlugins(rows, registry);
     if (opts.json) process.stdout.write(`${JSON.stringify(merged, null, 2)}\n`);
@@ -406,6 +433,26 @@ export async function runPlugins(argv = [], hostOptions = {}) {
     return merged;
   }
   if (!opts.key) throw usageError('plugin_key_required: pass an explicit plugin key', { command: 'agentsam plugins' });
+  const accountAction = ['info', 'install', 'connect', 'status', 'disconnect'].includes(opts.action);
+  const localKey = CATALOG[normalizePluginKey(opts.key)] || HOSTED_OAUTH_PLUGINS[String(opts.key).trim().toLowerCase()];
+  if (accountAction && (!localKey || opts.action === 'info' || opts.action === 'disconnect')) {
+    const found = await findCatalogPlugin(opts);
+    if (found.plugin) {
+      const { plugin, ctx } = found;
+      let result;
+      if (opts.action === 'info' || opts.action === 'status') {
+        if (opts.json) writeJson(plugin); else process.stdout.write(renderPluginInfo(plugin));
+        return plugin;
+      }
+      if (opts.action === 'install') result = await installCatalogPlugin(ctx, plugin);
+      else if (opts.action === 'connect') result = await connectCatalogPlugin(ctx, plugin, opts);
+      else result = await disconnectCatalogPlugin(ctx, plugin);
+      if (opts.json) writeJson(result);
+      else console.log(`\n  ${result.ok ? '✓' : '○'} @${plugin.plugin_key}  ${result.action}: ${result.status}\n${result.action === 'install' && plugin.authType !== 'none' ? `  next: agentsam plugins connect ${plugin.plugin_key}\n` : ''}`);
+      return result;
+    }
+    if (!localKey) throw usageError(`unknown_plugin:${opts.key} — run \`agentsam plugins\` to see what is available${found.rows === null ? ' (sign in with `agentsam login` for the full catalog)' : ''}`, { command: 'agentsam plugins' });
+  }
   const hosted = HOSTED_OAUTH_PLUGINS[String(opts.key).trim().toLowerCase()];
   if (hosted && opts.action === 'status') return statusHostedPlugin(opts, hosted);
   if (hosted && opts.action === 'connect') return connectHostedPlugin(opts, hosted);

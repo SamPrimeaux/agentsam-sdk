@@ -16,7 +16,7 @@ export const CLI_COMMAND_CATALOG = Object.freeze([
   { id: 'choose', summary: 'Choose an execution runtime from explicit goals', topic: 'start', usage: ['agentsam choose runtime --goal reusable-native-logic'] },
   { id: 'create', summary: 'Scaffold a new AgentSam project from a preset', topic: 'create', skill: 'agentsam-app-fundamentals', common: false },
   { id: 'add', summary: 'Add an explicit feature/capability selection', topic: 'create', skill: 'agentsam-app-fundamentals' },
-  { id: 'plugins', summary: 'Install and manage AgentSam plugins', topic: 'create', skill: 'agentsam-app-fundamentals' },
+  { id: 'plugins', summary: 'Browse, install and authorize AgentSam plugins', topic: 'create', skill: 'agentsam-app-fundamentals', usage: ['agentsam plugins', 'agentsam plugins info <key>', 'agentsam plugins install <key>', 'agentsam plugins connect <key>', 'agentsam plugins disconnect <key>'] },
   { id: 'plugin', summary: 'Inspect and verify governed plugin products', topic: 'create', usage: ['agentsam plugin inspect <target>', 'agentsam plugin verify <target>', 'agentsam plugin receipt <target>'] },
   { id: 'install', summary: 'Install an explicitly selected plugin', topic: 'create', usage: ['agentsam install plugins [name]'] },
   { id: 'skill', summary: 'Create, inspect, and install a specific skill', topic: 'start', usage: ['agentsam skill list', 'agentsam skill inspect <path>'] },
