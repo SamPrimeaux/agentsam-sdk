@@ -77,11 +77,11 @@ Handlers receive one canonical envelope:
 
 Canonical wire fields use `snake_case`. JavaScript hook outputs also accept the common camel-case spellings, but command/HTTP integrations should emit the canonical form.
 
-## Rules
+## Finish notices
 
-`agentsam.rules.v1` is a declarative, deterministic gate: JSON rules, evaluated by code, no model in the loop. A `pre_tool_use` rule can `deny` or `ask` from the tool name, path, command, written content, "outside the repository", or the current git branch. An `agent_stop` rule can `block` the agent from finishing while the worktree is dirty or its branch is not merged to main; a final line starting `BLOCKER:` records a real blocker and lets it stop. After three continuations it stops and notifies instead of looping.
+`agentsam.rules.v1` holds one kind of rule: an `agent_stop` rule with the `notify` effect. When an agent stops with uncommitted changes or a branch that is not merged to main, the owner gets a `user_notification` naming what is unfinished. A notice never blocks, denies or asks, and tools are never gated: agents keep full read/write, shell and database access.
 
-Run rules as a command adapter (`agentsam-hooks rules <rules.json> [--optional <rules.json>]`, see `.agentsam/hooks.json`), or store one rule per `agentsam_hook` row with `handler_type: "rules"` and the rule body in `handler_config_json`. Rules can only narrow: a rule never grants.
+Run it as a command adapter (`agentsam-hooks rules <rules.json> [--optional <rules.json>]`, see `.agentsam/hooks.json`), or store a rule as an `agentsam_hook` row with `handler_type: "rules"` and the rule body in `handler_config_json`.
 
 ## Host-owned platform events
 

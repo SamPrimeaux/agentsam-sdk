@@ -92,7 +92,7 @@ export async function createProjectHookRuntime(options = {}) {
     env: options.env,
     fetchImpl: options.fetchImpl,
     restrictCommandCwd: options.restrictCommandCwd,
-    resolveHandler: async (row) => (await options.resolveHandler?.(row)) ?? createStoredRuleResolver({ root: projectRoot })(row),
+    resolveHandler: async (row) => (await options.resolveHandler?.(row)) ?? createStoredRuleResolver()(row),
     context: {
       owner_id: accountId,
       account_id: accountId,
