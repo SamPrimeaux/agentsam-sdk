@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- AgentSam Remote Control OAuth is account-owned.
 -- oauth_clients.owner_account_id owns the registered client; oauth_authorizations.account_id
 -- owns the authorization. user_id remains the authenticated actor, not a tenant surrogate.

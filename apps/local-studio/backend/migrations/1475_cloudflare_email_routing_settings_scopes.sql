@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Cloudflare Email Routing's zone settings and DNS onboarding endpoints require
 -- Zone Settings Read/Write in addition to the dedicated Email Routing scopes.
 -- Keep the capability narrow: address/rule management plus the zone settings

@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- GitHub's installed App permissions and AgentSam's tool capabilities are
 -- different authorities. Bind the existing GitHub tools to their plugin and
 -- keep write/approval metadata consistent with the operation they perform.

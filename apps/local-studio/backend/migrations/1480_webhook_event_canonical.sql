@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Owner-approved clean slate; take a D1 Time Travel bookmark before applying.
 -- Apply with coordinated deployment of the canonical event readers/writers.
 DROP TABLE agentsam_webhook_events;

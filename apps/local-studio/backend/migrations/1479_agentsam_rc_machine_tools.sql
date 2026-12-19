@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- AgentSam RC: machine search, process control and persistent terminal sessions.
 -- Scopes come from the existing capability registry (file.read, file.write, terminal.read, terminal.execute); no new capability or consent scope is introduced.
 -- Idempotent: safe to re-run.

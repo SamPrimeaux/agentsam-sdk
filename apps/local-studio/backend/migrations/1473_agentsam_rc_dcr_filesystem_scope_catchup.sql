@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Existing AgentSam RC DCR clients are constrained by the scope list stored at registration.
 -- Add the default workstation read scopes, opt-in filesystem write scope, and resource-required
 -- identity scopes so older clients can reauthorize for filesystem access after updated consent.

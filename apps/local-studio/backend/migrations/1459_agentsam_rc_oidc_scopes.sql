@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- 1459_agentsam_rc_oidc_scopes.sql
 -- Data-only, additive and idempotent. Registers the standard OIDC `profile` and `email` scopes in
 -- the canonical scope registry and offers them on the Remote Control protected resource.

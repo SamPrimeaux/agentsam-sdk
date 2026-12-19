@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Cloudflare domain rows are permission-pack metadata, not separate user integrations.
 -- The single cloudflare provider connection owns all grants and capability upgrades.
 UPDATE agentsam_plugins
