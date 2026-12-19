@@ -32,6 +32,23 @@ if (nestedNodeModules.length) {
   process.exit(1);
 }
 
+const forbiddenPackedPath = [
+  /(^|\/)\.native-build(\/|$)/,
+  /(^|\/)__pycache__(\/|$)/,
+  /\.pyc$/,
+  /\.bak(-[^/]*)?$/,
+  /(^|\/)a\.out$/,
+  /(^|\/)\.agentsam\/(machine|data|cache|merkle)(\/|$)/,
+];
+const junkPaths = (pack.files || [])
+  .map((entry) => entry.path)
+  .filter((path) => forbiddenPackedPath.some((pattern) => pattern.test(path)));
+if (junkPaths.length) {
+  console.error('pack-check failed: build output, caches or backups would be published');
+  for (const path of junkPaths.slice(0, 40)) console.error(`- ${path}`);
+  process.exit(1);
+}
+
 const packedPaths = new Set((pack.files || []).map((entry) => entry.path));
 const requiredPortableRuntimeFiles = [
   'native/agentsam-machine/Cargo.toml',
@@ -55,5 +72,5 @@ if (missingPortableRuntimeFiles.length) {
 }
 
 console.log(
-  `pack-check OK ${pack.name}@${pack.version} · ${pack.files.length} files · no nested node_modules`
+  `pack-check OK ${pack.name}@${pack.version} · ${pack.files.length} files · no nested node_modules · no build junk`
 );
