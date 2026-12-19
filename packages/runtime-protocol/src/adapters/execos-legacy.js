@@ -2,6 +2,8 @@
  * execos_legacy adapter: POST {base_url}/run with X-ExecOS-Key, body { command, cwd }.
  * ExecOS already runs commands through a shell, so no wrapping.
  */
+import { invalidExecResult } from '../result.js';
+
 export const ADAPTER_ID = 'execos_legacy';
 export const KEY_HEADER = 'X-ExecOS-Key';
 
@@ -31,6 +33,10 @@ export function parseResponse(res, data) {
       retryable: res.status >= 500,
       error: { code: data?.error || `http_${res.status}`, message: data?.detail || data?.error || `execos responded ${res.status}` },
     };
+  }
+  const invalid = invalidExecResult(data);
+  if (invalid) {
+    return { ok: false, retryable: false, error: { code: 'runtime_result_invalid', message: 'execos returned an unusable result: ' + invalid } };
   }
   return {
     ok: true,

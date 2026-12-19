@@ -4,6 +4,7 @@
  * remote HTTPS; paths retain ordinary OS semantics on the selected machine.
  */
 import { RUNTIME_OPERATION_ID_SET } from "../operations.js";
+import { invalidExecResult, invalidOperationResult } from "../result.js";
 
 export const ADAPTER_ID = "agentsamd";
 export const TOKEN_HEADER = "X-Agentsamd-Token";
@@ -224,6 +225,16 @@ export async function invoke({ connection, operation, input, fetch: fetchImpl = 
       },
     };
   }
+  const invalid = invalidOperationResult(data);
+  if (invalid) {
+    return {
+      ok: false,
+      retryable: false,
+      status: response.status,
+      result: data,
+      error: { code: "runtime_result_invalid", message: "agentsamd returned an unusable result: " + invalid },
+    };
+  }
   return { ok: true, result: data };
 }
 
@@ -232,6 +243,10 @@ export function parseResponse(res, data) {
     const code = data?.error?.code || data?.code || `http_${res.status}`;
     const message = data?.error?.message || data?.message || `agentsamd responded ${res.status}`;
     return { ok: false, retryable: res.status >= 500, error: { code, message } };
+  }
+  const invalid = invalidExecResult(data);
+  if (invalid) {
+    return { ok: false, retryable: false, error: { code: "runtime_result_invalid", message: "agentsamd returned an unusable result: " + invalid } };
   }
   return {
     ok: true,

@@ -179,7 +179,16 @@ export function selectRuntimeConnection(connections = [], {
 async function resolveCredential(resolver, connection, accountId) {
   const reference = clean(connection.credential_ref || connection.access_credential_ref);
   const authMode = clean(connection.auth_mode).toLowerCase();
+  // An undeclared or unrecognized auth mode must never degrade into an
+  // unauthenticated request. Explicit 'none' remains the only credential-free
+  // basis, for routes whose trust is established elsewhere.
+  if (!authMode) {
+    throw runtimeError('runtime_auth_mode_required', 'the connection declares no auth_mode; declare one or "none" for explicitly trust-based routes');
+  }
   const credentialRequired = ['connection_token', 'bridge_key', 'platform_bridge', 'api_key', 'service_token'].includes(authMode);
+  if (authMode !== 'none' && !credentialRequired) {
+    throw runtimeError('runtime_auth_mode_unsupported', 'the connection declares an unrecognized auth_mode: ' + authMode);
+  }
   if (!reference && !credentialRequired) return null;
   if (!resolver) {
     if (!credentialRequired) return null;

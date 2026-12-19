@@ -87,6 +87,18 @@ export function createProviderNativeAdapter(pluginToolExecutor) {
         },
       };
     }
+    if (result === null || result === undefined) {
+      throw adapterError(
+        "provider_native_result_invalid",
+        "The provider plugin returned no result for the runtime operation.",
+      );
+    }
+    if (typeof result === "object" && !Array.isArray(result) && "result" in result && result.result == null) {
+      throw adapterError(
+        "provider_native_result_invalid",
+        "The provider plugin returned no result for the runtime operation.",
+      );
+    }
     return { ok: true, result: result?.result ?? result };
   }
 
