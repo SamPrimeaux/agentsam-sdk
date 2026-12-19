@@ -24,7 +24,7 @@ import {
   hashMemoryRecord,
   sensitivityDowngrade,
   validateMemoryInput,
-} from '../../../../src/memory/commit.js';
+} from '@inneranimalmedia/agentsam-sdk/memory/commit';
 import { studioMemoryProjectionTarget } from './studio-memory-cloudflare.js';
 import { handleMemoryDoctor, handleMemorySearch } from './studio-memory-retrieval.js';
 import { ensureLegacyMemoryBackfill } from './studio-memory-backfill.js';

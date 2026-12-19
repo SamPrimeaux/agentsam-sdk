@@ -10,7 +10,7 @@ import { listProviderCredentialStatus, PROVIDER_CREDENTIALS } from './provider-c
 import { resolveAccountApiKey, describeAccountSession } from './account-session.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { collectModelsStatus } from '../commands/models.js';
-import { collectHostedProviderEvidence } from './account-provider-evidence.js';
+import { collectHostedProviderEvidence } from '../providers/account-provider-evidence.js';
 import {
   remediateGithubTokenShadow,
   remediateProviderFailure,

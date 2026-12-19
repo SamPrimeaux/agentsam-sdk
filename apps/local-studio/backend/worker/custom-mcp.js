@@ -10,7 +10,7 @@ import { getOwnedCatalogPlugin, getRemotePluginToken, connectUnauthenticatedMcp 
 import { listRemoteMcpTools, callRemoteMcpTool } from './plugin-mcp-client.js';
 import { fetchPluginResource } from './plugin-discovery.js';
 import { invalidatePendingPluginOAuthStatesStatement } from './plugin-oauth-state-lifecycle.js';
-import { RC_TOOLS } from '../../../../src/mcp/server/rc/manifest.js';
+import { RC_TOOLS } from '@inneranimalmedia/agentsam-sdk/mcp/server/rc';
 
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
 async function sha(value) {

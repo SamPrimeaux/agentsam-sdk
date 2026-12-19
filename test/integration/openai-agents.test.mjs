@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createOpenAIAgentsAdapter } from '../src/providers/openai-agents.js';
+import { createOpenAIAgentsAdapter } from '../../src/providers/openai-agents.js';
 test('OpenAI Agents and containers use separate documented endpoints and beta header', async ()=>{
   const calls=[];
   const adapter=createOpenAIAgentsAdapter({apiKey:'test-key',fetchImpl:async(url,options)=>{

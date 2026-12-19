@@ -1,5 +1,5 @@
 import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
-import { listPlugins } from '../../../../src/plugins/registry.js';
+import { listPlugins } from '@inneranimalmedia/agentsam-sdk/plugins';
 
 function bearerFrom(request) {
   const value = String(request?.headers?.get?.('authorization') || '');

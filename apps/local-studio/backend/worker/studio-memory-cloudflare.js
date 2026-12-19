@@ -2,7 +2,7 @@
  * This deployment selects BGE-M3 and its existing index. Alternative hosts
  * supply their own implementation/profile; no gateway or additional env vars.
  */
-import { createEmbeddingProfile, validateEmbeddingVector } from '../../../../src/memory/retrieval.js';
+import { createEmbeddingProfile, validateEmbeddingVector } from '@inneranimalmedia/agentsam-sdk/memory/retrieval';
 
 export const STUDIO_MEMORY_PROFILE = createEmbeddingProfile({
   provider: 'cloudflare_workers_ai',

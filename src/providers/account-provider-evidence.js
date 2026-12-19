@@ -1,6 +1,6 @@
 /** Hosted provider discovery. No provider secret export or machine fallback. */
 import { studioRequest } from '../remote-control/studio-client.js';
-import { resolveAccountAuthority } from './auth.js';
+import { resolveAccountAuthority } from '../lib/auth.js';
 import { getAccountModelInventory } from '../commands/account-model-inventory.js';
 
 function strings(value) {

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pumpOnce, toHandle } from '../src/commands/imessage.js';
-import { applyNotificationFlags } from '../src/commands/settings.js';
-import { renderHelpOverview, CLI_TAGLINE } from '../src/ui/cli/help.js';
+import { pumpOnce, toHandle } from '../../src/commands/imessage.js';
+import { applyNotificationFlags } from '../../src/commands/settings.js';
+import { renderHelpOverview, CLI_TAGLINE } from '../../src/ui/cli/help.js';
 import { DaemonError } from '@inneranimalmedia/agentsam-communications';
 
 function fakeHost({ claimed = [], phone = '337-619-9990', status = { can_receive: false }, sendError } = {}) {

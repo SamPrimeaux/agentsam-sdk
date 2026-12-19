@@ -35,7 +35,7 @@ function fixture({ duplicate = false } = {}) {
 }
 
 test('Local Studio and portable D1 idempotency migrations are identical', () => {
-  assert.equal(portableMigration.replace(/^-- agentsam-engine: d1\n/, '').trim(), migration.trim());
+  assert.equal(portableMigration, migration);
 });
 
 test('migration backfills historical receipts into durable claims and installs unique invocation constraints', () => {
