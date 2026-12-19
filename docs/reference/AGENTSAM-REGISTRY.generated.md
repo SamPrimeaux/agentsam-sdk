@@ -8,7 +8,7 @@
 
 | Source authority | Count | Meaning |
 | --- | ---: | --- |
-| `src/cli/command-catalog.js` | 86 | Registered top-level CLI command entries |
+| `src/cli/command-catalog.js` | 88 | Registered top-level CLI command entries |
 | `protocol/capabilities/manifest.json` | 93 | Capability and agent-primitive declarations |
 | `src/lib/setup/recipes.js` | 4 | Native prerequisite install recipes |
 | `apps/*/agentsam.app.json and packages/*/agentsam.app.json` | 7 | APP manifests discoverable from this checkout |
@@ -60,6 +60,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam help` | start | Interactive or topic help from this catalog |
 | `agentsam hooks` | runtime | Inspect lifecycle hooks, sources, and execution receipts |
 | `agentsam identity` | create | Identity portal, providers, protocol surfaces |
+| `agentsam imessage` | runtime | iMessage notifications on this Mac: status, test, allowlist, pump, install |
 | `agentsam index` | work | Plan/run incremental AST (+ optional embeddings) |
 | `agentsam init` | create | Adopt or reconcile an existing repository and observe system status; scaffold new projects |
 | `agentsam inspect` | work | Bounded repository inspect / authority view |
@@ -78,7 +79,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam package` | work | Audit, verify, and plan publication of distributable packages |
 | `agentsam plan` | work | Inspect, select, revise and advance your engineering mission |
 | `agentsam plugin` | create | Inspect and verify governed plugin products |
-| `agentsam plugins` | create | Install and manage AgentSam plugins |
+| `agentsam plugins` | create | Browse, install and authorize AgentSam plugins |
 | `agentsam providers` | start | Configure machine-local provider credentials using secure OS-backed storage; account vault credentials remain Worker-owned |
 | `agentsam py` | runtime | Manage and use the native Python SDK through the main AgentSam CLI |
 | `agentsam rc` | runtime | Create, inspect, update, pair, rotate, revoke, remove and tunnel account-owned AgentSam machines |
@@ -95,6 +96,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam scaffold` | create | Generate CMS or worker-api starter |
 | `agentsam search` | work | Retrieve indexed code/text |
 | `agentsam security` | work | Dependency + trust-boundary scan |
+| `agentsam settings` | start | Notification channels, contact details and event subscriptions |
 | `agentsam setup` | start | Discover → plan → approve → install capabilities (Homebrew-style) |
 | `agentsam shell` | inside | Interactive slash-command shell |
 | `agentsam site` | work | Project-scoped site.scrape crawl and evidence |

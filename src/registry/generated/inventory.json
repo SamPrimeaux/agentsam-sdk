@@ -120,10 +120,14 @@
     {
       "id": "plugins",
       "aliases": [],
-      "summary": "Install and manage AgentSam plugins",
+      "summary": "Browse, install and authorize AgentSam plugins",
       "topic": "create",
       "usage": [
-        "agentsam plugins"
+        "agentsam plugins",
+        "agentsam plugins info <key>",
+        "agentsam plugins install <key>",
+        "agentsam plugins connect <key>",
+        "agentsam plugins disconnect <key>"
       ],
       "operation": null
     },
