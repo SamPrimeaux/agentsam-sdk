@@ -5,9 +5,9 @@
  * can use. The CLI reads it and drives the same install / OAuth routes the dashboard
  * uses; it never keeps a second registry. Nothing here knows an individual plugin.
  */
-import { resolveAccountAuthority } from '../lib/auth.js';
+import { accountContext as accountContextFor, hostedRequest as hostedRequestFor } from '../lib/hosted-account.js';
+import { processError } from '../../packages/agentsam-errors/src/cli.js';
 import { promptToOpenUrl } from '../lib/open-url.js';
-import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 
 const clean = (value) => (value == null ? '' : String(value).trim());
 
@@ -64,27 +64,8 @@ export function renderCatalog(rows, { reason = null } = {}) {
   return lines.join('\n');
 }
 
-async function accountContext(opts) {
-  const auth = await resolveAccountAuthority({});
-  const origin = clean(opts.origin || auth?.session?.host_origin).replace(/\/$/, '');
-  if (!auth?.value) throw usageError('account_login_required: run `agentsam login`', { command: 'agentsam plugins' });
-  if (!origin) throw usageError('host_not_selected: pass --origin https://<your-local-studio-host> or sign in with `agentsam login`', { command: 'agentsam plugins' });
-  return { token: auth.value, origin };
-}
-
-async function hostedRequest(ctx, pathname, { method = 'GET', body = undefined, fetchImpl = fetch } = {}) {
-  const headers = { accept: 'application/json', authorization: `Bearer ${ctx.token}` };
-  if (body !== undefined) headers['content-type'] = 'application/json';
-  const response = await fetchImpl(`${ctx.origin}${pathname}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok || payload?.ok === false) {
-    const error = new Error(`plugin_request_failed:${pathname}:${payload?.error || response.status}`);
-    error.status = response.status;
-    error.code = payload?.error || null;
-    throw error;
-  }
-  return payload;
-}
+const accountContext = (opts) => accountContextFor(opts, 'agentsam plugins');
+const hostedRequest = hostedRequestFor;
 
 export async function loadAccountCatalog(opts, { fetchImpl = fetch } = {}) {
   try {
@@ -118,7 +99,7 @@ export async function connectCatalogPlugin(ctx, plugin, opts = {}, { fetchImpl =
     current = { ...current, installed: true, id: installed.plugin_id || current.id };
   }
   if (current.authType === 'none') return { ok: true, action: 'connect', plugin_key: current.plugin_key, status: 'connected', note: 'no authorization required' };
-  if (!current.id) throw new Error(`plugin_id_unavailable:${current.plugin_key}`);
+  if (!current.id) throw processError(`plugin_id_unavailable:${current.plugin_key}`, { command: 'agentsam plugins', reason: 'execution_failed' });
   const started = await hostedRequest(ctx, `/api/plugins/${encodeURIComponent(current.id)}/oauth/start`, {
     method: 'POST', body: { desktop: false, allow_writes: opts.allowWrites === true }, fetchImpl,
   });
