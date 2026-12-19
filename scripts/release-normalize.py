@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Normalize every @inneranimalmedia package for lockstep publishing (stdlib only).
+"""Normalize every @inneranimalmedia package for independent publishing (stdlib only).
+
+Each package keeps its own version. Internal dependencies are caret ranges, so releasing one package
+never forces a release of the packages that depend on it (the old policy pinned exact versions and
+bumped everything together).
 
   python3 scripts/release-normalize.py           dry run: prints the plan, changes nothing
   python3 scripts/release-normalize.py --write   applies it
@@ -33,6 +37,7 @@ RENAMES = {  # unpublished/pre-publication names that break the grammar -> canon
     "@inneranimalmedia/agentsam-sdk-ecommerce": "@inneranimalmedia/ecommerce-cms-agentsam",
     "@inneranimalmedia/work-graph": "@inneranimalmedia/agentsam-work-graph",
 }
+EXACT = re.compile(r"^\d+\.\d+\.\d+$")
 DEP_SECTIONS = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
 ROOT = os.getcwd()
 WRITE, CHECK = "--write" in sys.argv, "--check" in sys.argv
@@ -84,17 +89,12 @@ def main():
     if dupes:
         sys.exit(f"duplicate package names: {sorted(dupes)}")
     internal = set(names)
-    baseline = max((d.get("version", "0.0.0") for _, _, d, _ in pkgs), key=semver_key)
-    pin = baseline  # exact: a mismatched internal version must fail the install, not float
     violations, rows, review = [], [], []
 
     for rel, path, data, indent in pkgs:
         is_root = rel == "."
         private = (not is_root) and rel not in PUBLISH_EXTRA and any(fnmatch.fnmatch(rel, g) for g in PRIVATE_GLOBS)
         notes = []
-        if data.get("version") != baseline:
-            notes.append(f"version {data.get('version')} -> {baseline}")
-            data["version"] = baseline
         if private != bool(data.get("private")):
             notes.append("private -> true" if private else "private -> removed")
             if private:
@@ -105,9 +105,10 @@ def main():
             for dep, spec in list((data.get(sect) or {}).items()):
                 if dep not in internal and re.match(r"^(file:|link:)", spec or ""):
                     violations.append(f"{rel}: {dep}@{spec} points at a local path")
-                if dep in internal and spec != pin:
-                    notes.append(f"{dep.split('/')[1]}@{spec} -> {pin}")
-                    data[sect][dep] = pin
+                if dep in internal and EXACT.match(spec or ""):
+                    # keep the floor the package already works with, but let compatible releases float
+                    notes.append(f"{dep.split('/')[1]}@{spec} -> ^{spec}")
+                    data[sect][dep] = "^" + spec
         if not private:
             if (data.get("publishConfig") or {}).get("access") != "public":
                 data.setdefault("publishConfig", {})["access"] = "public"
@@ -140,7 +141,7 @@ def main():
         if WRITE and notes:
             write(path, data, indent)
 
-    # Workspaces + lockstep group so npm links every package and changesets versions them together.
+    # Workspaces so npm links every package; changesets versions each package on its own.
     root_rel, root_path, root, root_indent = next(p for p in pkgs if p[0] == ".")
     ws = sorted(rel for rel, *_ in pkgs if rel.startswith("packages/"))  # apps stay out (apps/README.md)
     if root.get("workspaces") != ws:
@@ -151,20 +152,23 @@ def main():
     cs_path = os.path.join(ROOT, ".changeset", "config.json")
     if os.path.exists(cs_path):
         cs, cs_indent = read(cs_path)
-        group = [[SCOPE + "*"]]
-        if cs.get("fixed") != group:
-            rows.append((".changeset/config.json", "fixed", "", ["fixed -> [[@inneranimalmedia/*]]"]))
-            cs["fixed"] = group
+        # No fixed group (packages version independently). "minor" keeps a patch release of one package
+        # from re-releasing its dependents, since their caret ranges already accept it.
+        wanted = {"fixed": [], "updateInternalDependencies": "minor"}
+        drift = [f"{k} -> {v}" for k, v in wanted.items() if cs.get(k) != v]
+        if drift:
+            rows.append((".changeset/config.json", "independent", "", drift))
+            cs.update(wanted)
             if WRITE:
                 write(cs_path, cs, cs_indent)
 
     if CHECK:
         for rel, name, kind, notes in rows:
             if notes:
-                violations.append(f"{rel}: drifts from lockstep policy ({len(notes)} change(s) pending)")
+                violations.append(f"{rel}: drifts from release policy ({len(notes)} change(s) pending)")
 
     mode = "WROTE" if WRITE else "DRY RUN"
-    print(f"{mode}: {len(pkgs)} packages, lockstep baseline {baseline}\n")
+    print(f"{mode}: {len(pkgs)} packages, independent versions\n")
     for rel, name, kind, notes in rows:
         if notes or kind:
             print(f"{kind:8} {rel:46} {name}")

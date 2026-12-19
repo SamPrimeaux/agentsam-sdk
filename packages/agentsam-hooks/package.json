@@ -69,6 +69,6 @@
     "directory": "packages/agentsam-hooks"
   },
   "dependencies": {
-    "@inneranimalmedia/agentsam-contracts": "2.6.20"
+    "@inneranimalmedia/agentsam-contracts": "^2.6.20"
   }
 }

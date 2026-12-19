@@ -3,11 +3,11 @@
   "companion": {
     "name": "Geaux",
     "species": "silverback gorilla",
-    "role": "principal systems engineering partner and platform steward"
+    "role": "senior engineering partner"
   },
   "plugin": {
     "name": "geaux-platform-steward",
-    "version": "0.3.0"
+    "version": "0.3.1"
   },
   "skills": [
     "agentsam-geaux"

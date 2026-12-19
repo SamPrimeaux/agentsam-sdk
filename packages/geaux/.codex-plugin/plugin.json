@@ -1,19 +1,50 @@
 {
   "interface": {
-    "displayName": "Geaux | Platform Steward",
-    "shortDescription": "Systems engineering and executive operations",
-    "longDescription": "Geaux combines sixteen engineering specialties and thirty-six executive procedures with the existing AgentSam coding runtime. Skills authorize no new tools. ChatGPT execution requires the host's installed, authorized runtime connector.",
-    "category": "Developer Tools",
+    "capabilities": [
+      "Design software architecture with clear ownership, contracts and system boundaries",
+      "Investigate a regression to its root cause and repair it with the smallest coherent change",
+      "Review changes for correctness, regressions and safe integration",
+      "Plan test strategy, failure recovery and release qualification",
+      "Split a large task into independent pieces and hand each off cleanly",
+      "Work through systems programming, operating systems and computer architecture problems",
+      "Design distributed systems, databases and network services that hold up under load",
+      "Reason about cryptography, compilers, programming languages and algorithms",
+      "Manage technical debt, technology risk and the engineering roadmap",
+      "Plan capacity, budgets, cash flow and unit economics for a technical business",
+      "Choose the right executive procedure for a business or technology decision"
+    ],
+    "category": "Coding",
+    "composerIcon": "./assets/companion/avatar.png",
+    "composerIconDark": "./assets/companion/avatar.png",
     "defaultPrompt": [
-      "Design and verify a resilient multi-agent runtime.",
-      "Investigate and repair this engineering regression."
-    ]
+      "Find why this test started failing and fix it with the smallest safe change.",
+      "Review this design for ownership, failure modes and what I would regret in a year.",
+      "Break this feature into independent tasks and tell me the order to ship them."
+    ],
+    "developerName": "Sam Primeaux",
+    "displayName": "Geaux",
+    "logo": "./assets/companion/avatar.png",
+    "logoDark": "./assets/companion/avatar.png",
+    "longDescription": "Geaux is your senior engineering partner. Describe the outcome you want and Geaux works out what is actually wrong or needed, designs the change, and checks that it works before calling it done. It brings sixteen engineering specialties, from architecture and debugging to databases, networks and cryptography, plus thirty-six business procedures for budgets, capacity and strategy. In ChatGPT and Codex, Geaux brings the expertise; to run code and tools, connect your AgentSam runtime. The geaux command line runs the same partner on your own machine.",
+    "shortDescription": "Your engineering partner"
   },
   "name": "geaux-platform-steward",
-  "version": "0.3.0",
-  "description": "Geaux: principal systems engineer and founder’s executive operating partner.",
+  "version": "0.3.1",
+  "description": "Geaux is your senior engineering partner: give it an outcome and it investigates, designs, builds and checks the work, with sixteen engineering specialties and thirty-six business procedures to draw on.",
   "author": {
-    "name": "Sam Primeaux"
+    "name": "Sam Primeaux",
+    "url": "https://inneranimalmedia.com"
   },
+  "keywords": [
+    "Geaux",
+    "engineering",
+    "software architecture",
+    "code review",
+    "debugging",
+    "systems design",
+    "verification",
+    "technical leadership",
+    "AgentSam"
+  ],
   "skills": "./skills"
 }

@@ -19,7 +19,7 @@
     "lucide-react": "^0.510.0"
   },
   "dependencies": {
-    "@inneranimalmedia/agentsam-vault": "2.6.19"
+    "@inneranimalmedia/agentsam-vault": "^2.6.19"
   },
   "engines": {
     "node": ">=22"

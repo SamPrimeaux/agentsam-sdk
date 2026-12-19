@@ -11,8 +11,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@inneranimalmedia/agentsam-abs": "2.6.14",
-    "@inneranimalmedia/agentsam-sections": "2.6.14",
+    "@inneranimalmedia/agentsam-abs": "^2.6.14",
+    "@inneranimalmedia/agentsam-sections": "^2.6.14",
     "react": "^19.2.3",
     "react-dom": "^19.2.3"
   },

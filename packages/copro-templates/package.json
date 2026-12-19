@@ -56,6 +56,6 @@
     "agentsam"
   ],
   "dependencies": {
-    "@inneranimalmedia/copro-project": "2.6.19"
+    "@inneranimalmedia/copro-project": "^2.6.19"
   }
 }

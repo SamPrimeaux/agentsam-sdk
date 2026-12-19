@@ -36,12 +36,12 @@
     "agentsam"
   ],
   "dependencies": {
-    "@inneranimalmedia/copro-project": "2.6.19",
-    "@inneranimalmedia/copro-editor": "2.6.19",
-    "@inneranimalmedia/copro-media": "2.6.19",
-    "@inneranimalmedia/copro-render": "2.6.19",
-    "@inneranimalmedia/copro-provider-contracts": "2.6.19",
-    "@inneranimalmedia/copro-timeline": "2.6.19",
-    "@inneranimalmedia/copro-templates": "2.6.19"
+    "@inneranimalmedia/copro-project": "^2.6.19",
+    "@inneranimalmedia/copro-editor": "^2.6.19",
+    "@inneranimalmedia/copro-media": "^2.6.19",
+    "@inneranimalmedia/copro-render": "^2.6.19",
+    "@inneranimalmedia/copro-provider-contracts": "^2.6.19",
+    "@inneranimalmedia/copro-timeline": "^2.6.19",
+    "@inneranimalmedia/copro-templates": "^2.6.19"
   }
 }

@@ -7,7 +7,15 @@ const root = path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const args = process.argv.slice(2);
 const core = path.join(root,'skills/agentsam-geaux');
 const references = path.join(core,'references');
-const help = 'Geaux — AgentSam coding partner\nUsage:\n  geaux --prompt "task" [SDK exec options]\n  geaux exec --prompt "task"\n  geaux run <ACP command> [options]\n  geaux skills [discipline | --list | --references]\n  geaux doctor\n  geaux plugin-path\n  geaux companion\n';
+const SDK = '@inneranimalmedia/agentsam-sdk';
+const help = 'Geaux — your senior engineering partner\nUsage:\n  geaux skills [discipline | --list | --references]   works anywhere\n  geaux companion                                      works anywhere\n  geaux plugin-path                                    works anywhere\n  geaux doctor\n  geaux --prompt "task" [SDK exec options]             needs '+SDK+'\n  geaux exec --prompt "task"                           needs '+SDK+'\n  geaux run <ACP command> [options]                    needs '+SDK+'\n';
+async function loadSdk() {
+  try { return await import(SDK+'/skills'); }
+  catch (err) {
+    if (['ERR_MODULE_NOT_FOUND','ERR_PACKAGE_PATH_NOT_EXPORTED'].includes(err?.code) && String(err.message).includes("package '"+SDK+"'")) return null;
+    throw err;
+  }
+}
 async function main() {
   if (!args.length || ['--help','-h','help'].includes(args[0])) return console.log(help);
   if (args[0] === 'plugin-path') return console.log(root);
@@ -15,7 +23,8 @@ async function main() {
     const companion = JSON.parse(fs.readFileSync(path.join(root, 'companion.json'), 'utf8'));
     const manifest = path.join(root, companion.artwork.manifest);
     if (!fs.existsSync(manifest)) throw new Error('companion artwork missing; reinstall @inneranimalmedia/geaux');
-    return console.log(JSON.stringify({ ...companion.companion, artwork: { manifest, avatar: path.join(root, companion.artwork.avatar) } }, null, 2));
+    const states = Object.keys(JSON.parse(fs.readFileSync(manifest, 'utf8')).states);
+    return console.log(JSON.stringify({ ...companion.companion, states, artwork: { manifest, avatar: path.join(root, companion.artwork.avatar) } }, null, 2));
   }
   if (args[0] === 'skills') {
     if (args[1]==='--list' && args.length===2) {
@@ -51,19 +60,29 @@ async function main() {
     }
     return;
   }
-  // Assert the installed SDK really includes this same source. Do not inject a
-  // second runner or replace a user-curated skill registry entry.
-  const sdk = await import('@inneranimalmedia/agentsam-sdk/skills');
-  const selected = sdk.loadSkill('geaux',{references:true});
-  if (selected.instructions !== fs.readFileSync(path.join(core,'SKILL.md'),'utf8')) throw new Error('Geaux SDK core mismatch; install the SDK release containing this Geaux version.');
+  // Geaux's skills, companion and plugin manifests stand alone. Running a coding
+  // turn is the one thing that needs the AgentSam SDK, which is an optional peer:
+  // projects that only want the plugin or the companion never have to install it.
   const expected = new Map(fs.readdirSync(references).map(name=>[name,fs.readFileSync(path.join(references,name),'utf8')]));
+  const sdk = await loadSdk();
+  if (!sdk) {
+    if (args[0]==='doctor') return console.log(JSON.stringify({skill:'agentsam-geaux',referenceCount:expected.size,sdk:{installed:false,install:'npm install '+SDK},canRunTasks:false,liveRuntimeVerified:false},null,2));
+    throw new Error('running Geaux tasks needs the AgentSam SDK. Install it with: npm install '+SDK);
+  }
+  // Use the SDK's own Geaux skill and runner; never inject a second runner or
+  // replace a user-curated skill registry entry. A different skill revision is
+  // reported by doctor but is not an error: the SDK and Geaux release independently.
+  let selected;
+  try { selected = sdk.loadSkill('geaux',{references:true}); }
+  catch { throw new Error('the installed AgentSam SDK does not include the Geaux skill. Update it with: npm install '+SDK+'@latest'); }
   const actual = new Map(selected.references.map(ref=>[path.basename(ref.path),ref.content]));
-  if (expected.size!==actual.size || [...expected].some(([name,body])=>actual.get(name)!==body)) throw new Error('Geaux SDK reference mismatch; install the matching SDK release.');
-  const sdkRoot=path.resolve(path.dirname(fileURLToPath(import.meta.resolve('@inneranimalmedia/agentsam-sdk/skills'))),'../..');
+  const skillMatchesSdk = selected.instructions === fs.readFileSync(path.join(core,'SKILL.md'),'utf8')
+    && expected.size===actual.size && [...expected].every(([name,body])=>actual.get(name)===body);
+  const sdkRoot=path.resolve(path.dirname(fileURLToPath(import.meta.resolve(SDK+'/skills'))),'../..');
   const sdkPackage=JSON.parse(fs.readFileSync(path.join(sdkRoot,'package.json'),'utf8'));
   const sdkBin=path.resolve(sdkRoot,sdkPackage.bin.agentsam);
-  if (!sdkBin.startsWith(sdkRoot+path.sep) || !fs.existsSync(sdkBin)) throw new Error('AgentSam CLI missing');
-  if (args[0]==='doctor') return console.log(JSON.stringify({skill:'agentsam-geaux',sdk:sdkPackage.version,referenceCount:expected.size,packagedSourceMatches:true,liveRuntimeVerified:false},null,2));
+  if (!sdkBin.startsWith(sdkRoot+path.sep) || !fs.existsSync(sdkBin)) throw new Error('AgentSam CLI missing from the installed SDK');
+  if (args[0]==='doctor') return console.log(JSON.stringify({skill:'agentsam-geaux',referenceCount:expected.size,sdk:{installed:true,version:sdkPackage.version},skillMatchesSdk,canRunTasks:true,liveRuntimeVerified:false},null,2));
   let forwarded;
   if(args[0]==='run') forwarded=args;
   else {

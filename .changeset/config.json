@@ -11,11 +11,7 @@
   ],
   "commit": true,
   "ignore": [],
-  "fixed": [
-    [
-      "@inneranimalmedia/*"
-    ]
-  ],
+  "fixed": [],
   "linked": [],
-  "updateInternalDependencies": "patch"
+  "updateInternalDependencies": "minor"
 }

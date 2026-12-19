@@ -1,8 +1,23 @@
 {
   "name": "geaux-platform-steward",
-  "version": "0.3.0",
-  "description": "Geaux: principal systems engineer and founder’s executive operating partner.",
+  "version": "0.3.1",
+  "description": "Geaux is your senior engineering partner: give it an outcome and it investigates, designs, builds and checks the work, with sixteen engineering specialties and thirty-six business procedures to draw on.",
   "author": {
-    "name": "Sam Primeaux"
-  }
+    "name": "Sam Primeaux",
+    "url": "https://inneranimalmedia.com"
+  },
+  "keywords": [
+    "Geaux",
+    "engineering",
+    "software architecture",
+    "code review",
+    "debugging",
+    "systems design",
+    "verification",
+    "technical leadership",
+    "AgentSam"
+  ],
+  "homepage": "https://inneranimalmedia.com",
+  "repository": "https://github.com/SamPrimeaux/agentsam-sdk",
+  "license": "FSL-1.1-MIT"
 }

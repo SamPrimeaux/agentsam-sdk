@@ -1,36 +1,55 @@
 # Geaux
 
-One founder’s operating partner, sixteen engineering specialties and thirty-six executive procedures, multiple delivery surfaces. The sole authored skill lives at the SDK's `skills/agentsam-geaux`. This package's build projects that source into a portable plugin, without adding an agent runtime or maintaining parallel prompts.
+Your senior engineering partner. Give Geaux an outcome and it works out what is actually wrong or needed, designs the change and checks it before calling it done. It carries sixteen engineering specialties and thirty-six business procedures, and it comes with its own companion artwork (the dark-blue gorilla at the laptop, twelve animated states).
 
-## CLI
+One package, three ways to use it:
 
-After publishing the matching SDK and Geaux versions:
+| Where | How |
+| --- | --- |
+| Claude, Codex or AgentSam as a plugin | Point the host at the folder printed by `npx geaux plugin-path`. All three host manifests ship in the package. |
+| Your terminal | `npx geaux --prompt "your task"` (needs the AgentSam SDK, below) |
+| Your app | `geaux companion` prints the companion's identity, every animated state and the art file paths, so an app can show Geaux without any SDK. |
+
+## Install
+
 ```sh
 npm install @inneranimalmedia/geaux
-npx geaux doctor
-npx geaux --prompt "Review and repair the repository's execution invariants"
-npx geaux skills --list
-npx geaux skills engineering-delegation
-npx geaux skills cash-flow-management
-npx geaux skills --references
-npx geaux run tree <parent_run_id> --json
 ```
-Use normal AgentSam authentication, model configuration, runtime permissions and account settings. Doctor fails if the SDK has different skill bytes; publish the matching SDK first. The CLI uses the existing SDK executable, preserves the working directory and arguments, and does not overwrite curated local overrides. Doctor validates distribution parity only, not live authorization or model calls.
 
-The executive selector (`geaux skills executive-skill-index`) maps actual business decisions to discrete procedures. `geaux skills --list` lists metadata only; retrieving a skill reads only that reference. Full reference retrieval is explicit. The coding turn continues to use the existing Geaux runtime binding.
+That is all you need for the plugin, the skills and the companion. They are plain files and work anywhere, with no SDK, no credentials and no network.
 
-## GPT/Codex plugin
+To let Geaux run coding tasks from the command line, also install the AgentSam SDK. It is an optional peer dependency, so nothing forces it on a project that only wants the plugin or the mascot:
 
-The same installed package contains `.codex-plugin/plugin.json`, the portable plugin manifest, and the principal skill plus fifty-two exact specialty projections. `npx geaux plugin-path` supplies the installed directory for compatible plugin hosts. ChatGPT installation is a separate host-authorized action; npm cannot register a ChatGPT plugin, connect an MCP server, provision credentials or grant tool access. For full-stack execution, connect the existing AgentSam runtime integration via the host and configure the existing account. No new backend, vault, workflow or agent scheduler is created. Existing Geaux artwork and installed plugin audience are preserved by a separate guarded host update when projecting this release into the existing plugin. No artwork is claimed to be embedded in this distribution.
+```sh
+npm install @inneranimalmedia/agentsam-sdk
+```
 
-See [multi-agent implementation](https://github.com/SamPrimeaux/agentsam-sdk/blob/main/docs/GEAUX_MULTI_AGENT.md). Child runtime capabilities remain dependent on the SDK/ACP deployment; the package does not establish live model-operated delegation or enforced session budgets.
+## Commands
 
-## Build / release
+```sh
+geaux skills --list                  # every skill, metadata only
+geaux skills engineering-delegation  # read one discipline
+geaux skills --references            # the full library (large)
+geaux companion                      # identity, states and art paths
+geaux plugin-path                    # folder to hand to a plugin host
+geaux doctor                         # what is installed and whether the SDK can run tasks
+geaux --prompt "task"                # run a coding turn (needs the SDK)
+geaux run tree <parent_run_id>       # SDK run commands (needs the SDK)
+```
 
-From the repository:
+Without the SDK, `geaux --prompt` stops with the one-line install command instead of failing obscurely. With it, `doctor` reports the SDK version and whether its copy of the Geaux skill matches this package. A different revision is reported, not blocked, because the SDK and Geaux release independently. Doctor checks the install only; it does not test live sign-in or model calls.
+
+## What the plugin does and doesn't do
+
+The skills give a host Geaux's expertise. They grant no tools of their own. In ChatGPT and Codex, running code and using tools needs the host's own authorized AgentSam runtime connection, and npm cannot create that connection. For that reason the package advertises no MCP service.
+
+## Build and release
+
+The skill and the artwork each have one source in the repo: `skills/agentsam-geaux` and `assets/brand/inneranimal-companions/v1/geaux/workstation/v4`. Building projects them into the package, and `plugin.json` is the single source for the three host manifests.
+
 ```sh
 npm --prefix packages/geaux test
 npm pack ./packages/geaux --dry-run --json
-npm pack ./packages/geaux
 ```
-The prepack procedure stages exact source and runs distribution tests. Inspect the resulting tarball, verify a clean install with the matching published SDK, prove an authenticated coding turn and authorized hosted connector independently, then publish the tarball through the owner-approved npm release flow. Do not publish the SDK's source branch or this package merely because pack succeeded. Use source, package and live acceptance evidence separately.
+
+Publishing is done by the owner with `npm publish`.

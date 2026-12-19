@@ -1,7 +1,17 @@
 {
   "name": "@inneranimalmedia/geaux",
-  "version": "0.3.0",
-  "description": "Geaux, the principal systems engineering partner: portable GPT/Codex plugin and AgentSam coding CLI.",
+  "version": "0.3.1",
+  "description": "Geaux, your senior engineering partner: a portable plugin for Claude, Codex and AgentSam, and a command-line coding partner.",
+  "keywords": [
+    "geaux",
+    "agentsam",
+    "plugin",
+    "engineering",
+    "claude",
+    "codex",
+    "companion"
+  ],
+  "homepage": "https://inneranimalmedia.com",
   "type": "module",
   "license": "FSL-1.1-MIT",
   "engines": {
@@ -27,8 +37,13 @@
     "test": "npm run build && node --test test/*.test.mjs",
     "prepack": "node scripts/prepack.mjs"
   },
-  "dependencies": {
-    "@inneranimalmedia/agentsam-sdk": "^2.6.20"
+  "peerDependencies": {
+    "@inneranimalmedia/agentsam-sdk": ">=2.6.0"
+  },
+  "peerDependenciesMeta": {
+    "@inneranimalmedia/agentsam-sdk": {
+      "optional": true
+    }
   },
   "publishConfig": {
     "access": "public"

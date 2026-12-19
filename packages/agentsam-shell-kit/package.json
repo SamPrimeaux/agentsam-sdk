@@ -51,7 +51,7 @@
     "directory": "packages/agentsam-shell-kit"
   },
   "dependencies": {
-    "@inneranimalmedia/agentsam-workbench": "2.6.19"
+    "@inneranimalmedia/agentsam-workbench": "^2.6.19"
   },
   "publishConfig": {
     "access": "public"

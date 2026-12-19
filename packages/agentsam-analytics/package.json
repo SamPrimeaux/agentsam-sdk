@@ -31,7 +31,7 @@
     }
   },
   "dependencies": {
-    "@inneranimalmedia/analytics-ui": "2.6.19"
+    "@inneranimalmedia/analytics-ui": "^2.6.19"
   },
   "peerDependencies": {
     "react": ">=19"

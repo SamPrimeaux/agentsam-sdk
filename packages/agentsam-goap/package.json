@@ -20,7 +20,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@inneranimalmedia/agentsam-errors": "2.6.19"
+    "@inneranimalmedia/agentsam-errors": "^2.6.19"
   },
   "engines": {
     "node": ">=22"

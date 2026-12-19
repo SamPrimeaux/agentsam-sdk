@@ -13,15 +13,15 @@
     "pretypecheck": "npm --prefix ../../packages/copro-ui run build"
   },
   "dependencies": {
-    "@inneranimalmedia/copro-render": "2.6.17",
-    "@inneranimalmedia/copro-editor": "2.6.17",
-    "@inneranimalmedia/copro-media": "2.6.17",
-    "@inneranimalmedia/copro-project": "2.6.17",
-    "@inneranimalmedia/copro-storage": "2.6.17",
-    "@inneranimalmedia/copro-ui": "2.6.17",
+    "@inneranimalmedia/copro-render": "^2.6.17",
+    "@inneranimalmedia/copro-editor": "^2.6.17",
+    "@inneranimalmedia/copro-media": "^2.6.17",
+    "@inneranimalmedia/copro-project": "^2.6.17",
+    "@inneranimalmedia/copro-storage": "^2.6.17",
+    "@inneranimalmedia/copro-ui": "^2.6.17",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
-    "@inneranimalmedia/copro-templates": "2.6.17",
+    "@inneranimalmedia/copro-templates": "^2.6.17",
     "@inneranimalmedia/agentsam-3d-viewer": "file:../../packages/agentsam-3d-viewer",
     "three": "^0.187.0"
   },
