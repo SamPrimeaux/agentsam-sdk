@@ -22,14 +22,21 @@ export function renderWhoami(status) {
       lines.push(`  permissions    ${status.tokenPermissions.join(', ')}`);
     }
     lines.push(`  active auth    ${status.active_auth?.kind || 'unknown'} · ${status.active_auth?.source || 'runtime'}`);
+    for (const step of status.credential_chain || []) {
+      if (step.outcome === 'rejected') lines.push(`  note           ${step.kind} (${step.source}) was rejected (HTTP ${step.status}); signed in with your saved login instead`);
+    }
   } else {
     lines.push('  authenticated  no');
     lines.push(`  API key        ${status.api_key?.configured ? status.api_key?.valid === false ? 'invalid' : 'configured' : 'not configured'}`);
     lines.push(`  browser login  ${status.browser_session?.configured ? 'stored' : 'not configured'}`);
     if (status.active_auth?.error) lines.push(`  error          ${status.active_auth.error}`);
+    if (status.reauth?.login_url) lines.push(`  sign in        ${status.reauth.login_url}   (or: ${status.reauth.login_command})`);
     if (status.active_auth?.next) lines.push(`  next           ${status.active_auth.next}`);
     lines.push('');
-    if (status.browser_session?.configured && status.active_auth?.error) {
+    if (status.active_auth?.reachability === 'unreachable') {
+      lines.push('  tip            AgentSam could not be reached. Your credentials were not rejected;');
+      lines.push('                 check your connection and retry `agentsam whoami`.');
+    } else if (status.browser_session?.configured && status.active_auth?.error) {
       lines.push('  tip            A login session is saved locally, but the server rejected it on this');
       lines.push('                 request (see error above). Run `agentsam login` again, or');
       lines.push('                 `agentsam whoami --json` for the full response.');

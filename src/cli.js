@@ -101,7 +101,9 @@ function causeDetail(error) {
   return detail ? ' (' + detail + ')' : '';
 }
 
+let pendingReauth = null;
 function reportCliError(error) {
+  if (error?.reauth) pendingReauth = error;
   if (error?.reported) return;
   const json = process.argv.includes('--json');
   const rendered = error?.envelope
@@ -956,4 +958,18 @@ if (command === 'ast') {
 } catch (error) {
   reportCliError(error);
   process.exitCode = error?.exitCode || 1;
+}
+
+// Credentials were rejected everywhere: in an interactive terminal, run the normal
+// `agentsam login` (link + press ENTER, loopback handoff) instead of leaving the user
+// with a dead end. Non-interactive/--json callers keep the structured error.
+if (pendingReauth && process.stdin.isTTY && process.stdout.isTTY && !process.argv.includes('--json') && command !== 'login') {
+  try {
+    console.error('  Your credentials were rejected. Signing in again:\n');
+    await (await import('./commands/account-auth.js')).runLogin([]);
+    console.error('\n  Signed in. Run your command again.\n');
+    process.exitCode = 1;
+  } catch (e) {
+    console.error('  Sign-in did not complete: ' + (e?.message || e) + '\n  Run: agentsam login\n');
+  }
 }

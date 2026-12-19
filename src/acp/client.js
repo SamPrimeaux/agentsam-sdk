@@ -46,23 +46,40 @@ export class LocalAgentControlClient {
 }
 
 export class HttpAgentControlClient {
-  constructor({ baseUrl, token = '', fetchImpl = globalThis.fetch } = {}) {
+  constructor({ baseUrl, token = '', fetchImpl = globalThis.fetch, onUnauthorized = null, credentialKind = null, env = null, hostOrigin = '' } = {}) {
+    this.hostOrigin = hostOrigin;
+    this.credentialKind = credentialKind;
+    this.env = env;
     this.baseUrl = clean(baseUrl).replace(/\/+$/, '');
     if (!this.baseUrl) throw new TypeError('Agent Control Plane base URL is required');
     if (typeof fetchImpl !== 'function') throw new TypeError('fetch implementation is required');
     this.token = clean(token); this.fetchImpl = fetchImpl; this.kind = 'http';
+    // Credential chain hook: on 401 it may return the next valid credential for
+    // the same account (e.g. stored login when an env key is rejected). Transport
+    // failures never reach it, and it is tried once per request.
+    this.onUnauthorized = typeof onUnauthorized === 'function' ? onUnauthorized : null;
   }
-  async request(path, init = {}) {
+  async request(path, init = {}, retried = false) {
     const headers = new Headers(init.headers || {});
     headers.set('accept', 'application/json');
     if (init.body != null) headers.set('content-type', 'application/json');
     if (this.token) headers.set('authorization', `Bearer ${this.token}`);
     const response = await this.fetchImpl(this.baseUrl + path, { ...init, headers });
+    if (response.status === 401 && this.onUnauthorized && !retried) {
+      const next = clean(await this.onUnauthorized(this.token));
+      if (next && next !== this.token) { this.token = next; return this.request(path, init, true); }
+    }
     const text = await response.text();
     const body = text ? JSON.parse(text) : null;
     if (!response.ok) {
       const error = new Error(body?.error?.message || body?.message || `acp_http_${response.status}`);
-      error.code = body?.error?.code || `acp_http_${response.status}`; error.status = response.status; throw error;
+      error.code = body?.error?.code || `acp_http_${response.status}`; error.status = response.status;
+      if (response.status === 401) {
+        const { attachReauth } = await import('../lib/reauth.js');
+        attachReauth(error, [{ kind: this.credentialKind || 'agentsam_credential', status: 401 }], { env: this.env || globalThis.process?.env, hostOrigin: this.hostOrigin || '' });
+        error.message = `${error.message} ${error.reauth.message}`;
+      }
+      throw error;
     }
     return body;
   }
@@ -157,5 +174,20 @@ export async function createAuthorizedAgentControlClient({
   const baseUrl = /\/api\/agent-control\/?$/i.test(origin)
     ? origin.replace(/\/+$/, '')
     : origin.replace(/\/+$/, '') + '/api/agent-control';
-  return new HttpAgentControlClient({ baseUrl, token: authority.value, fetchImpl });
+  const resolver = resolveAuthority || (await import('../lib/auth.js')).resolveAccountAuthority;
+  const chained = !explicitToken && authority.kind === 'agentsam_api_key';
+  return new HttpAgentControlClient({
+    baseUrl,
+    token: authority.value,
+    fetchImpl,
+    // 401 → (env key) try the stored login; (stored login) refresh it once. Only
+    // after that does the caller see reauthentication_required with a sign-in link.
+    onUnauthorized: explicitToken ? null : async () => {
+      const next = await resolver({ env, credentialRole: 'session', forceRefresh: !chained });
+      return next?.value || '';
+    },
+    credentialKind: authority.kind,
+    env,
+    hostOrigin: origin,
+  });
 }

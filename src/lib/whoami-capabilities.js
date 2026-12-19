@@ -10,6 +10,7 @@ import { collectHostedCloudflare } from '../providers/account-provider-evidence.
 import { resolveProviderCredential, listProviderCredentialStatus } from './provider-credentials.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { resolveAccountAuthority } from './auth.js';
+import { buildReauthFailure } from './reauth.js';
 import {
   describeAccountSession, resolveAccountApiKey, resolveBrowserSessionCredential,
   readAccountSession, saveAccountSession,
@@ -289,6 +290,7 @@ export async function collectWhoami(options = {}) {
     nowMs: options.nowMs,
     skewMs: options.skewMs,
     refreshImpl: options.refreshImpl,
+    forceRefresh: options.forceRefresh,
     fetchImpl: options.fetchImpl,
     signal: options.signal,
   });
@@ -506,17 +508,59 @@ export async function collectWhoami(options = {}) {
       terminal: safeTerminalContext(mergeTerminalContexts(context?.terminal, localTerminal)),
     };
   } catch (error) {
+    // Credential chain: a rejected env key must not shadow a valid stored login
+    // for the same account. Only an authentication rejection (401/403) falls
+    // through; transport failures never demote a credential.
+    const rejected = error?.status === 401 || error?.status === 403;
+    // A server 401 on a locally-unexpired OAuth token usually means it was revoked or
+    // rotated: refresh the session once before asking the user to sign in again.
+    if (rejected && activeKind === 'agentsam_browser_oauth' && browserSession.refreshable
+      && !options.forceRefresh && !options._refreshed) {
+      const refreshed = await collectWhoami({ ...options, forceRefresh: true, _refreshed: true });
+      if (refreshed.authenticated) return { ...refreshed, session_refreshed: true };
+    }
+    if (rejected && activeKind === 'agentsam_api_key' && !options.credentialRole
+      && !options.token && browserSession.configured && !options._chainFallback) {
+      const fallback = await collectWhoami({ ...options, credentialRole: 'session', _chainFallback: true });
+      if (fallback.authenticated) {
+        return {
+          ...fallback,
+          credential_chain: [
+            { kind: 'agentsam_api_key', source: active.source || 'environment', outcome: 'rejected', status: error.status },
+            { kind: fallback.active_auth?.kind || 'agentsam_browser_oauth', outcome: 'accepted' },
+          ],
+        };
+      }
+    }
+    if (error?.transport) {
+      const detail = error.message || 'network_unreachable';
+      return {
+        ...base,
+        active_auth: {
+          ...base.active_auth,
+          valid: null,
+          error: detail,
+          reachability: 'unreachable',
+          next: 'Check your network connection; credentials were not rejected. Retry: agentsam whoami',
+        },
+        terminal: safeTerminalContext(localTerminal),
+      };
+    }
     const rawMessage = error?.message || String(error);
+    const reauth = (error?.status === 401 || error?.status === 403)
+      ? buildReauthFailure({ rejected: [{ kind: activeKind, source: active.source, status: error.status }], env, hostOrigin: active.session?.host_origin || appContext.host_origin || '' })
+      : null;
     const message = error?.status
       ? `${rawMessage} (HTTP ${error.status} from ${error.endpoint || 'server'})`
       : rawMessage;
     return {
       ...base,
+      reauth,
       active_auth: {
         ...base.active_auth,
         valid: false,
         error: message,
-        next: /IAM_OAUTH_ISSUER/i.test(message)
+        next: reauth ? `Sign in again: ${reauth.login_url || 'agentsam login'}` : /IAM_OAUTH_ISSUER/i.test(message)
           ? 'source ~/.agentsam/load-agent-env.sh'
           : 'agentsam login  # or agentsam whoami --json for detail',
       },
