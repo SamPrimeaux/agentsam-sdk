@@ -84,6 +84,25 @@ function normalizeGeneric(provider, eventType, payload) {
   };
 }
 
+/**
+ * Webhook events have no signed-in human, so a hook-started workflow runs as the
+ * principal that created the hook (a user, machine or agent identity). Membership
+ * and run-role are still enforced by startWorkflowFromHook against that principal.
+ */
+export function workflowHookAdapter(env, accountId, start = null, loadGraph = null) {
+  return async (args) => {
+    const owner = await env.DB.prepare("SELECT user_id FROM agentsam_hook WHERE id=? AND account_id=? LIMIT 1")
+      .bind(args.hook.id, accountId).first();
+    const actor = clean(owner?.user_id);
+    if (!actor) throw new Error("hook_owner_unresolved");
+    const invocation = { ...(args.invocation || {}), metadata: { ...(args.invocation?.metadata || {}), actor_user_id: actor } };
+    // Loaded on demand so receivers that never start workflows don't pull in the workflow runtime.
+    const run = start || (await import("./work-workflow-runtime.js")).startWorkflowFromHook;
+    const load = loadGraph || (await import("./work-workflows.js")).loadAccountWorkflow;
+    return run(env, { ...args, invocation }, load);
+  };
+}
+
 export function normalizeProviderWebhookEvent({ provider, eventType, payload }) {
   const body = object(payload);
   const kind = clean(eventType);
@@ -117,10 +136,8 @@ export async function consumeProviderWebhookEvent(env, {
       metadata: { trigger: normalized.eventKey, idempotencyKey: clean(provider) + ":" + clean(deliveryId) },
       payload: normalized.summary,
     }, {
-      // Evidence-only handler: every matching hook records an execution receipt.
-      // The `workflow` handler is intentionally absent for webhook events until an
-      // unattended actor policy exists (workflow starts require a member actor).
       log_only: async ({ hook }) => ({ metadata: { recorded: true, hook_id: hook.id } }),
+      workflow: workflowHookAdapter(env, accountId),
     });
     dispatch = {
       dispatched: Number(result?.dispatched) || 0,

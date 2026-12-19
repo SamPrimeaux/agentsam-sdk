@@ -379,7 +379,7 @@ export async function handleWorkflowRuntimeRequest(request, env, accountId, load
   }
 }
 
-async function startWorkflowFromHook(env, args, loadGraph) {
+export async function startWorkflowFromHook(env, args, loadGraph) {
   const db = env.DB;
   const hook = args.hook;
   const actorId = String(args.invocation?.metadata?.actor_user_id || '');
