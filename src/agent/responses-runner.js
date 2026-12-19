@@ -2,6 +2,7 @@ import { isStandaloneKnowledgeQuestion } from './intent.js';
 import { compileToolSchema, restoreOptionalArguments } from '../providers/tool-schema.js';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { agentInstructionsAutoloadEnabled, NO_AGENT_INSTRUCTIONS } from '../lib/agent-instructions.js';
 import { assessContextUsage, compileAgentInstructions, createContextBudget, estimateContextTokens, truncateResultText, resolveProjectContext, buildProjectCard } from '../context/index.js';
 import { getModelRecord, calculateModelCost, loadModelPolicy } from '../models/index.js';
 import { searchToolCards, hydrateToolSchemas } from '../tools/index.js';
@@ -79,7 +80,9 @@ const UNKNOWN_WINDOW_CONTEXT_LIMITS = Object.freeze({
 });
 
 function resolveUnknownWindowContext(cwd, card, contextItems = [], ruleOptions = {}) {
-  const rules = compileAgentInstructions(cwd, { ...ruleOptions, maxChars: UNKNOWN_WINDOW_CONTEXT_LIMITS.maxSystemChars, shed: true });
+  const rules = agentInstructionsAutoloadEnabled(cwd, ruleOptions)
+    ? compileAgentInstructions(cwd, { ...ruleOptions, maxChars: UNKNOWN_WINDOW_CONTEXT_LIMITS.maxSystemChars, warn: true })
+    : NO_AGENT_INSTRUCTIONS;
   let remainingEvidenceChars = UNKNOWN_WINDOW_CONTEXT_LIMITS.maxEvidenceChars;
   const included = [{
     kind: 'repo',
@@ -278,7 +281,10 @@ async function runAgentSamTurnCore(options = {}) {
   const skillInstructions = clean(options.skillInstructions);
   const generalQuestion = options.instructions == null && !skillInstructions && isStandaloneKnowledgeQuestion(objective);
   // Hosts may supply null for strict tenant isolation, or a vetted per-user file.
-  const ruleOptions = Object.hasOwn(options, 'globalFilename') ? { globalFilename: options.globalFilename } : {};
+  const ruleOptions = {
+    ...(Object.hasOwn(options, 'globalFilename') ? { globalFilename: options.globalFilename } : {}),
+    autoloadInstructions: agentInstructionsAutoloadEnabled(cwd, options),
+  };
   let instructions;
   let resolvedContext = null;
   if (generalQuestion) {
@@ -325,6 +331,9 @@ async function runAgentSamTurnCore(options = {}) {
   }
   // Explicit skill selection augments, never replaces, the host/repository rules.
   // The existing economic preflight counts these instructions before model I/O.
+  for (const notice of resolvedContext?.rules?.warnings || []) {
+    if (typeof options.onNotice === 'function') options.onNotice(notice);
+  }
   if (skillInstructions) instructions = [`Selected procedural skill (not authorization):\n${skillInstructions}`, instructions].filter(Boolean).join('\n\n');
   const toolSurface = generalQuestion
     ? Object.freeze({

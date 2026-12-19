@@ -133,7 +133,7 @@ test('user-global rules follow AgentSam into any repository without changing its
   assert.equal(compiled.sources[0].path, globalPath);
   assert.match(compiled.sources[0].hash, /^sha256:/);
 
-  const context = resolveProjectContext({ cwd: repo, objective: 'review the experience', globalFilename: globalPath, budget: createContextBudget({ windowTokens: 8_000 }), items: [] });
+  const context = resolveProjectContext({ cwd: repo, autoloadInstructions: true, objective: 'review the experience', globalFilename: globalPath, budget: createContextBudget({ windowTokens: 8_000 }), items: [] });
   assert.match(context.rules.content, /Craft over spectacle/);
   assert.equal(context.rules.sources.length, 3);
 
@@ -171,7 +171,7 @@ test('compatibility shims are not compiled into AgentSam instruction authority',
   assert.doesNotMatch(compiled.content, /claude shim should not become policy/);
 });
 
-test('over-budget AgentSam instructions stop before silently losing repository authority', t => {
+test('over-budget AgentSam instructions load in full and warn instead of blocking the turn', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-context-rules-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, '.git'));
@@ -180,34 +180,28 @@ test('over-budget AgentSam instructions stop before silently losing repository a
   fs.writeFileSync(path.join(root, 'AGENTSAM.md'), '# runtime\n' + 'a'.repeat(300));
   fs.writeFileSync(path.join(root, '.agentsamrules'), '# repository\n' + 'x'.repeat(5000) + '\n');
 
-  let receipt;
-  assert.throws(
-    () => resolveProjectContext({
-      cwd: root,
-      globalFilename: global,
-      objective: 'inspect repository',
-      budget: createContextBudget({ windowTokens: 8_000, maxSystemChars: 1_000, maxEvidenceChars: 1_000 }),
-      items: [],
-    }),
-    error => {
-      assert.equal(error.code, 'AGENTSAM_INSTRUCTION_BUDGET_EXCEEDED');
-      assert.match(error.message, /agent_instructions_budget_exceeded/);
-      receipt = error.receipt;
-      return true;
-    },
-  );
-  assert.equal(receipt.safe_to_execute, false);
-  assert.equal(receipt.omitted, false);
-  assert.equal(receipt.budget_chars, 1_000);
-  assert.ok(receipt.required_chars > receipt.budget_chars);
-  assert.deepEqual(receipt.sources.map(source => source.id), ['global', 'runtime', 'project']);
-  assert.ok(receipt.sources.every(source => /^sha256:/.test(source.hash)));
+  const resolved = resolveProjectContext({
+    cwd: root,
+    autoloadInstructions: true,
+    globalFilename: global,
+    objective: 'inspect repository',
+    budget: createContextBudget({ windowTokens: 8_000, maxSystemChars: 1_000, maxEvidenceChars: 1_000 }),
+    items: [],
+  });
+  const rules = resolved.rules;
+  assert.equal(rules.over_budget, true);
+  assert.equal(rules.degraded, false);
+  assert.equal(rules.shed_sources.length, 0);
+  assert.deepEqual(rules.sources.map(source => source.id), ['global', 'runtime', 'project']);
+  assert.ok(rules.content.includes('g'.repeat(900)));
+  assert.ok(rules.content.includes('x'.repeat(5000)));
+  assert.match(rules.warnings[0], /over the 1000 budget/);
 
-  const full = compileAgentInstructions(root, { globalFilename: global, maxChars: receipt.required_chars });
-  assert.equal(full.truncated, false);
-  assert.ok(full.content.includes('g'.repeat(900)));
-  assert.ok(full.content.includes('x'.repeat(5000)));
-  assert.equal(full.budget_chars, receipt.required_chars);
+  // Callers that explicitly ask for a strict budget still fail closed.
+  assert.throws(
+    () => compileAgentInstructions(root, { globalFilename: global, maxChars: 1_000 }),
+    error => error.code === 'AGENTSAM_INSTRUCTION_BUDGET_EXCEEDED' && error.receipt.safe_to_execute === false,
+  );
 });
 
 test('consumed tool results compact to 4k while preserving rehydration identity', async () => {
@@ -232,4 +226,21 @@ test('default budget sheds lower-precedence sources with a receipt instead of fa
   assert.deepEqual(compiled.shed_sources.map((s) => s.id), ['global']);
   assert.match(compiled.content, /project rules/);
   assert.throws(() => compileAgentInstructions(root, { globalFilename: global, maxChars: 24_000 }), /budget_exceeded/);
+});
+
+test('instruction files are never injected unless the user opts in', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-optin-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, '.git'));
+  fs.writeFileSync(path.join(root, 'AGENTSAM.md'), '# runtime\n' + 'a'.repeat(30_000));
+  fs.writeFileSync(path.join(root, '.agentsamrules'), 'project rules');
+  const ask = () => resolveProjectContext({
+    cwd: root, objective: 'inspect repository', items: [],
+    budget: createContextBudget({ windowTokens: 8_000, maxSystemChars: 1_000, maxEvidenceChars: 1_000 }),
+  });
+  assert.equal(ask().rules.content, '');
+  assert.equal(ask().rules.chars, 0);
+  fs.mkdirSync(path.join(root, '.agentsam'));
+  fs.writeFileSync(path.join(root, '.agentsam', 'config.json'), '{"instructions":{"autoload":true}}');
+  assert.match(ask().rules.content, /project rules/);
 });

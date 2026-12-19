@@ -943,6 +943,7 @@ async function runInteractiveModelTurn(prompt, state) {
       cwd: state.cwd,
       prompt,
       ...(state.execSkill ? { skillInstructions: state.execSkill.instructions } : {}),
+      onNotice: notice => writeLine(state.write, `  ! ${notice}`),
       model: model.model_key,
       modelRecord: model,
       reasoningEffort: preferences.reasoningEffort,

@@ -89,6 +89,8 @@ test('actual model request receives owner-global and repository rules with inspe
   const global = path.join(root, 'global-policy.md');
   fs.writeFileSync(global, 'Owner cross-project policy: complex underneath, effortless above.');
   fs.writeFileSync(path.join(root, 'AGENTSAM.md'), 'Repository runtime: preserve architecture contracts.');
+  fs.mkdirSync(path.join(root, '.agentsam'));
+  fs.writeFileSync(path.join(root, '.agentsam', 'config.json'), '{"instructions":{"autoload":true}}');
   fs.writeFileSync(path.join(root, '.agentsamrules'), 'Repository rules: no tenant hardcoding.');
   const modelRecord = {
     model_key: 'openai:stub-portable-rules',
@@ -595,6 +597,8 @@ test('explicit Geaux skill reaches actual model request without replacing reposi
   fs.mkdirSync(path.join(root, '.git'));
   fs.writeFileSync(path.join(root, 'package.json'), '{"name":"geaux-demo"}');
   fs.writeFileSync(path.join(root, 'AGENTSAM.md'), 'Repository invariant: explicit resource ownership.');
+  fs.mkdirSync(path.join(root, '.agentsam'));
+  fs.writeFileSync(path.join(root, '.agentsam', 'config.json'), '{"instructions":{"autoload":true}}');
   const { loadSkill } = await import('../src/skills/catalog.js');
   const selected = loadSkill('geaux');
   const modelRecord = {

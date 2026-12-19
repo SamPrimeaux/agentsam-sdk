@@ -1,5 +1,5 @@
 import { assessContextUsage, createContextBudget, estimateContextTokens } from './budget.js';
-import { compileAgentInstructions } from '../lib/agent-instructions.js';
+import { compileAgentInstructions, agentInstructionsAutoloadEnabled, NO_AGENT_INSTRUCTIONS } from '../lib/agent-instructions.js';
 
 export const CONTEXT_ITEM_KINDS = Object.freeze(['file', 'symbol', 'memory', 'tool_result', 'repo', 'artifact']);
 
@@ -112,9 +112,13 @@ export function resolveContext(options = {}) {
 export function resolveProjectContext(options = {}) {
   const budget = options.budget?.windowTokens ? options.budget : createContextBudget(options.budget || {});
   // Use the model's declared system budget; don't impose an unrelated 24k ceiling.
-  // If full instructions do not fit, the compiler fails with an inspectable receipt.
-  const ruleOptions = { maxChars: budget.maxSystemChars, shed: true };
+  // If full instructions do not fit, all user-written files still load and the
+  // compiler reports a warning; agent turns are never blocked by file size.
+  const ruleOptions = { maxChars: budget.maxSystemChars, warn: true };
   if (Object.hasOwn(options, 'globalFilename')) ruleOptions.globalFilename = options.globalFilename;
-  const rules = compileAgentInstructions(options.cwd || process.cwd(), ruleOptions);
+  const cwd = options.cwd || process.cwd();
+  const rules = agentInstructionsAutoloadEnabled(cwd, options)
+    ? compileAgentInstructions(cwd, ruleOptions)
+    : NO_AGENT_INSTRUCTIONS;
   return resolveContext({ ...options, budget, rules });
 }

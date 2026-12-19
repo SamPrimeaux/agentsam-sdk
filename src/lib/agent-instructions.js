@@ -30,6 +30,32 @@ function findUp(startDir, filename) {
   return null;
 }
 
+/** Instruction files are opt-in: nothing is injected into a turn unless the caller
+ * passes `autoloadInstructions: true` or `.agentsam/config.json` sets
+ * `"instructions": { "autoload": true }`. */
+export function agentInstructionsAutoloadEnabled(startDir = process.cwd(), options = {}) {
+  if (typeof options.autoloadInstructions === 'boolean') return options.autoloadInstructions;
+  let dir = path.resolve(startDir);
+  for (let i = 0; i < 16; i += 1) {
+    const file = path.join(dir, '.agentsam', 'config.json');
+    if (fs.existsSync(file)) {
+      try { return JSON.parse(fs.readFileSync(file, 'utf8'))?.instructions?.autoload === true; } catch { return false; }
+    }
+    if (fs.existsSync(path.join(dir, '.git'))) break;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return false;
+}
+
+export const NO_AGENT_INSTRUCTIONS = Object.freeze({
+  found: false, path: null, content: '', chars: 0, budget_chars: 0, source_chars: 0,
+  truncated: false, hash: null, precedence: AGENT_INSTRUCTION_PRECEDENCE,
+  sources: Object.freeze([]), omitted_duplicates: Object.freeze([]), shed_sources: Object.freeze([]),
+  degraded: false, over_budget: false, warnings: Object.freeze([]),
+});
+
 export function findAgentRuntimeContract(startDir = process.cwd()) {
   return findUp(startDir, AGENT_RUNTIME_FILENAME);
 }
@@ -102,7 +128,10 @@ export function compileAgentInstructions(startDir = process.cwd(), options = {})
   const shed = [];
   const fullCombined = sections.join('\n');
   const fullSources = [...sources];
-  if ((options.maxChars == null || options.shed === true) && options.strict !== true) {
+  // warn mode: the user wrote these files, so agent turns load all of them and
+  // report the overage. Nothing is dropped and nothing blocks the turn.
+  const warnOnly = options.warn === true && options.strict !== true;
+  if (!warnOnly && (options.maxChars == null || options.shed === true) && options.strict !== true) {
     for (const id of shedOrder) {
       if (sections.join('\n').length <= maxChars) break;
       const index = sources.findIndex((entry) => entry.id === id);
@@ -116,7 +145,11 @@ export function compileAgentInstructions(startDir = process.cwd(), options = {})
   const combined = sections.join('\n');
   // Fail closed instead of trimming a global-first concatenation: truncation used
   // to silently remove the *repository's* rules from real model requests.
-  if (combined.length > maxChars) {
+  const overBudget = combined.length > maxChars;
+  const warnings = overBudget && warnOnly
+    ? [`Instruction files total ${combined.length} chars, over the ${maxChars} budget for this model (${fullSources.map((s) => `${s.filename}=${s.chars}`).join(', ')}). All were loaded; shorten them to save context.`]
+    : [];
+  if (overBudget && !warnOnly) {
     const perSource = fullSources.map((s) => `${s.id}=${s.chars}`).join(' ');
     const error = new RangeError(`agent_instructions_budget_exceeded:${fullCombined.length}>${maxChars} [${perSource}]; pass includeGlobal:false for scoped turns or increase maxChars to ${fullCombined.length}`);
     error.code = 'AGENTSAM_INSTRUCTION_BUDGET_EXCEEDED';
@@ -147,5 +180,7 @@ export function compileAgentInstructions(startDir = process.cwd(), options = {})
     omitted_duplicates: Object.freeze([...omitted]),
     shed_sources: Object.freeze(shed),
     degraded: shed.length > 0,
+    over_budget: overBudget,
+    warnings: Object.freeze(warnings),
   });
 }
