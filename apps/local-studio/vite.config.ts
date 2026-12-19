@@ -18,6 +18,7 @@ import { localMediaIntakePlugin } from "./scripts/local-media-intake-plugin.mjs"
 // @ts-expect-error Dev-only JS plugin using the device SQLite runtime.
 import { localWorkflowCanvasPlugin } from "./scripts/workflow-canvas-dev.mjs";
 import { isMigrationFile } from "./scripts/migration-plan.mjs";
+import { normalizeNitroOutput } from "./scripts/normalize-nitro-output.mjs";
 
 // The CMS frontend is linked from a sibling application. With
 // `preserveSymlinks`, imports inside that linked source resolve from its real
@@ -625,6 +626,7 @@ export default defineConfig(({ command, isPreview }) => ({
             // Live deploy still uses backend/wrangler.jsonc name "agentsam-sdk".
             name: "agentsam-sdk-apps-local-studio",
             preset: "cloudflare-module",
+            hooks: { "rollup:before": (_nitro, config) => normalizeNitroOutput(config) },
             cloudflare: {
               wrangler: {
                 name: "agentsam-sdk-apps-local-studio",

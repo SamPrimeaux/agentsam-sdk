@@ -1,12 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { CanvasConversation } from "@/components/workbench/canvas-conversation";
 import { SplitHandle } from "@/components/shell/split-handle";
 import { REVEAL_CANVAS_CHAT } from "../../../../agentsam/AnnotationHelper";
+import { CanvasEntryStage, CreativeWorkspaceStage } from "@/components/workbench/deferred-surfaces";
 import { useWorkStore } from "@/lib/work/store";
-
-const CanvasEntryStage = lazy(() => import("@/components/workbench/canvas-entry-stage").then(m => ({ default: m.CanvasEntryStage })));
-const CreativeWorkspaceStage = lazy(() => import("@/components/workbench/creative-workspace-stage").then(m => ({ default: m.CreativeWorkspaceStage })));
 
 type CanvasSearch = { canvas?: string; host?: string; site_id?: string; template?: string; library?: "sources"; workspace?: "creative"; view?: "workflows" | "automations" | "templates"; artboard?: string };
 const referenceId = /^[a-z0-9-]+:[a-z0-9_./-]+\.html$/i;
@@ -133,12 +131,10 @@ function CanvasPage() {
         return Math.max(288, Math.min(max, Math.min(width, max) + delta));
       })} />}
     <div className="studio-canvas-editor" data-design-workspace="canvas">
-      <Suspense fallback={<div role="status" className="grid h-full min-h-[200px] place-items-center text-sm text-muted-foreground">Opening workspace…</div>}>
       {tab ? (otherCanvas
         ? <CanvasEntryStage tab={tab} openSources={search.library === "sources"} />
         : <CreativeWorkspaceStage key={targetTab?.target} tab={tab} chatVisible={stageChatVisible} onShowChat={openChat} onToggleChat={toggleChat} showStageChatToggle />)
         : <div role="status" className="grid h-full place-items-center text-sm text-muted-foreground">Opening Canvas…</div>}
-      </Suspense>
     </div>
   </div>;
 }

@@ -1,1 +1,1 @@
-export { TerminalPane as XTermShell } from "@/components/workbench/terminal";
+export { TerminalPane as XTermShell } from "@/components/workbench/deferred-surfaces";

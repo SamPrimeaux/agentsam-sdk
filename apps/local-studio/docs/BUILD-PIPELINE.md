@@ -44,6 +44,12 @@ Addressed in this change:
 - SamSketch keeps Three.js core static and loads GLTF export code only when export/import conversion is requested.
 - The shared Vite config does not force Rolldown code splitting, avoiding a conflict with Nitro's inline server output; client feature boundaries use dynamic imports.
 
+The workbench's heavy feature surfaces have one deferred entry in `frontend/src/components/workbench/deferred-surfaces.tsx`. Both standalone routes and embedded panes use those same entries; do not statically import their implementation modules elsewhere. Settings retains its existing client-only, timeout/retry behavior in `frontend/src/components/settings/DeferredLocalStudioSettingsPage.tsx`, shared by all routes and Side Stage. The regression test `scripts/vite-warning-regressions.test.mjs` scans runtime imports for these boundaries, rather than treating a dynamic import as proof that it splits a chunk.
+
+The pinned Nitro beta may emit the legacy `inlineDynamicImports: false` alongside Rolldown's explicit `codeSplitting` output setting. Normalize only that redundant false option in Nitro's own build hook; never change the intended server chunking mode or hide warning messages.
+
+For release evidence, use Vite's `--manifest` for both client builds and traverse static imports from each entry. Files/IDE, terminal, browser, Code, Canvas, Database, Settings and CMS code editor must remain outside that startup closure. A separate on-demand feature may still have a large, justified chunk; do not confuse this with entry payload. Compare the raw and compressed startup closure against the previous revision.
+
 Large editor, rendering and simulation assets may still produce chunk-size advisories. They must remain behind their owning feature/app boundary and should not become eager Local Studio shell dependencies. The CAD simulation runtime still emits a browser-externalization warning for a Node built-in; it is deliberately not suppressed or replaced with a browser shim until its loader compatibility can be verified in a real browser build and smoke test.
 
 ## Production deploy requests

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { AdminAppMark } from "@inneranimalmedia/agentsam-nav";
 import { Pin, PinOff, Settings2 } from "lucide-react";
 import type { SettingsUnitId } from "@inneranimalmedia/agentsam-settings";
@@ -14,11 +14,9 @@ import { resolveCompanion } from "../../../agentsam/companions";
 import { PluginLogo } from "./stage-icons";
 import { isPackagedDesktop } from "@/lib/desktop/tauri";
 import { EmbeddedBrowserViewport } from "./embedded-browser-viewport";
+import { LocalStudioSettingsSurface } from "@/components/settings/LocalStudioSettingsSurface";
 import "./browser-stage.css";
 import "./item-stage.css";
-
-const LocalStudioSettingsPage = lazy(() =>
-  import("@/components/settings/LocalStudioSettingsPage").then((m) => ({ default: m.LocalStudioSettingsPage })));
 
 /** Settings panes open inside the same tab; the page address never changes. */
 function useTabSettings(tab: SideTab) {
@@ -204,8 +202,6 @@ export function ItemStage({ tab }: { tab: SideTab }) {
   if (item.type === "app") return <AppItem tab={tab} appKey={item.key} />;
   if (item.type === "plugin") return <PluginItem tab={tab} pluginId={item.pluginId} pluginKey={item.pluginKey} />;
   return (
-    <Suspense fallback={<Status>Loading…</Status>}>
-      <LocalStudioSettingsPage unitId={item.unit as SettingsUnitId} requestedView={item.view} embedded />
-    </Suspense>
+    <LocalStudioSettingsSurface unitId={item.unit as SettingsUnitId} requestedView={item.view} embedded />
   );
 }

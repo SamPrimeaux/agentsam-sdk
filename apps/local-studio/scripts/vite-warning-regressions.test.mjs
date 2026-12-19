@@ -72,3 +72,84 @@ test('SamSketch keeps Three core static and lazily loads GLTF export code', () =
   assert.doesNotMatch(importer, /import\s+\{\s*GLTFExporter\s*\}/);
   assert.match(importer, /await import\('three\/addons\/exporters\/GLTFExporter\.js'\)/);
 });
+
+test('the shell and route tree share one lazy entry per heavyweight workbench surface', async () => {
+  const { readdirSync } = await import('node:fs');
+  const { default: ts } = await import('typescript');
+  const frontend = path.join(STUDIO, 'frontend');
+  const boundary = path.join(frontend, 'src/components/workbench/deferred-surfaces.tsx');
+  const owners = [
+    'workbench/files', 'workbench/terminal', 'workbench/browser',
+    'workbench/database-stage', 'workbench/code-workspace',
+    'workbench/creative-workspace-stage', 'workbench/canvas-entry-stage', 'settings/LocalStudioSettingsPage',
+    'database/DatabasePage', 'themes/CmsThemeCodeEditor',
+  ].map(name => path.join(frontend, 'src/components', name));
+  const hits = new Map(owners.map(owner => [owner, []]));
+  function resolveOwner(file, specifier) {
+    const absolute = specifier.startsWith('@/')
+      ? path.join(frontend, 'src', specifier.slice(2))
+      : specifier.startsWith('.')
+        ? path.resolve(path.dirname(file), specifier)
+        : null;
+    return absolute?.replace(/\.(tsx?|jsx?|mjs)$/, '');
+  }
+  function scan(folder) {
+    for (const item of readdirSync(folder, { withFileTypes: true })) {
+      const file = path.join(folder, item.name);
+      if (item.isDirectory()) {
+        if (!['node_modules', 'dist', 'public'].includes(item.name)) scan(file);
+        continue;
+      }
+      if (!/\.(tsx?|jsx?|mjs)$/.test(item.name) || /\.(test|spec)\./.test(item.name)) continue;
+      const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+      function record(specifier, type) {
+        const owner = resolveOwner(file, specifier);
+        if (hits.has(owner)) hits.get(owner).push({ file, type });
+      }
+      function visit(node) {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          const c = node.importClause;
+          const namedTypesOnly = c && !c.name && c.namedBindings && ts.isNamedImports(c.namedBindings)
+            && c.namedBindings.elements.length > 0 && c.namedBindings.elements.every(e => e.isTypeOnly);
+          if (!c?.isTypeOnly && !namedTypesOnly) record(node.moduleSpecifier.text, 'static');
+        } else if (ts.isExportDeclaration(node) && !node.isTypeOnly && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+          record(node.moduleSpecifier.text, 'static');
+        } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
+          && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])) {
+          record(node.arguments[0].text, 'dynamic');
+        }
+        ts.forEachChild(node, visit);
+      }
+      visit(source);
+    }
+  }
+  scan(path.join(frontend, 'src'));
+  scan(path.join(frontend, 'agentsam'));
+  scan(path.join(frontend, 'desktop/src'));
+  for (const [owner, imports] of hits) {
+    const expectedBoundary = owner.endsWith('/settings/LocalStudioSettingsPage')
+      ? path.join(frontend, 'src/components/settings/LocalStudioSettingsSurface.tsx') : boundary;
+    assert.deepEqual(imports, [{ file: expectedBoundary, type: 'dynamic' }],
+      `${path.relative(frontend, owner)} must have exactly one runtime import, at the shared lazy boundary`);
+  }
+});
+
+
+test('Nitro normalizes the redundant legacy option, without changing split or inline policy', async () => {
+  const { normalizeNitroOutput } = await import('./normalize-nitro-output.mjs');
+  const groups = { groups: [{ name: 'vendor' }] };
+  const config = { output: [
+    { codeSplitting: groups, inlineDynamicImports: false },
+    { codeSplitting: false, inlineDynamicImports: false },
+    { inlineDynamicImports: true },
+    { inlineDynamicImports: false },
+    { codeSplitting: groups, inlineDynamicImports: true },
+  ] };
+  normalizeNitroOutput(config);
+  assert.deepEqual(config.output, [
+    { codeSplitting: groups }, { codeSplitting: false },
+    { inlineDynamicImports: true }, { inlineDynamicImports: false },
+    { codeSplitting: groups, inlineDynamicImports: true },
+  ]);
+  assert.match(read('apps/local-studio/vite.config.ts'), /"rollup:before": \(_nitro, config\) => normalizeNitroOutput\(config\)/);
+});

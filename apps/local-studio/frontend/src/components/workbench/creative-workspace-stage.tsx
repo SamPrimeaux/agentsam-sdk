@@ -15,10 +15,10 @@ import {
 import { AnnotationToggle } from "../../../agentsam/AnnotationHelper";
 import { useWorkStore } from "@/lib/work/store";
 import { workflowCreationSkill } from "@/lib/work/creation-skill";
+import { CanvasEntryStage } from "./deferred-surfaces";
 
 const API = "/api/work/canvases";
 const LazyDesignCanvasApp = lazy(() => import("@inneranimalmedia/agentsam-design-canvas/app").then((module) => ({ default: module.DesignCanvasApp })));
-const LazyCanvasEntryStage = lazy(() => import("./canvas-entry-stage").then((module) => ({ default: module.CanvasEntryStage })));
 const CREATIVE_SCHEMA = "agentsam.creative-workspace.v1";
 type CanvasSummary = { id: string; contentHash: string; name: string; revision: number };
 type CanvasRecord = { etag: string; serialized: string; serverSerialized: string };
@@ -162,7 +162,7 @@ export function CreativeWorkspaceStage({ tab, ...presentation }: CreativeWorkspa
   const host = params.get("host");
   const creativeHost = isCreativeType(host) ? host : null;
   if (params.has("site_id") || (host && !creativeHost)) {
-    return <Suspense fallback={<div className="flex h-full min-h-0 items-center justify-center text-xs text-muted-foreground">Loading canvas…</div>}><LazyCanvasEntryStage tab={tab}/></Suspense>;
+    return <CanvasEntryStage tab={tab}/>;
   }
   if (creativeHost && getCreativeKind(creativeHost).launch === "work-ide") {
     return <CreativeCodeHandoffStage tab={tab}/>;
@@ -635,7 +635,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, showStageChatTo
     urlPinned.current = true;
   }, [setTabUrl, tab.id]);
 
-  if (legacyCanvas) return <Suspense fallback={<div className="flex h-full min-h-0 items-center justify-center text-xs text-muted-foreground">Loading canvas…</div>}><LazyCanvasEntryStage tab={tab}/></Suspense>;
+  if (legacyCanvas) return <CanvasEntryStage tab={tab}/>;
   if (loadingError && !ready) {
     return <div className="flex h-full min-h-0 items-center justify-center p-6">
       <div className="max-w-md rounded-lg border border-border bg-card p-5">
