@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createDaemonClient, DaemonError, normalizeHandle } from '@inneranimalmedia/agentsam-communications';
+import { createDaemonClient, DaemonError, normalizeHandle } from '@inneranimalmedia/agentsam-sdk/communications';
 import { runtimeTokenPath } from '../remote-control/machine-connection.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 
