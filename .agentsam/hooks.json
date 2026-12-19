@@ -7,9 +7,22 @@
       "args": ["../scripts/git/delivery-closure.mjs", "--hook"],
       "cwd": ".",
       "timeout_ms": 120000
+    },
+    "rules": {
+      "type": "command",
+      "command": "node",
+      "args": ["../packages/agentsam-hooks/bin/agentsam-hooks.mjs", "rules", "./rules.json", "--optional", "./rules.local.json"],
+      "cwd": ".",
+      "timeout_ms": 20000
     }
   },
   "hooks": {
+    "pre_tool_use": [
+      { "id": "repository-rules", "adapter": "rules", "failure_mode": "closed" }
+    ],
+    "agent_stop": [
+      { "id": "repository-stop-gate", "adapter": "rules", "failure_mode": "open" }
+    ],
     "session_start": [
       { "id": "delivery-closure-start", "adapter": "delivery-closure", "failure_mode": "open" }
     ],
