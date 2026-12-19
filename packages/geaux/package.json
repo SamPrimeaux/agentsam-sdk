@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/geaux",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Geaux, the principal systems engineering partner: portable GPT/Codex plugin and AgentSam coding CLI.",
   "type": "module",
   "license": "FSL-1.1-MIT",

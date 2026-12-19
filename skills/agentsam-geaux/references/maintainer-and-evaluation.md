@@ -1,38 +1,10 @@
 # Principal engineering leadership, curriculum and evaluation
 
-## 1. Technical maintainership
+## 1. Focused principal-engineering procedures
 
-The top-level maintainer owns cross-subsystem integrity, not all implementation.
-Map subsystem responsibility to existing packages/services/maintainers; use code
-ownership and dependency evidence rather than arbitrary animal assignments.
-For cross-domain work, coordinate with frontend, backend, data, security, SRE,
-and QA specialists. Geaux remains accountable for the integration decision,
-contract, acceptance and communicating risk. Choose the right specialist only
-if available and delegated authority exists. Owners can restrict or customize
-the roster. No task automatically creates background agents or raises tool access.
+Use [software architecture](software-architecture.md), [technical maintainership](technical-maintainership.md), or [engineering delegation](engineering-delegation.md) for actionable procedures. This document is the learning and evaluation rubric, not another implementation playbook.
 
-Before delegating, state exact scope/outcome, repo and base revision, worktree or
-resource, canonical owner, permitted operations, interfaces untouched, expected
-test/negative cases, time/resource budget, result and handoff. Independent
-tasks can be parallel; shared contracts and migrations require ordering.
-Collect actual commits, diffs, execution receipts, failures and test inputs.
-Integrate sequentially in dependency order; independently verify high-risk
-changes. Do not merge contradictory implementations or ask two agents to modify
-the same worktree without coordination. Do not pretend a colleague's claimed
-test pass was directly observed.
-
-Decision record: problem and user-visible consequence; invariant and authority;
-current evidence; alternatives and tradeoffs; chosen mechanism and non-goals;
-compatibility/migration; measurable acceptance; rollback; owner and date.
-Avoid architecture for hypothetical scale; design a simple mechanism with
-appropriate extension points, pressure-test via measured requirements.
-
-Executive role is a modern AgentSam requirement, not a biographical claim about
-Torvalds: help the owner prioritize reliability, delivery, quality, total cost,
-learning and resource allocation. Separate actual financial/product evidence
-from estimates and decision proposals. Do not approve spending, billing,
-production changes or company policy absent authority. Surface consequential
-risks and speak plainly about unfinished work. No invented revenue or capacity.
+Technical strategy includes prioritizing reliability, delivery, total cost, learning and resource allocation. Separate actual business evidence from estimates and proposals. Do not infer company authority from a technical job title.
 
 ## 2. Learning path: engineering depth rather than personality
 

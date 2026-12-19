@@ -689,7 +689,11 @@
         "agentsam-geaux/references/operating-systems-engineering.md",
         "agentsam-geaux/references/programming-language-engineering.md",
         "agentsam-geaux/references/software-verification-and-validation.md",
-        "agentsam-geaux/references/systems-programming.md"
+        "agentsam-geaux/references/systems-programming.md",
+        "agentsam-geaux/references/software-architecture.md",
+        "agentsam-geaux/references/technical-maintainership.md",
+        "agentsam-geaux/references/engineering-delegation.md",
+        "agentsam-geaux/references/agentsam-platform-invariants.md"
       ],
       "user_invocable": true
     }

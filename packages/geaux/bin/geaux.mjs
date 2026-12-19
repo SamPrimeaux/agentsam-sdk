@@ -7,11 +7,19 @@ const root = path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const args = process.argv.slice(2);
 const core = path.join(root,'skills/agentsam-geaux');
 const references = path.join(core,'references');
-const help = 'Geaux — AgentSam coding partner\nUsage:\n  geaux --prompt "task" [SDK exec options]\n  geaux exec --prompt "task"\n  geaux run <ACP command> [options]\n  geaux skills [--references]\n  geaux doctor\n  geaux plugin-path\n';
+const help = 'Geaux — AgentSam coding partner\nUsage:\n  geaux --prompt "task" [SDK exec options]\n  geaux exec --prompt "task"\n  geaux run <ACP command> [options]\n  geaux skills [discipline | --references]\n  geaux doctor\n  geaux plugin-path\n';
 async function main() {
   if (!args.length || ['--help','-h','help'].includes(args[0])) return console.log(help);
   if (args[0] === 'plugin-path') return console.log(root);
   if (args[0] === 'skills') {
+    if (args.length > 1 && args[1] !== '--references') {
+      const name=args[1];
+      if (args.length !== 2 || !/^[a-z0-9-]+$/.test(name)) throw new Error('invalid skill selector');
+      const file=path.join(references,name+'.md');
+      if (!fs.existsSync(file)) throw new Error('unknown Geaux reference: '+name);
+      process.stdout.write(fs.readFileSync(file,'utf8'));
+      return;
+    }
     process.stdout.write(fs.readFileSync(path.join(core,'SKILL.md'),'utf8'));
     if (args.includes('--references')) for(const name of fs.readdirSync(references).sort()) {
       console.log('\n--- '+name+' ---\n');

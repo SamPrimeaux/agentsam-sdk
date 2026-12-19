@@ -4,7 +4,7 @@ Status: implementation candidate on PR #1258; not published, deployed or end-to-
 
 ## Architecture
 
-The source of truth is the existing agentsam-geaux skill in skills/agentsam-geaux, including the original engineering constitution and five reference files. Thirteen specialized disciplines augment that source, including software-verification-and-validation (which encompasses release acceptance). The SDK skills catalog resolves all eighteen references. The npm build projects exactly those bytes into plugin skill files. Generated distribution copies are not independent authored skill definitions and must not be edited directly.
+The source of truth is the existing agentsam-geaux skill in skills/agentsam-geaux, including the original engineering constitution and five reference files. Sixteen specialized disciplines augment that source, including software-verification-and-validation (which encompasses release acceptance). The SDK skills catalog resolves all twenty-two references. The npm build projects exactly those bytes into plugin skill files. Generated distribution copies are not independent authored skill definitions and must not be edited directly.
 
 ```text
 skills/agentsam-geaux/ (canonical)
@@ -14,7 +14,7 @@ skills/agentsam-geaux/ (canonical)
         + plugin.json + .codex-plugin/plugin.json + skills -> plugin host
 ```
 
-No new runner, scheduler, D1 tables, provider credentials, profile model settings or per-specialist tool policies. The original identity remains independent of the execution configuration; agent controls and privileges belong to authenticated account policy and the selected runtime. The generated portable plugin includes one principal skill and thirteen specialty projections from the catalog. The existing ChatGPT Geaux plugin may preserve artwork and host-specific presentation in its guarded update; executable access is still provided by an installed and authorized AgentSam connector. npm installation cannot install or authorize a ChatGPT app, host an MCP server, or provision its backend. Reuse the existing service and connector rather than duplicating them.
+No new runner, scheduler, D1 tables, provider credentials, profile model settings or per-specialist tool policies. The original identity remains independent of the execution configuration; agent controls and privileges belong to authenticated account policy and the selected runtime. The generated portable plugin includes one principal skill and sixteen specialty projections from the catalog. The existing ChatGPT Geaux plugin may preserve artwork and host-specific presentation in its guarded update; executable access is still provided by an installed and authorized AgentSam connector. npm installation cannot install or authorize a ChatGPT app, host an MCP server, or provision its backend. Reuse the existing service and connector rather than duplicating them.
 
 ## Consumer journey
 
@@ -22,6 +22,7 @@ No new runner, scheduler, D1 tables, provider credentials, profile model setting
 npm install @inneranimalmedia/geaux
 npx geaux doctor
 npx geaux --prompt "Inspect this repository, implement the repair and prove the real result"
+npx geaux skills software-architecture
 npx geaux skills --references
 npx geaux plugin-path
 ```
@@ -31,8 +32,10 @@ The package depends on the AgentSam SDK. The CLI checks matching core and refere
 ## Evidence and remaining release gates
 
 - Existing Geaux fixture tests run against exact SDK skill modules and the expanded reference catalog: four pass.
-- Standalone distribution tests: two pass; one principal and thirteen specialty skill files, no standalone release-acceptance definition, 18 exact canonical references, core profile manifest remains authority-neutral.
+- Standalone distribution tests: two pass; one principal and sixteen specialty skill files, no standalone release-acceptance definition, 22 exact canonical references, core profile manifest remains authority-neutral.
 - Pack tarball inspected and unpacked CLI help/reference path verified. No live credentials or user home mutation.
-- npm registry reports SDK 2.6.19 as latest during this work; the PR's SDK specifies 2.6.20. The matching SDK must be merged, qualified, versioned and published before releasing Geaux 0.2.1. If that SDK version changes, update the dependency floor and prove content parity.
+- npm registry reports SDK 2.6.19 as latest during this work; the PR's SDK specifies 2.6.20. The matching SDK must be merged, qualified, versioned and published before releasing Geaux 0.2.2. If that SDK version changes, update the dependency floor and prove content parity.
 - Run full SDK CI, release-train and package gates on the integrated revision; verify an independent clean install with the published SDK; authenticated real coding turn and ACP child execution; ChatGPT connector authorization and actual tool effect. Preserve existing known ACP gaps; do not imply they are completed by packaging.
 - Owner-authorized npm publish after artifact proof. No npm publication, live database mutation, authentication changes or deployment was performed by this packaging change.
+
+The principal core is intentionally concise (35 lines, 2,734 bytes; 482 o200k_base tokens). Architecture, maintainership and delegation are separate procedural skills; AgentSam-specific invariants are a reference only. Single-reference CLI retrieval is implemented for reading, not a new independently registered execution command.
