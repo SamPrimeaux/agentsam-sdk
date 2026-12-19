@@ -21,3 +21,20 @@ test('runtime stop ignores a stale PID file that points at an unrelated process'
   assert.equal(fs.existsSync(pidFile), false);
   assert.doesNotThrow(() => process.kill(process.pid, 0));
 });
+
+test('runtime stop honors an explicit AGENTSAM_HOME without touching another runtime', async (t) => {
+  if (process.platform === 'win32') return t.skip('PID identity uses ps on Unix hosts');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-runtime-isolation-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const active = path.join(home, 'selected-runtime');
+  const unrelated = path.join(home, '.agentsam', 'runtime');
+  fs.mkdirSync(path.join(active, 'runtime'), { recursive: true });
+  fs.mkdirSync(unrelated, { recursive: true });
+  const selectedPid = path.join(active, 'runtime', 'agentsamd.pid');
+  const unrelatedPid = path.join(unrelated, 'agentsamd.pid');
+  fs.writeFileSync(selectedPid, String(process.pid));
+  fs.writeFileSync(unrelatedPid, String(process.pid));
+  await stopAgentsamd(home, () => {}, { AGENTSAM_HOME: active, AGENTSAMD_LISTEN: '127.0.0.1:0' });
+  assert.equal(fs.existsSync(selectedPid), false);
+  assert.equal(fs.existsSync(unrelatedPid), true);
+});
