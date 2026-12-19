@@ -171,6 +171,13 @@ export function resolveLocalStudioHostOrigin(options = {}) {
   return '';
 }
 
+/** A route path declared in an APP manifest (routes[routeId].path), or ''. */
+export function resolveAppRoutePath(appId, routeId, options = {}) {
+  const manifest = readAppManifest(appId, options.root || REPO_ROOT);
+  const route = clean(manifest?.routes?.[routeId]?.path);
+  return route.startsWith('/') ? route : '';
+}
+
 /** Canonical OAuth audience for the Local Studio API, derived from its app host. */
 export function resolveLocalStudioApiAudience(options = {}) {
   const manifest = readAppManifest(LOCAL_STUDIO_APP_ID, options.root || REPO_ROOT);

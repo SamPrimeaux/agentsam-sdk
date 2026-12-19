@@ -30,6 +30,7 @@ export function renderWhoami(status) {
     lines.push(`  API key        ${status.api_key?.configured ? status.api_key?.valid === false ? 'invalid' : 'configured' : 'not configured'}`);
     lines.push(`  browser login  ${status.browser_session?.configured ? 'stored' : 'not configured'}`);
     if (status.active_auth?.error) lines.push(`  error          ${status.active_auth.error}`);
+    if (status.reauth?.login_url) lines.push(`  sign in        ${status.reauth.login_url}   (or: ${status.reauth.login_command})`);
     if (status.active_auth?.next) lines.push(`  next           ${status.active_auth.next}`);
     lines.push('');
     if (status.active_auth?.reachability === 'unreachable') {
