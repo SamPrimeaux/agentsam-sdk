@@ -71,7 +71,12 @@ export async function studioRequest(pathname, options = {}) {
       signal: signal || AbortSignal.timeout(15_000),
     });
   } catch (error) {
-    throw new StudioRequestError(`Could not reach AgentSam at ${origin}. (${error.message})`, 0, pathname);
+    const cause = error?.cause?.code || error?.cause?.message || '';
+    const detail = [error?.name === 'TimeoutError' ? 'timeout' : error?.message, cause].filter(Boolean).join(': ');
+    const unreachable = new StudioRequestError(`Could not reach AgentSam at ${origin}. (${detail})`, 0, pathname);
+    unreachable.transport = true;
+    unreachable.cause = error;
+    throw unreachable;
   }
 
   const payload = await response.json().catch(() => null);

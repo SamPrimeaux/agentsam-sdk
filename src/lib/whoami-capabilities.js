@@ -506,6 +506,37 @@ export async function collectWhoami(options = {}) {
       terminal: safeTerminalContext(mergeTerminalContexts(context?.terminal, localTerminal)),
     };
   } catch (error) {
+    // Credential chain: a rejected env key must not shadow a valid stored login
+    // for the same account. Only an authentication rejection (401/403) falls
+    // through; transport failures never demote a credential.
+    const rejected = error?.status === 401 || error?.status === 403;
+    if (rejected && activeKind === 'agentsam_api_key' && !options.credentialRole
+      && !options.token && browserSession.configured && !options._chainFallback) {
+      const fallback = await collectWhoami({ ...options, credentialRole: 'session', _chainFallback: true });
+      if (fallback.authenticated) {
+        return {
+          ...fallback,
+          credential_chain: [
+            { kind: 'agentsam_api_key', source: active.source || 'environment', outcome: 'rejected', status: error.status },
+            { kind: fallback.active_auth?.kind || 'agentsam_browser_oauth', outcome: 'accepted' },
+          ],
+        };
+      }
+    }
+    if (error?.transport) {
+      const detail = error.message || 'network_unreachable';
+      return {
+        ...base,
+        active_auth: {
+          ...base.active_auth,
+          valid: null,
+          error: detail,
+          reachability: 'unreachable',
+          next: 'Check your network connection; credentials were not rejected. Retry: agentsam whoami',
+        },
+        terminal: safeTerminalContext(localTerminal),
+      };
+    }
     const rawMessage = error?.message || String(error);
     const message = error?.status
       ? `${rawMessage} (HTTP ${error.status} from ${error.endpoint || 'server'})`

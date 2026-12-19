@@ -370,3 +370,22 @@ test('runtime connection and run database cannot silently override explicit choi
   await assert.rejects(runRun(['start', '--local-db', '--url', 'https://control.example.test']),
     /run_local_database_conflicts_with_hosted_url/);
 });
+
+test('ACP client falls through from a rejected env API key to the stored login on 401', async () => {
+  const seen = [];
+  const fetchImpl = async (_url, init) => {
+    const auth = init.headers.get('authorization');
+    seen.push(auth);
+    return auth === 'Bearer aak_bad'
+      ? new Response('{"error":{"code":"unauthorized"}}', { status: 401 })
+      : new Response('{"ok":true}', { status: 200 });
+  };
+  const client = await createAuthorizedAgentControlClient({
+    url: 'https://studio.example', env: {}, fetchImpl,
+    resolveAuthority: async (o) => o.credentialRole === 'session'
+      ? { value: 'session_tok', kind: 'agentsam_browser_oauth' }
+      : { value: 'aak_bad', kind: 'agentsam_api_key' },
+  });
+  assert.deepEqual(await client.getRun('r1'), { ok: true });
+  assert.deepEqual(seen, ['Bearer aak_bad', 'Bearer session_tok']);
+});
