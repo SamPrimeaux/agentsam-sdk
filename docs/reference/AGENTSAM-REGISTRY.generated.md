@@ -8,7 +8,7 @@
 
 | Source authority | Count | Meaning |
 | --- | ---: | --- |
-| `src/cli/command-catalog.js` | 88 | Registered top-level CLI command entries |
+| `src/cli/command-catalog.js` | 89 | Registered top-level CLI command entries |
 | `protocol/capabilities/manifest.json` | 93 | Capability and agent-primitive declarations |
 | `src/lib/setup/recipes.js` | 4 | Native prerequisite install recipes |
 | `apps/*/agentsam.app.json and packages/*/agentsam.app.json` | 7 | APP manifests discoverable from this checkout |
@@ -37,6 +37,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam codebaseindex` | work | Guided codebase ingest: materials, allowlist, embeddings, storage |
 | `agentsam compute` | runtime | Provider-neutral runtime inventory, capability selection and setup planning |
 | `agentsam connections` | runtime | Inspect execution connections |
+| `agentsam container` | runtime | Apple Container and Docker through one set of container operations: providers, setup, list, create, start, stop, delete, shell |
 | `agentsam context` | work | Git + bridge context from any repo |
 | `agentsam create` | create | Scaffold a new AgentSam project from a preset |
 | `agentsam credentials` | start | Audit credential evidence, verification coverage and drift (never prints secrets) |
@@ -96,7 +97,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam scaffold` | create | Generate CMS or worker-api starter |
 | `agentsam search` | work | Retrieve indexed code/text |
 | `agentsam security` | work | Dependency + trust-boundary scan |
-| `agentsam settings` | start | Notification channels, contact details and event subscriptions |
+| `agentsam settings` | start | Your full account settings: notifications, preferences, rules, skills, hooks, agents, memory, MCPs, storage, browser, policy, GitHub App |
 | `agentsam setup` | start | Discover → plan → approve → install capabilities (Homebrew-style) |
 | `agentsam shell` | inside | Interactive slash-command shell |
 | `agentsam site` | work | Project-scoped site.scrape crawl and evidence |

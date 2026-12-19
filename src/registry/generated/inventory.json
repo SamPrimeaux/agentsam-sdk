@@ -6,7 +6,7 @@
     "packages/catalog/generated/packages.json"
   ],
   "counts": {
-    "commands": 88,
+    "commands": 89,
     "capabilities": 93,
     "packages": 55
   },
@@ -178,6 +178,23 @@
         "agentsam runtime start | stop",
         "agentsam runtime doctor                 check everything and say what to fix",
         "agentsam runtime help                   same list, grouped by when you need it"
+      ],
+      "operation": null
+    },
+    {
+      "id": "container",
+      "aliases": [
+        "containers"
+      ],
+      "summary": "Apple Container and Docker through one set of container operations: providers, setup, list, create, start, stop, delete, shell",
+      "topic": "runtime",
+      "usage": [
+        "agentsam container providers",
+        "agentsam container setup --provider apple",
+        "agentsam container list",
+        "agentsam container create <name> --image <ref> [--mount src:dst] [--port host:container]",
+        "agentsam container shell <id>",
+        "agentsam container delete <id> --yes"
       ],
       "operation": null
     },
@@ -419,9 +436,14 @@
     {
       "id": "settings",
       "aliases": [],
-      "summary": "Notification channels, contact details and event subscriptions",
+      "summary": "Your full account settings: notifications, preferences, rules, skills, hooks, agents, memory, MCPs, storage, browser, policy, GitHub App",
       "topic": "start",
       "usage": [
+        "agentsam settings areas",
+        "agentsam settings rules",
+        "agentsam settings preferences set showRuntimeReceipts=true",
+        "agentsam settings hooks disable <id>",
+        "agentsam settings skills add --file skill.json",
         "agentsam settings notifications",
         "agentsam settings notifications --channel push=on --phone +15551234567"
       ],

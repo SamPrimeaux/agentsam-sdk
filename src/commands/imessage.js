@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createDaemonClient, DaemonError, normalizeHandle } from '@inneranimalmedia/agentsam-sdk/communications';
+import { processError, usageError } from '../../packages/agentsam-errors/src/cli.js';
 import { runtimeTokenPath } from '../remote-control/machine-connection.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 
@@ -112,7 +113,7 @@ function plist({ node, script, home }) {
 }
 
 function install({ home = os.homedir(), node = process.execPath, script = process.argv[1], write }) {
-  if (process.platform !== 'darwin') throw new Error('imessage install is macOS only');
+  if (process.platform !== 'darwin') throw usageError('imessage install is macOS only', { command: 'agentsam imessage' });
   const target = path.join(home, 'Library', 'LaunchAgents', `${LABEL}.plist`);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.mkdirSync(path.join(home, '.agentsam', 'logs'), { recursive: true });
@@ -120,7 +121,7 @@ function install({ home = os.homedir(), node = process.execPath, script = proces
   const uid = String(process.getuid());
   spawnSync('launchctl', ['bootout', `gui/${uid}/${LABEL}`], { stdio: 'ignore' });
   const boot = spawnSync('launchctl', ['bootstrap', `gui/${uid}`, target], { encoding: 'utf8' });
-  if (boot.status !== 0) throw new Error(`launchctl bootstrap failed: ${clean(boot.stderr)}`);
+  if (boot.status !== 0) throw processError(`launchctl bootstrap failed: ${clean(boot.stderr)}`, { command: 'agentsam imessage', reason: 'execution_failed' });
   write(`  Pump installed and running (${LABEL}). Logs: ~/.agentsam/logs/imessage-pump.log\n`);
 }
 
@@ -139,14 +140,14 @@ export async function runImessage(argv = [], deps = {}) {
   }
   if (sub === 'allow') {
     const handle = toHandle(rest.find((a) => !a.startsWith('-')) || await readSavedPhone(request));
-    if (!handle) throw new Error('No phone given and none saved. Use: agentsam settings notifications --phone +15551234567');
+    if (!handle) throw usageError('No phone given and none saved. Use: agentsam settings notifications --phone +15551234567', { command: 'agentsam imessage' });
     await daemon.setAllowedHandles([handle]);
     write(`  Allowed ${handle.slice(0, 2)}${'•'.repeat(Math.max(0, handle.length - 6))}${handle.slice(-4)}\n`);
     return 0;
   }
   if (sub === 'test') {
     const to = toHandle(rest.find((a) => !a.startsWith('-')) || await readSavedPhone(request));
-    if (!to) throw new Error('No phone saved. Use: agentsam settings notifications --phone +15551234567');
+    if (!to) throw usageError('No phone saved. Use: agentsam settings notifications --phone +15551234567', { command: 'agentsam imessage' });
     await daemon.setAllowedHandles([to]);
     await daemon.send({ to, text: 'AgentSam: iMessage notifications are on.' });
     write('  Test iMessage sent.\n');

@@ -14,6 +14,7 @@ import { runApp } from './commands/app.js';
 import { runProviders } from './commands/providers.js';
 import { runEnv } from './commands/env.js';
 import { runTunnel } from './commands/tunnel.js';
+import { runContainer } from './commands/container.js';
 import { runDeploy } from './commands/deploy.js';
 import { runConnections } from './commands/connections.js';
 import { runIdentityPreview } from './commands/identity-preview.js';
@@ -760,6 +761,14 @@ if (command === 'ast') {
 } else if (command === 'workflows' || command === 'workflow') {
   try {
     const code = await runWorkflows(rest);
+    if (code) process.exitCode = code;
+  } catch (e) {
+    reportCliError(e);
+    process.exitCode = 1;
+  }
+} else if (command === 'container' || command === 'containers') {
+  try {
+    const code = await runContainer(rest);
     if (code) process.exitCode = code;
   } catch (e) {
     reportCliError(e);

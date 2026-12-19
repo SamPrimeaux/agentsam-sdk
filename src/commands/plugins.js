@@ -19,7 +19,7 @@ import {
   loadAccountCatalog, findCatalogPlugin, installCatalogPlugin, connectCatalogPlugin,
   disconnectCatalogPlugin, renderCatalog, renderPluginInfo,
 } from './plugins-catalog.js';
-import { usageError } from '../../packages/agentsam-errors/src/cli.js';
+import { processError, usageError } from '../../packages/agentsam-errors/src/cli.js';
 
 /**
  * Local-install manifests are discovered from the plugin modules, never listed here:
@@ -70,7 +70,7 @@ function parse(argv) {
     else if (argv[i] === '--plugin' || argv[i] === '--plugins' || argv[i] === '--pack') out.pack = argv[++i] || out.pack;
     else if (argv[i].startsWith('--plugin=') || argv[i].startsWith('--plugins=') || argv[i].startsWith('--pack=')) out.pack = argv[i].slice(argv[i].indexOf('=') + 1) || out.pack;
     else if (!out.key) out.key = argv[i];
-    else throw new Error(`unknown plugins option:${argv[i]}`);
+    else throw usageError(`unknown plugins option:${argv[i]}`, { command: 'agentsam plugins' });
   }
   return out;
 }
@@ -87,15 +87,16 @@ async function resolveCliBearer(opts) {
     session = await authenticateViaBrowser();
     if (!readAccountSession()) saveAccountSession(session);
   }
-  if (!session?.access_token) throw new Error('account_login_did_not_return_access_token');
+  if (!session?.access_token) throw processError('account_login_did_not_return_access_token', { command: 'agentsam plugins', reason: 'execution_failed' });
   return { token: session.access_token, source: 'agentsam_browser_oauth' };
 }
 
 async function fetchConnector(opts, token, pathname, init = {}) {
   const origin = String(opts.origin || '').replace(/\/$/, '');
   if (!origin) {
-    throw new Error(
+    throw usageError(
       'origin_required: pass --origin https://<your-local-studio-host> (no AGENTSAM_ORIGIN / hardcoded host fallback).',
+      { command: 'agentsam plugins' },
     );
   }
   const headers = new Headers(init.headers || {});
@@ -159,7 +160,7 @@ export function summarizeHostedPluginReadiness(hosted, { registry = null, connec
 async function readHostedJson(opts, token, pathname) {
   const response = await fetchConnector(opts, token, pathname);
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(`plugin_status_failed:${pathname}:${body.error || response.status}`);
+  if (!response.ok) throw processError(`plugin_status_failed:${pathname}:${body.error || response.status}`, { command: 'agentsam plugins', reason: 'execution_failed' });
   return body;
 }
 
@@ -236,7 +237,7 @@ async function connectHostedPlugin(opts, hosted) {
     body: JSON.stringify({ return_to: '/admin/settings/customize?view=plugins' }),
   });
   const startBody = await start.json().catch(() => ({}));
-  if (!start.ok || !startBody.authorize_url) throw new Error(`plugin_connect_start_failed:${startBody.error || start.status}`);
+  if (!start.ok || !startBody.authorize_url) throw processError(`plugin_connect_start_failed:${startBody.error || start.status}`, { command: 'agentsam plugins', reason: 'execution_failed' });
   if (opts.noOpen) process.stdout.write(`${startBody.authorize_url}\n`);
   else await promptToOpenUrl(startBody.authorize_url, {
     heading: `Open ${hosted.display_name} authorization:`,
@@ -255,7 +256,7 @@ async function connectHostedPlugin(opts, hosted) {
 async function connectPlugin(opts, key, hostOptions = {}) {
   const manifest = CATALOG[key];
   const serverName = manifest?.config?.protocol === 'stdio' ? manifest.config.server_name : '';
-  if (!serverName && manifest?.provider_key !== 'cloudflare') throw new Error(`plugin_connect_not_supported:${key} — use \`agentsam plugins connect ${key}\` against the account catalog (agentsam login)`);
+  if (!serverName && manifest?.provider_key !== 'cloudflare') throw usageError(`plugin_connect_not_supported:${key} — use \`agentsam plugins connect ${key}\` against the account catalog (agentsam login)`, { command: 'agentsam plugins' });
   const state = readState(opts.cwd);
   if (!state.plugins[key]) {
     state.plugins[key] = { plugin_key: key, installed_at: new Date().toISOString(), manifest: CATALOG[key] };
@@ -290,7 +291,7 @@ async function connectPlugin(opts, key, hostOptions = {}) {
   const start = await fetchConnector(opts, token, startPath);
   const startBody = await start.json().catch(() => ({}));
   if (!start.ok || !startBody.authorize_url) {
-    throw new Error(`plugin_connect_start_failed:${startBody.error || start.status}`);
+    throw processError(`plugin_connect_start_failed:${startBody.error || start.status}`, { command: 'agentsam plugins', reason: 'execution_failed' });
   }
 
   if (!opts.json) {
@@ -356,11 +357,11 @@ async function statusPlugin(opts, key, hostOptions = {}) {
     else console.log(`\n  @${key}: ${result.status} (${result.server_initialized ? 'MCP server initialized' : 'server not verified'}; authorization unverified)\n`);
     return result;
   }
-  if (manifest?.provider_key !== 'cloudflare') throw new Error(`unknown_plugin:${key}`);
+  if (manifest?.provider_key !== 'cloudflare') throw usageError(`unknown_plugin:${key}`, { command: 'agentsam plugins' });
   const { token } = await resolveCliBearer(opts);
   const response = await fetchConnector(opts, token, '/api/connections/cloudflare');
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(`plugin_status_failed:${body.error || response.status}`);
+  if (!response.ok) throw processError(`plugin_status_failed:${body.error || response.status}`, { command: 'agentsam plugins', reason: 'execution_failed' });
   const result = { ok: true, plugin_key: key, provider: 'cloudflare', ...body };
   if (opts.json) writeJson(result);
   else console.log(`\n  ${result.status === 'connected' ? '✓' : '○'} @${key}  ${result.status || 'not_configured'}\n`);
@@ -458,10 +459,10 @@ export async function runPlugins(argv = [], hostOptions = {}) {
   if (hosted && opts.action === 'connect') return connectHostedPlugin(opts, hosted);
   const key = normalizePluginKey(opts.key);
   const manifest = CATALOG[key];
-  if (!manifest) throw new Error(`unknown_plugin:${key}`);
+  if (!manifest) throw usageError(`unknown_plugin:${key}`, { command: 'agentsam plugins' });
   if (opts.action === 'connect') return connectPlugin(opts, key, hostOptions);
   if (opts.action === 'status') return statusPlugin(opts, key, hostOptions);
-  if (opts.action !== 'install' && opts.action !== 'remove') throw new Error(`unknown plugins action:${opts.action}`);
+  if (opts.action !== 'install' && opts.action !== 'remove') throw usageError(`unknown plugins action:${opts.action}`, { command: 'agentsam plugins' });
   const state = readState(opts.cwd);
   let migration = null;
   if (opts.action === 'install') {
