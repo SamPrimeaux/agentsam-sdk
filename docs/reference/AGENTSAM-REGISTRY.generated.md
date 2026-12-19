@@ -40,7 +40,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam context` | work | Git + bridge context from any repo |
 | `agentsam create` | create | Scaffold a new AgentSam project from a preset |
 | `agentsam credentials` | start | Audit credential evidence, verification coverage and drift (never prints secrets) |
-| `agentsam db` | runtime | Discover account-connected stores; query D1 and perform explicitly authorized writes; manage project SQLite |
+| `agentsam db` | runtime | Discover account-connected stores; list, create and delete D1 databases; full table and row CRUD; manage project SQLite |
 | `agentsam deploy` | runtime | Graduate intentionally to cloud |
 | `agentsam deploy-receipt` | runtime | Merkle deploy/checkpoint receipts |
 | `agentsam design` | work | Find and read saved Local Studio designs and scenes |

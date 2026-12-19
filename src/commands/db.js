@@ -7,6 +7,7 @@ import { createLocalSqliteDatabase, initializeLocalSqlite, inspectLocalSqlite } 
 import { applyRuntimeMigrations } from '../local/migrations.js';
 import { getLocalDatabasePath, getLocalSchemaPath, readProjectConfig } from '../lib/project-config.js';
 import { createMcpD1Bridge } from '../capabilities/mcp-d1-bridge.js';
+import { runHostedDb } from './db-hosted.js';
 
 const D1_SCHEMA_SQL = "SELECT name, type FROM sqlite_schema WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name";
 
@@ -451,6 +452,14 @@ export async function runDb(argv = [], opts = {}) {
   const sub = argv[0] || 'status';
   const cwd = opts.cwd || process.cwd();
   const write = opts.write || console.log;
+
+  // Account-level D1 management and full table CRUD through the signed-in
+  // account's Cloudflare connection (same API the dashboard uses).
+  const hosted = await runHostedDb(sub, argv, opts);
+  if (hosted) {
+    write(JSON.stringify(hosted, null, 2) + '\n');
+    return hosted;
+  }
 
   if (sub === 'sources' || sub === 'list') {
     const project = await discoverProjectStores(cwd);

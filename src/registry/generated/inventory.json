@@ -382,10 +382,16 @@
     {
       "id": "db",
       "aliases": [],
-      "summary": "Discover account-connected stores; query D1 and perform explicitly authorized writes; manage project SQLite",
+      "summary": "Discover account-connected stores; list, create and delete D1 databases; full table and row CRUD; manage project SQLite",
       "topic": "runtime",
       "usage": [
         "agentsam db sources",
+        "agentsam db databases",
+        "agentsam db create <name> [--account <id>] [--location wnam|enam|weur|eeur|apac|oc]",
+        "agentsam db remove <database> --confirm <exact-name>",
+        "agentsam db tables <database>",
+        "agentsam db describe <database> <table>",
+        "agentsam db sql <database> \"<statement>\" [--yes] [--confirm-destructive]",
         "agentsam db inspect <database>",
         "agentsam db query <database> \"SELECT name FROM sqlite_schema\"",
         "agentsam db write <database> \"CREATE TABLE ...\"",
