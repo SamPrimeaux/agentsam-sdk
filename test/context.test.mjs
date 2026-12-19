@@ -219,3 +219,17 @@ test('consumed tool results compact to 4k while preserving rehydration identity'
   assert.equal(item.compacted, true);
   assert.equal(item.source_chars, 10_000);
 });
+
+test('default budget sheds lower-precedence sources with a receipt instead of failing; project rules are kept', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-shed-'));
+  fs.mkdirSync(path.join(root, '.git'));
+  fs.writeFileSync(path.join(root, 'AGENTSAM.md'), 'r'.repeat(14_000));
+  fs.writeFileSync(path.join(root, '.agentsamrules'), 'project rules');
+  const global = path.join(root, 'global.md');
+  fs.writeFileSync(global, 'g'.repeat(14_000));
+  const compiled = compileAgentInstructions(root, { globalFilename: global });
+  assert.equal(compiled.degraded, true);
+  assert.deepEqual(compiled.shed_sources.map((s) => s.id), ['global']);
+  assert.match(compiled.content, /project rules/);
+  assert.throws(() => compileAgentInstructions(root, { globalFilename: global, maxChars: 24_000 }), /budget_exceeded/);
+});
