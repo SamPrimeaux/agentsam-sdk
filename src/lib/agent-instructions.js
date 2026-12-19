@@ -100,6 +100,8 @@ export function compileAgentInstructions(startDir = process.cwd(), options = {})
   // Project rules are never shed. An explicit maxChars stays strict.
   const shedOrder = ['global', 'runtime'];
   const shed = [];
+  const fullCombined = sections.join('\n');
+  const fullSources = [...sources];
   if ((options.maxChars == null || options.shed === true) && options.strict !== true) {
     for (const id of shedOrder) {
       if (sections.join('\n').length <= maxChars) break;
@@ -115,14 +117,14 @@ export function compileAgentInstructions(startDir = process.cwd(), options = {})
   // Fail closed instead of trimming a global-first concatenation: truncation used
   // to silently remove the *repository's* rules from real model requests.
   if (combined.length > maxChars) {
-    const perSource = sources.map((s) => `${s.id}=${s.chars}`).join(' ');
-    const error = new RangeError(`agent_instructions_budget_exceeded:${combined.length}>${maxChars} [${perSource}]; pass includeGlobal:false for scoped turns or increase maxChars to ${combined.length}`);
+    const perSource = fullSources.map((s) => `${s.id}=${s.chars}`).join(' ');
+    const error = new RangeError(`agent_instructions_budget_exceeded:${fullCombined.length}>${maxChars} [${perSource}]; pass includeGlobal:false for scoped turns or increase maxChars to ${fullCombined.length}`);
     error.code = 'AGENTSAM_INSTRUCTION_BUDGET_EXCEEDED';
     error.receipt = Object.freeze({
-      required_chars: combined.length,
+      required_chars: fullCombined.length,
       budget_chars: maxChars,
-      source_hash: sha256(combined),
-      sources: Object.freeze([...sources]),
+      source_hash: sha256(fullCombined),
+      sources: Object.freeze(fullSources),
       omitted_duplicates: Object.freeze([...omitted]),
       omitted: omitted.length > 0,
       safe_to_execute: false,
