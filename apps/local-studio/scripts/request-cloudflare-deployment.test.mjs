@@ -25,6 +25,13 @@ test('invalid hook or failing provider response is sanitized and never retried',
   await assert.rejects(triggerCloudflareDeployHook({ ...options, fetchImpl: async () => Response.json({ success: true, result: {...accepted.result, branch: 'preview'} }) }), /cloudflare_deploy_hook_target_mismatch/);
 });
 
+test('target mismatch names the differing branch and worker without leaking the hook URL', async () => {
+  await assert.rejects(
+    triggerCloudflareDeployHook({ ...options, fetchImpl: async () => Response.json({ success: true, result: { ...accepted.result, branch: 'pre view', worker: 'other-worker' } }) }),
+    error => error.message.startsWith('cloudflare_deploy_hook_target_mismatch:branch=pre?view:worker=other-worker:') && !error.message.includes(options.hookUrl),
+  );
+});
+
 test('waits for exact main SHA and a new deployment, not just HTTP 200 or old health', async () => {
   const sha = 'a'.repeat(40);
   const other = 'b'.repeat(40);
