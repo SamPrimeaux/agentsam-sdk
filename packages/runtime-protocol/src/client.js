@@ -189,9 +189,13 @@ async function resolveCredential(resolver, connection, accountId) {
   if (authMode !== 'none' && !credentialRequired) {
     throw runtimeError('runtime_auth_mode_unsupported', 'the connection declares an unrecognized auth_mode: ' + authMode);
   }
-  if (!reference && !credentialRequired) return null;
+  // "none" is an explicit no-credential contract, even if an obsolete
+  // reference remains on the connection record.
+  if (authMode === 'none') return null;
+  if (authMode === 'connection_token' && !reference) {
+    throw runtimeError('runtime_credential_reference_required', 'the selected machine has no registered runtime credential reference');
+  }
   if (!resolver) {
-    if (!credentialRequired) return null;
     throw runtimeError('runtime_credential_resolver_unavailable', 'this connection requires an account credential resolver');
   }
   const query = {
@@ -208,13 +212,14 @@ async function resolveCredential(resolver, connection, accountId) {
   if (reference && typeof resolver.resolveById === 'function') {
     result = await resolver.resolveById({ accountId, credentialId: reference, purpose: query.purpose, actor: 'agentsamd:runtime' }, connection);
   }
-  if (!result) {
+  // A machine token is bound to this specific Vault row, not a provider
+  // default or another credential selected after a failed exact lookup.
+  if (!result && !(authMode === 'connection_token' && typeof resolver.resolveById === 'function')) {
     result = typeof resolver === 'function'
       ? await resolver(query, connection)
       : await resolver.resolve(query, connection);
   }
   if (!result?.value) {
-    if (!credentialRequired) return null;
     throw runtimeError('runtime_credential_missing', 'the selected connection credential is not available in the account Vault');
   }
   return result;
@@ -344,6 +349,8 @@ export function createRuntimeClient({
       });
       if (!result.ok) throw runtimeError(result.error?.code || 'runtime_dispatch_failed', result.error?.message || 'runtime execution failed', {
         connectionId: hydrated.id,
+        status: result.status,
+        result: result.result,
         attempts: result.attempts || [],
       });
       return Object.freeze({

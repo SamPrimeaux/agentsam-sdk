@@ -4,7 +4,7 @@
  * remote HTTPS; paths retain ordinary OS semantics on the selected machine.
  */
 import { RUNTIME_OPERATION_ID_SET } from "../operations.js";
-import { invalidExecResult, invalidOperationResult } from "../result.js";
+import { invalidExecResult, invalidOperationResult, runtimeResponseError } from "../result.js";
 
 export const ADAPTER_ID = "agentsamd";
 export const TOKEN_HEADER = "X-Agentsamd-Token";
@@ -77,6 +77,7 @@ export function buildRequest(connection, job) {
     url: `${base}/v1/exec`,
     init: {
       method: "POST",
+      redirect: "error",
       headers,
       body: JSON.stringify({
         command: shell,
@@ -109,7 +110,7 @@ function operationRequest(connection, operation, input = {}) {
     for (const [key, value] of query.entries()) url.searchParams.set(key, value);
     return {
       url: url.toString(),
-      init: { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) },
+      init: { method, redirect: "error", headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) },
     };
   };
   const path = input.path || ".";
@@ -211,19 +212,9 @@ export async function invoke({ connection, operation, input, fetch: fetchImpl = 
   } catch (error) {
     return { ok: false, retryable: true, error: { code: "transport_error", message: String(error?.message || error) } };
   }
-  const data = await response.json().catch(() => ({}));
+  const data = await response.json().catch(() => null);
   if (!response.ok || data?.ok === false) {
-    const detail = data?.error && typeof data.error === "object" ? data.error : {};
-    return {
-      ok: false,
-      retryable: response.status >= 500,
-      status: response.status,
-      result: data,
-      error: {
-        code: detail.code || data?.code || `http_${response.status}`,
-        message: detail.message || data?.message || `agentsamd responded ${response.status}`,
-      },
-    };
+    return runtimeResponseError(response, data, "agentsamd");
   }
   const invalid = invalidOperationResult(data);
   if (invalid) {
@@ -239,10 +230,8 @@ export async function invoke({ connection, operation, input, fetch: fetchImpl = 
 }
 
 export function parseResponse(res, data) {
-  if (!res.ok) {
-    const code = data?.error?.code || data?.code || `http_${res.status}`;
-    const message = data?.error?.message || data?.message || `agentsamd responded ${res.status}`;
-    return { ok: false, retryable: res.status >= 500, error: { code, message } };
+  if (!res.ok || data?.ok === false) {
+    return runtimeResponseError(res, data, "agentsamd");
   }
   const invalid = invalidExecResult(data);
   if (invalid) {

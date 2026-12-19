@@ -1,7 +1,6 @@
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
-import { agentsamdExec, getAgentsamdToken } from "./agentsamd-client";
+import { agentsamdExec, ensureAgentsamdToken } from "./agentsamd-client";
 import { probeLocalRuntime } from "./workspace-fs";
-import { getTauriInvoke, isPackagedDesktop } from "@/lib/desktop/tauri";
 
 type CodeMessage={role:string;content:string;images?:unknown[]};
 type CodeRuntimeInput={project:Project;messages:CodeMessage[];provider:string;modelId:string;reasoningEffort?:string;serviceTier?:string;signal:AbortSignal};
@@ -30,24 +29,13 @@ export function parseCodeExecReceipt(stdout:string,stderr:string):CodeExecReceip
   throw Error(stderr.trim().slice(0,500)||"The local AgentSam runtime did not return a structured execution receipt.");
 }
 
-async function deviceToken():Promise<string|null>{
-  if(isPackagedDesktop()){
-    const invoke=getTauriInvoke();
-    if(!invoke)return null;
-    const result=await invoke("ensure_agentsamd",{}) as {ok?:boolean};
-    if(!result?.ok)return null;
-    const token=String(await invoke("agentsamd_pairing_token",{})).trim();
-    return /^[a-f0-9]{64}$/i.test(token)?token:null;
-  }
-  return getAgentsamdToken();
-}
 export async function runLocalCodeAgent(input:CodeRuntimeInput):Promise<string>{
   const project=input.project;
   if(project.kind!=="filesystem"||!project.workspaceRoot||!project.runtimeBaseUrl||!project.runtimeCapability)throw Error("Connect an authorized local workspace before executing Code.");
   if(input.signal.aborted)throw new DOMException("Aborted","AbortError");
   const live=await probeLocalRuntime(project.runtimeBaseUrl);
   if(!live.ok||live.cwd!==project.workspaceRoot||!live.capability||(project.workspaceId && project.workspaceId!==live.workspace_id))throw Error("Selected workspace is not authorized on this device. Reconnect it before running Code.");
-  const token=await deviceToken();
+  const token=await ensureAgentsamdToken();
   if(!token)throw Error("Pair this device with agentsamd before running Code.");
   const result=await agentsamdExec("agentsam",codeAgentArgs(input,project.workspaceRoot),{cwd:project.workspaceRoot,token,signal:input.signal,timeoutMs:240000});
   const receipt=parseCodeExecReceipt(result.stdout,result.stderr);
