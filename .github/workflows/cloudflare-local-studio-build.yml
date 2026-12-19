@@ -66,14 +66,11 @@ jobs:
         id: sdk_registry
         run: node scripts/check-first-party-registry.mjs --github-output
 
-      # Never build Local Studio against an unpublished SDK or fake lock digest.
-      - name: Install app-only dependencies
-        if: steps.sdk_registry.outputs.ready == 'true'
-        run: npm ci --no-audit --no-fund --prefer-offline --fetch-retries=4 --fetch-timeout=120000
-
+      # The source build compiles monorepo packages, so app-only npm ci is
+      # insufficient. Reuse the same clean source pipeline as Workers Builds.
       - name: Compile Local Studio and verify Worker assets
         if: steps.sdk_registry.outputs.ready == 'true'
-        run: npm run cf:build
+        run: npm run cf:build:source:clean
 
   production-deploy:
     # A release request is explicit: a SHA-named release ref or the manual
