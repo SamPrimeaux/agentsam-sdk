@@ -64,8 +64,8 @@ function printHelp(write) {
   writeLine(write, '');
 }
 
-function pidPath(home = os.homedir()) {
-  return path.join(runtimeStateDir(home), 'agentsamd.pid');
+function pidPath(home = os.homedir(), env = process.env) {
+  return path.join(runtimeStateDir(home, env), 'agentsamd.pid');
 }
 
 function listenAddr(env = process.env) {
@@ -155,8 +155,8 @@ async function startAgentsamd(home, write, env = process.env) {
     windowsHide: true,
   });
   child.unref();
-  ensureRuntimeStateDir(home);
-  fs.writeFileSync(pidPath(home), String(child.pid));
+  ensureRuntimeStateDir(home, env);
+  fs.writeFileSync(pidPath(home, env), String(child.pid));
   writeLine(write, `  Started agentsamd pid ${child.pid} · ${listenAddr(env)}`);
   return waitForAgentsamd({ env });
 }
@@ -196,7 +196,7 @@ export async function stopAgentsamd(home, write = () => {}, env = process.env) {
     }
   }
 
-  const file = pidPath(home);
+  const file = pidPath(home, env);
   if (!fs.existsSync(file)) {
     if (!serviceStopped) writeLine(write, '  No managed runtime process found');
     const probe = await probeAgentsamd({ env });
