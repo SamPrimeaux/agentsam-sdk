@@ -15,6 +15,7 @@ import { runMcp } from './mcp.js';
 import { readMcpServer } from '../mcp/index.js';
 import { promptToOpenUrl } from '../lib/open-url.js';
 import { readAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
+import { resolveAccountAuthority } from '../lib/auth.js';
 import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 
 const CATALOG = Object.freeze({ 'cloudflare-api-runtime': CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST, browsermcp: BROWSER_MCP_PLUGIN_MANIFEST });
@@ -146,6 +147,47 @@ async function readHostedJson(opts, token, pathname) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`plugin_status_failed:${pathname}:${body.error || response.status}`);
   return body;
+}
+
+
+/**
+ * The account plugin registry (agentsam_plugins via /api/connections) is the
+ * single catalog. Local manifests only describe what can be installed into a
+ * project; they are never the list of what the account offers.
+ */
+export function mergeRegistryPlugins(localRows, registry) {
+  const byKey = new Map(localRows.map((row) => [row.plugin_key, { ...row, source: 'local' }]));
+  const remote = [...(Array.isArray(registry?.plugins) ? registry.plugins : []), ...(Array.isArray(registry?.composer_plugins) ? registry.composer_plugins : [])];
+  for (const row of remote) {
+    const key = String(row?.plugin_key || '').trim();
+    if (!key) continue;
+    const previous = byKey.get(key) || {};
+    byKey.set(key, {
+      ...previous,
+      plugin_key: key,
+      display_name: row.display_name || row.name || previous.display_name || key,
+      description: row.description || previous.description || '',
+      installed: previous.installed || row.enabled === true || row.enabled === 1,
+      hosted: true,
+      setup_status: row.setup_status || null,
+      health_status: row.health_status || null,
+      tools: previous.tools || [],
+      source: previous.source ? 'local+registry' : 'registry',
+    });
+  }
+  return [...byKey.values()];
+}
+
+async function readAccountRegistry(opts) {
+  try {
+    const auth = await resolveAccountAuthority({});
+    const origin = String(opts.origin || auth?.session?.host_origin || '').replace(/\/$/, '');
+    if (!auth?.value || !origin) return { registry: null, reason: !auth?.value ? 'not_signed_in' : 'host_not_selected' };
+    const body = await readHostedJson({ ...opts, origin }, auth.value, '/api/connections');
+    return { registry: body, reason: null };
+  } catch (error) {
+    return { registry: null, reason: String(error?.message || error).slice(0, 160) };
+  }
 }
 
 async function collectHostedStatus(opts, hosted, token) {
@@ -354,9 +396,14 @@ export async function runPlugins(argv = [], hostOptions = {}) {
     for (const hostedPlugin of Object.values(HOSTED_OAUTH_PLUGINS)) {
       rows.push({ plugin_key: hostedPlugin.plugin_key, display_name: hostedPlugin.display_name, description: 'Hosted OAuth plugin; use `agentsam plugins status ' + hostedPlugin.plugin_key + ' --origin <host>`', installed: false, hosted: true, tools: [] });
     }
-    if (opts.json) process.stdout.write(`${JSON.stringify(rows, null, 2)}\n`);
-    else for (const row of rows) console.log(`  ${row.installed ? '✓' : '○'} @${row.plugin_key.padEnd(16)} ${row.description}`);
-    return rows;
+    const { registry, reason } = await readAccountRegistry(opts);
+    const merged = mergeRegistryPlugins(rows, registry);
+    if (opts.json) process.stdout.write(`${JSON.stringify(merged, null, 2)}\n`);
+    else {
+      for (const row of merged) console.log(`  ${row.installed ? '✓' : '○'} @${row.plugin_key.padEnd(24)} ${row.description || row.display_name}`);
+      if (!registry) console.log(`\n  Showing local manifests only (account registry unavailable: ${reason}). Run \`agentsam login\`.`);
+    }
+    return merged;
   }
   if (!opts.key) throw usageError('plugin_key_required: pass an explicit plugin key', { command: 'agentsam plugins' });
   const hosted = HOSTED_OAUTH_PLUGINS[String(opts.key).trim().toLowerCase()];
