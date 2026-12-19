@@ -95,6 +95,22 @@ export function compileAgentInstructions(startDir = process.cwd(), options = {})
     sections.push(`<!-- agentsam:${descriptor.id}:${descriptor.filename} -->\n${source.trim()}\n`);
   }
 
+  // Default budget only: shed whole lower-precedence sources (global, then
+  // runtime) with an explicit receipt instead of bricking every model turn.
+  // Project rules are never shed. An explicit maxChars stays strict.
+  const shedOrder = ['global', 'runtime'];
+  const shed = [];
+  if ((options.maxChars == null || options.shed === true) && options.strict !== true) {
+    for (const id of shedOrder) {
+      if (sections.join('\n').length <= maxChars) break;
+      const index = sources.findIndex((entry) => entry.id === id);
+      if (index < 0 || sources.length === 1) continue;
+      const [dropped] = sources.splice(index, 1);
+      sections.splice(index, 1);
+      sourceChars -= dropped.chars;
+      shed.push(Object.freeze({ ...dropped, reason: 'budget_exceeded_lower_precedence' }));
+    }
+  }
   const combined = sections.join('\n');
   // Fail closed instead of trimming a global-first concatenation: truncation used
   // to silently remove the *repository's* rules from real model requests.
@@ -127,5 +143,7 @@ export function compileAgentInstructions(startDir = process.cwd(), options = {})
     precedence: AGENT_INSTRUCTION_PRECEDENCE,
     sources: Object.freeze(sources),
     omitted_duplicates: Object.freeze([...omitted]),
+    shed_sources: Object.freeze(shed),
+    degraded: shed.length > 0,
   });
 }

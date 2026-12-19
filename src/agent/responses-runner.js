@@ -79,7 +79,7 @@ const UNKNOWN_WINDOW_CONTEXT_LIMITS = Object.freeze({
 });
 
 function resolveUnknownWindowContext(cwd, card, contextItems = [], ruleOptions = {}) {
-  const rules = compileAgentInstructions(cwd, { ...ruleOptions, maxChars: UNKNOWN_WINDOW_CONTEXT_LIMITS.maxSystemChars });
+  const rules = compileAgentInstructions(cwd, { ...ruleOptions, maxChars: UNKNOWN_WINDOW_CONTEXT_LIMITS.maxSystemChars, shed: true });
   let remainingEvidenceChars = UNKNOWN_WINDOW_CONTEXT_LIMITS.maxEvidenceChars;
   const included = [{
     kind: 'repo',

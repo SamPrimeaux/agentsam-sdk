@@ -113,7 +113,7 @@ export function resolveProjectContext(options = {}) {
   const budget = options.budget?.windowTokens ? options.budget : createContextBudget(options.budget || {});
   // Use the model's declared system budget; don't impose an unrelated 24k ceiling.
   // If full instructions do not fit, the compiler fails with an inspectable receipt.
-  const ruleOptions = { maxChars: budget.maxSystemChars };
+  const ruleOptions = { maxChars: budget.maxSystemChars, shed: true };
   if (Object.hasOwn(options, 'globalFilename')) ruleOptions.globalFilename = options.globalFilename;
   const rules = compileAgentInstructions(options.cwd || process.cwd(), ruleOptions);
   return resolveContext({ ...options, budget, rules });
