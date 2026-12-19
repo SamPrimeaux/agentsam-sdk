@@ -357,8 +357,8 @@ export async function collectCredentialsAudit(options = {}) {
   const providers = listProviderCredentialStatus({ env, home, disableOsStore: options.disableOsStore });
   const apiKey = resolveAccountApiKey({ env, home });
   const browserSession = describeAccountSession({ env, home });
-  const bridge = providers.find(row => row.provider === 'agentsam-bridge') || {};
-  const storedAccount = providers.find(row => row.provider === 'agentsam') || {};
+  const bridge = providers.find(row => row.provider === 'agentsam' && row.kind === 'service') || {};
+  const storedAccount = providers.find(row => row.provider === 'agentsam' && row.kind === 'account') || {};
 
   const shellPresence = {
     AGENTSAM_API_KEY: presence(env, 'AGENTSAM_API_KEY'),

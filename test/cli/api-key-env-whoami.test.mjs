@@ -46,11 +46,11 @@ test('env shell emits exports from vault without requiring ambient AGENTSAM_API_
 test('service credentials use the existing AGENTSAM_BRIDGE_KEY slot without replacing the account key', async () => {
   const home = tmpHome();
   setProviderCredential('agentsam', 'aak_account_secret_value_123456789', { home, disableOsStore: true });
-  setProviderCredential('agentsam-bridge', 'brk_service_secret_value_123456789', { home, disableOsStore: true });
+  setProviderCredential('agentsam', 'brk_service_secret_value_123456789', { home, disableOsStore: true });
   const result = await runEnv(['shell', '--profile', 'default'], { home, env: {}, write: () => {} });
   assert.match(result.script, /export AGENTSAM_API_KEY=/);
   assert.match(result.script, /export AGENTSAM_BRIDGE_KEY=/);
-  assert.deepEqual(new Set(result.providers), new Set(['agentsam', 'agentsam-bridge']));
+  assert.deepEqual(new Set(result.providers), new Set(['agentsam', 'agentsam:service']));
 });
 
 test('renderEnvShellExports prefers vault over empty ambient env', () => {
@@ -280,4 +280,19 @@ test('repository does not normalize AGENTSAM_DEFAULT_APP', () => {
   walk(path.join(root, 'scripts'));
   walk(path.join(root, 'apps/local-studio/backend'));
   assert.deepEqual(hits, []);
+});
+
+test('agentsam is the only provider: aak_ and brk_ are kinds, and agentsam-bridge is not a provider id', async () => {
+  const home = tmpHome();
+  const account = setProviderCredential('agentsam', 'aak_account_secret_value_123456789', { home, disableOsStore: true });
+  const service = setProviderCredential('agentsam', 'brk_service_secret_value_123456789', { home, disableOsStore: true });
+  assert.equal(account.provider, 'agentsam');
+  assert.equal(account.kind, 'account');
+  assert.equal(service.provider, 'agentsam');
+  assert.equal(service.kind, 'service');
+  // Saving the service key never replaces the account key (independent slots, independent keys).
+  assert.match(resolveProviderCredential('agentsam', { home, env: {}, disableOsStore: true }).value, /^aak_/);
+  assert.match(resolveProviderCredential('agentsam:service', { home, env: {}, disableOsStore: true }).value, /^brk_/);
+  assert.equal(resolveProviderCredential('agentsam-bridge', { home, env: {}, disableOsStore: true }).error, 'unsupported_provider');
+  assert.throws(() => setProviderCredential('agentsam', 'sk-not-an-agentsam-key', { home, disableOsStore: true }), /credential_prefix_required:aak_/);
 });

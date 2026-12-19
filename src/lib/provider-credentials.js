@@ -26,6 +26,8 @@ export const PROVIDER_CREDENTIALS = Object.freeze({
     accountEnv: ['CLOUDFLARE_ACCOUNT_ID'],
   }),
   agentsam: Object.freeze({
+    providerId: 'agentsam',
+    kind: 'account',
     label: 'AgentSam account',
     env: 'AGENTSAM_API_KEY',
     files: ['agentsam.env', 'inneranimalmedia.env'],
@@ -33,10 +35,14 @@ export const PROVIDER_CREDENTIALS = Object.freeze({
     tokenPrefix: 'aak_',
     platformCredential: true,
   }),
-  'agentsam-bridge': Object.freeze({
-    label: 'AgentSam service / machine',
+  // One provider (agentsam), two credential kinds. The slot id is only the local
+  // storage key; reports always name the provider `agentsam` plus its kind.
+  'agentsam:service': Object.freeze({
+    providerId: 'agentsam',
+    kind: 'service',
+    label: 'AgentSam service key',
     env: 'AGENTSAM_BRIDGE_KEY',
-    files: ['agentsam-bridge.env'],
+    files: ['agentsam-service.env'],
     tokenPrefix: 'brk_',
     platformCredential: true,
   }),
@@ -49,7 +55,15 @@ const PROVIDER_ALIASES = Object.freeze({
   inneranimal: 'agentsam',
   inneranimalmedia: 'agentsam',
   'agentsam-api': 'agentsam',
+  'agentsam:account': 'agentsam',
 });
+
+/** `agentsam` + a brk_ credential is the service kind; everything else is the account kind. */
+function slotForCredential(provider, credential) {
+  const id = normalizeProviderId(provider);
+  if (id === 'agentsam' && clean(credential).startsWith('brk_')) return 'agentsam:service';
+  return id;
+}
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 
@@ -246,7 +260,7 @@ export function ensureProviderEnvProfile(provider, options = {}) {
 }
 
 export function setProviderCredential(provider, credential, options = {}) {
-  const spec = providerCredentialSpec(provider);
+  const spec = providerCredentialSpec(slotForCredential(provider, credential));
   if (!spec) throw new Error(`unsupported_provider:${normalizeProviderId(provider)}`);
   const value = validateCredentialValue(spec, credential);
   const storage = setSecureProviderKey(spec.provider, { value, accountId: options.accountId }, options);
@@ -267,7 +281,9 @@ export function setProviderCredential(provider, credential, options = {}) {
     sourceCommand = `source ~/.agentsam/load-agent-env.sh ${spec.provider}`;
   }
   return Object.freeze({
-    provider: spec.provider,
+    provider: spec.providerId || spec.provider,
+    kind: spec.kind || null,
+    slot: spec.provider,
     file,
     loader,
     source_command: sourceCommand,
@@ -414,7 +430,9 @@ export function describeProviderCredential(provider, options = {}) {
   const resolved = resolveProviderCredential(provider, options);
   const spec = providerCredentialSpec(provider);
   return Object.freeze({
-    provider: resolved.provider,
+    provider: spec?.providerId || resolved.provider,
+    kind: spec?.kind || null,
+    slot: resolved.provider,
     label: spec?.label || resolved.provider,
     configured: resolved.configured,
     source: resolved.source,

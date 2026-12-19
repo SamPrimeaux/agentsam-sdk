@@ -85,7 +85,7 @@ function requestStudio(path, method, body, parsed, options = {}) {
 function storeSecretLocally(secret, options = {}) {
   const store = String(options.store || 'keychain').toLowerCase();
   if (store === 'none') return { storage: 'none', source_command: null, os_keychain: false, local_vault: false };
-  const provider = String(options.provider || (String(secret).startsWith('brk_') ? 'agentsam-bridge' : 'agentsam'));
+  const provider = String(options.provider || 'agentsam');
   const result = setProviderCredential(provider, secret, {
     ...options,
     disableOsStore: store === 'vault' || options.disableOsStore === true,
@@ -256,7 +256,7 @@ export async function runApiKey(argv = [], options = {}) {
     if (parsed.active) {
       const env = options.env || process.env;
       const accountKey = resolveProviderCredential('agentsam', { ...options, home: options.home, env });
-      const bridgeKey = resolveProviderCredential('agentsam-bridge', { ...options, home: options.home, env });
+      const bridgeKey = resolveProviderCredential('agentsam:service', { ...options, home: options.home, env });
       const matches = rows.filter((row) => {
         if (row.status !== 'active') return false;
         const isService = row.kind === 'service' || row.authority_type === 'service' || String(row.prefix || '').startsWith('brk_');
@@ -299,7 +299,7 @@ export async function runApiKey(argv = [], options = {}) {
     let localCredentialCleared = false;
     if (response?.ok) {
       const isService = target.kind === 'service' || target.authority_type === 'service' || String(target.prefix || '').startsWith('brk_');
-      const provider = isService ? 'agentsam-bridge' : 'agentsam';
+      const provider = isService ? 'agentsam:service' : 'agentsam';
       const local = resolveProviderCredential(provider, { ...options, home: options.home, env: options.env || process.env });
       const prefix = String(target.prefix || '').replace(/…+$/, '');
       if (local?.configured && local.value && prefix && local.value.startsWith(prefix)) {

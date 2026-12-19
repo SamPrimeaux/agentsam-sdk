@@ -19,7 +19,7 @@ const PROVIDERS = Object.freeze([
   'cursor',
   'cloudflare',
   'agentsam',
-  'agentsam-bridge',
+  'agentsam:service',
 ]);
 
 const PROVIDER_ALIASES = Object.freeze({
@@ -128,7 +128,7 @@ export async function runEnv(argv = [], options = {}) {
 
   if (command === '--help' || command === '-h' || command === 'help') {
     writeLine(write, 'agentsam env shell [--profile default]   print export lines for eval (keychain/vault)');
-    writeLine(write, 'agentsam env init <openai|anthropic|gemini|grok|cursor|cloudflare|agentsam|agentsam-bridge> [--account-id <id>]');
+    writeLine(write, 'agentsam env init <openai|anthropic|gemini|grok|cursor|cloudflare|agentsam|agentsam:service> [--account-id <id>]');
     writeLine(write, 'agentsam env status [provider]');
     writeLine(write, 'agentsam env export <provider>     write ~/.agentsam/env.d from vault (compat fallback)');
     writeLine(write, 'agentsam env boot-line             print: source ~/.agentsam/load-agent-env.sh');
@@ -197,7 +197,7 @@ export async function runEnv(argv = [], options = {}) {
       cloudflareGuidance(write);
     }
     if (provider === 'agentsam') agentsamApiGuidance(write);
-    if (provider === 'agentsam-bridge') agentsamBridgeGuidance(write);
+    if (provider === 'agentsam:service') agentsamBridgeGuidance(write);
     if (provider === 'cursor') cursorGuidance(write);
     writeLine(write, '');
     return result;
