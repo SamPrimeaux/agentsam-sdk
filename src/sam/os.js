@@ -7,7 +7,7 @@ import { CORE_OPERATIONS } from './packs/core.js';
 import { getSamOperation, registerSamOperation, listSamOperations, toSamOperationCard } from './registry.js';
 import { getCapabilityManifest } from '../capabilities/manifest.js';
 import { OPERATION_CATALOG } from './operation-packs/generated-v2/catalog.js';
-import { RUNTIME_OPERATION_IDS } from '../../packages/runtime-protocol/src/operations.js';
+import { RUNTIME_OPERATION_IDS, RUNTIME_OPERATION_ID_SET, runtimeOperationEffect } from '../../packages/runtime-protocol/src/operations.js';
 import { createGeneratedSamOperations } from './operation-packs/generated-v2/operation-pack.js';
 import { defineSamOperation } from './define.js';
 import { validateSamInput, validateSamOutput } from './validation.js';
@@ -146,7 +146,7 @@ function failure({ id, def, startedAt, lane, input, code, message, status = 'fai
  * is neither a handler nor an authorization grant. Do not persist a second
  * catalog or manufacture handlers for provider-dependent declarations.
  */
-function projectOperationCatalog(definitions, adapter = null, { includeUnbound = true } = {}) {
+function projectOperationCatalog(definitions, adapter = null, { includeUnbound = true, runtimeBound = false } = {}) {
   const rows = new Map();
   function merge(id, fields, source) {
     if (typeof id !== 'string' || !id) return;
@@ -176,6 +176,9 @@ function projectOperationCatalog(definitions, adapter = null, { includeUnbound =
   for (const id of RUNTIME_OPERATION_IDS) {
     merge(id, { module: id.split('.')[0], action: id.split('.').slice(1).join('.'),
       summary: id + ' through a selected runtime-protocol adapter',
+      risk: runtimeOperationEffect(id) === 'read' ? 'read_only' : 'write',
+      side_effects: runtimeOperationEffect(id) === 'read' ? 'none' : 'runtime',
+      handler_bound: runtimeBound, binding_kind: runtimeBound ? 'runtime' : 'unbound',
       implementation_owner: '@inneranimalmedia/runtime-protocol' }, 'runtime-protocol');
   }
   // Only this instance's attached adapter can bind a host capability.
@@ -233,6 +236,7 @@ export function createSamOS({
   agentProvider = null,
   operations = [],
   capabilityAdapter = null,
+  runtime = null,
   authorizeHostCapability = null,
   authorize = null,
   resolveIdentity = null,
@@ -303,7 +307,7 @@ export function createSamOS({
       return collectRuntimeStatus(options);
     },
     list: () => [...registry.values()].sort((a,b)=>a.id.localeCompare(b.id)),
-    catalog: (options = {}) => projectOperationCatalog(registry.values(), capabilityAdapter, options),
+    catalog: (options = {}) => projectOperationCatalog(registry.values(), capabilityAdapter, { runtimeBound: typeof runtime?.invoke === 'function', ...options }),
     hasHostBinding: id => !get(id) && !!capabilityAdapter && capabilityAdapter.canInvoke?.(id) === true,
     status: () => {
       const catalog = os.catalog();
@@ -353,6 +357,10 @@ export function createSamOS({
           });
         }
         if (bound) return os.executeHostCapability(hostAdapter, operationId, input, options);
+        const runtimeBinding = runtime || options.runtime || null;
+        if (RUNTIME_OPERATION_ID_SET.has(operationId) && typeof runtimeBinding?.invoke === 'function') {
+          return os.executeRuntimeOperation(runtimeBinding, operationId, input, options);
+        }
       }
       if (!def) {
         return failure({
@@ -613,6 +621,81 @@ export function createSamOS({
         const cancelled = error?.name === 'AbortError' || error?.code === 'ABORT_ERR' ||
           error?.code === 'sam_operation_cancelled';
         return fail(error?.code || (cancelled ? 'sam_operation_cancelled' : 'sam_host_operation_failed'),
+          String(error?.message || error).slice(0, 500), cancelled ? 'cancelled' : 'failed');
+      }
+    },
+
+    /**
+     * Execute a canonical runtime-protocol operation (filesystem, git, process,
+     * terminal sessions, containers) through the same authorization boundary as
+     * every other SAM operation. The runtime client stays the downstream
+     * authority for lane, connection and credential selection; SAM never picks
+     * a runtime, and never substitutes one for an unavailable selection.
+     */
+    async executeRuntimeOperation(binding, operationId, input = {}, options = {}) {
+      const startedAt = new Date().toISOString();
+      const effect = runtimeOperationEffect(operationId);
+      const sideEffects = effect === 'read' ? [] : ['runtime'];
+      const requestedLane = options.lane || options.execution?.lane || null;
+      const fail = (code, message, status = 'failed') => buildSamResult({
+        operation: operationId, module: operationId.split('.')[0], ok: false, data: null,
+        startedAt, lane: requestedLane || 'local', input, sideEffects, error: { code, message }, status,
+      });
+      try {
+        requireNotCancelled(options.signal);
+        if (options.lane && options.execution?.lane && options.lane !== options.execution.lane) {
+          return fail('sam_execution_lane_conflict', 'Conflicting execution lane requests');
+        }
+        const trusted = [authorize, authorizeHostCapability, options.hostAuthorizeCapability].filter(fn => typeof fn === 'function');
+        if (effect !== 'read' && trusted.length === 0) {
+          return fail('sam_host_approval_required', 'Explicit trusted host authorization is required');
+        }
+        const identity = typeof resolveIdentity === 'function'
+          ? await resolveIdentity({ operation: operationId, input, execution: options.execution })
+          : null;
+        const authorization = await evaluateSamAuthorizers([
+          ['host', authorize],
+          ['client', authorizeHostCapability || options.hostAuthorizeCapability],
+          ['request', options.authorizeCapability],
+        ], {
+          id: operationId, operation: operationId, input,
+          contract: { id: operationId, domain: operationId.split('.')[0], side_effects: effect === 'read' ? 'none' : 'runtime' },
+          risk: effect === 'read' ? 'read_only' : 'write', side_effects: effect === 'read' ? 'none' : 'runtime',
+          identity, execution: options.execution, authorization_context: options.authorizationContext,
+        }, options.signal);
+        if (!authorization.allowed) {
+          return fail(authorization.denial?.code || 'sam_host_approval_required',
+            authorization.denial?.message || 'Runtime operation was not authorized');
+        }
+        requireNotCancelled(options.signal);
+        const raw = await binding.invoke({
+          accountId: identity?.account_id || identity?.accountId || options.execution?.account_id || options.execution?.accountId || undefined,
+          lane: requestedLane || undefined,
+          connectionId: options.execution?.connection_id || options.execution?.connectionId || undefined,
+          operation: operationId, input, signal: options.signal,
+        });
+        const data = raw?.result ?? raw;
+        const failed = raw?.ok === false || data?.ok === false;
+        const domainError = failed ? (data?.error || raw?.error) : null;
+        const outcome = buildSamResult({
+          operation: operationId, module: operationId.split('.')[0], ok: !failed, data,
+          startedAt, lane: raw?.execution_lane || raw?.lane || requestedLane || 'local',
+          deterministic: true, modelUsed: false, sideEffects, input,
+          ...(failed ? { status: 'failed', error: {
+            code: domainError?.code || (typeof domainError === 'string' ? domainError : 'sam_runtime_operation_failed'),
+            message: domainError?.message || String(domainError || 'Runtime operation reported failure'),
+          } } : {}),
+        });
+        if (typeof persistReceipt === 'function') {
+          try { await persistReceipt(outcome, { operation: { id: operationId, side_effects: effect }, input, identity }); }
+          catch (error) {
+            outcome.warnings = [...(outcome.warnings || []), { code: 'sam_receipt_persistence_failed', message: error?.message || String(error) }];
+          }
+        }
+        return outcome;
+      } catch (error) {
+        const cancelled = options.signal?.aborted || error?.name === 'AbortError' || error?.code === 'ABORT_ERR' || error?.code === 'sam_operation_cancelled';
+        return fail(error?.code || (cancelled ? 'sam_operation_cancelled' : 'sam_runtime_operation_failed'),
           String(error?.message || error).slice(0, 500), cancelled ? 'cancelled' : 'failed');
       }
     },
