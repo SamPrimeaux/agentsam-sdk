@@ -275,7 +275,8 @@ async function runAgentSamTurnCore(options = {}) {
     ? Object.freeze({ ...baseRecord, context_policy: Object.freeze({ ...(baseRecord.context_policy || {}), ...dynamicPolicy }) })
     : baseRecord;
   const budget = modelBudget(record, dynamicPolicy);
-  const generalQuestion = options.instructions == null && isStandaloneKnowledgeQuestion(objective);
+  const skillInstructions = clean(options.skillInstructions);
+  const generalQuestion = options.instructions == null && !skillInstructions && isStandaloneKnowledgeQuestion(objective);
   // Hosts may supply null for strict tenant isolation, or a vetted per-user file.
   const ruleOptions = Object.hasOwn(options, 'globalFilename') ? { globalFilename: options.globalFilename } : {};
   let instructions;
@@ -322,6 +323,9 @@ async function runAgentSamTurnCore(options = {}) {
   } else {
     instructions = String(options.instructions);
   }
+  // Explicit skill selection augments, never replaces, the host/repository rules.
+  // The existing economic preflight counts these instructions before model I/O.
+  if (skillInstructions) instructions = [`Selected procedural skill (not authorization):\n${skillInstructions}`, instructions].filter(Boolean).join('\n\n');
   const toolSurface = generalQuestion
     ? Object.freeze({
         tools: Object.freeze([]), aliases: new Map(), descriptors: Object.freeze([]),

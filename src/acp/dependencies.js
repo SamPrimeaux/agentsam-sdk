@@ -708,7 +708,7 @@ export async function spawnChildRun(database, {
     ['concat', 'json_merge', 'vote', 'first_success', 'custom'].includes(mergeStrategy) ? mergeStrategy : 'concat',
     clean(mergeInstructions) || null,
     awaiting ? 'awaiting_approval' : 'pending',
-    Number.isFinite(Number(costCapUsd)) ? Math.max(0, Number(costCapUsd)) : null,
+    costCapUsd != null && Number.isFinite(Number(costCapUsd)) ? Math.max(0, Number(costCapUsd)) : null,
   ).run();
 
   if (awaiting) {
@@ -1056,4 +1056,5 @@ export async function reconcileParentAfterChildTerminal(database, {
     queue: queued.plan?.physical_queue || null,
   };
 }
+
 

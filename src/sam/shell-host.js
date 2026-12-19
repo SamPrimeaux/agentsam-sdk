@@ -30,6 +30,8 @@ import { createAccountModelRuntime } from '../models/media-runtime.js';
 
 import { createCloudflareR2InventoryHandler, R2_INVENTORY_OPERATION } from './adapters/cloudflare-r2-inventory.js';
 
+const ACCOUNT_TOOL_OPERATIONS = Object.freeze(['account.tools.discover', 'account.tools.invoke']);
+
 const LOCAL_SCRIPT_OPERATIONS = Object.freeze(['sam.script.save', 'sam.script.get', 'sam.superbash']);
 
 const LOCAL_MEDIA_OPERATIONS = Object.freeze([
@@ -191,7 +193,7 @@ export function createShellSamAdapter({ state, authorize, trustedIdentity = null
     // remain private and are invoked only after the procedure approval gate.
     expose:[...new Set([
       ...LOCAL_MEDIA_OPERATIONS, ...LOCAL_SCRIPT_OPERATIONS, R2_INVENTORY_OPERATION,
-      ...cadOperationIds,
+      ...cadOperationIds, ...ACCOUNT_TOOL_OPERATIONS,
       ...procedureOperationIds.filter(id => {
         const op = samOS.get(id);
         return op?.risk === 'read_only' && op?.execution?.sideEffects === 'none';
