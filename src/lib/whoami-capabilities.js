@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import { tryResolveGitContext } from '../../packages/agentsam-repository/src/git-context.js';
 import { collectModelsStatus } from '../commands/models.js';
-import { collectHostedCloudflare } from './account-provider-evidence.js';
+import { collectHostedCloudflare } from '../providers/account-provider-evidence.js';
 import { resolveProviderCredential, listProviderCredentialStatus } from './provider-credentials.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { resolveAccountAuthority } from './auth.js';

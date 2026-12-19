@@ -63,6 +63,8 @@ export class AgentSamClient {
         core: false,
         operations: options.autoSeed === false ? [] : listSamOperations(),
         capabilityAdapter: this.capabilityAdapter,
+        controlPlane: this.controlPlane,
+        agentProvider: options.agentProvider || null,
         authorizeHostCapability: this.authorizeCapability,
       });
     }

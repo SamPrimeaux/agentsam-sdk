@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectHostedCloudflare, collectHostedProviderEvidence } from '../../src/lib/account-provider-evidence.js';
+import { collectHostedCloudflare, collectHostedProviderEvidence } from '../../src/providers/account-provider-evidence.js';
 import { runCloudflare } from '../../src/commands/cloudflare.js';
 import { collectCredentialsAudit } from '../../src/lib/credentials-audit.js';
 const authority={value:'fixture_account_key',kind:'agentsam_api_key'};

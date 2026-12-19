@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Request Cloudflare Analytics Read only when a customer opens Email Activity.
 -- Keep this separate from the default Email Routing and Email Sending capabilities.
 UPDATE agentsam_plugins

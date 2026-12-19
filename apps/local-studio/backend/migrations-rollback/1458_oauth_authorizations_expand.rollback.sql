@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Rollback for ../migrations/1458_oauth_authorizations_expand.sql.
 -- Lives outside migrations/ on purpose: wrangler applies every .sql in migrations/ forward.
 -- The expand never touched an original column, so this loses no original data.

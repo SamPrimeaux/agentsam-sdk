@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Retire the implicit Local Studio plugin-specific machine relay transport.
 -- Preserve account ownership, machine/connection IDs, credentials, and other
 -- transports. A configured HTTPS endpoint remains usable with its own token.

@@ -24,12 +24,12 @@ import {
   projectionRetryDelaySeconds,
   resolveRetrievalOptions,
   vectorMetadataForRecord,
-} from '../../../../src/memory/retrieval.js';
+} from '@inneranimalmedia/agentsam-sdk/memory/retrieval';
 import {
   PANEL_SENSITIVITIES,
   WITHHELD_SENSITIVITIES,
-} from '../../../../src/memory/commit.js';
-import { canReuseProjection } from '../../../../src/memory/retrieval.js';
+} from '@inneranimalmedia/agentsam-sdk/memory/commit';
+import { canReuseProjection } from '@inneranimalmedia/agentsam-sdk/memory/retrieval';
 import { ensureLegacyMemoryBackfill } from './studio-memory-backfill.js';
 import { resolveCloudflareMemoryProfile, embedCloudflareMemoryText, studioMemoryProjectionTarget } from './studio-memory-cloudflare.js';
 

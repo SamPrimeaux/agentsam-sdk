@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Persist an account-scoped claim before invoking a hook handler so duplicate
 -- event deliveries cannot repeat handler side effects.
 -- Existing execution evidence is backfilled into the claim ledger before the

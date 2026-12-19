@@ -5,7 +5,7 @@
 import {
   hashMemoryRecord,
   PANEL_SENSITIVITIES,
-} from '../../../../src/memory/commit.js';
+} from '@inneranimalmedia/agentsam-sdk/memory/commit';
 import { studioMemoryProjectionTarget } from './studio-memory-cloudflare.js';
 
 const BATCH_SIZE = 50;

@@ -338,3 +338,5 @@ export { discoverPdfRuntime, inspectPdf, extractPdf } from './sam/adapters/pdf-d
 
 export const version = pkg.version;
 export const name = pkg.name;
+
+export { createOpenAIAgentsAdapter } from './providers/openai-agents.js';

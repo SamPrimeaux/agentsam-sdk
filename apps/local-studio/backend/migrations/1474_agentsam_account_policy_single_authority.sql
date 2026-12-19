@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Plugin OAuth consent is the capability grant. Tool definitions and tool-policy
 -- rows no longer create a second per-tool approval/allowlist gate.
 INSERT OR IGNORE INTO agentsam_account_policy (

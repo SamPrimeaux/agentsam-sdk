@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- 1458_oauth_authorizations_expand.sql
 -- EXPAND phase only. Additive: no DROP, no table rebuild, no row deleted, no existing column changed.
 --

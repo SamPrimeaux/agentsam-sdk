@@ -89,7 +89,7 @@ inactive records are copied for preservation but never projected or
 indexed in FTS. Legacy tables and the old outbox remain untouched until
 an explicit owner cleanup after verified cutover.
 
-## Cloudflare-native projection + relevance-gated retrieval (PR2)
+## Native Cloudflare projection + relevance-gated retrieval (PR2)
 
 D1 is the source of truth. Retrieval layers, cheapest first:
 

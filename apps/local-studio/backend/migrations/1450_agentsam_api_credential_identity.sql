@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- AgentSam is a first-party platform service, not a third-party BYOK provider.
 -- Account ownership, actor identity, subject binding and scopes are stored in
 -- agentsam_api_credentials; user_secrets remains reserved for provider secrets.

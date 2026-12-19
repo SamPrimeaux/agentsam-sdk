@@ -1,6 +1,6 @@
 import { processError } from '../../packages/agentsam-errors/src/cli.js';
 import path from 'node:path';
-import { collectHostedCloudflare } from '../lib/account-provider-evidence.js';
+import { collectHostedCloudflare } from '../providers/account-provider-evidence.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
 import fs from 'node:fs';

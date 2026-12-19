@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Rollback for 1484: restore the previous short aliases (exact canonical values only).
 UPDATE agentsam_tool_capabilities SET operations_json='["read"]'   WHERE tool_id='ast_rc_fs_read'  AND operations_json='["filesystem.read"]';
 UPDATE agentsam_tool_capabilities SET operations_json='["write"]'  WHERE tool_id='ast_rc_fs_write' AND operations_json='["filesystem.write"]';

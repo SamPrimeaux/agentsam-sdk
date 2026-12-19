@@ -104,7 +104,7 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
       const providerResult=await resumeGoogleGmailMcpApproval(env,accountId,meta,input?.decision,input?.provider_choice||input?.choice,providerFetch);
       return {...decided,provider_result:providerResult};
     }
-    return decided;
+    return decided?.spawn?{...decided,spawn:await prepare(decided.spawn)}:decided;
   };
   control.start=async input=>prepare(await start(input));
   control.spawn=async (id,input={})=>{

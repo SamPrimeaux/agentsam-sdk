@@ -21,3 +21,5 @@ export {
 } from './multimodal-input.js';
 
 export { createOpenAIImageGenerationAdapter } from './openai-media.js';
+
+export { createOpenAIAgentsAdapter } from './openai-agents.js';

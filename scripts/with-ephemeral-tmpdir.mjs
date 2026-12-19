@@ -37,21 +37,26 @@ if (inheritedTmp) {
   ownsTmp = true;
 }
 
+// Tests and release verification must never inherit the live runtime credential directory.
+// Each invocation owns a separate state directory, including nested wrappers.
+const isolatedState = mkdtempSync(path.join(runTmp, 'agentsam-state-'));
 const env = {
   ...process.env,
   TMPDIR: runTmp,
   TMP: runTmp,
   TEMP: runTmp,
   AGENTSAM_RUN_TMPDIR: runTmp,
+  AGENTSAM_HOME: isolatedState,
   npm_config_logs_max: '0',
 };
 let child;
 const signalHandlers = new Map();
 let cleaned = false;
 const cleanup = () => {
-  if (!ownsTmp || cleaned) return;
+  if (cleaned) return;
   cleaned = true;
-  rmSync(runTmp, { recursive: true, force: true });
+  rmSync(isolatedState, { recursive: true, force: true });
+  if (ownsTmp) rmSync(runTmp, { recursive: true, force: true });
 };
 
 try {

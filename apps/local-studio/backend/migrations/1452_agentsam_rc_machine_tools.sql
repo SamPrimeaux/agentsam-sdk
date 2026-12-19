@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- AgentSamRC machine-management tools. Reuse the existing terminal instance,
 -- connection, enrollment and credential registries; no parallel device system.
 -- These tools become executable through terminal-runtime-host.js handlers.

@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Cloudflare permission packs are user-connectable plugins again. Each pack
 -- requests its own OAuth scopes (?packs=<plugin_key>), so users can authorize
 -- the full capability catalog one pack at a time. Reverses 1472's hiding.

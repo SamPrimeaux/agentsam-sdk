@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- 1462_agentsam_rc_file_scopes.sql
 -- Data-only and idempotent. Register file.read/file.write as distinct OAuth
 -- scopes and offer them only on the AgentSam Remote Control protected resource.

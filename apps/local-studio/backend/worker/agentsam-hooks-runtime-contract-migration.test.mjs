@@ -46,7 +46,7 @@ function fixture({ orphan = false } = {}) {
 }
 
 test('Local Studio and D1 hook runtime migrations are identical', () => {
-  assert.equal(portableMigration.replace(/^-- agentsam-engine: d1\n/, ''), migration);
+  assert.equal(portableMigration, migration);
 });
 
 test('runtime contract migration adds fields without repeating account ownership or receipt columns', () => {

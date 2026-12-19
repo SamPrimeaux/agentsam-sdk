@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Align Local Studio's account-owned hook rows with the portable AgentSam Hooks runtime contract.
 -- Account ownership and execution receipt columns are already established by migration 1461.
 
