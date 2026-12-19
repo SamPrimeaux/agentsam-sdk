@@ -662,6 +662,23 @@
       "package_root": "@inneranimalmedia/primetech-procedures",
       "package_name": "@inneranimalmedia/primetech-procedures",
       "package_version": "2.6.22"
+    },
+    {
+      "id": "agentsam-geaux",
+      "aliases": [
+        "geaux"
+      ],
+      "title": "Geaux — Principal Systems Engineer",
+      "description": "Principal systems engineering, native/runtime architecture, performance, Git, regression control and maintainer-level integration.",
+      "entry": "agentsam-geaux/SKILL.md",
+      "references": [
+        "agentsam-geaux/references/systems-and-native.md",
+        "agentsam-geaux/references/git-performance-and-regressions.md",
+        "agentsam-geaux/references/distributed-runtime.md",
+        "agentsam-geaux/references/maintainer-and-evaluation.md",
+        "agentsam-geaux/references/research-and-reading.md"
+      ],
+      "user_invocable": true
     }
   ]
 }

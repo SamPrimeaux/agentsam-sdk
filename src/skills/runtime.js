@@ -285,3 +285,16 @@ export class SkillRuntime {
     };
   }
 }
+
+/** Resolve an explicitly selected CLI turn skill through the existing registry and
+ * runtime; this supplies instructions, never authorization or an additional agent. */
+export async function resolveExecutionSkill(selector, registry) {
+  const requested = String(selector || '').trim();
+  const skill = registry.getById(requested) || registry.getByTrigger(requested.startsWith('/') ? requested : `/${requested}`);
+  if (!skill?.trigger) throw new Error(`unknown_or_unbound_execution_skill:${requested}`);
+  const result = await new SkillRuntime({ registry }).invoke({ input: skill.trigger });
+  if (result.skill?.id !== skill.id || result.interaction?.status !== 'ready' || !result.modelInstructions?.content?.trim()) {
+    throw new Error(`execution_skill_unavailable:${skill.id}`);
+  }
+  return { instructions: result.modelInstructions.content, receipt: result.receipt };
+}

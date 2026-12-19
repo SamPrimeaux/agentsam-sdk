@@ -588,3 +588,43 @@ test('runner dispatches a tool call whose alias is absent from this turn\'s hydr
   assert.equal(result.output_text, 'done');
   assert.equal(invoked.command, 'git');
 });
+
+test('explicit Geaux skill reaches actual model request without replacing repository rules', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-geaux-model-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, '.git'));
+  fs.writeFileSync(path.join(root, 'package.json'), '{"name":"geaux-demo"}');
+  fs.writeFileSync(path.join(root, 'AGENTSAM.md'), 'Repository invariant: explicit resource ownership.');
+  const { loadSkill } = await import('../src/skills/catalog.js');
+  const selected = loadSkill('geaux');
+  const modelRecord = {
+    model_key: 'openai:stub-geaux', provider: 'openai',
+    provider_model_id: 'stub-geaux', availability: 'available',
+    availability_source: 'provider_api', context_window: null,
+    context_window_source: 'unknown', reasoning_efforts: ['auto'],
+    service_tiers: ['default'], capabilities: { responses: true },
+  };
+  let request;
+  const result = await runResponsesAgent({
+    provider: {
+      async create(params) {
+        request = params;
+        return {
+          response_id: 'resp_geaux', output_text: 'verified model payload',
+          actual_service_tier: 'default', tool_calls: [], usage_snapshot: usage(),
+          cost: null,
+        };
+      },
+      async continueWithToolOutputs() { throw new Error('unexpected continuation'); },
+    },
+    capabilityAdapter: createCapabilityAdapter(), cwd: root, globalFilename: null,
+    prompt: 'What is cache coherence?',
+    model: modelRecord.model_key, modelRecord,
+    skillInstructions: selected.instructions,
+  });
+  assert.equal(result.output_text, 'verified model payload');
+  assert.match(request.instructions, /Principal Systems Engineer and Chief Technical Maintainer/);
+  assert.match(request.instructions, /Repository invariant: explicit resource ownership/);
+  assert.match(request.instructions, /Selected procedural skill \(not authorization\)/);
+  assert.doesNotMatch(request.instructions, /No project context, execution tools, or persistent task/);
+});

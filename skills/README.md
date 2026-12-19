@@ -19,9 +19,23 @@ current task calls for them.
 | `agentsam-cad` | **current** | CAD/BIM routing across project contracts, native engines, IAMScene, IFC, Python jobs and verified outputs |
 | `agentsam-experience-delivery` | **proposed workflow** | Machine-first, source-faithful brand/UX/scene handoffs with real functional gates |
 | `agentsam-sdk-orientation` | **current** | Where things live, which source is authoritative |
+| `agentsam-geaux` | **current source** | Principal systems engineer: native/runtime, correctness, performance, Git, maintainership |
 
 List or open them with `agentsam skills`; aliases such as `quick-bytes`, `no-regress`,
 `ingest` are intentionally short enough for terminal use.
+
+## Geaux in the CLI
+
+Geaux is a portable principal systems engineering skill, not a separate runner or permission grant.
+
+```sh
+agentsam skills geaux --references
+agentsam exec --skill geaux --prompt 'Find and repair the regression' --cwd . --json
+```
+
+`--skill` selects an installed skill by ID or bound slash trigger (without or with `/`), resolves it via the existing skill runtime, and augments the existing agent turn's instructions. It does not change the account, model, approval mode, tool grants, run/session store, or execution adapter. JSON results include the resolved skill checksum/source receipt. An unknown/unbound skill fails before model execution. The full references are available on demand; only the core skill is supplied to a normal turn.
+
+Curate a private version by copying the skill directory, editing `SKILL.md` and changing the manifest ID and suggested slash trigger to e.g. `my-geaux` and `/my-geaux`, then `agentsam skill install ./path/to/curated-skill`. Select `--skill my-geaux` or its registered trigger. Keep the original skill directory or reference library for deep reading; the existing installer copies the instruction entry, not its reference directory. Local registry bindings take priority; no platform D1 records need to be overwritten. Local Studio profiles are managed by its existing Settings → Agents API; this portable skill is not an automatically installed cloud subagent profile.
 
 ## PrimeTech package skills
 
