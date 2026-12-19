@@ -46,7 +46,9 @@ export class LocalAgentControlClient {
 }
 
 export class HttpAgentControlClient {
-  constructor({ baseUrl, token = '', fetchImpl = globalThis.fetch, onUnauthorized = null } = {}) {
+  constructor({ baseUrl, token = '', fetchImpl = globalThis.fetch, onUnauthorized = null, credentialKind = null, env = null } = {}) {
+    this.credentialKind = credentialKind;
+    this.env = env;
     this.baseUrl = clean(baseUrl).replace(/\/+$/, '');
     if (!this.baseUrl) throw new TypeError('Agent Control Plane base URL is required');
     if (typeof fetchImpl !== 'function') throw new TypeError('fetch implementation is required');
@@ -70,7 +72,13 @@ export class HttpAgentControlClient {
     const body = text ? JSON.parse(text) : null;
     if (!response.ok) {
       const error = new Error(body?.error?.message || body?.message || `acp_http_${response.status}`);
-      error.code = body?.error?.code || `acp_http_${response.status}`; error.status = response.status; throw error;
+      error.code = body?.error?.code || `acp_http_${response.status}`; error.status = response.status;
+      if (response.status === 401) {
+        const { attachReauth } = await import('../lib/reauth.js');
+        attachReauth(error, [{ kind: this.credentialKind || 'agentsam_credential', status: 401 }], { env: this.env || globalThis.process?.env });
+        error.message = `${error.message} ${error.reauth.message}`;
+      }
+      throw error;
     }
     return body;
   }
@@ -171,8 +179,13 @@ export async function createAuthorizedAgentControlClient({
     baseUrl,
     token: authority.value,
     fetchImpl,
-    onUnauthorized: chained
-      ? async () => (await resolver({ env, credentialRole: 'session' }))?.value || ''
-      : null,
+    // 401 → (env key) try the stored login; (stored login) refresh it once. Only
+    // after that does the caller see reauthentication_required with a sign-in link.
+    onUnauthorized: explicitToken ? null : async () => {
+      const next = await resolver({ env, credentialRole: 'session', forceRefresh: !chained });
+      return next?.value || '';
+    },
+    credentialKind: authority.kind,
+    env,
   });
 }

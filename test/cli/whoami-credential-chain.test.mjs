@@ -47,3 +47,26 @@ test('network errors surface the underlying cause and are marked transport', () 
   assert.equal(wrapped.transport, true);
   assert.match(wrapped.message, /ECONNRESET/);
 });
+
+import { createAuthorizedAgentControlClient } from '../../src/acp/client.js';
+import { buildReauthFailure } from '../../src/lib/reauth.js';
+
+test('reauth failure carries what was rejected and a sign-in link, never credential values', () => {
+  const r = buildReauthFailure({ rejected: [{ kind: 'agentsam_api_key', source: 'environment', status: 401 }], env: { IAM_OAUTH_ISSUER: 'https://id.example' } });
+  assert.equal(r.code, 'reauthentication_required');
+  assert.equal(r.login_url, 'https://id.example/auth/login');
+  assert.equal(r.rejected[0].kind, 'agentsam_api_key');
+  assert.match(r.message, /agentsam login/);
+});
+
+test('ACP: a revoked stored session is refreshed once; if still rejected the error carries the sign-in link', async () => {
+  let refreshed = 0;
+  const fetchImpl = async (_u, init) => init.headers.get('authorization') === 'Bearer fresh_tok'
+    ? new Response('{"ok":true}', { status: 200 }) : new Response('{}', { status: 401 });
+  const resolveAuthority = async (o) => o.forceRefresh ? (refreshed += 1, { value: 'fresh_tok' }) : { value: 'stale_tok', kind: 'agentsam_browser_oauth' };
+  const ok = await createAuthorizedAgentControlClient({ url: 'https://studio.example', env: {}, fetchImpl, resolveAuthority });
+  assert.deepEqual(await ok.getRun('r'), { ok: true });
+  assert.equal(refreshed, 1);
+  const dead = await createAuthorizedAgentControlClient({ url: 'https://studio.example', env: { IAM_OAUTH_ISSUER: 'https://id.example' }, fetchImpl: async () => new Response('{}', { status: 401 }), resolveAuthority: async () => ({ value: 'x', kind: 'agentsam_browser_oauth' }) });
+  await assert.rejects(dead.getRun('r'), (e) => e.reauth?.login_url === 'https://id.example/auth/login' && /Sign in again/.test(e.message));
+});

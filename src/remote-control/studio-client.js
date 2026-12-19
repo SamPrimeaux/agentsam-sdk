@@ -2,6 +2,7 @@
 import { resolveAccountAuthority } from '../lib/auth.js';
 import { resolveBridgeKey } from '../../packages/identity/src/contracts/auth-config.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
+import { attachReauth } from '../lib/reauth.js';
 
 export class StudioRequestError extends Error {
   constructor(message, status = 0, endpoint = null) {
@@ -80,6 +81,14 @@ export async function studioRequest(pathname, options = {}) {
   }
 
   const payload = await response.json().catch(() => null);
+  if (response.status === 401 && !options._refreshed && authorityMode !== 'bridge'
+    && (auth?.kind === 'agentsam_browser_oauth' || auth?.kind === 'agentsam_local_studio_session')) {
+    // Revoked/rotated token: refresh the stored session once, then retry the request.
+    const fresh = await authorityLoader({ env, home, signal, forceRefresh: true, ...(authorityMode === 'session' ? { browserSessionOnly: true } : {}) }).catch(() => null);
+    if (fresh?.value && fresh.value !== auth.value) {
+      return studioRequest(pathname, { ...options, authorityLoader: async () => fresh, _refreshed: true });
+    }
+  }
   if (response.status === 401) {
     const via = auth?.source ? ` (credential source: ${auth.source}${auth.kind ? `/${auth.kind}` : ''})` : '';
     const message = authorityMode === 'session'
@@ -88,6 +97,8 @@ export async function studioRequest(pathname, options = {}) {
     const error = new StudioRequestError(message, 401, pathname);
     error.credentialSource = auth?.source || null;
     error.credentialKind = auth?.kind || null;
+    attachReauth(error, [{ kind: auth?.kind, source: auth?.source, status: 401 }], { env, hostOrigin: origin });
+    error.message = `${error.message} ${error.reauth.message}`;
     throw error;
   }
   if (!response.ok) {
