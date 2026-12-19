@@ -5,7 +5,7 @@
  * can use. The CLI reads it and drives the same install / OAuth routes the dashboard
  * uses; it never keeps a second registry. Nothing here knows an individual plugin.
  */
-import { accountContext as accountContextFor, hostedRequest as hostedRequestFor } from '../lib/hosted-account.js';
+import { accountContext as accountContextFor, hostedRequest as hostedRequestFor } from '../remote-control/hosted-account.js';
 import { processError } from '../../packages/agentsam-errors/src/cli.js';
 import { promptToOpenUrl } from '../lib/open-url.js';
 

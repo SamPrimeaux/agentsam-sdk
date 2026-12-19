@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runRun } from '../src/commands/run.js';
+import { runRun } from '../../src/commands/run.js';
 
 test('multi-child CLI sends one existing ACP request and prints every dispatch', async () => {
   const children=[{objective:'Review release notes',role:'research'},{objective:'Review migration',role:'review'}];

@@ -1,0 +1,36 @@
+{
+  "version": 2,
+  "repository_id": "github:samprimeaux/agentsam-sdk",
+  "project_key": "github:samprimeaux/agentsam-sdk",
+  "scope": {
+    "name": "ingest",
+    "include": [
+      "src/sam"
+    ],
+    "exclude": [
+      ".git",
+      "node_modules"
+    ]
+  },
+  "chunking": {
+    "max_chars": 4000
+  },
+  "embedding": {
+    "provider": "none",
+    "model": "none",
+    "revision": "1",
+    "dimensions": 0,
+    "parameters": {}
+  },
+  "storage": {
+    "driver": "sqlite"
+  },
+  "lane": {
+    "id": "ingest-ingest",
+    "backend": "local_exact",
+    "resource": null,
+    "binding": null,
+    "index": null,
+    "metric": "cosine"
+  }
+}

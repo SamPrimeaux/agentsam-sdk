@@ -283,7 +283,8 @@
   "compound_suffixes_hyphen_warn": "ready|based|only",
   "compound_suffixes_space_warn": "powered|branded",
   "provenance_exempt": [
-    "skills/agentsam-*"
+    "skills/agentsam-*",
+    "docs/reference"
   ],
   "catalog_id_allow": [
     "agentsam-cloudflare-workers",

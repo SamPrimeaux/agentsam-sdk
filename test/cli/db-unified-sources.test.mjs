@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runDb, resolveLocalSqliteTarget } from '../src/commands/db.js';
+import { runDb, resolveLocalSqliteTarget } from '../../src/commands/db.js';
 
 async function project() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-db-'));

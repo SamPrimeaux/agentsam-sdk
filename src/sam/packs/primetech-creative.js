@@ -1,5 +1,5 @@
 import { defineSamOperation } from '../define.js';
-import { primetech } from '../../lib/primetech-optional.js';
+import { primetech } from '../../plugins/primetech-optional.js';
 
 const { PRIMETECH_ICON_COLORWAY_IDS = [], buildIconFamily, prepareSvg, proposeMarks, selectMark, buildWordmark, buildLockup, exportBrandAssets, transformRaster, renderLayout, buildIconSet, renderSheet, planCompanion, sliceCompanionFrames, validateCompanion, renderCompanionSheet, buildTypefacePackage, buildSpriteAtlas, compareVisuals, runResponsiveVisualQa, buildDesignSystemPackage, packageCreativeAssets, buildEpubPackage, createProductionBoard, getProductionBoard, listProductionBoards, beginGeneration, completeGeneration, failGeneration, resumeProductionBoard } = primetech || {};
 

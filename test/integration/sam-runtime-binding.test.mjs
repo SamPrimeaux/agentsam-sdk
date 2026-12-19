@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSamOS } from '../src/sam/os.js';
-import { RUNTIME_OPERATION_IDS, runtimeOperationEffect } from '../packages/runtime-protocol/src/operations.js';
+import { createSamOS } from '../../src/sam/os.js';
+import { RUNTIME_OPERATION_IDS, runtimeOperationEffect } from '../../packages/runtime-protocol/src/operations.js';
 
 const runtimeStub = (calls) => ({
   async invoke(request) { calls.push(request); return { ok: true, result: { echoed: request.operation }, execution_lane: request.lane || 'local' }; },

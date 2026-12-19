@@ -1,4 +1,4 @@
-import { primetechHosted } from '../lib/primetech-optional.js';
+import { primetechHosted } from './primetech-optional.js';
 import { calculateAssemblyThickness } from '../../packages/agentsam-architectural-intelligence/mcp/assembly.mjs';
 
 // Explicit Worker-safe host operations only. File/native media procedures need

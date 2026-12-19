@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAccountToolOperations } from '../src/sam/operations/account-tools.js';
-import { createSamOS } from '../src/sam/os.js';
+import { createAccountToolOperations } from '../../src/sam/operations/account-tools.js';
+import { createSamOS } from '../../src/sam/os.js';
 
 const tools = [
   { name: 'agentsam_terminal_sandbox', description: 'Run a command in a sandbox container', inputSchema: { type: 'object' } },

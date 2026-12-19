@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runSettings, SETTINGS_AREAS, parseSettingsBody } from '../src/commands/settings.js';
+import { runSettings, SETTINGS_AREAS, parseSettingsBody } from '../../src/commands/settings.js';
 
 function rig(responses = {}) {
   const calls = []; let out = '';
