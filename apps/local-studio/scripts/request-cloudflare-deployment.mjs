@@ -85,7 +85,7 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch(error => {
     // Only our own safe error messages; never dump environment or remote bodies.
-    console.error(/^cloudflare_[a-z0-9_]+$/.test(error?.message || '') ? error.message : 'cloudflare_release_failed');
+    console.error(/^cloudflare_[a-z0-9_]+(:[a-z_]+=[A-Za-z0-9._\/?-]{0,64})*$/.test(error?.message || '') ? error.message : 'cloudflare_release_failed');
     process.exitCode = 1;
   });
 }
