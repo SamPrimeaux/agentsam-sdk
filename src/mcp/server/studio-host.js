@@ -76,6 +76,9 @@ export function createNativeWorkspaceGrant({ root, workspaceId, connectionId, ..
         runtime_adapter: 'agentsamd',
         transport: origin.includes('127.0.0.1') || origin.includes('localhost') ? 'loopback_http' : 'cloudflare_tunnel',
         auth_mode: 'connection_token',
+        // The pairing token read from this machine is the credential bound to the connection;
+        // the runtime requires a reference and the resolver below supplies the value.
+        credential_ref: connectionId,
         endpoint_url: origin,
         execution_lane: 'local',
         status: 'ready',
