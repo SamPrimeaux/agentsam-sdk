@@ -97,3 +97,23 @@ export const RUNTIME_PROVIDER_OPERATION_ALIASES = Object.freeze([
   'terminal.exec',
   'container.exec',
 ]);
+
+/**
+ * Side-effect class for every canonical operation. This is the single authority
+ * that SamOS, the CLI, desktop and web consult; an operation absent from this
+ * set is treated as a write so a new operation fails closed until classified.
+ */
+const READ_ONLY_OPERATIONS = new Set([
+  'runtime.health',
+  'filesystem.capabilities', 'filesystem.list', 'filesystem.search', 'filesystem.stat',
+  'filesystem.hash', 'filesystem.preview', 'filesystem.read',
+  'process.list',
+  'git.discover', 'git.inspect', 'git.status', 'git.diff', 'git.log', 'git.resolve', 'git.refs',
+  'git.branches', 'git.worktrees', 'git.show', 'git.tree', 'git.object', 'git.index', 'git.reflog', 'git.blame',
+  'terminal.sessions.list', 'terminal.sessions.get', 'terminal.sessions.output',
+  'container.list', 'container.inspect',
+]);
+
+export function runtimeOperationEffect(operation) {
+  return READ_ONLY_OPERATIONS.has(operation) ? 'read' : 'write';
+}
