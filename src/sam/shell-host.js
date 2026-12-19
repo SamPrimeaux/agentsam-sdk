@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { terminalExec } from '../capabilities/terminal-exec.js';
-import { createProcedureCatalog } from '@inneranimalmedia/primetech-procedures';
+import { primetech } from '../lib/primetech-optional.js';
 import { readAccountSession, isBrowserSessionExpired } from '../lib/account-session.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
 import { getJson } from '../lib/core-client.js';
@@ -207,7 +207,8 @@ export function createShellSamAdapter({ state, authorize, trustedIdentity = null
     // Private package-bound argv invocation; never a model tool or arbitrary script.
     invokeProcedureFile: async request => {
       if (!readTrustedIdentity()) return { ok:false, error:{code:'sam_authenticated_session_required'} };
-      const procedure = createProcedureCatalog().get(request.id, request.version);
+      if (!primetech) return { ok:false, error:{code:'primetech_procedures_not_installed'} };
+      const procedure = primetech.createProcedureCatalog().get(request.id, request.version);
       const { manifest, entrypointPath, entrypointSha256, manifestSha256 } = procedure;
       const kind = manifest.runtime.kind;
       if (!['python','bash'].includes(kind) || request.projectRoot !== fs.realpathSync(root) ||

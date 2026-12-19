@@ -1,36 +1,7 @@
 import { defineSamOperation } from '../define.js';
-import {
-  PRIMETECH_ICON_COLORWAY_IDS,
-  buildIconFamily,
-  prepareSvg,
-  proposeMarks,
-  selectMark,
-  buildWordmark,
-  buildLockup,
-  exportBrandAssets,
-  transformRaster,
-  renderLayout,
-  buildIconSet,
-  renderSheet,
-  planCompanion,
-  sliceCompanionFrames,
-  validateCompanion,
-  renderCompanionSheet,
-  buildTypefacePackage,
-  buildSpriteAtlas,
-  compareVisuals,
-  runResponsiveVisualQa,
-  buildDesignSystemPackage,
-  packageCreativeAssets,
-  buildEpubPackage,
-  createProductionBoard,
-  getProductionBoard,
-  listProductionBoards,
-  beginGeneration,
-  completeGeneration,
-  failGeneration,
-  resumeProductionBoard,
-} from '@inneranimalmedia/primetech-procedures';
+import { primetech } from '../../lib/primetech-optional.js';
+
+const { PRIMETECH_ICON_COLORWAY_IDS = [], buildIconFamily, prepareSvg, proposeMarks, selectMark, buildWordmark, buildLockup, exportBrandAssets, transformRaster, renderLayout, buildIconSet, renderSheet, planCompanion, sliceCompanionFrames, validateCompanion, renderCompanionSheet, buildTypefacePackage, buildSpriteAtlas, compareVisuals, runResponsiveVisualQa, buildDesignSystemPackage, packageCreativeAssets, buildEpubPackage, createProductionBoard, getProductionBoard, listProductionBoards, beginGeneration, completeGeneration, failGeneration, resumeProductionBoard } = primetech || {};
 
 export const PRIMETECH_CREATIVE_OPERATION_IDS = Object.freeze([
   'primetech.iconset.build',
@@ -296,6 +267,7 @@ function defineCreativeOperation({ id, action, summary, purpose, skill, capabili
 }
 
 export function createPrimeTechCreativeOperations({ projectRoot } = {}) {
+  if (!primetech) return [];
   if (typeof projectRoot !== 'string' || !projectRoot.startsWith('/')) throw new Error('primetech_project_root_binding_required');
   const root = projectRoot;
   return [
