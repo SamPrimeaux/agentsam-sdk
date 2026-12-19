@@ -48,10 +48,11 @@ export function createPortableOAuthStore(db) {
 
     insertClient: (c) => q(db,
       `INSERT INTO identity_oauth_clients
-         (id, client_id, name, redirect_uris_json, grant_types_json, token_endpoint_auth_method,
+         (id, client_id, name, redirect_uris_json, grant_types_json, token_endpoint_auth_method, client_secret_hash,
           registration_method, registered_scope, metadata_expires_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'none', ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       c.id, c.client_id, c.name, c.redirect_uris_json, c.grant_types_json,
+      c.token_endpoint_auth_method || 'none', c.client_secret_hash ?? null,
       c.registration_method, c.registered_scope ?? null, c.metadata_expires_at ?? null, c.now, c.now).run(),
 
     /** Refresh a CIMD client in place. Never touches static or DCR clients. */

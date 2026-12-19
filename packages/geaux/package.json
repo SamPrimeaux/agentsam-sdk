@@ -1,0 +1,42 @@
+{
+  "name": "@inneranimalmedia/geaux",
+  "version": "0.3.0",
+  "description": "Geaux, the principal systems engineering partner: portable GPT/Codex plugin and AgentSam coding CLI.",
+  "type": "module",
+  "license": "FSL-1.1-MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "geaux": "./bin/geaux.mjs"
+  },
+  "files": [
+    "bin/",
+    "skills/",
+    ".claude-plugin/",
+    ".codex-plugin/",
+    ".agentsam-plugin/",
+    "plugin.json",
+    "README.md",
+    "LICENSE",
+    "companion.json",
+    "assets/"
+  ],
+  "scripts": {
+    "build": "node scripts/stage.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepack": "node scripts/prepack.mjs"
+  },
+  "dependencies": {
+    "@inneranimalmedia/agentsam-sdk": "^2.6.20"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SamPrimeaux/agentsam-sdk.git",
+    "directory": "packages/geaux"
+  },
+  "releaseTrain": "independent"
+}

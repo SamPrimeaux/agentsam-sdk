@@ -1,3 +1,4 @@
+import { authorizeAcpDelegation } from './acp-delegation-policy.js';
 import { createHash } from 'node:crypto';
 import { createAcpQueueExecutor } from '@inneranimalmedia/agentsam-sdk/acp/queue-executor';
 import { appendAgentRunEvent, requestAgentApproval, decideAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
@@ -45,6 +46,7 @@ export async function prepareAcpDispatch(env,accountId,runId,{listCandidates=lis
     return evidence;
   }
   const job=JSON.parse(row.job_json);
+  if(job.payload?.parent_run_id)await authorizeAcpDelegation(env.DB,accountId,job.payload.parent_run_id);
   const requirements=job.payload?.runtime_requirements||{};
   const exact=clean(requirements.connection_id||requirements.connectionId||requirements.runtime_id||requirements.runtimeId);
   const available=(await listCandidates(env,accountId)).filter(executableRuntime);
@@ -75,8 +77,9 @@ async function executeHostedRun(env,request,context){
   const approval=await env.DB.prepare("SELECT status,sanitized_input_json,approved_by FROM agentsam_approval_queue WHERE id=? AND account_id=? AND agent_run_id=? AND tool_key=?").bind(authorization.approval_id,accountId,request.runId,tool.tool_key).first();
   if(approval?.status!=='approved'||JSON.parse(approval.sanitized_input_json).command_sha256!==hash(command))throw fail('acp_launch_not_approved');
   if(approval.approved_by===POLICY_ACTOR&&(authorization.authorization_mode!=='account_policy'||decision.needsApproval))throw fail('acp_launch_policy_changed');
-  const current=await env.DB.prepare("SELECT status,cancel_requested FROM agentsam_agent_run WHERE id=? AND account_id=?").bind(request.runId,accountId).first();
+  const current=await env.DB.prepare("SELECT status,cancel_requested,parent_run_id FROM agentsam_agent_run WHERE id=? AND account_id=?").bind(request.runId,accountId).first();
   if(current?.status!=='running'||current.cancel_requested)throw fail('acp_run_not_executable');
+  if(current.parent_run_id)await authorizeAcpDelegation(env.DB,accountId,current.parent_run_id);
   const handlers=createTerminalRuntimeHandlers(env,{accountId,sourceClient:'agentsam-acp'});
   const args={command,cwd:runtime.default_root,connection_id:runtime.connection_id,timeout_ms:timeout};
   // The same registered tool, authorization and receipt path as ordinary
@@ -96,3 +99,4 @@ export async function drainHostedAcpQueue(env){
   if(!env?.DB)return null;
   return createAcpQueueExecutor({database:env.DB,runtimeRegistry:({account_id})=>listAcpRuntimeCandidates(env,account_id).then(rows=>rows.filter(executableRuntime)),execute:(request,context)=>executeHostedRun(env,request,context)}).drainOne();
 }
+

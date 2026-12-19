@@ -14,6 +14,7 @@
     "./runtime": "./src/runtime.js",
     "./config": "./src/config.js",
     "./store": "./src/store.js",
+    "./rules": "./src/rules.js",
     "./adapters/callback": "./src/adapters/callback.js",
     "./adapters/command": "./src/adapters/command.js",
     "./adapters/http": "./src/adapters/http.js",

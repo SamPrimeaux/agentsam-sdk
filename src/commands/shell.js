@@ -55,6 +55,7 @@ import { syncGitCommitsToD1 } from '../../packages/agentsam-repository/src/work-
 import { runGoap } from './goap.js';
 import { runPlan } from './plan.js';
 import { SkillRegistry, SkillRuntime, SkillContentResolver } from '../skills/index.js';
+import { resolveExecutionSkill } from '../skills/runtime.js';
 import {
   presentAgentSamInteraction,
   handleSkillInteractionChoice,
@@ -625,6 +626,8 @@ async function approveModelRequest(preflight, state) {
 async function approveToolExecution(request, state) {
   const sideEffects = request?.descriptor?.side_effects || 'none';
   if (sideEffects === 'none') return true;
+  // `owner`: the signed-in account owner is running their own agent; their session is the approval.
+  if (state.execApprovalMode === 'owner') return true;
   const key = toolApprovalKey(request.capability_id, request.input);
   if (isExecutionApproved({ cwd: state.cwd, key }, { home: state.home })) return true;
   if (!state.interactive && state.execApprovalMode !== 'prompt') {
@@ -939,6 +942,7 @@ async function runInteractiveModelTurn(prompt, state) {
       capabilityAdapter,
       cwd: state.cwd,
       prompt,
+      ...(state.execSkill ? { skillInstructions: state.execSkill.instructions } : {}),
       model: model.model_key,
       modelRecord: model,
       reasoningEffort: preferences.reasoningEffort,
@@ -1444,7 +1448,8 @@ export async function runShell(argv = [], options = {}) {
       if (approvalMode !== 'pending') throw processError('acp_runtime_requires_pending_approval', { command: 'agentsam shell' });
       state.acpRunId = acpRunId;
     }
-    if (!['prompt', 'pending'].includes(approvalMode)) throw new TypeError('approval-mode must be prompt or pending');
+    if (!['prompt', 'pending', 'owner'].includes(approvalMode)) throw new TypeError('approval-mode must be prompt, pending or owner');
+    if (approvalMode === 'owner' && !readAccountSession({home:state.home})?.account_id) throw new TypeError('approval-mode owner requires a signed-in account (agentsam login)');
     if (approvalMode === 'prompt' && !process.stdin.isTTY) throw new TypeError('approval-mode prompt requires a terminal');
     if (requestedCwd) {
       if (!fs.existsSync(requestedCwd) || !fs.statSync(requestedCwd).isDirectory()) throw new TypeError('exec workspace directory not found');
@@ -1454,7 +1459,7 @@ export async function runShell(argv = [], options = {}) {
     const prompt = promptFile ? fs.readFileSync(path.resolve(state.cwd, promptFile), 'utf8') : directPrompt;
     if (!prompt.trim()) throw new TypeError('exec prompt is empty');
     if (prompt.length > 200000) throw new TypeError('exec prompt exceeds 200000 characters');
-    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--expected-account', '--acp-run-id', '--json']);
+    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--expected-account', '--acp-run-id', '--skill', '--json']);
     for (let i = 1; i < argv.length; i++) {
       if (argv[i] === '--json') continue;
       if (!allowedFlags.has(argv[i]) || argv[i] === '--exec') throw new TypeError(`unknown exec argument: ${argv[i]}`);
@@ -1467,6 +1472,8 @@ export async function runShell(argv = [], options = {}) {
     state.execReasoningEffort = value('--reasoning-effort');
     state.execServiceTier = value('--service-tier');
     state.execApprovalMode = approvalMode;
+    const selectedSkill = value('--skill');
+    if (selectedSkill) state.execSkill = await resolveExecutionSkill(selectedSkill, new SkillRegistry({ home: state.home }));
     const json = argv.includes('--json');
     // A headless call cannot click an approval dialog. Existing project grants
     // and host authorization still apply; unapproved side effects fail closed.
@@ -1485,6 +1492,7 @@ export async function runShell(argv = [], options = {}) {
       cost_usd: result?.total_cost_usd || 0,
       model_calls: result?.usage_snapshot?.cumulative?.model_calls ?? null,
       tool_receipts: result?.tool_receipts || [],
+      ...(state.execSkill ? { skill_receipt: state.execSkill.receipt } : {}),
       note: 'Turn completion is not proof that requested repository changes were accepted; inspect the receipts, changes and tests.',
     };
     if (json) write(JSON.stringify(payload) + '\n');

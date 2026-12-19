@@ -24,6 +24,7 @@ function help() {
     'Examples:',
     '  agentsam skills quick-bytes',
     '  agentsam skills no-regress --references',
+    '  agentsam exec --skill geaux --prompt "Diagnose the regression" --json',
     '',
   ].join('\n');
 }

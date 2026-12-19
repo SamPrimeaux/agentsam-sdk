@@ -1,0 +1,12 @@
+{
+  "schema": "agentsam.rules.v1",
+  "rules": [
+    {
+      "id": "unfinished-work-notice",
+      "event": "agent_stop",
+      "effect": "notify",
+      "reason": "An agent stopped before its work was merged to main.",
+      "when": { "git_unfinished": true }
+    }
+  ]
+}

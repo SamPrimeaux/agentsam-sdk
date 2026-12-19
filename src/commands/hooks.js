@@ -6,6 +6,7 @@ import {
   createHookRuntimeFromConfig,
   findHookConfig,
   loadHookConfig,
+  createStoredRuleResolver,
   registerStoredHooks,
 } from '../../packages/agentsam-hooks/src/index.js';
 import { findCliProjectRoot } from '../lib/cli-preferences.js';
@@ -91,7 +92,7 @@ export async function createProjectHookRuntime(options = {}) {
     env: options.env,
     fetchImpl: options.fetchImpl,
     restrictCommandCwd: options.restrictCommandCwd,
-    resolveHandler: options.resolveHandler,
+    resolveHandler: async (row) => (await options.resolveHandler?.(row)) ?? createStoredRuleResolver()(row),
     context: {
       owner_id: accountId,
       account_id: accountId,

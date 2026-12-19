@@ -69,6 +69,8 @@ export function createClientRegistry({
     redirectUris: JSON.parse(r.redirect_uris_json || '[]'),
     grantTypes: JSON.parse(r.grant_types_json || '[]'),
     scope: r.registered_scope || null, registrationMethod: r.registration_method,
+    tokenEndpointAuthMethod: r.token_endpoint_auth_method || 'none',
+    secretHash: r.client_secret_hash || null, ownerAccountId: r.owner_account_id || null,
   });
 
   function cimdUrl(clientId) {
