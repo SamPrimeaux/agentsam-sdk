@@ -31,7 +31,7 @@ import { createProviderAdapter } from '../providers/index.js';
 import { supportsImageInput, supportsAudioInput } from '../providers/multimodal-input.js';
 import { createCapabilityAdapter, runResponsesAgent } from '../agent/index.js';
 import { createMcpD1Bridge } from '../capabilities/mcp-d1-bridge.js';
-import { createPrimeTechProcedureHandler, createProcedureCatalog } from '@inneranimalmedia/primetech-procedures';
+import { primetech, EMPTY_PROCEDURE_CATALOG } from '../lib/primetech-optional.js';
 import { createShellSamAdapter, resolveShellSamIdentity } from '../sam/shell-host.js';
 import { preparedTurnOne, saveTurnOneLocally } from '../registry/turn-one.js';
 import { resolveProviderCredential } from '../lib/provider-credentials.js';
@@ -854,7 +854,7 @@ async function runInteractiveModelTurn(prompt, state) {
     }
     : null;
   const trustedSamIdentity = await resolveShellSamIdentity({state});
-  const procedureCatalog = createProcedureCatalog();
+  const procedureCatalog = primetech ? primetech.createProcedureCatalog() : EMPTY_PROCEDURE_CATALOG;
   const procedureOperationIds = procedureCatalog.list().flatMap(row => {
     if (!row.available) return [];
     const runtime = procedureCatalog.get(row.id, row.version).manifest.runtime;
@@ -866,7 +866,7 @@ async function runInteractiveModelTurn(prompt, state) {
     authorize: request => approveToolExecution(request, state),
   });
   const procedureProjectRoot = path.resolve(state.projectRoot || state.cwd);
-  const procedureHandler = samAdapter ? createPrimeTechProcedureHandler({
+  const procedureHandler = samAdapter && primetech ? primetech.createPrimeTechProcedureHandler({
     catalog: procedureCatalog,
     projectRoot: procedureProjectRoot,
     receiptDir: path.join(procedureProjectRoot, '.agentsam', 'receipts'),
