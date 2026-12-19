@@ -1,0 +1,65 @@
+{
+  "name": "primetech-design-studio",
+  "version": "2.6.22",
+  "description": "PrimeTech Design Studio is an agent-native creative-production system for brand identity and kits, icon families, custom type and letterforms, character and pet identities, sprite atlases, design systems, high-fidelity UI/UX flows and interactive demos, visual quality assurance, creative asset packaging, and digital publishing and evidence-based media intelligence. Its ten reusable skills guide evidence-based briefs, design rationale, meaningful iteration, approval, production checks and usable deliverables. Use the tools available in the current host and AgentSam PrimeTech procedures; external design providers are optional handoffs, not required dependencies.",
+  "author": {
+    "name": "Sam Primeaux",
+    "url": "https://inneranimalmedia.com"
+  },
+  "keywords": [
+    "PrimeTech",
+    "creative production",
+    "brand identity",
+    "iconography",
+    "type design",
+    "character sprites",
+    "design systems",
+    "UI/UX",
+    "visual QA",
+    "digital publishing",
+    "interactive demos",
+    "creative asset packaging",
+    "media intelligence",
+    "OCR",
+    "video analysis",
+    "audio transcription"
+  ],
+  "homepage": "https://inneranimalmedia.com",
+  "repository": "https://github.com/SamPrimeaux/agentsam-sdk",
+  "license": "FSL-1.1-MIT",
+  "skills": "./skills",
+  "interface": {
+    "capabilities": [
+      "Develop brand identities, visual concepts and production-ready brand kits",
+      "Design logo marks, wordmarks, lockups and coherent icon families",
+      "Create custom lettering, typography systems and typeface delivery packages",
+      "Prepare clean SVG vector masters and responsive artwork variants",
+      "Develop accessible color palettes, design tokens and reusable UI systems",
+      "Prototype responsive product interfaces and interactive user journeys",
+      "Audit accessibility, responsive behavior and visual consistency",
+      "Create consistent characters, pets and companion asset concepts",
+      "Plan sprite sheets, animation states and game-ready atlas deliverables",
+      "Prepare editorial layouts, structured publications and EPUB deliverables",
+      "Analyze images and extract text with available vision and OCR tools",
+      "Analyze video scenes and organize timecoded media evidence",
+      "Transcribe and organize audio using available transcription tools",
+      "Compare design iterations against approved visual references",
+      "Plan creative production boards and organize source-to-delivery workflows",
+      "Package approved assets, variants, source files and delivery documentation"
+    ],
+    "category": "Creativity",
+    "composerIcon": "./assets/primetech-design-studio.svg",
+    "defaultPrompt": [
+      "Create a complete brand system from my brief: logo concepts, icon family, typography, accessible tokens and asset handoff.",
+      "Audit my product interface, implement a responsive prototype, and verify the real user journey with visual QA.",
+      "Develop a consistent character or companion, plan its animation states, and prepare a sprite atlas and asset delivery kit."
+    ],
+    "developerName": "Sam Primeaux",
+    "displayName": "PrimeTech Design Studio",
+    "logo": "./assets/primetech-design-studio.svg",
+    "longDescription": "PrimeTech Design Studio is an agent-native creative-production system for brand identity and kits, icon families, custom type and letterforms, character and pet identities, sprite atlases, design systems, high-fidelity UI/UX flows and interactive demos, visual quality assurance, creative asset packaging, and digital publishing and evidence-based media intelligence. Its ten reusable skills guide evidence-based briefs, design rationale, meaningful iteration, approval, production checks and usable deliverables. Use the tools available in the current host and AgentSam PrimeTech procedures; external design providers are optional handoffs, not required dependencies.",
+    "shortDescription": "Creative production workflows",
+    "composerIconDark": "./assets/primetech-design-studio-dark.svg",
+    "logoDark": "./assets/primetech-design-studio-dark.svg"
+  }
+}

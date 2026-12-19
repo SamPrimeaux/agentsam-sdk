@@ -36,3 +36,4 @@ export {
 export { GSAP_CREATIVE_PLUGIN, installGSAPCreativePlugin, createGSAPCreativeDispatcher } from './creative.js';
 
 export { executeHostedPrimeTechProcedure, listHostedPrimeTechProcedures } from './primetech-hosted.js';
+export { PLUGIN_HOST_DIRS, buildHostManifests, readPluginSource, syncHostManifests } from './host-manifests.js';
