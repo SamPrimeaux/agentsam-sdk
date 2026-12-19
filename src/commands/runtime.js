@@ -27,6 +27,7 @@ import {
   unloadDarwinLaunchAgent,
 } from '../lib/setup/runtime-persist.js';
 import { runConnect, runDisconnect, CONNECT_HELP } from './runtime-connect.js';
+import { runContainer } from './container.js';
 import { RUNTIME_PROTOCOL_SCHEMA } from '../../packages/runtime-protocol/src/index.js';
 
 const execFileAsync = promisify(execFile);
@@ -58,6 +59,7 @@ function printHelp(write) {
   writeLine(write, '');
   writeLine(write, '  Advanced');
   writeLine(write, '    agentsam runtime install       Build and install the background service (agentsamd)');
+  writeLine(write, '    agentsam runtime container     Apple Container / Docker: providers, setup, list, create, shell');
   writeLine(write, '    agentsam tunnel                Configure a supported tunnel for this runtime');
   writeLine(write, '');
   writeLine(write, '  Add --json to status/doctor/probe for machine-readable output.');
@@ -280,6 +282,8 @@ export async function runRuntime(argv = [], options = {}) {
     }
     return sub === 'doctor' ? (probe.ok ? 0 : 2) : 0;
   }
+
+  if (sub === 'container' || sub === 'containers') return runContainer(argv.filter((a) => a !== sub), { ...options, write });
 
   if (sub === 'connect' || sub === 'disconnect') {
     const rest = argv.filter((a) => a !== 'help' && a !== '--help' && a !== '-h').slice(argv.indexOf(sub) + 1);

@@ -5,6 +5,8 @@
  * google-cloud) remain responsible for their own authentication and inventory.
  * The native local host is a first-class runtime; Docker is an optional adapter.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -221,9 +223,40 @@ function sameLocalHost(runtime, hostname) {
   return name === hostname.toLowerCase() || name.endsWith(`· ${hostname.toLowerCase()}`);
 }
 
+/** Apple Container as a local container substrate, as reported by this machine's agentsamd. */
+export async function collectAppleContainerRuntime(options = {}) {
+  const env = options.env || process.env;
+  const addr = clean(env.AGENTSAMD_LISTEN) || '127.0.0.1:18765';
+  const base = (addr.startsWith('http') ? addr : `http://${addr}`).replace(/\/+$/, '');
+  let status = null;
+  try {
+    let token = clean(env.AGENTSAMD_TOKEN);
+    if (!token) {
+      const dir = clean(env.AGENTSAM_HOME) || path.join(os.homedir(), '.agentsam');
+      try { token = fs.readFileSync(path.join(dir, 'agentsamd.token'), 'utf8').trim(); } catch { token = ''; }
+    }
+    const response = await (options.fetchImpl || fetch)(`${base}/v1/capabilities`, { headers: { 'x-agentsamd-token': token }, signal: AbortSignal.timeout(4000) });
+    const body = await response.json().catch(() => ({}));
+    status = body?.capabilities?.['container.providers']?.apple_container || null;
+  } catch { status = null; }
+  if (!status || status.state === 'unsupported_host') return { installed: false, connected: false, runtime: null };
+  const ready = status.ready === true;
+  return {
+    installed: status.state !== 'not_installed', connected: ready, error: ready ? '' : clean(status.detail || status.state),
+    runtime: Object.freeze({
+      id: 'apple_container:local', runtime_id: 'apple_container:local', schema: RUNTIME_PROTOCOL_SCHEMA, protocol: RUNTIME_PROTOCOL_SCHEMA,
+      name: 'Apple Container · local', provider: 'local', substrate: 'container', provider_product: 'apple_container',
+      lifecycle: 'persistent', runtime_adapter: 'agentsamd', transport: 'loopback', status: ready ? 'ready' : 'offline',
+      capabilities: Object.freeze(ready ? { container: true, exec: true, pty: true } : {}),
+      os: 'darwin', architecture: 'unknown', selectable: ready, source: 'agentsamd',
+      health: ready ? 'verified' : clean(status.remediation || status.state),
+    }),
+  };
+}
+
 export async function collectComputeInventory(options = {}) {
   const local = await collectLocalRuntime(options);
-  const [terminal, docker] = await Promise.all([
+  const [terminal, docker, apple] = await Promise.all([
     (options.collectTerminal || collectTerminalAuthorityStatus)(options).catch((error) => ({
       connected: false,
       instances: [],
@@ -236,6 +269,7 @@ export async function collectComputeInventory(options = {}) {
       runtime: null,
       error: clean(error?.message || error),
     })),
+    (options.collectAppleContainer || collectAppleContainerRuntime)(options).catch(() => ({ installed: false, connected: false, runtime: null })),
   ]);
 
   const registered = terminalRuntimesFromAuthorityStatus(terminal);
@@ -244,6 +278,7 @@ export async function collectComputeInventory(options = {}) {
   const items = [
     localRuntime,
     ...(docker.runtime ? [docker.runtime] : []),
+    ...(apple?.runtime ? [apple.runtime] : []),
     ...registered.filter((runtime) => !sameLocalHost(runtime, hostname)),
   ];
   const seen = new Set();
@@ -262,6 +297,11 @@ export async function collectComputeInventory(options = {}) {
         installed: local.facts?.agentsamd?.installed === true,
         status: localRuntime.status,
         selectable: localRuntime.selectable === true,
+      },
+      apple_container: {
+        installed: apple?.installed === true,
+        connected: apple?.connected === true,
+        error: apple?.error || null,
       },
       docker: {
         installed: docker.installed === true,

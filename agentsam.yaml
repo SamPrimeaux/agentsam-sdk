@@ -408,6 +408,7 @@ cli:
     - install
     - skill
     - runtime
+    - container
     - terminal
     - remote
     - rc
