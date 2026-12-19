@@ -46,7 +46,8 @@ export class LocalAgentControlClient {
 }
 
 export class HttpAgentControlClient {
-  constructor({ baseUrl, token = '', fetchImpl = globalThis.fetch, onUnauthorized = null, credentialKind = null, env = null } = {}) {
+  constructor({ baseUrl, token = '', fetchImpl = globalThis.fetch, onUnauthorized = null, credentialKind = null, env = null, hostOrigin = '' } = {}) {
+    this.hostOrigin = hostOrigin;
     this.credentialKind = credentialKind;
     this.env = env;
     this.baseUrl = clean(baseUrl).replace(/\/+$/, '');
@@ -75,7 +76,7 @@ export class HttpAgentControlClient {
       error.code = body?.error?.code || `acp_http_${response.status}`; error.status = response.status;
       if (response.status === 401) {
         const { attachReauth } = await import('../lib/reauth.js');
-        attachReauth(error, [{ kind: this.credentialKind || 'agentsam_credential', status: 401 }], { env: this.env || globalThis.process?.env });
+        attachReauth(error, [{ kind: this.credentialKind || 'agentsam_credential', status: 401 }], { env: this.env || globalThis.process?.env, hostOrigin: this.hostOrigin || '' });
         error.message = `${error.message} ${error.reauth.message}`;
       }
       throw error;
@@ -187,5 +188,6 @@ export async function createAuthorizedAgentControlClient({
     },
     credentialKind: authority.kind,
     env,
+    hostOrigin: origin,
   });
 }

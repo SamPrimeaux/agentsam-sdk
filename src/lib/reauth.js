@@ -6,9 +6,17 @@ import { resolveIamIssuer } from '../../packages/identity/src/contracts/auth-con
  * a one-click re-login instead of an opaque 401. Never contains credential values.
  */
 export function buildReauthFailure({ rejected = [], env = process.env, issuer = '', hostOrigin = '' } = {}) {
-  let base = '';
-  try { base = resolveIamIssuer(env || {}, issuer); } catch { base = ''; }
-  const loginUrl = base ? new URL('/auth/login', `${base}/`).toString() : null;
+  // The AgentSam app host (Local Studio) owns the interactive login and returns the
+  // user to /agentsam. Fall back to the platform issuer only when no host is known.
+  let loginUrl = null;
+  try {
+    if (hostOrigin) {
+      loginUrl = `${new URL('/auth/login', `${new URL(hostOrigin).origin}/`).toString()}?next=/agentsam`;
+    }
+  } catch { loginUrl = null; }
+  if (!loginUrl) {
+    try { loginUrl = new URL('/auth/login', `${resolveIamIssuer(env || {}, issuer)}/`).toString(); } catch { loginUrl = null; }
+  }
   const kinds = rejected.map((row) => row.kind).filter(Boolean);
   return Object.freeze({
     ok: false,

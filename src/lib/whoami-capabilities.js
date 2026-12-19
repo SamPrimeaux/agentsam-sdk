@@ -548,7 +548,7 @@ export async function collectWhoami(options = {}) {
     }
     const rawMessage = error?.message || String(error);
     const reauth = (error?.status === 401 || error?.status === 403)
-      ? buildReauthFailure({ rejected: [{ kind: activeKind, source: active.source, status: error.status }], env, hostOrigin: active.session?.host_origin || '' })
+      ? buildReauthFailure({ rejected: [{ kind: activeKind, source: active.source, status: error.status }], env, hostOrigin: active.session?.host_origin || appContext.host_origin || '' })
       : null;
     const message = error?.status
       ? `${rawMessage} (HTTP ${error.status} from ${error.endpoint || 'server'})`
