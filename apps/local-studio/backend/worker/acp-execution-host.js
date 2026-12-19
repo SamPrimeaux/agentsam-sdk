@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createAcpQueueExecutor } from '@inneranimalmedia/agentsam-sdk/acp/queue-executor';
-import { appendAgentRunEvent, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
+import { appendAgentRunEvent, requestAgentApproval, decideAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
 import { selectRuntimeCandidate } from '../../../../packages/runtime-protocol/src/selection.js';
 import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { resolveAuthorizedTerminalTool } from './terminal-tool-authorization.js';
@@ -24,31 +24,43 @@ function commandFor({objective,runId,accountId,runtime,model,reasoning,tier}) {
 }
 
 // Shared with AgentSam Remote Control: one registry tool, policy and grant check.
-const authorizedTool=async(env,accountId,lane)=>(await resolveAuthorizedTerminalTool(env,accountId,lane,{prefix:'acp'})).tool;
+const authorizeLaunch=(env,accountId,lane)=>resolveAuthorizedTerminalTool(env,accountId,lane,{prefix:'acp'});
+const POLICY_ACTOR='system:acp-account-policy';
 
 /** Prepare the existing approval queue for one exact job and connection. The
  * launch event is host-owned; public job/approval metadata never grants execution. */
-export async function prepareAcpDispatch(env,accountId,runId){
+export async function prepareAcpDispatch(env,accountId,runId,{listCandidates=listAcpRuntimeCandidates,authorize=authorizeLaunch}={}){
   const row=await env.DB.prepare(`SELECT q.id,q.job_json,r.model_key,r.reasoning_effort,r.requested_service_tier FROM agentsam_queue_job q JOIN agentsam_agent_run r ON r.id=q.source_run_id AND r.account_id=q.account_id WHERE q.account_id=? AND q.source_run_id=? AND q.kind='agent.run' AND q.status='queued' AND r.status='queued' AND r.cancel_requested=0 LIMIT 1`).bind(accountId,runId).first();
   if(!row)throw fail('acp_queued_run_not_found');
   const existing=await env.DB.prepare("SELECT evidence_json FROM agentsam_agent_run_event WHERE run_id=? AND dedupe_key=? LIMIT 1").bind(runId,`dispatch:${row.id}`).first();
-  if(existing)return JSON.parse(existing.evidence_json);
+  if(existing){
+    const evidence=JSON.parse(existing.evidence_json);
+    if(evidence.authorization_mode==='account_policy'){
+      const runtime=(await listCandidates(env,accountId)).find(r=>r.connection_id===evidence.connection_id&&executableRuntime(r));
+      if(!runtime)throw fail('acp_runtime_changed');
+      const {tool,decision}=await authorize(env,accountId,runtime.execution_lane);
+      if(tool.tool_key!==evidence.tool_key||decision.needsApproval)throw fail('acp_launch_policy_changed');
+      await decideAgentApproval(env.DB,{id:evidence.approval_id,accountId,actorId:POLICY_ACTOR,decision:'approved',reason:'Account execution policy authorizes this exact runtime launch'});
+    }
+    return evidence;
+  }
   const job=JSON.parse(row.job_json);
   const requirements=job.payload?.runtime_requirements||{};
   const exact=clean(requirements.connection_id||requirements.connectionId||requirements.runtime_id||requirements.runtimeId);
-  const available=(await listAcpRuntimeCandidates(env,accountId)).filter(executableRuntime);
+  const available=(await listCandidates(env,accountId)).filter(executableRuntime);
   // Without an explicit selection, honor a unique account default or a sole
   // matching runtime. Do not silently pick a provider by ranking.
   let candidates=available;
   if(!exact){const matching=available.filter(r=>{try{return selectRuntimeCandidate([r],requirements).runtime===r;}catch{return false;}});const defaults=matching.filter(r=>r.is_default);candidates=defaults.length===1?defaults:matching;if(candidates.length!==1)throw fail('acp_runtime_selection_required');}
   const selected=selectRuntimeCandidate(candidates,{...requirements,capabilities:['exec',...Object.keys(requirements.capabilities||{}).filter(k=>!Array.isArray(requirements.capabilities)&&requirements.capabilities[k]),...(Array.isArray(requirements.capabilities)?requirements.capabilities:[])]}).runtime;
-  const tool=await authorizedTool(env,accountId,selected.execution_lane);
+  const {tool,decision}=await authorize(env,accountId,selected.execution_lane);
   const command=commandFor({objective:clean(job.payload.objective),runId,accountId,runtime:selected,model:row.model_key,reasoning:row.reasoning_effort,tier:row.requested_service_tier});
   const approvalId=`appr_acp_${hash(row.id).slice(0,32)}`;
   const approval=await requestAgentApproval(env.DB,{id:approvalId,account_id:accountId,agent_run_id:runId,tool_call_id:`acp-launch:${row.id}`,tool_key:tool.tool_key,tool_id:tool.id,approval_type:'terminal',risk_level:'high',action_summary:`Run AgentSam on ${selected.name}: ${clean(job.payload.objective).slice(0,350)}`,sanitized_input:{connection_id:selected.connection_id,cwd:selected.default_root,objective:clean(job.payload.objective).slice(0,12000),model_key:row.model_key,command_sha256:hash(command)},expires_at:Math.floor(Date.now()/1000)+3600});
   if(approval.status!=='pending'||approval.id!==approvalId||approval.runId!==runId||approval.toolKey!==tool.tool_key||approval.sanitizedInput?.command_sha256!==hash(command))throw fail('acp_approval_conflict');
-  const evidence={approval_id:approvalId,connection_id:selected.connection_id,command_sha256:hash(command),tool_key:tool.tool_key,cwd:selected.default_root};
-  await appendAgentRunEvent(env.DB,{runId,eventType:'run.dispatch_requested',phase:'waiting',label:'Runtime launch approval requested',evidence,dedupeKey:`dispatch:${row.id}`});
+  const evidence={authorization_mode:decision.needsApproval?'account_session':'account_policy',approval_id:approvalId,connection_id:selected.connection_id,command_sha256:hash(command),tool_key:tool.tool_key,cwd:selected.default_root};
+  await appendAgentRunEvent(env.DB,{runId,eventType:'run.dispatch_requested',phase:'waiting',label:decision.needsApproval?'Runtime launch approval requested':'Runtime launch authorized by account policy',evidence,dedupeKey:`dispatch:${row.id}`});
+  if(!decision.needsApproval)await decideAgentApproval(env.DB,{id:approvalId,accountId,actorId:POLICY_ACTOR,decision:'approved',reason:'Account execution policy authorizes this exact runtime launch'});
   return evidence;
 }
 
@@ -58,16 +70,17 @@ async function executeHostedRun(env,request,context){
   if(!runtime||runtime.connection_id!==authorization.connection_id||runtime.default_root!==authorization.cwd||!executableRuntime(runtime))throw fail('acp_runtime_changed');
   const command=commandFor({objective:request.objective,runId:request.runId,accountId,runtime,model:context.model_key,reasoning:context.reasoning_effort,tier:context.service_tier});
   if(hash(command)!==authorization.command_sha256)throw fail('acp_approved_command_changed');
-  const tool=await authorizedTool(env,accountId,runtime.execution_lane);
+  const {tool,decision}=await authorizeLaunch(env,accountId,runtime.execution_lane);
   if(tool.tool_key!==authorization.tool_key)throw fail('acp_approved_tool_changed');
-  const approval=await env.DB.prepare("SELECT status,sanitized_input_json FROM agentsam_approval_queue WHERE id=? AND account_id=? AND agent_run_id=? AND tool_key=?").bind(authorization.approval_id,accountId,request.runId,tool.tool_key).first();
+  const approval=await env.DB.prepare("SELECT status,sanitized_input_json,approved_by FROM agentsam_approval_queue WHERE id=? AND account_id=? AND agent_run_id=? AND tool_key=?").bind(authorization.approval_id,accountId,request.runId,tool.tool_key).first();
   if(approval?.status!=='approved'||JSON.parse(approval.sanitized_input_json).command_sha256!==hash(command))throw fail('acp_launch_not_approved');
+  if(approval.approved_by===POLICY_ACTOR&&(authorization.authorization_mode!=='account_policy'||decision.needsApproval))throw fail('acp_launch_policy_changed');
   const current=await env.DB.prepare("SELECT status,cancel_requested FROM agentsam_agent_run WHERE id=? AND account_id=?").bind(request.runId,accountId).first();
   if(current?.status!=='running'||current.cancel_requested)throw fail('acp_run_not_executable');
   const handlers=createTerminalRuntimeHandlers(env,{accountId,sourceClient:'agentsam-acp'});
   const args={command,cwd:runtime.default_root,connection_id:runtime.connection_id,timeout_ms:timeout};
   // The same registered tool, authorization and receipt path as ordinary
-  // terminal execution, with the exact persisted human approval as authority.
+  // terminal execution, with the exact persisted launch authorization as authority.
   const result=await executeAgentSamTool({tool,args,db:env.DB,accountId,context:{accountId,agentRunId:request.runId,sourceClient:'agentsam-acp',idempotencyKey:request.job.id},authorizeTool:()=>true,requireApproval:()=>true,resolveDispatcher:()=>handlers['terminal.execute']});
   const receipt={connection_id:result.connection_id,terminal_job_id:result.job_id,output_available:result.output_available,exit_code:result.exit_code};
   const reject=code=>{throw Object.assign(fail(code),{receipt});};

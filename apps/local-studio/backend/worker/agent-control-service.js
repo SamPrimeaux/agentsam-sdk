@@ -82,10 +82,13 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
     catch(error){return json({ok:false,error:error?.code||'acp_dispatch_failed'},409);}
   }
   const prepare = async result => {
-    const runId=result?.run_id||result?.child_run_id;
-    if(!runId)return result;
-    try{return {...result,dispatch:await prepareAcpDispatch(env,accountId,runId)};}
-    catch(error){return {...result,dispatch:{status:'blocked',error:error?.code||'acp_dispatch_unavailable'}};}
+    const runIds=[...new Set([result?.run_id,result?.child_run_id,...(result?.child_run_ids||[])].filter(Boolean))];
+    if(!runIds.length)return result;
+    const dispatches=await Promise.all(runIds.map(async runId=>{
+      try{return {run_id:runId,...await prepareAcpDispatch(env,accountId,runId)};}
+      catch(error){return {run_id:runId,status:'blocked',error:error?.code||'acp_dispatch_unavailable'};}
+    }));
+    return {...result,dispatch:dispatches[0],dispatches};
   };
   const start=control.start.bind(control),spawn=control.spawn.bind(control),requestApproval=control.requestApproval.bind(control);
   const decideApproval=control.decideApproval.bind(control);
@@ -102,7 +105,7 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
       const providerResult=await resumeGoogleGmailMcpApproval(env,accountId,meta,input?.decision,input?.provider_choice||input?.choice,providerFetch);
       return {...decided,provider_result:providerResult};
     }
-    return decided;
+    return decided?.spawn?{...decided,spawn:await prepare(decided.spawn)}:decided;
   };
   control.start=async input=>prepare(await start(input));
   control.spawn=async (id,input)=>prepare(await spawn(id,input));

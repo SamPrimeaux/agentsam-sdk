@@ -168,3 +168,31 @@ test('agent.run timeout errors invoke the configured hosted timeout persistence'
     },
   }]);
 });
+
+test('hosted ACP launch honors auto and ask policies with durable exact-command authorization', async t => {
+  const { prepareAcpDispatch } = await import('../../apps/local-studio/backend/worker/acp-execution-host.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-acp-policy-'));
+  const db = await createLocalSqliteDatabase(path.join(dir, 'host.sqlite'));
+  t.after(() => { db.close(); fs.rmSync(dir,{recursive:true,force:true}); });
+  await applyRuntimeMigrations(db);
+  await db.exec("CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY,status TEXT); INSERT OR IGNORE INTO accounts(id,status) VALUES ('acct_policy','active');");
+  const control = new DatabaseAgentControlClient({database:db,accountId:'acct_policy',requireAccount:true});
+  const runtime = {id:'conn_policy',connection_id:'conn_policy',name:'fixture',provider:'local',substrate:'host',lifecycle:'persistent',runtime_adapter:'agentsamd',transport:'direct_https',status:'ready',active:true,selectable:true,capabilities:{exec:true},default_root:'/tmp',os:'linux',execution_lane:'local'};
+  let needsApproval = false;
+  const options = {listCandidates:async()=>[runtime],authorize:async()=>({tool:{id:'tool_policy',tool_key:'agentsam_terminal_local'},decision:{allowed:true,needsApproval}})};
+  const start = ()=>control.start({objective:'Read a fixture',runtime_requirements:{connection_id:runtime.id}});
+  const root = await start();
+  const evidence = await prepareAcpDispatch({DB:db},'acct_policy',root.run_id,options);
+  assert.equal(evidence.authorization_mode,'account_policy');
+  const approval = await db.prepare('SELECT status,approved_by,sanitized_input_json FROM agentsam_approval_queue WHERE id=?').bind(evidence.approval_id).first();
+  assert.equal(approval.status,'approved');
+  assert.equal(approval.approved_by,'system:acp-account-policy');
+  assert.equal(JSON.parse(approval.sanitized_input_json).command_sha256,evidence.command_sha256);
+  assert.deepEqual(await prepareAcpDispatch({DB:db},'acct_policy',root.run_id,options),evidence);
+  needsApproval = true;
+  await assert.rejects(prepareAcpDispatch({DB:db},'acct_policy',root.run_id,options),/acp_launch_policy_changed/);
+  const ask = await start();
+  const pending = await prepareAcpDispatch({DB:db},'acct_policy',ask.run_id,options);
+  assert.equal(pending.authorization_mode,'account_session');
+  assert.equal((await db.prepare('SELECT status FROM agentsam_approval_queue WHERE id=?').bind(pending.approval_id).first()).status,'pending');
+});
