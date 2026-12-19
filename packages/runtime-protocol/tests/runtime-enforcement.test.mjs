@@ -132,3 +132,100 @@ describe('runtime enforcement: fail-closed credentials', () => {
     assert.equal(out.connection_id, 'c1');
   });
 });
+
+describe('runtime enforcement: connection-bound credentials and truthful errors', () => {
+  const machine = {
+    id: 'conn_machine', account_id: 'a', execution_lane: 'local',
+    runtime_adapter: 'agentsamd', endpoint_url: 'https://machine.example',
+    provider: 'local', substrate: 'host', transport: 'direct_https',
+    auth_mode: 'connection_token', credential_ref: 'usec_machine',
+    status: 'ready', is_active: 1,
+  };
+  const run = (client) => client.execute({ accountId: 'a', connectionId: machine.id, job: { command: 'pwd' } });
+  const noFetch = async () => { assert.fail('must not send an unauthorized request'); };
+
+  it('does not fall through from an exact machine-token lookup to another Vault lookup', async () => {
+    let fallbackCalls = 0;
+    const client = createRuntimeClient({
+      connectionStore: async () => [machine],
+      credentialResolver: {
+        async resolveById() { return null; },
+        async resolve() { fallbackCalls++; return { value: 'unrelated-token' }; },
+      },
+      fetch: noFetch,
+    });
+    await assert.rejects(run(client), { code: 'runtime_credential_missing' });
+    assert.equal(fallbackCalls, 0);
+  });
+
+  it('does not resolve a machine token without a connection-owned reference', async () => {
+    let resolutionCalls = 0;
+    const client = createRuntimeClient({
+      connectionStore: async () => [{ ...machine, credential_ref: null }],
+      credentialResolver: async () => { resolutionCalls++; return { value: 'unrelated-token' }; },
+      fetch: noFetch,
+    });
+    await assert.rejects(run(client), { code: 'runtime_credential_reference_required' });
+    assert.equal(resolutionCalls, 0);
+  });
+
+  it('never attaches a stale credential to explicitly credential-free routes', async () => {
+    let resolutionCalls = 0;
+    const client = createRuntimeClient({
+      connectionStore: async () => [{ ...machine, auth_mode: 'none' }],
+      credentialResolver: async () => { resolutionCalls++; return { value: 'stale-token' }; },
+      fetch: async (_url, init) => {
+        assert.equal(init.headers['X-Agentsamd-Token'], undefined);
+        return ok200({ exit_code: 0 });
+      },
+    });
+    assert.equal((await run(client)).exit_code, 0);
+    assert.equal(resolutionCalls, 0);
+  });
+
+  it('does not turn a contradictory execution result into a success', () => {
+    for (const parse of [agentsamdParse, execosParse]) {
+      assert.equal(parse({ ok: true, status: 200 }, { ok: false, exit_code: 0 }).ok, false);
+      assert.equal(parse({ ok: true, status: 200 }, { ok: true, error: 'UNAUTHENTICATED' }).ok, false);
+    }
+  });
+
+  it('does not accept non-JSON or empty operation responses', async () => {
+    for (const fetch of [async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('not JSON'); } }), async () => ok200({}), async () => ok200('hello')]) {
+      const out = await agentsamdInvoke({ connection: conn, operation: 'filesystem.list', input: {}, fetch });
+      assert.equal(out.ok, false);
+      assert.equal(out.error.code, 'runtime_result_invalid');
+    }
+  });
+
+  it('preserves daemon authentication error and status rather than reporting generic dispatch failure', async () => {
+    const body = { error: 'UNAUTHENTICATED', message: 'missing or invalid pairing token' };
+    const fetch = async () => ({ ok: false, status: 401, json: async () => body });
+    const op = await agentsamdInvoke({ connection: conn, operation: 'filesystem.list', input: {}, fetch });
+    assert.equal(op.error.code, 'UNAUTHENTICATED');
+    assert.equal(op.status, 401);
+    const client = createRuntimeClient({
+      connectionStore: async () => [machine],
+      credentialResolver: async () => ({ value: 'token' }),
+      fetch,
+    });
+    await assert.rejects(run(client), { code: 'UNAUTHENTICATED', status: 401 });
+  });
+
+  it('never follows redirects with a machine runtime token', async () => {
+    const fetch = async (_url, init) => {
+      assert.equal(init.redirect, 'error');
+      return ok200({ entries: [] });
+    };
+    assert.equal((await agentsamdInvoke({ connection: conn, operation: 'filesystem.list', input: {}, fetch })).ok, true);
+    const client = createRuntimeClient({
+      connectionStore: async () => [machine],
+      credentialResolver: async () => ({ value: 'token' }),
+      fetch: async (_url, init) => {
+        assert.equal(init.redirect, 'error');
+        return ok200({ exit_code: 0 });
+      },
+    });
+    assert.equal((await run(client)).exit_code, 0);
+  });
+});
