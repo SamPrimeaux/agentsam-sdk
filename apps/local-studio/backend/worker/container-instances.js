@@ -1,0 +1,120 @@
+/**
+ * Account index of the containers a machine's runtime reports.
+ *
+ * The machine's runtime is the source of truth for what exists. These rows let the
+ * account see its containers while the machine is offline and tie each container to
+ * the account and to the host that runs it. Every statement is scoped by account_id,
+ * and an index write never fails an operation that has already run.
+ */
+const clean = (value) => String(value ?? '').trim();
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+const STATUS_BY_STATE = Object.freeze({
+  running: 'ready', stopped: 'stopped', exited: 'stopped', created: 'stopped', stopping: 'stopped',
+});
+export const containerInstanceStatus = (state) => STATUS_BY_STATE[clean(state).toLowerCase()] || 'offline';
+
+const HOST_MATCH = "account_id = ? AND substrate = 'container' AND provider_resource_id = ? "
+  + "AND json_extract(metadata_json, '$.host_instance_id') = ?";
+
+function newInstanceId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return 'tinst_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function upsertContainer(db, { accountId, hostInstanceId, connectionId, at }, container, lifecycle) {
+  const resourceId = clean(container?.id);
+  if (!resourceId) return null;
+  const [os, arch] = clean(container.platform).split('/');
+  const metadata = JSON.stringify({
+    host_instance_id: hostInstanceId,
+    connection_id: connectionId,
+    image: container.image || null,
+    cpus: container.cpus ?? null,
+    memory_bytes: container.memoryBytes ?? null,
+    ip_address: container.ipAddress || null,
+    managed: container.managed === true,
+    created_at: container.createdAt || null,
+  });
+  const status = containerInstanceStatus(container.state);
+  const existing = await db.prepare('SELECT id FROM terminal_instances WHERE ' + HOST_MATCH + ' LIMIT 1')
+    .bind(accountId, resourceId, hostInstanceId).first();
+  if (existing?.id) {
+    await db.prepare(
+      'UPDATE terminal_instances SET name = ?, provider_product = ?, platform = ?, arch = ?, status = ?, '
+      + 'metadata_json = ?, last_seen_at = ?, updated_at = ? WHERE id = ? AND account_id = ?'
+    ).bind(resourceId, clean(container.provider) || null, os || null, arch || null, status, metadata, at, at, existing.id, accountId).run();
+    return existing.id;
+  }
+  const id = newInstanceId();
+  await db.prepare(
+    "INSERT INTO terminal_instances (id, account_id, name, provider, substrate, provider_product, lifecycle, "
+    + "provider_resource_id, platform, arch, capabilities_json, status, metadata_json, created_at, updated_at, last_seen_at) "
+    + "VALUES (?, ?, ?, 'local', 'container', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(
+    id, accountId, resourceId, clean(container.provider) || null, lifecycle || 'persistent',
+    resourceId, os || null, arch || null, JSON.stringify({ exec: true }), status, metadata, at, at, at,
+  ).run();
+  return id;
+}
+
+export async function reconcileContainerInstances(env, { accountId, connection, operation, input = {}, result } = {}) {
+  try {
+    const db = env?.DB;
+    const owner = clean(accountId);
+    const connectionId = clean(connection?.id);
+    if (!db?.prepare || !owner || !connectionId) return;
+    // The host is whatever machine this account's own connection belongs to.
+    const host = await db.prepare('SELECT instance_id FROM terminal_connections WHERE id = ? AND account_id = ? LIMIT 1')
+      .bind(connectionId, owner).first();
+    const hostInstanceId = clean(host?.instance_id);
+    if (!hostInstanceId) return;
+    const scope = { accountId: owner, hostInstanceId, connectionId, at: nowSeconds() };
+    const resourceId = clean(input?.id || result?.id);
+
+    switch (operation) {
+      case 'container.list': {
+        const containers = Array.isArray(result?.containers) ? result.containers : null;
+        if (!containers) return;
+        const seen = new Set();
+        for (const container of containers) {
+          if (await upsertContainer(db, scope, container)) seen.add(clean(container.id));
+        }
+        // A container the machine no longer reports is not running anywhere. Only substrates that
+        // answered (ready) are judged, so an unreachable one never marks its containers gone.
+        const answered = (provider) => result?.providers?.[provider]?.ready === true
+          && (!clean(input?.provider) || clean(input.provider) === provider);
+        const indexed = await db.prepare(
+          "SELECT provider_resource_id, provider_product FROM terminal_instances WHERE account_id = ? "
+          + "AND substrate = 'container' AND json_extract(metadata_json, '$.host_instance_id') = ? AND status != 'offline'"
+        ).bind(owner, hostInstanceId).all();
+        for (const row of indexed?.results || []) {
+          if (seen.has(clean(row.provider_resource_id)) || !answered(clean(row.provider_product))) continue;
+          await db.prepare('UPDATE terminal_instances SET status = ?, updated_at = ? WHERE ' + HOST_MATCH)
+            .bind('offline', scope.at, owner, clean(row.provider_resource_id), hostInstanceId).run();
+        }
+        return;
+      }
+      case 'container.create':
+        await upsertContainer(db, scope, result, input?.autoRemove ? 'ephemeral' : 'persistent');
+        return;
+      case 'container.inspect':
+        await upsertContainer(db, scope, result);
+        return;
+      case 'container.start':
+      case 'container.stop':
+        // scope "provider" starts the substrate service, which is not a container row.
+        if (!resourceId || clean(input?.scope) === 'provider') return;
+        await db.prepare('UPDATE terminal_instances SET status = ?, last_seen_at = ?, updated_at = ? WHERE ' + HOST_MATCH)
+          .bind(operation === 'container.start' ? 'ready' : 'stopped', scope.at, scope.at, owner, resourceId, hostInstanceId).run();
+        return;
+      case 'container.delete':
+        if (!resourceId) return;
+        await db.prepare('DELETE FROM terminal_instances WHERE ' + HOST_MATCH).bind(owner, resourceId, hostInstanceId).run();
+        return;
+      default:
+    }
+  } catch {
+    // The operation already ran on the machine; the index catches up on the next list.
+  }
+}

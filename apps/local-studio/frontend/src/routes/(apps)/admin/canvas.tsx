@@ -3,8 +3,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { CanvasConversation } from "@/components/workbench/canvas-conversation";
 import { SplitHandle } from "@/components/shell/split-handle";
 import { REVEAL_CANVAS_CHAT } from "../../../../agentsam/AnnotationHelper";
-import { CanvasEntryStage } from "@/components/workbench/canvas-entry-stage";
-import { CreativeWorkspaceStage } from "@/components/workbench/creative-workspace-stage";
+import { CanvasEntryStage, CreativeWorkspaceStage } from "@/components/workbench/deferred-surfaces";
 import { useWorkStore } from "@/lib/work/store";
 
 type CanvasSearch = { canvas?: string; host?: string; site_id?: string; template?: string; library?: "sources"; workspace?: "creative"; view?: "workflows" | "automations" | "templates"; artboard?: string };

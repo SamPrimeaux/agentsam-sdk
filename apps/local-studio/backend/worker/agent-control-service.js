@@ -4,6 +4,7 @@ import { DatabaseAgentControlClient } from "@inneranimalmedia/agentsam-sdk/acp/d
 import { prepareAcpDispatch } from "./acp-execution-host.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";
 import { emitAnalyticsFact } from "./analytics-service.js";
+import { resumeGoogleGmailMcpApproval } from "./google-gmail-mcp.js";
 
 const ROUTE_PREFIX = "/api/agent-control";
 
@@ -19,7 +20,7 @@ function json(body, status) {
  * Local SQLite remains an explicit development/test adapter, never the
  * production default for this route.
  */
-export async function handleAgentControlRequest(request, env, accountId, actorId = accountId, { authenticatedSession = false } = {}) {
+export async function handleAgentControlRequest(request, env, accountId, actorId = accountId, { authenticatedSession = false, providerFetch = fetch } = {}) {
   if (!env?.DB || typeof env.DB.prepare !== "function") {
     return json({ ok: false, error: "agent_control_database_unavailable" }, 503);
   }
@@ -93,7 +94,15 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
     const launch=approvalId.startsWith('appr_acp_')||await env.DB.prepare("SELECT e.event_id FROM agentsam_agent_run_event e JOIN agentsam_agent_run r ON r.id=e.run_id WHERE r.account_id=? AND e.event_type='run.dispatch_requested' AND json_extract(e.evidence_json,'$.approval_id')=? LIMIT 1").bind(accountId,approvalId).first();
     if(launch&&!authenticatedSession)throw Object.assign(new Error('acp_launch_requires_account_session'),{code:'forbidden',status:403});
     if(launch&&assertMutationGuards(request))throw Object.assign(new Error('acp_launch_request_rejected'),{code:'forbidden',status:403});
-    return decideApproval(approvalId,input);
+    const decided=await decideApproval(approvalId,input);
+    // Provider-managed MCP approvals (Google Gmail) resume the provider's own input_required state
+    // with the exact enum choice the user made; the approval row itself stays the single authority.
+    const meta=decided?.approval?.metadata;
+    if(meta?.provider_action==='google_gmail_mcp'&&!decided.idempotent){
+      const providerResult=await resumeGoogleGmailMcpApproval(env,accountId,meta,input?.decision,input?.provider_choice||input?.choice,providerFetch);
+      return {...decided,provider_result:providerResult};
+    }
+    return decided;
   };
   control.start=async input=>prepare(await start(input));
   control.spawn=async (id,input)=>prepare(await spawn(id,input));

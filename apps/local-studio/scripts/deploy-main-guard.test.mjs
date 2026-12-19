@@ -21,10 +21,10 @@ test("missing or malformed remote ref fails closed", () => {
   assert.throws(() => assertCurrentMainDeployment(current, ""), /deploy_source_unverified/);
 });
 
-test("deployer verifies remote before invoking wrangler", () => {
+test("deployer verifies remote before invoking cf", () => {
   const script = readFileSync(new URL("./deploy-cloudflare.mjs", import.meta.url), "utf8");
   const remote = script.indexOf("ls-remote");
   const gate = script.indexOf("assertCurrentMainDeployment(gitSha, remoteMainSha)");
-  const publish = script.indexOf('"wrangler"');
+  const publish = script.indexOf('"cf"');
   assert.ok(remote >= 0 && remote < gate && gate < publish);
 });

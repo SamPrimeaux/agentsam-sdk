@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { authEnabled, getBearerToken } from "./client";
+import { authEnabled, getBearerToken } from "./browser-auth-state";
 import { createBrowserSessionStore, PENDING_BROWSER_SESSION } from "./browser-session";
 import { getDesktopIdentityStatus, getTauriInvoke, isPackagedDesktop } from "@/lib/desktop/tauri";
 

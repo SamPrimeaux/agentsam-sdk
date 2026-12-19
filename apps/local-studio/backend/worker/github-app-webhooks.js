@@ -2,17 +2,10 @@ import {
   insertAgentSamWebhookEvent,
   updateAgentSamWebhookEvent,
 } from "../../../ecommerce-cms-agentsam/backend/agentsam/webhook-events.js";
+import { consumeProviderWebhookEvent } from "./provider-webhook-consumers.js";
 
 const MAX_WEBHOOK_BODY_BYTES = 25 * 1024 * 1024;
-const UNASSIGNED_TENANT_ID = "unassigned";
 const DAY_SECONDS = 86400;
-
-const LEDGER_EVENTS = new Set([
-  "push", "create", "delete", "repository", "fork", "pull_request",
-  "pull_request_review", "pull_request_review_comment", "issues",
-  "issue_comment", "check_suite", "check_run", "workflow_run",
-  "workflow_job", "release", "deployment", "deployment_status", "member",
-]);
 
 function clean(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -371,16 +364,16 @@ async function recordUnassignedDelivery(env, {
   const dedupeKey = "delivery:" + deliveryId;
   const insert = await env.DB.prepare(`
     INSERT INTO agentsam_webhook_events (
-       tenant_id, account_id, provider, event_type, event_id, status, signature_valid,
-       metadata_json, processing_error, received_at_unix, processed_at_unix,
+       account_id, provider, event_type, status, signature_valid,
+       metadata_json, received_at_unix, processed_at_unix,
        provider_event_id, provider_object_id, dedupe_key, attempt_count,
        payload_json, headers_json, error_code, error_message, provider_created_at_unix,
        payload_expires_at_unix, expires_at_unix
-     ) VALUES (?, NULL, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
+     ) VALUES (NULL, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT DO NOTHING
   `).bind(
-    UNASSIGNED_TENANT_ID, "github", eventType, deliveryId, status,
-    JSON.stringify(metadata), reasonMessage, now, now, deliveryId,
+    "github", eventType, status,
+    JSON.stringify(metadata), now, now, deliveryId,
     providerObjectId(payload), dedupeKey, JSON.stringify(payload),
     JSON.stringify(headers), reasonCode, reasonMessage, unixTime(payload?.created_at),
     retention.payloadExpiresAt, retention.expiresAt,
@@ -422,15 +415,15 @@ async function promoteUnassignedDelivery(env, {
   };
   const result = await env.DB.prepare(`
     UPDATE agentsam_webhook_events
-       SET tenant_id = ?, account_id = ?, webhook_id = ?, status = 'received',
+       SET account_id = ?, webhook_id = ?, status = 'received',
            attempt_count = COALESCE(attempt_count,1) + 1,
            payload_json = ?, headers_json = ?, metadata_json = ?,
-           processing_error = NULL, processed_at_unix = NULL,
+           processed_at_unix = NULL,
            error_code = NULL, error_message = NULL,
            payload_expires_at_unix = ?, expires_at_unix = ?
      WHERE id = ? AND account_id IS NULL AND provider = 'github' AND signature_valid = 1
   `).bind(
-    accountId, accountId, webhookId, JSON.stringify(payload), JSON.stringify(headers),
+    accountId, webhookId, JSON.stringify(payload), JSON.stringify(headers),
     JSON.stringify(nextMetadata), now + 7 * DAY_SECONDS, now + 30 * DAY_SECONDS,
     unassigned.id,
   ).run();
@@ -482,7 +475,7 @@ async function retryRecoveredDelivery(env, {
            attempt_count = COALESCE(attempt_count,1) + 1,
            signature_valid = 1,
            payload_json = ?, headers_json = ?, metadata_json = ?,
-           error_code = NULL, error_message = NULL, processing_error = NULL,
+           error_code = NULL, error_message = NULL,
            processed_at_unix = NULL,
            payload_expires_at_unix = ?, expires_at_unix = ?
      WHERE id = ? AND account_id = ? AND status = ?
@@ -598,7 +591,6 @@ export async function handleGitHubAppWebhook(request, env) {
   });
   let claim = promoted || await insertAgentSamWebhookEvent(env, {
     accountId,
-    tenantId: accountId,
     webhookId: webhook.id,
     provider: "github",
     eventType,
@@ -672,17 +664,15 @@ export async function handleGitHubAppWebhook(request, env) {
           repository_count: applied.repositoryCount,
         };
       }
-    } else if (LEDGER_EVENTS.has(eventType)) {
-      status = "ignored";
-      errorCode = "github_event_consumer_not_configured";
-      errorMessage = "The delivery was authenticated and recorded, but no downstream AgentSam consumer is configured for this event type yet.";
-      processingMetadata.consumer = "event-ledger-only";
-      processingMetadata.dispatch_status = "not_configured";
     } else {
-      status = "ignored";
-      errorCode = "github_event_unsupported";
-      errorMessage = "The delivery was authenticated and recorded, but this event type has no AgentSam consumer.";
-      processingMetadata.reason = "unsupported_event";
+      const outcome = await consumeProviderWebhookEvent(env, {
+        accountId, webhookId: webhook.id, provider: "github", eventType, deliveryId, ledgerId: claim.id, payload,
+        occurredAtUnix: unixTime(payload.created_at),
+      });
+      status = outcome.status;
+      errorCode = outcome.errorCode;
+      errorMessage = outcome.errorMessage;
+      processingMetadata = { ...processingMetadata, ...outcome.metadata };
     }
 
     const updated = await updateAgentSamWebhookEvent(env, claim.id, {
@@ -699,7 +689,7 @@ export async function handleGitHubAppWebhook(request, env) {
       duplicate: false,
       status,
       eventId: claim.id,
-    }, status === "ignored" ? 202 : 200);
+    }, ["ignored","no_consumer"].includes(status) ? 202 : 200);
   } catch (error) {
     const message = String(error?.message || error).slice(0, 240);
     const updated = await updateAgentSamWebhookEvent(env, claim.id, {

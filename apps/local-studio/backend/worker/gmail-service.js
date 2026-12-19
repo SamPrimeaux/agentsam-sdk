@@ -286,9 +286,12 @@ export async function beginGmailOAuth(request, env, userId) {
   if (!clientId || !clientSecret) return json({ ok:false,error:"google_web_client_not_configured" },503);
   if (!vaultMaterial(env)) return json({ ok:false,error:"vault_required" },503);
   const plugin = await env.DB.prepare(
-    "SELECT id FROM agentsam_plugins WHERE plugin_key='google-gmail' AND provider_key=? AND plugin_kind='oauth' AND auth_type='oauth' LIMIT 1",
+    "SELECT id, json_extract(config_json,'$.oauth_permissions.default_scopes') AS default_scopes FROM agentsam_plugins WHERE plugin_key='google-gmail' AND provider_key=? AND plugin_kind='oauth' AND auth_type='oauth' LIMIT 1",
   ).bind(PROVIDER).first();
   if (!plugin?.id) return json({ ok:false,error:"gmail_plugin_not_registered" },503);
+  // The plugin's DB permission catalog extends the baseline Gmail grant, so an unmigrated
+  // registry never narrows what Gmail connect already requested.
+  const oauthScopes = [...new Set([...GMAIL_SCOPES, ...gmailScopeSet(plugin.default_scopes)])];
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash("sha256").update(verifier).digest());
   const state = "gmail_" + b64url(randomBytes(18));
@@ -298,7 +301,7 @@ export async function beginGmailOAuth(request, env, userId) {
   const stateHash = await hashState(state);
   await savePluginOAuthState(env,{
     stateHash,accountId:userId,pluginId:plugin.id,providerKey:PROVIDER,
-    clientId,verifier,scopes:GMAIL_SCOPES,
+    clientId,verifier,scopes:oauthScopes,
     resourceUrl:"https://www.googleapis.com/",redirectUri,
     sourceClient:"web",expiresAt:Math.floor(Date.now()/1000)+OAUTH_STATE_TTL_SECONDS,
     flowKind:"provider",
@@ -309,7 +312,7 @@ export async function beginGmailOAuth(request, env, userId) {
   auth.searchParams.set("client_id",clientId);
   auth.searchParams.set("redirect_uri",redirectUri);
   auth.searchParams.set("response_type","code");
-  auth.searchParams.set("scope",GMAIL_SCOPES.join(" "));
+  auth.searchParams.set("scope",oauthScopes.join(" "));
   auth.searchParams.set("state",state);
   auth.searchParams.set("code_challenge",challenge);
   auth.searchParams.set("code_challenge_method","S256");
@@ -361,6 +364,14 @@ export async function completeGmailOAuth(request, env) {
       return new Response("Google did not return a refresh token for this connection. Reconnect and approve offline access; existing credentials were not overwritten.",{status:409});
     }
     throw error;
+  }
+  // Refresh Google's provider-managed tool catalog for the newly connected mailbox. A sync
+  // failure (for example a plugin registry not yet migrated) never blocks the connection.
+  try {
+    const { syncGoogleGmailMcpTools } = await import("./google-gmail-mcp.js");
+    await syncGoogleGmailMcpTools(env,clean(pending.account_id),email);
+  } catch (error) {
+    console.warn("google_gmail_mcp_sync_skipped",clean(error?.code || error?.message).slice(0,120));
   }
   const target = new URL(safeReturnTo(payload.return_to),url.origin);
   target.searchParams.set("gmail","connected");
@@ -418,6 +429,44 @@ export async function getGmailAccessToken(env, userId, accountIdentifier = "") {
     throw Object.assign(new Error(code), {
       code,
       retryable: code === "gmail_refresh_unavailable" || code === "gmail_credential_unavailable",
+    });
+  }
+  return auth.token;
+}
+
+/** Required OAuth scopes come from the plugin's DB-registered permission catalog. */
+async function requiredGmailScopes(env) {
+  try {
+    const row = await env.DB.prepare(
+      "SELECT json_extract(config_json,'$.oauth_permissions.required_scopes') AS scopes FROM agentsam_plugins WHERE plugin_key='google-gmail' AND provider_key=? LIMIT 1"
+    ).bind(PROVIDER).first();
+    return [...gmailScopeSet(row?.scopes)];
+  } catch {
+    return [];
+  }
+}
+
+/** Access token for Google's provider-managed Gmail MCP. A scope the grant lacks is a
+ * grant failure (reconnect/grant), never an approval request. */
+export async function getGmailMcpAccessToken(env, accountId, accountEmail = "") {
+  const auth = await accessToken(env, accountId, accountEmail);
+  if (!auth.token) {
+    const code = auth.code || "gmail_not_connected";
+    throw Object.assign(new Error(code), {
+      code,
+      failureOrigin: "grant",
+      retryable: code === "gmail_refresh_unavailable" || code === "gmail_credential_unavailable",
+    });
+  }
+  const granted = gmailScopeSet(auth.row?.scopes_json);
+  const missing = (await requiredGmailScopes(env)).filter((scope) => !granted.has(scope)
+    && !(granted.has("https://mail.google.com/") && scope.startsWith("https://www.googleapis.com/auth/gmail.")));
+  if (missing.length) {
+    throw Object.assign(new Error("gmail_scope_missing"), {
+      code: "gmail_scope_missing",
+      failureOrigin: "grant",
+      missing_scopes: missing,
+      retryable: false,
     });
   }
   return auth.token;

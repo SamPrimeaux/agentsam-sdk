@@ -4,6 +4,7 @@ import { coproAppManifest } from "./app-manifest";
 import { MOVIEMODE_SYSTEM_ICONS } from "./system-icons";
 import creativeCatalog from "@inneranimalmedia/copro-templates/catalog";
 import { CREATIVE_TEMPLATES, createCreativeProject, listProjectTemplates, renderCreativeProjectFrame } from "@inneranimalmedia/copro-templates/creative";
+import { ANIMATIONS, createTypewriterEvents, sampleAnimation, sampleCounter, sampleTypewriter } from "@inneranimalmedia/copro-templates/motion";
 import { importEvidencePackage } from "./evidence-import";
 import { CoProEditorSession } from "@inneranimalmedia/copro-editor";
 import { createCoProProject, createTrack, createClip, serializeCoProProject } from "@inneranimalmedia/copro-project";
@@ -31,7 +32,7 @@ import {
   type LocalSceneSource,
 } from "@inneranimalmedia/copro-ui";
 import { evaluateWorld3DFrame } from '@inneranimalmedia/copro-render/world3d';
-import { CoProWorldScene } from './CoProWorldScene';
+const LazyCoProWorldScene = React.lazy(() => import('./CoProWorldScene').then((module) => ({ default: module.CoProWorldScene })));
 import { SAMSCENE_SKY_DEFAULTS } from './SamSceneSkyBridge';
 import { useRegistrySkies } from './skyRegistry';
 import "@inneranimalmedia/copro-ui/styles.css";
@@ -432,7 +433,7 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
     void import("@inneranimalmedia/copro-templates/preview-thumbnails").then((thumbnails) => {
       if (cancelled) return;
       void import("@inneranimalmedia/copro-render/transitions").then(module=>setTransitionFactory(()=>module.createCoProTransitionRenderer));
-      void import("@inneranimalmedia/copro-templates/motion").then(module=>setMotionSampler(()=>module.sampleAnimation));
+      setMotionSampler(() => sampleAnimation);
       const previewProjects=new Map(CREATIVE_TEMPLATES.map((template:any)=>[template.id,createCreativeProject(template.id,{projectId:"preview:"+template.id})]));
       setCreativePreviewRenderer(()=>(id:string,timeUs:number)=>{
         const template=previewProjects.get(id);
@@ -460,17 +461,12 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
     const hasMotion = project.tracks.some((track:any) => track.clips.some((clip:any) => Boolean(clip.metadata?.motion?.id)));
     const hasGraphic = project.tracks.some((track:any) => track.clips.some((clip:any) => Boolean(clip.metadata?.graphic?.id)));
     if ((!hasMotion || motionSampler) && (!hasGraphic || graphicSampler)) return;
-    let cancelled = false;
-    void import("@inneranimalmedia/copro-templates/motion").then((motion) => {
-      if (cancelled) return;
-      if (hasMotion && !motionSampler) setMotionSampler(() => motion.sampleAnimation);
-      if (hasGraphic && !graphicSampler) setGraphicSampler(() => (graphic: Parameters<CoProGraphicSampler>[0],timeUs: number) => {
-        if (graphic.id === "typewriter" && graphic.sequence) return motion.sampleTypewriter(graphic.sequence as any,timeUs);
-        if (graphic.id === "counter" && graphic.values) return {text:motion.sampleCounter(graphic.values,timeUs,{durationUs:graphic.durationUs,decimals:graphic.decimals}).text};
-        return null;
-      });
-    }).catch((error) => console.warn("CoPro motion/graphic samplers could not load",error));
-    return () => { cancelled = true; };
+    if (hasMotion && !motionSampler) setMotionSampler(() => sampleAnimation);
+    if (hasGraphic && !graphicSampler) setGraphicSampler(() => (graphic: Parameters<CoProGraphicSampler>[0],timeUs: number) => {
+      if (graphic.id === "typewriter" && graphic.sequence) return sampleTypewriter(graphic.sequence as any,timeUs);
+      if (graphic.id === "counter" && graphic.values) return {text:sampleCounter(graphic.values,timeUs,{durationUs:graphic.durationUs,decimals:graphic.decimals}).text};
+      return null;
+    });
   }, [project,motionSampler,graphicSampler]);
 
   useEffect(()=>{
@@ -1132,10 +1128,9 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
         setProject(session.execute({type:"clip.set_motion",payload:{clipId:action.clipId,motion:"none"}}));
         return;
       }
-      const motion = await import("@inneranimalmedia/copro-templates/motion");
-      const definition = motion.ANIMATIONS.find((item) => item.id === action.motion);
+      const definition = ANIMATIONS.find((item) => item.id === action.motion);
       if (!definition) return;
-      setMotionSampler(() => motion.sampleAnimation);
+      setMotionSampler(() => sampleAnimation);
       setProject(session.execute({type:"clip.set_motion",payload:{clipId:action.clipId,motion:action.motion,durationUs:action.durationUs ?? definition.durationUs,delayUs:action.delayUs,amplitude:action.amplitude}}));
       return;
     }
@@ -1144,19 +1139,18 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
         setProject(session.execute({type:"clip.set_graphic",payload:{clipId:action.clipId,graphic:null}}));
         return;
       }
-      const motion = await import("@inneranimalmedia/copro-templates/motion");
       const clip = session.project.tracks.flatMap((track:any) => track.clips).find((item:any) => item.id === action.clipId);
       let graphic: Record<string,unknown>;
       if (action.graphic === "typewriter") {
         const text = String(action.text ?? clip?.metadata?.graphic?.text ?? clip?.metadata?.text ?? "Make something worth remembering.");
-        const sequence = motion.createTypewriterEvents([text]);
+        const sequence = createTypewriterEvents([text]);
         graphic = {id:"typewriter",text,durationUs:sequence.durationUs,sequence};
       } else if (action.graphic === "counter") {
         graphic = {id:"counter",durationUs:2_000_000,values:[0,25,50,75,100],decimals:0};
       } else return;
       setGraphicSampler(() => (value: Parameters<CoProGraphicSampler>[0],timeUs: number) => {
-        if (value.id === "typewriter" && value.sequence) return motion.sampleTypewriter(value.sequence as any,timeUs);
-        if (value.id === "counter" && value.values) return {text:motion.sampleCounter(value.values,timeUs,{durationUs:value.durationUs,decimals:value.decimals}).text};
+        if (value.id === "typewriter" && value.sequence) return sampleTypewriter(value.sequence as any,timeUs);
+        if (value.id === "counter" && value.values) return {text:sampleCounter(value.values,timeUs,{durationUs:value.durationUs,decimals:value.decimals}).text};
         return null;
       });
       setProject(session.execute({type:"clip.set_graphic",payload:{clipId:action.clipId,graphic}}));
@@ -1314,12 +1308,14 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
       // scene object is active and its source-animation time at this playhead.
       const frame=evaluateWorld3DFrame(project,playheadUs);
       const active=frame.objects.find(object=>mediaItems.some(media=>media.id===object.assetId&&media.url===url));
-      return <CoProWorldScene src={url} title={name} timeUs={active?.sourceTimeUs??timeUs}
-        playing={playing} skyVideoSrc={mediaItems.find(item=>item.kind==='video'&&item.id===environment?.skyVideoAssetId)?.url}
-        environment={environment} adjustments={adjustments} transform={transform}
-        world3dTransform={(project.tracks.flatMap(track=>track.clips).find(clip=>clip.id===active?.clipId)?.metadata?.world3d as {transform?:{x?:number;y?:number;z?:number;rotationYDeg?:number;scale?:number;opacity?:number}}|undefined)?.transform}
-        world3dVisible={active?.visible!==false}
-        onThumbnail={dataUrl=>cacheScenePoster(assetId,dataUrl)} />;
+      return <React.Suspense fallback={<div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground">Loading 3D scene…</div>}>
+        <LazyCoProWorldScene src={url} title={name} timeUs={active?.sourceTimeUs??timeUs}
+          playing={playing} skyVideoSrc={mediaItems.find(item=>item.kind==='video'&&item.id===environment?.skyVideoAssetId)?.url}
+          environment={environment} adjustments={adjustments} transform={transform}
+          world3dTransform={(project.tracks.flatMap(track=>track.clips).find(clip=>clip.id===active?.clipId)?.metadata?.world3d as {transform?:{x?:number;y?:number;z?:number;rotationYDeg?:number;scale?:number;opacity?:number}}|undefined)?.transform}
+          world3dVisible={active?.visible!==false}
+          onThumbnail={dataUrl=>cacheScenePoster(assetId,dataUrl)} />
+      </React.Suspense>;
     }}
     creativeAssets={creativeAssets}
     systemIcons={MOVIEMODE_SYSTEM_ICONS}

@@ -1,24 +1,24 @@
 import { localTemplateDraftEnabled, saveTemplateDraft } from '@/lib/work/template-draft-workspace';
 import { WorkspaceOpeningField } from "@/components/runtime/LocalStudioRuntimeField";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, LoaderCircle, Maximize2, MessageSquare, RefreshCw } from "lucide-react";
 import type { SideTab } from "@inneranimalmedia/agentsam-local-shared";
 import { useNav } from "@inneranimalmedia/agentsam-nav";
 import {
-  DesignCanvasApp,
   makeId,
   reidentifyCreativeData,
   getCreativeKind,
   isCreativeType,
   type CreativeArtifact,
   type CreativeType,
-} from "@inneranimalmedia/agentsam-design-canvas/react";
+} from "@inneranimalmedia/agentsam-design-canvas/core";
 import { AnnotationToggle } from "../../../agentsam/AnnotationHelper";
-import { CanvasEntryStage } from "./canvas-entry-stage";
 import { useWorkStore } from "@/lib/work/store";
 import { workflowCreationSkill } from "@/lib/work/creation-skill";
+import { CanvasEntryStage } from "./deferred-surfaces";
 
 const API = "/api/work/canvases";
+const LazyDesignCanvasApp = lazy(() => import("@inneranimalmedia/agentsam-design-canvas/app").then((module) => ({ default: module.DesignCanvasApp })));
 const CREATIVE_SCHEMA = "agentsam.creative-workspace.v1";
 type CanvasSummary = { id: string; contentHash: string; name: string; revision: number };
 type CanvasRecord = { etag: string; serialized: string; serverSerialized: string };
@@ -648,7 +648,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, showStageChatTo
   if (!ready) return <div className="flex h-full min-h-0 items-center justify-center bg-background text-xs text-muted-foreground" role="status">Loading canvas…</div>;
 
   return <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-    <div className="min-h-0 min-w-0 flex-1 overflow-hidden"><DesignCanvasApp
+    <div className="min-h-0 min-w-0 flex-1 overflow-hidden"><Suspense fallback={<div className="flex h-full min-h-0 items-center justify-center text-xs text-muted-foreground">Loading Design Canvas…</div>}><LazyDesignCanvasApp
       key={loadAttempt}
       embedded
       canvasTools={<div className="studio-canvas-tools" role="group" aria-label="Canvas tools">
@@ -746,7 +746,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, showStageChatTo
         if (current?.kind === "files") store.setActiveSideTab(tab.id);
         else store.openSideTab("files", { ephemeral: false });
       }}
-    /></div>
+    /></Suspense></div>
     {documentActionMessage ? <div role="status" className="shrink-0 border-t border-border/70 bg-background px-3 py-2 text-xs text-muted-foreground">{documentActionMessage}</div> : null}
     <div role="status" className="sr-only">
       {localFallback ? <>Local draft · not synced</> :

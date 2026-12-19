@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { PanelRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { TerminalPane } from "@/components/workbench/terminal";
+import { TerminalPane } from "@/components/workbench/deferred-surfaces";
 import { cn } from "@/lib/utils";
 import { useActiveProject, useWorkStore } from "@/lib/work/store";
 import { useTerminalHostPlacement } from "@/lib/work/terminal-host";

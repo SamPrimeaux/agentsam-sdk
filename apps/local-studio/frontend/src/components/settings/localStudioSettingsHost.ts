@@ -656,15 +656,13 @@ function emptySnapshot(): SettingsSnapshot {
 async function liveSnapshot(): Promise<SettingsSnapshot> {
   const snapshot = emptySnapshot();
   const desktop = isPackagedDesktop();
-  try {
-    snapshot.themes = await listStudioThemes();
-  } catch {
-    // A disconnected theme store must not prevent account and runtime settings.
-    snapshot.themes = [];
-    snapshot.health = "attention";
-  }
+  // Theme discovery must not delay independent account requests.
+  const themesPromise = listStudioThemes().then(
+    (themes) => ({ themes, ok: true }),
+    () => ({ themes: [], ok: false }),
+  );
 
-  const [inventoryResult, pluginResult, skillsResult, rulesResult, hooksResult, agentsResult, prefsResult, notificationsResult, signedIn, workspace, usageMetrics, storageTargets] = await Promise.all([
+  const [inventoryResult, pluginResult, skillsResult, rulesResult, hooksResult, agentsResult, prefsResult, notificationsResult, signedIn, workspace, usageMetrics, storageTargets, themeResult] = await Promise.all([
     loadEffectiveModelInventory().then(
       (value) => ({ ok: true as const, value }),
       () => ({ ok: false as const, value: null }),
@@ -702,7 +700,10 @@ async function liveSnapshot(): Promise<SettingsSnapshot> {
     desktop ? Promise.resolve([]) : readAccountToolUsage(),
     typeof window !== "undefined" && window.location.pathname.startsWith("/admin/settings/storage")
       ? loadStorageTargets() : Promise.resolve([] as SettingsStorageTarget[]),
+    themesPromise,
   ]);
+  snapshot.themes = themeResult.themes;
+  if (!themeResult.ok) snapshot.health = "attention";
   snapshot.usage = usageMetrics;
   snapshot.storage = storageTargets;
 
@@ -827,6 +828,9 @@ async function liveSnapshot(): Promise<SettingsSnapshot> {
   return applyCatalogOverlay(snapshot);
 }
 
+// Share concurrent reads while keeping explicit refreshes fresh.
+let pendingSettingsSnapshot: Promise<SettingsSnapshot> | null = null;
+
 export const localStudioSettingsHost: SettingsHost = {
   documentationHref: "/admin/settings/docs",
   // Account self-service runs on the web session; the desktop bridge does not proxy it yet.
@@ -837,8 +841,11 @@ export const localStudioSettingsHost: SettingsHost = {
   async capabilities() {
     return describeHostCapabilities(localStudioSettingsHost);
   },
-  async snapshot() {
-    return liveSnapshot();
+  snapshot() {
+    if (!pendingSettingsSnapshot) {
+      pendingSettingsSnapshot = liveSnapshot().finally(() => { pendingSettingsSnapshot = null; });
+    }
+    return pendingSettingsSnapshot;
   },
   async listCredentials() {
     const result = await settingsRequest<{ok:boolean;credentials?:any[]}>("/api/vault/credentials");

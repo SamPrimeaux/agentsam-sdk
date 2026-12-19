@@ -18,7 +18,7 @@ async function fakeStudio() {
   const seen = { startUrl: null, bearerOnMe: null, exchangeBody: null };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/api/oauth/google/start') {
+    if (['/api/oauth/google/start', '/api/oauth/github/start'].includes(url.pathname)) {
       seen.startUrl = url;
       const redirect = new URL(url.searchParams.get('native_redirect'));
       const code = 'handoff-' + handoffs.size;
@@ -174,10 +174,44 @@ test('runLogin verifies its new session even when AGENTSAM_API_KEY has higher pr
     assert.equal(status.active_auth.kind, 'agentsam_api_key');
     assert.equal(status.active_auth.valid, false);
     assert.match(output, /AgentSam login session verified/);
-    assert.match(output, /AGENTSAM_API_KEY has higher precedence/);
+    assert.match(output, /The account request selected AGENTSAM_API_KEY/);
+    assert.match(output, /saved and independently verified; not currently authoritative/);
     assert.match(output, /rejected/);
   } finally {
     await studio.close();
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+
+test('GitHub CLI login traverses the real loopback socket and verifies its new host-bound account session', async () => {
+  const studio = await fakeStudio();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-github-login-'));
+  try {
+    let callbackPort;
+    const status = await runLogin(['--github', '--host=' + studio.origin], {
+      home, env: {}, write: () => {}, discoverRemote: false,
+      promptToOpenUrlImpl: async (url) => {
+        const redirect = new URL(new URL(url).searchParams.get('native_redirect'));
+        assert.equal(redirect.hostname, '127.0.0.1');
+        callbackPort = Number(redirect.port);
+        assert.ok(callbackPort > 0);
+        // Exercise the real HTTP listener with a stray probe before consent.
+        assert.equal((await fetch(redirect.origin + redirect.pathname + '?state=wrong')).status, 400);
+        const response = await fetch(url);
+        assert.equal(response.status, 200);
+      },
+      contextLoader: async token => {
+        assert.equal(token, 'sess_fixture');
+        return { auth_type: 'local_studio_session', user_id: 'usr_1', account_id: 'acct_1', email: 'user@example.test' };
+      },
+      timeoutMs: 5000,
+    });
+    assert.equal(studio.seen.startUrl.pathname, '/api/oauth/github/start');
+    assert.equal(studio.seen.exchangeBody.handoff, 'handoff-0');
+    assert.equal(b64u(createHash('sha256').update(studio.seen.exchangeBody.code_verifier, 'ascii').digest()), studio.seen.startUrl.searchParams.get('native_challenge'));
+    assert.equal(status.login.session_verified, true);
+    assert.equal(readAccountSession({ home }).host_origin, studio.origin);
+    await assert.rejects(fetch('http://127.0.0.1:' + callbackPort + '/callback'), /fetch failed/);
+  } finally { await studio.close(); fs.rmSync(home, { recursive: true, force: true }); }
 });

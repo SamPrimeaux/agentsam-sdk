@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { TerminalPane } from "@/components/workbench/terminal";
+import { TerminalPane } from "@/components/workbench/deferred-surfaces";
 import { useActiveProject } from "@/lib/work/store";
 
 export const Route = createFileRoute("/_app/cli")({

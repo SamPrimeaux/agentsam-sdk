@@ -65,6 +65,7 @@ import {
   SquareTerminal,
   X,
   type LucideIcon,
+  Webhook,
 } from "lucide-react";
 import {
   Fragment,
@@ -118,6 +119,7 @@ const ICONS: Record<string, LucideIcon> = {
   code: Code2,
   network: Globe2,
   runtime: Cpu,
+  webhook: Webhook,
   theme: Paintbrush,
   storage: Database,
   key: KeyRound,
@@ -3022,6 +3024,7 @@ function GeneralView({
         { icon: GitPullRequest, label: "Git & PRs", description: "Repositories, branches and pull requests", onClick: () => openUnit("git-prs") },
         { icon: Code2, label: "Codebase", description: "Repository indexing and code intelligence", onClick: () => openUnit("codebase") },
         { icon: Cpu, label: "Machines & Runtimes", description: "Local and cloud execution environments", onClick: () => openUnit("runtime") },
+        { icon: Webhook, label: "Operations", description: "Webhooks, email routing and delivery activity", onClick: () => openUnit("operations") },
         { icon: BookOpen, label: "Docs", description: "AgentSam capability and product documentation", onClick: () => openUnit("docs") },
       ],
     },
@@ -3535,12 +3538,11 @@ function NotificationsView({
                 trailing={
                   <Toggle
                     enabled={profile.channels[row.id]}
-                    onChange={(enabled) =>
-                      setProfile((current) => ({
-                        ...current,
-                        channels: { ...current.channels, [row.id]: enabled },
-                      }))
-                    }
+                    onChange={(enabled) => {
+                      const next = { ...profile, channels: { ...profile.channels, [row.id]: enabled } };
+                      setProfile(next);
+                      void persist(next);
+                    }}
                   />
                 }
               />
@@ -3570,14 +3572,16 @@ function NotificationsView({
               trailing={
                 <Toggle
                   enabled={item.enabled}
-                  onChange={(enabled) =>
-                    setProfile((current) => ({
-                      ...current,
-                      events: current.events.map((candidate) =>
+                  onChange={(enabled) => {
+                    const next = {
+                      ...profile,
+                      events: profile.events.map((candidate) =>
                         candidate.id === item.id ? { ...candidate, enabled } : candidate,
                       ),
-                    }))
-                  }
+                    };
+                    setProfile(next);
+                    void persist(next);
+                  }}
                 />
               }
             />
@@ -3592,9 +3596,9 @@ function NotificationsView({
           type="button"
           disabled={busy || !canSave}
           onClick={() => void save()}
-          className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-[11px] font-medium text-white disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+          className="mt-4 rounded-lg bg-foreground px-4 py-2 text-[11px] font-medium text-background disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
         >
-          Save notification settings
+          Save contact details
         </button>
       </Section>
     </>
@@ -3703,6 +3707,21 @@ export function SettingsProductPage({
   const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
+    setActiveView(requestedView || defaultView);
+  }, [requestedView, defaultView, unitId]);
+
+  const validView = useMemo(() => {
+    if (!unit?.views?.length) return "";
+    return unit.views.some((candidate) => candidate.id === activeView)
+      ? activeView
+      : defaultView;
+  }, [activeView, defaultView, unit]);
+
+  const customView = unit ? renderCustomView?.(unit.id, validView) ?? null : null;
+  const hasCustomView = customView !== null;
+
+  useEffect(() => {
+    if (hasCustomView) return;
     let cancelled = false;
     const refresh = () => {
       void snapshotSettingsWithTimeout(host).then((next) => {
@@ -3720,18 +3739,7 @@ export function SettingsProductPage({
       cancelled = true;
       unsubscribe?.();
     };
-  }, [host, unitId, retryKey]);
-
-  useEffect(() => {
-    setActiveView(requestedView || defaultView);
-  }, [requestedView, defaultView, unitId]);
-
-  const validView = useMemo(() => {
-    if (!unit?.views?.length) return "";
-    return unit.views.some((candidate) => candidate.id === activeView)
-      ? activeView
-      : defaultView;
-  }, [activeView, defaultView, unit]);
+  }, [host, unitId, retryKey, hasCustomView]);
 
   if (!unit) return null;
 
@@ -3739,25 +3747,8 @@ export function SettingsProductPage({
     setActiveView(view);
     onViewChange?.(view);
   };
-  const customView = renderCustomView?.(unit.id, validView) ?? null;
-  if (!snapshot && customView !== null) {
-    // Host-owned first-party views can render independently of the settings
-    // snapshot, so a plugin registry outage cannot blank Companion Studio.
-    return (
-      <div className="h-full overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1180px] px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
-          <SegmentNav
-            unit={unit}
-            activeView={validView}
-            onViewChange={changeView}
-          />
-          {customView}
-        </div>
-      </div>
-    );
-  }
 
-  if (!snapshot) {
+  if (!snapshot && !hasCustomView) {
     return (
       <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3 px-5 text-center">
         <h1 className="text-base font-semibold text-foreground">Settings</h1>
@@ -3775,9 +3766,9 @@ export function SettingsProductPage({
         <PageHeader unit={unit} />
         <SegmentNav unit={unit} activeView={validView} onViewChange={changeView} />
         <div className={unit.views?.length && unit.id !== "general" ? "" : "pt-0"}>
-          {customView ?? renderUnit(unit.id, snapshot, validView, host, async () => {
+          {customView ?? (snapshot && renderUnit(unit.id, snapshot, validView, host, async () => {
             setSnapshot(await host.snapshot());
-          }, changeView)}
+          }, changeView))}
         </div>
       </div>
     </div>

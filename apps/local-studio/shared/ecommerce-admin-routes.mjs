@@ -20,7 +20,7 @@ export const LOCAL_STUDIO_ECOMMERCE_ADMIN_ROUTES = Object.freeze([
   route('admin.collections.edit', '/admin/collections/:collectionId', 'admin-spa'),
   route('admin.product-edit', '/admin/product-edit', 'admin-html', 'product-edit'),
   route('admin.inventory', '/admin/inventory', 'admin-html', 'inventory'),
-  route('admin.subscribers', '/admin/subscribers', 'admin-html', 'subscribers'),
+  route('admin.subscribers', '/admin/subscribers', 'admin-html', 'subscribers', 'host'),
   route('admin.discounts', '/admin/discounts', 'admin-html', 'discounts'),
   route('admin.content', '/admin/content', 'admin-html', 'content'),
   route('admin.pages', '/admin/pages', 'admin-html', 'pages'),

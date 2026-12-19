@@ -91,38 +91,9 @@ function fixture({ withSnapshot = true, withWebhook = true } = {}) {
       metadata_json TEXT NOT NULL DEFAULT '{}',
       updated_at_unix INTEGER
     );
-    CREATE TABLE agentsam_webhook_events (
-      id TEXT PRIMARY KEY DEFAULT ('whe_' || lower(hex(randomblob(8)))),
-      tenant_id TEXT NOT NULL,
-      workspace_id TEXT,
-      endpoint_id TEXT,
-      provider TEXT NOT NULL,
-      event_type TEXT NOT NULL,
-      event_id TEXT,
-      status TEXT NOT NULL CHECK(status IN ('received','processed','failed','ignored')) DEFAULT 'received',
-      signature_valid INTEGER NOT NULL DEFAULT 1,
-      workflow_run_id TEXT,
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      processing_error TEXT,
-      received_at_unix INTEGER NOT NULL DEFAULT (unixepoch()),
-      processed_at_unix INTEGER,
-      account_id TEXT,
-      user_id TEXT,
-      webhook_id TEXT,
-      provider_event_id TEXT,
-      provider_object_id TEXT,
-      dedupe_key TEXT,
-      attempt_count INTEGER NOT NULL DEFAULT 1,
-      payload_json TEXT,
-      headers_json TEXT,
-      error_code TEXT,
-      error_message TEXT,
-      provider_created_at_unix INTEGER,
-      payload_expires_at_unix INTEGER,
-      expires_at_unix INTEGER
-    );
-    CREATE UNIQUE INDEX idx_agentsam_webhook_events_dedupe
-      ON agentsam_webhook_events(account_id,provider,dedupe_key);
+    CREATE TABLE agentsam_service_registry(service_name TEXT PRIMARY KEY,label TEXT,kind TEXT,metadata_json TEXT,updated_at INTEGER);
+    CREATE TABLE agentsam_webhook_events(id TEXT PRIMARY KEY);
+    ${readFileSync(new URL("../migrations/1480_webhook_event_canonical.sql",import.meta.url),"utf8")}
     INSERT INTO agentsam_plugins(id,plugin_key,provider_key,plugin_kind)
       VALUES ('plg_github_test','github','github','oauth');
     INSERT INTO agentsam_plugin_installations(
@@ -304,7 +275,7 @@ test("first signed new_permissions_accepted event bootstraps the installation sn
   assert.equal(result.status, "processed");
   const row = sqlite.prepare(`
     SELECT account_id,webhook_id,status,error_code,metadata_json
-      FROM agentsam_webhook_events WHERE event_id='delivery-first-install-001'
+      FROM agentsam_webhook_events WHERE provider_event_id='delivery-first-install-001'
   `).get();
   assert.equal(row.account_id, ACCOUNT_ID);
   assert.equal(row.webhook_id, WEBHOOK_ID);
@@ -337,16 +308,16 @@ test("GitHub webhook verifies signatures and deduplicates account-mapped deliver
   const signature = await signBody(body);
   const request = () => webhookRequest("push", "delivery-test-001", body, signature);
   const first = await handleGitHubAppWebhook(request(), webhookEnv(DB));
-  assert.equal(first.status, 202);
+  assert.equal(first.status, 200);
   const firstBody = await first.json();
-  assert.equal(firstBody.status, "ignored");
-  assert.equal(firstBody.processed, false);
-  assert.equal(firstBody.ignored, true);
+  assert.equal(firstBody.status, "processed");
+  assert.equal(firstBody.processed, true);
+  assert.equal(firstBody.ignored, false);
   const redelivery = await handleGitHubAppWebhook(request(), webhookEnv(DB));
   assert.equal(redelivery.status, 200);
   const redeliveryBody = await redelivery.json();
   assert.equal(redeliveryBody.duplicate, true);
-  assert.equal(redeliveryBody.status, "ignored");
+  assert.equal(redeliveryBody.status, "processed");
   const rows = sqlite.prepare(`
     SELECT account_id,webhook_id,status,attempt_count,signature_valid,error_code,metadata_json
       FROM agentsam_webhook_events WHERE account_id=? AND provider='github'
@@ -354,11 +325,14 @@ test("GitHub webhook verifies signatures and deduplicates account-mapped deliver
   assert.equal(rows.length, 1);
   assert.equal(rows[0].account_id, ACCOUNT_ID);
   assert.equal(rows[0].webhook_id, WEBHOOK_ID);
-  assert.equal(rows[0].status, "ignored");
+  assert.equal(rows[0].status, "processed");
   assert.equal(rows[0].attempt_count, 1);
   assert.equal(rows[0].signature_valid, 1);
-  assert.equal(rows[0].error_code, "github_event_consumer_not_configured");
-  assert.equal(JSON.parse(rows[0].metadata_json).dispatch_status, "not_configured");
+  assert.equal(rows[0].error_code, null);
+  const consumed = JSON.parse(rows[0].metadata_json);
+  assert.equal(consumed.consumer, "provider-webhook-analytics");
+  assert.equal(consumed.event_key, "github.push");
+  assert.equal(consumed.dispatch.dispatched, 0);
 });
 
 test("a previously unassigned signed delivery is promoted in place when its webhook registration is restored", async t => {
@@ -385,13 +359,13 @@ test("a previously unassigned signed delivery is promoted in place when its webh
   const result = await redelivery.json();
   assert.equal(result.status, "processed");
   const rows = sqlite.prepare(`
-    SELECT id,account_id,tenant_id,webhook_id,status,attempt_count,metadata_json
+    SELECT id,account_id,webhook_id,status,attempt_count,metadata_json
       FROM agentsam_webhook_events
   `).all();
   assert.equal(rows.length, 1);
   assert.equal(rows[0].id, original.id);
   assert.equal(rows[0].account_id, ACCOUNT_ID);
-  assert.equal(rows[0].tenant_id, ACCOUNT_ID);
+
   assert.equal(rows[0].webhook_id, WEBHOOK_ID);
   assert.equal(rows[0].status, "processed");
   assert.equal(rows[0].attempt_count, 2);
@@ -406,12 +380,12 @@ test("a migrated unassigned delivery is replayed in place on a real GitHub redel
   const signature = await signBody(body);
   sqlite.prepare(`
     INSERT INTO agentsam_webhook_events(
-      id,tenant_id,account_id,webhook_id,provider,event_type,event_id,status,signature_valid,
+      id,account_id,webhook_id,provider,event_type,status,signature_valid,
       metadata_json,received_at_unix,processed_at_unix,provider_event_id,dedupe_key,attempt_count,
       payload_json,headers_json,error_code,error_message,payload_expires_at_unix,expires_at_unix
-    ) VALUES(?, ?, ?, ?, 'github','installation',?,'ignored',1,?,1796500000,1796500000,?,?,1,?,?,?, ?,1796759200,1797709600)
+    ) VALUES(?, ?, ?, 'github','installation','ignored',1,?,1796500000,1796500000,?,?,1,?,?,?, ?,1796759200,1797709600)
   `).run(
-    "whe_migrated", ACCOUNT_ID, ACCOUNT_ID, WEBHOOK_ID, "delivery-migrated-001",
+    "whe_migrated", ACCOUNT_ID, WEBHOOK_ID,
     JSON.stringify({ receiver: "github-app", reason_code: "github_installation_unmapped", recovered_from_unassigned: 1 }),
     "delivery-migrated-001", "delivery:delivery-migrated-001", body,
     JSON.stringify({ "x-github-delivery": "delivery-migrated-001", "x-github-hook-id": HOOK_ID }),
@@ -438,11 +412,11 @@ test("an App-level event without an installation is still attributed by its sign
     webhookRequest("security_advisory", "delivery-no-installation-001", body, await signBody(body)),
     webhookEnv(DB),
   );
-  assert.equal(response.status, 202);
+  assert.equal(response.status, 200);
   const row = sqlite.prepare("SELECT account_id,status,error_code FROM agentsam_webhook_events").get();
   assert.equal(row.account_id, ACCOUNT_ID);
-  assert.equal(row.status, "ignored");
-  assert.equal(row.error_code, "github_event_unsupported");
+  assert.equal(row.status, "processed");
+  assert.equal(row.error_code, null);
 });
 
 test("a delivery from an unknown webhook registration remains unassigned", async t => {
@@ -455,9 +429,9 @@ test("a delivery from an unknown webhook registration remains unassigned", async
   );
   assert.equal(response.status, 202);
   assert.equal((await response.json()).reason, "github_webhook_registration_unmapped");
-  const row = sqlite.prepare("SELECT account_id,tenant_id,status,error_code FROM agentsam_webhook_events").get();
+  const row = sqlite.prepare("SELECT account_id,status,error_code FROM agentsam_webhook_events").get();
   assert.equal(row.account_id, null);
-  assert.equal(row.tenant_id, "unassigned");
+
   assert.equal(row.status, "ignored");
   assert.equal(row.error_code, "github_webhook_registration_unmapped");
 });
@@ -501,7 +475,7 @@ test("a signed delivery for an unknown installation is never assigned to the App
   const body = JSON.stringify(payload);
   const response = await handleGitHubAppWebhook(webhookRequest("push", "delivery-other-install", body, await signBody(body)), webhookEnv(DB));
   assert.equal(response.status, 202);
-  const row = sqlite.prepare("SELECT account_id,webhook_id,status,metadata_json FROM agentsam_webhook_events WHERE event_id=?").get("delivery-other-install");
+  const row = sqlite.prepare("SELECT account_id,webhook_id,status,metadata_json FROM agentsam_webhook_events WHERE provider_event_id=?").get("delivery-other-install");
   assert.equal(row.account_id, null);
   assert.equal(row.webhook_id, null);
   assert.equal(row.status, "ignored");
@@ -513,8 +487,8 @@ test("an exact installation snapshot maps a delivery with no account object", as
   t.after(() => sqlite.close());
   const body = JSON.stringify({ installation: { id: APP_INSTALLATION_ID }, repository: { id: 1, full_name: "SamPrimeaux/agentsam-sdk" } });
   const response = await handleGitHubAppWebhook(webhookRequest("push", "delivery-snapshot", body, await signBody(body)), webhookEnv(DB));
-  assert.equal(response.status, 202);
-  assert.equal(sqlite.prepare("SELECT account_id FROM agentsam_webhook_events WHERE event_id=?").get("delivery-snapshot").account_id, ACCOUNT_ID);
+  assert.equal(response.status, 200);
+  assert.equal(sqlite.prepare("SELECT account_id FROM agentsam_webhook_events WHERE provider_event_id=?").get("delivery-snapshot").account_id, ACCOUNT_ID);
 });
 
 test("an App installation snapshot maps signed deliveries while provider tools remain disabled", async t => {
@@ -529,14 +503,14 @@ test("an App installation snapshot maps signed deliveries while provider tools r
     webhookRequest("push", "delivery-disabled-provider", body, await signBody(body)),
     webhookEnv(DB),
   );
-  assert.equal(response.status, 202);
+  assert.equal(response.status, 200);
   const event = sqlite.prepare(
-    "SELECT account_id,webhook_id,status,error_code FROM agentsam_webhook_events WHERE event_id=?",
+    "SELECT account_id,webhook_id,status,error_code FROM agentsam_webhook_events WHERE provider_event_id=?",
   ).get("delivery-disabled-provider");
   assert.equal(event.account_id, ACCOUNT_ID);
   assert.equal(event.webhook_id, WEBHOOK_ID);
-  assert.equal(event.status, "ignored");
-  assert.equal(event.error_code, "github_event_consumer_not_configured");
+  assert.equal(event.status, "processed");
+  assert.equal(event.error_code, null);
   const plugin = sqlite.prepare(
     "SELECT enabled,setup_status,health_status FROM agentsam_plugin_installations WHERE id='pinst_github_test'",
   ).get();
@@ -575,9 +549,9 @@ test("a failed delivery can be replayed once through the existing receiver", asy
   const request = () => webhookRequest("installation", "delivery-retry", body, signature);
   const signature = await signBody(body);
   assert.equal((await handleGitHubAppWebhook(request(), webhookEnv(DB))).status, 200);
-  sqlite.prepare("UPDATE agentsam_webhook_events SET status='failed' WHERE event_id=?").run("delivery-retry");
+  sqlite.prepare("UPDATE agentsam_webhook_events SET status='failed' WHERE provider_event_id=?").run("delivery-retry");
   assert.equal((await handleGitHubAppWebhook(request(), webhookEnv(DB))).status, 200);
-  const row = sqlite.prepare("SELECT status,attempt_count FROM agentsam_webhook_events WHERE event_id=?").get("delivery-retry");
+  const row = sqlite.prepare("SELECT status,attempt_count FROM agentsam_webhook_events WHERE provider_event_id=?").get("delivery-retry");
   assert.equal(row.status, "processed");
   assert.equal(row.attempt_count, 2);
   assert.equal((await (await handleGitHubAppWebhook(request(), webhookEnv(DB))).json()).duplicate, true);

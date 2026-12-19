@@ -1,6 +1,5 @@
 import {
-  encryptVaultSecret,
-  importVaultMasterKey,
+  sealVaultSecret,
   last4 as getLast4,
   openVaultRow,
 } from '../crypto/aes-gcm.js';
@@ -115,7 +114,7 @@ export async function resolveAccountCredential({
   }
 
   const aad = `${row.account_id}:${row.service_name}:${row.secret_name}`;
-  const opened = await openVaultRow(env, row, aad);
+  const opened = await openVaultRow(env, row, aad, { db, accountId: owner });
   const value = String(opened?.value || '').trim();
   if (!value) return null;
   const metadata = metadataOf(row.metadata_json);
@@ -233,13 +232,13 @@ export async function storeAccountCredential({
   }
 
   const aad = `${owner}:${service}:${name}`;
-  const key = await importVaultMasterKey(env.VAULT_MASTER_KEY);
-  const ciphertext = await encryptVaultSecret(key, plaintext, aad);
+  const ciphertext = await sealVaultSecret(env.VAULT_MASTER_KEY, plaintext, aad);
   const id = `usec_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const now = Math.floor(Date.now() / 1000);
   const hint = getLast4(plaintext);
   const metadata = {
-    key_version: 1,
+    key_version: 2,
+    crypto_format: "v2-aad",
     aad_bound: true,
     source: 'agentsam-provider-runtime',
     kind: storedKind,

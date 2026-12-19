@@ -1,36 +1,117 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import test from 'node:test';
 import { cleanInstallEnvironment, installStudioDependencies } from '../scripts/install-studio-deps.mjs';
 
-test('nested npm script does not pass inherited allow-scripts into project npm ci', () => {
-  const incoming = {
-    PATH: '/usr/bin',
-    npm_config_allow_scripts: 'esbuild,workerd',
-    NPM_CONFIG_ALLOW_SCRIPTS: 'fsevents',
-    npm_config_offline: 'true',
+function makePackage(cwd, name, requiredPackages) {
+  mkdirSync(cwd, { recursive: true });
+  const packages = { '': { name, version: '1.0.0' } };
+  for (const packageName of requiredPackages) packages[`node_modules/${packageName}`] = { version: '1.0.0', resolved: `https://registry.npmjs.org/${packageName}/-/${packageName}-1.0.0.tgz`, integrity: `sha512-${packageName}` };
+  const lock = { name, version: '1.0.0', lockfileVersion: 3, packages };
+  writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ name, version: '1.0.0' }));
+  writeFileSync(path.join(cwd, 'package-lock.json'), JSON.stringify(lock, null, 2));
+  for (const packageName of requiredPackages) {
+    const packageDirectory = path.join(cwd, 'node_modules', packageName);
+    mkdirSync(packageDirectory, { recursive: true });
+    writeFileSync(path.join(packageDirectory, 'package.json'), JSON.stringify({ name: packageName, version: '1.0.0' }));
+  }
+  writeFileSync(path.join(cwd, 'node_modules/.package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages }, null, 2));
+}
+
+function makeFixture() {
+  const appDirectory = mkdtempSync(path.join(os.tmpdir(), 'agentsam-ecommerce-install-'));
+  makePackage(appDirectory, 'ecommerce-app', ['esbuild']);
+  makePackage(path.join(appDirectory, 'frontend'), 'ecommerce-frontend', ['vite', 'react']);
+  return appDirectory;
+}
+
+function clean(appDirectory) {
+  rmSync(appDirectory, { recursive: true, force: true });
+}
+
+function fakeInstaller(calls) {
+  return (program, args, options) => {
+    calls.push({ program, args, options });
+    const lock = JSON.parse(readFileSync(path.join(options.cwd, 'package-lock.json'), 'utf8'));
+    const required = options.cwd.endsWith(`${path.sep}frontend`) ? ['vite', 'react'] : ['esbuild'];
+    for (const name of required) {
+      const directory = path.join(options.cwd, 'node_modules', name);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ name, version: lock.packages[`node_modules/${name}`].version }));
+    }
+    writeFileSync(path.join(options.cwd, 'node_modules/.package-lock.json'), JSON.stringify({ lockfileVersion: lock.lockfileVersion, packages: lock.packages }, null, 2));
   };
-  const expected = { PATH: '/usr/bin', npm_config_offline: 'true' };
-  assert.deepEqual(cleanInstallEnvironment(incoming), expected);
-  assert.deepEqual(incoming.npm_config_allow_scripts, 'esbuild,workerd');
+}
+
+test('nested npm script strips inherited allow-scripts without mutating the caller', () => {
+  const incoming = { PATH: '/usr/bin', npm_config_allow_scripts: 'esbuild', NPM_CONFIG_ALLOW_SCRIPTS: 'fsevents', npm_config_offline: 'true' };
+  assert.deepEqual(cleanInstallEnvironment(incoming), { PATH: '/usr/bin', npm_config_offline: 'true' });
+  assert.equal(incoming.npm_config_allow_scripts, 'esbuild');
 });
 
-test('studio installer clean-installs existing Ecommerce app and frontend in order', () => {
+test('studio installer clean-installs Ecommerce app and frontend in order when no verified tree exists', () => {
+  const appDirectory = mkdtempSync(path.join(os.tmpdir(), 'agentsam-ecommerce-clean-'));
+  mkdirSync(path.join(appDirectory, 'frontend'), { recursive: true });
+  const appPackages = { '': { name: 'ecommerce-app', version: '1.0.0' }, 'node_modules/esbuild': { version: '1.0.0' } };
+  const frontendPackages = { '': { name: 'ecommerce-frontend', version: '1.0.0' }, 'node_modules/vite': { version: '1.0.0' }, 'node_modules/react': { version: '1.0.0' } };
+  writeFileSync(path.join(appDirectory, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: appPackages }));
+  writeFileSync(path.join(appDirectory, 'frontend/package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: frontendPackages }));
   const calls = [];
-  installStudioDependencies({
-    appDirectory: '/repo/apps/ecommerce-cms-agentsam',
-    environment: { PATH: '/usr/bin', npm_config_allow_scripts: 'esbuild' },
-    run: (program, args, options) => calls.push({ program, args, options }),
-  });
-  assert.equal(calls.length, 2);
-  assert.ok(calls[0].program === 'npm' || calls[0].program === 'npm.cmd');
-  assert.deepEqual(calls.map(({ options }) => options.cwd), [
-    '/repo/apps/ecommerce-cms-agentsam',
-    path.join('/repo/apps/ecommerce-cms-agentsam', 'frontend'),
-  ]);
-  for (const { args, options } of calls) {
-    assert.deepEqual(args, ['ci', '--ignore-scripts', '--no-audit', '--no-fund']);
-    assert.equal(options.env.npm_config_allow_scripts, undefined);
-    assert.equal(options.stdio, 'inherit');
-  }
+  try {
+    const results = installStudioDependencies({
+      appDirectory,
+      environment: { PATH: '/usr/bin', npm_config_allow_scripts: 'esbuild' },
+      npmVersion: '10.9.11',
+      run: fakeInstaller(calls),
+      log: () => {},
+    });
+    assert.equal(results.length, 2);
+    assert.deepEqual(calls.map(({ options }) => options.cwd), [appDirectory, path.join(appDirectory, 'frontend')]);
+    for (const { program, args, options } of calls) {
+      assert.ok(program === 'npm' || program === 'npm.cmd');
+      assert.deepEqual(args, ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--fetch-retries=4', '--fetch-timeout=120000']);
+      assert.equal(options.env.npm_config_allow_scripts, undefined);
+      assert.equal(options.stdio, 'inherit');
+    }
+  } finally { clean(appDirectory); }
+});
+
+test('studio installer reuses both matching app and frontend dependency trees', () => {
+  const appDirectory = makeFixture();
+  try {
+    const calls = [];
+    const results = installStudioDependencies({ appDirectory, environment: {}, npmVersion: '10.9.11', run: fakeInstaller(calls), log: () => {} });
+    assert.equal(results.every((result) => result.reused), true);
+    assert.equal(results.every((result) => result.adopted), true);
+    assert.equal(calls.length, 0);
+    const second = installStudioDependencies({ appDirectory, environment: {}, npmVersion: '10.9.11', run: fakeInstaller(calls), log: () => {} });
+    assert.equal(second.every((result) => result.reused), true);
+    assert.equal(second.some((result) => result.adopted), false);
+    assert.equal(calls.length, 0);
+  } finally { clean(appDirectory); }
+});
+
+test('studio installer invalidates only the changed package lock and CI forces clean installs', () => {
+  const appDirectory = makeFixture();
+  try {
+    const calls = [];
+    const run = fakeInstaller(calls);
+    installStudioDependencies({ appDirectory, environment: {}, npmVersion: '10.9.11', run, log: () => {} });
+    calls.length = 0;
+    const frontendLock = path.join(appDirectory, 'frontend/package-lock.json');
+    const lock = JSON.parse(readFileSync(frontendLock, 'utf8'));
+    lock.packages['node_modules/vite'].version = '2.0.0';
+    writeFileSync(frontendLock, JSON.stringify(lock, null, 2));
+    const changed = installStudioDependencies({ appDirectory, environment: {}, npmVersion: '10.9.11', run, log: () => {} });
+    assert.equal(changed[0].reused, true);
+    assert.equal(changed[1].installed, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].options.cwd, path.join(appDirectory, 'frontend'));
+    calls.length = 0;
+    const cleanCi = installStudioDependencies({ appDirectory, environment: { CI: 'true' }, npmVersion: '10.9.11', run, log: () => {} });
+    assert.equal(cleanCi.every((result) => result.installed), true);
+    assert.equal(calls.length, 2);
+  } finally { clean(appDirectory); }
 });

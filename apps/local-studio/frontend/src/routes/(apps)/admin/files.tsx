@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useWorkStore } from "@/lib/work/store";
-import { FilesStage } from "@/components/workbench/files";
+import { FilesStage } from "@/components/workbench/deferred-surfaces";
 
 export const Route = createFileRoute("/(apps)/admin/files")({
   validateSearch: (search: Record<string, unknown>) => ({

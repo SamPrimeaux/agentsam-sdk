@@ -18,6 +18,7 @@ import { localMediaIntakePlugin } from "./scripts/local-media-intake-plugin.mjs"
 // @ts-expect-error Dev-only JS plugin using the device SQLite runtime.
 import { localWorkflowCanvasPlugin } from "./scripts/workflow-canvas-dev.mjs";
 import { isMigrationFile } from "./scripts/migration-plan.mjs";
+import { normalizeNitroOutput } from "./scripts/normalize-nitro-output.mjs";
 
 // The CMS frontend is linked from a sibling application. With
 // `preserveSymlinks`, imports inside that linked source resolve from its real
@@ -415,6 +416,14 @@ export default defineConfig(({ command, isPreview }) => ({
         replacement: resolvePath(designCanvasPackageRoot, "src/index.ts"),
       },
       {
+        find: /^@inneranimalmedia\/agentsam-design-canvas\/core$/,
+        replacement: resolvePath(designCanvasPackageRoot, "src/core.ts"),
+      },
+      {
+        find: /^@inneranimalmedia\/agentsam-design-canvas\/app$/,
+        replacement: resolvePath(designCanvasPackageRoot, "src/app.ts"),
+      },
+      {
         find: /^@inneranimalmedia\/agentsam-workbench\/capabilities$/,
         replacement: resolvePath(workbenchSource, "agent/capability-catalog.ts"),
       },
@@ -558,27 +567,11 @@ export default defineConfig(({ command, isPreview }) => ({
     ],
   },
   build: {
-    // Local Studio shell + nav + workbench legitimately exceeds the default 500 kB
-    // advisory; keep the warning from masking real failures while Rolldown splits vendors.
+    // Keep Vite's advisory for very large feature chunks visible. This is not
+    // a pass/fail budget or permission to ship oversized eager entrypoints.
+    // Do not set Rolldown codeSplitting in this shared config: Nitro's server
+    // build owns inline output, while Vite handles client dynamic-import splits.
     chunkSizeWarningLimit: 1200,
-    rolldownOptions: {
-      output: {
-        codeSplitting: {
-          groups: [
-            {
-              name: "vendor-radix",
-              test: /node_modules[\\/]@radix-ui[\\/]/,
-              priority: 20,
-            },
-            {
-              name: "vendor-lucide",
-              test: /node_modules[\\/]lucide-react[\\/]/,
-              priority: 15,
-            },
-          ],
-        },
-      },
-    },
   },
   ssr: {
     // Keep bare React peer imports external at the Vite SSR boundary. Nitro
@@ -633,6 +626,7 @@ export default defineConfig(({ command, isPreview }) => ({
             // Live deploy still uses backend/wrangler.jsonc name "agentsam-sdk".
             name: "agentsam-sdk-apps-local-studio",
             preset: "cloudflare-module",
+            hooks: { "rollup:before": (_nitro, config) => normalizeNitroOutput(config) },
             cloudflare: {
               wrangler: {
                 name: "agentsam-sdk-apps-local-studio",

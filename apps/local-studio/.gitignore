@@ -1,4 +1,5 @@
 node_modules/
+.cache/
 .project_id
 .github_repo
 .env
@@ -22,3 +23,4 @@ frontend/public/samsketch/
 frontend/public/samspeaks/
 frontend/public/design-canvas/
 frontend/public/brand/inneranimal-companions/
+.cloudflare/

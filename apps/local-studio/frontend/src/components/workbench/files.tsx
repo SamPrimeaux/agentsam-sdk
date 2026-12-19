@@ -28,7 +28,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { RemoteFilesSource } from '@/components/workbench/remote-files-source';
 import { useTerminalSessionStore } from '@/lib/work/terminal-sessions';
-import { TerminalPane } from '@/components/workbench/terminal';
+import { TerminalPane } from '@/components/workbench/deferred-surfaces';
 import { IconAction } from '@/components/ui/icon-action';
 import type { SideTab } from '@inneranimalmedia/agentsam-local-shared';
 import { createChatFileWorkspace } from '@/lib/work/chat-file-workspace';

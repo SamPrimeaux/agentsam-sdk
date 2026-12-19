@@ -454,8 +454,8 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
 
   if (useHostedTransport && !useRealPty) {
     const detail = hostedConnectError || "terminal_connection_missing";
-    term.writeln("Unable to connect to an authorized runtime.");
-    term.writeln(`Use Machines & Runtimes to select or enroll a machine, then retry.  ·  ${detail}`);
+    term.writeln("No runtime is connected to this account yet.");
+    term.writeln("Open Machines & Runtimes to connect one. Adding your own machine is optional.");
     useTerminalSessionStore.getState().patchSession(sessionId, {
       state: "disconnected",
       runtimeLabel: "No runtime connected",
