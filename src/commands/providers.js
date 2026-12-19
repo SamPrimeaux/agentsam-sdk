@@ -79,7 +79,7 @@ export async function verifyProviderCredential(provider, options = {}) {
   const id = normalizeProviderId(provider);
   const credential = resolveProviderCredential(id, options);
   if (id === 'agentsam') return verifyAgentSam(credential, options);
-  if (id === 'agentsam-bridge') return { attempted: false, ok: false, error: 'service_credentials_require_a_scoped_resource_probe', models: [] };
+  if (id === 'agentsam:service') return { attempted: false, ok: false, error: 'service_credentials_require_a_scoped_resource_probe', models: [] };
   if (!credential.configured) {
     return { attempted: false, ok: false, error: credential.error || 'credential unavailable', models: [] };
   }

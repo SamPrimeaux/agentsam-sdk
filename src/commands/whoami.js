@@ -100,7 +100,7 @@ export function renderWhoami(status) {
   for (const row of status.provider_credentials || []) {
     const state = row.configured ? 'available' : row.error ? `blocked (${row.error})` : 'not configured';
     const source = row.source ? ` · ${row.source}` : '';
-    const label = row.provider === 'agentsam' ? 'AgentSam (account key)' : row.provider === 'agentsam-bridge' ? 'AgentSam (service key)' : String(row.provider);
+    const label = row.provider === 'agentsam' ? (row.kind === 'service' ? 'AgentSam (service key)' : 'AgentSam (account key)') : String(row.provider);
     lines.push(`  ${label.padEnd(28)} ${state}${source}`);
   }
   lines.push('');

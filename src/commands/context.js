@@ -24,7 +24,7 @@ export function buildContextReport(options = {}) {
   const rules = loadProjectRules(cwd);
   const accountKey = resolveAccountApiKey({ env, home: options.home });
   const browser = describeAccountSession({ env, home: options.home });
-  const service = resolveProviderCredential('agentsam-bridge', { env, home: options.home });
+  const service = resolveProviderCredential('agentsam:service', { env, home: options.home });
   const app = resolveCurrentAppContext({ cwd });
   return {
     schemaVersion: 'agentsam-context-v2',
