@@ -29,10 +29,26 @@ function redirectMatches(registered, presented) {
   });
 }
 
+const safeEqual = (a, b) => {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+};
+/** RFC 6749 2.3.1: Basic credentials are form-urlencoded before base64. Returns null when absent or malformed. */
+function parseBasic(header) {
+  const m = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec(header || '');
+  if (!m) return null;
+  let raw; try { raw = atob(m[1]); } catch { return null; }
+  const i = raw.indexOf(':');
+  if (i < 1) return null;
+  try { return { id: decodeURIComponent(raw.slice(0, i).replace(/\+/g, '%20')), secret: decodeURIComponent(raw.slice(i + 1).replace(/\+/g, '%20')) }; } catch { return null; }
+}
+
 export function createAuthorizationServer({
   issuer, store, authorizeAccount, endpoints,
   resources = [], oidc = null, now = isoNow,
-  registration = {}, ttl = {},
+  registration = {}, ttl = {}, confidentialClients = false, canIntrospect = null,
 } = {}) {
   if (typeof issuer !== 'string' || !/^https:\/\/[^?#]+$/.test(issuer)) throw new Error('authorization_server_issuer_required');
   assertOAuthStoreContract(store);
@@ -58,6 +74,28 @@ export function createAuthorizationServer({
     dcr: { enabled: registration.dcr !== false, clientIdPrefix: registration.clientIdPrefix || 'client_' },
     cimd: { ...(registration.cimdOptions || {}), enabled: cimdEnabled },
   });
+
+  /**
+   * Token-endpoint client authentication (RFC 6749 2.3). Public clients ("none") never present a
+   * secret. Confidential clients must, by their registered method only; a secret sent by another
+   * method is refused. Disabled unless the host opts in with confidentialClients: true (fail closed).
+   */
+  async function authenticateClient(p, ctx = {}) {
+    const basic = parseBasic(ctx.authorization);
+    const attempted = !!basic || p.client_secret !== undefined;
+    if (basic && p.client_id && p.client_id !== basic.id) throw new OAuthError('invalid_request', 'client_id does not match the Authorization header', 400);
+    if (basic && p.client_secret !== undefined) throw new OAuthError('invalid_request', 'only one client authentication method may be used', 400);
+    const reject = () => Object.assign(new OAuthError('invalid_client', 'client authentication failed', 401), { basicChallenge: !!basic });
+    const client = await registry.resolve(basic ? basic.id : p.client_id);
+    const method = client.tokenEndpointAuthMethod;
+    if (method === 'none') { if (attempted) throw reject(); return client; }
+    if (!confidentialClients || !client.secretHash) throw reject();
+    let presented = null;
+    if (method === 'client_secret_basic' && basic) presented = basic.secret;
+    else if (method === 'client_secret_post' && !basic && typeof p.client_secret === 'string') presented = p.client_secret;
+    if (!presented || !safeEqual(await sha256hex(presented), client.secretHash)) throw reject();
+    return client;
+  }
 
   async function activeResource(audience) {
     if (!audience || !served.has(audience)) throw new OAuthError('invalid_target', 'unknown or unsupported resource');
@@ -142,8 +180,8 @@ export function createAuthorizationServer({
   }
   const bound = (r) => !!(r && r.account_id && r.resource_id && r.user_id);
 
-  async function codeGrant(p) {
-    const client = await registry.resolve(p.client_id);
+  async function codeGrant(p, ctx) {
+    const client = await authenticateClient(p, ctx);
     if (!client.grantTypes.includes('authorization_code')) throw new OAuthError('unauthorized_client', 'client may not use this grant');
     if (!p.code || !p.code_verifier || !/^[A-Za-z0-9._~-]{43,128}$/.test(p.code_verifier)) throw new OAuthError('invalid_request', 'code and a valid code_verifier are required');
     // Burn first: a wrong verifier or mismatch must not leave a reusable code behind.
@@ -171,8 +209,8 @@ export function createAuthorizationServer({
     return idToken ? { ...out, id_token: idToken } : out;
   }
 
-  async function refreshGrant(p) {
-    const client = await registry.resolve(p.client_id);
+  async function refreshGrant(p, ctx) {
+    const client = await authenticateClient(p, ctx);
     if (!client.grantTypes.includes('refresh_token')) throw new OAuthError('unauthorized_client', 'client may not use this grant');
     if (!p.refresh_token) throw new OAuthError('invalid_request', 'refresh_token is required');
     const hash = await sha256hex(p.refresh_token);
@@ -208,9 +246,9 @@ export function createAuthorizationServer({
     return out;
   }
 
-  async function token(params = {}) {
-    if (params.grant_type === 'authorization_code') return codeGrant(params);
-    if (params.grant_type === 'refresh_token') return refreshGrant(params);
+  async function token(params = {}, ctx = {}) {
+    if (params.grant_type === 'authorization_code') return codeGrant(params, ctx);
+    if (params.grant_type === 'refresh_token') return refreshGrant(params, ctx);
     throw new OAuthError('unsupported_grant_type', 'grant_type must be authorization_code or refresh_token');
   }
 
@@ -231,13 +269,46 @@ export function createAuthorizationServer({
   }
 
   /** RFC 7009. Unknown tokens succeed silently; another client's token is never revoked. */
-  async function revoke({ token: value, client_id: clientId } = {}) {
+  async function revoke(params = {}, ctx = {}) {
+    const { token: value } = params;
     if (!value) return;
-    const client = await registry.resolve(clientId);
+    const client = await authenticateClient(params, ctx);
     const hash = await sha256hex(value);
     const row = (await store.getRefreshToken(hash)) || (await store.getAccessToken(hash));
     if (!row || row.client_id !== client.clientId || !row.family_id) return;
     await store.revokeFamily(row.family_id, now());
+  }
+
+  /**
+   * RFC 7662. The caller must be an authenticated confidential client. By default it may only
+   * introspect tokens issued to itself; hosts widen this with canIntrospect({ caller, tokenClientId, resource }).
+   * Anything unverifiable, foreign or unauthorized is reported as { active: false } with no detail.
+   */
+  async function introspect(params = {}, ctx = {}) {
+    const caller = await authenticateClient(params, ctx);
+    if (caller.tokenEndpointAuthMethod === 'none') throw Object.assign(new OAuthError('invalid_client', 'client authentication failed', 401), { basicChallenge: !!ctx.authorization });
+    const inactive = { active: false };
+    const value = params.token;
+    if (!value || typeof value !== 'string') return inactive;
+    const hash = await sha256hex(value);
+    const hint = params.token_type_hint;
+    const tryAccess = async () => {
+      const g = await verifyAccessToken(value);
+      if (!g) return null;
+      if (!(g.clientId === caller.clientId || (canIntrospect && await canIntrospect({ caller, tokenClientId: g.clientId, resource: g.resource })))) return inactive;
+      return { active: true, scope: g.scopes.join(' '), client_id: g.clientId, sub: g.subject, aud: g.resource, iss: issuer, exp: g.expiresAt, token_type: 'Bearer' };
+    };
+    const tryRefresh = async () => {
+      const r = await store.getRefreshToken(hash);
+      if (!r || !bound(r) || !r.family_id || r.rotated_at != null || r.revoked_at != null || Number(r.expires_at) <= now() || await store.isFamilyRevoked(r.family_id)) return null;
+      const res = await store.getResourceById(r.resource_id);
+      if (!res?.is_active || !served.has(res.audience)) return null;
+      if (!(r.client_id === caller.clientId || (canIntrospect && await canIntrospect({ caller, tokenClientId: r.client_id, resource: res.audience })))) return inactive;
+      return { active: true, scope: JSON.parse(r.scopes_json || '[]').join(' '), client_id: r.client_id, sub: r.user_id, aud: res.audience, iss: issuer, exp: Number(r.expires_at), token_type: 'refresh_token' };
+    };
+    const order = hint === 'refresh_token' ? [tryRefresh, tryAccess] : [tryAccess, tryRefresh];
+    for (const t of order) { const out = await t(); if (out) return out; }
+    return inactive;
   }
 
   async function metadata() {
@@ -245,7 +316,12 @@ export function createAuthorizationServer({
     const base = {
       issuer, authorization_endpoint: endpoints.authorization, token_endpoint: endpoints.token,
       response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
-      code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
+      code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: confidentialClients ? ['none', 'client_secret_basic', 'client_secret_post'] : ['none'],
+      ...(confidentialClients && endpoints.introspection ? {
+        introspection_endpoint: endpoints.introspection,
+        introspection_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post'],
+      } : {}),
       authorization_response_iss_parameter_supported: true,
       ...(scopes ? { scopes_supported: [...scopes] } : {}),
       ...(registration.dcr !== false && endpoints.registration ? { registration_endpoint: endpoints.registration } : {}),
@@ -263,7 +339,16 @@ export function createAuthorizationServer({
   }
 
   const json = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store', pragma: 'no-cache' } });
-  const wrap = async (fn) => { try { return await fn(); } catch (e) { if (e instanceof OAuthError) return json(oauthErrorBody(e), e.status); throw e; } };
+  const wrap = async (fn) => {
+    try { return await fn(); } catch (e) {
+      if (!(e instanceof OAuthError)) throw e;
+      const res = json(oauthErrorBody(e), e.status);
+      if (e.code === 'invalid_client' && e.basicChallenge) res.headers.set('www-authenticate', 'Basic realm="oauth", charset="UTF-8"');
+      return res;
+    }
+  };
+  const form = async (request) => Object.fromEntries(new URLSearchParams(await request.text()));
+  const ctxOf = (request) => ({ authorization: request.headers.get('authorization') });
 
   return Object.freeze({
     issuer, endpoints: Object.freeze({ ...endpoints }),
@@ -274,7 +359,9 @@ export function createAuthorizationServer({
       let body; try { body = await request.json(); } catch { throw new OAuthError('invalid_client_metadata', 'body must be JSON'); }
       return json(await registry.register(body), 201);
     }),
-    handleTokenRequest: (request) => wrap(async () => json(await token(Object.fromEntries(new URLSearchParams(await request.text()))))),
-    handleRevocationRequest: (request) => wrap(async () => { await revoke(Object.fromEntries(new URLSearchParams(await request.text()))); return json({}); }),
+    handleTokenRequest: (request) => wrap(async () => json(await token(await form(request), ctxOf(request)))),
+    handleRevocationRequest: (request) => wrap(async () => { await revoke(await form(request), ctxOf(request)); return json({}); }),
+    introspect,
+    handleIntrospectionRequest: (request) => wrap(async () => json(await introspect(await form(request), ctxOf(request)))),
   });
 }
