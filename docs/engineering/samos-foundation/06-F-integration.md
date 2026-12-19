@@ -2,7 +2,7 @@
 
 **Branch:** `samos/foundation-f-integration`  
 **Source baseline:** `abc11f61a514571f639fe5884d408bcc1c1540c6`  
-**Status:** AWAITING FOUNDER APPROVAL — documentation only.
+**Status:** APPROVED — integration in progress; acceptance gates not yet complete.
 
 Read this complete brief and respond with the concise approval proposal; do not implement, mutate production, or publish until Sam explicitly approves your lane. The branch is already prepared; use it rather than branching again from main. Work in a separate worktree/checkout. Coordinate shared files through Agent F; never independently edit another lane's files.
 
@@ -72,3 +72,36 @@ Coordinate a bounded follow-on G6 after filesystem acceptance, not a competing e
 AgentSam Remote Control is the existing first-party optional plugin/MCP surface for connected machines, terminals, files, containers, sandboxes and private compute management. Do not create an AgentSam Compute plugin or Apple-specific plugin. Docker and Cloudflare remain existing provider integrations, not competing general-purpose compute products. The SDK/SamOS and Runtime Protocol own execution independent of RC installation; RC projects authorized operations into the plugin surface, never owns the underlying machinery or becomes a universal prerequisite. Use the existing native agentsamd host implementation for Apple Container and existing provider_native dispatch for actual plugin-backed provider operations. Reuse existing tool definitions/handlers and installation credentials; do not introduce fake plugin records, duplicate catalog entries, new registries, or recursive RC-to-RC dispatch. The earlier proposal to generalize provider_native is a design option to justify against actual bindings, not a mandatory rewrite. Keep provider identity, execution adapter, transport and provisioning distinct. Source evidence: src/mcp/server/rc/product.js:104–116 composes createRuntimeClient and host machine tools; src/mcp/server/rc/tools.js:134–149 already exposes list/pair with host/vm/container/sandbox substrate; apps/local-studio/backend/migrations/1370_docker_native_plugin.sql already defines Docker provider capabilities. Extend existing machinery and integration only after founder approves the concrete design. This clarification supersedes any conflicting suggestion of a separate Compute plugin.
 
 Lane responsibility: Review all lanes for horizontal product spread, duplicate tools, recursive dispatch and provider-specific authorization. Preserve existing installations and runtime execution independent of RC. Coordinate the existing plugin/runtime catalog, not another product or registry.
+
+
+## Execution checkpoint — 2026-12-18
+
+Founder approved Lane F and required automatic discoverability, canonical invocation,
+a first Cloudflare acceptance baseline of 374 permissions, optional OpenAI managed
+agents/containers, ACP swarm execution, and deployment verification.
+
+Evidence:
+- Live D1 returned exactly 374 distinct OAuth permission scopes across eight plugins
+  with permission definitions. The direct plugin-to-tool join returned six mapped
+  operation IDs on the generic Cloudflare plugin and zero direct tool joins on the
+  eight permission families/other OAuth plugin rows. This is not evidence that
+  externally hosted MCP bundles lack tools; reconcile their discovered catalogs
+  before claiming scope-to-operation coverage.
+- Nine production Remote Control filesystem rows have canonical filesystem.* IDs.
+  The D1-only migration and rollback now carry the engine tag.
+- ACP run operations project configured ACP methods through the existing SAM
+  registration boundary. Provider-managed agent definitions/sessions are separately
+  bound through a selected adapter and an explicit host authorizer; they are not
+  substitute ACP run records.
+- OpenAI Agents API/container transport implemented and exported; fixture tests
+  cover documented endpoints, version header, credential redaction, and error
+  behavior. Existing Responses adapter already supports Code Interpreter and hosted shell.
+- Focused SAM, ACP, OpenAI Responses/Agents regression suite: 45 tests passed.
+
+Remaining acceptance: durable auto-discovery and full 374-scope coverage;
+provider-native container lifecycle integration (do not insert OpenAI containers
+into the local-machine-only index with exec=true); host/account binding and live
+Agents API run; Geaux creation/identity mapping; agent session event reconciliation,
+usage and webhook verification; native Python/container tools and consumer parity;
+real parent/child swarm; IAM VPC PTY_SERVICE proof; desktop build, signing, deployment
+and verification. A live provider or desktop acceptance result has not been claimed.

@@ -16,6 +16,8 @@ import { createCmsOperations } from './packs/cms/machine.js';
 import { createAuthoringOperations } from './packs/authoring/index.js';
 import { createEvidenceOperations } from './packs/evidence/index.js';
 import { createCadOperations } from './packs/cad/index.js';
+import { createAcpOperations } from './packs/acp.js';
+import { createProviderAgentOperations } from './packs/provider-agent.js';
 
 const packs = new Map();
 
@@ -227,6 +229,8 @@ export function createSamOS({
   authoring = null,
   cad = null,
   evidence = null,
+  controlPlane = null,
+  agentProvider = null,
   operations = [],
   capabilityAdapter = null,
   authorizeHostCapability = null,
@@ -273,6 +277,8 @@ export function createSamOS({
   if (authoring) registerPack(createAuthoringOperations(authoring), true);
   if (cad) registerPack(createCadOperations(cad), true);
   if (evidence) registerPack(createEvidenceOperations(evidence), true);
+  if (controlPlane) registerPack(createAcpOperations(controlPlane), true);
+  if (agentProvider) registerPack(createProviderAgentOperations(agentProvider), false);
   if (generated) {
     const result = createGeneratedSamOperations({
       defineSamOperation,

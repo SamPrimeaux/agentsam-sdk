@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- AgentSam RC filesystem tools: persist canonical filesystem.* operation ids.
 -- Six records still carry short aliases in agentsam_tool_capabilities.operations_json;
 -- the other three (remove/search/stat) are already canonical. Handlers are already
