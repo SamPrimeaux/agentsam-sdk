@@ -7,11 +7,29 @@ const root = path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const args = process.argv.slice(2);
 const core = path.join(root,'skills/agentsam-geaux');
 const references = path.join(core,'references');
-const help = 'Geaux — AgentSam coding partner\nUsage:\n  geaux --prompt "task" [SDK exec options]\n  geaux exec --prompt "task"\n  geaux run <ACP command> [options]\n  geaux skills [discipline | --references]\n  geaux doctor\n  geaux plugin-path\n';
+const help = 'Geaux — AgentSam coding partner\nUsage:\n  geaux --prompt "task" [SDK exec options]\n  geaux exec --prompt "task"\n  geaux run <ACP command> [options]\n  geaux skills [discipline | --list | --references]\n  geaux doctor\n  geaux plugin-path\n';
 async function main() {
   if (!args.length || ['--help','-h','help'].includes(args[0])) return console.log(help);
   if (args[0] === 'plugin-path') return console.log(root);
   if (args[0] === 'skills') {
+    if (args[1]==='--list' && args.length===2) {
+      const found=[];
+      const skillRoot=path.join(root,'skills');
+      for (const dir of fs.readdirSync(skillRoot).sort()) {
+        const source=path.join(skillRoot,dir,'SKILL.md');
+        if(!fs.existsSync(source)) continue;
+        const lines=fs.readFileSync(source,'utf8').split('\n');
+        if(lines[0]!=='---') throw new Error('invalid skill frontmatter: '+dir);
+        const end=lines.indexOf('---',1);
+        const metadata=lines.slice(1,end);
+        const name=metadata.find(l=>l.startsWith('name: '))?.slice(6);
+        let description=metadata.find(l=>l.startsWith('description: '))?.slice(13);
+        if(description?.startsWith('"')) description=JSON.parse(description);
+        if(name!==dir || !description) throw new Error('invalid skill discovery metadata: '+dir);
+        found.push({name,description});
+      }
+      return console.log(JSON.stringify(found,null,2));
+    }
     if (args.length > 1 && args[1] !== '--references') {
       const name=args[1];
       if (args.length !== 2 || !/^[a-z0-9-]+$/.test(name)) throw new Error('invalid skill selector');

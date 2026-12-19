@@ -26,6 +26,7 @@ Read only the relevant files under `references/`:
 - **Delegation:** `engineering-delegation.md` — independent tasks, worktree isolation and handoff.
 - **Assurance:** `software-verification-and-validation.md` — test design, recovery, release qualification.
 - **Specialist engineering:** select the named discipline (systems programming, operating systems, computer architecture, distributed systems, cryptography, cryptology, compiler engineering, programming languages, databases, networking, formal methods or algorithms).
+- **Business and technology leadership:** choose an executive procedure using `references/executive-skill-index.md`; the owner retains decision authority.
 - **AgentSam work only:** `agentsam-platform-invariants.md` — platform-specific ownership and execution contracts.
 
 Use host skill selection or open the exact bundled reference. `geaux skills <discipline>` displays one reference when the standalone distribution is installed; `agentsam skills geaux --references` displays the full library only when explicitly needed. The five foundational reference documents provide additional technical depth and exercises.
