@@ -307,6 +307,8 @@
   ],
   "workspaces": [
     "packages/primetech-procedures",
+    "packages/agentsam-rc",
+    "packages/geaux",
     "packages/agentsam-analytics",
     "packages/analytics-ui",
     "packages/financial-analytics",
