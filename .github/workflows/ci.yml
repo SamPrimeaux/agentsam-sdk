@@ -219,6 +219,7 @@ jobs:
           node --test
           apps/local-studio/backend/worker/provider-webhooks.test.mjs
           apps/local-studio/backend/worker/provider-webhooks.hooks.test.mjs
+          apps/local-studio/backend/worker/provider-webhooks.workflow.test.mjs
           apps/local-studio/backend/worker/github-app-webhooks.test.mjs
           apps/local-studio/backend/worker/webhook-operations.test.mjs
           apps/local-studio/backend/worker/studio-hook-runtime.test.mjs
