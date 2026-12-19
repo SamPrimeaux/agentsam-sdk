@@ -87,6 +87,113 @@ async function fetchConnector(opts, token, pathname, init = {}) {
   return fetch(`${origin}${pathname}`, { ...init, headers });
 }
 
+/**
+ * Hosted OAuth plugins are owned by the Local Studio registry, not by a local manifest.
+ * The CLI reads their readiness from the same routes the dashboard uses (/api/connections,
+ * /api/work/gmail/status, /api/plugins/:id/tools) and never keeps a second registry.
+ */
+const HOSTED_OAUTH_PLUGINS = Object.freeze({
+  'google-gmail': Object.freeze({
+    plugin_key: 'google-gmail',
+    provider: 'google_gmail',
+    display_name: 'Google Gmail',
+    status_path: '/api/work/gmail/status',
+    start_path: '/api/work/gmail/oauth/start',
+  }),
+});
+
+export function summarizeHostedPluginReadiness(hosted, { registry = null, connections = [], tools = null } = {}) {
+  const plugin = (Array.isArray(registry?.plugins) ? registry.plugins : [])
+    .find((row) => row?.plugin_key === hosted.plugin_key) || null;
+  const accounts = (Array.isArray(connections) ? connections : []).map((connection) => ({
+    account: connection.accountIdentifier || connection.accountLabel || null,
+    status: connection.status || 'unknown',
+    capabilities: Array.isArray(connection.capabilities) ? connection.capabilities : [],
+    scopes: Array.isArray(connection.scopes) ? connection.scopes : [],
+  }));
+  let status = 'needs_connect';
+  if (accounts.some((row) => row.status === 'connected')) status = 'connected';
+  else if (accounts.some((row) => row.status === 'needs_scope')) status = 'needs_scope';
+  else if (accounts.some((row) => row.status === 'reconnect_required')) status = 'reconnect_required';
+  const toolRows = Array.isArray(tools?.tools) ? tools.tools : [];
+  const providerTools = toolRows.filter((tool) => String(tool.name || '').startsWith('agentsam_gmail_mcp_'));
+  return {
+    ok: true,
+    plugin_key: hosted.plugin_key,
+    provider: hosted.provider,
+    registered: Boolean(plugin),
+    status,
+    setup_status: plugin?.setup_status || null,
+    health_status: plugin?.health_status || null,
+    last_error_code: plugin?.last_error_code || null,
+    accounts,
+    tools: {
+      count: toolRows.length,
+      provider_managed: providerTools.length,
+      read: toolRows.filter((tool) => tool.access === 'read').length,
+      write: toolRows.filter((tool) => tool.access === 'write').length,
+      items: toolRows.map((tool) => ({ name: tool.name, access: tool.access, capability: tool.capabilityKey || null })),
+    },
+    approvals: 'Write tools return the provider approval request through the shared approval queue; decide it with the existing /api/agent-control approvals route or the dashboard Approvals tab. A missing OAuth scope is a grant failure (reconnect), never an approval.',
+    next: status === 'connected' ? null : `agentsam plugins connect ${hosted.plugin_key} --origin <host>`,
+  };
+}
+
+async function readHostedJson(opts, token, pathname) {
+  const response = await fetchConnector(opts, token, pathname);
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`plugin_status_failed:${pathname}:${body.error || response.status}`);
+  return body;
+}
+
+async function collectHostedStatus(opts, hosted, token) {
+  const [registry, gmail] = await Promise.all([
+    readHostedJson(opts, token, '/api/connections'),
+    readHostedJson(opts, token, hosted.status_path),
+  ]);
+  const plugin = (registry.plugins || []).find((row) => row.plugin_key === hosted.plugin_key);
+  const tools = plugin?.id ? await readHostedJson(opts, token, `/api/plugins/${encodeURIComponent(plugin.id)}/tools`).catch(() => null) : null;
+  return summarizeHostedPluginReadiness(hosted, { registry, connections: gmail.connections, tools });
+}
+
+async function statusHostedPlugin(opts, hosted) {
+  const { token } = await resolveCliBearer(opts);
+  const result = await collectHostedStatus(opts, hosted, token);
+  if (opts.json) writeJson(result);
+  else {
+    console.log(`\n  ${result.status === 'connected' ? '✓' : '○'} @${hosted.plugin_key}  ${result.status}`);
+    for (const account of result.accounts) console.log(`    ${account.status.padEnd(18)} ${account.account || ''}  [${account.capabilities.join(', ')}]`);
+    console.log(`    tools: ${result.tools.count} (${result.tools.read} read, ${result.tools.write} write)`);
+    if (result.next) console.log(`    next: ${result.next}`);
+    console.log('');
+  }
+  return result;
+}
+
+async function connectHostedPlugin(opts, hosted) {
+  const { token } = await resolveCliBearer(opts);
+  const start = await fetchConnector(opts, token, hosted.start_path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ return_to: '/admin/settings/customize?view=plugins' }),
+  });
+  const startBody = await start.json().catch(() => ({}));
+  if (!start.ok || !startBody.authorize_url) throw new Error(`plugin_connect_start_failed:${startBody.error || start.status}`);
+  if (opts.noOpen) process.stdout.write(`${startBody.authorize_url}\n`);
+  else await promptToOpenUrl(startBody.authorize_url, {
+    heading: `Open ${hosted.display_name} authorization:`,
+    prompt: `Press ENTER to open Google in your browser, or copy the URL above.`,
+  });
+  const started = Date.now();
+  let result = null;
+  while (Date.now() - started < opts.timeoutMs) {
+    result = await collectHostedStatus(opts, hosted, token).catch(() => null);
+    if (result?.status === 'connected') break;
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  return { ...(result || { plugin_key: hosted.plugin_key }), action: 'connect', ok: result?.status === 'connected' };
+}
+
 async function connectPlugin(opts, key, hostOptions = {}) {
   if (key !== 'cloudflare-api-runtime' && key !== 'browsermcp') throw new Error(`plugin_connect_not_supported:${key}`);
   const state = readState(opts.cwd);
@@ -200,6 +307,8 @@ async function statusPlugin(opts, key, hostOptions = {}) {
 
 export async function runPlugins(argv = [], hostOptions = {}) {
   const opts = parse(argv);
+  const hostedTarget = HOSTED_OAUTH_PLUGINS[String(opts.key || '').trim().toLowerCase()];
+  if (opts.action === 'inspect' && hostedTarget && opts.origin) return statusHostedPlugin(opts, hostedTarget);
   if (['inspect','verify','receipt'].includes(opts.action)) {
     const target = path.resolve(opts.cwd, opts.key || '.');
     const evidenceBundle = opts.evidence ? readPluginEvidenceBundle(path.resolve(opts.cwd, opts.evidence)) : null;
@@ -233,11 +342,17 @@ export async function runPlugins(argv = [], hostOptions = {}) {
       installed: Boolean(state.plugins[manifest.plugin_key]),
       tools: manifest.tools.map((tool) => tool.tool_key),
     }));
+    for (const hostedPlugin of Object.values(HOSTED_OAUTH_PLUGINS)) {
+      rows.push({ plugin_key: hostedPlugin.plugin_key, display_name: hostedPlugin.display_name, description: 'Hosted OAuth plugin; use `agentsam plugins status ' + hostedPlugin.plugin_key + ' --origin <host>`', installed: false, hosted: true, tools: [] });
+    }
     if (opts.json) process.stdout.write(`${JSON.stringify(rows, null, 2)}\n`);
     else for (const row of rows) console.log(`  ${row.installed ? '✓' : '○'} @${row.plugin_key.padEnd(16)} ${row.description}`);
     return rows;
   }
   if (!opts.key) throw usageError('plugin_key_required: pass an explicit plugin key', { command: 'agentsam plugins' });
+  const hosted = HOSTED_OAUTH_PLUGINS[String(opts.key).trim().toLowerCase()];
+  if (hosted && opts.action === 'status') return statusHostedPlugin(opts, hosted);
+  if (hosted && opts.action === 'connect') return connectHostedPlugin(opts, hosted);
   const key = normalizePluginKey(opts.key);
   const manifest = CATALOG[key];
   if (!manifest) throw new Error(`unknown_plugin:${key}`);

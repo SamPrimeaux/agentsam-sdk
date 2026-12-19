@@ -78,6 +78,10 @@ test('connector route and callback dispatch stay provider-specific', () => {
   assert.equal(connectorForCallback(new Request(ORIGIN + '/api/oauth/google/callback?state=gcal_abc')).provider, 'google_calendar');
   assert.equal(connectorForCallback(new Request(ORIGIN + '/api/oauth/google/callback?state=gcp_abc')).provider, 'google_cloud');
   assert.equal(connectorForCallback(new Request(ORIGIN + '/api/oauth/github/callback?state=ghub_abc')).provider, 'github');
+  assert.equal(connectorForCallback(new Request(ORIGIN + '/api/oauth/github/callback?state=identity_state')), null);
+  assert.equal(connectorForCallback(new Request(ORIGIN + '/api/oauth/github/callback?error=access_denied')), null);
+  assert.equal(connectorForCallback(new Request(ORIGIN + '/api/auth/github/oauth/callback?state=github_login_abc')), null);
+  assert.equal(connectorForCallback(new Request(ORIGIN + '/api/auth/github/oauth/callback?state=ghub_abc')), null);
   assert.equal(connectorForCallback(new Request(ORIGIN + '/api/oauth/google/callback?state=gmail_abc')), null);
 });
 
@@ -139,11 +143,17 @@ test('Google OAuth start and callback persist one encrypted provider grant in th
   }
 });
 
-test('GitHub OAuth persists an account-owned grant and repository reads never expose its token', async () => {
+test('GitHub App OAuth uses its own client even with standalone identity configured, and persists an account-owned grant', async () => {
   const fixture = createPluginOAuthTestFixture();
+  Object.assign(fixture.env, {
+    GITHUB_OAUTH_CLIENT_ID: 'standalone-identity-client',
+    GITHUB_OAUTH_CLIENT_SECRET: 'standalone-identity-secret',
+    GITHUB_OAUTH_REDIRECT_URI: ORIGIN + '/api/auth/github/oauth/callback',
+  });
   try {
     const { authorize, response } = await connect(fixture, 'github');
     assert.equal(authorize.host, 'github.com');
+    assert.equal(authorize.searchParams.get('client_id'), fixture.env.GITHUB_CLIENT_ID);
     assert.equal(authorize.searchParams.has('scope'), false);
     assert.equal(response.status, 302);
     const resultUrl = new URL(response.headers.get('location'));

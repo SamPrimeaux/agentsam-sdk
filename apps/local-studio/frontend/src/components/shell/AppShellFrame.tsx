@@ -63,7 +63,10 @@ export function AppShellFrame() {
     function onNav(event: Event) {
       const detail = (event as CustomEvent<{ to: string; params?: Record<string, string> }>).detail;
       if (!detail?.to) return;
-      void navigate({ to: detail.to, params: detail.params } as never);
+      // TanStack expects search parameters separately from the route pathname.
+      const [to, query] = detail.to.split("?", 2);
+      const search = query ? Object.fromEntries(new URLSearchParams(query)) : undefined;
+      void navigate({ to, params: detail.params, ...(search ? { search } : {}) } as never);
     }
     window.addEventListener("agentsam:navigate", onNav);
     return () => window.removeEventListener("agentsam:navigate", onNav);

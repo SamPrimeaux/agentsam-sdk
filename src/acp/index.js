@@ -7,6 +7,7 @@ export {
 } from './client.js';
 export { createAgentControlHttpHandler } from './http.js';
 export { createRootRun } from './runs.js';
+export { waitForRun, ACP_TERMINAL_RUN_STATUSES } from './wait.js';
 export {
   appendAgentRunEvent,
   recordAgentRunTimeout,

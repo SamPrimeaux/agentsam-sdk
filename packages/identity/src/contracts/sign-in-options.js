@@ -16,6 +16,7 @@
  * @property {string[]} [aliases]
  * @property {string[]} [requiredEnv]
  * @property {string[]} [optionalEnv]
+ * @property {string[][]} [alternativeEnv] Legacy complete configuration alternatives
  * @property {string} [implementation]
  * @property {boolean} [cmsDefault]
  */
@@ -50,7 +51,8 @@ export const STOCK_SIGN_IN_OPTIONS = Object.freeze([
     kind: 'oauth',
     status: 'ready',
     description: 'Sign in with GitHub using the packaged OAuth authorization and callback flow.',
-    requiredEnv: ['GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET'],
+    requiredEnv: ['GITHUB_OAUTH_CLIENT_ID', 'GITHUB_OAUTH_CLIENT_SECRET', 'GITHUB_OAUTH_REDIRECT_URI'],
+    alternativeEnv: [['GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET']],
     implementation: 'src/providers/github',
   },
   {

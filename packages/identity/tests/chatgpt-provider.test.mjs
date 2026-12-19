@@ -67,7 +67,8 @@ describe('chatgpt identity provider', () => {
     const ids = listStockSignInOptions().map((o) => o.id);
     assert.deepEqual(ids, ['cloudflare', 'google', 'github', 'inneranimalmedia', 'chatgpt']);
     assert.equal(getStockSignInOption('github')?.kind, 'oauth');
-    assert.ok(getStockSignInOption('github')?.requiredEnv?.includes('GITHUB_CLIENT_ID'));
+    assert.ok(getStockSignInOption('github')?.requiredEnv?.includes('GITHUB_OAUTH_CLIENT_ID'));
+    assert.deepEqual(getStockSignInOption('github')?.alternativeEnv, [['GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET']]);
     assert.deepEqual([...CMS_STOCK_SIGN_IN_IDS], ids);
     assert.equal(getStockSignInOption('iam')?.id, 'inneranimalmedia');
     assert.equal(getStockSignInOption('openai')?.id, 'chatgpt');

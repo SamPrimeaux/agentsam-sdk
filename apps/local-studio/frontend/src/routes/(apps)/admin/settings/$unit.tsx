@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LocalStudioSettingsPage } from "@/components/settings/DeferredLocalStudioSettingsPage";
 import { normalizeSettingsUnit } from "@/components/settings/localStudioSettingsManifest";
+import { LocalStudioSettingsSurface } from "@/components/settings/LocalStudioSettingsSurface";
 
 type SettingsSearch = {
   view?: string;
@@ -26,12 +26,10 @@ export const Route = createFileRoute("/(apps)/admin/settings/$unit")({
 function SettingsUnitRoute() {
   const { unit } = Route.useParams();
   const { view, connected, github_app_status } = Route.useSearch();
-  return (
-    <LocalStudioSettingsPage
-      unitId={normalizeSettingsUnit(unit)}
-      requestedView={view}
-      connectedPluginKey={connected}
-      githubAppStatus={github_app_status}
-    />
-  );
+  return <LocalStudioSettingsSurface
+    unitId={normalizeSettingsUnit(unit)}
+    requestedView={view}
+    connectedPluginKey={connected}
+    githubAppStatus={github_app_status}
+  />;
 }

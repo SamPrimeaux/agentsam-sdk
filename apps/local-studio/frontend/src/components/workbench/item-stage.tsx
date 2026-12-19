@@ -14,7 +14,7 @@ import { resolveCompanion } from "../../../agentsam/companions";
 import { PluginLogo } from "./stage-icons";
 import { isPackagedDesktop } from "@/lib/desktop/tauri";
 import { EmbeddedBrowserViewport } from "./embedded-browser-viewport";
-import { LocalStudioSettingsPage } from "@/components/settings/DeferredLocalStudioSettingsPage";
+import { LocalStudioSettingsSurface } from "@/components/settings/LocalStudioSettingsSurface";
 import "./browser-stage.css";
 import "./item-stage.css";
 
@@ -202,6 +202,6 @@ export function ItemStage({ tab }: { tab: SideTab }) {
   if (item.type === "app") return <AppItem tab={tab} appKey={item.key} />;
   if (item.type === "plugin") return <PluginItem tab={tab} pluginId={item.pluginId} pluginKey={item.pluginKey} />;
   return (
-    <LocalStudioSettingsPage unitId={item.unit as SettingsUnitId} requestedView={item.view} embedded />
+    <LocalStudioSettingsSurface unitId={item.unit as SettingsUnitId} requestedView={item.view} embedded />
   );
 }

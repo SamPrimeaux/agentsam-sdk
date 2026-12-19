@@ -101,6 +101,7 @@ export async function resolveAuthClientContext(request, options = {}) {
 }
 
 export function authContextFromOAuthTransaction(saved = {}) {
+  saved = saved || {};
   return {
     flowId: saved.flow_id || null,
     appId: saved.app_id || null,

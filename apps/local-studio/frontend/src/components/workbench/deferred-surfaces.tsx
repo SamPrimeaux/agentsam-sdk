@@ -16,6 +16,10 @@ const Canvas = lazy(() => import("./creative-workspace-stage").then(m => ({ defa
 const CanvasEntry = lazy(() => import("./canvas-entry-stage").then(m => ({ default: m.CanvasEntryStage })));
 const ThemeEditor = lazy(() => import("../themes/CmsThemeCodeEditor").then(m => ({ default: m.CmsThemeCodeEditor })));
 
+function CanvasLoading() {
+  return <div role="status" className="grid h-full min-h-[200px] place-items-center text-sm text-muted-foreground">Opening workspace…</div>;
+}
+
 function SurfaceLoading({ label }: { label: string }) {
   return <div role="status" className="grid h-full min-h-0 w-full place-items-center text-sm text-muted-foreground">Opening {label}…</div>;
 }
@@ -43,8 +47,8 @@ export function CmsThemeCodeEditor(props: ComponentProps<typeof ThemeEditor>) {
 }
 
 export function CreativeWorkspaceStage(props: ComponentProps<typeof Canvas>) {
-  return <Suspense fallback={<SurfaceLoading label="Canvas" />}><Canvas {...props} /></Suspense>;
+  return <Suspense fallback={<CanvasLoading />}><Canvas {...props} /></Suspense>;
 }
 export function CanvasEntryStage(props: ComponentProps<typeof CanvasEntry>) {
-  return <Suspense fallback={<SurfaceLoading label="Canvas" />}><CanvasEntry {...props} /></Suspense>;
+  return <Suspense fallback={<CanvasLoading />}><CanvasEntry {...props} /></Suspense>;
 }

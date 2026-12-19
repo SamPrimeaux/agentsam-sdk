@@ -1,7 +1,8 @@
 import { AGENT_WEBHOOK_EVENT_CATALOG } from "@inneranimalmedia/agentsam-contracts/events";
 import { QueueControl, SqliteQueueAdapter, buildQueueTopology, computeRetryDelayMs, resolvePhysicalQueue } from "../../../../packages/agentsam-queue-control/src/index.js";
 import { resolveAccountProviderCredential, storeAccountProviderSecret } from "./provider-credential-runtime.js";
-import { insertAgentSamWebhookEvent } from "../../../ecommerce-cms-agentsam/backend/agentsam/webhook-events.js";
+import { insertAgentSamWebhookEvent, updateAgentSamWebhookEvent } from "../../../ecommerce-cms-agentsam/backend/agentsam/webhook-events.js";
+import { consumeProviderWebhookEvent } from "./provider-webhook-consumers.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";
 
 const PREFIX = "/api/operations/webhooks";
@@ -856,12 +857,18 @@ export async function handleInboundWebhook(request,env,{resolveSecret=resolveAcc
   const eventId=clean(payload.id||request.headers.get("x-agentsam-delivery"))||null;
   const hash=hex(await crypto.subtle.digest("SHA-256",raw));
   const recorded=await insertAgentSamWebhookEvent(env,{accountId:row.account_id,webhookId:id,provider:row.provider,eventType,
-    providerEventId:eventId,dedupeKey:id+":"+(eventId||hash),payload,signatureValid:true,status:"no_consumer",retryFailed:false,
-    metadata:{receiver:"generic",dispatch_status:"not_configured"}});
+    providerEventId:eventId,dedupeKey:id+":"+(eventId||hash),payload,signatureValid:true,status:"received",retryFailed:false,
+    metadata:{receiver:"generic"}});
   if(!recorded.id||recorded.error)return reply({ok:false,error:"webhook_event_ledger_unavailable"},503);
   await env.DB.prepare("UPDATE agentsam_webhooks SET status='active',last_verified_at_unix=unixepoch(),last_event_at_unix=unixepoch(),last_error_code=NULL,last_error_message=NULL,updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND status IN ('pending','active')")
     .bind(id,row.account_id).run();
-  return reply({ok:true,received:true,verified:true,duplicate:recorded.duplicate,eventId:recorded.id,status:"no_consumer"},200);
+  let finalStatus=recorded.status||"received";
+  if(!recorded.duplicate){
+    const outcome=await consumeProviderWebhookEvent(env,{accountId:row.account_id,webhookId:id,provider:row.provider,eventType,deliveryId:eventId||hash,ledgerId:recorded.id,payload});
+    const updated=await updateAgentSamWebhookEvent(env,recorded.id,{accountId:row.account_id,status:outcome.status,errorCode:outcome.errorCode,errorMessage:outcome.errorMessage,metadata:{receiver:"generic",...outcome.metadata}}).catch(()=>({ok:false}));
+    if(updated?.ok)finalStatus=outcome.status;
+  }
+  return reply({ok:true,received:true,verified:true,duplicate:recorded.duplicate,eventId:recorded.id,status:finalStatus},200);
 }
 
 async function manageInboundWebhook(request,env,accountId,actor,row,parts,dependencies) {

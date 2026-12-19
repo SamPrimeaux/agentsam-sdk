@@ -132,6 +132,7 @@ import { handleStudioNavigation, loadStudioNavigationCatalog } from "./studio-na
 import { listLauncherApps, installNativeAdminApp, removeNativeAdminApp, setNativeAdminAppEnabled, setNativeAdminAppPinned, touchNativeAdminAppOpened } from "./apps-launcher.js";
 import { listBrowserHistory, recordBrowserVisit, removeBrowserHistoryEntry } from "./browser-history.js";
 import { handleAccountWidgetsRequest } from "./account-widgets.js";
+import { handleNewsletterSubscribers } from "./newsletter-subscribers.js";
 import { handleVoiceRequest } from "./voice.js";
 import { handleStudioWidgetData } from "./studio-widget-data.js";
 import { listEmbedPolicy, listTrustedOrigins, trustOrigin, untrustOrigin } from "./browser-trust.js";
@@ -144,6 +145,7 @@ import { handleMediaServe } from "../../../ecommerce-cms-agentsam/backend/assets
 import { handleStudioContentMediaApi, resolveCloudflareProductMediaReference } from "./content-media-api.js";
 import { handleCompletefulWebhook } from "../../../ecommerce-cms-agentsam/backend/webhooks/completeful.js";
 import { handleGitHubAppWebhook } from "./github-app-webhooks.js";
+import { handleOpenAIWebhook } from "./openai-webhooks.js";
 import { handleGitHubAppSettingsRequest } from "./github-app-settings.js";
 import { serveCatalogImage } from "../../../ecommerce-cms-agentsam/backend/completeful/images.js";
 import { completefulRequest } from "../../../ecommerce-cms-agentsam/backend/completeful/client.js";
@@ -1360,6 +1362,10 @@ export default {
     // signature and resolve the App installation to its account-owned plugin
     // connection before recording or processing the delivery.
     if (url.pathname.startsWith("/api/webhooks/inbound/")) return handleInboundWebhook(request,env);
+    if (url.pathname === "/api/webhooks/openai") {
+      if (!env.DB) return json({ ok: false, error: "webhook_database_unavailable" }, 503);
+      return handleOpenAIWebhook(request, env);
+    }
     if (url.pathname === "/api/webhooks/github") {
       if (!env.DB) return json({ ok: false, error: "webhook_database_unavailable" }, 503);
       return handleGitHubAppWebhook(request, env);
@@ -2032,7 +2038,6 @@ export default {
           domain: "analytics",
           operation: "basin_smoke_test",
           outcome: "passed",
-          repository_id: "github:samprimeaux/agentsam-sdk",
           git_sha: versionMetadata.tag || null,
           source_client: "operator_smoke",
           duration_ms: 1,
@@ -2313,6 +2318,13 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       catch (error) {
         console.warn("voice_api_error", String(error?.message || error).slice(0, 120));
         return json({ ok: false, error: "voice_unavailable" }, 503);
+      }
+    }
+    if (url.pathname === "/api/newsletter/subscribers" || url.pathname.startsWith("/api/newsletter/subscribers/")) {
+      try { return await handleNewsletterSubscribers(request, env.DB, await sessionAccount()); }
+      catch (error) {
+        console.warn("newsletter_subscribers_unavailable", String(error?.message || error).slice(0, 120));
+        return json({ ok: false, error: "subscriber_service_unavailable" }, 503);
       }
     }
     if (url.pathname === "/api/widgets/data") {

@@ -13,7 +13,7 @@ import { getCloudflareAuthUrl, exchangeCloudflareCode } from '../providers/cloud
 import { fetchCloudflareProfile } from '../providers/cloudflare/profile.js';
 import { IDENTITY_ROUTE_IDS } from '../contracts/route-ids.js';
 import { IdentityRoutingError } from '../contracts/identity-store.js';
-import { resolveOAuthCredentialLane } from '../oauth/credentials.js';
+import { resolveOAuthCredentialLane, GITHUB_OAUTH_CALLBACK_PATH, GITHUB_OAUTH_STATE_PREFIX } from '../oauth/credentials.js';
 import {
   AccountCapabilityError,
   BACKUP_CODE_COUNT,
@@ -41,6 +41,7 @@ import {
   NATIVE_EXCHANGE_PATH,
   finishOAuthLogin,
   handleNativeExchangeRequest,
+  isAllowedNativeRedirect,
   parseNativeStart,
   sessionTypeForTransaction,
 } from '../oauth/native-handoff.js';
@@ -783,13 +784,18 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     }
     return oauthCallback(request, env, identity, adapter, 'google', lane);
   }
-  if (path === '/api/oauth/github/callback' && method === 'GET') {
+  if ((path === '/api/oauth/github/callback' || path === GITHUB_OAUTH_CALLBACK_PATH) && method === 'GET') {
     const lane = resolveOAuthCredentialLane(env, 'github');
     if (!lane) {
       return Response.redirect(`${url.origin}${loginPath()}?error=oauth_not_configured`, 302);
     }
     if (lane.lane === 'iam_platform') {
       return iamPlatformOAuthCallback(request, env, adapter, identity);
+    }
+    const dedicated = lane.lane === 'byok_github_oauth';
+    if (dedicated !== (path === GITHUB_OAUTH_CALLBACK_PATH) ||
+        (dedicated && lane.redirectUri !== url.origin + path)) {
+      return Response.redirect(url.origin + loginPath() + '?error=oauth_callback_mismatch', 302);
     }
     return oauthCallback(request, env, identity, adapter, 'github', lane);
   }
@@ -837,6 +843,10 @@ async function oauthStart(request, env, identity, adapter, provider, creds) {
     clientType: nativeStart.native ? 'desktop' : 'browser',
     authMethod: 'oauth',
   });
+  const dedicatedGithub = provider === 'github' && creds.lane === 'byok_github_oauth';
+  if (dedicatedGithub && creds.redirectUri !== url.origin + GITHUB_OAUTH_CALLBACK_PATH) {
+    return jsonResponse({ ok: false, error: 'github_oauth_redirect_uri_mismatch' }, 503);
+  }
   if (!creds.clientId) {
     await adapter.logAuthEvent({
       eventType: 'auth.failed', status: 'failed', provider,
@@ -852,7 +862,7 @@ async function oauthStart(request, env, identity, adapter, provider, creds) {
     return jsonResponse({ ok: false, error: nativeStart.error }, 400);
   }
   try {
-    const state = randomOAuthState();
+    const state = (dedicatedGithub ? GITHUB_OAUTH_STATE_PREFIX : '') + randomOAuthState();
     const codeVerifier = pkceVerifier();
     const codeChallenge = await pkceChallenge(codeVerifier);
     const redirectTo = identity.resolvePostLoginPath(
@@ -880,14 +890,15 @@ async function oauthStart(request, env, identity, adapter, provider, creds) {
       } : {}),
     });
 
-    const redirectUri = `${url.origin}/api/oauth/${provider}/callback`;
+    const redirectUri = dedicatedGithub ? creds.redirectUri : `${url.origin}/api/oauth/${provider}/callback`;
     let authUrl;
     if (provider === 'google') {
       authUrl = getGoogleAuthUrl({ clientId: creds.clientId, redirectUri, state, codeChallenge });
     } else if (provider === 'cloudflare') {
       authUrl = getCloudflareAuthUrl({ clientId: creds.clientId, redirectUri, state, codeChallenge });
     } else {
-      authUrl = getGithubAuthUrl({ clientId: creds.clientId, redirectUri, state, codeChallenge });
+      authUrl = getGithubAuthUrl({ clientId: creds.clientId, redirectUri, state, codeChallenge,
+        ...(dedicatedGithub ? { scope: 'read:user user:email' } : {}) });
     }
     await adapter.logAuthEvent({
       eventType: 'auth.started', status: 'ok', provider,
@@ -912,8 +923,11 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
   const providerError = url.searchParams.get('error');
+  const dedicatedGithub = provider === 'github' && creds.lane === 'byok_github_oauth';
+  const stateMatchesLane = provider !== 'github' || !state ||
+    state.startsWith(GITHUB_OAUTH_STATE_PREFIX) === dedicatedGithub;
   let saved = null;
-  if (state) {
+  if (state && stateMatchesLane) {
     try { saved = await adapter.consumeOAuthState(state); } catch { /* recorded as invalid state below */ }
   }
   const authContext = authContextFromOAuthTransaction(saved);
@@ -923,6 +937,16 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
       ...authContext, stage, reasonCode,
       durationMs: authFlowDurationMs(saved?.created_at), request,
     });
+    // A failed native transaction should wake its waiting loopback listener
+    // rather than leave the CLI timing out. Only use a consumed, matching state
+    // and the original validated native redirect; never callback query input.
+    if (saved?.provider === provider && saved.client_type === 'desktop' &&
+        isAllowedNativeRedirect(saved.native_redirect, env)) {
+      const target = new URL(saved.native_redirect);
+      target.searchParams.delete('handoff');
+      target.searchParams.set('error', reasonCode);
+      return Response.redirect(target.toString(), 302);
+    }
     return Response.redirect(`${url.origin}${login}?error=${reasonCode}`, 302);
   };
 
@@ -939,7 +963,7 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
     ...authContext, stage: 'provider_callback',
     durationMs: authFlowDurationMs(saved.created_at), request,
   });
-  const redirectUri = `${url.origin}/api/oauth/${provider}/callback`;
+  const redirectUri = dedicatedGithub ? creds.redirectUri : `${url.origin}/api/oauth/${provider}/callback`;
   let token;
   let profile;
   try {
@@ -969,6 +993,9 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
     if (!subject) return fail('provider_profile_incomplete', 'identity_resolution');
     normalized = { subject: String(subject), email: profile.email, name: profile.name || profile.email };
   } else {
+    // Identity provisioning may link an existing account by email. Require
+    // GitHub's verified email and immutable numeric account ID, never a login name.
+    if (!profile.id || !profile.email_verified) return fail('provider_profile_incomplete', 'identity_resolution');
     normalized = { subject: String(profile.id), email: profile.email, name: profile.name || profile.login };
   }
   if (!normalized.subject || !normalized.email) return fail('provider_profile_incomplete', 'identity_resolution');

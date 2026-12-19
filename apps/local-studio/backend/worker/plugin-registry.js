@@ -14,6 +14,7 @@ import { callCloudflareMcpTool, createAgentSamMcpConnectors, executeAgentSamClou
 import { executeCompletefulNative } from './completeful-native.js';
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { runRemotePluginTool } from './plugin-oauth.js';
+import { executeGoogleGmailMcpTool } from './google-gmail-mcp.js';
 import { inspectOwnedPrimeTechArtifact } from './primetech-hosted-media.js';
 import { LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST } from './cloudflare-runtime-manifest.js';
 import { listPluginOAuthGrants, getPluginOAuthCredentials, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
@@ -301,7 +302,9 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
       if (installationId && !owner) throw new Error('plugin_installation_not_connected');
       const result = tool.plugin_key === 'cloudflare-api-runtime'
         ? await dispatch({ tool, args, context })
-        : owner?.installation_key === 'catalog-v1'
+        : tool.plugin_key === 'google-gmail' && tool.handler_config?.provider === 'google_gmail'
+          ? await executeGoogleGmailMcpTool(env, accountId, tool, args, context, owner, options.mcpFetch || fetch)
+          : owner?.installation_key === 'catalog-v1'
           ? await runRemotePluginTool(env, accountId, tool, args, options.mcpFetch || fetch, installationId)
           : await callCloudflareMcpTool(tool.handler_config?.remote_tool || tool.handler_key, args, {
               endpoint: tool.handler_config?.server_url, fetchImpl: options.mcpFetch,

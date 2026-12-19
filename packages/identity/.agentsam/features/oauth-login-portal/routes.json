@@ -60,6 +60,12 @@
       "provider": "github"
     },
     {
+      "path": "/api/auth/github/oauth/callback",
+      "kind": "api",
+      "access": "public",
+      "provider": "github"
+    },
+    {
       "path": "/api/oauth/github/callback",
       "kind": "api",
       "access": "public",

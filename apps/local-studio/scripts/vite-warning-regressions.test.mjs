@@ -128,7 +128,7 @@ test('the shell and route tree share one lazy entry per heavyweight workbench su
   scan(path.join(frontend, 'desktop/src'));
   for (const [owner, imports] of hits) {
     const expectedBoundary = owner.endsWith('/settings/LocalStudioSettingsPage')
-      ? path.join(frontend, 'src/components/settings/DeferredLocalStudioSettingsPage.tsx') : boundary;
+      ? path.join(frontend, 'src/components/settings/LocalStudioSettingsSurface.tsx') : boundary;
     assert.deepEqual(imports, [{ file: expectedBoundary, type: 'dynamic' }],
       `${path.relative(frontend, owner)} must have exactly one runtime import, at the shared lazy boundary`);
   }
