@@ -4,6 +4,7 @@ import {
   CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST,
   BROWSER_MCP_PLUGIN_MANIFEST,
   buildPluginQualityReceipt,
+  syncHostManifests,
   inspectPluginProduct,
   readPluginEvidenceBundle,
   normalizePluginKey,
@@ -40,12 +41,13 @@ function parse(argv) {
     action: argv[0] || 'list', key: '', cwd: process.cwd(), json: false,
     client: 'agentsam',
     origin: '', evidence: '',
-    timeoutMs: 180_000, noOpen: false, pack: '',
+    timeoutMs: 180_000, noOpen: false, pack: '', check: false,
   };
   for (let i = 1; i < argv.length; i += 1) {
     if (argv[i] === '--cwd') out.cwd = argv[++i] || out.cwd;
     else if (argv[i] === '--client') out.client = argv[++i] || out.client;
     else if (argv[i] === '--json') out.json = true;
+    else if (argv[i] === '--check') out.check = true;
     else if (argv[i] === '--origin') out.origin = argv[++i] || out.origin;
     else if (argv[i] === '--evidence') out.evidence = argv[++i] || out.evidence;
     else if (argv[i] === '--timeout') out.timeoutMs = Math.max(1_000, Number(argv[++i]) || out.timeoutMs);
@@ -309,6 +311,13 @@ export async function runPlugins(argv = [], hostOptions = {}) {
   const opts = parse(argv);
   const hostedTarget = HOSTED_OAUTH_PLUGINS[String(opts.key || '').trim().toLowerCase()];
   if (opts.action === 'inspect' && hostedTarget && opts.origin) return statusHostedPlugin(opts, hostedTarget);
+  if (opts.action === 'sync') {
+    const result = syncHostManifests(path.resolve(opts.cwd, opts.key || '.'), { check: opts.check });
+    if (opts.json) writeJson(result);
+    else for (const row of result.hosts) console.log(`  ${row.status.padEnd(9)} ${row.file}`);
+    if (!result.ok) process.exitCode = 1;
+    return result;
+  }
   if (['inspect','verify','receipt'].includes(opts.action)) {
     const target = path.resolve(opts.cwd, opts.key || '.');
     const evidenceBundle = opts.evidence ? readPluginEvidenceBundle(path.resolve(opts.cwd, opts.evidence)) : null;

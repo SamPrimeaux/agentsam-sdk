@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { syncHostManifests } from './host-manifests.js';
 
 export const PLUGIN_PRODUCT_SCHEMA = 'agentsam.plugin-product/v1';
 export const PLUGIN_EVIDENCE_BUNDLE_SCHEMA = 'agentsam.plugin-evidence-bundle/v1';
@@ -215,6 +216,12 @@ export function inspectPluginProduct(target,{evidenceBundle=null}={}){
   if(plugin.version!==version){
     findings.push(finding('error','identity_version_mismatch','plugin.json version must match product identity.version','plugin.json','agentsam.product.json:identity'));
   }
+
+  try{
+    for(const row of syncHostManifests(root,{check:true}).hosts){
+      if(row.status==='drift') findings.push(finding('error','host_manifest_drift',row.file+' differs from what plugin.json generates; run `agentsam plugins sync`','plugin.json','plugin.host-manifests'));
+    }
+  }catch(error){ findings.push(finding('error','host_manifest_unreadable',String(error.message),'plugin.json',null)); }
 
   const states=product.lifecycle?.states;
   if(JSON.stringify(states)!==JSON.stringify(PLUGIN_LIFECYCLE)){
