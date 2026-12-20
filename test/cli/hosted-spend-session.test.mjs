@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createCliSpendController } from '../../src/agent/cli-spend-control.js';
+
+function fakeClient({ startFails = false, runs = {} } = {}) {
+  const calls = [];
+  return {
+    calls,
+    request: async (path, init) => {
+      calls.push(['request', path, init?.method || 'GET']);
+      if (path === '/v1/spend-policy') return { ok: true, account_id: 'acct_1', policy: { max_cost_per_call_usd: 5, max_cost_per_session_usd: 5 } };
+      if (/\/spend\/reserve$/.test(path)) return { ok: true, units: 1_000_000 };
+      throw new Error(`unexpected ${path}`);
+    },
+    start: async (input) => {
+      calls.push(['start', input]);
+      if (startFails) throw Object.assign(new Error('boom'), { code: 'acp_http_503' });
+      return { run_id: 'arun_session_1', status: 'running' };
+    },
+    getRun: async (id) => runs[id] || null,
+  };
+}
+const state = (extra = {}) => ({ home: '/tmp/agentsam-none', cwd: '/tmp', projectRoot: '/tmp', ...extra });
+const deps = (client) => ({ authorityLoader: async () => ({ value: 'aak_x', kind: 'agentsam_api_key' }), clientFactory: async () => client });
+const admit = async (spend) => spend.admit(await spend.policy(), 0.001, { model_key: 'm', input_tokens: 1, max_output_tokens: 1 });
+
+test('interactive CLI spend reserves against one hosted client-driven session root, created once', async () => {
+  const client = fakeClient();
+  const spend = await createCliSpendController(state(), deps(client));
+  const first = await admit(spend);
+  await admit(spend);
+  assert.equal(first.remote, true);
+  const starts = client.calls.filter((call) => call[0] === 'start');
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0][1].client_driven, true);
+  assert.equal(starts[0][1].source_client, 'agentsam-cli');
+  assert.equal('model_key' in starts[0][1], false, 'the root must not pin a model');
+  const reserves = client.calls.filter((call) => call[0] === 'request' && /spend\/reserve/.test(call[1]));
+  assert.equal(reserves.length, 2);
+  assert.ok(reserves.every((call) => call[1] === '/v1/runs/arun_session_1/spend/reserve' && call[2] === 'POST'));
+});
+
+test('a caller already running under an ACP run reserves against that run and starts nothing', async () => {
+  const client = fakeClient();
+  const spend = await createCliSpendController(state({ acpRunId: 'arun_parent' }), deps(client));
+  await admit(spend);
+  assert.equal(client.calls.some((call) => call[0] === 'start'), false);
+  assert.ok(client.calls.some((call) => call[1] === '/v1/runs/arun_parent/spend/reserve'));
+});
+
+test('failure to establish the hosted session fails loudly and never degrades to a machine-local ledger', async () => {
+  const client = fakeClient({ startFails: true });
+  const spend = await createCliSpendController(state(), deps(client));
+  await assert.rejects(admit(spend), /spend_hosted_session_unavailable:acp_http_503/);
+  assert.equal(client.calls.some((call) => /spend\/reserve/.test(String(call[1]))), false);
+});
+
+test('the hosted session root survives per-turn controller rebuilds and is reused from a resumed session', async () => {
+  const client = fakeClient({ runs: { arun_prev: { status: 'running' } } });
+  const shellState = state();
+  await admit(await createCliSpendController(shellState, deps(client)));
+  await admit(await createCliSpendController(shellState, deps(client)));
+  assert.equal(client.calls.filter((call) => call[0] === 'start').length, 1, 'one hosted root across turns');
+  assert.equal(shellState.hostedSpendRunId, 'arun_session_1');
+
+  const resumedClient = fakeClient({ runs: { arun_prev: { status: 'running' } } });
+  await admit(await createCliSpendController(state({ session: { hosted_spend_run_id: 'arun_prev' } }), deps(resumedClient)));
+  assert.equal(resumedClient.calls.some((call) => call[0] === 'start'), false, 'resume reuses the same cap');
+  assert.ok(resumedClient.calls.some((call) => call[1] === '/v1/runs/arun_prev/spend/reserve'));
+
+  const finishedClient = fakeClient({ runs: { arun_done: { status: 'completed' } } });
+  await admit(await createCliSpendController(state({ session: { hosted_spend_run_id: 'arun_done' } }), deps(finishedClient)));
+  assert.equal(finishedClient.calls.filter((call) => call[0] === 'start').length, 1, 'a finished root is replaced, not reused');
+});

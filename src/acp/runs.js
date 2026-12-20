@@ -34,6 +34,7 @@ export async function createRootRun(database, {
   sourceClient = 'agentsam-acp',
   surface = 'control-plane',
   queueControl = null,
+  clientDriven = false,
 } = {}) {
   if (!database || typeof database.prepare !== 'function') {
     throw new TypeError('database with prepare() is required');
@@ -53,7 +54,7 @@ export async function createRootRun(database, {
       id, account_id, conversation_id, source_client, surface, mode, model_key,
       reasoning_effort, requested_service_tier, selected_by, routing_arm_id, status,
       created_at_unix, updated_at_unix
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).bind(
     id,
     account,
@@ -66,6 +67,7 @@ export async function createRootRun(database, {
     clean(serviceTier) || null,
     clean(selectedBy) === 'automatic' ? 'thompson' : (['manual', 'fallback', 'thompson'].includes(clean(selectedBy)) ? clean(selectedBy) : null),
     clean(routingArmId) || null,
+    clientDriven ? 'running' : 'queued',
     now,
     now,
   ).run();
@@ -79,10 +81,28 @@ export async function createRootRun(database, {
       objective: resolvedObjective || null,
       role: resolvedRole,
       runtime_requirements: requirements,
+      ...(clientDriven ? { client_driven: true } : {}),
     },
     dedupeKey: `root:${id}:created`,
     createdAt: now,
   });
+
+  // A client-driven run is a session the caller executes itself (an interactive
+  // CLI). It is the spend/lineage root for everything under it, but it is never
+  // queued: no runtime consumer may claim and re-execute it.
+  if (clientDriven) {
+    await database.prepare('UPDATE agentsam_agent_run SET started_at_unix=? WHERE id=?').bind(now, id).run();
+    await appendAgentRunEvent(database, {
+      runId: id,
+      eventType: 'run.started',
+      phase: 'execute',
+      label: 'Client-driven session started',
+      evidence: { role: resolvedRole, client_driven: true },
+      dedupeKey: `root:${id}:started`,
+      createdAt: now,
+    });
+    return { schema: 'agentsam.run-start.v1', run_id: id, status: 'running', client_driven: true, queue: null, queue_job: null, published: false };
+  }
 
   await appendAgentRunEvent(database, {
     runId: id,

@@ -206,6 +206,14 @@ export function createAgentControlHttpHandler({
         return json(await adapter.spawn(runId, await readJson(request)), 202);
       }
 
+      if (action === 'complete') {
+        requireMethod(request, ['POST']);
+        if (typeof adapter.complete !== 'function') return json(errorBody(Object.assign(new Error('run_complete_not_supported'), { code: 'run_complete_not_supported' })), 501);
+        const run = await adapter.complete(runId, await readJson(request));
+        if (!run) throw Object.assign(new Error(`run_not_found:${runId}`), { code: 'run_not_found' });
+        return json(run);
+      }
+
       if (action === 'cancel') {
         requireMethod(request, ['POST']);
         const run = await adapter.cancel(runId);

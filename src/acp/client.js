@@ -37,6 +37,7 @@ export class LocalAgentControlClient {
   timeout(id, input = {}) { return this.#withClient((client) => client.timeout(id, input)); }
   tree(id) { return this.#withClient((client) => client.tree(id)); }
   spawn(id, input = {}) { return this.#withClient((client) => client.spawn(id, input)); }
+  complete(id, input = {}) { return this.#withClient((client) => client.complete(id, input)); }
   cancel(id) { return this.#withClient((client) => client.cancel(id)); }
   receipt(id) { return this.#withClient((client) => client.receipt(id)); }
   requestApproval(input = {}) { return this.#withClient((client) => client.requestApproval(input)); }
@@ -94,6 +95,7 @@ export class HttpAgentControlClient {
   spawn(id, input = {}) {
     return this.request(`/v1/runs/${encodeURIComponent(id)}/spawn`, { method: 'POST', body: JSON.stringify(input) });
   }
+  complete(id, input = {}) { return this.request(`/v1/runs/${encodeURIComponent(id)}/complete`, { method: 'POST', body: JSON.stringify(input) }); }
   cancel(id) { return this.request(`/v1/runs/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: '{}' }); }
   timeout(id, input = {}) {
     return this.request(`/v1/runs/${encodeURIComponent(id)}/timeout`, {

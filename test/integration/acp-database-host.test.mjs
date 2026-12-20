@@ -196,3 +196,58 @@ test('hosted ACP launch honors auto and ask policies with durable exact-command 
   assert.equal(pending.authorization_mode,'account_session');
   assert.equal((await db.prepare('SELECT status FROM agentsam_approval_queue WHERE id=?').bind(pending.approval_id).first()).status,'pending');
 });
+
+test('a client-driven session root is running, never queued, spawns children, and only its own caller can complete it', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-acp-client-driven-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const db = await createLocalSqliteDatabase(path.join(dir, 'host.sqlite'));
+  t.after(() => db.close());
+  await applyRuntimeMigrations(db);
+  const control = new DatabaseAgentControlClient({ database: db, kind: 'database-test' });
+  const handler = createAgentControlHttpHandler({ control });
+  const client = new HttpAgentControlClient({ baseUrl: 'https://host.example.test', fetchImpl: (url, init = {}) => handler(new Request(url, init)) });
+
+  const session = await client.start({ client_driven: true, source_client: 'agentsam-cli', surface: 'cli', objective: 'Interactive AgentSam CLI session' });
+  assert.equal(session.status, 'running');
+  assert.equal(session.client_driven, true);
+  assert.equal(session.queue_job, null);
+  const types = (await client.events(session.run_id)).map((event) => event.eventType ?? event.event_type);
+  assert.ok(types.includes('run.started'));
+  assert.equal(types.includes('run.queued'), false, 'a client-driven session must never be queued for a runtime consumer');
+
+  const child = await client.spawn(session.run_id, { objective: 'Delegated work', role: 'worker', runtime_requirements: { capabilities: ['exec'] } });
+  assert.equal(child.parent_run_id, session.run_id);
+
+  const done = await client.complete(session.run_id, { status: 'completed' });
+  assert.equal(done.status, 'completed');
+  assert.equal((await client.complete(session.run_id, {})).status, 'completed', 'completion is idempotent');
+
+  const queuedRoot = await client.start({ objective: 'A normal queued run' });
+  await assert.rejects(client.complete(queuedRoot.run_id, {}), (error) => error.code === 'run_not_client_driven');
+});
+
+test('hosted Worker route starts a client-driven session without runtime dispatch, and completion is account scoped', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-acp-d1-client-driven-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const db = await createLocalSqliteDatabase(path.join(dir, 'host.sqlite'));
+  t.after(() => db.close());
+  await applyRuntimeMigrations(db);
+  const env = { DB: db };
+  const call = (pathname, account, body) => handleAgentControlRequest(new Request(
+    `https://host.example.test/api/agent-control/v1${pathname}`,
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) },
+  ), env, account);
+
+  const created = await call('/runs', 'acct_cli', { client_driven: true, source_client: 'agentsam-cli', surface: 'cli', objective: 'Interactive AgentSam CLI session' });
+  assert.equal(created.status, 202);
+  const session = await created.json();
+  assert.equal(session.status, 'running');
+  assert.equal(session.client_driven, true);
+  assert.equal(session.runtime_dispatch ?? session.dispatch ?? null, null, 'no runtime dispatch is prepared for a client-driven root');
+
+  const foreign = await call(`/runs/${session.run_id}/complete`, 'acct_other', {});
+  assert.equal(foreign.status, 404);
+  const own = await call(`/runs/${session.run_id}/complete`, 'acct_cli', { status: 'completed' });
+  assert.ok(own.status < 300);
+  assert.equal((await own.json()).status, 'completed');
+});
