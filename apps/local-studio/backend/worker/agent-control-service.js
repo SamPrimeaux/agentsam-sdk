@@ -1,4 +1,4 @@
-import { reserveAcpSpend } from './acp-spend-control.js';
+import { reserveAcpSpend, recordAcpSpend, getAcpSpend } from './acp-spend-control.js';
 import { createAgentControlHttpHandler } from "@inneranimalmedia/agentsam-sdk/acp/http";
 import { createD1QueueControl } from "@inneranimalmedia/agentsam-sdk/acp/dependencies";
 import { DatabaseAgentControlClient } from "@inneranimalmedia/agentsam-sdk/acp/database-client";
@@ -36,11 +36,24 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
     return json({ ok: true, account_id: accountId, policy }, 200);
   }
 
-  const reserveRoute = new URL(request.url).pathname.match(/^\/api\/agent-control\/v1\/runs\/([^/]+)\/spend\/reserve$/);
-  if (reserveRoute && request.method === 'POST') {
-    const blocked=assertMutationGuards(request); if(blocked)return blocked;
-    try { return json(await reserveAcpSpend(env.DB,accountId,decodeURIComponent(reserveRoute[1]),await request.json()),201); }
-    catch(error){return json({ok:false,error:{code:String(error?.message || 'spend_reservation_failed'),message:'Model spend reservation refused'}},409);}
+  const spendRoute = new URL(request.url).pathname.match(/^\/api\/agent-control\/v1\/runs\/([^/]+)\/spend(?:\/(reserve|record))?$/);
+  if (spendRoute) {
+    const runId = decodeURIComponent(spendRoute[1]);
+    const action = spendRoute[2] || 'get';
+    const refused = (error, fallback, message, status = 409) => json({ ok: false, error: { code: String(error?.message || fallback), message } }, status);
+    if (action === 'get' && request.method === 'GET') {
+      try { return json(await getAcpSpend(env.DB, accountId, runId), 200); }
+      catch (error) { return refused(error, 'spend_ledger_unavailable', 'Spend ledger unavailable', 404); }
+    }
+    if (action !== 'get' && request.method === 'POST') {
+      const blocked = assertMutationGuards(request); if (blocked) return blocked;
+      if (action === 'reserve') {
+        try { return json(await reserveAcpSpend(env.DB, accountId, runId, await request.json()), 201); }
+        catch (error) { return refused(error, 'spend_reservation_failed', 'Model spend reservation refused'); }
+      }
+      try { return json(await recordAcpSpend(env.DB, accountId, runId, await request.json()), 201); }
+      catch (error) { return refused(error, 'spend_observation_failed', 'Model spend observation refused'); }
+    }
   }
 
   const queueControl = createD1QueueControl(env.DB, {

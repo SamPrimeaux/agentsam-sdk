@@ -43,7 +43,8 @@
           "enum": ["none", "local_write", "remote_read", "remote_write", "deploy", "billable", "oauth"]
         },
         "embedding": { "enum": ["never", "optional", "required"] },
-        "provider_spend": { "enum": ["never", "optional", "required"] }
+        "provider_spend": { "enum": ["never", "optional", "required"] },
+        "spend_control": { "enum": ["none", "inherits", "reserves", "records", "reads"] }
       }
     },
     "auth": {

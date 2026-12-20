@@ -2,15 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCliSpendController } from '../../src/agent/cli-spend-control.js';
 
-function fakeClient({ startFails = false, runs = {} } = {}) {
+function fakeClient({ startFails = false, recordFails = false, runs = {} } = {}) {
   const calls = [];
   return {
     calls,
     request: async (path, init) => {
       calls.push(['request', path, init?.method || 'GET']);
       if (path === '/v1/spend-policy') return { ok: true, account_id: 'acct_1', policy: { max_cost_per_call_usd: 5, max_cost_per_session_usd: 5 } };
-      if (/\/spend\/reserve$/.test(path)) return { ok: true, units: 1_000_000 };
       throw new Error(`unexpected ${path}`);
+    },
+    reserveSpend: async (runId, input) => {
+      calls.push(['request', `/v1/runs/${runId}/spend/reserve`, 'POST', input]);
+      return { ok: true, units: 1_000_000, reservation_id: `evt_${calls.length}`, ledger: { reserved_units: 1_000_000 } };
+    },
+    recordSpend: async (runId, input) => {
+      calls.push(['record', runId, input]);
+      if (recordFails) throw Object.assign(new Error('boom'), { code: 'acp_http_503' });
+      return { ok: true, recorded: true };
     },
     start: async (input) => {
       calls.push(['start', input]);
@@ -71,4 +79,24 @@ test('the hosted session root survives per-turn controller rebuilds and is reuse
   const finishedClient = fakeClient({ runs: { arun_done: { status: 'completed' } } });
   await admit(await createCliSpendController(state({ session: { hosted_spend_run_id: 'arun_done' } }), deps(finishedClient)));
   assert.equal(finishedClient.calls.filter((call) => call[0] === 'start').length, 1, 'a finished root is replaced, not reused');
+});
+
+test('observed provider usage is recorded against its reservation on the hosted ledger, exactly and non-fatally', async () => {
+  const client = fakeClient();
+  const spend = await createCliSpendController(state(), deps(client));
+  const reservation = await admit(spend);
+  assert.equal(reservation.run_id, 'arun_session_1');
+  assert.ok(reservation.reservation_id);
+  assert.equal(reservation.ledger.reserved_units, 1_000_000);
+  const observed = { model_key: 'm', input_tokens: 90, output_tokens: 40, cached_input_tokens: 10, service_tier: 'default', cost_usd: 0.000004 };
+  const receipt = await spend.observe(reservation, observed);
+  assert.equal(receipt.recorded, true);
+  assert.deepEqual(client.calls.find((call) => call[0] === 'record'), ['record', 'arun_session_1', { ...observed, reservation_id: reservation.reservation_id }]);
+
+  const failing = fakeClient({ recordFails: true });
+  const failingSpend = await createCliSpendController(state(), deps(failing));
+  const failedReservation = await admit(failingSpend);
+  const failure = await failingSpend.observe(failedReservation, observed);
+  assert.equal(failure.recorded, false, 'a recording failure is reported, never thrown into the model call');
+  assert.match(failure.reason, /boom/);
 });

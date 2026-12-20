@@ -40,13 +40,20 @@ export function responseCostBound(record, inputTokens, maxOutputTokens) {
   return (inputTokens * Math.max(rate('input'), rate('cached_input'), rate('cache_write')) + maxOutputTokens * rate('output')) / 1e6;
 }
 
-export function createSpendController({ loadPolicy, reserve, settle }) {
+export function createSpendController({ loadPolicy, reserve, settle, record = null }) {
   return Object.freeze({
     async policy() { return normalizeSpendPolicy(await loadPolicy()); },
     async admit(policy, usd, request) {
       const units = costUnits(usd);
       if (units > capUnits(policy.maxCall)) throw new Error('spend_call_limit_exceeded');
       return reserve(units, capUnits(policy.maxSession), request);
+    },
+    // Exact observed usage for a reservation. Telemetry only: it never changes the ledger or masks a
+    // provider call that already happened, so a recording failure is reported, not thrown.
+    async observe(reservation, observed) {
+      if (typeof record !== 'function' || !reservation) return { recorded: false, reason: 'not_supported' };
+      try { return { recorded: true, receipt: await record(reservation, observed) }; }
+      catch (error) { return { recorded: false, reason: String(error?.message || error) }; }
     },
     async reconcile(reservation, actualUsd) {
       if (!Number.isFinite(actualUsd) || actualUsd < 0) return; // ambiguous billing: retain the reservation

@@ -76,3 +76,23 @@ test('agent.run.complete is a registered write operation projected from the ACP 
   await ops[0].handler({ run_id: 'arun_1', input: { status: 'completed' } });
   assert.deepEqual(calls, [['arun_1', { status: 'completed' }]]);
 });
+
+test('every agent.run operation that can spend or touches the ledger declares its spend control', async () => {
+  const { createAcpOperations } = await import('../../src/sam/packs/acp.js');
+  const noop = async () => ({});
+  const control = Object.fromEntries(['start', 'getRun', 'spawn', 'complete', 'cancel', 'events', 'tree', 'receipt', 'reserveSpend', 'recordSpend', 'getSpend'].map((name) => [name, noop]));
+  const ops = Object.fromEntries(createAcpOperations(control).map((op) => [op.id, op.execution]));
+  assert.equal(ops['agent.run.start'].spend_control, 'inherits');
+  assert.equal(ops['agent.run.spawn'].spend_control, 'inherits');
+  assert.equal(ops['agent.run.spend.reserve'].spend_control, 'reserves');
+  assert.equal(ops['agent.run.spend.record'].spend_control, 'records');
+  assert.equal(ops['agent.run.spend.get'].spend_control, 'reads');
+  for (const [id, execution] of Object.entries(ops)) {
+    assert.equal(execution.model, 'never', id);
+    if (execution.provider_spend !== 'never') assert.notEqual(execution.spend_control, 'none', id + ' may spend provider money but declares no spend control');
+  }
+  assert.equal(ops['agent.run.spend.reserve'].provider_spend, 'never', 'reserving budget is not spending it');
+  // A control plane without a hosted ledger (local database) exposes no spend operations at all.
+  const local = createAcpOperations(Object.fromEntries(['start', 'getRun'].map((name) => [name, noop]))).map((op) => op.id);
+  assert.deepEqual(local, ['agent.run.start', 'agent.run.get']);
+});
