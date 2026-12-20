@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { terminalExec } from '../capabilities/terminal-exec.js';
-import { primetech } from '../lib/primetech-optional.js';
+import { primetech } from '../plugins/primetech-optional.js';
 import { readAccountSession, isBrowserSessionExpired } from '../lib/account-session.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
 import { getJson } from '../lib/core-client.js';

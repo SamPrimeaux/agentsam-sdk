@@ -1,3 +1,6 @@
+-- agentsam-engine: d1
+-- Targets D1 auth tables (auth_event_log, auth_sessions) created by the root migrations/d1 chain — Postgres appliers skip it.
+--
 -- Identity auth observability: account-owned sessions, correlated auth flows,
 -- first-class client/device metadata, and verifiable native handoff lifecycle.
 -- Historical tenant identifiers are preserved as legacy_tenant_id; they are not

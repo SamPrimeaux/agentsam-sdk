@@ -4,7 +4,7 @@
  * authorization is the account's OAuth connection; the CLI never holds a
  * Cloudflare token. Covers databases (list, create, delete) and tables/rows (SQL).
  */
-import { accountContext, hostedRequest } from '../lib/hosted-account.js';
+import { accountContext, hostedRequest } from '../remote-control/hosted-account.js';
 import { usageError, processError } from '../../packages/agentsam-errors/src/cli.js';
 
 const clean = (value) => (value == null ? '' : String(value).trim());

@@ -1,14 +1,12 @@
 {
   "name": "@inneranimalmedia/geaux",
   "version": "0.3.1",
-  "description": "Geaux, your senior engineering partner: a portable plugin for Claude, Codex and AgentSam, and a command-line coding partner.",
+  "description": "Geaux, your senior engineering partner: a portable plugin for AI coding agents, and a command-line coding partner.",
   "keywords": [
     "geaux",
     "agentsam",
     "plugin",
     "engineering",
-    "claude",
-    "codex",
     "companion"
   ],
   "homepage": "https://inneranimalmedia.com",

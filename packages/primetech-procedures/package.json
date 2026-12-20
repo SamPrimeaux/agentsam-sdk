@@ -2,7 +2,7 @@
   "name": "@inneranimalmedia/primetech-procedures",
   "version": "2.6.22",
   "type": "module",
-  "description": "Your in-house creative studio for AgentSam, Claude and ChatGPT: brand identity, icons, type, characters, UI prototypes, ebooks and delivery kits, built by checked, repeatable procedures with OCR and media intelligence.",
+  "description": "Your in-house creative studio for AgentSam and other AI assistants: brand identity, icons, type, characters, UI prototypes, ebooks and delivery kits, built by checked, repeatable procedures with OCR and media intelligence.",
   "exports": {
     ".": {
       "types": "./src/index.d.ts",

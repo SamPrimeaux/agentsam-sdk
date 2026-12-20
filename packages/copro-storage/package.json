@@ -1,7 +1,7 @@
 {
   "name": "@inneranimalmedia/copro-storage",
   "version": "2.6.19",
-  "description": "Account-scoped CoPro project and media persistence adapters for IndexedDB, OPFS, Google Drive, and Cloudflare R2.",
+  "description": "Account-scoped CoPro project and media persistence adapters for browser storage, cloud drives, and object storage.",
   "type": "module",
   "license": "FSL-1.1-MIT",
   "main": "./src/index.js",

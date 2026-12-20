@@ -75,7 +75,7 @@ export class HttpAgentControlClient {
       const error = new Error(body?.error?.message || body?.message || `acp_http_${response.status}`);
       error.code = body?.error?.code || `acp_http_${response.status}`; error.status = response.status;
       if (response.status === 401) {
-        const { attachReauth } = await import('../lib/reauth.js');
+        const { attachReauth } = await import('../remote-control/reauth.js');
         attachReauth(error, [{ kind: this.credentialKind || 'agentsam_credential', status: 401 }], { env: this.env || globalThis.process?.env, hostOrigin: this.hostOrigin || '' });
         error.message = `${error.message} ${error.reauth.message}`;
       }

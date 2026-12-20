@@ -1,7 +1,7 @@
-import { resolveAccountAuthority } from './auth.js';
+import { resolveAccountAuthority } from '../lib/auth.js';
 import { createAuthorizedAgentControlClient } from '../acp/client.js';
-import { createSpendController } from '../agent/spend-control.js';
-import { createLocalSession, updateSessionSpend } from './local-sessions.js';
+import { createSpendController } from './spend-control.js';
+import { createLocalSession, updateSessionSpend } from '../lib/local-sessions.js';
 
 export async function createCliSpendController(state, { authorityLoader = resolveAccountAuthority, clientFactory = createAuthorizedAgentControlClient } = {}) {
   const authority = await authorityLoader({ home: state.home, env: process.env });

@@ -53,6 +53,10 @@ async function startAgentsamdFixture(root, token) {
     const base=url.searchParams.get('base')||root;
     const target=path.resolve(path.isAbsolute(requested)?requested:path.join(base,requested));
     try {
+      if(action==='capabilities'){
+        // Same document the real agentsamd serves at /v1/fs/capabilities.
+        send(200,{schema:'agentsam.machine-fs.v1',engine:'agentsamd-go-fs-v1',operations:['list','read','stat','hash','write','create','patch','rename','remove','mkdir','search'],path_model:'operating_system',workspace_required:false,symlink_policy:'operating_system',permissions:'daemon_process_user'});return;
+      }
       if(action==='stat'){
         const stat=await fs.lstat(target);
         const kind=stat.isSymbolicLink()?'symlink':stat.isDirectory()?'directory':'file';

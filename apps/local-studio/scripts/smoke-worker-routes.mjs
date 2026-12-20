@@ -229,6 +229,7 @@ try {
     '/api/analytics/overview',
     '/api/analytics/financial',
     '/api/analytics/health',
+    '/api/analytics/health-dashboard',
     '/api/analytics/tool-usage',
     '/api/analytics/logs/recent',
     '/api/settings/companions',

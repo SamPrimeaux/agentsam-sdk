@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkInternalDependencies, internalDependencies } from '../scripts/check-internal-dependency-availability.mjs';
+import { checkInternalDependencies, internalDependencies } from '../../scripts/check-internal-dependency-availability.mjs';
 
 const manifest = { name: 'x', dependencies: { '@inneranimalmedia/primetech-procedures': '2.6.22', '@inneranimalmedia/local': 'workspace:*', lodash: '1.0.0' } };
 

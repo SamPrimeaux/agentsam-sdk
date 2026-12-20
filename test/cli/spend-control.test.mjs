@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSpendController, costUnits, normalizeSpendPolicy, responseCostBound } from '../src/agent/spend-control.js';
-import { createOpenAIResponsesAdapter } from '../src/providers/openai-responses.js';
-import { getModelRecord } from '../src/models/index.js';
+import { createSpendController, costUnits, normalizeSpendPolicy, responseCostBound } from '../../src/agent/spend-control.js';
+import { createOpenAIResponsesAdapter } from '../../src/providers/openai-responses.js';
+import { getModelRecord } from '../../src/models/index.js';
 
 const model = getModelRecord('gpt-6-luna');
 const policy = (call, session) => ({max_cost_per_call_usd:call,max_cost_per_session_usd:session});

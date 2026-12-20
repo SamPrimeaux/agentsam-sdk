@@ -14,4 +14,22 @@ process.on("warning", (warning) => {
   console.error(warning.stack || `${warning.name}: ${warning.message}`);
 });
 
+// A git checkout or worktree has sources but gitignored compiled output. Build
+// whatever the CLI imports before the first import instead of crashing on it.
+// An installed package (no .git) never runs this path.
+{
+  const { existsSync } = await import("node:fs");
+  const root = new URL("../", import.meta.url);
+  const ensure = new URL("scripts/ensure-workspace-builds.mjs", root);
+  if (existsSync(new URL(".git", root)) && existsSync(ensure)) {
+    try {
+      const { ensureWorkspaceBuilds } = await import(ensure.href);
+      ensureWorkspaceBuilds({ log: (line) => console.error(`agentsam: ${line}`) });
+    } catch (error) {
+      console.error(`error: ${error.message}\ninfo: this checkout is missing compiled workspace packages the CLI needs.\nfix: npm ci && node scripts/ensure-workspace-builds.mjs`);
+      process.exit(1);
+    }
+  }
+}
+
 await import("../src/cli.js");

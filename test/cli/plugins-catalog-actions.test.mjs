@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeCatalog, renderCatalog, installCatalogPlugin, connectCatalogPlugin, disconnectCatalogPlugin, catalogState,
-} from '../src/commands/plugins-catalog.js';
+} from '../../src/commands/plugins-catalog.js';
 
 const body = {
   ok: true,

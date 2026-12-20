@@ -81,15 +81,26 @@ export async function runMemory(argv=[], dependencies={}) {
       body=await fs.readFile(file,'utf8');
     }
     if(Buffer.byteLength(body,'utf8')>65536) fail('memory_remote_content_too_large');
-    const normalized=validateMemoryInput({
+    const candidate={
       key,
       type:v.type||key.split(':')[0],
       title,
       content:body,
       tags:v.tags?v.tags.split(',').map(x=>x.trim()).filter(Boolean):[],
       sensitivity:v.sensitivity||'normal',
-    });
-    if(!normalized) fail('memory_remote_validation_failed');
+    };
+    const normalized=validateMemoryInput(candidate);
+    if(!normalized){
+      // The shared validator answers yes/no; name the first field it rejects so the
+      // caller learns what to change. The rules themselves stay in one place.
+      for(const [field,code] of [
+        ['key','memory_remote_key_format_invalid'],
+        ['type','memory_remote_type_invalid'],
+        ['title','memory_remote_title_invalid'],
+        ['content','memory_remote_content_invalid'],
+      ]) if(!validateMemoryInput({[field]:candidate[field]},{partial:true})) fail(code);
+      fail('memory_remote_validation_failed');
+    }
     const params={memory_key:normalized.key,memory_type:normalized.type,
       title:normalized.title,content:normalized.content,tags:normalized.tags,
       sensitivity:normalized.sensitivity,

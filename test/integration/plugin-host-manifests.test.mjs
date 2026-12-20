@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildHostManifests, syncHostManifests, PLUGIN_HOST_DIRS } from '../src/plugins/host-manifests.js';
+import { buildHostManifests, syncHostManifests, PLUGIN_HOST_DIRS } from '../../src/plugins/host-manifests.js';
 
 function fixture(extra = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-plugin-hosts-'));
@@ -65,7 +65,7 @@ test('sync writes the folders, check detects missing and drift, sync repairs', (
 });
 
 test('the shipped PrimeTech plugin has all three manifests in sync', () => {
-  const root = path.resolve(import.meta.dirname, '..', 'packages', 'primetech-procedures');
+  const root = path.resolve(import.meta.dirname, '..', '..', 'packages', 'primetech-procedures');
   const result = syncHostManifests(root, { check: true });
   assert.deepEqual(result.hosts.filter((row) => row.status !== 'unchanged'), []);
 });

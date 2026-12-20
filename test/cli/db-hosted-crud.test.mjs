@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runDb } from '../src/commands/db.js';
+import { runDb } from '../../src/commands/db.js';
 
 function fakeHost() {
   const calls = [];
