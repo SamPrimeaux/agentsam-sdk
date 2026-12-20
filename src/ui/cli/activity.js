@@ -1,4 +1,5 @@
 import pc from 'picocolors';
+import { workingPrefix } from './terminal.js';
 
 const CLEAR_LINE = '\x1b[2K';
 const SPINNER = ['◐', '◓', '◑', '◒'];
@@ -86,12 +87,13 @@ export function createInlineActivity(options = {}) {
   function frame() {
     if (!active || !interactive) return;
     const icon = paint('cyan', SPINNER[tick % SPINNER.length]);
+    const pet = options.companion ? workingPrefix(options.companion, { env }) + ' ' : '';
     const parts = [elapsed(now() - startedAt)];
     const tokens = count(tokenTotal);
     if (tokens) parts.unshift(`${tokens} tokens`);
     if (interruptible) parts.push(INTERRUPT_HINT);
     const paintedLabel = renderShimmer(label, tick, { env });
-    write(`\r${CLEAR_LINE}  ${icon} ${paintedLabel} ${paint('dim', '· ' + parts.join(' · '))}`);
+    write(`\r${CLEAR_LINE}  ${pet}${icon} ${paintedLabel} ${paint('dim', '· ' + parts.join(' · '))}`);
     tick += 1;
   }
 

@@ -94,6 +94,7 @@ function normalizePreferences(value = {}) {
     modelSnapshot,
     reasoningEffort: value.reasoningEffort || 'auto',
     serviceTier: value.serviceTier || 'default',
+    companion: typeof value.companion === 'string' ? value.companion : null,
     modelAuthority: modelSnapshot?.availability === 'available' ? 'provider-verified' : 'preference-only',
     updatedAt: value.updatedAt || null,
   };

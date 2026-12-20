@@ -7,6 +7,7 @@
 import { AGENTSAM_MARK } from './brand/agentsam-mark.generated.js';
 import { resolveCliBrandProfile } from './cli/brand-profile.js';
 import { PALETTE } from './theme.js';
+import { centerLine, identityLine, visibleWidth } from './cli/terminal.js';
 
 /** Rows the shell prints below the home screen: status line, hints, blank, prompt. */
 export const HOME_RESERVED_ROWS = 4;
@@ -46,10 +47,11 @@ export function renderHomeScreen(options = {}) {
   const brand = resolveCliBrandProfile(options.brand || null);
   const paint = (text, code) => (color ? code + text + RESET : text);
   const where = branch ? cwd + ' · ' + branch : cwd;
+  const identity = identityLine({ preferences: options.preferences || null, color });
   const header = [
     '',
-    '  ' + paint('>_', fg(PALETTE.subtle)) + ' ' + paint(brand.name, BOLD + fg(brand.accent || PALETTE.teal300)) + ' ' + paint('(v' + version + ')', fg(PALETTE.dim)),
-    '     ' + paint(where, fg(PALETTE.dim)),
+    centerLine(identity + ' ' + paint('(v' + version + ')', fg(PALETTE.dim)), cols),
+    centerLine(paint(where, fg(PALETTE.dim)), cols),
   ];
   const mark = pickMark(cols, rows, brand.mark, brand.compactWidth || 26);
   if (!mark) return header.join('\n') + '\n';
@@ -57,7 +59,8 @@ export function renderHomeScreen(options = {}) {
   const lines = [...header];
   const body = rows - HOME_RESERVED_ROWS - HEADER_ROWS;
   for (let i = Math.floor((body - mark.length) / 2); i > 0; i -= 1) lines.push('');
-  const left = ' '.repeat(Math.max(0, Math.floor((cols - mark[0].length) / 2)));
+  const markWidth = Math.max(...mark.map((row) => visibleWidth(row)));
+  const left = ' '.repeat(Math.max(0, Math.floor((cols - markWidth) / 2)));
   // Use the terminal's foreground, not a fixed gray that vanishes on custom themes.
   for (const row of mark) lines.push(left + paint(row, '\x1b[39m'));
   while (lines.length < rows - HOME_RESERVED_ROWS) lines.push('');

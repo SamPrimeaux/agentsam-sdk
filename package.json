@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-sdk",
-  "version": "2.6.21",
+  "version": "2.6.22",
   "description": "Portable AgentSam SDK and CLI kits for local scaffolding, repository intelligence, incremental indexing, identity adapters, and verified dependency maintenance.",
   "type": "module",
   "main": "./src/index.js",
@@ -187,7 +187,9 @@
       "types": "./src/sam/operation-packs/generated-v2/background.d.ts",
       "import": "./src/sam/operation-packs/generated-v2/background.js"
     },
-    "./identity/oauth/account-owned-d1-store": "./packages/identity/src/oauth/account-owned-d1-store.js"
+    "./identity/oauth/account-owned-d1-store": "./packages/identity/src/oauth/account-owned-d1-store.js",
+    "./ui/cli/terminal": "./src/ui/cli/terminal.js",
+    "./cli/global-flags": "./src/cli/global-flags.js"
   },
   "bin": {
     "agentsam": "bin/agentsam",

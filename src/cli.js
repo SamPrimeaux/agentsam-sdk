@@ -1,96 +1,117 @@
 #!/usr/bin/env node
 
 import pkg from '../package.json' with { type: 'json' };
-import { cancel, intro, isCancel, outro, select, text } from '@clack/prompts';
 import path from 'node:path';
-import { buildLocalScaffoldMeta } from './lib/local-scaffold.js';
-import { writeScaffoldFiles } from './lib/write-files.js';
-import { initializeGitRepository } from './lib/init-git.js';
-import { initializeLocalSqlite } from './local/sqlite.js';
-import { printContextSummary } from './lib/detect-context.js';
-import { runOllama } from './commands/ollama.js';
-import { runModels } from './commands/models.js';
-import { runApp } from './commands/app.js';
-import { runProviders } from './commands/providers.js';
-import { runEnv } from './commands/env.js';
-import { runTunnel } from './commands/tunnel.js';
-import { runContainer } from './commands/container.js';
-import { runDeploy } from './commands/deploy.js';
-import { runConnections } from './commands/connections.js';
-import { runIdentityPreview } from './commands/identity-preview.js';
-import { runIdentityInit } from './commands/identity-init.js';
-import { runContext } from './commands/context.js';
-import { runDb } from './commands/db.js';
-import { runStatus } from './commands/status.js';
-import { runInteractive } from './commands/interactive.js';
-import { runShell } from './commands/shell.js';
+const buildLocalScaffoldMeta = lazyCommand('./lib/local-scaffold.js', 'buildLocalScaffoldMeta');
+const writeScaffoldFiles = lazyCommand('./lib/write-files.js', 'writeScaffoldFiles');
+const initializeGitRepository = lazyCommand('./lib/init-git.js', 'initializeGitRepository');
+const initializeLocalSqlite = lazyCommand('./local/sqlite.js', 'initializeLocalSqlite');
+const printContextSummary = lazyCommand('./lib/detect-context.js', 'printContextSummary');
+const runOllama = lazyCommand('./commands/ollama.js', 'runOllama');
+const runModels = lazyCommand('./commands/models.js', 'runModels');
+const runApp = lazyCommand('./commands/app.js', 'runApp');
+const runProviders = lazyCommand('./commands/providers.js', 'runProviders');
+const runEnv = lazyCommand('./commands/env.js', 'runEnv');
+const runTunnel = lazyCommand('./commands/tunnel.js', 'runTunnel');
+const runContainer = lazyCommand('./commands/container.js', 'runContainer');
+const runDeploy = lazyCommand('./commands/deploy.js', 'runDeploy');
+const runConnections = lazyCommand('./commands/connections.js', 'runConnections');
+const runIdentityPreview = lazyCommand('./commands/identity-preview.js', 'runIdentityPreview');
+const runIdentityInit = lazyCommand('./commands/identity-init.js', 'runIdentityInit');
+const runContext = lazyCommand('./commands/context.js', 'runContext');
+const runDb = lazyCommand('./commands/db.js', 'runDb');
+const runStatus = lazyCommand('./commands/status.js', 'runStatus');
+const runInteractive = lazyCommand('./commands/interactive.js', 'runInteractive');
+const runShell = lazyCommand('./commands/shell.js', 'runShell');
 import { DesktopLaunchError, isDirectoryArg, launchDesktop, resolveProjectDir } from './cli/desktop-launch.js';
-import { runGoap } from './commands/goap.js';
-import { runGoals } from './commands/goals.js';
-import { runBrand } from './commands/brand.js';
-import { runPlan } from './commands/plan.js';
-import { runDockerize } from './commands/dockerize.js';
-import { runMini } from './commands/mini.js';
-import { runMerkle } from './commands/merkle.js';
-import { runDeployReceipt } from './commands/deploy-receipt.js';
-import { runSecurity } from './commands/security.js';
-import { runPackage } from './commands/package.js';
-import { runMerch } from './commands/merch.js';
-import { runReceipts } from './commands/receipts.js';
-import { runRecon } from './commands/recon.js';
-import { runCad } from './commands/cad.js';
-import { runMachine } from './commands/machine.js';
-import { runEngine } from './commands/engine.js';
-import { runSkills } from './commands/skills.js';
-import { runSkill } from './commands/skill.js';
-import { runEval } from './commands/eval.js';
-import { runMcp } from './commands/mcp.js';
-import { runCloudflare } from './commands/cloudflare.js';
-import { runGo } from './commands/go.js';
-import { runRust } from './commands/rust.js';
-import { runWhoami } from './commands/whoami.js';
-import { runTerminal } from './commands/terminal.js';
-import { runApiKey } from './commands/api-key.js';
-import { runRc } from './commands/rc.js';
-import { runRemote } from './commands/remote.js';
-import { runResume } from './commands/resume.js';
-import { runLogin, runLogout } from './commands/account-auth.js';
-import { runPlugins } from './commands/plugins.js';
-import { runCredentials } from './commands/credentials.js';
-import { runCheatSheet } from './commands/cheat-sheet.js';
-import { runCatalog } from './commands/catalog.js';
-import { runAuth } from './commands/auth.js';
-import { runDoctor } from './commands/doctor.js';
-import { runHooks } from './commands/hooks.js';
-import { runImessage } from './commands/imessage.js';
-import { runSettings } from './commands/settings.js';
-import { runCompute } from './commands/compute.js';
-import { runGoogleCloud } from './commands/google-cloud.js';
-import { runBilling } from './commands/billing.js';
-import { runUpdate } from './commands/update.js';
-import { runSetup } from './commands/setup.js';
-import { runRuntime } from './commands/runtime.js';
-import { runWorkflows } from './commands/workflows.js';
-import { runRun } from './commands/run.js';
-import { applyPresetSelection, runAdd, runCapabilities, runDev, runInspect } from './commands/product.js';
+const runGoap = lazyCommand('./commands/goap.js', 'runGoap');
+const runGoals = lazyCommand('./commands/goals.js', 'runGoals');
+const runBrand = lazyCommand('./commands/brand.js', 'runBrand');
+const runPlan = lazyCommand('./commands/plan.js', 'runPlan');
+const runDockerize = lazyCommand('./commands/dockerize.js', 'runDockerize');
+const runMini = lazyCommand('./commands/mini.js', 'runMini');
+const runMerkle = lazyCommand('./commands/merkle.js', 'runMerkle');
+const runDeployReceipt = lazyCommand('./commands/deploy-receipt.js', 'runDeployReceipt');
+const runSecurity = lazyCommand('./commands/security.js', 'runSecurity');
+const runPackage = lazyCommand('./commands/package.js', 'runPackage');
+const runMerch = lazyCommand('./commands/merch.js', 'runMerch');
+const runReceipts = lazyCommand('./commands/receipts.js', 'runReceipts');
+const runRecon = lazyCommand('./commands/recon.js', 'runRecon');
+const runCad = lazyCommand('./commands/cad.js', 'runCad');
+const runMachine = lazyCommand('./commands/machine.js', 'runMachine');
+const runEngine = lazyCommand('./commands/engine.js', 'runEngine');
+const runSkills = lazyCommand('./commands/skills.js', 'runSkills');
+const runSkill = lazyCommand('./commands/skill.js', 'runSkill');
+const runEval = lazyCommand('./commands/eval.js', 'runEval');
+const runMcp = lazyCommand('./commands/mcp.js', 'runMcp');
+const runCloudflare = lazyCommand('./commands/cloudflare.js', 'runCloudflare');
+const runGo = lazyCommand('./commands/go.js', 'runGo');
+const runRust = lazyCommand('./commands/rust.js', 'runRust');
+const runWhoami = lazyCommand('./commands/whoami.js', 'runWhoami');
+const runTerminal = lazyCommand('./commands/terminal.js', 'runTerminal');
+const runApiKey = lazyCommand('./commands/api-key.js', 'runApiKey');
+const runRc = lazyCommand('./commands/rc.js', 'runRc');
+const runRemote = lazyCommand('./commands/remote.js', 'runRemote');
+const runResume = lazyCommand('./commands/resume.js', 'runResume');
+const runLogin = lazyCommand('./commands/account-auth.js', 'runLogin');
+const runLogout = lazyCommand('./commands/account-auth.js', 'runLogout');
+const runPlugins = lazyCommand('./commands/plugins.js', 'runPlugins');
+const runCredentials = lazyCommand('./commands/credentials.js', 'runCredentials');
+const runCheatSheet = lazyCommand('./commands/cheat-sheet.js', 'runCheatSheet');
+const runCatalog = lazyCommand('./commands/catalog.js', 'runCatalog');
+const runAuth = lazyCommand('./commands/auth.js', 'runAuth');
+const runDoctor = lazyCommand('./commands/doctor.js', 'runDoctor');
+const runHooks = lazyCommand('./commands/hooks.js', 'runHooks');
+const runImessage = lazyCommand('./commands/imessage.js', 'runImessage');
+const runSettings = lazyCommand('./commands/settings.js', 'runSettings');
+const runCompute = lazyCommand('./commands/compute.js', 'runCompute');
+const runGoogleCloud = lazyCommand('./commands/google-cloud.js', 'runGoogleCloud');
+const runBilling = lazyCommand('./commands/billing.js', 'runBilling');
+const runUpdate = lazyCommand('./commands/update.js', 'runUpdate');
+const runSetup = lazyCommand('./commands/setup.js', 'runSetup');
+const runRuntime = lazyCommand('./commands/runtime.js', 'runRuntime');
+const runWorkflows = lazyCommand('./commands/workflows.js', 'runWorkflows');
+const runRun = lazyCommand('./commands/run.js', 'runRun');
+const applyPresetSelection = lazyCommand('./commands/product.js', 'applyPresetSelection');
+const runAdd = lazyCommand('./commands/product.js', 'runAdd');
+const runCapabilities = lazyCommand('./commands/product.js', 'runCapabilities');
+const runDev = lazyCommand('./commands/product.js', 'runDev');
+const runInspect = lazyCommand('./commands/product.js', 'runInspect');
 import { listPresets, resolvePreset } from './presets/index.js';
-import {
-  getInstallableProductChoice,
-  guidanceForRunTarget,
-  listInitProjectTypeOptions,
-  parseProjectTypeChoice,
-  RUN_TARGET_OPTIONS,
-} from './lib/init-options.js';
-import { resolveAccountAuth } from './lib/account-session.js';
+const getInstallableProductChoice = lazyCommand('./lib/init-options.js', 'getInstallableProductChoice');
+const guidanceForRunTarget = lazyCommand('./lib/init-options.js', 'guidanceForRunTarget');
+const listInitProjectTypeOptions = lazyCommand('./lib/init-options.js', 'listInitProjectTypeOptions');
+const parseProjectTypeChoice = lazyCommand('./lib/init-options.js', 'parseProjectTypeChoice');
+const RUN_TARGET_OPTIONS_LAZY = () => import('./lib/init-options.js').then((m) => m.RUN_TARGET_OPTIONS);
+const resolveAccountAuth = lazyCommand('./lib/account-session.js', 'resolveAccountAuth');
 import fs from 'node:fs';
-import { repositoryRoot } from './knowledge/config.js';
-import { renderDiagnosticError } from './errors/index.js';
+const repositoryRoot = lazyCommand('./knowledge/config.js', 'repositoryRoot');
 import { renderHelpOverview, runHelp } from './ui/cli/help.js';
-import { hydrateSecureCredentials } from './security/local-vault.js';
+const hydrateSecureCredentials = lazyCommand('./security/local-vault.js', 'hydrateSecureCredentials');
 import { getCliCommand, printAssistTip, suggestCliCommands } from './cli/command-catalog.js';
 import { renderCliError } from '../packages/agentsam-errors/src/cli.js';
+import { applyGlobalFlags, parseGlobalFlags } from './cli/global-flags.js';
 
 const VERSION = pkg.version;
+
+/** Lazy command loading: `agentsam --version` must never initialize iMessage,
+ * CAD, Docker, billing, etc. A broken optional command fails only itself,
+ * with the canonical error renderer — never the whole CLI at import time. */
+function lazyCommand(specifier, exportName) {
+  let cached = null;
+  return async (...args) => {
+    if (!cached) {
+      try { cached = (await import(specifier))[exportName]; }
+      catch (error) {
+        const wrapped = new Error(`command module failed to load (${specifier}): ${error?.message || error}`);
+        wrapped.cause = error; wrapped.code = 'AGENTSAM_COMMAND_LOAD_FAILED';
+        throw wrapped;
+      }
+      if (typeof cached !== 'function') throw new Error(`command export missing: ${specifier} ${exportName}`);
+    }
+    return cached(...args);
+  };
+}
 
 // Node's fetch throws a bare "fetch failed"; the real reason (ECONNREFUSED, ENOTFOUND, TLS) lives on error.cause.
 function causeDetail(error) {
@@ -107,12 +128,7 @@ function reportCliError(error) {
   if (error?.reauth) pendingReauth = error;
   if (error?.reported) return;
   const json = process.argv.includes('--json');
-  const rendered = error?.envelope
-    ? renderCliError(error, { json })
-    : ['provider','transport'].includes(error?.domain)
-      ? renderDiagnosticError(error)
-      : '✗ ' + (error?.message || String(error)) + causeDetail(error) + '\n  next: Run agentsam ' +
-        (process.argv[2] || 'help') + ' --help for usage.';
+  const rendered = renderCliError(error, { json }) + (json ? '' : causeDetail(error));
   console.error('\n' + rendered.split('\n').map(line => '  ' + line).join('\n') + '\n');
 }
 
@@ -169,7 +185,7 @@ function parseCreateArgs(argv) {
 async function runLocalInit(config) {
   const { projectName, lane, runTarget, prompt } = config;
 
-  const meta = buildLocalScaffoldMeta(
+  const meta = await buildLocalScaffoldMeta(
     { projectName, lane, runTarget },
     VERSION,
   );
@@ -184,8 +200,8 @@ async function runLocalInit(config) {
   └──────────────────────────────────────┘
   `);
 
-  const dir = writeScaffoldFiles(meta.projectName, meta.files);
-  const git = initializeGitRepository(dir);
+  const dir = await writeScaffoldFiles(meta.projectName, meta.files);
+  const git = await initializeGitRepository(dir);
   const db = await initializeLocalSqlite({
     dbPath: path.join(dir, '.agentsam', 'data', 'agentsam.sqlite'),
     schemaPath: path.join(dir, 'db', 'schema.sql'),
@@ -214,7 +230,7 @@ async function runLocalInit(config) {
   } else {
     console.log(`
   Guided path for ${meta.runTarget}:`);
-    for (const step of guidanceForRunTarget(meta.runTarget, { projectName: meta.projectName })) {
+    for (const step of await guidanceForRunTarget(meta.runTarget, { projectName: meta.projectName })) {
       console.log(`    ${step}`);
     }
     console.log('');
@@ -223,6 +239,7 @@ async function runLocalInit(config) {
 }
 
 async function initInteractive(partial = {}) {
+  const { cancel, intro, isCancel, outro, select, text } = await import('@clack/prompts');
   const pick = (value) => {
     if (!isCancel(value)) return value;
     cancel('Agent Sam init cancelled.');
@@ -241,7 +258,7 @@ async function initInteractive(partial = {}) {
     },
   }));
 
-  const typeOptions = listInitProjectTypeOptions();
+  const typeOptions = await listInitProjectTypeOptions();
   const typeChoice = partial.projectType || pick(await select({
     message: 'What do you want to build?',
     initialValue: typeOptions[0]?.value || 'preset:fullstack',
@@ -251,7 +268,7 @@ async function initInteractive(partial = {}) {
       hint: row.hint,
     })),
   }));
-  const parsed = parseProjectTypeChoice(typeChoice) || { kind: 'preset', id: 'fullstack' };
+  const parsed = await parseProjectTypeChoice(typeChoice) || { kind: 'preset', id: 'fullstack' };
 
   if (parsed.kind === 'scaffold') {
     const { runScaffold } = await import('./lib/scaffold/index.js');
@@ -261,7 +278,7 @@ async function initInteractive(partial = {}) {
   }
 
   if (parsed.kind === 'product') {
-    const product = getInstallableProductChoice(parsed.id);
+    const product = await getInstallableProductChoice(parsed.id);
     if (!product?.action) throw new Error(`installable product action unavailable: ${parsed.id}`);
     if (product.action.kind === 'app') {
       const targetDir = path.resolve(process.cwd(), projectName);
@@ -297,7 +314,7 @@ async function initInteractive(partial = {}) {
   const runTarget = partial.runTarget || pick(await select({
     message: 'Where will this run?',
     initialValue: 'local',
-    options: RUN_TARGET_OPTIONS.map((row) => ({
+    options: (await RUN_TARGET_OPTIONS_LAZY()).map((row) => ({
       value: row.value,
       label: row.label,
       hint: row.hint,
@@ -307,8 +324,8 @@ async function initInteractive(partial = {}) {
   if (runTarget !== 'local') {
     const { detectContext, missingForInit } = await import('./lib/detect-context.js');
     const ctx = await detectContext();
-    const missing = missingForInit(ctx, resolveAccountAuth({ env: process.env }).value, { runTarget });
-    printContextSummary(ctx);
+    const missing = missingForInit(ctx, (await resolveAccountAuth({ env: process.env })).value, { runTarget });
+    await printContextSummary(ctx);
     if (missing.length) {
       console.log(`  Missing for ${runTarget}: ${missing.join(', ')}`);
       console.log('  Use the guided commands printed after scaffold — the tooling is already shipped.\n');
@@ -316,7 +333,7 @@ async function initInteractive(partial = {}) {
   }
 
   const created = await runLocalInit({ projectName, lane: laneKey, runTarget, prompt: null });
-  applyPresetSelection(created.dir, preset);
+  await applyPresetSelection(created.dir, preset);
   outro(`Created ${projectName} (${preset.id} · ${runTarget})`);
 }
 
@@ -351,10 +368,20 @@ function runDesktopCommand(dirArg) {
   }
 }
 
-const command = process.argv[2];
-const rest = process.argv.slice(3);
-
-hydrateSecureCredentials(process.env);
+let parsedGlobals;
+try { parsedGlobals = parseGlobalFlags(process.argv.slice(2)); }
+catch (error) { console.error('✗ ' + error.message); process.exit(2); }
+applyGlobalFlags(parsedGlobals.flags);
+if (parsedGlobals.flags.cwd) {
+  try { process.chdir(parsedGlobals.flags.cwd); }
+  catch { console.error('✗ --cwd directory not found: ' + parsedGlobals.flags.cwd); process.exit(2); }
+}
+const command = parsedGlobals.flags.version ? '--version'
+  : parsedGlobals.flags.help && !parsedGlobals.command ? '--help'
+  : parsedGlobals.command;
+const rest = [...parsedGlobals.args, ...parsedGlobals.consumed.filter((a) => ['--json','--yes','-y','--dry-run','--no-color','--quiet','-q','--verbose','--debug','--non-interactive'].includes(a))];
+const lightweight = ['--version', '-v', '--help', '-h', 'help'].includes(command);
+if (!lightweight) await hydrateSecureCredentials(process.env);
 
 const catalogEntry = command && !command.startsWith('-') ? getCliCommand(command) : null;
 if (catalogEntry && command !== 'help' && !rest.includes('--help') &&
@@ -420,7 +447,7 @@ if (command === 'ast') {
     } else {
       const preset = resolvePreset(opts.preset);
       const created = await runLocalInit({ projectName: opts.projectName, lane: preset.lane, runTarget: opts.runTarget, prompt: null });
-      applyPresetSelection(created.dir, preset);
+      await applyPresetSelection(created.dir, preset);
       console.log(`  ✓ Preset      ${preset.id}\n  ✓ Features    ${preset.features.join(', ') || 'none'}\n  ✓ Capabilities ${preset.capabilities.length}\n`);
     }
   } catch (e) { reportCliError(e); process.exitCode = 1; }
@@ -526,7 +553,7 @@ if (command === 'ast') {
   }
 } else if (command === 'cheat-sheet' || command === 'cheatsheet') {
   try {
-    process.exitCode = runCheatSheet(rest, { version: VERSION }) || 0;
+    process.exitCode = (await runCheatSheet(rest, { version: VERSION })) || 0;
   } catch (e) {
     reportCliError(e);
     process.exitCode = 1;
@@ -649,7 +676,7 @@ if (command === 'ast') {
   }
 } else if (command === 'logout') {
   try {
-    runLogout(rest);
+    await runLogout(rest);
   } catch (e) {
     reportCliError(e);
     process.exitCode = 1;
@@ -886,7 +913,7 @@ if (command === 'ast') {
   } catch (e) { reportCliError(e); process.exitCode = 1; }
 } else if (command === 'init') {
   try {
-    const existing = !rest.includes('--name') && (rest.includes('.') || rest.includes('--existing') || rest.includes('--cwd') || fs.existsSync(path.join(repositoryRoot(), '.git')));
+    const existing = !rest.includes('--name') && (rest.includes('.') || rest.includes('--existing') || rest.includes('--cwd') || fs.existsSync(path.join(await repositoryRoot(), '.git')));
     if (existing) await (await import('./commands/knowledge.js')).runRepositoryInit(rest);
     else if (rest.includes('--help') || rest.includes('-h')) printHelp();
     else if (rest.some((a) => a.startsWith('--'))) await initFromArgs(rest);

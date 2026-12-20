@@ -4,6 +4,7 @@ import pkg from '../../package.json' with { type: 'json' };
 import { renderHomeScreen } from './home-screen.js';
 import { resolveCliBrandProfile } from './cli/brand-profile.js';
 import { renderRuntimeStatus } from './ansi.js';
+import { identityLine, paint } from './cli/terminal.js';
 
 
 function compactHome(value) {
@@ -26,7 +27,7 @@ export function renderBootSummary({ identity, preferences, brand: brandInput = n
   const terminal = preferences.terminal || path.basename(process.env.SHELL || '') || 'shell';
   return [
     '',
-    `  ${pc.bold(brand.name)}  ${pc.green('●')}`,
+    `  ${identityLine({ preferences })}  ${paint('success', '◆')}`,
     `  ${pc.cyan(identity.project)}${branch}`,
     `  ${pc.white(modelLine(preferences))}`,
     `  ${pc.dim(compactHome(identity.root))}`,
@@ -49,7 +50,7 @@ export async function runBootScene({
   const color = !process.env.NO_COLOR && process.env.TERM !== 'dumb';
   if (systemStatus) {
     // The repository status is the home context, not a hidden scrollback screen.
-    write('\n  ' + pc.bold(brand.name) + ' ' + pc.dim('v' + pkg.version) + '\n' +
+    write('\n  ' + identityLine({}) + ' ' + pc.dim('v' + pkg.version) + '\n' +
       renderRuntimeStatus(systemStatus, { includeNext: false }) + '\n\n');
     return;
   }
