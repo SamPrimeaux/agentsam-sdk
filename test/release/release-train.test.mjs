@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
+import semver from 'semver';
 import { fileURLToPath } from 'node:url';
 import { findPrivateWorkspaceDependencyEdges, registryVersionMatches, unwrapSingleNpmViewValue } from '../../scripts/release-train-policy.mjs';
 
@@ -59,10 +60,13 @@ test('OCCT and viewer are public npm packages consumed through registry pins', (
   assert.equal(occt.publishConfig?.access, 'public');
   assert.equal(occt.license, 'FSL-1.1-MIT');
   assert.equal(samsketch.private, true);
-  // This app explicitly declares the registry versions it consumes; release checks never rewrite these pins.
-  assert.equal(samsketch.dependencies['@inneranimalmedia/agentsam-occt'], occt.version);
-  assert.equal(samsketch.dependencies['@inneranimalmedia/agentsam-3d-viewer'], viewer.version);
-  assert.match(cadFrontend.dependencies['@inneranimalmedia/agentsam-3d-viewer'], /^\d+\.\d+\.\d+$/);
+  // Independent versioning: apps declare the registry ranges they consume (never `*`, tags or
+  // file: links), and the in-repo package must satisfy them; release checks never rewrite them.
+  const consumes = (declared, version) => semver.validRange(declared) && declared !== '*' && semver.satisfies(version, declared);
+  assert.ok(consumes(samsketch.dependencies['@inneranimalmedia/agentsam-occt'], occt.version));
+  assert.ok(consumes(samsketch.dependencies['@inneranimalmedia/agentsam-3d-viewer'], viewer.version));
+  assert.ok(semver.validRange(cadFrontend.dependencies['@inneranimalmedia/agentsam-3d-viewer']));
+  assert.ok(!/^(file:|\*|latest)/.test(cadFrontend.dependencies['@inneranimalmedia/agentsam-3d-viewer']));
 });
 
 test('registry version verification accepts npm JSON scalar and array responses', () => {

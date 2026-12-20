@@ -12,6 +12,7 @@ export function createAcpOperations(control) {
     ['start', 'start', true, object, input => control.start(input)],
     ['get', 'getRun', false, runInput, input => control.getRun(input.run_id)],
     ['spawn', 'spawn', true, withInput, input => control.spawn(input.run_id, input.input || {})],
+    ['complete', 'complete', true, withInput, input => control.complete(input.run_id, input.input || {})],
     ['cancel', 'cancel', true, runInput, input => control.cancel(input.run_id)],
     ['events', 'events', false, withInput, input => control.events(input.run_id, input.input || {})],
     ['tree', 'tree', false, runInput, input => control.tree(input.run_id)],
