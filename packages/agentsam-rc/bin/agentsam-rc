@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { runRemote } from '../dist/src/commands/remote.js';
+import { renderCliError } from '../dist/src/errors/index.js';
 
 const args = process.argv.slice(2);
 const command = args.shift();
@@ -13,8 +14,8 @@ if (command === '--version' || command === '-v') {
     const code = await runRemote(args.length && (args[0] === '--logout' || args[0] === '--help' || !args[0].startsWith('-')) ? args : ['start', ...args], { consumerRemote: true, version });
     process.exitCode = Number.isInteger(code) ? code : 0;
   } catch (error) {
-    process.stderr.write(`AgentSam Remote Control: ${error?.message || String(error)}\n`);
-    process.exitCode = 1;
+    process.stderr.write(`${renderCliError(error, { json: args.includes('--json') })}\n`);
+    process.exitCode = Number.isInteger(error?.exitCode) ? error.exitCode : 1;
   }
 } else if (command === '--help' || command === '-h' || !command) {
   process.stdout.write([
@@ -23,6 +24,7 @@ if (command === '--version' || command === '-v') {
     '',
     '  npx @inneranimalmedia/agentsam-rc@latest remote',
     '  npx @inneranimalmedia/agentsam-rc@latest remote status',
+    '  npx @inneranimalmedia/agentsam-rc@latest remote whoami',
     '  npx @inneranimalmedia/agentsam-rc@latest remote --logout',
     '',
   ].join('\n'));

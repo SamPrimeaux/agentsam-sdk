@@ -14,7 +14,7 @@ const line = (write, text = '') => write(`${text}\n`);
 export async function runTunnelSession({
   providerId, port, target, remotePort, yes = false, interactive = false,
   write = (v) => process.stdout.write(v), env = process.env, home, fetch: fetchImpl,
-  spawn, announceOnly = false, onSignal = true, confirmFn = confirm, managedStatePath, onRegistered, heartbeatMs = 30000,
+  spawn, announceOnly = false, onSignal = true, confirmFn = confirm, managedStatePath, onRegistered, onRemoteShutdown, heartbeatMs = 30000,
 } = {}) {
   const provider = providerById(providerId);
   if (!provider) { line(write, `  I don't know a tunnel called "${providerId}". Run: agentsam tunnel providers`); return 1; }
@@ -115,8 +115,18 @@ export async function runTunnelSession({
   }
   line(write, '  Starting ' + provider.label + '…');
 
-  const onSig = () => session.stop();
-  if (onSignal) { process.once('SIGINT', onSig); process.once('SIGTERM', onSig); }
+  // Graceful Ctrl+C: stop heartbeat, mark the device offline exactly once
+  // (createRemoteShutdown dedupes repeat signals), then stop the tunnel.
+  // A second SIGINT during shutdown is absorbed by the same promise.
+  let shuttingDown = false;
+  const onSig = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    stopped = true;
+    clearTimeout(heartbeat);
+    Promise.resolve(onRemoteShutdown?.('sigint')).catch(() => {}).finally(() => session.stop());
+  };
+  if (onSignal) { process.on('SIGINT', onSig); process.on('SIGTERM', onSig); }
   let code;
   try { code = await session.done; }
   catch (error) { line(write, `  ${error.message}`); code = 2; }
@@ -134,6 +144,6 @@ export async function runTunnelSession({
   if (registered) {
     try { await reportMachine(cfg, { tunnel: null, fetch: fetchImpl }); } catch { /* best effort */ }
   }
-  line(write, address ? '  Tunnel stopped.' : `  ${provider.label} stopped before it gave an address (exit ${code}).`);
+  if (!shuttingDown) line(write, address ? '  Tunnel stopped.' : `  ${provider.label} stopped before it gave an address (exit ${code}).`);
   return address && (!managedStatePath || !reportable(address) || (registered && !failures)) ? (code || 0) : (code || 2);
 }

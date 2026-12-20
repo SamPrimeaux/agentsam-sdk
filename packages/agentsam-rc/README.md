@@ -14,17 +14,19 @@ The first interactive run opens your selected AgentSam installation for account 
 
 ```sh
 npx @inneranimalmedia/agentsam-rc@latest remote status
+npx @inneranimalmedia/agentsam-rc@latest remote whoami
 npx @inneranimalmedia/agentsam-rc@latest remote doctor
 npx @inneranimalmedia/agentsam-rc@latest remote stop
 npx @inneranimalmedia/agentsam-rc@latest remote --logout
 ```
 
-`stop` stops the runtime but keeps the pairing. `--logout` revokes this machine's server-side credentials and removes its local machine/runtime credentials. The non-secret device identity is retained so a later pairing can reuse the same AgentSam machine record. It does not sign you out of AgentSam in other CLI tools.
+`status` reports stored pairing as state unknown until probed; `doctor` is the verified-online check (local execution + credential + hosted inbound execution). A heartbeat never proves health. `stop` marks the session offline once, stops the runtime, and keeps the pairing. `--logout` revokes this machine's server-side credentials and removes its local machine/runtime credentials. The non-secret device identity is retained so a later pairing can reuse the same AgentSam machine record. It does not sign you out of AgentSam in other CLI tools.
 
 ## Local state
 
 - `~/.agentsam/auth/session.json` — account OAuth session, mode `0600`; shared account identity implementation, not an SDK npm dependency.
 - `~/.agentsam/remote-controller/device.json` — server-issued stable device identity; no secret.
+- `~/.agentsam/remote-controller/session.json` — canonical RC session UUID, minted once, restored across runs, and registered server-side in `agentsam_remote_sessions`; no secret.
 - `~/.agentsam/machine.json` — revocable machine credential, mode `0600`.
 - `~/.agentsam/agentsamd.token` — local daemon credential, mode `0600`.
 

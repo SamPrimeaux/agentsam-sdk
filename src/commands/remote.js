@@ -18,6 +18,8 @@ import { readMachineConfig, removeMachineConfig, reportMachine, normalizeServer,
 import { readAccountSession } from '../lib/account-session.js';
 import { readDeviceIdentity, writeDeviceIdentity, isDeviceInstanceId } from '../remote-control/device-identity.js';
 import { renderRemoteBoot, remoteBootColor } from '../remote-control/remote-boot.js';
+import { renderRemoteIdentity, createRemoteStyle, createDedupedWriter, remoteColorEnabled } from '../remote-control/presentation.js';
+import { ensureRemoteSession, readRemoteSession, registerRemoteSession, createRemoteShutdown } from '../remote-control/session.js';
 import { verifyExecutionReadiness, verifyInboundExecution, verifyPresence } from '../remote-control/readiness.js';
 import { authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
@@ -126,6 +128,10 @@ function parseRemoteArgs(argv = []) {
     yes: false, json: false, dryRun: false, localOnly: false,
     server: '', name: '', instanceId: '', runtimeName: '', lane: 'local', substrate: 'host',
     via: '', target: '', address: '', port: '', remotePort: '',
+    // Shared global-flag contract (Agent 3 owns the canonical parser; RC
+    // accepts and honors the same spellings, never invents new ones).
+    quiet: false, verbose: false, debug: false, noColor: false,
+    nonInteractive: false, profile: '', account: '', connection: '', cwd: '', timeout: '',
   };
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -148,9 +154,19 @@ function parseRemoteArgs(argv = []) {
     else if (arg === '--address') flags.address = String(args[++i] || '').trim();
     else if (arg === '--port') flags.port = String(args[++i] || '').trim();
     else if (arg === '--remote-port') flags.remotePort = String(args[++i] || '').trim();
+    else if (arg === '--quiet' || arg === '-q') flags.quiet = true;
+    else if (arg === '--verbose') flags.verbose = true;
+    else if (arg === '--debug') { flags.debug = true; flags.verbose = true; }
+    else if (arg === '--no-color') flags.noColor = true;
+    else if (arg === '--non-interactive') flags.nonInteractive = true;
+    else if (arg === '--profile') flags.profile = String(args[++i] || '').trim();
+    else if (arg === '--account') flags.account = String(args[++i] || '').trim();
+    else if (arg === '--connection') flags.connection = String(args[++i] || '').trim();
+    else if (arg === '--cwd') flags.cwd = String(args[++i] || '').trim();
+    else if (arg === '--timeout') flags.timeout = String(args[++i] || '').trim();
     else throw usageError(`unknown remote option: ${arg}`, { command: 'agentsam remote' });
   }
-  if (!['start', 'setup', 'status', 'stop', 'doctor', 'disconnect', 'logout', 'upgrade-runtime', 'help'].includes(resolvedCommand)) {
+  if (!['start', 'setup', 'status', 'whoami', 'stop', 'doctor', 'disconnect', 'logout', 'upgrade-runtime', 'help'].includes(resolvedCommand)) {
     throw usageError(`unknown remote command: ${command}`, { command: 'agentsam remote' });
   }
   if (flags.instanceId && !isDeviceInstanceId(flags.instanceId)) throw usageError('Invalid machine instance ID.', { command: 'agentsam remote' });
@@ -165,6 +181,10 @@ function parseRemoteArgs(argv = []) {
   }
   if (flags.via === 'url' && !/^https:\/\//i.test(flags.address)) throw usageError('--via url requires --address https://…', { command: 'agentsam remote' });
   if (flags.via === 'ssh' && !flags.target) throw usageError('--via ssh requires --target user@server', { command: 'agentsam remote' });
+  if (flags.timeout && !/^\d+$/.test(flags.timeout)) throw usageError('--timeout requires milliseconds', { command: 'agentsam remote' });
+  if (flags.connection && resolvedCommand !== 'whoami' && resolvedCommand !== 'status' && resolvedCommand !== 'doctor') {
+    throw usageError('--connection selects a connection for whoami/status/doctor', { command: 'agentsam remote' });
+  }
   return { command: resolvedCommand, flags };
 }
 
@@ -225,6 +245,9 @@ async function remoteSnapshot({ home, env, fetchImpl, authorityLoader, root, rea
           is_active: Boolean(row.isActive ?? row.is_active),
           is_default: Boolean(row.isDefault ?? row.is_default),
           last_seen_at: row.lastSeenAt || row.last_seen_at || null,
+          health: row.health || 'unknown',
+          health_checked_at: row.healthCheckedAt ?? row.health_checked_at ?? null,
+          health_error: row.healthError || row.health_error || null,
         };
       } else {
         serverError = 'paired_machine_not_visible_to_account';
@@ -238,12 +261,17 @@ async function remoteSnapshot({ home, env, fetchImpl, authorityLoader, root, rea
     schema: 'agentsam.remote-controller.status.v1',
     running: Boolean(local.ok),
     local_runtime: { ok: Boolean(local.ok), url: local.url || null, error: local.error || null },
+    // Stored pairing proves a credential exists on disk, nothing more.
+    // "connected"/online is claimed only after a fresh execution probe
+    // (doctor / confirmReady), so status reports Unknown until then.
     pairing: config ? {
-      connected: true,
+      paired: true,
+      connected: false,
+      state: 'unknown',
       server: config.server,
       connection_id: config.connectionId,
       instance_id: config.instanceId,
-    } : { connected: false },
+    } : { paired: false, connected: false, state: 'not_paired' },
     machine,
     remote_access: {
       configured: Boolean(machine?.is_active && machine?.endpoint_url),
@@ -327,21 +355,52 @@ export function pairedRuntimeConnection(machines, instanceId, runtimeName = '') 
  * After connecting: prove the computer is present and can execute, then say
  * who/what is connected. Failure is reported as failure, never as success.
  */
-async function confirmReady({ options, write, env, home, readConfig, authority, deviceName }) {
+function authorityLabel(authority, env = process.env) {
+  if (authority?.kind === 'agentsam_api_key' || authority?.source === 'account_api_key' || env.AGENTSAM_API_KEY) {
+    return 'AgentSam API Key';
+  }
+  const sessionId = authority?.session?.session_id || authority?.sessionId || '';
+  return sessionId ? `Session ${sessionId}` : 'AgentSam session';
+}
+
+function accountLabelOf(authority) {
+  return String(authority?.account?.email || authority?.account?.display_name || authority?.session?.email || authority?.accountId || '')
+    .replace(/[\x00-\x1f\x7f]/g, '');
+}
+
+async function confirmReady({ options, write, env, home, readConfig, authority, deviceName, flags = {} }) {
   const cfg = readConfig(home, env);
   if (!cfg) { line(write, '  ◇ Pairing state was not found after connecting; run remote status.'); return 0; }
+  const session = ensureRemoteSession({ home, env, hostOrigin: cfg.server, connectionId: cfg.connectionId });
+  let sessionRegistered = false;
+  try {
+    sessionRegistered = (await registerRemoteSession(cfg, session, {
+      fetchImpl: options.fetchImpl, version: options.version || '', deviceName,
+    })).registered;
+  } catch { sessionRegistered = false; }
   const presence = await (options.verifyPresenceImpl || verifyPresence)(cfg, { fetchImpl: options.fetchImpl });
-  line(write, presence.present ? '  ✓ Presence confirmed — AgentSam sees this computer online' : `  ✕ AgentSam did not accept this computer\'s presence (${presence.reason})`);
+  line(write, presence.present ? '  ✓ Presence confirmed — AgentSam accepted this computer\'s report' : `  ✕ AgentSam did not accept this computer\'s presence (${presence.reason})`);
+  if (!sessionRegistered) line(write, '  ◇ Session not registered with AgentSam yet; it will retry on the next report.');
   const ready = await (options.verifyExecutionReadinessImpl || verifyExecutionReadiness)({ home, env, fetchImpl: options.runtimeFetchImpl });
   const chain = await reportChain({ ready, presence, options, env, home, cfg, requestStudio: options.studioRequestImpl || studioRequest, authorityLoader: async () => authority, write });
-  const accountLabel = String(authority?.account?.display_name || authority?.accountId || '').replace(/[\x00-\x1f\x7f]/g, '');
+  const verified = Boolean(presence.present && chain.verified);
   line(write, '');
-  line(write, `  Device   ${deviceName} · ${cfg.instanceId || '—'}`);
-  if (accountLabel) line(write, `  Account  ${accountLabel}`);
+  write(renderRemoteIdentity({
+    account: accountLabelOf(authority),
+    authority: authorityLabel(authority, env),
+    credential: deviceName,
+    deviceName,
+    deviceId: cfg.instanceId || '',
+    sessionId: session.sessionId,
+    verified,
+    status: verified ? 'Online' : 'Unknown',
+    columns: options.columns || process.stdout.columns || 80,
+    color: remoteColorEnabled(env, { json: flags.json, noColor: flags.noColor }),
+    companionEmoji: env.AGENTSAM_COMPANION_EMOJI || '',
+  }));
   line(write, `  Version  agentsam-rc ${options.version || 'unknown'}`);
-  line(write, '  Next     remote status · remote doctor · remote stop · remote --logout');
   line(write, '');
-  return presence.present && chain.verified ? 0 : 2;
+  return verified ? 0 : 2;
 }
 
 /**
@@ -412,11 +471,11 @@ const READINESS_HINT = {
 };
 
 export async function runRemote(argv = [], options = {}) {
-  const write = options.write || ((value) => process.stdout.write(value));
+  const write = createDedupedWriter(options.write || ((value) => process.stdout.write(value)));
   const env = options.env || process.env;
   const home = options.home || os.homedir();
-  const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const parsed = parseRemoteArgs(argv);
+  const interactive = (options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY)) && !parsed.flags.nonInteractive;
   const { command, flags } = parsed;
   const runSetup = options.runSetupRuntimeImpl || runSetupRuntime;
   const runConnectImpl = options.runConnectImpl || runConnect;
@@ -433,7 +492,8 @@ export async function runRemote(argv = [], options = {}) {
     line(write, '');
     if (options.consumerRemote) {
       line(write, '  npx @inneranimalmedia/agentsam-rc@latest remote            connect this computer');
-      line(write, '  agentsam-rc remote status                                  what is connected and running');
+      line(write, '  agentsam-rc remote status                                  what is paired and running (state unknown until probed)');
+      line(write, '  agentsam-rc remote whoami                                  account, device and session identity');
       line(write, '  agentsam-rc remote doctor                                  verify it can execute commands');
       line(write, '  agentsam-rc remote setup                                   pair or repair without connecting');
       line(write, '  agentsam-rc remote stop                                    stop remote access cleanly');
@@ -447,6 +507,7 @@ export async function runRemote(argv = [], options = {}) {
     }
     line(write, '  agentsam remote start [--via cloudflare|tailscale|ngrok|ssh|url] [--local-only]');
     line(write, '  agentsam remote status [--json]');
+    line(write, '  agentsam remote whoami [--json]');
     line(write, '  agentsam remote doctor [--json]');
     line(write, '  agentsam remote stop');
     line(write, '  agentsam remote upgrade-runtime');
@@ -588,16 +649,71 @@ export async function runRemote(argv = [], options = {}) {
     if (narrate) line(write, '  ◇ Connecting your device…');
 
     const args = connectArgs(flags);
+    // Foreground tunnel: verify + show identity once the tunnel registers,
+    // and shut down gracefully (offline marked exactly once) on Ctrl+C.
+    let confirmOnce = null;
+    const onTunnelRegistered = () => {
+      if (flags.json || confirmOnce) return confirmOnce;
+      confirmOnce = confirmReady({ options, write, env, home, readConfig, authority, deviceName, flags })
+        .catch(() => 2);
+      return confirmOnce;
+    };
+    const cfgAfterSetup = readConfig(home, env);
+    const rcSession = cfgAfterSetup
+      ? ensureRemoteSession({ home, env, hostOrigin: cfgAfterSetup.server, connectionId: cfgAfterSetup.connectionId })
+      : null;
+    const shutdown = createRemoteShutdown({
+      cfg: cfgAfterSetup, session: rcSession, fetchImpl: options.fetchImpl,
+      version: options.version || '', deviceName, write,
+    });
     const connectCode = await runConnectImpl(args, {
       ...sessionOptions, write, env, home, interactive,
-      managedTunnelStatePath: statePath,
+      managedTunnelStatePath: statePath, onTunnelRegistered, onRemoteShutdown: shutdown,
     });
     if (connectCode) return connectCode;
-    // A foreground tunnel has already run to completion by here; only confirm
-    // readiness for connections that remain up after the command returns.
     const foregroundTunnel = Boolean(flags.via && flags.via !== 'local' && flags.via !== 'url');
     if (foregroundTunnel || flags.json) return 0;
-    return confirmReady({ options, write, env, home, readConfig, authority, deviceName });
+    return confirmReady({ options, write, env, home, readConfig, authority, deviceName, flags });
+  }
+
+  if (command === 'whoami') {
+    const cfg = readConfig(home, env);
+    const session = cfg
+      ? ensureRemoteSession({ home, env, hostOrigin: cfg.server, connectionId: cfg.connectionId })
+      : readRemoteSession(home, env);
+    let authority = null;
+    try {
+      authority = await (options.authorityLoader || resolveAccountAuthority)({ env, home, fetchImpl: options.fetchImpl });
+    } catch { authority = null; }
+    const deviceName = String(flags.name || options.hostname || os.hostname()).replace(/[\x00-\x1f\x7f]/g, '');
+    // Whoami reports identity; it does not probe execution, so status stays
+    // Unknown here. `remote doctor` is the verified-online check.
+    const identity = {
+      schema: 'agentsam.remote-controller.whoami.v1',
+      account: accountLabelOf(authority) || null,
+      authority: authority?.value ? authorityLabel(authority, env) : null,
+      credential: cfg ? deviceName : null,
+      device_name: deviceName,
+      device_id: cfg?.instanceId || readDeviceIdentity(home, env)?.instanceId || null,
+      connection_id: cfg?.connectionId || null,
+      session_id: session?.sessionId || null,
+      session_restored: Boolean(session?.restored),
+      server: cfg?.server || null,
+      paired: Boolean(cfg),
+      verified: false,
+      status: 'unknown',
+    };
+    if (flags.json) { write(`${JSON.stringify(identity, null, 2)}\n`); return cfg ? 0 : 2; }
+    write(renderRemoteIdentity({
+      account: identity.account || '', authority: identity.authority || 'not signed in',
+      credential: identity.credential || '', deviceName, deviceId: identity.device_id || '',
+      sessionId: identity.session_id || '', verified: false, status: 'Unknown',
+      columns: options.columns || process.stdout.columns || 80,
+      color: remoteColorEnabled(env, { json: flags.json, noColor: flags.noColor }),
+      companionEmoji: env.AGENTSAM_COMPANION_EMOJI || '',
+    }));
+    line(write, '  Run remote doctor to verify remote execution.');
+    return cfg ? 0 : 2;
   }
 
   if (command === 'status' || command === 'doctor') {
@@ -617,7 +733,7 @@ export async function runRemote(argv = [], options = {}) {
       line(write, '');
       line(write, 'AgentSam Remote Control');
       line(write, `  Local runtime  ${status.local_runtime.ok ? 'running' : 'stopped'}`);
-      line(write, `  Pairing        ${status.pairing.connected ? status.pairing.connection_id : 'not connected'}`);
+      line(write, `  Pairing        ${status.pairing.paired ? `${status.pairing.connection_id} · state unknown until doctor probes it` : 'not paired'}`);
       line(write, `  AgentSam host  ${status.pairing.server || '—'}`);
       line(write, `  Remote access  ${status.remote_access.status}`);
       if (status.remote_access.endpoint_url) line(write, `  Endpoint       ${status.remote_access.endpoint_url}`);
@@ -628,7 +744,7 @@ export async function runRemote(argv = [], options = {}) {
     if (command === 'doctor') {
       let verified = false;
       let jsonDoc = { ...status, verified: false };
-      const cfg = status.local_runtime.ok && status.pairing.connected ? readConfig(home, env) : null;
+      const cfg = status.local_runtime.ok && status.pairing.paired ? readConfig(home, env) : null;
       if (cfg) {
         const ready = await (options.verifyExecutionReadinessImpl || verifyExecutionReadiness)({ home, env, fetchImpl: options.runtimeFetchImpl });
         const checks = [];
@@ -641,7 +757,7 @@ export async function runRemote(argv = [], options = {}) {
         jsonDoc = { ...status, chain: { local: Boolean(ready.stages?.execution?.ok), credential: Boolean(ready.ready), inbound: chain.inbound }, verified };
       }
       if (flags.json) write(`${JSON.stringify(jsonDoc, null, 2)}\n`);
-      return verified && status.local_runtime.ok && status.pairing.connected && status.remote_access.configured ? 0 : 2;
+      return verified && status.local_runtime.ok && status.pairing.paired && status.remote_access.configured ? 0 : 2;
     }
     return 0;
   }
@@ -654,6 +770,14 @@ export async function runRemote(argv = [], options = {}) {
     else if (tunnel.error) line(write, 'Could not stop the managed tunnel: ' + tunnel.error);
     const config = readConfig(home, env);
     if (config) {
+      const session = readRemoteSession(home, env);
+      if (session) {
+        const shutdown = createRemoteShutdown({
+          cfg: config, session, fetchImpl: options.fetchImpl || options.fetch,
+          version: options.version || '', deviceName: options.hostname || os.hostname(), write,
+        });
+        await shutdown('stop');
+      }
       try {
         await report(config, { tunnel: null, fetch: options.fetchImpl || options.fetch || fetch });
         line(write, 'Cleared the registered remote endpoint.');
