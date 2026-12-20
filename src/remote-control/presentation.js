@@ -86,9 +86,15 @@ const field = (style, label, value) => `${style.muted(String(label).padEnd(11))}
  */
 export function renderRemoteIdentity({
   account = '', authority = '', credential = '', deviceName = '', deviceId = '',
-  sessionId = '', verified = false, status = '', columns = 80, color = true,
+  sessionId = '', authSessionId = '', rcSessionId = '', verified = false, status = '', columns = 80, color = true,
   companionEmoji = '', showNext = true,
 } = {}) {
+  // Session is the auth_sessions row id (platform session SSOT) when the
+  // user is signed in with a session credential. The RC session UUID is a
+  // separate device-presence identity and is labeled as such, never
+  // presented as the account session.
+  const accountSession = clean(authSessionId);
+  const remoteSession = clean(rcSessionId || (!accountSession ? sessionId : ''));
   const style = createRemoteStyle(color);
   const animal = clean(companionEmoji) || '🦍';
   const state = clean(status) || (verified ? 'Online' : 'Unknown');
@@ -105,7 +111,8 @@ export function renderRemoteIdentity({
       field(style, 'Device', deviceName),
       field(style, 'Account', account),
       field(style, 'Device ID', deviceId),
-      field(style, 'Session', sessionId),
+      accountSession ? field(style, 'Session', accountSession) : null,
+      remoteSession ? field(style, accountSession ? 'RC session' : 'Session', remoteSession) : null,
       `${style.muted('Status'.padEnd(11))} ${stateStyled}`,
     ], { columns, color }),
   ];

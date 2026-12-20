@@ -359,8 +359,9 @@ function authorityLabel(authority, env = process.env) {
   if (authority?.kind === 'agentsam_api_key' || authority?.source === 'account_api_key' || env.AGENTSAM_API_KEY) {
     return 'AgentSam API Key';
   }
-  const sessionId = authority?.session?.session_id || authority?.sessionId || '';
-  return sessionId ? `Session ${sessionId}` : 'AgentSam session';
+  // Authority names the credential kind; the auth_sessions id itself is
+  // shown once, on the Session row, not embedded here.
+  return 'AgentSam session';
 }
 
 function accountLabelOf(authority) {
@@ -391,7 +392,8 @@ async function confirmReady({ options, write, env, home, readConfig, authority, 
     credential: deviceName,
     deviceName,
     deviceId: cfg.instanceId || '',
-    sessionId: session.sessionId,
+    authSessionId: authority?.session?.session_id || '',
+    rcSessionId: session.sessionId,
     verified,
     status: verified ? 'Online' : 'Unknown',
     columns: options.columns || process.stdout.columns || 80,
@@ -696,7 +698,11 @@ export async function runRemote(argv = [], options = {}) {
       device_name: deviceName,
       device_id: cfg?.instanceId || readDeviceIdentity(home, env)?.instanceId || null,
       connection_id: cfg?.connectionId || null,
+      // session_id stays the RC session UUID for compatibility; the
+      // auth_sessions row id is reported distinctly as auth_session_id.
       session_id: session?.sessionId || null,
+      auth_session_id: authority?.session?.session_id || null,
+      rc_session_id: session?.sessionId || null,
       session_restored: Boolean(session?.restored),
       server: cfg?.server || null,
       paired: Boolean(cfg),
@@ -707,7 +713,8 @@ export async function runRemote(argv = [], options = {}) {
     write(renderRemoteIdentity({
       account: identity.account || '', authority: identity.authority || 'not signed in',
       credential: identity.credential || '', deviceName, deviceId: identity.device_id || '',
-      sessionId: identity.session_id || '', verified: false, status: 'Unknown',
+      authSessionId: identity.auth_session_id || '', rcSessionId: identity.rc_session_id || '',
+      verified: false, status: 'Unknown',
       columns: options.columns || process.stdout.columns || 80,
       color: remoteColorEnabled(env, { json: flags.json, noColor: flags.noColor }),
       companionEmoji: env.AGENTSAM_COMPANION_EMOJI || '',
