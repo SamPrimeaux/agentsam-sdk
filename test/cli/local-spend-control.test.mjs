@@ -3,7 +3,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {createLocalSession,loadLocalSession,saveLocalSession,updateSessionSpend} from '../src/lib/local-sessions.js';
+import {createLocalSession,loadLocalSession,saveLocalSession,updateSessionSpend} from '../../src/lib/local-sessions.js';
 
 test('session reservations survive stale session saves, failed requests and resume',t=>{
   const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'agentsam-spend-'));

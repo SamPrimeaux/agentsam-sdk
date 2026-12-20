@@ -48,7 +48,7 @@ import { runLogin, runLogout } from './account-auth.js';
 import { runHelp } from '../ui/cli/help.js';
 import { hydrateSecureCredentials } from '../security/local-vault.js';
 import { readAccountSession } from '../lib/account-session.js';
-import { createCliSpendController } from '../lib/cli-spend-control.js';
+import { createCliSpendController } from '../agent/cli-spend-control.js';
 import { startRuntimeRun, finishRuntimeRun, recordRuntimeCompaction } from '../local/runtime-store.js';
 import { tryResolveGitContext } from '../../packages/agentsam-repository/src/git-context.js';
 import { syncWorkspaceStateToD1, readWorkspaceStateFromD1 } from '../../packages/agentsam-repository/src/workspace-state.js';

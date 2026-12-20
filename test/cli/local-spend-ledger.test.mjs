@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { reserveSessionSpend } from '../src/local/session-spend.js';
+import { reserveSessionSpend } from '../../src/local/session-spend.js';
 
 test('persisted reservations survive restart and enforce exact remaining budget',t=>{
   const db=new DatabaseSync(':memory:');t.after(()=>db.close());
