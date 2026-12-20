@@ -2614,6 +2614,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     // credentials; this route does not proxy through the InnerAnimalMedia API.
     if (url.pathname === "/api/sdk/context") {
       return handleSdkContextRequest(request, env, {
+        resolveSessionContext: () => sessionContext(),
         resolveSessionUser: async () => (await sessionContext())?.user ?? null,
         resolveAccountIdForUser: sessionAccount,
       });
