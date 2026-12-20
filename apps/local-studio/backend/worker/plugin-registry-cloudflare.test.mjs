@@ -28,6 +28,10 @@ test('Cloudflare runtime materializes domain installs only from Local Studio-own
       id: 'plg_security', pluginKey: 'cloudflare-app-security',
       config: { oauth_permissions: { baseline_scopes: ['offline_access'], packs: [{ id: 'cloudflare-app-security', scopes: ['access-policy.read'] }] } },
     },
+    {
+      id: 'plg_analytics', pluginKey: 'cloudflare-analytics',
+      config: { oauth_permissions: { baseline_scopes: ['offline_access'], packs: [{ id: 'cloudflare-analytics', read_scopes: ['analytics.read'], write_scopes: ['analytics.write'] }] } },
+    },
   ]) {
     sqlite.prepare(`INSERT INTO agentsam_plugins(id,plugin_key,provider_key,plugin_kind,auth_type,config_json,display_name)
       VALUES(?,?,'cloudflare','oauth','oauth',?,?)`).run(
@@ -83,6 +87,14 @@ test('Cloudflare runtime materializes domain installs only from Local Studio-own
   assert.equal(workersInstall.setup_status, 'connected');
   assert.equal(security.enabled, 0);
   assert.equal(security.setup_status, 'disabled');
+  const analytics = result.domainPlugins.find(row => row.plugin_key === 'cloudflare-analytics');
+  assert.equal(analytics.enabled, 1, 'an intentionally partial provider grant must not disable an unrelated domain plugin');
+  assert.equal(analytics.setup_status, 'connected');
+  assert.equal(analytics.missing_scope_count, 2, 'ungranted operation scopes remain visible for operation-level enforcement');
+  const analyticsInstall = sqlite.prepare(`SELECT enabled,setup_status,config_json FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key=?`).get(accountId, 'plg_analytics', `cloudflare:${cloudflareAccountId}`);
+  assert.equal(analyticsInstall.enabled, 1);
+  assert.equal(analyticsInstall.setup_status, 'connected');
+  assert.deepEqual(JSON.parse(analyticsInstall.config_json).missing_scopes, ['analytics.read', 'analytics.write']);
   const securityConfig = JSON.parse(sqlite.prepare('SELECT config_json FROM agentsam_plugin_installations WHERE id=?').get(securityInstall.id).config_json);
   assert.equal(securityConfig.user_disabled, 1);
   assert.ok(log.every(entry => !entry.sql.includes('user_oauth_tokens')),

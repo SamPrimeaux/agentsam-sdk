@@ -117,11 +117,16 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
         && Number(token.grant.installation_enabled ?? 1)===1
         && token.grant.setup_status!=="disabled";
       const hasRefreshToken = Boolean(token.credentials?.refresh_token);
-      const connected = Boolean(accountIdentifier) && active && hasRefreshToken && missingScopes.length===0;
+      // A provider grant is account-owned and may intentionally contain only a
+      // subset of the provider's full permission catalog. Do not disable an entire
+      // domain plugin because its aggregate pack includes optional/unapproved
+      // scopes. Keep the installation connected when the provider grant itself is
+      // valid; individual operations must enforce their own required scopes at
+      // execution time and return a precise missing-scope error when necessary.
+      const connected = Boolean(accountIdentifier) && active && hasRefreshToken;
       const enabled = connected && !userDisabled ? 1 : 0;
       const setupStatus = userDisabled ? "disabled" : !accountIdentifier ? "unconfigured" : connected ? "connected" : "configured";
       const healthStatus = token.last_refresh_error_code ? "auth_error"
-        : accountIdentifier && missingScopes.length ? "degraded"
         : accountIdentifier && !hasRefreshToken ? "degraded" : "unknown";
       const secretRef = token.grant ? "plugin-oauth-grant:"+token.grant.id : null;
       const resourceScope = JSON.stringify({
