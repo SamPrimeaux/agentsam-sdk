@@ -162,7 +162,7 @@ export default function HealthPage({range}:PageProps){
  const reload=useCallback(()=>setRefresh(v=>v+1),[]);
  useEffect(()=>{
   const ctl=new AbortController();setLoading(true);setError(null);setData(null);
-  adminFetch<HealthResponse>("/api/analytics/health?range="+encodeURIComponent(range),{signal:ctl.signal})
+  adminFetch<HealthResponse>("/api/analytics/health-dashboard?range="+encodeURIComponent(range),{signal:ctl.signal})
    .then(value=>{if(!ctl.signal.aborted)setData(value)})
    .catch(err=>{if(!ctl.signal.aborted)setError(err?.message||"Health data unavailable")})
    .finally(()=>{if(!ctl.signal.aborted)setLoading(false)});

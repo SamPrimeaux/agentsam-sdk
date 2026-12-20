@@ -347,7 +347,9 @@ export async function handleAnalyticsQueryRequest(request, env, accountId) {
         body: await buildFinancialAnalyticsReadModel(ctx, range),
       };
     }
-    if (url.pathname === "/api/analytics/health") {
+    // The aggregated Health dashboard has its own path: "/api/analytics/health" belongs to
+    // the portable agentsam-analytics "health" section and must keep that package shape.
+    if (url.pathname === "/api/analytics/health-dashboard") {
       return {
         status: 200,
         headers: PRIVATE_HEADERS,
