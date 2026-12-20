@@ -80,6 +80,10 @@ export function hiddenLockfileMatches({ cwd, lockfile = 'package-lock.json', req
     if (!relative) continue;
     const locked = expected.packages[relative];
     if (!locked) return false;
+    // Workspace entries (repo paths, not node_modules/) take their version from
+    // their own package.json, which the install fingerprint already covers. A
+    // version bump there is not registry drift and must not fail verification.
+    if (!relative.startsWith('node_modules/') && !relative.includes('/node_modules/')) continue;
     for (const field of ['version', 'resolved', 'integrity']) {
       if (locked[field] && actual[field] && locked[field] !== actual[field]) return false;
       if (field === 'version' && locked[field] && !actual[field]) return false;
