@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import semver from 'semver';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -24,7 +25,14 @@ test('Product Studio uses the published packaged dock with the real editor tabs,
   const workspace = read('../frontend/src/pages/products/StudioWorkspace.tsx');
   const styles = read('../frontend/src/styles/product-studio.css');
   const pkg = JSON.parse(read('../frontend/package.json'));
-  assert.equal(pkg.dependencies['@inneranimalmedia/agentsam-nav'], '2.6.17');
+  const name = '@inneranimalmedia/agentsam-nav';
+  const lock = JSON.parse(read('../frontend/package-lock.json'));
+  const pin = pkg.dependencies[name];
+  const dock = lock.packages['node_modules/' + name];
+  assert.equal(lock.packages[''].dependencies[name], pin);
+  assert.ok(semver.validRange(pin) && semver.satisfies(dock?.version, pin), 'locked dock must satisfy declared registry range');
+  assert.equal(dock?.resolved, 'https://registry.npmjs.org/' + name + '/-/agentsam-nav-' + dock.version + '.tgz');
+  assert.match(dock.integrity || '', /^sha512-/);
   assert.match(workspace, /import\s*\{\s*NavLaunchDock\s*\}\s*from\s*"@inneranimalmedia\/agentsam-nav"/);
   for (const id of ['options', 'upload', 'designs', 'layers', 'tools'])
     assert.match(workspace, new RegExp('id: "' + id + '"'));
