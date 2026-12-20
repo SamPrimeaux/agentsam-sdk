@@ -112,6 +112,10 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
     throw new Error('The pairing response was incomplete. Create a new pairing code and try again.');
   }
   const cfg = { server: origin, connectionId: result.payload.connectionId, instanceId: result.payload.instanceId, credential: result.payload.credential, endpointUrl: result.payload.endpointUrl || endpointUrl };
+  // Renewing the credential of the same connection must not forget how the
+  // customer chose to reach this computer (including an explicit "local only").
+  const previous = readMachineConfig(home, env);
+  if (previous && previous.connectionId === cfg.connectionId && previous.server === cfg.server && previous.remoteAccess !== undefined) cfg.remoteAccess = previous.remoteAccess;
   const file = writeMachineConfig(cfg, home, env);
   try {
     const tokenFile = writeRuntimeToken(result.payload.runtimeToken, home, env);
@@ -124,9 +128,28 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
 }
 
 /** Heartbeat. tunnel: { provider, publicUrl } while up, null to clear, undefined to leave alone. */
-export async function reportMachine(cfg, { tunnel, fetch: fetchImpl = fetch } = {}) {
-  const body = tunnel === undefined ? {} : { tunnel };
+export async function reportMachine(cfg, { tunnel, session, fetch: fetchImpl = fetch } = {}) {
+  const body = { ...(tunnel === undefined ? {} : { tunnel }), ...(session === undefined ? {} : { session }) };
   const { status, payload } = await post(fetchImpl, `${cfg.server}/api/machines/report`, body, cfg.credential, AbortSignal.timeout(10_000));
   if (status !== 200) throw Object.assign(new Error(`Local Studio did not accept the update (${status}${payload.error ? ': ' + payload.error : ''}).`), { status });
   return payload;
+}
+
+/**
+ * Ask the account authority whether this computer's saved credential is still
+ * the live one. Read-only: it records no heartbeat. Only an explicit refusal is
+ * `rejected`; an unreachable server is `unverified`, never evidence of drift.
+ */
+export async function verifyMachineCredential(cfg, { fetch: fetchImpl = fetch } = {}) {
+  let result;
+  try {
+    result = await post(fetchImpl, `${cfg.server}/api/machines/report`, { verify: true }, cfg.credential, AbortSignal.timeout(10_000));
+  } catch (error) {
+    return { state: 'unverified', reason: 'server_unreachable' };
+  }
+  const { status, payload } = result;
+  if (status === 200 && payload.verified === true) return { state: 'valid', connectionId: payload.connectionId };
+  if (status === 401 || payload.error === 'machine_credential_invalid') return { state: 'rejected', reason: 'machine_credential_invalid' };
+  if (payload.error === 'machine_connection_superseded') return { state: 'superseded', reason: payload.error };
+  return { state: 'unverified', reason: payload.error || `status_${status}` };
 }

@@ -76,7 +76,7 @@ test('Cloudflare runtime materializes domain installs only from Local Studio-own
 
   assert.equal(installedManifest.plugin_key, 'cloudflare-api-runtime');
   assert.equal(installedManifest.health_strategy, 'none');
-  assert.equal(result.domainPlugins.length, 2);
+  assert.equal(result.domainPlugins.length, 3);
   const workers = result.domainPlugins.find(row => row.plugin_key === 'cloudflare-developer-platform');
   const security = result.domainPlugins.find(row => row.plugin_key === 'cloudflare-app-security');
   assert.equal(workers.enabled, 1);

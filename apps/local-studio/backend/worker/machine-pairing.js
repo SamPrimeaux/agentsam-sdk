@@ -163,7 +163,15 @@ export async function mintMachineEnrollment(env, accountId, input = {}) {
       WHERE c.account_id=? AND c.instance_id=? AND c.runtime_adapter='agentsamd'
         AND COALESCE(json_extract(c.provider_metadata_json,'$.runtime_name'),'')=?
       ORDER BY c.updated_at DESC LIMIT 1`).bind(nowSeconds(), accountId, instanceId, runtimeName).first();
-    if (Number(existingAgentConnection?.active_credentials || 0) > 0) fail('machine_runtime_already_paired');
+    if (Number(existingAgentConnection?.active_credentials || 0) > 0) {
+      // Enrollment never replaces a live credential. Credential recovery for this
+      // connection is an explicit rotation (POST /api/machines/:id/rotate).
+      const error = new Error('machine_runtime_already_paired');
+      error.code = 'machine_runtime_already_paired';
+      error.connectionId = existingAgentConnection.id;
+      error.instanceId = instanceId;
+      throw error;
+    }
   }
 
   // A named runtime has a stable connection ID so concurrent first enrollments
@@ -350,7 +358,11 @@ export async function listMachines(env, accountId) {
       isDefault: row.is_default === 1,
       isActive: !retiredRelay && row.is_active === 1,
       priority: row.priority,
-      health: retiredRelay ? 'unreachable' : row.health_status,
+      // Stored health is evidence with a timestamp, not a badge: a healthy
+      // value with no fresh probe behind it reads as unknown.
+      health: retiredRelay ? 'unreachable'
+        : row.health_status === 'healthy' && (!row.health_checked_at || nowSeconds() - row.health_checked_at > 300)
+          ? 'unknown' : row.health_status,
       healthCheckedAt: row.health_checked_at,
       healthError: retiredRelay ? 'transport_retired' : (row.health_error || null),
       tunnel: metadata.tunnel || null,
@@ -461,8 +473,15 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
  * machine. The old runtime credential is revoked only after the new daemon
  * successfully redeems the code and the account-side credential swap commits.
  */
-export async function rotateMachineCredential(env, accountId, connectionId) {
+export async function rotateMachineCredential(env, accountId, connectionId, { refuseRevoked = false } = {}) {
   const connection = await ownedConnection(env, accountId, connectionId);
+  // An owner's explicit rotation may re-pair a revoked device. Automatic recovery
+  // (the CLI's drift repair) sets refuseRevoked so it can never resurrect one:
+  // a revoked device stays revoked until its owner deliberately re-pairs it.
+  if (refuseRevoked) {
+    const state = await env.DB.prepare('SELECT health_error FROM terminal_connections WHERE account_id=? AND id=?').bind(accountId, connectionId).first();
+    if (state?.health_error === 'machine_credentials_revoked') fail('machine_connection_revoked');
+  }
   const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
   // No built-in expiry: a code is single-use, replaced when a new one is issued for the connection, and revocable.
   const expiresAt = null;
@@ -555,6 +574,49 @@ export async function setMachineTunnel(env, accountId, connectionId, tunnel) {
   return { connectionId, tunnel: metadata.tunnel || null };
 }
 
+const REMOTE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * Register/refresh/close the client's canonical RC session UUID.
+ * Account, instance and connection come from the authenticated machine
+ * credential; the caller supplies only the session id and display metadata.
+ * A session id already owned by another account/connection is refused, so
+ * one device's UUID can never be replayed onto another.
+ */
+export async function recordRemoteSession(env, identity, input = {}, now = nowSeconds()) {
+  const id = typeof input?.id === 'string' ? input.id.trim().toLowerCase() : '';
+  if (!REMOTE_SESSION_ID.test(id)) fail('remote_session_id_invalid');
+  const state = input.state === 'offline' ? 'offline' : input.state === 'online' ? 'online' : null;
+  if (!state) fail('remote_session_state_invalid');
+  const connection = await env.DB.prepare(
+    'SELECT instance_id FROM terminal_connections WHERE account_id=? AND id=?')
+    .bind(identity.accountId, identity.connectionId).first();
+  if (!connection) fail('machine_not_found');
+  const existing = await env.DB.prepare(
+    'SELECT account_id,connection_id,state FROM agentsam_remote_sessions WHERE id=?').bind(id).first();
+  if (existing && (existing.account_id !== identity.accountId || existing.connection_id !== identity.connectionId)) {
+    fail('remote_session_conflict');
+  }
+  const client = cleanName(typeof input.client === 'string' ? input.client : '', 'agentsam-rc').slice(0, 40);
+  const version = typeof input.version === 'string' ? input.version.slice(0, 40) : null;
+  const deviceName = typeof input.device_name === 'string' ? input.device_name.slice(0, 120) : null;
+  const reason = state === 'offline' && typeof input.reason === 'string' ? input.reason.slice(0, 80) : null;
+  await env.DB.prepare(`INSERT INTO agentsam_remote_sessions
+      (id,account_id,instance_id,connection_id,state,client,client_version,device_name,started_at,last_seen_at,ended_at,close_reason,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET
+      state=excluded.state, client=excluded.client,
+      client_version=COALESCE(excluded.client_version, client_version),
+      device_name=COALESCE(excluded.device_name, device_name),
+      started_at=CASE WHEN excluded.state='online' AND state='offline' THEN excluded.started_at ELSE started_at END,
+      last_seen_at=excluded.last_seen_at,
+      ended_at=CASE WHEN excluded.state='offline' THEN excluded.ended_at ELSE NULL END,
+      close_reason=excluded.close_reason, updated_at=excluded.updated_at`)
+    .bind(id, identity.accountId, connection.instance_id, identity.connectionId, state, client, version,
+      deviceName, now, now, state === 'offline' ? now : null, reason, now, now).run();
+  return { id, state, connectionId: identity.connectionId, instanceId: connection.instance_id, lastSeenAt: now };
+}
+
 /**
  * The paired daemon reports in with its own credential: a heartbeat plus an
  * optional tunnel address it started (or null once the tunnel stops).
@@ -568,22 +630,26 @@ export async function reportMachine(env, credential, report = {}) {
       FROM terminal_connections WHERE account_id=? AND id=? AND is_active=0 LIMIT 1`)
     .bind(identity.accountId, identity.connectionId).first();
   if (superseded?.by) fail('machine_connection_superseded');
+  // Verification proves the presented credential is the live one without
+  // claiming the runtime is up: it writes no heartbeat, status or health.
+  if (report.verify === true) return { connectionId: identity.connectionId, verified: true };
   const now = nowSeconds();
-  await env.DB.prepare(`UPDATE terminal_instances SET last_seen_at=?,status='ready',updated_at=?
-    WHERE account_id=? AND id=(SELECT instance_id FROM terminal_connections WHERE account_id=? AND id=?)`)
-    .bind(now, now, identity.accountId, identity.accountId, identity.connectionId).run();
+  const offline = report.session?.state === 'offline';
+  if (!offline) {
+    await env.DB.prepare(`UPDATE terminal_instances SET last_seen_at=?,status='ready',updated_at=?
+      WHERE account_id=? AND id=(SELECT instance_id FROM terminal_connections WHERE account_id=? AND id=?)`)
+      .bind(now, now, identity.accountId, identity.accountId, identity.connectionId).run();
+  }
   if (report.tunnel !== undefined) {
     await setMachineTunnel(env, identity.accountId, identity.connectionId, report.tunnel);
-  } else {
-    await env.DB.prepare(`UPDATE terminal_connections SET
-      health_status=CASE WHEN is_active=1 AND endpoint_url IS NOT NULL AND transport<>'cloudflare_relay'
-                         THEN 'healthy' ELSE health_status END,
-      health_checked_at=CASE WHEN is_active=1 AND endpoint_url IS NOT NULL AND transport<>'cloudflare_relay'
-                             THEN ? ELSE health_checked_at END,
-      health_error=CASE WHEN is_active=1 AND endpoint_url IS NOT NULL AND transport<>'cloudflare_relay'
-                        THEN NULL ELSE health_error END,
-      updated_at=? WHERE account_id=? AND id=?`)
-      .bind(now, now, identity.accountId, identity.connectionId).run();
   }
-  return { connectionId: identity.connectionId, reportedAt: now };
+  // A heartbeat is a liveness hint only. It refreshes last_seen_at (above)
+  // and the session registry (below); it never writes health_status.
+  // 'healthy' is written only by a real execution probe
+  // (terminal-runtime-host invokeRuntimeOperation).
+  let session = null;
+  if (report.session !== undefined) {
+    session = await recordRemoteSession(env, identity, report.session, now);
+  }
+  return { connectionId: identity.connectionId, reportedAt: now, ...(session ? { session } : {}) };
 }

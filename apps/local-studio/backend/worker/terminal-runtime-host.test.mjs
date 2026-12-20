@@ -223,17 +223,69 @@ test('terminal output writes through the existing ARTIFACTS binding without a bu
   assert.equal(state.calls.some((call) => call.kind === 'storage_resource'), false);
 });
 
-test('terminal execution fails before running when the existing ARTIFACTS binding is unavailable', async () => {
+test('terminal execution runs without the ARTIFACTS binding and reports persistence separately', async () => {
+  const state = makeEnv();
+  delete state.env.ARTIFACTS;
+  const handlers = createTerminalRuntimeHandlers(state.env);
+  const result = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { command: 'pwd' },
+    context: { accountId: ACCOUNT },
+  });
+  assert.equal(result.exit_code, 0);
+  assert.equal(result.stdout, 'machine-output');
+  assert.equal(result.output_available, false);
+  assert.equal(result.output_warning, 'terminal_artifact_storage_unavailable');
+  assert.equal(state.calls.filter((call) => call.kind === 'execute').length, 1);
+  const job = state.jobs.get(result.job_id);
+  assert.equal(job.status, 'completed');
+  assert.equal(job.output_artifact_ref, null);
+  assert.equal(state.objects.size, 0);
+  // Nothing was persisted, so there is nothing durable to read; the job says so truthfully.
+  const output = await handlers['terminal.output.get']({ args: { job_id: result.job_id }, context: { accountId: ACCOUNT } });
+  assert.equal(output.output_available, false);
+});
+
+test('terminal execution needs no output-storage configuration at all: no bucket, no prefix, no retention setting', async () => {
+  const state = makeEnv();
+  delete state.env.ARTIFACTS;
+  delete state.env.TERMINAL_OUTPUT_STORAGE_PREFIX;
+  delete state.env.TERMINAL_OUTPUT_RETENTION_DAYS;
+  const handlers = createTerminalRuntimeHandlers(state.env);
+  const result = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { command: 'pwd' },
+    context: { accountId: ACCOUNT },
+  });
+  assert.equal(result.exit_code, 0);
+  assert.equal(result.stdout, 'machine-output');
+  assert.equal(result.output_available, false);
+  assert.equal(result.output_warning, 'terminal_artifact_storage_unavailable');
+  assert.equal(state.calls.filter((call) => call.kind === 'execute').length, 1);
+});
+
+test('a bucket with invalid output-storage configuration still refuses rather than writing to an unvalidated key', async () => {
+  const state = makeEnv();
+  state.env.TERMINAL_OUTPUT_STORAGE_PREFIX = '../escape/';
+  const handlers = createTerminalRuntimeHandlers(state.env);
+  await assert.rejects(() => handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { command: 'pwd' },
+    context: { accountId: ACCOUNT },
+  }), { code: 'terminal_output_storage_config_invalid' });
+  assert.equal(state.calls.some((call) => call.kind === 'execute'), false);
+});
+
+test('terminal execution authorization still fails closed without the ARTIFACTS binding', async () => {
   const state = makeEnv();
   delete state.env.ARTIFACTS;
   const handlers = createTerminalRuntimeHandlers(state.env);
   await assert.rejects(() => handlers['terminal.execute']({
     tool: { handler_config: { execution_lane: 'local' } },
     args: { command: 'pwd' },
-    context: { accountId: ACCOUNT },
-  }), { code: 'terminal_artifact_storage_unavailable' });
+    context: {},
+  }));
   assert.equal(state.calls.some((call) => call.kind === 'execute'), false);
-  assert.equal(state.jobs.size, 0);
 });
 
 test('terminal execution uses the account-selected connection and persists a scoped output artifact', async () => {

@@ -1,0 +1,8 @@
+{
+  "server": "https://studio.example.test",
+  "connectionId": "conn_fixture0001",
+  "instanceId": "tinst_fixture0001",
+  "credential": "fixture-credential-not-a-secret",
+  "endpointUrl": "http://127.0.0.1:18765",
+  "remoteAccess": { "via": "url", "address": "https://device.example.test" }
+}

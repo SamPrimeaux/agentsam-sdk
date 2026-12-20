@@ -270,11 +270,16 @@ function outputKey(prefix, accountId, jobId) {
   return `${prefix}v1/${accountId}/${jobId}/output.bin.enc`;
 }
 
-function terminalOutputStorage(env) {
+function optionalTerminalOutputStorage(env) {
   const bucket = env?.ARTIFACTS;
-  if (typeof bucket?.put !== 'function' || typeof bucket?.get !== 'function') {
-    throw fail('terminal_artifact_storage_unavailable');
-  }
+  return typeof bucket?.put === 'function' && typeof bucket?.get === 'function' ? bucket : null;
+}
+
+// Reading a persisted output is an explicit durable-storage request and fails
+// when storage is unavailable. Execution itself never requires it.
+function terminalOutputStorage(env) {
+  const bucket = optionalTerminalOutputStorage(env);
+  if (!bucket) throw fail('terminal_artifact_storage_unavailable');
   return bucket;
 }
 
@@ -387,9 +392,12 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
   const connectionId = clean(args.connection_id || args.connectionId) || null;
   const cwd = clean(args.cwd) || null;
   const timeoutMs = boundedTimeoutMs(args.timeout_ms);
-  const outputPrefix = terminalOutputPrefix(env);
-  const outputRetentionDays = terminalOutputRetentionDays(env);
-  const outputStorage = terminalOutputStorage(env);
+  // Durable output persistence is optional; ordinary execution never depends on it.
+  // Its configuration is therefore validated only when a bucket exists to be
+  // written to, and an invalid configuration still refuses before any command runs.
+  const outputStorage = optionalTerminalOutputStorage(env);
+  const outputPrefix = outputStorage ? terminalOutputPrefix(env) : null;
+  const outputRetentionDays = outputStorage ? terminalOutputRetentionDays(env) : null;
   const client = await runtimeClient(env, accountId);
   const requiredRuntimeAdapter = clean(context.require_runtime_adapter || context.requireRuntimeAdapter).toLowerCase();
   const selected = await client.select({
@@ -438,10 +446,14 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
     });
     let outputRef = null;
     let outputPersistError = null;
-    try {
-      outputRef = await writeJobOutput(env, outputStorage, outputPrefix, accountId, jobId, result);
-    } catch (error) {
-      outputPersistError = clean(error?.code || error?.message || 'output_persist_failed').slice(0, 160);
+    if (!outputStorage) {
+      outputPersistError = 'terminal_artifact_storage_unavailable';
+    } else {
+      try {
+        outputRef = await writeJobOutput(env, outputStorage, outputPrefix, accountId, jobId, result);
+      } catch (error) {
+        outputPersistError = clean(error?.code || error?.message || 'output_persist_failed').slice(0, 160);
+      }
     }
     const finishedAt = Math.floor(Date.now() / 1000);
     await env.DB.prepare(`

@@ -363,3 +363,29 @@ test('unrecognized native bearer cannot enroll a machine or invoke external iden
   assert.equal(response.status, 401);
   assert.equal(calls, 0);
 });
+
+test('enrolling an already-credentialed device answers 409 with the connection to recover, never a new runtime', async () => {
+  const { sqlite, env, DB } = fixture();
+  const sessionAccount = () => resolveStudioAccountIdForUser(DB, 'user-member');
+  const { redeemMachineEnrollment } = await import('./machine-pairing.js');
+  const created = await (await handleMachineAccountRoute(request('/api/machines', 'POST', { name: 'Studio Mac' }), env, { sessionAccount })).json();
+  await redeemMachineEnrollment(env, { code: created.code, hostname: 'studio-mac' });
+  const conflict = await handleMachineAccountRoute(request('/api/machines', 'POST', { instanceId: created.instanceId }), env, { sessionAccount });
+  assert.equal(conflict.status, 409);
+  assert.deepEqual(await conflict.json(), {
+    ok: false, error: 'machine_runtime_already_paired', connectionId: created.connectionId, instanceId: created.instanceId, recovery: 'rotate',
+  });
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connections').get().n, 1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_enrollment_tokens WHERE consumed_at IS NULL').get().n, 0);
+});
+
+test('infrastructure failures never reach callers as raw error text', async () => {
+  const { machineErrorCode, machineErrorResponse } = await import('./machine-pairing-routes.js');
+  assert.equal(machineErrorCode(new Error('D1_ERROR: no such table: terminal_enrollment_tokens: SQLITE_ERROR')), null);
+  assert.equal(machineErrorCode(Object.assign(new Error('boom: secret detail'), { code: 'SQLITE CONSTRAINT: x' })), null);
+  assert.equal(machineErrorCode(Object.assign(new Error('x'), { code: 'machine_code_invalid_or_used' })), 'machine_code_invalid_or_used');
+  const response = machineErrorResponse(null);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: 'machine_service_unavailable', retryable: true });
+  assert.equal(machineErrorResponse('machine_code_invalid_or_used'), null);
+});

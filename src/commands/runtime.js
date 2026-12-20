@@ -70,7 +70,7 @@ function pidPath(home = os.homedir(), env = process.env) {
   return path.join(runtimeStateDir(home, env), 'agentsamd.pid');
 }
 
-function listenAddr(env = process.env) {
+export function listenAddr(env = process.env) {
   return String(env.AGENTSAMD_LISTEN || '127.0.0.1:18765').trim();
 }
 

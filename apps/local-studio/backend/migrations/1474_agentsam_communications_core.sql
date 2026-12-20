@@ -251,18 +251,18 @@ SELECT
     'legacy_destination_type',s.destination_type,
     'legacy_is_worker_route',COALESCE(s.is_worker_route,0),
     'legacy_worker_name',s.worker_name,
-    'email_routing',COALESCE((
+    'email_routing',COALESCE(json((
       SELECT json_group_array(json_object(
         'to_emails',CASE WHEN json_valid(r.to_emails) THEN json(r.to_emails) ELSE r.to_emails END,
         'destination_type',r.destination_type,'status',r.status,'domain',r.domain,'notes',r.notes
       )) FROM email_routing r WHERE lower(r.from_email)=lower(s.address)
-    ),json('[]')),
-    'email_routing_rules',COALESCE((
+    )),json('[]')),
+    'email_routing_rules',COALESCE(json((
       SELECT json_group_array(json_object(
         'domain',rr.domain,'destination',rr.destination,'action',rr.action,
         'status',rr.status,'created_at',rr.created_at
       )) FROM email_routing_rules rr WHERE lower(rr.custom_address)=lower(s.address)
-    ),json('[]')),
+    )),json('[]')),
     'migration_source','resend_emails'
   ),
   s.client_id,s.team_id,s.org_id,
@@ -305,20 +305,20 @@ SELECT
       AND lower(COALESCE(rr.action,''))='worker'
   ) THEN 'worker' ELSE 'forward' END,
   json_object(
-    'email_routing',COALESCE((
+    'email_routing',COALESCE(json((
       SELECT json_group_array(json_object(
         'to_emails',CASE WHEN json_valid(x.to_emails) THEN json(x.to_emails) ELSE x.to_emails END,
         'destination_type',x.destination_type,'status',x.status,'domain',x.domain,'notes',x.notes
       )) FROM email_routing x WHERE lower(x.from_email)=r.address
-    ),json('[]')),
-    'email_routing_rules',COALESCE((
+    )),json('[]')),
+    'email_routing_rules',COALESCE(json((
       SELECT json_group_array(json_object(
         'domain',rr.domain,'destination',rr.destination,'action',rr.action,
         'status',rr.status,'created_at',rr.created_at
       )) FROM email_routing_rules rr
       WHERE lower(CASE WHEN instr(trim(rr.custom_address),'@')>0 THEN trim(rr.custom_address)
         ELSE trim(rr.custom_address)||'@'||trim(rr.domain) END)=r.address
-    ),json('[]')),
+    )),json('[]')),
     'migration_source','unmatched_legacy_routing_registry'
   ),
   CASE WHEN EXISTS(SELECT 1 FROM email_routing x WHERE lower(x.from_email)=r.address AND x.status='active')

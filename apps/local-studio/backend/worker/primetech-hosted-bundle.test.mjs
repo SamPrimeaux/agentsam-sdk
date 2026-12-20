@@ -14,7 +14,7 @@ test('hosted PrimeTech bundles its portable export without the optional Node ent
   assert.ok(!inputs.some(file => /primetech-optional\.js$|primetech-procedures\/src\/index\.js$/.test(file)), 'the Node companion must not enter the Worker graph');
   const output = result.outputFiles[0].text;
   const hosted = await import('data:text/javascript;base64,' + Buffer.from(output).toString('base64'));
-  assert.ok(hosted.listHostedPrimeTechProcedures().length > 0, 'the bundled hosted catalog must remain available');
+  assert.ok((await hosted.listHostedPrimeTechProcedures()).length > 0, 'the bundled hosted catalog must remain available');
 });
 
 test('hosted PrimeTech remains optional for standalone Node SDK consumers', async t => {
@@ -27,6 +27,6 @@ test('hosted PrimeTech remains optional for standalone Node SDK consumers', asyn
     cpSync(fileURLToPath(new URL('../../../../' + relative, import.meta.url)), destination);
   }
   const hosted = await import(pathToFileURL(path.join(root, 'src/plugins/primetech-hosted.js')).href);
-  assert.deepEqual(hosted.listHostedPrimeTechProcedures(), []);
+  assert.deepEqual(await hosted.listHostedPrimeTechProcedures(), []);
   assert.deepEqual(await hosted.executeHostedPrimeTechProcedure({}, 'account', {}), { ok: false, error: { code: 'primetech_procedures_not_installed' } });
 });

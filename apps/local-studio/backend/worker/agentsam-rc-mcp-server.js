@@ -495,8 +495,10 @@ async function handleToken(request, env, urls) {
   if (!installation?.id || parseJson(installation.config_json, {}).user_disabled === 1) {
     return json({ error: 'access_denied', error_description: 'AgentSam Remote Control is disabled for this account.' }, 403);
   }
+  // Token issuance proves the grant, not health: health stays unknown
+  // until a fresh probe of the tools/route actually passes.
   await env.DB.prepare(`UPDATE agentsam_plugin_installations SET enabled=1,setup_status='connected',
-    health_status='healthy',last_health_at=unixepoch(),last_healthy_at=unixepoch(),consecutive_failures=0,
+    health_status='unknown',last_health_at=NULL,
     last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
     WHERE id=? AND account_id=?`).bind(installation.id, row.account_id).run();
   const credential = await mintStudioCredential(env, {

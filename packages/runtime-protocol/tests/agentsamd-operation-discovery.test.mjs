@@ -147,3 +147,19 @@ test('container operations are discovered from the daemon and dispatch through t
     fetch: async () => assert.fail('an undeclared container operation must not reach the daemon'),
   }), { code: 'runtime_operation_unsupported' });
 });
+
+test('runtime.verify is a health-class operation: supported without being advertised, sent to the authenticated invoke route', async () => {
+  const adapter = await import('../src/adapters/agentsamd.js');
+  const connection = { base_url: 'https://device.example.test', token: 'tok', capabilities: {} };
+  assert.equal(adapter.supportsOperation('runtime.verify', connection), true);
+  const calls = [];
+  const outcome = await adapter.invoke({
+    connection, operation: 'runtime.verify', input: { skip_connectivity: true },
+    fetch: async (url, init) => { calls.push({ url, init }); return Response.json({ ok: true, execution: { ok: true } }); },
+  });
+  assert.equal(outcome.ok, true);
+  assert.equal(calls[0].url, 'https://device.example.test/v1/runtime/invoke');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers['X-Agentsamd-Token'], 'tok');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { operation: 'runtime.verify', input: { skip_connectivity: true } });
+});

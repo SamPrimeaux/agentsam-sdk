@@ -17,6 +17,7 @@ function fixture() {
   sqlite.exec("PRAGMA foreign_keys=ON; CREATE TABLE accounts(id TEXT PRIMARY KEY); CREATE TABLE tenants(id TEXT PRIMARY KEY); CREATE TABLE workspaces(id TEXT PRIMARY KEY,tenant_id TEXT,owner_tenant_id TEXT,default_tenant_id TEXT); CREATE TABLE cloud_provider_connections (id TEXT PRIMARY KEY, owner_account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE, ownership_mode TEXT NOT NULL CHECK(ownership_mode IN ('customer_managed','platform_managed')));");
   sqlite.exec(migration);
   sqlite.exec(noExpiryMigration);
+  sqlite.exec(readFileSync(new URL('../migrations/1489_agentsam_remote_sessions.sql', import.meta.url), 'utf8'));
   sqlite.exec(readFileSync(new URL('../migrations/1457_agentsamd_vault_service.sql', import.meta.url), 'utf8'));
   sqlite.exec("CREATE TABLE user_secrets (id TEXT PRIMARY KEY,account_id TEXT NOT NULL,secret_name TEXT NOT NULL,secret_value_encrypted TEXT NOT NULL,secret_type TEXT,kind TEXT,description TEXT,service_name TEXT REFERENCES agentsam_service_registry(service_name),is_active INTEGER,scopes_json TEXT,created_at INTEGER,updated_at INTEGER,metadata_json TEXT,expires_at INTEGER,UNIQUE(account_id,secret_name,service_name)); INSERT INTO accounts(id) VALUES ('acct-a'),('acct-b')");
   const runtimeCalls = [];
@@ -311,17 +312,41 @@ test('multiple agentsamd runtimes share one machine while keeping independent pa
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances').get().n, 1);
 });
 
-test('re-registering the same endpoint preserves health, a changed endpoint needs verification', async () => {
-  const { env } = fixture();
+test('a heartbeat never proves health; only a fresh probe does', async () => {
+  const { sqlite, env } = fixture();
   const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
   const paired = await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'http://127.0.0.1:18765' });
   const report = publicUrl => reportMachine(env, paired.credential, { tunnel: { provider: 'url', publicUrl } });
   await report('https://one.example.com');
   await reportMachine(env, paired.credential, {});
   await report('https://one.example.com');
+  // Heartbeat + endpoint registration is liveness, not execution health.
+  assert.equal((await listMachines(env,'acct-a'))[0].health,'unknown');
+  // A probe-written healthy value is honored while fresh, unknown when stale.
+  const now = Math.floor(Date.now() / 1000);
+  sqlite.prepare("UPDATE terminal_connections SET health_status='healthy',health_checked_at=? WHERE id=?").run(now, minted.connectionId);
   assert.equal((await listMachines(env,'acct-a'))[0].health,'healthy');
+  sqlite.prepare("UPDATE terminal_connections SET health_checked_at=? WHERE id=?").run(now - 3600, minted.connectionId);
+  assert.equal((await listMachines(env,'acct-a'))[0].health,'unknown');
   await report('https://two.example.com');
   assert.equal((await listMachines(env,'acct-a'))[0].health,'unknown');
+});
+
+test('remote session UUID registers against the credential account and closes once', async () => {
+  const { sqlite, env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
+  const paired = await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'http://127.0.0.1:18765' });
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const online = await reportMachine(env, paired.credential, { session: { id, state: 'online', client: 'agentsam-rc', version: '0.1.3', device_name: 'Sams-iMac.local' } });
+  assert.deepEqual([online.session.id, online.session.state, online.session.connectionId], [id, 'online', minted.connectionId]);
+  const row = sqlite.prepare('SELECT account_id,instance_id,state FROM agentsam_remote_sessions WHERE id=?').get(id);
+  assert.deepEqual([row.account_id, row.instance_id, row.state], ['acct-a', minted.instanceId, 'online']);
+  const offline = await reportMachine(env, paired.credential, { session: { id, state: 'offline', reason: 'sigint' } });
+  assert.equal(offline.session.state, 'offline');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_remote_sessions').get().n, 1);
+  await assert.rejects(
+    reportMachine(env, paired.credential, { session: { id: 'not-a-uuid', state: 'online' } }),
+    { code: 'remote_session_id_invalid' });
 });
 
 test('a superseded connection cannot keep its machine looking alive, and degraded health is visible', async () => {

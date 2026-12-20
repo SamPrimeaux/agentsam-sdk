@@ -218,3 +218,58 @@ test('status resolves a secondary runtime on the same machine', async () => {
   assert.equal(result.machine.connection_id, 'conn_docker');
   assert.equal(result.remote_access.configured, true);
 });
+
+function founderSequence({ activeCredentials, confirm = true, prompts = [] }) {
+  const calls = [];
+  const output = [];
+  const machines = [{
+    instanceId: 'tinst_example_mac', name: 'Example Mac', hostname: 'example-mac', substrate: 'host',
+    connections: [{ connectionId: 'conn_example_host', runtimeAdapter: 'agentsamd', runtimeName: null, activeCredentials }],
+  }];
+  const options = {
+    consumerRemote: true, home: tempHome(), env: {}, interactive: true, columns: 80, hostname: 'example-mac',
+    write: (value) => output.push(value),
+    authorityLoader: async () => ({ value: 'session', kind: 'agentsam_local_studio_session' }),
+    studioRequestImpl: async (pathname) => {
+      calls.push(['request', pathname]);
+      if (pathname === '/api/sdk/context') return { authenticated: true, account_id: 'acct_example', account: { display_name: 'Example' } };
+      if (pathname === '/api/machines') return { machines };
+      throw new Error(`unexpected ${pathname}`);
+    },
+    selectFn: async ({ message }) => { prompts.push(message); return 'tinst_example_mac'; },
+    confirmFn: async ({ message }) => { prompts.push(message); return confirm; },
+    runSetupRuntimeImpl: async (args) => { calls.push(['setup', args]); return 0; },
+    runConnectImpl: async () => { calls.push(['connect']); return 0; },
+  };
+  return { calls, output, options };
+}
+
+test('returning device whose credential is not on this computer is recovered, not re-enrolled', async () => {
+  const prompts = [];
+  const { calls, output, options } = founderSequence({ activeCredentials: 1, prompts });
+  const result = await runRemote(['start', '--server', 'https://studio.example.test'], options);
+  assert.equal(result, 0);
+  const setup = calls.find(([kind]) => kind === 'setup')[1];
+  assert.deepEqual(setup.slice(setup.indexOf('--instance-id'), setup.indexOf('--instance-id') + 4),
+    ['--instance-id', 'tinst_example_mac', '--recover-connection', 'conn_example_host']);
+  assert.equal(calls.filter(([kind, p]) => kind === 'request' && p === '/api/machines').length, 1, 'device list is fetched once');
+  assert.match(prompts.at(-1), /Reconnect example-mac with a new credential/);
+  assert.match(output.join(''), /saved credential is not on this computer/);
+  assert.match(output.join(''), /keeps its identity/);
+  assert.ok(calls.some(([kind]) => kind === 'connect'));
+});
+
+test('declining credential recovery changes nothing', async () => {
+  const { calls, options } = founderSequence({ activeCredentials: 1, confirm: false });
+  assert.equal(await runRemote(['start', '--server', 'https://studio.example.test'], options), 0);
+  assert.equal(calls.some(([kind]) => kind === 'setup'), false);
+});
+
+test('a revoked device re-enrolls through the normal approval and never auto-recovers', async () => {
+  const prompts = [];
+  const { calls, options } = founderSequence({ activeCredentials: 0, prompts });
+  assert.equal(await runRemote(['start', '--server', 'https://studio.example.test'], options), 0);
+  const setup = calls.find(([kind]) => kind === 'setup')[1];
+  assert.equal(setup.includes('--recover-connection'), false);
+  assert.match(prompts.at(-1), /Allow AgentSam to connect to example-mac/);
+});

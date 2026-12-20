@@ -101,48 +101,66 @@ func ExecHandler(checkAuth AuthChecker) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 
-		bin := hostpath.ResolveCommand(req.Command)
-		cmd := exec.CommandContext(ctx, bin, req.Args...)
-		if req.Cwd != "" {
-			cmd.Dir = req.Cwd
-		}
-		cmd.Env = hostpath.MergeEnv(req.Env)
-
-		stdout := &capBuffer{limit: maxCapturedBytes}
-		stderr := &capBuffer{limit: maxCapturedBytes}
-		cmd.Stdout = stdout
-		cmd.Stderr = stderr
-
-		start := time.Now()
-		runErr := cmd.Run()
-		dur := time.Since(start)
-
-		exitCode := 0
-		timedOut := false
-		if ctx.Err() == context.DeadlineExceeded {
-			timedOut = true
-			exitCode = -1
-		} else if runErr != nil {
-			if exitErr, ok := runErr.(*exec.ExitError); ok {
-				exitCode = exitErr.ExitCode()
-			} else {
-				exitCode = -1
-			}
-		}
-
-		resp := execResponse{
-			OK:         exitCode == 0 && !timedOut,
-			ExitCode:   exitCode,
-			Stdout:     stdout.buf.String(),
-			Stderr:     stderr.buf.String(),
-			DurationMS: dur.Milliseconds(),
-			TimedOut:   timedOut,
-		}
-		resp.Output = resp.Stdout
-		if resp.Output == "" {
-			resp.Output = resp.Stderr
-		}
+		resp := runCommand(ctx, req)
 
 		writeJSON(w, http.StatusOK, resp)
 	}
+}
+
+// Result is the outcome of one command run through the daemon's exec path.
+type Result = execResponse
+
+// Run executes a command through exactly the path /v1/exec uses (host command
+// resolution, merged environment, capped output buffers). Callers inside the
+// daemon, such as runtime verification, therefore exercise the real execution
+// path instead of a lookalike.
+func Run(ctx context.Context, command string, args []string, cwd string, env map[string]string, timeout time.Duration) Result {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return runCommand(ctx, execRequest{Command: command, Args: args, Cwd: cwd, Env: env})
+}
+
+func runCommand(ctx context.Context, req execRequest) execResponse {
+	bin := hostpath.ResolveCommand(req.Command)
+	cmd := exec.CommandContext(ctx, bin, req.Args...)
+	if req.Cwd != "" {
+		cmd.Dir = req.Cwd
+	}
+	cmd.Env = hostpath.MergeEnv(req.Env)
+
+	stdout := &capBuffer{limit: maxCapturedBytes}
+	stderr := &capBuffer{limit: maxCapturedBytes}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+
+	start := time.Now()
+	runErr := cmd.Run()
+	dur := time.Since(start)
+
+	exitCode := 0
+	timedOut := false
+	if ctx.Err() == context.DeadlineExceeded {
+		timedOut = true
+		exitCode = -1
+	} else if runErr != nil {
+		if exitErr, ok := runErr.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		} else {
+			exitCode = -1
+		}
+	}
+
+	resp := execResponse{
+		OK:         exitCode == 0 && !timedOut,
+		ExitCode:   exitCode,
+		Stdout:     stdout.buf.String(),
+		Stderr:     stderr.buf.String(),
+		DurationMS: dur.Milliseconds(),
+		TimedOut:   timedOut,
+	}
+	resp.Output = resp.Stdout
+	if resp.Output == "" {
+		resp.Output = resp.Stderr
+	}
+	return resp
 }

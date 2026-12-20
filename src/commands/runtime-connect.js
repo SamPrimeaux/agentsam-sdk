@@ -99,6 +99,12 @@ export async function runConnect(args = [], options = {}) {
   if (saved && ['url', 'cloudflare', 'ngrok', 'tailscale'].includes(saved.via)) {
     via = saved.via;
     line(write, '  Restoring ' + via + ' for this paired device. Use --via to change it.');
+  } else if (options.consumerRemote && interactive && !flags.yes && !via && !flags.address && !flags.port &&
+      !flags.target && !flags['remote-port'] && cfg.remoteAccess === null) {
+    // An explicit earlier "only on this machine" choice (stored as null, never
+    // absent) is restored, so a returning customer is not asked again.
+    via = 'local';
+    line(write, '  Restoring local-only access for this paired device. Use --via to change it.');
   }
   const remember = (remoteAccess) => {
     if (!options.consumerRemote) return;
@@ -148,7 +154,8 @@ export async function runConnect(args = [], options = {}) {
     }
     line(write, '');
     const code = await runTunnelSession({
-      onRegistered: () => remember({ via, port: Number(flags.port || saved?.port || DEFAULT_LOCAL_PORT) }),
+      onRegistered: () => { remember({ via, port: Number(flags.port || saved?.port || DEFAULT_LOCAL_PORT) }); options.onTunnelRegistered?.(); },
+      onRemoteShutdown: options.onRemoteShutdown,
       providerId: provider.id, port: Number(flags.port || saved?.port || DEFAULT_LOCAL_PORT), target, remotePort: flags['remote-port'],
       yes: Boolean(flags.yes), interactive, write, env, home: ctx.home, fetch: ctx.fetch, spawn: options.spawn, onSignal: options.onSignal ?? true, managedStatePath: options.managedTunnelStatePath, confirmFn: prompts.confirm,
     });
