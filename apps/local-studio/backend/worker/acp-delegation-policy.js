@@ -29,10 +29,10 @@ export async function authorizeAcpDelegation(db, accountId, parentId, input = {}
     if (!Number.isInteger(policy.max_spawn_depth) || depth > policy.max_spawn_depth) throw reject('spawn_depth_exceeded');
     id = row.parent_run_id;
   }
-  // ACP currently records cost caps but the remote CLI adapter does not
-  // enforce them. Refuse capped delegated execution rather than risk overspend.
-  if (policy.max_cost_per_session_usd != null || policy.max_cost_per_call_usd != null ||
-      input.cost_cap_usd != null || input.costCapUsd != null) {
+  // Account caps are reserved atomically against the shared root journal by
+  // the spend-control protocol. Spawn-job-specific suballocation remains
+  // fail-closed until it has its own shared admission semantics.
+  if (input.cost_cap_usd != null || input.costCapUsd != null) {
     throw reject('delegation_cost_enforcement_unavailable', 409);
   }
   return { requires_approval: decision.needsApproval, depth };

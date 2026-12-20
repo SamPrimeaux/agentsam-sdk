@@ -1,3 +1,4 @@
+import { reserveSessionSpend } from '../local/session-spend.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -148,6 +149,7 @@ export function normalizeLocalSession(value = {}) {
     usage_snapshot: safeUsageSnapshot(value.usage_snapshot),
     cumulative_usage: normalizeUsage(value.cumulative_usage || {}),
     total_cost_usd: Number(value.total_cost_usd || 0),
+    spend_committed_units: Number(value.spend_committed_units || 0),
     cost_breakdown_usd: normalizeCostBreakdown(value.cost_breakdown_usd || {}),
     approved_projected_call_cost_usd: Number(value.approved_projected_call_cost_usd || 0),
     last_error: safeLastError(value.last_error),
@@ -168,7 +170,8 @@ export function saveLocalSession(session, options = {}) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           cwd = excluded.cwd, status = excluded.status, title = excluded.title,
-          state_json = excluded.state_json, updated_at = excluded.updated_at
+          state_json = json_set(excluded.state_json, '$.spend_committed_units',
+            coalesce(json_extract(agentsam_project_sessions.state_json, '$.spend_committed_units'),0)), updated_at = excluded.updated_at
       `).run(normalized.id, normalized.project_root, normalized.cwd, normalized.status,
         normalized.title, JSON.stringify(normalized), normalized.created_at, normalized.updated_at);
       if (serialized) db.prepare(`INSERT INTO agentsam_provider_continuations (session_id, provider, output_json, updated_at)
@@ -235,4 +238,9 @@ export function loadSessionContinuation(session) {
     if (!row || row.provider !== session.provider_state.provider) throw new Error('provider_continuation_missing');
     return { ...session.provider_state, compacted_input: JSON.parse(row.output_json) };
   });
+}
+
+// Reuse the project's existing SQLite session database and migration owner.
+export function updateSessionSpend(session, options) {
+  return withSessionDb(session.project_root, db => reserveSessionSpend(db, validateSessionId(session.id), session.project_root, options));
 }

@@ -1,3 +1,4 @@
+import { reserveAcpSpend } from './acp-spend-control.js';
 import { createAgentControlHttpHandler } from "@inneranimalmedia/agentsam-sdk/acp/http";
 import { createD1QueueControl } from "@inneranimalmedia/agentsam-sdk/acp/dependencies";
 import { DatabaseAgentControlClient } from "@inneranimalmedia/agentsam-sdk/acp/database-client";
@@ -27,6 +28,19 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
   }
   if (typeof accountId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(accountId)) {
     return json({ ok: false, error: "authenticated_account_required" }, 401);
+  }
+
+  if (new URL(request.url).pathname === `${ROUTE_PREFIX}/v1/spend-policy` && request.method === 'GET') {
+    const policy = await env.DB.prepare('SELECT max_cost_per_call_usd,max_cost_per_session_usd FROM agentsam_account_policy WHERE account_id=?').bind(accountId).first();
+    if (!policy) return json({ ok: false, error: 'spend_policy_unavailable' }, 503);
+    return json({ ok: true, account_id: accountId, policy }, 200);
+  }
+
+  const reserveRoute = new URL(request.url).pathname.match(/^\/api\/agent-control\/v1\/runs\/([^/]+)\/spend\/reserve$/);
+  if (reserveRoute && request.method === 'POST') {
+    const blocked=assertMutationGuards(request); if(blocked)return blocked;
+    try { return json(await reserveAcpSpend(env.DB,accountId,decodeURIComponent(reserveRoute[1]),await request.json()),201); }
+    catch(error){return json({ok:false,error:{code:String(error?.message || 'spend_reservation_failed'),message:'Model spend reservation refused'}},409);}
   }
 
   const queueControl = createD1QueueControl(env.DB, {

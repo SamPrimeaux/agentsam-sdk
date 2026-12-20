@@ -1,0 +1,58 @@
+// A spend limit is an admission constraint, not a warning or an approval.
+// The provider supplies an input token count; the request supplies a hard
+// output maximum. Always reserve the most expensive applicable billing rate.
+export function spendLimit(value, name) {
+  if (value === null) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error(`invalid_spend_limit:${name}`);
+  return value;
+}
+
+export function normalizeSpendPolicy(policy) {
+  if (!policy || !Object.hasOwn(policy, 'max_cost_per_call_usd') || !Object.hasOwn(policy, 'max_cost_per_session_usd')) throw new Error('spend_policy_unavailable');
+  return {
+    maxCall: spendLimit(policy.max_cost_per_call_usd, 'call'),
+    maxSession: spendLimit(policy.max_cost_per_session_usd, 'session'),
+  };
+}
+
+export function hasSpendLimit(policy) { return policy.maxCall !== null || policy.maxSession !== null; }
+
+// Round reservations UP in integer nano-dollars; compare to caps rounded DOWN.
+export const costUnits = usd => {
+  if (typeof usd !== 'number' || !Number.isFinite(usd) || usd < 0 || !Number.isSafeInteger(Math.ceil(usd * 1e9))) throw new Error('spend_cost_unverifiable');
+  return Math.ceil(usd * 1e9);
+};
+export const capUnits = usd => usd === null ? Infinity : Math.floor(usd * 1e9);
+
+export function responseCostBound(record, inputTokens, maxOutputTokens) {
+  const pricing = record?.pricing;
+  if (record?.provider !== 'openai' || !pricing || !Number.isSafeInteger(inputTokens) || inputTokens < 0 || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0 || !Number.isSafeInteger(record.context_window) || inputTokens > record.context_window || maxOutputTokens > record.max_output_tokens) throw new Error('spend_cost_bound_unavailable');
+  const tiers = Object.values(pricing.service_tier_multipliers || {});
+  if (!tiers.length || tiers.some(n => !Number.isFinite(n) || n <= 0)) throw new Error('spend_pricing_unavailable');
+  // Even if the service tier changes or the request crosses a pricing
+  // threshold, reserve enough for the highest published applicable price.
+  const rate = key => {
+    const base = pricing[key];
+    const multipliers = (pricing.thresholds || []).filter(t => inputTokens > t.input_tokens_gt).map(t => t.multipliers?.[key] ?? 1);
+    if (!Number.isFinite(base) || base < 0 || multipliers.some(n => !Number.isFinite(n) || n <= 0)) throw new Error('spend_pricing_unavailable');
+    return base * Math.max(1, ...multipliers) * Math.max(...tiers);
+  };
+  return (inputTokens * Math.max(rate('input'), rate('cached_input'), rate('cache_write')) + maxOutputTokens * rate('output')) / 1e6;
+}
+
+export function createSpendController({ loadPolicy, reserve, settle }) {
+  return Object.freeze({
+    async policy() { return normalizeSpendPolicy(await loadPolicy()); },
+    async admit(policy, usd, request) {
+      const units = costUnits(usd);
+      if (units > capUnits(policy.maxCall)) throw new Error('spend_call_limit_exceeded');
+      return reserve(units, capUnits(policy.maxSession), request);
+    },
+    async reconcile(reservation, actualUsd) {
+      if (!Number.isFinite(actualUsd) || actualUsd < 0) return; // ambiguous billing: retain the reservation
+      const units = costUnits(actualUsd);
+      await settle(reservation, units);
+      if (units > reservation.units) throw new Error('spend_provider_bound_exceeded');
+    },
+  });
+}

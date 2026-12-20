@@ -1,10 +1,11 @@
+import { hasSpendLimit } from '../agent/spend-control.js';
 import { createOpenAIResponsesAdapter } from './openai-responses.js';
 import { createAnthropicMessagesAdapter } from './anthropic-messages.js';
 import { createGeminiGenerateContentAdapter } from './gemini-generate-content.js';
 import { createOllamaChatAdapter } from './ollama-chat.js';
 import { createCloudflareChatAdapter } from './cloudflare-chat.js';
 
-export function createProviderAdapter(options = {}) {
+function createBaseProviderAdapter(options = {}) {
   const record = options.modelRecord;
   if (!record?.provider) throw new TypeError('modelRecord.provider is required');
   const provider = String(record.provider).toLowerCase();
@@ -24,6 +25,7 @@ export function createProviderAdapter(options = {}) {
 
   if (provider === 'openai') {
     return createOpenAIResponsesAdapter({
+      spendControl: options.spendControl,
       apiKey: options.credential?.value,
       modelRecord: record,
       fetchImpl: options.fetchImpl,
@@ -79,4 +81,16 @@ export function createProviderAdapter(options = {}) {
   }
 
   throw new Error(`interactive_provider_adapter_unavailable:${provider}`);
+}
+
+export function createProviderAdapter(options = {}) {
+  const provider = createBaseProviderAdapter(options);
+  if (!options.spendControl || options.modelRecord.provider === 'openai') return provider;
+  // No adapter is exempt from an account cap. Until its billing surface has a
+  // verified upper bound, decline capped inference rather than guessing.
+  const guarded = async (method, args) => {
+    if (hasSpendLimit(await options.spendControl.policy())) throw new Error('spend_provider_bound_unavailable');
+    return provider[method](...args);
+  };
+  return Object.freeze({ ...provider, ...Object.fromEntries(['create','continueWithToolOutputs','compact'].filter(k => typeof provider[k] === 'function').map(k => [k, (...args) => guarded(k, args)])) });
 }
