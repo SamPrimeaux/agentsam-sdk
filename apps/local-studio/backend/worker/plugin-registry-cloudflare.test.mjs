@@ -28,6 +28,10 @@ test('Cloudflare runtime materializes domain installs only from Local Studio-own
       id: 'plg_security', pluginKey: 'cloudflare-app-security',
       config: { oauth_permissions: { baseline_scopes: ['offline_access'], packs: [{ id: 'cloudflare-app-security', scopes: ['access-policy.read'] }] } },
     },
+    {
+      id: 'plg_analytics', pluginKey: 'cloudflare-analytics',
+      config: { oauth_permissions: { baseline_scopes: ['offline_access'], packs: [{ id: 'cloudflare-analytics', read_scopes: ['analytics.read'], write_scopes: ['analytics.write'] }] } },
+    },
   ]) {
     sqlite.prepare(`INSERT INTO agentsam_plugins(id,plugin_key,provider_key,plugin_kind,auth_type,config_json,display_name)
       VALUES(?,?,'cloudflare','oauth','oauth',?,?)`).run(
