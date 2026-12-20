@@ -121,3 +121,18 @@ test('fingerprint changes when lockfile, Node, or npm version changes', () => {
     assert.notEqual(npmInstallFingerprint({ cwd, npmVersion: '10.9.11', nodeVersion: 'v24.22.1' }), base);
   } finally { cleanup(cwd); }
 });
+
+test('a workspace version bump without a lockfile resync still verifies; registry drift does not', () => {
+  const { cwd, packages } = fixture();
+  try {
+    const locked = { ...packages, 'packages/tool': { name: 'tool', version: '0.1.2' } };
+    writeFileSync(path.join(cwd, 'package-lock.json'), JSON.stringify({ name: 'fixture', lockfileVersion: 3, packages: locked }, null, 2));
+    // npm ci records the workspace's own package.json version in the hidden lockfile.
+    writeHiddenLock(cwd, { ...packages, 'packages/tool': { name: 'tool', version: '0.1.4' } });
+    assert.equal(hiddenLockfileMatches({ cwd }), true);
+    writeHiddenLock(cwd, { ...locked, 'node_modules/example': { ...packages['node_modules/example'], version: '9.9.9' } });
+    assert.equal(hiddenLockfileMatches({ cwd }), false);
+  } finally {
+    cleanup(cwd);
+  }
+});
