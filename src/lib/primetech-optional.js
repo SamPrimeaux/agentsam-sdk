@@ -16,8 +16,6 @@ function load(specifier = '@inneranimalmedia/primetech-procedures') {
 }
 
 const loaded = await load();
-const loadedHosted = await load('@inneranimalmedia/primetech-procedures/hosted');
-export const primetechHosted = loadedHosted.module;
 export const primetech = loaded.module;
 export const primetechUnavailableReason = loaded.reason;
 export const EMPTY_PROCEDURE_CATALOG = Object.freeze({

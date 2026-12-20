@@ -1,5 +1,12 @@
-import { primetechHosted } from '../lib/primetech-optional.js';
 import { calculateAssemblyThickness } from '../../packages/agentsam-architectural-intelligence/mcp/assembly.mjs';
+
+// Resolve only the portable hosted export with a literal specifier so Worker
+// bundlers can include it without loading the Node/native optional companion.
+// Node consumers without the optional peer still receive an unavailable result.
+const primetechHosted = await import('@inneranimalmedia/primetech-procedures/hosted').catch(error => {
+  if (error?.code === 'ERR_MODULE_NOT_FOUND' || error?.code === 'MODULE_NOT_FOUND') return null;
+  throw error;
+});
 
 // Explicit Worker-safe host operations only. File/native media procedures need
 // their own account-scoped project/asset binding; the platform-wide ExecOS
