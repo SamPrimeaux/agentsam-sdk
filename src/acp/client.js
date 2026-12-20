@@ -54,9 +54,9 @@ export class HttpAgentControlClient {
     if (!this.baseUrl) throw new TypeError('Agent Control Plane base URL is required');
     if (typeof fetchImpl !== 'function') throw new TypeError('fetch implementation is required');
     this.token = clean(token); this.fetchImpl = fetchImpl; this.kind = 'http';
-    // Credential chain hook: on 401 it may return the next valid credential for
-    // the same account (e.g. stored login when an env key is rejected). Transport
-    // failures never reach it, and it is tried once per request.
+    // Refresh hook: on 401 it may return a refreshed token for the SAME credential
+    // (never a different credential kind). Transport failures never reach it, and
+    // it is tried once per request.
     this.onUnauthorized = typeof onUnauthorized === 'function' ? onUnauthorized : null;
   }
   async request(path, init = {}, retried = false) {
@@ -175,17 +175,21 @@ export async function createAuthorizedAgentControlClient({
     ? origin.replace(/\/+$/, '')
     : origin.replace(/\/+$/, '') + '/api/agent-control';
   const resolver = resolveAuthority || (await import('../lib/auth.js')).resolveAccountAuthority;
-  const chained = !explicitToken && authority.kind === 'agentsam_api_key';
+  // An account API key and an interactive login are separate credentials. A
+  // rejected key is never swapped for the stored session (which may carry more
+  // authority than a key provisioned to an agent or CI job); only an expired or
+  // revoked *session* is refreshed, because that is the same credential.
+  const refreshable = !explicitToken && authority.kind !== 'agentsam_api_key';
   return new HttpAgentControlClient({
     baseUrl,
     token: authority.value,
     fetchImpl,
-    // 401 → (env key) try the stored login; (stored login) refresh it once. Only
-    // after that does the caller see reauthentication_required with a sign-in link.
-    onUnauthorized: explicitToken ? null : async () => {
-      const next = await resolver({ env, credentialRole: 'session', forceRefresh: !chained });
+    // 401 on a stored login → refresh that same login once. A key has no hook:
+    // the caller sees reauthentication_required naming the rejected key.
+    onUnauthorized: refreshable ? async () => {
+      const next = await resolver({ env, credentialRole: 'session', forceRefresh: true });
       return next?.value || '';
-    },
+    } : null,
     credentialKind: authority.kind,
     env,
     hostOrigin: origin,

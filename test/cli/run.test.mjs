@@ -371,7 +371,7 @@ test('runtime connection and run database cannot silently override explicit choi
     /run_local_database_conflicts_with_hosted_url/);
 });
 
-test('ACP client falls through from a rejected env API key to the stored login on 401', async () => {
+test('ACP client never swaps a rejected env API key for the stored login', async () => {
   const seen = [];
   const fetchImpl = async (_url, init) => {
     const auth = init.headers.get('authorization');
@@ -386,6 +386,6 @@ test('ACP client falls through from a rejected env API key to the stored login o
       ? { value: 'session_tok', kind: 'agentsam_browser_oauth' }
       : { value: 'aak_bad', kind: 'agentsam_api_key' },
   });
-  assert.deepEqual(await client.getRun('r1'), { ok: true });
-  assert.deepEqual(seen, ['Bearer aak_bad', 'Bearer session_tok']);
+  await assert.rejects(client.getRun('r1'), (error) => error.status === 401);
+  assert.deepEqual(seen, ['Bearer aak_bad']);
 });

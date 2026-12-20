@@ -22,9 +22,6 @@ export function renderWhoami(status) {
       lines.push(`  permissions    ${status.tokenPermissions.join(', ')}`);
     }
     lines.push(`  active auth    ${status.active_auth?.kind || 'unknown'} · ${status.active_auth?.source || 'runtime'}`);
-    for (const step of status.credential_chain || []) {
-      if (step.outcome === 'rejected') lines.push(`  note           ${step.kind} (${step.source}) was rejected (HTTP ${step.status}); signed in with your saved login instead`);
-    }
   } else {
     lines.push('  authenticated  no');
     lines.push(`  API key        ${status.api_key?.configured ? status.api_key?.valid === false ? 'invalid' : 'configured' : 'not configured'}`);

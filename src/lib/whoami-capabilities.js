@@ -508,29 +508,17 @@ export async function collectWhoami(options = {}) {
       terminal: safeTerminalContext(mergeTerminalContexts(context?.terminal, localTerminal)),
     };
   } catch (error) {
-    // Credential chain: a rejected env key must not shadow a valid stored login
-    // for the same account. Only an authentication rejection (401/403) falls
-    // through; transport failures never demote a credential.
+    // Credentials are separate authorities, never substitutes. A rejected
+    // AGENTSAM_API_KEY is reported as rejected; it is not silently replaced by
+    // the stored interactive login, which may carry broader authority than the
+    // (possibly scoped, agent- or CI-provisioned) key the caller chose to present.
+    // Select the other role explicitly: `agentsam whoami --authority session`.
+    // Only a rejection (401/403) is a credential verdict; transport failures never are.
     const rejected = error?.status === 401 || error?.status === 403;
-    // A server 401 on a locally-unexpired OAuth token usually means it was revoked or
-    // rotated: refresh the session once before asking the user to sign in again.
     if (rejected && activeKind === 'agentsam_browser_oauth' && browserSession.refreshable
       && !options.forceRefresh && !options._refreshed) {
       const refreshed = await collectWhoami({ ...options, forceRefresh: true, _refreshed: true });
       if (refreshed.authenticated) return { ...refreshed, session_refreshed: true };
-    }
-    if (rejected && activeKind === 'agentsam_api_key' && !options.credentialRole
-      && !options.token && browserSession.configured && !options._chainFallback) {
-      const fallback = await collectWhoami({ ...options, credentialRole: 'session', _chainFallback: true });
-      if (fallback.authenticated) {
-        return {
-          ...fallback,
-          credential_chain: [
-            { kind: 'agentsam_api_key', source: active.source || 'environment', outcome: 'rejected', status: error.status },
-            { kind: fallback.active_auth?.kind || 'agentsam_browser_oauth', outcome: 'accepted' },
-          ],
-        };
-      }
     }
     if (error?.transport) {
       const detail = error.message || 'network_unreachable';
@@ -560,7 +548,9 @@ export async function collectWhoami(options = {}) {
         ...base.active_auth,
         valid: false,
         error: message,
-        next: reauth ? `Sign in again: ${reauth.login_url || 'agentsam login'}` : /IAM_OAUTH_ISSUER/i.test(message)
+        next: reauth && activeKind === 'agentsam_api_key'
+          ? 'AGENTSAM_API_KEY was rejected. Your saved login is a separate credential and is not substituted. Replace or unset the key; check the login with: agentsam whoami --authority session'
+          : reauth ? `Sign in again: ${reauth.login_url || 'agentsam login'}` : /IAM_OAUTH_ISSUER/i.test(message)
           ? 'source ~/.agentsam/load-agent-env.sh'
           : 'agentsam login  # or agentsam whoami --json for detail',
       },

@@ -19,15 +19,29 @@ const base = (h, fetchImpl) => ({
   cloudflareProbe: async () => ({}), runtimeProbe: async () => ({}),
 });
 
-test('a 401 on the env API key falls through to the stored login for the same account', async () => {
+test('a rejected env API key is reported rejected and never replaced by the stored login', async () => {
   const h = home();
-  const fetchImpl = async (_u, init) => init.headers.authorization.includes('aak_')
-    ? new Response('{}', { status: 401 })
-    : new Response(JSON.stringify(ctx), { status: 200 });
+  const seen = [];
+  const fetchImpl = async (_u, init) => {
+    seen.push(String(init.headers.authorization));
+    return init.headers.authorization.includes('aak_') ? new Response('{}', { status: 401 }) : new Response(JSON.stringify(ctx), { status: 200 });
+  };
   const status = await collectWhoami(base(h, fetchImpl));
+  assert.equal(status.authenticated, false);
+  assert.equal(status.active_auth.kind, 'agentsam_api_key');
+  assert.equal(status.active_auth.valid, false);
+  assert.equal(status.credential_chain, undefined);
+  assert.ok(seen.length > 0 && seen.every((value) => value.includes('aak_')), 'the stored session token must never be presented for a key request');
+  assert.match(status.active_auth.next, /separate credential/);
+});
+
+test('the stored login stays independently selectable while an API key is set', async () => {
+  const h = home();
+  const fetchImpl = async (_u, init) => init.headers.authorization.includes('oauth_good')
+    ? new Response(JSON.stringify(ctx), { status: 200 }) : new Response('{}', { status: 401 });
+  const status = await collectWhoami({ ...base(h, fetchImpl), credentialRole: 'session' });
   assert.equal(status.authenticated, true);
-  assert.equal(status.credential_chain[0].outcome, 'rejected');
-  assert.equal(status.credential_chain[1].outcome, 'accepted');
+  assert.equal(status.active_auth.kind, 'agentsam_browser_oauth');
 });
 
 test('a network failure never marks the API key invalid', async () => {
@@ -71,4 +85,13 @@ test('ACP: a revoked stored session is refreshed once; if still rejected the err
   assert.equal(refreshed, 1);
   const dead = await createAuthorizedAgentControlClient({ url: 'https://studio.example', env: {}, fetchImpl: async () => new Response('{}', { status: 401 }), resolveAuthority: async () => ({ value: 'x', kind: 'agentsam_browser_oauth' }) });
   await assert.rejects(dead.getRun('r'), (e) => e.reauth?.login_url === 'https://studio.example/auth/login?next=/admin/agentsam' && /Sign in again/.test(e.message));
+});
+
+test('ACP: a rejected API key is not swapped for the stored session', async () => {
+  const presented = [];
+  const fetchImpl = async (_u, init) => { presented.push(init.headers.get('authorization')); return new Response('{}', { status: 401 }); };
+  const resolveAuthority = async (o) => o.credentialRole === 'session' ? { value: 'session_tok' } : { value: 'aak_key', kind: 'agentsam_api_key' };
+  const client = await createAuthorizedAgentControlClient({ url: 'https://studio.example', env: {}, fetchImpl, resolveAuthority });
+  await assert.rejects(client.getRun('r'), (e) => e.status === 401 && e.reauth?.rejected?.[0]?.kind === 'agentsam_api_key');
+  assert.deepEqual(presented, ['Bearer aak_key']);
 });
