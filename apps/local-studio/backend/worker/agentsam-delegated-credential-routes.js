@@ -26,6 +26,7 @@ function publicCredential(minted) {
     subject_type: minted.subject_type,
     subject_id: minted.subject_id,
     parent_credential_id: minted.parent_credential_id,
+    agent_run_id: minted.agent_run_id || null,
     scopes: minted.scopes,
     created_at_unix: minted.created_at_unix,
     expires_at_unix: minted.expires_at_unix,
@@ -61,6 +62,7 @@ export async function handleDelegatedCredentialRoute(request, env) {
         subjectId: body.subject_id,
         ttlSeconds: body.ttl_seconds,
         name: body.name,
+        agentRunId: body.agent_run_id,
       });
       return reply({ ok: true, credential: publicCredential(minted), token_type: 'Bearer', secret_once: minted.secret_once }, 201);
     }

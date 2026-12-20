@@ -3,7 +3,7 @@
  * same authenticated daemon protocol. A base_url can be loopback, relay or
  * remote HTTPS; paths retain ordinary OS semantics on the selected machine.
  */
-import { RUNTIME_OPERATION_ID_SET } from "../operations.js";
+import { RUNTIME_HEALTH_OPERATIONS, RUNTIME_OPERATION_ID_SET } from "../operations.js";
 import { invalidExecResult, invalidOperationResult, runtimeResponseError } from "../result.js";
 
 export const ADAPTER_ID = "agentsamd";
@@ -15,7 +15,9 @@ export const TOKEN_HEADER = "X-Agentsamd-Token";
  */
 export function supportsOperation(operation, connection = {}) {
   const name = String(operation || '').trim();
-  if (name === 'runtime.health' || name === 'terminal.execute' || name === 'filesystem.capabilities') return true;
+  // Health-class operations are the daemon's own self-description: a connection never has to
+  // have advertised them. An older daemon that lacks one answers for itself.
+  if (RUNTIME_HEALTH_OPERATIONS.includes(name) || name === 'terminal.execute' || name === 'filesystem.capabilities') return true;
   const files = connection.filesystem_capabilities || connection.filesystem_capabilities_json || {};
   const capabilities = connection.capabilities || connection.capabilities_json || {};
   const parsedFiles = typeof files === 'string' ? (() => { try { return JSON.parse(files); } catch { return {}; } })() : files;
@@ -122,6 +124,9 @@ function operationRequest(connection, operation, input = {}) {
   switch (operation) {
     case "runtime.health":
       return route("/health");
+    case "runtime.verify":
+      // Authenticated, canonical, executed by the daemon itself (liveness, auth, a real execution probe).
+      return route("/v1/runtime/invoke", "POST", { operation, input });
     case "filesystem.capabilities": {
       const request = route("/v1/fs/capabilities");
       return { ...request, init: { ...request.init, redirect: "error", signal: AbortSignal.timeout(2500) } };

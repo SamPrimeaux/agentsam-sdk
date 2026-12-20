@@ -96,3 +96,19 @@ test('verification subprocess cannot inherit or overwrite an existing runtime to
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('the shared machine.json record is the contract with the Go daemon (same fixture the daemon test reads)', async () => {
+  const fixture = JSON.parse((await import('node:fs')).readFileSync(new URL('../fixtures/machine-config.v1.json', import.meta.url), 'utf8'));
+  const { default: os } = await import('node:os');
+  const { default: path } = await import('node:path');
+  const { default: fs } = await import('node:fs');
+  const { readMachineConfig, writeMachineConfig } = await import('../../src/remote-control/machine-connection.js');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'machine-contract-'));
+  const env = { AGENTSAM_HOME: path.join(home, '.agentsam') };
+  writeMachineConfig(fixture, home, env);
+  const read = readMachineConfig(home, env);
+  assert.deepEqual(read, fixture, 'the CLI round-trips every field, including the ones only it owns');
+  // Fields the daemon requires to load the record.
+  for (const key of ['server', 'connectionId', 'instanceId', 'credential']) assert.ok(read[key], `daemon requires ${key}`);
+  fs.rmSync(home, { recursive: true, force: true });
+});

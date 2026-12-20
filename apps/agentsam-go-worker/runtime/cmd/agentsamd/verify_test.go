@@ -39,7 +39,7 @@ func TestVerifyReportsEachStageSeparately(t *testing.T) {
 	if !exec.OK || exec.Reason != "" {
 		t.Fatalf("execution should pass through the real exec path: %+v", exec)
 	}
-	if got["connectivity"].(verifyStage).State != "valid" || got["ready_remote"] != true || got["ready_local"] != true {
+	if _, claimed := got["ready_remote"]; claimed || got["connectivity"].(verifyStage).State != "valid" || got["ready_local"] != true {
 		t.Fatalf("paired, accepted machine must be remotely ready: %+v", got)
 	}
 }
@@ -50,7 +50,7 @@ func TestVerifyDistinguishesConnectivityStates(t *testing.T) {
 		if got["ready_local"] != true {
 			t.Fatalf("%s: a server problem must not make local execution unready", state)
 		}
-		if got["ready_remote"] != false || got["connectivity"].(verifyStage).State != state {
+		if _, claimed := got["ready_remote"]; claimed || got["connectivity"].(verifyStage).State != state {
 			t.Fatalf("%s: remote readiness must be false with the state named: %+v", state, got["connectivity"])
 		}
 	}
@@ -59,12 +59,12 @@ func TestVerifyDistinguishesConnectivityStates(t *testing.T) {
 func TestVerifyUnpairedAndLocalOnly(t *testing.T) {
 	unpaired := func() (*machineConfig, error) { return nil, errors.New("not paired") }
 	got := runVerify(context.Background(), unpaired, staticVerifier("valid"), false)
-	if got["connectivity"].(verifyStage).State != "unpaired" || got["ready_remote"] != false || got["ready_local"] != true {
+	if got["connectivity"].(verifyStage).State != "unpaired" || got["ready_local"] != true {
 		t.Fatalf("unpaired machine is locally ready, not remotely ready: %+v", got)
 	}
 	called := false
 	skip := runVerify(context.Background(), pairedConfig, func(context.Context, *machineConfig) string { called = true; return "valid" }, true)
-	if called || skip["connectivity"].(verifyStage).State != "skipped" || skip["ready_local"] != true || skip["ready_remote"] != false {
+	if called || skip["connectivity"].(verifyStage).State != "skipped" || skip["ready_local"] != true {
 		t.Fatalf("skip_connectivity must not contact the control plane: %+v", skip)
 	}
 }
@@ -117,7 +117,7 @@ func TestVerifyIsServedAsACanonicalOperationAndNeverLeaksTheCredential(t *testin
 	var envelope struct {
 		Result map[string]any `json:"result"`
 	}
-	if err := json.Unmarshal(ok.Body.Bytes(), &envelope); err != nil || envelope.Result["ready_remote"] != true {
+	if err := json.Unmarshal(ok.Body.Bytes(), &envelope); err != nil || envelope.Result["ready_local"] != true {
 		t.Fatalf("unexpected envelope: %v %s", err, ok.Body.String())
 	}
 }

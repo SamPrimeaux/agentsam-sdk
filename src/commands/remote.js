@@ -18,7 +18,7 @@ import { readMachineConfig, removeMachineConfig, reportMachine, normalizeServer,
 import { readAccountSession } from '../lib/account-session.js';
 import { readDeviceIdentity, writeDeviceIdentity, isDeviceInstanceId } from '../remote-control/device-identity.js';
 import { renderRemoteBoot, remoteBootColor } from '../remote-control/remote-boot.js';
-import { verifyExecutionReadiness, verifyPresence } from '../remote-control/readiness.js';
+import { verifyExecutionReadiness, verifyInboundExecution, verifyPresence } from '../remote-control/readiness.js';
 import { authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
@@ -150,7 +150,7 @@ function parseRemoteArgs(argv = []) {
     else if (arg === '--remote-port') flags.remotePort = String(args[++i] || '').trim();
     else throw usageError(`unknown remote option: ${arg}`, { command: 'agentsam remote' });
   }
-  if (!['start', 'setup', 'status', 'stop', 'doctor', 'disconnect', 'logout', 'help'].includes(resolvedCommand)) {
+  if (!['start', 'setup', 'status', 'stop', 'doctor', 'disconnect', 'logout', 'upgrade-runtime', 'help'].includes(resolvedCommand)) {
     throw usageError(`unknown remote command: ${command}`, { command: 'agentsam remote' });
   }
   if (flags.instanceId && !isDeviceInstanceId(flags.instanceId)) throw usageError('Invalid machine instance ID.', { command: 'agentsam remote' });
@@ -333,7 +333,7 @@ async function confirmReady({ options, write, env, home, readConfig, authority, 
   const presence = await (options.verifyPresenceImpl || verifyPresence)(cfg, { fetchImpl: options.fetchImpl });
   line(write, presence.present ? '  ✓ Presence confirmed — AgentSam sees this computer online' : `  ✕ AgentSam did not accept this computer\'s presence (${presence.reason})`);
   const ready = await (options.verifyExecutionReadinessImpl || verifyExecutionReadiness)({ home, env, fetchImpl: options.runtimeFetchImpl });
-  line(write, ready.ready ? `  ✓ Ready to execute — a real command round trip passed (${ready.durationMs} ms)` : `  ✕ Not ready to execute: ${READINESS_HINT[ready.reason] || ready.reason}`);
+  const chain = await reportChain({ ready, presence, options, env, home, cfg, requestStudio: options.studioRequestImpl || studioRequest, authorityLoader: async () => authority, write });
   const accountLabel = String(authority?.account?.display_name || authority?.accountId || '').replace(/[\x00-\x1f\x7f]/g, '');
   line(write, '');
   line(write, `  Device   ${deviceName} · ${cfg.instanceId || '—'}`);
@@ -341,13 +341,57 @@ async function confirmReady({ options, write, env, home, readConfig, authority, 
   line(write, `  Version  agentsam-rc ${options.version || 'unknown'}`);
   line(write, '  Next     remote status · remote doctor · remote stop · remote --logout');
   line(write, '');
-  return presence.present && ready.ready ? 0 : 2;
+  return presence.present && chain.verified ? 0 : 2;
+}
+
+/**
+ * Print each layer separately and say "ready" only for what was shown.
+ *   local execution      a real process ran through the local runtime
+ *   credential accepted  AgentSam accepted this device's credential (outbound)
+ *   remote execution     AgentSam itself ran an operation on this device through
+ *                        the hosted execution path (inbound)
+ * The third is the one that matters to a remote user, and the only one that
+ * proves AgentSam can reach this computer.
+ */
+async function reportChain({ ready, presence, options, env, home, cfg, requestStudio, authorityLoader, write }) {
+  const execution = ready.stages?.execution;
+  if (execution?.ok) line(write, `  ✓ Local execution verified — a real command ran on this computer (${execution.duration_ms ?? ready.durationMs ?? '?'} ms)`);
+  else line(write, `  ✕ Local execution not verified: ${READINESS_HINT[ready.reason] || ready.reason}`);
+  if (execution?.ok) {
+    line(write, ready.ready ? '  ✓ AgentSam accepts this computer\'s credential' : `  ✕ AgentSam credential not confirmed: ${READINESS_HINT[ready.reason] || ready.reason}`);
+  }
+  let inbound = { verified: false, reason: 'not_attempted' };
+  if (ready.ready && presence.present) {
+    inbound = await checkInbound({ options, env, home, cfg, requestStudio, authorityLoader });
+    line(write, inbound.verified
+      ? `  ✓ Remote execution verified — AgentSam ran a command on this computer through the hosted path (${inbound.durationMs} ms)`
+      : `  ✕ Remote execution NOT verified: ${READINESS_HINT[inbound.reason] || inbound.reason}`);
+  } else {
+    line(write, '  ◇ Remote execution not checked: fix the items above first');
+  }
+  return { ...ready, inbound, verified: Boolean(ready.ready && presence.present && inbound.verified) };
+}
+
+async function checkInbound({ options, env, home, cfg, requestStudio, authorityLoader }) {
+  const common = { env, home, hostOrigin: cfg.server, authorityMode: 'account', authorityLoader, fetchImpl: options.fetchImpl };
+  let lane = 'local';
+  try {
+    const list = await requestStudio('/api/machines', common);
+    const machine = (list?.machines || []).find((m) => (m.connectionId || m.connection_id) === cfg.connectionId);
+    if (machine) {
+      lane = machine.executionLane || machine.execution_lane || lane;
+      if (!(machine.endpointUrl || machine.endpoint_url)) return { verified: false, reason: 'no_endpoint_registered' };
+    }
+  } catch { /* the hosted call below reports the failure */ }
+  return (options.verifyInboundExecutionImpl || verifyInboundExecution)({
+    requestStudio, studioOptions: common, connectionId: cfg.connectionId, lane,
+  });
 }
 
 const READINESS_HINT = {
   runtime_token_missing: 'the local runtime token is missing; run remote setup',
   daemon_unreachable: 'the local runtime (agentsamd) is not running; run remote setup',
-  daemon_outdated: 'the installed runtime (agentsamd) predates self-verification; run remote stop, then agentsam runtime install --yes',
+  daemon_outdated: 'the installed runtime (agentsamd) predates self-verification; run remote upgrade-runtime',
   runtime_token_rejected: 'the running runtime holds a different token; run remote stop, then remote',
   exec_failed: 'the runtime could not start a process on this computer',
   exec_timeout: 'the runtime did not finish a test process in time',
@@ -356,6 +400,15 @@ const READINESS_HINT = {
   credential_superseded: 'this device was re-paired elsewhere; run remote to renew it here',
   control_plane_unreachable: 'AgentSam could not be reached; check your connection and run remote again',
   machine_not_paired: 'this computer is not paired; run remote setup',
+  no_endpoint_registered: 'AgentSam has no address for this computer, so it cannot reach it; run remote to start the tunnel',
+  hosted_unreachable: 'AgentSam could not be reached to run the check; check your connection and run remote doctor',
+  account_session_rejected: 'your AgentSam sign-in expired; run remote again to sign in',
+  connection_not_registered: 'AgentSam does not list this computer as a connection; run remote setup',
+  inbound_operation_unsupported: 'AgentSam does not offer the verification operation for this computer; update the runtime (remote upgrade-runtime)',
+  inbound_credential_missing: 'AgentSam holds no credential for reaching this computer; run remote setup',
+  inbound_unreachable: 'AgentSam could not reach this computer at its registered address; check that the tunnel or address is up, then run remote doctor',
+  inbound_wrong_connection: 'AgentSam answered for a different connection than this computer',
+  inbound_execution_failed: 'AgentSam reached the runtime but the test command failed',
 };
 
 export async function runRemote(argv = [], options = {}) {
@@ -384,6 +437,7 @@ export async function runRemote(argv = [], options = {}) {
       line(write, '  agentsam-rc remote doctor                                  verify it can execute commands');
       line(write, '  agentsam-rc remote setup                                   pair or repair without connecting');
       line(write, '  agentsam-rc remote stop                                    stop remote access cleanly');
+      line(write, '  agentsam-rc remote upgrade-runtime                         rebuild the local runtime from this package (needs Go)');
       line(write, '  agentsam-rc remote --logout                                revoke this computer and sign out');
       line(write, '  agentsam-rc remote help');
       line(write, '');
@@ -395,6 +449,7 @@ export async function runRemote(argv = [], options = {}) {
     line(write, '  agentsam remote status [--json]');
     line(write, '  agentsam remote doctor [--json]');
     line(write, '  agentsam remote stop');
+    line(write, '  agentsam remote upgrade-runtime');
     line(write, '  agentsam remote disconnect');
     line(write, '  agentsam remote --logout');
     line(write, '');
@@ -557,7 +612,7 @@ export async function runRemote(argv = [], options = {}) {
       processCommandImpl: options.processCommandImpl,
       platform: options.platform,
     });
-    if (flags.json) write(`${JSON.stringify(status, null, 2)}\n`);
+    if (flags.json) { if (command === 'status') write(`${JSON.stringify(status, null, 2)}\n`); }
     else {
       line(write, '');
       line(write, 'AgentSam Remote Control');
@@ -571,13 +626,22 @@ export async function runRemote(argv = [], options = {}) {
       line(write, '');
     }
     if (command === 'doctor') {
-      let executionOk = true;
-      if (status.local_runtime.ok && status.pairing.connected) {
+      let verified = false;
+      let jsonDoc = { ...status, verified: false };
+      const cfg = status.local_runtime.ok && status.pairing.connected ? readConfig(home, env) : null;
+      if (cfg) {
         const ready = await (options.verifyExecutionReadinessImpl || verifyExecutionReadiness)({ home, env, fetchImpl: options.runtimeFetchImpl });
-        executionOk = ready.ready;
-        if (!flags.json) line(write, `  Execution      ${ready.ready ? `ready · command round trip ${ready.durationMs} ms` : `not ready · ${READINESS_HINT[ready.reason] || ready.reason}`}\n`);
+        const checks = [];
+        const out = flags.json ? (value) => checks.push(String(value).trim()) : write;
+        const chain = await reportChain({
+          ready, presence: { present: true }, options, env, home, cfg, requestStudio,
+          authorityLoader: options.authorityLoader || (async () => resolveAccountAuthority({ env, home })), write: out,
+        });
+        verified = chain.verified;
+        jsonDoc = { ...status, chain: { local: Boolean(ready.stages?.execution?.ok), credential: Boolean(ready.ready), inbound: chain.inbound }, verified };
       }
-      return executionOk && status.local_runtime.ok && status.pairing.connected && status.remote_access.configured ? 0 : 2;
+      if (flags.json) write(`${JSON.stringify(jsonDoc, null, 2)}\n`);
+      return verified && status.local_runtime.ok && status.pairing.connected && status.remote_access.configured ? 0 : 2;
     }
     return 0;
   }
@@ -601,6 +665,22 @@ export async function runRemote(argv = [], options = {}) {
     const code = await runRuntimeImpl(['stop'], { ...options, write, env, home });
     const runtimeCode = typeof code === 'number' ? code : (code?.ok === false ? 2 : 0);
     return runtimeCode || (stopFailed ? 2 : 0);
+  }
+
+  if (command === 'upgrade-runtime') {
+    // The runtime (agentsamd) is built from the source this package ships, so it only changes
+    // when asked to. Pairing, credential and remote-access settings are left exactly as they are:
+    // rerunning `remote` afterwards reconnects the same device.
+    const stopCode = await runRemote(['stop'], options);
+    if (stopCode !== 0) return stopCode;
+    line(write, 'Rebuilding the local runtime from this package…');
+    const code = await runRuntimeImpl(['install', '--yes'], { ...options, write, env, home });
+    if (code !== 0) {
+      line(write, 'The runtime could not be rebuilt. Building it needs the Go toolchain (https://go.dev/dl). The existing runtime was left in place.');
+      return 2;
+    }
+    line(write, 'Runtime updated. Run remote to reconnect this computer.');
+    return 0;
   }
 
   if (command === 'disconnect') {

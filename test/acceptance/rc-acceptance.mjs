@@ -71,6 +71,19 @@ function buildDaemon() {
   return out;
 }
 
+// The daemon a customer already has installed: built from the commit this branch forked from main.
+function buildPriorDaemon() {
+  try {
+    const base = execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: repo, encoding: 'utf8' }).trim();
+    const dir = path.join(root, 'prior-src'); fs.mkdirSync(dir, { recursive: true });
+    execFileSync('sh', ['-c', `git archive ${base} apps/agentsam-go-worker/runtime | tar -x -C ${JSON.stringify(dir)}`], { cwd: repo });
+    const out = path.join(root, 'build', 'agentsamd-prior');
+    const go = fs.existsSync('/usr/local/go/bin/go') ? '/usr/local/go/bin/go' : 'go';
+    execFileSync(go, ['build', '-o', out, './cmd/agentsamd'], { cwd: path.join(dir, 'apps/agentsam-go-worker/runtime'), env: { ...process.env, CGO_ENABLED: '0' }, stdio: 'pipe' });
+    return { bin: out, base };
+  } catch (error) { return { bin: null, reason: String(error.message || error).slice(0, 200) }; }
+}
+
 // ---- an isolated computer ---------------------------------------------------
 async function newComputer(name, { daemonBin, studioOrigin, session }) {
   const home = path.join(root, `computer-${name}`);
@@ -112,7 +125,7 @@ async function cli(label, computer, candidate, args, { answers = [], timeout = 1
   const raw = result.stdout || '';
   const text = strip(raw);
   rememberSecrets(computer);
-  const header = `$ HOME=<isolated> npx @inneranimalmedia/agentsam-rc@latest remote ${args.join(' ')}`.trimEnd();
+  const header = `$ HOME=<isolated> agentsam-rc remote ${args.join(' ')}   # packed candidate installed from the branch tarball`.trimEnd();
   transcripts.push({ label, title, header, text, exit: result.status, seconds: ((Date.now() - started) / 1000).toFixed(1), raw });
   return { text, exit: result.status, raw };
 }
@@ -170,7 +183,11 @@ async function main() {
   const world = { daemonBin, studioOrigin: studio.origin };
   const A = await newComputer('a', { ...world, session: 'sess-a' });
   await seedSession(A, candidate);
-  const server = ['--server', studio.origin];
+  // Each computer registers its own public address (--via url). The address is the external tunnel;
+  // the harness maps it to that computer's real daemon, and the hosted Worker code does the rest.
+  const publicAddress = (c) => `https://${c.name}.accept.example.test`;
+  const serverFor = (c) => { studio.tunnels.set(`${c.name}.accept.example.test`, c.daemon); return ['--server', studio.origin, '--via', 'url', '--address', publicAddress(c)]; };
+  const server = serverFor(A);
 
   // ---- 1. new enrollment -------------------------------------------------------
   process.stdout.write('\n1. New enrollment\n');
@@ -184,7 +201,7 @@ async function main() {
   check('reports a new device, not a recognized one', /New device/.test(t1.text) && !/Device recognized/.test(t1.text));
   check('first enrollment asks for consent (and was answered)', /Allow AgentSam to connect to/.test(t1.text));
   check('presence confirmed by the server', /Presence confirmed/.test(t1.text));
-  check('real command round trip through agentsamd passed', /Ready to execute — a real command round trip passed/.test(t1.text));
+  check('local execution, credential acceptance and HOSTED remote execution are each verified', /Local execution verified — a real command ran on this computer/.test(t1.text) && /AgentSam accepts this computer/.test(t1.text) && /Remote execution verified — AgentSam ran a command on this computer through the hosted path/.test(t1.text));
   check('summary shows device id, name, account, version and next steps', /Device\s+\S+ · tinst_/.test(t1.text) && /Account\s+Acceptance A/.test(t1.text) && new RegExp(`Version\\s+agentsam-rc ${version.replace(/\./g, '\\.')}`).test(t1.text) && /Next\s+remote status/.test(t1.text));
   check('server holds exactly one device, one connection, one live credential', c1.instances === 1 && c1.connections === 1 && c1.liveCredentials === 1, JSON.stringify(c1));
   check('local pairing state exists with private file modes', Boolean(cfg1?.credential) && (fs.statSync(path.join(A.state, 'machine.json')).mode & 0o077) === 0 && (fs.statSync(path.join(A.state, 'agentsamd.token')).mode & 0o077) === 0);
@@ -196,15 +213,15 @@ async function main() {
   process.stdout.write('\n2. Returning customer: one command, nothing repeated\n');
   mark = studio.requests.length;
   const reruns = [];
-  for (let i = 1; i <= 3; i += 1) reruns.push(await cli(`return ${i}`, A, candidate, server, { timeout: 90 }));
+  for (let i = 1; i <= 3; i += 1) reruns.push(await cli(`return ${i}`, A, candidate, ['--server', studio.origin], { timeout: 90 }));
   const c2 = counts(studio);
   check('three consecutive runs exit 0 with no scripted answers (no prompt appeared)', reruns.every((r) => r.exit === 0), reruns.map((r) => r.exit).join(','));
   check('each run restores the session and recognizes the device', reruns.every((r) => /session restored/.test(r.text) && /Device recognized/.test(r.text)));
-  check('each run verifies the runtime credential and the transport choice is remembered', reruns.every((r) => /Runtime credential verified/.test(r.text) && /Restoring local-only access/.test(r.text)));
+  check('each run verifies the runtime credential and the transport choice is remembered', reruns.every((r) => /Runtime credential verified/.test(r.text) && /Restoring url for this paired device/.test(r.text)));
   check('no enrollment or consent prompt on any rerun', reruns.every((r) => !/Allow AgentSam to connect|Add as a new device|Where will you use/.test(r.text)));
   check('repeated startup issued nothing: zero enrollment/rotation/revoke calls', mutations(studio, mark).length === 0, mutations(studio, mark).join(' | '));
   check('still one device, one connection, one live credential, same credential row', c2.instances === 1 && c2.connections === 1 && c2.liveCredentials === 1 && c2.allCredentials === c1.allCredentials && machineJson(A).credential === firstCredential, JSON.stringify(c2));
-  check('every run proves execution readiness', reruns.every((r) => /Ready to execute/.test(r.text)));
+  check('every run proves execution readiness', reruns.every((r) => /Remote execution verified/.test(r.text)));
   writeTranscript('02-returning-session-restoration.md', 'Transcript 2 — returning customer, session restoration', ['Same computer as transcript 1; three runs of the same single command; no answers scripted', `Mutating machine calls across all three runs: ${mutations(studio, mark).length}`, `Studio requests: ${studio.requests.slice(mark).join(' | ')}`], transcripts.filter((t) => t.label.startsWith('return ')));
 
   // ---- 3. credential drift -----------------------------------------------------
@@ -222,7 +239,7 @@ async function main() {
   check('reports the rejected credential and the same-device renewal', /replaced elsewhere/.test(t3.text) && /Credential renewed — same device, same connection/.test(t3.text));
   check('same device and connection; credential replaced; exactly one live credential', cfg3?.connectionId === connectionId && cfg3?.instanceId === instanceId && cfg3?.credential !== stale && c3.liveCredentials === 1 && c3.connections === 1 && c3.instances === 1, JSON.stringify(c3));
   check('no new account, machine or connection was created (no POST /api/machines)', !studio.requests.slice(mark).some((r) => r.startsWith('POST /api/machines →')), studio.requests.slice(mark).join(' | '));
-  check('recovered computer is ready to execute with the renewed pairing', /Ready to execute/.test(t3.text) && /Presence confirmed/.test(t3.text));
+  check('recovered computer is ready to execute with the renewed pairing', /Remote execution verified/.test(t3.text) && /Presence confirmed/.test(t3.text));
   writeTranscript('03-drift-recovery.md', 'Transcript 3 — recovery after confirmed credential drift', ['Server-side rotation was performed with the real rotate/redeem functions to make this computer\'s saved credential stale', `Studio requests during recovery: ${studio.requests.slice(mark).join(' | ')}`, `Server state after: ${JSON.stringify(c3)}`], transcripts.filter((t) => t.label === 'drift recovery'));
 
   // ---- 4. remote terminal and persistent shell -------------------------------
@@ -293,14 +310,14 @@ async function main() {
   mark = studio.requests.length;
   const down = await cli('during interruption', A, candidate, server, { timeout: 120 });
   const status6 = await cli('status during interruption', A, candidate, ['status'], { timeout: 60 });
-  check('while the authority is unreachable: the failure is reported, never silent success', down.exit !== 0 && !/Ready to execute/.test(down.text), `exit ${down.exit}\n${down.text.slice(-400)}`);
+  check('while the authority is unreachable: the failure is reported, never silent success', down.exit !== 0 && !/Remote execution verified/.test(down.text), `exit ${down.exit}\n${down.text.slice(-400)}`);
   check('local runtime is untouched and still serves commands', (await health(A)) && (await api(A, '/v1/exec', { method: 'POST', body: { command: '/bin/sh', args: ['-c', 'echo still-up'] } })).json.stdout?.includes('still-up'));
   check('status stays usable offline and reports the server check as unavailable', status6.exit === 0 && /Local runtime\s+running/.test(status6.text) && /unavailable/.test(status6.text), status6.text);
   check('interruption did not rotate or discard the credential', machineJson(A).credential === credentialBefore);
   // The local runtime owns its own readiness and works with no Studio at all.
   const verifyDown = await api(A, '/v1/runtime/invoke', { method: 'POST', body: { operation: 'runtime.verify', input: {} } });
   const vd = verifyDown.json.result || {};
-  check('runtime.verify (authenticated, canonical) separates the layers with the Studio down: execution ok, connectivity unreachable', verifyDown.status === 200 && vd.liveness?.ok && vd.authentication?.ok && vd.execution?.ok === true && vd.connectivity?.state === 'unreachable' && vd.ready_local === true && vd.ready_remote === false, JSON.stringify(vd));
+  check('runtime.verify (authenticated, canonical) separates the layers with the Studio down: execution ok, connectivity unreachable', verifyDown.status === 200 && vd.liveness?.ok && vd.authentication?.ok && vd.execution?.ok === true && vd.connectivity?.state === 'unreachable' && vd.ready_local === true && !('ready_remote' in vd), JSON.stringify(vd));
   const verifyLocal = await api(A, '/v1/runtime/invoke', { method: 'POST', body: { operation: 'runtime.verify', input: { skip_connectivity: true } } });
   check('local-only verification never contacts the control plane and reports the machine ready', verifyLocal.json.result?.connectivity?.state === 'skipped' && verifyLocal.json.result?.ready_local === true, JSON.stringify(verifyLocal.json));
   check('runtime.verify refuses an unauthenticated caller and never returns a credential', (await api(A, '/v1/runtime/invoke', { method: 'POST', token: '', body: { operation: 'runtime.verify', input: {} } })).status === 401 && !JSON.stringify(verifyDown.json).includes(machineJson(A).credential));
@@ -311,9 +328,9 @@ async function main() {
   await studio.resume();
   mark = studio.requests.length;
   const up = await cli('after reconnect', A, candidate, server, { timeout: 120 });
-  check('after the network returns: one command reconnects', up.exit === 0 && /Runtime credential verified/.test(up.text) && /Ready to execute/.test(up.text), up.text.slice(-500));
+  check('after the network returns: one command reconnects', up.exit === 0 && /Runtime credential verified/.test(up.text) && /Remote execution verified/.test(up.text), up.text.slice(-500));
   const verifyUp = await api(A, '/v1/runtime/invoke', { method: 'POST', body: { operation: 'runtime.verify', input: {} } });
-  check('after reconnect the runtime itself reports the credential accepted and remote-ready', verifyUp.json.result?.connectivity?.state === 'valid' && verifyUp.json.result?.ready_remote === true, JSON.stringify(verifyUp.json.result));
+  check('after reconnect the runtime reports the credential accepted, and never claims remote readiness itself', verifyUp.json.result?.connectivity?.state === 'valid' && !('ready_remote' in (verifyUp.json.result || {})), JSON.stringify(verifyUp.json.result));
   check('reconnect reused the same credential: no rotation, no new records', machineJson(A).credential === credentialBefore && mutations(studio, mark).length === 0 && counts(studio).liveCredentials === liveBefore, mutations(studio, mark).join(' | '));
   writeTranscript('06-network-interruption-reconnect.md', 'Transcript 6 — network interruption and reconnect', ['The Studio authority is shut down (connections dropped), then restored on the same address', 'Credential is compared before and after: same value, no rotation, no new rows'], transcripts.filter((t) => ['during interruption', 'status during interruption', 'after reconnect'].includes(t.label)));
 
@@ -328,7 +345,7 @@ async function main() {
   check('this account\'s credential is unaffected by those attempts', counts(studio).liveCredentials === 1 && (await authenticateMachine(studio.env, machineJson(A).credential)) !== null);
   const bDevice = await newComputer('b', { ...world, session: 'sess-b' });
   await seedSession(bDevice, candidate);
-  const tB = await cli('account B enrolls', bDevice, candidate, server, { answers: [['Allow AgentSam to connect to', 'y'], ['Where will you use this machine from', '\r']], timeout: 180 });
+  const tB = await cli('account B enrolls', bDevice, candidate, serverFor(bDevice), { answers: [['Allow AgentSam to connect to', 'y'], ['Where will you use this machine from', '\r']], timeout: 180 });
   const ownerOf = (id) => studio.sqlite.prepare('SELECT account_id FROM terminal_connections WHERE id=?').get(id)?.account_id;
   check('account B enrolls its own computer under account B', tB.exit === 0 && ownerOf(machineJson(bDevice)?.connectionId) === 'acct-b', tB.text.slice(-400));
   check('account A\'s device list does not include account B\'s computer', (await (await fetch(`${studio.origin}/api/machines`, { headers: { authorization: 'Bearer sess-a' } })).json()).machines.every((m) => m.instanceId !== machineJson(bDevice)?.instanceId));
@@ -344,6 +361,18 @@ async function main() {
   check('after revocation the customer re-enrolls through a normal approval (a prompt was shown)', re.exit === 0 && /Allow AgentSam to connect to|Reconnect/.test(re.text), re.text.slice(-500));
   check('the previously revoked credential stays dead after re-enrollment', (await authenticateMachine(studio.env, staleCredential)) === null && machineJson(A)?.credential !== staleCredential);
   writeTranscript('07-revocation-and-account-isolation.md', 'Transcript 7 — credential revocation and account isolation', ['Account B uses its own session on its own isolated computer', `Isolation probes from account B against account A's connection: list → ${listB.status} (${listB.json.machines?.length} machines), rotate → ${rotB.status}, revoke → ${revB.status}`], transcripts.filter((t) => ['account B enrolls', 'logout (revoke)', 're-enroll after revocation'].includes(t.label)));
+
+  // ---- 7b. everything the computer can see is fine, but AgentSam cannot reach it ---------
+  process.stdout.write('\n7b. Outbound works, inbound is broken: the failure that "connected" used to hide\n');
+  const host = `${A.name}.accept.example.test`;
+  studio.tunnels.delete(host);
+  const broken = await cli('doctor while AgentSam cannot reach the computer', A, candidate, ['doctor'], { timeout: 120 });
+  check('local execution and outbound credential acceptance still pass', /✓ Local execution verified/.test(broken.text) && /✓ AgentSam accepts this computer's credential/.test(broken.text), broken.text.slice(-500));
+  check('remote execution is reported NOT verified, never ready, and the exit is non-zero', /✕ Remote execution NOT verified/.test(broken.text) && !/✓ Remote execution verified/.test(broken.text) && broken.exit !== 0, `exit ${broken.exit}\n${broken.text.slice(-500)}`);
+  studio.tunnels.set(host, A.daemon);
+  const mended = await cli('doctor after the address is reachable again', A, candidate, ['doctor'], { timeout: 120 });
+  check('once AgentSam can reach the computer the same command verifies remote execution and exits 0', mended.exit === 0 && /✓ Remote execution verified — AgentSam ran a command on this computer through the hosted path/.test(mended.text), `exit ${mended.exit}\n${mended.text.slice(-500)}`);
+  writeTranscript('09-inbound-broken-outbound-fine.md', 'Transcript 9 — outbound fine, inbound broken', ['The registered public address stops reaching the computer while the daemon, local execution and the outbound credential all stay healthy', 'The hosted path is the real Worker code (connection selection, vault credential retrieval, Runtime Protocol adapter); only the external tunnel is emulated', 'remote doctor must refuse to call this "ready", then pass when reachability returns'], transcripts.filter((t) => /doctor/.test(t.label)));
 
   // ---- 8. graceful shutdown ------------------------------------------------------
   process.stdout.write('\n8. Graceful shutdown without disturbing unrelated runtimes\n');
@@ -363,8 +392,36 @@ async function main() {
   const afterStop = await cli('status after stop', A, candidate, ['status'], { timeout: 60 });
   check('status afterwards reports the stopped runtime and the retained pairing', /Local runtime\s+stopped/.test(afterStop.text) && /Pairing\s+conn_/.test(afterStop.text), afterStop.text);
   const restart = await cli('start again', A, candidate, server, { timeout: 120 });
-  check('one command brings it back with the same credential, no prompts', restart.exit === 0 && /Ready to execute/.test(restart.text) && !/Allow AgentSam|Where will you use/.test(restart.text), restart.text.slice(-500));
+  check('one command brings it back with the same credential, no prompts', restart.exit === 0 && /Remote execution verified/.test(restart.text) && !/Allow AgentSam|Where will you use/.test(restart.text), restart.text.slice(-500));
   writeTranscript('08-graceful-shutdown.md', 'Transcript 8 — graceful, idempotent shutdown', ['A second, unrelated agentsamd (separate AGENTSAM_HOME and port) and an unrelated `sleep` process run throughout', 'They are checked after the stop and after the repeated stop'], transcripts.filter((t) => ['stop', 'stop again', 'status after stop', 'start again'].includes(t.label)));
+
+  // ---- 8b. upgrade and rollback of an installed runtime ---------------------------
+  process.stdout.write('\n8b. A customer with an older installed runtime: upgrade, then rollback\n');
+  const prior = buildPriorDaemon();
+  check('precondition: a runtime from the commit this branch forked from is available', Boolean(prior.bin), prior.reason || '');
+  if (prior.bin) {
+    const U = await newComputer('upgrade', { ...world, session: 'sess-a' });
+    fs.copyFileSync(prior.bin, path.join(U.state, 'bin', 'agentsamd'));
+    await seedSession(U, candidate);
+    const uServer = serverFor(U);
+    // Another computer already carries this hostname on the account, so the CLI offers existing vs new.
+    const old1 = await cli('connect with the older runtime installed', U, candidate, uServer, { answers: [['Connect this computer', '\x1b[B\r'], ['Allow AgentSam to connect to', 'y'], ['Where will you use this machine from', '\r']], timeout: 180 });
+    const credentialOld = machineJson(U)?.credential;
+    check('the older runtime is paired, and the CLI says exactly what is missing instead of claiming readiness', Boolean(credentialOld) && old1.exit !== 0 && /remote upgrade-runtime/.test(old1.text) && !/✓ Remote execution verified/.test(old1.text), old1.text.slice(-600));
+    const up = await cli('upgrade-runtime', U, candidate, ['upgrade-runtime'], { timeout: 240 });
+    check('upgrade-runtime rebuilds the runtime from the package source and exits 0', up.exit === 0 && /Runtime updated/.test(up.text), up.text.slice(-600));
+    const up2 = await cli('reconnect after the upgrade', U, candidate, uServer, { timeout: 180 });
+    check('after the upgrade the same command verifies local, credential and hosted remote execution', up2.exit === 0 && /✓ Local execution verified/.test(up2.text) && /✓ Remote execution verified/.test(up2.text), up2.text.slice(-600));
+    check('the upgrade did not re-enroll or rotate: same credential, one device, no prompt', machineJson(U)?.credential === credentialOld && !/Allow AgentSam to connect to/.test(up2.text) && counts(studio).liveCredentials >= 2);
+    // Rollback: put the previous binary back. State on disk is compatible with it; nothing is rotated.
+    await cli('stop before rollback', U, candidate, ['stop'], { timeout: 60 });
+    fs.copyFileSync(prior.bin, path.join(U.state, 'bin', 'agentsamd'));
+    const back = await cli('start with the previous runtime restored', U, candidate, uServer, { timeout: 180 });
+    check('rollback: the previous runtime starts against the upgraded state and keeps the same credential', machineJson(U)?.credential === credentialOld && (await health(U)), back.text.slice(-500));
+    check('rollback reports the outdated runtime honestly rather than claiming readiness', back.exit !== 0 && /remote upgrade-runtime/.test(back.text) && !/✓ Remote execution verified/.test(back.text), back.text.slice(-500));
+    writeTranscript('10-runtime-upgrade-and-rollback.md', 'Transcript 10 — upgrade and rollback of an installed runtime', [`The computer starts with a runtime built from ${prior.base.slice(0, 12)} (the commit this branch forked from main)`, 'The packed candidate is used for every command; the runtime is rebuilt from the Go source shipped inside the package', 'Rollback restores the previous binary over the upgraded state'], transcripts.filter((t) => /older runtime|upgrade-runtime|after the upgrade|before rollback|previous runtime/.test(t.label)));
+    try { process.kill(Number(fs.readFileSync(path.join(U.state, 'runtime', 'agentsamd.pid'), 'utf8'))); } catch { /* not running */ }
+  }
 
   // ---- leak check across every transcript ----------------------------------------
   const leaked = [...secrets].filter((value) => value && transcripts.some((t) => t.text.includes(value) || t.raw.includes(value)));

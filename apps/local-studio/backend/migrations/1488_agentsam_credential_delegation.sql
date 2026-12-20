@@ -19,6 +19,17 @@ ALTER TABLE agentsam_api_credentials
   ADD COLUMN delegation_max_ttl_seconds INTEGER
   CHECK (delegation_max_ttl_seconds IS NULL OR delegation_max_ttl_seconds BETWEEN 60 AND 86400);
 
+-- Writer: issueDelegatedCredential when the request names an ACP run
+-- (agentsam_agent_run.id). NULL for standalone delegation, which needs no run.
+-- A run-bound credential stops resolving the moment its run is terminal or
+-- cancel-requested, and cannot be renewed after that.
+ALTER TABLE agentsam_api_credentials
+  ADD COLUMN agent_run_id TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_agentsam_api_credentials_run
+  ON agentsam_api_credentials(agent_run_id)
+  WHERE agent_run_id IS NOT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_agentsam_api_credentials_parent
   ON agentsam_api_credentials(parent_credential_id, revoked_at_unix)
   WHERE parent_credential_id IS NOT NULL;

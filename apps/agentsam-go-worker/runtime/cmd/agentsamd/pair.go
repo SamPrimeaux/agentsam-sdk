@@ -113,6 +113,10 @@ func pairMachine(client *http.Client, server, code, endpoint string) (*machineCo
 	return cfg, nil
 }
 
+// saveMachineConfig writes the pairing record. machine.json has more than one
+// writer (this daemon and the JavaScript CLI), so a save must never drop a field
+// it does not own: the existing record is read and only the fields this struct
+// owns are replaced. The file is replaced atomically.
 func saveMachineConfig(cfg *machineConfig) (string, error) {
 	path, err := machineConfigPath()
 	if err != nil {
@@ -121,8 +125,28 @@ func saveMachineConfig(cfg *machineConfig) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", err
 	}
-	raw, _ := json.MarshalIndent(cfg, "", "  ")
-	return path, os.WriteFile(path, raw, 0o600)
+	record := map[string]any{}
+	if existing, readErr := os.ReadFile(path); readErr == nil {
+		_ = json.Unmarshal(existing, &record)
+	}
+	owned, _ := json.Marshal(cfg)
+	_ = json.Unmarshal(owned, &record)
+	if cfg.EndpointURL == "" {
+		delete(record, "endpointUrl")
+	}
+	raw, err := json.MarshalIndent(record, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	temporary := fmt.Sprintf("%s.tmp-%d", path, os.Getpid())
+	if err := os.WriteFile(temporary, append(raw, '\n'), 0o600); err != nil {
+		return "", err
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		_ = os.Remove(temporary)
+		return "", err
+	}
+	return path, nil
 }
 
 // runPair implements `agentsamd pair --server <url> --code <code>`.

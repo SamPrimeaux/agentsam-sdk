@@ -9,6 +9,10 @@
  * connectivity separately. This module does not probe anything itself: it
  * calls that operation through the shared runtime protocol and names the layer
  * that failed. It never returns or prints a credential.
+ *
+ * The daemon can only vouch for what it can observe from the machine itself.
+ * Whether AgentSam can reach the machine is a different fact, shown only by
+ * running an operation through the hosted path (verifyInboundExecution).
  */
 import fs from 'node:fs';
 import { invoke } from '../../packages/runtime-protocol/src/adapters/agentsamd.js';
@@ -58,10 +62,60 @@ export async function verifyExecutionReadiness({
   if (!execution.ok) return { ready: false, stage: 'execution', reason: execution.reason || 'exec_failed', stages: report };
   if (scope === 'local') return { ready: true, stage: 'execution', durationMs: execution.duration_ms ?? null, stages: report };
   const connectivity = report.connectivity || {};
-  if (!report.ready_remote) {
+  // "valid" means AgentSam accepted this machine's credential on an OUTBOUND
+  // request. It does not show that AgentSam can reach the machine; only
+  // verifyInboundExecution (the hosted path) can.
+  if (connectivity.state !== 'valid') {
     return { ready: false, stage: 'connectivity', reason: CONNECTIVITY_REASON[connectivity.state] || 'control_plane_unverified', stages: report };
   }
   return { ready: true, stage: 'connectivity', durationMs: execution.duration_ms ?? null, stages: report };
+}
+
+const INBOUND_REASON = {
+  runtime_connection_not_found: 'connection_not_registered',
+  runtime_operation_unsupported: 'inbound_operation_unsupported',
+  runtime_credential_missing: 'inbound_credential_missing',
+  runtime_endpoint_missing: 'no_endpoint_registered',
+  transport_error: 'inbound_unreachable',
+  runtime_dispatch_failed: 'inbound_unreachable',
+};
+
+/**
+ * Whether the HOSTED execution path can run an operation on this machine.
+ *
+ * Calls the same account-authenticated route the IDE and hosted MCP use
+ * (Runtime Protocol invoke against this account's selected connection), so a
+ * pass proves the whole inbound chain: connection selection, credential
+ * retrieval, registered transport/tunnel, daemon authentication and a real
+ * execution round trip. The probe runs with skip_connectivity because the
+ * hosted side is the thing being tested, and it must answer for this
+ * connection id, not any other.
+ */
+export async function verifyInboundExecution({ requestStudio, studioOptions = {}, connectionId, lane = 'local', timeoutMs = 30_000 } = {}) {
+  if (!connectionId) return { verified: false, stage: 'inbound', reason: 'connection_not_registered' };
+  const started = Date.now();
+  let response;
+  try {
+    response = await requestStudio('/api/work/ide/runtime/operation', {
+      ...studioOptions,
+      method: 'POST',
+      body: { lane, connection_id: connectionId, operation: 'runtime.verify', input: { skip_connectivity: true } },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    const status = Number(error?.status || 0);
+    const code = String(error?.payload?.error || error?.code || '').slice(0, 80);
+    if (status === 401) return { verified: false, stage: 'inbound', reason: 'account_session_rejected' };
+    if (INBOUND_REASON[code]) return { verified: false, stage: 'inbound', reason: INBOUND_REASON[code] };
+    if (status) return { verified: false, stage: 'inbound', reason: `hosted_${/^[a-z0-9_]+$/.test(code) ? code : status}` };
+    return { verified: false, stage: 'inbound', reason: 'hosted_unreachable' };
+  }
+  const result = response?.result || {};
+  // The hosted path must have answered for THIS connection and adapter.
+  if (result.connection_id !== connectionId) return { verified: false, stage: 'inbound', reason: 'inbound_wrong_connection' };
+  const report = result.result && typeof result.result === 'object' ? result.result : result;
+  if (!report.execution?.ok) return { verified: false, stage: 'inbound', reason: report.execution?.reason || 'inbound_execution_failed' };
+  return { verified: true, stage: 'inbound', durationMs: Date.now() - started, transport: result.transport || null };
 }
 
 export async function verifyPresence(cfg, { fetchImpl = fetch } = {}) {

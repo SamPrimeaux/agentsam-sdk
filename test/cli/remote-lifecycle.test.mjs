@@ -42,7 +42,8 @@ function options({ home, env }, extra = {}) {
       },
       runConnectImpl: async () => { calls.push('connect'); return 0; },
       verifyPresenceImpl: async () => ({ present: true }),
-      verifyExecutionReadinessImpl: async () => ({ ready: true, durationMs: 12 }),
+      verifyExecutionReadinessImpl: async () => ({ ready: true, durationMs: 12, stages: { execution: { ok: true, duration_ms: 12 }, connectivity: { state: 'valid' } } }),
+      verifyInboundExecutionImpl: async () => ({ verified: true, durationMs: 40 }),
       ...extra,
     },
   };
@@ -53,14 +54,16 @@ test('returning customer: one command restores the session, recognizes the devic
   const { options: opts, output, calls } = options(state);
   assert.equal(await runRemote(['start', '--server', SERVER], opts), 0);
   const text = output.join('').replace(/\x1b\[[0-9;]*m/g, '');
-  const order = ['Signed in — Example · session restored', 'Device recognized — example-mac · tinst_example_mac', 'Runtime credential verified', 'Connecting your device', 'Presence confirmed', 'Ready to execute', 'Device   example-mac · tinst_example_mac', 'Account  Example', 'Version  agentsam-rc 9.9.9', 'Next'];
+  const order = ['Signed in — Example · session restored', 'Device recognized — example-mac · tinst_example_mac', 'Runtime credential verified', 'Connecting your device', 'Presence confirmed', 'Local execution verified', 'AgentSam accepts this computer', 'Remote execution verified', 'Device   example-mac · tinst_example_mac', 'Account  Example', 'Version  agentsam-rc 9.9.9', 'Next'];
   let at = -1;
   for (const fragment of order) {
     const found = text.indexOf(fragment);
     assert.ok(found > at, `"${fragment}" appears, in order (after ${at}): \n${text}`);
     at = found;
   }
-  assert.deepEqual(calls, ['/api/sdk/context', 'setup', 'connect'], 'no device list, no enrollment');
+  // The only account call after connecting is the read-only machine list used to address
+  // the hosted verification; there is no device selection and no enrollment.
+  assert.deepEqual(calls, ['/api/sdk/context', 'setup', 'connect', '/api/machines'], 'no enrollment, one read-only list to address the hosted check');
   assert.doesNotMatch(text, /Allow AgentSam|Add as a new device|Opening your browser/);
   assert.doesNotMatch(text, /agsc_fixture_secret|a{64}/, 'no credential values in output');
 });
@@ -94,8 +97,58 @@ test('a computer that is connected but cannot execute is reported as not ready, 
   const { options: opts, output } = options(state, { verifyExecutionReadinessImpl: async () => ({ ready: false, reason: 'daemon_unreachable' }) });
   assert.equal(await runRemote(['start', '--server', SERVER], opts), 2);
   const text = output.join('');
-  assert.match(text, /Not ready to execute: the local runtime \(agentsamd\) is not running/);
-  assert.doesNotMatch(text, /Ready to execute/);
+  assert.match(text, /Local execution not verified: the local runtime \(agentsamd\) is not running/);
+  assert.doesNotMatch(text, /Remote execution verified|Local execution verified/);
+  assert.match(text, /Remote execution not checked/);
+});
+
+test('outbound credential acceptance alone is never reported as remote readiness', async () => {
+  const state = pairedHome();
+  for (const [inbound, hint] of [
+    [{ verified: false, reason: 'hosted_unreachable' }, /Remote execution NOT verified: AgentSam could not be reached/],
+    [{ verified: false, reason: 'inbound_credential_missing' }, /Remote execution NOT verified: AgentSam holds no credential for reaching this computer/],
+    [{ verified: false, reason: 'inbound_wrong_connection' }, /Remote execution NOT verified: AgentSam answered for a different connection/],
+  ]) {
+    const { options: opts, output } = options(state, { verifyInboundExecutionImpl: async () => inbound });
+    assert.equal(await runRemote(['start', '--server', SERVER], opts), 2);
+    const text = output.join('').replace(/\x1b\[[0-9;]*m/g, '');
+    assert.match(text, /Local execution verified/);
+    assert.match(text, /AgentSam accepts this computer/);
+    assert.match(text, hint);
+    assert.doesNotMatch(text, /✓ Remote execution verified/);
+  }
+});
+
+test('a computer with no registered endpoint is never probed through the hosted path and says why', async () => {
+  const state = pairedHome();
+  let probed = false;
+  const { options: opts, output } = options(state, {
+    studioRequestImpl: async (pathname) => {
+      if (pathname === '/api/sdk/context') return { authenticated: true, account_id: 'acct_example', account: { display_name: 'Example' } };
+      if (pathname === '/api/machines') return { machines: [{ connectionId: 'conn_example', instanceId: INSTANCE, endpointUrl: null, executionLane: 'local' }] };
+      throw new Error(`unexpected ${pathname}`);
+    },
+    verifyInboundExecutionImpl: async () => { probed = true; return { verified: true, durationMs: 1 }; },
+  });
+  assert.equal(await runRemote(['start', '--server', SERVER], opts), 2);
+  assert.equal(probed, false);
+  assert.match(output.join(''), /Remote execution NOT verified: AgentSam has no address for this computer/);
+});
+
+test('the hosted verification is addressed to this connection and lane', async () => {
+  const state = pairedHome();
+  let seen;
+  const { options: opts } = options(state, {
+    studioRequestImpl: async (pathname) => {
+      if (pathname === '/api/sdk/context') return { authenticated: true, account_id: 'acct_example', account: { display_name: 'Example' } };
+      if (pathname === '/api/machines') return { machines: [{ connectionId: 'conn_example', instanceId: INSTANCE, endpointUrl: 'https://device.example.test', executionLane: 'remote' }] };
+      throw new Error(`unexpected ${pathname}`);
+    },
+    verifyInboundExecutionImpl: async (args) => { seen = args; return { verified: true, durationMs: 3 }; },
+  });
+  assert.equal(await runRemote(['start', '--server', SERVER], opts), 0);
+  assert.equal(seen.connectionId, 'conn_example');
+  assert.equal(seen.lane, 'remote');
 });
 
 test('presence the server refuses is reported as failure', async () => {
@@ -122,7 +175,7 @@ test('consumer help lists every working command', async () => {
 
 test('doctor includes a real execution check and fails when it does not pass', async () => {
   const state = pairedHome();
-  for (const [ready, code] of [[{ ready: true, durationMs: 5 }, 0], [{ ready: false, reason: 'runtime_token_rejected' }, 2]]) {
+  for (const [ready, code] of [[{ ready: true, durationMs: 5, stages: { execution: { ok: true, duration_ms: 5 } } }, 0], [{ ready: false, reason: 'runtime_token_rejected' }, 2]]) {
     const output = [];
     const result = await runRemote(['doctor'], {
       consumerRemote: true, ...state, write: (value) => output.push(value),
@@ -131,9 +184,10 @@ test('doctor includes a real execution check and fails when it does not pass', a
       authorityLoader: async () => ({ value: 'session', kind: 'agentsam_local_studio_session' }),
       managedTunnelStatePath: path.join(state.home, 'none.json'),
       verifyExecutionReadinessImpl: async () => ready,
+      verifyInboundExecutionImpl: async () => ({ verified: true, durationMs: 9 }),
     });
     assert.equal(result, code);
-    assert.match(output.join(''), ready.ready ? /Execution\s+ready/ : /Execution\s+not ready · the running runtime holds a different token/);
+    assert.match(output.join(''), ready.ready ? /Remote execution verified/ : /Local execution not verified: the running runtime holds a different token/);
   }
 });
 
@@ -231,4 +285,81 @@ test('a returning customer who chose "only on this machine" is not asked to choo
   assert.equal(code, 0, output.join(''));
   assert.match(output.join(''), /Restoring local-only access/);
   assert.ok(reports.some((url) => url.endsWith('/api/machines/report')));
+});
+
+// -- inbound verification through the hosted execution route ------------------------------
+
+test('inbound verification calls the hosted route for this connection and requires the same connection back', async () => {
+  const { verifyInboundExecution } = await import('../../src/remote-control/readiness.js');
+  let call;
+  const answer = (body) => async (pathname, options) => { call = { pathname, ...options }; return body; };
+  const good = await verifyInboundExecution({
+    connectionId: 'conn_a', lane: 'local',
+    requestStudio: answer({ ok: true, result: { connection_id: 'conn_a', transport: 'tunnel', result: { execution: { ok: true } } } }),
+  });
+  assert.equal(good.verified, true);
+  assert.equal(call.pathname, '/api/work/ide/runtime/operation');
+  assert.equal(call.method, 'POST');
+  assert.deepEqual(call.body, { lane: 'local', connection_id: 'conn_a', operation: 'runtime.verify', input: { skip_connectivity: true } });
+
+  const other = await verifyInboundExecution({ connectionId: 'conn_a', requestStudio: answer({ ok: true, result: { connection_id: 'conn_b', result: { execution: { ok: true } } } }) });
+  assert.deepEqual([other.verified, other.reason], [false, 'inbound_wrong_connection']);
+
+  const failedProbe = await verifyInboundExecution({ connectionId: 'conn_a', requestStudio: answer({ ok: true, result: { connection_id: 'conn_a', result: { execution: { ok: false, reason: 'exec_timeout' } } } }) });
+  assert.deepEqual([failedProbe.verified, failedProbe.reason], [false, 'exec_timeout']);
+
+  const refused = (status, error) => async () => { const e = new Error('x'); e.status = status; if (error) e.payload = { error }; throw e; };
+  for (const [status, code, reason] of [
+    [401, null, 'account_session_rejected'],
+    [404, 'runtime_connection_not_found', 'connection_not_registered'],
+    [403, 'runtime_credential_missing', 'inbound_credential_missing'],
+    [403, 'runtime_operation_unsupported', 'inbound_operation_unsupported'],
+    [403, 'transport_error', 'inbound_unreachable'],
+    [403, 'terminal_runtime_unreachable', 'hosted_terminal_runtime_unreachable'],
+    [0, null, 'hosted_unreachable'],
+  ]) {
+    const result = await verifyInboundExecution({ connectionId: 'conn_a', requestStudio: refused(status, code) });
+    assert.deepEqual([result.verified, result.reason], [false, reason], `${status} ${code}`);
+  }
+  const none = await verifyInboundExecution({ requestStudio: async () => { throw new Error('must not be called'); } });
+  assert.deepEqual([none.verified, none.reason], [false, 'connection_not_registered']);
+});
+
+test('upgrade-runtime stops, rebuilds the runtime and leaves pairing untouched; a failed build says why', async () => {
+  const paired = pairedHome();
+  const before = fs.readFileSync(path.join(paired.env.AGENTSAM_HOME, 'machine.json'), 'utf8');
+  const runs = [];
+  const make = (installCode) => options(paired, {
+    fetchImpl: async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }),
+    runRuntimeImpl: async (args) => { runs.push(args.join(' ')); return args[0] === 'install' ? installCode : 0; },
+  });
+  const ok = make(0);
+  assert.equal(await runRemote(['upgrade-runtime'], ok.options), 0);
+  assert.deepEqual(runs, ['stop', 'install --yes']);
+  assert.match(ok.output.join(''), /Runtime updated\. Run remote to reconnect/);
+  assert.deepEqual(ok.calls, [], 'no account or enrollment call is made');
+  assert.equal(fs.readFileSync(path.join(paired.env.AGENTSAM_HOME, 'machine.json'), 'utf8'), before, 'pairing is untouched');
+
+  runs.length = 0;
+  const bad = make(2);
+  assert.equal(await runRemote(['upgrade-runtime'], bad.options), 2);
+  assert.match(bad.output.join(''), /Go toolchain/);
+  assert.match(bad.output.join(''), /left in place/);
+});
+
+test('an outdated runtime is told to upgrade with a command the consumer package actually has', async () => {
+  const paired = pairedHome();
+  const { options: opts, output } = options(paired, {
+    verifyExecutionReadinessImpl: async () => ({ ready: false, stage: 'liveness', reason: 'daemon_outdated' }),
+    probeAgentsamdImpl: async () => ({ ok: true, url: 'http://127.0.0.1:18765/health' }),
+    studioRequestImpl: async () => ({ machines: [{ connectionId: 'conn_example', instanceId: INSTANCE, name: 'example-mac', isActive: true, endpointUrl: 'https://device.example.test', status: 'online' }] }),
+    managedTunnelStatePath: path.join(paired.home, 'none.json'),
+  });
+  await runRemote(['doctor'], opts);
+  const text = output.join('');
+  assert.match(text, /remote upgrade-runtime/);
+  assert.doesNotMatch(text, /agentsam runtime install/);
+  const help = [];
+  await runRemote(['help'], { consumerRemote: true, write: (v) => help.push(v) });
+  assert.match(help.join(''), /upgrade-runtime/);
 });

@@ -4,6 +4,7 @@
  * Local Studio Worker only — no IAM package imports.
  */
 
+import { assertAcpRunLineage } from './acp-delegation-policy.js';
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
 
 const APP = Object.freeze(appManifest);
@@ -140,7 +141,7 @@ async function assertCredentialSubject(db, accountId, subjectType, subjectId) {
  * lands the Worker before the migration must never break minting or listing.
  */
 export function isMissingDelegationSchema(error) {
-  return /(no such column|no column named)[:\s]+\w*\.?(parent_credential_id|delegation_max_ttl_seconds)/i
+  return /(no such column|no column named)[:\s]+\w*\.?(parent_credential_id|delegation_max_ttl_seconds|agent_run_id)/i
     .test(String(error?.message || error));
 }
 
@@ -194,17 +195,19 @@ export async function mintStudioCredential(env, input = {}) {
     if (parentCredentialId) throw new Error('delegation_depth_exceeded');
     if (!Number.isFinite(delegationMaxTtl) || delegationMaxTtl < 60 || delegationMaxTtl > 86400) throw new Error('delegation_ttl_invalid');
   }
+  const agentRunId = trim(input.agentRunId) || null;
+  if (agentRunId && !parentCredentialId) throw new Error('agent_run_requires_delegation');
   const delegated = parentCredentialId != null || delegationMaxTtl != null;
   const columns = [
     id, accountId, credentialHash, prefix, label,
     authorityType, clientType, subjectType, subjectId,
     JSON.stringify(scopes), now, expiresAt, trim(input.mintedBy) || STUDIO_VAULT_ACTOR, rotatedFrom,
-    ...(delegated ? [parentCredentialId, delegationMaxTtl] : []),
+    ...(delegated ? [parentCredentialId, delegationMaxTtl, agentRunId] : []),
   ];
   const insertColumns = `id, account_id, credential_hash, prefix, label,
         authority_type, client_type, subject_type, subject_id,
         scopes_json, created_at_unix, expires_at_unix, minted_by, rotated_from${delegated ? `,
-        parent_credential_id, delegation_max_ttl_seconds` : ''}`;
+        parent_credential_id, delegation_max_ttl_seconds, agent_run_id` : ''}`;
   if (!parentCredentialId) {
     await db.prepare(`INSERT INTO agentsam_api_credentials (${insertColumns})
       VALUES (${columns.map(() => '?').join(', ')})`).bind(...columns).run();
@@ -243,6 +246,7 @@ export async function mintStudioCredential(env, input = {}) {
     rotated_from: rotatedFrom,
     parent_credential_id: parentCredentialId,
     delegation_max_ttl_seconds: delegationMaxTtl,
+    agent_run_id: agentRunId,
     created_at_unix: now,
     expires_at_unix: expiresAt,
     scopes,
@@ -257,7 +261,7 @@ export async function listStudioCredentials(env, accountId) {
   if (!id) throw new Error('account_id_required');
   const now = Math.floor(Date.now() / 1000);
   const listSql = (delegation) => `SELECT id, account_id, prefix, label, authority_type, client_type, subject_type, subject_id, minted_by, rotated_from, scopes_json,
-              created_at_unix, expires_at_unix, revoked_at_unix, last_used_at_unix${delegation ? ', parent_credential_id, delegation_max_ttl_seconds' : ''}
+              created_at_unix, expires_at_unix, revoked_at_unix, last_used_at_unix${delegation ? ', parent_credential_id, delegation_max_ttl_seconds, agent_run_id' : ''}
          FROM agentsam_api_credentials
         WHERE account_id = ?
         ORDER BY created_at_unix DESC
@@ -291,6 +295,7 @@ export async function listStudioCredentials(env, accountId) {
       rotated_from: row.rotated_from || null,
       parent_credential_id: row.parent_credential_id || null,
       delegation_max_ttl_seconds: row.delegation_max_ttl_seconds == null ? null : Number(row.delegation_max_ttl_seconds),
+      agent_run_id: row.agent_run_id || null,
       status,
       created_at_unix: Number.isFinite(created) && created > 0 ? created : null,
       expires_at_unix: expiresNum != null && Number.isFinite(expiresNum) && expiresNum > 0 ? expiresNum : null,
@@ -433,13 +438,20 @@ async function loadDelegationRoot(db, accountId, parentCredentialId, now) {
 
 async function enforceExecutionPolicy(db, accountId, scopes) {
   const policy = await db
-    .prepare('SELECT subagents_enabled, terminal_enabled, mcp_enabled FROM agentsam_account_policy WHERE account_id = ?')
+    .prepare('SELECT subagents_enabled, terminal_enabled, mcp_enabled, max_spawn_depth FROM agentsam_account_policy WHERE account_id = ?')
     .bind(accountId).first();
   if (!policy || Number(policy.subagents_enabled) !== 1) throw new DelegationError('delegation_policy_disabled', 403);
   for (const scope of scopes) {
     const flag = POLICY_DOMAIN_FLAGS[scope.split('.')[0]];
     if (flag && Number(policy[flag]) !== 1) throw new DelegationError(`delegation_${scope.split('.')[0]}_disabled`, 403);
   }
+  return policy;
+}
+
+/** The ACP run a credential is issued for must be live; the same lineage rules as spawning a child run. */
+async function assertRunBound(db, policy, accountId, runId) {
+  try { return await assertAcpRunLineage(db, policy, accountId, runId); }
+  catch (error) { throw new DelegationError(String(error?.code || 'agent_run_not_authorized'), Number(error?.status) || 403); }
 }
 
 function effectiveExpiry(parent, ttl, now) {
@@ -480,7 +492,9 @@ export async function issueDelegatedCredential(env, input = {}) {
     let scopes;
     try { scopes = await resolveCredentialScopes(db, 'service', { scopes: requested }); }
     catch (error) { throw new DelegationError(String(error.message).split(':')[0], 400, String(error.message).split(':')[1] || ''); }
-    await enforceExecutionPolicy(db, accountId, scopes);
+    const policy = await enforceExecutionPolicy(db, accountId, scopes);
+    const agentRunId = trim(input.agentRunId) || null;
+    if (agentRunId) { await assertRunBound(db, policy, accountId, agentRunId); audit.agent_run_id = agentRunId; }
 
     // Resource restriction: an account-bound root may narrow to any resource
     // it owns; a resource-bound root can only issue for that same resource.
@@ -499,7 +513,7 @@ export async function issueDelegatedCredential(env, input = {}) {
       name: trim(input.name) || `${parent.label} (delegated)`.slice(0, 120),
       clientType: parent.client_type, subjectType, subjectId, scopes,
       expiresAtUnix: effectiveExpiry(parent, ttl, now),
-      mintedBy: `delegation:${parentId}`, parentCredentialId: parentId,
+      mintedBy: `delegation:${parentId}`, parentCredentialId: parentId, agentRunId,
       rotatedFrom: trim(input.renewsCredentialId) || null,
     });
     await recordCredentialEvent(db, accountId, input.renewsCredentialId ? 'credential.delegated.renew' : 'credential.delegated.issue', 'ok',
@@ -523,7 +537,7 @@ export async function renewDelegatedCredential(env, { accountId, parentCredentia
   if (!db) throw new DelegationError('database_unavailable', 503);
   const owner = trim(accountId);
   const child = await db.prepare(
-    `SELECT id, label, subject_type, subject_id, scopes_json, revoked_at_unix, parent_credential_id
+    `SELECT id, label, subject_type, subject_id, scopes_json, revoked_at_unix, parent_credential_id, agent_run_id
        FROM agentsam_api_credentials WHERE id = ? AND account_id = ? LIMIT 1`,
   ).bind(trim(credentialId), owner).first();
   // A credential that is not this root's child is indistinguishable from a missing one.
@@ -532,7 +546,7 @@ export async function renewDelegatedCredential(env, { accountId, parentCredentia
   const replacement = await issueDelegatedCredential(env, {
     accountId: owner, parentCredentialId, scopes: parseScopes(child.scopes_json),
     subjectType: child.subject_type, subjectId: child.subject_id, name: child.label,
-    ttlSeconds, renewsCredentialId: child.id,
+    ttlSeconds, renewsCredentialId: child.id, agentRunId: child.agent_run_id || null,
   });
   const revoked = await revokeStudioCredential(env, { accountId: owner, credentialId: child.id });
   if (!revoked.ok) {

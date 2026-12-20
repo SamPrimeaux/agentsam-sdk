@@ -69,10 +69,10 @@ func runVerify(ctx context.Context, loadConfig func() (*machineConfig, error), v
 		"authentication": verifyStage{OK: true},
 		"execution":      execution,
 		"connectivity":   connectivity,
-		// ready_local: this machine can run work. ready_remote additionally needs
-		// the control plane to accept the machine's credential.
-		"ready_local":  execution.OK,
-		"ready_remote": execution.OK && connectivity.State == "valid",
+		// ready_local: this machine can run work. The daemon deliberately does not
+		// claim remote readiness: its connectivity stage is an OUTBOUND request, and
+		// only the hosted execution path can show that AgentSam reaches this machine.
+		"ready_local": execution.OK,
 	}
 }
 

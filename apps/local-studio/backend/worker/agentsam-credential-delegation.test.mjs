@@ -38,7 +38,8 @@ function fixture() {
     PRAGMA foreign_keys=ON;
     CREATE TABLE accounts(id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active');
     CREATE TABLE agentsam_capabilities(capability_key TEXT PRIMARY KEY, domain TEXT NOT NULL, verb TEXT, description TEXT, is_mutating INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1);
-    CREATE TABLE agentsam_account_policy(account_id TEXT PRIMARY KEY, subagents_enabled INTEGER NOT NULL DEFAULT 0, terminal_enabled INTEGER NOT NULL DEFAULT 0, mcp_enabled INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE agentsam_account_policy(account_id TEXT PRIMARY KEY, subagents_enabled INTEGER NOT NULL DEFAULT 0, terminal_enabled INTEGER NOT NULL DEFAULT 0, mcp_enabled INTEGER NOT NULL DEFAULT 1, max_spawn_depth INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE agentsam_agent_run(id TEXT PRIMARY KEY, account_id TEXT NOT NULL, parent_run_id TEXT, status TEXT NOT NULL DEFAULT 'running', cancel_requested INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE terminal_instances(id TEXT PRIMARY KEY, account_id TEXT NOT NULL);
     CREATE TABLE terminal_connections(id TEXT PRIMARY KEY, account_id TEXT NOT NULL, instance_id TEXT NOT NULL);
     CREATE TABLE code_repositories(id TEXT PRIMARY KEY, account_id TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1);
@@ -281,4 +282,84 @@ test('requests without a valid service credential are refused before any state i
   assert.equal((await call(env, 'aak_nope', 'POST', '/api/agent/credentials', { scopes: ['models.list'] })).status, 401);
   assert.equal((await call(env, 'brk_unknown', 'POST', '/api/agent/credentials', { scopes: ['models.list'] })).status, 401);
   assert.equal(await handleDelegatedCredentialRoute(new Request('https://studio.test/api/other'), env), null);
+});
+
+// -- credentials issued for an ACP run ------------------------------------------------------
+
+const run = (sqlite, id, { account = 'acct-a', parent = null, status = 'running', cancel = 0 } = {}) =>
+  sqlite.prepare('INSERT INTO agentsam_agent_run(id,account_id,parent_run_id,status,cancel_requested) VALUES (?,?,?,?,?)').run(id, account, parent, status, cancel);
+
+test('a credential issued for a live ACP run records the run and works while the run does', async () => {
+  const { sqlite, env } = fixture();
+  const root = await authorizeAgentTeam(env, 'acct-a');
+  run(sqlite, 'run-1');
+  const res = await issue(env, root, { scopes: ['models.list'], agent_run_id: 'run-1' });
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.equal(body.credential.agent_run_id, 'run-1');
+  assert.equal(sqlite.prepare('SELECT agent_run_id FROM agentsam_api_credentials WHERE id=?').get(body.credential.id).agent_run_id, 'run-1');
+  assert.equal((await gate(env, body.secret_once, 'models.list')).ok, true);
+});
+
+test('delegation without a run still works: a plan or run is never mandatory', async () => {
+  const { env } = fixture();
+  const root = await authorizeAgentTeam(env, 'acct-a');
+  const res = await issue(env, root, { scopes: ['models.list'] });
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).credential.agent_run_id, null);
+});
+
+test('a run that is finished, cancelled, unknown or another account\'s cannot anchor a credential', async () => {
+  const { sqlite, env } = fixture();
+  const root = await authorizeAgentTeam(env, 'acct-a');
+  run(sqlite, 'run-done', { status: 'completed' });
+  run(sqlite, 'run-cancelling', { cancel: 1 });
+  run(sqlite, 'run-b', { account: 'acct-b' });
+  for (const [id, status, error] of [
+    ['run-done', 409, 'parent_run_terminal'], ['run-cancelling', 409, 'parent_run_terminal'],
+    ['run-b', 404, 'parent_run_not_found'], ['run-missing', 404, 'parent_run_not_found'],
+  ]) {
+    const res = await issue(env, root, { scopes: ['models.list'], agent_run_id: id });
+    assert.equal(res.status, status, id);
+    assert.equal((await res.json()).error, error, id);
+  }
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM agentsam_api_credentials WHERE parent_credential_id IS NOT NULL').get().n, 0, 'nothing was minted');
+});
+
+test('the account spawn-depth limit applies to the run a credential is issued for', async () => {
+  const { sqlite, env } = fixture();
+  const root = await authorizeAgentTeam(env, 'acct-a');
+  run(sqlite, 'run-top'); run(sqlite, 'run-child', { parent: 'run-top' });
+  assert.equal((await issue(env, root, { scopes: ['models.list'], agent_run_id: 'run-top' })).status, 201);
+  const deep = await issue(env, root, { scopes: ['models.list'], agent_run_id: 'run-child' });
+  assert.equal(deep.status, 403);
+  assert.equal((await deep.json()).error, 'spawn_depth_exceeded');
+  sqlite.prepare('UPDATE agentsam_account_policy SET max_spawn_depth=3 WHERE account_id=?').run('acct-a');
+  assert.equal((await issue(env, root, { scopes: ['models.list'], agent_run_id: 'run-child' })).status, 201);
+  // An ancestor that has ended also ends the lineage.
+  sqlite.prepare("UPDATE agentsam_agent_run SET status='cancelled' WHERE id='run-top'").run();
+  assert.equal((await issue(env, root, { scopes: ['models.list'], agent_run_id: 'run-child' })).status, 409);
+});
+
+test('a run-bound credential stops working the moment its run ends or is cancelled, and cannot be renewed', async () => {
+  const { sqlite, env } = fixture();
+  const root = await authorizeAgentTeam(env, 'acct-a');
+  run(sqlite, 'run-1');
+  const first = await (await issue(env, root, { scopes: ['models.list'], agent_run_id: 'run-1' })).json();
+  assert.equal((await gate(env, first.secret_once, 'models.list')).ok, true);
+
+  const renewed = await call(env, root.secret_once, 'POST', `/api/agent/credentials/${first.credential.id}/renew`, {});
+  assert.equal(renewed.status, 200, 'renewal while the run is live succeeds');
+  const second = await renewed.json();
+  assert.equal(second.credential.agent_run_id, 'run-1', 'renewal keeps the run binding');
+
+  assert.equal((await gate(env, second.secret_once, 'models.list')).ok, true, 'still live before cancellation');
+  sqlite.prepare('UPDATE agentsam_agent_run SET cancel_requested=1 WHERE id=?').run('run-1');
+  assert.equal((await gate(env, second.secret_once, 'models.list')).ok, false, 'a cancel-requested run ends its credentials');
+  const refused = await call(env, root.secret_once, 'POST', `/api/agent/credentials/${second.credential.id}/renew`, {});
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).error, 'parent_run_terminal');
+
+  sqlite.prepare('UPDATE agentsam_agent_run SET cancel_requested=0, status=? WHERE id=?').run('completed', 'run-1');
+  assert.equal((await gate(env, second.secret_once, 'models.list')).ok, false, 'a finished run also ends them');
 });

@@ -20,6 +20,9 @@ export { sha256Hex };
  *   scopes: string[]
  * } | null>}
  */
+/** Run states after which no credential issued for that run may be used (shared with ACP delegation). */
+export const AGENT_RUN_TERMINAL_STATUSES = Object.freeze(['completed', 'failed', 'cancelled', 'timed_out']);
+
 export async function lookupServiceApiKey(db, bearer, options = {}) {
   const key = String(bearer || '').trim();
   if (!key.startsWith('brk_') || !db?.prepare) return null;
@@ -30,7 +33,7 @@ export async function lookupServiceApiKey(db, bearer, options = {}) {
   let row;
   try {
     row = await db.prepare(
-      `SELECT ${columns}, parent_credential_id
+      `SELECT ${columns}, parent_credential_id, agent_run_id
          FROM agentsam_api_credentials
         WHERE credential_hash = ?
         LIMIT 1`,
@@ -39,7 +42,7 @@ export async function lookupServiceApiKey(db, bearer, options = {}) {
     // Delegation columns arrive with a D1 migration. Until it is applied no
     // credential can be a delegated child, so credential lookup must keep
     // working rather than fail every service request during a rollout.
-    if (!/no such column:?\s*parent_credential_id/i.test(String(error?.message || error))) throw error;
+    if (!/no such column:?\s*(parent_credential_id|agent_run_id)/i.test(String(error?.message || error))) throw error;
     row = await db.prepare(
       `SELECT ${columns}
          FROM agentsam_api_credentials
@@ -91,6 +94,15 @@ export async function lookupServiceApiKey(db, bearer, options = {}) {
     if (!root || root.revoked_at_unix || root.account_id !== accountId || root.authority_type !== 'service'
       || root.parent_credential_id || root.delegation_max_ttl_seconds == null
       || (rootExpires > 0 && rootExpires <= now)) return null;
+  }
+
+  // A credential issued for an ACP run lives only as long as that run: once the
+  // run is terminal, cancel-requested or gone, the credential is dead.
+  if (row.agent_run_id) {
+    const run = await db.prepare(
+      `SELECT status, cancel_requested FROM agentsam_agent_run WHERE id = ? AND account_id = ? LIMIT 1`,
+    ).bind(row.agent_run_id, accountId).first();
+    if (!run || run.cancel_requested || AGENT_RUN_TERMINAL_STATUSES.includes(run.status)) return null;
   }
 
   // Service credentials are explicitly scoped. Wildcards never widen a

@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { reportMachine, redeemMachineEnrollment } from '../../apps/local-studio/backend/worker/machine-pairing.js';
 import { handleMachineAccountRoute } from '../../apps/local-studio/backend/worker/machine-pairing-routes.js';
+import { invokeRuntimeOperation } from '../../apps/local-studio/backend/worker/terminal-runtime-host.js';
 
 const migrations = new URL('../../apps/local-studio/backend/migrations/', import.meta.url);
 
@@ -48,13 +49,34 @@ export function createStudio({ accounts = { 'sess-a': 'acct-a', 'sess-b': 'acct-
     CREATE TABLE cloud_provider_connections (id TEXT PRIMARY KEY, owner_account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE, ownership_mode TEXT NOT NULL CHECK(ownership_mode IN ('customer_managed','platform_managed')));
     CREATE TABLE agentsam_capabilities(capability_key TEXT PRIMARY KEY, domain TEXT NOT NULL, verb TEXT, description TEXT, is_mutating INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1);
     INSERT INTO agentsam_capabilities(capability_key,domain,verb,is_mutating) VALUES ('terminal.read','terminal','read',0),('terminal.manage','terminal','manage',1);`);
+  // The hosted runtime path reads the plugin/tool registry. Use the SDK's real migrations for it:
+  // they are incremental, so each file is applied as soon as what it builds on exists.
+  const sdkMigrations = new URL('../../migrations/d1/', import.meta.url);
+  const pending = ['0001_agentsam_plugin_runtime.sql', '0022_agentsam_plugin_registry.sql', '0023_agentsam_plugin_install_health.sql',
+    '0029_agentsam_tools_account_plugin_key_unique.sql', '20261202_plugin_built_in_and_categories.sql'];
+  for (const file of pending) {
+    try { sqlite.exec(readFileSync(new URL(file, sdkMigrations), 'utf8')); } catch (error) { if (!/duplicate column|already exists|no such table: main\.|error in view/.test(String(error?.message))) throw error; }
+  }
+  // The account policy table: the real DDL from its migration (without the legacy-table backfill that follows it).
+  sqlite.exec(readFileSync(new URL('1410_agentsam_account_policy.sql', migrations), 'utf8').match(/CREATE TABLE IF NOT EXISTS agentsam_account_policy[\s\S]*?\n\);/)[0]);
   for (const file of ['1405_local_studio_terminal_schema_alignment.sql', '1487_terminal_enrollment_tokens_no_expiry.sql', '1457_agentsamd_vault_service.sql']) {
     sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'));
   }
   sqlite.exec(`CREATE TABLE user_secrets (id TEXT PRIMARY KEY,account_id TEXT NOT NULL,secret_name TEXT NOT NULL,secret_value_encrypted TEXT NOT NULL,secret_type TEXT,kind TEXT,description TEXT,service_name TEXT REFERENCES agentsam_service_registry(service_name),is_active INTEGER,scopes_json TEXT,created_at INTEGER,updated_at INTEGER,metadata_json TEXT,expires_at INTEGER,UNIQUE(account_id,secret_name,service_name));`);
   for (const account of new Set(Object.values(accounts))) sqlite.prepare('INSERT INTO accounts(id) VALUES (?)').run(account);
 
-  const env = { DB: d1(sqlite), VAULT_MASTER_KEY: 'v1.' + Buffer.alloc(32, 9).toString('base64'), RUNTIME_FETCH: async () => new Response(null, { status: 204 }) };
+  // The public tunnel (cloudflared, ngrok, ...) is external infrastructure: an address registered
+  // by a computer is mapped here to that computer's real daemon. Everything the hosted path does
+  // before the wire (connection selection, vault credential retrieval, the Runtime Protocol
+  // adapter) is the real Worker code.
+  const tunnels = new Map();
+  const tunnelFetch = async (input, init) => {
+    const url = new URL(typeof input === 'string' ? input : input.url);
+    const target = tunnels.get(url.hostname);
+    if (!target) throw new TypeError('fetch failed');
+    return fetch(`${target}${url.pathname}${url.search}`, init);
+  };
+  const env = { DB: d1(sqlite), VAULT_MASTER_KEY: 'v1.' + Buffer.alloc(32, 9).toString('base64'), RUNTIME_FETCH: tunnelFetch };
   const requests = [];
   const revokedSessions = new Set();
   let server = null;
@@ -88,6 +110,16 @@ export function createStudio({ accounts = { 'sess-a': 'acct-a', 'sess-b': 'acct-
         return Response.json({ ok: false, error: code }, { status: code === 'machine_code_invalid_or_used' ? 403 : 400 });
       }
     }
+    if (url.pathname === '/api/work/ide/runtime/operation' && request.method === 'POST') {
+      const accountId = accountForBearer(request);
+      if (!accountId) return Response.json({ ok: false, error: 'authenticated_account_required' }, { status: 401 });
+      const body = await request.json().catch(() => null);
+      try { return Response.json({ ok: true, result: await invokeRuntimeOperation(env, accountId, body || {}) }); } catch (error) {
+        // Same status mapping as the deployed route in worker/index.js.
+        const code = String(error?.code || error?.message || 'runtime_operation_failed').slice(0, 160);
+        return Response.json({ ok: false, error: code }, { status: /not_found/.test(code) ? 404 : /required|invalid|not_allowed/.test(code) ? 400 : 403 });
+      }
+    }
     const routed = await handleMachineAccountRoute(request, env, { sessionAccount: async () => accountForBearer(request) });
     return routed || Response.json({ ok: false, error: 'not_found' }, { status: 404 });
   }
@@ -108,7 +140,7 @@ export function createStudio({ accounts = { 'sess-a': 'acct-a', 'sess-b': 'acct-
   };
 
   return {
-    sqlite, env, requests,
+    sqlite, env, requests, tunnels,
     get origin() { return `http://127.0.0.1:${port}`; },
     async listen(preferred = 0) {
       server = http.createServer(listener);
