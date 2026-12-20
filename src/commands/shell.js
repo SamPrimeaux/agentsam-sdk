@@ -21,6 +21,8 @@ import { probeOllamaModel, resolveOllamaConfig } from './ollama.js';
 import { createInlineActivity } from '../ui/cli/activity.js';
 import { createCliRuntimePresenter } from '../ui/cli/runtime-events.js';
 import { renderCliFooter, renderDiffPreview, renderUsagePanel } from '../ui/cli/footer.js';
+import { consentOptions, identityLine } from '../ui/cli/terminal.js';
+import { renderCliError } from '../../packages/agentsam-errors/src/cli.js';
 import { diagnosticFromError, renderDiagnosticError, usageError, processError } from '../errors/index.js';
 import { createToolError } from '@inneranimalmedia/agentsam-errors';
 import { getModelRecord, mergeModelReference } from '../models/index.js';
@@ -201,10 +203,10 @@ function renderShellSessionFooter(state) {
     projectName: identity.project,
     branch: identity.branch,
     cwd: compactCwd(state.cwd),
-    model: state.session?.provider_model_id || state.session?.model_key || preferences.modelPreference,
+    model: state.hookEffectiveConfig?.model_key || state.session?.provider_model_id || state.session?.model_key || preferences.modelPreference,
     provider: state.providerState?.provider || state.session?.provider_state?.provider,
-    effort: state.session?.reasoning_effort || preferences.reasoningEffort,
-    tier: state.session?.actual_service_tier || state.session?.requested_service_tier || preferences.serviceTier,
+    effort: state.hookEffectiveConfig?.reasoning_effort || state.session?.reasoning_effort || preferences.reasoningEffort,
+    tier: state.hookEffectiveConfig?.requested_service_tier || state.session?.actual_service_tier || state.session?.requested_service_tier || preferences.serviceTier,
     usageSnapshot: state.usageSnapshot || state.session?.usage_snapshot,
     elapsedMs: state.lastTurnElapsedMs ?? (state.session ? localSessionElapsedMs(state.session) : undefined),
     action: state.activity?.active ? 'working' : '',
@@ -244,7 +246,7 @@ export function renderShellCatalog() {
   const next = SHELL_PHASES.find((phase) => phase.status === 'next' || phase.status === 'current');
   return [
     '',
-    '  Agent Sam',
+    '  ' + identityLine({}),
     '  Type normally to work with the selected model.',
     '',
     '    /        command picker',
@@ -322,7 +324,11 @@ export function selectedModel(cwd, state = null, options = {}) {
   if (!model) {
     throw processError('No verified chat model selected. Use /model to choose from your connected providers; local embeddings are not a chat-model fallback.', { command: 'agentsam shell' });
   }
-  return { preferences, model };
+  const overridden = Boolean(sessionConfig.model_key && saved.modelPreference
+    && saved.modelPreference !== 'auto' && sessionConfig.model_key !== saved.modelPreference);
+  return { preferences, model, override: overridden
+    ? { source: 'session policy (hookEffectiveConfig)', model_key: sessionConfig.model_key, saved_model_key: saved.modelPreference }
+    : null };
 }
 
 export async function resolveAutomaticModel(cwd, state = {}, excludedModelKeys = []) {
@@ -422,8 +428,48 @@ export async function resolveModelForTurn(cwd, state) {
   throw processError('provider_model_discovery_failed:' + model.provider + ':' + (discovery.error || 'unknown'), { command: 'agentsam shell' });
 }
 
+/** One write path for model/reasoning/tier: prefs are already persisted by the
+ * selector; this syncs the authorized session config + active session + UI
+ * state so the next dispatched request uses exactly what was selected.
+ * A provider/model change invalidates provider continuation + inventory. */
+export function applyModelSelection(state, preferences = {}) {
+  const modelKey = preferences.modelPreference && preferences.modelPreference !== 'auto'
+    ? preferences.modelPreference : null;
+  const previousModelKey = state.hookEffectiveConfig?.model_key || state.session?.model_key || null;
+  state.hookEffectiveConfig = {
+    ...(state.hookEffectiveConfig || {}),
+    model_key: modelKey,
+    reasoning_effort: preferences.reasoningEffort && preferences.reasoningEffort !== 'auto' ? preferences.reasoningEffort : null,
+    requested_service_tier: preferences.serviceTier || 'default',
+  };
+  if (previousModelKey !== modelKey) {
+    state.providerState = null;
+    state.modelInventory = null; // provider change refreshes inventory; no silent fallback
+  }
+  if (state.session) {
+    persistSession(state, {
+      model_key: modelKey,
+      reasoning_effort: state.hookEffectiveConfig.reasoning_effort,
+      requested_service_tier: state.hookEffectiveConfig.requested_service_tier,
+    });
+  }
+  return state.hookEffectiveConfig;
+}
+
+/** Selector owns input while open: suspend prompt chrome, resume exactly once. */
+export async function withSelectorInput(state, fn) {
+  state.rl?.pause?.();
+  state.promptBox?.suspend?.();
+  try { return await fn(); }
+  finally {
+    state.promptBox?.resume?.();
+    if (process.stdin.isPaused()) process.stdin.resume();
+    state.rl?.resume?.();
+  }
+}
+
 async function chooseReasoning(cwd, args, state) {
-  const { preferences, model } = selectedModel(cwd);
+  const { preferences, model } = selectedModel(cwd, state);
   const supported = ['auto', ...model.reasoning_efforts.filter((value) => value !== 'auto')];
   let effort = String(args[0] || '').trim().toLowerCase();
   if (!effort) {
@@ -448,14 +494,16 @@ async function chooseReasoning(cwd, args, state) {
     effort = choice;
   }
   if (!supported.includes(effort)) throw usageError('unsupported reasoning level for ' + model.provider_model_id + ': ' + effort, { command: 'agentsam shell' });
-  updateCliPreferences(cwd, { reasoningEffort: effort });
+  const saved = updateCliPreferences(cwd, { reasoningEffort: effort });
+  applyModelSelection(state, saved);
   writeLine(state.write, '  reasoning → ' + effort);
 }
 
-function setServiceTier(cwd, tier, write) {
-  const { model } = selectedModel(cwd);
+function setServiceTier(cwd, tier, write, state = {}) {
+  const { model } = selectedModel(cwd, state);
   if (!model.service_tiers.includes(tier)) throw usageError(`${model.provider_model_id} does not declare ${tier} processing support`, { command: 'agentsam shell' });
-  updateCliPreferences(cwd, { serviceTier: tier });
+  const saved = updateCliPreferences(cwd, { serviceTier: tier });
+  if (state && (state.session || state.hookEffectiveConfig)) applyModelSelection(state, saved);
   const label = tier === 'default' ? 'standard' : tier;
   writeLine(write, `  processing → ${label}`);
   if (tier === 'fast') writeLine(write, '  Fast is a paid latency choice; Agent Sam will account for its model-specific pricing multiplier.');
@@ -655,11 +703,7 @@ async function approveToolExecution(request, state) {
 
   const choice = await select({
     message: `Allow ${key}?`,
-    options: [
-      { value: 'once', label: 'Allow once' },
-      { value: 'always', label: `Always allow ${key} in this project` },
-      { value: 'deny', label: 'Deny' },
-    ],
+    options: consentOptions({ alwaysLabel: `Always allow ${key} in this project` }),
   });
   if (isCancel(choice) || choice === 'deny') return false;
   if (choice === 'always') grantExecutionApproval({ cwd: state.cwd, key, label: key }, { home: state.home });
@@ -669,7 +713,7 @@ async function approveToolExecution(request, state) {
 
 async function runInteractiveCompaction(args, state) {
   if (args.length > 1 || (args.length && args[0] !== 'status')) throw usageError('Usage: /compact [status]', { command: 'agentsam shell' });
-  const { model } = selectedModel(state.cwd);
+  const { model } = selectedModel(state.cwd, state);
   const supported = ['openai', 'grok'].includes(model.provider) && model.capabilities?.compaction === true;
   const report = buildContextEconomicsReport(state.cwd, { activeInputTokens: state.usageSnapshot?.current_context?.input_tokens ?? state.session?.usage_snapshot?.current_context?.input_tokens });
   if (args[0] === 'status') {
@@ -1152,7 +1196,7 @@ export async function dispatchShellLine(line, state = {}) {
     switch (command.toLowerCase()) {
       case '/':
       case '/menu':
-        await showCommandPicker(state);
+        await withSelectorInput(state, () => showCommandPicker(state));
         break;
       case '/help':
         await runHelp(args, { write, interactive: state.interactive });
@@ -1161,31 +1205,31 @@ export async function dispatchShellLine(line, state = {}) {
       case '/quit':
         return { handled: true, exit: true, cwd: state.cwd };
       case '/model': {
-        state.rl?.pause?.();
         try {
-          const configured = await configureCliPreferences({ cwd: state.cwd, firstRun: false, section: 'model', home: state.home });
+          const configured = await withSelectorInput(state, () =>
+            configureCliPreferences({ cwd: state.cwd, firstRun: false, section: 'model', home: state.home }));
           state.cwd = configured.identity.root;
           state.projectRoot = findCliProjectRoot(state.cwd);
+          applyModelSelection(state, configured.preferences);
+          const eff = state.hookEffectiveConfig;
+          writeLine(write, `  ◆ model → ${eff.model_key || 'auto'} · reasoning ${eff.reasoning_effort || 'auto'} · ${eff.requested_service_tier}`);
         } catch (error) {
           if (error?.code !== 'AGENTSAM_SETUP_CANCELLED') throw error;
-          writeLine(write, '  Model setup cancelled; existing preferences were left unchanged.');
-        } finally {
-          if (process.stdin.isPaused()) process.stdin.resume();
-          state.rl?.resume?.();
+          writeLine(write, '  Model setup cancelled; saved and effective model were left unchanged.');
         }
         break;
       }
       case '/reasoning':
-        await chooseReasoning(state.cwd, args, state);
+        await withSelectorInput(state, () => chooseReasoning(state.cwd, args, state));
         break;
       case '/fast':
-        setServiceTier(state.cwd, 'fast', write);
+        setServiceTier(state.cwd, 'fast', write, state);
         break;
       case '/flex':
-        setServiceTier(state.cwd, 'flex', write);
+        setServiceTier(state.cwd, 'flex', write, state);
         break;
       case '/standard':
-        setServiceTier(state.cwd, 'default', write);
+        setServiceTier(state.cwd, 'default', write, state);
         break;
       case '/compact':
         await runInteractiveCompaction(args, state);
@@ -1202,13 +1246,8 @@ export async function dispatchShellLine(line, state = {}) {
         await runStatus(args, { cwd: state.cwd });
         break;
       case '/models':
-        state.rl?.pause?.();
-        try {
-          await runModels(args, { cwd: state.cwd, write, home: state.home, interactive: state.interactive });
-        } finally {
-          if (process.stdin.isPaused()) process.stdin.resume();
-          state.rl?.resume?.();
-        }
+        await withSelectorInput(state, () =>
+          runModels(args, { cwd: state.cwd, write, home: state.home, interactive: state.interactive }));
         break;
       case '/hooks':
       case '/hook': {
@@ -1227,13 +1266,9 @@ export async function dispatchShellLine(line, state = {}) {
         break;
       }
       case '/providers':
-        state.rl?.pause?.();
-        try {
-          await runProviders(args, { write, home: state.home, interactive: state.interactive });
-        } finally {
-          if (process.stdin.isPaused()) process.stdin.resume();
-          state.rl?.resume?.();
-        }
+        await withSelectorInput(state, () =>
+          runProviders(args, { write, home: state.home, interactive: state.interactive }));
+        state.modelInventory = null; // provider change invalidates model inventory
         break;
       case '/credentials':
       case '/credential':
@@ -1285,17 +1320,15 @@ export async function dispatchShellLine(line, state = {}) {
         await runTunnel(args, { cwd: state.cwd, write, home: state.home, interactive: state.interactive });
         break;
       case '/settings': {
-        state.rl?.pause?.();
         try {
-          const configured = await configureCliPreferences({ cwd: state.cwd, firstRun: false, home: state.home });
+          const configured = await withSelectorInput(state, () =>
+            configureCliPreferences({ cwd: state.cwd, firstRun: false, home: state.home }));
           state.cwd = configured.identity.root;
           state.projectRoot = findCliProjectRoot(state.cwd);
+          applyModelSelection(state, configured.preferences);
         } catch (error) {
           if (error?.code !== 'AGENTSAM_SETUP_CANCELLED') throw error;
-          writeLine(write, '  Settings cancelled; existing preferences were left unchanged.');
-        } finally {
-          if (process.stdin.isPaused()) process.stdin.resume();
-          state.rl?.resume?.();
+          writeLine(write, '  Settings cancelled; saved and effective settings were left unchanged.');
         }
         break;
       }
@@ -1409,7 +1442,7 @@ export async function dispatchShellLine(line, state = {}) {
       persistSession(state, { last_error: diagnosticFromError(error, { source: 'shell', kind: 'interactive_error' }) });
     }
     if (!error?.reported) {
-      for (const errorLine of renderDiagnosticError(error).split('\n')) writeLine(write, `  ${errorLine}`);
+      for (const errorLine of renderCliError(error, { json: state.json === true }).split('\n')) writeLine(write, `  ${errorLine}`);
     }
   }
   const skipFooter = state.wroteTurnFooter;
@@ -1553,12 +1586,12 @@ export async function runShell(argv = [], options = {}) {
       return [...SLASH_COMMANDS, ...skillSlashCommands(new SkillRegistry({ home: state.home }).list())];
     } catch { return SLASH_COMMANDS; }
   })();
-  const promptBox = richPrompt ? installPromptBox(rl, {
+  const promptBox = state.promptBox = richPrompt ? installPromptBox(rl, {
     output: process.stdout,
     commands: menuCommands,
     getStatus: () => {
       const preferences = readCliPreferences(state.cwd) || {};
-      const model = state.session?.provider_model_id || state.session?.model_key || (preferences.modelPreference && preferences.modelPreference !== 'auto' ? preferences.modelPreference : 'auto model');
+      const model = state.hookEffectiveConfig?.model_key || state.session?.provider_model_id || state.session?.model_key || (preferences.modelPreference && preferences.modelPreference !== 'auto' ? preferences.modelPreference : 'auto model');
       return { model, cwd: compactCwd(state.cwd) };
     },
   }) : null;

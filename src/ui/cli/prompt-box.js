@@ -8,6 +8,7 @@
 import { PALETTE } from '../theme.js';
 import { SLASH_COMMANDS, orderByGroup, groupSlashCommands, commandGroupLabel } from '../../lib/slash-commands.js';
 import { resolveCliBrandProfile } from './brand-profile.js';
+import { MARKERS, paint as semanticPaint } from './terminal.js';
 
 export const MENU_ROWS = 8;
 export const PLACEHOLDER = 'Ask AgentSam to do anything';
@@ -53,7 +54,7 @@ export function renderSlashMenu({ items, selected = 0, offset = 0, cols = 80, ro
     const label = i === 0 || commandGroupLabel(items[start + i - 1]) !== commandGroupLabel(c) ? commandGroupLabel(c) : '';
     const room = Math.max(10, cols - width - 6 - (label ? label.length + 2 : 0));
     const desc = String(c.description).slice(0, room);
-    const body = '  ' + c.cmd.padEnd(width) + desc;
+    const body = (active ? ' ' + MARKERS.active + ' ' : '   ') + c.cmd.padEnd(width) + desc;
     const line = label && cols - body.length > label.length + 2 ? body + ' '.repeat(cols - body.length - label.length - 2) + label : body;
     return active ? paint(line, hex(accent) + '\x1b[1m', color) : paint(line, TERMINAL_FOREGROUND, color);
   });
@@ -125,11 +126,11 @@ export function renderInputPrompt({ color = true, brand: brandInput = null } = {
  * getStatus() -> { model, cwd }.
  */
 export function installPromptBox(rl, { output = process.stdout, getStatus = () => ({}), commands = SLASH_COMMANDS, color = !process.env.NO_COLOR, brand: brandInput = null } = {}) {
-  if (!rl || rl.terminal === false || typeof rl._ttyWrite !== 'function') return { uninstall() {}, redraw() {} };
+  if (!rl || rl.terminal === false || typeof rl._ttyWrite !== 'function') return { uninstall() {}, redraw() {}, suspend() {}, resume() {} };
   const brand = resolveCliBrandProfile(brandInput);
   const placeholder = brand.prompt || PLACEHOLDER;
   const original = rl._ttyWrite.bind(rl);
-  const state = { items: [], selected: 0, offset: 0, panel: false };
+  const state = { items: [], selected: 0, offset: 0, panel: false, suspended: false };
   const cols = () => output.columns || 80;
   const col = () => { try { return rl.getCursorPos().cols + 1; } catch { return 1; } };
 
@@ -140,6 +141,7 @@ export function installPromptBox(rl, { output = process.stdout, getStatus = () =
     output.write(`${seq}\x1b[${up}A\x1b[${col()}G`);
   }
   function redraw() {
+    if (state.suspended) return; // selector owns input; no stale status redraws
     const status = renderStatusLine({ ...getStatus(), cols: cols(), color, brand });
     const typing = /^\/[^\s]+$/.test(rl.line);
     const lines = state.panel ? renderShortcutsPanel({ color, brand, commands, cols: cols() })
@@ -194,7 +196,20 @@ export function installPromptBox(rl, { output = process.stdout, getStatus = () =
     redraw();
     return result;
   };
-  return { uninstall() { rl._ttyWrite = original; try { output.write('\n\r\x1b[0J\x1b[1A'); } catch { /* ignore */ } }, redraw: () => { refreshMenu(); redraw(); } };
+  return {
+    uninstall() { rl._ttyWrite = original; try { output.write('\n\r\x1b[0J\x1b[1A'); } catch { /* ignore */ } },
+    redraw: () => { refreshMenu(); redraw(); },
+    suspend() {
+      if (state.suspended) return;
+      state.suspended = true; closeMenu();
+      try { output.write('\n\r\x1b[0J\x1b[1A\r\x1b[0K'); } catch { /* ignore */ }
+    },
+    resume() {
+      if (!state.suspended) return; // resume exactly once
+      state.suspended = false; refreshMenu(); redraw();
+    },
+    get suspended() { return state.suspended; },
+  };
 }
 
 export { strip as stripAnsi };

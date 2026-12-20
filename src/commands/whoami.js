@@ -1,11 +1,12 @@
 import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 import { collectWhoami } from '../lib/whoami-capabilities.js';
+import { renderWhoamiHeader } from '../ui/cli/terminal.js';
 export { collectWhoami } from '../lib/whoami-capabilities.js';
 
 function writeLine(write, value = '') { write(`${value}\n`); }
 
 export function renderWhoami(status) {
-  const lines = ['', '  Agent Sam · whoami', ''];
+  const lines = [...renderWhoamiHeader(status), ''];
   if (status.authenticated || status.loggedIn) {
     lines.push('  authenticated  yes');
     lines.push(`  authType       ${status.authLabel || status.authType || status.active_auth?.kind || 'unknown'}`);

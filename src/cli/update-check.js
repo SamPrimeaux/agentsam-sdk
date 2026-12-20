@@ -95,7 +95,7 @@ export async function checkForUpdate({ home, env = process.env, now = Date.now()
 export function renderUpdateHeader({ current, latest }) {
   return [
     '',
-    `  ✨ Update available! ${current} → ${latest}`,
+    `  💎 Update available ${current} → ${latest}`,
     `  Release notes: ${releaseNotesUrl(latest)}`,
     '',
   ].join('\n');
@@ -114,10 +114,10 @@ export async function promptForUpdate(info, { home, write = (s) => process.stder
   if (!select) ({ select, isCancel } = await import('@clack/prompts'));
   write(`${renderUpdateHeader(info)}\n`);
   const options = [];
-  if (info.install === 'npm-global') options.push({ value: 'now', label: 'Update now', hint: `runs \`${updateCommand()}\`` });
-  else options.push({ value: 'now', label: 'Show update command', hint: 'this copy runs from source; update with git pull' });
-  options.push({ value: 'skip', label: 'Skip' }, { value: 'version', label: 'Skip until next version' });
-  const choice = await select({ message: 'Update AgentSam?', options });
+  if (info.install === 'npm-global') options.push({ value: 'now', label: '1. Update now', hint: `runs ${updateCommand()}` });
+  else options.push({ value: 'now', label: '1. Show update command', hint: 'this copy runs from source; update with git pull' });
+  options.push({ value: 'skip', label: '2. Skip' }, { value: 'version', label: '3. Skip until next version' });
+  const choice = await select({ message: 'Update AgentSam?  (enter continue · esc skip)', options });
   if (isCancel(choice) || choice === 'skip') return 'skipped';
   if (choice === 'version') { writeState({ skipped_version: info.latest }, home); return 'skipped-version'; }
   if (info.install !== 'npm-global') {
