@@ -24,13 +24,29 @@ export async function lookupServiceApiKey(db, bearer, options = {}) {
   const key = String(bearer || '').trim();
   if (!key.startsWith('brk_') || !db?.prepare) return null;
 
-  const row = await db.prepare(
-    `SELECT id, account_id, prefix, authority_type, client_type, subject_type, subject_id,
-            scopes_json, expires_at_unix, revoked_at_unix
-       FROM agentsam_api_credentials
-      WHERE credential_hash = ?
-      LIMIT 1`,
-  ).bind(await sha256Hex(key)).first();
+  const keyHash = await sha256Hex(key);
+  const columns = `id, account_id, prefix, authority_type, client_type, subject_type, subject_id,
+            scopes_json, expires_at_unix, revoked_at_unix`;
+  let row;
+  try {
+    row = await db.prepare(
+      `SELECT ${columns}, parent_credential_id
+         FROM agentsam_api_credentials
+        WHERE credential_hash = ?
+        LIMIT 1`,
+    ).bind(keyHash).first();
+  } catch (error) {
+    // Delegation columns arrive with a D1 migration. Until it is applied no
+    // credential can be a delegated child, so credential lookup must keep
+    // working rather than fail every service request during a rollout.
+    if (!/no such column:?\s*parent_credential_id/i.test(String(error?.message || error))) throw error;
+    row = await db.prepare(
+      `SELECT ${columns}
+         FROM agentsam_api_credentials
+        WHERE credential_hash = ?
+        LIMIT 1`,
+    ).bind(keyHash).first();
+  }
 
   if (!row || row.authority_type !== 'service' || !String(row.prefix || '').startsWith('brk_') || row.revoked_at_unix) return null;
 
@@ -62,6 +78,19 @@ export async function lookupServiceApiKey(db, bearer, options = {}) {
     if (Array.isArray(parsed)) scopes = parsed.map((scope) => String(scope).trim()).filter(Boolean);
   } catch {
     return null;
+  }
+
+  // A delegated credential is valid only while its delegation root is: revoking
+  // or expiring the root ends every credential issued from it immediately.
+  if (row.parent_credential_id) {
+    const root = await db.prepare(
+      `SELECT account_id, authority_type, parent_credential_id, delegation_max_ttl_seconds, expires_at_unix, revoked_at_unix
+         FROM agentsam_api_credentials WHERE id = ? LIMIT 1`,
+    ).bind(row.parent_credential_id).first();
+    const rootExpires = Number(root?.expires_at_unix || 0);
+    if (!root || root.revoked_at_unix || root.account_id !== accountId || root.authority_type !== 'service'
+      || root.parent_credential_id || root.delegation_max_ttl_seconds == null
+      || (rootExpires > 0 && rootExpires <= now)) return null;
   }
 
   // Service credentials are explicitly scoped. Wildcards never widen a

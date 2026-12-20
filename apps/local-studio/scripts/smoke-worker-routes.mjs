@@ -52,6 +52,11 @@ const request = async (pathname) => fetch(base + pathname, {
   redirect: 'manual',
   signal: AbortSignal.timeout(5000),
 });
+const send = async (pathname, { method = 'GET', headers = {}, body } = {}) => fetch(base + pathname, {
+  method, redirect: 'manual', signal: AbortSignal.timeout(5000),
+  headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
 try {
   let ready = false;
   const deadline = Date.now() + 30000;
@@ -258,6 +263,46 @@ try {
       throw new Error(`${pathname} expected protected JSON 401, got ${response.status}: ${contentType}`);
     }
     console.log(`PASS ${pathname}: authenticated JSON route`);
+  }
+
+  // Remote Control and delegated-credential routes sit on the same compiled
+  // Worker the CLI talks to. Each must be reachable (not an unhandled exception
+  // or a static fallthrough), answer JSON, and refuse anonymous or forged callers
+  // with a client-error status, never a 5xx and never a success.
+  const rcProbes = [
+    ['POST /api/machines/pair', '/api/machines/pair', { method: 'POST', body: { code: 'agsm-0000-0000-0000' } }],
+    ['POST /api/machines/report', '/api/machines/report', { method: 'POST', headers: { authorization: 'Bearer agsmc_smoke_forged_credential' }, body: { verify: true } }],
+    ['GET /api/machines', '/api/machines', {}],
+    ['POST /api/machines', '/api/machines', { method: 'POST', body: { name: 'smoke' } }],
+    ['POST /api/machines/conn_smoke/rotate', '/api/machines/conn_smoke/rotate', { method: 'POST', body: { recover: true } }],
+    ['POST /api/agent/credentials', '/api/agent/credentials', { method: 'POST', body: { scopes: ['terminal.read'] } }],
+    ['POST /api/agent/credentials (forged brk_)', '/api/agent/credentials', { method: 'POST', headers: { authorization: 'Bearer brk_smoke_forged_credential' }, body: { scopes: ['terminal.read'] } }],
+    ['POST /api/agent/credentials/x/renew', '/api/agent/credentials/brkcred_smoke/renew', { method: 'POST', body: {} }],
+    ['DELETE /api/agent/credentials/x', '/api/agent/credentials/brkcred_smoke', { method: 'DELETE' }],
+  ];
+  for (const [label, pathname, init] of rcProbes) {
+    const response = await send(pathname, init);
+    const contentType = response.headers.get('content-type') || '';
+    const text = await response.text();
+    // The smoke Worker's local D1 has no schema, so a path that must reach the
+    // store answers a retryable 503. That is still a refusal; a 2xx, an HTML
+    // fallthrough or an unhandled 5xx is not.
+    const storeUnavailable = response.status === 503;
+    if (!(response.status >= 400 && response.status < 500) && !storeUnavailable) {
+      throw new Error(`${label} expected a JSON refusal, got ${response.status}: ${contentType}`);
+    }
+    if (!contentType.includes('application/json')) throw new Error(`${label} expected JSON, got ${contentType}`);
+    let payload = null;
+    try { payload = JSON.parse(text); } catch { /* checked below */ }
+    if (!payload || payload.ok !== false) throw new Error(`${label} must answer {ok:false}, got ${text.slice(0, 120)}`);
+    if (storeUnavailable && payload.retryable !== true) throw new Error(`${label} 503 must be marked retryable`);
+    if (/agsmc_smoke_forged_credential|brk_smoke_forged_credential/.test(text)) {
+      throw new Error(`${label} echoed a presented credential`);
+    }
+    if (/D1_ERROR|SQLITE|no such (table|column)|stack/i.test(text)) {
+      throw new Error(`${label} leaked internal error text: ${text.slice(0, 120)}`);
+    }
+    console.log(`PASS ${label}: ${response.status} ${payload.error || 'refused'}`);
   }
   // No anonymous account can install a native app through the shared Apps picker.
   const installProbe = await fetch(base + '/api/apps/install', {

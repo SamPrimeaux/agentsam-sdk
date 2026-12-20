@@ -18,9 +18,26 @@ function response(body, status = 200, headers = {}) {
   return Response.json(body, { status, headers });
 }
 
+/**
+ * Only module-defined error codes (snake_case identifiers) reach callers.
+ * Anything else is an infrastructure failure whose text can carry database or
+ * runtime internals; it is logged by code class only and answered generically.
+ */
+export function machineErrorCode(error) {
+  const candidate = String(error?.code || error?.message || '').slice(0, 120);
+  return /^[a-z][a-z0-9_]{2,100}$/.test(candidate) ? candidate : null;
+}
+
+export function machineErrorResponse(code) {
+  return code
+    ? null
+    : Response.json({ ok: false, error: 'machine_service_unavailable', retryable: true }, { status: 503 });
+}
+
 function machineError(error) {
-  const code = String(error?.code || error?.message || 'machine_request_failed').slice(0, 120);
-  console.warn('machine_request_failed', code);
+  const code = machineErrorCode(error);
+  console.warn('machine_request_failed', code || 'internal_error');
+  if (!code) return machineErrorResponse(null);
   if (code === 'machine_runtime_already_paired') {
     return response({
       ok: false, error: code,
@@ -195,7 +212,7 @@ export async function handleMachineAccountRoute(request, env, identity = {}) {
         if (request.method === 'PATCH') return response({ ok: true, ...await updateMachine(env, principal.accountId, connectionId, body) });
         if (request.method === 'DELETE') return response({ ok: true, ...await removeMachine(env, principal.accountId, connectionId) });
       } else if (action === 'rotate' && request.method === 'POST') {
-        return response({ ok: true, ...await rotateMachineCredential(env, principal.accountId, connectionId) });
+        return response({ ok: true, ...await rotateMachineCredential(env, principal.accountId, connectionId, { refuseRevoked: body?.recover === true }) });
       } else if (action === 'revoke' && request.method === 'POST') {
         return response({ ok: true, ...await revokeMachineCredentials(env, principal.accountId, connectionId) });
       } else if (action === 'tunnel' && (request.method === 'PUT' || request.method === 'DELETE')) {

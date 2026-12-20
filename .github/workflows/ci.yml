@@ -394,11 +394,79 @@ jobs:
         env:
           PYTHON: python
 
+  # Remote Control is distributed as a packed npm tarball and talks to a real
+  # local daemon and a real pairing authority. Verify exactly that, pre-merge:
+  # the package's own tests, then the live acceptance (tarball installed outside
+  # the monorepo, real agentsamd, isolated HOME, eight transcripts).
+  rc:
+    name: rc (package, live acceptance)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup SDK
+        uses: ./.github/actions/sdk-setup
+        with:
+          studio: 'false'
+
+      - name: Verify the packaged Remote Control tests
+        run: npm --prefix packages/agentsam-rc test
+
+      - name: Live acceptance (packed tarball, real agentsamd, real pairing authority)
+        run: node --no-warnings test/acceptance/rc-acceptance.mjs --out "$RUNNER_TEMP/rc-transcripts"
+
+      - name: Remote Control acceptance transcripts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc-acceptance-transcripts
+          path: ${{ runner.temp }}/rc-transcripts
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Pre-merge gate for the hosted Worker. Workers Builds only runs after a merge
+  # and the release workflow silently skips when prerequisites are not ready, so
+  # a broken Worker could otherwise be reported green. This job runs the exact
+  # production build path (clean install, assets, output verification, backend
+  # tests, Worker startup and route/auth smoke, Cloudflare build) with Cloudflare's
+  # pinned Node. It never deploys and holds no secrets. Missing published
+  # prerequisites FAIL here: an unready build is not a passing build.
+  studio-worker-gate:
+    name: studio-worker-gate (production-equivalent build, no deploy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/local-studio
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Cloudflare Node/npm versions
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: 'apps/local-studio/.nvmrc'
+
+      - name: Check complete published Studio prerequisites
+        id: registry
+        run: node scripts/check-first-party-registry.mjs --github-output
+
+      - name: Refuse an unready production build
+        if: steps.registry.outputs.ready != 'true'
+        run: |
+          echo "::error::Studio's first-party packages are not all published, so the production Worker cannot be built. Publish them (or fix the pins) before merging; this gate does not skip."
+          exit 1
+
+      - name: Production-equivalent Worker build, startup and route/auth smoke
+        run: npm run cf:build:source:clean
+
   # One stable required-check name for the whole suite.
   verify:
     name: verify
     if: always()
-    needs: [sdk, checks, apps, ui, go, packaging]
+    needs: [sdk, checks, apps, ui, go, packaging, rc, release-build, studio-worker-gate]
     runs-on: ubuntu-latest
     steps:
       - name: Require every verification job

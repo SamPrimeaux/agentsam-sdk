@@ -99,6 +99,12 @@ export async function runConnect(args = [], options = {}) {
   if (saved && ['url', 'cloudflare', 'ngrok', 'tailscale'].includes(saved.via)) {
     via = saved.via;
     line(write, '  Restoring ' + via + ' for this paired device. Use --via to change it.');
+  } else if (options.consumerRemote && interactive && !flags.yes && !via && !flags.address && !flags.port &&
+      !flags.target && !flags['remote-port'] && cfg.remoteAccess === null) {
+    // An explicit earlier "only on this machine" choice (stored as null, never
+    // absent) is restored, so a returning customer is not asked again.
+    via = 'local';
+    line(write, '  Restoring local-only access for this paired device. Use --via to change it.');
   }
   const remember = (remoteAccess) => {
     if (!options.consumerRemote) return;

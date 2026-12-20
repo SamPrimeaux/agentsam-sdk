@@ -469,8 +469,15 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
  * machine. The old runtime credential is revoked only after the new daemon
  * successfully redeems the code and the account-side credential swap commits.
  */
-export async function rotateMachineCredential(env, accountId, connectionId) {
+export async function rotateMachineCredential(env, accountId, connectionId, { refuseRevoked = false } = {}) {
   const connection = await ownedConnection(env, accountId, connectionId);
+  // An owner's explicit rotation may re-pair a revoked device. Automatic recovery
+  // (the CLI's drift repair) sets refuseRevoked so it can never resurrect one:
+  // a revoked device stays revoked until its owner deliberately re-pairs it.
+  if (refuseRevoked) {
+    const state = await env.DB.prepare('SELECT health_error FROM terminal_connections WHERE account_id=? AND id=?').bind(accountId, connectionId).first();
+    if (state?.health_error === 'machine_credentials_revoked') fail('machine_connection_revoked');
+  }
   const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
   // No built-in expiry: a code is single-use, replaced when a new one is issued for the connection, and revocable.
   const expiresAt = null;
@@ -576,6 +583,9 @@ export async function reportMachine(env, credential, report = {}) {
       FROM terminal_connections WHERE account_id=? AND id=? AND is_active=0 LIMIT 1`)
     .bind(identity.accountId, identity.connectionId).first();
   if (superseded?.by) fail('machine_connection_superseded');
+  // Verification proves the presented credential is the live one without
+  // claiming the runtime is up: it writes no heartbeat, status or health.
+  if (report.verify === true) return { connectionId: identity.connectionId, verified: true };
   const now = nowSeconds();
   await env.DB.prepare(`UPDATE terminal_instances SET last_seen_at=?,status='ready',updated_at=?
     WHERE account_id=? AND id=(SELECT instance_id FROM terminal_connections WHERE account_id=? AND id=?)`)

@@ -11,9 +11,9 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { runSetupRuntime } from '../../src/commands/setup.js';
-import { readMachineConfig, runtimeTokenPath } from '../../src/remote-control/machine-connection.js';
+import { readMachineConfig, runtimeTokenPath, writeMachineConfig } from '../../src/remote-control/machine-connection.js';
 import {
-  mintMachineEnrollment, redeemMachineEnrollment, listMachines, rotateMachineCredential, revokeMachineCredentials, authenticateMachine,
+  mintMachineEnrollment, redeemMachineEnrollment, listMachines, rotateMachineCredential, revokeMachineCredentials, authenticateMachine, reportMachine,
 } from '../../apps/local-studio/backend/worker/machine-pairing.js';
 import { resolveAccountCredentialById } from '../../packages/agentsam-vault/src/runtime/account-resolver.js';
 
@@ -56,7 +56,7 @@ function hostedRoutes(env, accountId) {
       if (pathname === '/api/machines' && method === 'GET') return { ok: true, machines: await listMachines(env, accountId) };
       if (pathname === '/api/machines' && method === 'POST') return { ok: true, ...await mintMachineEnrollment(env, accountId, body) };
       const rotate = pathname.match(/^\/api\/machines\/([^/]+)\/rotate$/);
-      if (rotate && method === 'POST') return { ok: true, ...await rotateMachineCredential(env, accountId, decodeURIComponent(rotate[1])) };
+      if (rotate && method === 'POST') return { ok: true, ...await rotateMachineCredential(env, accountId, decodeURIComponent(rotate[1]), { refuseRevoked: body?.recover === true }) };
       throw fail('method_not_allowed', 405);
     } catch (error) {
       if (error.payload) throw error;
@@ -76,7 +76,23 @@ function hostedRoutes(env, accountId) {
   return { calls, studioRequestImpl, fetchImpl };
 }
 
-function cliOptions(home, routes, output) {
+// The real server-side verification, reached the way the client reaches it.
+function verifier(env, { unreachable = false } = {}) {
+  const calls = [];
+  const impl = async (cfg) => {
+    calls.push(cfg.credential.slice(0, 6));
+    if (unreachable) return { state: 'unverified', reason: 'server_unreachable' };
+    try { await reportMachine(env, cfg.credential, { verify: true }); return { state: 'valid' }; }
+    catch (error) {
+      if (error.code === 'machine_credential_invalid') return { state: 'rejected' };
+      if (error.code === 'machine_connection_superseded') return { state: 'superseded' };
+      return { state: 'unverified', reason: error.code };
+    }
+  };
+  return { calls, impl };
+}
+
+function cliOptions(home, routes, output, verify = null) {
   // A running daemon that genuinely stops and starts.
   const daemon = { running: true };
   return {
@@ -89,6 +105,7 @@ function cliOptions(home, routes, output) {
     runRuntimeImpl: async ([action]) => { daemon.running = action !== 'stop'; return 0; },
     studioRequestImpl: routes.studioRequestImpl,
     fetchImpl: routes.fetchImpl,
+    ...(verify ? { verifyMachineCredentialImpl: verify.impl } : {}),
   };
 }
 
@@ -179,4 +196,140 @@ test('a revoked device is not recovered automatically; it re-enrolls on the same
   const again = await mintMachineEnrollment(env, 'acct-a', { instanceId: minted.instanceId });
   assert.equal(again.connectionId, minted.connectionId);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connections').get().n, 1);
+});
+
+const HOST = ['--yes', '--host', 'https://studio.example.test'];
+const stateEnv = (home) => ({ AGENTSAM_HOME: path.join(home, '.agentsam') });
+async function recoveredDevice(env, sqlite) {
+  const { minted } = await pairedDevice(env);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-reconnect-'));
+  await runSetupRuntime([...HOST, '--instance-id', minted.instanceId, '--recover-connection', minted.connectionId], cliOptions(home, hostedRoutes(env, 'acct-a'), [], verifier(env)));
+  return { minted, home };
+}
+
+test('a valid saved pairing is verified read-only and reused: no rotation, no new credential', async () => {
+  const { sqlite, env } = store();
+  const { home } = await recoveredDevice(env, sqlite);
+  const before = sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials').get().n;
+  const verify = verifier(env);
+  const routes = hostedRoutes(env, 'acct-a');
+  const states = [];
+  for (let run = 0; run < 3; run += 1) {
+    assert.equal(await runSetupRuntime(HOST, { ...cliOptions(home, routes, [], verify), onState: (event) => states.push(event) }), 0);
+  }
+  assert.equal(verify.calls.length, 3, 'verified on every start');
+  assert.deepEqual([...new Set(states.map((event) => `${event.stage}:${event.state}`))], ['credential.checked:valid']);
+  assert.equal(routes.calls.some((call) => call.startsWith('POST')), false, 'repeated startup never issues credentials');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials').get().n, before);
+});
+
+test('verification is read-only: it records no heartbeat and never marks the device ready', async () => {
+  const { sqlite, env } = store();
+  const { minted, home } = await recoveredDevice(env, sqlite);
+  sqlite.prepare("UPDATE terminal_instances SET status='offline', last_seen_at=111 WHERE id=?").run(minted.instanceId);
+  await runSetupRuntime(HOST, cliOptions(home, hostedRoutes(env, 'acct-a'), [], verifier(env)));
+  const row = sqlite.prepare('SELECT status,last_seen_at FROM terminal_instances WHERE id=?').get(minted.instanceId);
+  assert.equal(row.status, 'offline');
+  assert.equal(row.last_seen_at, 111);
+});
+
+test('confirmed credential drift (server refuses the saved credential) recovers the same connection', async () => {
+  const { sqlite, env } = store();
+  const { minted, home } = await recoveredDevice(env, sqlite);
+  const saved = readMachineConfig(home, stateEnv(home));
+  // Another computer (or an earlier recovery) rotated the credential: ours is now stale.
+  const rotation = await rotateMachineCredential(env, 'acct-a', minted.connectionId);
+  await redeemMachineEnrollment(env, { code: rotation.code });
+  assert.equal(await authenticateMachine(env, saved.credential), null);
+
+  const routes = hostedRoutes(env, 'acct-a');
+  const output = [];
+  const states = [];
+  assert.equal(await runSetupRuntime(HOST, { ...cliOptions(home, routes, output, verifier(env)), onState: (event) => states.push(event.stage + ':' + (event.state || '')) }), 0, output.join(''));
+  assert.deepEqual(states, ['credential.checked:rejected', 'credential.recovered:']);
+  assert.ok(routes.calls.includes(`POST /api/machines/${minted.connectionId}/rotate`));
+  assert.equal(routes.calls.includes('POST /api/machines'), false);
+  const fresh = readMachineConfig(home, stateEnv(home));
+  assert.notEqual(fresh.credential, saved.credential);
+  assert.equal(fresh.connectionId, minted.connectionId);
+  assert.equal((await authenticateMachine(env, fresh.credential)).connectionId, minted.connectionId);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connections').get().n, 1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials WHERE revoked_at_unix IS NULL').get().n, 1);
+});
+
+test('an unverifiable credential (server unreachable) is never treated as drift', async () => {
+  const { sqlite, env } = store();
+  const { home } = await recoveredDevice(env, sqlite);
+  const before = readMachineConfig(home, stateEnv(home)).credential;
+  const routes = hostedRoutes(env, 'acct-a');
+  assert.equal(await runSetupRuntime(HOST, cliOptions(home, routes, [], verifier(env, { unreachable: true }))), 0);
+  assert.equal(routes.calls.some((call) => call.startsWith('POST')), false);
+  assert.equal(readMachineConfig(home, stateEnv(home)).credential, before);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials WHERE revoked_at_unix IS NULL').get().n, 1);
+});
+
+test('missing local metadata alone is not a rejected credential: nothing is rotated without verification', async () => {
+  const { sqlite, env } = store();
+  const { minted, home } = await recoveredDevice(env, sqlite);
+  fs.rmSync(path.join(home, '.agentsam', 'machine.json'));
+  const routes = hostedRoutes(env, 'acct-a');
+  // Plain startup cannot enroll over a live credential and cannot silently rotate it either.
+  await assert.rejects(runSetupRuntime([...HOST, '--instance-id', minted.instanceId], cliOptions(home, routes, [], verifier(env))), /machine_runtime_already_paired/);
+  assert.equal(routes.calls.includes(`POST /api/machines/${minted.connectionId}/rotate`), false);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials WHERE revoked_at_unix IS NULL').get().n, 1);
+});
+
+test('concurrent reconnects on one computer rotate once and neither invalidates the other', async () => {
+  const { sqlite, env } = store();
+  const { minted, home } = await recoveredDevice(env, sqlite);
+  const stale = readMachineConfig(home, stateEnv(home));
+  const rotation = await rotateMachineCredential(env, 'acct-a', minted.connectionId);
+  await redeemMachineEnrollment(env, { code: rotation.code });
+  const routes = hostedRoutes(env, 'acct-a');
+  const verify = verifier(env);
+  const runs = await Promise.all([1, 2, 3].map(() => runSetupRuntime(HOST, cliOptions(home, routes, [], verify))));
+  assert.deepEqual(runs, [0, 0, 0]);
+  assert.equal(routes.calls.filter((call) => call.endsWith('/rotate')).length, 1, 'one recovery; the rest stand down');
+  const fresh = readMachineConfig(home, stateEnv(home));
+  assert.notEqual(fresh.credential, stale.credential);
+  assert.equal((await authenticateMachine(env, fresh.credential)).connectionId, minted.connectionId);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials WHERE revoked_at_unix IS NULL').get().n, 1);
+});
+
+test('revoked devices and credentials stay revoked: automatic recovery refuses and nothing is resurrected', async () => {
+  const { sqlite, env } = store();
+  const { minted } = await pairedDevice(env);
+  await revokeMachineCredentials(env, 'acct-a', minted.connectionId);
+  // Automatic recovery never resurrects a revoked device; only its owner's explicit re-pair does.
+  await assert.rejects(rotateMachineCredential(env, 'acct-a', minted.connectionId, { refuseRevoked: true }), { code: 'machine_connection_revoked' });
+  await assert.rejects(runSetupRuntime([...HOST, '--instance-id', minted.instanceId, '--recover-connection', minted.connectionId], cliOptions(fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-reconnect-')), hostedRoutes(env, 'acct-a'), [], verifier(env))), /machine_connection_revoked/);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials WHERE revoked_at_unix IS NULL').get().n, 0);
+});
+
+test('interrupted rotation has a defined recovery path: the unredeemed code is replaced and the old credential keeps working', async () => {
+  const { sqlite, env } = store();
+  const { minted, home } = await recoveredDevice(env, sqlite);
+  const working = readMachineConfig(home, stateEnv(home));
+  const interrupted = await rotateMachineCredential(env, 'acct-a', minted.connectionId); // CLI dies before redeeming
+  assert.equal((await authenticateMachine(env, working.credential)).connectionId, minted.connectionId, 'old credential not revoked until the new one is redeemed');
+  const routes = hostedRoutes(env, 'acct-a');
+  assert.equal(await runSetupRuntime(HOST, cliOptions(home, routes, [], verifier(env))), 0);
+  assert.equal(routes.calls.some((call) => call.startsWith('POST')), false, 'a valid credential is not rotated because a code is pending');
+  const retry = await rotateMachineCredential(env, 'acct-a', minted.connectionId);
+  await assert.rejects(redeemMachineEnrollment(env, { code: interrupted.code }), { code: 'machine_code_invalid_or_used' });
+  await redeemMachineEnrollment(env, { code: retry.code });
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials WHERE revoked_at_unix IS NULL').get().n, 1);
+});
+
+test('renewing a credential keeps the customer\'s remote-access choice, so a returning run is not asked again', async () => {
+  const { sqlite, env } = store();
+  const { minted, home } = await recoveredDevice(env, sqlite);
+  const saved = readMachineConfig(home, stateEnv(home));
+  writeMachineConfig({ ...saved, remoteAccess: null }, home, stateEnv(home));
+  const rotation = await rotateMachineCredential(env, 'acct-a', minted.connectionId);
+  await redeemMachineEnrollment(env, { code: rotation.code });
+  assert.equal(await runSetupRuntime(HOST, cliOptions(home, hostedRoutes(env, 'acct-a'), [], verifier(env))), 0);
+  const renewed = readMachineConfig(home, stateEnv(home));
+  assert.notEqual(renewed.credential, saved.credential);
+  assert.equal(renewed.remoteAccess, null, 'explicit local-only choice survives renewal');
 });

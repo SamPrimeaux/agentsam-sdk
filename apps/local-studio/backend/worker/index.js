@@ -93,7 +93,8 @@ import { exportPluginPackage, applyPluginVersion, uninstallCustomMcp } from "./p
 import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } from "./plugin-discovery.js";
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { redeemMachineEnrollment, reportMachine } from "./machine-pairing.js";
-import { handleMachineAccountRoute } from "./machine-pairing-routes.js";
+import { handleMachineAccountRoute, machineErrorCode, machineErrorResponse } from "./machine-pairing-routes.js";
+import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-routes.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
@@ -2204,20 +2205,23 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const credential=(request.headers.get('authorization')||'').replace(/^Bearer\s+/i,'');
       const body=await request.json().catch(()=>({}));
       try{return json({ok:true,...await reportMachine(env,credential,body)});}
-      catch(error){const code=String(error?.code||'machine_request_failed');return json({ok:false,error:code},code==='machine_credential_invalid'?401:code==='machine_connection_superseded'?409:400);}
+      catch(error){const code=machineErrorCode(error);if(!code){console.warn('machine_request_failed','internal_error');return machineErrorResponse(null);}return json({ok:false,error:code},code==='machine_credential_invalid'?401:code==='machine_connection_superseded'?409:400);}
     }
     if (machinePairRoute) {
       // The one-time code is the credential; the daemon has no browser session.
       if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
       const body=await request.json().catch(()=>({}));
       try{return json({ok:true,...await redeemMachineEnrollment(env,body)},201);}catch(error){
-        const code=String(error?.code||error?.message||'machine_request_failed').slice(0,120);
-        console.warn('machine_request_failed',code);
+        const code=machineErrorCode(error);
+        console.warn('machine_request_failed',code||'internal_error');
+        if(!code)return machineErrorResponse(null);
         return json({ok:false,error:code},code.endsWith('_not_found')?404:code==='machine_code_invalid_or_used'?403:400);
       }
     }
     const machineAccountResponse = await handleMachineAccountRoute(request, env, { sessionAccount });
     if (machineAccountResponse) return machineAccountResponse;
+    const delegatedCredentialResponse = await handleDelegatedCredentialRoute(request, env);
+    if (delegatedCredentialResponse) return delegatedCredentialResponse;
     if (isCustomMcpRegister || pluginHealthMatch) {
       if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
       const accountId=await sessionAccount();
@@ -2899,11 +2903,12 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
             expiresAtUnix,
             scopes: Array.isArray(body.scopes) ? body.scopes : undefined,
             permissions: body.permissions,
+            delegationMaxTtlSeconds: body.delegation_max_ttl_seconds,
             mintedBy: actorId || STUDIO_VAULT_ACTOR,
           });
         } catch (error) {
           const message = String(error && error.message ? error.message : error);
-          if (/^(scopes_required|unknown_scopes:|no_read_only_capabilities|service_wildcard_forbidden|credential_kind_invalid|credential_client_type_invalid|credential_subject_type_invalid|credential_subject_id_required|credential_subject_account_mismatch|credential_subject_not_found|account_credential_subject_must_be_account)/.test(message)) {
+          if (/^(scopes_required|unknown_scopes:|no_read_only_capabilities|service_wildcard_forbidden|credential_kind_invalid|credential_client_type_invalid|credential_subject_type_invalid|credential_subject_id_required|credential_subject_account_mismatch|credential_subject_not_found|account_credential_subject_must_be_account|delegation_requires_service_credential|delegation_ttl_invalid)/.test(message)) {
             return json({ ok: false, error: message.split(":")[0], detail: message }, 400, headers);
           }
           throw error;

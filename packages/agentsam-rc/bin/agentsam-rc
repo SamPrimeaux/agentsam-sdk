@@ -9,7 +9,8 @@ if (command === '--version' || command === '-v') {
   process.stdout.write(`${version}\n`);
 } else if (command === 'remote') {
   try {
-    const code = await runRemote(args.length && (args[0] === '--logout' || args[0] === '--help' || !args[0].startsWith('-')) ? args : ['start', ...args], { consumerRemote: true });
+    const { default: { version } } = await import('../package.json', { with: { type: 'json' } });
+    const code = await runRemote(args.length && (args[0] === '--logout' || args[0] === '--help' || !args[0].startsWith('-')) ? args : ['start', ...args], { consumerRemote: true, version });
     process.exitCode = Number.isInteger(code) ? code : 0;
   } catch (error) {
     process.stderr.write(`AgentSam Remote Control: ${error?.message || String(error)}\n`);

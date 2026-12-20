@@ -21,7 +21,8 @@ import {
   RUNTIME_PROFILE_ALIASES,
   preferredAgentsamdPath, installedAgentsamdPath,
 } from '../lib/setup/runtime.js';
-import { readMachineConfig, pairThisMachine, findMachineConnection } from '../remote-control/machine-connection.js';
+import { readMachineConfig, pairThisMachine, findMachineConnection, verifyMachineCredential } from '../remote-control/machine-connection.js';
+import { withRecoveryLock } from '../remote-control/recovery-lock.js';
 import { readAccountSession } from '../lib/account-session.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
@@ -166,6 +167,9 @@ export async function runSetupRuntime(argv = [], options = {}) {
   const requestStudio = options.studioRequestImpl || studioRequest;
   const runRuntimeImpl = options.runRuntimeImpl || runRuntime;
   const probeRuntime = options.probeAgentsamdImpl || probeAgentsamd;
+  const verifyCredential = options.verifyMachineCredentialImpl || verifyMachineCredential;
+  // Real state transitions only: the caller renders what actually happened.
+  const emit = (stage, detail = {}) => { try { options.onState?.({ stage, ...detail }); } catch { /* presentation never affects setup */ } };
 
   if (parsed.help) {
     writeLine(write, '');
@@ -276,7 +280,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
   // identity, and the previous credential is revoked only when the new one is
   // redeemed. Never a new machine, never a deleted record.
   const recoverConnection = async (connectionId) => {
-    const rotated = await request(`/api/machines/${encodeURIComponent(connectionId)}/rotate`, 'POST', {});
+    const rotated = await request(`/api/machines/${encodeURIComponent(connectionId)}/rotate`, 'POST', { recover: true });
     if (!rotated?.code || rotated.connectionId !== connectionId) throw processError('machine_rotation_response_incomplete', { command: 'agentsam setup' });
     if (parsed.instanceId && rotated.instanceId && rotated.instanceId !== parsed.instanceId) {
       throw processError('machine_recovery_connection_mismatch: the connection belongs to a different device', { command: 'agentsam setup' });
@@ -294,11 +298,29 @@ export async function runSetupRuntime(argv = [], options = {}) {
       if (parsed.instanceId && parsed.instanceId !== machineConfig.instanceId) throw usageError('This runtime is already paired to another machine. Use separate runtime state for a different pairing.', { command: 'agentsam setup' });
       if (parsed.runtimeName && machineRecord && machineRecord.runtimeName !== parsed.runtimeName) throw usageError('This state directory already belongs to a different runtime. Use a separate AGENTSAM_HOME.', { command: 'agentsam setup' });
       if (!machineRecord) throw processError(`existing_machine_connection_not_owned:${connectionId}`, { command: 'agentsam setup' });
-      if (machineRecord.healthError === 'runtime_token_rejected') {
-        // This computer holds the connection credential, so it is the paired
-        // device; the daemon's runtime token drifted from the account copy.
-        if (options.consumerRemote) writeLine(write, '  ◇ Runtime credential out of sync — renewing it for this device');
-        await recoverConnection(connectionId);
+      // Drift is established by the account authority, never inferred from a
+      // missing or unreadable local file: the saved credential is asked about
+      // (read-only), and the server's own runtime health is consulted.
+      const verification = await verifyCredential(machineConfig, { fetch: options.fetchImpl || options.fetch || fetch });
+      const runtimeRejected = machineRecord.healthError === 'runtime_token_rejected';
+      emit('credential.checked', { state: verification.state, runtimeRejected, connectionId });
+      if (verification.state === 'superseded') {
+        throw processError('machine_connection_superseded: another runtime replaced this connection. Run `agentsam remote --logout`, then reconnect to enroll this computer again.', { command: 'agentsam setup' });
+      }
+      if (verification.state === 'rejected' || runtimeRejected) {
+        if (options.consumerRemote && runtimeRejected) writeLine(write, '  ◇ Runtime credential out of sync — renewing it for this device');
+        const stale = machineConfig.credential;
+        await withRecoveryLock(home, env, async () => {
+          const current = readConfig(home, env);
+          if (current?.credential && current.credential !== stale
+            && (await verifyCredential(current, { fetch: options.fetchImpl || options.fetch || fetch })).state === 'valid') {
+            machineConfig = current;
+            emit('credential.recovered_by_peer', { connectionId });
+            return;
+          }
+          await recoverConnection(connectionId);
+          emit('credential.recovered', { connectionId });
+        });
       }
       if (parsed.endpointUrl) {
         await request(`/api/machines/${encodeURIComponent(connectionId)}/tunnel`, 'PUT', {
@@ -307,7 +329,20 @@ export async function runSetupRuntime(argv = [], options = {}) {
         });
       }
     } else if (parsed.recoverConnectionId) {
-      await recoverConnection(parsed.recoverConnectionId);
+      // No saved credential on this computer: the account authority holds a
+      // live one for this device, so recovery is the only way to reconnect.
+      emit('credential.absent_locally', { connectionId: parsed.recoverConnectionId });
+      await withRecoveryLock(home, env, async () => {
+        const current = readConfig(home, env);
+        if (current?.connectionId === parsed.recoverConnectionId
+          && (await verifyCredential(current, { fetch: options.fetchImpl || options.fetch || fetch })).state === 'valid') {
+          machineConfig = current;
+          emit('credential.recovered_by_peer', { connectionId: parsed.recoverConnectionId });
+          return;
+        }
+        await recoverConnection(parsed.recoverConnectionId);
+        emit('credential.recovered', { connectionId: parsed.recoverConnectionId });
+      });
     } else {
       // Create the durable account-owned instance + connection in one API
       // transaction. This replaces the old GOAP-only planned records.
@@ -397,7 +432,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
     }, home);
 
     if (options.consumerRemote) {
-      writeLine(write, `  ✓ Device paired: ${machine.name || os.hostname()}`);
+      writeLine(write, `  ✓ ${paired || recovered ? 'Device paired' : 'Device already paired'}: ${machine.name || os.hostname()}`);
       writeLine(write, localProbe.ok ? '  ✓ Machine runtime ready' : '  ✕ Machine runtime is not responding');
     } else {
     writeLine(write, `  ✓ Account machine  ${machine.instanceId}`);
