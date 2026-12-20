@@ -84,7 +84,7 @@ function renderPairing(result, host) {
   const lines = ['', `  ✓ Machine ${result.name || result.instanceId} registered`, ''];
   lines.push(`  Instance    ${result.instanceId || '—'}`);
   lines.push(`  Connection  ${result.connectionId || '—'}`);
-  lines.push(`  Expires     ${result.expiresAt ? new Date(result.expiresAt * 1000).toISOString() : '10 minutes'}`);
+  lines.push(`  Expires     ${result.expiresAt ? new Date(result.expiresAt * 1000).toISOString() : 'never (single use; replaced if you issue a new code)'}`);
   lines.push(`  Pairing     ${result.code || '—'}`);
   lines.push('');
   lines.push('  On the machine you want to connect, run:');

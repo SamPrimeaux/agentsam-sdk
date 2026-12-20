@@ -25,6 +25,7 @@ function fixture() {
     );
   `);
   sqlite.exec(migration);
+  sqlite.exec(readFileSync(new URL('../migrations/1487_terminal_enrollment_tokens_no_expiry.sql', import.meta.url), 'utf8'));
   sqlite.exec(readFileSync(new URL('../migrations/1457_agentsamd_vault_service.sql', import.meta.url), 'utf8'));
   sqlite.exec(`
     CREATE TABLE auth_users(id TEXT PRIMARY KEY, default_account_id TEXT);

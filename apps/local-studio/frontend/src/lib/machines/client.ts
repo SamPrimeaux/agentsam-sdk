@@ -29,7 +29,7 @@ export type Machine = {
   connections?: Array<Omit<Machine, "connections" | "instanceId" | "provider" | "providerProduct" | "status" | "hostname" | "platform" | "arch" | "lastSeenAt">>;
 };
 
-export type MachineEnrollment = { instanceId: string; connectionId: string; name: string; code: string; expiresAt: number };
+export type MachineEnrollment = { instanceId: string; connectionId: string; name: string; code: string; expiresAt: number | null };
 
 type MachinePatch = Partial<{ name: string; priority: number; isActive: boolean; isDefault: boolean; endpointUrl: string | null }>;
 
@@ -66,7 +66,7 @@ export const listMachines = () => machineRequest<{ machines: Machine[] }>("/api/
 export const createMachineEnrollment = (input: { name: string; executionLane: 'local' | 'remote'; substrate: 'host' | 'vm' | 'container' }) => machineRequest<MachineEnrollment>("/api/machines", "POST", input);
 export const updateMachine = (id: string, patch: MachinePatch) => machineRequest<unknown>(`/api/machines/${id}`, "PATCH", patch);
 export const removeMachine = (id: string) => machineRequest<unknown>(`/api/machines/${id}`, "DELETE");
-export const rotateMachineCredential = (id: string) => machineRequest<{ instanceId: string; connectionId: string; code: string; expiresAt: number }>(`/api/machines/${id}/rotate`, "POST", {});
+export const rotateMachineCredential = (id: string) => machineRequest<{ instanceId: string; connectionId: string; code: string; expiresAt: number | null }>(`/api/machines/${id}/rotate`, "POST", {});
 export const revokeMachineCredentials = (id: string) => machineRequest<unknown>(`/api/machines/${id}/revoke`, "POST", {});
 export const setMachineTunnel = (id: string, tunnel: { provider?: string; publicUrl: string } | null) =>
   tunnel ? machineRequest<unknown>(`/api/machines/${id}/tunnel`, "PUT", tunnel) : machineRequest<unknown>(`/api/machines/${id}/tunnel`, "DELETE");

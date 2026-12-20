@@ -9,7 +9,6 @@ import {
  * runtime token, and stays unavailable to remote execution until it reports a
  * publicly reachable HTTPS endpoint.
  */
-const CODE_TTL_SECONDS = 600;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const RUNTIME_TOKEN_PURPOSE = 'terminal.runtime';
 
@@ -173,7 +172,8 @@ export async function mintMachineEnrollment(env, accountId, input = {}) {
     ? (await sha(JSON.stringify([accountId, instanceId, runtimeName]))).slice(0, 32)
     : randomToken(16).toLowerCase());
   const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
-  const expiresAt = nowSeconds() + CODE_TTL_SECONDS;
+  // No built-in expiry: a code is single-use, replaced when a new one is issued for the connection, and revocable.
+  const expiresAt = null;
   const [instanceDefault, laneDefault] = await Promise.all([
     env.DB.prepare(`SELECT COUNT(*) AS n FROM terminal_connections
       WHERE account_id=? AND instance_id=? AND is_default=1 AND id<>?`)
@@ -215,7 +215,7 @@ export async function redeemMachineEnrollment(env, input = {}) {
   const hash = await sha(code);
   const now = nowSeconds();
   const claimed = await env.DB.prepare(
-    `UPDATE terminal_enrollment_tokens SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL AND expires_at>?`)
+    `UPDATE terminal_enrollment_tokens SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at>?)`)
     .bind(now, hash, now).run();
   if (Number(claimed?.meta?.changes || 0) !== 1) fail('machine_code_invalid_or_used');
   const token = await env.DB.prepare(`
@@ -464,11 +464,12 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
 export async function rotateMachineCredential(env, accountId, connectionId) {
   const connection = await ownedConnection(env, accountId, connectionId);
   const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
-  const expiresAt = nowSeconds() + CODE_TTL_SECONDS;
+  // No built-in expiry: a code is single-use, replaced when a new one is issued for the connection, and revocable.
+  const expiresAt = null;
   const now = nowSeconds();
   await env.DB.batch([
     env.DB.prepare(`UPDATE terminal_enrollment_tokens SET consumed_at=?
-      WHERE account_id=? AND connection_id=? AND consumed_at IS NULL AND expires_at>?`)
+      WHERE account_id=? AND connection_id=? AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at>?)`)
       .bind(now, accountId, connectionId, now),
     env.DB.prepare(`INSERT INTO terminal_enrollment_tokens(token_hash,account_id,instance_id,connection_id,created_by_account_id,expires_at)
       VALUES (?,?,?,?,?,?)`)

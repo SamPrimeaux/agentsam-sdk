@@ -10,10 +10,13 @@ import {
 
 const migration = readFileSync(new URL('../migrations/1405_local_studio_terminal_schema_alignment.sql', import.meta.url), 'utf8');
 
+const noExpiryMigration = readFileSync(new URL('../migrations/1487_terminal_enrollment_tokens_no_expiry.sql', import.meta.url), 'utf8');
+
 function fixture() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec("PRAGMA foreign_keys=ON; CREATE TABLE accounts(id TEXT PRIMARY KEY); CREATE TABLE tenants(id TEXT PRIMARY KEY); CREATE TABLE workspaces(id TEXT PRIMARY KEY,tenant_id TEXT,owner_tenant_id TEXT,default_tenant_id TEXT); CREATE TABLE cloud_provider_connections (id TEXT PRIMARY KEY, owner_account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE, ownership_mode TEXT NOT NULL CHECK(ownership_mode IN ('customer_managed','platform_managed')));");
   sqlite.exec(migration);
+  sqlite.exec(noExpiryMigration);
   sqlite.exec(readFileSync(new URL('../migrations/1457_agentsamd_vault_service.sql', import.meta.url), 'utf8'));
   sqlite.exec("CREATE TABLE user_secrets (id TEXT PRIMARY KEY,account_id TEXT NOT NULL,secret_name TEXT NOT NULL,secret_value_encrypted TEXT NOT NULL,secret_type TEXT,kind TEXT,description TEXT,service_name TEXT REFERENCES agentsam_service_registry(service_name),is_active INTEGER,scopes_json TEXT,created_at INTEGER,updated_at INTEGER,metadata_json TEXT,expires_at INTEGER,UNIQUE(account_id,secret_name,service_name)); INSERT INTO accounts(id) VALUES ('acct-a'),('acct-b')");
   const runtimeCalls = [];
@@ -335,4 +338,24 @@ test('a superseded connection cannot keep its machine looking alive, and degrade
   assert.equal(machine.health, 'degraded');
   assert.equal(machine.healthError, 'runtime_token_rejected');
   assert.equal(machine.connections[0].healthError, 'runtime_token_rejected');
+});
+
+test('pairing and rotation codes have no built-in expiry but stay single-use and are superseded on re-issue', async () => {
+  const { sqlite, env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'No expiry' });
+  assert.equal(minted.expiresAt, null);
+  assert.equal(sqlite.prepare('SELECT expires_at FROM terminal_enrollment_tokens').get().expires_at, null);
+  // Still redeemable long after the old 10 minute window, exactly once.
+  const realNow = Date.now;
+  Date.now = () => realNow() + 30 * 24 * 3600 * 1000;
+  try {
+    await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'http://127.0.0.1:7421' });
+    await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_invalid_or_used' });
+  } finally { Date.now = realNow; }
+
+  const first = await rotateMachineCredential(env, 'acct-a', minted.connectionId);
+  assert.equal(first.expiresAt, null);
+  const second = await rotateMachineCredential(env, 'acct-a', minted.connectionId);
+  assert.equal(second.expiresAt, null);
+  await assert.rejects(redeemMachineEnrollment(env, { code: first.code }), { code: 'machine_code_invalid_or_used' });
 });
