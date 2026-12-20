@@ -327,6 +327,16 @@ export function createOpenAIResponsesAdapter(options = {}) {
       if (!Number.isSafeInteger(response.usage?.input_tokens) || !Number.isSafeInteger(response.usage?.output_tokens) || response.usage.input_tokens < 0 || response.usage.output_tokens < 0) throw new Error('spend_provider_usage_unavailable');
       // A missing actual tier is ambiguous: retain the upper bound, not an
       // inferred discount.
+      // Always capture exactly what the call used, even when the tier is ambiguous and the
+      // reservation must stay at its upper bound.
+      await spend.observe?.(reservation, {
+        model_key: record.model_key,
+        input_tokens: response.usage.input_tokens,
+        output_tokens: response.usage.output_tokens,
+        cached_input_tokens: delta.cached_input_tokens,
+        service_tier: actualServiceTier,
+        cost_usd: typeof response.service_tier === 'string' && response.service_tier !== 'auto' ? (cost?.total_usd ?? null) : null,
+      });
       if (typeof response.service_tier === 'string' && response.service_tier !== 'auto') await spend.reconcile(reservation, cost?.total_usd);
     }
     const usageSnapshot = createUsageSnapshot({

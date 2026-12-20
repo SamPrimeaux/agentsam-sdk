@@ -104,6 +104,14 @@ export class HttpAgentControlClient {
     });
   }
   receipt(id) { return this.request(`/v1/runs/${encodeURIComponent(id)}/receipt`); }
+  // Hosted spend ledger (account policy + run-tree reservations). Not available to the local database client.
+  reserveSpend(id, input = {}) {
+    return this.request(`/v1/runs/${encodeURIComponent(id)}/spend/reserve`, { method: 'POST', redirect: 'error', body: JSON.stringify(input) });
+  }
+  recordSpend(id, input = {}) {
+    return this.request(`/v1/runs/${encodeURIComponent(id)}/spend/record`, { method: 'POST', redirect: 'error', body: JSON.stringify(input) });
+  }
+  getSpend(id) { return this.request(`/v1/runs/${encodeURIComponent(id)}/spend`, { redirect: 'error' }); }
 
   requestApproval(input = {}) {
     return this.request('/v1/approvals', { method: 'POST', body: JSON.stringify(input) });

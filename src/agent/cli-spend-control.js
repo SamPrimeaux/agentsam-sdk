@@ -47,9 +47,13 @@ export async function createCliSpendController(state, { authorityLoader = resolv
     loadPolicy,
     async reserve(units, limit, request) {
       const runId = await sessionRoot();
-      const receipt = await client.request(`/v1/runs/${encodeURIComponent(runId)}/spend/reserve`, { method: 'POST', redirect: 'error', body: JSON.stringify(request) });
+      const receipt = await client.reserveSpend(runId, request);
       if (receipt?.ok !== true || !Number.isSafeInteger(receipt.units) || receipt.units < units) throw new Error('spend_reservation_unverified');
-      return { units: receipt.units, remote: true };
+      return { units: receipt.units, remote: true, run_id: runId, reservation_id: receipt.reservation_id, ledger: receipt.ledger };
+    },
+    async record(reservation, observed) {
+      if (!reservation?.reservation_id) return null;
+      return client.recordSpend(reservation.run_id, { ...observed, reservation_id: reservation.reservation_id });
     },
     // Hosted reservations stay held for the life of the run tree: the untrusted
     // client cannot release money based on self-reported usage.

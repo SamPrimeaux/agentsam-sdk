@@ -13,6 +13,13 @@ export const AGENT_OPERATION_SIDE_EFFECTS = [
 ] as const;
 export const AGENT_OPERATION_RISKS = ['read_only', 'write', 'privileged'] as const;
 export const AGENT_OPERATION_SPEND_POLICIES = ['never', 'optional', 'required'] as const;
+/**
+ * How an operation participates in the account spend ledger (distinct from provider_spend, which
+ * says whether money may be spent): none = not part of it, inherits = spend made under the run it
+ * starts is reserved against that run tree's ledger, reserves = admits a reservation (fail closed),
+ * records = records observed usage against a reservation, reads = reads ledger totals.
+ */
+export const AGENT_OPERATION_SPEND_CONTROLS = ['none', 'inherits', 'reserves', 'records', 'reads'] as const;
 export const AGENT_OPERATION_STATUSES = [
   'stable', 'experimental', 'stub', 'deprecated', 'compatibility',
 ] as const;
@@ -24,6 +31,7 @@ export type AgentOperationNetworkPolicy = typeof AGENT_OPERATION_NETWORK_POLICIE
 export type AgentOperationSideEffects = typeof AGENT_OPERATION_SIDE_EFFECTS[number];
 export type AgentOperationRisk = typeof AGENT_OPERATION_RISKS[number];
 export type AgentOperationSpendPolicy = typeof AGENT_OPERATION_SPEND_POLICIES[number];
+export type AgentOperationSpendControl = typeof AGENT_OPERATION_SPEND_CONTROLS[number];
 export type AgentOperationStatus = typeof AGENT_OPERATION_STATUSES[number];
 
 export interface AgentOperationExecution {
@@ -33,6 +41,7 @@ export interface AgentOperationExecution {
   sideEffects: AgentOperationSideEffects;
   embedding?: AgentOperationSpendPolicy;
   provider_spend?: AgentOperationSpendPolicy;
+  spend_control?: AgentOperationSpendControl;
 }
 
 export interface AgentOperationAuth {
@@ -159,6 +168,12 @@ export function assertAgentOperationContract(value: unknown): asserts value is A
     if (execution[field]!==undefined && !enumValue(execution[field],AGENT_OPERATION_SPEND_POLICIES)) {
       throw new TypeError(`operation ${value.id} has invalid execution ${field} policy`);
     }
+  }
+  if (execution.spend_control!==undefined && !enumValue(execution.spend_control,AGENT_OPERATION_SPEND_CONTROLS)) {
+    throw new TypeError(`operation ${value.id} has invalid execution spend_control`);
+  }
+  if (execution.spend_control!==undefined && execution.spend_control!=='none' && execution.provider_spend===undefined) {
+    throw new TypeError(`operation ${value.id} declares spend_control without a provider_spend policy`);
   }
   if (!enumValue(value.risk,AGENT_OPERATION_RISKS)) {
     throw new TypeError(`operation ${value.id} has invalid risk`);

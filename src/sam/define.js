@@ -54,6 +54,7 @@ export function defineSamOperation(def) {
       ...def.execution,
       embedding: def.execution.embedding ?? 'never',
       provider_spend: providerSpend,
+      spend_control: def.execution.spend_control ?? 'none',
       lanes: [...def.execution.lanes],
     },
   };

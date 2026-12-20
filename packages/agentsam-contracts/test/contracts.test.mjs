@@ -64,6 +64,7 @@ test('JSON Schema enums and TypeScript/runtime vocabularies cannot drift', async
   assert.deepEqual(execution.sideEffects.enum, contracts.AGENT_OPERATION_SIDE_EFFECTS);
   assert.deepEqual(execution.embedding.enum, contracts.AGENT_OPERATION_SPEND_POLICIES);
   assert.deepEqual(execution.provider_spend.enum, contracts.AGENT_OPERATION_SPEND_POLICIES);
+  assert.deepEqual(execution.spend_control.enum, contracts.AGENT_OPERATION_SPEND_CONTROLS);
   assert.deepEqual(operation.properties.interop.properties.stdio.enum,
     ['pure', 'workspace_read', 'decision']);
   assert.equal(operation.properties.interop.additionalProperties, false);
@@ -150,6 +151,23 @@ test('packaged operation guard enforces canonical execution policy values', () =
     }),
     /invalid execution provider_spend policy/,
   );
+  assert.throws(
+    () => contracts.assertAgentOperationContract({
+      ...valid, execution:{...valid.execution,spend_control:'sometimes'}
+    }),
+    /invalid execution spend_control/,
+  );
+  assert.throws(
+    () => contracts.assertAgentOperationContract({
+      ...valid, execution:{...valid.execution,provider_spend:undefined,spend_control:'reserves'}
+    }),
+    /spend_control without a provider_spend policy/,
+  );
+  for (const control of contracts.AGENT_OPERATION_SPEND_CONTROLS) {
+    assert.doesNotThrow(() => contracts.assertAgentOperationContract({
+      ...valid, execution:{...valid.execution,provider_spend:'never',spend_control:control}
+    }));
+  }
 });
 
 
