@@ -198,6 +198,15 @@ jobs:
 
       # Root-only installs must resolve Worker imports before nested app installs
       # can accidentally hide missing SDK/package dependency boundaries.
+      # agentsam-local-shared is Local Studio's private shared source (installed by the
+      # nested app via file:, and pinned to the published SDK by verify:npm10-lock), so the
+      # root install links it explicitly instead of making it a root workspace that would
+      # install the SDK into itself.
+      - name: Link Local Studio shared source for root-only Worker imports
+        run: |
+          mkdir -p node_modules/@inneranimalmedia
+          ln -sfn "$GITHUB_WORKSPACE/apps/local-studio/shared/agentsam" node_modules/@inneranimalmedia/agentsam-local-shared
+
       - name: Verify clean SDK Canvas provider import
         run: node --test --test-name-pattern='real generation orchestrator' test/integration/canvas-work-runtime.test.mjs
 

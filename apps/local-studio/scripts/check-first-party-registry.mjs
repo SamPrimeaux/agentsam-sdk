@@ -7,6 +7,7 @@
 import { readFileSync, appendFileSync, readdirSync } from 'node:fs';
 import { resolve, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import semver from 'semver';
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -52,15 +53,31 @@ export function requiredPublishedPackages(manifests, lock = null, {
   return [...required].map(([name, version]) => ({ name, version }));
 }
 
+const EXACT = /^\d+\.\d+\.\d+$/;
+
+// A first-party pin is either an exact version or a bounded semver range (independent
+// versioning). Tags, wildcards and anything unparsable can never be proven published.
+function checkedSpec(name, version) {
+  if (EXACT.test(version)) return;
+  const range = semver.validRange(version);
+  if (!range || range === '*' || range === '>=0.0.0') throw Error('non_exact_first_party_pin:' + name);
+}
+
 export async function registryStatus(requirements, get = fetch) {
   const results = await Promise.all(requirements.map(async ({ name, version }) => {
-    if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('non_exact_first_party_pin:' + name);
-    const response = await get('https://registry.npmjs.org/' + encodeURIComponent(name) + '/' + version, {
+    checkedSpec(name, version);
+    const exact = EXACT.test(version);
+    const url = 'https://registry.npmjs.org/' + encodeURIComponent(name) + (exact ? '/' + version : '');
+    const response = await get(url, {
       signal: AbortSignal.timeout(15000),
+      ...(exact ? {} : { headers: { accept: 'application/vnd.npm.install-v1+json' } }),
     });
-    if (response.status === 200) return { name, version, published: true };
     if (response.status === 404) return { name, version, published: false };
-    throw Error('npm_registry_status:' + name + ':' + response.status);
+    if (response.status !== 200) throw Error('npm_registry_status:' + name + ':' + response.status);
+    if (exact) return { name, version, published: true };
+    const packument = await response.json();
+    const published = Object.keys(packument?.versions || {}).some((v) => semver.satisfies(v, version));
+    return { name, version, published };
   }));
   return { ready: results.every((r) => r.published), results };
 }
@@ -97,7 +114,8 @@ export function staleLockTarballs(lock, requirements, { allowWorkspaceLinks = tr
       if (!allowWorkspaceLinks) stale.push('workspace link cannot ship in standalone install ' + key);
       continue;
     }
-    if (typeof pkg.version === 'string' && pkg.version !== version) {
+    const aligned = EXACT.test(version) ? pkg.version === version : semver.satisfies(pkg.version, version);
+    if (typeof pkg.version === 'string' && !aligned) {
       stale.push(key + '@' + pkg.version + ' (expected ' + version + ')');
     }
   }
@@ -128,7 +146,7 @@ async function main(args = process.argv.slice(2)) {
   const ready = registry.ready && stale.length === 0;
   console.log(name + ' first-party registry: ' +
     (registry.results.length - missing.length) + '/' + registry.results.length +
-    ' exact dependencies published (app ' + version + ')');
+    ' first-party dependencies published (app ' + version + ')');
   if (missing.length) console.log('Unpublished: ' + missing.map((r) => r.name + '@' + r.version).join(', '));
   if (stale.length) console.log('Stale app lock entries: ' + stale.join(', '));
   if (args.includes('--github-output') && process.env.GITHUB_OUTPUT) {
@@ -136,9 +154,9 @@ async function main(args = process.argv.slice(2)) {
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
     const summary = ready
-      ? name + ' exact first-party dependencies are published and lock-aligned.\n'
+      ? name + ' first-party dependencies are published and lock-aligned.\n'
       : [
-          'DEFERRED: ' + name + ' standalone install requires every exact first-party dependency published and a refreshed committed lockfile.',
+          'DEFERRED: ' + name + ' standalone install requires every first-party dependency published and a refreshed committed lockfile.',
           missing.length ? 'Unpublished: ' + missing.map((r) => r.name + '@' + r.version).join(', ') : '',
           stale.length ? 'Lock issues: ' + stale.join(', ') : '',
           '',

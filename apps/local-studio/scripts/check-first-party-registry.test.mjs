@@ -53,7 +53,9 @@ test('reports all absent published dependencies, not only the first ETARGET', as
 });
 
 test('network errors and non-exact first-party pins cannot be mistaken for a deferred release', async () => {
-  await assert.rejects(registryStatus([{ name: '@inneranimalmedia/example', version: '^2.6.13' }], async () => ({ status: 200 })), /non_exact_first_party_pin/);
+  for (const version of ['latest', '*', '>=0.0.0', 'next']) {
+    await assert.rejects(registryStatus([{ name: '@inneranimalmedia/example', version }], async () => ({ status: 200 })), /non_exact_first_party_pin/);
+  }
   await assert.rejects(registryStatus([{ name: '@inneranimalmedia/example', version: '2.6.13' }], async () => ({ status: 503 })), /npm_registry_status/);
 });
 
@@ -119,4 +121,26 @@ test('reports a missing lock entry for an exact published dependency', () => {
     'missing lock entry @inneranimalmedia/agentsam-sdk@2.6.13',
     'missing lock entry @inneranimalmedia/agentsam-campaign@2.6.13',
   ]);
+});
+
+test('semver ranges are satisfied by any published matching version (independent versioning)', async () => {
+  const packument = (versions) => async () => ({ status: 200, json: async () => ({ versions: Object.fromEntries(versions.map((v) => [v, {}])) }) });
+  const asked = [];
+  const ok = await registryStatus([{ name: '@inneranimalmedia/agentsam-3d-viewer', version: '^2.6.15' }], async (url, init) => {
+    asked.push([url, init?.headers?.accept]);
+    return packument(['2.6.12', '2.6.18'])();
+  });
+  assert.equal(ok.ready, true);
+  assert.equal(asked[0][0], 'https://registry.npmjs.org/%40inneranimalmedia%2Fagentsam-3d-viewer');
+  const none = await registryStatus([{ name: '@inneranimalmedia/x', version: '^2.7.0' }], packument(['2.6.18']));
+  assert.equal(none.ready, false);
+  assert.equal((await registryStatus([{ name: '@inneranimalmedia/x', version: '^2.6.0' }], async () => ({ status: 404 }))).ready, false);
+  await assert.rejects(registryStatus([{ name: '@inneranimalmedia/x', version: '^2.6.0' }], async () => ({ status: 503 })), /npm_registry_status/);
+});
+
+test('lock entries must satisfy a range pin, and exact pins still require equality', () => {
+  const lock = { packages: { 'node_modules/@inneranimalmedia/a': { version: '2.6.18' }, 'node_modules/@inneranimalmedia/b': { version: '2.6.18' } } };
+  assert.deepEqual(staleLockTarballs(lock, [{ name: '@inneranimalmedia/a', version: '^2.6.15' }, { name: '@inneranimalmedia/b', version: '2.6.18' }]), []);
+  assert.deepEqual(staleLockTarballs(lock, [{ name: '@inneranimalmedia/a', version: '^2.7.0' }, { name: '@inneranimalmedia/b', version: '2.6.17' }]), [
+    'node_modules/@inneranimalmedia/a@2.6.18 (expected ^2.7.0)', 'node_modules/@inneranimalmedia/b@2.6.18 (expected 2.6.17)']);
 });
