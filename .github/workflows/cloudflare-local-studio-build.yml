@@ -59,6 +59,18 @@ jobs:
           restore-keys: |
             agentsam-studio-app-assets-${{ runner.os }}-
 
+      # The registry check runs before any install; give it only its one
+      # dependency (root-pinned semver), outside the workspace reifier.
+      - name: Provide the registry check's dependency
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          semver_range="$(node -p 'require("./package.json").devDependencies?.semver || require("./package.json").dependencies?.semver')"
+          deps="$RUNNER_TEMP/registry-check-deps"
+          npm install --prefix "$deps" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund "semver@$semver_range"
+          mkdir -p node_modules
+          [ -e node_modules/semver/package.json ] || ln -s "$deps/node_modules/semver" node_modules/semver
+
       # A published SDK is insufficient: Studio independently pins public
       # packages (Campaign, IDE, Nav, etc). Respect npm integrity and never
       # downgrade or invent lockfile records to make an unready build green.
