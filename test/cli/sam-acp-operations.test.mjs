@@ -65,3 +65,14 @@ test('provider-managed container lifecycle uses canonical runtime operation IDs'
   const blocked=new AgentSamClient({autoSeed:false,agentProvider});
   assert.equal((await blocked.invoke('container.create',{name:'fixture'})).ok,false);
 });
+
+test('agent.run.complete is a registered write operation projected from the ACP client, not a second executor', async () => {
+  const { createAcpOperations } = await import('../../src/sam/packs/acp.js');
+  const calls = [];
+  const ops = createAcpOperations({ complete: async (id, input) => { calls.push([id, input]); return { run_id: id, status: 'completed' }; } });
+  assert.deepEqual(ops.map((op) => op.id), ['agent.run.complete']);
+  assert.equal(ops[0].risk, 'write');
+  assert.equal(ops[0].execution.model, 'never');
+  await ops[0].handler({ run_id: 'arun_1', input: { status: 'completed' } });
+  assert.deepEqual(calls, [['arun_1', { status: 'completed' }]]);
+});
