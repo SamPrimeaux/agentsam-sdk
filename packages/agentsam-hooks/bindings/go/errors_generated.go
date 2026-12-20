@@ -278,6 +278,17 @@ var ErrorReasonPolicies = map[string]ErrorPolicy{
 	"lsp_transport_failed": {Code: "UNAVAILABLE", Domain: "tool", FailureClass: "transport", Severity: "transient", Retryable: true, ResolutionOwner: "user", RemediationAction: "reconnect_service", DefaultStage: "connect"},
 	"mcp_call_failed": {Code: "INTERNAL", Domain: "tool", FailureClass: "execution", Severity: "blocking_internal", Retryable: false, ResolutionOwner: "agentsam", RemediationAction: "inspect_platform", DefaultStage: "execute"},
 	"lsp_request_failed": {Code: "INTERNAL", Domain: "tool", FailureClass: "execution", Severity: "blocking_internal", Retryable: false, ResolutionOwner: "agentsam", RemediationAction: "inspect_platform", DefaultStage: "execute"},
+	"daemon_unreachable": {Code: "UNAVAILABLE", Domain: "transport", FailureClass: "availability", Severity: "transient", Retryable: true, ResolutionOwner: "user", RemediationAction: "restart_service", DefaultStage: "connect"},
+	"daemon_token_missing": {Code: "UNAUTHENTICATED", Domain: "auth", FailureClass: "authentication", Severity: "blocking_user_fixable", Retryable: false, ResolutionOwner: "user", RemediationAction: "reauthenticate", DefaultStage: "authorize"},
+	"daemon_request_failed": {Code: "INTERNAL", Domain: "transport", FailureClass: "internal", Severity: "blocking_internal", Retryable: false, ResolutionOwner: "agentsam", RemediationAction: "none", DefaultStage: "execute"},
+	"imessage_full_disk_access_required": {Code: "PERMISSION_DENIED", Domain: "device", FailureClass: "authorization", Severity: "blocking_user_fixable", Retryable: false, ResolutionOwner: "user", RemediationAction: "request_permission", DefaultStage: "authorize"},
+	"imessage_automation_permission_required": {Code: "PERMISSION_DENIED", Domain: "device", FailureClass: "authorization", Severity: "blocking_user_fixable", Retryable: false, ResolutionOwner: "user", RemediationAction: "request_permission", DefaultStage: "authorize"},
+	"imessage_not_configured": {Code: "FAILED_PRECONDITION", Domain: "configuration", FailureClass: "configuration", Severity: "blocking_user_fixable", Retryable: false, ResolutionOwner: "user", RemediationAction: "change_configuration", DefaultStage: "configure"},
+	"imessage_unsupported_platform": {Code: "UNIMPLEMENTED", Domain: "runtime", FailureClass: "validation", Severity: "blocking_user_fixable", Retryable: false, ResolutionOwner: "user", RemediationAction: "change_configuration", DefaultStage: "validate"},
+	"imessage_handle_not_allowed": {Code: "PERMISSION_DENIED", Domain: "policy", FailureClass: "authorization", Severity: "policy_blocking", Retryable: false, ResolutionOwner: "policy", RemediationAction: "request_permission", DefaultStage: "authorize"},
+	"imessage_invalid_handle": {Code: "INVALID_ARGUMENT", Domain: "transport", FailureClass: "validation", Severity: "blocking_user_fixable", Retryable: false, ResolutionOwner: "user", RemediationAction: "change_input", DefaultStage: "validate"},
+	"imessage_invalid_text": {Code: "INVALID_ARGUMENT", Domain: "transport", FailureClass: "validation", Severity: "blocking_user_fixable", Retryable: false, ResolutionOwner: "user", RemediationAction: "change_input", DefaultStage: "validate"},
+	"imessage_self_handle_unknown": {Code: "FAILED_PRECONDITION", Domain: "identity", FailureClass: "resolution", Severity: "blocking_user_fixable", Retryable: false, ResolutionOwner: "user", RemediationAction: "change_configuration", DefaultStage: "resolve"},
 }
 
 var ErrorReasonAliases = map[string]string{
@@ -389,6 +400,17 @@ var ErrorReasonAliases = map[string]string{
 	"retry_count_must_be_between_0_and_10": "hook_retry_limit_exceeded",
 	"invalid_stop_decision": "hook_stop_decision_invalid",
 	"distribution_command_failed": "distribution_smoke_failed",
+	"imessage_error": "daemon_request_failed",
+	"needs_full_disk_access": "imessage_full_disk_access_required",
+	"needs_automation_permission": "imessage_automation_permission_required",
+	"needs_automation": "imessage_automation_permission_required",
+	"automation_denied": "imessage_automation_permission_required",
+	"messages_not_configured": "imessage_not_configured",
+	"unsupported_platform": "imessage_unsupported_platform",
+	"handle_not_allowed": "imessage_handle_not_allowed",
+	"invalid_handle": "imessage_invalid_handle",
+	"invalid_text": "imessage_invalid_text",
+	"self_handle_unknown": "imessage_self_handle_unknown",
 }
 
 func NormalizeErrorReason(values ...string) string {

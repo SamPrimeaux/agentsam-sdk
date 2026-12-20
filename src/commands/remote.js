@@ -19,7 +19,7 @@ import { readAccountSession } from '../lib/account-session.js';
 import { readDeviceIdentity, writeDeviceIdentity, isDeviceInstanceId } from '../remote-control/device-identity.js';
 import { renderRemoteBoot, remoteBootColor } from '../remote-control/remote-boot.js';
 import { renderRemoteIdentity, createRemoteStyle, createDedupedWriter, remoteColorEnabled } from '../remote-control/presentation.js';
-import { ensureRemoteSession, readRemoteSession, registerRemoteSession, createRemoteShutdown } from '../remote-control/session.js';
+import { createRemoteShutdown } from '../remote-control/shutdown.js';
 import { verifyExecutionReadiness, verifyInboundExecution, verifyPresence } from '../remote-control/readiness.js';
 import { authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
@@ -372,16 +372,8 @@ function accountLabelOf(authority) {
 async function confirmReady({ options, write, env, home, readConfig, authority, deviceName, flags = {} }) {
   const cfg = readConfig(home, env);
   if (!cfg) { line(write, '  ◇ Pairing state was not found after connecting; run remote status.'); return 0; }
-  const session = ensureRemoteSession({ home, env, hostOrigin: cfg.server, connectionId: cfg.connectionId });
-  let sessionRegistered = false;
-  try {
-    sessionRegistered = (await registerRemoteSession(cfg, session, {
-      fetchImpl: options.fetchImpl, version: options.version || '', deviceName,
-    })).registered;
-  } catch { sessionRegistered = false; }
   const presence = await (options.verifyPresenceImpl || verifyPresence)(cfg, { fetchImpl: options.fetchImpl });
   line(write, presence.present ? '  ✓ Presence confirmed — AgentSam accepted this computer\'s report' : `  ✕ AgentSam did not accept this computer\'s presence (${presence.reason})`);
-  if (!sessionRegistered) line(write, '  ◇ Session not registered with AgentSam yet; it will retry on the next report.');
   const ready = await (options.verifyExecutionReadinessImpl || verifyExecutionReadiness)({ home, env, fetchImpl: options.runtimeFetchImpl });
   const chain = await reportChain({ ready, presence, options, env, home, cfg, requestStudio: options.studioRequestImpl || studioRequest, authorityLoader: async () => authority, write });
   const verified = Boolean(presence.present && chain.verified);
@@ -393,7 +385,6 @@ async function confirmReady({ options, write, env, home, readConfig, authority, 
     deviceName,
     deviceId: cfg.instanceId || '',
     authSessionId: authority?.session?.session_id || '',
-    rcSessionId: session.sessionId,
     verified,
     status: verified ? 'Online' : 'Unknown',
     columns: options.columns || process.stdout.columns || 80,
@@ -661,12 +652,8 @@ export async function runRemote(argv = [], options = {}) {
       return confirmOnce;
     };
     const cfgAfterSetup = readConfig(home, env);
-    const rcSession = cfgAfterSetup
-      ? ensureRemoteSession({ home, env, hostOrigin: cfgAfterSetup.server, connectionId: cfgAfterSetup.connectionId })
-      : null;
     const shutdown = createRemoteShutdown({
-      cfg: cfgAfterSetup, session: rcSession, fetchImpl: options.fetchImpl,
-      version: options.version || '', deviceName, write,
+      cfg: cfgAfterSetup, fetchImpl: options.fetchImpl, write,
     });
     const connectCode = await runConnectImpl(args, {
       ...sessionOptions, write, env, home, interactive,
@@ -680,9 +667,6 @@ export async function runRemote(argv = [], options = {}) {
 
   if (command === 'whoami') {
     const cfg = readConfig(home, env);
-    const session = cfg
-      ? ensureRemoteSession({ home, env, hostOrigin: cfg.server, connectionId: cfg.connectionId })
-      : readRemoteSession(home, env);
     let authority = null;
     try {
       authority = await (options.authorityLoader || resolveAccountAuthority)({ env, home, fetchImpl: options.fetchImpl });
@@ -693,17 +677,18 @@ export async function runRemote(argv = [], options = {}) {
     const identity = {
       schema: 'agentsam.remote-controller.whoami.v1',
       account: accountLabelOf(authority) || null,
+      account_id: authority?.account?.id || authority?.accountId || null,
+      account_email: authority?.account?.email || null,
+      user_email: authority?.session?.email || null,
       authority: authority?.value ? authorityLabel(authority, env) : null,
       credential: cfg ? deviceName : null,
       device_name: deviceName,
       device_id: cfg?.instanceId || readDeviceIdentity(home, env)?.instanceId || null,
       connection_id: cfg?.connectionId || null,
-      // session_id stays the RC session UUID for compatibility; the
-      // auth_sessions row id is reported distinctly as auth_session_id.
-      session_id: session?.sessionId || null,
+      // The only session identity is the auth_sessions row id (SSOT).
+      // There is no RC session UUID and no RC session table.
+      session_id: authority?.session?.session_id || null,
       auth_session_id: authority?.session?.session_id || null,
-      rc_session_id: session?.sessionId || null,
-      session_restored: Boolean(session?.restored),
       server: cfg?.server || null,
       paired: Boolean(cfg),
       verified: false,
@@ -713,7 +698,7 @@ export async function runRemote(argv = [], options = {}) {
     write(renderRemoteIdentity({
       account: identity.account || '', authority: identity.authority || 'not signed in',
       credential: identity.credential || '', deviceName, deviceId: identity.device_id || '',
-      authSessionId: identity.auth_session_id || '', rcSessionId: identity.rc_session_id || '',
+      authSessionId: identity.auth_session_id || '',
       verified: false, status: 'Unknown',
       columns: options.columns || process.stdout.columns || 80,
       color: remoteColorEnabled(env, { json: flags.json, noColor: flags.noColor }),
@@ -777,14 +762,10 @@ export async function runRemote(argv = [], options = {}) {
     else if (tunnel.error) line(write, 'Could not stop the managed tunnel: ' + tunnel.error);
     const config = readConfig(home, env);
     if (config) {
-      const session = readRemoteSession(home, env);
-      if (session) {
-        const shutdown = createRemoteShutdown({
-          cfg: config, session, fetchImpl: options.fetchImpl || options.fetch,
-          version: options.version || '', deviceName: options.hostname || os.hostname(), write,
-        });
-        await shutdown('stop');
-      }
+      const shutdown = createRemoteShutdown({
+        cfg: config, fetchImpl: options.fetchImpl || options.fetch, write,
+      });
+      await shutdown('stop');
       try {
         await report(config, { tunnel: null, fetch: options.fetchImpl || options.fetch || fetch });
         line(write, 'Cleared the registered remote endpoint.');

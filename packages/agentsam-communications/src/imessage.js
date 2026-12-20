@@ -12,6 +12,12 @@
  *   pump     - moves rows between the outbox and the daemon, both ways
  */
 
+import { DaemonError } from '@inneranimalmedia/agentsam-errors';
+
+// DaemonError is owned by @inneranimalmedia/agentsam-errors (canonical error
+// taxonomy); re-exported here so existing communications consumers keep working.
+export { DaemonError };
+
 const CHANNEL = 'imessage';
 const TOKEN_RE = /^[0-9a-f]{8}$/;
 const REPLY_RE = /^\s*(approve|approved|yes|y|ok|no|deny|denied|n)\s+([0-9a-f]{8})\s*$/i;
@@ -152,10 +158,6 @@ export function createImessageChannel({ outbox, authorize, resolveHandle, applyD
       return results;
     },
   });
-}
-
-export class DaemonError extends Error {
-  constructor(code, status) { super(code); this.name = 'DaemonError'; this.code = code; this.status = status; }
 }
 
 /** Client for agentsamd's /v1/imessage/*. The token is read per call, never cached. */

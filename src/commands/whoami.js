@@ -10,8 +10,13 @@ export function renderWhoami(status) {
   if (status.authenticated || status.loggedIn) {
     lines.push('  authenticated  yes');
     lines.push(`  authType       ${status.authLabel || status.authType || status.active_auth?.kind || 'unknown'}`);
-    if (status.account?.display_name || status.identity?.email) {
-      lines.push(`  account        ${status.account?.display_name || status.identity?.email}`);
+    if (status.account?.email || status.account?.display_name || status.identity?.email) {
+      const accountLabel = [status.account?.display_name, status.account?.email]
+        .filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+      lines.push(`  account        ${accountLabel || status.identity?.email}`);
+    }
+    if (status.identity?.email && status.identity.email !== status.account?.email) {
+      lines.push(`  user           ${status.identity.email}`);
     }
     if (status.account?.id || status.identity?.account_id) {
       lines.push(`  account id     ${status.account?.id || status.identity?.account_id}`);

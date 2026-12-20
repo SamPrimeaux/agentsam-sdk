@@ -29,5 +29,8 @@
     "url": "git+https://github.com/SamPrimeaux/agentsam-sdk.git",
     "directory": "packages/agentsam-communications"
   },
-  "license": "FSL-1.1-MIT"
+  "license": "FSL-1.1-MIT",
+  "dependencies": {
+    "@inneranimalmedia/agentsam-errors": "^2.6.19"
+  }
 }

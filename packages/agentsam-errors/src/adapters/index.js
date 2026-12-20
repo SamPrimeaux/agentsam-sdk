@@ -12,6 +12,7 @@ export { classifyOAuthFailure } from './oauth.js';
 export { classifyCadFailure, classifyFreeCadFailure, classifyOpenScadFailure, classifyBlenderFailure, classifyMeshyFailure } from './cad.js';
 export { classifyDeviceFailure } from './device.js';
 export { classifyInternalFailure } from './internal.js';
+export { DaemonError, classifyDaemonFailure, daemonErrorReason } from './daemon.js';
 
 import { classifyOpenAIFailure } from './openai.js';
 import { classifyAnthropicFailure } from './anthropic.js';
@@ -24,6 +25,7 @@ import { classifyGcpFailure } from './gcp.js';
 import { classifyCadFailure } from './cad.js';
 import { classifyDeviceFailure } from './device.js';
 import { classifyInternalFailure } from './internal.js';
+import { classifyDaemonFailure } from './daemon.js';
 import { classifyProviderFailure } from './provider.js';
 
 export function classifyFailure(source, evidence = {}, context = {}) {
@@ -44,6 +46,8 @@ export function classifyFailure(source, evidence = {}, context = {}) {
     case 'openscad':
     case 'blender':
     case 'meshy': return classifyCadFailure(key, evidence, context);
+    case 'daemon':
+    case 'agentsamd': return classifyDaemonFailure(evidence, context);
     case 'device':
     case 'execos_device': return classifyDeviceFailure(evidence, context);
     case 'agentsam':

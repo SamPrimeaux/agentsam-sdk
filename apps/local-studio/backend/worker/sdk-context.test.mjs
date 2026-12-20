@@ -64,6 +64,9 @@ test('native Local Studio session resolves canonical account identity, not auth 
   assert.equal(body.account_id, 'acct_main');
   assert.equal(body.owner_account_id, 'acct_main');
   assert.deepEqual(body.tokenPermissions, ['*']);
+  assert.equal(body.account.email, 'sam@example.test');
+  assert.equal(body.account.user_id, 'auth_user_1');
+  assert.equal(body.user.email, 'sam@example.test');
 });
 
 test('account API key resolves its account and only its granted capabilities', async () => {
@@ -148,4 +151,51 @@ test('account-wide provider metadata is account scoped and excludes secret field
   assert.equal(body.provider_inventory.installations[0].enabled,true);
   assert.deepEqual(body.provider_inventory.grants[0].scopes,['resource.read']);
   assert.doesNotMatch(JSON.stringify(body), /SECRET_REF|SECRET_CONFIG|SECRET_CIPHER/);
+});
+
+test('account email and user email stay aligned to their own rows', async () => {
+  const env = dbFixture({
+    account: { id: 'acct_main', display_name: 'InnerAnimal', email: 'info@inneranimals.com', status: 'active' },
+  });
+  const response = await handleSdkContextRequest(request('Bearer fixture-session'), env, {
+    resolveSessionContext: async () => ({
+      user: { id: 'auth_user_1', email: 'sam@example.test', display_name: 'Sam' },
+      session: { id: 'auth_sess_1', user_id: 'auth_user_1', account_id: 'acct_main', type: 'desktop', expires_at: 9999999999, email: 'stale-snapshot@example.test' },
+    }),
+    resolveAccountIdForUser: async () => 'acct_main',
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.account.id, 'acct_main');
+  assert.equal(body.account.email, 'info@inneranimals.com');
+  assert.equal(body.account.display_name, 'InnerAnimal');
+  assert.equal(body.account.user_id, 'auth_user_1');
+  assert.equal(body.user.email, 'sam@example.test');
+  assert.equal(body.email, 'sam@example.test');
+  assert.equal(body.session.id, 'auth_sess_1');
+  assert.equal(body.session.source, 'auth_sessions');
+  assert.equal(body.session.user_id, 'auth_user_1');
+  assert.equal(body.session.account_id, 'acct_main');
+});
+
+test('api-key authority returns account email with session and user null', async () => {
+  const env = dbFixture({
+    credential: {
+      id: 'aak_row_1', account_id: 'acct_main', prefix: 'aak_context',
+      authority_type: 'delegated', client_type: 'cli', subject_type: 'account',
+      subject_id: 'acct_main', scopes_json: '["terminal.read"]',
+      expires_at_unix: null, revoked_at_unix: null,
+    },
+    account: { id: 'acct_main', display_name: 'InnerAnimal', email: 'info@inneranimals.com', status: 'active' },
+  });
+  const response = await handleSdkContextRequest(request('Bearer aak_context_fixture'), env, {
+    resolveSessionUser: async () => null,
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.account.email, 'info@inneranimals.com');
+  assert.equal(body.account.user_id, null);
+  assert.equal(body.user, null);
+  assert.equal(body.session, null);
+  assert.equal(body.email, 'info@inneranimals.com');
 });

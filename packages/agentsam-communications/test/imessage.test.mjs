@@ -221,3 +221,12 @@ test('daemon client sends the token header, maps errors, and never caches the to
   await assert.rejects(dead.status(), e => e.code === 'daemon_unreachable');
   assert.throws(() => createDaemonClient({}), /daemon_token_provider_required/);
 });
+
+test('DaemonError is the canonical agentsam-errors class, re-exported unchanged', async () => {
+  const canonical = await import('@inneranimalmedia/agentsam-errors');
+  assert.equal(DaemonError, canonical.DaemonError);
+  const error = new DaemonError('daemon_unreachable', 0);
+  assert.ok(error instanceof canonical.AgentSamError);
+  assert.equal(error.reason, 'daemon_unreachable');
+  assert.equal(error.canonicalCode, 'UNAVAILABLE');
+});
