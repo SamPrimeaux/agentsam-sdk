@@ -1,3 +1,4 @@
+import { hasSpendLimit, responseCostBound } from '../agent/spend-control.js';
 import { compileToolSchema } from './tool-schema.js';
 import { calculateModelCost, getModelRecord } from '../models/index.js';
 import { createAgentEvent, createUsageSnapshot } from '../telemetry/index.js';
@@ -273,6 +274,28 @@ export function createOpenAIResponsesAdapter(options = {}) {
       ...(params.background === true ? { background: true } : {}),
     };
 
+    const spend = options.spendControl;
+    let reservation = null;
+    if (spend) {
+      let policy = await spend.policy();
+      if (hasSpendLimit(policy)) {
+        if (providerId !== 'openai' || body.background || tools.some(tool => tool.type !== 'function' || tool.async)) throw new Error('spend_billing_surface_unbounded');
+        // Compaction is a separately billed operation with no explicit output
+        // maximum. Never allow implicit compaction in a capped request.
+        delete body.context_management;
+        if (!Number.isSafeInteger(body.max_output_tokens) || body.max_output_tokens <= 0) throw new Error('spend_output_limit_required');
+        // Count the actual provider input including prior response, instructions,
+        // reasoning settings and compiled tool schemas; no local char heuristic.
+        const countBody = Object.fromEntries(Object.entries(body).filter(([key]) => ['model','input','instructions','previous_response_id','tools','tool_choice','parallel_tool_calls','reasoning','truncation'].includes(key)));
+        const counted = await request('/responses/input_tokens', countBody, params);
+        const count = counted.data?.input_tokens;
+        // Use current policy after token counting, not a cached user setting.
+        policy = await spend.policy();
+        const bound = responseCostBound(record, count, body.max_output_tokens);
+        reservation = await spend.admit(policy, bound, { model_key: record.model_key, input_tokens: count, max_output_tokens: body.max_output_tokens });
+      }
+    }
+
     emitEvent(emit, 'model.started', {
       provider: providerId,
       model,
@@ -298,6 +321,14 @@ export function createOpenAIResponsesAdapter(options = {}) {
     const cost = record.pricing
       ? calculateModelCost(record, { ...delta, estimate_kind: 'provider' }, { serviceTier: actualServiceTier })
       : null;
+    if (reservation) {
+      // Missing/ambiguous provider usage retains the full reservation. Do not
+      // fabricate a zero-dollar settlement on a malformed response.
+      if (!Number.isSafeInteger(response.usage?.input_tokens) || !Number.isSafeInteger(response.usage?.output_tokens) || response.usage.input_tokens < 0 || response.usage.output_tokens < 0) throw new Error('spend_provider_usage_unavailable');
+      // A missing actual tier is ambiguous: retain the upper bound, not an
+      // inferred discount.
+      if (typeof response.service_tier === 'string' && response.service_tier !== 'auto') await spend.reconcile(reservation, cost?.total_usd);
+    }
     const usageSnapshot = createUsageSnapshot({
       current_context: {
         input_tokens: delta.input_tokens,
@@ -366,6 +397,7 @@ export function createOpenAIResponsesAdapter(options = {}) {
   }
 
   async function compact(params = {}) {
+    if (options.spendControl && hasSpendLimit(await options.spendControl.policy())) throw new Error('spend_compaction_bound_unavailable');
     if (providerId !== 'openai' && providerId !== 'grok') throw new Error(`native_compaction_unavailable:${providerId}`);
     const modelRecord = params.modelRecord || options.modelRecord || getModelRecord(params.model);
     const model = modelRecord?.provider_model_id || clean(params.model);

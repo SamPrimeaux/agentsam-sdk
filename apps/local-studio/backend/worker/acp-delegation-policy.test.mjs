@@ -28,7 +28,8 @@ test('parallel disabled, cancelled parent, risk and budget cap fail closed',asyn
   raw.exec("UPDATE agentsam_account_policy SET parallel_execution_enabled=1,max_tool_risk='low'");
   await assert.rejects(authorizeAcpDelegation(db,'a','root'),{code:'risk_ceiling_exceeded'});
   raw.exec("UPDATE agentsam_account_policy SET max_tool_risk='medium',max_cost_per_call_usd=1");
-  await assert.rejects(authorizeAcpDelegation(db,'a','root'),{code:'delegation_cost_enforcement_unavailable'});
+  assert.equal((await authorizeAcpDelegation(db,'a','root')).depth,1);
+  await assert.rejects(authorizeAcpDelegation(db,'a','root',{cost_cap_usd:1}),{code:'delegation_cost_enforcement_unavailable'});
   raw.exec("UPDATE agentsam_account_policy SET max_cost_per_call_usd=NULL; UPDATE agentsam_agent_run SET cancel_requested=1 WHERE id='root'");
   await assert.rejects(authorizeAcpDelegation(db,'a','child'),{code:'parent_run_terminal'});
 });

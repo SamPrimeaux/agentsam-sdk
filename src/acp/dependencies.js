@@ -1,3 +1,4 @@
+import { nextEventSeq } from './event-sequence.js';
 import { randomUUID } from 'node:crypto';
 import { AGENT_RUN_STORAGE_STATUSES, AGENT_APPROVAL_RISK_LEVELS, AGENT_APPROVAL_TYPES } from '@inneranimalmedia/agentsam-contracts/run';
 import { toAgentApprovalRiskLevel } from '@inneranimalmedia/agentsam-contracts/tools';
@@ -48,23 +49,6 @@ export function createD1QueueControl(database, options = {}) {
   });
 }
 
-async function nextEventSeq(database, runId) {
-  const row = await database.prepare(`
-    UPDATE agentsam_agent_run
-    SET event_seq = MAX(
-      event_seq,
-      COALESCE((
-        SELECT MAX(seq)
-        FROM agentsam_agent_run_event
-        WHERE run_id = ?
-      ), -1)
-    ) + 1
-    WHERE id = ?
-    RETURNING event_seq
-  `).bind(runId, runId).first();
-  if (!row) throw new Error(`agent_run_not_found:${runId}`);
-  return Number(row.event_seq);
-}
 
 export async function appendAgentRunEvent(database, {
   runId,

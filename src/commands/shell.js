@@ -48,6 +48,7 @@ import { runLogin, runLogout } from './account-auth.js';
 import { runHelp } from '../ui/cli/help.js';
 import { hydrateSecureCredentials } from '../security/local-vault.js';
 import { readAccountSession } from '../lib/account-session.js';
+import { createCliSpendController } from '../lib/cli-spend-control.js';
 import { startRuntimeRun, finishRuntimeRun, recordRuntimeCompaction } from '../local/runtime-store.js';
 import { tryResolveGitContext } from '../../packages/agentsam-repository/src/git-context.js';
 import { syncWorkspaceStateToD1, readWorkspaceStateFromD1 } from '../../packages/agentsam-repository/src/workspace-state.js';
@@ -686,7 +687,7 @@ async function runInteractiveCompaction(args, state) {
   const previous = state.providerState || loadSessionContinuation(state.session);
   if (!previous?.previous_response_id && !previous?.compacted_input?.length && !previous?.compaction_input?.length) throw processError('compaction_context_unavailable', { command: 'agentsam shell' });
   const credential = resolveProviderCredential(model.provider, { home: state.home });
-  const provider = createProviderAdapter({ modelRecord: model, credential, fetchImpl: state.providerFetchImpl });
+  const provider = createProviderAdapter({ modelRecord: model, credential, fetchImpl: state.providerFetchImpl, spendControl: await createCliSpendController(state) });
   if (typeof provider.compact !== 'function') throw processError(`native_compaction_unavailable:${model.provider}`, { command: 'agentsam shell' });
   const result = await provider.compact({
     model: model.provider_model_id, modelRecord: model, providerState: previous,
@@ -764,7 +765,11 @@ async function runInteractiveModelTurn(prompt, state) {
       } }
     : state);
   const { preferences, model, credential } = resolved;
+  const spendControl = await createCliSpendController(state);
+  if ((state.requireSpendControl || state.acpRunId) && !spendControl) throw new Error('spend_control_required');
+  if (spendControl) await spendControl.policy();
   const provider = createProviderAdapter({
+    spendControl,
     modelRecord: model,
     credential,
     endpoint: model.provider === 'ollama' ? (process.env.AGENTSAM_OLLAMA_ENDPOINT || process.env.OLLAMA_BASE_URL || process.env.OLLAMA_HOST) : undefined,
@@ -1445,9 +1450,10 @@ export async function runShell(argv = [], options = {}) {
     const expectedAccount = value('--expected-account');
     const acpRunId = value('--acp-run-id');
     if (expectedAccount || acpRunId) {
-      if (!expectedAccount || !acpRunId || !/^arun_[A-Za-z0-9_-]+$/.test(acpRunId) || readAccountSession({home:state.home})?.account_id !== expectedAccount) throw processError('acp_runtime_account_mismatch', { command: 'agentsam shell' });
+      if (!expectedAccount || !/^[A-Za-z0-9_-]{1,128}$/.test(expectedAccount) || !acpRunId || !/^arun_[A-Za-z0-9_-]+$/.test(acpRunId)) throw processError('acp_runtime_account_mismatch', { command: 'agentsam shell' });
       if (approvalMode !== 'pending') throw processError('acp_runtime_requires_pending_approval', { command: 'agentsam shell' });
       state.acpRunId = acpRunId;
+      state.expectedAccount = expectedAccount;
     }
     if (!['prompt', 'pending', 'owner'].includes(approvalMode)) throw new TypeError('approval-mode must be prompt, pending or owner');
     if (approvalMode === 'owner' && !readAccountSession({home:state.home})?.account_id) throw new TypeError('approval-mode owner requires a signed-in account (agentsam login)');
@@ -1462,11 +1468,13 @@ export async function runShell(argv = [], options = {}) {
     if (prompt.length > 200000) throw new TypeError('exec prompt exceeds 200000 characters');
     const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--expected-account', '--acp-run-id', '--skill', '--json']);
     for (let i = 1; i < argv.length; i++) {
-      if (argv[i] === '--json') continue;
+      if (argv[i] === '--json' || argv[i] === '--require-spend-control') continue;
       if (!allowedFlags.has(argv[i]) || argv[i] === '--exec') throw new TypeError(`unknown exec argument: ${argv[i]}`);
       if (i + 1 >= argv.length || argv[i + 1].startsWith('--')) throw new TypeError(`exec option requires value: ${argv[i]}`);
       i++;
     }
+    state.requireSpendControl = argv.includes('--require-spend-control');
+    if (state.requireSpendControl && !state.acpRunId) throw new Error('spend_control_run_required');
     state.interactive = false;
     state.persistFooter = false;
     if (modelKey) state.execModelKey = modelKey;

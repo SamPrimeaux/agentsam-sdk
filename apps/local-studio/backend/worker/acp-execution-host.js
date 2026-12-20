@@ -20,7 +20,7 @@ function commandFor({objective,runId,accountId,runtime,model,reasoning,tier}) {
   if(!objective||objective.length>12000||objective.startsWith('--'))throw fail('acp_objective_invalid');
   const args=['agentsam','exec','--prompt',objective,'--cwd',runtime.default_root,'--approval-mode','pending','--expected-account',accountId,'--acp-run-id',runId];
   for(const [flag,value] of [['--model',model],['--reasoning-effort',reasoning],['--service-tier',tier]])if(value){if(!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(value))throw fail('acp_model_option_invalid');args.push(flag,value);}
-  args.push('--json');
+  args.push('--require-spend-control','--json');
   return args.map(quote).join(' ');
 }
 
