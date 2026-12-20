@@ -10,7 +10,7 @@ import { collectHostedCloudflare } from '../providers/account-provider-evidence.
 import { resolveProviderCredential, listProviderCredentialStatus } from './provider-credentials.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { resolveAccountAuthority } from './auth.js';
-import { buildReauthFailure } from './reauth.js';
+import { buildReauthFailure } from '../remote-control/reauth.js';
 import {
   describeAccountSession, resolveAccountApiKey, resolveBrowserSessionCredential,
   readAccountSession, saveAccountSession,

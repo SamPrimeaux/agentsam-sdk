@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mergeRegistryPlugins } from '../src/commands/plugins.js';
+import { mergeRegistryPlugins } from '../../src/commands/plugins.js';
 
 test('account registry plugins appear in the CLI list and merge with local manifests by key', () => {
   const local = [{ plugin_key: 'browsermcp', display_name: 'Browser', description: 'local', installed: false, tools: ['a'] }];

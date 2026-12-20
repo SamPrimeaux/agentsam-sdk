@@ -1,5 +1,5 @@
 /** Shared account-authenticated access to the hosted AgentSam (Local Studio) API. */
-import { resolveAccountAuthority } from './auth.js';
+import { resolveAccountAuthority } from '../lib/auth.js';
 import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 
 const clean = (value) => (value == null ? '' : String(value).trim());

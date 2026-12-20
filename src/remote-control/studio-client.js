@@ -2,7 +2,7 @@
 import { resolveAccountAuthority } from '../lib/auth.js';
 import { resolveBridgeKey } from '../../packages/identity/src/contracts/auth-config.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
-import { attachReauth } from '../lib/reauth.js';
+import { attachReauth } from './reauth.js';
 
 export class StudioRequestError extends Error {
   constructor(message, status = 0, endpoint = null) {

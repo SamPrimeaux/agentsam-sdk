@@ -353,7 +353,8 @@ def scan(root, rules):
         if any(fnmatch.fnmatch(vd, g) for g in rules.get("provenance_exempt", [])):
             continue
         siblings = {Path(f).name.lower() for f in files if str(Path(f).parent).replace("\\", "/") == (parent or ".")}
-        inside = {Path(f).name.lower() for f in files if f.startswith(vd + "/") and "/" not in f[len(vd) + 1:]}
+        # A provenance file anywhere beneath the vendored dir counts (e.g. vendor/<lib>/LICENSE).
+        inside = {Path(f).name.lower() for f in files if f.startswith(vd + "/")}
         if not ((siblings | inside) & prov):
             out.append(finding("W203", "warn", vd, "vendored/reference content with no SOURCE/LICENSE/NOTICE beside it"))
 

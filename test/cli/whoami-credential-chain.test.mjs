@@ -49,7 +49,7 @@ test('network errors surface the underlying cause and are marked transport', () 
 });
 
 import { createAuthorizedAgentControlClient } from '../../src/acp/client.js';
-import { buildReauthFailure } from '../../src/lib/reauth.js';
+import { buildReauthFailure } from '../../src/remote-control/reauth.js';
 
 test('reauth failure carries what was rejected and a sign-in link, never credential values', () => {
   const r = buildReauthFailure({ rejected: [{ kind: 'agentsam_api_key', source: 'environment', status: 401 }] });

@@ -1,4 +1,4 @@
-import { resolveLocalStudioHostOrigin, resolveAppRoutePath, LOCAL_STUDIO_APP_ID } from './app-authority.js';
+import { resolveLocalStudioHostOrigin, resolveAppRoutePath, LOCAL_STUDIO_APP_ID } from '../lib/app-authority.js';
 
 /**
  * Structured "every credential was rejected" failure. Carries what was

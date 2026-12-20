@@ -6,7 +6,7 @@
 
 ## Implementation update — 2026-12-15
 
-The original sections below are the point-in-time repo audit that preceded implementation. This update records what has since been built on feat/agentsam-communications-platform-20261215 in the dedicated worktree /Users/samprimeaux/agent-worktrees/agentsam-communications-20261215. It does not claim production deployment or production acceptance.
+The original sections below are the point-in-time repo audit that preceded implementation. This update records what has since been built on feat/agentsam-communications-platform-20261215 in a dedicated worktree. It does not claim production deployment or production acceptance.
 
 ### Implemented in the feature worktree
 

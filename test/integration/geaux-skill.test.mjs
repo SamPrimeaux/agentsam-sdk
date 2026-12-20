@@ -5,12 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { getSkill, loadSkill } from '../src/skills/catalog.js';
-import { SkillRegistry } from '../src/skills/registry.js';
-import { resolveExecutionSkill } from '../src/skills/runtime.js';
-import { createUserSkill } from '../src/skills/local-store.js';
+import { getSkill, loadSkill } from '../../src/skills/catalog.js';
+import { SkillRegistry } from '../../src/skills/registry.js';
+import { resolveExecutionSkill } from '../../src/skills/runtime.js';
+import { createUserSkill } from '../../src/skills/local-store.js';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
 function fixture(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'geaux-skill-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

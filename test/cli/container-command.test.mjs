@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runContainer, parseContainerArgs } from '../src/commands/container.js';
+import { runContainer, parseContainerArgs } from '../../src/commands/container.js';
 
 function rig() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-ct-'));

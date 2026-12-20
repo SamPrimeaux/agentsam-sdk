@@ -31,7 +31,7 @@ import { createProviderAdapter } from '../providers/index.js';
 import { supportsImageInput, supportsAudioInput } from '../providers/multimodal-input.js';
 import { createCapabilityAdapter, runResponsesAgent } from '../agent/index.js';
 import { createMcpD1Bridge } from '../capabilities/mcp-d1-bridge.js';
-import { primetech, EMPTY_PROCEDURE_CATALOG } from '../lib/primetech-optional.js';
+import { primetech, EMPTY_PROCEDURE_CATALOG } from '../plugins/primetech-optional.js';
 import { createShellSamAdapter, resolveShellSamIdentity } from '../sam/shell-host.js';
 import { preparedTurnOne, saveTurnOneLocally } from '../registry/turn-one.js';
 import { resolveProviderCredential } from '../lib/provider-credentials.js';
