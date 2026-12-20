@@ -6,7 +6,6 @@ on:
       version:
         description: Exact approved AgentSam SDK version
         required: true
-        default: '2.6.20'
       packages:
         description: Optional comma-separated package allowlist (blank automatically selects source-changed packages)
         required: false
@@ -125,8 +124,8 @@ jobs:
         env:
           APPROVED_VERSION: ${{ inputs.version }}
         run: |
-          node --input-type=commonjs -e 'const fs=require("node:fs"); for (const file of ["apps/local-studio/backend/package.json","apps/local-studio/shared/agentsam/package.json"]) { const manifest=JSON.parse(fs.readFileSync(file,"utf8")); manifest.dependencies["@inneranimalmedia/agentsam-sdk"]=process.env.APPROVED_VERSION; fs.writeFileSync(file,JSON.stringify(manifest,null,2)+"\n"); }'
-          npx --yes npm@10.9.11 install --package-lock-only --ignore-scripts --prefix apps/local-studio
+          node scripts/reconcile-published-sdk.mjs "$APPROVED_VERSION"
+          npm install --package-lock-only --ignore-scripts --prefix apps/local-studio
           AGENTSAM_REQUIRE_PUBLISHED_SDK=1 node --test test/npm10-lock.test.mjs
           npx --yes npm@10.9.11 ci --prefix apps/local-studio --ignore-scripts --no-audit --no-fund
       - name: Verify external npm consumer
