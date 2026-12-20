@@ -1,3 +1,6 @@
+-- agentsam-engine: d1
+-- SQLite FTS5 virtual table — has no Postgres equivalent; Postgres appliers skip it.
+--
 -- Memory lexical retrieval: FTS5 over canonical memory records.
 -- Zero-config lane — memory search works with no integration, no
 -- embedding calls, no external service. Semantic projection

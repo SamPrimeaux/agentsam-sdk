@@ -130,7 +130,7 @@ test("Local Studio analytics routes are login-first and account-scoped across D1
         throw new Error("unexpected_cloudflare_path");
       },
     };
-    const health = await handleAnalyticsQueryRequest(new Request("https://localhost/api/analytics/health?range=30d&account_id=account_B"), env, "account_A");
+    const health = await handleAnalyticsQueryRequest(new Request("https://localhost/api/analytics/health-dashboard?range=30d&account_id=account_B"), env, "account_A");
     assert.equal(health.status, 200, JSON.stringify(health.body));
     assert.equal(health.body.app.available, true);
     assert.equal(health.body.app.totals.events, 3);
@@ -146,7 +146,7 @@ test("Local Studio analytics routes are login-first and account-scoped across D1
     assert.equal(health.body.edge.errorRate, 5);
     assert.equal(health.body.edge.byStatus.length, 2);
     assert.equal(graphCalls, 1);
-    const longRange = await handleAnalyticsQueryRequest(new Request("https://localhost/api/analytics/health?range=90d"), env, "account_A");
+    const longRange = await handleAnalyticsQueryRequest(new Request("https://localhost/api/analytics/health-dashboard?range=90d"), env, "account_A");
     assert.equal(longRange.body.edge.available, false);
     assert.equal(longRange.body.edge.reason, "cloudflare_analytics_retention_limit");
     assert.equal(graphCalls, 1);
@@ -155,6 +155,12 @@ test("Local Studio analytics routes are login-first and account-scoped across D1
     assert.equal(health.body.basin.warehouses[0].id, "warehouse-1");
     assert.equal(health.body.basin.pipelines[0].id, "pipeline-1");
     assert.equal(health.body.dataAvailability.basin, true);
+
+    // "/api/analytics/health" belongs to the portable package section, never the aggregated dashboard.
+    const packageHealth = await handleAnalyticsQueryRequest(new Request("https://localhost/api/analytics/health?range=30d"), env, "account_A");
+    assert.equal(packageHealth.status, 200, JSON.stringify(packageHealth.body));
+    assert.ok(packageHealth.body.summary && typeof packageHealth.body.summary === "object", "package health read model has a summary");
+    assert.equal(packageHealth.body.app, undefined, "aggregated dashboard shape must not answer the package path");
 
     const finance = await handleAnalyticsQueryRequest(new Request("https://localhost/api/analytics/financial?range=30d&account_id=account_B"), env, "account_A");
     assert.equal(finance.status, 200);

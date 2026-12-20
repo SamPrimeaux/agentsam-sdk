@@ -7,5 +7,5 @@ export const Route = createFileRoute("/(apps)/admin/analytics")({
 });
 
 function AnalyticsPage() {
-  return <AgentSamAnalyticsPage />;
+  return <AgentSamAnalyticsPage settingsHref="/admin/settings" />;
 }
