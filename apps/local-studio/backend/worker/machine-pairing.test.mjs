@@ -320,3 +320,19 @@ test('re-registering the same endpoint preserves health, a changed endpoint need
   await report('https://two.example.com');
   assert.equal((await listMachines(env,'acct-a'))[0].health,'unknown');
 });
+
+test('a superseded connection cannot keep its machine looking alive, and degraded health is visible', async () => {
+  const { sqlite, env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
+  const paired = await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'https://mac.example.com' });
+  sqlite.prepare("UPDATE terminal_instances SET status='ready',last_seen_at=100 WHERE id=?").run(minted.instanceId);
+  sqlite.prepare(`UPDATE terminal_connections SET is_active=0,provider_metadata_json=json_set(provider_metadata_json,'$.superseded_by','conn_replacement') WHERE id=?`).run(minted.connectionId);
+  await assert.rejects(reportMachine(env, paired.credential, {}), { code: 'machine_connection_superseded' });
+  assert.equal(sqlite.prepare('SELECT last_seen_at AS seen FROM terminal_instances WHERE id=?').get(minted.instanceId).seen, 100);
+
+  sqlite.prepare(`UPDATE terminal_connections SET is_active=1,health_status='degraded',health_error='runtime_token_rejected' WHERE id=?`).run(minted.connectionId);
+  const [machine] = await listMachines(env, 'acct-a');
+  assert.equal(machine.health, 'degraded');
+  assert.equal(machine.healthError, 'runtime_token_rejected');
+  assert.equal(machine.connections[0].healthError, 'runtime_token_rejected');
+});
