@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
+import { classifyRuntimeFailure, createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
 import { mintVaultMasterKeyV1 } from '@inneranimalmedia/agentsam-vault';
 
 const ACCOUNT = 'acct_owner';
@@ -631,4 +631,35 @@ test('sandbox Files discovery probes its selected daemon and leaves an exec-only
   ]);
   assert.deepEqual(rows.find(row => row.id === legacy.id).operations, []);
   assert.equal(rows.some(row => row.id === wrongOwner.id || row.id === bareHost.id), false);
+});
+
+test('a daemon 401 on a connection_token machine is persisted as degraded credential drift with the exact re-pair command', async () => {
+  const writes = [];
+  const env = { DB: { prepare(sql) { return { bind(...args) { return { async run() { writes.push({ sql, args }); return { meta: { changes: 1 } }; } }; } }; } } };
+  const machine = { id: 'conn_drift', runtime_adapter: 'agentsamd', auth_mode: 'connection_token' };
+  const original = Object.assign(new Error('unauthorized'), { code: 'UNAUTHENTICATED', status: 401 });
+  const classified = await classifyRuntimeFailure(env, ACCOUNT, machine, original);
+  assert.equal(classified.code, 'UNAUTHENTICATED');
+  assert.equal(classified.reason, 'device_credential_invalid');
+  assert.equal(classified.remediation, 'reenroll_device');
+  assert.match(classified.message, /agentsam rc machines rotate --connection conn_drift/);
+  assert.equal(classified.cause, original);
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].sql, /health_status = 'degraded'/);
+  assert.match(writes[0].sql, /health_error = 'runtime_token_rejected'/);
+  assert.deepEqual([writes[0].args[2], writes[0].args[3]], [ACCOUNT, 'conn_drift']);
+});
+
+test('only token-authenticated agentsamd machines are classified as credential drift', async () => {
+  const writes = [];
+  const env = { DB: { prepare() { return { bind() { return { async run() { writes.push(1); return {}; } }; } }; } } };
+  const unauthorized = Object.assign(new Error('x'), { code: 'UNAUTHENTICATED', status: 401 });
+  for (const machine of [
+    { id: 'conn_bridge', runtime_adapter: 'agentsamd', auth_mode: 'platform_bridge' },
+    { id: 'conn_exec', runtime_adapter: 'execos_legacy', auth_mode: 'connection_token' },
+  ]) assert.equal(await classifyRuntimeFailure(env, ACCOUNT, machine, unauthorized), unauthorized);
+  const timeout = Object.assign(new Error('timeout'), { code: 'http_504', status: 504 });
+  const machine = { id: 'conn_drift', runtime_adapter: 'agentsamd', auth_mode: 'connection_token' };
+  assert.equal(await classifyRuntimeFailure(env, ACCOUNT, machine, timeout), timeout);
+  assert.equal(writes.length, 0);
 });

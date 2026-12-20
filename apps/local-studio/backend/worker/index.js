@@ -2204,7 +2204,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const credential=(request.headers.get('authorization')||'').replace(/^Bearer\s+/i,'');
       const body=await request.json().catch(()=>({}));
       try{return json({ok:true,...await reportMachine(env,credential,body)});}
-      catch(error){const code=String(error?.code||'machine_request_failed');return json({ok:false,error:code},code==='machine_credential_invalid'?401:400);}
+      catch(error){const code=String(error?.code||'machine_request_failed');return json({ok:false,error:code},code==='machine_credential_invalid'?401:code==='machine_connection_superseded'?409:400);}
     }
     if (machinePairRoute) {
       // The one-time code is the credential; the daemon has no browser session.

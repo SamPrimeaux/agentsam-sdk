@@ -484,8 +484,43 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
          SET status = 'failed', failure_code = ?, finished_at = ?, updated_at = ?
        WHERE id = ? AND account_id = ?
     `).bind(clean(error?.code || error?.message || 'terminal_execution_failed').slice(0, 160), finishedAt, finishedAt, jobId, accountId).run().catch(() => {});
-    throw error;
+    throw await classifyRuntimeFailure(env, accountId, selected, error);
   }
+}
+
+/**
+ * A daemon that answers 401 holds a different runtime token than the account
+ * Vault copy this connection points at. That is credential drift, not a
+ * generic failure: persist it on the connection (so every surface stops
+ * reporting it healthy) and say exactly how to re-pair.
+ */
+function isRuntimeTokenRejection(connection, error) {
+  if (clean(connection?.runtime_adapter).toLowerCase() !== 'agentsamd') return false;
+  if (clean(connection?.auth_mode).toLowerCase() !== 'connection_token') return false;
+  const code = clean(error?.code).toUpperCase();
+  return Number(error?.status) === 401 || code === 'UNAUTHENTICATED' || code === 'HTTP_401';
+}
+
+export async function classifyRuntimeFailure(env, accountId, connection, error) {
+  if (!isRuntimeTokenRejection(connection, error)) return error;
+  const connectionId = clean(connection?.id || connection?.connection_id);
+  const checkedAt = Math.floor(Date.now() / 1000);
+  if (connectionId) {
+    await env.DB.prepare(`
+      UPDATE terminal_connections
+         SET health_status = 'degraded', health_checked_at = ?, health_error = 'runtime_token_rejected', updated_at = ?
+       WHERE account_id = ? AND id = ? AND runtime_adapter = 'agentsamd'
+    `).bind(checkedAt, checkedAt, accountId, connectionId).run().catch(() => {});
+  }
+  const rejected = new Error('The machine is online but rejected its runtime token, so the account copy is out of sync with the daemon. '
+    + `Re-pair it: agentsam rc machines rotate --connection ${connectionId || '<conn_id>'}, then run the printed agentsam runtime connect command on that machine.`);
+  rejected.code = 'UNAUTHENTICATED';
+  rejected.reason = 'device_credential_invalid';
+  rejected.remediation = 'reenroll_device';
+  rejected.status = 401;
+  rejected.connectionId = connectionId || null;
+  rejected.cause = error;
+  return rejected;
 }
 
 async function getMachineTerminalOutput(env, entry) {
@@ -631,13 +666,19 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
   const connectionId = clean(input.connection_id || input.connectionId) || null;
   const payload = input.input && typeof input.input === 'object' && !Array.isArray(input.input) ? input.input : {};
   const client = await runtimeClient(env, owner);
-  const result = await client.invoke({
-    accountId: owner,
-    lane,
-    connectionId,
-    operation,
-    input: payload,
-  });
+  let result;
+  try {
+    result = await client.invoke({
+      accountId: owner,
+      lane,
+      connectionId,
+      operation,
+      input: payload,
+    });
+  } catch (error) {
+    const selected = await client.select({ accountId: owner, lane, connectionId, operation }).catch(() => null);
+    throw await classifyRuntimeFailure(env, owner, selected, error);
+  }
 
   // Any successful operation against the explicitly selected agentsamd
   // connection is live reachability evidence. Persist it so the device panel

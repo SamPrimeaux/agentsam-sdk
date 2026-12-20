@@ -308,7 +308,7 @@ export async function authenticateMachine(env, credential) {
 export async function listMachines(env, accountId) {
   const rows = await env.DB.prepare(`SELECT i.id AS instance_id,i.name AS instance_name,i.provider,i.substrate,i.provider_product,i.status,i.hostname,i.platform,i.arch,
       i.capabilities_json,i.last_seen_at,i.metadata_json,c.id AS connection_id,c.name AS connection_name,c.runtime_adapter,c.transport,c.endpoint_url,c.is_default,c.is_active,
-      c.priority,c.health_status,c.health_checked_at,c.provider_metadata_json,
+      c.priority,c.health_status,c.health_checked_at,c.health_error,c.provider_metadata_json,
       (SELECT COUNT(*) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id AND k.revoked_at_unix IS NULL) AS active_credentials,
       (SELECT MAX(last_used_at_unix) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id) AS credential_last_used
     FROM terminal_instances i JOIN terminal_connections c ON c.instance_id=i.id AND c.account_id=i.account_id
@@ -352,6 +352,7 @@ export async function listMachines(env, accountId) {
       priority: row.priority,
       health: retiredRelay ? 'unreachable' : row.health_status,
       healthCheckedAt: row.health_checked_at,
+      healthError: retiredRelay ? 'transport_retired' : (row.health_error || null),
       tunnel: metadata.tunnel || null,
       activeCredentials: Number(row.active_credentials || 0),
       credentialLastUsed: row.credential_last_used,
@@ -378,6 +379,7 @@ export async function listMachines(env, accountId) {
       priority: primary.priority,
       health: primary.health,
       healthCheckedAt: primary.healthCheckedAt,
+      healthError: primary.healthError,
       tunnel: primary.tunnel,
       activeCredentials: primary.activeCredentials,
       credentialLastUsed: primary.credentialLastUsed,
@@ -559,6 +561,12 @@ export async function setMachineTunnel(env, accountId, connectionId, tunnel) {
 export async function reportMachine(env, credential, report = {}) {
   const identity = await authenticateMachine(env, credential);
   if (!identity) fail('machine_credential_invalid');
+  // A connection another runtime has superseded must not keep the machine
+  // looking alive: its heartbeat proves only that a retired process is running.
+  const superseded = await env.DB.prepare(`SELECT json_extract(provider_metadata_json,'$.superseded_by') AS by
+      FROM terminal_connections WHERE account_id=? AND id=? AND is_active=0 LIMIT 1`)
+    .bind(identity.accountId, identity.connectionId).first();
+  if (superseded?.by) fail('machine_connection_superseded');
   const now = nowSeconds();
   await env.DB.prepare(`UPDATE terminal_instances SET last_seen_at=?,status='ready',updated_at=?
     WHERE account_id=? AND id=(SELECT instance_id FROM terminal_connections WHERE account_id=? AND id=?)`)
