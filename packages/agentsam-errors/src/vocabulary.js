@@ -323,6 +323,17 @@ export const ERROR_REASON = Object.freeze({
   LSP_TRANSPORT_FAILED: "lsp_transport_failed",
   MCP_CALL_FAILED: "mcp_call_failed",
   LSP_REQUEST_FAILED: "lsp_request_failed",
+  DAEMON_UNREACHABLE: "daemon_unreachable",
+  DAEMON_TOKEN_MISSING: "daemon_token_missing",
+  DAEMON_REQUEST_FAILED: "daemon_request_failed",
+  IMESSAGE_FULL_DISK_ACCESS_REQUIRED: "imessage_full_disk_access_required",
+  IMESSAGE_AUTOMATION_PERMISSION_REQUIRED: "imessage_automation_permission_required",
+  IMESSAGE_NOT_CONFIGURED: "imessage_not_configured",
+  IMESSAGE_UNSUPPORTED_PLATFORM: "imessage_unsupported_platform",
+  IMESSAGE_HANDLE_NOT_ALLOWED: "imessage_handle_not_allowed",
+  IMESSAGE_INVALID_HANDLE: "imessage_invalid_handle",
+  IMESSAGE_INVALID_TEXT: "imessage_invalid_text",
+  IMESSAGE_SELF_HANDLE_UNKNOWN: "imessage_self_handle_unknown",
 });
 
 export const ERROR_SEVERITY = Object.freeze(Object.fromEntries(["transient", "blocking_user_fixable", "blocking_internal", "policy_blocking"].map(value => [value.toUpperCase(), value])));
@@ -597,6 +608,17 @@ export const ERROR_REASON_POLICY = Object.freeze({
   "lsp_transport_failed": Object.freeze({"code":"UNAVAILABLE","domain":"tool","failure_class":"transport","severity":"transient","retryable":true,"resolution_owner":"user","remediation_action":"reconnect_service","default_stage":"connect"}),
   "mcp_call_failed": Object.freeze({"code":"INTERNAL","domain":"tool","failure_class":"execution","severity":"blocking_internal","retryable":false,"resolution_owner":"agentsam","remediation_action":"inspect_platform","default_stage":"execute"}),
   "lsp_request_failed": Object.freeze({"code":"INTERNAL","domain":"tool","failure_class":"execution","severity":"blocking_internal","retryable":false,"resolution_owner":"agentsam","remediation_action":"inspect_platform","default_stage":"execute"}),
+  "daemon_unreachable": Object.freeze({"code":"UNAVAILABLE","domain":"transport","failure_class":"availability","severity":"transient","retryable":true,"resolution_owner":"user","remediation_action":"restart_service","default_stage":"connect"}),
+  "daemon_token_missing": Object.freeze({"code":"UNAUTHENTICATED","domain":"auth","failure_class":"authentication","severity":"blocking_user_fixable","retryable":false,"resolution_owner":"user","remediation_action":"reauthenticate","default_stage":"authorize"}),
+  "daemon_request_failed": Object.freeze({"code":"INTERNAL","domain":"transport","failure_class":"internal","severity":"blocking_internal","retryable":false,"resolution_owner":"agentsam","remediation_action":"none","default_stage":"execute"}),
+  "imessage_full_disk_access_required": Object.freeze({"code":"PERMISSION_DENIED","domain":"device","failure_class":"authorization","severity":"blocking_user_fixable","retryable":false,"resolution_owner":"user","remediation_action":"request_permission","default_stage":"authorize"}),
+  "imessage_automation_permission_required": Object.freeze({"code":"PERMISSION_DENIED","domain":"device","failure_class":"authorization","severity":"blocking_user_fixable","retryable":false,"resolution_owner":"user","remediation_action":"request_permission","default_stage":"authorize"}),
+  "imessage_not_configured": Object.freeze({"code":"FAILED_PRECONDITION","domain":"configuration","failure_class":"configuration","severity":"blocking_user_fixable","retryable":false,"resolution_owner":"user","remediation_action":"change_configuration","default_stage":"configure"}),
+  "imessage_unsupported_platform": Object.freeze({"code":"UNIMPLEMENTED","domain":"runtime","failure_class":"validation","severity":"blocking_user_fixable","retryable":false,"resolution_owner":"user","remediation_action":"change_configuration","default_stage":"validate"}),
+  "imessage_handle_not_allowed": Object.freeze({"code":"PERMISSION_DENIED","domain":"policy","failure_class":"authorization","severity":"policy_blocking","retryable":false,"resolution_owner":"policy","remediation_action":"request_permission","default_stage":"authorize"}),
+  "imessage_invalid_handle": Object.freeze({"code":"INVALID_ARGUMENT","domain":"transport","failure_class":"validation","severity":"blocking_user_fixable","retryable":false,"resolution_owner":"user","remediation_action":"change_input","default_stage":"validate"}),
+  "imessage_invalid_text": Object.freeze({"code":"INVALID_ARGUMENT","domain":"transport","failure_class":"validation","severity":"blocking_user_fixable","retryable":false,"resolution_owner":"user","remediation_action":"change_input","default_stage":"validate"}),
+  "imessage_self_handle_unknown": Object.freeze({"code":"FAILED_PRECONDITION","domain":"identity","failure_class":"resolution","severity":"blocking_user_fixable","retryable":false,"resolution_owner":"user","remediation_action":"change_configuration","default_stage":"resolve"}),
 });
 
 export const ERROR_REASON_ALIASES = Object.freeze({
@@ -708,4 +730,15 @@ export const ERROR_REASON_ALIASES = Object.freeze({
   "retry_count_must_be_between_0_and_10": "hook_retry_limit_exceeded",
   "invalid_stop_decision": "hook_stop_decision_invalid",
   "distribution_command_failed": "distribution_smoke_failed",
+  "imessage_error": "daemon_request_failed",
+  "needs_full_disk_access": "imessage_full_disk_access_required",
+  "needs_automation_permission": "imessage_automation_permission_required",
+  "needs_automation": "imessage_automation_permission_required",
+  "automation_denied": "imessage_automation_permission_required",
+  "messages_not_configured": "imessage_not_configured",
+  "unsupported_platform": "imessage_unsupported_platform",
+  "handle_not_allowed": "imessage_handle_not_allowed",
+  "invalid_handle": "imessage_invalid_handle",
+  "invalid_text": "imessage_invalid_text",
+  "self_handle_unknown": "imessage_self_handle_unknown",
 });

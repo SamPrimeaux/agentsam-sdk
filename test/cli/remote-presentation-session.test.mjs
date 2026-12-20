@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { renderRemoteWordmark, renderRemoteIdentity, createDedupedWriter } from '../../src/remote-control/presentation.js';
-import { ensureRemoteSession, readRemoteSession, createRemoteShutdown, isRemoteSessionId } from '../../src/remote-control/session.js';
+import { createRemoteShutdown } from '../../src/remote-control/shutdown.js';
 import { runRemote } from '../../src/commands/remote.js';
 
 const tempHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-rc-presentation-'));
@@ -23,7 +23,7 @@ test('identity blocks claim Online only when verified', () => {
   const base = {
     account: 'info@inneranimals.com', authority: 'AgentSam API Key',
     credential: 'Sams-iMac.local', deviceName: 'Sams-iMac.local',
-    deviceId: 'tinst_abc', sessionId: '123e4567-e89b-42d3-a456-426614174000', color: false,
+    deviceId: 'tinst_abc', color: false,
   };
   const verified = renderRemoteIdentity({ ...base, verified: true, status: 'Online' });
   assert.match(verified, /✔ Remote execution verified/);
@@ -43,26 +43,14 @@ test('duplicate status lines are suppressed', () => {
   assert.equal(out.length, 1);
 });
 
-test('session UUID is minted once and restored across runs', () => {
-  const home = tempHome();
-  const first = ensureRemoteSession({ home, env: {}, hostOrigin: 'https://studio.example.test', connectionId: 'conn_1' });
-  assert.equal(isRemoteSessionId(first.sessionId), true);
-  assert.equal(first.restored, false);
-  const second = ensureRemoteSession({ home, env: {}, hostOrigin: 'https://studio.example.test', connectionId: 'conn_1' });
-  assert.equal(second.sessionId, first.sessionId);
-  assert.equal(second.restored, true);
-  assert.equal(readRemoteSession(home, {}).sessionId, first.sessionId);
-});
-
 test('shutdown marks offline exactly once even on a second SIGINT', async () => {
   const calls = [];
   const out = [];
   const shutdown = createRemoteShutdown({
     cfg: { server: 'https://studio.example.test', credential: 'secret', connectionId: 'conn_1' },
-    session: { sessionId: '123e4567-e89b-42d3-a456-426614174000' },
     fetchImpl: async (url, init) => {
       calls.push(JSON.parse(init.body));
-      return { status: 200, json: async () => ({ session: { id: '123e4567-e89b-42d3-a456-426614174000', state: 'offline' } }) };
+      return { status: 200, json: async () => ({ ok: true, offline: true }) };
     },
     write: (value) => out.push(value),
     stopHeartbeat: () => calls.push('heartbeat-stopped'),
@@ -70,7 +58,7 @@ test('shutdown marks offline exactly once even on a second SIGINT', async () => 
   const [a, b] = await Promise.all([shutdown('sigint'), shutdown('sigint')]);
   assert.equal(a.markedOffline, true);
   assert.equal(b.markedOffline, true);
-  assert.equal(calls.filter((call) => call?.session?.state === 'offline').length, 1);
+  assert.equal(calls.filter((call) => call?.tunnel === null).length, 1);
   assert.equal(out.join('').match(/marked as offline/g).length, 1);
 });
 
@@ -88,7 +76,8 @@ test('whoami --json reports identity with unknown (unprobed) status', async () =
   assert.equal(identity.account, 'info@inneranimals.com');
   assert.equal(identity.authority, 'AgentSam API Key');
   assert.equal(identity.device_id, 'tinst_abc');
-  assert.equal(isRemoteSessionId(identity.session_id), true);
+  assert.equal(identity.session_id, null);
+  assert.equal('rc_session_id' in identity, false);
   assert.equal(identity.status, 'unknown');
   assert.equal(identity.verified, false);
   assert.equal(JSON.stringify(identity).includes('secret'), false);
@@ -108,26 +97,24 @@ test('status never calls stored pairing connected', async () => {
   assert.equal(status.pairing.state, 'unknown');
 });
 
-test('identity Session is the auth_sessions id; RC session is labeled separately', () => {
+test('identity Session is the auth_sessions id only; no RC session row', () => {
   const out = renderRemoteIdentity({
     account: 'info@inneranimals.com', authority: 'AgentSam session',
     credential: 'Sams-iMac.local', deviceName: 'Sams-iMac.local', deviceId: 'tinst_abc',
-    authSessionId: 'auth_sess_123', rcSessionId: '123e4567-e89b-42d3-a456-426614174000',
+    authSessionId: 'auth_sess_123',
     verified: false, status: 'Unknown', color: false,
   });
   assert.match(out, /Session\s+auth_sess_123/);
-  assert.match(out, /RC session\s+123e4567/);
+  assert.equal(out.includes('RC session'), false);
   const apiKeyOnly = renderRemoteIdentity({
     account: 'info@inneranimals.com', authority: 'AgentSam API Key',
     credential: 'Sams-iMac.local', deviceName: 'Sams-iMac.local', deviceId: 'tinst_abc',
-    rcSessionId: '123e4567-e89b-42d3-a456-426614174000',
     verified: false, status: 'Unknown', color: false,
   });
-  assert.match(apiKeyOnly, /Session\s+123e4567/);
-  assert.equal(apiKeyOnly.includes('RC session'), false);
+  assert.equal(/Session\s/.test(apiKeyOnly), false);
 });
 
-test('whoami --json reports auth_session_id distinct from RC session_id', async () => {
+test('whoami --json session_id is the auth_sessions id, no rc_session_id', async () => {
   const home = tempHome();
   const out = [];
   const code = await runRemote(['whoami', '--json', '--no-color'], {
@@ -140,6 +127,6 @@ test('whoami --json reports auth_session_id distinct from RC session_id', async 
   const identity = JSON.parse(out.join(''));
   assert.equal(identity.auth_session_id, 'auth_sess_123');
   assert.equal(identity.authority, 'AgentSam session');
-  assert.equal(isRemoteSessionId(identity.rc_session_id), true);
-  assert.equal(identity.session_id, identity.rc_session_id);
+  assert.equal(identity.session_id, 'auth_sess_123');
+  assert.equal('rc_session_id' in identity, false);
 });

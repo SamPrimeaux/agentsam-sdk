@@ -441,7 +441,10 @@ export async function collectWhoami(options = {}) {
     }
     const ownerAccountId = context?.account_id || context?.account?.id || context?.owner_account_id || null;
     if (!ownerAccountId) throw new Error('canonical_account_identity_missing');
-    const email = context?.email || context?.user?.email || active.session?.email || null;
+    // Account email (accounts row) and user email (auth_users principal)
+    // are distinct facts; never substitute one for the other.
+    const accountEmail = context?.account?.email || null;
+    const email = context?.user?.email || context?.email || active.session?.email || null;
 
     if (email && activeKind !== 'agentsam_api_key') {
       patchBrowserSessionEmail(email, { env, home: options.home });
@@ -468,9 +471,15 @@ export async function collectWhoami(options = {}) {
       },
       account: {
         id: ownerAccountId,
-        display_name: email || ownerAccountId || null,
-        email,
+        display_name: context?.account?.display_name || null,
+        email: accountEmail,
+        user_id: context?.account?.user_id || context?.user_id || null,
       },
+      user: context?.user ? {
+        id: context.user.id || context?.user_id || null,
+        email: context.user.email || null,
+        display_name: context.user.display_name || null,
+      } : null,
       credential: context?.credential
         ? {
             id: context.credential.id || null,

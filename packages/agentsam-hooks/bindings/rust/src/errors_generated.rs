@@ -270,6 +270,17 @@ pub static ERROR_REASON_POLICIES: &[ErrorPolicy] = &[
     ErrorPolicy { reason: "lsp_transport_failed", code: "UNAVAILABLE", domain: "tool", failure_class: "transport", severity: "transient", retryable: true, resolution_owner: "user", remediation_action: "reconnect_service", default_stage: "connect" },
     ErrorPolicy { reason: "mcp_call_failed", code: "INTERNAL", domain: "tool", failure_class: "execution", severity: "blocking_internal", retryable: false, resolution_owner: "agentsam", remediation_action: "inspect_platform", default_stage: "execute" },
     ErrorPolicy { reason: "lsp_request_failed", code: "INTERNAL", domain: "tool", failure_class: "execution", severity: "blocking_internal", retryable: false, resolution_owner: "agentsam", remediation_action: "inspect_platform", default_stage: "execute" },
+    ErrorPolicy { reason: "daemon_unreachable", code: "UNAVAILABLE", domain: "transport", failure_class: "availability", severity: "transient", retryable: true, resolution_owner: "user", remediation_action: "restart_service", default_stage: "connect" },
+    ErrorPolicy { reason: "daemon_token_missing", code: "UNAUTHENTICATED", domain: "auth", failure_class: "authentication", severity: "blocking_user_fixable", retryable: false, resolution_owner: "user", remediation_action: "reauthenticate", default_stage: "authorize" },
+    ErrorPolicy { reason: "daemon_request_failed", code: "INTERNAL", domain: "transport", failure_class: "internal", severity: "blocking_internal", retryable: false, resolution_owner: "agentsam", remediation_action: "none", default_stage: "execute" },
+    ErrorPolicy { reason: "imessage_full_disk_access_required", code: "PERMISSION_DENIED", domain: "device", failure_class: "authorization", severity: "blocking_user_fixable", retryable: false, resolution_owner: "user", remediation_action: "request_permission", default_stage: "authorize" },
+    ErrorPolicy { reason: "imessage_automation_permission_required", code: "PERMISSION_DENIED", domain: "device", failure_class: "authorization", severity: "blocking_user_fixable", retryable: false, resolution_owner: "user", remediation_action: "request_permission", default_stage: "authorize" },
+    ErrorPolicy { reason: "imessage_not_configured", code: "FAILED_PRECONDITION", domain: "configuration", failure_class: "configuration", severity: "blocking_user_fixable", retryable: false, resolution_owner: "user", remediation_action: "change_configuration", default_stage: "configure" },
+    ErrorPolicy { reason: "imessage_unsupported_platform", code: "UNIMPLEMENTED", domain: "runtime", failure_class: "validation", severity: "blocking_user_fixable", retryable: false, resolution_owner: "user", remediation_action: "change_configuration", default_stage: "validate" },
+    ErrorPolicy { reason: "imessage_handle_not_allowed", code: "PERMISSION_DENIED", domain: "policy", failure_class: "authorization", severity: "policy_blocking", retryable: false, resolution_owner: "policy", remediation_action: "request_permission", default_stage: "authorize" },
+    ErrorPolicy { reason: "imessage_invalid_handle", code: "INVALID_ARGUMENT", domain: "transport", failure_class: "validation", severity: "blocking_user_fixable", retryable: false, resolution_owner: "user", remediation_action: "change_input", default_stage: "validate" },
+    ErrorPolicy { reason: "imessage_invalid_text", code: "INVALID_ARGUMENT", domain: "transport", failure_class: "validation", severity: "blocking_user_fixable", retryable: false, resolution_owner: "user", remediation_action: "change_input", default_stage: "validate" },
+    ErrorPolicy { reason: "imessage_self_handle_unknown", code: "FAILED_PRECONDITION", domain: "identity", failure_class: "resolution", severity: "blocking_user_fixable", retryable: false, resolution_owner: "user", remediation_action: "change_configuration", default_stage: "resolve" },
 ];
 
 pub static ERROR_REASON_ALIASES: &[(&str, &str)] = &[
@@ -381,6 +392,17 @@ pub static ERROR_REASON_ALIASES: &[(&str, &str)] = &[
     ("retry_count_must_be_between_0_and_10", "hook_retry_limit_exceeded"),
     ("invalid_stop_decision", "hook_stop_decision_invalid"),
     ("distribution_command_failed", "distribution_smoke_failed"),
+    ("imessage_error", "daemon_request_failed"),
+    ("needs_full_disk_access", "imessage_full_disk_access_required"),
+    ("needs_automation_permission", "imessage_automation_permission_required"),
+    ("needs_automation", "imessage_automation_permission_required"),
+    ("automation_denied", "imessage_automation_permission_required"),
+    ("messages_not_configured", "imessage_not_configured"),
+    ("unsupported_platform", "imessage_unsupported_platform"),
+    ("handle_not_allowed", "imessage_handle_not_allowed"),
+    ("invalid_handle", "imessage_invalid_handle"),
+    ("invalid_text", "imessage_invalid_text"),
+    ("self_handle_unknown", "imessage_self_handle_unknown"),
 ];
 
 pub fn error_policy(reason: &str) -> Option<&'static ErrorPolicy> {

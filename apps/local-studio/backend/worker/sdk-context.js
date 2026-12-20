@@ -39,6 +39,10 @@ export async function handleSdkContextRequest(request, env, options = {}) {
       authSession = {
         id: String(ctx.session.id),
         source: 'auth_sessions',
+        // The session row belongs to this login principal; account_id is
+        // present only where the hosted schema carries it.
+        user_id: ctx.session.user_id ? String(ctx.session.user_id) : String(principal.id),
+        account_id: ctx.session.account_id ? String(ctx.session.account_id) : null,
         type: ctx.session.type || null,
         expires_at: ctx.session.expires_at ?? null,
       };
@@ -104,10 +108,18 @@ export async function handleSdkContextRequest(request, env, options = {}) {
     return json({ ok: false, error: 'account_unavailable' }, 403);
   }
 
-  const email = String(principal?.email || account.email || '').trim() || null;
-  const displayName = String(
-    principal?.display_name || principal?.displayName || account.display_name || email || accountId,
-  ).trim();
+  // Email alignment: accounts.email is the account row of record,
+  // auth_users.email (the session principal) is the login user's email, and
+  // auth_sessions.email is only a login-time snapshot — never an override.
+  // API-key authority has no user, so its account email stands alone.
+  const accountEmail = String(account.email || '').trim() || null;
+  const userEmail = principal ? String(principal.email || '').trim() || null : null;
+  const email = userEmail || accountEmail;
+  const accountDisplayName = String(account.display_name || '').trim() || null;
+  const userDisplayName = principal
+    ? String(principal.display_name || principal.displayName || '').trim() || null
+    : null;
+  const displayName = userDisplayName || accountDisplayName || email || accountId;
 
   let capabilityCatalog;
   let providerInventory;
@@ -194,16 +206,18 @@ export async function handleSdkContextRequest(request, env, options = {}) {
     email,
     user: principal ? {
       id: userId,
-      email,
-      display_name: displayName,
+      email: userEmail,
+      display_name: userDisplayName,
     } : null,
     account: {
       id: accountId,
-      display_name: displayName,
-      email,
+      email: accountEmail,
+      display_name: accountDisplayName,
+      status: account.status,
+      user_id: userId,
     },
     credential,
-    session: authSession,
+    session: authSession ? { ...authSession, account_id: authSession.account_id || accountId } : null,
     session_id: authSession?.id || null,
     tokenPermissions,
     token_permissions: tokenPermissions,

@@ -128,8 +128,8 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
 }
 
 /** Heartbeat. tunnel: { provider, publicUrl } while up, null to clear, undefined to leave alone. */
-export async function reportMachine(cfg, { tunnel, session, fetch: fetchImpl = fetch } = {}) {
-  const body = { ...(tunnel === undefined ? {} : { tunnel }), ...(session === undefined ? {} : { session }) };
+export async function reportMachine(cfg, { tunnel, fetch: fetchImpl = fetch } = {}) {
+  const body = { ...(tunnel === undefined ? {} : { tunnel }) };
   const { status, payload } = await post(fetchImpl, `${cfg.server}/api/machines/report`, body, cfg.credential, AbortSignal.timeout(10_000));
   if (status !== 200) throw Object.assign(new Error(`Local Studio did not accept the update (${status}${payload.error ? ': ' + payload.error : ''}).`), { status });
   return payload;
