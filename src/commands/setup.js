@@ -109,6 +109,7 @@ function parseRuntimeSetupArgs(argv = []) {
     endpointUrl: '',
     instanceId: '',
     runtimeName: '',
+    recoverConnectionId: '',
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -120,6 +121,7 @@ function parseRuntimeSetupArgs(argv = []) {
     else if (arg === '--host') parsed.host = String(argv[++i] || '').trim();
     else if (arg === '--instance-id') parsed.instanceId = String(argv[++i] || '').trim();
     else if (arg === '--runtime-name') parsed.runtimeName = String(argv[++i] || '').trim();
+    else if (arg === '--recover-connection') parsed.recoverConnectionId = String(argv[++i] || '').trim();
     else if (arg === '--endpoint-url' || arg === '--endpoint') parsed.endpointUrl = String(argv[++i] || '').trim();
     else if (['--list', '--json', '--yes', '-y', '--dry-run'].includes(arg)) { /* already captured */ }
     else if (arg === 'help' || arg === '--help' || arg === '-h') parsed.help = true;
@@ -129,6 +131,7 @@ function parseRuntimeSetupArgs(argv = []) {
   if (parsed.lane === 'sandbox' && parsed.substrate === 'host') throw usageError('Sandbox execution requires a container, VM, or sandbox substrate.', { command: 'agentsam setup' });
   if (!['host', 'vm', 'container', 'sandbox'].includes(parsed.substrate)) throw usageError('runtime substrate must be host, vm, container, or sandbox', { command: 'agentsam setup' });
   if (parsed.endpointUrl && !/^https:\/\//i.test(parsed.endpointUrl)) throw usageError('endpoint-url must be an externally reachable HTTPS URL', { command: 'agentsam setup' });
+  if (parsed.recoverConnectionId && !/^conn_[A-Za-z0-9_-]{4,80}$/.test(parsed.recoverConnectionId)) throw usageError('--recover-connection requires a connection ID (conn_…).', { command: 'agentsam setup' });
   return parsed;
 }
 
@@ -169,6 +172,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
     writeLine(write, '  agentsam setup runtime [--profile native_host] [--yes]');
     writeLine(write, '    [--name <label>] [--lane local|remote|sandbox] [--substrate host|vm|container|sandbox]');
     writeLine(write, '    [--host <AgentSam-origin>] [--endpoint-url <https-url>] [--dry-run] [--json]');
+    writeLine(write, '    [--recover-connection <conn_id>]  re-pair an existing device whose credential is not on this computer');
     writeLine(write, '  The CLI installs the same agentsamd binary on the selected target; provider provisioning remains with connected plugins.');
     writeLine(write, '  The legacy my_computer profile name remains an alias for native_host.');
     writeLine(write, '');
@@ -241,6 +245,47 @@ export async function runSetupRuntime(argv = [], options = {}) {
   let serviceResult = { status: 'not_started' };
   let localProbe = await probeRuntime({ env });
 
+  // Pairing rotates the local machine credential. Stop an already-running
+  // daemon first so it cannot keep using the pre-enrollment token.
+  const pairWithCode = async (code, cleanupConnectionId = null) => {
+    if (localProbe.ok) {
+      await runRuntimeImpl(['stop'], { home, env, write: () => {} });
+      const stoppedProbe = await probeRuntime({ env });
+      localProbe = stoppedProbe;
+      if (stoppedProbe.ok) {
+        if (cleanupConnectionId) {
+          try { await request(`/api/machines/${encodeURIComponent(cleanupConnectionId)}`, 'DELETE'); } catch { /* best-effort cleanup of an unpaired record */ }
+        }
+        throw processError('agentsamd_stop_incomplete: the existing daemon is still listening; no credential was replaced', { command: 'agentsam setup' });
+      }
+      stoppedExisting = true;
+    }
+    await pairMachine({
+      server: hostOrigin,
+      code,
+      ...(parsed.endpointUrl ? { endpointUrl: parsed.endpointUrl } : {}),
+      fetch: options.fetchImpl || options.fetch || fetch,
+      home,
+      env,
+    });
+    paired = true;
+    machineConfig = await readConfig(home, env);
+  };
+  // Credential recovery for an existing connection uses the canonical,
+  // account-authorized rotation: the device keeps its instance and connection
+  // identity, and the previous credential is revoked only when the new one is
+  // redeemed. Never a new machine, never a deleted record.
+  const recoverConnection = async (connectionId) => {
+    const rotated = await request(`/api/machines/${encodeURIComponent(connectionId)}/rotate`, 'POST', {});
+    if (!rotated?.code || rotated.connectionId !== connectionId) throw processError('machine_rotation_response_incomplete', { command: 'agentsam setup' });
+    if (parsed.instanceId && rotated.instanceId && rotated.instanceId !== parsed.instanceId) {
+      throw processError('machine_recovery_connection_mismatch: the connection belongs to a different device', { command: 'agentsam setup' });
+    }
+    recovered = { connectionId, instanceId: rotated.instanceId || parsed.instanceId || null };
+    await pairWithCode(rotated.code);
+  };
+  let recovered = null;
+
   try {
     if (machineConfig?.connectionId || machineConfig?.connection_id) {
       const connectionId = machineConfig.connectionId || machineConfig.connection_id;
@@ -249,50 +294,42 @@ export async function runSetupRuntime(argv = [], options = {}) {
       if (parsed.instanceId && parsed.instanceId !== machineConfig.instanceId) throw usageError('This runtime is already paired to another machine. Use separate runtime state for a different pairing.', { command: 'agentsam setup' });
       if (parsed.runtimeName && machineRecord && machineRecord.runtimeName !== parsed.runtimeName) throw usageError('This state directory already belongs to a different runtime. Use a separate AGENTSAM_HOME.', { command: 'agentsam setup' });
       if (!machineRecord) throw processError(`existing_machine_connection_not_owned:${connectionId}`, { command: 'agentsam setup' });
+      if (machineRecord.healthError === 'runtime_token_rejected') {
+        // This computer holds the connection credential, so it is the paired
+        // device; the daemon's runtime token drifted from the account copy.
+        if (options.consumerRemote) writeLine(write, '  ◇ Runtime credential out of sync — renewing it for this device');
+        await recoverConnection(connectionId);
+      }
       if (parsed.endpointUrl) {
         await request(`/api/machines/${encodeURIComponent(connectionId)}/tunnel`, 'PUT', {
           provider: 'manual',
           publicUrl: parsed.endpointUrl,
         });
       }
+    } else if (parsed.recoverConnectionId) {
+      await recoverConnection(parsed.recoverConnectionId);
     } else {
       // Create the durable account-owned instance + connection in one API
       // transaction. This replaces the old GOAP-only planned records.
-      created = await request('/api/machines', 'POST', {
-        name: parsed.name || os.hostname(),
-        executionLane: parsed.lane,
-        substrate: parsed.substrate,
-        ...(parsed.instanceId ? { instanceId: parsed.instanceId } : {}),
-        ...(parsed.runtimeName ? { runtimeName: parsed.runtimeName } : {}),
-      });
+      try {
+        created = await request('/api/machines', 'POST', {
+          name: parsed.name || os.hostname(),
+          executionLane: parsed.lane,
+          substrate: parsed.substrate,
+          ...(parsed.instanceId ? { instanceId: parsed.instanceId } : {}),
+          ...(parsed.runtimeName ? { runtimeName: parsed.runtimeName } : {}),
+        });
+      } catch (error) {
+        if (error?.code !== 'machine_runtime_already_paired') throw error;
+        const existing = error.payload?.connectionId;
+        throw processError(`machine_runtime_already_paired: this device is already paired, but its credential is not on this computer. Run \`agentsam remote\` to reconnect it${existing ? `, or agentsam setup runtime --yes --instance-id ${parsed.instanceId} --recover-connection ${existing}` : ''}.`, { command: 'agentsam setup' });
+      }
       if (!created?.instanceId || !created?.connectionId || !created?.code) {
         throw processError('machine_registration_response_incomplete', { command: 'agentsam setup' });
       }
       if (parsed.runtimeName && created.runtimeName !== parsed.runtimeName) throw processError('The selected AgentSam host does not support named runtime enrollment.', { command: 'agentsam setup' });
 
-      // Pairing rotates the local machine credential. Stop an already-running
-      // daemon first so it cannot keep using the pre-enrollment token.
-      if (localProbe.ok) {
-        await runRuntimeImpl(['stop'], { home, env, write: () => {} });
-        const stoppedProbe = await probeRuntime({ env });
-        localProbe = stoppedProbe;
-        if (stoppedProbe.ok) {
-          try { await request(`/api/machines/${encodeURIComponent(created.connectionId)}`, 'DELETE'); } catch { /* best-effort cleanup of an unpaired record */ }
-          throw processError('agentsamd_stop_incomplete: the existing daemon is still listening; no credential was replaced', { command: 'agentsam setup' });
-        }
-        stoppedExisting = true;
-      }
-
-      await pairMachine({
-        server: hostOrigin,
-        code: created.code,
-        ...(parsed.endpointUrl ? { endpointUrl: parsed.endpointUrl } : {}),
-        fetch: options.fetchImpl || options.fetch || fetch,
-        home,
-        env,
-      });
-      paired = true;
-      machineConfig = await readConfig(home, env);
+      await pairWithCode(created.code, created.connectionId);
     }
 
     const binaryPath = preferredAgentsamdPath(home, env);
@@ -312,7 +349,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
     }
 
     localProbe = await probeRuntime({ env });
-    const connectionId = machineConfig?.connectionId || machineConfig?.connection_id || created?.connectionId;
+    const connectionId = machineConfig?.connectionId || machineConfig?.connection_id || created?.connectionId || recovered?.connectionId;
     const list = await request('/api/machines');
     machineRecord = findMachineConnection(list?.machines || [], connectionId) || machineRecord;
     if (!machineRecord) throw processError('machine_connection_not_visible_after_pairing', { command: 'agentsam setup' });
@@ -324,6 +361,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
       { action_id: 'ensure_agentsamd_binary', status: binaryReady ? 'completed' : 'failed', evidence: binaryPath },
       { action_id: 'create_instance_record', status: created ? 'created' : 'reused', evidence: machine.instanceId },
       { action_id: 'create_connection_record', status: created ? 'created' : 'reused', evidence: machine.connectionId },
+      ...(recovered ? [{ action_id: 'recover_runtime_credential', status: 'completed', evidence: recovered.connectionId }] : []),
       { action_id: 'configure_transport', status: 'completed', evidence: machine.transport || 'pairing' },
       { action_id: 'install_runtime_service', status: localProbe.ok ? 'completed' : 'failed', evidence: serviceResult.status },
       { action_id: 'enroll_runtime', status: paired || Boolean(machineConfig) ? 'completed' : 'reused', evidence: machine.connectionId },

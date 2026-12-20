@@ -163,7 +163,15 @@ export async function mintMachineEnrollment(env, accountId, input = {}) {
       WHERE c.account_id=? AND c.instance_id=? AND c.runtime_adapter='agentsamd'
         AND COALESCE(json_extract(c.provider_metadata_json,'$.runtime_name'),'')=?
       ORDER BY c.updated_at DESC LIMIT 1`).bind(nowSeconds(), accountId, instanceId, runtimeName).first();
-    if (Number(existingAgentConnection?.active_credentials || 0) > 0) fail('machine_runtime_already_paired');
+    if (Number(existingAgentConnection?.active_credentials || 0) > 0) {
+      // Enrollment never replaces a live credential. Credential recovery for this
+      // connection is an explicit rotation (POST /api/machines/:id/rotate).
+      const error = new Error('machine_runtime_already_paired');
+      error.code = 'machine_runtime_already_paired';
+      error.connectionId = existingAgentConnection.id;
+      error.instanceId = instanceId;
+      throw error;
+    }
   }
 
   // A named runtime has a stable connection ID so concurrent first enrollments

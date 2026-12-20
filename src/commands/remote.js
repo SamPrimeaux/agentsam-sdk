@@ -167,12 +167,13 @@ function parseRemoteArgs(argv = []) {
   return { command: resolvedCommand, flags };
 }
 
-function setupArgs(flags, yes, instanceId = flags.instanceId) {
+function setupArgs(flags, yes, instanceId = flags.instanceId, recoverConnectionId = '') {
   const args = [];
   if (yes) args.push('--yes');
   if (flags.server) args.push('--host', flags.server);
   if (flags.name) args.push('--name', flags.name);
   if (instanceId) args.push('--instance-id', instanceId);
+  if (recoverConnectionId) args.push('--recover-connection', recoverConnectionId);
   if (flags.runtimeName) args.push('--runtime-name', flags.runtimeName);
   if (flags.lane) args.push('--lane', flags.lane);
   if (flags.substrate) args.push('--substrate', flags.substrate);
@@ -303,6 +304,24 @@ export function matchingRemoteMachines(machines, hostname, substrate = 'host') {
   return exact.length ? exact : candidates.filter(machine => !machine.hostname && normalizedMachineName(machine.name) === target);
 }
 
+/**
+ * The existing agentsamd connection on a device that already holds an active
+ * credential. With no local pairing state, that credential is not on this
+ * computer: reconnecting is credential recovery for that connection, not a
+ * new enrollment.
+ */
+export function pairedRuntimeConnection(machines, instanceId, runtimeName = '') {
+  for (const machine of machines || []) {
+    if ((machine.instanceId || machine.instance_id) !== instanceId) continue;
+    for (const connection of machine.connections || [machine]) {
+      if ((connection.runtimeAdapter || connection.runtime_adapter) !== 'agentsamd') continue;
+      if ((connection.runtimeName || connection.runtime_name || '') !== (runtimeName || '')) continue;
+      if (Number(connection.activeCredentials ?? connection.active_credentials ?? 0) > 0) return connection;
+    }
+  }
+  return null;
+}
+
 export async function runRemote(argv = [], options = {}) {
   const write = options.write || ((value) => process.stdout.write(value));
   const env = options.env || process.env;
@@ -411,8 +430,10 @@ export async function runRemote(argv = [], options = {}) {
     const saved = readDeviceIdentity(home, env);
     let instanceId = flags.instanceId || (config?.server === hostOrigin ? config.instanceId : saved?.hostOrigin === hostOrigin ? saved.instanceId : '');
     const sessionOptions = options.consumerRemote ? { ...options, authorityLoader: async () => authority } : options;
+    let machineList = null;
+    const listMachines = async () => machineList || (machineList = await requestStudio('/api/machines', { env, home, hostOrigin, authorityMode: 'account', authorityLoader: async () => authority, fetchImpl: options.fetchImpl }));
     if (options.consumerRemote && !instanceId) {
-      const list = await requestStudio('/api/machines', { env, home, hostOrigin, authorityMode: 'account', authorityLoader: async () => authority, fetchImpl: options.fetchImpl });
+      const list = await listMachines();
       const candidates = matchingRemoteMachines(list?.machines, options.hostname || os.hostname(), flags.substrate);
       if (candidates.length && interactive) {
         const selected = await (options.selectFn || select)({ message: 'Connect this computer', options: [...candidates.map(machine => ({ value: machine.instanceId || machine.instance_id, label: String(machine.name || machine.hostname).replace(/[\x00-\x1f\x7f]/g, ''), hint: 'Existing device' })), { value: 'new', label: 'Add as a new device' }] });
@@ -425,12 +446,25 @@ export async function runRemote(argv = [], options = {}) {
       line(write, '  A managed tunnel is already running. Use remote status to inspect it or remote stop before switching.');
       return flags.via || flags.localOnly ? 1 : 0;
     }
+    // An existing device with a live credential but no local pairing state:
+    // recover that connection's credential instead of enrolling a new runtime.
+    let recoverConnectionId = '';
+    if (options.consumerRemote && instanceId && !config?.connectionId) {
+      const existing = pairedRuntimeConnection((await listMachines())?.machines, instanceId, flags.runtimeName);
+      recoverConnectionId = existing ? (existing.connectionId || existing.connection_id || '') : '';
+    }
     if (options.consumerRemote && !flags.yes && !config?.connectionId) {
-      const approved = await (options.confirmFn || confirm)({ message: `Allow AgentSam to connect to ${options.hostname || os.hostname()}?`, initialValue: false });
+      const host = options.hostname || os.hostname();
+      if (recoverConnectionId) {
+        line(write, '  ◇ This device is registered, but its saved credential is not on this computer.');
+        line(write, '    Reconnecting issues it a new credential and retires the old one. A runtime still using');
+        line(write, '    the old credential elsewhere will be disconnected. The device keeps its identity.');
+      }
+      const approved = await (options.confirmFn || confirm)({ message: recoverConnectionId ? `Reconnect ${host} with a new credential?` : `Allow AgentSam to connect to ${host}?`, initialValue: false });
       if (isCancel(approved) || approved !== true) { line(write, 'Cancelled. This computer was not paired.'); return 0; }
     }
-    if (showBoot) line(write, '  ◇ Preparing this computer…');
-    const setupCode = await runSetup(setupArgs({ ...flags, server: hostOrigin }, true, instanceId), { ...sessionOptions, write, env, home });
+    if (showBoot) line(write, recoverConnectionId ? '  ◇ Renewing this device\'s credential…' : '  ◇ Preparing this computer…');
+    const setupCode = await runSetup(setupArgs({ ...flags, server: hostOrigin }, true, instanceId, recoverConnectionId), { ...sessionOptions, write, env, home });
     if (setupCode !== 0) return setupCode;
     if (showBoot) line(write, '  ◇ Connecting your device…');
 

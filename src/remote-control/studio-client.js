@@ -102,7 +102,10 @@ export async function studioRequest(pathname, options = {}) {
     throw error;
   }
   if (!response.ok) {
-    throw new StudioRequestError(payload?.error || `AgentSam answered ${response.status}.`, response.status, pathname);
+    const error = new StudioRequestError(payload?.error || `AgentSam answered ${response.status}.`, response.status, pathname);
+    if (typeof payload?.error === 'string') error.code = payload.error;
+    if (payload && typeof payload === 'object') error.payload = payload;
+    throw error;
   }
   return payload;
 }

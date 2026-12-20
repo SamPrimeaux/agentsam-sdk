@@ -363,3 +363,18 @@ test('unrecognized native bearer cannot enroll a machine or invoke external iden
   assert.equal(response.status, 401);
   assert.equal(calls, 0);
 });
+
+test('enrolling an already-credentialed device answers 409 with the connection to recover, never a new runtime', async () => {
+  const { sqlite, env, DB } = fixture();
+  const sessionAccount = () => resolveStudioAccountIdForUser(DB, 'user-member');
+  const { redeemMachineEnrollment } = await import('./machine-pairing.js');
+  const created = await (await handleMachineAccountRoute(request('/api/machines', 'POST', { name: 'Studio Mac' }), env, { sessionAccount })).json();
+  await redeemMachineEnrollment(env, { code: created.code, hostname: 'studio-mac' });
+  const conflict = await handleMachineAccountRoute(request('/api/machines', 'POST', { instanceId: created.instanceId }), env, { sessionAccount });
+  assert.equal(conflict.status, 409);
+  assert.deepEqual(await conflict.json(), {
+    ok: false, error: 'machine_runtime_already_paired', connectionId: created.connectionId, instanceId: created.instanceId, recovery: 'rotate',
+  });
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connections').get().n, 1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_enrollment_tokens WHERE consumed_at IS NULL').get().n, 0);
+});

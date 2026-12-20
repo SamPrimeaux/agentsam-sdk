@@ -21,6 +21,14 @@ function response(body, status = 200, headers = {}) {
 function machineError(error) {
   const code = String(error?.code || error?.message || 'machine_request_failed').slice(0, 120);
   console.warn('machine_request_failed', code);
+  if (code === 'machine_runtime_already_paired') {
+    return response({
+      ok: false, error: code,
+      ...(error.connectionId ? { connectionId: error.connectionId } : {}),
+      ...(error.instanceId ? { instanceId: error.instanceId } : {}),
+      recovery: 'rotate',
+    }, 409);
+  }
   return response(
     { ok: false, error: code },
     code.endsWith('_not_found') ? 404 : code === 'machine_code_invalid_or_used' ? 403 : 400,
