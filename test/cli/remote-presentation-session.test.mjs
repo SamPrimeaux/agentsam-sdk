@@ -107,3 +107,39 @@ test('status never calls stored pairing connected', async () => {
   assert.equal(status.pairing.connected, false);
   assert.equal(status.pairing.state, 'unknown');
 });
+
+test('identity Session is the auth_sessions id; RC session is labeled separately', () => {
+  const out = renderRemoteIdentity({
+    account: 'info@inneranimals.com', authority: 'AgentSam session',
+    credential: 'Sams-iMac.local', deviceName: 'Sams-iMac.local', deviceId: 'tinst_abc',
+    authSessionId: 'auth_sess_123', rcSessionId: '123e4567-e89b-42d3-a456-426614174000',
+    verified: false, status: 'Unknown', color: false,
+  });
+  assert.match(out, /Session\s+auth_sess_123/);
+  assert.match(out, /RC session\s+123e4567/);
+  const apiKeyOnly = renderRemoteIdentity({
+    account: 'info@inneranimals.com', authority: 'AgentSam API Key',
+    credential: 'Sams-iMac.local', deviceName: 'Sams-iMac.local', deviceId: 'tinst_abc',
+    rcSessionId: '123e4567-e89b-42d3-a456-426614174000',
+    verified: false, status: 'Unknown', color: false,
+  });
+  assert.match(apiKeyOnly, /Session\s+123e4567/);
+  assert.equal(apiKeyOnly.includes('RC session'), false);
+});
+
+test('whoami --json reports auth_session_id distinct from RC session_id', async () => {
+  const home = tempHome();
+  const out = [];
+  const code = await runRemote(['whoami', '--json', '--no-color'], {
+    home, env: {}, interactive: false, write: (value) => out.push(value),
+    readMachineConfigImpl: () => ({ server: 'https://studio.example.test', connectionId: 'conn_1', instanceId: 'tinst_abc', credential: 'secret' }),
+    authorityLoader: async () => ({ value: 'sess', kind: 'agentsam_local_studio_session', session: { session_id: 'auth_sess_123', email: 'info@inneranimals.com' } }),
+    hostname: 'Sams-iMac.local',
+  });
+  assert.equal(code, 0);
+  const identity = JSON.parse(out.join(''));
+  assert.equal(identity.auth_session_id, 'auth_sess_123');
+  assert.equal(identity.authority, 'AgentSam session');
+  assert.equal(isRemoteSessionId(identity.rc_session_id), true);
+  assert.equal(identity.session_id, identity.rc_session_id);
+});

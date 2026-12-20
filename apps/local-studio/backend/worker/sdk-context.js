@@ -28,8 +28,21 @@ export async function handleSdkContextRequest(request, env, options = {}) {
   if (!env?.DB?.prepare) return json({ ok: false, error: 'identity_store_unavailable' }, 503);
 
   let principal = null;
+  let authSession = null;
   try {
-    principal = await options.resolveSessionUser?.(request, env) || null;
+    // auth_sessions is the session SSOT: when the caller presents a session
+    // credential, surface that row's id so CLI/RC identity aligns to it.
+    // API-key authority has no auth session and reports session: null.
+    const ctx = await options.resolveSessionContext?.(request, env) || null;
+    principal = ctx?.user || await options.resolveSessionUser?.(request, env) || null;
+    if (principal?.id && ctx?.session?.id) {
+      authSession = {
+        id: String(ctx.session.id),
+        source: 'auth_sessions',
+        type: ctx.session.type || null,
+        expires_at: ctx.session.expires_at ?? null,
+      };
+    }
   } catch {
     return json({ ok: false, error: 'identity_store_unavailable' }, 503);
   }
@@ -190,6 +203,8 @@ export async function handleSdkContextRequest(request, env, options = {}) {
       email,
     },
     credential,
+    session: authSession,
+    session_id: authSession?.id || null,
     tokenPermissions,
     token_permissions: tokenPermissions,
     ...(capabilityCatalog ? { capability_catalog: capabilityCatalog } : {}),

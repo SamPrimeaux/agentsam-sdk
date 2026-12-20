@@ -485,6 +485,19 @@ export async function collectWhoami(options = {}) {
         : activeKind === 'agentsam_api_key'
           ? { id: null, name: null, prefix: null, status: 'active' }
           : null,
+      // Session identity aligns to auth_sessions: the server-confirmed row id
+      // from /api/sdk/context when present, else the locally stored auth
+      // session id (the same id presented as the session bearer). API-key
+      // authority has no auth session: null, never invented.
+      session: (context?.session_id || active.session?.session_id)
+        ? {
+            id: context?.session_id || active.session.session_id,
+            source: 'auth_sessions',
+            type: context?.session?.type || null,
+            expires_at: context?.session?.expires_at ?? active.session?.expires_at ?? null,
+            verified: Boolean(context?.session_id),
+          }
+        : null,
       tokenPermissions,
       capabilities,
       active_auth: { ...base.active_auth, kind: activeKind, valid: true, error: null },

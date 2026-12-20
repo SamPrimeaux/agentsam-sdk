@@ -23,6 +23,9 @@ export function renderWhoami(status) {
       lines.push(`  permissions    ${status.tokenPermissions.join(', ')}`);
     }
     lines.push(`  active auth    ${status.active_auth?.kind || 'unknown'} · ${status.active_auth?.source || 'runtime'}`);
+    if (status.session?.id) {
+      lines.push(`  session        ${status.session.id} · auth_sessions${status.session.verified ? ' · verified' : ''}`);
+    }
   } else {
     lines.push('  authenticated  no');
     lines.push(`  API key        ${status.api_key?.configured ? status.api_key?.valid === false ? 'invalid' : 'configured' : 'not configured'}`);
