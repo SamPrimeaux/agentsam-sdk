@@ -128,7 +128,35 @@ export class DatabaseAgentControlClient {
       sourceClient: input.source_client ?? input.sourceClient ?? 'agentsam-acp',
       surface: input.surface ?? 'control-plane',
       queueControl: this.queueControl,
+      clientDriven: input.client_driven === true || input.clientDriven === true,
     });
+  }
+
+  /**
+   * Finish a client-driven session root. Only runs created client-driven can be
+   * completed by their caller; queued runs are finished by their runtime.
+   */
+  async complete(id, input = {}) {
+    const row = await readRunRow(this.database, this.accountId, id);
+    if (!row) return null;
+    if (isTerminal(row.status)) return mapRun(row);
+    const created = await this.database.prepare("SELECT evidence_json FROM agentsam_agent_run_event WHERE run_id=? AND event_type='run.created' ORDER BY seq ASC LIMIT 1").bind(id).first();
+    if (row.parent_run_id || parseJson(created?.evidence_json, {})?.client_driven !== true) {
+      throw Object.assign(new Error('run_not_client_driven'), { code: 'run_not_client_driven', status: 409 });
+    }
+    const status = clean(input.status) === 'failed' ? 'failed' : 'completed';
+    const errorCode = status === 'failed' ? (clean(input.error_code ?? input.errorCode) || 'session_failed') : null;
+    await this.database.prepare('UPDATE agentsam_agent_run SET status=?, error_code=?, completed_at_unix=unixepoch(), updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND status=?')
+      .bind(status, errorCode, id, row.account_id, 'running').run();
+    await appendAgentRunEvent(this.database, {
+      runId: id,
+      eventType: status === 'failed' ? 'run.failed' : 'run.completed',
+      phase: 'finalize',
+      label: status === 'failed' ? 'Client-driven session failed' : 'Client-driven session completed',
+      evidence: { client_driven: true, ...(errorCode ? { error_code: errorCode } : {}) },
+      dedupeKey: `root:${id}:${status}`,
+    });
+    return mapRun(await readRunRow(this.database, this.accountId, id));
   }
 
   async events(id, { after = -1, limit = 200 } = {}) {

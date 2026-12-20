@@ -1,7 +1,7 @@
 import { resolveAccountAuthority } from '../lib/auth.js';
 import { createAuthorizedAgentControlClient } from '../acp/client.js';
 import { createSpendController } from './spend-control.js';
-import { createLocalSession, updateSessionSpend } from '../lib/local-sessions.js';
+import { saveLocalSession } from '../lib/local-sessions.js';
 
 export async function createCliSpendController(state, { authorityLoader = resolveAccountAuthority, clientFactory = createAuthorizedAgentControlClient } = {}) {
   const authority = await authorityLoader({ home: state.home, env: process.env });
@@ -16,23 +16,43 @@ export async function createCliSpendController(state, { authorityLoader = resolv
     accountId = result.account_id;
     return result.policy;
   };
-  let session = state.session;
+  const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'timed_out']);
+  // One hosted client-driven run is this interactive session's spend root, so a
+  // cap means the same thing on any machine, and any ACP child agents spawned
+  // under it share the same ledger. A caller already running under an ACP run
+  // uses that run. If the hosted session cannot be established the call fails:
+  // spend never silently degrades to a per-machine ledger.
+  // Controllers are rebuilt every turn, so the root lives on the shell state (and
+  // on the saved session, so a resumed session keeps the same cap).
+  async function sessionRoot() {
+    if (state.acpRunId) return state.acpRunId;
+    if (state.hostedSpendRunId) return state.hostedSpendRunId;
+    const known = state.session?.hosted_spend_run_id;
+    if (known) {
+      const run = await client.getRun(known).catch(() => null);
+      if (run && !TERMINAL.has(run.status)) return (state.hostedSpendRunId = known);
+    }
+    let started;
+    try {
+      started = await client.start({ client_driven: true, source_client: 'agentsam-cli', surface: 'cli', mode: 'agent', objective: 'Interactive AgentSam CLI session' });
+    } catch (error) {
+      throw new Error(`spend_hosted_session_unavailable:${error?.code || error?.message || 'unknown'}`);
+    }
+    if (!started?.run_id) throw new Error('spend_hosted_session_unavailable:no_run_id');
+    state.hostedSpendRunId = started.run_id;
+    if (state.session) state.session = saveLocalSession({ ...state.session, hosted_spend_run_id: started.run_id }, { projectRoot: state.projectRoot, home: state.home });
+    return started.run_id;
+  }
   return createSpendController({
     loadPolicy,
     async reserve(units, limit, request) {
-      if (state.acpRunId) {
-        const receipt = await client.request(`/v1/runs/${encodeURIComponent(state.acpRunId)}/spend/reserve`, { method: 'POST', redirect: 'error', body: JSON.stringify(request) });
-        if (receipt?.ok !== true || !Number.isSafeInteger(receipt.units) || receipt.units < units) throw new Error('spend_reservation_unverified');
-        return { units: receipt.units, remote: true };
-      }
-      if (!session) session = createLocalSession({ cwd: state.cwd, project_root: state.projectRoot }, { projectRoot: state.projectRoot, home: state.home });
-      updateSessionSpend(session, { delta: units, limit, reserve: true });
-      return { units };
+      const runId = await sessionRoot();
+      const receipt = await client.request(`/v1/runs/${encodeURIComponent(runId)}/spend/reserve`, { method: 'POST', redirect: 'error', body: JSON.stringify(request) });
+      if (receipt?.ok !== true || !Number.isSafeInteger(receipt.units) || receipt.units < units) throw new Error('spend_reservation_unverified');
+      return { units: receipt.units, remote: true };
     },
-    settle(reservation, actualUnits) {
-      // Hosted reservations remain held for the life of the run tree. The
-      // untrusted client cannot release money based on self-reported usage.
-      if (reservation.remote) return;
-      updateSessionSpend(session, { delta: actualUnits - reservation.units }); },
+    // Hosted reservations stay held for the life of the run tree: the untrusted
+    // client cannot release money based on self-reported usage.
+    settle() {},
   });
 }

@@ -120,7 +120,8 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
     }
     return decided?.spawn?{...decided,spawn:await prepare(decided.spawn)}:decided;
   };
-  control.start=async input=>prepare(await start(input));
+  // A client-driven session root is executed by its caller: never prepared for runtime dispatch.
+  control.start=async input=>{ const started=await start(input); return input?.client_driven===true ? started : prepare(started); };
   control.spawn=async (id,input={})=>{
     const decision=await authorizeAcpDelegation(env.DB,accountId,id,input);
     return prepare(await spawn(id,{...input,requires_approval:decision.requires_approval || input.requires_approval===true || input.requiresApproval===true}));
