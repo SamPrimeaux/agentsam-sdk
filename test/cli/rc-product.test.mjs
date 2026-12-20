@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { applyPortableIdentityMigrations } from '../../packages/identity/migrations/apply-portable.js';
-import { createAgentSamRcServer, generateRcSigningKey } from '../../src/mcp/server/rc/index.js';
+import { createAgentSamRcServer, generateRcSigningKey, RC_TOOLS } from '../../src/mcp/server/rc/index.js';
 
 const ORIGIN = 'https://rc.example.test';
 const RES = ORIGIN + '/mcp';
 const CB = 'https://app.example.test/cb';
 const SCOPES = ['openid', 'profile', 'email', 'terminal.read', 'terminal.execute', 'terminal.manage', 'file.read', 'file.write', 'container.read', 'container.manage', 'container.execute'];
 const DAEMON_TOKEN = 'daemon-secret-token-value';
+// Operations are discovered from what the machine advertises, never assumed.
+const MACHINE_FS = { schema: 'agentsam.machine-fs.v1', operations: ['list', 'read', 'stat', 'hash', 'write', 'create', 'patch', 'rename', 'remove', 'mkdir', 'search'] };
+const MACHINE_CAPABILITIES = { 'process.control': true, 'pty.sessions': true, 'pty.io': true };
 
 function d1(sqlite) {
   return {
@@ -18,6 +21,16 @@ function d1(sqlite) {
       return o;
     }, exec: async (s) => sqlite.exec(s), batch: async () => [],
   };
+}
+
+// The RC server delegates scope enforcement to the machine-tool binding (the hosted
+// binding's own tests cover it). Test stand-ins honor the same contract: a principal
+// missing a scope the tool requires is rejected with code `insufficient_scope`.
+function assertScopesGranted(principal, mcpName) {
+  const granted = new Set(principal?.scopes || []);
+  const required = RC_TOOLS.find((item) => item.name === mcpName)?.required_scopes || [];
+  const missing = required.filter((scope) => !granted.has(scope));
+  if (missing.length) throw Object.assign(new Error('insufficient_scope'), { code: 'insufficient_scope', missing_scopes: missing });
 }
 
 async function build({ cimd = false, daemon, now, machineTools } = {}) {
@@ -38,7 +51,20 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
   const unwrapRuntimeResult = (value) => value && typeof value === 'object'
     && Object.prototype.hasOwnProperty.call(value, 'result') ? value.result : value;
   const machineToolsFactory = machineTools === undefined ? ({ runtime }) => ({
-    async execute({ accountId, connection, toolKey, args }) {
+    async execute({ accountId, principal, connection, mcpName, toolKey, args }) {
+      assertScopesGranted(principal, mcpName);
+      // Machine selection belongs to the binding: resolve the explicitly selected connection
+      // from the account's rows and refuse non-native adapters instead of falling back.
+      const explicit = args?.connection_id
+        ? (await runtime.list({ accountId })).find((c) => c.id === args.connection_id)
+        : null;
+      if (args?.connection_id && !explicit) {
+        throw Object.assign(new Error('runtime_connection_not_found'), { code: 'runtime_connection_not_found' });
+      }
+      if (explicit && (explicit.runtime_adapter || explicit.runtimeAdapter) !== 'agentsamd') {
+        throw Object.assign(new Error('runtime_adapter_unsupported'), { code: 'runtime_adapter_unsupported' });
+      }
+      connection = connection || explicit;
       let result;
       if (toolKey === 'agentsam.rc.machines.list') {
         const rows = await runtime.list({ accountId });
@@ -108,10 +134,10 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
     },
   }) : machineTools;
   const connections = [
-    { id: 'conn_native', account_id: 'acct_a', instance_id: 'inst_1', name: 'Workstation', runtime_adapter: 'agentsamd', transport: 'direct_https', endpoint_url: 'https://daemon.example.test', auth_mode: 'connection_token', credential_ref: 'cred_native', lane: 'local', is_active: 1, is_default: 0, health_status: 'healthy' },
-    { id: 'conn_other', account_id: 'acct_a', instance_id: 'inst_2', name: 'Second machine', runtime_adapter: 'agentsamd', transport: 'direct_https', endpoint_url: 'https://other.example.test', auth_mode: 'connection_token', credential_ref: 'cred_other', lane: 'local', is_active: 1, is_default: 1, health_status: 'healthy' },
-    { id: 'conn_legacy', account_id: 'acct_a', instance_id: 'inst_1', name: 'Legacy', runtime_adapter: 'execos_legacy', transport: 'direct_https', endpoint_url: 'https://legacy.example.test', auth_mode: 'connection_token', credential_ref: 'cred_legacy', lane: 'local', is_active: 1, is_default: 0, health_status: 'healthy' },
-    { id: 'conn_b', account_id: 'acct_b', instance_id: 'inst_9', name: 'Someone else', runtime_adapter: 'agentsamd', transport: 'direct_https', endpoint_url: 'https://b.example.test', auth_mode: 'connection_token', credential_ref: 'cred_b', lane: 'local', is_active: 1, is_default: 0, health_status: 'healthy' },
+    { id: 'conn_native', account_id: 'acct_a', instance_id: 'inst_1', name: 'Workstation', runtime_adapter: 'agentsamd', provider: 'local', substrate: 'host', filesystem_capabilities: MACHINE_FS, capabilities: MACHINE_CAPABILITIES, transport: 'direct_https', endpoint_url: 'https://daemon.example.test', auth_mode: 'connection_token', credential_ref: 'cred_native', lane: 'local', is_active: 1, is_default: 0, health_status: 'healthy' },
+    { id: 'conn_other', account_id: 'acct_a', instance_id: 'inst_2', name: 'Second machine', runtime_adapter: 'agentsamd', provider: 'local', substrate: 'host', filesystem_capabilities: MACHINE_FS, capabilities: MACHINE_CAPABILITIES, transport: 'direct_https', endpoint_url: 'https://other.example.test', auth_mode: 'connection_token', credential_ref: 'cred_other', lane: 'local', is_active: 1, is_default: 1, health_status: 'healthy' },
+    { id: 'conn_legacy', account_id: 'acct_a', instance_id: 'inst_1', name: 'Legacy', runtime_adapter: 'execos_legacy', provider: 'local', substrate: 'host', transport: 'direct_https', endpoint_url: 'https://legacy.example.test', auth_mode: 'connection_token', credential_ref: 'cred_legacy', lane: 'local', is_active: 1, is_default: 0, health_status: 'healthy' },
+    { id: 'conn_b', account_id: 'acct_b', instance_id: 'inst_9', name: 'Someone else', runtime_adapter: 'agentsamd', provider: 'local', substrate: 'host', filesystem_capabilities: MACHINE_FS, capabilities: MACHINE_CAPABILITIES, transport: 'direct_https', endpoint_url: 'https://b.example.test', auth_mode: 'connection_token', credential_ref: 'cred_b', lane: 'local', is_active: 1, is_default: 0, health_status: 'healthy' },
   ];
   const rc = await createAgentSamRcServer({
     issuer: ORIGIN, resource: RES, db: d1(sqlite),
@@ -544,7 +570,8 @@ test('legacy terminal calls reach the canonical registered lane and exact author
 test('machine tools for search, process control and terminal sessions reach the registry with their own scopes', async () => {
   const calls = [];
   const machineTools = ({ runtime }) => ({
-    execute: async ({ toolKey, mcpName, args }) => {
+    execute: async ({ principal, toolKey, mcpName, args }) => {
+      assertScopesGranted(principal, mcpName);
       calls.push({ toolKey, mcpName, args });
       return { ok: true, result: { ok: true }, execution_id: 'exec_t', execution_step_id: 'estep_t', tool_call_id: 'atcl_t', tool_key: toolKey };
     },

@@ -35,5 +35,5 @@ test('headless terminal approval mode requires a real TTY',()=>{
 test('headless approval mode rejects invalid values',()=>{
  const r=cli('--prompt','test','--approval-mode','allow-all','--json');
  assert.equal(r.exit,1);
- assert.match(JSON.parse(r.output).error.message,/prompt or pending/);
+ assert.match(JSON.parse(r.output).error.message,/prompt, pending or owner/);
 });

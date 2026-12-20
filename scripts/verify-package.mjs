@@ -58,12 +58,30 @@ assert.equal(
   'identity workspace package.json and lockfile versions must match independently of the root SDK',
 );
 assert.equal(pkg.dependencies?.[pkg.name], undefined, 'SDK must never depend on itself');
-assert.equal(lock.packages?.[`node_modules/${pkg.name}`], undefined, 'lockfile must not contain nested SDK self-install');
+// An optional peer (a plugin that works with or without the SDK installed) is recorded in the
+// lockfile as optional+peer; only a real install of the SDK into itself is forbidden.
+const nestedSdk = lock.packages?.[`node_modules/${pkg.name}`];
+assert.ok(
+  nestedSdk === undefined || (nestedSdk.peer === true && nestedSdk.optional === true),
+  'lockfile must not contain nested SDK self-install (an optional peer entry is allowed)',
+);
 assert.equal(pkg.scripts?.postinstall, undefined, 'root SDK install must be side-effect free');
-assert.equal(
-  contracts.version,
-  pkg.dependencies?.['@inneranimalmedia/agentsam-contracts'],
-  'root SDK must pin the exact contracts package version it was built against',
+// Internal packages version independently: the root SDK may declare an exact version or a caret
+// range, and the workspace copy it is built against must satisfy it.
+function satisfiesInternalRange(version, range) {
+  if (version === range) return true;
+  const caret = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(String(range || ''));
+  const actual = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(version || ''));
+  if (!caret || !actual) return false;
+  const [cMajor, cMinor, cPatch] = caret.slice(1).map(Number);
+  const [aMajor, aMinor, aPatch] = actual.slice(1).map(Number);
+  if (aMajor !== cMajor) return false;
+  if (cMajor === 0) return aMinor === cMinor && aPatch >= cPatch;
+  return aMinor > cMinor || (aMinor === cMinor && aPatch >= cPatch);
+}
+assert.ok(
+  satisfiesInternalRange(contracts.version, pkg.dependencies?.['@inneranimalmedia/agentsam-contracts']),
+  `root SDK dependency on contracts (${pkg.dependencies?.['@inneranimalmedia/agentsam-contracts']}) must be satisfied by the workspace version ${contracts.version} it is built against`,
 );
 assert.ok(
   contracts.exports?.['./source-types/registry'] && existsSync(join(root, 'packages/agentsam-contracts/src/source-types-registry.ts')),
