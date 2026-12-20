@@ -99,9 +99,14 @@ test('standalone package gates require registry tarballs instead of workspace sy
 test('candidate Studio uses verified source links and checks only real npm tarballs', () => {
   const manifests = appManifestSources();
   const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
-  assert.deepEqual(requiredPublishedPackages(manifests, lock), [
-    { name: '@inneranimalmedia/agentsam-sdk', version: '2.6.17' },
-  ]);
+  const sdk = '@inneranimalmedia/agentsam-sdk';
+  const pins = manifests.filter(({ manifest }) => manifest.dependencies?.[sdk]).map(({ manifest }) => manifest.dependencies[sdk]);
+  assert.equal(pins.length, 3);
+  assert.match(pins[0], /^\d+\.\d+\.\d+$/);
+  assert.ok(pins.every((pin) => pin === pins[0]));
+  const requirements = requiredPublishedPackages(manifests, lock);
+  assert.deepEqual(requirements, [{ name: sdk, version: pins[0] }]);
+  assert.deepEqual(staleLockTarballs(lock, requirements), []);
   const tampered = structuredClone(lock);
   tampered.packages['node_modules/@inneranimalmedia/agentsam-nav'].resolved = '../../packages/agentsam-brand';
   // Studio source-pins agentsam-nav with file:, so exercise the lock-link guard with a registry-versioned dependency.
