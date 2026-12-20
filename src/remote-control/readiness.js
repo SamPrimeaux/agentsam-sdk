@@ -1,46 +1,67 @@
 /**
- * Execution readiness for a paired computer.
+ * Readiness of a paired computer, as reported by the runtime that owns it.
  *
  * "Connected" is not "ready": the account may accept our credential while the
- * local daemon is down, or while the daemon holds a different runtime token.
- * This runs one real command through the daemon's authenticated /v1/exec using
- * the saved runtime token, and confirms the server accepts the device's
- * presence heartbeat. It never returns or prints a credential.
+ * local daemon is down, or while it holds a different runtime token. agentsamd
+ * is the only party that can honestly tell the layers apart, so it exposes one
+ * authenticated canonical operation, `runtime.verify`, which reports
+ * liveness, authentication, a real execution probe and control-plane
+ * connectivity separately. This module does not probe anything itself: it
+ * calls that operation through the shared runtime protocol and names the layer
+ * that failed. It never returns or prints a credential.
  */
-import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { invoke } from '../../packages/runtime-protocol/src/adapters/agentsamd.js';
 import { runtimeTokenPath, reportMachine } from './machine-connection.js';
 import { listenAddr } from '../commands/runtime.js';
 
-const TOKEN_HEADER = 'X-Agentsamd-Token';
+const CONNECTIVITY_REASON = {
+  rejected: 'credential_rejected',
+  superseded: 'credential_superseded',
+  unreachable: 'control_plane_unreachable',
+  unpaired: 'machine_not_paired',
+  unverified: 'control_plane_unverified',
+};
 
+/**
+ * @param {{scope?: 'remote'|'local'}} options remote (default) also requires the
+ *   control plane to accept the machine's credential; local checks this machine only.
+ */
 export async function verifyExecutionReadiness({
-  home, env = process.env, fetchImpl = fetch, nodePath = process.execPath, timeoutMs = 10_000,
+  home, env = process.env, fetchImpl = fetch, timeoutMs = 15_000, scope = 'remote',
 } = {}) {
   let token = '';
   try { token = fs.readFileSync(runtimeTokenPath(home, env), 'utf8').trim(); } catch { /* reported below */ }
-  if (!token) return { ready: false, stage: 'runtime_token', reason: 'runtime_token_missing' };
+  if (!token) return { ready: false, stage: 'authentication', reason: 'runtime_token_missing' };
 
   const addr = listenAddr(env);
-  const base = (addr.startsWith('http') ? addr : `http://${addr}`).replace(/\/$/, '');
-  const nonce = crypto.randomBytes(8).toString('hex');
-  const started = Date.now();
-  let response;
-  try {
-    response = await fetchImpl(`${base}/v1/exec`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', [TOKEN_HEADER]: token },
-      body: JSON.stringify({ command: nodePath, args: ['-e', 'process.stdout.write(process.argv[1])', nonce], timeout_ms: timeoutMs }),
-      signal: AbortSignal.timeout(timeoutMs + 2000),
-    });
-  } catch {
-    return { ready: false, stage: 'daemon', reason: 'daemon_unreachable' };
+  const connection = {
+    base_url: addr.startsWith('http') ? addr : `http://${addr}`,
+    token,
+    capabilities: { operations: ['runtime.verify'] },
+  };
+  const bounded = (url, init) => fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  const outcome = await invoke({
+    connection, operation: 'runtime.verify', input: scope === 'local' ? { skip_connectivity: true } : {}, fetch: bounded,
+  });
+
+  if (!outcome.ok) {
+    const code = outcome.error?.code;
+    if (code === 'transport_error') return { ready: false, stage: 'liveness', reason: 'daemon_unreachable' };
+    if (outcome.status === 401 || code === 'auth_required') return { ready: false, stage: 'authentication', reason: 'runtime_token_rejected' };
+    if (code === 'runtime_operation_unsupported' || outcome.status === 404) return { ready: false, stage: 'liveness', reason: 'daemon_outdated' };
+    return { ready: false, stage: 'liveness', reason: `verify_${code || outcome.status || 'failed'}` };
   }
-  if (response.status === 401) return { ready: false, stage: 'exec', reason: 'runtime_token_rejected' };
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || body.ok !== true) return { ready: false, stage: 'exec', reason: body.error || `exec_status_${response.status}` };
-  if (String(body.stdout || '') !== nonce) return { ready: false, stage: 'exec', reason: 'exec_output_mismatch' };
-  return { ready: true, stage: 'exec', durationMs: Date.now() - started };
+
+  const report = outcome.result?.result || {};
+  const execution = report.execution || {};
+  if (!execution.ok) return { ready: false, stage: 'execution', reason: execution.reason || 'exec_failed', stages: report };
+  if (scope === 'local') return { ready: true, stage: 'execution', durationMs: execution.duration_ms ?? null, stages: report };
+  const connectivity = report.connectivity || {};
+  if (!report.ready_remote) {
+    return { ready: false, stage: 'connectivity', reason: CONNECTIVITY_REASON[connectivity.state] || 'control_plane_unverified', stages: report };
+  }
+  return { ready: true, stage: 'connectivity', durationMs: execution.duration_ms ?? null, stages: report };
 }
 
 export async function verifyPresence(cfg, { fetchImpl = fetch } = {}) {

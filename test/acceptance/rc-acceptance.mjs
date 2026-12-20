@@ -297,10 +297,23 @@ async function main() {
   check('local runtime is untouched and still serves commands', (await health(A)) && (await api(A, '/v1/exec', { method: 'POST', body: { command: '/bin/sh', args: ['-c', 'echo still-up'] } })).json.stdout?.includes('still-up'));
   check('status stays usable offline and reports the server check as unavailable', status6.exit === 0 && /Local runtime\s+running/.test(status6.text) && /unavailable/.test(status6.text), status6.text);
   check('interruption did not rotate or discard the credential', machineJson(A).credential === credentialBefore);
+  // The local runtime owns its own readiness and works with no Studio at all.
+  const verifyDown = await api(A, '/v1/runtime/invoke', { method: 'POST', body: { operation: 'runtime.verify', input: {} } });
+  const vd = verifyDown.json.result || {};
+  check('runtime.verify (authenticated, canonical) separates the layers with the Studio down: execution ok, connectivity unreachable', verifyDown.status === 200 && vd.liveness?.ok && vd.authentication?.ok && vd.execution?.ok === true && vd.connectivity?.state === 'unreachable' && vd.ready_local === true && vd.ready_remote === false, JSON.stringify(vd));
+  const verifyLocal = await api(A, '/v1/runtime/invoke', { method: 'POST', body: { operation: 'runtime.verify', input: { skip_connectivity: true } } });
+  check('local-only verification never contacts the control plane and reports the machine ready', verifyLocal.json.result?.connectivity?.state === 'skipped' && verifyLocal.json.result?.ready_local === true, JSON.stringify(verifyLocal.json));
+  check('runtime.verify refuses an unauthenticated caller and never returns a credential', (await api(A, '/v1/runtime/invoke', { method: 'POST', token: '', body: { operation: 'runtime.verify', input: {} } })).status === 401 && !JSON.stringify(verifyDown.json).includes(machineJson(A).credential));
+  const downFs = await api(A, `/v1/fs/list?path=${encodeURIComponent(os.tmpdir())}`);
+  const downPty = await api(A, '/v1/pty/sessions', { method: 'POST', body: { cwd: os.tmpdir(), cols: 100, rows: 30 } });
+  if (downPty.json?.session?.id || downPty.json?.id) await api(A, `/v1/pty/sessions/${downPty.json.session?.id || downPty.json.id}`, { method: 'DELETE' });
+  check('local filesystem and terminal keep working with the Studio down (no R2, no Worker)', downFs.status === 200 && downPty.status === 201, `fs ${downFs.status} pty ${downPty.status}`);
   await studio.resume();
   mark = studio.requests.length;
   const up = await cli('after reconnect', A, candidate, server, { timeout: 120 });
   check('after the network returns: one command reconnects', up.exit === 0 && /Runtime credential verified/.test(up.text) && /Ready to execute/.test(up.text), up.text.slice(-500));
+  const verifyUp = await api(A, '/v1/runtime/invoke', { method: 'POST', body: { operation: 'runtime.verify', input: {} } });
+  check('after reconnect the runtime itself reports the credential accepted and remote-ready', verifyUp.json.result?.connectivity?.state === 'valid' && verifyUp.json.result?.ready_remote === true, JSON.stringify(verifyUp.json.result));
   check('reconnect reused the same credential: no rotation, no new records', machineJson(A).credential === credentialBefore && mutations(studio, mark).length === 0 && counts(studio).liveCredentials === liveBefore, mutations(studio, mark).join(' | '));
   writeTranscript('06-network-interruption-reconnect.md', 'Transcript 6 — network interruption and reconnect', ['The Studio authority is shut down (connections dropped), then restored on the same address', 'Credential is compared before and after: same value, no rotation, no new rows'], transcripts.filter((t) => ['during interruption', 'status during interruption', 'after reconnect'].includes(t.label)));
 

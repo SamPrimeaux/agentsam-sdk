@@ -5,7 +5,11 @@
  * implements. Adapter capability discovery remains authoritative per connection.
  */
 export const RUNTIME_HEALTH_OPERATIONS = Object.freeze([
+  // Liveness only: the daemon process answers.
   'runtime.health',
+  // Authenticated readiness reported by the runtime itself: authentication,
+  // a real execution probe, and whether the control plane accepts this machine.
+  'runtime.verify',
 ]);
 
 export const RUNTIME_TERMINAL_OPERATIONS = Object.freeze([
@@ -104,7 +108,7 @@ export const RUNTIME_PROVIDER_OPERATION_ALIASES = Object.freeze([
  * set is treated as a write so a new operation fails closed until classified.
  */
 const READ_ONLY_OPERATIONS = new Set([
-  'runtime.health',
+  'runtime.health', 'runtime.verify',
   'filesystem.capabilities', 'filesystem.list', 'filesystem.search', 'filesystem.stat',
   'filesystem.hash', 'filesystem.preview', 'filesystem.read',
   'process.list',

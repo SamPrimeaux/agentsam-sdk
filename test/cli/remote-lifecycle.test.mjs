@@ -137,7 +137,7 @@ test('doctor includes a real execution check and fails when it does not pass', a
   }
 });
 
-// -- readiness against a stand-in daemon speaking the real /v1/exec contract --
+// -- readiness against a stand-in daemon speaking the canonical runtime.verify contract --
 function daemon(handler) {
   return new Promise((resolve) => {
     const server = http.createServer((request, response) => {
@@ -148,40 +148,72 @@ function daemon(handler) {
   });
 }
 
-test('readiness sends the runtime token only as a header and requires the echoed nonce', async () => {
+const verifyBody = (overrides = {}) => ({
+  ok: true, operation: 'runtime.verify',
+  result: {
+    schema: 'agentsam.runtime.v1', liveness: { ok: true }, authentication: { ok: true },
+    execution: { ok: true, duration_ms: 7 }, connectivity: { ok: true, state: 'valid' },
+    ready_local: true, ready_remote: true, ...overrides,
+  },
+});
+
+test('readiness asks the runtime to verify itself: canonical operation, token only in a header, no probe of its own', async () => {
   const state = pairedHome();
   const seen = [];
   const { server, port } = await daemon((request, body, response) => {
-    const payload = JSON.parse(body);
-    seen.push({ url: request.url, token: request.headers['x-agentsamd-token'], payload });
+    seen.push({ method: request.method, url: request.url, token: request.headers['x-agentsamd-token'], payload: JSON.parse(body || '{}') });
     response.setHeader('content-type', 'application/json');
-    response.end(JSON.stringify({ ok: true, exit_code: 0, stdout: payload.args.at(-1) }));
+    response.end(JSON.stringify(verifyBody()));
   });
   try {
     const env = { ...state.env, AGENTSAMD_LISTEN: `127.0.0.1:${port}` };
     const result = await verifyExecutionReadiness({ home: state.home, env });
     assert.equal(result.ready, true);
-    assert.equal(seen[0].url, '/v1/exec');
+    assert.equal(result.durationMs, 7);
+    assert.equal(seen.length, 1, 'exactly one runtime call; RC runs no command of its own');
+    assert.equal(seen[0].url, '/v1/runtime/invoke');
+    assert.deepEqual(seen[0].payload, { operation: 'runtime.verify', input: {} });
     assert.equal(seen[0].token, 'a'.repeat(64));
     assert.doesNotMatch(JSON.stringify(result), /a{64}/);
     assert.doesNotMatch(JSON.stringify(seen[0].payload), /a{64}/);
+    const local = await verifyExecutionReadiness({ home: state.home, env, scope: 'local' });
+    assert.deepEqual(seen[1].payload, { operation: 'runtime.verify', input: { skip_connectivity: true } });
+    assert.equal(local.ready, true);
   } finally { server.close(); }
 });
 
-test('readiness distinguishes missing token, unreachable daemon, rejected token and a daemon that does not execute', async () => {
+test('readiness names the failing layer: liveness, authentication, execution, connectivity, or an outdated runtime', async () => {
   const state = pairedHome();
-  assert.equal((await verifyExecutionReadiness({ home: state.home, env: { ...state.env, AGENTSAMD_LISTEN: '127.0.0.1:1' } })).reason, 'daemon_unreachable');
+  assert.deepEqual(
+    (({ stage, reason }) => ({ stage, reason }))(await verifyExecutionReadiness({ home: state.home, env: { ...state.env, AGENTSAMD_LISTEN: '127.0.0.1:1' } })),
+    { stage: 'liveness', reason: 'daemon_unreachable' },
+  );
   fs.rmSync(path.join(state.home, '.agentsam', 'agentsamd.token'));
   assert.equal((await verifyExecutionReadiness({ home: state.home, env: state.env })).reason, 'runtime_token_missing');
   writeRuntimeToken('b'.repeat(64), state.home, state.env);
-  for (const [status, body, reason] of [[401, { error: 'auth_required' }, 'runtime_token_rejected'], [200, { ok: true, stdout: 'wrong' }, 'exec_output_mismatch'], [200, { ok: false, exit_code: 1 }, 'exec_status_200']]) {
+  const cases = [
+    [401, { ok: false, error: { code: 'auth_required', message: 'missing or invalid agentsamd pairing token' } }, 'authentication', 'runtime_token_rejected'],
+    [404, { ok: false, error: { code: 'runtime_operation_unsupported', message: 'agentsamd does not implement runtime.verify' } }, 'liveness', 'daemon_outdated'],
+    [200, verifyBody({ execution: { ok: false, reason: 'exec_output_mismatch' }, ready_local: false, ready_remote: false }), 'execution', 'exec_output_mismatch'],
+    [200, verifyBody({ execution: { ok: false, reason: 'exec_timeout' }, ready_local: false, ready_remote: false }), 'execution', 'exec_timeout'],
+    [200, verifyBody({ connectivity: { ok: false, state: 'rejected' }, ready_remote: false }), 'connectivity', 'credential_rejected'],
+    [200, verifyBody({ connectivity: { ok: false, state: 'superseded' }, ready_remote: false }), 'connectivity', 'credential_superseded'],
+    [200, verifyBody({ connectivity: { ok: false, state: 'unreachable' }, ready_remote: false }), 'connectivity', 'control_plane_unreachable'],
+    [200, verifyBody({ connectivity: { ok: false, state: 'unpaired' }, ready_remote: false }), 'connectivity', 'machine_not_paired'],
+  ];
+  for (const [status, body, stage, reason] of cases) {
     const { server, port } = await daemon((_request, _body, response) => { response.statusCode = status; response.setHeader('content-type', 'application/json'); response.end(JSON.stringify(body)); });
     try {
       const result = await verifyExecutionReadiness({ home: state.home, env: { ...state.env, AGENTSAMD_LISTEN: `127.0.0.1:${port}` } });
-      assert.equal(result.ready, false);
-      assert.equal(result.reason, reason);
+      assert.equal(result.ready, false, reason);
+      assert.deepEqual({ stage: result.stage, reason: result.reason }, { stage, reason });
     } finally { server.close(); }
   }
+  // A machine whose control-plane credential is bad can still run local work: scope=local ignores connectivity.
+  const { server, port } = await daemon((_request, _body, response) => { response.setHeader('content-type', 'application/json'); response.end(JSON.stringify(verifyBody({ connectivity: { ok: false, state: 'rejected' }, ready_remote: false }))); });
+  try {
+    assert.equal((await verifyExecutionReadiness({ home: state.home, env: { ...state.env, AGENTSAMD_LISTEN: `127.0.0.1:${port}` }, scope: 'local' })).ready, true);
+  } finally { server.close(); }
 });
 
 test('a returning customer who chose "only on this machine" is not asked to choose again', async () => {

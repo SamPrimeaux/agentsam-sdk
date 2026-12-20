@@ -392,10 +392,12 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
   const connectionId = clean(args.connection_id || args.connectionId) || null;
   const cwd = clean(args.cwd) || null;
   const timeoutMs = boundedTimeoutMs(args.timeout_ms);
-  const outputPrefix = terminalOutputPrefix(env);
-  const outputRetentionDays = terminalOutputRetentionDays(env);
   // Durable output persistence is optional; ordinary execution never depends on it.
+  // Its configuration is therefore validated only when a bucket exists to be
+  // written to, and an invalid configuration still refuses before any command runs.
   const outputStorage = optionalTerminalOutputStorage(env);
+  const outputPrefix = outputStorage ? terminalOutputPrefix(env) : null;
+  const outputRetentionDays = outputStorage ? terminalOutputRetentionDays(env) : null;
   const client = await runtimeClient(env, accountId);
   const requiredRuntimeAdapter = clean(context.require_runtime_adapter || context.requireRuntimeAdapter).toLowerCase();
   const selected = await client.select({

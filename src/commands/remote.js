@@ -347,7 +347,15 @@ async function confirmReady({ options, write, env, home, readConfig, authority, 
 const READINESS_HINT = {
   runtime_token_missing: 'the local runtime token is missing; run remote setup',
   daemon_unreachable: 'the local runtime (agentsamd) is not running; run remote setup',
+  daemon_outdated: 'the installed runtime (agentsamd) predates self-verification; run remote stop, then agentsam runtime install --yes',
   runtime_token_rejected: 'the running runtime holds a different token; run remote stop, then remote',
+  exec_failed: 'the runtime could not start a process on this computer',
+  exec_timeout: 'the runtime did not finish a test process in time',
+  exec_output_mismatch: 'the runtime returned unexpected output from a test process',
+  credential_rejected: 'AgentSam no longer accepts this device\'s credential; run remote (it renews it) or remote --logout',
+  credential_superseded: 'this device was re-paired elsewhere; run remote to renew it here',
+  control_plane_unreachable: 'AgentSam could not be reached; check your connection and run remote again',
+  machine_not_paired: 'this computer is not paired; run remote setup',
 };
 
 export async function runRemote(argv = [], options = {}) {

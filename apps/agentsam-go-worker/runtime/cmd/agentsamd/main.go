@@ -37,6 +37,11 @@ func main() {
 	listen := flag.String("listen", envOr("AGENTSAMD_LISTEN", "127.0.0.1:18765"), "HTTP listen address")
 	relayURL := flag.String("relay-url", envOr("AGENTSAMD_RELAY_URL", ""), "optional explicit wss:// relay endpoint (requires relay-token-file)")
 	relayTokenFile := flag.String("relay-token-file", envOr("AGENTSAMD_RELAY_TOKEN_FILE", ""), "explicit file holding the independent relay credential")
+	if len(os.Args) > 2 && os.Args[1] == "probe" {
+		// Used by runtime.verify to exercise real process execution; prints its argument.
+		os.Stdout.WriteString(os.Args[2])
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "expose" {
 		os.Exit(runExpose(os.Args[2:]))
 	}
@@ -74,6 +79,7 @@ func main() {
 	ptySessions := execapi.NewPTYSessionManager()
 	containers := containerapi.NewDefault(ptySessions)
 	containers.Register(operations)
+	registerVerify(operations, loadMachineConfig, httpServerVerifier(http.DefaultClient))
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/auth/revoke", tokenRevokeHandler(tokenStore))

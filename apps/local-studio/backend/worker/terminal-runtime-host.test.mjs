@@ -246,6 +246,36 @@ test('terminal execution runs without the ARTIFACTS binding and reports persiste
   assert.equal(output.output_available, false);
 });
 
+test('terminal execution needs no output-storage configuration at all: no bucket, no prefix, no retention setting', async () => {
+  const state = makeEnv();
+  delete state.env.ARTIFACTS;
+  delete state.env.TERMINAL_OUTPUT_STORAGE_PREFIX;
+  delete state.env.TERMINAL_OUTPUT_RETENTION_DAYS;
+  const handlers = createTerminalRuntimeHandlers(state.env);
+  const result = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { command: 'pwd' },
+    context: { accountId: ACCOUNT },
+  });
+  assert.equal(result.exit_code, 0);
+  assert.equal(result.stdout, 'machine-output');
+  assert.equal(result.output_available, false);
+  assert.equal(result.output_warning, 'terminal_artifact_storage_unavailable');
+  assert.equal(state.calls.filter((call) => call.kind === 'execute').length, 1);
+});
+
+test('a bucket with invalid output-storage configuration still refuses rather than writing to an unvalidated key', async () => {
+  const state = makeEnv();
+  state.env.TERMINAL_OUTPUT_STORAGE_PREFIX = '../escape/';
+  const handlers = createTerminalRuntimeHandlers(state.env);
+  await assert.rejects(() => handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { command: 'pwd' },
+    context: { accountId: ACCOUNT },
+  }), { code: 'terminal_output_storage_config_invalid' });
+  assert.equal(state.calls.some((call) => call.kind === 'execute'), false);
+});
+
 test('terminal execution authorization still fails closed without the ARTIFACTS binding', async () => {
   const state = makeEnv();
   delete state.env.ARTIFACTS;
