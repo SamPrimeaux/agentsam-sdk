@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://inneranimalmedia.com/protocol/v1/schemas/list.v1.schema.json",
+  "title": "AgentSam v1 list envelope",
+  "description": "One list grammar for every resource. first_id and last_id are null on an empty page; last_id passed as after (same order and filters) yields the next page.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["object", "data", "first_id", "last_id", "has_more"],
+  "properties": {
+    "object": { "const": "list" },
+    "data": { "type": "array", "maxItems": 2000 },
+    "first_id": { "type": ["string", "null"] },
+    "last_id": { "type": ["string", "null"] },
+    "has_more": { "type": "boolean" }
+  }
+}
