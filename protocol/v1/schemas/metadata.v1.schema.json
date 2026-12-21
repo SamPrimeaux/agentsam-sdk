@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://inneranimalmedia.com/protocol/v1/schemas/metadata.v1.schema.json",
+  "title": "AgentSam v1 metadata",
+  "description": "Up to 16 string pairs. Update semantics: omit preserves, {} clears, any other object replaces ALL metadata.",
+  "type": "object",
+  "maxProperties": 16,
+  "propertyNames": { "type": "string", "minLength": 1, "maxLength": 64 },
+  "additionalProperties": { "type": "string", "maxLength": 512 }
+}
