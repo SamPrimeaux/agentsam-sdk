@@ -161,6 +161,7 @@ export async function getAccountProviderCredential(provider, options = {}) {
         source: clean(payload?.source || 'account_vault'),
         value,
         credential_id: clean(payload?.credential_id) || null,
+        ...(clean(payload?.selection) ? { selection: clean(payload.selection), connection_count: Number(payload.connection_count) || null } : {}),
         ...(clean(payload?.cloudflare_account_id) ? { account_id: clean(payload.cloudflare_account_id) } : {}),
       },
     };

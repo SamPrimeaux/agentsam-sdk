@@ -244,3 +244,24 @@ test('account CLI endpoint decrypts the real account Vault row and records crede
   assert.ok(updates.some(update => update.sql.includes('usage_count')));
   assert.ok(updates.some(update => update.sql.includes('secret_audit_log')));
 });
+
+test('several active keys for one provider resolve to the latest unless a credential is chosen', async () => {
+  const env = makeEnv([
+    { id: 'usec_new', service_name: 'openai', secret_type: 'api_key', metadata_json: '{}' },
+    { id: 'usec_old', service_name: 'openai', secret_type: 'api_key', metadata_json: '{}' },
+  ]);
+  const seen = [];
+  const resolveCredential = async (_env, _accountId, input) => { seen.push(input); return { value: 'openai-secret', credentialId: input.credentialId || 'usec_new' }; };
+  const latest = await handleSdkProviderCredentialRequest(request({ provider: 'openai' }), env, { resolveAccount: async () => 'au_account_a', resolveCredential });
+  const body = await latest.json();
+  assert.equal(latest.status, 200);
+  assert.equal(body.credential_id, 'usec_new');
+  assert.equal(body.selection, 'latest_of_connections');
+  assert.equal(body.connection_count, 2);
+  assert.equal(seen[0].allowLatest, true);
+  const chosen = await handleSdkProviderCredentialRequest(request({ provider: 'openai', credential_id: 'usec_old' }), env, { resolveAccount: async () => 'au_account_a', resolveCredential });
+  const picked = await chosen.json();
+  assert.equal(picked.credential_id, 'usec_old');
+  assert.equal(Object.hasOwn(picked, 'selection'), false);
+  assert.equal(seen[1].allowLatest, false);
+});

@@ -149,12 +149,21 @@ export async function handleSdkProviderCredentialRequest(request, env, options =
   }
 
   const resolveCredential = options.resolveCredential || resolveAccountProviderCredential;
+  // One account may hold several active keys for the same provider (a rotated
+  // key, or a second project key). A terminal turn has no way to ask which one,
+  // and every key here is owned by the authenticated account, so with no explicit
+  // credential_id the most recently updated key is used. An explicit credential_id
+  // still selects exactly that key. Different provider aliases (for example meta
+  // and muse) remain an explicit choice above.
+  const sameService = rows.filter((row) => clean(row.service_name).toLowerCase() === serviceName);
+  const connectionCount = credentialId ? 1 : sameService.length;
   let credential;
   try {
     credential = await resolveCredential(env, accountId, {
       provider: serviceName,
       kind: 'provider_api_key',
       credentialId: credentialId || undefined,
+      allowLatest: !credentialId,
       actor: 'agentsam:cli:model-runtime',
     });
   } catch (error) {
@@ -170,6 +179,7 @@ export async function handleSdkProviderCredentialRequest(request, env, options =
     provider,
     credential_id: credential.credentialId || credential.ref || credentialId || null,
     source: 'account_vault',
+    ...(connectionCount > 1 ? { selection: 'latest_of_connections', connection_count: connectionCount } : {}),
     value: String(credential.value),
     ...(cloudflareAccountId ? { cloudflare_account_id: cloudflareAccountId } : {}),
   });
