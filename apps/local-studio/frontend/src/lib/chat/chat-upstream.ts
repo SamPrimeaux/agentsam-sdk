@@ -61,6 +61,26 @@ export function translateStudioChatUpstreamBody(
 }
 
 
+/**
+ * Chat Completions rejects function tools combined with `reasoning_effort` on
+ * reasoning models (the upstream suggests /v1/responses or dropping effort).
+ * The Studio streams chat SSE, so tools win and reasoning falls back to the
+ * provider default. Only the OpenAI-compatible lanes that actually send
+ * `reasoning_effort` (openai, meta) are touched; every other lane passes
+ * through unchanged.
+ */
+export function stripReasoningEffortForFunctionTools(
+  provider: string,
+  body: StudioChatUpstreamBody,
+): StudioChatUpstreamBody {
+  const id = String(provider || "").trim().toLowerCase();
+  if (id !== "openai" && id !== "meta") return body;
+  if (!body || typeof body !== "object") return body;
+  if (!("tools" in body) || !("reasoning_effort" in body)) return body;
+  const { reasoning_effort: _droppedForToolCompatibility, ...rest } = body;
+  return rest as StudioChatUpstreamBody;
+}
+
 export type StudioModelControlCapabilities = Record<string, unknown>;
 
 type StudioModelControlAdapter = {

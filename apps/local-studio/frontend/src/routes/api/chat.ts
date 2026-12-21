@@ -26,7 +26,7 @@ import {
   recordWorkersAIUsage,
 } from "@inneranimalmedia/agentsam-local-shared/workers-ai-accounting";
 import { createToolCallCollector, providerSupportsUiTools, toProviderMessages, uiToolsForProvider, type ToolWireMessage } from "../../lib/chat/chat-tools";
-import { applyStudioModelControls, buildStudioChatBody, translateStudioChatUpstreamBody } from "../../lib/chat/chat-upstream";
+import { applyStudioModelControls, buildStudioChatBody, stripReasoningEffortForFunctionTools, translateStudioChatUpstreamBody } from "../../lib/chat/chat-upstream";
 import { resolveDiscoveredModelExecution } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 
 const Body = z.object({
@@ -480,7 +480,12 @@ export const Route = createFileRoute("/api/chat")({
           }
         }
 
-        const upstreamBody = uiTools ? { ...controlledChatBody, tools: uiToolsForProvider(providerId) } : controlledChatBody;
+        // Reasoning models reject function tools combined with reasoning_effort
+        // on Chat Completions. Tools win; reasoning falls back to default.
+        const upstreamBody = stripReasoningEffortForFunctionTools(
+          providerId,
+          uiTools ? { ...controlledChatBody, tools: uiToolsForProvider(providerId) } : controlledChatBody,
+        );
         const upstream = await upstreamFor(providerId, modelId, apiKey, upstreamBody);
         if (!upstream) {
           return Response.json(
