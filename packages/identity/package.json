@@ -59,6 +59,7 @@
     "./core/password-gate": "./src/core/password-gate.js",
     "./frontend/auth-portal/store-access": "./src/frontend/auth-portal/store-access.js",
     "./core/service-api-key": "./src/core/service-api-key.js",
+    "./core/studio-credentials": "./src/core/studio-credentials.js",
     "./oauth/account-owned-d1-store": "./src/oauth/account-owned-d1-store.js"
   },
   "scripts": {
