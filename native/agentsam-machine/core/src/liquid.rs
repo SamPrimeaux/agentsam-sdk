@@ -3,10 +3,11 @@
 //!
 //! Directory names like templates/sections/snippets/layout are *detected conventions*
 //! when present in the source tree — not universal Liquid requirements.
+use crate::content::ContentCache;
+use crate::util::short_hash;
 use crate::MachineReceipt;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 
 /// Candidate convention directory names observed across common template themes.
@@ -22,7 +23,11 @@ const CONVENTION_CANDIDATES: &[(&str, &str)] = &[
 ];
 
 /// Enrich Liquid template/section/snippet/layout relationships when present.
-pub fn enrich_liquid_structure(root: &Path, receipt: &mut MachineReceipt) {
+pub fn enrich_liquid_structure(
+    root: &Path,
+    receipt: &mut MachineReceipt,
+    cache: &mut ContentCache,
+) {
     let liquid_paths: Vec<String> = receipt
         .facts
         .iter()
@@ -47,8 +52,7 @@ pub fn enrich_liquid_structure(root: &Path, receipt: &mut MachineReceipt) {
 
     for fact in receipt.facts.clone() {
         let path = fact.path.as_str();
-        let abs = root.join(path);
-        let Ok(text) = fs::read_to_string(&abs) else {
+        let Some(text) = cache.get(&root.join(path)) else {
             continue;
         };
 
@@ -520,9 +524,4 @@ fn looks_like_stylesheet(name: &str) -> bool {
     lower.ends_with(".css") || lower.ends_with(".scss")
 }
 
-fn short_hash(s: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(s.as_bytes());
-    format!("{:x}", hasher.finalize())[..12].to_string()
-}
+

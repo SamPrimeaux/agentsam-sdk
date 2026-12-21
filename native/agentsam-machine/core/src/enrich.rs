@@ -1,15 +1,18 @@
 //! Deterministic enrichment: findings, edges, artifacts from classified facts.
 use crate::assets::enrich_assets;
+use crate::content::ContentCache;
 use crate::frontend::enrich_frontend_source_candidates;
 use crate::liquid::enrich_liquid_structure;
+use crate::util::{extract_anchors, short_hash};
 use crate::{FileFact, MachineReceipt};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 
 pub fn enrich_receipt(root: &Path, receipt: &mut MachineReceipt) {
+    // Every text file is read from disk at most once per run; all stages
+    // below share this cache instead of re-reading the same files.
+    let mut cache = ContentCache::default();
     let mut by_source: BTreeMap<String, usize> = BTreeMap::new();
     let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
     let mut html_paths: Vec<String> = Vec::new();
@@ -71,15 +74,22 @@ pub fn enrich_receipt(root: &Path, receipt: &mut MachineReceipt) {
     );
 
     if !html_paths.is_empty() {
-        enrich_html_documents(root, receipt, &html_paths, &svg_paths, theme_json.as_deref());
+        enrich_html_documents(
+            root,
+            receipt,
+            &html_paths,
+            &svg_paths,
+            theme_json.as_deref(),
+            &mut cache,
+        );
     }
 
-    enrich_liquid_structure(root, receipt);
-    enrich_assets(root, receipt);
+    enrich_liquid_structure(root, receipt, &mut cache);
+    enrich_assets(root, receipt, &mut cache);
     // Transitional: line-oriented import literals only. Do not expand into regex.
     // Target: TS/JS/JSX/TSX → AST → ImportDeclaration/ExportDeclaration → edges.
-    enrich_ts_imports_transitional(root, receipt, &ts_paths);
-    enrich_frontend_source_candidates(root, receipt);
+    enrich_ts_imports_transitional(root, receipt, &ts_paths, &mut cache);
+    enrich_frontend_source_candidates(root, receipt, &mut cache);
 
     receipt.artifacts.push(json!({
         "kind": "inventory_summary",
@@ -279,6 +289,7 @@ fn enrich_html_documents(
     html_paths: &[String],
     svg_paths: &[String],
     theme_json: Option<&str>,
+    cache: &mut ContentCache,
 ) {
     let mut route_candidates: BTreeSet<String> = BTreeSet::new();
     let mut nav_pairs: BTreeSet<(String, String, String)> = BTreeSet::new();
@@ -291,8 +302,7 @@ fn enrich_html_documents(
 
     for rel in html_paths {
         route_candidates.insert(route_candidate_from_html_path(rel));
-        let abs = root.join(rel);
-        let Ok(text) = fs::read_to_string(&abs) else {
+        let Some(text) = cache.get(&root.join(rel)) else {
             continue;
         };
         if text.contains(":root") && text.contains("--") {
@@ -462,11 +472,15 @@ fn enrich_html_documents(
 
 /// Transitional line-scan for relative import/require literals.
 /// Do not grow into a regex architecture — replace with AST-backed extraction.
-fn enrich_ts_imports_transitional(root: &Path, receipt: &mut MachineReceipt, ts_paths: &[String]) {
+fn enrich_ts_imports_transitional(
+    root: &Path,
+    receipt: &mut MachineReceipt,
+    ts_paths: &[String],
+    cache: &mut ContentCache,
+) {
     let known: BTreeSet<String> = receipt.facts.iter().map(|f| f.path.clone()).collect();
     for rel in ts_paths {
-        let abs = root.join(rel);
-        let Ok(text) = fs::read_to_string(&abs) else {
+        let Some(text) = cache.get(&root.join(rel)) else {
             continue;
         };
         for spec in extract_import_specifiers_line_scan(&text) {
@@ -596,69 +610,6 @@ fn looks_like_asset(href: &str) -> bool {
     [".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".css", ".js", ".woff", ".woff2"]
         .iter()
         .any(|ext| lower.contains(ext))
-}
-
-fn extract_anchors(html: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut search = html;
-    while let Some(idx) = search.find("<a ") {
-        let slice = &search[idx..];
-        let end = slice.find('>').unwrap_or(slice.len());
-        let tag = &slice[..end];
-        let href = attr_value(tag, "href").unwrap_or_default();
-        let after = &slice[end.saturating_add(1)..];
-        let label = if let Some(close) = after.to_ascii_lowercase().find("</a>") {
-            strip_tags(&after[..close]).trim().to_string()
-        } else {
-            String::new()
-        };
-        if !href.is_empty() {
-            out.push((href, label));
-        }
-        search = &slice[1..];
-    }
-    out
-}
-
-fn attr_value(tag: &str, name: &str) -> Option<String> {
-    let needle = format!("{name}=");
-    let lower = tag.to_ascii_lowercase();
-    let idx = lower.find(&needle)?;
-    quoted_value(&tag[idx + needle.len()..])
-}
-
-fn quoted_value(slice: &str) -> Option<String> {
-    let bytes = slice.as_bytes();
-    if bytes.is_empty() {
-        return None;
-    }
-    let q = bytes[0];
-    if q == b'"' || q == b'\'' {
-        let rest = &slice[1..];
-        let end = rest.find(q as char)?;
-        return Some(rest[..end].to_string());
-    }
-    None
-}
-
-fn strip_tags(input: &str) -> String {
-    let mut out = String::new();
-    let mut in_tag = false;
-    for ch in input.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => out.push(ch),
-            _ => {}
-        }
-    }
-    out
-}
-
-fn short_hash(s: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(s.as_bytes());
-    format!("{:x}", hasher.finalize())[..12].to_string()
 }
 
 /// Every graph edge must have a non-null, globally unique `id`.

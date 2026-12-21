@@ -2,15 +2,19 @@
 //! Emits observed literals and generic *_candidate findings only.
 //! Does NOT invent CMS theme identities (hero.cinematic, etc.) — refinery owns that.
 
+use crate::content::ContentCache;
 use crate::MachineReceipt;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::Path;
 
 const ZONES: &[&str] = &["HEADER", "BODY", "FOOTER", "TEMPLATE"];
 
-pub fn enrich_frontend_source_candidates(root: &Path, receipt: &mut MachineReceipt) {
+pub fn enrich_frontend_source_candidates(
+    root: &Path,
+    receipt: &mut MachineReceipt,
+    cache: &mut ContentCache,
+) {
     let ts_paths: Vec<String> = receipt
         .facts
         .iter()
@@ -32,8 +36,7 @@ pub fn enrich_frontend_source_candidates(root: &Path, receipt: &mut MachineRecei
     let mut evidence_fact_ids: BTreeSet<String> = BTreeSet::new();
 
     for rel in &ts_paths {
-        let abs = root.join(rel);
-        let Ok(text) = fs::read_to_string(&abs) else {
+        let Some(text) = cache.get(&root.join(rel)) else {
             continue;
         };
         evidence_fact_ids.insert(format!("file:{rel}"));
