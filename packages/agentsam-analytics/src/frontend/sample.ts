@@ -1,9 +1,9 @@
 import type { Cell, DashboardSpec, Row, SeriesColor, SeriesSpec, Tone } from "./dashboard-types";
 
 /**
- * Illustrative dashboards. They exist so a new install (or a section with no
- * connected source yet) still shows the full layout, and are always labelled
- * as sample data by the page. Nothing here is measured.
+ * Illustrative dashboards. They only render behind the explicit "Preview with
+ * sample data" toggle and are always labelled as sample data by the page.
+ * Every dashboard also has a live read model; nothing here is measured.
  */
 export type SampleSection =
   | "overview" | "usage" | "tools" | "performance" | "health" | "scores" | "finance" | "security";

@@ -407,7 +407,7 @@ export async function handleAnalyticsQueryRequest(request, env, accountId) {
       return {
         status: 200,
         headers: PRIVATE_HEADERS,
-        body: await queryAgentSamToolUsage(ctx, range),
+        body: await queryAgentSamToolUsage(ctx, range, url.searchParams.get("tool")),
       };
     }
 
