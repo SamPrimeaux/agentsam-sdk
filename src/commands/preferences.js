@@ -75,15 +75,23 @@ export function curateModels(models = [], { perProvider = 0 } = {}) {
 
 export function modelOptions(status, { all = false } = {}) {
   const options = [{ value: 'auto', label: 'Automatic', hint: 'runtime chooses from this credential\'s verified inventory', model: null }];
-  const pool = (status.availableModels || []).filter((m) => !(m.provider === 'openai' && m.capabilities?.agent_runtime !== true));
+  // Models verified with this machine's own credentials, plus every model the
+  // signed-in account's vault can reach. A machine-verified record wins on a
+  // duplicate; an account-vault model never needs a local key to be selectable.
+  const machine = status.availableModels || [];
+  const known = new Set(machine.map((m) => m.model_key));
+  const account = status.accountInventory?.ok === true && Array.isArray(status.accountInventory.availableModels)
+    ? status.accountInventory.availableModels.filter((m) => m?.model_key && !known.has(m.model_key)).map((m) => ({ ...m, __account_vault: true }))
+    : [];
+  const pool = [...machine, ...account].filter((m) => !(m.provider === 'openai' && m.capabilities?.agent_runtime !== true));
   const shown = all ? pool : curateModels(pool, { perProvider: PER_PROVIDER_LIMIT });
   for (const model of shown) {
     const context = Number(model.context_window) > 0 ? ` · ctx ${Math.round(Number(model.context_window) / 1000)}k` : ' · ctx unknown';
     options.push({
       value: model.model_key,
       label: `${model.provider} · ${model.label}`,
-      hint: `${model.provider_model_id}${context} · provider verified`,
-      model,
+      hint: `${model.provider_model_id}${context} · ${model.__account_vault ? 'account vault' : 'provider verified'}`,
+      model: model.__account_vault ? (({ __account_vault, ...rest }) => rest)(model) : model,
     });
   }
   if (status.local?.online) {
@@ -145,7 +153,7 @@ function serviceTierOptions(modelPreference, modelSnapshot) {
 
 async function promptModelPreferences(identity, existing, options = {}) {
   let status = { providers: [], availableModels: [], local: { online: false, models: [] } };
-  try { status = await collectModelsStatus(options.modelStatusOptions || {}); } catch { /* inventory remains best-effort */ }
+  try { status = await collectModelsStatus({ includeAccount: true, ...(options.modelStatusOptions || {}) }); } catch { /* inventory remains best-effort */ }
   let models = modelOptions(status);
   const initialModel = models.some((row) => row.value === existing.modelPreference) ? existing.modelPreference : 'auto';
   let modelPreference = stopIfCancelled(await select({ message: 'Model', initialValue: initialModel, maxItems: 10, options: models.map(({ model, ...row }) => row) }));

@@ -1,0 +1,58 @@
+// Published provider list prices for providers whose billing surface is a plain
+// per-token rate card. This is reference data used only to bound spend; a model
+// absent from it has no verified upper bound and capped inference stays declined.
+// Every row carries its source and the date that source was last updated.
+
+const WORKERS_AI_SOURCE = 'https://developers.cloudflare.com/workers-ai/platform/pricing/';
+const WORKERS_AI_AS_OF = '2026-12-14';
+
+// USD per million tokens. `cached` is null where the provider lists no cached
+// rate: those tokens are then charged at the full input rate, never discounted.
+const WORKERS_AI_RATES = Object.freeze({
+  '@cf/openai/gpt-oss-120b': Object.freeze({ input: 0.35, cached: null, output: 0.75 }),
+  '@cf/qwen/qwen2.5-coder-32b-instruct': Object.freeze({ input: 0.66, cached: null, output: 1.0 }),
+  '@cf/moonshotai/kimi-k2.7-code': Object.freeze({ input: 0.95, cached: 0.19, output: 4.0 }),
+  '@cf/zai-org/glm-5.3': Object.freeze({ input: 1.4, cached: 0.26, output: 4.4 }),
+  '@cf/deepseek-ai/deepseek-v4-pro-0813': Object.freeze({ input: 1.32, cached: 0.044, output: 3.96 }),
+  '@cf/deepseek-ai/deepseek-v4-flash-0731': Object.freeze({ input: 0.44, cached: 0.014, output: 1.32 }),
+  '@cf/qwen/qwen3.8-27b': Object.freeze({ input: 0.45, cached: null, output: 3.2 }),
+  '@cf/meta/llama-4-scout-17b-16e-instruct': Object.freeze({ input: 0.27, cached: null, output: 0.85 }),
+  '@cf/meta/llama-3.2-11b-vision-instruct': Object.freeze({ input: 0.049, cached: null, output: 0.676 }),
+});
+
+function workersAiPricing(rate) {
+  return Object.freeze({
+    currency: 'USD',
+    unit: 'per_million_tokens',
+    input: rate.input,
+    cached_input: rate.cached ?? rate.input,
+    cache_write: 0,
+    output: rate.output,
+    thresholds: Object.freeze([]),
+    service_tier_multipliers: Object.freeze({ default: 1 }),
+    source: WORKERS_AI_SOURCE,
+    as_of: WORKERS_AI_AS_OF,
+  });
+}
+
+const PROVIDER_PRICING = Object.freeze({
+  cloudflare: Object.freeze(Object.fromEntries(
+    Object.entries(WORKERS_AI_RATES).map(([id, rate]) => [id, workersAiPricing(rate)]),
+  )),
+});
+
+/**
+ * Pricing for a model record: the record's own pricing when it carries one,
+ * otherwise the published reference rate for its provider and model id.
+ * Returns null when no verified price exists.
+ */
+export function resolveProviderPricing(record) {
+  if (record?.pricing) return record.pricing;
+  const provider = String(record?.provider || '').toLowerCase();
+  const id = String(record?.provider_model_id || '');
+  return PROVIDER_PRICING[provider]?.[id] ?? null;
+}
+
+export function listProviderPricing(provider) {
+  return PROVIDER_PRICING[String(provider || '').toLowerCase()] ?? Object.freeze({});
+}

@@ -335,8 +335,10 @@ export async function resolveAutomaticModel(cwd, state = {}, excludedModelKeys =
   const status = state.modelInventory || await collectModelsStatus({
     home: state.home,
     env: state.env || process.env,
+    includeAccount: true,
     providerFetchImpl: state.providerFetchImpl || fetch,
     fetchImpl: state.providerFetchImpl || fetch,
+    ...(state.accountFetchImpl ? { accountFetchImpl: state.accountFetchImpl } : {}),
   });
   const excluded = new Set(excludedModelKeys);
   const option = modelOptions(status).find((row) => row.model && !excluded.has(row.model.model_key));
