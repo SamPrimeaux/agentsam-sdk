@@ -8,6 +8,7 @@ import { testResendProviderConnection } from "./resend-provider.js";
 import { selectProviderConnection } from "./provider-connection-runtime.js";
 import { handleStudioConversationShares, handlePublicConversationShare } from "./studio-conversation-shares.js";
 import { handleStudioQueueObservability } from "./studio-queue-observability.js";
+import { handleExecutionReadiness } from "./studio-execution-readiness.js";
 import { serveStudioNavigationAsset } from "./studio-navigation-asset.js";
 import { serveDesignCanvasAdminRoute } from "./design-canvas-admin-route.js";
 import { decideChatIdentity } from "./studio-chat-gate.js";
@@ -1389,6 +1390,24 @@ export default {
         console.warn('studio_queue_observability_unavailable', String(error?.message || error).slice(0, 140));
         return json({ ok: false, error: 'queue_observability_unavailable' }, 503, { 'cache-control': 'private, no-store' });
       }
+    }
+
+    // Execution readiness: queue wait vs dispatch/startup vs execution timing
+    // for this account's ACP runs and terminal jobs. Same bridge-or-session
+    // gate as health diagnostics; rows stay account-scoped inside the handler.
+    // This block must stay above the Nitro delegation below, which answers
+    // every other non-vault path first.
+    if (url.pathname === "/api/health/readiness") {
+      const gate = await requireStudioBridgeKey(request, env, { requiredScope: "health.diagnostics.read" });
+      let accountId = gate.ok && gate.accountId ? gate.accountId : null;
+      if (!accountId) {
+        try {
+          accountId = await resolveStudioAccountIdForUser(env.DB, await resolveSessionUserId(request, env));
+        } catch {
+          accountId = null;
+        }
+      }
+      return handleExecutionReadiness(request, env, accountId);
     }
 
     if (url.pathname === '/api/notifications' || url.pathname.startsWith('/api/notifications/')) {
