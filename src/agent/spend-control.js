@@ -24,9 +24,7 @@ export const costUnits = usd => {
 };
 export const capUnits = usd => usd === null ? Infinity : Math.floor(usd * 1e9);
 
-export function responseCostBound(record, inputTokens, maxOutputTokens) {
-  const pricing = record?.pricing;
-  if (record?.provider !== 'openai' || !pricing || !Number.isSafeInteger(inputTokens) || inputTokens < 0 || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0 || !Number.isSafeInteger(record.context_window) || inputTokens > record.context_window || maxOutputTokens > record.max_output_tokens) throw new Error('spend_cost_bound_unavailable');
+function boundCost(pricing, inputTokens, maxOutputTokens) {
   const tiers = Object.values(pricing.service_tier_multipliers || {});
   if (!tiers.length || tiers.some(n => !Number.isFinite(n) || n <= 0)) throw new Error('spend_pricing_unavailable');
   // Even if the service tier changes or the request crosses a pricing
@@ -38,6 +36,23 @@ export function responseCostBound(record, inputTokens, maxOutputTokens) {
     return base * Math.max(1, ...multipliers) * Math.max(...tiers);
   };
   return (inputTokens * Math.max(rate('input'), rate('cached_input'), rate('cache_write')) + maxOutputTokens * rate('output')) / 1e6;
+}
+
+export function responseCostBound(record, inputTokens, maxOutputTokens) {
+  const pricing = record?.pricing;
+  if (record?.provider !== 'openai' || !pricing || !Number.isSafeInteger(inputTokens) || inputTokens < 0 || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0 || !Number.isSafeInteger(record.context_window) || inputTokens > record.context_window || maxOutputTokens > record.max_output_tokens) throw new Error('spend_cost_bound_unavailable');
+  return boundCost(pricing, inputTokens, maxOutputTokens);
+}
+
+// Upper bound for a provider with no input-token counting endpoint. A request
+// cannot consume more input than the model's context window (larger requests are
+// rejected, not billed), and the request's explicit output maximum caps what the
+// provider generates. `pricing` is a verified published rate card; with no
+// pricing, no context window or no output maximum there is no bound and the
+// caller must decline capped inference.
+export function contextWindowCostBound(record, pricing, maxOutputTokens) {
+  if (!pricing || !Number.isSafeInteger(record?.context_window) || record.context_window <= 0 || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0 || maxOutputTokens > record.context_window) throw new Error('spend_cost_bound_unavailable');
+  return boundCost(pricing, record.context_window, maxOutputTokens);
 }
 
 export function createSpendController({ loadPolicy, reserve, settle, record = null }) {
