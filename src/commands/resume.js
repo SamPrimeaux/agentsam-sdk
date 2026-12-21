@@ -20,8 +20,24 @@ export function renderSessionList(sessions = []) {
   return lines.join('\n');
 }
 
+function resumeHelp() {
+  return [
+    'agentsam resume [session-id]',
+    'agentsam resume --list [--cwd <path>] [--json]',
+    'agentsam resume [session-id] --cwd <path> [--json]',
+    '',
+    'Resume a saved AgentSam session in the canonical shell runtime.',
+    'With no session id, an interactive picker lists the 30 most recent',
+    'sessions for the current project; --list only prints them.',
+  ].join('\n');
+}
+
 export async function runResume(argv = [], options = {}) {
   const write = options.write || ((text) => process.stdout.write(text));
+  if (argv.includes('--help') || argv.includes('-h')) {
+    writeLine(write, resumeHelp());
+    return null;
+  }
   const json = argv.includes('--json');
   const listOnly = argv.includes('--list');
   const cwdIndex = argv.indexOf('--cwd');
