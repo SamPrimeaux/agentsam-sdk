@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identityLine, resolveCompanion, renderWhoamiHeader, centerLine, visibleWidth } from '../src/ui/cli/terminal.js';
-import { parseGlobalFlags } from '../src/cli/global-flags.js';
-import { applyModelSelection } from '../src/commands/shell.js';
+import { identityLine, resolveCompanion, renderWhoamiHeader, centerLine, visibleWidth } from '../../src/ui/cli/terminal.js';
+import { parseGlobalFlags } from '../../src/cli/global-flags.js';
+import { applyModelSelection } from '../../src/commands/shell.js';
 
 test('identity defaults to Geaux and swaps with companion', () => {
   assert.match(identityLine({ color: false }), /^🦍💎 AgentSam$/);
