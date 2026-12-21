@@ -13,6 +13,21 @@ function failure(error, attempted = true) {
 }
 
 function providerReference(provider, id) {
+  // Workers AI model search proves availability, but its response does not
+  // include the documented context window. Keep this exact-model reference
+  // rather than guessing a window from another provider or model name.
+  if (provider === 'cloudflare' && id === '@cf/openai/gpt-oss-120b') {
+    return Object.freeze({
+      model_key: `cloudflare:${id}`,
+      provider,
+      provider_model_id: id,
+      context_window: 128_000,
+      source: Object.freeze({
+        url: 'https://developers.cloudflare.com/workers-ai/models/gpt-oss-120b/',
+        as_of: '2026-12-20',
+      }),
+    });
+  }
   if (provider !== 'anthropic') return null;
   const million = new Set([
     'claude-fable-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7',
