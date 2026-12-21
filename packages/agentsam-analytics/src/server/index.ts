@@ -28,6 +28,21 @@ export function normalizeAnalyticsRange(value: unknown) {
   return VALID_RANGES.has(requested) ? requested : "30d";
 }
 
+/**
+ * Server-side dashboard filter for the Tools dashboard (`tool_key`).
+ * Returns the trimmed key, or null when no filter was requested. Malformed
+ * values fail closed with a 400 so a typo never silently shows everything.
+ */
+export function normalizeToolFilter(value: unknown): string | null {
+  if (value == null) return null;
+  const requested = String(value).trim();
+  if (!requested) return null;
+  if (!/^[A-Za-z0-9_.-]{1,64}$/.test(requested)) {
+    throw Object.assign(new Error("analytics_invalid_filter"), { status: 400 });
+  }
+  return requested;
+}
+
 export function rangeStartUnix(range: unknown, nowUnix = Math.floor(Date.now() / 1000)) {
   const normalized = normalizeAnalyticsRange(range);
 
@@ -425,7 +440,7 @@ async function scores(ctx: AnalyticsQueryContext, range: string, since: number) 
 }
 
 /** Account-scoped tool execution receipts from the canonical D1 tool-call ledger. */
-export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRange: unknown) {
+export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRange: unknown, rawTool?: unknown) {
   if (!ctx?.db || typeof ctx.db.prepare !== "function") {
     throw new TypeError("analytics DB binding unavailable");
   }
@@ -434,10 +449,13 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
   }
 
   const range = normalizeAnalyticsRange(rawRange);
+  const tool = normalizeToolFilter(rawTool);
   const since = rangeStartUnix(range);
   const bucket = range === "24h"
     ? "strftime('%Y-%m-%dT%H:00:00Z', created_at_unix, 'unixepoch')"
     : "strftime('%Y-%m-%d', created_at_unix, 'unixepoch')";
+  const toolPredicate = tool == null ? "" : " AND tool_key = ?";
+  const toolBindings: string[] = tool == null ? [] : [tool];
 
   const [summaryRows, toolRows, dayRows, failureRows] = await Promise.all([
     all(ctx, `
@@ -451,8 +469,8 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
         MIN(created_at_unix) AS first_event_unix,
         MAX(created_at_unix) AS last_event_unix
       FROM agentsam_tool_call_log
-      WHERE account_id = ? AND created_at_unix >= ?
-    `, since),
+      WHERE account_id = ? AND created_at_unix >= ?${toolPredicate}
+    `, since, ...toolBindings),
     all(ctx, `
       SELECT
         tool_key,
@@ -463,11 +481,11 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
         COALESCE(SUM(CASE WHEN cost_basis IN ('api_metered','external_subscription') THEN cost_usd ELSE 0 END), 0) AS recorded_cost_usd,
         SUM(CASE WHEN cost_basis IN ('api_metered','external_subscription') AND cost_usd > 0 THEN 1 ELSE 0 END) AS priced_calls
       FROM agentsam_tool_call_log
-      WHERE account_id = ? AND created_at_unix >= ?
+      WHERE account_id = ? AND created_at_unix >= ?${toolPredicate}
       GROUP BY tool_key
       ORDER BY calls DESC, tool_key ASC
       LIMIT 100
-    `, since),
+    `, since, ...toolBindings),
     all(ctx, `
       SELECT
         ${bucket} AS bucket,
@@ -476,18 +494,18 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
         SUM(CASE WHEN status != 'success' THEN 1 ELSE 0 END) AS failures,
         COALESCE(SUM(CASE WHEN cost_basis IN ('api_metered','external_subscription') THEN cost_usd ELSE 0 END), 0) AS recorded_cost_usd
       FROM agentsam_tool_call_log
-      WHERE account_id = ? AND created_at_unix >= ?
+      WHERE account_id = ? AND created_at_unix >= ?${toolPredicate}
       GROUP BY bucket
       ORDER BY bucket ASC
       LIMIT 500
-    `, since),
+    `, since, ...toolBindings),
     all(ctx, `
       SELECT id, tool_key, status, error_code, failure_origin, duration_ms, cost_usd, created_at_unix
       FROM agentsam_tool_call_log
-      WHERE account_id = ? AND created_at_unix >= ? AND status != 'success'
+      WHERE account_id = ? AND created_at_unix >= ? AND status != 'success'${toolPredicate}
       ORDER BY created_at_unix DESC
       LIMIT 50
-    `, since),
+    `, since, ...toolBindings),
   ]);
 
   const summaryRow = summaryRows[0] || {};
@@ -495,6 +513,7 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
     schema: "agentsam.tool-usage.v2",
     range,
     scope: "authenticated_account",
+    filter: { tool_key: tool },
     totals: {
       calls: number(summaryRow.calls),
       successes: number(summaryRow.successes),
@@ -645,6 +664,12 @@ export async function handleAnalyticsQueryRequest(request: Request, ctx: Analyti
   const range = url.searchParams.get("range") || "30d";
 
   try {
+    if (section === "tool-usage") {
+      return {
+        status: 200,
+        body: await queryAgentSamToolUsage(ctx, range, url.searchParams.get("tool")),
+      };
+    }
     return {
       status: 200,
       body: await queryAgentSamAnalytics(ctx, section, range),

@@ -33,15 +33,19 @@ export async function fetchAgentSamAnalytics<T extends AgentSamAnalyticsSection>
     baseUrl?: string;
     signal?: AbortSignal;
     fetchImpl?: typeof fetch;
+    /** Server-side filter for the Tools dashboard (`tool_key`). */
+    tool?: string;
   } = {},
 ): Promise<AgentSamAnalyticsReadModels[T]> {
   const {
     baseUrl = "",
     signal,
     fetchImpl = fetch,
+    tool,
   } = options;
 
-  const relative = `/api/analytics/${section}?range=${encodeURIComponent(range)}`;
+  let relative = `/api/analytics/${section}?range=${encodeURIComponent(range)}`;
+  if (tool) relative += `&tool=${encodeURIComponent(tool)}`;
   const url = baseUrl ? `${baseUrl.replace(/\/$/, "")}${relative}` : relative;
 
   const response = await fetchImpl(url, {
@@ -61,4 +65,104 @@ export async function fetchAgentSamAnalytics<T extends AgentSamAnalyticsSection>
 
   assertAnalyticsShape(section, body);
   return body as AgentSamAnalyticsReadModels[T];
+}
+
+export type AgentSamFinancialReadModel = {
+  range: string;
+  currency: string;
+  generatedAt: string;
+  capabilities: string[];
+  sources: Array<{
+    id: string;
+    label: string;
+    state: "available" | "empty" | "unavailable";
+    recordCount: number | null;
+    latestAt?: string | null;
+    reason?: string;
+  }>;
+  metrics: Array<{
+    id: string;
+    value: number | null;
+    unit: "currency" | "count";
+    state: "available" | "empty" | "unavailable";
+    source: string;
+    sampleCount: number;
+    note?: string;
+  }>;
+};
+
+export type AgentSamSecurityReadModel = {
+  ok: boolean;
+  range: string;
+  scans: Array<{
+    id: string;
+    repository: string;
+    git_sha?: string | null;
+    status: string;
+    source: string;
+    checked_at: string;
+    dimensions: Record<string, unknown>;
+    metrics: Record<string, number>;
+  }>;
+  limit: number;
+  source: string;
+};
+
+async function fetchAnalyticsPath(
+  relative: string,
+  options: { baseUrl?: string; signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+): Promise<unknown> {
+  const { baseUrl = "", signal, fetchImpl = fetch } = options;
+  const url = baseUrl ? `${baseUrl.replace(/\/$/, "")}${relative}` : relative;
+  const response = await fetchImpl(url, {
+    credentials: "include",
+    headers: { accept: "application/json" },
+    signal,
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(
+      typeof (body as { error?: unknown })?.error === "string"
+        ? (body as { error: string }).error
+        : `analytics ${relative} failed (${response.status})`,
+    );
+  }
+  return body;
+}
+
+/**
+ * Finance reads the host-owned `/api/analytics/financial` endpoint, which
+ * answers from account-owned D1 rows. A foreign service answering this path
+ * with the wrong shape fails here by name instead of rendering sample data.
+ */
+export async function fetchAgentSamFinancial(
+  range: AgentSamAnalyticsRange,
+  options: { baseUrl?: string; signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+): Promise<AgentSamFinancialReadModel> {
+  const body = (await fetchAnalyticsPath(
+    `/api/analytics/financial?range=${encodeURIComponent(range)}`,
+    options,
+  )) as Partial<AgentSamFinancialReadModel>;
+  if (!Array.isArray(body?.metrics) || !Array.isArray(body?.sources)) {
+    throw new Error("analytics_shape_mismatch:finance");
+  }
+  return body as AgentSamFinancialReadModel;
+}
+
+/**
+ * Security reads the host-owned `/api/analytics/security` endpoint, which
+ * answers from the account-scoped `security.scan` receipts.
+ */
+export async function fetchAgentSamSecurity(
+  range: AgentSamAnalyticsRange,
+  options: { baseUrl?: string; signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+): Promise<AgentSamSecurityReadModel> {
+  const body = (await fetchAnalyticsPath(
+    `/api/analytics/security?range=${encodeURIComponent(range)}`,
+    options,
+  )) as Partial<AgentSamSecurityReadModel>;
+  if (!Array.isArray(body?.scans)) {
+    throw new Error("analytics_shape_mismatch:security");
+  }
+  return body as AgentSamSecurityReadModel;
 }
