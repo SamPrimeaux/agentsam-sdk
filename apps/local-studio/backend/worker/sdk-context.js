@@ -123,6 +123,7 @@ export async function handleSdkContextRequest(request, env, options = {}) {
 
   let capabilityCatalog;
   let providerInventory;
+  let toolCatalog;
   if (new URL(request.url).searchParams.get('include') === 'capabilities') {
     try {
       const result = await env.DB.prepare(
@@ -136,6 +137,20 @@ export async function handleSdkContextRequest(request, env, options = {}) {
     // Account-wide inventory is deliberately distinct from the public scope
     // vocabulary. Do not expose provider grants to a narrowly scoped key.
     if (tokenPermissions.includes('*')) {
+      // The canonical runtime read model, projected to safe catalog metadata only.
+      // Account credentials may inspect their own and global definitions; never another account's rows.
+      try {
+        const result = await env.DB.prepare(`SELECT id, tool_key, tool_name, display_name, domain, tool_category, description, capability_key, capabilities_json, plugin_key, handler_type, dispatch_target, risk_level, requires_approval, is_active, is_degraded, connector_visible, oauth_visible, is_global
+          FROM v_agentsam_tools_runtime
+          WHERE account_id = ? OR account_id IS NULL
+          ORDER BY domain, tool_key, id`).bind(accountId).all();
+        // Explicit output projection also protects against unexpected adapter fields.
+        const fields = ['id','tool_key','tool_name','display_name','domain','tool_category','description','capability_key','capabilities_json','plugin_key','handler_type','dispatch_target','risk_level','requires_approval','is_active','is_degraded','connector_visible','oauth_visible','is_global'];
+        const tools = (result.results || []).map(row => Object.fromEntries(fields.map(key => [key, row[key] ?? null])));
+        toolCatalog = { state: 'observed', source: 'v_agentsam_tools_runtime', observed_at: new Date().toISOString(), tools, note: 'Registry metadata, not execution authorization or a live handler probe.' };
+      } catch {
+        toolCatalog = { state: 'unavailable', reason: 'tool_catalog_unavailable', tools: [] };
+      }
       try {
         const [plugins, grants] = await Promise.all([
           listPlugins(env.DB, { accountId, includeDisabled: true }),
@@ -193,7 +208,10 @@ export async function handleSdkContextRequest(request, env, options = {}) {
       } catch {
         providerInventory = { state: 'unavailable', reason: 'account_provider_inventory_unavailable' };
       }
-    } else providerInventory = { state: 'not_requested_by_authority', reason: 'account_wide_inventory_requires_account_authority' };
+    } else {
+      providerInventory = { state: 'not_requested_by_authority', reason: 'account_wide_inventory_requires_account_authority' };
+      toolCatalog = { state: 'not_requested_by_authority', reason: 'account_wide_inventory_requires_account_authority', tools: [] };
+    }
   }
 
   return json({
@@ -223,5 +241,6 @@ export async function handleSdkContextRequest(request, env, options = {}) {
     token_permissions: tokenPermissions,
     ...(capabilityCatalog ? { capability_catalog: capabilityCatalog } : {}),
     ...(providerInventory ? { provider_inventory: providerInventory } : {}),
+    ...(toolCatalog ? { tool_catalog: toolCatalog } : {}),
   });
 }

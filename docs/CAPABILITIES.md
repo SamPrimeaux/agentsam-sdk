@@ -16,7 +16,11 @@ Raw machine-readable data is also shipped through the `/capability-manifest` and
 ```sh
 agentsam capabilities
 agentsam capabilities repository.snapshot --json
+agentsam capabilities --account --json
+agentsam capabilities --offline --stable
 ```
+
+The default command prints every portable declaration (including experimental and package-only APIs), then the authenticated host's capability definitions, tool metadata and recorded provider grants. `--offline` avoids account network discovery; `--stable` filters the local human-readable list. `--account` focuses on the live account catalog and `--effective` includes the account/machine observations. An unavailable catalog is explicitly labeled, and registry state never implies executable authority.
 
 This registry is intended to drive CLI/terminal UI discovery, AgentSam/MCP tool selection, docs, verification, and workflow capability resolution. It is deliberately not a second hosted tools database.
 
