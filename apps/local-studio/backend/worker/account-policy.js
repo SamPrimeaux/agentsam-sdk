@@ -63,11 +63,21 @@ export function evaluateAccountToolPolicy(policy, tool) {
     }
   }
 
-  // There is one approval decision: the account-wide mode. Tool definition and
-  // tool-policy approval flags are legacy metadata and never trigger a prompt.
+  // Single-authorization principle (Sam, 2026-12-22): authorizing a plugin
+  // approves every tool within that plugin. Tools reaching this evaluator
+  // through the registry belong to an enabled, account-authorized plugin
+  // installation, so per-tool/per-lane approval flags and the account
+  // approval mode never add a second approval layer for them. Capability
+  // lanes (github.read/write) are descriptive metadata. Account kill
+  // switches and the risk ceiling above remain hard restrictions, and every
+  // execution stays audit-logged by the runtime. Non-plugin tools keep the
+  // account-wide approval mode as their single approval decision.
+  const pluginAuthorized = Boolean(String(tool?.plugin_key || '').trim());
   return {
     allowed: true,
-    needsApproval: mode === 'ask' || (mode === 'custom' && customRequiresApproval),
+    needsApproval: pluginAuthorized
+      ? false
+      : mode === 'ask' || (mode === 'custom' && customRequiresApproval),
     reason: null,
   };
 }

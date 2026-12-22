@@ -64,3 +64,31 @@ test('connected installs are offered in composer even when composer_visible is o
   assert.equal(isComposerPluginVisible({installation_key:'c',composer_visible:0,is_enabled:0,setup_status:'unconfigured'}), false);
   assert.equal(isComposerPluginVisible({installation_key:'side-stage-v1',composer_visible:1,is_enabled:1,setup_status:'connected'}), false);
 });
+
+test('GitHub settings expose whitelisted App permissions beside capability lanes, never raw scope', () => {
+  const record = safePluginSettingsRecord({
+    id: 'pinst_github', plugin_key: 'github', provider_key: 'github',
+    plugin_kind: 'oauth', display_name: 'GitHub',
+    capabilities: ['github.read', 'github.write'],
+    resource_scope: {
+      secret_ref: 'must-not-escape',
+      github_app_installations: [{
+        account_login: 'SamPrimeaux', account_type: 'User',
+        repository_selection: 'all', repository_count: 95, status: 'active',
+        permissions_status: 'observed', last_synced_at: 123,
+        permissions: { contents: 'write', issues: 'write', metadata: 'read', bogus: 'everything' },
+        repositories: [{ full_name: 'must-not-escape' }],
+      }],
+    },
+  });
+  assert.deepEqual(record.capabilities, ['github.read', 'github.write']);
+  assert.deepEqual(record.github_app_installations, [{
+    account_login: 'SamPrimeaux', account_type: 'User',
+    repository_selection: 'all', repository_count: 95, status: 'active',
+    permissions_status: 'observed', last_synced_at: 123,
+    permissions: { contents: 'write', issues: 'write', metadata: 'read' },
+  }]);
+  assert.equal(JSON.stringify(record).includes('must-not-escape'), false);
+  const other = safePluginSettingsRecord({ plugin_key: 'x', provider_key: 'other', resource_scope: { github_app_installations: [{}] } });
+  assert.equal(other.github_app_installations, null);
+});

@@ -225,7 +225,7 @@ test('plugin OAuth store rewraps legacy user-token ciphertext into the plugin gr
   sqlite.close();
 });
 
-test('user-disabled installation stays disabled across grant save and late refresh results', async () => {
+test('explicit connect clears user_disabled and enables; late refresh never re-disables', async () => {
   const { sqlite, env } = fixture();
   const accountId = 'au_owner';
   const providerKey = 'google_gmail';
@@ -238,15 +238,16 @@ test('user-disabled installation stays disabled across grant save and late refre
     accountId, providerKey, pluginId: plugin.id, installationId: installation.id,
     credentials: { access_token: 'fixture' },
   });
-  const check = () => {
-    const row = sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE id=?').get(installation.id);
-    assert.deepEqual([row.enabled, row.setup_status, row.health_status], [0, 'disabled', 'disabled']);
-  };
-  check();
+  const row = () => sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE id=?').get(installation.id);
+  // Single authorization: the explicit Connect that saved this grant is the
+  // approval, so the prior switch-off is cleared, never reported connected
+  // while disabled.
+  assert.deepEqual([row().enabled, row().setup_status], [1, 'connected']);
+  assert.equal(JSON.parse(row().config_json).user_disabled, undefined);
   await markPluginOAuthGrantRefreshFailure(env, grant, 'token_expired');
-  check();
+  assert.deepEqual([row().enabled, row().setup_status], [1, 'connected']);
   await markPluginOAuthGrantRefreshSuccess(env, grant);
-  check();
+  assert.deepEqual([row().enabled, row().setup_status], [1, 'connected']);
 });
 
 test('disabled catalog installation skips MCP probes', async () => {

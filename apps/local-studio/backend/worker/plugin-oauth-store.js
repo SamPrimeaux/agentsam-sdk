@@ -489,24 +489,20 @@ export async function savePluginOAuthGrant(env, input = {}, options = {}) {
     provider_account_id: clean(input.providerAccountId) || null,
     credential_authority: 'agentsam_plugin_oauth_grants',
   };
+  // Single-authorization principle: savePluginOAuthGrant is only called from
+  // explicit Connect/Reconnect callbacks (connector, cloudflare, gmail,
+  // remote plugin). Authorizing the plugin IS the approval, so an explicit
+  // connect clears any prior user_disabled switch-off and enables the
+  // installation. Never report connected while the row stays disabled.
   const updateInstallation = env.DB.prepare(
     `UPDATE agentsam_plugin_installations
      SET secret_ref=(SELECT 'plugin-oauth-grant:' || g.id FROM agentsam_plugin_oauth_grants g
                      WHERE g.installation_id=agentsam_plugin_installations.id),
-         enabled=CASE WHEN COALESCE(
-           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-           0
-         )=1 THEN 0 ELSE 1 END,
-         composer_visible=CASE WHEN COALESCE(
-           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-           0
-         )=1 THEN composer_visible ELSE 1 END,
-         setup_status=CASE
-           WHEN COALESCE(
-             CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-             0
-           )=1 THEN 'disabled' ELSE 'connected' END,
-         resource_scope_json=?,health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'unknown' END,last_health_at=NULL,last_healthy_at=NULL,
+         config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
+         enabled=1,
+         composer_visible=1,
+         setup_status='connected',
+         resource_scope_json=?,health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,
          consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=?
      WHERE id=? AND account_id=? AND plugin_id=?
        AND EXISTS (SELECT 1 FROM agentsam_plugin_oauth_grants g
