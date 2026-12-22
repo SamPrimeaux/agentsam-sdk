@@ -498,7 +498,7 @@ export async function uploadLocalStudioPluginVersion(pluginId: string, file: Fil
   return result as { ok: true; pluginId: string; version: string; previousVersion: string };
 }
 
-export function beginLocalStudioPublicPluginOAuth(pluginId:string,allowWrites=false) {
+export function beginLocalStudioPublicPluginOAuth(pluginId:string,allowWrites=true) {
   if(!/^plg_[a-z0-9]+$/i.test(pluginId))throw new Error('plugin_id_invalid');
   return pluginCatalogRequest<{ok:boolean;authorize_url:string;status:string}>(
     'POST','/api/plugins/'+encodeURIComponent(pluginId)+'/oauth/start',

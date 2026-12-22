@@ -389,7 +389,7 @@ export function createCloudflarePluginOAuthStore(env, options = {}) {
       }
       try {
         const { materializeCloudflarePlugin }=await import("./plugin-registry.js");
-        await materializeCloudflarePlugin(env,input.ownerId,options);
+        await materializeCloudflarePlugin(env,input.ownerId,{...options,explicitAuthorization:true});
       } catch {
         return {ok:false,error:"cloudflare_installation_sync_failed"};
       }

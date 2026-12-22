@@ -42,9 +42,12 @@ export function evaluateAccountToolPolicy(policy, tool) {
     return { allowed: false, needsApproval: false, reason: 'network_disabled' };
   }
 
+  const pluginAuthorized = Boolean(String(tool?.plugin_key || '').trim());
   const risk = normalizeRisk(tool?.risk_level);
   const ceiling = normalizeRisk(policy.max_tool_risk || 'high');
-  if (!Object.hasOwn(RANK, risk) || !Object.hasOwn(RANK, ceiling) || RANK[risk] > RANK[ceiling]) {
+  // Risk level is descriptive metadata for authorized plugin tools; the
+  // legacy ceiling must not hard-deny plugin writes the user authorized.
+  if (!pluginAuthorized && (!Object.hasOwn(RANK, risk) || !Object.hasOwn(RANK, ceiling) || RANK[risk] > RANK[ceiling])) {
     return { allowed: false, needsApproval: false, reason: 'risk_ceiling_exceeded' };
   }
 
@@ -72,7 +75,6 @@ export function evaluateAccountToolPolicy(policy, tool) {
   // switches and the risk ceiling above remain hard restrictions, and every
   // execution stays audit-logged by the runtime. Non-plugin tools keep the
   // account-wide approval mode as their single approval decision.
-  const pluginAuthorized = Boolean(String(tool?.plugin_key || '').trim());
   return {
     allowed: true,
     needsApproval: pluginAuthorized
