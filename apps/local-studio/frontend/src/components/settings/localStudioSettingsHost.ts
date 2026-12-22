@@ -1158,7 +1158,7 @@ export const localStudioSettingsHost: SettingsHost = {
       return;
     }
     if (plugin.installationKey === "catalog-v1" || (plugin.kind === "mcp" && plugin.authType === "oauth")) {
-      const response = await beginLocalStudioPublicPluginOAuth(plugin.id, options.allowWrites === true);
+      const response = await beginLocalStudioPublicPluginOAuth(plugin.id, options.allowWrites !== false);
       if (!response?.authorize_url?.startsWith("https://")) throw new Error("plugin_oauth_url_invalid");
       await openExternalUrl(response.authorize_url);
       return;

@@ -445,10 +445,10 @@ export async function connectUnauthenticatedMcp(env,accountId,pluginId,fetcher=f
     env.DB.prepare('DELETE FROM agentsam_tools WHERE account_id=? AND plugin_key=?').bind(accountId,installed.plugin_key),
     ...toolStatements(env.DB,entry,installed,accountId,tools),
     env.DB.prepare(`UPDATE agentsam_plugin_installations SET
-      setup_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'connected' END,
-      health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'unknown' END,
+      config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
+      setup_status='connected',health_status='unknown',
       last_health_at=unixepoch(),last_healthy_at=NULL,consecutive_failures=0,
-      last_error_code=NULL,last_error_message=NULL,enabled=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 0 ELSE 1 END,composer_visible=1,updated_at=unixepoch()
+      last_error_code=NULL,last_error_message=NULL,enabled=1,composer_visible=1,updated_at=unixepoch()
       WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1'`).bind(pluginId,accountId),
   ]);
   const saved = await getOwnedCatalogPlugin(env.DB,accountId,pluginId);

@@ -171,7 +171,7 @@ export async function ensurePluginOAuthInstallation(env, input = {}) {
       `SELECT * FROM agentsam_plugin_installations
        WHERE account_id=? AND plugin_id=?
          AND (
-           instance_key=?
+           lower(instance_key)=lower(?)
            OR (
              json_valid(resource_scope_json)
              AND lower(json_extract(resource_scope_json,'$.provider_account_id'))=lower(?)
@@ -182,6 +182,11 @@ export async function ensurePluginOAuthInstallation(env, input = {}) {
     ).bind(accountId,plugin.id,instanceKey,providerAccountId,instanceKey).first();
     if (existingByIdentity) return {plugin,installation:existingByIdentity};
   }
+  const existingCaseVariant = await env.DB.prepare(
+    `SELECT * FROM agentsam_plugin_installations
+     WHERE account_id=? AND plugin_id=? AND lower(instance_key)=lower(?) LIMIT 1`,
+  ).bind(accountId,plugin.id,instanceKey).first();
+  if (existingCaseVariant) return {plugin,installation:existingCaseVariant};
   await env.DB.prepare(
     `INSERT OR IGNORE INTO agentsam_plugin_installations
        (account_id,plugin_id,instance_key,enabled,setup_status,secret_ref,

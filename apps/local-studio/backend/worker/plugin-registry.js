@@ -96,6 +96,14 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
       "AND (capabilities_json IS NULL OR capabilities_json='' OR capabilities_json='[]')",
     ).bind(JSON.stringify(LOCAL_STUDIO_CLOUDFLARE_MANIFEST.capabilities.map(row=>row.capability_key)),installed.plugin_id).run();
   } catch { /* older registry without capabilities_json: discovery falls back to pack config */ }
+  if (options.explicitAuthorization === true) {
+    // Authorizing Cloudflare authorizes the plugin family: clear per-pack
+    // switch-offs so materialization cannot re-stamp disabled packs.
+    await env.DB.prepare(
+      "UPDATE agentsam_plugin_installations SET config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled') " +
+      "WHERE account_id=? AND plugin_id IN (SELECT id FROM agentsam_plugins WHERE provider_key='cloudflare')",
+    ).bind(accountId).run();
+  }
   const materialized = [];
   for (const plugin of pluginResult?.results || []) {
     const config = parseJsonObject(plugin.config_json);
@@ -128,7 +136,7 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
             "SELECT enabled,setup_status,config_json FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key=? LIMIT 1",
           ).bind(accountId,plugin.id,instanceKey).first()
         : defaultInstallation;
-      const userDisabled = userDisabledInstallation(existingInstallation);
+      const userDisabled = options.explicitAuthorization === true ? false : userDisabledInstallation(existingInstallation);
       const granted = new Set(token.scopes);
       const missingScopes = requiredScopes.filter(scope=>!granted.has(scope));
       const active = Boolean(token.grant) && token.is_active===1

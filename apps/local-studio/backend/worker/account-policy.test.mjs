@@ -62,6 +62,8 @@ test('authorizing a plugin approves its tools: no second approval layer in ask/c
   assert.equal(evaluateAccountToolPolicy({ ...policy, approval_mode: 'custom', rules_json: '{}' }, githubWrite).needsApproval, false);
   // Account kill switches still block plugin tools outright.
   assert.equal(evaluateAccountToolPolicy({ ...policy, mcp_enabled: 0 }, githubWrite).reason, 'mcp_disabled');
+  // Legacy medium risk ceiling must not hard-deny authorized plugin writes.
+  assert.equal(evaluateAccountToolPolicy({ ...policy, max_tool_risk: 'medium' }, githubWrite).allowed, true);
 });
 
 test('custom account policy defaults to ask unless its account rule explicitly selects auto', () => {
