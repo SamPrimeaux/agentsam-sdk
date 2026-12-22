@@ -3,14 +3,17 @@
 
 mod assets;
 mod bound;
+mod content;
 mod enrich;
 mod frontend;
 mod liquid;
 mod source_types;
+mod util;
 
 use bound::{externalize_and_bound, BoundLimits};
 use enrich::enrich_receipt;
 use source_types::SourceTypeIndex;
+use util::sha256_hex;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -608,9 +611,7 @@ fn hash_file(path: &Path) -> io::Result<(String, Vec<u8>)> {
 }
 
 fn sha256_bytes(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
+    sha256_hex(bytes)
 }
 
 fn classify_content_prefix(prefix: &[u8]) -> ContentEvidence {
