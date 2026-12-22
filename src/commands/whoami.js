@@ -83,14 +83,30 @@ export function renderWhoami(status) {
     lines.push(`  ${key.padEnd(14)} ${available}${extra}`);
   }
   const catalog = caps.account?.capability_catalog;
-  if (catalog?.state === 'verified') lines.push(`  Live scope catalog: ${catalog.capabilities.length} definitions (not executable permissions)`);
+  if (catalog?.state === 'verified') lines.push(`  Capability catalog: ${catalog.capabilities.length} definitions · executable permissions come from your credential and provider grants`);
   const inventory = caps.account?.provider_inventory;
   if (inventory?.state === 'observed') {
     lines.push('  Account plugin installations (recorded state)');
     for (const row of inventory.installations || []) lines.push(`    ${row.plugin_key} · ${row.setup_status} · ${row.health_status} · ${row.enabled ? 'enabled' : 'disabled'}`);
     for (const grant of inventory.grants || []) lines.push(`    ${grant.provider_key} grant · ${grant.revoked_at ? 'revoked' : 'recorded'} · ${grant.scopes.length} scopes`);
   }
-  if (caps.cloudflare?.granted_count != null) lines.push(`  Cloudflare hosted grant: ${caps.cloudflare.granted_count} / ${caps.cloudflare.offered_count??'unknown'} offered scopes`);
+  if (caps.cloudflare?.granted_count != null) {
+    const execution = Array.isArray(caps.cloudflare.execution_capabilities) ? caps.cloudflare.execution_capabilities : [];
+    lines.push(`  Cloudflare hosted grant: ${caps.cloudflare.granted_count} granted scopes${caps.cloudflare.offered_count != null ? ` / ${caps.cloudflare.offered_count} offered` : ''}`);
+    if (execution.length) {
+      lines.push(`    executable through ${execution.join(', ')}`);
+      lines.push(`    (${execution.length} capabilities — scopes are permissions, not ${caps.cloudflare.granted_count} separate tools)`);
+    }
+    const packs = Array.isArray(caps.cloudflare.permission_packs) ? caps.cloudflare.permission_packs : [];
+    if (packs.length) {
+      lines.push('    Permission packs (granted / pack scopes):');
+      for (const pack of packs) {
+        const name = pack.plugin_key || pack.pack_id || pack.label;
+        const counts = pack.granted_count != null ? `${pack.granted_count}/${pack.scope_count}` : `${pack.scope_count}`;
+        lines.push(`      ${String(name).padEnd(36)} ${counts} scopes`);
+      }
+    }
+  }
   for (const [id, probe] of Object.entries(caps.cloudflare?.probes || {})) {
     lines.push(`    ${id} · ${probe.verified ? 'read probe verified' : probe.status || 'unverified'}`);
   }
@@ -115,28 +131,52 @@ export function renderWhoami(status) {
   return lines.join('\n');
 }
 
+/** Normalize a credential kind to its canonical lane name, or null when unknown. */
+export function authorityLaneKind(kind) {
+  const raw = String(kind || '').trim();
+  if (raw === 'api_key') return 'agentsam_api_key';
+  if (raw === 'browser_oauth' || raw === 'oauth_session') return 'agentsam_browser_oauth';
+  if (raw === 'local_studio_native_session' || raw === 'native_session') return 'agentsam_local_studio_session';
+  return raw || null;
+}
+
+/** Plain-language role for an authority lane, from the lane actually present. */
+export function authorityLaneRole(kind) {
+  switch (authorityLaneKind(kind)) {
+    case 'agentsam_api_key': return 'the account credential for API and CLI requests';
+    case 'agentsam_browser_oauth': return 'an interactive browser sign-in session';
+    case 'agentsam_local_studio_session': return 'an interactive Local Studio sign-in session';
+    default: return 'a configured credential';
+  }
+}
+
 /**
- * Describe the account-key operation context without invalidating a separate session.
+ * Describe the authority lanes actually configured: the lane this request
+ * used, and the saved sign-in session lane beside it. Copy is derived from
+ * the reported kinds — a Local Studio session is never called browser OAuth.
  */
 export function describeAuthShadow(status = {}) {
   const browser = status.browser_session || {};
   const active = status.active_auth || {};
   const apiKey = status.api_key || {};
   if (!browser.configured) return null;
-  if (active.kind === 'agentsam_browser_oauth' || active.kind === 'browser_oauth') return null;
-  if (!(active.kind === 'agentsam_api_key' || active.kind === 'api_key')) return null;
+  const activeKind = authorityLaneKind(active.kind);
+  const sessionKind = authorityLaneKind(browser.kind);
+  if (sessionKind && activeKind === sessionKind) return null;
+  if (activeKind !== 'agentsam_api_key') return null;
 
+  const sessionLabel = sessionKind || 'saved sign-in session';
   const lines = [
     '  Authority lanes',
-    `  Current authoritative credential`,
-    `    agentsam_api_key · ${apiKey.source || active.source || 'environment'}`,
+    '  Current authoritative credential',
+    `    ${activeKind} · ${apiKey.source || active.source || 'environment'} · ${authorityLaneRole(activeKind)}`,
     '',
-    '  agentsam_browser_oauth',
-    `    available${browser.expired ? ' · expired' : ''}${browser.refreshable ? ' · refreshable' : ''} but not currently authoritative`,
+    `  ${sessionLabel}`,
+    `    ${authorityLaneRole(sessionKind)} · available${browser.expired ? ' · expired' : ''}${browser.refreshable ? ' · refreshable' : ''} but not currently authoritative`,
     browser.email ? `    email ${browser.email}` : '    email (resolve via agentsam whoami after login)',
     '',
     '  Credential roles',
-    '    AGENTSAM_API_KEY is the account credential; the browser session is independent interactive authority.',
+    `    ${activeKind} is ${authorityLaneRole(activeKind)}; ${sessionLabel} is ${authorityLaneRole(sessionKind)}. Neither substitutes for the other.`,
     '',
     '  Options',
     '    agentsam whoami --authority api-key',
@@ -164,39 +204,36 @@ export function renderLoginResult(status = {}) {
     return lines.join('\n');
   }
 
-  const sessionKind = status.login?.session_kind || status.browser_session?.kind || null;
-  lines.push('  Verified session ' + (sessionKind || 'AgentSam account session'));
+  const sessionKind = authorityLaneKind(status.login?.session_kind || status.browser_session?.kind);
+  lines.push('  Verified session ' + (sessionKind || 'saved sign-in session'));
   if (status.login?.verified_account_id) lines.push('  Verified account  ' + status.login.verified_account_id);
   lines.push('');
 
   const shadow = describeAuthShadow(status);
   if (shadow) {
     lines.push('  Current authoritative credential');
-    lines.push('    agentsam_api_key · ' + (status.api_key?.source || status.active_auth?.source || 'environment'));
+    lines.push('    ' + (authorityLaneKind(status.active_auth?.kind) || 'agentsam_api_key') + ' · ' + (status.api_key?.source || status.active_auth?.source || 'environment'));
     if (status.active_auth?.valid === false && status.active_auth?.error) {
       lines.push('    rejected · ' + status.active_auth.error);
     }
     lines.push('');
-    lines.push('  ' + (sessionKind || 'agentsam_browser_oauth'));
+    lines.push('  ' + (sessionKind || 'saved sign-in session'));
     lines.push('    saved and independently verified; not currently authoritative');
     lines.push('');
     lines.push('  Why?');
-    lines.push('    The account request selected AGENTSAM_API_KEY. Both credential roles remain configured.');
+    lines.push('    The account request selected ' + (authorityLaneKind(status.active_auth?.kind) || 'the API key') + ' (' + authorityLaneRole(status.active_auth?.kind) + '). Both credential roles remain configured.');
     lines.push('');
     lines.push('  Options');
     lines.push('    agentsam whoami --authority api-key');
     lines.push('    agentsam whoami --authority session');
     lines.push('    agentsam credentials audit');
     lines.push('');
-  } else if (status.active_auth?.kind === 'agentsam_local_studio_session') {
+  } else if (authorityLaneKind(status.active_auth?.kind) === 'agentsam_local_studio_session'
+    || authorityLaneKind(status.active_auth?.kind) === 'agentsam_browser_oauth') {
     lines.push('  Current authoritative credential');
-    lines.push('    agentsam_local_studio_session');
+    lines.push('    ' + authorityLaneKind(status.active_auth.kind) + ' · ' + authorityLaneRole(status.active_auth.kind));
     lines.push('');
-  } else if (status.active_auth?.kind === 'agentsam_browser_oauth' || status.active_auth?.kind === 'browser_oauth') {
-    lines.push('  Current authoritative credential');
-    lines.push('    agentsam_browser_oauth');
-    lines.push('');
-  } else if (status.active_auth?.kind === 'agentsam_api_key' || status.active_auth?.kind === 'api_key') {
+  } else if (authorityLaneKind(status.active_auth?.kind) === 'agentsam_api_key') {
     lines.push('  Current authoritative credential');
     lines.push('    agentsam_api_key · ' + (status.active_auth?.source || 'runtime'));
     if (status.active_auth?.valid === false && status.active_auth?.error) {

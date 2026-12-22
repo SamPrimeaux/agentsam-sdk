@@ -4,12 +4,41 @@ import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 
 const clean = (value) => (value == null ? '' : String(value).trim());
 
+/**
+ * Default hosted origin for account API-key authority.
+ *
+ * An API key carries no host of its own (unlike a Local Studio session, which
+ * records the host that issued it), so key-only CLI use must not fail with
+ * host_not_selected. Explicit --origin and a session's recorded host always
+ * win; this default only fills the gap for the API-key lane.
+ */
+export const DEFAULT_HOSTED_ORIGIN = 'https://agentsam.inneranimalmedia.com';
+
+const isApiKeyLane = (kind) => kind === 'agentsam_api_key' || kind === 'api_key';
+
+/**
+ * Resolve the hosted origin for one authority lane.
+ * Order: explicit origin, then the session's recorded host, then the default
+ * hosted origin when the credential is an account API key.
+ * Returns { origin, origin_source } with origin '' when no host is known.
+ */
+export function resolveHostedOrigin(opts = {}, auth = null) {
+  const explicit = clean(opts.origin).replace(/\/$/, '');
+  if (explicit) return { origin: explicit, origin_source: 'explicit' };
+  const sessionHost = clean(auth?.session?.host_origin || opts.hostOrigin).replace(/\/$/, '');
+  if (sessionHost) return { origin: sessionHost, origin_source: 'session' };
+  if (isApiKeyLane(auth?.kind || opts.authKind)) {
+    return { origin: DEFAULT_HOSTED_ORIGIN, origin_source: 'default_api_key' };
+  }
+  return { origin: '', origin_source: null };
+}
+
 export async function accountContext(opts = {}, command = 'agentsam') {
   const auth = await resolveAccountAuthority({});
-  const origin = clean(opts.origin || auth?.session?.host_origin).replace(/\/$/, '');
   if (!auth?.value) throw usageError('account_login_required: run `agentsam login`', { command });
+  const { origin, origin_source } = resolveHostedOrigin(opts, auth);
   if (!origin) throw usageError('host_not_selected: pass --origin https://<your-local-studio-host> or sign in with `agentsam login`', { command });
-  return { token: auth.value, origin };
+  return { token: auth.value, origin, origin_source, auth_kind: auth.kind || null };
 }
 
 export async function hostedRequest(ctx, pathname, { method = 'GET', body = undefined, fetchImpl = fetch } = {}) {

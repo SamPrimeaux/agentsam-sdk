@@ -38,6 +38,10 @@ export function normalizeCatalog(body) {
       connectable: row.connectable !== false,
       health: clean(row.healthStatus) || 'unknown',
       surface: clean(row.surface),
+      provider: clean(row.provider || row.provider_key),
+      permission_pack_id: clean(row.permission_pack_id || row.permissionPackId || row.metadata?.permission_pack_id),
+      scope_count: Number.isFinite(Number(row.scope_count ?? row.scopeCount ?? row.metadata?.permission_scope_count))
+        ? Number(row.scope_count ?? row.scopeCount ?? row.metadata?.permission_scope_count) : null,
     };
     normalized.state = catalogState(normalized);
     out.push(normalized);
@@ -47,15 +51,60 @@ export function normalizeCatalog(body) {
 
 const GLYPH = { connected: '✓', installed: '✓', needs_auth: '◐', available: '○' };
 const LABEL = { connected: 'connected', installed: 'installed', needs_auth: 'installed · needs auth', available: 'available' };
+const STATE_ORDER = { connected: 0, installed: 1, needs_auth: 2, available: 3 };
+
+// The eight Cloudflare domain plugins are permission packs for one provider
+// grant, not eight separate connections. They render as one group wherever
+// the catalog includes them; scope counts come from the host, never from here.
+export const CLOUDFLARE_PERMISSION_PACK_KEYS = Object.freeze([
+  'cloudflare-zero-trust', 'cloudflare-zone-management', 'cloudflare-developer-platform',
+  'cloudflare-app-security', 'cloudflare-network-observability', 'cloudflare-ai-services',
+  'cloudflare-media-messaging', 'cloudflare-account-resources',
+]);
+
+function groupTitle(row) {
+  if (row.permission_pack_id || CLOUDFLARE_PERMISSION_PACK_KEYS.includes(row.plugin_key)) {
+    return 'Cloudflare permission packs';
+  }
+  const category = clean(row.category).replace(/[_-]+/g, ' ').trim();
+  if (!category) return 'Other';
+  return category.replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+/** Group catalog rows for display: Cloudflare packs first, then categories A–Z, Other last. */
+export function groupCatalogRows(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const title = groupTitle(row);
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title).push(row);
+  }
+  for (const group of groups.values()) {
+    group.sort((a, b) => (STATE_ORDER[a.state] ?? 9) - (STATE_ORDER[b.state] ?? 9)
+      || a.plugin_key.localeCompare(b.plugin_key));
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => {
+      const rank = (title) => (title === 'Cloudflare permission packs' ? 0 : title === 'Other' ? 2 : 1);
+      return rank(a) - rank(b) || a.localeCompare(b);
+    })
+    .map(([title, groupRows]) => ({ title, rows: groupRows }));
+}
 
 export function renderCatalog(rows, { reason = null } = {}) {
   const lines = [''];
-  const width = Math.min(30, Math.max(12, ...rows.map((row) => row.plugin_key.length + 1)));
-  for (const row of rows) {
-    lines.push(`  ${GLYPH[row.state]} ${('@' + row.plugin_key).padEnd(width)} ${(row.name || '').padEnd(24)} ${LABEL[row.state]}`);
-  }
+  const width = Math.min(38, Math.max(12, ...rows.map((row) => row.plugin_key.length + 1)));
   if (!rows.length) lines.push('  No plugins offered by this account.');
-  lines.push('', '  agentsam plugins info <key>        details and tools',
+  for (const group of groupCatalogRows(rows)) {
+    const connected = group.rows.filter((row) => row.state === 'connected' || row.state === 'installed').length;
+    lines.push(`  ${group.title} (${group.rows.length}${connected ? ` · ${connected} installed` : ''})`);
+    for (const row of group.rows) {
+      const scopes = row.scope_count != null ? ` · ${row.scope_count} scopes` : '';
+      lines.push(`    ${GLYPH[row.state]} ${('@' + row.plugin_key).padEnd(width)} ${(row.name || '').padEnd(24)} ${LABEL[row.state]}${scopes}`);
+    }
+    lines.push('');
+  }
+  lines.push('  agentsam plugins info <key>        details and tools',
     '  agentsam plugins install <key>     add it to your account',
     '  agentsam plugins connect <key>     sign in / authorize it',
     '  agentsam plugins disconnect <key>  revoke its authorization');
