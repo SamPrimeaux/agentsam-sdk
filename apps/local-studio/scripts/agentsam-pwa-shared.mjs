@@ -16,7 +16,7 @@ export const PWA_ICON_PATH = `${PWA_BASE_PATH}/icon-180.png`;
 export const PWA_ICONS = Object.freeze([
   { src: `${PWA_BASE_PATH}/icon-180.png`, sizes: "180x180", type: "image/png" },
   { src: `${PWA_BASE_PATH}/icon-192.png`, sizes: "192x192", type: "image/png" },
-  { src: `${PWA_BASE_PATH}/icon-512.png`, sizes: "512x512", type: "image/png" },
+  { src: `${PWA_BASE_PATH}/icon-512.png`, sizes: "512x512", type: "image/png", purpose: "any maskable" },
 ]);
 export const DEFAULT_APP_NAME = "AgentSam";
 // Matches the background of the AgentSam app icon.

@@ -60,12 +60,17 @@ export function NotificationsMenu() {
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const accountRef = useRef(accountId);
+  // IDs already surfaced as an OS-level notification this session. In-memory
+  // only: a reload re-reads the inbox, and read items are filtered below, so a
+  // second alert for the same row is still impossible after refresh.
+  const surfacedRef = useRef(new Set<string>());
 
   useEffect(() => {
     accountRef.current = accountId;
     setItems([]);
     setUnread(0);
     setError('');
+    surfacedRef.current.clear();
     if (isPackagedDesktop()) {
       void getTauriInvoke()?.('sync_native_notifications', {
         accountId: accountId || '',
@@ -74,6 +79,30 @@ export function NotificationsMenu() {
       }).catch(() => {});
     }
   }, [accountId]);
+
+  // Fan out high-priority inbox rows to the OS level exactly once per row.
+  // Permission respect: never requests permission here — local alerts fire
+  // only when the user already granted it. Packaged desktop is excluded
+  // because the same rows already travel over sync_native_notifications.
+  const surfaceNativeAlerts = (rows: Notice[]) => {
+    if (isPackagedDesktop()) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    for (const item of rows) {
+      if (item.readAt || (item.priority !== 'high' && item.priority !== 'urgent')) continue;
+      if (surfacedRef.current.has(item.id)) continue;
+      surfacedRef.current.add(item.id);
+      try {
+        const alert = new Notification(item.title, { body: item.message, tag: item.id });
+        alert.onclick = () => {
+          try { window.focus(); } catch { /* focus is best-effort */ }
+          alert.close();
+          void read(item.id);
+        };
+      } catch {
+        // A blocked or failed local alert must never break the inbox poll.
+      }
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -88,6 +117,7 @@ export function NotificationsMenu() {
         setItems(payload.notifications);
         setUnread(payload.unreadCount);
         setError('');
+        surfaceNativeAlerts(payload.notifications);
         if (isPackagedDesktop()) {
           const alerts = payload.notifications
             .filter((item) => !item.readAt && (item.priority === 'high' || item.priority === 'urgent'))
