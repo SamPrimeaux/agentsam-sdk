@@ -30,6 +30,33 @@ export const UI_TOOLS: readonly UiToolDef[] = [
 
 export const UI_TOOL_NAMES = new Set(UI_TOOLS.map(tool => tool.name));
 
+type ViewerTurnMessage = { role: string; content: string; attachments?: readonly { name: string }[] };
+
+/**
+ * Offer viewer tools for explicitly attached/current workspace resources, or
+ * an explicit viewer request referring to available conversation/project files.
+ * Merely having an old attachment must not change unrelated chat turns.
+ * This is tool relevance, not authorization: execution still checks actual files.
+ */
+export function shouldAttachUiTools(
+  messages: readonly ViewerTurnMessage[],
+  workspace?: readonly { path: string }[],
+  projectFiles: readonly { path: string }[] = [],
+): boolean {
+  const latest = [...messages].reverse().find(message => message.role === "user");
+  if (!latest) return false;
+  if (latest.attachments?.length || workspace?.length) return true;
+  const names = [
+    ...messages.flatMap(message => (message.attachments ?? []).map(file => file.name)),
+    ...projectFiles.map(file => file.path),
+  ];
+  if (!names.length) return false;
+  const request = latest.content.toLowerCase();
+  if (!/\b(?:open|show|display|view|preview|inspect|browse|list|bring\s+up)\b/i.test(request)) return false;
+  return /\b(?:files?|attachments?|archives?|zip|documents?|images?|photos?|screenshots?|project|viewer|folders?|contents|it|this|that|them)\b/i.test(request)
+    || names.some(name => name && request.includes(name.toLowerCase()));
+}
+
 export type UiToolCall = { id: string; name: string; arguments: string };
 export type UiToolResult = { ok: boolean; [key: string]: unknown };
 
