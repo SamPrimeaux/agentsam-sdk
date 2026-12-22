@@ -15,6 +15,7 @@
         "width": 1200,
         "height": 800,
         "url": "index.html",
+        "dragDropEnabled": false,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": {

@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-sdk",
-  "version": "2.6.23",
+  "version": "2.6.21",
   "description": "Portable AgentSam SDK and CLI kits for local scaffolding, repository intelligence, incremental indexing, identity adapters, and verified dependency maintenance.",
   "type": "module",
   "main": "./src/index.js",
@@ -53,6 +53,7 @@
     "./repository/dependency-schema": "./protocol/repository/repository-dependency.schema.json",
     "./agent": "./src/agent/index.js",
     "./agent/spend-control": "./src/agent/spend-control.js",
+    "./agent/tool-round-policy": "./src/agent/tool-round-policy.js",
     "./presets": "./src/presets/index.js",
     "./preset-catalog": "./protocol/presets/catalog.json",
     "./brand": "./packages/agentsam-brand/src/index.js",

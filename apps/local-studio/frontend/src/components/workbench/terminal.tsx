@@ -295,7 +295,7 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
       const chatId = useWorkStore.getState().activeChatId;
       queueChatImages(chatId, Array.from(event.dataTransfer.files));
       navigateApp("/admin/agentsam");
-      toast("Opening Chat to attach screenshot — no terminal input sent.");
+      toast("Opening Chat to attach files — no terminal input sent.");
     }}
   /></div>;
 }
