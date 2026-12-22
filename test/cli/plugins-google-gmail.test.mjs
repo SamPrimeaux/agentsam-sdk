@@ -72,10 +72,22 @@ test('agentsam plugins status / plugin inspect read Gmail readiness from the hos
 });
 
 test('agentsam plugins list advertises the hosted Gmail plugin without installing anything locally', async () => {
-  const out = await capture(() => runPlugins(['list', '--json']));
-  const rows = JSON.parse(out);
-  const gmail = rows.find((row) => row.plugin_key === 'google-gmail');
-  assert.ok(gmail && gmail.hosted === true && gmail.installed === false);
+  // API-key authority falls back to the default hosted origin; stub the
+  // network so the list deterministically falls back to local manifests.
+  const previousFetch = globalThis.fetch;
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    return Response.json({ ok: false, error: 'unauthorized' }, { status: 401 });
+  };
+  try {
+    const out = await capture(() => runPlugins(['list', '--json']));
+    const rows = JSON.parse(out);
+    const gmail = rows.find((row) => row.plugin_key === 'google-gmail');
+    assert.ok(gmail && gmail.hosted === true && gmail.installed === false);
+    assert.ok(urls.length > 0 && urls.every((url) => url.startsWith('https://agentsam.inneranimalmedia.com/')),
+      'API-key list must use the default hosted origin, not host_not_selected');
+  } finally { globalThis.fetch = previousFetch; }
 });
 
 test('agentsam plugins connect google-gmail starts the existing Gmail OAuth route', async () => {
