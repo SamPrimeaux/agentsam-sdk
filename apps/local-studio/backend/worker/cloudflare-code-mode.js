@@ -1,4 +1,4 @@
-import { loadCloudflareAccessToken } from '@inneranimalmedia/agentsam-connector-cloudflare';
+import { createCloudflarePluginOAuthStore } from './cloudflare-plugin-oauth.js';
 
 const API_BASE = 'https://api.cloudflare.com/client/v4';
 const OPENAPI_SPEC_URL = 'https://raw.githubusercontent.com/cloudflare/api-schemas/main/openapi.json';
@@ -294,13 +294,29 @@ function cloudflareProvider(connection, options = {}) {
  * implementation detail; policy, account scope, approval, and evidence stay
  * in AgentSam's plugin runtime before this function is called.
  */
+// This is a customer operation, not a platform Worker-binding operation. Resolve
+// the account-owned installation grant directly even when the caller passes the
+// raw Worker env (workflows, agent tools, HTTP). Never fall back to the legacy
+// OAuth table or a platform token, and never discard account-selection errors.
+export async function resolveCloudflareCodeModeConnection(env, ownerId, options = {}) {
+  const selected = clean(options.accountId);
+  const grant = await createCloudflarePluginOAuthStore(env).resolveAccessToken(ownerId, {
+    connectionId: selected || undefined,
+    fetchImpl: options.fetchImpl || fetch,
+  });
+  if (!grant?.bearerToken) {
+    const code=selected ? 'cloudflare_account_not_found' : 'cloudflare_connection_missing';
+    throw Object.assign(new Error(code), { code });
+  }
+  return { accountId: grant.accountId, accessToken: grant.bearerToken };
+}
+
 export async function executeAgentSamCloudflareProgram(env, ownerId, code, options = {}) {
   const source = clean(code);
   if (!source) throw new Error('cloudflare_code_required');
   if (source.length > 24_000) throw new Error('cloudflare_code_too_large');
   if (!env?.LOADER) throw new Error('cloudflare_code_mode_loader_missing');
-  const connection = await loadCloudflareAccessToken(env, ownerId);
-  if (!connection) throw new Error('cloudflare_connection_missing');
+  const connection = await resolveCloudflareCodeModeConnection(env, ownerId, options);
   const { DynamicWorkerExecutor, resolveProvider, runCode, truncateResult } = await import('@cloudflare/codemode');
   const executor = new DynamicWorkerExecutor({ loader: env.LOADER, timeout: 45_000, globalOutbound: null });
   const outcome = await runCode({

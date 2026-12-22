@@ -283,6 +283,7 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
           },
         });
         result = await executeAgentSamCloudflareProgram(env, accountId, args.code, {
+          accountId: args.account_id,
           fetchImpl: options.mcpFetch || fetch,
           connectors,
         });
