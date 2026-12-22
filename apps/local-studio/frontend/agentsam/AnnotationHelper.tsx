@@ -5,7 +5,7 @@ import { resolveAnnotationScope } from '@inneranimalmedia/agentsam-workbench/age
 import '@inneranimalmedia/agentsam-workbench/agent/mini-agentsam.css';
 import { useWorkStore, type ComposerAttachment } from '@/lib/work/store';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
-import { stageChatImage, stageChatFile, CHAT_ATTACHMENT_ACCEPT, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, isChatImageFile, isVisionChatImage } from '@/lib/content/chat-images';
+import { stageChatImage, stageChatFile, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, isChatImageFile, isVisionChatImage } from '@/lib/content/chat-images';
 import { mimeTypeForPath } from '@inneranimalmedia/agentsam-ide/workspace';
 import { ComposerLibraryPicker } from '@/components/workbench/composer-library-picker';
 import { IconAction } from '@/components/ui/icon-action';
@@ -86,7 +86,7 @@ export function AnnotationHelper() {
   useEffect(() => { window.dispatchEvent(new CustomEvent('agentsam:annotation-state', { detail: { selecting } })); }, [selecting]);
   const activeMode = useWorkStore.getState().runModes[useWorkStore.getState().activeChatId] ?? 'agent';
   return <>
-    <input type="file" ref={fileInput} hidden multiple accept={CHAT_ATTACHMENT_ACCEPT} onChange={event => {
+    <input type="file" ref={fileInput} hidden multiple onChange={event => {
       const files = Array.from(event.currentTarget.files || []);
       event.currentTarget.value = '';
       void attachMiniFiles(files);

@@ -14,7 +14,7 @@ import { ProjectPicker } from '../../../agentsam/ProjectPicker';
 import { toast } from "sonner";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { MEDIA_LIMITS } from "@inneranimalmedia/agentsam-assets-core";
-import { resolveChatImages, stageChatImage, stageChatFile, CHAT_ATTACHMENT_ACCEPT, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, isVisionChatImage, isTextChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
+import { resolveChatImages, stageChatImage, stageChatFile, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, isVisionChatImage, isTextChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import { mediaKindForPath, mimeTypeForPath } from "@inneranimalmedia/agentsam-ide/workspace";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
 import { CHAT_IMAGE_DROP_EVENT, takeChatImages } from "@/lib/content/chat-drop-queue";
@@ -116,7 +116,8 @@ export function Composer({
   }, [goal?.id, goal?.status]);
 
   async function onFiles(files: FileList | File[] | null) {
-    if (!files?.length || stagingRef.current) return;
+    if (!files?.length) return;
+    if (stagingRef.current) { toast.message("Wait for the current attachments to finish staging, then add more files."); return; }
     stagingRef.current = true;
     setStaging(true);
     const next: typeof pendingAttachments = [];
@@ -444,11 +445,22 @@ export function Composer({
   );
 
   return (
-    <div className="agentsam-composer-shell w-full min-w-0 px-[clamp(.4rem,1.2cqi,1rem)] pb-[max(.75rem,env(safe-area-inset-bottom))]" data-qa-region="work-composer" data-composer-variant={codeMode ? "code" : workMode ? "work" : "chat"}>
+    <div className="agentsam-composer-shell w-full min-w-0 px-[clamp(.4rem,1.2cqi,1rem)] pb-[max(.75rem,env(safe-area-inset-bottom))]" data-qa-region="work-composer" data-composer-variant={codeMode ? "code" : workMode ? "work" : "chat"}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDrop={(event) => {
+        const files = Array.from(event.dataTransfer.files);
+        if (!files.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void onFiles(files);
+      }}>
       <input
         ref={fileRef}
         type="file"
-        accept={CHAT_ATTACHMENT_ACCEPT}
         className="hidden"
         suppressHydrationWarning
         multiple

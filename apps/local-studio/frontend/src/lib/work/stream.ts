@@ -11,7 +11,8 @@ import {
   type StudioChatSurface,
   type StudioMemoryContext,
 } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
-import { createToolFrameParser, encodeUiToolResult, type UiToolCall } from "./ui-tools";
+import { createToolFrameParser, encodeUiToolResult, shouldAttachUiTools, type UiToolCall } from "./ui-tools";
+import { createToolRoundGuard } from "@inneranimalmedia/agentsam-sdk/agent/tool-round-policy";
 import { createUiToolRuntime } from "./ui-tool-runtime";
 import { createViewerToolDeps } from "./ui-tool-deps";
 import { identitySessionExists, invokeLocalProvider, invokeStudioChat, isPackagedDesktop } from "@/lib/desktop/tauri";
@@ -222,19 +223,25 @@ export async function streamChat(opts: {
   });
   // Viewer tools run in the browser: the server relays model tool calls as stream frames,
   // we execute them against the real Side Stage and feed verified results back.
-  const toolRuntime = createUiToolRuntime(createViewerToolDeps(
+  const viewerDeps = createViewerToolDeps(
     opts.messages.flatMap((message) => message.attachments ?? []), opts.accountId ?? "",
-  ));
+  );
+  const toolRuntime = createUiToolRuntime(viewerDeps);
   type WireMessage = { role: string; content: string; tool_calls?: UiToolCall[]; tool_call_id?: string };
   let wire: WireMessage[] = [...(modelMessages as WireMessage[])];
-  const MAX_TOOL_ROUNDS = 5;
+  const hasToolContext = shouldAttachUiTools(opts.messages, opts.workspace, viewerDeps.projectFiles());
+  // Select an existing SDK execution mode from the Studio run's intent.
+  // These are viewer-loop safety guards, not a substitute for hosted spend policy.
+  const runMode = opts.runMode === "ask" ? "quick" : opts.runMode === "plan" ? "interactive" : "agent";
+  const toolRoundGuard = createToolRoundGuard({ runMode });
   let combined = "";
-  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+  for (;;) {
+    if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify({ ...requestBody, messages: wire, ui_tools: round < MAX_TOOL_ROUNDS }),
+      body: JSON.stringify({ ...requestBody, messages: wire, ui_tools: hasToolContext }),
       signal: opts.signal,
     });
 
@@ -291,9 +298,18 @@ export async function streamChat(opts: {
     }
     combined += (combined && roundText ? separator : "") + roundText;
     if (!calls.length) return combined;
+    if (!hasToolContext) throw new Error("unexpected_viewer_tool_call");
+    toolRoundGuard.beginRound();
+    const signature = calls.map(call => {
+      let args: unknown = call.arguments;
+      try { args = JSON.parse(call.arguments); } catch { /* preserve malformed arguments for runtime validation */ }
+      return JSON.stringify([call.name, args]);
+    }).sort().join("|");
+    toolRoundGuard.observeRoundSignature(signature);
 
     wire = [...wire, { role: "assistant", content: roundText, tool_calls: calls }];
     for (const call of calls) {
+      if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
       emitActivity("tool.viewer.start", `Viewer: ${call.name}`, call.arguments.slice(0, 200));
       const result = await toolRuntime.execute(call);
       emitActivity(result.ok ? "tool.viewer.done" : "tool.viewer.failed", `Viewer: ${call.name}`, result.ok ? undefined : String(result.error ?? ""));
@@ -302,5 +318,4 @@ export async function streamChat(opts: {
     // The server accepts at most 24 messages; keep the system/first turn context and newest rounds.
     if (wire.length > 24) wire = wire.slice(-24);
   }
-  return combined;
 }
