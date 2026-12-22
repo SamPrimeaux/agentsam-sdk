@@ -27,6 +27,7 @@ import {
   unloadDarwinLaunchAgent,
 } from '../lib/setup/runtime-persist.js';
 import { runConnect, runDisconnect, CONNECT_HELP } from './runtime-connect.js';
+import { agentsamdBuildLdflags } from '../go/build-metadata.js';
 import { runContainer } from './container.js';
 import { RUNTIME_PROTOCOL_SCHEMA } from '../../packages/runtime-protocol/src/index.js';
 
@@ -85,7 +86,7 @@ async function buildAgentsamd(write, home, env) {
   const out = preferredAgentsamdPath(home, env);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   writeLine(write, `  Building agentsamd → ${out}`);
-  await execFileAsync('go', ['build', '-o', out, './cmd/agentsamd'], {
+  await execFileAsync('go', ['build', '-trimpath', '-buildvcs=false', '-ldflags', agentsamdBuildLdflags(REPO_ROOT, GO_RUNTIME_ROOT), '-o', out, './cmd/agentsamd'], {
     cwd: GO_RUNTIME_ROOT,
     env: { ...env, CGO_ENABLED: '0' },
     timeout: 120000,

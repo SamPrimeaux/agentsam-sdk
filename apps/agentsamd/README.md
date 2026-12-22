@@ -37,6 +37,10 @@ curl -s http://127.0.0.1:18765/v1/runtime
 
 Default listen: `127.0.0.1:18765` (override with `--listen` or `AGENTSAMD_LISTEN`).
 
+Set `--target local|remote|sandbox` (or `AGENTSAMD_TARGET`) to describe the daemon's deployment placement. Omission reports `unspecified` rather than guessing; placement is not the account's execution-lane authorization or proof of remote readiness. The sandbox image sets `sandbox` by default.
+
+`/health` reports liveness and embedded build provenance. Managed SDK and desktop builds identify the SDK distribution version and source-tree digest; sandbox builds identify the Go Worker distribution version. An unstamped development build reports `(devel)` and omits unknown build timestamps. Build-time metadata is not taken from environment overrides or the current request time. The authenticated `/v1/runtime` response includes daemon PID, parent PID and startup timestamp, while `runtime.verify` remains the separate authenticated readiness operation.
+
 ## Machine capabilities
 
 All local operations use the operating-system permissions of the user running agentsamd. The daemon does not require a selected workspace or project.
@@ -60,6 +64,10 @@ curl -H "X-Agentsamd-Token: $TOKEN" \
 ```
 
 Relative paths default to the user's home directory. Absolute paths work normally. The IDE may choose to present a project-scoped view, but that scope is a consumer convenience and is not imposed on PTY or machine execution.
+
+## Authority boundary
+
+`agentsamd` **enforces** authority; it does not **own** it. Account identity, plugin installations, OAuth grants, and execution-lane authorization are owned by the hosted AgentSam control plane. The daemon's job is the machine boundary: pairing-token authentication, approval on the machine, and running operations with the OS permissions of the user it runs as, only for work the control plane has already authorized. Deployment placement (`--target`) and build provenance describe this process — they are facts, not grants, and never widen what a caller may do.
 
 ## Provider and plugin ownership
 

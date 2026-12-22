@@ -4,7 +4,13 @@ WORKDIR /src
 COPY runtime/go.mod runtime/go.sum ./
 RUN go mod download
 COPY runtime/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/agentsamd ./cmd/agentsamd
+COPY package.json /src/package.json
+RUN PACKAGE="$(awk -F'"' '/"name":/ {print $4; exit}' package.json)" \
+    && VERSION="$(awk -F'"' '/"version":/ {print $4; exit}' package.json)" \
+    && test -n "$PACKAGE" && test -n "$VERSION" \
+    && HEALTH=github.com/inneranimalmedia/agentsam-go-worker/internal/health \
+    && BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X ${HEALTH}.BuildPackage=${PACKAGE} -X ${HEALTH}.BuildVersion=${VERSION} -X ${HEALTH}.BuildTime=${BUILT_AT}" -o /out/agentsamd ./cmd/agentsamd
 
 FROM debian:bookworm-slim
 RUN groupadd --gid 10001 sandbox \
@@ -12,7 +18,7 @@ RUN groupadd --gid 10001 sandbox \
     && install -d -m 0700 -o sandbox -g sandbox /workspace /state
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/agentsamd /usr/local/bin/agentsamd
-ENV HOME=/workspace AGENTSAM_HOME=/state AGENTSAMD_LISTEN=0.0.0.0:18765
+ENV HOME=/workspace AGENTSAM_HOME=/state AGENTSAMD_LISTEN=0.0.0.0:18765 AGENTSAMD_TARGET=sandbox
 WORKDIR /workspace
 USER 10001:10001
 EXPOSE 18765
