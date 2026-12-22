@@ -303,20 +303,30 @@ async function linkGmailMailbox(request, env, accountId, actorId) {
   return reply({ ok: true, address: linked, alreadyLinked: false }, 201);
 }
 
-async function listMailThreads(env, accountId, addressId = null) {
-  // Select the latest message belonging to the requested mailbox, not the
-  // account-wide latest message of a thread shared with another mailbox.
-  const lastMessage = addressId
-    ? "(SELECT m.id FROM email_logs m WHERE m.account_id=t.account_id AND m.thread_id=t.id AND m.email_address_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT 1)"
+async function listMailThreads(env, accountId, addressId = null, folder = null) {
+  // Select the latest message belonging to the requested mailbox (and folder),
+  // not the account-wide latest message of a thread shared with another
+  // mailbox. Folder filtering happens before the latest-message pick so a
+  // thread whose newest message is outbound still shows its newest inbound
+  // message in the inbox, and vice versa for sent.
+  const direction = folder === "inbox" ? "inbound" : folder === "sent" ? "outbound" : null;
+  const scoped = Boolean(addressId || direction);
+  const conditions = ["m.account_id=t.account_id", "m.thread_id=t.id"];
+  const scopeBinds = [];
+  if (addressId) { conditions.push("m.email_address_id=?"); scopeBinds.push(addressId); }
+  if (direction) { conditions.push("m.direction=?"); scopeBinds.push(direction); }
+  if (folder === "inbox") conditions.push("COALESCE(m.is_archived,0)=0");
+  const lastMessage = scoped
+    ? "(SELECT m.id FROM email_logs m WHERE " + conditions.join(" AND ") + " ORDER BY m.created_at DESC,m.id DESC LIMIT 1)"
     : "t.last_message_id";
-  const lastAt = addressId ? "l.created_at" : "t.last_message_at";
+  const lastAt = scoped ? "l.created_at" : "t.last_message_at";
   const result = await env.DB.prepare(
     "SELECT t.id AS thread_id,t.subject AS thread_subject," + lastAt + " AS last_message_at,l.id AS message_id,l.from_email,l.to_email," +
     "l.subject,l.text_content,l.html_content,l.body_storage_key,l.external_message_id,l.direction,l.status,l.is_read,l.is_starred,l.is_archived," +
     "l.provider,l.created_at,l.has_attachments " +
     "FROM email_threads t JOIN email_logs l ON l.id=" + lastMessage + " AND l.account_id=t.account_id " +
     "WHERE t.account_id=? ORDER BY COALESCE(" + lastAt + ",t.updated_at) DESC LIMIT 200",
-  ).bind(...(addressId ? [addressId, accountId] : [accountId])).all();
+  ).bind(...scopeBinds, accountId).all();
   const threads = [];
   for (const row of result.results || []) {
     let text = row.text_content || "";
@@ -335,6 +345,7 @@ async function listMailThreads(env, accountId, addressId = null) {
       from: row.from_email || "", to: row.to_email || "",
       subject: row.subject || row.thread_subject || "(no subject)", body: plain,
       preview: plain.replace(/\s+/g, " ").trim().slice(0, 240),
+      createdAt: row.created_at || row.last_message_at || "",
       receivedLabel: row.last_message_at ? new Date(row.last_message_at).toLocaleDateString() : "",
       unread: row.direction === "inbound" && Number(row.is_read) === 0,
       starred: Number(row.is_starred) === 1, archived: Number(row.is_archived) === 1,
@@ -635,7 +646,11 @@ export async function handleMailApi(request, env, accountId, actorId, ctx = null
       const address = await getSender(env.DB, accountId, addressId);
       if (!address) return reply({ ok: false, error: "mail_address_not_found" }, 404);
     }
-    return listMailThreads(env, accountId, addressId);
+    const folder = url.searchParams.get("folder");
+    if (folder !== null && folder !== "inbox" && folder !== "sent") {
+      return reply({ ok: false, error: "mail_folder_invalid" }, 400);
+    }
+    return listMailThreads(env, accountId, addressId, folder);
   }
   if (request.method === "GET" && route.startsWith("threads/")) {
     return getMailThread(env, accountId, decodeURIComponent(route.slice("threads/".length)));

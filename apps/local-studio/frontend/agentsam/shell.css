@@ -2244,9 +2244,59 @@ button.agentsam-work-welcome-art:focus-visible { outline:2px solid var(--nav-acc
 .companion-mail { display:grid; gap:12px; }
 .companion-mail label { display:grid; gap:6px; min-width:0; }
 .companion-mail select { width:100%; background:var(--background); color:var(--foreground); border:1px solid var(--nav-border); border-radius:8px; padding:8px; }
-.companion-mail-message { border-bottom:1px solid var(--nav-border); overflow-wrap:anywhere; }
-.companion-mail-message small { display:block; }
-.companion-mail-message p { white-space:pre-wrap; overflow-wrap:anywhere; padding-bottom:10px; }
+.companion-mail-status { overflow-wrap:anywhere; }
+.companion-mail-folders { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:4px; background:var(--nav-hover); border-radius:999px; }
+.companion-mail-folders button { display:flex; align-items:center; justify-content:center; gap:6px; min-height:36px; color:var(--nav-muted); border-radius:999px; font-size:13px; font-weight:600; }
+.companion-mail-folders button:hover { color:inherit; }
+.companion-mail-folders [aria-pressed=true] { background:var(--background); color:var(--foreground); box-shadow:0 1px 4px #0001; }
+.companion-mail-folders :focus-visible { outline:2px solid var(--nav-accent); }
+.companion-mail-list { display:grid; margin:0; padding:0; list-style:none; }
+.companion-mail-list li + li { border-top:1px solid var(--nav-border); }
+.companion-mail-row { display:grid; gap:2px; width:100%; min-width:0; padding:10px 4px; text-align:left; color:inherit; border-radius:8px; }
+.companion-mail-row:hover { background:var(--nav-hover); }
+.companion-mail-row:focus-visible { outline:2px solid var(--nav-accent); outline-offset:-2px; }
+.companion-mail-row-top { display:flex; align-items:baseline; justify-content:space-between; gap:12px; min-width:0; }
+.companion-mail-party { display:flex; align-items:center; gap:7px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:550; }
+.companion-mail-row[data-unread=true] .companion-mail-party,
+.companion-mail-row[data-unread=true] .companion-mail-subject { font-weight:700; }
+.companion-mail-unread-dot { flex:none; width:8px; height:8px; border-radius:999px; background:var(--nav-accent); }
+.companion-mail-row-top time { flex:none; font-size:12px; color:var(--nav-muted); }
+.companion-mail-subject { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.companion-mail-preview { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; color:var(--nav-muted); overflow-wrap:anywhere; }
+.companion-mail-dialog { gap:12px; align-content:start; }
+.companion-mail-dialog-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; min-width:0; }
+.companion-mail-dialog-head h2 { overflow-wrap:anywhere; }
+.companion-mail-close { flex:none; display:grid; place-items:center; width:36px; height:36px; border-radius:999px; color:var(--nav-muted); }
+.companion-mail-close:hover { background:var(--nav-hover); color:inherit; }
+.companion-mail-close:focus-visible { outline:2px solid var(--nav-accent); }
+.companion-mail-loading { display:flex; align-items:center; gap:8px; }
+.companion-mail-thread { display:grid; gap:16px; min-width:0; }
+.companion-mail-full { display:grid; gap:8px; min-width:0; }
+.companion-mail-full + .companion-mail-full { border-top:1px solid var(--nav-border); padding-top:16px; }
+.companion-mail-full header { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; }
+.companion-mail-full header small { color:var(--nav-muted); }
+.companion-mail-full p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
+.companion-mail-attachments { display:grid; gap:4px; margin:0; padding:0; list-style:none; color:var(--nav-muted); font-size:13px; overflow-wrap:anywhere; }
+.companion-mail-actions { display:flex; gap:10px; flex-wrap:wrap; }
+.companion-mail-actions button { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:0 14px; cursor:pointer; border:1px solid var(--nav-border); border-radius:999px; background:var(--nav-hover); color:inherit; font-size:13px; font-weight:600; }
+.companion-mail-actions button[type="submit"] { background:var(--nav-accent); border-color:var(--nav-accent); color:var(--background); }
+.companion-mail-actions button:disabled { opacity:.55; cursor:default; }
+.companion-mail-actions button:focus-visible { outline:2px solid var(--nav-accent); outline-offset:2px; }
+.companion-mail-compose { display:grid; gap:12px; border-top:1px solid var(--nav-border); padding-top:16px; }
+.companion-mail-compose h4 { margin:0; font-size:14px; font-weight:600; overflow-wrap:anywhere; }
+.companion-mail-compose label { display:grid; gap:6px; font-size:13px; font-weight:600; min-width:0; }
+.companion-mail-compose input,
+.companion-mail-compose textarea { width:100%; box-sizing:border-box; padding:10px 12px; font:inherit; font-size:16px; border:1px solid var(--nav-border); border-radius:12px; background:var(--background); color:inherit; }
+.companion-mail-compose textarea { resize:vertical; line-height:1.6; }
+.companion-mail-compose input:focus-visible,
+.companion-mail-compose textarea:focus-visible { outline:2px solid var(--nav-accent); outline-offset:1px; }
+@media (pointer:coarse) {
+  .companion-mail-folders button,
+  .companion-mail-actions button,
+  .companion-mail-close { min-height:44px; }
+  .companion-mail-close { width:44px; }
+  .companion-mail-row { min-height:44px; }
+}
 .agentsam-companion-stage .code-approval-panel { padding:0; display:grid; gap:12px; overflow:visible; }
 .agentsam-companion-stage .code-approval-request { max-height:none; overflow:visible; display:grid; gap:8px; padding:12px; border:1px solid var(--nav-border); border-radius:10px; overflow-wrap:anywhere; }
 .agentsam-companion-stage .code-approval-request pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; max-height:180px; overflow:auto; }
