@@ -45,7 +45,8 @@ test('welcome companion opens the existing four-tab stage and the New Tab keeps 
   assert.ok(stage.includes("[['Activity', List], ['Approvals', ShieldCheck], ['Identity', Fingerprint], ['Mail', Mail]]"));
   assert.match(stage, /<CodeApprovalMenu inline \/>/);
   assert.match(stage, /<CompanionIdentityCards \/>/);
-  assert.ok(stage.includes('/api/mail/threads?addressId='));
+  assert.ok(stage.includes("import { CompanionMail } from './CompanionMail';"));
+  assert.ok(read('apps/local-studio/frontend/agentsam/CompanionMail.tsx').includes('/api/mail/threads?addressId='));
   assert.ok(approval.includes('setItems(inline ? approvalBody : approvalBody.filter'));
   assert.ok(approval.includes('if (inline) return panel'));
   assert.doesNotMatch(newTab, /START_CHIPS|Start something, open a tool/);
