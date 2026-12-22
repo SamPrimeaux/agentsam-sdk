@@ -8,6 +8,7 @@ import {
   normalizeHandle, vapidPublicKey,
 } from "@inneranimalmedia/agentsam-communications";
 import { sendResendNotification } from "./resend-provider.js";
+import { createStudioNotifyEvents } from "./studio-notify-events.js";
 
 const decode = (v) => { try { const o = JSON.parse(String(v || "{}")); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; } };
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -145,7 +146,9 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
     },
   };
 
-  return { outbox, imessage, push, subscriptions, handlers, vapidPublicKey: () => vapidPublicKey(readVapid(env, origin).privateJwk) };
+  const events = createStudioNotifyEvents(env, { push });
+
+  return { outbox, imessage, push, subscriptions, handlers, events, vapidPublicKey: () => vapidPublicKey(readVapid(env, origin).privateJwk) };
 }
 
 /**
@@ -177,6 +180,15 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
   if (path === "/api/push/devices" && request.method === "GET") {
     const devices = await host.subscriptions.list({ accountId });
     return reply({ ok: true, count: devices.length, devices: devices.map((d) => ({ host: new URL(d.endpoint).host })) });
+  }
+  if (path === "/api/notify/event" && request.method === "POST") {
+    const out = await host.events.emit({
+      accountId, userId,
+      type: body.type, title: body.title, body: body.body ?? body.message,
+      destination: body.destination ?? body.url, dedupKey: body.dedup_key ?? body.dedupKey ?? null,
+    }).catch((error) => ({ ok: false, error: String(error?.message || error).slice(0, 80) }));
+    if (out.ok !== true) return reply({ ok: false, error: out.error || "event_rejected" }, 400);
+    return reply(out);
   }
   if (path === "/api/push/test" && request.method === "POST") {
     const out = await host.push.send({ context: { accountId, actorId: userId, force: true }, title: "Notifications are on", body: "This device will now get Agent Sam alerts.", url: "/", purpose: "push.test" });
