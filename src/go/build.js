@@ -19,6 +19,25 @@ function ldflags(commit, source, builtAt) {
   ].join(' ');
 }
 
+// The CLI and desktop releases build the same daemon from the SDK's bundled
+// Go source. The package version describes that distribution, not the hosted
+// service's version or the protocol version.
+export function agentsamdBuildLdflags(packageRoot, runtimeRoot, builtAt = new Date().toISOString()) {
+  const pkg = readPackage(packageRoot);
+  if (!pkg?.name || !pkg?.version || /\s/.test(pkg.name + pkg.version)) {
+    throw new Error('agentsamd_distribution_metadata_missing');
+  }
+  // Only a checkout rooted at the package can supply a Git commit. npm
+  // source installed below a consumer's Git repo must not claim its revision.
+  const git = fs.existsSync(path.join(packageRoot, '.git')) ? gitEvidence(packageRoot) : {};
+  const digest = sourceTreeDigest(runtimeRoot);
+  return [
+    ldflags(git.commit || '', 'tree:' + digest, builtAt),
+    '-X github.com/inneranimalmedia/agentsam-go-worker/internal/health.BuildPackage=' + pkg.name,
+    '-X github.com/inneranimalmedia/agentsam-go-worker/internal/health.BuildVersion=' + pkg.version,
+  ].join(' ');
+}
+
 function readPackage(productRoot) {
   try {
     return JSON.parse(fs.readFileSync(path.join(productRoot, 'package.json'), 'utf8'));
@@ -34,7 +53,7 @@ export function sourceTreeDigest(runtimeRoot) {
       if (entry.name.startsWith('.agentsam-build') || entry.name === '.agentsam-built-at') continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (entry.name === 'go.mod' || entry.name.endsWith('.go')) files.push(full);
+      else if (entry.name === 'go.mod' || entry.name === 'go.sum' || entry.name.endsWith('.go')) files.push(full);
     }
   };
   walk(runtimeRoot);

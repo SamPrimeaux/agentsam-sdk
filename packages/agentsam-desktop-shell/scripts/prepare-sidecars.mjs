@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { agentsamdBuildLdflags } from '../../../src/go/build.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHELL_ROOT = path.resolve(HERE, '..');
@@ -66,7 +67,7 @@ const output = path.join(OUT_DIR, 'agentsamd-' + target + ext);
 console.log('[prepare-sidecars] building agentsamd for ' + target + ' (' + goos + '/' + goarch + ')');
 const r = spawnSync(
   'go',
-  ['build', '-trimpath', '-o', output, './cmd/agentsamd'],
+  ['build', '-trimpath', '-buildvcs=false', '-ldflags', agentsamdBuildLdflags(REPO_ROOT, GO_RUNTIME), '-o', output, './cmd/agentsamd'],
   {
     cwd: GO_RUNTIME,
     stdio: 'inherit',

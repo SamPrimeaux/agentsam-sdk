@@ -27,7 +27,7 @@ import (
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/runtimeops"
 )
 
-// agentsamd — AgentSam machine/runtime daemon (local host).
+// agentsamd — AgentSam portable machine/runtime daemon.
 // Distinct from agentsam-go-worker (Cloudflare SERVICE).
 // Speaks agentsam.runtime.v1 for identity/health/capabilities/exec/pty.
 
@@ -35,6 +35,7 @@ const tokenHeader = "X-Agentsamd-Token"
 
 func main() {
 	listen := flag.String("listen", envOr("AGENTSAMD_LISTEN", "127.0.0.1:18765"), "HTTP listen address")
+	targetFlag := flag.String("target", os.Getenv("AGENTSAMD_TARGET"), "deployment placement: local, remote, or sandbox (unset means unspecified)")
 	relayURL := flag.String("relay-url", envOr("AGENTSAMD_RELAY_URL", ""), "optional explicit wss:// relay endpoint (requires relay-token-file)")
 	relayTokenFile := flag.String("relay-token-file", envOr("AGENTSAMD_RELAY_TOKEN_FILE", ""), "explicit file holding the independent relay credential")
 	if len(os.Args) > 2 && os.Args[1] == "probe" {
@@ -52,6 +53,12 @@ func main() {
 		os.Exit(runTunnel(os.Args[2:]))
 	}
 	flag.Parse()
+	target, err := runtimeTarget(*targetFlag)
+	if err != nil {
+		log.Fatalf("agentsamd: %v", err)
+	}
+	version, build := health.DaemonBuild()
+	startedAt := time.Now().UTC()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -83,27 +90,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/auth/revoke", tokenRevokeHandler(tokenStore))
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":             true,
-			"schema":         "agentsam.runtime.v1",
-			"implementation": "agentsamd",
-			"role":           "machine",
-			"language":       "go",
-			"version":        "0.1.0",
-			"service":        "agentsamd",
-			"runtime":        "go",
-			"target":         "local",
-			"build": map[string]any{
-				"go":       health.GoVersion(),
-				"built_at": time.Now().UTC().Format(time.RFC3339),
-			},
-		})
-	})
+	mux.HandleFunc("/health", daemonHealthHandler(target, version, build))
 	mux.HandleFunc("/v1/runtime", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -139,13 +126,15 @@ func main() {
 			caps[key] = value
 		}
 		caps["operations"] = advertisedOperations(operations, caps)
-		writeJSON(w, http.StatusOK, map[string]any{
+		response := map[string]any{
 			"schema": "agentsam.runtime.v1",
 			"runtime": map[string]any{
 				"implementation": "agentsamd",
 				"language":       "go",
-				"version":        "0.1.0",
+				"version":        version,
 				"go_version":     snap.GoVersion,
+				"target":         target,
+				"build":          build,
 			},
 			"system": map[string]any{
 				"os":   runtime.GOOS,
@@ -154,7 +143,12 @@ func main() {
 			},
 			"capabilities": caps,
 			"status":       "online",
-		})
+		}
+		// Process identity is useful to a paired client, not a public health probe.
+		if checkHeaderAuth(r) {
+			response["process"] = daemonProcessInfo(startedAt)
+		}
+		writeJSON(w, http.StatusOK, response)
 	})
 	mux.HandleFunc("/v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
