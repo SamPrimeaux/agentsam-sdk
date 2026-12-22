@@ -13,7 +13,11 @@ export const LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST = Object.freeze({
   transport: 'http_rest',
   auth_type: 'oauth',
   oauth_connect_url: null,
-  capabilities: [],
+  capabilities: [
+    { capability_key: 'cloudflare.api.docs', domain: 'cloudflare', verb: 'read', description: 'Search Cloudflare developer documentation.', is_mutating: false },
+    { capability_key: 'cloudflare.api.search', domain: 'cloudflare', verb: 'search', description: 'Search the Cloudflare OpenAPI operation catalog for operations permitted by the shared provider grant.', is_mutating: false },
+    { capability_key: 'cloudflare.api.execute', domain: 'cloudflare', verb: 'execute', description: 'Execute a bounded Cloudflare API Code Mode program.', is_mutating: true },
+  ],
   tool_lanes: ['typed', 'mcp', 'api', 'codemode'],
   resource_scope: { owner: 'account', credential_authority: 'agentsam_plugin_oauth_grants' },
   config: { token_source: 'agentsam_plugin_oauth_grants', permission_owner: 'cloudflare-domain-plugins' },
@@ -33,7 +37,7 @@ export const LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST = Object.freeze({
       tool_key: 'cloudflare-api-runtime.search', tool_name: 'cloudflare_api_runtime_search', display_name: 'Search Cloudflare API',
       description: 'Search Cloudflare’s current OpenAPI spec for operations before executing code.', dispatch_target: 'plugin',
       capability_key: 'cloudflare.api.search', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'search', network: 'none' },
-      input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
+      input_schema: { type: 'object', properties: { query: { type: 'string' }, account_id: { type: 'string' } }, required: ['query'], additionalProperties: false },
       risk_level: 'low', connector_access_class: 'read', intent_tags: ['cloudflare', 'openapi', 'search'],
     },
     {

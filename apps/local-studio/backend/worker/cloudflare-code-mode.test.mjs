@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgentSamMcpConnectors, resolveCloudflareCodeModeConnection } from './cloudflare-code-mode.js';
+import { callCloudflareMcpTool, createAgentSamMcpConnectors, resolveCloudflareCodeModeConnection, searchCloudflareApi } from './cloudflare-code-mode.js';
 import { createCloudflarePluginOAuthStore } from './cloudflare-plugin-oauth.js';
 import { createPluginOAuthTestFixture } from './plugin-oauth-test-fixture.mjs';
 import { ensurePluginOAuthInstallation, savePluginOAuthGrant } from './plugin-oauth-store.js';
@@ -202,4 +202,55 @@ test('disabled installation cannot execute even with unexpired token',async t=>{
     {code:'cloudflare_connection_disabled'});
   await assert.rejects(resolveCloudflareCodeModeConnection(f.env,OWNER,{accountId:A}),
     {code:'cloudflare_connection_disabled'});
+});
+
+const OPENAPI_FIXTURE = {
+  paths: {
+    '/accounts/{account_id}/workers/scripts': {
+      get: { operationId: 'list-workers-scripts', summary: 'List Workers scripts', tags: ['Workers'] },
+      post: { operationId: 'create-workers-script', summary: 'Create Workers script', tags: ['Workers'] },
+    },
+    '/accounts/{account_id}/d1/database': {
+      get: { operationId: 'list-d1-databases', summary: 'List D1 databases', tags: ['D1'] },
+      delete: { operationId: 'delete-d1-database', summary: 'Delete D1 database', tags: ['D1'] },
+    },
+  },
+};
+const specFetch = async () => ({ ok: true, status: 200, json: async () => OPENAPI_FIXTURE });
+
+test('discovery exposes only operations permitted by the shared grant access class', async () => {
+  const readOnly = await searchCloudflareApi('workers scripts d1', {
+    fetchImpl: specFetch, grantedScopes: ['workers-scripts.read', 'd1.read'], accountId: 'a'.repeat(32),
+  });
+  assert.deepEqual(readOnly.results.map((row) => row.method), ['GET', 'GET']);
+  assert.ok(readOnly.results.every((row) => row.access === 'read' && row.permitted === true));
+  assert.equal(readOnly.grant.write_operations_permitted, false);
+  assert.equal(readOnly.grant.granted_scope_count, 2);
+
+  const noGrant = await searchCloudflareApi('workers scripts', { fetchImpl: specFetch });
+  assert.deepEqual(noGrant.results.map((row) => row.method), ['GET']);
+  assert.equal(noGrant.grant, null);
+
+  const writable = await searchCloudflareApi('workers scripts', {
+    fetchImpl: specFetch, grantedScopes: ['workers-scripts.read', 'workers-scripts.write'],
+  });
+  assert.deepEqual(writable.results.map((row) => row.method).sort(), ['GET', 'POST']);
+  assert.equal(writable.grant.write_operations_permitted, true);
+});
+
+test('docs handler executes the read-only MCP docs tool', async () => {
+  const calls = [];
+  const result = await callCloudflareMcpTool('docs', { query: 'workers' }, {
+    fetchImpl: async (url, init) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      return {
+        ok: true, status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => ({ result: { content: [{ type: 'text', text: 'docs result' }] } }),
+      };
+    },
+  });
+  assert.equal(calls[0].url, 'https://mcp.cloudflare.com/mcp');
+  assert.equal(calls[0].body.params.name, 'docs');
+  assert.equal(result.content[0].text, 'docs result');
 });

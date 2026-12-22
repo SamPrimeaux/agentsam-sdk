@@ -28,12 +28,15 @@ test('Cloudflare settings expose the account permission pack without exposing OA
     id: 'cloudflare-developer-platform',
     label: 'Cloudflare Developer Platform',
     description: 'Workers, Pages, D1, R2 and developer tooling',
+    granted_scopes: [],
     granted_scope_count: 69,
     required_scope_count: 2,
     missing_scopes: ['d1.write'],
     refresh_token_available: true,
     capabilities: ['cloudflare.workers.read', 'cloudflare.d1.write'],
   });
+  assert.deepEqual(record.capabilities, ['cloudflare.workers.read', 'cloudflare.d1.write'],
+    'empty plugin capabilities fall back to the owning permission pack');
   assert.equal(JSON.stringify(record).includes('must-not-escape'), false);
 });
 

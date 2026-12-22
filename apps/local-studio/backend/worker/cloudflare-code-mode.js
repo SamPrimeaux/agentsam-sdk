@@ -25,9 +25,24 @@ async function loadOpenApiSpec(fetchImpl = fetch) {
   return openApiPromise;
 }
 
+const WRITE_SCOPE = /\.(write|run|send|purge|index)$/i;
+
+/**
+ * Discovery over the Cloudflare OpenAPI catalog, bounded by the shared
+ * provider grant. The spec carries no per-operation OAuth scope annotation,
+ * so permission is enforced at the level the evidence supports: a grant with
+ * no write-capable scopes exposes read operations only, and every result is
+ * annotated with its access class. Scope-level denial still happens at
+ * execution time in Cloudflare itself; discovery never claims a scope it
+ * cannot prove. Without grantedScopes (no grant resolved) only read
+ * operations are exposed.
+ */
 export async function searchCloudflareApi(query, options = {}) {
   const terms = clean(query).toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
   if (!terms.length) throw new Error('cloudflare_search_query_required');
+  const grantedScopes = Array.isArray(options.grantedScopes)
+    ? options.grantedScopes.map((scope) => clean(scope)).filter(Boolean) : null;
+  const writePermitted = grantedScopes !== null && grantedScopes.some((scope) => WRITE_SCOPE.test(scope));
   const spec = await loadOpenApiSpec(options.fetchImpl || fetch);
   const results = [];
   for (const [path, pathItem] of Object.entries(spec?.paths || {})) {
@@ -37,18 +52,29 @@ export async function searchCloudflareApi(query, options = {}) {
         .filter(Boolean).join(' ').toLowerCase();
       const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 1 : 0), 0);
       if (!score) continue;
+      const access = method.toUpperCase() === 'GET' ? 'read' : 'write';
+      if (access === 'write' && !writePermitted) continue;
       results.push({
         method: method.toUpperCase(),
         path,
         operation_id: operation.operationId || null,
         summary: operation.summary || null,
         tags: Array.isArray(operation.tags) ? operation.tags : [],
+        access,
+        permitted: true,
         score,
       });
     }
   }
   results.sort((left, right) => right.score - left.score || String(left.path).localeCompare(String(right.path)));
-  return { query: clean(query), total: results.length, results: results.slice(0, 20), source: OPENAPI_SPEC_URL };
+  return {
+    query: clean(query), total: results.length, results: results.slice(0, 20), source: OPENAPI_SPEC_URL,
+    grant: grantedScopes === null ? null : {
+      granted_scope_count: grantedScopes.length,
+      write_operations_permitted: writePermitted,
+      account_id: clean(options.accountId) || null,
+    },
+  };
 }
 
 export async function callCloudflareMcpTool(toolName, args = {}, options = {}) {
