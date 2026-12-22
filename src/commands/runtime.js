@@ -27,7 +27,7 @@ import {
   unloadDarwinLaunchAgent,
 } from '../lib/setup/runtime-persist.js';
 import { runConnect, runDisconnect, CONNECT_HELP } from './runtime-connect.js';
-import { agentsamdBuildLdflags } from '../go/build.js';
+import { agentsamdBuildLdflags } from '../go/build-metadata.js';
 import { runContainer } from './container.js';
 import { RUNTIME_PROTOCOL_SCHEMA } from '../../packages/runtime-protocol/src/index.js';
 

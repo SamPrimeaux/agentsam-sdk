@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { agentsamdBuildLdflags } from '../../src/go/build.js';
+import { agentsamdBuildLdflags } from '../../src/go/build-metadata.js';
 
 test('daemon link flags identify source distribution, not containing customer repository', (t) => {
   const customer = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsamd-build-'));

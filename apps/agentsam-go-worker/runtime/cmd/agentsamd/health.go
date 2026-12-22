@@ -50,8 +50,8 @@ func daemonHealthHandler(target, version string, build health.BuildInfo) http.Ha
 
 func daemonProcessInfo(startedAt time.Time) map[string]any {
 	return map[string]any{
-		"pid": os.Getpid(),
-		"ppid": os.Getppid(),
+		"pid":               os.Getpid(),
+		"ppid":              os.Getppid(),
 		"daemon_started_at": startedAt.Format(time.RFC3339Nano),
 	}
 }

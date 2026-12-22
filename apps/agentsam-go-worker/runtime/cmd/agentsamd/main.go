@@ -145,6 +145,7 @@ func main() {
 			"status":       "online",
 		}
 		// Process identity is useful to a paired client, not a public health probe.
+		w.Header().Set("Cache-Control", "no-store")
 		if checkHeaderAuth(r) {
 			response["process"] = daemonProcessInfo(startedAt)
 		}

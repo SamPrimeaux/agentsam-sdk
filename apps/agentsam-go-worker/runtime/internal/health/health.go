@@ -19,15 +19,15 @@ var BuildPackage string
 var BuildVersion string
 
 type BuildInfo struct {
-	Go string `json:"go,omitempty"`
-	Package string `json:"package,omitempty"`
+	Go             string `json:"go,omitempty"`
+	Package        string `json:"package,omitempty"`
 	PackageVersion string `json:"package_version,omitempty"`
-	VCSRevision string `json:"vcs_revision,omitempty"`
-	VCSTime string `json:"vcs_time,omitempty"`
-	VCSModified string `json:"vcs_modified,omitempty"`
-	Commit  string `json:"commit,omitempty"`
-	Source  string `json:"source,omitempty"`
-	BuiltAt string `json:"built_at,omitempty"`
+	VCSRevision    string `json:"vcs_revision,omitempty"`
+	VCSTime        string `json:"vcs_time,omitempty"`
+	VCSModified    string `json:"vcs_modified,omitempty"`
+	Commit         string `json:"commit,omitempty"`
+	Source         string `json:"source,omitempty"`
+	BuiltAt        string `json:"built_at,omitempty"`
 }
 
 type Response struct {
@@ -74,12 +74,12 @@ func GoVersion() string {
 func DaemonBuild() (string, BuildInfo) {
 	version := BuildVersion
 	build := BuildInfo{
-		Go: GoVersion(),
-		Package: BuildPackage,
+		Go:             GoVersion(),
+		Package:        BuildPackage,
 		PackageVersion: BuildVersion,
-		Commit: BuildCommit,
-		Source: BuildSource,
-		BuiltAt: BuildTime,
+		Commit:         BuildCommit,
+		Source:         BuildSource,
+		BuiltAt:        BuildTime,
 	}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		if version == "" && info.Main.Version != "(devel)" {
