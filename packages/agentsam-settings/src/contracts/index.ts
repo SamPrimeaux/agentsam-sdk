@@ -312,6 +312,16 @@ export type SettingsPlugin = SettingsCatalogItem & {
     refreshTokenAvailable: boolean;
     capabilities: string[];
   } | null;
+  githubAppInstallations?: {
+    accountLogin: string;
+    accountType: string;
+    repositorySelection: string;
+    repositoryCount: number | null;
+    status: string;
+    permissionsStatus: string;
+    lastSyncedAt: number | null;
+    permissions: Record<string, string>;
+  }[] | null;
   lastHealthAt?: number | null;
   lastHealthyAt?: number | null;
   lastErrorCode?: string | null;

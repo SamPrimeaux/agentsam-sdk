@@ -202,6 +202,18 @@ function settingsPlugin(plugin: LocalStudioPluginRecord): SettingsPlugin {
     toolLanes: plugin.tool_lanes || [],
     toolCount: plugin.tool_count || 0,
     permissionPack: cloudflarePermissionPack(plugin),
+    githubAppInstallations: plugin.provider_key === "github" && plugin.github_app_installations
+      ? plugin.github_app_installations.map((row) => ({
+          accountLogin: row.account_login,
+          accountType: row.account_type,
+          repositorySelection: row.repository_selection,
+          repositoryCount: row.repository_count,
+          status: row.status,
+          permissionsStatus: row.permissions_status,
+          lastSyncedAt: row.last_synced_at,
+          permissions: row.permissions || {},
+        }))
+      : null,
     lastHealthAt: plugin.last_health_at || null,
     lastHealthyAt: plugin.last_healthy_at || null,
     lastErrorCode: plugin.last_error_code || null,

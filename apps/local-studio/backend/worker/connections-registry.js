@@ -66,6 +66,32 @@ function isCloudflarePermissionDefinition(plugin) {
     Boolean(plugin?.config?.oauth_permissions && typeof plugin.config.oauth_permissions === "object");
 }
 
+// Whitelisted GitHub App installation snapshot: the permissions GitHub
+// actually granted, beside AgentSam's descriptive capability lanes. Never
+// pass raw resource_scope through (it carries repositories + sync internals).
+export function safeGithubAppInstallations(plugin) {
+  if (plugin?.provider_key !== "github") return null;
+  const rows = Array.isArray(plugin.resource_scope?.github_app_installations)
+    ? plugin.resource_scope.github_app_installations : [];
+  if (!rows.length) return null;
+  return rows.map((row) => {
+    const permissions = {};
+    for (const [name, level] of Object.entries(row?.permissions || {})) {
+      if (["read", "write", "admin"].includes(String(level))) permissions[String(name)] = String(level);
+    }
+    return {
+      account_login: typeof row?.account_login === "string" ? row.account_login : "",
+      account_type: typeof row?.account_type === "string" ? row.account_type : "",
+      repository_selection: typeof row?.repository_selection === "string" ? row.repository_selection : "unknown",
+      repository_count: row?.repository_count == null ? null : Number(row.repository_count),
+      status: typeof row?.status === "string" ? row.status : "unknown",
+      permissions_status: typeof row?.permissions_status === "string" ? row.permissions_status : "observed",
+      last_synced_at: Number(row?.last_synced_at) || null,
+      permissions,
+    };
+  });
+}
+
 export function safePluginSettingsRecord(plugin, tools = []) {
   const pluginTools = tools.filter((tool) => tool.plugin_key === plugin.plugin_key);
   const disconnectUrl =
@@ -128,6 +154,7 @@ export function safePluginSettingsRecord(plugin, tools = []) {
     tool_lanes: safeStringArray(plugin.tool_lanes),
     tool_count: pluginTools.length,
     permission_pack: safeCloudflarePermissionPack(plugin),
+    github_app_installations: safeGithubAppInstallations(plugin),
     mention_aliases: safeStringArray(plugin.mention_aliases),
   };
 }

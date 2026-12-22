@@ -1738,9 +1738,31 @@ function PluginCustomizeView({
                 </div>
               </section>
             ) : installed?.capabilities.length ? (
-              <div className="space-y-2"><p className="text-[12px] font-semibold">AgentSam tool capabilities</p>
+              <div className="space-y-2"><p className="text-[12px] font-semibold">AgentSam capability lanes</p>
+                <p className="text-[10px] leading-relaxed text-muted-foreground">Descriptive metadata for how AgentSam categorizes its {installed.toolCount} tools — not an approval layer. Authorizing this plugin approves its tools.</p>
                 <div className="flex flex-wrap gap-1.5">{installed.capabilities.map(capability=><span key={capability} className="rounded-lg border border-border/80 bg-muted/20 px-2.5 py-1.5 text-[10px]">{capability}</span>)}</div>
               </div>
+            ) : null}
+
+            {installed?.githubAppInstallations?.length ? (
+              <section className="space-y-3" aria-label="GitHub App permissions">
+                {installed.githubAppInstallations.map((installation) => (
+                  <div key={installation.accountLogin} className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[12px] font-semibold">GitHub App permissions · {Object.keys(installation.permissions).length}</p>
+                      <span className="rounded bg-muted/40 px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground">{installation.permissionsStatus === "accepted" ? "Accepted" : "Observed"}</span>
+                    </div>
+                    <p className="text-[10px] leading-relaxed text-muted-foreground">The actual permissions granted to this App installation by GitHub for {installation.accountLogin} ({installation.repositorySelection} repositories{installation.repositoryCount != null ? ` · ${installation.repositoryCount}` : ""}), not AgentSam's internal tool categories.</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Object.entries(installation.permissions).sort(([a],[b])=>a.localeCompare(b)).map(([name, level]) => (
+                        <span key={name} className="rounded-lg border border-border/80 bg-muted/20 px-2.5 py-1.5 text-[10px]">{name} · {level}</span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </section>
+            ) : installed?.providerKey === "github" ? (
+              <p className="text-[10px] leading-relaxed text-muted-foreground">GitHub App permission snapshot not synchronized yet.</p>
             ) : null}
 
             {installed?.providerKey==="github" && installed.connectionRef && host.listPluginRepositories ? (

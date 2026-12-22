@@ -94,6 +94,16 @@ export type LocalStudioPluginRecord = {
     refresh_token_available: boolean;
     capabilities: string[];
   } | null;
+  github_app_installations?: {
+    account_login: string;
+    account_type: string;
+    repository_selection: string;
+    repository_count: number | null;
+    status: string;
+    permissions_status: string;
+    last_synced_at: number | null;
+    permissions: Record<string, string>;
+  }[] | null;
 };
 
 export type LocalStudioSideStageRecord = {
