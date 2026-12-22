@@ -35,9 +35,16 @@ export async function runInteractive(options = {}) {
       }
     }
   }
-  if (process.stdin.isTTY && process.stderr.isTTY) {
-    const update = await checkForUpdate().catch(() => null);
-    if (update) await promptForUpdate(update).catch(() => {});
+  const updateTTY = options.updateTTY ?? (process.stdin.isTTY && process.stderr.isTTY);
+  if (updateTTY) {
+    const update = await (options.checkUpdate || checkForUpdate)().catch(() => null);
+    if (update) {
+      const outcome = await (options.promptUpdate || promptForUpdate)(update);
+      // npm may have replaced modules beneath this process. Do not enter the
+      // old shell or make runtime observations from a partially updated tree.
+      if (outcome === 'updated') return 0;
+      if (outcome === 'failed') return 1;
+    }
   }
   let systemStatus = null;
   let observationError = null;

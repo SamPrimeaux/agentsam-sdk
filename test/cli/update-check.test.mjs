@@ -38,9 +38,21 @@ test('fetch failure never throws', async () => {
 });
 
 test('promptForUpdate runs installer only for npm-global', async () => {
-  let ran = 0;
-  const deps = { home: tmp(), write() {}, select: async () => 'now', isCancel: () => false, install: async () => { ran++; return 0; } };
+  const installed = [];
+  const deps = { home: tmp(), write() {}, select: async () => 'now', isCancel: () => false, install: async (version) => { installed.push(version); return 0; } };
   assert.equal(await promptForUpdate({ current: '1.0.0', latest: '1.1.0', install: 'npm-global' }, deps), 'updated');
   assert.equal(await promptForUpdate({ current: '1.0.0', latest: '1.1.0', install: 'source' }, deps), 'skipped');
-  assert.equal(ran, 1);
+  assert.deepEqual(installed, ['1.1.0']);
+});
+
+test('a rejected installer reports failed and gives the exact requested version for recovery', async () => {
+  let output = '';
+  const result = await promptForUpdate({ current: '1.0.0', latest: '1.1.0', install: 'npm-global' }, {
+    home: tmp(), write: text => { output += text; }, select: async () => 'now', isCancel: () => false,
+    install: async () => { throw new Error('install interrupted'); },
+  });
+  assert.equal(result, 'failed');
+  assert.match(output, /Update failed/);
+  assert.match(output, /npm install -g @inneranimalmedia\/agentsam-sdk@1\.1\.0/);
+  assert.doesNotMatch(output, /Updated to/);
 });

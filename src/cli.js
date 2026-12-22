@@ -347,7 +347,10 @@ async function initFromArgs(argv) {
 }
 
 async function runTuiCommand() {
-  try { await runInteractive(); }
+  try {
+    const code = await runInteractive();
+    if (Number.isInteger(code) && code !== 0) process.exitCode = code;
+  }
   catch (e) {
     if (e?.code !== 'AGENTSAM_SETUP_CANCELLED') {
       reportCliError(e);
