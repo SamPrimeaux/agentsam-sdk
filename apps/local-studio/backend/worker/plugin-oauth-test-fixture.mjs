@@ -69,7 +69,7 @@ export function createPluginOAuthTestFixture(options = {}) {
       auth_type TEXT,oauth_connect_url TEXT,config_json TEXT NOT NULL DEFAULT '{}',
       display_name TEXT,composer_visible INTEGER NOT NULL DEFAULT 1,
       settings_visible INTEGER NOT NULL DEFAULT 1,sort_priority INTEGER NOT NULL DEFAULT 0,
-      metadata_json TEXT NOT NULL DEFAULT '{}',updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+      metadata_json TEXT NOT NULL DEFAULT '{}',capabilities_json TEXT NOT NULL DEFAULT '[]',updated_at INTEGER NOT NULL DEFAULT (unixepoch())
     );
     CREATE TABLE agentsam_plugin_installations(
       id TEXT PRIMARY KEY DEFAULT ('pinst_' || lower(hex(randomblob(8)))),

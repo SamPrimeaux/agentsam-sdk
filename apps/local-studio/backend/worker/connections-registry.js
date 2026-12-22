@@ -49,7 +49,10 @@ function safeCloudflarePermissionPack(plugin) {
     id: String(pack.id || plugin.plugin_key),
     label: typeof pack.label === "string" ? pack.label : plugin.display_name,
     description: typeof pack.description === "string" ? pack.description : "",
-    granted_scope_count: Math.max(0, Number(install.granted_scope_count || 0)),
+    granted_scopes: safeStringArray(install.granted_scopes),
+    granted_scope_count: Array.isArray(install.granted_scopes)
+      ? install.granted_scopes.length
+      : Math.max(0, Number(install.granted_scope_count || 0)),
     required_scope_count: Array.isArray(install.required_scopes) ? install.required_scopes.length : 0,
     missing_scopes: safeStringArray(install.missing_scopes),
     refresh_token_available: install.refresh_token_available === true,
@@ -117,7 +120,11 @@ export function safePluginSettingsRecord(plugin, tools = []) {
     error_rate_24h: Number(plugin.error_rate_24h || 0),
     last_error_code: plugin.last_error_code || null,
     last_error_message: plugin.last_error_message || null,
-    capabilities: safeStringArray(plugin.capabilities),
+    // Domain permission packs declare capabilities in config_json.oauth_permissions
+    // while capabilities_json may still be empty; surface the pack's, not [].
+    capabilities: safeStringArray(plugin.capabilities).length
+      ? safeStringArray(plugin.capabilities)
+      : safeStringArray(safeCloudflarePermissionPack(plugin)?.capabilities),
     tool_lanes: safeStringArray(plugin.tool_lanes),
     tool_count: pluginTools.length,
     permission_pack: safeCloudflarePermissionPack(plugin),

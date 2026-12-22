@@ -87,6 +87,15 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
   if (!tokens.length) tokens.push({
     grant:null,credentials:{},account_identifier:"",scopes:[],is_active:0,last_refresh_error_code:null,
   });
+  // installPlugin(preserveRegistry) leaves the shared registry row untouched,
+  // so an empty capabilities_json would hide the runtime's owned capabilities
+  // from discovery forever. Fill only the empty case; never overwrite curated rows.
+  try {
+    await env.DB.prepare(
+      "UPDATE agentsam_plugins SET capabilities_json=? WHERE id=? "+
+      "AND (capabilities_json IS NULL OR capabilities_json='' OR capabilities_json='[]')",
+    ).bind(JSON.stringify(LOCAL_STUDIO_CLOUDFLARE_MANIFEST.capabilities.map(row=>row.capability_key)),installed.plugin_id).run();
+  } catch { /* older registry without capabilities_json: discovery falls back to pack config */ }
   const materialized = [];
   for (const plugin of pluginResult?.results || []) {
     const config = parseJsonObject(plugin.config_json);
@@ -99,6 +108,15 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
       ...(pack.read_scopes || []),
       ...(pack.write_scopes || []),
     ]);
+    const packCapabilities = uniqueStrings(pack.capabilities);
+    if (packCapabilities.length) {
+      try {
+        await env.DB.prepare(
+          "UPDATE agentsam_plugins SET capabilities_json=? WHERE id=? "+
+          "AND (capabilities_json IS NULL OR capabilities_json='' OR capabilities_json='[]')",
+        ).bind(JSON.stringify(packCapabilities),plugin.id).run();
+      } catch { /* see runtime capabilities fill above */ }
+    }
     const defaultInstallation = await env.DB.prepare(
       "SELECT enabled,setup_status,config_json FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key='default' LIMIT 1",
     ).bind(accountId,plugin.id).first();
@@ -138,11 +156,17 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
         permission_pack:pack.id || plugin.plugin_key,
         parent_installation_id:token.grant?.installation_id || null,
       });
+      const grantedScopes = requiredScopes.filter(scope=>granted.has(scope));
       const installationConfig = JSON.stringify({
         permission_pack:pack.id || plugin.plugin_key,
         required_scopes:requiredScopes,
-        granted_scope_count:token.scopes.length,
+        // Permission packs inherit exactly the authorized subset of the one
+        // shared provider grant; never the full 374-scope catalog.
+        granted_scopes:grantedScopes,
+        granted_scope_count:grantedScopes.length,
+        provider_granted_scope_count:token.scopes.length,
         missing_scopes:missingScopes,
+        capabilities:uniqueStrings(pack.capabilities),
         refresh_token_available:hasRefreshToken,
         last_refresh_error_code:token.last_refresh_error_code,
         account_identifier:accountIdentifier || null,
@@ -169,7 +193,7 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
         plugin_id:plugin.id,plugin_key:plugin.plugin_key,
         account_identifier:accountIdentifier || null,
         setup_status:userDisabled?"disabled":setupStatus,
-        enabled,missing_scope_count:missingScopes.length,
+        enabled,missing_scope_count:missingScopes.length,granted_scope_count:grantedScopes.length,
       });
     }
     if (tokens.some(token=>token.account_identifier) && defaultInstallation) {
@@ -190,6 +214,44 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
     installed.plugin_id,accountId,
   ).run();
   return {installed,domainPlugins:materialized};
+}
+
+/**
+ * Resolve the one shared Cloudflare provider grant for the internal runtime.
+ * Authority is agentsam_plugin_oauth_grants under plugin_key='cloudflare'
+ * with the Local Studio OAuth client; the disabled inneranimalmedia-cf-oauth
+ * installation (different plugin_key and client) can never satisfy this.
+ * Returns granted scopes only — discovery needs no bearer token.
+ */
+export async function resolveCloudflareRuntimeGrant(env, accountId, options = {}) {
+  const rows = await listPluginOAuthGrants(env, accountId, {
+    providerKey: "cloudflare", pluginKey: "cloudflare", clientId: env.CLOUDFLARE_OAUTH_CLIENT_ID,
+  });
+  const clientId = String(env.CLOUDFLARE_OAUTH_CLIENT_ID || "").trim();
+  const requested = String(options.accountId || "").trim().toLowerCase();
+  if (requested && !/^[a-f0-9]{32}$/.test(requested)) {
+    throw Object.assign(new Error("cloudflare_account_identifier_required"), { code: "cloudflare_account_identifier_required" });
+  }
+  const grants = (rows || []).filter(row =>
+    row.plugin_key === "cloudflare" && row.grant_kind === "provider"
+    && (!clientId || String(row.client_id || "") === clientId)
+    && /^[a-f0-9]{32}$/.test(String(row.provider_account_id || "").toLowerCase()));
+  const grant = requested
+    ? grants.find(row => String(row.provider_account_id).toLowerCase() === requested)
+    : grants.length === 1 ? grants[0] : null;
+  if (!grant) {
+    const code = requested ? "cloudflare_account_not_found"
+      : grants.length > 1 ? "cloudflare_account_selection_required" : "cloudflare_connection_missing";
+    throw Object.assign(new Error(code), { code });
+  }
+  if (grant.revoked_at || Number(grant.installation_enabled ?? 1) !== 1 || grant.setup_status === "disabled") {
+    throw Object.assign(new Error("cloudflare_connection_disabled"), { code: "cloudflare_connection_disabled" });
+  }
+  return {
+    accountId: String(grant.provider_account_id).toLowerCase(),
+    grantedScopes: uniqueStrings(normalizePluginOAuthScopes(grant.scopes_json || [])),
+    installationId: grant.installation_id || null,
+  };
 }
 
 export async function loadPluginRegistry(env, accountId, options = {}) {
@@ -249,8 +311,17 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
     const startedAt = Date.now();
     try {
       let result;
-      if (tool.tool_key === 'cloudflare-api-runtime.docs' || tool.tool_key === 'cloudflare-api-runtime.search') {
-        result = await searchCloudflareApi(args.query || args.code, { fetchImpl: options.mcpFetch || fetch });
+      if (tool.tool_key === 'cloudflare-api-runtime.docs') {
+        result = await callCloudflareMcpTool('docs', { query: args.query || args.code }, {
+          endpoint: tool.handler_config?.server_url, fetchImpl: options.mcpFetch || fetch,
+        });
+      } else if (tool.tool_key === 'cloudflare-api-runtime.search') {
+        const grant = await resolveCloudflareRuntimeGrant(env, accountId, { accountId: args.account_id });
+        result = await searchCloudflareApi(args.query || args.code, {
+          fetchImpl: options.mcpFetch || fetch,
+          grantedScopes: grant.grantedScopes,
+          accountId: grant.accountId,
+        });
       } else if (tool.tool_key === 'cloudflare-api-runtime.execute') {
         const connectors = await createAgentSamMcpConnectors({
           env,
