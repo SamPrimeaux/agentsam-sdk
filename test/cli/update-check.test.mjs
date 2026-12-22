@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { compareVersions, checkForUpdate, detectInstall, promptForUpdate, readState } from '../../src/cli/update-check.js';
+import { compareVersions, checkForUpdate, detectInstall, promptForUpdate, readState, updateCommand } from '../../src/cli/update-check.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'as-upd-'));
 const fakeFetch = (version) => async () => ({ ok: true, json: async () => ({ version }) });
@@ -55,4 +55,13 @@ test('a rejected installer reports failed and gives the exact requested version 
   assert.match(output, /Update failed/);
   assert.match(output, /npm install -g @inneranimalmedia\/agentsam-sdk@1\.1\.0/);
   assert.doesNotMatch(output, /Updated to/);
+});
+
+test('updateCommand only interpolates an exact semver', () => {
+  assert.match(updateCommand('1.1.0'), /@1\.1\.0$/);
+  assert.match(updateCommand('1.1.0-beta.1'), /@1\.1\.0-beta\.1$/);
+  const poisoned = updateCommand('1.1.0; echo pwned');
+  assert.match(poisoned, /@latest$/);
+  assert.doesNotMatch(poisoned, /;/);
+  assert.match(updateCommand(), /@latest$/);
 });

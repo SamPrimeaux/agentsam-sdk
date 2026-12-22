@@ -71,8 +71,16 @@ export function releaseNotesUrl(version) {
   return `https://github.com/SamPrimeaux/agentsam-sdk/releases/tag/v${version}`;
 }
 
+// Only an exact semver may reach the installer argument or the printed
+// recovery command; anything else (poisoned cache/registry value) falls
+// back to the dist-tag rather than being interpolated into a shell line.
+function exactVersion(version) {
+  const v = String(version || '');
+  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(v) ? v : 'latest';
+}
+
 export function updateCommand(version = 'latest') {
-  return `npm install -g ${PACKAGE_NAME}@${version}`;
+  return `npm install -g ${PACKAGE_NAME}@${exactVersion(version)}`;
 }
 
 /**
@@ -103,7 +111,7 @@ export function renderUpdateHeader({ current, latest }) {
 
 function runInstall(version) {
   return new Promise((resolve) => {
-    const child = spawn('npm', ['install', '-g', `${PACKAGE_NAME}@${version}`], { stdio: 'inherit' });
+    const child = spawn('npm', ['install', '-g', `${PACKAGE_NAME}@${exactVersion(version)}`], { stdio: 'inherit' });
     child.on('error', () => resolve(1));
     child.on('close', (code) => resolve(code ?? 1));
   });
