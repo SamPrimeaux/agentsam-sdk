@@ -29,6 +29,7 @@ import { studioRequest } from '../remote-control/studio-client.js';
 import { runRuntime, probeAgentsamd } from './runtime.js';
 import { getCliCommand } from '../cli/command-catalog.js';
 import { usageError, processError } from '../errors/index.js';
+import { assertExecutionLane } from '../lib/execution-lane.js';
 
 function writeLine(write, value = '') {
   write(`${value}\n`);
@@ -128,9 +129,7 @@ function parseRuntimeSetupArgs(argv = []) {
     else if (arg === 'help' || arg === '--help' || arg === '-h') parsed.help = true;
     else if (arg.startsWith('-')) throw usageError(`unexpected setup runtime argument: ${arg}`, { command: 'agentsam setup' });
   }
-  if (!['local', 'remote', 'sandbox'].includes(parsed.lane)) throw usageError('runtime lane must be local, remote, or sandbox', { command: 'agentsam setup' });
-  if (parsed.lane === 'sandbox' && parsed.substrate === 'host') throw usageError('Sandbox execution requires a container, VM, or sandbox substrate.', { command: 'agentsam setup' });
-  if (!['host', 'vm', 'container', 'sandbox'].includes(parsed.substrate)) throw usageError('runtime substrate must be host, vm, container, or sandbox', { command: 'agentsam setup' });
+  assertExecutionLane(parsed, { command: 'agentsam setup', subject: 'runtime' });
   if (parsed.endpointUrl && !/^https:\/\//i.test(parsed.endpointUrl)) throw usageError('endpoint-url must be an externally reachable HTTPS URL', { command: 'agentsam setup' });
   if (parsed.recoverConnectionId && !/^conn_[A-Za-z0-9_-]{4,80}$/.test(parsed.recoverConnectionId)) throw usageError('--recover-connection requires a connection ID (conn_…).', { command: 'agentsam setup' });
   return parsed;

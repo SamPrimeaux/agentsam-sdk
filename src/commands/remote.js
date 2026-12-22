@@ -26,6 +26,7 @@ import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { TUNNEL_PROVIDERS } from '../tunnel/providers.js';
 import { usageError, processError } from '../errors/index.js';
+import { assertExecutionLane } from '../lib/execution-lane.js';
 
 const execFileAsync = promisify(execFile);
 const line = (write, value = '') => write(`${value}\n`);
@@ -172,9 +173,7 @@ function parseRemoteArgs(argv = []) {
   if (flags.instanceId && !isDeviceInstanceId(flags.instanceId)) throw usageError('Invalid machine instance ID.', { command: 'agentsam remote' });
   if (flags.runtimeName && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(flags.runtimeName) || flags.runtimeName.length > 64)) throw usageError('Invalid runtime name.', { command: 'agentsam remote' });
   if ((flags.instanceId || flags.runtimeName) && resolvedCommand !== 'start' && resolvedCommand !== 'setup') throw usageError('--instance-id and --runtime-name are only available when starting or setting up Remote Control.', { command: 'agentsam remote' });
-  if (!['local', 'remote', 'sandbox'].includes(flags.lane)) throw usageError('remote lane must be local, remote, or sandbox', { command: 'agentsam remote' });
-  if (flags.lane === 'sandbox' && flags.substrate === 'host') throw usageError('Sandbox execution requires a container, VM, or sandbox substrate.', { command: 'agentsam remote' });
-  if (!['host', 'vm', 'container', 'sandbox'].includes(flags.substrate)) throw usageError('remote substrate must be host, vm, container, or sandbox', { command: 'agentsam remote' });
+  assertExecutionLane(flags, { command: 'agentsam remote', subject: 'remote' });
   if (flags.localOnly && flags.via) throw usageError('--local-only cannot be combined with --via', { command: 'agentsam remote' });
   if (flags.via && flags.via !== 'local' && flags.via !== 'url' && !TUNNEL_PROVIDERS.some((provider) => provider.id === flags.via)) {
     throw usageError(`unknown remote transport "${flags.via}"; choose local, url, ${TUNNEL_PROVIDERS.map((provider) => provider.id).join(', ')}`, { command: 'agentsam remote' });
