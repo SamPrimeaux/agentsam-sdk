@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSpendController, costUnits } from '../../src/agent/spend-control.js';
 import { createProviderAdapter } from '../../src/providers/index.js';
+import { discoverCloudflareModels } from '../../protocol/models/discovery.mjs';
 import { resolveProviderPricing } from '../../src/models/provider-pricing.js';
 
 const record = (over = {}) => ({
@@ -71,4 +72,31 @@ test('uncapped accounts and other providers keep their prior behavior', async ()
   await free.provider.create({ input: 'hello' }); assert.equal(free.calls(), 1); assert.equal(free.admitted.length, 0);
   const other = fixture(limits(2, 5), { modelRecord: { ...record(), provider: 'ollama', provider_model_id: 'llama3', model_key: 'ollama:llama3' } });
   await assert.rejects(other.provider.create(args), /spend_provider_bound_unavailable/); assert.equal(other.calls(), 0);
+});
+
+test('credential-scoped Workers AI discovery supplies the documented spend bound without a synthetic model record', async () => {
+  const discovery = await discoverCloudflareModels('token', 'acct', async () => ({
+    ok: true, status: 200, async json() { return { success: true, result: [
+      { name: '@cf/openai/gpt-oss-120b', task: { name: 'Text Generation' } },
+      { name: '@cf/unknown/model', task: { name: 'Text Generation' } },
+    ] }; },
+  }));
+  assert.equal(discovery.ok, true);
+  const model = discovery.models[0];
+  assert.equal(model.context_window, 128_000);
+  assert.equal(model.context_window_source, 'sdk_reference');
+  assert.match(model.source.fallback.url, /\/gpt-oss-120b\//);
+  assert.equal(model.max_output_tokens, null); // no invented model output maximum
+  const admitted = fixture(limits(2, 5), { modelRecord: model });
+  await admitted.provider.create(args);
+  assert.equal(admitted.calls(), 1);
+  assert.equal(admitted.admitted[0].units, costUnits((128_000 * 0.35 + 1000 * 0.75) / 1e6));
+  const denied = fixture(limits(0.001, 5), { modelRecord: model });
+  await assert.rejects(denied.provider.create(args), /spend_call_limit_exceeded/);
+  assert.equal(denied.calls(), 0);
+  const unknown = discovery.models[1];
+  assert.equal(unknown.context_window, null);
+  const unbounded = fixture(limits(2, 5), { modelRecord: unknown });
+  await assert.rejects(unbounded.provider.create(args), /spend_provider_bound_unavailable/);
+  assert.equal(unbounded.calls(), 0);
 });
