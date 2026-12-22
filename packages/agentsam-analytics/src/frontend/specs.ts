@@ -1,5 +1,6 @@
 import type { AgentSamAnalyticsReadModels } from "../contracts";
-import type { Cell, DashboardSpec, Row, Tone } from "./dashboard-types";
+import type { AgentSamFinancialReadModel, AgentSamSecurityReadModel } from "../client";
+import type { Cell, DashboardSpec, KpiSpec, Row, SeriesColor, Tone } from "./dashboard-types";
 import { bucketLabel, money, ms, num, pct, rate, short } from "./format.js";
 
 type Models = AgentSamAnalyticsReadModels;
@@ -342,6 +343,137 @@ export function healthSpec(data: Models["health"]): DashboardSpec {
         empty: { title: "No recent failures", body: "No failed events were recorded in the selected range." },
       },
     ],
+  };
+}
+
+const metricLabel = (id: string): string =>
+  id.split("_").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
+
+const metricDisplay = (value: number | null, unit: "currency" | "count"): string =>
+  value == null ? "No records" : unit === "currency" ? money(value) : num(value);
+
+/**
+ * Finance maps the host-owned financial read model (account-owned D1 rows).
+ * Metrics with no records render as "No records", never as sample numbers,
+ * and the spec is never flagged `sample`.
+ */
+export function financeSpec(data: AgentSamFinancialReadModel): DashboardSpec {
+  const pick = (id: string) => data.metrics.find((m) => m.id === id);
+  const revenue = pick("revenue");
+  const income = pick("income");
+  const expenses = pick("expenses");
+  const net = pick("net_cash_flow");
+  const kpiFor = (m: { value: number | null; unit: "currency" | "count" } | undefined, label: string, color: SeriesColor): KpiSpec => ({
+    label,
+    value: m ? metricDisplay(m.value, m.unit) : "No records",
+    tone: m?.value == null ? "neutral" : undefined,
+    color,
+  });
+  return {
+    id: "finance",
+    title: "Finance",
+    subtitle: `Recorded sales, transactions and tracked usage cost (${data.currency}).`,
+    kpis: [
+      kpiFor(revenue, "Revenue", "s1"),
+      kpiFor(income, "Income", "s2"),
+      kpiFor(expenses, "Expenses", "s3"),
+      kpiFor(net, "Net cash flow", "s4"),
+    ],
+    tables: [
+      {
+        id: "metrics",
+        label: "Metrics",
+        columns: [
+          { label: "Metric" },
+          { label: "Value", align: "right" },
+          { label: "State" },
+          { label: "Source", align: "right" },
+        ],
+        rows: data.metrics.map((m) => ({
+          cells: [
+            { kind: "text", value: metricLabel(m.id), weight: "strong" },
+            right(metricDisplay(m.value, m.unit)),
+            m.state === "available"
+              ? { kind: "pill", value: "Recorded", tone: "ok" as Tone }
+              : m.state === "empty"
+                ? { kind: "pill", value: "No records", tone: "neutral" as Tone }
+                : { kind: "pill", value: "Unavailable", tone: "warn" as Tone },
+            muted(m.note ? `${m.source} · ${m.note}` : m.source, true),
+          ],
+        })),
+        empty: { title: "No finance sources connected", body: "Connect a sales or accounting source to see recorded numbers." },
+      },
+      {
+        id: "sources",
+        label: "Sources",
+        columns: [
+          { label: "Source" },
+          { label: "State" },
+          { label: "Records", align: "right" },
+          { label: "Latest", align: "right" },
+        ],
+        rows: data.sources.map((s) => ({
+          cells: [
+            { kind: "text", value: s.label, weight: "strong" },
+            s.state === "available"
+              ? { kind: "pill", value: "Available", tone: "ok" as Tone }
+              : s.state === "empty"
+                ? { kind: "pill", value: "Empty", tone: "neutral" as Tone }
+                : { kind: "pill", value: s.reason ?? "Unavailable", tone: "warn" as Tone },
+            right(s.recordCount ?? "—"),
+            muted(s.latestAt ?? "—", true),
+          ],
+        })),
+        empty: { title: "No sources", body: "No finance sources are installed for this account." },
+      },
+    ],
+    notes: [`Generated ${data.generatedAt}. Values are recorded D1 rows, not invoice reconciliation.`],
+  };
+}
+
+const scanTone = (status: string): Tone =>
+  status === "clean" ? "ok" : status === "incomplete" ? "neutral" : "bad";
+
+/**
+ * Security maps the host-owned security read model (account-scoped
+ * `security.scan` receipts). An account with no scans gets an explicit empty
+ * state, never illustrative sign-in rows.
+ */
+export function securitySpec(data: AgentSamSecurityReadModel): DashboardSpec {
+  const counts = new Map<string, number>();
+  for (const scan of data.scans) counts.set(scan.status, (counts.get(scan.status) ?? 0) + 1);
+  return {
+    id: "security",
+    title: "Security",
+    subtitle: "Imported software-composition scan receipts for this account.",
+    kpis: [
+      { label: "Scans", value: num(data.scans.length), color: "s1" },
+      { label: "Clean", value: num(counts.get("clean") ?? 0), tone: (counts.get("clean") ?? 0) > 0 ? "ok" : "neutral", color: "s2" },
+      { label: "Action required", value: num(counts.get("action-required") ?? 0), tone: (counts.get("action-required") ?? 0) > 0 ? "bad" : "neutral", color: "s3" },
+      { label: "Incomplete", value: num(counts.get("incomplete") ?? 0), tone: (counts.get("incomplete") ?? 0) > 0 ? "warn" : "neutral", color: "s4" },
+    ],
+    tables: [
+      {
+        id: "scans",
+        label: "Scans",
+        columns: [
+          { label: "Repository" },
+          { label: "Status" },
+          { label: "Source" },
+          { label: "Checked", align: "right" },
+        ],
+        rows: data.scans.map((scan) => ({
+          cells: [
+            { kind: "text", value: scan.repository, weight: "strong" },
+            { kind: "pill", value: scan.status, tone: scanTone(scan.status) },
+            muted(scan.source),
+            muted(new Date(scan.checked_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), true),
+          ],
+        })),
+        empty: { title: "No security scans yet", body: "Import a scan receipt to see measured results here." },
+      },
+    ],
+    notes: [`Source: ${data.source}. Showing up to ${data.limit} scans.`],
   };
 }
 
