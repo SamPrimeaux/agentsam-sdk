@@ -65,6 +65,10 @@ curl -H "X-Agentsamd-Token: $TOKEN" \
 
 Relative paths default to the user's home directory. Absolute paths work normally. The IDE may choose to present a project-scoped view, but that scope is a consumer convenience and is not imposed on PTY or machine execution.
 
+## Authority boundary
+
+`agentsamd` **enforces** authority; it does not **own** it. Account identity, plugin installations, OAuth grants, and execution-lane authorization are owned by the hosted AgentSam control plane. The daemon's job is the machine boundary: pairing-token authentication, approval on the machine, and running operations with the OS permissions of the user it runs as, only for work the control plane has already authorized. Deployment placement (`--target`) and build provenance describe this process — they are facts, not grants, and never widen what a caller may do.
+
 ## Provider and plugin ownership
 
 `agentsamd` owns machine execution and local OS access. It does not own OAuth, provider identities, plugin installations, or account settings.

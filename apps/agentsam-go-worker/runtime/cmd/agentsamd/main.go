@@ -30,6 +30,14 @@ import (
 // agentsamd — AgentSam portable machine/runtime daemon.
 // Distinct from agentsam-go-worker (Cloudflare SERVICE).
 // Speaks agentsam.runtime.v1 for identity/health/capabilities/exec/pty.
+//
+// Authority boundary: agentsamd enforces authority, it does not own it.
+// Account identity, plugin installations, OAuth grants and execution-lane
+// authorization are owned by the hosted AgentSam control plane; this daemon
+// only enforces the machine boundary — pairing-token authentication and the
+// OS permissions of the user it runs as — for operations the control plane
+// has already authorized. Placement (--target) and build provenance are
+// descriptive facts about this process, never grants.
 
 const tokenHeader = "X-Agentsamd-Token"
 
@@ -57,7 +65,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("agentsamd: %v", err)
 	}
-	version, build := health.DaemonBuild()
+	version, build := health.EmbeddedBuild()
 	startedAt := time.Now().UTC()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
