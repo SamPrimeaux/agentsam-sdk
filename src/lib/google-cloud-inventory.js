@@ -56,6 +56,21 @@ export async function resolveActiveProject(env = process.env, explicit = '') {
   return '';
 }
 
+/** Resolve a compute inventory request using the saved connection before ambient CLI state. */
+export async function resolveGoogleCloudComputeListArgs(options = {}) {
+  const env = options.env || process.env;
+  const preferred = readGoogleCloudConnection({ env, home: options.home });
+  const project = clean(options.projectId) || clean(preferred?.project) || await resolveActiveProject(env);
+  if (!project) return { project: null, identity: null, args: [] };
+  const identity = clean(options.account) ||
+    clean(preferred?.always_use_for_projects?.[project]) ||
+    clean(preferred?.identity);
+  const args = ['compute', 'instances', 'list', '--quiet', `--project=${project}`,
+    options.json ? '--format=json' : '--format=table(name,zone,status,machineType)'];
+  if (identity) args.push(`--account=${identity}`);
+  return { project, identity: identity || null, args };
+}
+
 function shortName(email) {
   const local = String(email || '').split('@')[0] || '';
   return local;

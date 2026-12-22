@@ -9,6 +9,7 @@ import {
   renderServiceAccountInspect,
   renderServiceAccountTable,
   resolveActiveProject,
+  resolveGoogleCloudComputeListArgs,
   runGcloudJson,
 } from '../lib/google-cloud-inventory.js';
 import {
@@ -41,7 +42,7 @@ function printHelp(write) {
   writeLine(write, '  agentsam google-cloud connection show');
   writeLine(write, '  agentsam google-cloud connection set --identity <email> --project <id> [--org <domain>]');
   writeLine(write, '  agentsam google-cloud projects list');
-  writeLine(write, '  agentsam google-cloud compute instances list [--project <id>]');
+  writeLine(write, '  agentsam google-cloud compute instances list [--project <id>] [--account <email>] [--json]');
   writeLine(write, '  agentsam google-cloud iam service-accounts list [--project <id>]');
   writeLine(write, '  agentsam google-cloud iam service-accounts inspect <name-or-email>');
   writeLine(write, '  agentsam google-cloud billing projects list');
@@ -251,17 +252,30 @@ export async function runGoogleCloud(argv = [], options = {}) {
   }
 
   if (args[0] === 'compute' && args[1] === 'instances' && args[2] === 'list') {
-    const project = parseProject(args) || (await resolveActiveProject(env));
-    const gcloudArgs = ['compute', 'instances', 'list', '--format=table(name,zone,status,machineType)'];
-    if (project) gcloudArgs.push(`--project=${project}`);
-    const result = await runGcloudText(gcloudArgs, env);
+    const selection = await resolveGoogleCloudComputeListArgs({
+      env, home: options.home, projectId: parseProject(args),
+      account: parseFlag(args, 'account'), json,
+    });
+    const { project, args: gcloudArgs } = selection;
+    if (!project) {
+      if (json) write(JSON.stringify({ ok: false, error: 'no_active_project' }) + '\n');
+      else writeLine(write, '  ✕ Select a Google Cloud project with --project or save a connection.');
+      return 1;
+    }
+    // Never change the user's active gcloud config or prompt to enable an API.
+    const runEnv = { ...env, CLOUDSDK_CORE_DISABLE_PROMPTS: '1' };
+    const result = json
+      ? await runGcloudJson(gcloudArgs, runEnv)
+      : await runGcloudText(gcloudArgs, runEnv);
     if (!result.ok) {
       const card = remediateProviderFailure({ argv: ['gcloud', ...gcloudArgs], stderr: result.stderr, projectId: project, env });
-      if (card && !json) write(renderRemediationCard(card));
+      if (json) write(JSON.stringify({ ok: false, error: 'compute_instances_list_failed', project_id: project, remediation: card?.kind || null }) + '\n');
+      else if (card) write(renderRemediationCard(card));
       else write(result.stderr || result.stdout);
       return result.code || 1;
     }
-    write(result.stdout.endsWith('\n') ? result.stdout : `${result.stdout}\n`);
+    if (json) write(JSON.stringify(result.data, null, 2) + '\n');
+    else write(result.stdout.endsWith('\n') ? result.stdout : `${result.stdout}\n`);
     return 0;
   }
 
