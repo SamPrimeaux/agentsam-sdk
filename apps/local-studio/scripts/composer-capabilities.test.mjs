@@ -44,3 +44,22 @@ test('SideStage + and composer @ expose exactly the same mounted widget actions'
   assert.equal(filterComposerCatalog(projected,'@cl')[0]?.mention,'@cli');
   assert.equal(filterComposerCatalog(projected,'browser')[0]?.action.type,'open-side-stage');
 });
+
+test('underscore plugin keys and unknown health stay visible with truthful status', () => {
+  const catalog=projectComposerCatalog({plugins:[
+    {id:'gd',plugin_key:'google_drive',display_name:'Google Drive',plugin_kind:'oauth',
+     is_enabled:true,setup_status:'connected',auth_type:'oauth',health_status:'unknown',
+     setup_url:'/api/plugins/gd/connect'},
+    {id:'gh',plugin_key:'github',display_name:'GitHub',plugin_kind:'oauth',
+     is_enabled:true,setup_status:'unconfigured',auth_type:'oauth',health_status:'auth_error',
+     setup_url:'/api/plugins/gh/connect'},
+  ]});
+  const drive=catalog.find(x=>x.id==='plugin:gd');
+  assert.equal(drive?.mention,'@google-drive');
+  assert.equal(drive?.status,'unknown');
+  assert.equal(drive?.setupUrl,'/api/plugins/gd/connect');
+  const github=catalog.find(x=>x.id==='plugin:gh');
+  assert.equal(github?.ready,false);
+  assert.equal(github?.status,'reconnect');
+  assert.equal(github?.action.type,'setup');
+});

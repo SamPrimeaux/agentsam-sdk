@@ -132,6 +132,14 @@ export function safePluginSettingsRecord(plugin, tools = []) {
   };
 }
 
+/** Composer visibility: connected/enabled installs always; catalog rows need the flag. */
+export function isComposerPluginVisible(row) {
+  if (!row || row.installation_key === 'side-stage-v1') return false;
+  const truthy = (v) => v === 1 || v === true;
+  return truthy(row.composer_visible) || row.metadata?.store?.listed === 1 ||
+    truthy(row.is_enabled) || ['connected', 'configured'].includes(String(row.setup_status || ''));
+}
+
 export async function loadConnectionsRegistry(env, userId) {
   const [machineRegistry, cloudflareRow, secretsResult, oauthRecords, repositories] = await Promise.all([
     env.DB.prepare(`SELECT i.id, i.name, i.provider, i.last_seen_at,
@@ -230,9 +238,11 @@ export async function loadConnectionsRegistry(env, userId) {
       && !nativeSideStage(row) && !nativeAdminApp(row))
     .map((row) => safePluginSettingsRecord(row, pluginRegistry.tools));
   const composerPlugins = pluginRegistry.plugins
-    // Public catalog plugins and explicitly composer-visible installations are
-    // discoverable even when disabled; readiness is a separate runtime state.
-    .filter((row) => isInstall(row) && (row.composer_visible === 1 || row.composer_visible === true || row.metadata?.store?.listed === 1)
+    // Connected/enabled installations are always offered in the composer:
+    // composer_visible only governs discoverability of not-yet-connected
+    // catalog entries. Filtering connected installs on it hid plugins the
+    // account had already authorized. Readiness stays a separate state.
+    .filter((row) => isComposerPluginVisible(row)
       && !nativeSideStage(row) && !nativeAdminApp(row) && !isCloudflarePermissionDefinition(row))
     .map((row) => safePluginSettingsRecord(row, pluginRegistry.tools));
 

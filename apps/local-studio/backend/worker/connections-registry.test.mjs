@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { safePluginSettingsRecord } from './connections-registry.js';
+import { safePluginSettingsRecord, isComposerPluginVisible } from './connections-registry.js';
 
 test('Cloudflare settings expose the account permission pack without exposing OAuth credentials', () => {
   const record = safePluginSettingsRecord({
@@ -56,4 +56,11 @@ test('plugin destinations use trusted UI types and ignore unrecognized targets',
     const record = safePluginSettingsRecord({ plugin_key: 'example', config: { ui: { destination } } });
     assert.equal(record.ui_destination,expected);
   }
+});
+
+test('connected installs are offered in composer even when composer_visible is off', () => {
+  assert.equal(isComposerPluginVisible({installation_key:'a',composer_visible:0,is_enabled:0,setup_status:'connected'}), true);
+  assert.equal(isComposerPluginVisible({installation_key:'b',composer_visible:0,is_enabled:1,setup_status:'unconfigured'}), true);
+  assert.equal(isComposerPluginVisible({installation_key:'c',composer_visible:0,is_enabled:0,setup_status:'unconfigured'}), false);
+  assert.equal(isComposerPluginVisible({installation_key:'side-stage-v1',composer_visible:1,is_enabled:1,setup_status:'connected'}), false);
 });
