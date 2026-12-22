@@ -3,6 +3,7 @@ import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Toaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { CommandPalette } from "@/components/workbench/command-palette";
+import { ConnectionFixHost } from "@/components/workbench/connection-fix-modal";
 import { NavRail } from "@/components/shell/nav-rail";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { LocalStudioRuntimeField } from "@/components/runtime/LocalStudioRuntimeField";
@@ -138,6 +139,7 @@ export function AppShellFrame() {
           </div>
           <CliDrawer />
           <CommandPalette />
+          <ConnectionFixHost />
           <Toaster
             theme={shellMode}
             position="bottom-center"

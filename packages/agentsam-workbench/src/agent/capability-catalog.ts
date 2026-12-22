@@ -12,6 +12,8 @@ export type ComposerCatalogEntry = {
   id: string; kind: ComposerKind; label: string; mention: string; ready: boolean;
   status: string; description?: string; iconUrl?: string; iconDarkUrl?: string; icon?: string;
   capabilities?: string[]; action: ComposerAction;
+  /** One-click repair target (OAuth reconnect / setup) when not ready. */
+  setupUrl?: string; pluginKey?: string;
 };
 type Plugin = Record<string, any>;
 type Connection = Record<string, any>;
@@ -35,7 +37,10 @@ export const COMPOSER_GROUPS: Array<{kind: ComposerKind; label: string}> = [
 ];
 const enabled = (value: unknown) => value === 1 || value === true;
 function mention(value: unknown): string | null {
-  const raw=String(value||'').trim().toLowerCase().replace(/^@/,'');
+  // Plugin keys use underscores/dots (google_drive, cf.api); dropping those
+  // rows hid connected plugins from the composer. Normalize instead.
+  const raw=String(value||'').trim().toLowerCase().replace(/^@/,'')
+    .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
   return /^[a-z][a-z0-9-]*$/.test(raw) ? '@'+raw : null;
 }
 export function projectComposerCatalog(sources: ComposerCatalogSources = {}): ComposerCatalogEntry[] {
@@ -52,7 +57,8 @@ export function projectComposerCatalog(sources: ComposerCatalogSources = {}): Co
     const ready=row.status==='connected';
     add({id:'connection:'+row.provider,kind:'connection',
       label:String(row.display_name||row.label||row.provider),mention:token,ready,
-      status:String(row.status||'not_connected'),description:ready?'Connected service':'Connect in Settings',
+      status:ready?'connected':'needs_auth',description:ready?'Connected service':'Needs reconnecting',
+      setupUrl:typeof row.setup_url==='string'?row.setup_url:undefined,pluginKey:String(row.provider||''),
       action:ready?{type:'mention'}:{type:'setup',pluginId:String(row.provider)}});
   }
   for(const row of sources.plugins||[]) {
@@ -72,11 +78,12 @@ export function projectComposerCatalog(sources: ComposerCatalogSources = {}): Co
       (setupStatus==='configured'&&['none','workers_binding'].includes(String(row.auth_type||'')));
     const isEnabled=enabled(row.is_enabled);
     const ready=isEnabled&&healthy&&configured;
-    const status=healthStatus==='auth_error'?'reconnect':!isEnabled?(setupStatus==='unconfigured'?'connect':'enable'):
-      !healthy?'check status':!configured?'connect':'available';
+    const status=healthStatus==='auth_error'?'reconnect':!isEnabled?(setupStatus==='unconfigured'?'needs_auth':'enable'):
+      !configured?'needs_auth':!healthy?'check status':healthStatus==='unknown'?'unknown':'connected';
     add({id:'plugin:'+String(row.id||key),kind,mention:token,label:String(row.display_name||key),
       description:row.description||((row.tool_count||0)+' tools'),ready,status,
       iconUrl:row.icon_url,iconDarkUrl:row.icon_dark_url,capabilities:row.capabilities||[],
+      setupUrl:typeof row.setup_url==='string'&&row.setup_url?row.setup_url:undefined,pluginKey:key,
       action:ready?{type:'mention'}:{type:'setup',pluginId:String(row.id||key)}});
   }
   for(const [kind,items] of [
