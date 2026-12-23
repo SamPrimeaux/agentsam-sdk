@@ -28,6 +28,26 @@ function providerReference(provider, id) {
       }),
     });
   }
+  if (provider === 'meta') {
+    // Meta's /v1/models proves availability only. Muse reasoning models document
+    // a 1M-token context window; Ember documents up to 512K output tokens.
+    if (!/^muse-(?:spark|ember|wonder)-/.test(id)) return null;
+    return Object.freeze({
+      model_key: `meta:${id}`,
+      provider,
+      provider_model_id: id,
+      label: id,
+      context_window: 1_048_576,
+      max_output_tokens: /^muse-ember-/.test(id) ? 524_288 : null,
+      reasoning_efforts: Object.freeze(['auto']),
+      service_tiers: Object.freeze(['default']),
+      capabilities: Object.freeze({ responses: true, chat_completions: true, text_output: true, agent_runtime: true }),
+      source: Object.freeze({
+        url: 'https://dev.meta.ai/docs/pricing-rate-limits',
+        as_of: '2026-12-22',
+      }),
+    });
+  }
   if (provider !== 'anthropic') return null;
   const million = new Set([
     'claude-fable-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7',

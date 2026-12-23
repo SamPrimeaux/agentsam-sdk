@@ -1,4 +1,4 @@
-import { hasSpendLimit, responseCostBound } from '../agent/spend-control.js';
+import { hasSpendLimit, responseCostBound, spendError} from '../agent/spend-control.js';
 import { compileToolSchema } from './tool-schema.js';
 import { calculateModelCost, getModelRecord } from '../models/index.js';
 import { createAgentEvent, createUsageSnapshot } from '../telemetry/index.js';
@@ -279,11 +279,11 @@ export function createOpenAIResponsesAdapter(options = {}) {
     if (spend) {
       let policy = await spend.policy();
       if (hasSpendLimit(policy)) {
-        if (providerId !== 'openai' || body.background || tools.some(tool => tool.type !== 'function' || tool.async)) throw new Error('spend_billing_surface_unbounded');
+        if (providerId !== 'openai' || body.background || tools.some(tool => tool.type !== 'function' || tool.async)) throw spendError('spend_billing_surface_unbounded', 'This call uses a provider tool that bills separately from tokens, so AgentSam cannot cap its cost yet. It was not sent.');
         // Compaction is a separately billed operation with no explicit output
         // maximum. Never allow implicit compaction in a capped request.
         delete body.context_management;
-        if (!Number.isSafeInteger(body.max_output_tokens) || body.max_output_tokens <= 0) throw new Error('spend_output_limit_required');
+        if (!Number.isSafeInteger(body.max_output_tokens) || body.max_output_tokens <= 0) throw spendError('spend_output_limit_required', 'A spend limit is set, so this call needs an explicit maximum output size before it can be sent.');
         // Count the actual provider input including prior response, instructions,
         // reasoning settings and compiled tool schemas; no local char heuristic.
         const countBody = Object.fromEntries(Object.entries(body).filter(([key]) => ['model','input','instructions','previous_response_id','tools','tool_choice','parallel_tool_calls','reasoning','truncation'].includes(key)));
@@ -324,7 +324,7 @@ export function createOpenAIResponsesAdapter(options = {}) {
     if (reservation) {
       // Missing/ambiguous provider usage retains the full reservation. Do not
       // fabricate a zero-dollar settlement on a malformed response.
-      if (!Number.isSafeInteger(response.usage?.input_tokens) || !Number.isSafeInteger(response.usage?.output_tokens) || response.usage.input_tokens < 0 || response.usage.output_tokens < 0) throw new Error('spend_provider_usage_unavailable');
+      if (!Number.isSafeInteger(response.usage?.input_tokens) || !Number.isSafeInteger(response.usage?.output_tokens) || response.usage.input_tokens < 0 || response.usage.output_tokens < 0) throw spendError('spend_provider_usage_unavailable', 'The provider did not report token usage for this call, so the full reserved amount was kept against your spend limit.');
       // A missing actual tier is ambiguous: retain the upper bound, not an
       // inferred discount.
       // Always capture exactly what the call used, even when the tier is ambiguous and the
