@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { discoverRuntimeProvider, getRuntimeProviderEvidence, listLocalStudioConnections, type LocalStudioConnectionsResponse, type RuntimeProviderEvidence } from "@/lib/connections/client";
 import { verifyMachineRuntime } from "@/lib/machines/client";
 import { DockerConnectionPanel } from "./DockerConnectionPanel";
+import { AppleContainerPanel } from "./AppleContainerPanel";
 import { ProviderCreatePanel } from "./ProviderCreatePanel";
 import { MachinesPanel } from "./MachinesPanel";
 import { CloudflareRuntimePanel } from "./CloudflareRuntimePanel";
@@ -296,6 +297,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
             kind: runtime.id, evidence, machine: runtime.machine,
             hasActiveSession: Boolean(runtime.activeSession), probe: probes[runtime.id],
             nativeOnline: runtime.id === "local" ? nativeStatus?.online ?? null : null,
+            localConnectionId: local?.machine?.connection_id || undefined,
           });
           const probe = probes[runtime.id];
           const discoveryProvider = runtime.id === "gcp" ? "google_cloud" as const
@@ -343,6 +345,26 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                       </div>
                     ) : null}
                   </dl>
+                  {view.actions?.length ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Apple container actions">
+                      {view.actions.map((action) => (
+                        <button key={action.id} type="button" disabled={!action.available}
+                          title={action.available ? action.label : action.reason}
+                          className="inline-flex min-h-8 items-center rounded-md border border-border px-2.5 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                          onClick={() => {
+                            if (action.id === "create_sandbox") setCreateNotice(runtime.id);
+                            else setExpandedRuntime(runtime.id);
+                          }}>
+                          {action.label}
+                        </button>
+                      ))}
+                      {view.actions.some((action) => !action.available && action.reason) ? (
+                        <p className="w-full text-xs text-muted-foreground">
+                          {view.actions.find((action) => !action.available && action.reason)?.reason}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {view.projects?.length ? (
                     <p className="mt-2 break-words text-xs text-muted-foreground">Projects: {view.projects.join(", ")}</p>
                   ) : null}
@@ -432,7 +454,13 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                 </div>
               ) : null}
               {runtime.id === "docker" && expandedRuntime === "docker" ?
-                <div className="mt-4 border-t border-border pt-4"><DockerConnectionPanel /></div> : null}
+                <div className="mt-4 grid gap-4 border-t border-border pt-4">
+                  <AppleContainerPanel
+                    localConnectionId={local?.machine?.connection_id || undefined}
+                    onChanged={() => { void Promise.all([loadEvidence(), loadMachines()]); }}
+                  />
+                  <DockerConnectionPanel />
+                </div> : null}
             </section>
           );
         })}

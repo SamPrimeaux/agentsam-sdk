@@ -28,7 +28,18 @@ export type ProviderTable = {
   empty: string;
 };
 
+export type ProviderAction = {
+  id: "health" | "create_sandbox" | "connect_terminal" | "logs" | "stop" | "delete";
+  label: string;
+  /** True only when the daemon path behind the action can actually run. */
+  available: boolean;
+  /** Exact prerequisite when unavailable; never a generic "connect". */
+  reason?: string;
+};
+
 export type ProviderRuntimeView = {
+  /** Card actions (Apple container / local sandbox host); empty elsewhere. */
+  actions?: ProviderAction[];
   grant: string;
   discovery: string;
   exec: string;
@@ -91,6 +102,8 @@ export function providerRuntimeView(input: {
   hasActiveSession: boolean;
   probe?: ProbeState;
   nativeOnline?: boolean | null;
+  /** Paired agentsamd connection on this computer, when one is registered. */
+  localConnectionId?: string;
 }): ProviderRuntimeView {
   const { kind, evidence, machine, hasActiveSession, probe } = input;
   const verified = isVerifiedMachine(machine) || probe?.state === "verified";
@@ -172,8 +185,21 @@ export function providerRuntimeView(input: {
       ]),
       empty: `No ${title} containers registered yet. Verify the engine in Details.`,
     });
+    const paired = Boolean(input.localConnectionId);
+    const appleRunning = (apple?.containers || []).some((row) => row.status === "ready" || row.status === "running");
+    const noPair = "Pair this computer first (My Computer card) — Apple container actions run through its agentsamd connection.";
+    const noApple = "No Apple containers registered yet. Check health, then create a sandbox on Apple container.";
+    const actions: ProviderAction[] = [
+      { id: "health", label: "Check Apple container health", available: paired, reason: paired ? undefined : noPair },
+      { id: "create_sandbox", label: "Create sandbox", available: paired, reason: paired ? undefined : noPair },
+      { id: "connect_terminal", label: "Connect terminal", available: paired && appleRunning,
+        reason: !paired ? noPair : appleRunning ? undefined : "No running Apple container to attach to. Create or start one first; a registered container is not a terminal." },
+      { id: "logs", label: "Logs", available: paired && Boolean(apple?.containers.length), reason: !paired ? noPair : apple?.containers.length ? undefined : noApple },
+      { id: "stop", label: "Stop", available: paired && appleRunning, reason: !paired ? noPair : appleRunning ? undefined : "No running Apple container to stop." },
+      { id: "delete", label: "Delete", available: paired && Boolean(apple?.containers.length), reason: !paired ? noPair : apple?.containers.length ? undefined : noApple },
+    ];
     return {
-      grant, discovery, exec, nextAction,
+      grant, discovery, exec, nextAction, actions,
       attachable: hasActiveSession,
       canVerify: false, shouldAutoProbe: false,
       canRefreshDiscovery: false,

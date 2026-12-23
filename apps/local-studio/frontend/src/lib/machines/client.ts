@@ -183,8 +183,11 @@ export type ContainerOperationResult = {
   connection_id?: string;
   checked_at?: number;
   container?: { id: string; provider?: string; image?: string; state?: string; name?: string };
-  containers?: Array<{ id: string; provider?: string; image?: string; state?: string }>;
-  providers?: Array<{ provider: string; ready: boolean; state: string; remediation?: string }>;
+  containers?: Array<{ id: string; provider?: string; image?: string; state?: string; managed?: boolean }>;
+  providers?: Array<{ provider: string; ready: boolean; state: string; version?: string; detail?: string; remediation?: string; canPrepare?: boolean }>;
+  logs?: string;
+  tail?: number;
+  truncated?: boolean;
   session?: { id: string };
   attach?: string;
   deleted?: boolean;
@@ -198,7 +201,7 @@ export type ContainerOperationResult = {
  */
 export async function invokeContainerOperation(
   connectionId: string,
-  operation: "container.list" | "container.create" | "container.connect" | "container.start" | "container.stop" | "container.delete",
+  operation: "container.list" | "container.inspect" | "container.create" | "container.connect" | "container.start" | "container.stop" | "container.delete" | "container.logs",
   input: Record<string, unknown> = {},
 ): Promise<ContainerOperationResult> {
   const value = await machineRequest<{ ok: boolean; result?: ContainerOperationResult }>(

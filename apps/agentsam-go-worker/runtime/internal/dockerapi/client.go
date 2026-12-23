@@ -187,6 +187,43 @@ func (c *Client) Lifecycle(ctx context.Context, container, action string) error 
 	return c.json(ctx, http.MethodPost, "/containers/"+container+"/"+action, nil, nil)
 }
 
+// Logs returns the last tail lines of a container's stdout/stderr. The
+// engine multiplexes non-TTY streams into 8-byte-header frames; strip them.
+func (c *Client) Logs(ctx context.Context, container string, tail int) (string, error) {
+	if tail <= 0 {
+		tail = 250
+	}
+	q := url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {fmt.Sprint(tail)}}
+	resp, err := c.do(ctx, http.MethodGet, "/containers/"+container+"/logs", q, nil, "")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode >= 300 {
+		return "", &EngineError{Status: resp.StatusCode, Message: engineMessage(b)}
+	}
+	return demuxDockerLogs(b), nil
+}
+
+func demuxDockerLogs(b []byte) string {
+	var out bytes.Buffer
+	for len(b) >= 8 && b[0] <= 2 && b[1] == 0 && b[2] == 0 && b[3] == 0 {
+		size := int(b[4])<<24 | int(b[5])<<16 | int(b[6])<<8 | int(b[7])
+		b = b[8:]
+		if size > len(b) {
+			size = len(b)
+		}
+		out.Write(b[:size])
+		b = b[size:]
+	}
+	out.Write(b)
+	return out.String()
+}
+
 type Entry struct {
 	Name  string `json:"name"`
 	Path  string `json:"path"`
