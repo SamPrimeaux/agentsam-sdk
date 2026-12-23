@@ -526,8 +526,8 @@ export async function runRemote(argv = [], options = {}) {
     if (config.instanceId) writeDeviceIdentity({ instanceId: config.instanceId, hostOrigin }, home, env);
     const tunnel = await stopManagedTunnel(statePath, { platform: options.platform, kill: options.killProcess, processCommandImpl: options.processCommandImpl });
     const stopped = await runRuntimeImpl(['stop'], { ...options, write, env, home });
-    if (tunnel.error || (typeof stopped === 'number' && stopped !== 0) || stopped?.ok === false) { line(write, 'Device revoked; local cleanup needs attention.'); return 2; }
     (options.removeMachineConfigImpl || removeMachineConfig)(home, env);
+    if (tunnel.error || (typeof stopped === 'number' && stopped !== 0) || stopped?.ok === false) { line(write, 'Device revoked and local credentials removed; tunnel/runtime cleanup needs attention.'); return 2; }
     line(write, 'Machine revoked and local credentials removed. Your account session remains signed in.');
     return 0;
   }

@@ -154,7 +154,7 @@ export async function projectWhoamiCapabilities(options = {}) {
       tokenPermissions, capability_catalog: catalog || null, provider_inventory: context.provider_inventory || null,
     }),
     cloudflare: observed(cf.state, { ...cf, available: null, next: 'agentsam cloudflare status', ...(machineCf?{machine_local:machineCf}:{}) }),
-    tools: { note: 'Resolve tool handlers and authority through the runtime, not this summary.' },
+    tools: context.tool_catalog || { state: 'unverified', tools: [], note: 'Resolve tool handlers and authority through the runtime, not this summary.' },
     edit: {
       providers: 'agentsam providers', models: 'agentsam models',
       cloudflare_packs: 'agentsam cloudflare login --list-packs',

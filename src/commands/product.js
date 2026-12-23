@@ -147,17 +147,10 @@ export async function runInspect(argv = []) {
 
 // Query the same canonical registry used by the agent's capability view.
 import { createRegistry } from '../registry/index.js';
+import { projectCapabilityCatalog, renderCapabilityCatalog } from '../capabilities/catalog.js';
 
-export async function runCapabilities(argv = []) {
+export async function runCapabilities(argv = [], options = {}) {
   const opts = parseCommon(argv);
-  if (argv.includes('--account') || argv.includes('--effective')) {
-    const { collectWhoami, renderWhoami } = await import('./whoami.js');
-    const result = await collectWhoami({ cwd: opts.cwd });
-    const view = result;
-    if (opts.json) console.log(JSON.stringify(view, null, 2));
-    else console.log(renderWhoami(result));
-    return view;
-  }
   const registry = createRegistry();
   if (argv.includes('--inventory') || argv.includes('--commands') || argv.includes('--packages') || argv.includes('--search')) {
     const kind = argv.includes('--commands') ? 'command' : argv.includes('--packages') ? 'package' : null;
@@ -171,23 +164,57 @@ export async function runCapabilities(argv = []) {
     }
     return rows;
   }
-  if (argv.includes('--help')) {
-    console.log('agentsam capabilities [capability-id] [--all] [--json]');
-    console.log('agentsam capabilities --account [--json]  # observed resources and credential scopes');
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log('agentsam capabilities [capability-id] [--json]');
+    console.log('agentsam capabilities --account [--json]  # hosted definitions, tools and grants');
+    console.log('agentsam capabilities --offline [--stable] [--json]  # local declarations only');
     console.log('agentsam capabilities --inventory [--commands|--packages] [--search <text>] [--json]');
     return null;
   }
-  const id = opts.positionals.find(value => value !== '--all') || '';
-  const result = id ? getCapability(id) : getCapabilityManifest();
-  if (id && !result) throw new Error(`unknown_capability:${id}`);
-  if (opts.json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  else if (id) console.log(`${result.id}\n  ${result.description}\n  cli: ${result.cli || '(library only)'}\n  model required: ${result.model_required ? 'yes' : 'no'}`);
-  else {
-    console.log(argv.includes('--all') ? '\nAgentSam declared capabilities (including experimental package APIs)\n' : '\nAgentSam stable capabilities\n');
-    for (const row of listCapabilities({status:argv.includes('--all') ? null : 'stable'})) console.log(`  ${row.id.padEnd(26)} ${row.description}${row.api_only ? ' (package API; no host handler)' : ''}`);
-    console.log('  Inspect your actual account and machine: agentsam capabilities --account');
-    console.log('');
+  const flags = new Set(['--all','--stable','--account','--effective','--offline']);
+  const id = opts.positionals.find(value => !flags.has(value)) || '';
+  if (id) {
+    const result = getCapability(id);
+    if (!result) throw new Error(`unknown_capability:${id}`);
+    if (opts.json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    else console.log(`${result.id}\n  ${result.description}\n  cli: ${result.cli || '(library only)'}\n  model required: ${result.model_required ? 'yes' : 'no'}`);
+    return result;
   }
+  const manifest = getCapabilityManifest();
+  if ((argv.includes('--account') || argv.includes('--effective')) && !argv.includes('--offline')) {
+    // Preserve the account/effective observation contract, extending it with the
+    // same detailed catalog rather than reducing it to a count in human output.
+    const { collectWhoami, renderWhoami } = await import('./whoami.js');
+    const observed = await collectWhoami({ cwd: opts.cwd });
+    const context = {
+      authenticated: observed.authenticated === true,
+      account_id: observed.account?.id || observed.identity?.account_id,
+      tokenPermissions: observed.tokenPermissions,
+      capability_catalog: observed.capabilities?.account?.capability_catalog,
+      provider_inventory: observed.capabilities?.account?.provider_inventory,
+      tool_catalog: observed.capabilities?.tools,
+    };
+    const inventory = projectCapabilityCatalog(manifest, context);
+    const result = { ...observed, capability_inventory: inventory };
+    if (opts.json) console.log(JSON.stringify(result, null, 2));
+    else {
+      if (argv.includes('--effective')) console.log(renderWhoami(observed));
+      console.log(renderCapabilityCatalog(inventory, { accountOnly: true }));
+    }
+    return result;
+  }
+  let context = null;
+  if (!argv.includes('--offline')) {
+    try {
+      const request = options.studioRequestImpl || (await import('../remote-control/studio-client.js')).studioRequest;
+      context = await request('/api/sdk/context?include=capabilities', { authorityMode: 'account' });
+    } catch {
+      // Offline/auth errors must not hide the portable catalog or imply an empty hosted registry.
+    }
+  }
+  const result = projectCapabilityCatalog(manifest, context);
+  if (opts.json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  else console.log(renderCapabilityCatalog(result, { stableOnly: argv.includes('--stable'), accountOnly: argv.includes('--account') || argv.includes('--effective') }));
   return result;
 }
 

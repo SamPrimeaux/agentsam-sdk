@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleSdkContextRequest } from './sdk-context.js';
 
-function dbFixture({ credential = null, account = null, catalog = [], plugins = [], grants = [] } = {}) {
+function dbFixture({ credential = null, account = null, catalog = [], plugins = [], grants = [], tools = [] } = {}) {
   const updates = [];
   const db = {
     prepare(sql) {
@@ -11,6 +11,12 @@ function dbFixture({ credential = null, account = null, catalog = [], plugins = 
         bind(...values) {
           return {
             async all() {
+              if (sql.includes('FROM v_agentsam_tools_runtime')) {
+                assert.equal(values[0], account.id);
+                assert.match(sql, /WHERE account_id = \? OR account_id IS NULL/);
+                assert.doesNotMatch(sql, /handler_config|endpoint_url|mcp_service_url|SELECT \*/);
+                return { results: tools };
+              }
               if (sql.includes('FROM agentsam_plugin_installations')) {
                 assert.equal(values[0], account.id);
                 return { results: plugins };
@@ -131,12 +137,14 @@ test('scope catalog is readable with an account API credential and does not enla
   assert.equal(body.capability_catalog.state, 'verified');
   assert.equal(body.capability_catalog.capabilities.length, 2);
   assert.equal(body.provider_inventory.state, 'not_requested_by_authority');
+  assert.equal(body.tool_catalog.state, 'not_requested_by_authority');
 });
 
 test('account-wide provider metadata is account scoped and excludes secret fields', async () => {
   const env = dbFixture({
     account:{id:'acct_main',status:'active'},
     catalog:[{capability_key:'memory.read'}],
+    tools:[{id:'tool_1',tool_key:'memory_search',is_global:0,is_active:1,handler_config:'SECRET_TOOL_CONFIG'}],
     plugins:[{id:'plg_1',plugin_key:'provider',provider_key:'provider',installation_id:'install_1',
       is_enabled:1,setup_status:'connected',health_status:'healthy',secret_ref:'SECRET_REF',config_json:'{"secret":"SECRET_CONFIG"}'}],
     grants:[{plugin_id:'plg_1',installation_id:'install_1',provider_key:'provider',
@@ -148,9 +156,11 @@ test('account-wide provider metadata is account scoped and excludes secret field
   });
   const body = await response.json();
   assert.equal(body.provider_inventory.state,'observed');
+  assert.equal(body.tool_catalog.state,'observed');
+  assert.equal(body.tool_catalog.tools[0].tool_key,'memory_search');
   assert.equal(body.provider_inventory.installations[0].enabled,true);
   assert.deepEqual(body.provider_inventory.grants[0].scopes,['resource.read']);
-  assert.doesNotMatch(JSON.stringify(body), /SECRET_REF|SECRET_CONFIG|SECRET_CIPHER/);
+  assert.doesNotMatch(JSON.stringify(body), /SECRET_REF|SECRET_CONFIG|SECRET_CIPHER|SECRET_TOOL_CONFIG/);
 });
 
 test('account email and user email stay aligned to their own rows', async () => {

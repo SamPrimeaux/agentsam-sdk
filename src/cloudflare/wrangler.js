@@ -141,7 +141,7 @@ export async function runWranglerNative(id, input = {}, options = {}) {
     cwd: plan.cwd,
     exit_code: result.code,
     format: parsed == null ? 'text' : 'json',
-    data: parsed == null ? undefined : redactDiagnosticValue(parsed),
+    data: parsed == null ? undefined : redactDiagnosticValue(parsed, { maxArrayItems: 10_000, maxObjectEntries: 10_000 }),
     stdout: parsed == null ? String(result.stdout || '').slice(0, 24_000) : undefined,
     stderr: String(result.stderr || '').slice(0, 8_000) || undefined,
   });
