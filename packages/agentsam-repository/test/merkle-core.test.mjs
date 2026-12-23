@@ -64,6 +64,7 @@ test('semantic metadata adds package/system/category/mode and AST evidence witho
   }));
   await write(root, 'packages/identity/src/core/accounts.js', "import { helper } from '../shared/helper.js';\nexport function resolveAccount() { return helper; }\n");
   await write(root, 'packages/identity/src/shared/helper.js', 'export const helper = 1;\n');
+  await write(root, 'vendor/LICENSE.widget.js', 'GNU LESSER GENERAL PUBLIC LICENSE\nVersion 2.1, February 1999\n');
   await fs.chmod(path.join(root, 'packages/identity/src/core/accounts.js'), 0o644);
 
   const plain = await buildMerkleTree(root);
@@ -91,6 +92,9 @@ test('semantic metadata adds package/system/category/mode and AST evidence witho
   assert.deepEqual(accounts.symbols, ['resolveAccount']);
   assert.deepEqual(accounts.imports, ['../shared/helper.js']);
   assert.equal(accounts.ast.indexed, true);
+  const license = enriched.semantic.entries.find((entry) => entry.path === 'vendor/LICENSE.widget.js');
+  assert.equal(license.kind, 'documentation');
+  assert.equal(license.ast, undefined, 'license prose must not be AST-parsed as source');
 
   const changedClassifier = { ...enriched.semantic.classifier, version: 2 };
   assert.notEqual(metadataRoot(enriched.semantic.entries, changedClassifier), enriched.semantic.rootHash);

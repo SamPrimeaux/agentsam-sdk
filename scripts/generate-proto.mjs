@@ -5,15 +5,40 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const protoDir = path.join(root, 'protocol/rpc/v1');
-const grpcInclude = path.join(root, 'node_modules/grpc-tools/bin');
-const protoc = path.join(root, 'node_modules/.bin/grpc_tools_node_protoc');
-const plugin = path.join(root, 'node_modules/.bin/grpc_tools_node_protoc_plugin');
 const protoFiles = ['common.proto', 'errors.proto', 'knowledge.proto'];
+// grpc-tools is a manual codegen tool, not a runtime or CI dependency: its
+// installer downloads a native protoc binary through node-pre-gyp/tar, which
+// must not ride along in every root install. Fetch the pinned release on
+// demand into a cache prefix instead of declaring it in devDependencies.
+const GRPC_TOOLS_VERSION = '1.13.1';
+
+function grpcToolsPaths(prefix) {
+  return {
+    include: path.join(prefix, 'node_modules/grpc-tools/bin'),
+    protoc: path.join(prefix, 'node_modules/.bin/grpc_tools_node_protoc'),
+    plugin: path.join(prefix, 'node_modules/.bin/grpc_tools_node_protoc_plugin'),
+  };
+}
+
+function resolveGrpcTools() {
+  const local = grpcToolsPaths(root);
+  if (fs.existsSync(local.protoc) && fs.existsSync(local.plugin)) return local;
+  const cachePrefix = path.join(root, 'node_modules/.cache/agentsam-proto');
+  const cached = grpcToolsPaths(cachePrefix);
+  if (fs.existsSync(cached.protoc) && fs.existsSync(cached.plugin)) return cached;
+  fs.mkdirSync(cachePrefix, { recursive: true });
+  const install = spawnSync('npm', [
+    'install', '--prefix', cachePrefix, '--no-save', '--package-lock=false',
+    '--no-audit', '--no-fund', `grpc-tools@${GRPC_TOOLS_VERSION}`,
+  ], { cwd: root, encoding: 'utf8', stdio: 'inherit' });
+  if (install.status !== 0 || !fs.existsSync(cached.protoc) || !fs.existsSync(cached.plugin)) {
+    throw new Error(`grpc-tools@${GRPC_TOOLS_VERSION} is required to generate RPC bindings; on-demand install failed.`);
+  }
+  return cached;
+}
 
 export function generateProto(outDir = path.join(root, 'src/rpc/generated')) {
-  if (!fs.existsSync(protoc) || !fs.existsSync(plugin)) {
-    throw new Error('grpc-tools is required; run npm install before generating RPC bindings.');
-  }
+  const { include: grpcInclude, protoc, plugin } = resolveGrpcTools();
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
   const result = spawnSync(protoc, [

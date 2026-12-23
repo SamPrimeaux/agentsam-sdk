@@ -26,6 +26,7 @@ test('npm v3 exact graph supports scoped aliases, nested versions and workspace 
   f.lock.packages['node_modules/alias']={name:'@scope/real',version:'1.2.3'};
   f.lock.packages['node_modules/lodash/node_modules/lodash']={version:'3.0.0'};
   f.lock.packages['node_modules/workspace']={link:true,resolved:'packages/workspace'};
+  f.lock.packages['node_modules/fixture']={link:true,resolved:''};
   f.lock.packages['packages/workspace']={name:'workspace',version:'1.0.0'};
   fs.mkdirSync(path.join(f.root,'packages/workspace'),{recursive:true});
   fs.writeFileSync(path.join(f.root,'packages/workspace/package.json'),JSON.stringify(f.lock.packages['packages/workspace']));
@@ -34,7 +35,8 @@ test('npm v3 exact graph supports scoped aliases, nested versions and workspace 
   assert.equal(result.dependencies.length,3);
   assert.equal(result.dependencies.find(d=>d.version==='3.0.0').direct,false);
   assert.equal(result.dependencies.find(d=>d.name==='@scope/real').name,'@scope/real');
-  assert.equal(result.skipped.length,1);
+  assert.equal(result.skipped.length,2);
+  assert.deepEqual(result.issues,[],'root self-link (resolved: "") resolves to the lock root, not unresolved');
 });
 test('npm v1 recursively includes nested transitive dependencies', t => {
   const f=fixture(t);
