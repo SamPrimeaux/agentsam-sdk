@@ -19,3 +19,9 @@ test("provider isolation and location cannot contradict the selected runtime", (
   assert.equal(validateTerminalRuntimeTarget({ kind: "sandbox", runtime_provider_id: "cloudflare_sandbox", isolation_mode: "sandbox", execution_location: "local" })?.error, "runtime_location_mismatch");
   assert.equal(validateTerminalRuntimeTarget({ kind: "remote", runtime_provider_id: "google_cloud", execution_location: "remote" }), null);
 });
+
+test("reconnect session identity is carried and validated", () => {
+  assert.equal(validateTerminalRuntimeTarget({ kind: "local", session_id: "pty_abc123", terminal_session_id: "term_abc123" }), null);
+  assert.equal(validateTerminalRuntimeTarget({ kind: "local", session_id: "../escape" })?.error, "invalid_terminal_session_id");
+  assert.equal(validateTerminalRuntimeTarget({ kind: "local", terminal_session_id: "x".repeat(200) })?.error, "invalid_terminal_session_id");
+});

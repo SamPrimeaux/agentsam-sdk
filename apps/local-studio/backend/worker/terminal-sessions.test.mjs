@@ -13,7 +13,10 @@ import {
   sweepExpiredTerminalSessions,
   writeTerminalSessionInput,
   syncTerminalSession,
+  recordHostedTerminalSession,
+  touchTerminalSessionRecord,
 } from './terminal-sessions.js';
+import { handleTerminalSessionRoute, recordHostedConnect } from './terminal-session-routes.js';
 
 const SCHEMA_1405 = readFileSync(new URL('../migrations/1405_local_studio_terminal_schema_alignment.sql', import.meta.url), 'utf8');
 const SCHEMA_1462 = readFileSync(new URL('../migrations/1462_terminal_execution_tables_backfill.sql', import.meta.url), 'utf8');
@@ -248,4 +251,76 @@ test('input to an exited shell reports the state instead of throwing', async () 
   assert.equal(result.ok, false);
   assert.equal(result.error, 'pty_session_not_running');
   assert.equal(result.state, 'exited');
+});
+
+test('hosted connect records a durable row, reconnect reattaches it, close kills it', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const recorded = await recordHostedConnect(env, 'acct-owner',
+    { connection_id: 'conn_live', client_id: 'term_ui_1', pty_slot: 'slot_0', cols: 120, rows: 40 },
+    { ok: true, ws_url: 'wss://example/pty', session_id: 'pty_hosted1', connection_id: 'conn_live', cwd: '/home/sam', shell: 'zsh' });
+  assert.equal(recorded.state, 'recorded');
+  assert.match(recorded.terminal_session_id, /^term_/);
+  const row = await getTerminalSession(env, 'acct-owner', recorded.terminal_session_id);
+  assert.equal(row.daemon_session_id, 'pty_hosted1');
+  assert.equal(row.status, 'active');
+  assert.ok(Number(row.last_attached_at) > 0);
+  assert.ok(!('auth_token_hash' in row));
+
+  // Reconnect with the same daemon session touches the same row.
+  const again = await recordHostedTerminalSession(env, 'acct-owner', {
+    connection_id: 'conn_live', daemon_session_id: 'pty_hosted1', cwd: '/home/sam/project',
+  });
+  assert.equal(again.created, false);
+  assert.equal(again.reattached, true);
+  assert.equal(again.session.id, recorded.terminal_session_id);
+  assert.equal(again.session.cwd, '/home/sam/project');
+  assert.equal((await listTerminalSessions(env, 'acct-owner', {})).length, 1);
+
+  const touched = await touchTerminalSessionRecord(env, 'acct-owner', recorded.terminal_session_id);
+  assert.equal(touched.daemon_session_id, 'pty_hosted1');
+  await assert.rejects(touchTerminalSessionRecord(env, 'acct-other', recorded.terminal_session_id), /terminal_session_not_found/);
+
+  // Explicit close through the route: record closed, daemon + ExecOS axes separate.
+  const execosCalls = [];
+  const response = await handleTerminalSessionRoute(
+    new Request(`https://studio.example/api/agent/terminal/sessions/${recorded.terminal_session_id}`, { method: 'DELETE' }),
+    env,
+    { sessionAccount: async () => 'acct-owner' },
+    {
+      vaultResolveImpl, daemonFetchImpl: daemon('pty_hosted1'),
+      execosClose: async (e, accountId, daemonSessionId) => {
+        execosCalls.push([accountId, daemonSessionId]);
+        return { state: 'closed', status: 200 };
+      },
+    },
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.record, 'closed');
+  assert.equal(payload.daemon_closed, true);
+  assert.equal(payload.execos.state, 'closed');
+  assert.deepEqual(execosCalls, [['acct-owner', 'pty_hosted1']]);
+  assert.equal((await getTerminalSession(env, 'acct-owner', recorded.terminal_session_id)).status, 'closed');
+
+  // A closed row is never resurrected by a later record attempt.
+  await assert.rejects(
+    recordHostedTerminalSession(env, 'acct-owner', { connection_id: 'conn_live', daemon_session_id: 'pty_hosted1' }),
+    /terminal_session_closed/,
+  );
+});
+
+test('hosted record refuses foreign connections and missing ExecOS identity truthfully', async () => {
+  const { env } = fixture();
+  await assert.rejects(
+    recordHostedTerminalSession(env, 'acct-other', { connection_id: 'conn_live', daemon_session_id: 'pty_x' }),
+    /runtime_connection_not_found/,
+  );
+  const missing = await recordHostedConnect(env, 'acct-owner', {}, { ok: true, ws_url: 'wss://example/pty' });
+  assert.equal(missing.state, 'unavailable');
+  assert.equal(missing.error, 'execos_payload_missing_session_or_connection');
+  const unauthenticated = await handleTerminalSessionRoute(
+    new Request('https://studio.example/api/agent/terminal/sessions/term_x', { method: 'DELETE' }),
+    env, { sessionAccount: async () => null },
+  );
+  assert.equal(unauthenticated.status, 401);
 });

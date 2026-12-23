@@ -276,10 +276,10 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
     {failed && <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-3 py-2 text-xs">
       <div className="min-w-0 flex-1">
-        <div className="font-medium">{session?.state === "exited" ? "Shell exited" : "Terminal disconnected"}</div>
+        <div className="font-medium">{session?.state === "exited" ? "Shell exited" : session?.error?.startsWith("daemon_restarted:") ? "Terminal session closed — the daemon restarted" : session?.state === "degraded" ? "Terminal attach unconfirmed" : "Terminal disconnected"}</div>
         <div className="truncate text-muted-foreground" title={session?.error}>{session?.runtimeLabel || session?.lane}{session?.error ? ` · ${session.error}` : ""}</div>
       </div>
-      <Button size="sm" variant="outline" onClick={() => void retrySharedTerminal(sessionId, hostRef.current, () => projectRef.current)}><RotateCw className="size-3.5" /> Retry</Button>
+      <Button size="sm" variant="outline" onClick={() => void retrySharedTerminal(sessionId, hostRef.current, () => projectRef.current)}><RotateCw className="size-3.5" /> {session?.error?.startsWith("daemon_restarted:") ? "Start new shell" : "Retry"}</Button>
     </div>}
     {session?.state === "connecting" && <div role="status" className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground">Connecting to {session.runtimeLabel || session.lane}…</div>}
     <div

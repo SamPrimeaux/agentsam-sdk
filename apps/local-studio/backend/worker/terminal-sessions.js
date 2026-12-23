@@ -340,7 +340,8 @@ export async function closeTerminalSession(env, accountId, sessionId, input = {}
     daemonGone = error?.status === 404 || ['http_404', 'pty_session_not_found'].includes(clean(error?.code));
   }
   const now = nowSeconds(options.now);
-  const finalReason = daemonGone && reason === 'user_closed' ? 'daemon_restarted' : reason;
+  const finalReason = daemonGone && reason === 'user_closed' && !options.preserveCloseReason
+    ? 'daemon_restarted' : reason;
   await env.DB.prepare("UPDATE terminal_sessions SET status='closed',close_reason=?,closed_at=?,updated_at=? WHERE id=? AND account_id=?")
     .bind(finalReason, now, now, row.id, clean(accountId)).run();
   return { session: publicSession({ ...row, status: 'closed', close_reason: finalReason, closed_at: now }), daemon_closed: daemonClosed };
@@ -351,4 +352,88 @@ export async function sweepExpiredTerminalSessions(env, options = {}) {
   const result = await env.DB.prepare(`UPDATE terminal_sessions SET status='expired',close_reason='expired',closed_at=?,updated_at=? WHERE status IN ('active','idle') AND expires_at<=?`)
     .bind(now, now, now).run();
   return { expired: Number(result?.meta?.changes || 0), at: now };
+}
+
+/**
+ * Record (or re-attach to) the durable terminal_sessions row for a hosted
+ * connect that ExecOS already authorized. The hosted websocket URL is the
+ * attach grant; this row is the account's record so the UI can show, resume
+ * and close the same session instead of bypassing terminal_sessions.
+ * Idempotent per (account, connection, daemon_session_id): a reconnect with
+ * the same daemon session touches last_attached_at and reopens a row that
+ * Detach never closes the row; a closed/expired row is never resurrected.
+ * No daemon call is made here and no token is returned.
+ */
+export async function recordHostedTerminalSession(env, accountId, input = {}, options = {}) {
+  const owner = clean(accountId);
+  if (!owner) fail('authenticated_account_required');
+  const daemonSessionId = clean(input.daemon_session_id || input.daemonSessionId || input.session_id);
+  if (!daemonSessionId) fail('daemon_session_id_required');
+  const connection = await findOwnedConnection(env, owner, input.connection_id || input.connectionId);
+  const now = nowSeconds(options.now);
+  const existing = await env.DB.prepare(
+    'SELECT * FROM terminal_sessions WHERE account_id=? AND connection_id=? AND daemon_session_id=? ORDER BY created_at DESC LIMIT 1',
+  ).bind(owner, connection.connectionId, daemonSessionId).first();
+  if (existing) {
+    if (existing.status === 'closed') fail('terminal_session_closed');
+    if (existing.status === 'expired' || (existing.expires_at && Number(existing.expires_at) <= now)) {
+      fail('terminal_session_expired');
+    }
+    await env.DB.prepare(
+      "UPDATE terminal_sessions SET status='active',last_attached_at=?,updated_at=?,cwd=COALESCE(?,cwd),shell=COALESCE(?,shell) WHERE id=? AND account_id=?",
+    ).bind(now, now, clean(input.cwd) || null, clean(input.shell) || null, existing.id, owner).run();
+    const saved = await env.DB.prepare('SELECT * FROM terminal_sessions WHERE id=? AND account_id=?')
+      .bind(existing.id, owner).first();
+    return { session: publicSession(saved), created: false, reattached: true };
+  }
+  const cols = Number.isInteger(input.cols) && input.cols > 0 ? input.cols : 220;
+  const rows = Number.isInteger(input.rows) && input.rows > 0 ? input.rows : 50;
+  const slot = clean(input.pty_slot || input.ptySlot) || 'primary';
+  if (!/^[a-z0-9_-]{1,32}$/i.test(slot)) fail('terminal_session_slot_invalid');
+  const row = {
+    account_id: owner,
+    instance_id: connection.instanceId,
+    connection_id: connection.connectionId,
+    client_id: clean(input.client_id || input.clientId) || null,
+    pty_slot: slot,
+    status: 'active',
+    shell: clean(input.shell) || 'sh',
+    cwd: clean(input.cwd) || null,
+    cols, rows,
+    // Hosted attach is authorized by the ExecOS websocket grant, not by this
+    // hash; store a hash of an unreturned random value to satisfy the schema
+    // without minting a second attach credential.
+    auth_token_hash: await shaHex(randomToken(32)),
+    expires_at: now + DEFAULT_TTL_SECONDS,
+    daemon_session_id: daemonSessionId,
+    last_attached_at: now,
+    created_at: now,
+    updated_at: now,
+  };
+  const columns = Object.keys(row);
+  await env.DB.prepare('INSERT INTO terminal_sessions(' + columns.join(',') + ') VALUES (' + columns.map(() => '?').join(',') + ')')
+    .bind(...columns.map((key) => row[key])).run();
+  const saved = await env.DB.prepare(
+    'SELECT * FROM terminal_sessions WHERE account_id=? AND connection_id=? AND daemon_session_id=? ORDER BY created_at DESC LIMIT 1',
+  ).bind(owner, connection.connectionId, daemonSessionId).first();
+  return { session: publicSession(saved), created: true, reattached: false };
+}
+
+/** Owner-scoped attach touch for a recorded session (detach is not close). */
+export async function touchTerminalSessionRecord(env, accountId, sessionId, options = {}) {
+  const owner = clean(accountId);
+  if (!owner) fail('authenticated_account_required');
+  const row = await env.DB.prepare('SELECT * FROM terminal_sessions WHERE id=? AND account_id=?')
+    .bind(clean(sessionId), owner).first();
+  if (!row) fail('terminal_session_not_found');
+  if (row.status === 'closed') fail('terminal_session_closed');
+  const now = nowSeconds(options.now);
+  if (row.expires_at && Number(row.expires_at) <= now) {
+    await env.DB.prepare("UPDATE terminal_sessions SET status='expired',updated_at=? WHERE id=? AND account_id=?")
+      .bind(now, row.id, owner).run();
+    fail('terminal_session_expired');
+  }
+  await env.DB.prepare("UPDATE terminal_sessions SET status='active',last_attached_at=?,updated_at=? WHERE id=? AND account_id=?")
+    .bind(now, now, row.id, owner).run();
+  return { ok: true, session_id: row.id, daemon_session_id: row.daemon_session_id, connection_id: row.connection_id, last_attached_at: now };
 }

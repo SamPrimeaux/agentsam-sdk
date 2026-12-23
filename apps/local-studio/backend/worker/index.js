@@ -97,6 +97,7 @@ import { redeemMachineEnrollment, reportMachine } from "./machine-pairing.js";
 import { handleMachineAccountRoute, machineErrorCode, machineErrorResponse } from "./machine-pairing-routes.js";
 import { handleRuntimeProviderDiscoveryRoute } from "./runtime-provider-discovery.js";
 import { handleCloudflareRuntimeRoute } from "./cloudflare-runtime.js";
+import { handleTerminalSessionRoute, recordHostedConnect } from "./terminal-session-routes.js";
 import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-routes.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
@@ -2046,6 +2047,17 @@ export default {
           ok: false,
           error: `execos_terminal_connect_http_${upstream.status}`,
         }));
+        if (upstream.ok && payload?.ok && payload?.ws_url) {
+          // Durable terminal_sessions record for this hosted session, so the
+          // UI resumes/closes the same row instead of bypassing it. A record
+          // failure is reported, never hidden behind the connect success.
+          const sessionRecord = await recordHostedConnect(env, userId, body, payload);
+          return json({
+            ...payload,
+            terminal_session_id: sessionRecord.terminal_session_id,
+            session_record: sessionRecord,
+          }, upstream.status);
+        }
         return json(payload, upstream.status);
       } catch (error) {
         console.error("execos_terminal_connect_error", String(error));
@@ -2262,6 +2274,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         return json({ok:false,error:code},code.endsWith('_not_found')?404:code==='machine_code_invalid_or_used'?403:400);
       }
     }
+    const terminalSessionResponse = await handleTerminalSessionRoute(request, env, { sessionAccount });
+    if (terminalSessionResponse) return terminalSessionResponse;
     const runtimeDiscoveryResponse = await handleRuntimeProviderDiscoveryRoute(request, env, { sessionAccount });
     if (runtimeDiscoveryResponse) return runtimeDiscoveryResponse;
     const cloudflareRuntimeResponse = await handleCloudflareRuntimeRoute(request, env, { sessionAccount });

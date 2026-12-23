@@ -580,6 +580,7 @@ export function googleCreateCapability(grantAxis) {
     available: false,
     reason: 'compute_create_not_implemented',
     required_scope: GOOGLE_CLOUD_CREATE_SCOPE,
+    remediation: 'The grant carries the create scope, but VM creation is not wired yet: it still needs an explicit project/zone/machine-type choice, a billing-enabled project, and an agentsamd install/pairing step on the new VM before any terminal can attach. No VM is created from this button today.',
   };
 }
 
@@ -674,11 +675,38 @@ export async function reportLocalContainers(env, accountId, body = {}, options =
 /* Provider evidence payload for the runtime cards                     */
 /* ------------------------------------------------------------------ */
 
+export function cloudflareCreateCapability(grantAccounts = []) {
+  const accounts = Array.isArray(grantAccounts) ? grantAccounts : [];
+  if (!accounts.length) {
+    return {
+      available: false,
+      reason: 'cloudflare_grant_missing',
+      remediation: 'Connect Cloudflare in provider settings (authorizing the plugin approves its tools), then Refresh discovery. Creating a sandbox also needs a deployed AgentSam sandbox/container Worker bound to this account; discovery alone cannot create or exec.',
+    };
+  }
+  if (!accounts.some((row) => row.containers_scope)) {
+    return {
+      available: false,
+      reason: 'cloudflare_containers_scope_missing',
+      required_scope: 'containers.read',
+      remediation: 'Reconnect Cloudflare with the developer/build permission pack so the grant carries containers.read, then Refresh discovery. Creating a sandbox also needs a deployed AgentSam sandbox/container Worker bound to this account.',
+    };
+  }
+  return {
+    available: false,
+    reason: 'sandbox_worker_not_deployed',
+    remediation: 'Deploy and bind an AgentSam sandbox/container Worker for this Cloudflare account (Sam deploys; the Worker owns exec/PTY inside the container). Until that binding exists, discovered applications stay registered and visible but no sandbox can be created or attached from here.',
+  };
+}
+
 function resourceView(row) {
   const metadata = parseJson(row.metadata_json);
   return {
     instance_id: row.id,
-    name: row.name,
+    // Local-container reconcile stores the provider id as the row name; the
+    // bridge report stamps the human container name in metadata.
+    name: metadata.container_name || row.name,
+    registered: true,
     provider: row.provider,
     substrate: row.substrate,
     provider_product: row.provider_product || null,
@@ -696,8 +724,19 @@ function resourceView(row) {
     cloudflare_account_id: metadata.cloudflare_account_id || null,
     application_id: metadata.application_id || null,
     image: metadata.image || null,
+    instance_type: metadata.instance_type || null,
+    instances: metadata.instances && typeof metadata.instances === 'object' ? {
+      active: Number(metadata.instances.active || 0),
+      assigned: Number(metadata.instances.assigned || 0),
+      declared: metadata.instances.declared ?? null,
+      reported: Array.isArray(metadata.instances.reported) ? metadata.instances.reported : [],
+      error: metadata.instances.error || null,
+    } : null,
     project_id: metadata.project_id || null,
+    project_name: metadata.project_name || null,
     zone: metadata.zone || null,
+    machine_type: metadata.machine_type || null,
+    engine_verified: metadata.engine_verified === true,
     provider_state: metadata.provider_state || null,
     host_instance_id: metadata.host_instance_id || null,
     context: metadata.context || null,
@@ -768,6 +807,10 @@ export async function runtimeProviderEvidence(env, accountId, options = {}) {
           operation: 'containers.applications.list',
         },
         resources: cfResources,
+        create: cloudflareCreateCapability(cfConnections.map((row) => ({
+          containers_scope: CLOUDFLARE_CONTAINERS_READ_SCOPES
+            .some((scope) => (row.scopes || []).includes(scope)),
+        }))),
         capabilities: {
           exec: false,
           pty: false,

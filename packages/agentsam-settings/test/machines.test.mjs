@@ -37,7 +37,10 @@ test('setup copies before advancing and verifies using the account host, not a d
  assert.doesNotMatch(source,/const \[verified,/);
  assert.match(source,/agentsam:runtime-health-changed/);
  assert.match(runtimePage,/agentsam:runtime-health-changed/);
- assert.match(runtimePage,/healthyMachine\(machine\) \? "available"/);
+ assert.match(runtimePage,/providerRuntimeView/);
+ assert.match(runtimePage,/view\.attachable/);
+ assert.match(runtimePage,/verifyMachineRuntime/);
+ assert.match(runtimePage,/shouldAutoProbe/);
  assert.match(runtimePage,/selectRuntimeMachine/);
  assert.doesNotMatch(runtimePage,/last_seen_at \|\| 0|600/);
  assert.doesNotMatch(host,/createSession|execos|samsmac|tinst_sams_imac/);

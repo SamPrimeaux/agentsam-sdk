@@ -1,0 +1,142 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { providerRuntimeView } from "./provider-runtime-view.ts";
+
+const now = Math.floor(Date.now() / 1000);
+const evidence = (patch: Record<string, unknown> = {}) => ({
+  observed_at: new Date().toISOString(),
+  providers: {
+    cloudflare: {
+      grant: { state: "grant_recorded", accounts: [{ cloudflare_account_id: "acct", label: "Sam", containers_scope: true }] },
+      discovery: { state: "verified", verified_at: "2026-12-22T00:00:00.000Z" },
+      resources: [
+        {
+          instance_id: "tinst_go", name: "agentsam-go-worker", provider: "cloudflare", substrate: "container",
+          provider_product: "cloudflare_container", status: "ready", classification: "agentsam_go_worker",
+          registered: true, image: "registry.example/agentsam-go-worker:latest",
+          instances: { active: 1, assigned: 0, declared: 1, reported: [{ id: "i1", state: "running" }] },
+          attachable: false, exec_available: false,
+          exec_unavailable_reason: "No AgentSam sandbox/container Worker binding is deployed yet.",
+        },
+        {
+          instance_id: "tinst_sb", name: "agentsam-sandbox", provider: "cloudflare", substrate: "sandbox",
+          provider_product: "cloudflare_sandbox", status: "stopped", classification: "agentsam_sandbox",
+          registered: true, image: "registry.example/sandbox:latest",
+          instances: { active: 0, assigned: 0, declared: 0, reported: [] },
+          attachable: false, exec_available: false,
+        },
+      ],
+      create: { available: false, reason: "sandbox_worker_not_deployed", remediation: "Deploy and bind an AgentSam sandbox/container Worker (Sam deploys)." },
+      capabilities: { exec: false, pty: false, reason: "exec needs a deployed Worker binding" },
+    },
+    google_cloud: {
+      grant: { state: "grant_recorded", connections: [{ account_identifier: "sam@example.com", read_scope: true, create_scope: false, projects: [{ project_id: "proj-one", name: "Proj One" }] }] },
+      discovery: { state: "verified", verified_at: "2026-12-22T00:00:00.000Z" },
+      resources: [{
+        instance_id: "tinst_vm", name: "agentsam-vm-1", provider: "google_cloud", substrate: "vm",
+        provider_product: "compute_engine", status: "ready", provider_state: "RUNNING",
+        project_id: "proj-one", zone: "us-central1-a", machine_type: "e2-medium",
+        registered: true, attachable: false, exec_available: false,
+        exec_unavailable_reason: "No agentsamd connection verified.",
+      }],
+      create: { available: false, reason: "oauth_scope_upgrade_required", remediation: "Reconnect with cloud-platform scope." },
+      capabilities: { exec: false, pty: false, reason: "needs verified agentsamd" },
+    },
+    local_containers: {
+      docker: {
+        state: "reported", verified_at: "2026-12-22T01:00:00.000Z",
+        containers: [{ instance_id: "tinst_c", name: "web", provider: "local", substrate: "container", provider_product: "docker", status: "ready", image: "nginx", registered: true, engine_verified: true, verified_at: "2026-12-22T01:00:00.000Z", attachable: false }],
+      },
+      apple_container: { state: "not_verified", verified_at: null, containers: [] },
+      capabilities: { exec: false, pty: false },
+    },
+    ...patch,
+  },
+}) as never;
+
+const machine = (patch: Record<string, unknown> = {}) => ({
+  id: "tinst_mac", name: "Sam iMac", provider: "agentsam", substrate: "host", provider_product: "agentsamd",
+  hostname: "Sams-iMac", platform: "darwin", arch: "arm64", last_seen_at: now,
+  connection_id: "conn_mac", connection_name: "Sam iMac", transport: "direct_https",
+  runtime_adapter: "agentsamd", endpoint_url: "https://mac.example.com", execution_lane: "local",
+  is_active: true, health_status: "unknown", health_checked_at: null,
+  status: { code: "paired_not_verified", label: "Paired · not verified", enrollment: "paired", reachability: "remote", verification: "not_verified", heartbeat: { lastSeenAt: now, fresh: true } },
+  ...patch,
+}) as never;
+
+test("cloudflare applications table shows classification, image, instances, registered and exec reason", () => {
+  const view = providerRuntimeView({ kind: "cf-container", evidence: evidence(), hasActiveSession: false });
+  assert.equal(view.grantPresent, true);
+  assert.equal(view.canRefreshDiscovery, true);
+  assert.equal(view.attachable, false);
+  const [table] = view.tables;
+  assert.deepEqual(table.headers, ["Application", "Classification", "Image", "Instances", "Status", "Registered", "Exec/PTY"]);
+  assert.equal(table.rows[0][0], "agentsam-go-worker");
+  assert.equal(table.rows[0][1], "agentsam_go_worker");
+  assert.match(table.rows[0][2], /agentsam-go-worker/);
+  assert.match(table.rows[0][3], /1 active/);
+  assert.equal(table.rows[0][5], "yes");
+  assert.equal(table.rows[0][6], "not available");
+  assert.match(view.exec, /Worker binding/);
+  assert.doesNotMatch(view.nextAction, /^Connect Cloudflare/);
+  assert.match(view.nextAction, /Deploy and bind/);
+  assert.equal(view.createAction?.label, "Create container");
+  assert.match(view.createAction?.prerequisite || "", /Sam deploys/);
+});
+
+test("grant present never falls back to generic connect-provider next action", () => {
+  for (const kind of ["cf-sandbox", "cf-container", "gcp"] as const) {
+    const view = providerRuntimeView({ kind, evidence: evidence(), hasActiveSession: false });
+    assert.doesNotMatch(view.nextAction, /Connect (Cloudflare|Google Cloud) in provider settings/);
+  }
+  const noGrant = providerRuntimeView({
+    kind: "gcp",
+    evidence: evidence({ google_cloud: { grant: { state: "not_connected", connections: [] }, discovery: { state: "not_run" }, resources: [], create: { available: false }, capabilities: { exec: false, pty: false } } }),
+    hasActiveSession: false,
+  });
+  assert.match(noGrant.nextAction, /Connect Google Cloud/);
+  assert.equal(noGrant.canRefreshDiscovery, false);
+});
+
+test("gcp projects and VM table are separate from exec; create names its prerequisite", () => {
+  const view = providerRuntimeView({ kind: "gcp", evidence: evidence(), hasActiveSession: false });
+  assert.deepEqual(view.projects, ["Proj One (proj-one)"]);
+  assert.equal(view.tables[0].rows[0][0], "agentsam-vm-1");
+  assert.equal(view.tables[0].rows[0][2], "us-central1-a");
+  assert.match(view.tables[0].rows[0][4], /RUNNING/);
+  assert.equal(view.attachable, false);
+  assert.match(view.nextAction, /pair agentsamd on the VM/);
+  assert.match(view.createAction?.prerequisite || "", /cloud-platform/);
+});
+
+test("my computer auto-probes when registered but unverified; verified is attachable", () => {
+  const unverified = providerRuntimeView({ kind: "local", evidence: null, machine: machine(), hasActiveSession: false });
+  assert.equal(unverified.canVerify, true);
+  assert.equal(unverified.shouldAutoProbe, true);
+  assert.equal(unverified.attachable, false);
+  assert.match(unverified.nextAction, /Verify machine/);
+
+  const failed = providerRuntimeView({
+    kind: "local", evidence: null, machine: machine(), hasActiveSession: false,
+    probe: { state: "failed", error: "could not reach the device" },
+  });
+  assert.equal(failed.shouldAutoProbe, false);
+  assert.match(failed.exec, /could not reach/);
+
+  const verified = providerRuntimeView({
+    kind: "local", evidence: null, hasActiveSession: false,
+    machine: machine({ status: { code: "verified_online", label: "Verified online", enrollment: "paired", reachability: "remote", verification: "verified", heartbeat: { lastSeenAt: now, fresh: true } }, health_checked_at: now }),
+  });
+  assert.equal(verified.attachable, true);
+  assert.equal(verified.shouldAutoProbe, false);
+  assert.match(verified.nextAction, /Connect terminal/);
+});
+
+test("docker verified timestamp is lifted to the card; containers alone are not attachable", () => {
+  const view = providerRuntimeView({ kind: "docker", evidence: evidence(), hasActiveSession: false });
+  assert.match(view.grant, /Docker verified/);
+  assert.equal(view.attachable, false);
+  assert.equal(view.tables[0].rows[0][0], "web");
+  assert.equal(view.tables[1].title, "Apple containers");
+  assert.match(view.nextAction, /Details/);
+});
