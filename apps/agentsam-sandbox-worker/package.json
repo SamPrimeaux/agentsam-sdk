@@ -1,0 +1,37 @@
+{
+  "name": "@inneranimalmedia/agentsam-sandbox-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Per-account Cloudflare Sandbox Worker (Durable Object + Container) for AgentSam: signed account assertion on every request, exec, workspace files, and a tmux PTY terminal. Local Studio binds it as SANDBOX.",
+  "license": "FSL-1.1-MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "deploy": "wrangler deploy -c wrangler.jsonc",
+    "dev": "wrangler dev -c wrangler.jsonc",
+    "dry-run": "wrangler deploy -c wrangler.jsonc --dry-run",
+    "mint-assertion": "node scripts/mint-assertion.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/sandbox": "1.0.3"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  },
+  "repository": {
+    "directory": "apps/agentsam-sandbox-worker",
+    "type": "git",
+    "url": "git+https://github.com/SamPrimeaux/agentsam-sdk.git"
+  },
+  "files": [
+    "Dockerfile",
+    "README.md",
+    "agentsam.package.json",
+    "scripts",
+    "src",
+    "wrangler.jsonc"
+  ]
+}

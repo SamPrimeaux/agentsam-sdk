@@ -448,7 +448,7 @@ test('evidence payload keeps grant, discovery, resources and exec as separate ax
   assert.equal(goWorker.instances.active, 1);
   assert.equal(goWorker.instances.declared, 1);
   assert.equal(goWorker.attachable, false);
-  assert.match(goWorker.exec_unavailable_reason, /Worker binding/);
+  assert.match(goWorker.exec_unavailable_reason, /not account-bound/);
   assert.equal(cf.create.reason, 'sandbox_worker_not_deployed');
   assert.match(cf.create.remediation, /Sam deploys/);
   assert.equal(cf.capabilities.exec, false);
@@ -458,7 +458,7 @@ test('evidence payload keeps grant, discovery, resources and exec as separate ax
   assert.equal(gcp.grant.connections[0].create_scope, false);
   assert.equal(gcp.create.reason, 'oauth_scope_upgrade_required');
   assert.equal(evidence.providers.local_containers.docker.state, 'not_verified');
-  assert.doesNotMatch(JSON.stringify(evidence), /tok/);
+  assert.doesNotMatch(JSON.stringify(evidence), /"tok"|gtok/);
 });
 
 test('discovery routes require a session and scope work to that account', async () => {

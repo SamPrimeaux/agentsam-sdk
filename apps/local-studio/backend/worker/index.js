@@ -98,6 +98,8 @@ import { handleMachineAccountRoute, machineErrorCode, machineErrorResponse } fro
 import { handleRuntimeProviderDiscoveryRoute } from "./runtime-provider-discovery.js";
 import { handleCloudflareRuntimeRoute } from "./cloudflare-runtime.js";
 import { handleTerminalSessionRoute, recordHostedConnect } from "./terminal-session-routes.js";
+import { connectSandboxTerminal, handleSandboxTerminalUpgrade } from "./sandbox-bridge.js";
+import { handleGoogleCloudProvisionRoute } from "./google-cloud-provision.js";
 import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-routes.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
@@ -2022,17 +2024,37 @@ export default {
       }
       const userId = await sessionAccount();
       if (!userId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      const body = await request.json().catch(() => ({}));
+      const targetPolicyError = validateTerminalRuntimeTarget(body);
+      if (targetPolicyError) {
+        return json({ ok: false, ...targetPolicyError }, targetPolicyError.status);
+      }
+      // Cloudflare Sandbox terminals go through the SANDBOX service
+      // binding with a signed account assertion, never through ExecOS.
+      if (String(body.runtime_provider_id || "").trim().toLowerCase() === "cloudflare_sandbox") {
+        try {
+          const payload = await connectSandboxTerminal(env, userId, body, request.url);
+          const sessionRecord = await recordHostedConnect(env, userId, body, payload);
+          return json({
+            ...payload,
+            terminal_session_id: sessionRecord.terminal_session_id,
+            session_record: sessionRecord,
+          });
+        } catch (error) {
+          return json({
+            ok: false,
+            error: String(error?.code || "sandbox_terminal_connect_failed"),
+            remediation: error?.remediation || undefined,
+            probe: error?.probe || undefined,
+          }, Number(error?.status) || 502);
+        }
+      }
       if (!env.EXECOS?.fetch) {
         return json({ ok: false, error: "execos_binding_unavailable" }, 503);
       }
       const bridgeKey = String(env.AGENTSAM_BRIDGE_KEY || "").trim();
       if (!bridgeKey) {
         return json({ ok: false, error: "execos_bridge_key_unavailable" }, 503);
-      }
-      const body = await request.json().catch(() => ({}));
-      const targetPolicyError = validateTerminalRuntimeTarget(body);
-      if (targetPolicyError) {
-        return json({ ok: false, ...targetPolicyError }, targetPolicyError.status);
       }
       try {
         const upstream = await env.EXECOS.fetch("https://execos.internal/terminal/connect", {
@@ -2278,6 +2300,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     if (terminalSessionResponse) return terminalSessionResponse;
     const runtimeDiscoveryResponse = await handleRuntimeProviderDiscoveryRoute(request, env, { sessionAccount });
     if (runtimeDiscoveryResponse) return runtimeDiscoveryResponse;
+    const googleProvisionResponse = await handleGoogleCloudProvisionRoute(request, env, { sessionAccount });
+    if (googleProvisionResponse) return googleProvisionResponse;
+    const sandboxTerminalResponse = await handleSandboxTerminalUpgrade(request, env, { sessionAccount });
+    if (sandboxTerminalResponse) return sandboxTerminalResponse;
     const cloudflareRuntimeResponse = await handleCloudflareRuntimeRoute(request, env, { sessionAccount });
     if (cloudflareRuntimeResponse) return cloudflareRuntimeResponse;
     const machineAccountResponse = await handleMachineAccountRoute(request, env, { sessionAccount });

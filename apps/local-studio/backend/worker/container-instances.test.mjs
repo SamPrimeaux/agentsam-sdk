@@ -99,3 +99,39 @@ test('a failing index write never throws into the operation', async () => {
   const db = { prepare() { throw new Error('d1 down'); } };
   await reconcileContainerInstances({ DB: db }, { accountId: 'au_one', connection: { id: 'conn_mine' }, operation: 'container.list', result: { containers: [] } });
 });
+
+test('daemon-shaped create/connect results unwrap and index the container', async () => {
+  const { db, statements } = fakeDb({ hostByConnection: { conn_mine: mine } });
+  await reconcileContainerInstances({ DB: db }, {
+    accountId: 'au_one', connection: { id: 'conn_mine' }, operation: 'container.create',
+    input: { provider: 'docker', image: 'node:22', confirm: true },
+    result: { container: { id: 'abc123', provider: 'docker', state: 'running', image: 'node:22' }, connection_id: 'conn_mine' },
+  });
+  const insert = statements.find((s) => s.sql.startsWith('INSERT INTO terminal_instances'));
+  assert.ok(insert);
+  assert.equal(insert.params[3], 'docker');
+  assert.equal(insert.params[5], 'abc123');
+});
+
+test('daemon provider status array marks unreported containers offline only for ready substrates', async () => {
+  const { db, statements } = fakeDb({
+    hostByConnection: { conn_mine: mine },
+    indexed: [
+      { provider_resource_id: 'gone-docker', provider_product: 'docker' },
+      { provider_resource_id: 'kept-apple', provider_product: 'apple_container' },
+    ],
+  });
+  await reconcileContainerInstances({ DB: db }, {
+    accountId: 'au_one', connection: { id: 'conn_mine' }, operation: 'container.list',
+    result: {
+      containers: [],
+      providers: [
+        { provider: 'docker', ready: true, state: 'ready' },
+        { provider: 'apple_container', ready: false, state: 'unsupported_host' },
+      ],
+    },
+  });
+  const offline = statements.filter((s) => s.sql.startsWith('UPDATE terminal_instances SET status'));
+  assert.equal(offline.length, 1);
+  assert.equal(offline[0].params[3], 'gone-docker');
+});

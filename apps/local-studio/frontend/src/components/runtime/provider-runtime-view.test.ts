@@ -39,7 +39,7 @@ const evidence = (patch: Record<string, unknown> = {}) => ({
         registered: true, attachable: false, exec_available: false,
         exec_unavailable_reason: "No agentsamd connection verified.",
       }],
-      create: { available: false, reason: "oauth_scope_upgrade_required", remediation: "Reconnect with cloud-platform scope." },
+      create: { available: false, reason: "oauth_scope_upgrade_required", required_scope: "https://www.googleapis.com/auth/cloud-platform", remediation: "Reconnect with cloud-platform scope." },
       capabilities: { exec: false, pty: false, reason: "needs verified agentsamd" },
     },
     local_containers: {
@@ -79,9 +79,9 @@ test("cloudflare applications table shows classification, image, instances, regi
   assert.equal(table.rows[0][6], "not available");
   assert.match(view.exec, /Worker binding/);
   assert.doesNotMatch(view.nextAction, /^Connect Cloudflare/);
-  assert.match(view.nextAction, /Deploy and bind/);
+  assert.match(view.nextAction, /registered-only/);
   assert.equal(view.createAction?.label, "Create container");
-  assert.match(view.createAction?.prerequisite || "", /Sam deploys/);
+  assert.match(view.createAction?.prerequisite || "", /sandbox Worker/);
 });
 
 test("grant present never falls back to generic connect-provider next action", () => {
@@ -139,4 +139,31 @@ test("docker verified timestamp is lifted to the card; containers alone are not 
   assert.equal(view.tables[0].rows[0][0], "web");
   assert.equal(view.tables[1].title, "Apple containers");
   assert.match(view.nextAction, /Details/);
+});
+
+test("healthy sandbox probe makes the sandbox card attachable and create available", () => {
+  const healthy = evidence();
+  (healthy as never as { providers: { cloudflare: Record<string, unknown> } }).providers.cloudflare.sandbox =
+    { state: "healthy", exec: true, pty: true, sandbox_id: "acct-x" };
+  (healthy as never as { providers: { cloudflare: Record<string, unknown> } }).providers.cloudflare.create =
+    { available: true, reason: null, remediation: "Create registers your sandbox." };
+  (healthy as never as { providers: { cloudflare: Record<string, unknown> } }).providers.cloudflare.capabilities =
+    { exec: true, pty: true, reason: "health probe passed" };
+  const view = providerRuntimeView({ kind: "cf-sandbox", evidence: healthy, hasActiveSession: false });
+  assert.equal(view.attachable, true);
+  assert.equal(view.createAction?.available, true);
+  assert.match(view.exec, /health probe passed/);
+  assert.match(view.nextAction, /Connect terminal/);
+});
+
+test("gcp create consent scopes and available create are surfaced", () => {
+  const view = providerRuntimeView({ kind: "gcp", evidence: evidence(), hasActiveSession: false });
+  assert.deepEqual(view.createAction?.consentScopes,
+    ["https://www.googleapis.com/auth/cloud-platform"]);
+  const ready = evidence();
+  (ready as never as { providers: { google_cloud: Record<string, unknown> } }).providers.google_cloud.create =
+    { available: true, reason: null, cost_confirmation_required: true, remediation: "Choose and confirm." };
+  const readyView = providerRuntimeView({ kind: "gcp", evidence: ready, hasActiveSession: false });
+  assert.equal(readyView.createAction?.available, true);
+  assert.equal(readyView.createAction?.consentScopes, undefined);
 });

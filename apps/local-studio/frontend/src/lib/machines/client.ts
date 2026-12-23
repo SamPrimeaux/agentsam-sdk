@@ -130,6 +130,8 @@ const MESSAGES: Record<string, string> = {
   machine_merge_same_instance: "Choose two different device records to merge.",
   machine_merge_substrate_mismatch: "Only records of the same kind of machine can be merged.",
   machine_merge_instance_required: "Choose the duplicate record to merge into this device.",
+  container_confirmation_required: "Confirm the container change first, then try again.",
+  container_operation_failed: "The container operation did not complete on your machine.",
 };
 export function machineErrorMessage(code?: string): string {
   return (code && MESSAGES[code]) || "That didn't work. Try again.";
@@ -175,4 +177,34 @@ export async function verifyMachineRuntime(connectionId: string, lane: string | 
     });
   }
   return { connectionId, checkedAt: value.result.checked_at ?? null };
+}
+
+export type ContainerOperationResult = {
+  connection_id?: string;
+  checked_at?: number;
+  container?: { id: string; provider?: string; image?: string; state?: string; name?: string };
+  containers?: Array<{ id: string; provider?: string; image?: string; state?: string }>;
+  providers?: Array<{ provider: string; ready: boolean; state: string; remediation?: string }>;
+  session?: { id: string };
+  attach?: string;
+  deleted?: boolean;
+};
+
+/**
+ * Docker / Apple container operations on the user's own machine, through
+ * the account-owned agentsamd connection. Create/delete carry the
+ * explicit confirmation the UI collected; the Worker rejects them
+ * without it. container.connect returns the daemon PTY session to attach.
+ */
+export async function invokeContainerOperation(
+  connectionId: string,
+  operation: "container.list" | "container.create" | "container.connect" | "container.start" | "container.stop" | "container.delete",
+  input: Record<string, unknown> = {},
+): Promise<ContainerOperationResult> {
+  const value = await machineRequest<{ ok: boolean; result?: ContainerOperationResult }>(
+    "/api/work/ide/runtime/operation", "POST",
+    { lane: "local", connection_id: connectionId, operation, input },
+  );
+  if (!value.ok || !value.result) throw new Error(machineErrorMessage("container_operation_failed"));
+  return value.result;
 }

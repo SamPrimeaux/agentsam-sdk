@@ -19,6 +19,7 @@ import { createCloudflarePluginOAuthStore } from './cloudflare-plugin-oauth.js';
 import { connectorStatus, resolveConnectorAccess } from './connector-oauth.js';
 import { listPluginOAuthGrants } from './plugin-oauth-store.js';
 import { reconcileContainerInstances } from './container-instances.js';
+import { connectSandbox, execInSandbox, probeSandboxWorker, registerSandboxInstance } from './sandbox-bridge.js';
 
 const clean = (value) => (value == null ? '' : String(value).trim());
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -30,6 +31,17 @@ export const GOOGLE_CLOUD_READ_SCOPES = Object.freeze([
   'https://www.googleapis.com/auth/cloud-platform',
 ]);
 export const GOOGLE_CLOUD_CREATE_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
+
+/** Bounded VM shapes the create route accepts; anything else is rejected. */
+export const GOOGLE_CLOUD_CREATE_ALLOWLIST = Object.freeze({
+  zones: Object.freeze(['us-central1-a', 'us-east1-b', 'us-west1-a', 'europe-west1-b', 'asia-east1-a']),
+  machine_types: Object.freeze(['e2-micro', 'e2-small', 'e2-medium', 'n2-standard-2']),
+  images: Object.freeze([
+    { id: 'debian-12', label: 'Debian 12', source_image: 'projects/debian-cloud/global/images/family/debian-12' },
+    { id: 'ubuntu-2404-lts', label: 'Ubuntu 24.04 LTS', source_image: 'projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-amd64' },
+  ]),
+  disk_gb: Object.freeze({ min: 10, max: 50, default: 20 }),
+});
 
 function parseJson(value, fallback = {}) {
   if (value && typeof value === 'object') return value;
@@ -286,7 +298,9 @@ export async function discoverCloudflareContainers(env, accountId, options = {})
         attachable: false,
         exec_available: false,
         pty_available: false,
-        exec_unavailable_reason: 'No AgentSam sandbox/container Worker binding is deployed for this application yet; the Cloudflare API lists it but cannot exec or attach a PTY.',
+        exec_unavailable_reason: classified.classification === 'agentsam_go_worker'
+          ? 'Registered only: the go-worker container token is not account-bound, so no account exec or PTY is offered through it. Use the AgentSam sandbox Worker for account sandboxes.'
+          : 'No AgentSam sandbox/container Worker binding is deployed for this application yet; the Cloudflare API lists it but cannot exec or attach a PTY.',
         discovered_at: verifiedAt,
         verified_at: verifiedAt,
       },
@@ -577,10 +591,12 @@ export function googleCreateCapability(grantAxis) {
     };
   }
   return {
-    available: false,
-    reason: 'compute_create_not_implemented',
+    available: true,
+    reason: null,
     required_scope: GOOGLE_CLOUD_CREATE_SCOPE,
-    remediation: 'The grant carries the create scope, but VM creation is not wired yet: it still needs an explicit project/zone/machine-type choice, a billing-enabled project, and an agentsamd install/pairing step on the new VM before any terminal can attach. No VM is created from this button today.',
+    cost_confirmation_required: true,
+    allowlist: GOOGLE_CLOUD_CREATE_ALLOWLIST,
+    remediation: 'Choose a project, zone, machine type and image from the allowlist and confirm the cost. The VM boots with a startup script that installs AgentSam and redeems a one-time, expiring enrollment code; exec/PTY attach only after agentsamd verifies.',
   };
 }
 
@@ -675,27 +691,36 @@ export async function reportLocalContainers(env, accountId, body = {}, options =
 /* Provider evidence payload for the runtime cards                     */
 /* ------------------------------------------------------------------ */
 
-export function cloudflareCreateCapability(grantAccounts = []) {
-  const accounts = Array.isArray(grantAccounts) ? grantAccounts : [];
-  if (!accounts.length) {
+export function cloudflareCreateCapability(grantAccounts = [], sandboxProbe = null) {
+  // The sandbox Worker is a platform deploy bound to Local Studio; the
+  // account's Cloudflare grant governs discovery of their own container
+  // applications, not whether their AgentSam sandbox can be created.
+  if (sandboxProbe?.state === 'healthy' && sandboxProbe.exec === true) {
     return {
-      available: false,
-      reason: 'cloudflare_grant_missing',
-      remediation: 'Connect Cloudflare in provider settings (authorizing the plugin approves its tools), then Refresh discovery. Creating a sandbox also needs a deployed AgentSam sandbox/container Worker bound to this account; discovery alone cannot create or exec.',
+      available: true,
+      reason: null,
+      sandbox_id: sandboxProbe.sandbox_id || null,
+      remediation: 'Create registers your per-account sandbox; the container starts on first exec or terminal attach.',
     };
   }
-  if (!accounts.some((row) => row.containers_scope)) {
+  if (sandboxProbe?.state === 'unhealthy') {
     return {
       available: false,
-      reason: 'cloudflare_containers_scope_missing',
-      required_scope: 'containers.read',
-      remediation: 'Reconnect Cloudflare with the developer/build permission pack so the grant carries containers.read, then Refresh discovery. Creating a sandbox also needs a deployed AgentSam sandbox/container Worker bound to this account.',
+      reason: 'sandbox_worker_unhealthy',
+      remediation: `The bound AgentSam sandbox Worker did not pass its health probe (${sandboxProbe.reason || 'unknown'}). Check the sandbox Worker deploy and bridge secret, then Refresh discovery.`,
+    };
+  }
+  if (sandboxProbe?.state === 'not_configured') {
+    return {
+      available: false,
+      reason: 'sandbox_bridge_secret_missing',
+      remediation: 'Set AGENTSAM_SANDBOX_BRIDGE_SECRET on both the sandbox Worker and Local Studio (Sam deploys), then Refresh discovery.',
     };
   }
   return {
     available: false,
     reason: 'sandbox_worker_not_deployed',
-    remediation: 'Deploy and bind an AgentSam sandbox/container Worker for this Cloudflare account (Sam deploys; the Worker owns exec/PTY inside the container). Until that binding exists, discovered applications stay registered and visible but no sandbox can be created or attached from here.',
+    remediation: 'Deploy apps/agentsam-sandbox-worker and Local Studio with its SANDBOX service binding (Sam deploys; the Worker owns exec/PTY inside the container). Until that binding exists, discovered applications stay registered and visible but no sandbox can be created or attached from here.',
   };
 }
 
@@ -749,6 +774,15 @@ function resourceView(row) {
 export async function runtimeProviderEvidence(env, accountId, options = {}) {
   const store = options.cloudflareStore || createCloudflarePluginOAuthStore(env);
   const listGrants = options.listPluginOAuthGrants || listPluginOAuthGrants;
+  // Exec/PTY truth comes from the bound sandbox Worker's own health
+  // probe, never from the binding merely being declared. A healthy probe
+  // aligns the account's sandbox row so the card lists it attachable.
+  const sandboxProbe = await (options.probeSandboxWorker || probeSandboxWorker)(env, accountId, options)
+    .catch(() => ({ state: 'unhealthy', exec: false, pty: false, reason: 'sandbox_health_failed' }));
+  if (sandboxProbe.state === 'healthy' && sandboxProbe.exec === true) {
+    await (options.registerSandboxInstance || registerSandboxInstance)(env, accountId, sandboxProbe, options)
+      .catch(() => null);
+  }
   const [cfConnections, googleGrants, rows] = await Promise.all([
     store.listConnections(accountId).catch(() => []),
     listGrants(env, accountId, { providerKey: 'google_cloud', pluginKey: 'google-cloud' }).catch(() => []),
@@ -807,14 +841,17 @@ export async function runtimeProviderEvidence(env, accountId, options = {}) {
           operation: 'containers.applications.list',
         },
         resources: cfResources,
+        sandbox: sandboxProbe,
         create: cloudflareCreateCapability(cfConnections.map((row) => ({
           containers_scope: CLOUDFLARE_CONTAINERS_READ_SCOPES
             .some((scope) => (row.scopes || []).includes(scope)),
-        }))),
+        })), sandboxProbe),
         capabilities: {
-          exec: false,
-          pty: false,
-          reason: 'Discovered applications are registered and visible; exec/PTY needs a deployed AgentSam sandbox/container Worker binding, which does not exist yet.',
+          exec: sandboxProbe.state === 'healthy' && sandboxProbe.exec === true,
+          pty: sandboxProbe.state === 'healthy' && sandboxProbe.pty === true,
+          reason: sandboxProbe.state === 'healthy'
+            ? 'AgentSam sandbox Worker health probe passed; exec/PTY attach to your per-account sandbox.'
+            : 'Discovered applications are registered and visible; exec/PTY needs the deployed AgentSam sandbox Worker binding to pass its health probe.',
         },
       },
       google_cloud: {
@@ -860,7 +897,7 @@ export async function runtimeProviderEvidence(env, accountId, options = {}) {
 /* HTTP routes (browser session; account scope from the session only)  */
 /* ------------------------------------------------------------------ */
 
-const DISCOVERY_ROUTE = /^\/api\/machines\/providers\/(evidence|cloudflare\/discover|google_cloud\/discover|local-containers\/report)$/;
+const DISCOVERY_ROUTE = /^\/api\/machines\/providers\/(evidence|cloudflare\/discover|cloudflare\/sandbox\/create|cloudflare\/sandbox\/exec|google_cloud\/discover|local-containers\/report)$/;
 
 export async function handleRuntimeProviderDiscoveryRoute(request, env, identity = {}, options = {}) {
   const url = new URL(request.url);
@@ -886,6 +923,20 @@ export async function handleRuntimeProviderDiscoveryRoute(request, env, identity
         ...options,
         cloudflareAccountId: clean(body.cloudflare_account_id || body.account_id) || undefined,
       }) });
+    }
+    if (action === 'cloudflare/sandbox/create') {
+      const connected = await (options.connectSandbox || connectSandbox)(env, accountId, options);
+      return Response.json({
+        ok: true, provider: 'cloudflare', sandbox_id: connected.sandboxId,
+        instance_id: connected.instanceId, connection_id: connected.connectionId,
+        attachable: connected.attachable, exec_available: connected.attachable,
+        pty_available: connected.attachable && connected.probe.pty === true,
+        probe: connected.probe,
+      });
+    }
+    if (action === 'cloudflare/sandbox/exec') {
+      const result = await (options.execInSandbox || execInSandbox)(env, accountId, body, options);
+      return Response.json({ ok: result.exitCode === 0, provider: 'cloudflare', ...result });
     }
     if (action === 'google_cloud/discover') {
       return Response.json({ ok: true, ...await discoverGoogleCloudVms(env, accountId, {

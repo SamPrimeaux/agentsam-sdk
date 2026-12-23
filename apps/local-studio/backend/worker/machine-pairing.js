@@ -13,6 +13,20 @@ const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const RUNTIME_TOKEN_PURPOSE = 'terminal.runtime';
 
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
+/**
+ * Enrollment-code expiry. Interactive pairing keeps the historical
+ * no-expiry single-use code; provisioning flows (a code embedded in a VM
+ * startup script, visible in instance metadata) must bound it, so they
+ * pass expiresInSeconds and the code dies on schedule whether or not the
+ * machine ever boots.
+ */
+export function enrollmentExpiry(input = {}, now = nowSeconds()) {
+  const seconds = input.expiresInSeconds ?? input.expires_in_seconds;
+  if (seconds == null) return null;
+  const value = Math.floor(Number(seconds));
+  if (!Number.isFinite(value) || value < 300 || value > 86_400) fail('machine_enrollment_expiry_invalid');
+  return now + value;
+}
 async function sha(value) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -315,8 +329,9 @@ export async function mintMachineEnrollment(env, accountId, input = {}) {
     ? (await sha(JSON.stringify([accountId, instanceId, runtimeName]))).slice(0, 32)
     : randomToken(16).toLowerCase());
   const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
-  // No built-in expiry: a code is single-use, replaced when a new one is issued for the connection, and revocable.
-  const expiresAt = null;
+  // Single-use and revocable; expiry only when the caller bounds it
+  // (provisioning), never silently for interactive pairing.
+  const expiresAt = enrollmentExpiry(input);
   const [instanceDefault, laneDefault] = await Promise.all([
     env.DB.prepare(`SELECT COUNT(*) AS n FROM terminal_connections
       WHERE account_id=? AND instance_id=? AND is_default=1 AND id<>?`)
@@ -790,7 +805,7 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
  * machine. The old runtime credential is revoked only after the new daemon
  * successfully redeems the code and the account-side credential swap commits.
  */
-export async function rotateMachineCredential(env, accountId, connectionId, { refuseRevoked = false } = {}) {
+export async function rotateMachineCredential(env, accountId, connectionId, { refuseRevoked = false, expiresInSeconds = null } = {}) {
   const connection = await ownedConnection(env, accountId, connectionId);
   // An owner's explicit rotation may re-pair a revoked device. Automatic recovery
   // (the CLI's drift repair) sets refuseRevoked so it can never resurrect one:
@@ -800,9 +815,8 @@ export async function rotateMachineCredential(env, accountId, connectionId, { re
     if (state?.health_error === 'machine_credentials_revoked') fail('machine_connection_revoked');
   }
   const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
-  // No built-in expiry: a code is single-use, replaced when a new one is issued for the connection, and revocable.
-  const expiresAt = null;
   const now = nowSeconds();
+  const expiresAt = enrollmentExpiry({ expiresInSeconds }, now);
   await env.DB.batch([
     env.DB.prepare(`UPDATE terminal_enrollment_tokens SET consumed_at=?
       WHERE account_id=? AND connection_id=? AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at>?)`)

@@ -863,3 +863,15 @@ test('runtime.verify execution failure and superseded connectivity are not healt
   assert.equal(machine.health_status, 'degraded');
   assert.equal(machine.health_error, 'runtime_token_rejected');
 });
+
+test('container create/delete require explicit confirmation before any dispatch', async () => {
+  for (const operation of ['container.create', 'container.delete']) {
+    await assert.rejects(
+      () => invokeRuntimeOperation({}, ACCOUNT, {
+        lane: 'local', connection_id: 'conn_any', operation,
+        input: { provider: 'docker', image: 'node:22', id: 'abc' },
+      }),
+      (error) => error.code === 'container_confirmation_required',
+    );
+  }
+});

@@ -571,7 +571,7 @@ export function beginLocalStudioConnectorOAuth(
   returnTo: string,
   options: { connectionId?: string; requestedScopes?: string[] } = {},
 ) {
-  if (!/^(google_drive|google_calendar|github)$/.test(providerKey)) throw new Error('connector_provider_invalid');
+  if (!/^(google_drive|google_calendar|google_cloud|github)$/.test(providerKey)) throw new Error('connector_provider_invalid');
   return pluginCatalogRequest<{ok:boolean;authorize_url:string}>(
     'POST','/api/work/connect/'+providerKey+'/start',{
       return_to:returnTo,
@@ -582,7 +582,7 @@ export function beginLocalStudioConnectorOAuth(
 }
 export function disconnectLocalStudioConnector(connectionRef: string) {
   const providerKey = connectionRef.split(':')[0] || '';
-  if (!/^(google_drive|google_calendar|github)$/.test(providerKey)) throw new Error('connector_provider_invalid');
+  if (!/^(google_drive|google_calendar|google_cloud|github)$/.test(providerKey)) throw new Error('connector_provider_invalid');
   return pluginCatalogRequest<{ok:boolean}>(
     'POST','/api/work/connect/'+providerKey+'/disconnect',{connection_id:connectionRef},
   );
@@ -623,6 +623,7 @@ export type RuntimeProviderResource = {
   provider: string;
   substrate: string;
   provider_product?: string | null;
+  provider_resource_id?: string | null;
   provider_location?: string | null;
   status: string;
   classification?: string | null;
@@ -653,7 +654,8 @@ export type RuntimeProviderEvidence = {
       };
       discovery: { state: string; verified_at?: string | null; operation?: string };
       resources: RuntimeProviderResource[];
-      create?: { available: boolean; reason?: string; required_scope?: string; remediation?: string };
+      sandbox?: { state: string; exec?: boolean; pty?: boolean; reason?: string; sandbox_id?: string; container_running?: boolean; verified_at?: string };
+      create?: { available: boolean; reason?: string | null; required_scope?: string; remediation?: string; sandbox_id?: string | null };
       capabilities: { exec: boolean; pty: boolean; reason?: string };
     };
     google_cloud: {
@@ -673,7 +675,15 @@ export type RuntimeProviderEvidence = {
       };
       discovery: { state: string; verified_at?: string | null; operation?: string };
       resources: RuntimeProviderResource[];
-      create: { available: boolean; reason?: string; required_scope?: string; remediation?: string };
+      create: {
+        available: boolean; reason?: string | null; required_scope?: string; remediation?: string;
+        cost_confirmation_required?: boolean;
+        allowlist?: {
+          zones: string[]; machine_types: string[];
+          images: Array<{ id: string; label: string }>;
+          disk_gb: { min: number; max: number; default: number };
+        };
+      };
       capabilities: { exec: boolean; pty: boolean; reason?: string };
     };
     local_containers: {
@@ -736,4 +746,74 @@ export async function reportLocalContainers(body: {
     method: "POST",
     body,
   });
+}
+
+export type ProviderCreateResult = {
+  ok: boolean;
+  provider?: string;
+  instance_id?: string;
+  connection_id?: string;
+  sandbox_id?: string;
+  attachable?: boolean;
+  exec_available?: boolean;
+  pty_available?: boolean;
+  name?: string;
+  project_id?: string;
+  zone?: string;
+  machine_type?: string;
+  status?: string;
+  operation_id?: string | null;
+  operation_status?: string;
+  command?: string;
+  enrollment_expires_at?: number | null;
+  next?: string;
+  error?: string;
+  remediation?: string;
+  requested_scopes?: string[];
+  consent?: { provider: string; account_identifier?: string; requested_scopes: string[] };
+};
+
+async function providerAction(path: string, body: Record<string, unknown>): Promise<ProviderCreateResult> {
+  try {
+    return await connectionRequest<ProviderCreateResult>(path, { method: "POST", body });
+  } catch (error) {
+    const payload = error instanceof LocalStudioConnectionError
+      ? (error.payload as ProviderCreateResult | null) : null;
+    return {
+      ok: false,
+      error: payload?.error || (error instanceof Error ? error.message : "provider_action_failed"),
+      remediation: payload?.remediation,
+      requested_scopes: payload?.requested_scopes,
+      consent: payload?.consent,
+    };
+  }
+}
+
+/** Create/connect the per-account Cloudflare sandbox (health-probed). */
+export const createCloudflareSandbox = () =>
+  providerAction("/api/machines/providers/cloudflare/sandbox/create", {});
+
+/** Create a Google Cloud VM from the allowlist; confirm_cost is explicit. */
+export const createGoogleCloudVm = (body: {
+  project_id: string; zone: string; machine_type: string; image: string;
+  name?: string; disk_gb?: number; confirm_cost: boolean; account_identifier?: string;
+}) => providerAction("/api/machines/providers/google_cloud/create", { ...body });
+
+/** Mint expiring enrollment for an existing VM; returns the run command. */
+export const connectGoogleCloudVm = (instanceId: string) =>
+  providerAction("/api/machines/providers/google_cloud/connect", { instance_id: instanceId });
+
+export async function pollGoogleCloudOperation(query: {
+  project_id: string; zone: string; operation_id: string; instance_id?: string;
+}): Promise<ProviderCreateResult & { done?: boolean }> {
+  const params = new URLSearchParams(
+    Object.entries(query).filter(([, value]) => value) as Array<[string, string]>,
+  );
+  try {
+    return await connectionRequest(`/api/machines/providers/google_cloud/operation?${params}`);
+  } catch (error) {
+    const payload = error instanceof LocalStudioConnectionError
+      ? (error.payload as ProviderCreateResult | null) : null;
+    return { ok: false, error: payload?.error || "google_operation_poll_failed", remediation: payload?.remediation };
+  }
 }

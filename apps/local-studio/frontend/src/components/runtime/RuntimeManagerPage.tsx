@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { discoverRuntimeProvider, getRuntimeProviderEvidence, listLocalStudioConnections, type LocalStudioConnectionsResponse, type RuntimeProviderEvidence } from "@/lib/connections/client";
 import { verifyMachineRuntime } from "@/lib/machines/client";
 import { DockerConnectionPanel } from "./DockerConnectionPanel";
+import { ProviderCreatePanel } from "./ProviderCreatePanel";
 import { MachinesPanel } from "./MachinesPanel";
 import { CloudflareRuntimePanel } from "./CloudflareRuntimePanel";
 import { getTauriInvoke } from "@/lib/desktop/tauri";
@@ -331,11 +332,13 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                 </div>
               </div>
               {createNotice === runtime.id && view.createAction ? (
-                <div className="mt-3 rounded-lg border border-border bg-muted/30 p-3 text-xs" role="status">
-                  <p className="font-medium">{view.createAction.label} — prerequisite first</p>
-                  <p className="mt-1 leading-5 text-muted-foreground">{view.createAction.prerequisite}</p>
-                  <p className="mt-1 text-muted-foreground">Nothing was created. This button surfaces the exact step instead of faking a create.</p>
-                </div>
+                <ProviderCreatePanel
+                  kind={runtime.id}
+                  view={view}
+                  evidence={evidence}
+                  localConnectionId={local?.machine?.connection_id || undefined}
+                  onChanged={() => { void Promise.all([loadEvidence(), loadMachines()]); }}
+                />
               ) : null}
               <ProviderTables tables={view.tables} />
               {terminalTarget === runtime.id ? (

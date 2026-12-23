@@ -1,5 +1,6 @@
 import { Container, getContainer } from '@cloudflare/containers';
 import { runtimeInstanceKey } from './identity.js';
+import { goWorkerClassification, goWorkerGuard } from './guard.js';
 
 /**
  * Edge adapter: route AgentSam Go runtime traffic to the native Linux container.
@@ -33,8 +34,12 @@ export default {
         version_id: version.id || null,
         version_timestamp: version.timestamp || null,
         container_instance: instanceKey,
+        ...goWorkerClassification(env),
       });
     }
+
+    const denied = goWorkerGuard(request, env);
+    if (denied) return denied;
 
     const container = getContainer(env.GO_RUNTIME, instanceKey);
     return container.fetch(request);

@@ -1,0 +1,39 @@
+{
+  "schema": "agentsam.package.v1",
+  "name": "agentsam-sandbox-worker",
+  "type": "service",
+  "runtime": "cloudflare-worker",
+  "version": "0.1.0",
+  "targets": [
+    "cloudflare-worker",
+    "cloudflare-container"
+  ],
+  "entrypoints": {
+    "worker": "./src/index.js"
+  },
+  "capabilities": [
+    "health",
+    "exec",
+    "files",
+    "pty"
+  ],
+  "deployment": {
+    "adapter": "cloudflare",
+    "mode": "worker-container",
+    "wrangler_config": "./wrangler.jsonc",
+    "authority": "signed-account-assertion",
+    "service_binding": "SANDBOX"
+  },
+  "product": {
+    "slug": "agentsam-sandbox-worker",
+    "kind": "service",
+    "registry": "local-by-default",
+    "official_registry": "products",
+    "official_registry_only": true
+  },
+  "distribution": {
+    "package": "@inneranimalmedia/agentsam-sandbox-worker",
+    "normal_user": "official-hosted-service",
+    "self_host": "advanced-opt-in"
+  }
+}
