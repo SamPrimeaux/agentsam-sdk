@@ -2249,6 +2249,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       try {
         return json({ ok: true, ...(await loadConnectionsRegistry(env, accountId)) });
       } catch (err) {
+        if (err?.code === "load_shed") {
+          return json({ ok: false, error: "load_shed", retryable: true }, 503,
+            { "retry-after": String(err.retryAfterSeconds || 2) });
+        }
         console.error("connections_registry_error", String(err));
         return json({ ok: false, error: "internal_error" }, 500);
       }
