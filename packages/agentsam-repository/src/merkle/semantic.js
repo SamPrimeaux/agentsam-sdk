@@ -59,8 +59,15 @@ function inferCategory(relative) {
   return stem.toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'root';
 }
 
+// License notices are prose even when an upstream product name gives them a
+// source-looking suffix (e.g. LICENSE.opencascade.js is LGPL text, not JS).
+function isLicenseFile(relative) {
+  return /^(?:licen[cs]e|copying)(?:[._\-]|$)/i.test(path.posix.basename(relative));
+}
+
 function inferKind(relative, language) {
   const lower = relative.toLowerCase();
+  if (isLicenseFile(relative)) return 'documentation';
   const ext = extensionOf(relative);
   if (/(^|\/)(__tests__|tests?|fixtures?)(\/|$)/.test(lower) || /\.(test|spec)\.[^.]+$/.test(lower)) return 'test';
   if (ASSET_EXTENSIONS.has(ext)) return 'asset';
@@ -318,7 +325,7 @@ export async function buildSemanticMetadata(rootPath, tree) {
     const pkg = nearestPackage(contentEntry.path, packages);
     const localPath = pkg?.root && contentEntry.path.startsWith(pkg.root + '/') ? contentEntry.path.slice(pkg.root.length + 1) : contentEntry.path;
     const ext = extensionOf(contentEntry.path);
-    const language = sourceLanguageIdForExtension(ext);
+    const language = isLicenseFile(contentEntry.path) ? null : sourceLanguageIdForExtension(ext);
     const layer = inferLayer(contentEntry.path, pkg?.root || '');
     const kind = contentEntry.type === 'symlink' ? 'symlink' : inferKind(contentEntry.path, language);
     const structuralSystem = (contentEntry.path.startsWith('packages/') || contentEntry.path.startsWith('apps/')) ? contentEntry.path.split('/')[1] : null;
@@ -327,7 +334,7 @@ export async function buildSemanticMetadata(rootPath, tree) {
     const tags = new Set([...(Array.isArray(pkg?.agentsam?.tags) ? pkg.agentsam.tags : []), ...(explicit.tags || [])].filter((tag) => typeof tag === 'string' && tag));
     let mode = contentEntry.mode;
     let sourceBuffer = null;
-    if (contentEntry.type === 'file' && isAstSourceExtension(ext) && contentEntry.size <= MAX_AST_BYTES) {
+    if (contentEntry.type === 'file' && isAstSourceExtension(ext) && !isLicenseFile(contentEntry.path) && contentEntry.size <= MAX_AST_BYTES) {
       const verified = await readVerifiedFile(rootPath, contentEntry);
       if (mode != null && verified.mode !== mode) throw new Error(`File mode changed while building semantic metadata: ${contentEntry.path}`);
       mode = verified.mode;

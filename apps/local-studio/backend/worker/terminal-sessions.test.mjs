@@ -258,7 +258,7 @@ test('hosted connect records a durable row, reconnect reattaches it, close kills
   const { env, vaultResolveImpl } = fixture();
   const recorded = await recordHostedConnect(env, 'acct-owner',
     { connection_id: 'conn_live', client_id: 'term_ui_1', pty_slot: 'slot_0', cols: 120, rows: 40 },
-    { ok: true, ws_url: 'wss://example/pty', session_id: 'pty_hosted1', connection_id: 'conn_live', cwd: '/home/sam', shell: 'zsh' });
+    { ok: true, ws_url: 'wss://example/pty', session_id: 'pty_hosted1', connection_id: 'conn_live', cwd: '/home/agentsam', shell: 'zsh' });
   assert.equal(recorded.state, 'recorded');
   assert.match(recorded.terminal_session_id, /^term_/);
   const row = await getTerminalSession(env, 'acct-owner', recorded.terminal_session_id);
@@ -269,12 +269,12 @@ test('hosted connect records a durable row, reconnect reattaches it, close kills
 
   // Reconnect with the same daemon session touches the same row.
   const again = await recordHostedTerminalSession(env, 'acct-owner', {
-    connection_id: 'conn_live', daemon_session_id: 'pty_hosted1', cwd: '/home/sam/project',
+    connection_id: 'conn_live', daemon_session_id: 'pty_hosted1', cwd: '/home/agentsam/project',
   });
   assert.equal(again.created, false);
   assert.equal(again.reattached, true);
   assert.equal(again.session.id, recorded.terminal_session_id);
-  assert.equal(again.session.cwd, '/home/sam/project');
+  assert.equal(again.session.cwd, '/home/agentsam/project');
   assert.equal((await listTerminalSessions(env, 'acct-owner', {})).length, 1);
 
   const touched = await touchTerminalSessionRecord(env, 'acct-owner', recorded.terminal_session_id);
@@ -335,7 +335,7 @@ test('desktop native PTY records on the spine, reattaches cross-surface, closes 
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         surface: 'desktop', daemon_session_id: 'pty_b710desktop', client_id: 'term_local_1',
-        pty_slot: 'slot_0', cols: 120, rows: 40, cwd: '/home/sam', shell: 'zsh',
+        pty_slot: 'slot_0', cols: 120, rows: 40, cwd: '/home/agentsam', shell: 'zsh',
       }),
     }), env, identity);
   assert.equal(recorded.status, 201);

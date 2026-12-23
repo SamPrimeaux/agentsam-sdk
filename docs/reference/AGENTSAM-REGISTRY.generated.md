@@ -104,7 +104,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam skill` | start | Create, inspect, install, and invoke a specific skill |
 | `agentsam skills` | create | List or load portable skill instructions |
 | `agentsam status` | runtime | Account, models, terminal, and deploy status |
-| `agentsam terminal` | runtime | Inspect local device identity; pair through the managed agentsamd runtime |
+| `agentsam terminal` | runtime | Local device identity and account terminal sessions (same spine as desktop/web) |
 | `agentsam tunnel` | runtime | Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address |
 | `agentsam update` | runtime | Component update preview (gcloud-like) |
 | `agentsam whoami` | start | Verified account identity, credential scopes and observed capabilities |

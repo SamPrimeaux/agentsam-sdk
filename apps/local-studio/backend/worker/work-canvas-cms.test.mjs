@@ -6,7 +6,7 @@ import { getThemeProject, saveThemeProject, listThemeProjectHistory } from '../.
 import { createThemeProjectAdapter, renderThemePage } from '../../../ecommerce-cms-agentsam/frontend/theme-editor/project.mjs';
 import { canvasToThemeProject, inspectCanvasCmsCompatibility, safeCanvasCmsUrl, createCanvasCmsDraft, handleCanvasCms } from './work-canvas-cms.js';
 
-const require = createRequire(new URL('../../../ecommerce-cms-agentsam/package.json', import.meta.url));
+const require = createRequire(new URL('../package.json', import.meta.url));
 const { JSDOM } = require('jsdom');
 const owner = 'au_canvas_test';
 const node = (id, type, props = {}) => ({ id, type, name: id, x: 0, y: 0, width: 400, height: 70, style: {}, ...props });

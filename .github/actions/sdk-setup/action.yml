@@ -23,7 +23,6 @@ runs:
       shell: bash
       run: |
         set -o pipefail
-        # grpc-tools fetches its native protoc binary during installation.
         # Retry only actual network failures; never retry lockfile, auth,
         # registry-version, or deterministic package-script failures.
         for attempt in 1 2 3; do

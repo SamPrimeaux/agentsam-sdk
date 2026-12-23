@@ -525,7 +525,7 @@
     "parse5": "^8.0.0",
     "pg": "8.16.3",
     "picocolors": "^1.1.1",
-    "semver": "^7.8.5",
+    "semver": "^7.8.6",
     "typescript": "5.9.3",
     "undici": "7.30.1",
     "ws": "^8.18.0",
@@ -554,7 +554,6 @@
   },
   "homepage": "https://github.com/SamPrimeaux/agentsam-sdk#readme",
   "allowScripts": {
-    "grpc-tools@1.13.1": true,
     "protobufjs@7.6.6": true,
     "esbuild@0.28.1": true,
     "fsevents@2.3.3": true,
@@ -566,7 +565,8 @@
     "sharp@0.34.5": true,
     "sharp@0.35.4": true,
     "sharp@0.35.5": true,
-    "workerd@1.20261103.1": true
+    "workerd@1.20261103.1": true,
+    "workerd@1.20261208.1": true
   },
   "devDependencies": {
     "@changesets/changelog-github": "^1.0.1",
@@ -576,19 +576,24 @@
     "@inneranimalmedia/agentsam-sdk": "file:.",
     "ajv": "^8.17.1",
     "esbuild": "0.28.1",
-    "grpc-tools": "^1.13.1",
     "wrangler": "^4.173.1"
   },
   "overrides": {
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.3",
     "esbuild": "0.28.1",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.2",
     "sharp": "0.35.5",
     "shell-quote": "1.12.0",
     "undici": "7.30.1",
     "@hono/node-server": "2.1.6",
-    "hono": "4.13.18"
+    "hono": "4.13.26",
+    "tar": "^8.0.2",
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0",
+    "domutils": "^4.1.0",
+    "formdata-node": "^6.0.3",
+    "semver": "$semver"
   },
   "packageManager": "npm@10.9.2",
   "peerDependencies": {
