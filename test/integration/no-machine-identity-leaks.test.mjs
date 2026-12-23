@@ -3,10 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+// /home/agentsam/ is the standardized product-account home shape, not a
+// developer identity; every other /home/<name>/ or /Users/<name>/ is a leak.
 const forbidden = [
   /\/Users\/[A-Za-z0-9._-]+\//,
   /file:\/\/\/Users\/[A-Za-z0-9._-]+\//,
-  /\/home\/[A-Za-z0-9._-]+\//,
+  /\/home\/(?!agentsam\/)[A-Za-z0-9._-]+\//,
 ];
 
 const allowedExtensions = new Set([

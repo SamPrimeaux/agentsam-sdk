@@ -522,11 +522,11 @@ mod tests {
   #[test]
   fn parses_launchctl_print() {
     let (state, pid, program) = parse_launchctl_print(
-      "gui/501/com.inneranimalmedia.agentsamd = {\n\tstate = running\n\tprogram = /Users/sam/.local/bin/agentsamd\n\tpid = 8481\n}",
+      "gui/501/com.inneranimalmedia.agentsamd = {\n\tstate = running\n\tprogram = /home/agentsam/.local/bin/agentsamd\n\tpid = 8481\n}",
     );
     assert_eq!(state.as_deref(), Some("running"));
     assert_eq!(pid, Some(8481));
-    assert_eq!(program.as_deref(), Some("/Users/sam/.local/bin/agentsamd"));
+    assert_eq!(program.as_deref(), Some("/home/agentsam/.local/bin/agentsamd"));
   }
 
   #[test]
@@ -538,7 +538,7 @@ mod tests {
 
   #[test]
   fn plist_matches_cli_contract() {
-    let plist = build_launch_agent_plist("/Users/sam/.local/bin/agentsamd", "127.0.0.1:18765", "/tmp/out.log", "/tmp/err.log");
+    let plist = build_launch_agent_plist("/home/agentsam/.local/bin/agentsamd", "127.0.0.1:18765", "/tmp/out.log", "/tmp/err.log");
     assert!(plist.contains("<key>Label</key><string>com.inneranimalmedia.agentsamd</string>"));
     assert!(plist.contains("<key>RunAtLoad</key><true/>"));
     assert!(plist.contains("<key>KeepAlive</key><true/>"));

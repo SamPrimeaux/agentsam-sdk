@@ -908,8 +908,13 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
   // control plane rejects/superseded this machine's credential is credential
   // drift even though the daemon itself answered.
   if (operation === 'runtime.verify') {
-    const connectivityState = clean(result?.connectivity?.state).toLowerCase();
-    const verifyFailure = result?.execution?.ok !== true
+    // The daemon's /v1/runtime/invoke envelope is {ok, operation, result:{...stages}};
+    // the adapter/client preserve it, so stages live under result.result. Bare
+    // stage objects (other adapters) are accepted as-is.
+    const report = result?.result && typeof result.result === 'object' && result.result.execution
+      ? result.result : result;
+    const connectivityState = clean(report?.connectivity?.state).toLowerCase();
+    const verifyFailure = report?.execution?.ok !== true
       ? Object.assign(fail('runtime_verify_execution_failed'), { retryable: true })
       : ['rejected', 'superseded'].includes(connectivityState)
         ? Object.assign(fail('runtime_verify_credential_rejected'), {

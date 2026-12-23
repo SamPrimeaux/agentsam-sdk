@@ -798,19 +798,20 @@ test('explicit runtime.verify probe recovers a connection stored unreachable and
     connections: [machine],
     fetchImpl: async (url, init) => {
       fetchCalls.push({ url, init });
-      return Response.json({
+      // Real daemon /v1/runtime/invoke envelope: stages nest under result.
+      return Response.json({ ok: true, operation: 'runtime.verify', result: {
         schema: 'agentsam.runtime.v1',
         liveness: { ok: true }, authentication: { ok: true },
         execution: { ok: true }, connectivity: { ok: true, state: 'valid' },
         ready_local: true,
-      });
+      } });
     },
   });
   const result = await invokeRuntimeOperation(state.env, ACCOUNT, {
     lane: 'local', connection_id: machine.id, operation: 'runtime.verify', input: {},
   });
   assert.equal(result.connection_id, machine.id);
-  assert.equal(result.execution.ok, true);
+  assert.equal(result.result.execution.ok, true);
   assert.ok(result.checked_at > 0);
   assert.match(fetchCalls[0].url, /\/v1\/runtime\/invoke$/);
   assert.deepEqual(JSON.parse(fetchCalls[0].init.body), { operation: 'runtime.verify', input: {} });
@@ -862,7 +863,7 @@ test('runtime.verify execution failure and superseded connectivity are not healt
   const execFail = makeEnv({
     connections: [machine],
     fetchImpl: async () => Response.json({
-      execution: { ok: false, reason: 'exec_failed' }, connectivity: { ok: true, state: 'valid' },
+      ok: true, operation: 'runtime.verify', result: { execution: { ok: false, reason: 'exec_failed' }, connectivity: { ok: true, state: 'valid' } },
     }),
   });
   await assert.rejects(() => invokeRuntimeOperation(execFail.env, ACCOUNT, {
@@ -873,7 +874,7 @@ test('runtime.verify execution failure and superseded connectivity are not healt
   const superseded = makeEnv({
     connections: [machine],
     fetchImpl: async () => Response.json({
-      execution: { ok: true }, connectivity: { ok: false, state: 'superseded' },
+      ok: true, operation: 'runtime.verify', result: { execution: { ok: true }, connectivity: { ok: false, state: 'superseded' } },
     }),
   });
   await assert.rejects(() => invokeRuntimeOperation(superseded.env, ACCOUNT, {
