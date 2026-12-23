@@ -13,6 +13,8 @@ import {
   deployGoCloudflare,
   resolveGoStateRoot,
   resolveConfiguredDeploymentUrl,
+  dockerDaemonAvailable,
+  GO_WORKER_REMOTE_BUILD_HINT,
 } from '../../src/go/index.js';
 import { runGo } from '../../src/commands/go.js';
 
@@ -443,4 +445,19 @@ test('agentsam go status --json reports discovery', async () => {
   assert.ok(result.discovery.go.ok);
   const parsed = JSON.parse(chunks.join(''));
   assert.equal(parsed.product, 'agentsam-go-worker');
+});
+
+test('dockerDaemonAvailable is a capability probe, never a throw', () => {
+  assert.equal(dockerDaemonAvailable({ spawn: () => ({ status: 0 }) }), true);
+  assert.equal(dockerDaemonAvailable({ spawn: () => ({ status: 1 }) }), false);
+  assert.equal(dockerDaemonAvailable({
+    spawn: () => { throw new Error('spawn docker ENOENT'); },
+  }), false);
+});
+
+test('remote build hint names the exact Workers Builds setup', () => {
+  assert.match(GO_WORKER_REMOTE_BUILD_HINT, /Workers Builds/);
+  assert.match(GO_WORKER_REMOTE_BUILD_HINT, /Root directory: apps\/agentsam-go-worker/);
+  assert.match(GO_WORKER_REMOTE_BUILD_HINT, /Deploy command: npm run deploy:official:builds/);
+  assert.match(GO_WORKER_REMOTE_BUILD_HINT, /Production branch: main/);
 });

@@ -53,6 +53,30 @@ The InnerAnimalMedia production registry path is a separate maintainer-only auth
 
 Only this guarded path may project a healthy official deployment into inneranimalmedia-business / products / asset_relationships.
 
+### Official deploy without local Docker (Workers Builds)
+
+Local Docker must never gate deploying a Cloudflare Worker. Wrangler builds
+a Dockerfile container image with the local Docker daemon, so the local
+command above needs Docker running. The clean official path is Cloudflare
+Workers Builds: Cloudflare builds the Dockerfile in its own environment.
+One-time setup in the Cloudflare dashboard:
+
+    Workers & Pages > agentsam-go-worker > Settings > Builds > Connect
+    Repository: SamPrimeaux/agentsam-sdk
+    Production branch: main
+    Root directory: apps/agentsam-go-worker
+    Deploy command: npm run deploy:official:builds
+    Non-production branch builds: disabled
+
+`deploy:official:builds` runs
+`wrangler deploy -c wrangler.inneranimalmedia.jsonc --tag git:$WORKERS_CI_COMMIT_SHA`,
+so source identity rides Cloudflare's native version tag. After setup,
+pushing to `main` deploys the Worker and container image with no local
+Docker and no API-token secret. Verify at
+`https://runtime.inneranimalmedia.com/health` — `source` must read
+`git:<main-sha>`. The CLI fails fast with these instructions when Docker
+is unavailable instead of dying mid-build.
+
 ## Distribution isolation
 
 The root SDK npm tarball does not need to carry this service's entire source tree. Distribution resolution is:
