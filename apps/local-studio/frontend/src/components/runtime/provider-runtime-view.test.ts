@@ -81,7 +81,10 @@ test("cloudflare applications table shows classification, image, instances, regi
   assert.doesNotMatch(view.nextAction, /^Connect Cloudflare/);
   assert.match(view.nextAction, /registered-only/);
   assert.equal(view.createAction?.label, "Create container");
-  assert.match(view.createAction?.prerequisite || "", /sandbox Worker/);
+  assert.match(view.createAction?.prerequisite || "", /sandbox profile/);
+  assert.equal(view.sandboxProfile?.profile, "sandbox");
+  assert.deepEqual(view.sandboxProfile?.hosts, ["cloudflare_container"]);
+  assert.match(view.sandboxProfile?.cost || "", /per use/);
 });
 
 test("grant present never falls back to generic connect-provider next action", () => {
@@ -139,6 +142,10 @@ test("docker verified timestamp is lifted to the card; containers alone are not 
   assert.equal(view.tables[0].rows[0][0], "web");
   assert.equal(view.tables[1].title, "Apple containers");
   assert.match(view.nextAction, /Details/);
+  assert.equal(view.sandboxProfile?.profile, "sandbox");
+  assert.deepEqual(view.sandboxProfile?.hosts, ["docker", "apple_container"]);
+  assert.match(view.sandboxProfile?.cost || "", /no cloud per-use/);
+  assert.equal(view.createAction?.label, "Create sandbox");
 });
 
 test("healthy sandbox probe makes the sandbox card attachable and create available", () => {
@@ -166,4 +173,17 @@ test("gcp create consent scopes and available create are surfaced", () => {
   const readyView = providerRuntimeView({ kind: "gcp", evidence: ready, hasActiveSession: false });
   assert.equal(readyView.createAction?.available, true);
   assert.equal(readyView.createAction?.consentScopes, undefined);
+});
+
+test("sandbox is one profile across hosts; non-sandbox cards carry none", () => {
+  for (const kind of ["docker", "cf-sandbox", "cf-container"] as const) {
+    const view = providerRuntimeView({ kind, evidence: evidence(), hasActiveSession: false });
+    assert.equal(view.sandboxProfile?.profile, "sandbox", kind);
+    assert.ok(view.sandboxProfile?.hosts.length, kind);
+    assert.ok(view.sandboxProfile?.cost, kind);
+  }
+  for (const kind of ["local", "gcp"] as const) {
+    const view = providerRuntimeView({ kind, evidence: evidence(), machine: machine(), hasActiveSession: false });
+    assert.equal(view.sandboxProfile, undefined, kind);
+  }
 });
