@@ -107,6 +107,22 @@ export function AppleContainerPanel({ localConnectionId, onChanged }: {
       <p className="text-xs leading-5 text-muted-foreground" role="status">
         Health: {statusText(status)}
       </p>
+      {status && !status.ready && status.state === "not_installed" ? (
+        <div className="space-y-2 rounded-md border border-border p-3">
+          <p className="text-xs leading-5 text-muted-foreground">
+            Guided setup: your Mac was checked automatically and Apple's container tool
+            isn't installed yet. Install it with the official Apple installer — no terminal
+            commands — then re-check and this panel starts the service for you.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <a className={buttonClass} href="https://github.com/apple/container/releases" target="_blank" rel="noreferrer">
+              Get Apple container installer
+            </a>
+            <button type="button" className={buttonClass} disabled={busy}
+              onClick={() => void run(checkHealth)}>I installed it — check again</button>
+          </div>
+        </div>
+      ) : null}
       {status && !status.ready && status.canPrepare ? (
         <button type="button" className={buttonClass} disabled={busy}
           onClick={() => void run(async () => {
