@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -72,7 +72,25 @@ function installedTreeMatches(cwd, requiredPaths) {
   return true;
 }
 
+/**
+ * A symlinked node_modules is another tree (e.g. the monorepo root), never
+ * this package's verified install. Unlink the symlink itself before any
+ * reuse check or npm ci: npm ci through the symlink empties its target,
+ * which deleted the root workspace react/@types/react tree in CI and broke
+ * the analytics-ui build with TS2307.
+ */
+export function unlinkSymlinkedNodeModules(cwd, log = console.log) {
+  const nodeModules = path.join(cwd, 'node_modules');
+  let stat;
+  try { stat = lstatSync(nodeModules); } catch { return false; }
+  if (!stat.isSymbolicLink()) return false;
+  rmSync(nodeModules, { force: true });
+  log(`[ecommerce-deps] removed symlinked node_modules at ${nodeModules}; installing an isolated tree`);
+  return true;
+}
+
 function ensurePackageInstall({ cwd, requiredPaths, npm, npmVersion, environment, forceClean, run, label, log }) {
+  unlinkSymlinkedNodeModules(cwd, log);
   const fingerprint = installFingerprint(cwd, npmVersion);
   const markerPath = path.join(cwd, 'node_modules', '.agentsam-install.json');
   let marker = null;
