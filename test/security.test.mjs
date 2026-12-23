@@ -36,6 +36,21 @@ test('npm v3 exact graph supports scoped aliases, nested versions and workspace 
   assert.equal(result.dependencies.find(d=>d.name==='@scope/real').name,'@scope/real');
   assert.equal(result.skipped.length,1);
 });
+test('npm root self-link accepts only the exact root identity without hiding unresolved links', t => {
+  const f=fixture(t);
+  f.lock.packages['node_modules/fixture']={link:true,resolved:''};
+  f.write();
+  const result=collectNpmDependencies(f.root);
+  assert.deepEqual(result.issues,[]);
+  assert.deepEqual(result.dependencies.map(d=>d.name),['lodash']);
+  f.lock.packages['node_modules/other']={link:true,resolved:''};
+  f.lock.packages['node_modules/missing']={link:true};
+  f.write();
+  assert.deepEqual(collectNpmDependencies(f.root).issues,[
+    'Unresolved local link: node_modules/other',
+    'Unresolved local link: node_modules/missing',
+  ]);
+});
 test('npm v1 recursively includes nested transitive dependencies', t => {
   const f=fixture(t);
   fs.writeFileSync(path.join(f.root,'package-lock.json'),JSON.stringify({lockfileVersion:1,dependencies:{lodash:{version:'4.17.20',dependencies:{nested:{version:'1.0.0'}}}}}));
