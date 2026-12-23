@@ -370,6 +370,27 @@ if (agentsamdSidecar) {
   if (prep.status !== 0) fail(`agentsamd sidecar build failed (exit ${prep.status})`);
 }
 
+const swiftIslandTriple =
+  flags.target ||
+  process.env.TAURI_ENV_TARGET_TRIPLE ||
+  (process.platform === 'darwin'
+    ? process.arch === 'arm64'
+      ? 'aarch64-apple-darwin'
+      : 'x86_64-apple-darwin'
+    : null);
+const swiftIslandSidecar =
+  agentsamdSidecar &&
+  swiftIslandTriple !== null &&
+  swiftIslandTriple.endsWith('-apple-darwin') &&
+  existsSync(path.join(ROOT, 'src-tauri', 'binaries', 'agentsam-swift-island-' + swiftIslandTriple));
+if (agentsamdSidecar) {
+  console.log(
+    swiftIslandSidecar
+      ? '[build-brand] Swift island sidecar bundled for ' + swiftIslandTriple
+      : '[build-brand] Swift island not bundled (no binary for target); tray fallback',
+  );
+}
+
 const declaredAppManifest = String(manifest.app_manifest || '').trim();
 let appManifestRel = null;
 if (desktopSpa) {
@@ -416,7 +437,18 @@ const config = {
       ? { createUpdaterArtifacts: true }
       : {}),
     ...(targetFamily === 'desktop' ? { macOS: { signingIdentity: process.env.APPLE_SIGNING_IDENTITY || '-', entitlements: 'entitlements.plist' } } : {}),
-    ...(agentsamdSidecar ? { externalBin: ['binaries/agentsamd', 'binaries/node'] } : {}),
+    ...(agentsamdSidecar
+      ? {
+          externalBin: [
+            'binaries/agentsamd',
+            'binaries/node',
+            // Swift island rides along only when prepare-sidecars built it
+            // for this target (macOS + Swift toolchain); otherwise the
+            // shell's Tauri tray is the menu bar presence.
+            ...(swiftIslandSidecar ? ['binaries/agentsam-swift-island'] : []),
+          ],
+        }
+      : {}),
     ...(desktopSpa
       ? {
           resources: {

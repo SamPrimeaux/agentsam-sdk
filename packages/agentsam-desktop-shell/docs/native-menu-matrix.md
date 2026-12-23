@@ -77,6 +77,13 @@ profile, background, font size 10–24px, line height 1.0–2.0, contrast readou
 | Quit | `app.exit(0)` |
 | Notification click | same `focus_or_open_window` |
 
+When the Swift island helper is bundled and alive (macOS), its menu bar
+extra replaces this tray (one presence, never two) and presents
+notifications with Open / Quick Capture actions; menu items dispatch the
+same registry commands (`chat.quick_capture` converges on the same
+`quick_capture::trigger`). Island absent/exited/denied → this tray and the
+notification plugin, unchanged. Contract: `docs/swift-island.md`.
+
 ## Appearance layering
 
 `account theme tokens (readTheme)` → `profile (Theme Default | Local | Remote | Sandbox, from src/ui/theme.js)` →
