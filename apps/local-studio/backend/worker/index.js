@@ -2035,26 +2035,10 @@ export default {
       if (targetPolicyError) {
         return json({ ok: false, ...targetPolicyError }, targetPolicyError.status);
       }
-      // Cloudflare Sandbox terminals go through the SANDBOX service
-      // binding with a signed account assertion, never through ExecOS.
-      if (String(body.runtime_provider_id || "").trim().toLowerCase() === "cloudflare_sandbox") {
-        try {
-          const payload = await connectSandboxTerminal(env, userId, body, request.url);
-          const sessionRecord = await recordHostedConnect(env, userId, { ...body, surface: "sandbox" }, payload);
-          return json({
-            ...payload,
-            terminal_session_id: sessionRecord.terminal_session_id,
-            session_record: sessionRecord,
-          });
-        } catch (error) {
-          return json({
-            ok: false,
-            error: String(error?.code || "sandbox_terminal_connect_failed"),
-            remediation: error?.remediation || undefined,
-            probe: error?.probe || undefined,
-          }, Number(error?.status) || 502);
-        }
-      }
+      // Sandbox terminals use the pre-existing EXECOS hosted service.
+      // No new sandbox Worker/binding (Sam declined, 2026-12-23);
+      // discovered Cloudflare container apps stay registered/visible
+      // via provider discovery, local sandboxes via Docker/Apple.
       if (!env.EXECOS?.fetch) {
         return json({ ok: false, error: "execos_binding_unavailable" }, 503);
       }

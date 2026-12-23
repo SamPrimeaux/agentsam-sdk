@@ -299,7 +299,7 @@ export async function discoverCloudflareContainers(env, accountId, options = {})
         exec_available: false,
         pty_available: false,
         exec_unavailable_reason: classified.classification === 'agentsam_go_worker'
-          ? 'Registered only: the go-worker container token is not account-bound, so no account exec or PTY is offered through it. Use the AgentSam sandbox Worker for account sandboxes.'
+          ? 'Registered only: the go-worker container token is not account-bound, so no account exec or PTY is offered through it. Use the existing ExecOS hosted terminal or a local Docker/Apple sandbox.'
           : 'No AgentSam sandbox/container Worker binding is deployed for this application yet; the Cloudflare API lists it but cannot exec or attach a PTY.',
         discovered_at: verifiedAt,
         verified_at: verifiedAt,
@@ -707,13 +707,13 @@ export function cloudflareCreateCapability(grantAccounts = [], sandboxProbe = nu
     return {
       available: false,
       reason: 'sandbox_worker_unhealthy',
-      remediation: `The bound AgentSam sandbox Worker did not pass its health probe (${sandboxProbe.reason || 'unknown'}). Check the sandbox Worker deploy, then Refresh discovery.`,
+      remediation: 'No new sandbox Worker is authorized. Use the existing hosted ExecOS terminal, a sandbox on this computer (Docker/Apple container), or Refresh discovery to register existing Cloudflare container applications.',
     };
   }
   return {
     available: false,
-    reason: 'sandbox_worker_not_deployed',
-    remediation: 'Deploy apps/agentsam-sandbox-worker and Local Studio with its SANDBOX service binding (Sam deploys; the Worker owns exec/PTY inside the container). Until that binding exists, discovered applications stay registered and visible but no sandbox can be created or attached from here.',
+    reason: 'sandbox_worker_not_authorized',
+    remediation: 'No new sandbox Worker is authorized. Use the existing hosted ExecOS terminal, a sandbox on this computer (Docker/Apple container), or Refresh discovery to register existing Cloudflare container applications. Discovered applications stay registered and visible; no per-account Cloudflare sandbox is created from here.',
   };
 }
 
@@ -844,7 +844,7 @@ export async function runtimeProviderEvidence(env, accountId, options = {}) {
           pty: sandboxProbe.state === 'healthy' && sandboxProbe.pty === true,
           reason: sandboxProbe.state === 'healthy'
             ? 'AgentSam sandbox Worker health probe passed; exec/PTY attach to your per-account sandbox.'
-            : 'Discovered applications are registered and visible; exec/PTY needs the deployed AgentSam sandbox Worker binding to pass its health probe.',
+            : 'Discovered applications are registered and visible. Hosted terminal exec/PTY uses the existing ExecOS service; local sandbox exec/PTY uses Docker/Apple container through your paired machine.',
         },
       },
       google_cloud: {

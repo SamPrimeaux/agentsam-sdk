@@ -110,11 +110,6 @@
       "binding": "PLUGIN_CATALOG",
       "service": "agentsam-plugin-mcp",
       "remote": true
-    },
-    {
-      "binding": "SANDBOX",
-      "service": "agentsam-sandbox-worker",
-      "remote": true
     }
   ],
   "vpc_services": [

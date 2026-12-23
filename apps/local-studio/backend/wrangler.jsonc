@@ -123,14 +123,10 @@
     {
       "binding": "PLUGIN_CATALOG",
       "service": "agentsam-plugin-mcp"
-    },
-    {
-      // Per-account Cloudflare Sandbox (apps/agentsam-sandbox-worker).
-      // Deploy that Worker first; until it exists this binding fails
-      // closed and sandbox exec/PTY read unavailable, never faked.
-      "binding": "SANDBOX",
-      "service": "agentsam-sandbox-worker"
     }
+    // No SANDBOX binding: no new sandbox Worker (Sam, 2026-12-23).
+    // Hosted sandbox terminals use EXECOS above; Cloudflare container
+    // applications are discovered/registered via the account grant.
   ],
   "vpc_services": [
     {
