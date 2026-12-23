@@ -520,6 +520,12 @@ async function handleCreate(env, accountId, body) {
   if (serviceMetadata.credential_storage === "agentsam_api_credentials" || serviceMetadata.credential_kind === "agentsam_api_credential") {
     return json({ ok: false, error: "use_agentsam_api_credential_manager" }, 409);
   }
+  // Internal infrastructure registry rows (tunnels, VPC, ExecOS, sandbox,
+  // go-worker) are inventory, not key providers: never mint user secrets
+  // against them just because a registry row exists.
+  if (serviceMetadata.internal === true || serviceMetadata.credential_storage === "none") {
+    return json({ ok: false, error: "service_not_a_credential_provider" }, 409);
+  }
 
   // AAD must match decrypt sites exactly: `${accountId}:${service_name}:${secret_name}`.
   const aad = `${accountId}:${service}:${name}`;
@@ -2951,7 +2957,15 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const rows = await env.DB.prepare(
           "SELECT service_name, label, kind, metadata_json, updated_at FROM agentsam_service_registry ORDER BY label, service_name"
         ).all();
-        return json({ ok: true, services: rows.results || [], can_manage: false }, 200, headers);
+        // Vault key providers only: internal infrastructure inventory rows
+        // (tunnels/VPC/ExecOS/sandbox/go-worker) must not appear as
+        // add-a-key options.
+        const services = (rows.results || []).filter((row) => {
+          let metadata = {};
+          try { metadata = JSON.parse(String(row.metadata_json || "{}")); } catch { metadata = {}; }
+          return metadata.internal !== true && metadata.credential_storage !== "none";
+        });
+        return json({ ok: true, services, can_manage: false }, 200, headers);
       }
 
       if (url.pathname === "/api/vault/secrets" && request.method === "GET") {
