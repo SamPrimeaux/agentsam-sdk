@@ -148,11 +148,38 @@ const installTarballs = [sdkPack, servicePack, ...candidatePacks]
 
 assert.equal(sdkPack.name, '@inneranimalmedia/agentsam-sdk');
 assert.equal(servicePack.name, '@inneranimalmedia/agentsam-go-worker');
-assert.equal(
-  sdkPack.files.some((file) => file.path.startsWith('apps/agentsam-go-worker/')),
-  false,
-  'root SDK tarball must not absorb the Go service authoring tree',
+// The root SDK intentionally embeds only the Go runtime source that
+// `agentsam runtime install` builds (src/commands/runtime.js resolves
+// apps/agentsam-go-worker/runtime relative to the installed package, and the
+// SDK does not depend on @inneranimalmedia/agentsam-go-worker). Everything
+// else in the Go service authoring tree — Worker adapter, wrangler config,
+// Dockerfiles, contracts, example mcp-bridge tools — ships only in the
+// service tarball. README/LICENSE are npm-mandatory inclusions.
+const embeddedGoRuntime = sdkPack.files
+  .map((file) => file.path)
+  .filter((filePath) => filePath.startsWith('apps/agentsam-go-worker/'));
+const isEmbeddedGoRuntimeFile = (filePath) =>
+  filePath === 'apps/agentsam-go-worker/README.md'
+  || filePath === 'apps/agentsam-go-worker/LICENSE'
+  || filePath === 'apps/agentsam-go-worker/runtime/go.mod'
+  || filePath === 'apps/agentsam-go-worker/runtime/go.sum'
+  || /^apps\/agentsam-go-worker\/runtime\/.+\.go$/.test(filePath);
+assert.deepEqual(
+  embeddedGoRuntime.filter((filePath) => !isEmbeddedGoRuntimeFile(filePath)),
+  [],
+  'root SDK tarball must not absorb the Go service authoring tree beyond the embedded runtime source',
 );
+for (const required of [
+  'apps/agentsam-go-worker/runtime/go.mod',
+  'apps/agentsam-go-worker/runtime/go.sum',
+  'apps/agentsam-go-worker/runtime/cmd/agentsamd/main.go',
+]) {
+  assert.equal(
+    embeddedGoRuntime.includes(required),
+    true,
+    'root SDK tarball must embed ' + required + ' for agentsam runtime install',
+  );
+}
 assert.equal(
   servicePack.files.some((file) => file.path === 'runtime/go.mod'),
   true,
@@ -237,6 +264,7 @@ const receipt = {
     version: sdkPack.version,
     filename: sdkPack.filename,
     files: sdkPack.entryCount,
+    embedded_go_runtime_files: embeddedGoRuntime.length,
   },
   service: {
     name: servicePack.name,

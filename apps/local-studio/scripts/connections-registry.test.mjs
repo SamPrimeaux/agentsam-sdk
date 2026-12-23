@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   BYOK_PROVIDER_DEFINITIONS,
-  loadConnectionsRegistry, applyOauthPluginState,
+  loadConnectionsRegistry,
   safePluginSettingsRecord,
 } from "../backend/worker/connections-registry.js";
 
@@ -128,33 +128,32 @@ describe("connections registry", () => {
 });
 
 describe("oauth-kind plugin state", () => {
-  const plugin = { id: "plg_g", plugin_kind: "oauth", provider_key: "google_gmail", secret_ref: "oauth:google_gmail:a@b.c", setup_status: "unconfigured" };
-  it("derives connection state from the matching user_oauth_tokens row", () => {
-    const localStudioEnv = { GOOGLE_CLIENT_ID: "google-web-client" };
-    const localStudioGrant = {
-      provider: "google_gmail",
-      account_identifier: "a@b.c",
-      is_active: 1,
-      revoked_at: null,
-      last_refresh_error_code: null,
-      metadata_json: JSON.stringify({ oauth_owner: "local-studio", oauth_client_id: "google-web-client" }),
-    };
-    const live = applyOauthPluginState(plugin, [localStudioGrant], localStudioEnv);
+  // Single-authorization contract: the connect flow writes the outcome onto
+  // the installation row (enabled=1, setup_status='connected') at grant time;
+  // the registry projects that row verbatim and never re-derives connection
+  // state from token rows at read time.
+  const plugin = { id: "plg_g", plugin_key: "google-gmail", plugin_kind: "oauth", provider_key: "google_gmail", secret_ref: "oauth:google_gmail:a@b.c" };
+  it("projects the connected installation the connect flow wrote", () => {
+    const live = safePluginSettingsRecord({ ...plugin, is_enabled: 1, setup_status: "connected", health_status: "healthy", connection_ref: "google_gmail:a@b.c" });
     assert.equal(live.setup_status, "connected");
     assert.equal(live.health_status, "healthy");
+    assert.equal(live.is_enabled, true);
     assert.equal(live.connection_ref, "google_gmail:a@b.c");
-    const failing = applyOauthPluginState(plugin, [{ ...localStudioGrant, last_refresh_error_code: "http_401" }], localStudioEnv);
+    assert.equal(JSON.stringify(live).includes("oauth:google_gmail"), false);
+  });
+  it("passes through auth_error health and error code without inventing connection", () => {
+    const failing = safePluginSettingsRecord({ ...plugin, is_enabled: 1, setup_status: "configured", health_status: "auth_error", last_error_code: "PROVIDER_REFRESH_FAILED" });
+    assert.equal(failing.setup_status, "configured");
     assert.equal(failing.health_status, "auth_error");
-    const inactive = applyOauthPluginState(plugin, [{ ...localStudioGrant, is_active: 0, last_refresh_error_code: "PROVIDER_REFRESH_FAILED" }], localStudioEnv);
-    assert.equal(inactive.setup_status, "configured");
-    assert.equal(inactive.health_status, "auth_error");
-    assert.equal(inactive.last_error_code, "PROVIDER_REFRESH_FAILED");
-    assert.equal(applyOauthPluginState(plugin, [], localStudioEnv).setup_status, "unconfigured");
-    const iamGrant = { ...localStudioGrant, metadata_json: JSON.stringify({ oauth_owner: "inneranimalmedia", oauth_client_id: "iam-google-client" }) };
-    assert.equal(applyOauthPluginState(plugin, [iamGrant], localStudioEnv).setup_status, "unconfigured");
-    assert.equal(applyOauthPluginState({ ...plugin, plugin_kind: "mcp" }, [], localStudioEnv).setup_status, "unconfigured");
-    const cloudflare = { ...plugin, provider_key:"cloudflare", plugin_kind:"oauth", setup_status:"connected", health_status:"healthy" };
-    assert.equal(applyOauthPluginState(cloudflare, [], localStudioEnv).setup_status, "connected");
-    assert.equal(applyOauthPluginState(cloudflare, [], localStudioEnv).health_status, "healthy");
+    assert.equal(failing.last_error_code, "PROVIDER_REFRESH_FAILED");
+  });
+  it("defaults a never-connected installation to unconfigured/unknown", () => {
+    const fresh = safePluginSettingsRecord({ ...plugin });
+    assert.equal(fresh.setup_status, "unconfigured");
+    assert.equal(fresh.health_status, "unknown");
+    assert.equal(fresh.is_enabled, false);
+    const cloudflare = safePluginSettingsRecord({ ...plugin, provider_key: "cloudflare", is_enabled: 1, setup_status: "connected", health_status: "healthy" });
+    assert.equal(cloudflare.setup_status, "connected");
+    assert.equal(cloudflare.health_status, "healthy");
   });
 });
