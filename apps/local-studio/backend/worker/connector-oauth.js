@@ -534,6 +534,53 @@ function grantScopes(row) {
   return [...new Set(values.flatMap(value=>clean(value).split(/[\s,]+/)).filter(Boolean))];
 }
 
+/**
+ * Broader Google scopes satisfy the narrower ones they contain, so a grant
+ * upgraded to full cloud-platform is not rejected for lacking the read-only
+ * variant it supersedes. Implication is one-way: read-only never satisfies
+ * the full scope.
+ */
+const SCOPE_IMPLICATIONS = Object.freeze({
+  "https://www.googleapis.com/auth/cloud-platform": [
+    "https://www.googleapis.com/auth/cloud-platform.read-only",
+    "https://www.googleapis.com/auth/compute",
+    "https://www.googleapis.com/auth/compute.readonly",
+  ],
+  "https://www.googleapis.com/auth/compute": [
+    "https://www.googleapis.com/auth/compute.readonly",
+  ],
+  "https://www.googleapis.com/auth/drive": [
+    "https://www.googleapis.com/auth/drive.readonly",
+    "https://www.googleapis.com/auth/drive.file",
+    "https://www.googleapis.com/auth/drive.metadata.readonly",
+  ],
+});
+
+export function scopeSatisfied(grantedScopes, requiredScope) {
+  const granted = new Set(grantedScopes || []);
+  if (granted.has(requiredScope)) return true;
+  return Object.entries(SCOPE_IMPLICATIONS)
+    .some(([broader, narrower]) => granted.has(broader) && narrower.includes(requiredScope));
+}
+
+/**
+ * Scope gate semantics: every required scope must be granted, and at least
+ * one any-of scope (alternatives such as read-only vs full) must be
+ * granted. The previous any-of reading of requiredScopes let a grant with
+ * only one of several required scopes pass.
+ */
+export function connectorScopeGate(grantedScopes, { requiredScopes = [], anyOfScopes = [] } = {}) {
+  const required = [...new Set((requiredScopes || []).map(clean).filter(Boolean))];
+  const anyOf = [...new Set((anyOfScopes || []).map(clean).filter(Boolean))];
+  const missingScopes = required.filter((scope) => !scopeSatisfied(grantedScopes, scope));
+  const anyOfSatisfied = !anyOf.length || anyOf.some((scope) => scopeSatisfied(grantedScopes, scope));
+  return {
+    ok: missingScopes.length === 0 && anyOfSatisfied,
+    missingScopes,
+    ...(anyOfSatisfied ? {} : { missingAnyOfScopes: anyOf }),
+  };
+}
+
 async function refreshProviderGrant(env,userId,def,row,options={}) {
   const credentials = await getPluginOAuthCredentials(env,row);
   const now = Math.floor(Date.now()/1000);
@@ -609,9 +656,22 @@ export async function resolveConnectorAccess(env,userId,provider,accountIdentifi
   }
   const granted = grantScopes(row);
   const catalog = await loadRegisteredOAuthPermissions(env,def.provider);
-  const allowed = Array.isArray(options.requiredScopes) && options.requiredScopes.length
-    ? options.requiredScopes : catalog.required;
-  if (!allowed.some(scope=>granted.includes(scope))) return {ok:false,code:"oauth_insufficient_scope",grantedScopes:granted};
+  // Explicit scope options replace the catalog gate: requiredScopes are all
+  // required (every), anyOfScopes are alternatives (at least one). With no
+  // explicit options the plugin catalog's required scopes are all required.
+  const explicitRequired = Array.isArray(options.requiredScopes) ? options.requiredScopes : [];
+  const explicitAnyOf = Array.isArray(options.anyOfScopes) ? options.anyOfScopes : [];
+  const gate = connectorScopeGate(granted, {
+    requiredScopes: explicitRequired.length || explicitAnyOf.length ? explicitRequired : catalog.required,
+    anyOfScopes: explicitAnyOf,
+  });
+  if (!gate.ok) {
+    return {
+      ok:false,code:"oauth_insufficient_scope",grantedScopes:granted,
+      missingScopes:gate.missingScopes,
+      ...(gate.missingAnyOfScopes ? {missingAnyOfScopes:gate.missingAnyOfScopes} : {}),
+    };
+  }
   try {
     const result = await refreshProviderGrant(env,userId,def,row,options);
     return result.ok ? {...result,grantedScopes:result.grantedScopes || granted} : result;

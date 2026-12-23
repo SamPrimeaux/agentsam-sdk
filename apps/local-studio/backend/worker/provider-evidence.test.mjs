@@ -15,7 +15,7 @@ test('provider probe uses existing account OAuth resolvers and exports only evid
   },
   resolveConnectorAccess:async(_env,owner,provider,identifier,options)=>{
     assert.equal(owner,account);assert.equal(provider,'google_cloud');assert.equal(identifier,'fixture');
-    assert.ok(options.requiredScopes.includes('https://www.googleapis.com/auth/cloud-platform.read-only'));
+    assert.ok(options.anyOfScopes.includes('https://www.googleapis.com/auth/cloud-platform.read-only'));
     return {ok:true,accessToken:'SECRET_TOKEN'};
   },
   fetchImpl:async(url,options)=>{

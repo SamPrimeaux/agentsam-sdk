@@ -140,6 +140,18 @@ export function normalizeRuntimeCandidate(instance = {}, connection = {}) {
     || !transport
   ) return null;
 
+  const metadata = objectValue(instance.metadata || instance.metadata_json);
+  const lane = runtimeLane({ ...connection, substrate, metadata });
+  const ownership = ['localized', 'remote', 'sandbox'].includes(clean(metadata.ownership).toLowerCase())
+    ? clean(metadata.ownership).toLowerCase()
+    : lane === 'sandbox' || substrate === 'sandbox' ? 'sandbox'
+    : provider === 'local' || lane === 'local' ? 'localized'
+    : 'remote';
+  // A discovered/registered resource with exec explicitly false (for
+  // example a Cloudflare container app with no deployed binding) is
+  // visible for alignment but never selectable for execution.
+  const execAvailable = capabilities.exec !== false && metadata.exec_available !== false;
+
   const instanceId = clean(instance.id || instance.instance_id || connection.instance_id) || null;
   const connectionId = clean(connection.connection_id || connection.id) || null;
   const id = connectionId || instanceId;
@@ -152,7 +164,9 @@ export function normalizeRuntimeCandidate(instance = {}, connection = {}) {
     protocol: RUNTIME_PROTOCOL_SCHEMA,
     instance_id: instanceId,
     connection_id: connectionId,
-    execution_lane: runtimeLane({ ...connection, substrate }),
+    execution_lane: lane,
+    ownership,
+    attachable: Boolean(connectionId) && execAvailable,
     name: clean(connection.name || instance.name) || id,
     provider,
     substrate,
@@ -167,7 +181,7 @@ export function normalizeRuntimeCandidate(instance = {}, connection = {}) {
     os: normalizeOs(instance.os || instance.platform || connection.os),
     active,
     is_default: connection.default === true || connection.is_default === true || Number(connection.is_default) === 1,
-    selectable: active && RUNNABLE_STATUSES.has(status),
+    selectable: active && execAvailable && RUNNABLE_STATUSES.has(status),
     source: 'terminal_registry',
     last_seen_at: connection.last_seen_at || instance.last_seen_at || null,
   });

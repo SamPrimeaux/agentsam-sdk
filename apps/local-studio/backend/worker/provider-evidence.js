@@ -36,7 +36,7 @@ export async function probeHostedProviderConnections(env, accountId, options = {
             result.resource_probe={operation:'repository.list',state:response.ok&&data?.ok===true?'read_verified':'unverified',
               http_status:response.status, count:Array.isArray(data?.repositories)?data.repositories.length:null};
           } else if(provider==='google_cloud') {
-            const grant=await googleAccess(env,accountId,'google_cloud',row.accountIdentifier,{requiredScopes:CLOUD_PROJECT_READ_SCOPES,fetchImpl:fetcher});
+            const grant=await googleAccess(env,accountId,'google_cloud',row.accountIdentifier,{anyOfScopes:CLOUD_PROJECT_READ_SCOPES,fetchImpl:fetcher});
             if (!grant?.ok || !grant.accessToken) {
               result.resource_probe={operation:'projects.list',state:'unverified',reason:grant?.code||'credential_unavailable'};
             } else {

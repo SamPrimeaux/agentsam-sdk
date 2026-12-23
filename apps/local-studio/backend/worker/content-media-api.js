@@ -441,7 +441,7 @@ async function resolveGoogleDriveConnection(env, ownerId, url) {
       ? { ok: true, accessToken: test.accessToken || "test-google-access-token", grantedScopes: testScopes }
       : { ok: false, code: "oauth_insufficient_scope" })
     : await resolveConnectorAccess(env, ownerId, "google_drive", connection.accountIdentifier, {
-        requiredScopes: GOOGLE_DRIVE_MEDIA_SCOPES,
+        anyOfScopes: GOOGLE_DRIVE_MEDIA_SCOPES,
       });
   if (!access.ok) {
     const missing = access.code === "oauth_insufficient_scope";
