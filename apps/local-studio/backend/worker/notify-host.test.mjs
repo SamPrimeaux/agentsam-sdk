@@ -186,3 +186,36 @@ test("notify routes require both the verified account and actor identity", async
   const response = await handleNotifyRoutesImpl(json("/api/push/devices", "GET"), env, {});
   assert.equal(response.status, 401);
 });
+
+test("notify status reports live channel truth and connect paths", async () => {
+  const { env } = makeEnv({ channels: { email: true, push: true, imessage: true, in_app: true } });
+  const res = await handleNotifyRoutes(json("/api/notify/status", "GET"), env);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.channels.email, true);
+  assert.equal(body.push.devices, 0);
+  assert.equal(body.email.connected, false);
+  assert.equal(body.email.connect_path, "/admin/settings/plugins");
+  assert.equal(body.imessage.has_phone, true);
+});
+
+test("email test without a connected provider returns the connect path, not a dead end", async () => {
+  const { env, sqlite } = makeEnv({ channels: { email: true } });
+  const res = await handleNotifyRoutes(json("/api/notify/test", "POST", { channel: "email" }), env);
+  const body = await res.json();
+  assert.equal(res.status, 409);
+  assert.equal(body.error, "resend_not_connected");
+  assert.equal(body.connect_path, "/admin/settings/plugins");
+  const row = sqlite.prepare("SELECT channel, status, last_error FROM notification_outbox").get();
+  assert.equal(row.channel, "email");
+  assert.equal(row.last_error, "resend_not_connected");
+});
+
+test("imessage test queues for the Mac pump even before the channel toggle is on", async () => {
+  const { env, sqlite } = makeEnv({ channels: { imessage: false } });
+  const res = await handleNotifyRoutes(json("/api/notify/test", "POST", { channel: "imessage" }), env);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.queued_for_mac, true);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM notification_outbox WHERE channel='imessage' AND status='pending'").get().n, 1);
+});

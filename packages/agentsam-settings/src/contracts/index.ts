@@ -686,6 +686,21 @@ export interface SettingsPushDevice {
   sendTest(): Promise<void>;
 }
 
+/** Live delivery truth per channel, straight from the host outbox/registry. */
+export type SettingsNotifyStatus = {
+  channels: { in_app: boolean; email: boolean; push: boolean; imessage: boolean };
+  push: { configured: boolean; devices: number };
+  email: { connected: boolean; setup_status: string; has_address: boolean; connect_path: string };
+  imessage: { has_phone: boolean; pump: string };
+  recent: Array<{ channel: string; status: string; event: string; error: string | null; at: number }>;
+};
+
+export interface SettingsNotifyChannels {
+  status(): Promise<SettingsNotifyStatus>;
+  /** Throws an Error whose message is the server error code (e.g. resend_not_connected). */
+  test(channel: "push" | "email" | "imessage"): Promise<void>;
+}
+
 export type SettingsMcpRegistrationInput = {
   name?: string;
   description?: string;
@@ -748,6 +763,7 @@ export interface SettingsHost {
   updateStoragePreference?(preference: SettingsStoragePreferenceInput): Promise<void>;
   updateNotificationSettings?(settings: SettingsNotificationProfileUpdate): Promise<void>;
   pushDevice?: SettingsPushDevice;
+  notifyChannels?: SettingsNotifyChannels;
   openSettingsUnit?(unit: SettingsUnitId): void;
   /** Navigate to an authenticated installed plugin workspace; does not grant new permissions. */
   openPluginWorkspace?(pluginKey: string, brandSlug?: string): void;

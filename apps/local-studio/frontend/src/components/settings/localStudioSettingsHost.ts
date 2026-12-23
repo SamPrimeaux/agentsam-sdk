@@ -24,7 +24,7 @@ import type {
   SettingsModel,
   SettingsNotificationProfile,
   SettingsNotificationProfileUpdate,
-  SettingsPushDevice,
+  SettingsPushDevice, SettingsNotifyChannels,
   SettingsPlugin,
   SettingsPlatformPlugin,
   SettingsSnapshot,
@@ -383,8 +383,17 @@ const pushDevice:SettingsPushDevice={
     const permission=Notification.permission==="granted"?"granted":await Notification.requestPermission();
     if(permission!=="granted")throw new Error("permission_denied");
     const registration=await pushRegistration();
-    const existing=await registration.pushManager.getSubscription();
-    const subscription=existing||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:applicationServerKey(String(key.public_key))});
+    const wanted=applicationServerKey(String(key.public_key));
+    let existing=await registration.pushManager.getSubscription();
+    const existingKey=existing?.options?.applicationServerKey?new Uint8Array(existing.options.applicationServerKey):null;
+    if(existing&&(!existingKey||existingKey.length!==wanted.length||existingKey.some((b,i)=>b!==wanted[i]))){
+      // Subscription was minted under an old VAPID key: it can never receive
+      // again, so replace it instead of re-registering a dead endpoint.
+      await settingsRequest("/api/push/subscribe","DELETE",{endpoint:existing.endpoint}).catch(()=>null);
+      await existing.unsubscribe().catch(()=>false);
+      existing=null;
+    }
+    const subscription=existing||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:wanted});
     await settingsRequest("/api/push/subscribe","POST",{subscription:subscription.toJSON(),label:navigator.platform||null});
   },
   async disable(){
@@ -396,6 +405,14 @@ const pushDevice:SettingsPushDevice={
   },
   async sendTest(){
     await settingsRequest("/api/push/test","POST",{});
+  },
+};
+const notifyChannels:SettingsNotifyChannels={
+  async status(){
+    return settingsRequest("/api/notify/status");
+  },
+  async test(channel){
+    await settingsRequest("/api/notify/test","POST",{channel});
   },
 };
 /** Read the real account-scoped tool ledger, never a fixture cost estimate. */
@@ -956,6 +973,7 @@ export const localStudioSettingsHost: SettingsHost = {
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
   },
   pushDevice,
+  notifyChannels,
   async updateNotificationSettings(settings:SettingsNotificationProfileUpdate){
     await settingsRequest("/api/settings/notifications","PUT",settings);
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
