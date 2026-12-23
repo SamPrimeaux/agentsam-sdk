@@ -115,6 +115,8 @@ export function createBrowserSessionStore(options: {
       const body = await response.json();
       if (runtime === 'iam' ? body?.ok !== true : body?.success !== true) throw new Error('Sign-out was not confirmed. Please retry.');
       revision += 1; // Ignore any account read that began before confirmed logout.
+      // Confirmed sign-out clears this device's offline account cache/outbox.
+      void import("@/lib/offline/sync").then((m) => m.clearOfflineAccountData()).catch(() => undefined);
       publish({ user: null, isPending: false, error: null });
     },
   };

@@ -1,13 +1,110 @@
-/* AgentSam app worker: push delivery, notification clicks, and a network-only
- * navigation handler. There is deliberately no cache storage here: documents
- * and authenticated APIs stay network-authoritative so a deployment can never
- * strand users on a stale shell, and no authenticated bytes are ever stored.
- * The fetch listener exists so the installed PWA keeps a live worker with a
- * fetch handler (an installability requirement) and so failed navigations get
- * a static offline recovery page instead of a blank browser error. It is
- * separate from /sw.js, which Studio keeps retiring. */
-self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
-self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+/* AgentSam app worker: offline shell + push delivery + notification clicks.
+ *
+ * Offline contract (web/PWA; packaged desktop uses its bundled frontend and
+ * the same IndexedDB outbox, since service workers do not run there):
+ * - Navigations: network-first, falling back to the last cached shell for
+ *   that URL (then "/"), so a reload offline opens the real app — chats,
+ *   queued sends and cached account data included — not a dead-end page.
+ * - Same-origin static assets (hashed JS/CSS/fonts/images): stale-while-
+ *   revalidate. Hashed names make staleness safe; a new deployment's shell
+ *   references new names, which are fetched and cached on first online load.
+ * - Allowlisted account reads: network-first, cached copy served offline
+ *   with an x-agentsam-offline-cache header so the UI can tell the truth.
+ * - Auth, push subscription, vault/secrets and billing traffic is never
+ *   cached and never intercepted. Non-GET requests pass through untouched;
+ *   offline mutation queueing lives in the page (IndexedDB outbox), and
+ *   Background Sync asks open clients to replay it.
+ * - Caches are versioned; activation deletes every older agentsam-* cache.
+ *   Sign-out posts agentsam:clear-account-data, which drops the API cache.
+ */
+const VERSION = "v2";
+const SHELL_CACHE = `agentsam-shell-${VERSION}`;
+const ASSET_CACHE = `agentsam-assets-${VERSION}`;
+const API_CACHE = `agentsam-api-${VERSION}`;
+const CURRENT_CACHES = [SHELL_CACHE, ASSET_CACHE, API_CACHE];
+
+const CACHEABLE_API = [
+  /^\/api\/studio\/chats(\?|$)/,
+  /^\/api\/studio\/chats\/[^/]+\/messages(\?|$)/,
+  /^\/api\/notifications(\?|$)/,
+  /^\/api\/settings\/notifications(\?|$)/,
+  /^\/api\/settings\/preferences(\?|$)/,
+  /^\/api\/notify\/status(\?|$)/,
+];
+const NEVER_CACHE = /^\/api\/(auth|push|vault|secrets|billing|credentials)(\/|$|\?)/;
+const ASSET_DESTINATIONS = new Set(["script", "style", "font", "image", "worker"]);
+
+self.addEventListener("install", (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(ASSET_CACHE);
+    // PWA chrome must exist offline for install + launch.
+    await cache.addAll([
+      "/__agentsam/pwa/manifest.webmanifest",
+      "/__agentsam/pwa/icon-192.png",
+      "/__agentsam/pwa/icon-512.png",
+    ]).catch(() => undefined);
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys
+      .filter((key) => key.startsWith("agentsam-") && !CURRENT_CACHES.includes(key))
+      .map((key) => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
+function cacheableResponse(response) {
+  return response && response.status === 200 && !response.headers.get("set-cookie");
+}
+
+async function networkFirst(request, cacheName, fallbackUrls = []) {
+  const cache = await caches.open(cacheName);
+  try {
+    const response = await fetch(request);
+    if (cacheableResponse(response)) {
+      await cache.put(request, response.clone()).catch(() => undefined);
+    }
+    return response;
+  } catch (error) {
+    const cached = await cache.match(request, { ignoreSearch: false });
+    if (cached) return withOfflineHeader(cached);
+    for (const url of fallbackUrls) {
+      const fallback = await cache.match(url);
+      if (fallback) return withOfflineHeader(fallback);
+    }
+    throw error;
+  }
+}
+
+async function withOfflineHeader(response) {
+  const headers = new Headers(response.headers);
+  headers.set("x-agentsam-offline-cache", "1");
+  return new Response(await response.clone().arrayBuffer(), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+async function staleWhileRevalidate(request, event) {
+  const cache = await caches.open(ASSET_CACHE);
+  const cached = await cache.match(request);
+  const network = fetch(request).then(async (response) => {
+    if (cacheableResponse(response)) {
+      await cache.put(request, response.clone()).catch(() => undefined);
+    }
+    return response;
+  });
+  if (cached) {
+    event.waitUntil(network.catch(() => undefined));
+    return cached;
+  }
+  return network;
+}
 
 function offlineRecoveryResponse() {
   const html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
@@ -17,8 +114,8 @@ function offlineRecoveryResponse() {
     "place-items:center;background:#15171e;color:#e8eaf0;font-family:system-ui,sans-serif\">" +
     "<main style=\"text-align:center;padding:24px;max-width:26rem\">" +
     "<h1 style=\"font-size:1.25rem;margin:0 0 8px\">You are offline</h1>" +
-    "<p style=\"opacity:.75;margin:0 0 16px\">AgentSam needs a connection to load your workspace. " +
-    "Nothing was cached, so just retry when you are back online.</p>" +
+    "<p style=\"opacity:.75;margin:0 0 16px\">AgentSam has not been loaded on this device yet, " +
+    "so there is no local copy to open. Connect once and it will work offline after that.</p>" +
     "<button type=\"button\" onclick=\"location.reload()\" style=\"padding:10px 20px;border-radius:8px;" +
     "border:0;background:#8B5CF6;color:#fff;font-size:1rem\">Retry</button>" +
     "</main></body></html>";
@@ -26,15 +123,63 @@ function offlineRecoveryResponse() {
 }
 
 self.addEventListener("fetch", (event) => {
-  // Navigations only, network only: subresource and API traffic passes through
-  // untouched, and no request is ever served from (or written to) a cache.
-  if (event.request.method !== "GET" || event.request.mode !== "navigate") return;
-  event.respondWith((async () => {
-    try {
-      return await fetch(event.request);
-    } catch {
-      return offlineRecoveryResponse();
-    }
+  const request = event.request;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (NEVER_CACHE.test(url.pathname)) return;
+
+  if (request.mode === "navigate") {
+    event.respondWith(
+      networkFirst(request, SHELL_CACHE, ["/"]).catch(() => offlineRecoveryResponse()),
+    );
+    return;
+  }
+  if (CACHEABLE_API.some((re) => re.test(url.pathname + url.search))) {
+    event.respondWith(networkFirst(request, API_CACHE));
+    return;
+  }
+  if (ASSET_DESTINATIONS.has(request.destination) || url.pathname.startsWith("/__agentsam/pwa/")) {
+    event.respondWith(staleWhileRevalidate(request, event));
+  }
+  // Everything else: untouched, network-authoritative.
+});
+
+self.addEventListener("message", (event) => {
+  const type = event.data?.type;
+  if (type === "agentsam:skip-waiting") {
+    void self.skipWaiting();
+  } else if (type === "agentsam:clear-account-data") {
+    event.waitUntil(caches.delete(API_CACHE));
+  } else if (type === "agentsam:cache-shell") {
+    // The page knows exactly which hashed assets this shell loaded; cache
+    // them (plus the document) so the next offline launch is complete.
+    const urls = Array.isArray(event.data.urls) ? event.data.urls.slice(0, 200) : [];
+    event.waitUntil((async () => {
+      const assets = await caches.open(ASSET_CACHE);
+      const shell = await caches.open(SHELL_CACHE);
+      await Promise.all(urls.map(async (raw) => {
+        try {
+          const url = new URL(raw, self.location.origin);
+          if (url.origin !== self.location.origin || NEVER_CACHE.test(url.pathname)) return;
+          const response = await fetch(url.href, { credentials: "same-origin" });
+          if (!cacheableResponse(response)) return;
+          const target = url.pathname.startsWith("/api/") ? null
+            : /\.[a-z0-9]+$/i.test(url.pathname) ? assets : shell;
+          if (target) await target.put(url.href, response.clone());
+        } catch { /* one missing asset must not fail the rest */ }
+      }));
+    })());
+  }
+});
+
+// Background Sync: the outbox lives in page IndexedDB, so ask open clients
+// to replay it. With no client open, the queue replays on next launch.
+self.addEventListener("sync", (event) => {
+  if (event.tag !== "agentsam-outbox") return;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) client.postMessage({ type: "agentsam:flush-outbox" });
   })());
 });
 
@@ -47,6 +192,15 @@ self.addEventListener("push", (event) => {
     data: { url: typeof message.url === "string" ? message.url : "/" },
     tag: message.tag || undefined,
   }));
+});
+
+// Subscription rotated/expired by the push service: tell open clients to
+// re-subscribe through the normal Settings path instead of silently dying.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) client.postMessage({ type: "agentsam:push-subscription-changed" });
+  })());
 });
 
 self.addEventListener("notificationclick", (event) => {

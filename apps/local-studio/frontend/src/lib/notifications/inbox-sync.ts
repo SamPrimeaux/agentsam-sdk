@@ -1,4 +1,5 @@
 import { getTauriInvoke } from "@/lib/desktop/tauri";
+import { offlineFetch } from "@/lib/offline/sync";
 
 /**
  * Inbox -> device sync. The in-app inbox (`/api/notifications`) is the SSOT;
@@ -28,7 +29,7 @@ export function startNotificationInboxSync() {
 
   const poll = async () => {
     try {
-      const response = await fetch("/api/notifications?limit=20", {
+      const response = await offlineFetch("/api/notifications?limit=20", {
         credentials: "same-origin",
         headers: { accept: "application/json" },
       });
@@ -43,7 +44,7 @@ export function startNotificationInboxSync() {
       const invoke = getTauriInvoke();
       if (invoke) {
         if (accountId === "account") {
-          const status = await fetch("/api/notify/status", {
+          const status = await offlineFetch("/api/notify/status", {
             credentials: "same-origin",
             headers: { accept: "application/json" },
           }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
