@@ -24,6 +24,7 @@ const HELP = `
     agentsam container start|stop <id>
     agentsam container delete <id> --yes [--force]
     agentsam container shell <id> [--shell /bin/sh]
+    agentsam container logs <id> [--tail 250]
 
   Providers: apple (Apple Container, macOS) or docker. With several ready, pass --provider.
   Targets this machine's agentsamd; use --base-url for another reachable agentsamd.
@@ -62,6 +63,7 @@ export function parseContainerArgs(args = []) {
     else if (arg === '--memory') out.memoryBytes = parseSize(next());
     else if (arg === '--workdir') out.workingDir = next();
     else if (arg === '--shell') out.shell = next();
+    else if (arg === '--tail') out.tail = Number(next());
     else if (arg === '--base-url') out.baseUrl = next();
     else if (arg === '--env') { const [k, ...v] = next().split('='); out.env[k] = v.join('='); }
     else if (arg === '--mount') {
@@ -187,6 +189,11 @@ export async function runContainer(argv = [], options = {}) {
     needId();
     if (!flags.yes) throw usageError(`delete_confirmation_required: re-run with --yes to delete ${id}`, { command: COMMAND });
     emit(await invoke(target, 'container.delete', { id, force: flags.force === true, ...provider }, fetchImpl), `\n  ✓ deleted ${id}\n`);
+    return 0;
+  }
+  if (sub === 'logs') {
+    const result = await invoke(target, 'container.logs', { id: needId(), ...provider, ...(flags.tail ? { tail: flags.tail } : {}) }, fetchImpl);
+    emit(result, result?.logs ? (result.logs.endsWith('\n') ? result.logs : result.logs + '\n') : '\n  No log output yet.\n');
     return 0;
   }
   if (sub === 'shell' || sub === 'connect') {

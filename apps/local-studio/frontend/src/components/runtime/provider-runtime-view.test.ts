@@ -187,3 +187,36 @@ test("sandbox is one profile across hosts; non-sandbox cards carry none", () => 
     assert.equal(view.sandboxProfile, undefined, kind);
   }
 });
+
+test("apple container card actions are real, with truthful unavailable reasons", () => {
+  const unpaired = providerRuntimeView({ kind: "docker", evidence: evidence(), hasActiveSession: false });
+  assert.deepEqual(unpaired.actions?.map((action) => action.id),
+    ["health", "create_sandbox", "connect_terminal", "logs", "stop", "delete"]);
+  assert.ok(unpaired.actions?.every((action) => !action.available && /Pair this computer/.test(action.reason || "")));
+
+  const paired = providerRuntimeView({
+    kind: "docker", evidence: evidence(), hasActiveSession: false, localConnectionId: "conn_mac",
+  });
+  const byId = Object.fromEntries((paired.actions || []).map((action) => [action.id, action]));
+  assert.equal(byId.health.available, true);
+  assert.equal(byId.create_sandbox.available, true);
+  // No Apple containers registered: connect/logs/stop/delete stay unavailable
+  // with the exact prerequisite, never a generic connect.
+  assert.equal(byId.connect_terminal.available, false);
+  assert.match(byId.connect_terminal.reason || "", /No running Apple container/);
+  assert.equal(byId.logs.available, false);
+  assert.match(byId.delete.reason || "", /No Apple containers registered/);
+
+  const withApple = evidence();
+  (withApple as never as { providers: { local_containers: { apple_container: unknown } } })
+    .providers.local_containers.apple_container = {
+      state: "reported", verified_at: "2026-12-22T01:00:00.000Z",
+      containers: [{ instance_id: "tinst_a", name: "sandbox", provider: "local", substrate: "container", provider_product: "apple_container", status: "ready", image: "node:22", registered: true, attachable: false }],
+    };
+  const ready = providerRuntimeView({
+    kind: "docker", evidence: withApple, hasActiveSession: false, localConnectionId: "conn_mac",
+  });
+  assert.ok(ready.actions?.every((action) => action.available), JSON.stringify(ready.actions));
+  assert.match(ready.sandboxProfile?.cost || "", /no cloud per-use/);
+  assert.match(ready.sandboxProfile?.lifecycle || "", /delete when done/);
+});

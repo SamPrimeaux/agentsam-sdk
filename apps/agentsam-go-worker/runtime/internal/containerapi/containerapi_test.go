@@ -35,6 +35,7 @@ J
   else echo "container not found: $2" >&2; exit 1; fi ;;
   create) echo "created-id" ;;
   exec) echo "shell-ready"; exit 0 ;;
+  logs) echo "log line for $3" ;;
   *) exit 0 ;;
 esac
 `
@@ -199,6 +200,9 @@ func (b *stub) Create(_ context.Context, spec CreateSpec) (string, error) {
 func (b *stub) Start(context.Context, string) error        { return nil }
 func (b *stub) Stop(context.Context, string) error         { return nil }
 func (b *stub) Delete(context.Context, string, bool) error { return nil }
+func (b *stub) Logs(_ context.Context, id string, tail int) (string, error) {
+	return "stub logs " + id, nil
+}
 func (b *stub) ShellCommand(id, shell string) []string     { return []string{"true"} }
 
 func ready(name string) *stub {
@@ -367,5 +371,24 @@ func TestDockerStatusSaysHowToFix(t *testing.T) {
 	d := &Docker{Client: func() (*dockerapi.Client, error) { return nil, os.ErrNotExist }}
 	if st := d.Status(context.Background()); st.State != "not_installed" || st.Ready || st.Remediation == "" {
 		t.Fatalf("%+v", st)
+	}
+}
+
+func TestAppleLogsThroughOperations(t *testing.T) {
+	apple, log := fakeApple(t)
+	r := runtimeops.New()
+	(&Service{Backends: []Backend{apple}}).Register(r)
+	out := invoke(t, r, "container.logs", map[string]any{"provider": ProviderApple, "id": "web", "tail": 50})
+	if !strings.Contains(out["logs"].(string), "log line for web") || out["tail"] != float64(50) {
+		t.Fatalf("logs result: %v", out)
+	}
+	b, _ := os.ReadFile(log)
+	if !strings.Contains(string(b), "logs -n 50 web") {
+		t.Fatalf("CLI must be asked for a bounded tail:\n%s", b)
+	}
+	// Tail is clamped, never unbounded.
+	out = invoke(t, r, "container.logs", map[string]any{"provider": ProviderApple, "id": "web", "tail": 99999})
+	if out["tail"] != float64(1000) {
+		t.Fatalf("tail not clamped: %v", out)
 	}
 }

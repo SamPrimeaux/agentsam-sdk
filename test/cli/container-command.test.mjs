@@ -53,3 +53,10 @@ test('delete requires --yes', async () => {
   await runContainer(['delete', 'web', '--yes'], r);
   assert.equal(r.calls.at(-1).body.operation, 'container.delete');
 });
+
+test('logs uses container.logs with a bounded tail', async () => {
+  const r = rig();
+  await runContainer(['logs', 'web', '--provider', 'apple', '--tail', '50'], r);
+  assert.equal(r.calls.at(-1).body.operation, 'container.logs');
+  assert.deepEqual(r.calls.at(-1).body.input, { id: 'web', provider: 'apple_container', tail: 50 });
+});

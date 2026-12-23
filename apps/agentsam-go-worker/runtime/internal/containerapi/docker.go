@@ -163,6 +163,18 @@ func (d *Docker) Delete(ctx context.Context, id string, force bool) error {
 	return d.with(func(c *dockerapi.Client) error { return c.RemoveContainer(ctx, id, force) })
 }
 
+func (d *Docker) Logs(ctx context.Context, id string, tail int) (string, error) {
+	if err := ValidID(id); err != nil {
+		return "", err
+	}
+	var out string
+	err := d.with(func(c *dockerapi.Client) (err error) {
+		out, err = c.Logs(ctx, id, tail)
+		return err
+	})
+	return out, err
+}
+
 func (d *Docker) ShellCommand(id, shell string) []string {
 	bin := "docker"
 	if p, err := exec.LookPath("docker"); err == nil {

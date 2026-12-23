@@ -103,6 +103,7 @@ export const RUNTIME_CAPABILITY_KEYS = Object.freeze([
   'container.stop',
   'container.connect',
   'container.delete',
+  'container.logs',
   'container.exec',
   'container.apple_container',
   'container.docker',

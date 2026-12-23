@@ -64,6 +64,7 @@ export const RUNTIME_CONTAINER_OPERATIONS = Object.freeze([
   'container.stop',
   'container.connect',
   'container.delete',
+  'container.logs',
 ]);
 
 export const RUNTIME_PTY_OPERATIONS = Object.freeze([
@@ -115,7 +116,7 @@ const READ_ONLY_OPERATIONS = new Set([
   'git.discover', 'git.inspect', 'git.status', 'git.diff', 'git.log', 'git.resolve', 'git.refs',
   'git.branches', 'git.worktrees', 'git.show', 'git.tree', 'git.object', 'git.index', 'git.reflog', 'git.blame',
   'terminal.sessions.list', 'terminal.sessions.get', 'terminal.sessions.output',
-  'container.list', 'container.inspect',
+  'container.list', 'container.inspect', 'container.logs',
 ]);
 
 export function runtimeOperationEffect(operation) {
