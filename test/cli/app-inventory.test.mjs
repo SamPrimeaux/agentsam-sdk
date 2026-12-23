@@ -15,7 +15,11 @@ test('source inventory distinguishes app identities from modules, providers, and
   assert.equal(inventory.counts.applications, 7);
   assert.equal(inventory.counts.modules, 4);
   assert.equal(inventory.counts.providers, 2);
-  assert.equal(inventory.counts.appScopedSupportingPackages, 3);
+  assert.equal(inventory.counts.appScopedSupportingPackages, 4);
+  assert.equal(
+    inventory.appScopedSupportingPackages.find((item) => item.id === 'agentsam-sandbox-worker')?.sourceDirectory,
+    'apps/agentsam-sandbox-worker',
+  );
 
   assert.deepEqual(
     inventory.applications.map((item) => item.id).sort(),
