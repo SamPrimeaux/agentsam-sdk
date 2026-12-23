@@ -104,11 +104,32 @@ agentsamd tunnel --target user@server [--local 127.0.0.1:28765] [--remote 127.0.
 
 Uses the system SSH client, including `~/.ssh/config`, agents and ProxyJump.
 
+## Implementations
+
+One daemon protocol (`agentsam.runtime.v1`), three implementations. Each
+reports only the capabilities it actually serves:
+
+| Implementation | Source | Serves |
+|---|---|---|
+| Go | `apps/agentsam-go-worker/runtime/cmd/agentsamd` | exec, PTY sessions, filesystem, git, containers, iMessage |
+| Rust | `native/agentsam-machine` (`daemon-serve`) | exec, supervised process, PTY sessions |
+| Python | `python/agentsam_sdk/runtime/pty_daemon.py` | exec, PTY sessions |
+
+All three share the pairing-token file/header and the canonical PTY
+session surface in `protocol/runtime/pty-sessions.conformance.v1.json`.
+The account record of a session is the `terminal_sessions` row the Worker
+writes after the daemon accepts create — no daemon writes that table or
+keeps a parallel session store.
+
 ## Verification
 
 ```bash
 cd apps/agentsam-go-worker/runtime
 go test ./internal/fsapi ./internal/gitapi ./internal/execapi ./cmd/agentsamd
+
+# Cross-language PTY spine: boots each real daemon and drives it through
+# the Worker terminal-sessions lifecycle into terminal_sessions.
+npm run test:conformance:pty
 ```
 
 <!-- agentsam:trademark-notice -->
