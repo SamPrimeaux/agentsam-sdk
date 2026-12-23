@@ -450,7 +450,9 @@ test('evidence payload keeps grant, discovery, resources and exec as separate ax
   assert.equal(goWorker.attachable, false);
   assert.match(goWorker.exec_unavailable_reason, /not account-bound/);
   assert.equal(cf.create.reason, 'sandbox_worker_not_authorized');
-  assert.match(cf.create.remediation, /Sam deploys/);
+  assert.match(cf.create.remediation, /No new sandbox Worker is authorized/);
+  assert.match(cf.create.remediation, /existing hosted ExecOS terminal/);
+  assert.doesNotMatch(cf.create.remediation, /Sam deploys/);
   assert.equal(cf.capabilities.exec, false);
   assert.equal(cf.capabilities.pty, false);
   const gcp = evidence.providers.google_cloud;
