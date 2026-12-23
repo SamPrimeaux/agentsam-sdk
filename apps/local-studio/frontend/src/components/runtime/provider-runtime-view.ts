@@ -101,7 +101,7 @@ export function providerRuntimeView(input: {
     const grant = machine
       ? `Machine registered: ${machine.name}${machine.hostname ? ` (${machine.hostname})` : ""} · ${machine.status?.label || machine.health_status || "status unknown"}`
       : input.nativeOnline
-        ? "agentsamd is running on this computer; no account machine record is selected yet."
+        ? "A machine daemon is running on this computer; no account machine record is selected yet."
         : "No machine registered for this account yet.";
     const discovery = machine
       ? `Last seen ${machine.last_seen_at ? new Date(machine.last_seen_at * 1000).toLocaleString() : "never"} · heartbeat is liveness only, not verification.`
@@ -180,7 +180,7 @@ export function providerRuntimeView(input: {
       createAction: {
         label: "Create sandbox",
         available: true,
-        prerequisite: "Create the sandbox profile on a Docker or Apple container on your computer through its agentsamd connection, or connect a PTY to a running container. Runs on your computer's resources, no cloud per-use charge. Creating and deleting ask for explicit confirmation first.",
+        prerequisite: "Create the sandbox profile on a Docker or Apple container on your computer through its paired machine-daemon connection, or connect a PTY to a running container. Runs on your computer's resources, no cloud per-use charge. Creating and deleting ask for explicit confirmation first.",
       },
       grantPresent: anyContainers || Boolean(dockerVerified || appleVerified),
       sandboxProfile: sandboxProfileFor(kind),
@@ -208,7 +208,7 @@ export function providerRuntimeView(input: {
       ? "Exec/PTY: attached in this Work view."
       : verified
         ? "Exec/PTY: VM machine verified by runtime.verify; PTY not attached yet."
-        : `Exec/PTY: not available — ${gcp?.capabilities.reason || "a discovered VM needs a verified agentsamd connection before exec or PTY."}`;
+        : `Exec/PTY: not available — ${gcp?.capabilities.reason || "a discovered VM needs a verified machine-daemon connection before exec or PTY."}`;
     const nextAction = hasActiveSession
       ? "Open a new terminal, or keep using the attached session."
       : verified
@@ -222,8 +222,8 @@ export function providerRuntimeView(input: {
               : machine?.connection_id
                 ? probe?.state === "checking"
                   ? "Verifying the VM machine (runtime.verify)…"
-                  : "Verify machine to prove agentsamd on the VM can execute."
-                : "Install and pair agentsamd on the VM (Add device above, run the setup command on the VM), then Verify machine. Discovery alone cannot attach a terminal.";
+                  : "Verify machine to prove the daemon on the VM can execute."
+                : "Install and pair the machine daemon on the VM (Add device above, run the setup command on the VM), then Verify machine. Discovery alone cannot attach a terminal.";
     const create = gcp?.create;
     return {
       grant, discovery, exec, nextAction,
@@ -241,7 +241,7 @@ export function providerRuntimeView(input: {
         prerequisite: create?.remediation
           || (create?.reason === "oauth_scope_upgrade_required"
             ? "Creating VMs needs the full cloud-platform scope; approve it in the Google consent screen when you are ready to provision."
-            : "Choose a project, zone, machine type and image from the allowlist and confirm the cost. The VM enrolls agentsamd from its startup script."),
+            : "Choose a project, zone, machine type and image from the allowlist and confirm the cost. The VM enrolls its machine daemon from its startup script."),
       },
       tables: [{
         title: "Google Cloud virtual machines",

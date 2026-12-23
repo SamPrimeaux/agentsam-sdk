@@ -2,6 +2,7 @@ import {
   createAccountProviderCredentialResolver,
   storeAccountProviderSecret,
 } from './provider-credential-runtime.js';
+import { connectionDaemon, isProtocolDaemon, normalizeDaemonImplementation } from '../../../../packages/runtime-protocol/src/daemon.js';
 
 /**
  * Machine pairing and control. A machine is an account-owned terminal instance
@@ -184,8 +185,15 @@ const STATUS_LABELS = {
 export function deriveMachineConnectionStatus(connection, { instanceStatus = null, lastSeenAt = null, now = nowSeconds() } = {}) {
   const retired = connection.transport === 'cloudflare_relay';
   const revoked = connection.healthError === 'machine_credentials_revoked';
-  const native = connection.runtimeAdapter === 'agentsamd';
-  const credentialed = !native || Number(connection.activeCredentials || 0) > 0;
+  // Paired means a credential-bearing daemon connection holds a live
+  // credential. Which implementation the daemon is (Go, Rust, ExecOS...)
+  // does not change that; connections with no credential axis at all
+  // (provider-discovered rows) are not "unpaired" for lacking one.
+  const credentialBearing = connection.runtimeAdapter === 'agentsamd'
+    || connection.authMode === 'connection_token'
+    || Number(connection.activeCredentials || 0) > 0
+    || Number(connection.expiredCredentials || 0) > 0;
+  const credentialed = !credentialBearing || Number(connection.activeCredentials || 0) > 0;
   const enrollment = revoked ? 'revoked'
     : credentialed ? 'paired'
     : Number(connection.expiredCredentials || 0) > 0 ? 'credential_expired'
@@ -393,6 +401,16 @@ export async function redeemMachineEnrollment(env, input = {}) {
   const runtimeToken = randomHexToken(32);
   const capabilities = input.capabilities && typeof input.capabilities === 'object' && !Array.isArray(input.capabilities)
     ? input.capabilities : {};
+  // The enrolling daemon describes itself (implementation + language, e.g.
+  // agentsamd/go today, agentsamd/rust when it reaches parity). Record it
+  // in connection metadata so every surface honors the real daemon type
+  // instead of assuming the Go binary. Unknown daemons are preserved as
+  // custom entries with no assumed capabilities.
+  const daemon = normalizeDaemonImplementation(input.daemon || input);
+  const daemonMetadata = daemon ? {
+    daemon_implementation: daemon.id, implementation: daemon.implementation || daemon.id,
+    language: daemon.language, kind: daemon.kind, protocol: daemon.protocol,
+  } : null;
   const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '') || null;
   // Normalized identity for both named and unnamed runtimes. A named runtime
   // (e.g. a container on this host) only fills identity the host record is
@@ -446,11 +464,13 @@ export async function redeemMachineEnrollment(env, input = {}) {
           endpointUrl ? 1 : 0, endpointUrl ? 'unknown' : 'unreachable',
           endpointUrl ? null : 'machine_endpoint_required', now, token.account_id, token.connection_id),
     ];
-    if (namedRuntime) {
-      statements.push(env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=?
-        WHERE account_id=? AND id=?`)
-        .bind(JSON.stringify({ ...metadata, capabilities, identity: { ...reported, key: machineIdentityKey(reported) } }), token.account_id, token.connection_id));
-    }
+    statements.push(env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=?
+      WHERE account_id=? AND id=?`)
+      .bind(JSON.stringify({
+        ...metadata, capabilities,
+        ...(daemonMetadata ? { daemon: daemonMetadata } : {}),
+        ...(namedRuntime ? { identity: { ...reported, key: machineIdentityKey(reported) } } : {}),
+      }), token.account_id, token.connection_id));
     const deactivatePrevious = deactivateVaultCredential(env, token.account_id, token.credential_ref, now);
     if (deactivatePrevious) statements.push(deactivatePrevious);
     await env.DB.batch(statements);
@@ -500,7 +520,7 @@ export async function listMachines(env, accountId) {
   const now = nowSeconds();
   const rows = await env.DB.prepare(`SELECT i.id AS instance_id,i.name AS instance_name,i.provider,i.substrate,i.provider_product,i.status,i.hostname,i.platform,i.arch,i.hw_model,
       i.capabilities_json,i.last_seen_at,i.metadata_json,c.id AS connection_id,c.name AS connection_name,c.runtime_adapter,c.transport,c.endpoint_url,c.is_default,c.is_active,
-      c.priority,c.health_status,c.health_checked_at,c.health_error,c.provider_metadata_json,
+      c.priority,c.health_status,c.health_checked_at,c.health_error,c.provider_metadata_json,c.auth_mode,
       (SELECT COUNT(*) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id AND k.revoked_at_unix IS NULL AND (k.expires_at_unix IS NULL OR k.expires_at_unix>?)) AS active_credentials,
       (SELECT COUNT(*) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id AND k.revoked_at_unix IS NULL AND k.expires_at_unix IS NOT NULL AND k.expires_at_unix<=?) AS expired_credentials,
       (SELECT MAX(last_used_at_unix) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id) AS credential_last_used
@@ -544,6 +564,14 @@ export async function listMachines(env, accountId) {
       substrate: metadata.substrate || row.substrate,
       capabilities: metadata.capabilities || machine.capabilities,
       runtimeAdapter: row.runtime_adapter,
+      authMode: row.auth_mode || null,
+      // Which daemon implementation serves this connection (Go agentsamd,
+      // Rust foundation, ExecOS, sandbox worker, ...). Derived from stored
+      // metadata/adapter; naming it never grants capabilities.
+      daemon: connectionDaemon({
+        runtime_adapter: row.runtime_adapter,
+        metadata: { daemon: metadata.daemon || null },
+      }),
       transport: row.transport,
       endpointUrl: row.endpoint_url,
       executionLane: metadata.execution_lane || instanceMetadata.execution_lane || null,
@@ -579,8 +607,12 @@ export async function listMachines(env, accountId) {
   }
   return list.map((machine) => {
     machine.connections.sort((a, b) => {
-      const aAgent = a.runtimeAdapter === 'agentsamd' ? 0 : 1;
-      const bAgent = b.runtimeAdapter === 'agentsamd' ? 0 : 1;
+      // Primary connection: a protocol-speaking machine daemon first,
+      // then any other dispatchable daemon, then the rest. Implementation
+      // language never enters the ranking.
+      const rank = (c) => isProtocolDaemon(c) ? 0 : c.daemon?.dispatchable ? 1 : 2;
+      const aAgent = rank(a);
+      const bAgent = rank(b);
       return aAgent - bAgent || Number(b.isDefault) - Number(a.isDefault)
         || Number(b.isActive) - Number(a.isActive) || a.priority - b.priority;
     });

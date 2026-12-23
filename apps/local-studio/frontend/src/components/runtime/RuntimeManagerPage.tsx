@@ -33,7 +33,7 @@ type RuntimeCard = {
 };
 
 const BASE_RUNTIMES: RuntimeCard[] = [
-  { id: "local", name: "My Computer", detail: "Native machine execution through agentsamd. Workspace files are provided by the local workspace service; Docker is not required.", adapter: "agentsamd", providerId: "agentsamd", transport: "loopback_http", location: "local", isolation: "none", lane: "local", capabilities: ["exec", "pty", "process"], icon: Monitor },
+  { id: "local", name: "My Computer", detail: "Native machine execution through the paired machine daemon (agentsam.runtime.v1). Workspace files are provided by the local workspace service; Docker is not required.", adapter: "agentsamd", providerId: "agentsamd", transport: "loopback_http", location: "local", isolation: "none", lane: "local", capabilities: ["exec", "pty", "process"], icon: Monitor },
   { id: "docker", name: "Sandbox on this computer", detail: "The sandbox isolation profile on Docker or Apple containers on your computer. Optional and never required for My Computer; runs on your own resources.", adapter: "docker_engine", providerId: "docker_engine", transport: "local_socket", location: "local", isolation: "container", lane: "local", capabilities: ["exec", "pty", "container filesystem"], icon: Container },
   { id: "gcp", name: "Google Cloud", detail: "Remote machine provider. Location is independent from isolation.", adapter: "agentsamd", providerId: "google_cloud", transport: "cloudflare_tunnel", location: "remote", isolation: "none", lane: "remote", capabilities: ["exec", "pty"], icon: Cloud },
   { id: "cf-sandbox", name: "Sandbox on Cloudflare", detail: "The same sandbox isolation profile, hosted on Cloudflare Containers. Bills per use and sleeps when idle.", adapter: "cloudflare_sandbox", providerId: "cloudflare_sandbox", transport: "service_binding", location: "remote", isolation: "sandbox", lane: "sandbox", capabilities: ["exec", "pty"], icon: Box },
@@ -255,7 +255,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
       <details className="mx-auto w-full max-w-3xl rounded-xl border border-border p-4" open>
       <summary className="cursor-pointer text-sm font-medium">Execution providers</summary>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3 pt-3">
-        <div><h2 className="text-sm font-semibold">Providers</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Location, isolation and provider are independent. Local execution uses agentsamd directly; Docker is optional. Sandbox is an isolation mode, not a Cloudflare product. Grant, discovery, registration and exec/PTY are shown separately — authorizing a provider approves its tools, with no second approval layer.</p></div>
+        <div><h2 className="text-sm font-semibold">Providers</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Location, isolation and provider are independent. Local execution uses the paired machine daemon directly; Docker is optional. Sandbox is an isolation mode, not a Cloudflare product. Grant, discovery, registration and exec/PTY are shown separately — authorizing a provider approves its tools, with no second approval layer.</p></div>
         <div className="flex items-center gap-2">
           {embedded ? <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh(true)}>
             {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh
