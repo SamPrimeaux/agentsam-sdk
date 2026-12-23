@@ -96,6 +96,7 @@ import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, is
 import { redeemMachineEnrollment, reportMachine } from "./machine-pairing.js";
 import { handleMachineAccountRoute, machineErrorCode, machineErrorResponse } from "./machine-pairing-routes.js";
 import { handleRuntimeProviderDiscoveryRoute } from "./runtime-provider-discovery.js";
+import { handleCloudflareRuntimeRoute } from "./cloudflare-runtime.js";
 import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-routes.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
@@ -2263,6 +2264,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
     const runtimeDiscoveryResponse = await handleRuntimeProviderDiscoveryRoute(request, env, { sessionAccount });
     if (runtimeDiscoveryResponse) return runtimeDiscoveryResponse;
+    const cloudflareRuntimeResponse = await handleCloudflareRuntimeRoute(request, env, { sessionAccount });
+    if (cloudflareRuntimeResponse) return cloudflareRuntimeResponse;
     const machineAccountResponse = await handleMachineAccountRoute(request, env, { sessionAccount });
     if (machineAccountResponse) return machineAccountResponse;
     const delegatedCredentialResponse = await handleDelegatedCredentialRoute(request, env);
