@@ -35,7 +35,7 @@ J
   else echo "container not found: $2" >&2; exit 1; fi ;;
   create) echo "created-id" ;;
   exec) echo "shell-ready"; exit 0 ;;
-  logs) echo "log line for $3" ;;
+  logs) echo "log line for $4" ;;
   *) exit 0 ;;
 esac
 `
@@ -203,7 +203,7 @@ func (b *stub) Delete(context.Context, string, bool) error { return nil }
 func (b *stub) Logs(_ context.Context, id string, tail int) (string, error) {
 	return "stub logs " + id, nil
 }
-func (b *stub) ShellCommand(id, shell string) []string     { return []string{"true"} }
+func (b *stub) ShellCommand(id, shell string) []string { return []string{"true"} }
 
 func ready(name string) *stub {
 	return &stub{name: name, status: Status{Provider: name, Ready: true, State: "ready"}, have: map[string]bool{}}
