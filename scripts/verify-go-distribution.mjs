@@ -99,8 +99,31 @@ const servicePack = pack(SERVICE);
 
 // Verify source packages in isolation using the actual dependency pins.
 // Independent packages need not share the SDK version. Use local tarballs
-// only when their name/version matches the SDK's declared dependency;
-// otherwise npm must resolve the declared version from the registry.
+// only when their version satisfies the SDK's declared range (dependency or
+// peer dependency, e.g. the optional primetech-procedures peer); otherwise
+// npm must resolve the declared range from the registry.
+function parseVersion(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  assert.ok(match, 'unsupported version: ' + version);
+  return match.slice(1).map(Number);
+}
+function compareVersions(a, b) {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+}
+function satisfiesDeclaredRange(version, range) {
+  const parsed = parseVersion(version);
+  const caret = /^\^(\d+\.\d+\.\d+)$/.exec(range);
+  if (caret) {
+    const base = parseVersion(caret[1]);
+    return compareVersions(parsed, base) >= 0 && parsed[0] === base[0]
+      && (base[0] !== 0 || parsed[1] === base[1]);
+  }
+  const atLeast = /^>=(\d+\.\d+\.\d+)$/.exec(range);
+  if (atLeast) return compareVersions(parsed, parseVersion(atLeast[1])) >= 0;
+  if (/^\d+\.\d+\.\d+$/.test(range)) return version === range;
+  assert.fail('unsupported declared range: ' + range);
+}
 const sdkManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const candidatePacks = [
   'agentsam-errors', 'agentsam-contracts', 'primetech-procedures',
@@ -108,13 +131,16 @@ const candidatePacks = [
   const directory = path.join(ROOT, 'packages', folder);
   const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
   const expectedName = '@inneranimalmedia/' + folder;
-  const declared = sdkManifest.dependencies?.[expectedName];
+  const declared = sdkManifest.dependencies?.[expectedName]
+    ?? sdkManifest.peerDependencies?.[expectedName];
   assert.equal(manifest.name, expectedName);
   assert.ok(declared, 'missing SDK dependency: ' + expectedName);
-  if (process.argv.includes('--published-dependencies') || declared !== manifest.version) return [];
+  if (process.argv.includes('--published-dependencies')
+    || !satisfiesDeclaredRange(manifest.version, declared)) return [];
   const candidate = pack(directory);
   assert.equal(candidate.name, expectedName);
-  assert.equal(candidate.version, declared);
+  assert.equal(candidate.version, manifest.version);
+  assert.ok(satisfiesDeclaredRange(candidate.version, declared));
   return [candidate];
 });
 const installTarballs = [sdkPack, servicePack, ...candidatePacks]
