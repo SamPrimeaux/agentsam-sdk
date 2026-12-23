@@ -54,6 +54,7 @@ export function selectRuntimeConnection(connections = [], {
   operation = null,
   runtimeAdapter = null,
   supportsOperation = null,
+  probe = false,
 } = {}) {
   const owner = clean(accountId);
   const targetLane = clean(lane).toLowerCase();
@@ -83,13 +84,26 @@ export function selectRuntimeConnection(connections = [], {
     ? accountRows.find((connection) => clean(connection.id || connection.connection_id) === requestedId)
     : null;
   if (requestedId && !requested) {
-    throw runtimeError('runtime_connection_not_found', 'selected connection does not belong to this account or does not exist');
+    throw runtimeError('runtime_connection_not_found', 'selected connection does not belong to this account or does not exist', {
+      connectionId: requestedId, reason: 'connection_not_found', retryable: false,
+    });
   }
 
   if (requested) {
     const normalized = normalizeRow(requested);
-    if (!normalized || !isActive(requested) || !isReady(requested)) {
-      throw runtimeError('runtime_connection_not_selectable', 'selected connection is not active, ready, and registered with the runtime protocol');
+    // An explicit probe (Check connection) must be able to re-test a connection
+    // whose stored health is unreachable/unhealthy; otherwise that stored value
+    // permanently blocks its own recovery. The bypass covers only the stored
+    // readiness deny-list for this explicitly named connection: account
+    // ownership, active state, lane, adapter and operation support below stay
+    // strict, and ordinary execution selection never sets probe.
+    const probeBypass = probe === true;
+    if (!normalized || !isActive(requested) || (!probeBypass && !isReady(requested))) {
+      throw runtimeError('runtime_connection_not_selectable', 'selected connection is not active, ready, and registered with the runtime protocol', {
+        connectionId: requestedId,
+        reason: !isActive(requested) ? 'connection_disabled' : 'connection_not_selectable',
+        retryable: false,
+      });
     }
     if (!normalized.execution_lane || (targetLane && normalized.execution_lane !== targetLane)) {
       throw runtimeError('runtime_connection_not_selectable', 'selected connection is not in the requested execution lane');
@@ -109,7 +123,11 @@ export function selectRuntimeConnection(connections = [], {
       });
     }
     try {
-      selectRuntimeCandidate([{ id: normalized.runtime_id, runtime: normalized }], {
+      // For a probe, validate identity/lane/adapter against a copy whose stored
+      // health-derived status/selectable are neutralized; the real row is what
+      // gets returned and dispatched to.
+      const candidate = probeBypass ? { ...normalized, status: 'ready', selectable: true } : normalized;
+      selectRuntimeCandidate([{ id: normalized.runtime_id, runtime: candidate }], {
         connection_id: requestedId,
         execution_lane: targetLane || normalized.execution_lane,
         runtime_adapter: requiredAdapter || undefined,
@@ -193,7 +211,7 @@ async function resolveCredential(resolver, connection, accountId) {
   // reference remains on the connection record.
   if (authMode === 'none') return null;
   if (authMode === 'connection_token' && !reference) {
-    throw runtimeError('runtime_credential_reference_required', 'the selected machine has no registered runtime credential reference');
+    throw runtimeError('runtime_credential_reference_required', 'the selected machine has no registered runtime credential reference', { reason: 'credential_missing', retryable: false });
   }
   if (!resolver) {
     throw runtimeError('runtime_credential_resolver_unavailable', 'this connection requires an account credential resolver');
@@ -220,7 +238,7 @@ async function resolveCredential(resolver, connection, accountId) {
       : await resolver.resolve(query, connection);
   }
   if (!result?.value) {
-    throw runtimeError('runtime_credential_missing', 'the selected connection credential is not available in the account Vault');
+    throw runtimeError('runtime_credential_missing', 'the selected connection credential is not available in the account Vault', { reason: 'credential_missing', retryable: false });
   }
   return result;
 }
@@ -254,7 +272,7 @@ export function createRuntimeClient({
     ...(pluginToolExecutor ? { provider_native: createProviderNativeAdapter(pluginToolExecutor) } : {}),
   });
   const supports = (connection, operation) => adapterSupportsOperation(runtimeAdapters, connection, operation);
-  const select = async ({ accountId, lane, connectionId = null, operation = null, runtimeAdapter = null } = {}) => {
+  const select = async ({ accountId, lane, connectionId = null, operation = null, runtimeAdapter = null, probe = false } = {}) => {
     const owner = clean(accountId);
     if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
     const rows = await listConnections({ accountId: owner, lane: lane || null });
@@ -265,6 +283,7 @@ export function createRuntimeClient({
       operation,
       runtimeAdapter,
       supportsOperation: supports,
+      probe: probe === true && Boolean(connectionId),
     });
     const selectedLane = runtimeLane(selected);
     return { ...selected, lane: selectedLane, execution_lane: selected.execution_lane || selectedLane };
@@ -350,6 +369,9 @@ export function createRuntimeClient({
       if (!result.ok) throw runtimeError(result.error?.code || 'runtime_dispatch_failed', result.error?.message || 'runtime execution failed', {
         connectionId: hydrated.id,
         status: result.status,
+        retryable: result.retryable === true,
+        reason: result.error?.reason || null,
+        remediation: result.error?.remediation || null,
         result: result.result,
         attempts: result.attempts || [],
       });
@@ -364,7 +386,7 @@ export function createRuntimeClient({
     },
 
     /** Invoke a filesystem, Git, terminal-session or provider-native runtime operation. */
-    async invoke({ accountId, lane, connectionId = null, operation, input = {} } = {}) {
+    async invoke({ accountId, lane, connectionId = null, operation, input = {}, probe = false } = {}) {
       const owner = clean(accountId);
       if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
       const operationName = clean(operation);
@@ -376,6 +398,7 @@ export function createRuntimeClient({
         connectionId,
         operation: operationName,
         supportsOperation: supports,
+        probe: probe === true && Boolean(connectionId),
       });
       const adapterId = clean(selected.runtime_adapter).toLowerCase();
       const adapter = runtimeAdapters?.[adapterId];
@@ -403,6 +426,9 @@ export function createRuntimeClient({
       if (!result.ok) throw runtimeError(result.error?.code || 'runtime_dispatch_failed', result.error?.message || 'runtime operation failed', {
         connectionId: hydrated.id,
         status: result.status,
+        retryable: result.retryable === true,
+        reason: result.error?.reason || null,
+        remediation: result.error?.remediation || null,
         result: result.result,
         attempts: result.attempts || [],
       });

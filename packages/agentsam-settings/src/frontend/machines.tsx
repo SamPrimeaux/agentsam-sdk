@@ -5,7 +5,7 @@ export type SettingsMachineConnection = {
   connectionId: string; name: string; runtimeName?: string | null; runtimeAdapter: string;
   transport: string; endpointUrl: string | null; executionLane: string | null;
   isDefault: boolean; isActive: boolean; priority: number; health: string;
-  healthCheckedAt: number | null; activeCredentials: number; credentialLastUsed: number | null;
+  healthCheckedAt: number | null; healthError?: string | null; activeCredentials: number; credentialLastUsed: number | null;
   tunnel: { provider: string; publicUrl: string; status: string } | null;
 };
 export type SettingsMachine = SettingsMachineConnection & {
@@ -19,7 +19,7 @@ export type SettingsMachineHost = {
   revoke: (id: string) => Promise<unknown>;
   remove: (id: string) => Promise<unknown>;
   setupCommand: (instanceId?: string, runtimeName?: string | null) => string;
-  verifyDevice?: (machine: SettingsMachine, connection: SettingsMachineConnection) => Promise<void>;
+  verifyDevice?: (machine: SettingsMachine, connection: SettingsMachineConnection) => Promise<unknown>;
 };
 const button = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm font-medium transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-50';
 const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50';
@@ -35,10 +35,47 @@ export function settingsMachineStatus(machine: SettingsMachine, c: SettingsMachi
   if (['unreachable', 'unhealthy', 'offline'].includes(c.health)) return 'Offline';
   return 'Not verified';
 }
-function aggregateStatus(m: SettingsMachine) {
-  const cs = connections(m); const native = cs.find(c => c.runtimeAdapter === 'agentsamd') || cs[0];
-  return settingsMachineStatus(m, native);
+export function settingsMachineCheckedConnection(m: SettingsMachine) {
+  const cs = connections(m);
+  // The connection Check connection actually probes: an active, credentialed
+  // agentsamd connection with an endpoint. Aggregate status must describe
+  // that same connection, not whichever duplicate row happens to sort first.
+  return cs.find(c => c.runtimeAdapter === 'agentsamd' && c.isActive && Boolean(c.endpointUrl) && c.activeCredentials > 0)
+    || cs.find(c => c.runtimeAdapter === 'agentsamd') || cs[0];
 }
+export function settingsMachineAggregateStatus(m: SettingsMachine, now?: number) {
+  return settingsMachineStatus(m, settingsMachineCheckedConnection(m), now);
+}
+function aggregateStatus(m: SettingsMachine) { return settingsMachineAggregateStatus(m); }
+export type SettingsMachineProbeFailure = {
+  message: string; reason: string; retryable: boolean; remediation: string;
+  connectionId: string; checkedAt: number | null;
+};
+const PROBE_COPY: Record<string, string> = {
+  session_expired: 'Your sign-in expired. Sign in again, then check the connection.',
+  connection_not_found: 'This connection no longer exists on your account. Refresh your devices.',
+  connection_disabled: 'This connection is disabled. Enable it, then check again.',
+  connection_not_selectable: 'This connection is not set up for remote checks yet. Finish setup on the device.',
+  credential_missing: 'AgentSam has no saved credential for this connection. Pair the device again.',
+  device_credential_invalid: 'The device answered but rejected the credential AgentSam holds, so the copies are out of sync. Pair the device again.',
+  endpoint_unreachable: 'AgentSam could not reach the device. Make sure it is awake, online, and its tunnel or endpoint is running.',
+  daemon_timeout: 'The device did not answer in time. It may be asleep or its tunnel may be down.',
+  daemon_error: 'The device answered but reported an error while checking itself.',
+  daemon_not_found: 'Something answered at the device address, but it does not look like a current AgentSam runtime. Update or re-pair the device.',
+};
+export function settingsMachineProbeFailure(error: unknown, connectionId: string): SettingsMachineProbeFailure {
+  const fields = (error && typeof error === 'object' ? error : {}) as Record<string, unknown>;
+  const reason = typeof fields.reason === 'string' ? fields.reason : 'unknown';
+  return {
+    message: PROBE_COPY[reason] || (error instanceof Error && error.message ? error.message : 'AgentSam could not verify this connection.'),
+    reason,
+    retryable: fields.retryable === true,
+    remediation: typeof fields.remediation === 'string' ? fields.remediation : 'retry',
+    connectionId: typeof fields.connectionId === 'string' ? fields.connectionId : connectionId,
+    checkedAt: typeof fields.checkedAt === 'number' ? fields.checkedAt : null,
+  };
+}
+const healthErrorCopy = (value?: string | null) => value ? (PROBE_COPY[value] || (value === 'runtime_token_rejected' ? PROBE_COPY.device_credential_invalid : null)) : null;
 const statusDot = (status: string) => status === 'Online' || status === 'Reported online' ? 'bg-emerald-500' : status.startsWith('Paired') ? 'bg-primary' : 'bg-muted-foreground/50';
 function SetupDialog({host, machine, connection, records, refresh, onClose}: {host: SettingsMachineHost; machine?: SettingsMachine; connection?: SettingsMachineConnection; records: SettingsMachine[]; refresh: () => Promise<void>; onClose: () => void}) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -52,7 +89,7 @@ function SetupDialog({host, machine, connection, records, refresh, onClose}: {ho
   const verified = Boolean(matched && settingsMachineStatus(matched.m, matched.c) === 'Reported online');
   useEffect(() => {const dialog=ref.current; if (dialog && !dialog.open) dialog.showModal(); return () => {if(dialog?.open) dialog.close();};},[]);
   useEffect(() => {if (step===0) return; void refresh(); const timer=window.setInterval(()=>void refresh(),3500); return ()=>window.clearInterval(timer);},[step,refresh]);
-  const verify = async () => {if(!matched || !host.verifyDevice || !matched.c.endpointUrl || !matched.c.isActive) return;setChecking(true);setError('');try{await host.verifyDevice(matched.m,matched.c);await refresh();window.dispatchEvent(new Event('agentsam:runtime-health-changed'));}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setChecking(false);}};
+  const verify = async () => {if(!matched || !host.verifyDevice || !matched.c.endpointUrl || !matched.c.isActive) return;setChecking(true);setError('');try{await host.verifyDevice(matched.m,matched.c);await refresh();window.dispatchEvent(new Event('agentsam:runtime-health-changed'));}catch(e){setError(settingsMachineProbeFailure(e,matched.c.connectionId).message);}finally{setChecking(false);}};
   const copy = async () => {try {await navigator.clipboard.writeText(command);setError('');setStep(1);}catch {setError('Copy the command manually, then continue.');}};
   return <dialog ref={ref} onCancel={e=>{e.preventDefault();onClose();}} aria-labelledby="device-setup-title" className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/60">
     <div className="grid gap-5 p-5 sm:p-6">
@@ -73,12 +110,15 @@ function ConnectionDetails({machine,c,host,refresh,onSetup,onError}: {machine:Se
 }
 export function SettingsMachinesPanel({host}:{host:SettingsMachineHost}) {
   const [records,setRecords]=useState<SettingsMachine[]|null>(null);const [error,setError]=useState('');const [setup,setSetup]=useState<{machine?:SettingsMachine;connection?:SettingsMachineConnection}|null>(null);const [expanded,setExpanded]=useState<string|null>(null);const [busy,setBusy]=useState(false);const [checking,setChecking]=useState<string|null>(null);
+  const [probe,setProbe]=useState<Record<string,{ok:true;checkedAt:number|null}|{ok:false;failure:SettingsMachineProbeFailure}>>({});
   const refresh=useCallback(async()=>{try{setRecords(await host.list());setError('');}catch(e){setError(e instanceof Error?e.message:String(e));}},[host]);
   useEffect(()=>{void refresh();const timer=window.setInterval(()=>void refresh(),30000);return()=>window.clearInterval(timer);},[refresh]);
-  const verify=async(m:SettingsMachine,c:SettingsMachineConnection)=>{if(!host.verifyDevice)return;setChecking(c.connectionId);setError('');try{await host.verifyDevice(m,c);await refresh();window.dispatchEvent(new Event('agentsam:runtime-health-changed'));}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setChecking(null);}};
+  const verify=async(m:SettingsMachine,c:SettingsMachineConnection)=>{if(!host.verifyDevice)return;setChecking(c.connectionId);setError('');try{const result=await host.verifyDevice(m,c) as {checkedAt?:number|null}|undefined;setProbe(old=>({...old,[c.connectionId]:{ok:true,checkedAt:typeof result?.checkedAt==='number'?result.checkedAt:Math.floor(Date.now()/1000)}}));await refresh();window.dispatchEvent(new Event('agentsam:runtime-health-changed'));}catch(e){setProbe(old=>({...old,[c.connectionId]:{ok:false,failure:settingsMachineProbeFailure(e,c.connectionId)}}));await refresh();window.dispatchEvent(new Event('agentsam:runtime-health-changed'));}finally{setChecking(null);}};
+  const remediate=async(m:SettingsMachine,c:SettingsMachineConnection,failure:SettingsMachineProbeFailure)=>{if(failure.remediation==='reenroll_device'||failure.remediation==='setup_device'||failure.remediation==='update_device'){setSetup({machine:m,connection:c});}else if(failure.remediation==='sign_in'){window.location.reload();}else if(failure.remediation==='enable_connection'){try{await host.update(c.connectionId,{isActive:true});await refresh();}catch(e){setError(e instanceof Error?e.message:String(e));}}else{await refresh();}};
+  const remediationLabel=(failure:SettingsMachineProbeFailure)=>failure.remediation==='reenroll_device'?'Pair device again':failure.remediation==='setup_device'?'Finish setup':failure.remediation==='update_device'?'Update or re-pair':failure.remediation==='sign_in'?'Reload to sign in':failure.remediation==='enable_connection'?'Enable connection':failure.remediation==='refresh_devices'?'Refresh devices':null;
   return <section aria-label="Your devices" className="mx-auto grid w-full max-w-3xl gap-4"><header className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-semibold">Your devices</h2><p className="mt-1 text-xs text-muted-foreground">Computers available to your AgentSam account.</p></div><div className="flex gap-2"><button aria-label="Refresh devices" className={button} disabled={busy} onClick={async()=>{setBusy(true);await refresh();setBusy(false);}}><RefreshCw size={15} className={busy?'animate-spin':''}/>Refresh</button><button className={primary} onClick={()=>setSetup({})}><Plus size={16}/>Add device</button></div></header>
     {error?<p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">{error}</p>:null}
-    <div className="overflow-hidden rounded-xl border border-border bg-card">{records===null?<div className="grid justify-items-center gap-2 p-8 text-xs text-muted-foreground"><Loader2 size={18} className="animate-spin"/>Loading devices</div>:records.length===0?<div className="grid justify-items-center gap-3 p-8 text-center"><Laptop size={28}/><strong className="text-sm">No devices yet</strong><p className="text-xs text-muted-foreground">Add a computer to get started.</p></div>:records.map(m=>{const cs=connections(m);const available=cs.find(c=>c.runtimeAdapter==='agentsamd'&&c.isActive&&Boolean(c.endpointUrl)&&c.activeCredentials>0);const pending=cs.find(c=>c.runtimeAdapter==='agentsamd' && c.activeCredentials===0);const status=aggregateStatus(m);const Icon=m.substrate==='vm'?Server:Monitor;return <div key={m.instanceId} className="border-b border-border last:border-b-0"><div className="flex flex-wrap items-center gap-3 p-4"><Icon size={23} className="shrink-0 text-muted-foreground"/><div className="min-w-0 flex-1"><h3 className="truncate text-sm font-medium">{m.name}</h3>{m.hostname && m.hostname!==m.name ? <p className="text-xs text-muted-foreground">{m.hostname}</p>:null}<p className="mt-1 text-xs text-muted-foreground">{[m.platform,m.arch].filter(Boolean).join(' · ')||'Computer'} · {cs.length} {cs.length===1?'connection':'connections'}</p><div className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground"><span className={'size-1.5 rounded-full '+statusDot(status)}/>{status} · {m.lastSeenAt?'Last seen '+when(m.lastSeenAt):'Never connected'}</div></div>{available&&host.verifyDevice?<button className={button} disabled={checking!==null} onClick={()=>void verify(m,available)}>{checking===available.connectionId?'Checking…':'Check connection'}</button>:pending?<button className={button} onClick={()=>setSetup({machine:m,connection:pending})}>Pair device</button>:<button className={button} disabled={busy} onClick={()=>void refresh()}>Refresh status</button>}<button className={button} aria-expanded={expanded===m.instanceId} onClick={()=>setExpanded(old=>old===m.instanceId?null:m.instanceId)}><span>{expanded===m.instanceId?'Hide settings':'Settings'}</span><span className="sr-only">Details for {m.name}</span><ChevronDown size={16} className={expanded===m.instanceId?'rotate-180':''}/></button></div>{expanded===m.instanceId?cs.map(c=><ConnectionDetails key={c.connectionId} machine={m} c={c} host={host} refresh={refresh} onSetup={()=>setSetup({machine:m,connection:c})} onError={setError}/>):null}</div>;})}</div>
+    <div className="overflow-hidden rounded-xl border border-border bg-card">{records===null?<div className="grid justify-items-center gap-2 p-8 text-xs text-muted-foreground"><Loader2 size={18} className="animate-spin"/>Loading devices</div>:records.length===0?<div className="grid justify-items-center gap-3 p-8 text-center"><Laptop size={28}/><strong className="text-sm">No devices yet</strong><p className="text-xs text-muted-foreground">Add a computer to get started.</p></div>:records.map(m=>{const cs=connections(m);const available=settingsMachineCheckedConnection(m);const checkable=available.runtimeAdapter==='agentsamd'&&available.isActive&&Boolean(available.endpointUrl)&&available.activeCredentials>0?available:undefined;const probeResult=probe[available.connectionId];const lastChecked=available.healthCheckedAt;const lastError=healthErrorCopy(available.healthError);const pending=cs.find(c=>c.runtimeAdapter==='agentsamd' && c.activeCredentials===0);const status=aggregateStatus(m);const Icon=m.substrate==='vm'?Server:Monitor;return <div key={m.instanceId} className="border-b border-border last:border-b-0"><div className="flex flex-wrap items-center gap-3 p-4"><Icon size={23} className="shrink-0 text-muted-foreground"/><div className="min-w-0 flex-1"><h3 className="truncate text-sm font-medium">{m.name}</h3>{m.hostname && m.hostname!==m.name ? <p className="text-xs text-muted-foreground">{m.hostname}</p>:null}<p className="mt-1 text-xs text-muted-foreground">{[m.platform,m.arch].filter(Boolean).join(' · ')||'Computer'} · {cs.length} {cs.length===1?'connection':'connections'}</p><div className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground"><span className={'size-1.5 rounded-full '+statusDot(status)}/>{status} · {m.lastSeenAt?'Last seen '+when(m.lastSeenAt):'Never connected'}</div></div>{checkable&&host.verifyDevice?<button className={button} disabled={checking!==null} onClick={()=>void verify(m,checkable)}>{checking===checkable.connectionId?'Checking…':'Check connection'}</button>:pending?<button className={button} onClick={()=>setSetup({machine:m,connection:pending})}>Pair device</button>:<button className={button} disabled={busy} onClick={()=>void refresh()}>Refresh status</button>}<button className={button} aria-expanded={expanded===m.instanceId} onClick={()=>setExpanded(old=>old===m.instanceId?null:m.instanceId)}><span>{expanded===m.instanceId?'Hide settings':'Settings'}</span><span className="sr-only">Details for {m.name}</span><ChevronDown size={16} className={expanded===m.instanceId?'rotate-180':''}/></button></div>{probeResult?(probeResult.ok?<p role="status" className="mx-4 mb-4 rounded-lg border border-emerald-500/40 p-3 text-xs leading-5">{m.name} · {labelFor(available)}: connection verified{probeResult.checkedAt?' · checked '+when(probeResult.checkedAt):''}.</p>:<div role="alert" className="mx-4 mb-4 grid gap-2 rounded-lg border border-destructive/40 p-3 text-xs leading-5"><p><strong>{m.name} · {labelFor(available)}:</strong> {probeResult.failure.message}</p>{probeResult.failure.checkedAt?<p className="text-muted-foreground">Checked {when(probeResult.failure.checkedAt)}</p>:null}<div className="flex flex-wrap gap-2">{probeResult.failure.retryable&&checkable&&host.verifyDevice?<button className={button} disabled={checking!==null} onClick={()=>void verify(m,checkable)}>{checking===checkable.connectionId?'Checking…':'Retry'}</button>:null}{remediationLabel(probeResult.failure)?<button className={button} onClick={()=>void remediate(m,available,probeResult.failure)}>{remediationLabel(probeResult.failure)}</button>:null}</div></div>):lastChecked?<p className="mx-4 mb-4 text-xs leading-5 text-muted-foreground">{m.name} · {labelFor(available)}: last checked {when(lastChecked)}{lastError?' · '+lastError:''}</p>:null}{expanded===m.instanceId?cs.map(c=><ConnectionDetails key={c.connectionId} machine={m} c={c} host={host} refresh={refresh} onSetup={()=>setSetup({machine:m,connection:c})} onError={setError}/>):null}</div>;})}</div>
     <div className="rounded-xl border border-border bg-card p-4"><h3 className="text-sm font-medium">Use your devices</h3><div className="mt-3 grid gap-3"><div className="flex items-center gap-3"><Monitor size={20} className="text-muted-foreground"/><div><strong className="text-sm font-medium">AgentSam on your computer</strong><p className="text-xs text-muted-foreground">Connect a device and select it when working.</p></div></div><div className="flex items-center gap-3"><Smartphone size={20} className="text-muted-foreground"/><div><strong className="text-sm font-medium">AgentSam on your phone</strong><p className="text-xs text-muted-foreground">Sign in with the same account to see your computers and check their connection. No runtime installation on your phone is needed.</p></div></div></div></div>
     {setup&&records?<SetupDialog host={host} machine={setup.machine} connection={setup.connection} records={records} refresh={refresh} onClose={()=>setSetup(null)}/>:null}
   </section>;

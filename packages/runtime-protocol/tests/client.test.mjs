@@ -265,3 +265,58 @@ test('explicit runtime connection selection can derive its lane without selectin
   const selected = await client.select({ accountId, connectionId: 'conn_local', operation: 'terminal.execute' });
   assert.equal(selected.id, 'conn_local');
 });
+
+test('explicit probe bypasses stored unreachable health; execution selection stays strict', async () => {
+  const down = { ...remote, id: 'conn_down', execution_lane: 'local', substrate: 'host', health_status: 'unreachable', status: 'ready' };
+  assert.throws(() => selectRuntimeConnection([down], {
+    accountId, lane: 'local', connectionId: 'conn_down',
+  }), { code: 'runtime_connection_not_selectable' });
+  assert.equal(selectRuntimeConnection([down], {
+    accountId, lane: 'local', connectionId: 'conn_down', probe: true,
+  }).id, 'conn_down');
+  // Probe without an explicit connection never bypasses.
+  assert.throws(() => selectRuntimeConnection([down], {
+    accountId, lane: 'local', probe: true,
+  }), { code: 'runtime_connection_missing' });
+  // Disabled stays disabled even for a probe.
+  assert.throws(() => selectRuntimeConnection([{ ...down, is_active: 0 }], {
+    accountId, lane: 'local', connectionId: 'conn_down', probe: true,
+  }), (error) => error.code === 'runtime_connection_not_selectable' && error.reason === 'connection_disabled');
+
+  const probeAdapter = {
+    ADAPTER_ID: 'test_adapter',
+    supportsOperation: (operation) => operation === 'runtime.verify',
+    async invoke() { return { ok: true, result: { execution: { ok: true } } }; },
+    async execute() { return { ok: true, exit_code: 0, stdout: '', stderr: '' }; },
+  };
+  const client = createRuntimeClient({
+    connectionStore: async () => [down],
+    adapters: { test_adapter: probeAdapter },
+  });
+  const verified = await client.invoke({
+    accountId, lane: 'local', connectionId: 'conn_down', operation: 'runtime.verify', probe: true,
+  });
+  assert.equal(verified.connection_id, 'conn_down');
+  assert.equal(verified.execution.ok, true);
+  await assert.rejects(() => client.execute({
+    accountId, lane: 'local', connectionId: 'conn_down', job: { command: 'true' },
+  }), { code: 'runtime_connection_not_selectable' });
+});
+
+test('runtime client preserves retryable, reason and upstream status from dispatch failures', async () => {
+  const failing = {
+    ADAPTER_ID: 'test_adapter',
+    supportsOperation: () => true,
+    async invoke() {
+      return { ok: false, retryable: true, status: 503, error: { code: 'http_503', message: 'down', reason: 'daemon_error' } };
+    },
+  };
+  const client = createRuntimeClient({
+    connectionStore: async () => [{ ...remote, execution_lane: 'local', substrate: 'host' }],
+    adapters: { test_adapter: failing },
+  });
+  await assert.rejects(() => client.invoke({
+    accountId, lane: 'local', connectionId: 'conn_remote', operation: 'runtime.verify', probe: true,
+  }), (error) => error.code === 'http_503' && error.retryable === true
+    && error.reason === 'daemon_error' && error.status === 503 && error.connectionId === 'conn_remote');
+});

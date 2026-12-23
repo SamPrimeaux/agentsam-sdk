@@ -23,7 +23,7 @@ async function attemptOnce(adapter, connection, job, fetchImpl) {
     try {
       return await adapter.invoke({ connection, operation: job.operation, input: job.input || {}, fetch: fetchImpl });
     } catch (err) {
-      return { ok: false, retryable: false, error: { code: err.code || 'runtime_adapter_failed', message: String(err?.message || err) } };
+      return { ok: false, retryable: err.retryable === true, status: err.status, error: { code: err.code || 'runtime_adapter_failed', message: String(err?.message || err), reason: err.reason || null, remediation: err.remediation || null } };
     }
   }
   if (job?.operation && typeof adapter.invoke !== 'function') {
@@ -127,6 +127,7 @@ export async function dispatch({ connection, connections, job, fetch: fetchImpl 
     ok: false,
     connection_id: target.id,
     runtime_adapter: target.runtime_adapter,
+    retryable: lastOut?.retryable === true,
     status: lastOut?.status,
     result: lastOut?.result,
     error: lastOut?.error || { code: 'dispatch_failed', message: 'runtime connection failed' },

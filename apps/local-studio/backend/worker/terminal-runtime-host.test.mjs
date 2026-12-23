@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyRuntimeFailure, createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
+import { classifyRuntimeFailure, classifyRuntimeProbeFailure, createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeErrorEnvelope, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
 import { mintVaultMasterKeyV1 } from '@inneranimalmedia/agentsam-vault';
 
 const ACCOUNT = 'acct_owner';
@@ -92,6 +92,10 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
               return { results: [] };
             },
             async first() {
+              if (sql.includes('WHERE c.account_id = ? AND c.id = ?')) {
+                const row = connections.find((item) => item.account_id === args[0] && item.id === args[1]);
+                return row ? { ...row } : null;
+              }
               if (sql.includes('FROM agentsam_account_policy')) return args[0] === ACCOUNT ? accountPolicy : null;
               if (sql.includes('FROM terminal_jobs') && sql.includes('JOIN terminal_connections')) {
                 const row = jobs.get(args[0]);
@@ -113,10 +117,20 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
               return null;
             },
             async run() {
+              if (sql.includes('UPDATE terminal_connections') && sql.includes('health_status = ?')) {
+                const [healthStatus, healthCheckedAt, healthError, updatedAt, accountId, connectionId] = args;
+                const row = connections.find((item) => item.account_id === accountId && item.id === connectionId);
+                if (row) Object.assign(row, {
+                  health_status: healthStatus, health_checked_at: healthCheckedAt,
+                  health_error: healthError, updated_at: updatedAt,
+                });
+                calls.push({ kind: 'probe_failure_update', accountId, connectionId, healthStatus, healthError, changes: row ? 1 : 0 });
+                return { success: true, meta: { changes: row ? 1 : 0 } };
+              }
               if (sql.includes('UPDATE terminal_connections') && sql.includes('SET health_status')) {
                 const [healthCheckedAt, updatedAt, accountId, connectionId] = args;
                 const row = connections.find((item) => item.account_id === accountId && item.id === connectionId
-                  && Number(item.is_active) === 1 && item.runtime_adapter === 'agentsamd');
+                  && Number(item.is_active) === 1);
                 if (row) Object.assign(row, {
                   health_status: 'healthy', health_checked_at: healthCheckedAt,
                   health_error: null, updated_at: updatedAt,
@@ -196,9 +210,18 @@ test('failed PTY session verification does not mark a machine healthy', async ()
   });
   await assert.rejects(() => invokeRuntimeOperation(state.env, ACCOUNT, {
     lane: 'local', connection_id: machine.id, operation: 'terminal.sessions.list', input: {},
-  }));
-  assert.equal(machine.health_status, 'unknown');
-  assert.equal(machine.health_checked_at, null);
+  }), (error) => {
+    assert.equal(error.reason, 'daemon_error');
+    assert.equal(error.retryable, true);
+    assert.equal(error.upstream_status, 503);
+    assert.equal(error.connectionId, machine.id);
+    return true;
+  });
+  // A daemon that answered 503 is degraded evidence, persisted with the check
+  // time; it is never marked healthy.
+  assert.equal(machine.health_status, 'degraded');
+  assert.ok(machine.health_checked_at > 0);
+  assert.equal(machine.health_error, 'daemon_error');
   assert.equal(state.calls.some(call => call.kind === 'health_update'), false);
 });
 
@@ -714,4 +737,129 @@ test('only token-authenticated agentsamd machines are classified as credential d
   const machine = { id: 'conn_drift', runtime_adapter: 'agentsamd', auth_mode: 'connection_token' };
   assert.equal(await classifyRuntimeFailure(env, ACCOUNT, machine, timeout), timeout);
   assert.equal(writes.length, 0);
+});
+
+test('probe failure taxonomy classifies every reason with truthful status and health evidence', () => {
+  const machine = { id: 'conn_x', runtime_adapter: 'agentsamd', auth_mode: 'connection_token' };
+  const cases = [
+    [{ code: 'authenticated_account_required' }, 'session_expired', 401, 'sign_in', 'unknown', false],
+    [{ code: 'runtime_connection_not_found' }, 'connection_not_found', 404, 'refresh_devices', 'unknown', false],
+    [{ code: 'runtime_connection_disabled', reason: 'connection_disabled' }, 'connection_disabled', 409, 'enable_connection', 'unknown', false],
+    [{ code: 'runtime_connection_not_selectable' }, 'connection_not_selectable', 409, 'setup_device', 'unknown', false],
+    [{ code: 'runtime_credential_missing' }, 'credential_missing', 409, 'reenroll_device', 'unknown', false],
+    [{ code: 'UNAUTHENTICATED', status: 401 }, 'device_credential_invalid', 409, 'reenroll_device', 'degraded', false],
+    [{ code: 'transport_error', retryable: true }, 'endpoint_unreachable', 502, 'check_device_online', 'unreachable', true],
+    [{ code: 'runtime_timeout', retryable: true }, 'daemon_timeout', 504, 'retry', 'unreachable', true],
+    [{ code: 'http_503', status: 503 }, 'daemon_error', 502, 'retry', 'degraded', true],
+    [{ code: 'http_404', status: 404 }, 'daemon_not_found', 502, 'update_device', 'degraded', false],
+    [{ code: 'something_new' }, 'unknown', 502, 'retry', 'unknown', false],
+  ];
+  for (const [input, reason, status, remediation, health, retryable] of cases) {
+    const classified = classifyRuntimeProbeFailure(Object.assign(new Error(input.code), input), machine);
+    assert.deepEqual(
+      [classified.reason, classified.status, classified.remediation, classified.health_status, classified.retryable],
+      [reason, status, remediation, health, retryable], input.code);
+  }
+  const envelope = runtimeErrorEnvelope(Object.assign(new Error('secret https://internal.example'), {
+    code: 'not a code!!', status: 503,
+  }), { connectionId: 'conn_x' });
+  assert.equal(envelope.status, 502);
+  assert.equal(envelope.body.ok, false);
+  assert.equal(envelope.body.error.code, 'runtime_operation_failed');
+  assert.equal(envelope.body.error.connection_id, 'conn_x');
+  assert.equal(envelope.body.error.upstream_status, 503);
+  assert.ok(envelope.body.error.checked_at > 0);
+  assert.doesNotMatch(JSON.stringify(envelope.body), /internal\.example/);
+});
+
+test('explicit runtime.verify probe recovers a connection stored unreachable and persists healthy', async () => {
+  const machine = { ...connection, health_status: 'unreachable', health_checked_at: 1, health_error: 'endpoint_unreachable' };
+  const fetchCalls = [];
+  const state = makeEnv({
+    connections: [machine],
+    fetchImpl: async (url, init) => {
+      fetchCalls.push({ url, init });
+      return Response.json({
+        schema: 'agentsam.runtime.v1',
+        liveness: { ok: true }, authentication: { ok: true },
+        execution: { ok: true }, connectivity: { ok: true, state: 'valid' },
+        ready_local: true,
+      });
+    },
+  });
+  const result = await invokeRuntimeOperation(state.env, ACCOUNT, {
+    lane: 'local', connection_id: machine.id, operation: 'runtime.verify', input: {},
+  });
+  assert.equal(result.connection_id, machine.id);
+  assert.equal(result.execution.ok, true);
+  assert.ok(result.checked_at > 0);
+  assert.match(fetchCalls[0].url, /\/v1\/runtime\/invoke$/);
+  assert.deepEqual(JSON.parse(fetchCalls[0].init.body), { operation: 'runtime.verify', input: {} });
+  assert.ok(fetchCalls[0].init.signal instanceof AbortSignal);
+  assert.equal(machine.health_status, 'healthy');
+  assert.equal(machine.health_error, null);
+});
+
+test('probe distinguishes not-found and disabled before dispatch and persists nothing for them', async () => {
+  const disabled = { ...connection, id: 'conn_disabled', is_active: 0, health_status: 'unknown' };
+  const state = makeEnv({ connections: [disabled], fetchImpl: async () => { throw new Error('must not dispatch'); } });
+  await assert.rejects(() => invokeRuntimeOperation(state.env, ACCOUNT, {
+    lane: 'local', connection_id: 'conn_missing', operation: 'runtime.verify', input: {},
+  }), (error) => error.reason === 'connection_not_found' && error.http_status === 404 && error.retryable === false);
+  await assert.rejects(() => invokeRuntimeOperation(state.env, ACCOUNT, {
+    lane: 'local', connection_id: disabled.id, operation: 'runtime.verify', input: {},
+  }), (error) => error.reason === 'connection_disabled' && error.remediation === 'enable_connection');
+  assert.equal(state.calls.some((call) => call.kind === 'probe_failure_update'), false);
+});
+
+test('probe transport failure persists unreachable; vault failure leaves health unknown', async () => {
+  const machine = { ...connection, health_status: 'healthy', health_checked_at: 1 };
+  const down = makeEnv({
+    connections: [machine],
+    fetchImpl: async () => { throw new TypeError('fetch failed'); },
+  });
+  await assert.rejects(() => invokeRuntimeOperation(down.env, ACCOUNT, {
+    lane: 'local', connection_id: machine.id, operation: 'runtime.verify', input: {},
+  }), (error) => error.reason === 'endpoint_unreachable' && error.retryable === true);
+  assert.equal(machine.health_status, 'unreachable');
+  assert.equal(machine.health_error, 'endpoint_unreachable');
+  assert.ok(machine.health_checked_at > 1);
+
+  const vaultMachine = {
+    ...connection, id: 'conn_vault', auth_mode: 'connection_token',
+    credential_ref: 'cred_missing', health_status: 'healthy', health_checked_at: 1,
+  };
+  const vault = makeEnv({ connections: [vaultMachine], fetchImpl: async () => { throw new Error('must not dispatch'); } });
+  await assert.rejects(() => invokeRuntimeOperation(vault.env, ACCOUNT, {
+    lane: 'local', connection_id: vaultMachine.id, operation: 'runtime.verify', input: {},
+  }), (error) => error.reason === 'credential_missing' && error.remediation === 'reenroll_device');
+  assert.equal(vaultMachine.health_status, 'unknown');
+  assert.equal(vaultMachine.health_error, 'credential_missing');
+  assert.ok(vaultMachine.health_checked_at > 1);
+});
+
+test('runtime.verify execution failure and superseded connectivity are not healthy', async () => {
+  const machine = { ...connection, health_status: 'unknown' };
+  const execFail = makeEnv({
+    connections: [machine],
+    fetchImpl: async () => Response.json({
+      execution: { ok: false, reason: 'exec_failed' }, connectivity: { ok: true, state: 'valid' },
+    }),
+  });
+  await assert.rejects(() => invokeRuntimeOperation(execFail.env, ACCOUNT, {
+    lane: 'local', connection_id: machine.id, operation: 'runtime.verify', input: {},
+  }), (error) => error.reason === 'daemon_error' && error.code === 'runtime_verify_execution_failed');
+  assert.equal(machine.health_status, 'degraded');
+
+  const superseded = makeEnv({
+    connections: [machine],
+    fetchImpl: async () => Response.json({
+      execution: { ok: true }, connectivity: { ok: false, state: 'superseded' },
+    }),
+  });
+  await assert.rejects(() => invokeRuntimeOperation(superseded.env, ACCOUNT, {
+    lane: 'local', connection_id: machine.id, operation: 'runtime.verify', input: {},
+  }), (error) => error.reason === 'device_credential_invalid' && error.remediation === 'reenroll_device');
+  assert.equal(machine.health_status, 'degraded');
+  assert.equal(machine.health_error, 'runtime_token_rejected');
 });

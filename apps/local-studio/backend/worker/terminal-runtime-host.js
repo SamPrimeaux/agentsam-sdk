@@ -535,6 +535,176 @@ export async function classifyRuntimeFailure(env, accountId, connection, error) 
   return rejected;
 }
 
+/**
+ * Truthful failure taxonomy for runtime probes (Check connection) and runtime
+ * operations generally. Every failure the hosted route returns is classified
+ * into one reason with a plain remediation, a retryable flag and a truthful
+ * HTTP status, instead of collapsing to a generic 403. Codes are sanitized;
+ * upstream messages are never forwarded (they can carry endpoints or other
+ * internals), only the upstream HTTP status when the daemon answered.
+ *
+ * health_status is the stored evidence this failure justifies:
+ * 'unreachable'/'degraded' only on daemon/transport evidence, 'unknown' when
+ * the failure is on our side (session, Vault, selection) and says nothing
+ * about the machine itself.
+ */
+const PROBE_REASONS = new Set([
+  'session_expired', 'connection_not_found', 'connection_disabled',
+  'connection_not_selectable', 'credential_missing', 'device_credential_invalid',
+  'endpoint_unreachable', 'daemon_timeout', 'daemon_error', 'daemon_not_found',
+  'unknown',
+]);
+
+export function sanitizeRuntimeErrorCode(value) {
+  const code = clean(value);
+  return /^[a-z0-9_.:-]{1,80}$/i.test(code) ? code : 'runtime_operation_failed';
+}
+
+export function classifyRuntimeProbeFailure(error, connection = null) {
+  const code = sanitizeRuntimeErrorCode(error?.code || error?.message);
+  const lower = code.toLowerCase();
+  const upstream = Number(error?.upstream_status ?? error?.status);
+  const upstreamStatus = Number.isInteger(upstream) && upstream >= 100 && upstream <= 599 ? upstream : null;
+  const declaredReason = clean(error?.reason);
+  const base = { code, retryable: error?.retryable === true, upstream_status: upstreamStatus };
+  const make = (reason, status, remediation, healthStatus, extra = {}) => ({
+    ...base, reason, status, remediation, health_status: healthStatus,
+    health_error: reason, ...extra,
+  });
+
+  if (declaredReason && PROBE_REASONS.has(declaredReason) && error?.classified === true) {
+    return make(declaredReason, Number(error.http_status) || 502,
+      clean(error.remediation) || 'retry', clean(error.health_status) || 'unknown',
+      { retryable: error.retryable === true });
+  }
+  if (['authenticated_account_required', 'unauthorized', 'session_expired'].includes(lower)
+      || lower.includes('session_expired')) {
+    return make('session_expired', 401, 'sign_in', 'unknown', { retryable: false });
+  }
+  if (lower.includes('connection_not_found') || lower === 'agentsamd_machine_not_found'
+      || lower === 'machine_not_found') {
+    return make('connection_not_found', 404, 'refresh_devices', 'unknown', { retryable: false });
+  }
+  if (declaredReason === 'connection_disabled' || lower.includes('connection_disabled')) {
+    return make('connection_disabled', 409, 'enable_connection', 'unknown', { retryable: false });
+  }
+  if (isRuntimeTokenRejection(connection, error) || upstreamStatus === 401
+      || lower === 'unauthenticated' || lower === 'http_401'
+      || declaredReason === 'device_credential_invalid') {
+    // The daemon answered and rejected the token we hold: credential drift
+    // between the account Vault copy and the machine, not a dead machine and
+    // not an expired browser session (hence 409, with upstream 401 preserved).
+    return make('device_credential_invalid', 409, 'reenroll_device', 'degraded', {
+      retryable: false, health_error: 'runtime_token_rejected',
+      upstream_status: upstreamStatus || 401,
+    });
+  }
+  if (declaredReason === 'credential_missing'
+      || ['runtime_credential_missing', 'runtime_credential_reference_required',
+        'runtime_platform_bridge_credential_missing', 'runtime_platform_bridge_credential_invalid',
+        'runtime_credential_resolver_unavailable', 'runtime_auth_mode_required',
+        'runtime_auth_mode_unsupported'].includes(lower)
+      || lower.includes('vault')) {
+    return make('credential_missing', 409, 'reenroll_device', 'unknown', { retryable: false });
+  }
+  if (declaredReason === 'daemon_timeout' || lower === 'runtime_timeout'
+      || lower.includes('timeout') || error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+    return make('daemon_timeout', 504, 'retry', 'unreachable', { retryable: true });
+  }
+  if (lower === 'transport_error' || lower.includes('fetch_failed')
+      || /econnrefused|enotfound|econnreset|network/.test(lower)) {
+    return make('endpoint_unreachable', 502, 'check_device_online', 'unreachable', { retryable: true });
+  }
+  if (upstreamStatus === 404) {
+    // The endpoint answered but has no such route: an old daemon that predates
+    // runtime.verify, or a wrong endpoint. Either way the machine answered.
+    return make('daemon_not_found', 502, 'update_device', 'degraded', { retryable: false });
+  }
+  if (['runtime_connection_not_selectable', 'runtime_adapter_mismatch',
+       'runtime_operation_unsupported', 'runtime_operation_unavailable',
+       'runtime_adapter_unsupported', 'runtime_adapter_unavailable',
+       'runtime_endpoint_missing', 'connection_incomplete',
+       'runtime_connection_missing', 'runtime_connection_ambiguous'].includes(lower)
+      || declaredReason === 'connection_not_selectable') {
+    return make('connection_not_selectable', 409, 'setup_device', 'unknown', { retryable: false });
+  }
+  if (upstreamStatus !== null && upstreamStatus >= 400) {
+    return make('daemon_error', 502, upstreamStatus >= 500 ? 'retry' : 'setup_device', 'degraded', {
+      retryable: upstreamStatus >= 500 || error?.retryable === true,
+    });
+  }
+  if (lower === 'runtime_result_invalid' || lower.startsWith('runtime_verify')) {
+    return make('daemon_error', 502, 'retry', 'degraded', { retryable: error?.retryable === true });
+  }
+  if (/_invalid$|_not_allowed$|_required$/.test(lower)) {
+    return make('unknown', 400, 'refresh_devices', 'unknown', { retryable: false });
+  }
+  return make('unknown', 502, 'retry', 'unknown', { retryable: error?.retryable === true });
+}
+
+function classifiedProbeError(classification, connectionId, cause) {
+  const error = new Error(classification.reason);
+  error.code = classification.code;
+  error.reason = classification.reason;
+  error.remediation = classification.remediation;
+  error.retryable = classification.retryable === true;
+  error.http_status = classification.status;
+  error.upstream_status = classification.upstream_status;
+  error.health_status = classification.health_status;
+  error.health_error = classification.health_error;
+  error.connectionId = connectionId || null;
+  error.checked_at = Math.floor(Date.now() / 1000);
+  error.classified = true;
+  if (cause) error.cause = cause;
+  return error;
+}
+
+/** Sanitized error envelope for the hosted runtime-operation route. */
+export function runtimeErrorEnvelope(error, { connectionId = null } = {}) {
+  const classification = classifyRuntimeProbeFailure(error);
+  return {
+    status: classification.status,
+    body: {
+      ok: false,
+      error: {
+        code: classification.code,
+        reason: classification.reason,
+        retryable: classification.retryable === true,
+        remediation: classification.remediation,
+        connection_id: clean(error?.connectionId || connectionId) || null,
+        checked_at: Number(error?.checked_at) || Math.floor(Date.now() / 1000),
+        ...(classification.upstream_status ? { upstream_status: classification.upstream_status } : {}),
+      },
+    },
+  };
+}
+
+async function persistProbeFailure(env, accountId, connectionId, classification) {
+  if (!connectionId) return;
+  const checkedAt = Math.floor(Date.now() / 1000);
+  await env.DB.prepare(`
+    UPDATE terminal_connections
+       SET health_status = ?, health_checked_at = ?, health_error = ?, updated_at = ?
+     WHERE account_id = ? AND id = ?
+  `).bind(
+    classification.health_status || 'unknown', checkedAt,
+    classification.health_error || classification.reason, checkedAt,
+    accountId, connectionId,
+  ).run().catch(() => {});
+}
+
+async function explicitConnectionRow(env, accountId, connectionId) {
+  if (!connectionId) return null;
+  return env.DB.prepare(`
+    SELECT c.id, c.account_id, c.name, c.runtime_adapter, c.transport, c.auth_mode,
+           c.endpoint_url, c.is_active, c.health_status, i.id AS instance_id, i.status
+      FROM terminal_connections c
+      JOIN terminal_instances i ON i.id = c.instance_id AND i.account_id = c.account_id
+     WHERE c.account_id = ? AND c.id = ?
+     LIMIT 1
+  `).bind(accountId, connectionId).first().catch(() => null);
+}
+
 async function getMachineTerminalOutput(env, entry) {
   const accountId = accountFrom(entry);
   const args = entry?.args || {};
@@ -668,6 +838,11 @@ export async function listRuntimeConnections(env, accountId, lane = null) {
   return connections.filter(Boolean);
 }
 
+// Read-only operations an explicit Check connection may use as a probe. A
+// probe bypasses only the stored-health deny-list for the named connection
+// (see runtime-protocol selection); execution stays strict.
+const RUNTIME_PROBE_OPERATIONS = new Set(['runtime.verify', 'terminal.sessions.list']);
+
 export async function invokeRuntimeOperation(env, accountId, input = {}) {
   const owner = clean(accountId);
   if (!owner) throw fail('authenticated_account_required');
@@ -677,6 +852,21 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
   if (!['local', 'remote', 'sandbox'].includes(lane)) throw fail('runtime_execution_lane_invalid');
   const connectionId = clean(input.connection_id || input.connectionId) || null;
   const payload = input.input && typeof input.input === 'object' && !Array.isArray(input.input) ? input.input : {};
+  const probe = Boolean(connectionId) && RUNTIME_PROBE_OPERATIONS.has(operation);
+  // The connection store lists only active rows, so an explicit probe first
+  // distinguishes "gone" and "disabled" from "unreachable" against the
+  // account-owned row itself. The same row grounds failure classification
+  // (adapter/auth mode) and probe-evidence persistence.
+  const explicitRow = connectionId ? await explicitConnectionRow(env, owner, connectionId) : null;
+  if (probe && !explicitRow) {
+    throw classifiedProbeError(
+      classifyRuntimeProbeFailure(fail('runtime_connection_not_found')), connectionId);
+  }
+  if (probe && Number(explicitRow.is_active) !== 1) {
+    throw classifiedProbeError(
+      classifyRuntimeProbeFailure(Object.assign(fail('runtime_connection_disabled'), { reason: 'connection_disabled' })),
+      connectionId);
+  }
   const client = await runtimeClient(env, owner);
   let result;
   try {
@@ -686,20 +876,49 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
       connectionId,
       operation,
       input: payload,
+      probe,
     });
   } catch (error) {
-    const selected = await client.select({ accountId: owner, lane, connectionId, operation }).catch(() => null);
-    throw await classifyRuntimeFailure(env, owner, selected, error);
+    const selected = explicitRow
+      || await client.select({ accountId: owner, lane, connectionId, operation }).catch(() => null);
+    const classification = classifyRuntimeProbeFailure(error, selected);
+    if (probe) {
+      await persistProbeFailure(env, owner, connectionId, classification);
+    } else if (classification.reason === 'device_credential_invalid') {
+      // Legacy behavior for non-probe operations: credential drift is still
+      // persisted so no surface keeps reporting the machine healthy.
+      await classifyRuntimeFailure(env, owner, selected, error).catch(() => null);
+    }
+    throw classifiedProbeError(classification, connectionId || clean(selected?.id) || null, error);
   }
 
-  // Any successful operation against the explicitly selected agentsamd
-  // connection is live reachability evidence. Persist it so the device panel
-  // and execution-provider projection consume the same account-owned status.
+  // runtime.verify is evidence, not a transport success: the daemon must
+  // report a real execution probe, and a connectivity stage that says the
+  // control plane rejects/superseded this machine's credential is credential
+  // drift even though the daemon itself answered.
+  if (operation === 'runtime.verify') {
+    const connectivityState = clean(result?.connectivity?.state).toLowerCase();
+    const verifyFailure = result?.execution?.ok !== true
+      ? Object.assign(fail('runtime_verify_execution_failed'), { retryable: true })
+      : ['rejected', 'superseded'].includes(connectivityState)
+        ? Object.assign(fail('runtime_verify_credential_rejected'), {
+            reason: 'device_credential_invalid', status: 401,
+          })
+        : null;
+    if (verifyFailure) {
+      const classification = classifyRuntimeProbeFailure(verifyFailure, explicitRow);
+      if (probe) await persistProbeFailure(env, owner, connectionId, classification);
+      throw classifiedProbeError(classification, connectionId, verifyFailure);
+    }
+  }
+
+  // Any successful operation against the explicitly selected connection is
+  // live reachability evidence, whatever adapter served it. Persist it so the
+  // device panel and execution-provider projection consume the same
+  // account-owned status.
   const verifiedConnectionId = clean(result?.connection_id);
-  if (verifiedConnectionId
-      && (!connectionId || verifiedConnectionId === connectionId)
-      && result?.runtime_adapter === 'agentsamd') {
-    const checkedAt = Math.floor(Date.now() / 1000);
+  const checkedAt = Math.floor(Date.now() / 1000);
+  if (verifiedConnectionId && (!connectionId || verifiedConnectionId === connectionId)) {
     const written = await env.DB.prepare(`
       UPDATE terminal_connections
          SET health_status = 'healthy',
@@ -709,11 +928,13 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
        WHERE account_id = ?
          AND id = ?
          AND is_active = 1
-         AND runtime_adapter = 'agentsamd'
     `).bind(checkedAt, checkedAt, owner, verifiedConnectionId).run();
-    if (!(written?.meta?.changes > 0)) throw fail('runtime_connection_not_found');
+    if (!(written?.meta?.changes > 0)) {
+      throw classifiedProbeError(
+        classifyRuntimeProbeFailure(fail('runtime_connection_not_found')), verifiedConnectionId);
+    }
   }
-  return result;
+  return { ...result, checked_at: checkedAt };
 }
 
 export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, sourceClient, remoteControl = false } = {}) {
