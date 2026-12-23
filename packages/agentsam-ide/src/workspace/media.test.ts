@@ -33,3 +33,12 @@ test('classifies text and binary data without decoding binary files as Monaco te
   const textThenBinary = new Uint8Array([...new TextEncoder().encode('header '.repeat(1200)), 255]);
   assert.equal(isLikelyTextBytes(textThenBinary), false);
 });
+
+test('extensionless and dotfile text opens directly, not via binary preview', () => {
+  assert.equal(isTextPath('Dockerfile'), true);
+  assert.equal(isTextPath('apps/api/Dockerfile.prod'), true);
+  assert.equal(isTextPath('LICENSE'), true);
+  assert.equal(isTextPath('.gitignore'), true);
+  assert.equal(isTextPath('Makefile'), true);
+  assert.equal(isTextPath('assets/model.bin'), false);
+});

@@ -1,7 +1,7 @@
 {
   "name": "@inneranimalmedia/agentsam-ide",
   "version": "2.6.19",
-  "description": "AgentSam IDE packages — Monaco, file tree, xterm, LSP client, first-login onboarding. Rapidly deployable into Local Studio / desktop.",
+  "description": "AgentSam IDE surfaces \u2014 Monaco editor, file tree/explorer, diff and viewer components. Host owns app, auth, permissions and runtime transports.",
   "type": "module",
   "main": "./dist/index.js",
   "exports": {
@@ -33,10 +33,6 @@
     "./lsp": {
       "types": "./dist/lsp/index.d.ts",
       "import": "./dist/lsp/index.js"
-    },
-    "./onboarding": {
-      "types": "./dist/onboarding/index.d.ts",
-      "import": "./dist/onboarding/index.js"
     },
     "./lsp/contract": {
       "types": "./dist/lsp/contract.d.ts",

@@ -1,6 +1,6 @@
 export * from './status.js';
 
-export { HttpLspTransport, LspClient } from './client.js';
+export { LspClient } from './client.js';
 export type { LspMessage, LspTransport, LspDiagnostics, LspReady } from './client.js';
 
 export { attachLspToMonaco } from './monaco.js';

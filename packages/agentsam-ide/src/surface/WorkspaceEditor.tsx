@@ -103,6 +103,8 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
   const [sourceSettingsOpen,setSourceSettingsOpen]=useState(false);
   const [cursor,setCursor]=useState({line:1,column:1});
   const [message,setMessage]=useState('');
+  const [openingPath,setOpeningPath]=useState('');
+  const [openError,setOpenError]=useState<{path:string;message:string}|null>(null);
   const [treeError,setTreeError]=useState('');
   const [treeLoading,setTreeLoading]=useState(true);
   const [problemsOpen,setProblemsOpen]=useState(false);
@@ -266,6 +268,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
     finally{setTreeLoading(false);}
   },[workspace]);
   const open=useCallback(async(path:string)=>{
+    setOpeningPath(path);setOpenError(null);
     const parents=workspaceParents(path);
     try{
       for(const parent of parents){
@@ -276,10 +279,11 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
       }
       setExpanded(prev=>new Set([...prev,...parents]));
     }catch(error){
-      setMessage(error instanceof Error?error.message:String(error));
+      const reason=error instanceof Error?error.message:String(error);
+      setOpenError({path,message:reason});setMessage(reason);setOpeningPath('');
       return;
     }
-    if(latestTabs.current.some(tab=>tab.path===path)){setActive(path);setCompactPane('editor');return;}
+    if(latestTabs.current.some(tab=>tab.path===path)){setActive(path);setCompactPane('editor');setOpeningPath('');return;}
     try{
       if (workspace.preview) {
         const preview=await workspace.preview(path);
@@ -287,14 +291,14 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
           const asset:Tab={path,content:'',value:'',version:preview.version||'media-preview',readonly:true,
             status:'saved',diagnostics:[],editorDiagnostics:[],preview};
           setTabs(prev=>prev.some(tab=>tab.path===path)?prev:[...prev,asset]);
-          setActive(path);setCompactPane('editor');setMessage('');return;
+          setActive(path);setCompactPane('editor');setMessage('');setOpeningPath('');return;
         }
       }
       const file=assertWorkspaceFile(await workspace.read(path));
       queue.acceptDiskVersion(file.path,file.version);
       setTabs(prev=>prev.some(tab=>tab.path===file.path)?prev:[...prev,{...file,value:file.content,status:'saved',diagnostics:[],editorDiagnostics:[]}]);
-      setActive(file.path);setCompactPane('editor');setMessage('');
-    }catch(e){setMessage(e instanceof Error?e.message:String(e));}
+      setActive(file.path);setCompactPane('editor');setMessage('');setOpeningPath('');
+    }catch(e){const reason=e instanceof Error?e.message:String(e);setOpenError({path,message:reason});setMessage(reason);setOpeningPath('');}
   },[queue,workspace]);
 
   const refreshRef=useRef(refresh);
@@ -725,6 +729,8 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
     onActiveFileChange?.(current ? {path:current.path,version:current.version} : null);
   }, [onActiveFileChange, current?.path, current?.version]);
   const dirty=current&&current.status!=='saved';
+  const canSplitCurrent=Boolean(current&&(current.preview||isMarkdownPath(current.path)||isHtmlPath(current.path)));
+  const effectiveSplit=split&&canSplitCurrent;
   return <div ref={editorRoot} className="asi-ide" data-compact-pane={compactPane} data-has-file={Boolean(current)} data-explorer-side={explorerSide}>
     <header className="asi-toolbar" data-compact-pane={compactPane} data-has-context={Boolean(toolbarContext)} data-actions-open={actionsOpen}>
       <div className="asi-toolbar-identity"><strong title={label}>{label}</strong></div>
@@ -789,9 +795,10 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
           <Copy size={16}/><span>Copy file path</span>
         </button>
         <div className="asi-menu-separator"/>
-        <button className="asi-menu-action" role="menuitem" type="button" disabled={!current}
+        <button className="asi-menu-action" role="menuitem" type="button" disabled={!canSplitCurrent}
+          title={canSplitCurrent?'Show source and preview side by side':'Split preview is available for Markdown, HTML and media files'}
           onClick={()=>{setSplit(!split);setPreviewOnly(false);setActionsOpen(false);}}>
-          <Columns2 size={16}/><span>{split?'Close split editor':'Split editor'}</span>
+          <Columns2 size={16}/><span>{effectiveSplit?'Close split preview':'Split preview'}</span>
         </button>
         <button className="asi-menu-action" role="menuitem" type="button" disabled={!current||(!current.preview&&!isMarkdownPath(current.path)&&!isHtmlPath(current.path))}
           onClick={()=>{setPreviewOnly(!previewOnly);setSplit(false);setCompactPane('editor');setActionsOpen(false);}}>
@@ -883,7 +890,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
                 {treeLoading&&!tree.length?<p role="status">Loading files…</p>:null}
                 {!treeLoading&&!treeError&&!tree.length?<p role="status">No files in this location.</p>:null}
                 {!treeLoading&&!treeError&&tree.length>0&&!filteredTree.length?<p role="status">No files match “{treeFilter}”.</p>:null}
-                <WorkspaceTreeView entries={filteredTree} expanded={expanded} active={active}
+                <WorkspaceTreeView entries={filteredTree} expanded={expanded} active={openingPath||active} openingPath={openingPath}
                   onFile={path=>void open(path)} onFolder={path=>void toggleFolder(path)}
                   onMenu={(entry,point)=>{
                   const menuHeight=Math.min(window.innerHeight*.6,420);
@@ -957,22 +964,34 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
           </div>:selectedDiff?.patch?<pre className="asi-git-diff-patch">{selectedDiff.patch}</pre>:selectedDiff?.binary?<div className="asi-git-diff-empty"><strong>Binary or large file</strong><span>This file cannot be displayed as a text diff. Its Git change status is still tracked.</span></div>:<div className="asi-git-diff-empty">No diff content is available for this file.</div>}
           {selectedDiff?.truncated?<div className="asi-git-diff-notice">The unified patch was truncated. The full text comparison is shown when both file versions are available.</div>:null}
         </div>:current?<><div className="asi-breadcrumb"><span title={current.path}>{current.untitled?'Unsaved draft / '+current.displayName:current.path.split('/').join(' / ')}</span><div><button type="button" onClick={()=>{setRenameTargetPath(current.path);setModal('rename');setPathInput(current.path);}} disabled={Boolean(current.untitled)||!canRename||Boolean(dirty)||current.canRename===false}>Rename</button><button type="button" onClick={()=>setConfirmation({kind:'delete',path:current.path})} disabled={Boolean(current.untitled)||!canDelete||Boolean(dirty)||current.canDelete===false}>Delete</button></div></div>
-        <div className={'asi-editors'+(split&&!current.preview?' asi-split':'')}
+        <div className={'asi-editors'+(effectiveSplit&&!current.preview?' asi-split':'')}
           style={{'--asi-split-editor':splitPercent+'fr','--asi-split-preview':(100-splitPercent)+'fr'} as CSSProperties}>
-          {!current.preview&&(!previewOnly||split)?<div>{rendered(current)}</div>:null}
-          {split&&!current.preview&&<div className="asi-grabbar asi-grabbar--preview" role="separator" aria-label="Resize source and preview" aria-orientation="vertical" tabIndex={0}
+          {!current.preview&&(!previewOnly||effectiveSplit)?<div className="asi-editor-pane">{rendered(current)}</div>:null}
+          {effectiveSplit&&!current.preview&&<div className="asi-grabbar asi-grabbar--preview" role="separator" aria-label="Resize source and preview" aria-orientation="vertical" tabIndex={0}
             onPointerDown={event=>{event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);}}
             onPointerMove={event=>{if(!event.currentTarget.hasPointerCapture(event.pointerId))return;const rect=event.currentTarget.parentElement?.getBoundingClientRect();if(rect)setSplitPercent(Math.max(20,Math.min(80,100*(event.clientX-rect.left)/rect.width)));}}
             onPointerUp={event=>{if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}}
             onDoubleClick={()=>setSplitPercent(50)}
             onKeyDown={event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();setSplitPercent(value=>Math.max(20,Math.min(80,value+(event.key==='ArrowLeft'?-5:5))));}}}/>}
-          {(current.preview||previewOnly||split)?<div>{previewed(current)}</div>:null}
+          {(current.preview||previewOnly||effectiveSplit)?<div className="asi-editor-pane">{previewed(current)}</div>:null}
         </div>
         {current.status==='conflict'&&<div className="asi-alert" role="alert"><strong>File changed elsewhere. Your edits are preserved.</strong><button type="button" onClick={()=>void reload()}>Reload theirs</button><button type="button" onClick={()=>{setConfirmation({kind:'overwrite'});}}>Overwrite</button><button type="button" onClick={async()=>{try{setTheirs((await workspace.read(current.path)).content);}catch(e){setMessage(String(e));}}}>Compare</button></div>}
         {current.status==='error'&&<div className="asi-alert" role="alert"><strong>Save failed. Your changes remain available.</strong><button type="button" onClick={()=>void save(current.path)}>Retry</button></div>}
         {theirs!==null&&<div className="asi-diff"><div><strong>Saved version</strong><pre>{theirs}</pre></div><div><strong>Your changes</strong><pre>{current.value}</pre></div><button type="button" onClick={()=>setTheirs(null)}>Close comparison</button></div>}
         {proposal?.path===current.path&&<div className="asi-alert"><strong>{proposal.explanation}</strong><button type="button" onClick={()=>{edit(current.path,proposal.content);setProposal(null);}}>Apply patch to buffer</button><button type="button" onClick={()=>setProposal(null)}>Discard</button></div>}
-        </>:<div className="asi-welcome"><div className="asi-empty-workspace">
+        </>:openError?<div className="asi-open-state" role="alert">
+          <strong>Could not open {openError.path}</strong>
+          <p>{openError.message}</p>
+          <div className="asi-open-actions">
+            <button type="button" onClick={()=>void open(openError.path)}>Retry</button>
+            {onReconnect?<button type="button" onClick={onReconnect}>Reconnect workspace</button>:null}
+            {onConnectionSettings?<button type="button" onClick={onConnectionSettings}>Runtime settings</button>:null}
+            <button type="button" onClick={()=>setOpenError(null)}>Dismiss</button>
+          </div>
+        </div>:openingPath?<div className="asi-open-state" role="status">
+          <LoaderCircle className="asi-spin" size={22}/>
+          <strong>Opening {openingPath}…</strong>
+        </div>:<div className="asi-welcome"><div className="asi-empty-workspace">
           <div className="asi-empty-icon" aria-hidden="true"><Files size={27} strokeWidth={1.5}/></div>
           <h2>Open a file</h2>
           <p>Choose a file from the explorer, create one, or ask AgentSam to work in this workspace.</p>

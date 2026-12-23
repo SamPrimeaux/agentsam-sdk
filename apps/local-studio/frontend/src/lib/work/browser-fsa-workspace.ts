@@ -1,13 +1,16 @@
 /**
- * User-authorized browser File System Access adapter for the canonical IDE.
+ * Host-owned browser File System Access adapter.
  *
- * This is for Chromium web/PWA only. Tauri WebKit uses the authenticated native
- * runtime instead. A folder picker is a required user gesture; no guessed roots.
- * Browser FSA does not provide atomic CAS, revisions, PTY or LSP.
+ * Browser folder permission prompts and per-account handle storage are
+ * app/permission authority, so they live in Local Studio. The IDE package
+ * owns only the FileWorkspace contract this adapter implements.
+ * Chromium web/PWA only; a folder picker is a required user gesture.
  */
-import { normalizeWorkspacePath, type FileWorkspace, type WorkspaceEntry, type WorkspaceFile, type WorkspaceSearchHit, type WorkspaceWriteResult } from './files.js';
-import { languageIdFromPath } from '../monaco/model.js';
-import { isLikelyTextBytes, isTextPath, mediaKindForPath, mimeTypeForPath } from './media.js';
+import {
+  normalizeWorkspacePath, isLikelyTextBytes, isTextPath, mediaKindForPath, mimeTypeForPath,
+  type FileWorkspace, type WorkspaceEntry, type WorkspaceFile, type WorkspaceSearchHit, type WorkspaceWriteResult,
+} from '@inneranimalmedia/agentsam-ide/workspace';
+import { languageIdFromPath } from '@inneranimalmedia/agentsam-ide/monaco';
 
 type PermissionState = 'granted'|'prompt'|'denied';
 type BrowserDir = FileSystemDirectoryHandle & {
