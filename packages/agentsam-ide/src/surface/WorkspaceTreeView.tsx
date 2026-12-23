@@ -9,10 +9,11 @@ import { mediaKindForPath } from '../workspace/media.js';
 import { workspaceTreeWindow } from '../workspace/tree-window.js';
 import { File, FileAudio, FileCode2, FileImage, FileText, FileVideo, Folder, FolderOpen, MoreHorizontal } from 'lucide-react';
 
-export function WorkspaceTreeView({entries,expanded,active,onFile,onFolder,onMenu}:{
+export function WorkspaceTreeView({entries,expanded,active,openingPath='',onFile,onFolder,onMenu}:{
   entries:WorkspaceEntry[];
   expanded:ReadonlySet<string>;
   active:string;
+  openingPath?:string;
   onFile:(path:string)=>void;
   onFolder:(path:string)=>void;
   onMenu:(entry:WorkspaceEntry,point:{x:number;y:number})=>void;
@@ -62,7 +63,7 @@ export function WorkspaceTreeView({entries,expanded,active,onFile,onFolder,onMen
             data-preview-kind={previewKind||undefined}
             aria-level={workspaceParents(entry.path).length+1}
             aria-posinset={visible.start+i+1} aria-setsize={entries.length}
-            aria-current={!folder&&active===entry.path} aria-expanded={folder?opened:undefined}
+            aria-current={!folder&&active===entry.path} data-opening={!folder&&openingPath===entry.path||undefined} aria-expanded={folder?opened:undefined}
             onClick={()=>folder?onFolder(entry.path):onFile(entry.path)}
             onContextMenu={event=>{event.preventDefault();onMenu(entry,{x:event.clientX,y:event.clientY});}}
             title={entry.path}>

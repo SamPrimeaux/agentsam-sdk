@@ -117,6 +117,49 @@ func TestGitStatusWorksWithoutInitialCommit(t *testing.T) {
 	}
 }
 
+func TestGitStatusIgnoresGeneratedAgentSamState(t *testing.T) {
+	root := t.TempDir()
+	runTestGit(t, root, "init")
+	runTestGit(t, root, "config", "user.email", "agentsam@example.test")
+	runTestGit(t, root, "config", "user.name", "AgentSam Test")
+	if err := os.MkdirAll(filepath.Join(root, ".agentsam"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	tracked := filepath.Join(root, ".agentsam", "config.json")
+	if err := os.WriteFile(tracked, []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runTestGit(t, root, "add", ".agentsam/config.json")
+	runTestGit(t, root, "commit", "-m", "initial")
+	if err := os.WriteFile(tracked, []byte("{\"v\":2}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	generated := filepath.Join(root, ".agentsam", "go-build", "agentsam-go-worker")
+	if err := os.MkdirAll(filepath.Dir(generated), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(generated, []byte("binary"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "new.txt"), []byte("new\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := getStatus(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string]bool{}
+	for _, file := range result.Files {
+		paths[file.Path] = true
+	}
+	if paths[".agentsam/go-build/agentsam-go-worker"] {
+		t.Fatalf("generated .agentsam state leaked into changes: %#v", result.Files)
+	}
+	if !paths[".agentsam/config.json"] || !paths["new.txt"] {
+		t.Fatalf("tracked .agentsam change or ordinary untracked file missing: %#v", result.Files)
+	}
+}
+
 func TestRepositoryInspectionUsesRealGit(t *testing.T) {
 	root := t.TempDir()
 	runTestGit(t, root, "init", "-b", "main")

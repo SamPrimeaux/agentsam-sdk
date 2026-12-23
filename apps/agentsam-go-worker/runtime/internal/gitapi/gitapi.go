@@ -445,6 +445,12 @@ func getStatus(cwd string) (status, error) {
 		if filePath == "" || filePath == ".git" || strings.HasPrefix(filePath, ".git/") {
 			continue
 		}
+		// Untracked .agentsam/ is AgentSam-generated machine state (build
+		// artifacts, receipts, sessions), not a source change. Tracked
+		// .agentsam files the user committed still report normally.
+		if recordType == '?' && isGeneratedAgentSamPath(filePath) {
+			continue
+		}
 		previousPath := stripPrefix(previous, prefix)
 		staged := recordType != '?' && len(xy) > 0 && xy[0] != '.' && xy[0] != '?'
 		unstaged := recordType == '?' || (len(xy) > 1 && xy[1] != '.')
@@ -511,6 +517,16 @@ func getStatus(cwd string) (status, error) {
 	}
 	sort.Slice(result.Files, func(i, j int) bool { return result.Files[i].Path < result.Files[j].Path })
 	return result, nil
+}
+
+func isGeneratedAgentSamPath(filePath string) bool {
+	parts := strings.Split(filePath, "/")
+	for _, part := range parts[:len(parts)-1] {
+		if part == ".agentsam" {
+			return true
+		}
+	}
+	return false
 }
 
 func statusFor(xy string, recordType byte) string {

@@ -47,7 +47,7 @@ const descriptions: Record<IDEFileSourceId, string> = {
 
 const EMPTY_FILES_STAGE_TAB: Pick<SideTab, 'fileId' | 'attachedResource'> = { fileId: null, attachedResource: null };
 
-export function FilesStage({ tab = EMPTY_FILES_STAGE_TAB, active = true, onRequestFocus, projectId, onProjectSelect, codeMode = false, editorStateKey, onNewWorkspaceTab, toolbarContextAddon, toolbarActionsAddon, explorerSide = 'right' }: {
+export function FilesStage({ tab = EMPTY_FILES_STAGE_TAB, active = true, onRequestFocus, projectId, onProjectSelect, codeMode = false, editorStateKey, onNewWorkspaceTab, toolbarContextAddon, toolbarActionsAddon, explorerSide = 'left' }: {
   tab?: Pick<SideTab, 'fileId' | 'attachedResource'>;
   active?: boolean;
   onRequestFocus?: () => void;
@@ -118,7 +118,7 @@ export function FilesStage({ tab = EMPTY_FILES_STAGE_TAB, active = true, onReque
 }
 
 
-function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect, onSourceChange, codeMode = false, editorStateKey, onNewWorkspaceTab, toolbarContextAddon, toolbarActionsAddon, explorerSide = 'right' }: { tab: Pick<SideTab, 'fileId' | 'attachedResource'>; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: (preferredSessionId?: string) => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void; onSourceChange?: (source: IDEFileSourceId) => void; codeMode?: boolean; editorStateKey?: string; onNewWorkspaceTab?: () => void; toolbarContextAddon?: ReactNode; toolbarActionsAddon?: ReactNode; explorerSide?: 'left' | 'right' }) {
+function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect, onSourceChange, codeMode = false, editorStateKey, onNewWorkspaceTab, toolbarContextAddon, toolbarActionsAddon, explorerSide = 'left' }: { tab: Pick<SideTab, 'fileId' | 'attachedResource'>; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: (preferredSessionId?: string) => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void; onSourceChange?: (source: IDEFileSourceId) => void; codeMode?: boolean; editorStateKey?: string; onNewWorkspaceTab?: () => void; toolbarContextAddon?: ReactNode; toolbarActionsAddon?: ReactNode; explorerSide?: 'left' | 'right' }) {
   const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const { user, isPending: identityPending } = useCurrentUserState();
   const browserScope = !identityPending && user?.id ? user.id : '';

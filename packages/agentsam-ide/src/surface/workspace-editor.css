@@ -1848,3 +1848,60 @@
    The legacy direct-child width rule must never size the row action button. */
 .asi-tree-viewport .asi-tree-row > .asi-tree-open { flex:1 1 0; width:auto; padding-left:min(var(--asi-tree-row-indent), 35%); }
 .asi-tree-row .asi-tree-name { color:var(--asi-ink); }
+
+/* Full-height layout contract (2026-12-22): the editor and welcome must fill
+   the center column. Earlier layers left grid rows implicit/auto, so Monaco's
+   height:100% resolved against an indefinite row and the editor collapsed
+   into the bottom half under a huge empty void. Every layer is explicit. */
+.asi-ide { height:100%; min-height:0; }
+.asi-main { flex:1 1 auto; min-height:0; grid-template-rows:minmax(0,1fr); }
+.asi-aside { min-height:0; height:100%; }
+.asi-center { height:100%; min-height:0; }
+.asi-tabs, .asi-breadcrumb { flex:none; }
+.asi-editors {
+  display:grid;
+  grid-template-rows:minmax(0,1fr);
+  flex:1 1 auto;
+  min-height:0;
+  height:auto;
+}
+.asi-editors > .asi-editor-pane {
+  height:100%;
+  min-height:0;
+  min-width:0;
+  overflow:hidden;
+  position:relative;
+}
+.asi-editor-pane > section,
+.asi-editor-pane .monaco-editor { height:100% !important; }
+.asi-welcome { flex:1 1 auto; min-height:0; }
+.asi-open-state {
+  flex:1 1 auto;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+  padding:24px;
+  text-align:center;
+  color:var(--asi-muted);
+  background:var(--asi-canvas);
+}
+.asi-open-state strong { color:var(--asi-ink); font-size:14px; overflow-wrap:anywhere; }
+.asi-open-state p { margin:0; max-width:52ch; font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
+.asi-open-state .asi-open-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:7px; }
+.asi-open-state .asi-open-actions button {
+  border:1px solid var(--asi-border);
+  border-radius:7px;
+  padding:8px 14px;
+  font-size:12px;
+  color:var(--asi-ink);
+  background:var(--asi-surface);
+}
+.asi-tree-row > .asi-tree-open[data-opening=true] { color:var(--asi-muted); }
+.asi-tree-row > .asi-tree-open[data-opening=true] .asi-tree-name::after {
+  content:" · opening…";
+  color:var(--asi-muted);
+  font-weight:400;
+}
