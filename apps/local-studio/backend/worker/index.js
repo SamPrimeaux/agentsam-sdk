@@ -142,15 +142,15 @@ import { handleBrowserPage } from "./browser-page.js";
 import { handleAgentSamFormsApi, handleAgentSamFormsPublic } from "./agentsam-forms.js";
 import { servePackagedConsole, shouldServeProductCatalogView } from "./packaged-console.js";
 import { handleAdminApi as handleEcommerceAdminApi } from "../../../ecommerce-cms-agentsam/backend/admin/api.js";
-import { ensureAssetStorage } from "../../../ecommerce-cms-agentsam/backend/assets/runtime.js";
-import { handleMediaServe } from "../../../ecommerce-cms-agentsam/backend/assets/media-serve.js";
+import { ensureAssetStorage } from "@inneranimalmedia/agentsam-cms/asset-storage-runtime";
+import { handleMediaServe } from "@inneranimalmedia/agentsam-cms/media-serve";
 import { handleStudioContentMediaApi, resolveCloudflareProductMediaReference } from "./content-media-api.js";
 import { handleCompletefulWebhook } from "../../../ecommerce-cms-agentsam/backend/webhooks/completeful.js";
 import { handleGitHubAppWebhook } from "./github-app-webhooks.js";
 import { handleOpenAIWebhook } from "./openai-webhooks.js";
 import { handleGitHubAppSettingsRequest } from "./github-app-settings.js";
 import { serveCatalogImage } from "../../../ecommerce-cms-agentsam/backend/completeful/images.js";
-import { completefulRequest } from "../../../ecommerce-cms-agentsam/backend/completeful/client.js";
+import { completefulRequest } from "@inneranimalmedia/agentsam-cms/completeful-client";
 import { resolveAccountProviderCredential } from "./provider-credential-runtime.js";
 
 const APP = localStudioApp;

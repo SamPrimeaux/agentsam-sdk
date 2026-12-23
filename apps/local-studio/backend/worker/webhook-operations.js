@@ -1,7 +1,7 @@
 import { AGENT_WEBHOOK_EVENT_CATALOG } from "@inneranimalmedia/agentsam-contracts/events";
-import { QueueControl, SqliteQueueAdapter, buildQueueTopology, computeRetryDelayMs, resolvePhysicalQueue } from "../../../../packages/agentsam-queue-control/src/index.js";
+import { QueueControl, SqliteQueueAdapter, buildQueueTopology, computeRetryDelayMs, resolvePhysicalQueue } from "@inneranimalmedia/agentsam-queue-control";
 import { resolveAccountProviderCredential, storeAccountProviderSecret } from "./provider-credential-runtime.js";
-import { insertAgentSamWebhookEvent, updateAgentSamWebhookEvent } from "../../../ecommerce-cms-agentsam/backend/agentsam/webhook-events.js";
+import { insertAgentSamWebhookEvent, updateAgentSamWebhookEvent } from "@inneranimalmedia/agentsam-cms/webhook-events";
 import { consumeProviderWebhookEvent } from "./provider-webhook-consumers.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";
 
