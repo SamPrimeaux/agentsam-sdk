@@ -62,7 +62,8 @@ export function discoverAgentsamdOperations(files, capabilities = {}) {
     operations.add("terminal.sessions.output");
     operations.add("terminal.sessions.signal");
   }
-  if (capabilities["process.control"] === true || capabilities.process === true) {
+  // An explicit denial wins over the legacy process flag (supervision is not host process control).
+  if (capabilities["process.control"] === true || (capabilities["process.control"] === undefined && capabilities.process === true)) {
     operations.add("process.list");
     operations.add("process.kill");
   }

@@ -1,0 +1,221 @@
+{
+  "protocol": "agentsam.runtime.v1",
+  "description": "Canonical runtime operation IDs and effects. Membership is not a capability or authority grant.",
+  "groups": {
+    "health": [
+      {
+        "id": "runtime.health",
+        "effect": "read"
+      },
+      {
+        "id": "runtime.verify",
+        "effect": "read"
+      }
+    ],
+    "terminal": [
+      {
+        "id": "terminal.execute",
+        "effect": "write"
+      }
+    ],
+    "filesystem": [
+      {
+        "id": "filesystem.capabilities",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.list",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.search",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.stat",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.hash",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.preview",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.read",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.write",
+        "effect": "write"
+      },
+      {
+        "id": "filesystem.create",
+        "effect": "write"
+      },
+      {
+        "id": "filesystem.patch",
+        "effect": "write"
+      },
+      {
+        "id": "filesystem.rename",
+        "effect": "write"
+      },
+      {
+        "id": "filesystem.remove",
+        "effect": "write"
+      },
+      {
+        "id": "filesystem.mkdir",
+        "effect": "write"
+      }
+    ],
+    "process": [
+      {
+        "id": "process.list",
+        "effect": "read"
+      },
+      {
+        "id": "process.kill",
+        "effect": "write"
+      }
+    ],
+    "git": [
+      {
+        "id": "git.discover",
+        "effect": "read"
+      },
+      {
+        "id": "git.execute",
+        "effect": "write"
+      },
+      {
+        "id": "git.inspect",
+        "effect": "read"
+      },
+      {
+        "id": "git.status",
+        "effect": "read"
+      },
+      {
+        "id": "git.diff",
+        "effect": "read"
+      },
+      {
+        "id": "git.log",
+        "effect": "read"
+      },
+      {
+        "id": "git.resolve",
+        "effect": "read"
+      },
+      {
+        "id": "git.refs",
+        "effect": "read"
+      },
+      {
+        "id": "git.branches",
+        "effect": "read"
+      },
+      {
+        "id": "git.worktrees",
+        "effect": "read"
+      },
+      {
+        "id": "git.show",
+        "effect": "read"
+      },
+      {
+        "id": "git.tree",
+        "effect": "read"
+      },
+      {
+        "id": "git.object",
+        "effect": "read"
+      },
+      {
+        "id": "git.index",
+        "effect": "read"
+      },
+      {
+        "id": "git.reflog",
+        "effect": "read"
+      },
+      {
+        "id": "git.blame",
+        "effect": "read"
+      }
+    ],
+    "container": [
+      {
+        "id": "container.list",
+        "effect": "read"
+      },
+      {
+        "id": "container.inspect",
+        "effect": "read"
+      },
+      {
+        "id": "container.create",
+        "effect": "write"
+      },
+      {
+        "id": "container.start",
+        "effect": "write"
+      },
+      {
+        "id": "container.stop",
+        "effect": "write"
+      },
+      {
+        "id": "container.connect",
+        "effect": "write"
+      },
+      {
+        "id": "container.delete",
+        "effect": "write"
+      },
+      {
+        "id": "container.logs",
+        "effect": "read"
+      }
+    ],
+    "pty": [
+      {
+        "id": "terminal.sessions.list",
+        "effect": "read"
+      },
+      {
+        "id": "terminal.sessions.get",
+        "effect": "read"
+      },
+      {
+        "id": "terminal.sessions.create",
+        "effect": "write"
+      },
+      {
+        "id": "terminal.sessions.input",
+        "effect": "write"
+      },
+      {
+        "id": "terminal.sessions.output",
+        "effect": "read"
+      },
+      {
+        "id": "terminal.sessions.signal",
+        "effect": "write"
+      },
+      {
+        "id": "terminal.sessions.close",
+        "effect": "write"
+      }
+    ]
+  },
+  "providerAliases": [
+    "runtime.exec",
+    "terminal.exec",
+    "container.exec"
+  ]
+}

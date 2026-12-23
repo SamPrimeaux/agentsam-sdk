@@ -1,0 +1,69 @@
+// Regenerate language bindings from the portable runtime operation contract.
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const source = 'packages/agentsam-contracts/schemas/runtime-operations.v1.json';
+const catalog = JSON.parse(readFileSync(resolve(root, source), 'utf8'));
+const groups = ['health', 'terminal', 'filesystem', 'process', 'git', 'container', 'pty'];
+const order = ['health', 'terminal', 'filesystem', 'process', 'git', 'pty', 'container'];
+if (catalog.protocol !== 'agentsam.runtime.v1' || Object.keys(catalog.groups).length !== groups.length) throw Error('Invalid runtime operation contract');
+const ids = new Set();
+const valid = id => typeof id === 'string' && /^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+$/.test(id);
+for (const group of groups) {
+  if (!Array.isArray(catalog.groups[group])) throw Error('Missing group: ' + group);
+  for (const {id, effect} of catalog.groups[group]) {
+    if (!valid(id) || ids.has(id) || !['read', 'write'].includes(effect)) throw Error('Invalid/duplicate operation: ' + id);
+    ids.add(id);
+  }
+}
+for (const id of catalog.providerAliases) {
+  if (!valid(id) || ids.has(id)) throw Error('Invalid/duplicate provider alias: ' + id);
+  ids.add(id);
+}
+const banner = '// Generated from ' + source + '. Run node scripts/generate-runtime-operations.mjs.\n';
+const array = (values) => '[\n' + values.map(value => '  ' + JSON.stringify(value) + ',').join('\n') + '\n]';
+const items = group => catalog.groups[group].map(item => item.id);
+let js = banner + '\n';
+for (const group of groups) js += 'export const RUNTIME_' + group.toUpperCase() + '_OPERATIONS = Object.freeze(' + array(items(group)) + ');\n\n';
+js += `export const RUNTIME_MACHINE_OPERATIONS = Object.freeze([
+  ...RUNTIME_FILESYSTEM_OPERATIONS,
+  ...RUNTIME_PROCESS_OPERATIONS,
+  ...RUNTIME_GIT_OPERATIONS,
+]);
+
+export const RUNTIME_OPERATION_IDS = Object.freeze([
+  ...RUNTIME_HEALTH_OPERATIONS,
+  ...RUNTIME_TERMINAL_OPERATIONS,
+  ...RUNTIME_MACHINE_OPERATIONS,
+  ...RUNTIME_PTY_OPERATIONS,
+  ...RUNTIME_CONTAINER_OPERATIONS,
+]);
+
+export const RUNTIME_OPERATION_ID_SET = new Set(RUNTIME_OPERATION_IDS);
+
+`;
+js += 'export const RUNTIME_PROVIDER_OPERATION_ALIASES = Object.freeze(' + array(catalog.providerAliases) + ');\n\n';
+js += 'const READ_ONLY_OPERATIONS = new Set(' + array(order.flatMap(group => catalog.groups[group].filter(item => item.effect === 'read').map(item => item.id))) + ');\n\n';
+js += "// Unknown operations fail closed as writes.\nexport function runtimeOperationEffect(operation) {\n  return READ_ONLY_OPERATIONS.has(operation) ? 'read' : 'write';\n}\n";
+let rust = banner + '\n';
+const names = new Set();
+for (const group of order) for (const {id} of catalog.groups[group]) {
+  const name = id.toUpperCase().replace(/[.-]/g, '_');
+  if (names.has(name)) throw Error('Rust constant collision: ' + name);
+  names.add(name);
+  rust += 'pub const ' + name + ': &str = ' + JSON.stringify(id) + ';\n';
+}
+for (const [path, expected] of Object.entries({
+  'packages/runtime-protocol/src/operations.js': js,
+  'native/agentsam-machine/core/src/runtime_operations.rs': rust,
+})) {
+  const target = resolve(root, path);
+  if (process.argv.includes('--check')) {
+    if (readFileSync(target, 'utf8') !== expected) throw Error('Stale generated runtime vocabulary: ' + path);
+  } else {
+    mkdirSync(dirname(target), {recursive: true});
+    writeFileSync(target, expected);
+  }
+}

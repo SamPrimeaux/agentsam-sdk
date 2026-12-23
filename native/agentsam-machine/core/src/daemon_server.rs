@@ -654,7 +654,18 @@ impl DaemonServer {
     }
 
     fn capabilities(&self) -> Value {
+        use crate::runtime_operations as ops;
+        // Advertise the implemented canonical routes, not the entire vocabulary.
+        let mut operations = vec![ops::RUNTIME_HEALTH];
+        #[cfg(unix)]
+        operations.extend_from_slice(&[
+            ops::TERMINAL_SESSIONS_LIST, ops::TERMINAL_SESSIONS_GET,
+            ops::TERMINAL_SESSIONS_CREATE, ops::TERMINAL_SESSIONS_INPUT,
+            ops::TERMINAL_SESSIONS_OUTPUT, ops::TERMINAL_SESSIONS_SIGNAL,
+            ops::TERMINAL_SESSIONS_CLOSE,
+        ]);
         json!({
+            "operations": operations,
             "exec": true,
             "process": true,
             "pty": cfg!(unix),
@@ -1273,6 +1284,15 @@ mod tests {
         assert_eq!(status, 200);
         assert_eq!(body["capabilities"]["filesystem"], false);
         assert_eq!(body["capabilities"]["docker"], false);
+        assert_eq!(body["capabilities"]["process.control"], false);
+        let operations = body["capabilities"]["operations"].as_array().unwrap();
+        assert!(operations.contains(&json!("runtime.health")));
+        assert!(!operations.contains(&json!("process.kill")));
+        assert!(!operations.contains(&json!("process.list")));
+        #[cfg(unix)]
+        assert!(operations.contains(&json!("terminal.sessions.create")));
+        #[cfg(not(unix))]
+        assert!(!operations.contains(&json!("terminal.sessions.create")));
     }
 
     #[test]

@@ -4,6 +4,7 @@
 mod assets;
 pub mod daemon;
 pub mod daemon_server;
+pub mod runtime_operations;
 mod bound;
 mod content;
 mod enrich;
