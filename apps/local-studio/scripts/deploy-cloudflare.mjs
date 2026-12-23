@@ -20,6 +20,9 @@ execFileSync(
     "--no-install",
     "cf",
     "deploy",
+    // Repo config is canonical; remote metadata-only diffs (database_name,
+    // service environment, pipeline/stream field name) otherwise abort upload.
+    "--force",
     "--provision=false",
     "--tag",
     gitSha,
