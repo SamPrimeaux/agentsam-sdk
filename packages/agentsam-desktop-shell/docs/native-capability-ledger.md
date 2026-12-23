@@ -22,12 +22,15 @@ packaged build (hand-maintained `LIVE` map; "not verified" is the default and is
 | `check_for_update` | `src-tauri/src/commands/updater.rs` | `apps/local-studio/frontend/src/components/desktop/NativeCommandBridge.tsx` | none | not verified |
 | `install_update` | `src-tauri/src/commands/updater.rs` | `apps/local-studio/frontend/src/components/desktop/NativeCommandBridge.tsx` | none | not verified |
 | `enroll_as_local_node` | `src-tauri/src/commands/local_node.rs` | **none (unwired)** | none | not verified |
-| `ensure_agentsamd` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/desktop/DesktopStartupOverlay.tsx`<br>`apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | none | user-verified (terminal PTY) |
+| `ensure_agentsamd` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/desktop/DesktopStartupOverlay.tsx`<br>`apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command)<br>`apps/local-studio/frontend/src/lib/work/agentsamd-client.test.ts` | user-verified (terminal PTY) |
 | `docker_bridge` | `src-tauri/src/commands/docker_bridge.rs` | `apps/local-studio/frontend/src/lib/work/docker-ide-workspace.ts` | Rust tests in module (not per-command) | not verified |
-| `agentsamd_health` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/lib/content/localContentHost.ts` | none | user-verified (terminal PTY) |
-| `agentsamd_language_packs` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/workbench/LspLanguageSetup.tsx` | none | not verified |
-| `agentsamd_install_language_pack` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/workbench/LspLanguageSetup.tsx` | none | not verified |
-| `agentsamd_pairing_token` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/lib/work/agentsamd-client.ts`<br>`apps/local-studio/frontend/src/lib/work/terminal-runtime.ts` | none | user-verified (terminal PTY) |
+| `agentsamd_health` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/lib/content/localContentHost.ts` | Rust tests in module (not per-command) | user-verified (terminal PTY) |
+| `agentsamd_service_status` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command) | not verified |
+| `agentsamd_service_set_enabled` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command) | not verified |
+| `agentsamd_open_login_items` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command) | not verified |
+| `agentsamd_language_packs` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/workbench/LspLanguageSetup.tsx` | Rust tests in module (not per-command) | not verified |
+| `agentsamd_install_language_pack` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/workbench/LspLanguageSetup.tsx` | Rust tests in module (not per-command) | not verified |
+| `agentsamd_pairing_token` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/lib/work/agentsamd-client.ts` | Rust tests in module (not per-command) | user-verified (terminal PTY) |
 | `local_sqlite_bridge` | `src-tauri/src/commands/local_sqlite.rs` | `apps/local-studio/frontend/src/lib/database/localHost.ts`<br>`apps/local-studio/frontend/src/routes/api/database.local.bridge.ts` | none | not verified |
 | `local_lsp_bridge` | `src-tauri/src/commands/local_lsp.rs` | `apps/local-studio/frontend/src/lib/desktop/native-lsp.ts` | none | not verified |
 | `local_provider_bridge` | `src-tauri/src/commands/local_provider.rs` | `apps/local-studio/frontend/src/lib/desktop/tauri.ts` | Rust tests in module (not per-command) | not verified |
@@ -39,7 +42,7 @@ packaged build (hand-maintained `LIVE` map; "not verified" is the default and is
 | `local_sqlite_pick_database` | `src-tauri/src/commands/local_sqlite.rs` | `apps/local-studio/frontend/src/lib/database/localHost.ts` | none | not verified |
 | `local_sqlite_pick_directory` | `src-tauri/src/commands/local_sqlite.rs` | `apps/local-studio/frontend/src/components/desktop/NativeCommandBridge.tsx`<br>`apps/local-studio/frontend/src/lib/database/localHost.ts` | none | not verified |
 | `local_content_bridge` | `src-tauri/src/commands/local_content.rs` | `apps/local-studio/frontend/src/components/desktop/DesktopStartupOverlay.tsx`<br>`apps/local-studio/frontend/src/lib/content/localContentHost.ts` | none | not verified |
-| `native_capabilities` | `src-tauri/src/commands/native_capabilities.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | none | not verified |
+| `native_capabilities` | `src-tauri/src/commands/native_capabilities.rs` | **none (unwired)** | none | not verified |
 | `open_external_url` | `src-tauri/src/commands/system.rs` | `apps/local-studio/frontend/src/lib/desktop/tauri.ts` | Rust tests in module (not per-command) | not verified |
 | `focus_main_window` | `src-tauri/src/commands/system.rs` | `apps/local-studio/frontend/src/components/desktop/AgentSamPetWindow.tsx` | Rust tests in module (not per-command) | not verified |
 | `open_agent_browser` | `src-tauri/src/commands/chrome_browser.rs` | `apps/local-studio/frontend/src/lib/desktop/tauri.ts` | Rust tests in module (not per-command) | not verified |
@@ -63,7 +66,7 @@ packaged build (hand-maintained `LIVE` map; "not verified" is the default and is
 | `export_step_file` | `src-tauri/src/commands/cad.rs` | **none (unwired)** | Rust tests in module (not per-command) | not verified |
 | `toggle_agent_sam_pet` | `src-tauri/src/commands/agent_sam_pet.rs` | `apps/local-studio/frontend/src/lib/desktop/tauri.ts` | none | not verified |
 | `close_agent_sam_pet` | `src-tauri/src/commands/agent_sam_pet.rs` | `apps/local-studio/frontend/src/components/desktop/AgentSamPetWindow.tsx` | none | not verified |
-| `sync_native_notifications` | `src-tauri/src/tray.rs` | `apps/local-studio/frontend/agentsam/NotificationsMenu.tsx` | none | not verified |
+| `sync_native_notifications` | `src-tauri/src/tray.rs` | `apps/local-studio/frontend/src/lib/notifications/inbox-sync.ts`<br>`apps/local-studio/frontend/agentsam/NotificationsMenu.tsx` | none | not verified |
 | `native_selftest_ack` | `?` | `apps/local-studio/frontend/src/components/desktop/NativeCommandBridge.tsx` | none | self-test, packaged build |
 | `native_color_panel_supported` | `src-tauri/src/commands/color_panel.rs` | `apps/local-studio/frontend/src/lib/work/terminal-commands.ts` | Rust tests in module (not per-command) | self-test, packaged build |
 | `native_color_panel_open` | `src-tauri/src/commands/color_panel.rs` | `apps/local-studio/frontend/src/lib/work/terminal-commands.ts` | Rust tests in module (not per-command) | self-test, packaged build |

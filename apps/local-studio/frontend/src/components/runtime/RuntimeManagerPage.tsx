@@ -33,7 +33,7 @@ type RuntimeCard = {
 };
 
 const BASE_RUNTIMES: RuntimeCard[] = [
-  { id: "local", name: "My Computer", detail: "Native machine execution through the paired machine daemon (agentsam.runtime.v1). Workspace files are provided by the local workspace service; Docker is not required.", adapter: "agentsamd", providerId: "agentsamd", transport: "loopback_http", location: "local", isolation: "none", lane: "local", capabilities: ["exec", "pty", "process"], icon: Monitor },
+  { id: "local", name: "My Computer", detail: "Native machine execution through agentsamd. Workspace files are provided by the local workspace service; Docker is not required.", adapter: "agentsamd", providerId: "agentsamd", transport: "loopback_http", location: "local", isolation: "none", lane: "local", capabilities: ["exec", "pty", "process"], icon: Monitor },
   { id: "docker", name: "Sandbox on this computer", detail: "The sandbox isolation profile on Docker or Apple containers on your computer. Optional and never required for My Computer; runs on your own resources.", adapter: "docker_engine", providerId: "docker_engine", transport: "local_socket", location: "local", isolation: "container", lane: "local", capabilities: ["exec", "pty", "container filesystem"], icon: Container },
   { id: "gcp", name: "Google Cloud", detail: "Remote machine provider. Location is independent from isolation.", adapter: "agentsamd", providerId: "google_cloud", transport: "cloudflare_tunnel", location: "remote", isolation: "none", lane: "remote", capabilities: ["exec", "pty"], icon: Cloud },
   { id: "cf-sandbox", name: "Sandbox on Cloudflare", detail: "The same sandbox isolation profile, hosted on Cloudflare Containers. Bills per use and sleeps when idle.", adapter: "cloudflare_sandbox", providerId: "cloudflare_sandbox", transport: "service_binding", location: "remote", isolation: "sandbox", lane: "sandbox", capabilities: ["exec", "pty"], icon: Box },
@@ -81,6 +81,11 @@ function ProviderTables({ tables }: { tables: ProviderTable[] }) {
 export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [loading, setLoading] = useState(true);
   const [nativeStatus, setNativeStatus] = useState<{ online: boolean } | null>(null);
+  const [serviceStatus, setServiceStatus] = useState<{
+    supported: boolean; plist_installed: boolean; loaded: boolean; running: boolean;
+    pid: number | null; disabled: boolean; starts_at_login: boolean; label: string;
+  } | null>(null);
+  const [serviceBusy, setServiceBusy] = useState(false);
   const sessions = useTerminalSessionStore((state) => state.sessions);
   const [machines, setMachines] = useState<LocalStudioConnectionsResponse["machines"]>();
   const [evidence, setEvidence] = useState<RuntimeProviderEvidence | null>(null);
@@ -139,8 +144,14 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
         setNativeStatus(null);
         setMessage(error instanceof Error ? error.message : String(error));
       }
+      try {
+        setServiceStatus(await invoke("agentsamd_service_status", {}) as typeof serviceStatus);
+      } catch {
+        setServiceStatus(null);
+      }
     } else {
       setNativeStatus(null);
+      setServiceStatus(null);
     }
     await registry;
     setLoading(false);
@@ -175,6 +186,21 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
         [runtime.id]: { state: "failed", error: error instanceof Error ? error.message : String(error) },
       }));
       await loadMachines();
+    }
+  }
+
+  async function setServiceEnabled(enabled: boolean) {
+    const invoke = getTauriInvoke();
+    if (!invoke) return;
+    setServiceBusy(true);
+    try {
+      setServiceStatus(await invoke("agentsamd_service_set_enabled", { enabled }) as typeof serviceStatus);
+      const daemon = await invoke("ensure_agentsamd", {}) as { ok?: boolean };
+      setNativeStatus({ online: daemon.ok === true });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setServiceBusy(false);
     }
   }
 
@@ -255,7 +281,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
       <details className="mx-auto w-full max-w-3xl rounded-xl border border-border p-4" open>
       <summary className="cursor-pointer text-sm font-medium">Execution providers</summary>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3 pt-3">
-        <div><h2 className="text-sm font-semibold">Providers</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Location, isolation and provider are independent. Local execution uses the paired machine daemon directly; Docker is optional. Sandbox is an isolation mode, not a Cloudflare product. Grant, discovery, registration and exec/PTY are shown separately — authorizing a provider approves its tools, with no second approval layer.</p></div>
+        <div><h2 className="text-sm font-semibold">Providers</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Location, isolation and provider are independent. Local execution uses agentsamd directly; Docker is optional. Sandbox is an isolation mode, not a Cloudflare product. Grant, discovery, registration and exec/PTY are shown separately — authorizing a provider approves its tools, with no second approval layer.</p></div>
         <div className="flex items-center gap-2">
           {embedded ? <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh(true)}>
             {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh
@@ -296,6 +322,26 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                     <div className="flex gap-2"><dt className="shrink-0 font-medium">Exec/PTY</dt><dd className="min-w-0 break-words text-muted-foreground">{view.exec}</dd></div>
                     {view.sandboxProfile ? <div className="flex gap-2"><dt className="shrink-0 font-medium">Sandbox</dt><dd className="min-w-0 break-words text-muted-foreground">Profile on {view.sandboxProfile.hosts.join(" / ")} · {view.sandboxProfile.cost} {view.sandboxProfile.lifecycle}</dd></div> : null}
                     <div className="flex gap-2"><dt className="shrink-0 font-medium">Next</dt><dd className="min-w-0 break-words text-muted-foreground">{view.nextAction}</dd></div>
+                    {runtime.id === "local" && serviceStatus?.supported ? (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <dt className="shrink-0 font-medium">Mac service</dt>
+                        <dd className="min-w-0 break-words text-muted-foreground">
+                          {serviceStatus.disabled
+                            ? "Disabled in macOS Login Items — will not start at login"
+                            : serviceStatus.starts_at_login
+                              ? `Starts at login via launchd${serviceStatus.running ? ` · running${serviceStatus.pid ? ` (pid ${serviceStatus.pid})` : ""}` : serviceStatus.loaded ? " · loaded, not running" : " · not loaded yet"}`
+                              : serviceStatus.plist_installed
+                                ? "LaunchAgent installed but not set to start at login"
+                                : "Not installed as a Mac background service — runs only while the app is open"}
+                        </dd>
+                        <button type="button" disabled={serviceBusy} className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted disabled:opacity-50" onClick={() => void setServiceEnabled(!serviceStatus.starts_at_login)}>
+                          {serviceBusy ? "Working…" : serviceStatus.starts_at_login ? "Don't start at login" : "Start at login"}
+                        </button>
+                        <button type="button" className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" onClick={() => { const invoke = getTauriInvoke(); if (invoke) void invoke("agentsamd_open_login_items", {}); }}>
+                          Open Login Items settings
+                        </button>
+                      </div>
+                    ) : null}
                   </dl>
                   {view.projects?.length ? (
                     <p className="mt-2 break-words text-xs text-muted-foreground">Projects: {view.projects.join(", ")}</p>
