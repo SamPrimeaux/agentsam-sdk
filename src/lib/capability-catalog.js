@@ -23,7 +23,7 @@ export function renderCapabilityCatalog(view, { stableOnly = false, accountOnly 
   const local = Object.values(view.capabilities || {}).filter(row => !stableOnly || row.status === 'stable');
   if (!accountOnly) {
     lines.push(`SDK capabilities · ${local.length} declared (not verified runnable)`);
-    for (const row of local) lines.push(`  ${row.id}  [${row.status || 'declared'}${row.api_only ? ', package API' : ''}]  ${row.description || ''}`);
+    for (const row of local) lines.push(`  ${row.id}  [${row.status || 'declared'}${row.api_only ? ', package API; no host handler' : ''}]  ${row.description || ''}`);
   }
   const account = view.account;
   const catalog = account.capability_catalog;
