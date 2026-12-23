@@ -13,7 +13,7 @@ function fixture() {
   const contractsRoot = path.join(root, 'packages', 'agentsam-contracts');
   fs.mkdirSync(contractsRoot, { recursive: true });
   fs.writeFileSync(path.join(contractsRoot, 'package.json'), JSON.stringify({ name: '@inneranimalmedia/agentsam-contracts', version: '2.6.20' }));
-  for (const consumer of ['backend', 'frontend', 'shared/agentsam']) {
+  for (const consumer of ['.', 'backend', 'frontend', 'shared/agentsam']) {
     const target = path.join(localStudioRoot, consumer, 'node_modules', '@inneranimalmedia', 'agentsam-sdk');
     fs.mkdirSync(target, { recursive: true });
     fs.writeFileSync(path.join(target, 'package.json'), JSON.stringify({ name: '@inneranimalmedia/agentsam-sdk', version: '2.6.17' }));
@@ -24,12 +24,12 @@ function fixture() {
   return { repoRoot: root, localStudioRoot, contractsRoot };
 }
 
-test('links the current SDK checkout into all three Local Studio consumers and links backend contracts', () => {
+test('links the current SDK checkout into all four Local Studio consumers and links backend contracts', () => {
   const f = fixture();
   try {
     const result = linkLocalSdk({ repoRoot: f.repoRoot, localStudioRoot: f.localStudioRoot });
-    assert.equal(result.length, 4);
-    for (const consumer of ['backend', 'frontend', 'shared/agentsam']) {
+    assert.equal(result.length, 5);
+    for (const consumer of ['.', 'backend', 'frontend', 'shared/agentsam']) {
       const target = path.join(f.localStudioRoot, consumer, 'node_modules', '@inneranimalmedia', 'agentsam-sdk');
       assert.equal(fs.lstatSync(target).isSymbolicLink(), true);
       assert.equal(fs.realpathSync(target), fs.realpathSync(f.repoRoot));
@@ -45,7 +45,7 @@ test('local SDK and backend contracts linking is idempotent', () => {
   try {
     linkLocalSdk({ repoRoot: f.repoRoot, localStudioRoot: f.localStudioRoot });
     const result = linkLocalSdk({ repoRoot: f.repoRoot, localStudioRoot: f.localStudioRoot });
-    assert.deepEqual(result.map((item) => item.status), ['already-linked', 'already-linked', 'already-linked', 'already-linked']);
+    assert.deepEqual(result.map((item) => item.status), ['already-linked', 'already-linked', 'already-linked', 'already-linked', 'already-linked']);
   } finally { fs.rmSync(f.repoRoot, { recursive: true, force: true }); }
 });
 
