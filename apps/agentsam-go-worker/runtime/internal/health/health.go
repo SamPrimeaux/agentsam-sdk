@@ -1,7 +1,6 @@
 package health
 
 import (
-	"os"
 	"runtime"
 	"runtime/debug"
 )
@@ -9,8 +8,8 @@ import (
 const ServiceName = "agentsam-go-worker"
 
 // BuildCommit, BuildSource, and BuildTime are populated with -ldflags by
-// AgentSam's canonical build path. Environment variables remain explicit
-// runtime overrides for controlled environments.
+// AgentSam's canonical build path. Deployment identity on Cloudflare comes
+// from the version_metadata binding at the edge, never environment claims.
 var BuildCommit string
 var BuildSource string
 var BuildTime string
@@ -39,18 +38,12 @@ type Response struct {
 }
 
 // Snapshot is the hosted go-worker service health. Version and build facts
-// come from the executable's embedded provenance; the hosted deployment may
-// still override commit/source/built_at through its environment because it
-// owns that deployment identity. The daemon never consumes those overrides
-// (see EmbeddedBuild callers in cmd/agentsamd).
+// come only from the executable's embedded provenance.
 func Snapshot(target string) Response {
 	if target == "" {
 		target = "local"
 	}
 	version, build := EmbeddedBuild()
-	build.Commit = envOr("AGENTSAM_BUILD_COMMIT", build.Commit)
-	build.Source = envOr("AGENTSAM_BUILD_SOURCE", build.Source)
-	build.BuiltAt = envOr("AGENTSAM_BUILT_AT", build.BuiltAt)
 	return Response{
 		OK:      true,
 		Service: ServiceName,
@@ -61,12 +54,6 @@ func Snapshot(target string) Response {
 	}
 }
 
-func envOr(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
 
 func GoVersion() string {
 	return runtime.Version()

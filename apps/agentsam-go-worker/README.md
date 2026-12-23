@@ -43,11 +43,9 @@ Without --yes, a live non-interactive deploy fails closed. In an interactive ter
 
 ### InnerAnimalMedia official release
 
-Legacy compatibility: `AGENTSAM_IAM_OFFICIAL_RELEASE=1` remains accepted as an alias, but new release automation must use `AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE=1`.
 
 The InnerAnimalMedia production registry path is a separate maintainer-only authority:
 
-    AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE=1 \
       agentsam go --cloudflare agentsam-go-worker \
       --official-release \
       --account <iam-cloudflare-account-id> \
@@ -182,7 +180,7 @@ The proof chain is:
         ↓
     local registry
         ↓
-    InnerAnimalMedia registry only when official-release guard is active
+    InnerAnimalMedia registry only in explicit official-release mode
 
 The container verification requires linux/amd64, nonroot:nonroot, canonical ErrorEnvelope behavior, deterministic hash/inspect behavior, exact source identity, and clean shutdown/cleanup.
 
