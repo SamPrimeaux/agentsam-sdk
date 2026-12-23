@@ -11,7 +11,7 @@ VALUES
     json_object(
       'service_role','managed_execution_service',
       'managed_by','agentsam',
-      'internal',json('true'),
+      'internal',json('true'),'credential_storage','none',
       'worker','execos',
       'binding','EXECOS',
       'transport','service_binding',
@@ -22,7 +22,7 @@ VALUES
     json_object(
       'service_role','per_account_sandbox',
       'managed_by','agentsam',
-      'internal',json('true'),
+      'internal',json('true'),'credential_storage','none',
       'worker','agentsam-sandbox-worker',
       'binding','SANDBOX',
       'transport','service_binding',
