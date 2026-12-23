@@ -104,6 +104,8 @@ test('logs classify actionable warnings without retaining secrets or executable 
   const resolved=resolveLogFindings(findings,{complete:true,results:[{name:'lodash',version:'4.17.21',advisories:[],deprecated:false}]});
   assert.equal(resolved[0].resolution,'resolved-by-current-lockfile');
   assert.equal(resolved[1].resolution,'action-required');
+  const uncovered=triageLog('npm warn install-scripts workerd@1.20261208.1 (postinstall: node install.js) not yet covered by allowScripts');
+  assert.deepEqual(uncovered,[{blocking:true,kind:'configuration',line:1,action:'update-allowScripts',package:'workerd',version:'1.20261208.1'}]);
 });
 test('public CLI provides stable JSON and rejects unsafe/unknown options', t => {
   const f=fixture(t);
