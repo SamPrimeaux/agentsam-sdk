@@ -59,11 +59,19 @@ assert.equal(
 );
 assert.equal(pkg.dependencies?.[pkg.name], undefined, 'SDK must never depend on itself');
 // An optional peer (a plugin that works with or without the SDK installed) is recorded in the
-// lockfile as optional+peer; only a real install of the SDK into itself is forbidden.
+// lockfile as optional+peer. The root devDependency `file:.` self-link is also allowed: it is a
+// symlink to this checkout so out-of-package Worker imports resolve by package name in root-only
+// installs. Only a real (copied/tarball) install of the SDK into itself is forbidden.
 const nestedSdk = lock.packages?.[`node_modules/${pkg.name}`];
+const selfLink = pkg.devDependencies?.[pkg.name] === 'file:.' &&
+  nestedSdk?.link === true && nestedSdk?.resolved === '' && nestedSdk?.version === undefined;
 assert.ok(
-  nestedSdk === undefined || (nestedSdk.peer === true && nestedSdk.optional === true),
-  'lockfile must not contain nested SDK self-install (an optional peer entry is allowed)',
+  nestedSdk === undefined || selfLink || (nestedSdk.peer === true && nestedSdk.optional === true),
+  'lockfile must not contain nested SDK self-install (an optional peer or the file:. dev self-link is allowed)',
+);
+assert.ok(
+  pkg.devDependencies?.[pkg.name] === undefined || pkg.devDependencies[pkg.name] === 'file:.',
+  'SDK dev self-reference must be the file:. link, never a published copy of itself',
 );
 assert.equal(pkg.scripts?.postinstall, undefined, 'root SDK install must be side-effect free');
 // Internal packages version independently: the root SDK may declare an exact version or a caret

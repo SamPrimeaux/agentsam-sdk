@@ -652,7 +652,7 @@ export async function runRemote(argv = [], options = {}) {
     };
     const cfgAfterSetup = readConfig(home, env);
     const shutdown = createRemoteShutdown({
-      cfg: cfgAfterSetup, fetchImpl: options.fetchImpl, write,
+      cfg: cfgAfterSetup, fetchImpl: options.fetchImpl, reportImpl: report, write,
     });
     const connectCode = await runConnectImpl(args, {
       ...sessionOptions, write, env, home, interactive,
@@ -761,17 +761,15 @@ export async function runRemote(argv = [], options = {}) {
     else if (tunnel.error) line(write, 'Could not stop the managed tunnel: ' + tunnel.error);
     const config = readConfig(home, env);
     if (config) {
+      // Shutdown's offline report (tunnel: null) is the one canonical
+      // endpoint-clearing report; a second report here would duplicate it
+      // and bypass the injected report implementation.
       const shutdown = createRemoteShutdown({
-        cfg: config, fetchImpl: options.fetchImpl || options.fetch, write,
+        cfg: config, fetchImpl: options.fetchImpl || options.fetch, reportImpl: report, write,
       });
-      await shutdown('stop');
-      try {
-        await report(config, { tunnel: null, fetch: options.fetchImpl || options.fetch || fetch });
-        line(write, 'Cleared the registered remote endpoint.');
-      } catch (error) {
-        stopFailed = true;
-        line(write, 'Could not clear the remote endpoint: ' + (error?.message || error));
-      }
+      const { markedOffline } = await shutdown('stop');
+      if (markedOffline) line(write, 'Cleared the registered remote endpoint.');
+      else stopFailed = true;
     }
     const code = await runRuntimeImpl(['stop'], { ...options, write, env, home });
     const runtimeCode = typeof code === 'number' ? code : (code?.ok === false ? 2 : 0);

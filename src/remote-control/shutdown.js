@@ -10,7 +10,7 @@
  */
 import { reportMachine } from './machine-connection.js';
 
-export function createRemoteShutdown({ cfg, fetchImpl, write = () => {}, stopHeartbeat, unsubscribe, shutdownIntegration } = {}) {
+export function createRemoteShutdown({ cfg, fetchImpl, reportImpl = reportMachine, write = () => {}, stopHeartbeat, unsubscribe, shutdownIntegration } = {}) {
   let inFlight = null;
   let announced = false;
   const say = (text) => { if (!announced) { announced = true; write(text); } };
@@ -23,7 +23,7 @@ export function createRemoteShutdown({ cfg, fetchImpl, write = () => {}, stopHea
       let markedOffline = false;
       if (cfg) {
         try {
-          await reportMachine(cfg, { tunnel: null, fetch: fetchImpl });
+          await reportImpl(cfg, { tunnel: null, fetch: fetchImpl });
           markedOffline = true;
         } catch { markedOffline = false; }
       }
