@@ -96,6 +96,25 @@ export async function postJson(path, body, options = {}) {
 }
 
 
+export async function deleteJson(path, body, options = {}) {
+  const resolvedOptions = authOptions(options);
+  const fetchImpl = resolvedOptions.fetchImpl || fetch;
+  const res = await authorizedFetch(`${coreBaseUrl(resolvedOptions.env || process.env)}${path}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body ?? {}),
+    signal: resolvedOptions.signal,
+  }, { ...resolvedOptions, fetchImpl });
+  const data = await responseJson(res);
+  if (!res.ok) {
+    const error = new Error(String(data?.error || data?.message || `HTTP ${res.status}`));
+    error.status = res.status;
+    error.endpoint = path;
+    throw error;
+  }
+  return data;
+}
+
 export async function getJson(path, options = {}) {
   const resolvedOptions = authOptions(options);
   const fetchImpl = resolvedOptions.fetchImpl || fetch;

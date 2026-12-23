@@ -61,8 +61,11 @@ export function decideAttachMessage(
 }
 
 /** Hosted connect body: reconnect identity travels with the request. */
+export type TerminalSurface = "desktop" | "web" | "cli" | "rc" | "sandbox";
+
 export function hostedTerminalConnectBody(input: {
   lane: string;
+  surface?: TerminalSurface;
   clientId: string;
   ptySlot: number;
   cols: number;
@@ -77,6 +80,7 @@ export function hostedTerminalConnectBody(input: {
 }): Record<string, unknown> {
   const body: Record<string, unknown> = {
     kind: input.lane,
+    surface: input.surface || "web",
     client_id: input.clientId,
     pty_slot: `slot_${input.ptySlot}`,
     cols: input.cols,
@@ -97,13 +101,51 @@ export function hostedTerminalConnectBody(input: {
 export type TerminalCloseRequest =
   | { kind: "hosted_record"; url: string; method: "DELETE" }
   | { kind: "hosted_daemon"; url: string; method: "DELETE" }
-  | { kind: "native_daemon"; path: string; method: "DELETE" }
+  | { kind: "native_daemon"; path: string; method: "DELETE"; recordUrl?: string }
   | { kind: "none" };
 
 /**
+ * Record body for a daemon-created PTY (desktop/in-app native websocket).
+ * The daemon minted the id; the account backend writes/reattaches the same
+ * terminal_sessions row web and CLI read. connection_id is omitted when
+ * the UI only knows "runtime-auto" — the backend resolves the account's
+ * agentsamd connection or refuses truthfully, never guesses.
+ */
+export function terminalRecordBody(input: {
+  surface: TerminalSurface;
+  daemonSessionId: string;
+  clientId: string;
+  ptySlot: number;
+  cols: number;
+  rows: number;
+  connectionId?: string;
+  cwd?: string;
+  shell?: string;
+}): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    surface: input.surface,
+    daemon_session_id: input.daemonSessionId,
+    client_id: input.clientId,
+    pty_slot: `slot_${input.ptySlot}`,
+    cols: input.cols,
+    rows: input.rows,
+  };
+  if (input.connectionId && input.connectionId !== "runtime-auto") body.connection_id = input.connectionId;
+  if (input.cwd) body.cwd = input.cwd;
+  if (input.shell) body.shell = input.shell;
+  return body;
+}
+
+export const TERMINAL_RECORD_URL = "/api/agent/terminal/sessions/record";
+
+export function terminalRecordCloseUrl(recordId: string): string {
+  return `/api/agent/terminal/sessions/${encodeURIComponent(recordId)}`;
+}
+
+/**
  * Explicit close = kill. Hosted sessions close through the account backend
- * (terminal_sessions row + ExecOS), native sessions through the daemon.
- * Detach never produces a close request.
+ * (terminal_sessions row + ExecOS); native sessions kill the daemon PTY and
+ * settle the same row. Detach never produces a close request.
  */
 export function terminalCloseRequest(session: {
   lane: string;
@@ -125,7 +167,16 @@ export function terminalCloseRequest(session: {
     return { kind: "none" };
   }
   if (session.lane === "local" && session.runtimeSessionId) {
-    return { kind: "native_daemon", path: `/v1/pty/sessions/${encodeURIComponent(session.runtimeSessionId)}`, method: "DELETE" };
+    // Native close kills the daemon PTY, then settles its durable row so
+    // web/CLI stop listing a dead session as active.
+    return {
+      kind: "native_daemon",
+      path: `/v1/pty/sessions/${encodeURIComponent(session.runtimeSessionId)}`,
+      method: "DELETE",
+      recordUrl: session.terminalSessionRecordId
+        ? terminalRecordCloseUrl(session.terminalSessionRecordId)
+        : undefined,
+    };
   }
   return { kind: "none" };
 }

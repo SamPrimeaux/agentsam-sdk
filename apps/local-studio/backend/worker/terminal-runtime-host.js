@@ -8,7 +8,7 @@ import { createAccountProviderCredentialResolver } from './provider-credential-r
 import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
 import { listMachines, mintMachineEnrollment, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel } from './machine-pairing.js';
-import { createTerminalSession, listTerminalSessions, closeTerminalSession, writeTerminalSessionInput, readTerminalSessionOutput, signalTerminalSession } from './terminal-sessions.js';
+import { createTerminalSession, listTerminalSessions, closeTerminalSession, writeTerminalSessionInput, readTerminalSessionOutput, signalTerminalSession, recordTerminalSession } from './terminal-sessions.js';
 import { reconcileContainerInstances } from './container-instances.js';
 
 import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
@@ -954,6 +954,33 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
       result,
     });
   }
+  // container.connect mints a daemon PTY: record it on the same
+  // terminal_sessions spine as every other surface. A record failure is
+  // reported on the result, never hidden behind the connect success.
+  if (operation === 'container.connect' && verifiedConnectionId && result?.session?.id) {
+    try {
+      const recorded = await recordTerminalSession(env, owner, {
+        surface: clean(input.surface) || 'web',
+        connection_id: verifiedConnectionId,
+        daemon_session_id: result.session.id,
+        client_id: payload.client_id || payload.id,
+        cwd: payload.cwd,
+        shell: payload.shell,
+        cols: payload.cols,
+        rows: payload.rows,
+      });
+      return {
+        ...result, checked_at: checkedAt,
+        terminal_session_id: recorded.session?.id || null,
+        session_record: { state: recorded.created ? 'recorded' : 'reattached', terminal_session_id: recorded.session?.id || null },
+      };
+    } catch (error) {
+      return {
+        ...result, checked_at: checkedAt, terminal_session_id: null,
+        session_record: { state: 'unavailable', error: clean(error?.code || error?.message) || 'terminal_session_record_failed' },
+      };
+    }
+  }
   return { ...result, checked_at: checkedAt };
 }
 
@@ -1060,6 +1087,7 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
       const args = entry?.args || {};
       const connection = await requireMachineConnection({ ...entry, args: { ...args, connection_id: args.connection_id || args.connectionId } }, 'ptySessions');
       return createTerminalSession(env, accountId, {
+        surface: clean(args.surface) || (isAgentSamRc ? 'rc' : 'web'),
         connection_id: connection.connectionId,
         cwd: args.cwd,
         cols: args.cols,

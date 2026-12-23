@@ -2040,7 +2040,7 @@ export default {
       if (String(body.runtime_provider_id || "").trim().toLowerCase() === "cloudflare_sandbox") {
         try {
           const payload = await connectSandboxTerminal(env, userId, body, request.url);
-          const sessionRecord = await recordHostedConnect(env, userId, body, payload);
+          const sessionRecord = await recordHostedConnect(env, userId, { ...body, surface: "sandbox" }, payload);
           return json({
             ...payload,
             terminal_session_id: sessionRecord.terminal_session_id,
@@ -2302,7 +2302,12 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         return json({ok:false,error:code},code.endsWith('_not_found')?404:code==='machine_code_invalid_or_used'?403:400);
       }
     }
-    const terminalSessionResponse = await handleTerminalSessionRoute(request, env, { sessionAccount });
+    const terminalSessionResponse = await handleTerminalSessionRoute(request, env, {
+      sessionAccount,
+      // CLI account credentials (aak_*) with terminal.manage use the same
+      // session spine routes as the browser/desktop session.
+      cliAccount: (req) => resolveStudioGoalsCliAccount(req, env, { requiredScope: "terminal.manage" }),
+    });
     if (terminalSessionResponse) return terminalSessionResponse;
     const runtimeDiscoveryResponse = await handleRuntimeProviderDiscoveryRoute(request, env, { sessionAccount });
     if (runtimeDiscoveryResponse) return runtimeDiscoveryResponse;
