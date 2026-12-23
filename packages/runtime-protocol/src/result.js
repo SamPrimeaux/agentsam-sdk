@@ -60,5 +60,13 @@ export function runtimeResponseError(response, data, implementation) {
   const message = [detail?.message, data?.message, data?.detail, typeof detail === 'string' ? detail : null]
     .find(value => typeof value === 'string' && value.trim())
     || `${implementation} responded ${response.status}`;
-  return { ok: false, retryable: response.status >= 500, status: response.status, result: data, error: { code, message } };
+  const retryable = typeof detail?.retryable === 'boolean' ? detail.retryable : response.status >= 500;
+  return {
+    ok: false, retryable, status: response.status, result: data,
+    error: {
+      code, message,
+      reason: typeof detail?.reason === 'string' ? detail.reason : null,
+      remediation: typeof detail?.remediation === 'string' ? detail.remediation : null,
+    },
+  };
 }

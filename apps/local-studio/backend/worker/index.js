@@ -20,7 +20,7 @@ import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { resolveStudioGoalsCliAccount, resolveStudioAccountCredential, accountCredentialAllowsTool } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
 import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition } from "./agentsam-rc-mcp-server.js";
-import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections } from "./terminal-runtime-host.js";
+import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, runtimeErrorEnvelope } from "./terminal-runtime-host.js";
 import { resolveManifestRouteNamespace } from "./manifest-route-namespace.js";
 import { serveIncludedWasmAsset } from "./included-wasm-assets.js";
 import installScript from "../../../../scripts/install.sh";
@@ -1988,7 +1988,10 @@ export default {
       const method = isIdeRuntimeConnections ? "GET" : "POST";
       if (request.method !== method) return json({ ok: false, error: "method_not_allowed" }, 405, { allow: method });
       const accountId = await sessionAccount();
-      if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      if (!accountId) {
+        const envelope = runtimeErrorEnvelope(Object.assign(new Error("authenticated_account_required"), { code: "authenticated_account_required" }));
+        return json(envelope.body, envelope.status);
+      }
       try {
         if (isIdeRuntimeConnections) {
           const lane = url.searchParams.get("lane") || null;
@@ -2002,9 +2005,11 @@ export default {
         const result = await invokeRuntimeOperation(env, accountId, body);
         return json({ ok: true, result });
       } catch (error) {
-        const code = String(error?.code || error?.message || "runtime_operation_failed").slice(0, 160);
-        const status = /not_found/.test(code) ? 404 : /required|invalid|not_allowed/.test(code) ? 400 : 403;
-        return json({ ok: false, error: code }, status);
+        // Truthful envelope: sanitized code, classified reason, retryable,
+        // remediation, the checked connection and when, upstream status when
+        // the daemon answered. Never a bare code with a blanket 403.
+        const envelope = runtimeErrorEnvelope(error);
+        return json(envelope.body, envelope.status);
       }
     }
 
@@ -2054,7 +2059,10 @@ export default {
       }
 
       const accountId = await sessionAccount();
-      if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      if (!accountId) {
+        const envelope = runtimeErrorEnvelope(Object.assign(new Error("authenticated_account_required"), { code: "authenticated_account_required" }));
+        return json(envelope.body, envelope.status);
+      }
       const gate = await requireStudioBridgeKey(request, env, { allowServiceCredential: false });
       if (!gate.ok) {
         return json(
@@ -2100,7 +2108,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       // Private analytics are always scoped to the account resolved from the
       // authenticated session. A bridge key is not an identity substitute.
       const accountId = await sessionAccount();
-      if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      if (!accountId) {
+        const envelope = runtimeErrorEnvelope(Object.assign(new Error("authenticated_account_required"), { code: "authenticated_account_required" }));
+        return json(envelope.body, envelope.status);
+      }
 
       const result = await handleAnalyticsQueryRequest(request, env, accountId);
       return json(result.body, result.status, result.headers || {});

@@ -19,7 +19,7 @@ import { CommandRegistryView, HooksRegistryView } from "./runtime-catalog";
 import { BuiltinWidget, creativeWidgetCover } from "@inneranimalmedia/agentsam-workbench/widgets";
 import type { AgentSamWidgetProviderData } from "@inneranimalmedia/agentsam-contracts/widgets";
 export { SettingsThemeGallery } from "./themes";
-export { SettingsMachinesPanel, settingsMachineStatus, type SettingsMachineHost, type SettingsMachine, type SettingsMachineConnection } from "./machines";
+export { SettingsMachinesPanel, settingsMachineStatus, settingsMachineAggregateStatus, settingsMachineCheckedConnection, settingsMachineProbeFailure, type SettingsMachineHost, type SettingsMachine, type SettingsMachineConnection, type SettingsMachineProbeFailure } from "./machines";
 export { SETTINGS_SNAPSHOT_TIMEOUT_MS, snapshotSettingsWithTimeout } from "./snapshot-timeout";
 import {
   AlertTriangle,
