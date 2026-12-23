@@ -3,7 +3,7 @@ import { Container, RefreshCw, ShieldCheck, HardDrive, Server, ExternalLink } fr
 import { LOCAL_DOCKER_SOCKET_CONTEXT } from '@/lib/work/docker-agentsamd';
 import { isPackagedDesktop } from '@/lib/desktop/tauri';
 import { getAgentsamdToken, setAgentsamdToken, probeAgentsamd, requestAgentsamdPairing } from '@/lib/work/agentsamd-client';
-import { listLocalStudioConnections, installLocalStudioPublicPlugin, updateLocalStudioPlugin } from '@/lib/connections/client';
+import { listLocalStudioConnections, installLocalStudioPublicPlugin, reportLocalContainers, updateLocalStudioPlugin } from '@/lib/connections/client';
 import {
   dockerBridge, dockerEngineHealth, listDockerContexts, listDockerContainers,
   dockerContainerAction, dockerContainerLogs, type DockerContext,
@@ -96,8 +96,34 @@ export function DockerConnectionPanel({onOpenWorkspace}:{
     setNotice('');
     try{
       await dockerEngineHealth(chosen);
-      setContainers(await listDockerContainers(chosen));
+      const reported = await listDockerContainers(chosen);
+      setContainers(reported);
       setConnected(true);
+      // Register this verified engine evidence against the account's host
+      // machine so the Docker card shows a verified timestamp. This is
+      // registration only; it does not attach a PTY.
+      try {
+        const registry = await listLocalStudioConnections();
+        const host = registry.machines?.items.find((item) =>
+          item.connection_id && (item.runtime_adapter || '') === 'agentsamd'
+          && item.substrate !== 'container' && item.execution_lane !== 'remote');
+        if (host?.connection_id) {
+          const result = await reportLocalContainers({
+            provider: 'docker',
+            connection_id: host.connection_id,
+            context: chosen,
+            engine_verified: true,
+            containers: reported.map((item) => ({
+              id: item.ID, name: item.Names, image: item.Image, state: item.State,
+            })),
+          });
+          setNotice(`Engine verified. ${result.registered ?? reported.length} container${reported.length === 1 ? '' : 's'} registered to your account.`);
+        } else {
+          setNotice('Engine verified on this computer. Pair this machine to register its containers to your account.');
+        }
+      } catch {
+        setNotice('Engine verified on this computer; container registration to your account did not complete.');
+      }
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setLoading(false);}
   };

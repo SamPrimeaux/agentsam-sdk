@@ -598,3 +598,128 @@ export function disconnectLocalStudioPublicPlugin(pluginId:string) {
     'POST','/api/plugins/'+encodeURIComponent(pluginId)+'/oauth/disconnect',{}
   );
 }
+
+/**
+ * Machines & Runtimes provider evidence. Grant, discovery, registered
+ * resources and exec/PTY are separate axes: a connected grant or a
+ * discovered container/VM never implies an attachable terminal.
+ */
+export type RuntimeProviderResource = {
+  instance_id: string;
+  name: string;
+  provider: string;
+  substrate: string;
+  provider_product?: string | null;
+  provider_location?: string | null;
+  status: string;
+  classification?: string | null;
+  ownership?: string | null;
+  health?: string;
+  attachable?: boolean;
+  exec_available?: boolean;
+  pty_available?: boolean;
+  project_id?: string | null;
+  zone?: string | null;
+  verified_at?: string | null;
+};
+
+export type RuntimeProviderEvidence = {
+  observed_at: string;
+  providers: {
+    cloudflare: {
+      grant: {
+        state: string;
+        accounts: Array<{
+          cloudflare_account_id: string;
+          label?: string | null;
+          state?: string;
+          granted_scopes?: string[];
+          containers_scope?: boolean;
+          preferred?: boolean;
+        }>;
+      };
+      discovery: { state: string; verified_at?: string | null; operation?: string };
+      resources: RuntimeProviderResource[];
+      capabilities: { exec: boolean; pty: boolean; reason?: string };
+    };
+    google_cloud: {
+      grant: {
+        state: string;
+        connections: Array<{
+          account_identifier: string;
+          installation_id?: string | null;
+          state?: string;
+          granted_scopes?: string[];
+          read_scope?: boolean;
+          create_scope?: boolean;
+          projects?: Array<{ project_id: string; name?: string }>;
+          selected_project_id?: string | null;
+          project_selection_required?: boolean;
+        }>;
+      };
+      discovery: { state: string; verified_at?: string | null; operation?: string };
+      resources: RuntimeProviderResource[];
+      create: { available: boolean; reason?: string; required_scope?: string; remediation?: string };
+      capabilities: { exec: boolean; pty: boolean; reason?: string };
+    };
+    local_containers: {
+      docker: { state: string; verified_at?: string | null; provenance?: string; containers: RuntimeProviderResource[] };
+      apple_container: { state: string; verified_at?: string | null; provenance?: string; containers: RuntimeProviderResource[] };
+      capabilities: { exec: boolean; pty: boolean; reason?: string };
+    };
+  };
+};
+
+export async function getRuntimeProviderEvidence(): Promise<RuntimeProviderEvidence> {
+  const response = await connectionRequest<{ ok: boolean; evidence: RuntimeProviderEvidence }>(
+    "/api/machines/providers/evidence",
+  );
+  return response.evidence;
+}
+
+export type RuntimeProviderDiscoveryResult = {
+  ok: boolean;
+  provider?: string;
+  discovery?: { state: string; verified_at?: string };
+  applications?: Array<{ name: string; classification: string; status: string }>;
+  virtual_machines?: Array<{ name: string; project_id: string; zone?: string | null; status: string }>;
+  projects?: Array<{ project_id: string; name?: string }>;
+  project_selection_required?: boolean;
+  project_errors?: Array<{ code: string; project_id?: string | null }>;
+  error?: string;
+  remediation?: string;
+};
+
+export async function discoverRuntimeProvider(
+  provider: "cloudflare" | "google_cloud",
+  body: Record<string, unknown> = {},
+): Promise<RuntimeProviderDiscoveryResult> {
+  try {
+    return await connectionRequest<RuntimeProviderDiscoveryResult>(
+      `/api/machines/providers/${provider}/discover`,
+      { method: "POST", body },
+    );
+  } catch (error) {
+    const payload = error instanceof LocalStudioConnectionError
+      ? (error.payload as RuntimeProviderDiscoveryResult | null) : null;
+    return {
+      ok: false,
+      provider,
+      error: payload?.error || (error instanceof Error ? error.message : "discovery_failed"),
+      remediation: payload?.remediation,
+    };
+  }
+}
+
+export async function reportLocalContainers(body: {
+  provider: "docker" | "apple_container";
+  connection_id: string;
+  context?: string;
+  engine_verified: boolean;
+  containers: Array<{ id: string; name?: string; image?: string; state?: string }>;
+}): Promise<{ ok: boolean; registered?: number; verified_at?: string }> {
+  return connectionRequest("/api/machines/providers/local-containers/report", {
+    method: "POST",
+    body,
+  });
+}
