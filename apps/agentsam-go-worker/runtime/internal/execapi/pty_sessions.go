@@ -30,11 +30,16 @@ const (
 type RequestAuthChecker func(*http.Request) bool
 
 type PTYSessionSnapshot struct {
-	ID        string     `json:"id"`
-	State     string     `json:"state"`
-	CWD       string     `json:"cwd"`
-	Shell     string     `json:"shell"`
-	CreatedAt time.Time  `json:"created_at"`
+	ID        string    `json:"id"`
+	State     string    `json:"state"`
+	CWD       string    `json:"cwd"`
+	Shell     string    `json:"shell"`
+	CreatedAt time.Time `json:"created_at"`
+	// StartedAt is when the daemon started the shell process; PID is that
+	// process. Together they let a client prove a reattach landed on the
+	// same process and recognize a daemon restart (new PID/started_at).
+	PID       int        `json:"pid,omitempty"`
+	StartedAt time.Time  `json:"started_at"`
 	Attached  bool       `json:"attached"`
 	ExitCode  *int       `json:"exit_code,omitempty"`
 	ExitedAt  *time.Time `json:"exited_at,omitempty"`
@@ -199,11 +204,19 @@ func (m *PTYSessionManager) create(cwd string, cols, rows int, argv []string) (*
 	return session, nil
 }
 
+func (s *managedPTYSession) pid() int {
+	if s.cmd != nil && s.cmd.Process != nil {
+		return s.cmd.Process.Pid
+	}
+	return 0
+}
+
 func (s *managedPTYSession) snapshot() PTYSessionSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return PTYSessionSnapshot{
 		ID: s.id, State: s.state, CWD: s.cwd, Shell: s.shell, CreatedAt: s.createdAt,
+		PID: s.pid(), StartedAt: s.createdAt,
 		Attached: len(s.clients) > 0, ExitCode: s.exitCode, ExitedAt: s.exitedAt,
 	}
 }
@@ -284,7 +297,7 @@ func (s *managedPTYSession) attach(conn *websocket.Conn, replay bool) {
 	s.clients[client] = struct{}{}
 	s.lastActive = time.Now().UTC()
 	chunks := append([]ptyOutputChunk(nil), s.output...)
-	snapshot := PTYSessionSnapshot{ID: s.id, State: s.state, CWD: s.cwd, Shell: s.shell, CreatedAt: s.createdAt, Attached: true, ExitCode: s.exitCode, ExitedAt: s.exitedAt}
+	snapshot := PTYSessionSnapshot{ID: s.id, State: s.state, CWD: s.cwd, Shell: s.shell, CreatedAt: s.createdAt, PID: s.pid(), StartedAt: s.createdAt, Attached: true, ExitCode: s.exitCode, ExitedAt: s.exitedAt}
 	s.mu.Unlock()
 
 	// Serialize initial state and replay against live output broadcasts.
@@ -293,6 +306,7 @@ func (s *managedPTYSession) attach(conn *websocket.Conn, replay bool) {
 	_ = conn.WriteMessage(websocket.TextMessage, mustJSON(map[string]any{
 		"type": "session_attached", "session_id": snapshot.ID, "state": snapshot.State,
 		"cwd": snapshot.CWD, "shell": snapshot.Shell, "created_at": snapshot.CreatedAt,
+		"pid": snapshot.PID, "started_at": snapshot.StartedAt,
 		"exit_code": snapshot.ExitCode,
 	}))
 	if replay {
@@ -480,17 +494,23 @@ func PersistentPTYHandler(checkAuth PTYAuthChecker, manager *PTYSessionManager) 
 		} else {
 			found, ok := manager.Get(sessionID)
 			if !ok {
-				// A daemon restart may invalidate a persisted session ID. Recreate
-				// a fresh shell at the requested cwd rather than reviving a dead ID.
-				created, createErr := manager.Create(r.URL.Query().Get("cwd"), intQuery(r, "cols", 80), intQuery(r, "rows", 24))
-				if createErr != nil {
-					http.Error(w, createErr.Error(), http.StatusBadRequest)
+				// The daemon no longer owns this session (restart, close, or
+				// prune). Never silently substitute a fresh shell for the
+				// persisted identity: upgrade so the client can read the
+				// reason, then let it offer a new session explicitly.
+				conn, err := upgrader.Upgrade(w, r, nil)
+				if err != nil {
 					return
 				}
-				session = created
-			} else {
-				session = found
+				_ = conn.WriteMessage(websocket.TextMessage, mustJSON(map[string]any{
+					"type": "error", "code": "pty_session_not_found",
+					"session_id": sessionID,
+					"message":    "Terminal session is gone (the daemon restarted or the session was closed). Start a new shell to continue.",
+				}))
+				_ = conn.Close()
+				return
 			}
+			session = found
 		}
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {

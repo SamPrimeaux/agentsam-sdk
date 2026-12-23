@@ -441,6 +441,16 @@ test('evidence payload keeps grant, discovery, resources and exec as separate ax
   assert.equal(cf.discovery.state, 'verified');
   assert.ok(cf.discovery.verified_at);
   assert.equal(cf.resources.length, 3);
+  const goWorker = cf.resources.find((row) => row.name === 'agentsam-go-worker');
+  assert.equal(goWorker.classification, 'agentsam_go_worker');
+  assert.equal(goWorker.registered, true);
+  assert.match(goWorker.image, /agentsam-go-worker/);
+  assert.equal(goWorker.instances.active, 1);
+  assert.equal(goWorker.instances.declared, 1);
+  assert.equal(goWorker.attachable, false);
+  assert.match(goWorker.exec_unavailable_reason, /Worker binding/);
+  assert.equal(cf.create.reason, 'sandbox_worker_not_deployed');
+  assert.match(cf.create.remediation, /Sam deploys/);
   assert.equal(cf.capabilities.exec, false);
   assert.equal(cf.capabilities.pty, false);
   const gcp = evidence.providers.google_cloud;

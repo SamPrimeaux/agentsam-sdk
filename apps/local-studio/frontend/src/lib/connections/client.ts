@@ -607,6 +607,19 @@ export function disconnectLocalStudioPublicPlugin(pluginId:string) {
 export type RuntimeProviderResource = {
   instance_id: string;
   name: string;
+  registered?: boolean;
+  image?: string | null;
+  instance_type?: string | null;
+  instances?: {
+    active: number; assigned: number; declared?: number | null;
+    reported?: Array<{ id?: string | null; state?: string | null; location?: string | null }>;
+    error?: string | null;
+  } | null;
+  project_name?: string | null;
+  machine_type?: string | null;
+  engine_verified?: boolean;
+  exec_unavailable_reason?: string | null;
+  provider_state?: string | null;
   provider: string;
   substrate: string;
   provider_product?: string | null;
@@ -640,6 +653,7 @@ export type RuntimeProviderEvidence = {
       };
       discovery: { state: string; verified_at?: string | null; operation?: string };
       resources: RuntimeProviderResource[];
+      create?: { available: boolean; reason?: string; required_scope?: string; remediation?: string };
       capabilities: { exec: boolean; pty: boolean; reason?: string };
     };
     google_cloud: {
