@@ -53,7 +53,99 @@ function userDisabledInstallation(row) {
   return config.user_disabled === true || config.user_disabled === 1;
 }
 
+/**
+ * Load budget (10k concurrent users): a registry READ must not write.
+ * Materialization reconciles permission-pack installations with the shared
+ * Cloudflare grant, but every input to that reconciliation is readable
+ * first: pack definitions, grant identity/scopes/revocation/error state,
+ * parent installation enablement and the sealed credential bytes. When the
+ * fingerprint of those inputs is unchanged in this isolate, the previous
+ * materialization is still the correct state and re-running it would only
+ * re-stamp identical rows (installPlugin upserts + per-pack upserts) into
+ * D1's single writer. Explicit authorization always bypasses the cache:
+ * it must clear user_disabled switch-offs. A state change made outside
+ * these inputs (e.g. an installation row deleted by hand) is repaired on
+ * the next fingerprint change, explicit authorization, or TTL expiry.
+ */
+const MATERIALIZE_CACHE_TTL_MS = 5 * 60_000;
+const MATERIALIZE_CACHE_MAX_ACCOUNTS = 512;
+const materializeCache = new Map(); // accountId -> { fingerprint, at, result }
+const materializeInFlight = new Map(); // accountId -> Promise (singleflight)
+
+function fingerprintHash(text) {
+  // FNV-1a over the reconciliation inputs; collision only costs a repair
+  // delayed to TTL expiry, never a wrong grant decision (execution always
+  // re-reads the grant), so a fast non-cryptographic hash is enough.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+function materializeFingerprint(env, accountId, options, pluginResult, grantRows) {
+  const packs = (pluginResult?.results || []).map(row =>
+    [row.id, row.plugin_key, row.composer_visible, row.settings_visible, row.config_json].join(':'));
+  const grants = (grantRows || [])
+    .filter(row => row.plugin_key === 'cloudflare' && row.grant_kind === 'provider')
+    .map(row => [
+      row.id, row.installation_id, row.provider_account_id, row.scopes_json,
+      row.revoked_at || '', row.last_refresh_error_code || '',
+      row.installation_enabled ?? '', row.setup_status || '',
+      row.credential_format || '', fingerprintHash(String(row.credentials_ciphertext || '')),
+    ].join(':'));
+  return fingerprintHash(JSON.stringify([
+    accountId, options.environment || 'production',
+    options.available === false ? 'unavailable' : 'available',
+    LOCAL_STUDIO_CLOUDFLARE_MANIFEST.version || '',
+    fingerprintHash(JSON.stringify(LOCAL_STUDIO_CLOUDFLARE_MANIFEST.capabilities || [])),
+    packs, grants,
+  ]));
+}
+
+async function loadMaterializeInputs(env, accountId) {
+  return Promise.all([
+    env.DB.prepare(
+      "SELECT id,plugin_key,config_json,composer_visible,settings_visible FROM agentsam_plugins " +
+      "WHERE provider_key='cloudflare' AND plugin_kind='oauth' AND plugin_key<>'cloudflare' " +
+      "AND json_type(config_json,'$.oauth_permissions')='object' ORDER BY sort_priority,plugin_key",
+    ).all(),
+    listPluginOAuthGrants(env,accountId,{providerKey:"cloudflare",pluginKey:"cloudflare",clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID}),
+  ]);
+}
+
 export async function materializeCloudflarePlugin(env, accountId, options = {}) {
+  const bypass = options.explicitAuthorization === true || options.force === true;
+  if (bypass) return materializeCloudflarePluginUncached(env, accountId, options, null);
+  const inFlight = materializeInFlight.get(accountId);
+  if (inFlight) return inFlight;
+  const run = (async () => {
+    const [pluginResult, grantRows] = await loadMaterializeInputs(env, accountId);
+    const fingerprint = materializeFingerprint(env, accountId, options, pluginResult, grantRows);
+    const cached = materializeCache.get(accountId);
+    if (cached && cached.fingerprint === fingerprint
+        && Date.now() - cached.at < MATERIALIZE_CACHE_TTL_MS) {
+      return { ...cached.result, materialized: false };
+    }
+    const result = await materializeCloudflarePluginUncached(
+      env, accountId, options, { pluginResult, grantRows });
+    if (materializeCache.size >= MATERIALIZE_CACHE_MAX_ACCOUNTS
+        && !materializeCache.has(accountId)) {
+      materializeCache.delete(materializeCache.keys().next().value);
+    }
+    materializeCache.set(accountId, { fingerprint, at: Date.now(), result });
+    return { ...result, materialized: true };
+  })();
+  materializeInFlight.set(accountId, run);
+  try {
+    return await run;
+  } finally {
+    if (materializeInFlight.get(accountId) === run) materializeInFlight.delete(accountId);
+  }
+}
+
+async function materializeCloudflarePluginUncached(env, accountId, options = {}, prefetched) {
   const install = options.installPlugin || installPlugin;
   const installed = await install(env.DB,{
     accountId,
@@ -62,14 +154,9 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
     preserveRegistry:true,
     preserveEnabled:true,
   });
-  const [pluginResult,grantRows] = await Promise.all([
-    env.DB.prepare(
-      "SELECT id,plugin_key,config_json,composer_visible,settings_visible FROM agentsam_plugins " +
-      "WHERE provider_key='cloudflare' AND plugin_kind='oauth' AND plugin_key<>'cloudflare' " +
-      "AND json_type(config_json,'$.oauth_permissions')='object' ORDER BY sort_priority,plugin_key",
-    ).all(),
-    listPluginOAuthGrants(env,accountId,{providerKey:"cloudflare",pluginKey:"cloudflare",clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID}),
-  ]);
+  const [pluginResult,grantRows] = prefetched
+    ? [prefetched.pluginResult, prefetched.grantRows]
+    : await loadMaterializeInputs(env, accountId);
   const parentGrants = (grantRows || []).filter(row=>row.plugin_key==="cloudflare" && row.grant_kind==="provider");
   const tokens = [];
   for (const grant of parentGrants) {

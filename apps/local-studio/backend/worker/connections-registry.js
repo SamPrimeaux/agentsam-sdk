@@ -7,6 +7,11 @@ import { listAccountSideStages } from "./plugin-side-stages.js";
 import { listPluginOAuthGrants } from "./plugin-oauth-store.js";
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
 import { listMachines } from "./machine-pairing.js";
+import { createLoadGuard } from "./load-guard.js";
+
+// One registry fanout per account at a time per isolate, bounded across
+// accounts; excess load sheds as retryable 503 instead of piling onto D1.
+const registryLoadGuard = createLoadGuard({ maxConcurrent: 32, maxQueue: 128, queueWaitMs: 3_000 });
 
 export const BYOK_PROVIDER_DEFINITIONS = Object.freeze([
   { provider: "openai", service: "openai", label: "OpenAI" },
@@ -203,7 +208,11 @@ export function machineRegistryItems(machines) {
   })));
 }
 
-export async function loadConnectionsRegistry(env, userId) {
+export function loadConnectionsRegistry(env, userId) {
+  return registryLoadGuard.singleflight(String(userId), () => loadConnectionsRegistryUncached(env, userId));
+}
+
+async function loadConnectionsRegistryUncached(env, userId) {
   const [machineRegistry, cloudflareRow, secretsResult, oauthRecords, repositories] = await Promise.all([
     // One projection, owned by listMachines: every connection (paired-local
     // and inactive included), expiry-aware credentials, probe freshness and
