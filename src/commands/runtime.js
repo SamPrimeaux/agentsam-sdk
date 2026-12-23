@@ -120,6 +120,15 @@ async function waitForAgentsamd({ attempts = 8, delayMs = 250, env = process.env
   return last;
 }
 
+async function waitForAgentsamdDown({ attempts = 40, delayMs = 250, env = process.env } = {}) {
+  let last = await probeAgentsamd({ env });
+  for (let attempt = 1; attempt < attempts && last.ok; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    last = await probeAgentsamd({ env });
+  }
+  return last;
+}
+
 async function startAgentsamd(home, write, env = process.env) {
   let bin = installedAgentsamdPath(home, env);
   if (!bin) throw new Error('agentsamd_not_installed');
@@ -226,7 +235,7 @@ export async function stopAgentsamd(home, write = () => {}, env = process.env) {
     writeLine(write, `  Ignored stale pid file (${pid || 'invalid'}); process is not agentsamd`);
   }
   try { fs.unlinkSync(file); } catch { /* ignore */ }
-  const probe = await waitForAgentsamd({ attempts: 4, delayMs: 250, env });
+  const probe = await waitForAgentsamdDown({ env });
   return { ok: !probe.ok, stopped: serviceStopped || pidStopped, still_running: probe.ok, pid: pidStopped ? pid : undefined };
 }
 
