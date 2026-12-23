@@ -71,10 +71,23 @@ function buildDaemon() {
   return out;
 }
 
-// The daemon a customer already has installed: built from the commit this branch forked from main.
+// The daemon a customer already has installed: built from the parent of the
+// commit that introduced runtime.verify self-verification, so it genuinely
+// predates the capability the CLI checks for. (The merge-base with
+// origin/main is HEAD itself on main, which would build the current runtime.)
 function buildPriorDaemon() {
   try {
-    const base = execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: repo, encoding: 'utf8' }).trim();
+    const findIntroduced = () => execFileSync('git', ['log', '--reverse', '--format=%H', '-S', 'runtime.verify', '--', 'apps/agentsam-go-worker/runtime'], { cwd: repo, encoding: 'utf8' }).trim().split('\n').filter(Boolean)[0];
+    // Shallow CI checkouts have no history to search (and -S reports the
+    // shallow boundary commit itself); deepen in place first. Checkout
+    // persists credentials, so the fetch is authenticated.
+    const shallow = execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: repo, encoding: 'utf8' }).trim() === 'true';
+    if (shallow) {
+      try { execFileSync('git', ['fetch', '--unshallow', 'origin'], { cwd: repo, stdio: 'pipe' }); } catch { /* reported below */ }
+    }
+    const introduced = findIntroduced();
+    if (!introduced) throw new Error('runtime.verify introduction commit not found (full history required)');
+    const base = execFileSync('git', ['rev-parse', `${introduced}^`], { cwd: repo, encoding: 'utf8' }).trim();
     const dir = path.join(root, 'prior-src'); fs.mkdirSync(dir, { recursive: true });
     execFileSync('sh', ['-c', `git archive ${base} apps/agentsam-go-worker/runtime | tar -x -C ${JSON.stringify(dir)}`], { cwd: repo });
     const out = path.join(root, 'build', 'agentsamd-prior');
@@ -162,7 +175,7 @@ async function main() {
   process.stdout.write('Tarball\n');
   const listing = execFileSync('tar', ['-tzf', candidate.tarball], { encoding: 'utf8' }).split('\n').filter(Boolean);
   check('tarball ships bin and dist only (plus manifest/readme/license)', listing.every((f) => /^package\/(bin\/|dist\/|package\.json$|README\.md$|LICENSE$)/.test(f)), listing.filter((f) => !/^package\/(bin\/|dist\/|package\.json$|README\.md$|LICENSE$)/.test(f)).join(', '));
-  for (const needed of ['dist/src/commands/remote.js', 'dist/src/remote-control/readiness.js', 'dist/src/remote-control/recovery-lock.js', 'dist/src/remote-control/remote-boot.js', 'dist/src/ui/brand/agentsam-mark.generated.js']) {
+  for (const needed of ['dist/src/commands/remote.js', 'dist/src/remote-control/readiness.js', 'dist/src/remote-control/recovery-lock.js', 'dist/src/remote-control/remote-boot.js', 'dist/src/remote-control/presentation.js']) {
     check(`tarball contains ${needed}`, listing.includes(`package/${needed}`));
   }
   check('tarball carries no env files, secrets or test fixtures', !listing.some((f) => /\.env|secret|\.pem|fixture|\.test\./i.test(f)), listing.filter((f) => /\.env|secret|\.pem|fixture|\.test\./i.test(f)).join(', '));
@@ -196,13 +209,13 @@ async function main() {
   const c1 = counts(studio);
   const cfg1 = machineJson(A);
   check('exit 0', t1.exit === 0, t1.text.slice(-600));
-  check('compact AgentSam banner is shown', /AGENTSAM/.test(t1.text) && /Remote Control/.test(t1.text) && /\x1b\[38;2;/.test(t1.raw));
+  check('compact AgentSam banner is shown', /AgentSam/.test(t1.text) && /Remote Control/.test(t1.text) && /\x1b\[38;2;/.test(t1.raw));
   check('reports the restored account session', /Signed in — Acceptance A · session restored/.test(t1.text));
   check('reports a new device, not a recognized one', /New device/.test(t1.text) && !/Device recognized/.test(t1.text));
   check('first enrollment asks for consent (and was answered)', /Allow AgentSam to connect to/.test(t1.text));
   check('presence confirmed by the server', /Presence confirmed/.test(t1.text));
   check('local execution, credential acceptance and HOSTED remote execution are each verified', /Local execution verified — a real command ran on this computer/.test(t1.text) && /AgentSam accepts this computer/.test(t1.text) && /Remote execution verified — AgentSam ran a command on this computer through the hosted path/.test(t1.text));
-  check('summary shows device id, name, account, version and next steps', /Device\s+\S+ · tinst_/.test(t1.text) && /Account\s+Acceptance A/.test(t1.text) && new RegExp(`Version\\s+agentsam-rc ${version.replace(/\./g, '\\.')}`).test(t1.text) && /Next\s+remote status/.test(t1.text));
+  check('summary shows device id, name, account, version and next steps', /Device\s+\S+/.test(t1.text) && /Device ID\s+tinst_/.test(t1.text) && /Account\s+Acceptance A/.test(t1.text) && new RegExp(`Version\\s+agentsam-rc ${version.replace(/\./g, '\\.')}`).test(t1.text) && /Next/.test(t1.text) && /Ctrl\+C to disconnect/.test(t1.text));
   check('server holds exactly one device, one connection, one live credential', c1.instances === 1 && c1.connections === 1 && c1.liveCredentials === 1, JSON.stringify(c1));
   check('local pairing state exists with private file modes', Boolean(cfg1?.credential) && (fs.statSync(path.join(A.state, 'machine.json')).mode & 0o077) === 0 && (fs.statSync(path.join(A.state, 'agentsamd.token')).mode & 0o077) === 0);
   check('daemon is running and rejects a wrong token', (await health(A)) && (await api(A, '/v1/exec', { method: 'POST', body: { command: 'true' }, token: 'f'.repeat(64) })).status === 401);
@@ -398,7 +411,7 @@ async function main() {
   // ---- 8b. upgrade and rollback of an installed runtime ---------------------------
   process.stdout.write('\n8b. A customer with an older installed runtime: upgrade, then rollback\n');
   const prior = buildPriorDaemon();
-  check('precondition: a runtime from the commit this branch forked from is available', Boolean(prior.bin), prior.reason || '');
+  check('precondition: a runtime predating runtime.verify is available', Boolean(prior.bin), prior.reason || '');
   if (prior.bin) {
     const U = await newComputer('upgrade', { ...world, session: 'sess-a' });
     fs.copyFileSync(prior.bin, path.join(U.state, 'bin', 'agentsamd'));
@@ -419,7 +432,7 @@ async function main() {
     const back = await cli('start with the previous runtime restored', U, candidate, uServer, { timeout: 180 });
     check('rollback: the previous runtime starts against the upgraded state and keeps the same credential', machineJson(U)?.credential === credentialOld && (await health(U)), back.text.slice(-500));
     check('rollback reports the outdated runtime honestly rather than claiming readiness', back.exit !== 0 && /remote upgrade-runtime/.test(back.text) && !/✓ Remote execution verified/.test(back.text), back.text.slice(-500));
-    writeTranscript('10-runtime-upgrade-and-rollback.md', 'Transcript 10 — upgrade and rollback of an installed runtime', [`The computer starts with a runtime built from ${prior.base.slice(0, 12)} (the commit this branch forked from main)`, 'The packed candidate is used for every command; the runtime is rebuilt from the Go source shipped inside the package', 'Rollback restores the previous binary over the upgraded state'], transcripts.filter((t) => /older runtime|upgrade-runtime|after the upgrade|before rollback|previous runtime/.test(t.label)));
+    writeTranscript('10-runtime-upgrade-and-rollback.md', 'Transcript 10 — upgrade and rollback of an installed runtime', [`The computer starts with a runtime built from ${prior.base.slice(0, 12)} (the parent of the commit that introduced runtime.verify)`, 'The packed candidate is used for every command; the runtime is rebuilt from the Go source shipped inside the package', 'Rollback restores the previous binary over the upgraded state'], transcripts.filter((t) => /older runtime|upgrade-runtime|after the upgrade|before rollback|previous runtime/.test(t.label)));
     try { process.kill(Number(fs.readFileSync(path.join(U.state, 'runtime', 'agentsamd.pid'), 'utf8'))); } catch { /* not running */ }
   }
 

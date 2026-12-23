@@ -83,5 +83,5 @@ const app = JSON.parse(readFileSync(join(root, 'apps/local-studio/agentsam.app.j
 const appPath = join(dist, 'apps/local-studio/agentsam.app.json');
 mkdirSync(dirname(appPath), { recursive: true });
 writeFileSync(appPath, JSON.stringify({ id: app.id, hosts: app.hosts }) + '\n');
-writeFileSync(join(dist, 'package.json'), JSON.stringify({ type: 'module', private: true }) + '\n');
+writeFileSync(join(dist, 'package.json'), JSON.stringify({ type: 'module', private: true, name: manifest.name, version: manifest.version }) + '\n');
 console.log(`Assembled ${files.size} canonical source files (+${tracked.length} runtime assets) for AgentSam RC`);

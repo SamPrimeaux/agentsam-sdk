@@ -404,7 +404,7 @@ export function SettingsShell({
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
-          className="ml-auto flex size-10 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:hidden"
+          className="ml-auto flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:hidden"
           aria-label="Close settings navigation"
         >
           <X className="size-5" />
@@ -415,7 +415,7 @@ export function SettingsShell({
         {groups.map((group) => (
           <section key={group.label || "default"} className="mb-3">
             {group.label && !railCollapsed ? (
-              <h2 className="px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/70">
+              <h2 className="px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                 {group.label}
               </h2>
             ) : null}
@@ -434,7 +434,7 @@ export function SettingsShell({
                       setMobileOpen(false);
                     }}
                     className={cx(
-                      "flex min-h-10 w-full items-center rounded-lg text-left transition-colors",
+                      "flex min-h-11 w-full items-center rounded-lg text-left transition-colors md:min-h-10",
                       railCollapsed ? "justify-center px-2" : "gap-3 px-3",
                       active
                         ? "bg-muted text-foreground"
@@ -476,7 +476,7 @@ export function SettingsShell({
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
-            className="flex size-10 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
             aria-label="Open settings navigation"
           >
             <Menu className="size-5" />
@@ -486,7 +486,7 @@ export function SettingsShell({
             <button
               type="button"
               onClick={onExit}
-              className="ml-auto flex size-10 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="ml-auto flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
               aria-label="Close settings"
             >
               <X className="size-5" />
@@ -682,7 +682,7 @@ function SegmentNav({
           type="button"
           onClick={() => onViewChange?.(view.id)}
           className={cx(
-            "min-h-9 shrink-0 rounded-full px-3.5 py-2 text-[12px] font-medium transition-colors",
+            "min-h-11 shrink-0 rounded-full px-3.5 py-2 text-[12px] font-medium transition-colors md:min-h-9",
             view.id === selected
               ? "bg-muted text-foreground"
               : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",

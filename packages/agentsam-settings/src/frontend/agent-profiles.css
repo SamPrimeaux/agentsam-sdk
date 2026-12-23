@@ -9,14 +9,14 @@
   --profile-surface: var(--bg-surface, var(--nav-surface, var(--settings-preview-surface)));
   --profile-nav: var(--bg-nav, var(--bg-sidebar, var(--nav-sidebar, var(--settings-preview-nav))));
   --profile-ink: var(--text-main, var(--nav-ink, var(--settings-preview-text)));
-  --profile-muted: var(--text-muted, var(--text-secondary, var(--nav-inkMuted, var(--settings-preview-muted))));
+  --profile-muted: var(--text-muted, var(--text-secondary, var(--nav-inkMuted, var(--settings-preview-muted-text, var(--color-muted-foreground, #a2a7b0)))));
   --profile-accent: var(--color-primary, var(--nav-accent, var(--settings-preview-primary)));
   --profile-accent-ink: var(--accent, var(--nav-accent, var(--settings-preview-primary)));
   --profile-positive: color-mix(in srgb, var(--success, var(--accent, var(--nav-accent, var(--settings-preview-primary)))) 16%, transparent);
   --profile-positive-ink: var(--success-ink, var(--success, var(--accent, var(--nav-accent, var(--settings-preview-primary)))));
   --profile-outline: var(--border, var(--nav-border, var(--settings-preview-border)));
-  --profile-field-outline: color-mix(in srgb, var(--text-muted, var(--text-secondary, var(--nav-inkMuted, var(--settings-preview-muted)))) 55%, transparent);
-  --profile-on-accent: var(--primary-foreground, var(--profile-ink));
+  --profile-field-outline: color-mix(in srgb, var(--profile-muted) 72%, transparent);
+  --profile-on-accent: var(--primary-foreground, var(--color-primary-foreground, #17181b));
   min-width: 0;
   background: var(--profile-canvas);
   color: var(--profile-ink);
