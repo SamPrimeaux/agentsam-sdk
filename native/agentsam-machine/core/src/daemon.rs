@@ -6,8 +6,10 @@
 //! the account layer, session records stay with the session layer, and
 //! provider adapters (Docker, Apple container, Cloudflare Sandbox/
 //! Container, Google Cloud) create/start/stop the host this daemon runs
-//! in or alongside. The Go agentsamd remains the live implementation;
-//! this is protocol parity, not a blind rewrite.
+//! in or alongside. The Go agentsamd remains the broader live
+//! implementation; `daemon_server` serves the Rust listener/auth/exec/
+//! process/PTY slice of the same protocol. This is protocol parity, not
+//! a blind rewrite.
 
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -109,6 +111,21 @@ pub struct DaemonHealth {
     pub capabilities: Vec<&'static str>,
 }
 
+/// Capabilities the Rust daemon server (`daemon_server`) actually serves.
+/// PTY sessions are Unix-only (openpty); everything else listed here has a
+/// live route behind it. Filesystem/git/docker/imessage are not served by
+/// the Rust daemon yet and must not be advertised.
+pub fn served_capabilities() -> Vec<&'static str> {
+    #[cfg(unix)]
+    {
+        vec!["exec", "process", "pty", "pty.sessions", "pty.io"]
+    }
+    #[cfg(not(unix))]
+    {
+        vec!["exec", "process"]
+    }
+}
+
 pub fn daemon_health(target: DaemonTarget, host_provider: HostProvider) -> DaemonHealth {
     DaemonHealth {
         ok: true,
@@ -122,10 +139,7 @@ pub fn daemon_health(target: DaemonTarget, host_provider: HostProvider) -> Daemo
         target,
         host_provider,
         pid: std::process::id(),
-        // Truthful capability claim: this foundation supervises child
-        // processes only. It has no listener, exec route, or PTY yet, so
-        // it must not advertise exec/pty.sessions it cannot serve.
-        capabilities: vec!["process"],
+        capabilities: served_capabilities(),
     }
 }
 
@@ -152,6 +166,15 @@ pub struct ProcessStatus {
 
 impl SupervisedProcess {
     pub fn spawn(program: &str, args: &[&str], cwd: Option<&str>) -> std::io::Result<Self> {
+        Self::spawn_with_env(program, args, cwd, &std::collections::HashMap::new())
+    }
+
+    pub fn spawn_with_env(
+        program: &str,
+        args: &[&str],
+        cwd: Option<&str>,
+        env: &std::collections::HashMap<String, String>,
+    ) -> std::io::Result<Self> {
         let mut command = Command::new(program);
         command
             .args(args)
@@ -161,12 +184,21 @@ impl SupervisedProcess {
         if let Some(dir) = cwd {
             command.current_dir(dir);
         }
+        for (key, value) in env {
+            command.env(key, value);
+        }
         let mut child = command.spawn()?;
         let pid = child.id();
         let output = Arc::new(Mutex::new(VecDeque::new()));
         let streams: Vec<Option<Box<dyn Read + Send>>> = vec![
-            child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
-            child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
+            child
+                .stdout
+                .take()
+                .map(|s| Box::new(s) as Box<dyn Read + Send>),
+            child
+                .stderr
+                .take()
+                .map(|s| Box::new(s) as Box<dyn Read + Send>),
         ];
         for stream in streams {
             if let Some(mut pipe) = stream {
@@ -245,16 +277,28 @@ mod tests {
         assert_eq!(DaemonTarget::parse("").unwrap(), DaemonTarget::Unspecified);
         assert_eq!(DaemonTarget::parse(" local ").unwrap(), DaemonTarget::Local);
         assert_eq!(DaemonTarget::parse("remote").unwrap(), DaemonTarget::Remote);
-        assert_eq!(DaemonTarget::parse("sandbox").unwrap(), DaemonTarget::Sandbox);
+        assert_eq!(
+            DaemonTarget::parse("sandbox").unwrap(),
+            DaemonTarget::Sandbox
+        );
         assert!(DaemonTarget::parse("moon").is_err());
     }
 
     #[test]
     fn provider_default_targets() {
         assert_eq!(HostProvider::Docker.default_target(), DaemonTarget::Local);
-        assert_eq!(HostProvider::AppleContainer.default_target(), DaemonTarget::Local);
-        assert_eq!(HostProvider::CloudflareSandbox.default_target(), DaemonTarget::Sandbox);
-        assert_eq!(HostProvider::GoogleCloud.default_target(), DaemonTarget::Remote);
+        assert_eq!(
+            HostProvider::AppleContainer.default_target(),
+            DaemonTarget::Local
+        );
+        assert_eq!(
+            HostProvider::CloudflareSandbox.default_target(),
+            DaemonTarget::Sandbox
+        );
+        assert_eq!(
+            HostProvider::GoogleCloud.default_target(),
+            DaemonTarget::Remote
+        );
         assert!(HostProvider::parse("nope").is_err());
     }
 
@@ -262,7 +306,17 @@ mod tests {
     fn health_has_go_parity_fields() {
         let health = daemon_health(DaemonTarget::Sandbox, HostProvider::CloudflareContainer);
         let json = serde_json::to_value(&health).unwrap();
-        for key in ["ok", "schema", "implementation", "role", "language", "version", "service", "runtime", "target"] {
+        for key in [
+            "ok",
+            "schema",
+            "implementation",
+            "role",
+            "language",
+            "version",
+            "service",
+            "runtime",
+            "target",
+        ] {
             assert!(json.get(key).is_some(), "missing {key}");
         }
         assert_eq!(json["schema"], "agentsam.runtime.v1");

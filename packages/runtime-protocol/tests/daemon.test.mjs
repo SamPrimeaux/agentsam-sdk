@@ -9,10 +9,14 @@ test('registry honors every real daemon type without fake parity', () => {
   const byId = Object.fromEntries(DAEMON_IMPLEMENTATIONS.map((d) => [d.id, d]));
   assert.equal(byId['agentsamd-go'].dispatchable, true);
   assert.equal(byId['agentsamd-go'].language, 'go');
-  // Rust foundation is real and registered, but not dispatchable and does
-  // not claim PTY/exec it cannot serve yet.
-  assert.equal(byId['agentsam-machine-rust'].dispatchable, false);
-  assert.deepEqual([...byId['agentsam-machine-rust'].capabilities], ['process']);
+  // Rust daemon serves listener/auth/exec/process/PTY; dispatchable with
+  // partial maturity, capabilities limited to routes that exist.
+  assert.equal(byId['agentsam-machine-rust'].dispatchable, true);
+  assert.equal(byId['agentsam-machine-rust'].maturity, 'partial');
+  assert.deepEqual(
+    [...byId['agentsam-machine-rust'].capabilities],
+    ['exec', 'process', 'pty', 'pty.sessions', 'pty.io'],
+  );
   assert.equal(byId['execos'].kind, 'platform_service');
   assert.equal(byId['agentsam-mcp-python'].language, 'python');
   assert.equal(byId['agentsam-mcp-node'].language, 'javascript');
@@ -54,13 +58,13 @@ test('management gates are behavior-based', () => {
   });
   assert.equal(paired.credentialBearing, true);
   assert.equal(paired.ptySessions, true);
-  // A foundation daemon never opens the PTY gate on registry claims.
+  // Rust daemon's PTY sessions are proven built, so the gate opens.
   const rust = daemonQualification({
     connectionId: 'conn_z', runtimeAdapter: 'agentsamd',
     metadata: { daemon: { daemon_implementation: 'agentsam-machine-rust' } },
   });
   assert.equal(rust.daemon.id, 'agentsam-machine-rust');
-  assert.equal(rust.ptySessions, false);
+  assert.equal(rust.ptySessions, true);
 });
 
 test('connectionDaemon derives from adapter when no metadata declares it', () => {
