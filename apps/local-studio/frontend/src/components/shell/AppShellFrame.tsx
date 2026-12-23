@@ -9,6 +9,7 @@ import { OfflineBanner } from "@/components/shell/offline-banner";
 import { LocalStudioRuntimeField } from "@/components/runtime/LocalStudioRuntimeField";
 import { CliDrawer } from "@/components/shell/cli-drawer";
 import { registerOfflineShell } from "@/lib/offline/register-sw";
+import { startNotificationInboxSync } from "@/lib/notifications/inbox-sync";
 import { useOnline } from "@/hooks/use-online";
 import { cn } from "@/lib/utils";
 import { useWorkStore } from "@/lib/work/store";
@@ -50,6 +51,7 @@ export function AppShellFrame() {
       console.warn("[Local Studio] Could not load the active CMS theme", error);
     });
     registerOfflineShell();
+    startNotificationInboxSync();
     return () => {
       unsub();
       unsubscribeTheme();

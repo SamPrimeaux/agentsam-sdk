@@ -142,3 +142,53 @@ test('unknown types and missing identity are rejected', async () => {
   await assert.rejects(() => events.emit({ ...base, type: 'agent_done', accountId: '' }), /authenticated_account_required/);
   await assert.rejects(() => events.emit({ ...base, type: 'agent_done', body: '  ' }), /message_required/);
 });
+
+test('email and imessage channels fan out when turned on, with dedup', async () => {
+  const { sqlite, env } = database();
+  try {
+    const sent = [];
+    const events = createNotifyEvents({
+      db: env.DB,
+      push: { send: async () => ({ ok: true, delivered: 1 }) },
+      email: { send: async (a) => { sent.push(['email', a]); return { ok: true, outboxId: 'nox_email' }; } },
+      imessage: { send: async (a) => { sent.push(['imessage', a]); return { ok: true, outboxId: 'nox_im' }; } },
+      loadPrefs: async () => prefs({ channels: { email: true, push: true, imessage: true, in_app: true } }),
+    });
+    const out = await events.emit({ ...base, type: 'approval_needed', dedupKey: 'appr-1' });
+    assert.deepEqual(out.delivered.sort(), ['email', 'imessage', 'in_app', 'push']);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0][1].purpose, 'notify.approval_needed');
+    assert.match(sent[1][1].text, /Done/);
+  } finally { sqlite.close(); }
+});
+
+test('email provider refusal is a recorded skip with a connect reason, not a failure', async () => {
+  const { sqlite, env } = database();
+  try {
+    const events = createNotifyEvents({
+      db: env.DB,
+      push: { send: async () => ({ ok: true, delivered: 1 }) },
+      email: { send: async () => { throw Object.assign(new Error('resend_not_connected'), { code: 'resend_not_connected' }); } },
+      loadPrefs: async () => prefs({ channels: { email: true, push: false, imessage: false, in_app: true } }),
+    });
+    const out = await events.emit({ ...base, type: 'agent_done' });
+    assert.equal(out.ok, true);
+    assert.deepEqual(out.delivered, ['in_app']);
+    assert.equal(out.channels.email.reason, 'resend_not_connected');
+  } finally { sqlite.close(); }
+});
+
+test('missing userId resolves the account owner for the inbox', async () => {
+  const { sqlite, env } = database();
+  try {
+    const events = createNotifyEvents({
+      db: env.DB,
+      push: { send: async () => ({ ok: true, delivered: 1 }) },
+      loadPrefs: async () => prefs(),
+      resolveUserId: async () => 'owner-1',
+    });
+    const out = await events.emit({ accountId: 'account-a', type: 'agent_done', body: 'done' });
+    assert.equal(out.inbox, true);
+    assert.equal(sqlite.prepare('SELECT recipient_id FROM notifications').get().recipient_id, 'owner-1');
+  } finally { sqlite.close(); }
+});

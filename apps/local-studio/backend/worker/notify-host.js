@@ -146,9 +146,36 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
     },
   };
 
-  const events = createStudioNotifyEvents(env, { push });
+  // Email delivery rides the same outbox so every channel leaves a receipt.
+  // A missing Resend connection throws resend_not_connected, which the
+  // fan-out records as a skip reason the Settings UI turns into a connect
+  // path — never a silent no-op.
+  const email = {
+    async send({ context, subject, text, purpose = "notify.email", sourceId = null }) {
+      const accountId = context?.accountId;
+      if (!accountId) throw new TypeError("account_required");
+      const outboxId = await outbox.enqueue({
+        meta: { accountId, recipientAccountId: null, providerId: null, purpose, sourceId, createdBy: context.actorId || "system" },
+        message: { to: ["account_notification"], subject, text },
+      });
+      await outbox.start({ id: outboxId, accountId, channel: "email" });
+      try {
+        const sent = await sendResendNotification(env, {
+          accountId, subject, text, context, purpose,
+        }, { fetchImpl, ...(resolveCredential ? { resolveCredential } : {}) });
+        await outbox.complete({ id: outboxId, accountId, ok: true, providerMessageId: sent.id || null, channel: "email" });
+        return { ok: true, outboxId, provider: "resend" };
+      } catch (error) {
+        const code = String(error?.code || error?.message || "email_send_failed").slice(0, 80);
+        await outbox.complete({ id: outboxId, accountId, ok: false, errorCode: code, channel: "email" });
+        throw Object.assign(new Error(code), { code, outboxId });
+      }
+    },
+  };
 
-  return { outbox, imessage, push, subscriptions, handlers, events, vapidPublicKey: () => vapidPublicKey(readVapid(env, origin).privateJwk) };
+  const events = createStudioNotifyEvents(env, { push, email, imessage });
+
+  return { outbox, imessage, push, email, subscriptions, handlers, events, vapidPublicKey: () => vapidPublicKey(readVapid(env, origin).privateJwk) };
 }
 
 /**
@@ -195,6 +222,81 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
     return reply(out, out.ok ? 200 : out.error === "vapid_not_configured" ? 503 : 409);
   }
 
+  if (path === "/api/notify/status" && request.method === "GET") {
+    const prefs = await loadNotifyPrefs(env, accountId);
+    const devices = await Promise.resolve(host.subscriptions.list({ accountId })).catch(() => []);
+    let vapid = true;
+    try { host.vapidPublicKey(); } catch { vapid = false; }
+    const resend = await Promise.resolve(env.DB.prepare(
+      "SELECT i.enabled, i.setup_status FROM agentsam_plugin_installations i JOIN agentsam_plugins p ON p.id = i.plugin_id WHERE i.account_id = ? AND p.plugin_key = 'resend' AND i.instance_key = 'default' LIMIT 1",
+    ).bind(accountId).first()).catch(() => null);
+    const contact = await Promise.resolve(env.DB.prepare(
+      "SELECT COALESCE(NULLIF(notification_email, ''), email) AS email FROM accounts WHERE id = ? LIMIT 1",
+    ).bind(accountId).first()).catch(() => null);
+    const recent = await Promise.resolve(env.DB.prepare(
+      "SELECT channel, status, event_type, last_error, created_at FROM notification_outbox WHERE account_id = ? ORDER BY created_at DESC LIMIT 10",
+    ).bind(accountId).all()).catch(() => ({ results: [] }));
+    return reply({
+      ok: true,
+      account_id: accountId,
+      channels: {
+        in_app: prefs.channels.in_app !== false,
+        email: prefs.channels.email === true,
+        push: prefs.channels.push === true,
+        imessage: prefs.channels.imessage === true,
+      },
+      push: { configured: vapid, devices: devices.length },
+      email: {
+        connected: Boolean(resend && Number(resend.enabled) === 1 && resend.setup_status === "connected"),
+        setup_status: resend?.setup_status || "not_installed",
+        has_address: Boolean(contact?.email),
+        connect_path: "/admin/settings/plugins",
+      },
+      imessage: { has_phone: Boolean(prefs.phone), pump: "mac" },
+      recent: (recent.results || []).map((r) => ({
+        channel: r.channel, status: r.status, event: r.event_type,
+        error: r.last_error || null, at: r.created_at,
+      })),
+    });
+  }
+  if (path === "/api/notify/test" && request.method === "POST") {
+    const channel = String(body.channel || "");
+    const context = { accountId, actorId: userId, force: true };
+    try {
+      if (channel === "push") {
+        const out = await host.push.send({ context, title: "Notifications are on", body: "This device will now get Agent Sam alerts.", url: "/", purpose: "push.test" });
+        return reply(out, out.ok ? 200 : out.error === "vapid_not_configured" ? 503 : 409);
+      }
+      if (channel === "email") {
+        const out = await host.email.send({ context, subject: "AgentSam notifications are on", text: "Email alerts for this account are working.", purpose: "email.test" });
+        return reply(out);
+      }
+      if (channel === "imessage") {
+        const prefs = await loadNotifyPrefs(env, accountId);
+        if (!prefs.phone) return reply({ ok: false, error: "phone_not_configured", connect_path: "/admin/settings/notifications" }, 409);
+        const out = await host.imessage.send({ context: { ...context }, text: "AgentSam notifications are on. This number will get alerts from your Mac.", purpose: "imessage.test" })
+          .catch((error) => {
+            // Test must work before the channel toggle is flipped: enqueue
+            // directly when only the preference gate refused.
+            if (String(error?.message) !== "imessage_not_authorized") throw error;
+            return host.outbox.enqueueChannel({
+              channel: "imessage", accountId, to: normalizeHandle(prefs.phone) || prefs.phone,
+              body: "AgentSam notifications are on. This number will get alerts from your Mac.",
+              payload: { kind: "send" }, eventType: "imessage.test", createdBy: userId,
+            }).then((outboxId) => ({ ok: true, outboxId, channel: "imessage", queued: true }));
+          });
+        return reply({ ...out, queued_for_mac: true });
+      }
+      return reply({ ok: false, error: "unknown_channel" }, 400);
+    } catch (error) {
+      const code = String(error?.code || error?.message || "test_failed").slice(0, 80);
+      return reply({
+        ok: false, error: code,
+        connect_path: code.startsWith("resend_") ? "/admin/settings/plugins" : "/admin/settings/notifications",
+      }, code === "vapid_not_configured" ? 503 : 409);
+    }
+  }
+
   // Mac pump: claim -> send locally -> report. Same verified account, so a
   // phone, the desktop app or the CLI can all drive it with their own session.
   if (path === "/api/notify/imessage/claim" && request.method === "POST") {
@@ -216,4 +318,21 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
     return reply({ ok: true, results: await host.imessage.handleInbound({ accountId, messages }) });
   }
   return null;
+}
+
+/**
+ * Product-code emitter: fire a logical notification event server-side where
+ * it happens (run finished, approval needed, build done, task failed).
+ * Never throws into the caller — a notification failure must not fail the
+ * work that produced the event. Dedup keys make retries no-ops.
+ */
+export async function emitStudioNotifyEvent(env, event = {}) {
+  try {
+    if (!env?.DB || !event.accountId || !event.type) return { ok: false, error: "event_unavailable" };
+    const origin = String(env.AGENTSAM_PUBLIC_ORIGIN || env.PUBLIC_ORIGIN || "https://agentsam.inneranimalmedia.com");
+    const host = createNotifyHost(env, { origin });
+    return await host.events.emit(event);
+  } catch (error) {
+    return { ok: false, error: String(error?.code || error?.message || error).slice(0, 80) };
+  }
 }

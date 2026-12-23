@@ -98,6 +98,7 @@ import type {
   SettingsNotificationProfile,
   SettingsPushDevice,
   SettingsPushDeviceState,
+  SettingsNotifyStatus,
   SettingsPlugin,
   SettingsDiscoveredPlugin,
   SettingsPluginDiscovery,
@@ -3420,13 +3421,13 @@ function PushDeviceRow({
   if (!state) return null;
   const blocked = !state.supported || state.permission === "denied" || !state.configured;
   const status = !state.supported
-    ? "This browser can't receive push alerts."
+    ? "This browser can't receive push alerts. On iPhone, add AgentSam to your Home Screen (Share → Add to Home Screen), open it from there, then turn alerts on."
     : state.permission === "denied"
-      ? "Alerts are blocked for this site in your browser settings."
+      ? "Alerts are blocked for this site. Open your browser's site settings for AgentSam, allow Notifications, then come back and turn alerts on."
       : !state.configured
-        ? "Push alerts aren't set up for this workspace yet."
+        ? "Push isn't configured on the server yet. Email and iMessage below still work; check back after the next deploy."
         : state.subscribed
-          ? "This device is receiving alerts."
+          ? `This device is receiving alerts${state.deviceCount > 1 ? ` (${state.deviceCount} devices registered on this account)` : ""}.`
           : "This device isn't receiving alerts yet.";
   const button = "rounded-lg border border-border px-3 py-1.5 text-[11px] font-medium hover:bg-muted/40 disabled:opacity-50";
   return (
@@ -3438,7 +3439,11 @@ function PushDeviceRow({
           <button type="button" className={button} disabled={working || disabled} onClick={() => void run(() => device.disable(), "Alerts turned off on this device.")}>Turn off here</button>
         </>
       ) : (
-        <button type="button" className={button} disabled={blocked || working || disabled} onClick={() => void run(async () => { await device.enable(); await onEnabled(); }, "Alerts are on for this device.")}>Turn on for this device</button>
+        blocked ? (
+          <button type="button" className={button} disabled={working} onClick={() => void refresh()}>Check again</button>
+        ) : (
+          <button type="button" className={button} disabled={working || disabled} onClick={() => void run(async () => { await device.enable(); await onEnabled(); }, "Alerts are on for this device.")}>Turn on for this device</button>
+        )
       )}
     </div>
   );
@@ -3449,6 +3454,81 @@ function friendlyPushError(code: string) {
   if (code === "vapid_not_configured") return "Push alerts aren't set up for this workspace yet.";
   if (code === "no_devices") return "No device is registered for alerts yet.";
   return "Couldn't update alerts on this device.";
+}
+
+function NotifyStatusPanel({
+  host,
+  profile,
+  onTurnOnAll,
+}: {
+  host: SettingsHost;
+  profile: SettingsNotificationProfile;
+  onTurnOnAll: () => Promise<void>;
+}) {
+  const [status, setStatus] = useState<SettingsNotifyStatus | null>(null);
+  const [note, setNote] = useState("");
+  const [working, setWorking] = useState(false);
+  const refresh = useCallback(async () => {
+    if (!host.notifyChannels) return;
+    try { setStatus(await host.notifyChannels.status()); } catch { setStatus(null); }
+  }, [host]);
+  useEffect(() => { void refresh(); }, [refresh, profile.channels, profile.events]);
+  if (!host.notifyChannels) return null;
+  const button = "rounded-lg border border-border px-3 py-1.5 text-[11px] font-medium hover:bg-muted/40 disabled:opacity-50";
+  async function run(action: () => Promise<void>, done: string) {
+    setWorking(true); setNote("");
+    try { await action(); setNote(done); }
+    catch (e) {
+      const code = e instanceof Error ? e.message : "";
+      setNote(
+        code.startsWith("resend_")
+          ? "Email provider isn't connected yet — connect Resend, then test again."
+          : code === "phone_not_configured"
+            ? "Add your phone number above, save, then test again."
+            : code === "no_devices"
+              ? "No device is registered yet — turn on alerts for this device below."
+              : "That test didn't go through. Check the channel setup and try again.",
+      );
+    } finally { setWorking(false); await refresh(); }
+  }
+  const allOn = profile.channels.in_app && profile.channels.email && profile.channels.push
+    && profile.channels.imessage && profile.events.every((e) => e.enabled);
+  return (
+    <div className="mb-3 space-y-2 rounded-xl border border-border/70 p-4">
+      <p className="text-[12px] font-medium">Delivery status</p>
+      <p className="text-[11px] text-muted-foreground">
+        {status
+          ? `Push: ${status.push.configured ? `${status.push.devices} device${status.push.devices === 1 ? "" : "s"} registered` : "not configured on the server"} · Email: ${status.email.connected ? "provider connected" : "provider not connected"}${status.email.has_address ? "" : ", no address saved"} · iMessage: ${status.imessage.has_phone ? "number saved, sends from your Mac" : "no number saved"}`
+          : "Checking channel setup…"}
+      </p>
+      {status && status.recent.length > 0 ? (
+        <p className="text-[11px] text-muted-foreground">
+          Last delivery: {status.recent[0].channel} · {status.recent[0].event} · {status.recent[0].status}
+          {status.recent[0].error ? ` (${status.recent[0].error})` : ""}
+        </p>
+      ) : null}
+      {note ? <p className="text-[11px]">{note}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        {!allOn ? (
+          <button type="button" className={button} disabled={working}
+            onClick={() => void run(onTurnOnAll, "All channels and events are on. Turn on alerts for this device below to receive push here.")}>
+            Turn on all notifications
+          </button>
+        ) : null}
+        <button type="button" className={button} disabled={working}
+          onClick={() => void run(() => host.notifyChannels!.test("email"), "Test email sent.")}>
+          Send test email
+        </button>
+        <button type="button" className={button} disabled={working}
+          onClick={() => void run(() => host.notifyChannels!.test("imessage"), "Test iMessage queued — it sends from your Mac when the pump runs.")}>
+          Send test iMessage
+        </button>
+        {status && !status.email.connected ? (
+          <a className={button} href={status.email.connect_path}>Connect email provider</a>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 function NotificationsView({
@@ -3551,6 +3631,19 @@ function NotificationsView({
       </Section>
 
       <Section title="Channels" description="Choose which transports may deliver for this account.">
+        <NotifyStatusPanel
+          host={host}
+          profile={profile}
+          onTurnOnAll={async () => {
+            const next = {
+              ...profile,
+              channels: { in_app: true, email: true, push: true, imessage: true },
+              events: profile.events.map((e) => ({ ...e, enabled: true })),
+            };
+            setProfile(next);
+            await persist(next);
+          }}
+        />
         <div className="rounded-lg border border-border/70 px-3">
           {CHANNEL_ROWS.map((row) => (
             <Fragment key={row.id}>

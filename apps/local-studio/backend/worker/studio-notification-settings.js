@@ -17,9 +17,9 @@ const EVENT_CATALOG = [
   },
   {
     id: "notify-release",
-    label: "Release checks",
-    description: "Notify when a package or deploy preflight changes state.",
-    enabled: false,
+    label: "Builds and deploys",
+    description: "Notify when a build, deploy or publish finishes.",
+    enabled: true,
   },
 ];
 
