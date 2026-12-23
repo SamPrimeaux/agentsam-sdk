@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Box, Cloud, Container, Cpu, Loader2, Monitor, RefreshCw } from "lucide-react";
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { Button } from "@/components/ui/button";
-import { listLocalStudioConnections, type LocalStudioConnectionsResponse } from "@/lib/connections/client";
+import { discoverRuntimeProvider, getRuntimeProviderEvidence, listLocalStudioConnections, type LocalStudioConnectionsResponse, type RuntimeProviderEvidence } from "@/lib/connections/client";
 import { DockerConnectionPanel } from "./DockerConnectionPanel";
 import { MachinesPanel } from "./MachinesPanel";
+import { CloudflareRuntimePanel } from "./CloudflareRuntimePanel";
 import { getTauriInvoke } from "@/lib/desktop/tauri";
 import { isConnectedRuntimeSession, type RuntimeKind } from "./runtime-sessions";
 import { isVerifiedMachine, selectRuntimeMachine } from "./runtime-machine-matching";
@@ -39,11 +40,50 @@ const BASE_RUNTIMES: RuntimeCard[] = [
   { id: "cf-container", name: "Cloudflare Container", detail: "A provider-specific hosted container. It is not the generic sandbox selection.", adapter: "cloudflare_container", providerId: "cloudflare_container", transport: "service_binding", location: "remote", isolation: "container", lane: "sandbox", state: "unknown", capabilities: ["exec", "pty"], icon: Cpu },
 ];
 
+function evidenceLine(kind: RuntimeKind, evidence: RuntimeProviderEvidence | null): string | null {
+  if (!evidence) return null;
+  const when = (value?: string | null) => value ? ` · verified ${new Date(value).toLocaleString()}` : "";
+  if (kind === "cf-sandbox" || kind === "cf-container") {
+    const cf = evidence.providers.cloudflare;
+    const resources = cf.resources.filter((row) =>
+      kind === "cf-sandbox" ? row.provider_product === "cloudflare_sandbox" : row.provider_product === "cloudflare_container");
+    const grant = cf.grant.accounts[0];
+    if (!grant) return "Cloudflare is not connected yet — use Connect Cloudflare in the Cloudflare panel above.";
+    const names = resources.map((row) => `${row.name} (${row.classification || row.status})`).join(", ");
+    return `Cloudflare grant recorded${grant.containers_scope ? " with containers scope" : " without containers scope — add it from the Cloudflare panel above"}`
+      + ` · ${resources.length} application${resources.length === 1 ? "" : "s"} registered${names ? `: ${names}` : ""}`
+      + `${when(cf.discovery.verified_at)} · exec/PTY not available until an AgentSam sandbox/container Worker is deployed and bound.`;
+  }
+  if (kind === "gcp") {
+    const gcp = evidence.providers.google_cloud;
+    const connection = gcp.grant.connections[0];
+    if (!connection) return "Google Cloud grant: not connected. Connect Google Cloud in provider settings, then Refresh to discover projects and VMs.";
+    const projects = connection.projects?.map((project) => project.project_id).join(", ");
+    const names = gcp.resources.map((row) => `${row.name} (${row.project_id || ""}${row.zone ? `/${row.zone}` : ""}, ${row.status})`).join(", ");
+    return `Google Cloud grant recorded${connection.read_scope ? " with read scope" : " without read scope"}`
+      + `${projects ? ` · projects: ${projects}` : ""}${connection.project_selection_required ? " · project selection required" : ""}`
+      + ` · ${gcp.resources.length} VM${gcp.resources.length === 1 ? "" : "s"} registered${names ? `: ${names}` : ""}`
+      + `${when(gcp.discovery.verified_at)} · exec/PTY needs a verified agentsamd connection to the VM`
+      + `${gcp.create.available ? "" : ` · creating VMs: ${gcp.create.reason || "unavailable"}`}.`;
+  }
+  if (kind === "docker") {
+    const docker = evidence.providers.local_containers.docker;
+    const apple = evidence.providers.local_containers.apple_container;
+    const parts: string[] = [];
+    if (docker.containers.length) parts.push(`Docker: ${docker.containers.length} container${docker.containers.length === 1 ? "" : "s"} registered${when(docker.verified_at)} (reported by your computer's bridge)`);
+    if (apple.containers.length) parts.push(`Apple container: ${apple.containers.length} registered${when(apple.verified_at)}`);
+    return parts.length ? `${parts.join(" · ")} · PTY not attached.` : null;
+  }
+  return null;
+}
+
 export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [loading, setLoading] = useState(true);
   const [nativeStatus, setNativeStatus] = useState<{ online: boolean } | null>(null);
   const sessions = useTerminalSessionStore((state) => state.sessions);
   const [machines, setMachines] = useState<LocalStudioConnectionsResponse["machines"]>();
+  const [evidence, setEvidence] = useState<RuntimeProviderEvidence | null>(null);
+  const [discoveryNotes, setDiscoveryNotes] = useState<string[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [expandedRuntime, setExpandedRuntime] = useState<string | null>(null);
   const [terminalTarget, setTerminalTarget] = useState<RuntimeKind | null>(null);
@@ -51,9 +91,29 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
   const activeProject = useWorkStore((state) => state.projects.find((item) => item.id === (state.activeCodeProjectId ?? state.activeProjectId)));
   const createSession = useTerminalSessionStore((state) => state.createSession);
 
-  async function refresh() {
+  async function loadEvidence() {
+    try { setEvidence(await getRuntimeProviderEvidence()); } catch { /* evidence axis stays unknown */ }
+  }
+
+  async function refresh(discover = false) {
     setLoading(true);
     setMessage(null);
+    if (discover) {
+      // Refresh probes the connected provider grants and registers what
+      // they can see (Cloudflare container apps, Google Cloud VMs).
+      // Discovery is evidence, not execution: exec/PTY stay unavailable
+      // until a runtime connection is actually attached.
+      const results = await Promise.all([
+        discoverRuntimeProvider("cloudflare"),
+        discoverRuntimeProvider("google_cloud"),
+      ]);
+      setDiscoveryNotes(results.flatMap((result) => {
+        if (result.ok) return [];
+        const label = result.provider === "cloudflare" ? "Cloudflare" : "Google Cloud";
+        return [`${label} discovery: ${result.error || "failed"}${result.remediation ? ` — ${result.remediation}` : ""}`];
+      }));
+    }
+    void loadEvidence();
     const registry = listLocalStudioConnections().then(result => result.machines, () => undefined);
     const invoke = getTauriInvoke();
     if (invoke) {
@@ -120,17 +180,19 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
           <h1 className="text-xl font-semibold tracking-tight">Machines &amp; Runtimes</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">Manage execution environments separately from connected provider accounts. A detected CLI or authorized account is not a running container or terminal.</p>
         </div>
-        <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh()}>
+        <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh(true)}>
           {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh
         </Button>
       </header> : null}
+      {discoveryNotes.length ? <div className="mx-auto w-full max-w-3xl space-y-1">{discoveryNotes.map((note) => <p key={note} className="text-xs text-muted-foreground" role="status">{note}</p>)}</div> : null}
       <MachinesPanel />
+      <CloudflareRuntimePanel />
       <details className="mx-auto w-full max-w-3xl rounded-xl border border-border p-4">
       <summary className="cursor-pointer text-sm font-medium">Advanced runtime settings</summary>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
         <div><h2 className="text-sm font-semibold">Execution providers</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Location, isolation and provider are independent. Local execution uses agentsamd directly; Docker is optional. Sandbox is an isolation mode, not a Cloudflare product.</p></div>
         <div className="flex items-center gap-2">
-          {embedded ? <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh()}>
+          {embedded ? <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh(true)}>
             {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh
           </Button> : null}
           <a className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-muted" href="/admin/settings/customize?view=plugins">Manage connected providers</a>
@@ -150,9 +212,10 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                     <span className="rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground">{runtime.state === "online" ? "Runtime connected" : runtime.state === "available" ? (runtime.machine || runtime.id === "local" ? "Machine available · PTY not attached" : "Tool detected · not attached") : runtime.state === "setup_required" ? "Setup needed" : runtime.state === "offline" ? "Offline" : "Not verified"}</span>
                   </div>
                   <p className="mt-1 break-words text-xs text-muted-foreground">{runtime.detail}</p>
+                  {evidenceLine(runtime.id, evidence) ? <p className="mt-1 break-words text-xs text-muted-foreground">{evidenceLine(runtime.id, evidence)}</p> : null}
                   {runtime.missing?.length ? <p className="mt-2 text-xs text-muted-foreground">{runtime.missing.join(", ")}</p> : null}
                   {runtime.id === "docker" ? <p className="mt-2 text-xs text-muted-foreground">Open Details to verify an engine through the Docker integration.</p> : null}
-                  {runtime.id !== "local" && runtime.state === "unknown" ? <p className="mt-2 text-xs text-muted-foreground">Connect the provider and attach an authorized runtime before a terminal can start.</p> : null}
+                  {runtime.id !== "local" && runtime.state === "unknown" && !evidenceLine(runtime.id, evidence) ? <p className="mt-2 text-xs text-muted-foreground">Connect the provider and attach an authorized runtime before a terminal can start.</p> : null}
                 </div>
                 <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0">
                 <button type="button" className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" aria-expanded={expandedRuntime === runtime.id} onClick={() => setExpandedRuntime(value => value === runtime.id ? null : runtime.id)}>
@@ -162,7 +225,9 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                   <Button type="button" size="sm" onClick={() => { setTerminalCwd(""); setTerminalTarget(runtime.id); }}>
                     <TerminalIcon className="size-4" /> {runtime.activeSession ? "New terminal" : "Connect terminal"}
                   </Button>
-                ) : runtime.id === "gcp" || runtime.id.startsWith("cf-") ? (
+                ) : runtime.id.startsWith("cf-") ? (
+                  <button type="button" className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" onClick={() => document.getElementById("cloudflare-runtime")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Open Cloudflare panel</button>
+                ) : runtime.id === "gcp" ? (
                   <a className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" href="/admin/settings/customize?view=plugins">Provider settings</a>
                 ) : null}
                 </div>

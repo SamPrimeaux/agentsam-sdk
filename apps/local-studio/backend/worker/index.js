@@ -95,6 +95,8 @@ import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } 
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { redeemMachineEnrollment, reportMachine } from "./machine-pairing.js";
 import { handleMachineAccountRoute, machineErrorCode, machineErrorResponse } from "./machine-pairing-routes.js";
+import { handleRuntimeProviderDiscoveryRoute } from "./runtime-provider-discovery.js";
+import { handleCloudflareRuntimeRoute } from "./cloudflare-runtime.js";
 import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-routes.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
@@ -2260,6 +2262,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         return json({ok:false,error:code},code.endsWith('_not_found')?404:code==='machine_code_invalid_or_used'?403:400);
       }
     }
+    const runtimeDiscoveryResponse = await handleRuntimeProviderDiscoveryRoute(request, env, { sessionAccount });
+    if (runtimeDiscoveryResponse) return runtimeDiscoveryResponse;
+    const cloudflareRuntimeResponse = await handleCloudflareRuntimeRoute(request, env, { sessionAccount });
+    if (cloudflareRuntimeResponse) return cloudflareRuntimeResponse;
     const machineAccountResponse = await handleMachineAccountRoute(request, env, { sessionAccount });
     if (machineAccountResponse) return machineAccountResponse;
     const delegatedCredentialResponse = await handleDelegatedCredentialRoute(request, env);

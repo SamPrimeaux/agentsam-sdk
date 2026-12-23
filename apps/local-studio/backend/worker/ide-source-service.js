@@ -71,7 +71,7 @@ export function isIdeSourceRequest(path) {
 
 async function googleAccess(env, owner, account, fetchImpl) {
   if (!account || !account.includes('@') || account.length>320) return {error:'drive_account_selection_required',status:400};
-  const auth=await resolveConnectorAccess(env,owner,'google_drive',account,{requiredScopes:DRIVE_SCOPE,fetchImpl});
+  const auth=await resolveConnectorAccess(env,owner,'google_drive',account,{anyOfScopes:DRIVE_SCOPE,fetchImpl});
   if(!auth.ok) return {error:auth.code,status:auth.code==='oauth_insufficient_scope'?403:401};
   return {token:auth.accessToken,writable:DRIVE_WRITE_SCOPE.some(scope=>auth.grantedScopes?.includes(scope))};
 }
