@@ -30,7 +30,7 @@ test('agentsam-ide LSP host starts, exchanges JSON-RPC, and shuts down independe
   await fs.writeFile(path.join(root,'src','main.rs'),'fn main() { let value: i32 = "wrong"; }\n');
   const host=new LspHost({root,maxSessions:2});
   t.after(()=>host.close());
-  if(!host.capabilities().rust.installed)t.skip('rust-analyzer is not installed on this machine');
+  if(!host.capabilities().rust.installed){t.skip('rust-analyzer is not installed on this machine');return;}
 
   const started=host.start('rust');
   assert.equal(started.ok,true);

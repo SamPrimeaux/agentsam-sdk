@@ -3,7 +3,7 @@ import { readAccountSession } from '../lib/account-session.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { usageError } from '../errors/index.js';
-import { assertExecutionLane } from '../lib/execution-lane.js';
+import { assertExecutionLane } from '../lib/setup/execution-lane.js';
 
 const line = (write, value = '') => write(`${value}\n`);
 

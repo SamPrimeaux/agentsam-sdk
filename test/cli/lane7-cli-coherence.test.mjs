@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { getCliCommand } from '../../src/cli/command-catalog.js';
-import { assertExecutionLane } from '../../src/lib/execution-lane.js';
+import { assertExecutionLane } from '../../src/lib/setup/execution-lane.js';
 import { runResume } from '../../src/commands/resume.js';
 
 test('skill and skills are distinct catalog entries (no alias collision)', () => {

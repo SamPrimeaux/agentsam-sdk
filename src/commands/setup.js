@@ -29,7 +29,7 @@ import { studioRequest } from '../remote-control/studio-client.js';
 import { runRuntime, probeAgentsamd } from './runtime.js';
 import { getCliCommand } from '../cli/command-catalog.js';
 import { usageError, processError } from '../errors/index.js';
-import { assertExecutionLane } from '../lib/execution-lane.js';
+import { assertExecutionLane } from '../lib/setup/execution-lane.js';
 
 function writeLine(write, value = '') {
   write(`${value}\n`);

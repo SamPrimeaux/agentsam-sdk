@@ -3,19 +3,38 @@
  * Exposes JSON-RPC messages without tying agentsam-ide/monaco to Go, Node, or HTTP.
  * Only supported installed binaries can be executed, always in the authorized cwd.
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { resolve, join, delimiter } from 'node:path';
 import { existsSync, accessSync, constants, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 
 export const LANGUAGE_EXECUTABLES = Object.freeze({
-  typescript: { name: 'typescript-language-server', args: ['--stdio'] },
-  javascript: { name: 'typescript-language-server', args: ['--stdio'] },
-  rust: { name: 'rust-analyzer', args: [] },
-  go: { name: 'gopls', args: ['serve'] },
-  python: { name: 'pyright-langserver', args: ['--stdio'] },
+  typescript: { name: 'typescript-language-server', args: ['--stdio'], versionArgs: ['--version'] },
+  javascript: { name: 'typescript-language-server', args: ['--stdio'], versionArgs: ['--version'] },
+  rust: { name: 'rust-analyzer', args: [], versionArgs: ['--version'] },
+  go: { name: 'gopls', args: ['serve'], versionArgs: ['version'] },
+  python: { name: 'pyright-langserver', args: ['--stdio'], versionArgs: ['--version'] },
 });
+
+// An executable on disk is not proof of an installed server: rustup ships a
+// rust-analyzer proxy shim that exits immediately when the component is not
+// installed, which used to surface later as language_server_exited. Probe the
+// version command once per binary and report only runnable servers installed.
+const runnableCache = new Map();
+export function languageServerRunnable(binary, versionArgs = ['--version']) {
+  if (!binary) return false;
+  const key = binary + '\0' + versionArgs.join('\0');
+  if (!runnableCache.has(key)) {
+    let ok = false;
+    try {
+      const probe = spawnSync(binary, versionArgs, { timeout: 5000, stdio: 'ignore', shell: false });
+      ok = probe.status === 0;
+    } catch { ok = false; }
+    runnableCache.set(key, ok);
+  }
+  return runnableCache.get(key);
+}
 
 
 /** Discover executables without an interactive shell or hidden installation.
@@ -47,6 +66,7 @@ export class LspHost {
   constructor({ root, spawnProcess = spawn, maxSessions = 20, maxMessages = 512 }) {
     this.root = resolve(root);
     this.spawnProcess = spawnProcess;
+    this.spawnInjected = spawnProcess !== spawn;
     this.maxSessions = maxSessions;
     this.maxMessages = maxMessages;
     this.sessions = new Map();
@@ -56,9 +76,10 @@ export class LspHost {
     return Object.keys(LANGUAGE_EXECUTABLES);
   }
   capabilities(){
-    return Object.fromEntries(Object.entries(LANGUAGE_EXECUTABLES).map(([language,config])=>[
-      language, { installed:Boolean(resolveLanguageServerBinary(config.name)),binary:config.name }
-    ]));
+    return Object.fromEntries(Object.entries(LANGUAGE_EXECUTABLES).map(([language,config])=>{
+      const binary = resolveLanguageServerBinary(config.name);
+      return [language, { installed:languageServerRunnable(binary, config.versionArgs), binary:config.name }];
+    }));
   }
 
   start(language) {
@@ -69,8 +90,11 @@ export class LspHost {
     if (this.sessions.size >= this.maxSessions) return { ok: false, error: 'session_limit' };
     const id = randomUUID();
     const binary=resolveLanguageServerBinary(cfg.name);
-    if(!binary)return {ok:false,error:'server_not_installed',server:cfg.name};
-    const proc = this.spawnProcess(binary, cfg.args, {
+    // An injected spawn (tests, embedded hosts) owns process creation, so it
+    // must not be gated on a locally installed server binary.
+    if(!this.spawnInjected && !languageServerRunnable(binary, cfg.versionArgs))
+      return {ok:false,error:'server_not_installed',server:cfg.name};
+    const proc = this.spawnProcess(binary || cfg.name, cfg.args, {
       cwd: this.root,
       stdio: ['pipe','pipe','pipe'],
       env: { ...process.env },
