@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { discoverRuntimeProvider, getRuntimeProviderEvidence, listLocalStudioConnections, type LocalStudioConnectionsResponse, type RuntimeProviderEvidence } from "@/lib/connections/client";
 import { DockerConnectionPanel } from "./DockerConnectionPanel";
 import { MachinesPanel } from "./MachinesPanel";
+import { CloudflareRuntimePanel } from "./CloudflareRuntimePanel";
 import { getTauriInvoke } from "@/lib/desktop/tauri";
 import { isConnectedRuntimeSession, type RuntimeKind } from "./runtime-sessions";
 import { isVerifiedMachine, selectRuntimeMachine } from "./runtime-machine-matching";
@@ -47,9 +48,9 @@ function evidenceLine(kind: RuntimeKind, evidence: RuntimeProviderEvidence | nul
     const resources = cf.resources.filter((row) =>
       kind === "cf-sandbox" ? row.provider_product === "cloudflare_sandbox" : row.provider_product === "cloudflare_container");
     const grant = cf.grant.accounts[0];
-    if (!grant) return "Cloudflare grant: not connected. Connect Cloudflare in provider settings, then Refresh to discover container applications.";
+    if (!grant) return "Cloudflare is not connected yet — use Connect Cloudflare in the Cloudflare panel above.";
     const names = resources.map((row) => `${row.name} (${row.classification || row.status})`).join(", ");
-    return `Cloudflare grant recorded${grant.containers_scope ? " with containers scope" : " without containers scope — reconnect with the developer/build pack"}`
+    return `Cloudflare grant recorded${grant.containers_scope ? " with containers scope" : " without containers scope — add it from the Cloudflare panel above"}`
       + ` · ${resources.length} application${resources.length === 1 ? "" : "s"} registered${names ? `: ${names}` : ""}`
       + `${when(cf.discovery.verified_at)} · exec/PTY not available until an AgentSam sandbox/container Worker is deployed and bound.`;
   }
@@ -185,6 +186,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
       </header> : null}
       {discoveryNotes.length ? <div className="mx-auto w-full max-w-3xl space-y-1">{discoveryNotes.map((note) => <p key={note} className="text-xs text-muted-foreground" role="status">{note}</p>)}</div> : null}
       <MachinesPanel />
+      <CloudflareRuntimePanel />
       <details className="mx-auto w-full max-w-3xl rounded-xl border border-border p-4">
       <summary className="cursor-pointer text-sm font-medium">Advanced runtime settings</summary>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
@@ -223,7 +225,9 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                   <Button type="button" size="sm" onClick={() => { setTerminalCwd(""); setTerminalTarget(runtime.id); }}>
                     <TerminalIcon className="size-4" /> {runtime.activeSession ? "New terminal" : "Connect terminal"}
                   </Button>
-                ) : runtime.id === "gcp" || runtime.id.startsWith("cf-") ? (
+                ) : runtime.id.startsWith("cf-") ? (
+                  <button type="button" className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" onClick={() => document.getElementById("cloudflare-runtime")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Open Cloudflare panel</button>
+                ) : runtime.id === "gcp" ? (
                   <a className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" href="/admin/settings/customize?view=plugins">Provider settings</a>
                 ) : null}
                 </div>
