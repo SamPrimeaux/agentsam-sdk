@@ -72,7 +72,8 @@ export function evaluateAccountToolPolicy(policy, tool) {
   // installation, so per-tool/per-lane approval flags and the account
   // approval mode never add a second approval layer for them. Capability
   // lanes (github.read/write) are descriptive metadata. Account kill
-  // switches and the risk ceiling above remain hard restrictions, and every
+  // switches remain hard restrictions (the legacy risk ceiling does not
+  // hard-deny authorized plugin tools), and every
   // execution stays audit-logged by the runtime. Non-plugin tools keep the
   // account-wide approval mode as their single approval decision.
   return {

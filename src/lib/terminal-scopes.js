@@ -2,7 +2,10 @@
  * AgentSam terminal capability projection for CLI/whoami.
  * Canonical registry scopes are authoritative; lane-based strings remain as
  * a compatibility projection for credentials minted before registry alignment.
+ * Scope coverage itself is owned by identity studio-credentials (scopeCovers);
+ * this module only maps the legacy lane aliases onto canonical scopes.
  */
+import { scopeCovers } from '../../packages/identity/src/core/studio-credentials.js';
 
 export const TERMINAL_SCOPES = Object.freeze({
   LOCAL: 'terminal:exec:local',
@@ -24,11 +27,15 @@ export function normalizeScopeList(scopes) {
 export function credentialHasScope(scopes, required) {
   const need = String(required || '').trim();
   if (!need) return false;
-  const set = new Set(normalizeScopeList(scopes));
-  if (set.has(need) || set.has('*')) return true;
-  if (set.has('terminal.*') && need.startsWith('terminal')) return true;
-  if (need.startsWith('terminal:exec:') && set.has(TERMINAL_SCOPES.EXECUTE)) return true;
-  if (need === TERMINAL_SCOPES.ENROLL && set.has(TERMINAL_SCOPES.MANAGE)) return true;
+  const list = normalizeScopeList(scopes);
+  if (scopeCovers(list, need)) return true;
+  const set = new Set(list);
+  // Legacy lane aliases project onto the canonical scopes only: a canonical
+  // grant (including terminal.*) covers every lane, terminal:exec:* covers
+  // each concrete lane, and terminal.manage covers enrollment. A domain
+  // grant never covers a merely prefix-sharing string (terminalfoo).
+  if (need.startsWith('terminal:exec:') && scopeCovers(list, TERMINAL_SCOPES.EXECUTE)) return true;
+  if (need === TERMINAL_SCOPES.ENROLL && scopeCovers(list, TERMINAL_SCOPES.MANAGE)) return true;
   if (need.startsWith('terminal:exec:') && need !== TERMINAL_SCOPES.EXEC_ALL && set.has(TERMINAL_SCOPES.EXEC_ALL)) {
     return true;
   }

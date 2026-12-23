@@ -86,7 +86,11 @@ export function createConsentFlow({
     const s = await sessions.sessionFromRequest(request);
     const user = s?.user;
     if (!user?.id || !s?.sessionId) return null;
-    return { user, sessionId: String(s.sessionId) };
+    // The session's selected account travels with the actor so the host can
+    // honor selection (with its own membership check) instead of silently
+    // falling back to the actor's default account.
+    const accountId = s.accountId ?? s.session?.account_id ?? null;
+    return { user, sessionId: String(s.sessionId), accountId: accountId ? String(accountId) : null };
   };
   const csrfFor = (sessionId, ticket) => sign(secret, JSON.stringify(['consent-csrf-v1', issuer, sessionId, ticket]));
 
@@ -96,7 +100,7 @@ export function createConsentFlow({
       const next = new URL(request.url);
       return { response: new Response(null, { status: 302, headers: { location: loginUrl(next.toString(), request), 'cache-control': 'no-store' } }) };
     }
-    const accountId = await resolveAccount({ user: who.user, request });
+    const accountId = await resolveAccount({ user: who.user, request, accountId: who.accountId, sessionId: who.sessionId });
     if (!accountId) return { response: page('No account available', 'This sign-in is not a member of an account that can authorize this connection.', 403) };
     const url = new URL(request.url);
     const issued = now();
@@ -161,7 +165,7 @@ export function createConsentFlow({
       if (e?.redirectable) return new Response(null, { status: 302, headers: { location: authorizationServer.errorRedirect(e), 'cache-control': 'no-store' } });
       return page('Request refused', 'This authorization request is no longer valid.', 400);
     }
-    const accountId = await resolveAccount({ user: who.user, request });
+    const accountId = await resolveAccount({ user: who.user, request, accountId: who.accountId, sessionId: who.sessionId });
     if (!accountId || accountId !== ticket.accountId) return page('Account changed', 'Restart the connection for the selected account.', 403);
     if (snapshot(validated) !== ticket.request) return page('Request changed', 'Restart the connection to review the current permissions.', 400);
     if (!['approve', 'deny'].includes(form.get('decision'))) return page('Request refused', 'Choose authorize or cancel.', 400);

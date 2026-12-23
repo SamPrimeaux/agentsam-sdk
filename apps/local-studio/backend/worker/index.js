@@ -111,7 +111,7 @@ import { handleStudioNotificationSettings, assertMutationGuards } from "./studio
 import { readPluginWorkspace } from "./plugin-workspace.js";
 import { handleBrandRegistryRequest } from "./brand-registry.js";
 import { emitAnalyticsFact } from "./analytics-service.js";
-import { handleAgentControlRequest } from "./agent-control-service.js";
+import { agentControlAuthMode, handleAgentControlRequest } from "./agent-control-service.js";
 import { drainHostedAcpQueue } from "./acp-execution-host.js";
 import { handleAnalyticsQueryRequest } from "./analytics-query-service.js";
 import {
@@ -1099,13 +1099,25 @@ export default {
       let actorId = null;
       let authenticatedSession = false;
       try {
-        const principal = await resolveSessionUser(request, env);
-        authenticatedSession = Boolean(principal?.id);
-        actorId = principal?.id || null;
-        accountId = principal
-          ? await resolveStudioAccountIdForUser(env.DB, principal.id)
-          : await resolveStudioGoalsCliAccount(request, env);
-        if (!actorId) actorId = accountId;
+        if (agentControlAuthMode(request) === "key") {
+          // Key principal: a cookie riding along never upgrades this to a
+          // human session, so keys cannot decide approvals (self-approval).
+          accountId = await resolveStudioGoalsCliAccount(request, env);
+          actorId = accountId;
+        } else {
+          const ctx = await resolveStudioSession(request, env, { app: APP, routeRegistry: ROUTE_REGISTRY });
+          const principal = ctx?.user || null;
+          authenticatedSession = Boolean(principal?.id);
+          actorId = principal?.id || null;
+          if (principal) {
+            // Honor the selected account (explicit header, else the
+            // session's selection); membership is enforced by the resolver
+            // and a non-member selection fails closed, never the default.
+            const selected = request.headers.get(WORKFLOW_ACCOUNT_HEADER) || ctx?.session?.account_id || "";
+            accountId = await resolveStudioAccountIdForUser(env.DB, principal.id, selected);
+            if (!accountId) return json({ ok: false, error: "account_membership_unavailable" }, 403);
+          }
+        }
       } catch {
         return json({ ok: false, error: "unauthorized" }, 401);
       }
