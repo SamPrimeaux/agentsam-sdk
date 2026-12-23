@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveStudioGoalsCliAccount } from './studio-goals-auth.js';
+import { accountCredentialAllowsTool, resolveStudioAccountCredential, resolveStudioGoalsCliAccount } from './studio-goals-auth.js';
 
 const KEY = 'aak_' + '0'.repeat(48);
 const KEY_HASH = Array.from(
@@ -38,6 +38,7 @@ function fixture({ row = keyRow(), activeAccount = true } = {}) {
               async first() {
                 if (/agentsam_api_credentials/.test(sql)) return value === KEY_HASH ? row : null;
                 if (/SELECT id FROM accounts/.test(sql)) return activeAccount ? { id: value } : null;
+                if (/SELECT capability_key FROM agentsam_capabilities/.test(sql)) return value === "cloudflare.api.search" ? {capability_key:value} : null;
                 throw new Error(`unexpected SQL: ${sql}`);
               },
             };
@@ -112,4 +113,15 @@ test('invocation does not authorize model visibility mutation', async () => {
   }
   const env = fixture({ row: keyRow({ scopes_json: JSON.stringify(['account.read','models.visibility.write']) }) });
   assert.equal(await resolveStudioGoalsCliAccount(request(), env, { requiredScope: 'models.visibility.write' }), 'account_fixture');
+});
+
+test('account key authorizes only an active capability belonging to its account', async () => {
+  const env = fixture({row:keyRow({scopes_json:JSON.stringify(['cloudflare.api.search'])})});
+  const credential = await resolveStudioAccountCredential(request(), env);
+  assert.equal(credential.accountId, 'account_fixture');
+  assert.equal(await accountCredentialAllowsTool(env.DB, credential, {capability_key:'cloudflare.api.search'}), true);
+  assert.equal(await accountCredentialAllowsTool(env.DB, credential, {capability_key:'cloudflare.api.execute'}), false);
+  assert.equal(await accountCredentialAllowsTool(env.DB, credential, {capability_key:'cloudflare.api.search',account_id:'other'}), false);
+  assert.equal(await accountCredentialAllowsTool(env.DB, {...credential,scopes:['*']}, {capability_key:'cloudflare.api.execute'}), false);
+  assert.equal(await accountCredentialAllowsTool(env.DB, credential, {}), false);
 });

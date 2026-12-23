@@ -61,7 +61,10 @@ export async function searchCloudflareApi(query, options = {}) {
         summary: operation.summary || null,
         tags: Array.isArray(operation.tags) ? operation.tags : [],
         access,
+        // The OpenAPI document does not establish per-operation OAuth grants.
+        // "permitted" is only the coarse access-class discovery filter.
         permitted: true,
+        authorization_state: 'provider_check_required',
         score,
       });
     }
@@ -248,7 +251,7 @@ export async function createAgentSamMcpConnectors(options = {}) {
   return connectors;
 }
 
-function buildApiUrl(requestOptions, accountId) {
+export function buildApiUrl(requestOptions, accountId) {
   let path = clean(requestOptions?.path);
   if (!path.startsWith('/') || path.startsWith('//') || path.includes('://')) {
     throw new Error('cloudflare_api_relative_path_required');
@@ -256,6 +259,16 @@ function buildApiUrl(requestOptions, accountId) {
   path = path.replace(/^\/client\/v4(?=\/|$)/, '');
   if (accountId) path = path.replaceAll('{account_id}', accountId).replaceAll(':account_id', accountId);
   const url = new URL(`${API_BASE}${path}`);
+  if (url.origin !== new URL(API_BASE).origin || !url.pathname.startsWith('/client/v4/')) {
+    throw new Error('cloudflare_api_relative_path_required');
+  }
+  // An account-scoped runtime must not use the same token with an explicit
+  // different account path. Zone and other provider resource IDs remain
+  // subject to Cloudflare's own grant enforcement.
+  const accountPath = url.pathname.match(/^\/client\/v4\/accounts\/([^/]+)/);
+  if (accountPath && accountId && decodeURIComponent(accountPath[1]) !== accountId) {
+    throw new Error('cloudflare_account_scope_mismatch');
+  }
   for (const [key, value] of Object.entries(requestOptions?.query || {})) {
     if (value == null) continue;
     if (Array.isArray(value)) value.forEach((item) => url.searchParams.append(key, String(item)));
@@ -292,6 +305,7 @@ function cloudflareProvider(connection, options = {}) {
           if (!METHODS.has(method)) throw new Error(`cloudflare_api_method_not_allowed:${method}`);
           const response = await fetchImpl(buildApiUrl(input, connection.accountId), {
             method,
+            redirect: 'error',
             headers: {
               authorization: `Bearer ${connection.accessToken}`,
               accept: 'application/json',

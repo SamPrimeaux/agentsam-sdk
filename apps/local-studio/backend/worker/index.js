@@ -17,7 +17,7 @@ import { resolveStudioSession, resolveStudioSessionUser, resolveStudioAccountIdF
 import { handleSdkContextRequest } from "./sdk-context.js";
 import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
-import { resolveStudioGoalsCliAccount } from "./studio-goals-auth.js";
+import { resolveStudioGoalsCliAccount, resolveStudioAccountCredential, accountCredentialAllowsTool } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
 import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition } from "./agentsam-rc-mcp-server.js";
 import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections } from "./terminal-runtime-host.js";
@@ -2593,7 +2593,14 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (request.method !== "POST") {
         return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
       }
-      const accountId = await sessionAccount();
+      const blocked = assertMutationGuards(request);
+      if (blocked) return blocked;
+      // An explicitly presented API key must never become a browser session
+      // with broader authority (even when a cookie is present).
+      const keyRequest = /^Bearer\s+aak_/i.test(request.headers.get("authorization") || "");
+      const sid = keyRequest ? null : await sessionUser();
+      const credential = keyRequest ? await resolveStudioAccountCredential(request, env) : null;
+      const accountId = sid ? await sessionAccount() : credential?.accountId;
       if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
       const body = await request.json().catch(() => ({}));
       const toolKey = String(body?.tool_key || "").trim();
@@ -2603,22 +2610,23 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           toolKey,
           enforceAccountPolicy:true,
           mcpFetch,
-          executionContext: ctx,
+          executionContext: context,
           handlers: createNotifyHost(env, { origin: url.origin }).handlers,
-          authorizeTool: ({ tool }) => ({
+          authorizeTool: async ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
             // not a hard-coded provider allowlist, decides which installed
             // plugin may execute.
-            allowed: (tool.account_id == null || tool.account_id === accountId) && Boolean(tool.plugin_key),
+            allowed: (tool.account_id == null || tool.account_id === accountId) && Boolean(tool.plugin_key)
+              && (!credential || await accountCredentialAllowsTool(env.DB, credential, tool)),
           }),
-          requireApproval: () => body?.approved === true,
+          requireApproval: () => Boolean(sid && body?.approved === true),
         });
         const result = await runtime.execute(toolKey, body?.arguments || {}, {
           accountId,
           agentRunId: body?.agent_run_id || null,
           conversationId: body?.conversation_id || null,
           callIndex: body?.call_index,
-          sourceClient: "local-studio",
+          sourceClient: credential ? "sdk-api-key" : "local-studio",
         });
         return json({ ok: true, tool_key: toolKey, result });
       } catch (error) {

@@ -227,6 +227,15 @@ test('runtime grant resolution uses the shared provider grant and rejects IAM, d
   await assert.rejects(resolveCloudflareRuntimeGrant(env, 'au_owner', { accountId: 'not-an-account' }),
     { code: 'cloudflare_account_identifier_required' });
 
+  const second = 'c'.repeat(32);
+  await addGrant('au_owner', 'cloudflare', second, ['d1.read'], env.CLOUDFLARE_OAUTH_CLIENT_ID);
+  await assert.rejects(resolveCloudflareRuntimeGrant(env, 'au_owner', {}), {code:'cloudflare_account_selection_required'});
+  const { createCloudflarePluginOAuthStore } = await import('./cloudflare-plugin-oauth.js');
+  const store = createCloudflarePluginOAuthStore(env);
+  assert.equal((await store.setPreferred('au_owner', second)).ok, true);
+  assert.equal((await resolveCloudflareRuntimeGrant(env, 'au_owner', {})).accountId, second);
+  assert.equal((await store.resolveAccessToken('au_owner', {})).accountId, second);
+
   sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled' WHERE account_id='au_owner'").run();
   await assert.rejects(resolveCloudflareRuntimeGrant(env, 'au_owner', { accountId: cfAccount }),
     { code: 'cloudflare_connection_disabled' });

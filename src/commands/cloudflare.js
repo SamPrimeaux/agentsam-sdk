@@ -1,6 +1,7 @@
 import { processError } from '../../packages/agentsam-errors/src/cli.js';
 import path from 'node:path';
 import { collectHostedCloudflare } from '../providers/account-provider-evidence.js';
+import { CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST } from '../plugins/cloudflare.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
 import fs from 'node:fs';
@@ -136,6 +137,9 @@ Account & access
   agentsam cloudflare resources [--json]  # hosted account resources
   agentsam cloudflare accounts [--json]   # hosted provider accounts
   agentsam cloudflare capabilities [--json]
+  agentsam cloudflare search "API operation" [--account ID] [--json]
+  agentsam cloudflare docs "question" [--json]
+  agentsam cloudflare execute --file program.js [--account ID] [--json]
   agentsam cloudflare plugins [--json]
   agentsam cloudflare commands [--json]
 
@@ -512,6 +516,25 @@ export async function runCloudflare(argv = [], options = {}) {
         write('  Machine-local credentials are not used. Use --local explicitly.\n');
         return result;
       }
+    } else if (['search', 'docs', 'execute'].includes(args.family) && !local) {
+      // Invoke the existing hosted plugin dispatch, not a new REST client or
+      // machine token. The manifest owns the three operation identities.
+      const tool = CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST.tools.find(
+        row => row.capability_key === 'cloudflare.api.' + args.family,
+      );
+      if (!tool) throw processError('cloudflare_runtime_tool_missing', { command: 'cloudflare' });
+      const query = [args.action, ...args.rest].filter(Boolean).join(' ').trim();
+      const input = args.family === 'execute'
+        ? { code: args.file ? fs.readFileSync(path.resolve(args.cwd, args.file), 'utf8') : query }
+        : { query };
+      if (args.account && args.family !== 'docs') input.account_id = args.account;
+      if (!input.code && !input.query) throw processError('cloudflare_runtime_input_required', { command: 'cloudflare' });
+      result = await (options.requestStudio || studioRequest)('/api/plugins/tools/execute', {
+        ...options, authorityMode: 'account', method: 'POST',
+        body: { tool_key: tool.tool_key, arguments: input },
+        signal: options.signal || AbortSignal.timeout(60_000),
+      });
+      if (result?.ok !== true) throw processError(result?.error || 'cloudflare_runtime_failed', { command: 'cloudflare' });
     } else if (['resources','accounts'].includes(args.family) && !local) {
       // Existing hosted routes select the account-owned connection and enforce
       // provider authorization. No provider credential is handed to the CLI.

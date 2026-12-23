@@ -2,7 +2,7 @@
 import { studioRequest } from '../remote-control/studio-client.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
 import { getAccountModelInventory } from '../commands/account-model-inventory.js';
-import { CLOUDFLARE_PLUGIN_MANIFEST } from '../plugins/cloudflare.js';
+import { CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST } from '../plugins/cloudflare.js';
 
 function strings(value) {
   return Array.isArray(value) ? [...new Set(value.filter(v => typeof v === 'string' && v))] : [];
@@ -13,7 +13,7 @@ function strings(value) {
  * exercised through these capabilities, never one tool per scope.
  */
 export const CLOUDFLARE_EXECUTION_CAPABILITIES = Object.freeze(
-  (CLOUDFLARE_PLUGIN_MANIFEST.capabilities || []).map((row) => row.capability_key).filter(Boolean),
+  (CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST.capabilities || []).map((row) => row.capability_key).filter(Boolean),
 );
 
 /**

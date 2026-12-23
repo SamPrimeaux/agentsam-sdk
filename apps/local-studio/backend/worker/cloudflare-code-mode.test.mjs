@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { callCloudflareMcpTool, createAgentSamMcpConnectors, resolveCloudflareCodeModeConnection, searchCloudflareApi } from './cloudflare-code-mode.js';
+import { buildApiUrl, callCloudflareMcpTool, createAgentSamMcpConnectors, resolveCloudflareCodeModeConnection, searchCloudflareApi } from './cloudflare-code-mode.js';
 import { createCloudflarePluginOAuthStore } from './cloudflare-plugin-oauth.js';
 import { createPluginOAuthTestFixture } from './plugin-oauth-test-fixture.mjs';
 import { ensurePluginOAuthInstallation, savePluginOAuthGrant } from './plugin-oauth-store.js';
@@ -253,4 +253,11 @@ test('docs handler executes the read-only MCP docs tool', async () => {
   assert.equal(calls[0].url, 'https://mcp.cloudflare.com/mcp');
   assert.equal(calls[0].body.params.name, 'docs');
   assert.equal(result.content[0].text, 'docs result');
+});
+
+test('selected Cloudflare account binds explicit account routes and rejects API path escapes', () => {
+  assert.equal(buildApiUrl({path:'/accounts/{account_id}/workers/scripts'}, A).pathname, '/client/v4/accounts/'+A+'/workers/scripts');
+  assert.throws(() => buildApiUrl({path:'/accounts/'+B+'/workers/scripts'}, A), /cloudflare_account_scope_mismatch/);
+  assert.throws(() => buildApiUrl({path:'/../../other'}, A), /cloudflare_api_relative_path_required/);
+  assert.equal(buildApiUrl({path:'/zones'}, A).pathname, '/client/v4/zones');
 });
