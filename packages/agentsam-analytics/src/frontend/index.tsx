@@ -136,10 +136,19 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
     return () => controller.abort();
   }, [baseUrl, live, range, refresh, activeTool]);
 
-  const spec = useMemo<DashboardSpec>(() => {
-    if (!live) return sampleSpec(section.sample);
-    return liveSpec(live, models) ?? { id: live, title: section.label, subtitle: "", kpis: [], tables: [] };
+  const specResult = useMemo<{ spec: DashboardSpec; specError?: string }>(() => {
+    try {
+      if (!live) return { spec: sampleSpec(section.sample) };
+      return { spec: liveSpec(live, models) ?? { id: live, title: section.label, subtitle: "", kpis: [], tables: [] } };
+    } catch (cause) {
+      console.error("analytics spec failed", live, cause);
+      return {
+        spec: { id: live ?? section.key, title: section.label, subtitle: "", kpis: [], tables: [] },
+        specError: String((cause as Error)?.message || cause),
+      };
+    }
   }, [live, models, section]);
+  const spec = specResult.spec;
 
   const error = live ? errors[live] : undefined;
   const hasModel = !!live && (!!models[live] || (live === "health" && !!models["health-dashboard"]));
@@ -164,7 +173,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
         <div className="aa-spacer" />
         <div className="aa-seg-group" role="group" aria-label="Range">
           {RANGES.map((r) => (
-            <button key={r} type="button" className="aa-seg" aria-pressed={range === r} onClick={() => setRange(r)} disabled={!live}>{r}</button>
+            <button key={r} type="button" className="aa-seg" aria-pressed={range === r} onClick={() => { setRange(r); setModels({}); }} disabled={!live}>{r}</button>
           ))}
         </div>
         <button type="button" className="aa-btn" onClick={retry} disabled={!live || loading} aria-label="Refresh">
@@ -222,6 +231,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
               ) : null}
             </form>
           ) : null}
+          {specResult.specError ? <InlineNotice message={`This dashboard couldn't be displayed (${specResult.specError}). Other dashboards are unaffected.`} onRetry={retry} /> : null}
           {error ? <InlineNotice message={describeError(error)} tone={error.includes("authenticated_account_required") ? "warn" : "bad"} onRetry={retry} /> : null}
           <PanelBoundary resetKey={`${key}:${useSample}:${range}:${activeTool}`}>
             {waiting ? (

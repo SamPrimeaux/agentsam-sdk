@@ -88,7 +88,10 @@ export function TimeSeries({ chart }: { chart: ChartSpec }) {
         ))}
         {mode === "line"
           ? chart.series.map((s) => (
-              <path key={s.name} d={s.data.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join(" ")} fill="none" stroke={color(s.color)} strokeWidth="2" strokeLinejoin="round" />
+              <g key={s.name}>
+                <path d={s.data.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join(" ")} fill="none" stroke={color(s.color)} strokeWidth="2" strokeLinejoin="round" />
+                {s.data.map((v, i) => <circle key={i} cx={X(i)} cy={Y(v)} r={n === 1 ? 4 : 2.5} fill={color(s.color)} />)}
+              </g>
             ))
           : Array.from({ length: n }, (_, i) => {
               let base = Y1;
