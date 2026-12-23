@@ -6,30 +6,30 @@ import {
 import { createSandboxHandler, normalizeExecInput, workspacePath } from '../src/handler.js';
 import { parseTerminalClientFrame, sanitizeTerminalSession } from '../src/terminal.js';
 
-const SECRET = 'test-bridge-secret-not-a-real-credential';
-
 test('assertion round-trips and binds the account to its sandbox', async () => {
-  const assertion = await mintAccountAssertion(SECRET, 'acct_1');
-  const identity = await verifyAccountAssertion(SECRET, assertion);
+  const assertion = await mintAccountAssertion('acct_1');
+  const identity = await verifyAccountAssertion(assertion);
   assert.equal(identity.accountId, 'acct_1');
   assert.equal(identity.sandboxId, await sandboxIdForAccount('acct_1'));
   assert.notEqual(identity.sandboxId, await sandboxIdForAccount('acct_2'));
 });
 
-test('forged, expired and cross-account assertions are rejected', async () => {
-  const assertion = await mintAccountAssertion(SECRET, 'acct_1');
-  await assert.rejects(verifyAccountAssertion('wrong-secret', assertion),
-    (error) => error.code === 'sandbox_assertion_invalid');
-  const expired = await mintAccountAssertion(SECRET, 'acct_1', { nowSeconds: 1000, ttlSeconds: 10 });
-  await assert.rejects(verifyAccountAssertion(SECRET, expired, { nowSeconds: 2000 }),
+test('malformed, expired and cross-account assertions are rejected', async () => {
+  const expired = await mintAccountAssertion('acct_1', { nowSeconds: 1000, ttlSeconds: 10 });
+  await assert.rejects(verifyAccountAssertion(expired, { nowSeconds: 2000 }),
     (error) => error.code === 'sandbox_assertion_expired');
-  // A validly signed assertion that names another account's sandbox fails.
-  const cross = await mintAccountAssertion(SECRET, 'acct_1', {
+  // An assertion that names another account's sandbox fails: the sandbox
+  // addressed is always derived from the asserted account.
+  const cross = await mintAccountAssertion('acct_1', {
     sandboxId: await sandboxIdForAccount('acct_2'),
   });
-  await assert.rejects(verifyAccountAssertion(SECRET, cross),
+  await assert.rejects(verifyAccountAssertion(cross),
     (error) => error.code === 'sandbox_assertion_sandbox_mismatch');
-  await assert.rejects(verifyAccountAssertion(SECRET, ''),
+  await assert.rejects(verifyAccountAssertion(''),
+    (error) => error.code === 'sandbox_assertion_invalid');
+  // The old three-part signed format is not accepted.
+  const legacy = `${await mintAccountAssertion('acct_1')}.signature`;
+  await assert.rejects(verifyAccountAssertion(legacy),
     (error) => error.code === 'sandbox_assertion_invalid');
 });
 
@@ -47,7 +47,6 @@ function fakeStub() {
 
 function handlerFor(stub, seen) {
   return createSandboxHandler({
-    secret: () => SECRET,
     getStub: (env, sandboxId) => { seen.push(sandboxId); return stub; },
   });
 }
@@ -66,7 +65,7 @@ test('health, exec and files route to the account sandbox only', async () => {
   const stub = fakeStub();
   const seen = [];
   const handle = handlerFor(stub, seen);
-  const headers = { 'x-agentsam-account-assertion': await mintAccountAssertion(SECRET, 'acct_9') };
+  const headers = { 'x-agentsam-account-assertion': await mintAccountAssertion('acct_9') };
 
   const health = await handle(new Request('https://sandbox.internal/health', { headers }), {});
   assert.equal(health.status, 200);

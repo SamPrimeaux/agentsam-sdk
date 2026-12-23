@@ -1,15 +1,14 @@
 /**
  * AgentSam sandbox Worker: per-account Cloudflare Sandbox (Durable Object
- * + Container) behind a signed account assertion. Local Studio binds this
- * Worker as SANDBOX and is the only intended caller; the workers.dev route
- * stays off so the assertion is the only way in.
+ * + Container). Local Studio binds this Worker as SANDBOX and is the only
+ * intended caller; the workers.dev route stays off, so the private
+ * service binding is the only way in and no shared secret is needed.
  */
 import { createSandboxHandler } from './handler.js';
 
 export { AgentSamSandbox } from './sandbox.js';
 
 const handle = createSandboxHandler({
-  secret: (env) => env.AGENTSAM_SANDBOX_BRIDGE_SECRET,
   getStub: (env, sandboxId) => env.SANDBOX.getByName(sandboxId),
 });
 

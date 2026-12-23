@@ -2,18 +2,25 @@
  * Local Studio → agentsam-sandbox-worker bridge.
  *
  * Local Studio owns the account; the sandbox Worker owns the per-account
- * container. Every call carries a short-lived signed account assertion
- * (HMAC-SHA256, shared secret AGENTSAM_SANDBOX_BRIDGE_SECRET) and the
- * sandbox id is derived from the account on both sides, so a request can
- * only ever reach its own account's sandbox. The browser never sees the
- * assertion: terminal sockets use a separate one-minute ticket bound to
- * the account + session, checked against the browser session on upgrade.
+ * container. The private SANDBOX service binding is the trust boundary —
+ * the sandbox Worker has no public route, so only a Worker the operator
+ * bound to it can call it, and no shared bridge secret connects the two
+ * (AGENTSAM_BRIDGE_KEY is issued to users/agents, not platform plumbing).
+ * Every call carries a short-lived account assertion naming the account
+ * Local Studio authenticated, and the sandbox id is derived from the
+ * account on both sides, so a request can only ever reach its own
+ * account's sandbox. The browser never sees the assertion: terminal
+ * sockets use a separate one-minute ticket bound to the account +
+ * session, signed with a purpose key derived from the existing vault
+ * root (it never leaves this Worker) and checked against the browser
+ * session on upgrade.
  *
  * Registration aligns the sandbox into terminal_instances /
  * terminal_connections (provider cloudflare, product cloudflare_sandbox,
  * auth service_binding) only after a real /health probe reports exec —
  * a declared binding alone never claims attachable.
  */
+import { deriveVaultPurposeKey } from '@inneranimalmedia/agentsam-vault/crypto';
 import { upsertDiscoveredInstance } from './runtime-provider-discovery.js';
 
 const clean = (value) => (value == null ? '' : String(value).trim());
@@ -36,11 +43,25 @@ function base64UrlDecode(text) {
   return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
 }
 
-async function hmac(secret, message) {
-  const key = await crypto.subtle.importKey(
-    'raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
-  );
+async function hmac(key, message) {
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(message)));
+}
+
+/**
+ * Terminal tickets are browser-facing, so they stay signed — with a
+ * purpose-separated key derived from the deployment's existing vault
+ * root, minted and verified only inside this Worker. No new secret, and
+ * nothing shared with the sandbox Worker.
+ */
+async function ticketSigningKey(env) {
+  if (!clean(env?.VAULT_MASTER_KEY)) {
+    throw Object.assign(new Error('sandbox_ticket_signing_unavailable'), {
+      code: 'sandbox_ticket_signing_unavailable', status: 503,
+    });
+  }
+  return deriveVaultPurposeKey(env.VAULT_MASTER_KEY, {
+    context: 'agentsam-sandbox-terminal', purpose: 'terminal-ticket-v1', algorithm: 'HMAC',
+  });
 }
 
 function timingSafeEqual(a, b) {
@@ -56,19 +77,18 @@ export async function sandboxIdForAccount(accountId) {
   return `acct-${hex.slice(0, 32)}`;
 }
 
-async function mintSigned(secret, payload) {
+async function mintSigned(key, payload) {
   const body = `v1.${base64UrlEncode(encoder.encode(JSON.stringify(payload)))}`;
-  return `${body}.${base64UrlEncode(await hmac(secret, body))}`;
+  return `${body}.${base64UrlEncode(await hmac(key, body))}`;
 }
 
-async function verifySigned(secret, token, audience, nowSeconds) {
+async function verifySigned(key, token, audience, nowSeconds) {
   const fail = (code) => { throw Object.assign(new Error(code), { code, status: 401 }); };
-  if (!clean(secret)) fail('sandbox_bridge_secret_missing');
   const parts = clean(token).split('.');
   if (parts.length !== 3 || parts[0] !== 'v1') fail('sandbox_ticket_invalid');
   let presented;
   try { presented = base64UrlDecode(parts[2]); } catch { fail('sandbox_ticket_invalid'); }
-  if (!timingSafeEqual(presented, await hmac(secret, `${parts[0]}.${parts[1]}`))) {
+  if (!timingSafeEqual(presented, await hmac(key, `${parts[0]}.${parts[1]}`))) {
     fail('sandbox_ticket_invalid');
   }
   let payload;
@@ -80,27 +100,25 @@ async function verifySigned(secret, token, audience, nowSeconds) {
 }
 
 export function sandboxBridgeConfigured(env) {
-  return Boolean(env?.SANDBOX?.fetch && clean(env?.AGENTSAM_SANDBOX_BRIDGE_SECRET));
+  return Boolean(env?.SANDBOX?.fetch);
 }
 
+/** Account claim for the private service binding; not a credential. */
 export async function mintSandboxAssertion(env, accountId, options = {}) {
-  const secret = clean(env?.AGENTSAM_SANDBOX_BRIDGE_SECRET);
-  if (!secret) throw Object.assign(new Error('sandbox_bridge_secret_missing'), { code: 'sandbox_bridge_secret_missing', status: 503 });
   const now = Number(options.nowSeconds) || Math.floor(Date.now() / 1000);
-  return mintSigned(secret, {
+  const payload = {
     account_id: clean(accountId),
     sandbox_id: await sandboxIdForAccount(accountId),
     aud: SANDBOX_AUDIENCE,
     iat: now,
     exp: now + 120,
-  });
+  };
+  return `v1.${base64UrlEncode(encoder.encode(JSON.stringify(payload)))}`;
 }
 
 export async function mintSandboxTerminalTicket(env, accountId, sessionId, options = {}) {
-  const secret = clean(env?.AGENTSAM_SANDBOX_BRIDGE_SECRET);
-  if (!secret) throw Object.assign(new Error('sandbox_bridge_secret_missing'), { code: 'sandbox_bridge_secret_missing', status: 503 });
   const now = Number(options.nowSeconds) || Math.floor(Date.now() / 1000);
-  return mintSigned(secret, {
+  return mintSigned(await ticketSigningKey(env), {
     account_id: clean(accountId),
     sandbox_id: await sandboxIdForAccount(accountId),
     session_id: clean(sessionId),
@@ -112,7 +130,7 @@ export async function mintSandboxTerminalTicket(env, accountId, sessionId, optio
 
 export async function verifySandboxTerminalTicket(env, ticket, accountId, options = {}) {
   const payload = await verifySigned(
-    clean(env?.AGENTSAM_SANDBOX_BRIDGE_SECRET), ticket, SANDBOX_TERMINAL_TICKET_AUDIENCE, options.nowSeconds,
+    await ticketSigningKey(env), ticket, SANDBOX_TERMINAL_TICKET_AUDIENCE, options.nowSeconds,
   );
   if (clean(payload.account_id) !== clean(accountId)) {
     throw Object.assign(new Error('sandbox_ticket_account_mismatch'), { code: 'sandbox_ticket_account_mismatch', status: 403 });
@@ -140,15 +158,12 @@ async function sandboxFetch(env, accountId, path, init = {}, options = {}) {
 
 /**
  * Probe the bound sandbox Worker. Exec/PTY are true only when the Worker
- * itself answers health with exec capability; a missing binding, missing
- * secret or failed probe reads unavailable with the exact reason.
+ * itself answers health with exec capability; a missing binding or a
+ * failed probe reads unavailable with the exact reason.
  */
 export async function probeSandboxWorker(env, accountId, options = {}) {
   if (!env?.SANDBOX?.fetch) {
     return { state: 'not_bound', exec: false, pty: false, reason: 'sandbox_binding_unavailable' };
-  }
-  if (!clean(env?.AGENTSAM_SANDBOX_BRIDGE_SECRET)) {
-    return { state: 'not_configured', exec: false, pty: false, reason: 'sandbox_bridge_secret_missing' };
   }
   try {
     const response = await sandboxFetch(env, accountId, '/health', { method: 'GET' }, options);
@@ -248,12 +263,10 @@ export async function registerSandboxInstance(env, accountId, probe, options = {
 /** Create/connect: probe, register, and report attachable truthfully. */
 export async function connectSandbox(env, accountId, options = {}) {
   const probe = await (options.probeSandboxWorker || probeSandboxWorker)(env, accountId, options);
-  if (probe.state === 'not_bound' || probe.state === 'not_configured') {
+  if (probe.state === 'not_bound') {
     throw Object.assign(new Error(probe.reason), {
       code: probe.reason, status: 503, probe,
-      remediation: probe.reason === 'sandbox_bridge_secret_missing'
-        ? 'Set AGENTSAM_SANDBOX_BRIDGE_SECRET on both the sandbox Worker and Local Studio (Sam deploys), then retry.'
-        : 'Deploy apps/agentsam-sandbox-worker and Local Studio with its SANDBOX service binding (Sam deploys), then retry.',
+      remediation: 'Deploy apps/agentsam-sandbox-worker and Local Studio with its SANDBOX service binding (Sam deploys), then retry.',
     });
   }
   const registered = await registerSandboxInstance(env, accountId, probe, options);
