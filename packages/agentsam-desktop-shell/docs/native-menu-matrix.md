@@ -27,6 +27,7 @@ Legend: **Native** = handled in Rust. **Cmd** = forwarded as a command to the fr
 | AgentSam | Import Settings & Workspaces… | `import_workspace` | Off | no import capability |
 | File | New Window ⇧⌘N | `new_window` | Native | works (`studio-N`) |
 | File | New Chat ⌘N | `chat.new` | Cmd | **was synthetic KeyboardEvent**; now `startTrail()` + navigate |
+| File | Quick Capture ⇧⌘Space | `chat.quick_capture` | Cmd | global hotkey `CmdOrCtrl+Shift+Space` (`tauri-plugin-global-shortcut`, works from any app) + tray item + this menu item converge on one Rust `trigger`: focus-or-reopen window, emit command → `startChat()` + navigate `/admin/agentsam` + composer focus via `agentsam:composer-launch`. Registration failure (chord already owned) is logged and non-fatal; tray/menu still work |
 | File | New Temporary Chat | `new_temp_chat` | Off | no ephemeral-chat capability |
 | File | New Project… | `project.new` | Cmd | empty browser project via `createProject()` (no silent Scratch seed; host/sample remain explicit) |
 | File | Open Folder in Terminal… ⇧⌘O | `folder.open_in_terminal` | Cmd | native folder picker (`local_sqlite_pick_directory`) → new terminal with that cwd. A full filesystem IDE view uses the paired agentsamd machine runtime; the daemon itself accepts ordinary machine paths and does not require workspace registration |
@@ -71,6 +72,7 @@ profile, background, font size 10–24px, line height 1.0–2.0, contrast readou
 | Item | Behaviour |
 |---|---|
 | Open Dashboard | `focus_or_open_window`: `main` → else any `studio-N` → else reopens a window |
+| Quick Capture | same `quick_capture::trigger` as the global hotkey and File menu item |
 | Check for Updates | broadcasts `agentsam://check-update-requested` with the target window label; only that window's bridge acts (reopened windows get it after mount) → `app.check_updates` |
 | Quit | `app.exit(0)` |
 | Notification click | same `focus_or_open_window` |

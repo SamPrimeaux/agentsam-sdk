@@ -175,6 +175,12 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let file_menu = SubmenuBuilder::new(app, "File")
         .item(&action(app, "new_window", "New Window", Some("CmdOrCtrl+Shift+N"))?)
         .item(&action(app, "chat.new", "New Chat", Some("CmdOrCtrl+N"))?)
+        .item(&action(
+            app,
+            "chat.quick_capture",
+            "Quick Capture",
+            Some("CmdOrCtrl+Shift+Space"),
+        )?)
         .item(&unavailable(app, "new_temp_chat", "New Temporary Chat")?)
         .item(&action(app, "project.new", "New Project…", None)?)
         .separator()
@@ -362,7 +368,7 @@ pub fn focus_or_open_window(app: &AppHandle) -> Option<WebviewWindow> {
     Some(window)
 }
 
-fn emit_command(app: &AppHandle, label: &str, command: &str) {
+pub(crate) fn emit_command(app: &AppHandle, label: &str, command: &str) {
     if let Err(err) = app.emit(EVENT, menu_payload(command, label)) {
         eprintln!("Studio menu dispatch failed ({command}): {err}");
     }
@@ -373,6 +379,12 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
         if let Err(err) = open_studio_window(app) {
             eprintln!("New Studio window failed: {err}");
         }
+        return;
+    }
+    if id == crate::quick_capture::COMMAND {
+        // Same path as the global hotkey and tray item: focus or reopen the
+        // window first, so Quick Capture works with every window closed.
+        crate::quick_capture::trigger(app);
         return;
     }
     // macOS installs one menu for the app, but actions must target the active window.
@@ -471,7 +483,7 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
     }
 }
 
-const SHORTCUTS_HELP: &str = "⌘N — New Chat\n⇧⌘N — New Window\n⇧⌘O — Open Folder in Terminal\n⌘, — Settings\n⌘J — Toggle Bottom Panel\n⌘[ / ⌘] — Back / Forward\n⌘+ / ⌘- / ⌘0 — Zoom\n⌃⌘F — Full Screen\n\nShell\n⌘T — New Tab\n⌥⌘T — New Terminal\n⌥⌘W — Close Tab\n⌥⌘← / ⌥⌘→ — Previous / Next Tab\n⌥⌘K — Clear Scrollback";
+const SHORTCUTS_HELP: &str = "⇧⌘Space — Quick Capture (works from any app)\n⌘N — New Chat\n⇧⌘N — New Window\n⇧⌘O — Open Folder in Terminal\n⌘, — Settings\n⌘J — Toggle Bottom Panel\n⌘[ / ⌘] — Back / Forward\n⌘+ / ⌘- / ⌘0 — Zoom\n⌃⌘F — Full Screen\n\nShell\n⌘T — New Tab\n⌥⌘T — New Terminal\n⌥⌘W — Close Tab\n⌥⌘← / ⌥⌘→ — Previous / Next Tab\n⌥⌘K — Clear Scrollback";
 
 #[cfg(test)]
 mod tests {

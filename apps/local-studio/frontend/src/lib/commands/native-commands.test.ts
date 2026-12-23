@@ -17,6 +17,11 @@ import {
 const menuRs = readFileSync(new URL("../../../../../../packages/agentsam-desktop-shell/src-tauri/src/menu.rs", import.meta.url), "utf8");
 const trayRs = readFileSync(new URL("../../../../../../packages/agentsam-desktop-shell/src-tauri/src/tray.rs", import.meta.url), "utf8");
 const bridgeTsx = readFileSync(new URL("../../components/desktop/NativeCommandBridge.tsx", import.meta.url), "utf8");
+const mainRs = readFileSync(new URL("../../../../../../packages/agentsam-desktop-shell/src-tauri/src/main.rs", import.meta.url), "utf8");
+const quickCaptureRs = readFileSync(new URL("../../../../../../packages/agentsam-desktop-shell/src-tauri/src/quick_capture.rs", import.meta.url), "utf8");
+const cargoToml = readFileSync(new URL("../../../../../../packages/agentsam-desktop-shell/src-tauri/Cargo.toml", import.meta.url), "utf8");
+const composerTsx = readFileSync(new URL("../../components/workbench/composer.tsx", import.meta.url), "utf8");
+const askAgentsamTs = readFileSync(new URL("../../../../../../packages/agentsam-workbench/src/widgets/ask-agentsam.ts", import.meta.url), "utf8");
 
 beforeEach(() => resetCommandRegistryForTests());
 
@@ -102,4 +107,56 @@ test("Studio windows hold the event capability; without it every native event is
     assert.ok(cap.permissions.includes(permission), permission);
   }
   for (const label of ["main", "studio-*", "agent-sam-pet"]) assert.ok(cap.windows.includes(label), label);
+});
+
+test("quick capture: global hotkey, tray, and menu converge on chat.quick_capture", () => {
+  const spec = COMMANDS.find((command) => command.id === "chat.quick_capture");
+  assert.ok(spec, "chat.quick_capture command spec missing");
+  assert.equal(spec.title, "Quick Capture");
+  assert.equal(spec.accel, "mod+shift+space");
+  assert.equal(spec.palette, true);
+  // Focused-window fallback matches the same chord the shell registers globally.
+  assert.equal(
+    commandForKeyEvent({ key: " ", code: "Space", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true }),
+    "chat.quick_capture",
+  );
+  assert.equal(
+    commandForKeyEvent({ key: " ", code: "Space", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }),
+    null,
+  );
+  // Rust: plugin dependency, handler-only plugin, non-fatal registration.
+  assert.ok(cargoToml.includes('tauri-plugin-global-shortcut = "2"'));
+  assert.ok(mainRs.includes(".plugin(quick_capture::plugin())"));
+  assert.ok(mainRs.includes("quick_capture::register(app.handle())"));
+  assert.ok(quickCaptureRs.includes('pub const SHORTCUT: &str = "CmdOrCtrl+Shift+Space"'));
+  assert.ok(quickCaptureRs.includes('pub const COMMAND: &str = "chat.quick_capture"'));
+  // Press only (release must not start a second chat), focus-or-open, one emit path.
+  assert.ok(quickCaptureRs.includes("ShortcutState::Pressed"));
+  assert.ok(quickCaptureRs.includes("run_on_main_thread"));
+  assert.ok(quickCaptureRs.includes("focus_or_open_window"));
+  assert.ok(quickCaptureRs.includes("emit_command"));
+  // Registration failure is logged and non-fatal: no `?`/expect/panic on register,
+  // and never the builder's with_shortcut (which fails plugin setup on a taken chord).
+  assert.ok(/Err\(error\) => eprintln!/.test(quickCaptureRs));
+  assert.ok(!quickCaptureRs.includes(".with_shortcut("));
+  assert.ok(!/register\(SHORTCUT\)\?/.test(quickCaptureRs));
+  // Tray and File menu items feed the same trigger.
+  assert.ok(trayRs.includes('"quick_capture", "Quick Capture"'));
+  assert.ok(trayRs.includes("crate::quick_capture::trigger(app)"));
+  assert.ok(menuRs.includes('"chat.quick_capture",'));
+  assert.ok(menuRs.includes('"Quick Capture"'));
+  assert.ok(menuRs.includes("crate::quick_capture::trigger(app)"));
+});
+
+test("quick capture handler starts a chat, navigates, and focuses the composer via its existing event", () => {
+  const handler = bridgeTsx.slice(bridgeTsx.indexOf('"chat.quick_capture"'));
+  assert.ok(handler.includes("startChat()"));
+  assert.ok(handler.includes('navigateApp("/admin/agentsam")'));
+  // The bridge dispatches the literal the composer already listens to
+  // (ASK_AGENTSAM_LAUNCH_EVENT), with the "chat" target that focuses it.
+  assert.ok(askAgentsamTs.includes("'agentsam:composer-launch'"));
+  assert.ok(handler.includes('"agentsam:composer-launch"'));
+  assert.ok(handler.includes('detail: { target: "chat" }'));
+  assert.ok(composerTsx.includes("ASK_AGENTSAM_LAUNCH_EVENT"));
+  assert.ok(composerTsx.includes("target === 'chat'"));
 });

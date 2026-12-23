@@ -3,6 +3,7 @@
 
 mod commands;
 mod menu;
+mod quick_capture;
 mod selftest;
 mod tray;
 
@@ -19,6 +20,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(quick_capture::plugin())
         .manage(cloudflare_desktop_identity::PkceState::default())
         .manage(agentsamd::AgentsamdState::default())
         .manage(cad_engine::CadEngineState::default())
@@ -33,6 +35,8 @@ fn main() {
             let native_menu = menu::build_menu(app.handle())?;
             app.set_menu(native_menu)?;
             tray::setup_tray(app)?;
+            // Non-fatal: a chord another app owns logs and the app still starts.
+            quick_capture::register(app.handle());
             // Tauri notification 2.6+ reports native banner clicks on desktop.
             // Bring the existing app forward (main, else any studio-N, else reopen)
             // rather than silently doing nothing after the main window was closed.
