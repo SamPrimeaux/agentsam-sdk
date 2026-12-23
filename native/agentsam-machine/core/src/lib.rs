@@ -2,6 +2,7 @@
 //! No Cloudflare, browser, Tauri, or network dependency.
 
 mod assets;
+pub mod daemon;
 mod bound;
 mod content;
 mod enrich;
