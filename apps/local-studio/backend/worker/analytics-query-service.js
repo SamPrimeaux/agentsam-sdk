@@ -33,6 +33,45 @@ function failureRow(row, domain = row.domain || "unknown", operation = row.opera
   };
 }
 
+
+const CLOUDFLARE_CONNECT_HREF = "/admin/settings/integrations?capabilities=cloudflare.containers,cloudflare.analytics";
+
+function cloudflareConnect(reason) {
+  return {
+    reason: String(reason || "cloudflare_authorization_required"),
+    connect: {
+      label: "Connect Cloudflare",
+      href: CLOUDFLARE_CONNECT_HREF,
+      detail: "Authorize Containers and Account Analytics so AgentSam can read your container and Durable Object metrics.",
+    },
+  };
+}
+
+async function cloudflareClientFor(env, accountId, capabilityId) {
+  if (env?.__agentsamTestCfClient !== undefined) return env.__agentsamTestCfClient;
+  const { createCloudflareApiClient } = await import("@inneranimalmedia/agentsam-connector-cloudflare/api-client");
+  return createCloudflareApiClient({
+    env,
+    ownerId: accountId,
+    authMode: "oauth",
+    capabilityId,
+    permissionCatalog: await cloudflarePermissionCatalog(env),
+  });
+}
+
+function rangeWindowSeconds(rawRange, now) {
+  const range = String(rawRange || "30d").toLowerCase();
+  if (range === "24h") return 24 * 60 * 60;
+  if (range === "7d") return 7 * 24 * 60 * 60;
+  if (range === "30d") return 30 * 24 * 60 * 60;
+  if (range === "90d") return 90 * 24 * 60 * 60;
+  if (range === "ytd") {
+    const date = new Date(now * 1000);
+    return now - Math.floor(Date.UTC(date.getUTCFullYear(), 0, 1) / 1000);
+  }
+  return 365 * 24 * 60 * 60;
+}
+
 async function discoverBasinForAccount(env, accountId) {
   const unavailable = {
     enabled: false,
@@ -45,20 +84,8 @@ async function discoverBasinForAccount(env, accountId) {
   };
   try {
     const { discoverBasinResources } = await import("@inneranimalmedia/agentsam-connector-cloudflare/families/basin");
-    let client;
     // Test injection only; production always resolves the grant from this account's OAuth row.
-    if (env?.__agentsamTestCfClient !== undefined) {
-      client = env.__agentsamTestCfClient;
-    } else {
-      const { createCloudflareApiClient } = await import("@inneranimalmedia/agentsam-connector-cloudflare/api-client");
-      client = await createCloudflareApiClient({
-        env,
-        ownerId: accountId,
-        authMode: "oauth",
-        capabilityId: "cloudflare.basin.read",
-        permissionCatalog: await cloudflarePermissionCatalog(env),
-      });
-    }
+    const client = await cloudflareClientFor(env, accountId, "cloudflare.basin.read");
     if (!client?.accountId) {
       return { ...unavailable, enabled: true, status: "permission_required", checkedAt: new Date().toISOString() };
     }
@@ -90,16 +117,7 @@ async function queryCloudflareHttpAnalytics(env, ownerAccountId, rawRange) {
     byStatus: [],
   };
   const now = Math.floor(Date.now() / 1000);
-  const range = String(rawRange || "30d").toLowerCase();
-  let windowSeconds;
-  if (range === "24h") windowSeconds = 24 * 60 * 60;
-  else if (range === "7d") windowSeconds = 7 * 24 * 60 * 60;
-  else if (range === "30d") windowSeconds = 30 * 24 * 60 * 60;
-  else if (range === "90d") windowSeconds = 90 * 24 * 60 * 60;
-  else if (range === "ytd") {
-    const date = new Date(now * 1000);
-    windowSeconds = now - Math.floor(Date.UTC(date.getUTCFullYear(), 0, 1) / 1000);
-  } else windowSeconds = 365 * 24 * 60 * 60;
+  const windowSeconds = rangeWindowSeconds(rawRange, now);
 
   // Cloudflare guarantees at least 31 days of adaptive HTTP analytics. Do not
   // silently show a 31-day slice as though it represented a longer selection.
@@ -108,21 +126,9 @@ async function queryCloudflareHttpAnalytics(env, ownerAccountId, rawRange) {
   }
 
   try {
-    let client;
-    if (env?.__agentsamTestCfClient !== undefined) {
-      client = env.__agentsamTestCfClient;
-    } else {
-      const { createCloudflareApiClient } = await import("@inneranimalmedia/agentsam-connector-cloudflare/api-client");
-      client = await createCloudflareApiClient({
-        env,
-        ownerId: ownerAccountId,
-        authMode: "oauth",
-        capabilityId: "cloudflare.analytics",
-        permissionCatalog: await cloudflarePermissionCatalog(env),
-      });
-    }
+    const client = await cloudflareClientFor(env, ownerAccountId, "cloudflare.analytics");
     if (!client?.accountId) {
-      return { ...unavailable, reason: "cloudflare_account_selection_required" };
+      return { ...unavailable, ...cloudflareConnect("cloudflare_account_selection_required") };
     }
 
     const start = now - windowSeconds;
@@ -155,7 +161,7 @@ async function queryCloudflareHttpAnalytics(env, ownerAccountId, rawRange) {
       throw error;
     }
     const account = graph?.data?.viewer?.accounts?.[0];
-    if (!account) return { ...unavailable, reason: "cloudflare_analytics_no_account_data" };
+    if (!account) return { ...unavailable, ...cloudflareConnect("cloudflare_analytics_no_account_data") };
 
     const requestGroups = Array.isArray(account.requests) ? account.requests : [];
     const statusGroups = Array.isArray(account.byStatus) ? account.byStatus : [];
@@ -182,12 +188,188 @@ async function queryCloudflareHttpAnalytics(env, ownerAccountId, rawRange) {
     };
   } catch (error) {
     const code = String(error?.code || "cloudflare_analytics_unavailable");
-    return { ...unavailable, reason: code };
+    return { ...unavailable, ...cloudflareConnect(code) };
+  }
+}
+
+
+/**
+ * Cloudflare platform health: container inventory + live usage (REST) and
+ * Durable Object / Workers metrics (GraphQL Analytics), read through the
+ * account's own Cloudflare OAuth grant. Every failure carries a connect
+ * path the UI renders as a button — never a dead "unavailable" label.
+ */
+async function queryCloudflarePlatformHealth(env, ownerAccountId, rawRange) {
+  const unavailable = {
+    available: false,
+    source: "Cloudflare Containers API + GraphQL Analytics",
+    containers: [],
+    containerUsage: null,
+    durableObjects: null,
+    workers: [],
+  };
+  try {
+    const client = await cloudflareClientFor(env, ownerAccountId, "cloudflare.containers");
+    if (!client?.accountId) {
+      return { ...unavailable, ...cloudflareConnect("cloudflare_account_selection_required") };
+    }
+    const accountPath = `/accounts/${encodeURIComponent(client.accountId)}`;
+    const now = Math.floor(Date.now() / 1000);
+    const windowSeconds = Math.min(rangeWindowSeconds(rawRange, now), 31 * 24 * 60 * 60);
+    const startIso = new Date((now - windowSeconds) * 1000).toISOString();
+    const endIso = new Date(now * 1000).toISOString();
+    const query = [
+      "query AgentSamPlatformHealth($accountTag: string, $start: Time, $end: Time) {",
+      "  viewer { accounts(filter: { accountTag: $accountTag }) {",
+      "    durableObjects: durableObjectsInvocationsAdaptiveGroups(limit: 100, filter: { datetime_geq: $start, datetime_leq: $end }) { sum { requests errors } dimensions { scriptName } }",
+      "    durableObjectStorage: durableObjectsPeriodicGroups(limit: 100, filter: { datetime_geq: $start, datetime_leq: $end }) { sum { rowsRead rowsWritten activeTime } dimensions { scriptName } }",
+      "    workers: workersInvocationsAdaptive(limit: 100, filter: { datetime_geq: $start, datetime_leq: $end }) { sum { requests errors subrequests wallTime } dimensions { scriptName } }",
+      "  } }",
+      "}",
+    ].join("\n");
+
+    const [appsResult, usageResult, graphResult] = await Promise.allSettled([
+      client.request("GET", `${accountPath}/containers/applications`, { capabilityId: "cloudflare.containers" }),
+      client.request("GET", `${accountPath}/containers/usage`, { capabilityId: "cloudflare.containers" }),
+      client.request("POST", "https://api.cloudflare.com/client/v4/graphql", {
+        body: { query, variables: { accountTag: client.accountId, start: startIso, end: endIso } },
+        capabilityId: "cloudflare.analytics",
+      }),
+    ]);
+
+    const failures = [];
+    const noteFailure = (result) => {
+      if (result.status === "rejected") failures.push(String(result.reason?.code || result.reason?.message || "cloudflare_request_failed"));
+    };
+    noteFailure(appsResult); noteFailure(usageResult); noteFailure(graphResult);
+
+    const apps = appsResult.status === "fulfilled"
+      ? (Array.isArray(appsResult.value?.result) ? appsResult.value.result : [])
+      : [];
+    const containers = apps.map((app) => ({
+      id: String(app.id || ""),
+      name: String(app.name || app.configuration?.name || app.id || "container"),
+      image: app.configuration?.image ? String(app.configuration.image) : null,
+      instancesActive: asNumber(app.instances?.active ?? app.health?.instances?.active),
+      instancesAssigned: asNumber(app.instances?.assigned ?? app.health?.instances?.assigned),
+      observabilityLogs: Boolean(app.configuration?.observability?.logs?.enabled ?? app.observability?.logs?.enabled),
+      updatedAt: app.updated_at ? String(app.updated_at) : null,
+    })).sort((a, b) => a.name.localeCompare(b.name));
+
+    const usage = usageResult.status === "fulfilled" ? usageResult.value?.result : null;
+    const containerUsage = usage ? {
+      instances: asNumber(usage.usage?.instances),
+      vcpus: asNumber(usage.usage?.vcpus),
+      memoryMib: asNumber(usage.usage?.memory_mib),
+      diskMb: asNumber(usage.usage?.disk_mb),
+      maximum: {
+        vcpus: asNullableNumber(usage.maximum?.vcpus),
+        memoryMib: asNullableNumber(usage.maximum?.memory_mib),
+        diskMb: asNullableNumber(usage.maximum?.disk_mb),
+      },
+      utilization: {
+        vcpus: asNullableNumber(usage.utilization?.vcpus),
+        memoryMib: asNullableNumber(usage.utilization?.memory_mib),
+        diskMb: asNullableNumber(usage.utilization?.disk_mb),
+      },
+    } : null;
+
+    let durableObjects = null;
+    let workers = [];
+    if (graphResult.status === "fulfilled") {
+      const graph = graphResult.value?.raw || graphResult.value?.result || graphResult.value;
+      if (Array.isArray(graph?.errors) && graph.errors.length) {
+        failures.push(/permission|not authorized|unauthorized|authentication/i.test(String(graph.errors[0]?.message || ""))
+          ? "cloudflare_permission_denied" : "cloudflare_analytics_query_failed");
+      } else {
+        const account = graph?.data?.viewer?.accounts?.[0] || {};
+        const storageByScript = new Map((Array.isArray(account.durableObjectStorage) ? account.durableObjectStorage : [])
+          .map((row) => [String(row.dimensions?.scriptName || "unknown"), row.sum || {}]));
+        const byScript = (Array.isArray(account.durableObjects) ? account.durableObjects : []).map((row) => {
+          const script = String(row.dimensions?.scriptName || "unknown");
+          const storage = storageByScript.get(script) || {};
+          return {
+            script,
+            requests: asNumber(row.sum?.requests),
+            errors: asNumber(row.sum?.errors),
+            rowsRead: asNumber(storage.rowsRead),
+            rowsWritten: asNumber(storage.rowsWritten),
+            activeTimeSeconds: asNumber(storage.activeTime),
+          };
+        }).sort((a, b) => b.requests - a.requests);
+        durableObjects = {
+          requests: byScript.reduce((sum, row) => sum + row.requests, 0),
+          errors: byScript.reduce((sum, row) => sum + row.errors, 0),
+          rowsRead: byScript.reduce((sum, row) => sum + row.rowsRead, 0),
+          rowsWritten: byScript.reduce((sum, row) => sum + row.rowsWritten, 0),
+          byScript,
+        };
+        workers = (Array.isArray(account.workers) ? account.workers : []).map((row) => ({
+          script: String(row.dimensions?.scriptName || "unknown"),
+          requests: asNumber(row.sum?.requests),
+          errors: asNumber(row.sum?.errors),
+          subrequests: asNumber(row.sum?.subrequests),
+          wallTimeMs: asNumber(row.sum?.wallTime),
+        })).sort((a, b) => b.requests - a.requests);
+      }
+    }
+
+    const available = appsResult.status === "fulfilled" || durableObjects !== null;
+    return {
+      available,
+      source: unavailable.source,
+      containers,
+      containerUsage,
+      durableObjects,
+      workers,
+      windowStart: startIso,
+      windowEnd: endIso,
+      ...(available ? {} : cloudflareConnect(failures[0] || "cloudflare_authorization_required")),
+      ...(failures.length && available ? { partialFailures: failures } : {}),
+    };
+  } catch (error) {
+    return { ...unavailable, ...cloudflareConnect(String(error?.code || "cloudflare_authorization_required")) };
+  }
+}
+
+
+/**
+ * Every Cloudflare permission pack as a monitorable surface: connected state,
+ * granted scope count, capabilities it unlocks, and a one-click connect path
+ * for packs not yet authorized. Single authorization: connecting a pack
+ * approves its tools; there is no second approval layer.
+ */
+async function cloudflarePackInventory(env, accountId) {
+  try {
+    const { loadPluginRegistry } = await import("./plugin-registry.js");
+    const { plugins } = await loadPluginRegistry(env, accountId, { includeDisabled: true });
+    return (plugins || [])
+      .filter((plugin) => plugin.provider_key === "cloudflare" && plugin.plugin_kind === "oauth" && plugin.plugin_key !== "cloudflare")
+      .map((plugin) => {
+        const packs = Array.isArray(plugin.config?.oauth_permissions?.packs) ? plugin.config.oauth_permissions.packs : [];
+        const pack = packs.find((item) => item && item.id === plugin.plugin_key) || {};
+        const install = plugin.install_config && typeof plugin.install_config === "object" ? plugin.install_config : {};
+        const connected = ["connected", "configured"].includes(String(plugin.setup_status || ""));
+        return {
+          key: String(plugin.plugin_key),
+          label: String(pack.label || plugin.display_name || plugin.plugin_key),
+          description: String(pack.description || plugin.description || ""),
+          connected,
+          enabled: plugin.is_enabled === 1 || plugin.is_enabled === true,
+          health: String(plugin.health_status || "unknown"),
+          grantedScopes: Array.isArray(install.granted_scopes) ? install.granted_scopes.length : Math.max(0, Number(install.granted_scope_count || 0)),
+          capabilities: Array.isArray(pack.capabilities) ? pack.capabilities.map(String) : [],
+          connectHref: connected ? null : (plugin.oauth_connect_url || `/api/connections/cloudflare/start?packs=${encodeURIComponent(plugin.plugin_key)}`),
+        };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label));
+  } catch {
+    return [];
   }
 }
 
 async function buildHealthDashboard(ctx, env, range) {
-  const [overview, performance, health, toolUsage, modelUsage, agentRuns, basin, edge] = await Promise.all([
+  const [overview, performance, health, toolUsage, modelUsage, agentRuns, basin, edge, cloudflare, cloudflarePacks] = await Promise.all([
     queryAgentSamAnalytics(ctx, "overview", range),
     queryAgentSamAnalytics(ctx, "performance", range),
     queryAgentSamAnalytics(ctx, "health", range),
@@ -196,6 +378,8 @@ async function buildHealthDashboard(ctx, env, range) {
     queryAgentSamAgentRuns(ctx, range),
     discoverBasinForAccount(env, ctx.accountId),
     queryCloudflareHttpAnalytics(env, ctx.accountId, range),
+    queryCloudflarePlatformHealth(env, ctx.accountId, range),
+    cloudflarePackInventory(env, ctx.accountId),
   ]);
 
   const eventTotals = health.summary || {};
@@ -309,8 +493,9 @@ async function buildHealthDashboard(ctx, env, range) {
       probes: null,
     },
     basin,
+    cloudflare: { ...cloudflare, packs: cloudflarePacks },
     dataAvailability: {
-      cloudflare: edge.available,
+      cloudflare: edge.available || cloudflare.available,
       operations: true,
       basin: basin.enabled && basin.status === "connected",
     },

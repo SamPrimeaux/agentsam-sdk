@@ -166,3 +166,61 @@ export async function fetchAgentSamSecurity(
   }
   return body as AgentSamSecurityReadModel;
 }
+
+export type AgentSamCloudflareConnect = { label: string; href: string; detail: string };
+
+export type AgentSamHealthDashboard = {
+  ok: boolean;
+  range: string;
+  generatedAt: string;
+  edge: {
+    available: boolean;
+    requests: number | null;
+    errors: number | null;
+    errorRate: number | null;
+    byStatus: Array<{ status: string; requests: number }>;
+    reason?: string;
+    connect?: AgentSamCloudflareConnect;
+  };
+  app: {
+    available: boolean;
+    totals: { events: number; failures: number; successes: number; costUsd: number | null; avgDurationMs: number | null };
+    operations: Array<{ domain: string; operation: string; samples: number; failures: number; duration_ms: number | null }>;
+    failures: Array<{ domain: string; operation: string; error_code: string | null; status: string; occurred_at: number }>;
+  };
+  cloudflare?: {
+    available: boolean;
+    containers: Array<{ id: string; name: string; image: string | null; instancesActive: number; instancesAssigned: number; observabilityLogs: boolean }>;
+    containerUsage: { instances: number; vcpus: number; memoryMib: number; diskMb: number } | null;
+    durableObjects: {
+      requests: number; errors: number; rowsRead: number; rowsWritten: number;
+      byScript: Array<{ script: string; requests: number; errors: number; rowsRead: number; rowsWritten: number; activeTimeSeconds: number }>;
+    } | null;
+    workers: Array<{ script: string; requests: number; errors: number; subrequests: number; wallTimeMs: number }>;
+    reason?: string;
+    connect?: AgentSamCloudflareConnect;
+    packs?: Array<{
+      key: string; label: string; description: string; connected: boolean; enabled: boolean;
+      health: string; grantedScopes: number; capabilities: string[]; connectHref: string | null;
+    }>;
+  };
+  basin?: { enabled: boolean; status: string };
+};
+
+/**
+ * Aggregated health: app ledgers + Cloudflare edge, containers, Durable
+ * Objects and Workers, read server-side through the account's own grant.
+ */
+export async function fetchAgentSamHealthDashboard(
+  range: AgentSamAnalyticsRange,
+  options: { baseUrl?: string; signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+): Promise<AgentSamHealthDashboard> {
+  const body = (await fetchAnalyticsPath(
+    `/api/analytics/health-dashboard?range=${encodeURIComponent(range)}`,
+    options,
+  )) as Partial<AgentSamHealthDashboard>;
+  if (!body?.app || typeof body.app !== "object" || !body?.edge || typeof body.edge !== "object") {
+    throw new Error("analytics_shape_mismatch:health-dashboard");
+  }
+  return body as AgentSamHealthDashboard;
+}

@@ -260,6 +260,16 @@ export function DashboardView({ spec, loading }: { spec: DashboardSpec; loading:
       </div>
       {spec.chart && spec.chart.labels.length > 0 ? <TimeSeries chart={spec.chart} /> : null}
       {spec.tables.length ? <TableCard tables={spec.tables} loading={loading} active={tab} onActive={setTab} /> : null}
+      {spec.actions?.length ? (
+        <div className="aa-actions">
+          {spec.actions.map((a) => (
+            <div key={a.href + a.label} className="aa-action-row">
+              <a className="aa-btn aa-btn-primary" href={a.href}>{a.label}</a>
+              {a.detail ? <span>{a.detail}</span> : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
       {spec.notes?.length ? <div className="aa-notes">{spec.notes.map((n) => <p key={n}>{n}</p>)}</div> : null}
     </>
   );

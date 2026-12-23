@@ -2,17 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   fetchAgentSamAnalytics,
   fetchAgentSamFinancial,
+  fetchAgentSamHealthDashboard,
   fetchAgentSamSecurity,
 } from "../client";
 import type {
   AgentSamFinancialReadModel,
+  AgentSamHealthDashboard,
   AgentSamSecurityReadModel,
 } from "../client";
 import type { AgentSamAnalyticsRange, AgentSamAnalyticsReadModels, AgentSamAnalyticsSection } from "../contracts";
 import { DashboardView, InlineNotice, PanelBoundary, tableToCsv } from "./dashboard.js";
 import type { DashboardSpec } from "./dashboard-types";
 import { sampleSpec, type SampleSection } from "./sample.js";
-import { financeSpec, healthSpec, overviewSpec, performanceSpec, scoresSpec, securitySpec, toolsSpec, usageSpec } from "./specs.js";
+import { financeSpec, healthDashboardSpec, healthSpec, overviewSpec, performanceSpec, scoresSpec, securitySpec, toolsSpec, usageSpec } from "./specs.js";
 
 type LiveSection = AgentSamAnalyticsSection | "finance" | "security";
 
@@ -40,6 +42,7 @@ const RANGES: AgentSamAnalyticsRange[] = ["24h", "7d", "30d", "90d", "YTD", "All
 type Models = Partial<AgentSamAnalyticsReadModels> & {
   finance?: AgentSamFinancialReadModel;
   security?: AgentSamSecurityReadModel;
+  "health-dashboard"?: AgentSamHealthDashboard;
 };
 
 function fetchLive(
@@ -50,6 +53,17 @@ function fetchLive(
   tool?: string,
 ): Promise<unknown> {
   if (section === "finance") return fetchAgentSamFinancial(range, { baseUrl, signal });
+  if (section === "health") {
+    // Aggregated health (app + Cloudflare containers/DO/Workers) when the host
+    // serves it; portable hosts without that endpoint fall back to the
+    // package health read model instead of a blank panel.
+    return fetchAgentSamHealthDashboard(range, { baseUrl, signal })
+      .then((dashboard) => ({ __healthDashboard: dashboard }))
+      .catch((cause) => {
+        if (signal.aborted) throw cause;
+        return fetchAgentSamAnalytics("health", range, { baseUrl, signal });
+      });
+  }
   if (section === "security") return fetchAgentSamSecurity(range, { baseUrl, signal });
   return fetchAgentSamAnalytics(section, range, {
     baseUrl,
@@ -64,7 +78,7 @@ function liveSpec(section: LiveSection, models: Models): DashboardSpec | null {
     case "usage": return models.usage ? usageSpec(models.usage) : null;
     case "tool-usage": return models["tool-usage"] ? toolsSpec(models["tool-usage"]) : null;
     case "performance": return models.performance ? performanceSpec(models.performance) : null;
-    case "health": return models.health ? healthSpec(models.health) : null;
+    case "health": return models["health-dashboard"] ? healthDashboardSpec(models["health-dashboard"]) : models.health ? healthSpec(models.health) : null;
     case "scores": return models.scores ? scoresSpec(models.scores) : null;
     case "finance": return models.finance ? financeSpec(models.finance) : null;
     case "security": return models.security ? securitySpec(models.security) : null;
@@ -87,9 +101,9 @@ function download(name: string, body: string) {
   URL.revokeObjectURL(url);
 }
 
-export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref }: { baseUrl?: string; settingsHref?: string }) {
+export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSection }: { baseUrl?: string; settingsHref?: string; initialSection?: string }) {
   const [range, setRange] = useState<AgentSamAnalyticsRange>("30d");
-  const [key, setKey] = useState("overview");
+  const [key, setKey] = useState(() => SECTIONS.some((s) => s.key === initialSection) ? initialSection! : "overview");
   const [useSample, setUseSample] = useState(false);
   const [models, setModels] = useState<Models>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -108,7 +122,10 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref }: { baseUrl?
     setLoading(true);
     fetchLive(live, range, baseUrl, controller.signal, activeTool || undefined)
       .then((data) => {
-        setModels((previous) => ({ ...previous, [live]: data }));
+        const dashboard = (data as { __healthDashboard?: AgentSamHealthDashboard })?.__healthDashboard;
+        setModels((previous) => dashboard
+          ? { ...previous, "health-dashboard": dashboard, health: previous.health }
+          : { ...previous, [live]: data });
         setErrors((previous) => { const { [live]: _drop, ...rest } = previous; return rest; });
       })
       .catch((cause) => {
@@ -125,8 +142,9 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref }: { baseUrl?
   }, [live, models, section]);
 
   const error = live ? errors[live] : undefined;
-  const waiting = !!live && !models[live] && loading;
-  const unavailable = !!live && !models[live] && !loading;
+  const hasModel = !!live && (!!models[live] || (live === "health" && !!models["health-dashboard"]));
+  const waiting = !!live && !hasModel && loading;
+  const unavailable = !!live && !hasModel && !loading;
   const retry = useCallback(() => setRefresh((v) => v + 1), []);
   const exportCsv = () => {
     const table = spec.tables[0];
@@ -214,7 +232,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref }: { baseUrl?
                 <div className="aa-empty-body">{error ? "Fix the connection above, then retry." : "Try a longer range or refresh."}</div>
               </div>
             ) : (
-              <DashboardView spec={spec} loading={loading && !!live && !models[live]} />
+              <DashboardView spec={spec} loading={loading && !!live && !hasModel} />
             )}
           </PanelBoundary>
         </main>
