@@ -1,5 +1,5 @@
 import { SettingsMachinesPanel, type SettingsMachineHost } from "@inneranimalmedia/agentsam-settings/frontend";
-import { listMachines, removeMachine, revokeMachineCredentials, setMachineTunnel, updateMachine } from "@/lib/machines/client";
+import { listMachines, mergeMachines, removeMachine, revokeMachineCredentials, setMachineTunnel, updateMachine } from "@/lib/machines/client";
 import { verifyMachineRuntime } from "@/lib/machines/client";
 
 const host: SettingsMachineHost = {
@@ -8,6 +8,7 @@ const host: SettingsMachineHost = {
   setTunnel: setMachineTunnel,
   revoke: revokeMachineCredentials,
   remove: removeMachine,
+  merge: mergeMachines,
   setupCommand: (instanceId, runtimeName) => {
     const origin = window.location.origin;
     const base = "npx @inneranimalmedia/agentsam-rc@latest remote";

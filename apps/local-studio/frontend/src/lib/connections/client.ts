@@ -121,17 +121,41 @@ export type LocalStudioSideStageRecord = {
   enabled?: boolean;
 };
 
+export type RegisteredMachineStatus = {
+  code: string; label: string; enrollment: string; reachability: string; verification: string;
+  heartbeat: { lastSeenAt: number | null; fresh: boolean };
+};
+
 export type RegisteredMachineConnection = {
   id: string;
   name: string;
   provider: string;
+  substrate?: string | null;
+  provider_product?: string | null;
+  hostname?: string | null;
+  platform?: string | null;
+  arch?: string | null;
+  hw_model?: string | null;
+  identity_key?: string | null;
+  possible_duplicate_instance_ids?: string[];
   last_seen_at: number | null;
   connection_id: string | null;
   connection_name: string | null;
+  runtime_name?: string | null;
   transport: string | null;
   runtime_adapter: string | null;
+  endpoint_url?: string | null;
+  execution_lane?: string | null;
+  is_active?: boolean;
+  is_default?: boolean;
+  priority?: number;
   health_status: string | null;
   health_checked_at: number | null;
+  health_error?: string | null;
+  active_credentials?: number;
+  expired_credentials?: number;
+  status?: RegisteredMachineStatus;
+  device_status?: RegisteredMachineStatus;
 };
 
 export type LocalStudioConnectionsResponse = {

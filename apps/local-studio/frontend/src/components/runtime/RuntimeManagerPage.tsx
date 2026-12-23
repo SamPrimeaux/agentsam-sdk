@@ -7,6 +7,7 @@ import { DockerConnectionPanel } from "./DockerConnectionPanel";
 import { MachinesPanel } from "./MachinesPanel";
 import { getTauriInvoke } from "@/lib/desktop/tauri";
 import { isConnectedRuntimeSession, type RuntimeKind } from "./runtime-sessions";
+import { isVerifiedMachine, selectRuntimeMachine } from "./runtime-machine-matching";
 import { useTerminalSessionStore, type StudioTerminalSession } from "@/lib/work/terminal-sessions";
 import { useWorkStore } from "@/lib/work/store";
 
@@ -27,6 +28,7 @@ type RuntimeCard = {
   icon: typeof Monitor;
   activeSession?: StudioTerminalSession;
   machine?: NonNullable<LocalStudioConnectionsResponse["machines"]>["items"][number];
+  duplicateCount?: number;
 };
 
 const BASE_RUNTIMES: RuntimeCard[] = [
@@ -82,22 +84,13 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
   // Machine-registry evidence is distinct from an attached PTY session. A
   // recently healthy, account-scoped machine may be selected for connection;
   // only the actual terminal handshake can mark it connected.
-  const registeredMachine = (kind: RuntimeKind) => machines?.items.find((machine) => {
-    const provider = `${machine.provider || ""} ${machine.runtime_adapter || ""}`.toLowerCase().replaceAll("_", "-");
-    const matches = kind === "local" ? /agentsamd|local-host|\blocal\b/.test(provider)
-      : kind === "docker" ? /docker/.test(provider)
-      : kind === "gcp" ? /google-cloud|google_cloud|\bgcp\b/.test(provider)
-      : kind === "cf-sandbox" ? /cloudflare.*sandbox|cf-sandbox/.test(provider)
-      : /cloudflare.*container|cf-container/.test(provider);
-    return Boolean(machine.connection_id) && matches;
-  });
-  const healthyMachine = (machine: ReturnType<typeof registeredMachine>) => {
-    const checkedAt = Number(machine?.health_checked_at || machine?.last_seen_at || 0);
-    return Boolean(machine?.connection_id) && /healthy|ready|online|ok/i.test(machine?.health_status || "")
-      && checkedAt > 0 && Math.abs(Date.now() / 1000 - checkedAt) < 600;
-  };
+  // Structured matching on adapter/provider/lane/substrate, ranked by the
+  // server status vocabulary. Duplicates are surfaced, never silently
+  // resolved by whichever row a regex happened to hit first.
+  const registeredMachine = (kind: RuntimeKind) => selectRuntimeMachine(kind, machines?.items);
+  const healthyMachine = isVerifiedMachine;
   const runtimes = useMemo(() => BASE_RUNTIMES.map((item): RuntimeCard => {
-    const machine = registeredMachine(item.id);
+    const { machine, duplicateCount } = registeredMachine(item.id);
     const activeSession = sessions.find((session) => isConnectedRuntimeSession(item.id, session));
     const state: RuntimeState = activeSession ? "online"
       : healthyMachine(machine) ? "available"
@@ -108,11 +101,12 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
       state,
       activeSession,
       machine,
+      duplicateCount,
       adapter: machine?.runtime_adapter || item.adapter,
       transport: machine?.transport || item.transport,
       detail: activeSession ? [activeSession.runtimeLabel || item.name, activeSession.cwd].filter(Boolean).join(" · ")
         : machine
-          ? `${machine.name} · ${healthyMachine(machine) ? "verified machine" : "registered machine, connection not verified"} · PTY not attached`
+          ? `${machine.name} · ${machine.status?.label || (healthyMachine(machine) ? "verified machine" : "registered machine, connection not verified")}${duplicateCount ? ` · ${duplicateCount} more record${duplicateCount === 1 ? "" : "s"} for this runtime` : ""} · PTY not attached`
           : item.detail,
     };
   }), [sessions, nativeStatus, machines]);

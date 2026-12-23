@@ -6,6 +6,7 @@ import { CLOUDFLARE_PLUGIN_KEY, CLOUDFLARE_PLUGIN_NAME, loadPluginRegistry, mate
 import { listAccountSideStages } from "./plugin-side-stages.js";
 import { listPluginOAuthGrants } from "./plugin-oauth-store.js";
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
+import { listMachines } from "./machine-pairing.js";
 
 export const BYOK_PROVIDER_DEFINITIONS = Object.freeze([
   { provider: "openai", service: "openai", label: "OpenAI" },
@@ -167,16 +168,50 @@ export function isComposerPluginVisible(row) {
     truthy(row.is_enabled) || ['connected', 'configured'].includes(String(row.setup_status || ''));
 }
 
+/** Registry rows are the listMachines projection, one row per connection. */
+export function machineRegistryItems(machines) {
+  return machines.flatMap(machine => machine.connections.map(connection => ({
+        id: machine.instanceId,
+        name: machine.name,
+        provider: machine.provider,
+        substrate: connection.substrate || machine.substrate,
+        provider_product: machine.providerProduct,
+        hostname: machine.hostname,
+        platform: machine.platform,
+        arch: machine.arch,
+        hw_model: machine.hwModel,
+        identity_key: machine.identityKey,
+        possible_duplicate_instance_ids: machine.possibleDuplicateInstanceIds,
+        last_seen_at: machine.lastSeenAt,
+        connection_id: connection.connectionId,
+        connection_name: connection.name,
+        runtime_name: connection.runtimeName,
+        transport: connection.transport,
+        runtime_adapter: connection.runtimeAdapter,
+        endpoint_url: connection.endpointUrl,
+        execution_lane: connection.executionLane,
+        is_active: connection.isActive,
+        is_default: connection.isDefault,
+        priority: connection.priority,
+        health_status: connection.health,
+        health_checked_at: connection.healthCheckedAt,
+        health_error: connection.healthError,
+        active_credentials: connection.activeCredentials,
+        expired_credentials: connection.expiredCredentials,
+        status: connection.connectionStatus,
+        device_status: machine.deviceStatus,
+  })));
+}
+
 export async function loadConnectionsRegistry(env, userId) {
   const [machineRegistry, cloudflareRow, secretsResult, oauthRecords, repositories] = await Promise.all([
-    env.DB.prepare(`SELECT i.id, i.name, i.provider, i.last_seen_at,
-        c.id AS connection_id, c.name AS connection_name, c.transport, c.runtime_adapter,
-        c.health_status, c.health_checked_at
-      FROM terminal_instances i LEFT JOIN terminal_connections c
-        ON c.instance_id = i.id AND c.account_id = i.account_id AND c.is_active = 1
-      WHERE i.account_id = ? ORDER BY i.name, i.id, c.name, c.id`)
-      .bind(userId).all().then(value => ({available:true, items:value.results || []}),
-        () => ({available:false, items:[]})),
+    // One projection, owned by listMachines: every connection (paired-local
+    // and inactive included), expiry-aware credentials, probe freshness and
+    // the server status vocabulary. The registry must not re-derive health
+    // from a second query with different rules.
+    listMachines(env, userId).then(machines => ({ available: true, items: machineRegistryItems(machines) }),
+      () => ({ available: false, items: [] })),
+
     loadCloudflareConnectionRecord(env, userId).catch(error=>{
       console.warn('cloudflare_connection_status_unavailable',String(error?.message||error).slice(0,120));
       return null;
