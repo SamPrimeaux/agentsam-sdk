@@ -204,10 +204,12 @@
     {
       "id": "terminal",
       "aliases": [],
-      "summary": "Inspect local device identity; pair through the managed agentsamd runtime",
+      "summary": "Local device identity and account terminal sessions (same spine as desktop/web)",
       "topic": "runtime",
       "usage": [
         "agentsam terminal identity",
+        "agentsam terminal sessions",
+        "agentsam terminal sessions close <term_id>",
         "agentsam runtime connect"
       ],
       "operation": null
