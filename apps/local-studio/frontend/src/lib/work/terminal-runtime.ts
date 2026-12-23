@@ -28,6 +28,9 @@ import {
   decideAttachMessage,
   hostedTerminalConnectBody,
   terminalCloseRequest,
+  terminalRecordBody,
+  terminalRecordCloseUrl,
+  TERMINAL_RECORD_URL,
   terminalHeaderRoute,
   TerminalFrameDecoder,
   type TerminalControlMessage,
@@ -404,6 +407,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
     try {
       const requestBody = hostedTerminalConnectBody({
         lane: terminalSession.lane,
+        surface: tauriInvoke ? "desktop" : "web",
         clientId: sessionId,
         ptySlot: terminalSession.ptySlot,
         cols: term.cols,
@@ -650,6 +654,58 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
       // the UI in every delivery shape — text, binary, glued to shell
       // output, or split across frames — and never printed as raw JSON.
       const frameDecoder = new TerminalFrameDecoder();
+      // One spine: a daemon-created PTY (native desktop/in-app, or a hosted
+      // connect whose record failed) is recorded on terminal_sessions as
+      // soon as attach proves its id, so web/CLI list, reattach and close
+      // the same row. Recording never blocks or kills the live shell; a
+      // failure is said out loud in the terminal.
+      let recordAttemptedFor: string | null = null;
+      const recordSession = (daemonSessionId: string, cwd?: string, shell?: string) => {
+        const current = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
+        if (current?.terminalSessionRecordId && hostedConnect) return;
+        if (recordAttemptedFor === daemonSessionId && current?.terminalSessionRecordId) return;
+        recordAttemptedFor = daemonSessionId;
+        void fetch(TERMINAL_RECORD_URL, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(terminalRecordBody({
+            surface: getTauriInvoke() ? "desktop" : "web",
+            daemonSessionId,
+            clientId: sessionId,
+            ptySlot: terminalSession.ptySlot,
+            cols: term.cols,
+            rows: term.rows,
+            connectionId: hostedConnect?.connection_id || current?.connectionId || terminalSession.connectionId,
+            cwd: cwd || resolvedCwd || undefined,
+            shell: shell || hostedConnect?.shell || terminalSession.shell || undefined,
+          })),
+        }).then(async (response) => {
+          const payload = (await response.json().catch(() => ({}))) as {
+            terminal_session_id?: string; connection_id?: string; error?: string;
+          };
+          if (response.ok && payload.terminal_session_id) {
+            useTerminalSessionStore.getState().patchSession(sessionId, {
+              terminalSessionRecordId: payload.terminal_session_id,
+              connectionId: payload.connection_id || current?.connectionId || terminalSession.connectionId,
+            });
+          } else {
+            term.writeln(`Terminal session is live but was not recorded (${payload.error || `record_http_${response.status}`}); web/CLI will not see it until recording succeeds.`);
+          }
+        }).catch((error) => {
+          term.writeln(`Terminal session is live but was not recorded (${error instanceof Error ? error.message : "record_failed"}); web/CLI will not see it until recording succeeds.`);
+        });
+      };
+      const settleRecord = (reason: "process_exited" | "daemon_restarted") => {
+        const current = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
+        if (!current?.terminalSessionRecordId) return;
+        void fetch(terminalRecordCloseUrl(current.terminalSessionRecordId), {
+          method: "DELETE",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ reason, daemon_closed: true }),
+        }).catch(() => { /* row expires/sweeps; the shell state is already shown */ });
+      };
       const handleControl = (msg: TerminalControlMessage) => {
         const decision = decideAttachMessage(ptySessionId, msg);
         if (decision.kind === "connected") {
@@ -668,6 +724,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
             error: undefined,
           });
           term.writeln(`${runtimeLabel}  ·  ${msg.cwd || resolvedCwd || "Home"}${decision.pid ? `  ·  pid ${decision.pid}` : ""}`);
+          recordSession(decision.sessionId, msg.cwd, msg.shell);
           return;
         }
         if (decision.kind === "mismatch") {
@@ -682,6 +739,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         }
         if (decision.kind === "daemon_restarted") {
           clearAttachTimer();
+          settleRecord("daemon_restarted");
           // Closed, not reconnected: clear the dead identity so the
           // Retry action ("Start new shell") creates a fresh PTY.
           useTerminalSessionStore.getState().patchSession(sessionId, {
@@ -706,6 +764,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         }
         if (msg.type === "exit" || msg.type === "closed") {
           clearAttachTimer();
+          if (msg.type === "exit") settleRecord("process_exited");
           useTerminalSessionStore.getState().patchSession(sessionId, {
             state: msg.type === "exit" ? "exited" : "disconnected",
           });
@@ -943,8 +1002,9 @@ export async function retrySharedTerminal(sessionId: string, fallbackHost?: HTML
 /**
  * Close = kill the daemon-owned process when the user closes a terminal
  * tab. Hosted sessions close through the account backend (terminal_sessions
- * row + ExecOS); native sessions through the daemon. Detach (pane unmount,
- * socket drop, retry) never calls this and keeps the shell running.
+ * row + ExecOS); native sessions kill the daemon PTY and settle the same
+ * row. Detach (pane unmount, socket drop, retry) never calls this and
+ * keeps the shell running.
  */
 export async function closeSharedTerminalSession(sessionId: string) {
   const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
@@ -980,6 +1040,21 @@ export async function closeSharedTerminalSession(sessionId: string) {
       }, { baseUrl: DEFAULT_LOCAL_WORKSPACE_URL });
       if (!response.ok && response.status !== 404) {
         throw new Error(`Could not close terminal session (${response.status}).`);
+      }
+      if (request.recordUrl) {
+        const recordResponse = await fetch(request.recordUrl, {
+          method: "DELETE",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ reason: "user_closed", daemon_closed: true }),
+        });
+        if (!recordResponse.ok && recordResponse.status !== 404) {
+          const payload = (await recordResponse.json().catch(() => ({}))) as { error?: string };
+          throw new Error(
+            `Terminal closed on this computer, but its session record could not be settled (${recordResponse.status})`
+            + `${payload.error ? `: ${payload.error}` : ""}.`,
+          );
+        }
       }
     }
   } catch (error) {

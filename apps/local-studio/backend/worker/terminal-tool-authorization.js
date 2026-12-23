@@ -11,6 +11,7 @@ import { accountPolicyFor, evaluateAccountToolPolicy } from './account-policy.js
 import { createTerminalRuntimeHandlers } from './terminal-runtime-host.js';
 import { RUNTIME_CONTAINER_OPERATIONS, RUNTIME_MACHINE_OPERATIONS } from '../../../../packages/runtime-protocol/src/operations.js';
 import { reconcileContainerInstances } from './container-instances.js';
+import { recordTerminalSession } from './terminal-sessions.js';
 import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { getAgentApproval, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
 
@@ -782,6 +783,28 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
       if (isTerminal && result?.job_id && result.job_id !== jobId) throw fail('terminal_job_mismatch');
       if (handler.startsWith('container.')) {
         await reconcileContainerInstances(env, { accountId, connection, operation: handler, input: args, result });
+      }
+      // rc container.connect mints a daemon PTY: same terminal_sessions
+      // spine as desktop/web/CLI, surface rc. Failure is reported on the
+      // result, never hidden behind the connect success.
+      if (handler === 'container.connect' && connection?.id && result?.session?.id) {
+        try {
+          const recorded = await recordTerminalSession(env, accountId, {
+            surface: 'rc',
+            connection_id: connection.id,
+            daemon_session_id: result.session.id,
+            client_id: args.id,
+            cwd: args.cwd,
+            shell: args.shell,
+            cols: args.cols,
+            rows: args.rows,
+          });
+          result.terminal_session_id = recorded.session?.id || null;
+          result.session_record = { state: recorded.created ? 'recorded' : 'reattached', terminal_session_id: recorded.session?.id || null };
+        } catch (error) {
+          result.terminal_session_id = null;
+          result.session_record = { state: 'unavailable', error: String(error?.code || error?.message || 'terminal_session_record_failed') };
+        }
       }
       const receipt = outputReceipt(result, tool, jobId, executionId);
       const finishedAt = Math.floor(Date.now() / 1000);

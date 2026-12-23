@@ -18,6 +18,10 @@ export function validateTerminalRuntimeTarget(body = {}) {
     }
   }
 
+  const surface = String(body.surface || "").trim().toLowerCase();
+  if (surface && !["desktop", "web", "cli", "rc", "sandbox"].includes(surface)) {
+    return { status: 400, error: "invalid_terminal_surface" };
+  }
   if (lane && !["local", "remote", "sandbox"].includes(lane)) {
     return { status: 400, error: "invalid_terminal_lane" };
   }

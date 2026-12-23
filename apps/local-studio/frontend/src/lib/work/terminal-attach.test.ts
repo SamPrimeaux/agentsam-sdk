@@ -5,6 +5,7 @@ import {
   decideAttachMessage,
   hostedTerminalConnectBody,
   terminalCloseRequest,
+  terminalRecordBody,
   TerminalFrameDecoder,
   terminalHeaderRoute,
 } from "./terminal-attach.ts";
@@ -56,7 +57,12 @@ test("close kills through the owning backend; detach produces no close", () => {
   );
   assert.deepEqual(
     terminalCloseRequest({ lane: "local", runtimeTransport: "native", runtimeSessionId: "pty_2", hostedWeb: false, usesHostedTransport: false }),
-    { kind: "native_daemon", path: "/v1/pty/sessions/pty_2", method: "DELETE" },
+    { kind: "native_daemon", path: "/v1/pty/sessions/pty_2", method: "DELETE", recordUrl: undefined },
+  );
+  // Native close also settles the durable row when one was recorded.
+  assert.deepEqual(
+    terminalCloseRequest({ lane: "local", runtimeTransport: "native", runtimeSessionId: "pty_2", terminalSessionRecordId: "term_9", hostedWeb: false, usesHostedTransport: false }),
+    { kind: "native_daemon", path: "/v1/pty/sessions/pty_2", method: "DELETE", recordUrl: "/api/agent/terminal/sessions/term_9" },
   );
   assert.deepEqual(
     terminalCloseRequest({ lane: "local", hostedWeb: false, usesHostedTransport: false }),
@@ -122,4 +128,19 @@ test("terminal header routes by where the shell runs, not the picked lane", () =
   assert.equal(terminalHeaderRoute({ lane: "local", runtimeTransport: "hosted", runtimeProviderId: "cloudflare_sandbox" }).kind, "remote");
   assert.equal(terminalHeaderRoute({ lane: "remote", executionLocation: "remote" }).label, "Remote");
   assert.equal(terminalHeaderRoute({ lane: "local" }).kind, "local");
+});
+
+test("native record body names surface and daemon id; runtime-auto resolves server-side", () => {
+  const body = terminalRecordBody({
+    surface: "desktop", daemonSessionId: "pty_b710abc", clientId: "term_local_1",
+    ptySlot: 0, cols: 120, rows: 40, connectionId: "runtime-auto", cwd: "/home/sam", shell: "zsh",
+  });
+  assert.equal(body.surface, "desktop");
+  assert.equal(body.daemon_session_id, "pty_b710abc");
+  assert.equal("connection_id" in body, false);
+  const explicit = terminalRecordBody({
+    surface: "web", daemonSessionId: "pty_x", clientId: "c", ptySlot: 1, cols: 80, rows: 24, connectionId: "conn_live",
+  });
+  assert.equal(explicit.connection_id, "conn_live");
+  assert.equal(hostedTerminalConnectBody({ lane: "remote", surface: "desktop", clientId: "c", ptySlot: 0, cols: 80, rows: 24 }).surface, "desktop");
 });

@@ -1,27 +1,48 @@
 /**
- * Browser-session routes for recorded PTY sessions.
+ * Account routes for recorded PTY sessions — one spine, every surface.
  *
- *   DELETE /api/agent/terminal/sessions/:id        kill (not detach)
+ *   POST   /api/agent/terminal/sessions/record     record/reattach a daemon-created PTY
+ *   GET    /api/agent/terminal/sessions            list the account's sessions
+ *   GET    /api/agent/terminal/sessions/:id        one session (term_* row id)
  *   POST   /api/agent/terminal/sessions/:id/attach record a re-attach
+ *   DELETE /api/agent/terminal/sessions/:id        kill (not detach)
  *
- * :id is the terminal_sessions row id when one was recorded at hosted
- * connect time. Closing kills the daemon process through the existing
- * terminal-sessions lifecycle and, for hosted sessions, also asks ExecOS
- * to close its side. ExecOS is a separate Worker whose session API is not
- * in this repo: the DELETE below mirrors its /terminal/connect surface and
- * its result is reported as its own axis, never merged into a fake success.
+ * Desktop/in-app native and CLI sessions are created by the local daemon
+ * first (the edge cannot reach loopback), then recorded here immediately
+ * after attach. Hosted web/sandbox sessions are recorded at connect time
+ * through recordHostedConnect. Either way the row is the same
+ * terminal_sessions record, so a session started on desktop is listed,
+ * reattached and closed from web or CLI against the same id.
+ *
+ * Auth: browser/desktop session, or a CLI account credential carrying
+ * terminal.manage (wired by the caller as identity.cliAccount).
  * Detach (closing a socket / unmounting a pane) never reaches this route.
  */
 import {
   closeTerminalSession,
   getTerminalSession,
-  recordHostedTerminalSession,
+  listTerminalSessions,
+  recordTerminalSession,
+  terminalSessionSurface,
   touchTerminalSessionRecord,
 } from './terminal-sessions.js';
 
+const COLLECTION_ROUTE = /^\/api\/agent\/terminal\/sessions\/?$/;
+const RECORD_ROUTE = /^\/api\/agent\/terminal\/sessions\/record$/;
 const SESSION_ROUTE = /^\/api\/agent\/terminal\/sessions\/([^/]+)(\/attach)?$/;
+const CLOSE_REASONS = new Set(['user_closed', 'daemon_restarted', 'process_exited', 'connection_lost', 'expired', 'error']);
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
+
+function errorResponse(error, fallback) {
+  const code = clean(error?.code || error?.message) || fallback;
+  const status = code === 'terminal_session_not_found' || code === 'runtime_connection_not_found' ? 404
+    : code === 'terminal_session_closed' || code === 'terminal_session_expired'
+      || code === 'terminal_connection_ambiguous' ? 409
+      : code === 'authenticated_account_required' ? 401
+        : 400;
+  return Response.json({ ok: false, error: code }, { status });
+}
 
 async function execosClose(env, accountId, daemonSessionId) {
   if (!daemonSessionId) return { state: 'not_applicable' };
@@ -48,9 +69,9 @@ async function execosClose(env, accountId, daemonSessionId) {
 }
 
 /**
- * After ExecOS authorizes a hosted connect, record the durable row.
+ * After ExecOS/sandbox authorizes a hosted connect, record the durable row.
  * Recording failure never hides the connect result; it is reported so the
- * UI can say the session is live but unrecorded.
+ * UI can say the session is live but unrecorded (and retry via /record).
  */
 export async function recordHostedConnect(env, accountId, requestBody = {}, payload = {}) {
   const daemonSessionId = clean(payload.session_id);
@@ -63,7 +84,8 @@ export async function recordHostedConnect(env, accountId, requestBody = {}, payl
     };
   }
   try {
-    const recorded = await recordHostedTerminalSession(env, accountId, {
+    const recorded = await recordTerminalSession(env, accountId, {
+      surface: clean(requestBody.surface) || 'web',
       connection_id: connectionId,
       daemon_session_id: daemonSessionId,
       client_id: requestBody.client_id,
@@ -77,6 +99,7 @@ export async function recordHostedConnect(env, accountId, requestBody = {}, payl
       state: recorded.created ? 'recorded' : 'reattached',
       terminal_session_id: recorded.session?.id || null,
       daemon_session_id: daemonSessionId,
+      connection_id: recorded.session?.connection_id || connectionId,
     };
   } catch (error) {
     return {
@@ -88,16 +111,71 @@ export async function recordHostedConnect(env, accountId, requestBody = {}, payl
   }
 }
 
+async function resolveAccount(request, identity) {
+  const session = typeof identity.sessionAccount === 'function'
+    ? await identity.sessionAccount().catch(() => null) : null;
+  if (session) return session;
+  if (typeof identity.cliAccount === 'function') {
+    return identity.cliAccount(request).catch(() => null);
+  }
+  return null;
+}
+
 export async function handleTerminalSessionRoute(request, env, identity = {}, options = {}) {
   const url = new URL(request.url);
-  const match = SESSION_ROUTE.exec(url.pathname);
-  if (!match) return null;
-  const accountId = typeof identity.sessionAccount === 'function'
-    ? await identity.sessionAccount().catch(() => null) : null;
+  const isCollection = COLLECTION_ROUTE.test(url.pathname);
+  const isRecord = RECORD_ROUTE.test(url.pathname);
+  const match = !isCollection && !isRecord ? SESSION_ROUTE.exec(url.pathname) : null;
+  if (!isCollection && !isRecord && !match) return null;
+  const accountId = await resolveAccount(request, identity);
   if (!accountId) return Response.json({ ok: false, error: 'unauthorized' }, { status: 401 });
+  const closeExecos = options.execosClose || execosClose;
+
+  if (isRecord) {
+    if (request.method !== 'POST') {
+      return Response.json({ ok: false, error: 'method_not_allowed' }, { status: 405, headers: { allow: 'POST' } });
+    }
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return Response.json({ ok: false, error: 'input_invalid' }, { status: 400 });
+    }
+    try {
+      const recorded = await recordTerminalSession(env, accountId, body, options);
+      return Response.json({
+        ok: true,
+        state: recorded.created ? 'recorded' : 'reattached',
+        terminal_session_id: recorded.session?.id || null,
+        daemon_session_id: recorded.session?.daemon_session_id || null,
+        connection_id: recorded.session?.connection_id || null,
+        surface: recorded.surface,
+        session: recorded.session,
+      }, { status: recorded.created ? 201 : 200 });
+    } catch (error) {
+      return errorResponse(error, 'terminal_session_record_failed');
+    }
+  }
+
+  if (isCollection) {
+    if (request.method !== 'GET') {
+      return Response.json({ ok: false, error: 'method_not_allowed' }, { status: 405, headers: { allow: 'GET' } });
+    }
+    try {
+      const sessions = await listTerminalSessions(env, accountId, {
+        connection_id: url.searchParams.get('connection_id') || undefined,
+        status: url.searchParams.get('status') || undefined,
+        daemon_session_id: url.searchParams.get('daemon_session_id') || undefined,
+      });
+      return Response.json({
+        ok: true,
+        sessions: sessions.map((session) => ({ ...session, surface: terminalSessionSurface(session) })),
+      });
+    } catch (error) {
+      return errorResponse(error, 'terminal_session_list_failed');
+    }
+  }
+
   const sessionId = decodeURIComponent(match[1]);
   const isAttach = Boolean(match[2]);
-  const closeExecos = options.execosClose || execosClose;
 
   if (isAttach) {
     if (request.method !== 'POST') {
@@ -107,22 +185,35 @@ export async function handleTerminalSessionRoute(request, env, identity = {}, op
       const touched = await touchTerminalSessionRecord(env, accountId, sessionId);
       return Response.json({ ok: true, ...touched });
     } catch (error) {
-      const code = clean(error?.code || error?.message) || 'terminal_session_attach_failed';
-      const status = code === 'terminal_session_not_found' ? 404 : code === 'terminal_session_closed' || code === 'terminal_session_expired' ? 409 : 400;
-      return Response.json({ ok: false, error: code }, { status });
+      return errorResponse(error, 'terminal_session_attach_failed');
+    }
+  }
+
+  if (request.method === 'GET') {
+    try {
+      const session = await getTerminalSession(env, accountId, sessionId);
+      return Response.json({ ok: true, session: { ...session, surface: terminalSessionSurface(session) } });
+    } catch (error) {
+      return errorResponse(error, 'terminal_session_lookup_failed');
     }
   }
 
   if (request.method !== 'DELETE') {
-    return Response.json({ ok: false, error: 'method_not_allowed' }, { status: 405, headers: { allow: 'DELETE' } });
+    return Response.json({ ok: false, error: 'method_not_allowed' }, { status: 405, headers: { allow: 'GET, DELETE' } });
   }
+
+  const body = await request.json().catch(() => ({}));
+  const reason = CLOSE_REASONS.has(clean(body?.reason)) ? clean(body.reason) : 'user_closed';
+  // Native/CLI close kills the local daemon PTY first, then settles the row
+  // with daemon_closed=true so the Worker does not re-dial a loopback daemon.
+  const daemonAlreadyClosed = body?.daemon_closed === true;
 
   let record = null;
   try {
     record = await getTerminalSession(env, accountId, sessionId);
   } catch (error) {
     if (clean(error?.code) !== 'terminal_session_not_found') {
-      return Response.json({ ok: false, error: clean(error?.code) || 'terminal_session_lookup_failed' }, { status: 400 });
+      return errorResponse(error, 'terminal_session_lookup_failed');
     }
   }
 
@@ -137,14 +228,25 @@ export async function handleTerminalSessionRoute(request, env, identity = {}, op
     );
   }
 
-  const execos = await closeExecos(env, accountId, record.daemon_session_id);
+  // ExecOS only owns hosted web sessions. Desktop/CLI/sandbox/rc rows close
+  // through their daemon (already closed locally, or via runtime-protocol
+  // inside closeTerminalSession); asking ExecOS about a pty_* it never
+  // issued would report a fake axis. Legacy rows without a surface prefix
+  // keep the hosted behavior they were recorded under.
+  const surface = terminalSessionSurface(record);
+  const execos = !surface || surface === 'web'
+    ? await closeExecos(env, accountId, record.daemon_session_id)
+    : { state: 'not_applicable', surface };
   let closed;
   try {
-    closed = await closeTerminalSession(env, accountId, record.id, { reason: 'user_closed' }, {
+    closed = await closeTerminalSession(env, accountId, record.id, {
+      reason,
+      daemon_closed: daemonAlreadyClosed,
+    }, {
       ...options,
       // ExecOS confirmed its side closed/gone, so a daemon 404 does not
       // rewrite a user close into daemon_restarted.
-      preserveCloseReason: execos.state === 'closed' || execos.state === 'already_gone',
+      preserveCloseReason: execos.state === 'closed' || execos.state === 'already_gone' || daemonAlreadyClosed,
     });
   } catch (error) {
     return Response.json(
@@ -156,7 +258,9 @@ export async function handleTerminalSessionRoute(request, env, identity = {}, op
     ok: true,
     session_id: record.id,
     daemon_session_id: record.daemon_session_id,
+    surface,
     record: 'closed',
+    close_reason: closed.session?.close_reason || reason,
     daemon_closed: closed.daemon_closed === true,
     execos,
   });
