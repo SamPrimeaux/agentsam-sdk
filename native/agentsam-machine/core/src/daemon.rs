@@ -113,7 +113,7 @@ pub struct DaemonHealth {
 
 /// Capabilities the Rust daemon server (`daemon_server`) actually serves.
 /// PTY sessions are Unix-only (openpty); everything else listed here has a
-/// live route behind it. Filesystem/git/docker/imessage are not served by
+/// live route behind it. Filesystem/docker/imessage are not served by
 /// the Rust daemon yet and must not be advertised.
 pub fn served_capabilities() -> Vec<&'static str> {
     #[cfg(unix)]

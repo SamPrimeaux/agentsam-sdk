@@ -9,13 +9,6 @@ import (
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/runtimeops"
 )
 
-// Operations is the canonical Git operation set this daemon implements. Every
-// ID is served by the generic runtime operation endpoint; nothing else needs a route.
-var Operations = []string{
-	"git.discover", "git.execute", "git.inspect", "git.status", "git.diff", "git.log", "git.resolve",
-	"git.refs", "git.branches", "git.worktrees", "git.show", "git.tree", "git.object", "git.index", "git.reflog", "git.blame",
-}
-
 // opInput is the union of fields the Git operations accept. Multi-word fields
 // are accepted in camelCase and snake_case so every client convention works.
 type opInput struct {
@@ -76,10 +69,27 @@ func inspection(action string) operation {
 	})
 }
 
+// fixedCommand accepts subcommand arguments only and shares the native execution
+// policy, cancellation, output limits and receipt with git.execute.
+func fixedCommand(command string) operation {
+	return func(ctx context.Context, in opInput) (any, error) {
+		in.Args = append([]string{command}, in.Args...)
+		return execute(ctx, in)
+	}
+}
+
 func handlers() map[string]operation {
-	return map[string]operation{
-		"git.discover": func(ctx context.Context, _ opInput) (any, error) { return discover(ctx) },
+	table := map[string]operation{
+		"git.discover": func(ctx context.Context, in opInput) (any, error) { return discover(ctx, in.CWD) },
 		"git.execute":  execute,
+		"git.add": fixedCommand("add"),
+		"git.commit": fixedCommand("commit"),
+		"git.push": fixedCommand("push"),
+		"git.pull": fixedCommand("pull"),
+		"git.checkout": fixedCommand("checkout"),
+		"git.stash": fixedCommand("stash"),
+		"git.merge": fixedCommand("merge"),
+
 		"git.inspect":  inRepo(func(ctx context.Context, cwd string, _ opInput) (any, error) { return inspectRepo(ctx, cwd) }),
 		"git.status":   inRepo(func(_ context.Context, cwd string, _ opInput) (any, error) { return getStatus(cwd) }),
 		"git.diff":     inRepo(func(_ context.Context, cwd string, in opInput) (any, error) { return getDiff(cwd, in.Path) }),
@@ -110,6 +120,18 @@ func handlers() map[string]operation {
 			return blameFile(ctx, cwd, in.Ref, in.Path, in.StartLine, in.EndLine, clampLimit(in.Limit, 2000, 20000))
 		}),
 	}
+	for name, command := range nativeCommands {
+		table[name] = fixedCommand(command)
+	}
+	return table
+}
+
+// OperationAvailable distinguishes installed commands from the contract inventory.
+func OperationAvailable(name string) bool {
+	if command, ok := nativeCommands[name]; ok {
+		return installedCommands(context.Background())[command]
+	}
+	return true
 }
 
 func toRuntimeError(err error) error {

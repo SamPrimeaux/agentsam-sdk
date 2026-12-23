@@ -56,7 +56,7 @@ class PtyDaemonTest(unittest.TestCase):
         self.assertTrue(caps["pty.sessions"])
         self.assertTrue(caps["pty.io"])
         self.assertFalse(caps["filesystem"])
-        self.assertFalse(caps["git"])
+        self.assertEqual(caps["git"], bool(__import__("shutil").which("git")))
         self.assertFalse(caps["docker"])
 
     def test_auth_required(self):

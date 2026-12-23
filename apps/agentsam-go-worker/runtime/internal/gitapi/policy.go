@@ -27,25 +27,6 @@ func setOf(names ...string) map[string]bool {
 	return out
 }
 
-var readCommands = setOf("status", "log", "show", "diff", "diff-files", "diff-index", "diff-tree", "rev-list", "rev-parse",
-	"shortlog", "describe", "grep", "blame", "annotate", "ls-files", "ls-tree", "cat-file", "for-each-ref", "show-ref",
-	"name-rev", "merge-base", "count-objects", "fsck", "verify-pack", "verify-commit", "verify-tag", "range-diff",
-	"version", "help", "cherry", "whatchanged", "show-branch", "var", "check-ref-format", "check-attr", "check-ignore",
-	"check-mailmap", "archive", "format-patch", "stripspace", "get-tar-commit-id", "merge-tree", "for-each-repo")
-
-var writeCommands = setOf("add", "rm", "mv", "restore", "commit", "commit-tree", "checkout", "switch", "merge", "rebase",
-	"cherry-pick", "revert", "reset", "apply", "am", "update-index", "update-ref", "symbolic-ref", "mktree", "hash-object",
-	"write-tree", "read-tree", "notes", "init", "gc", "maintenance", "repack", "prune", "pack-objects", "unpack-objects",
-	"index-pack", "bundle", "commit-graph", "multi-pack-index", "worktree", "stash", "branch", "tag", "config", "remote",
-	"sparse-checkout", "submodule", "reflog", "pack-refs", "fast-import", "replace", "bisect", "rerere", "checkout-index",
-	"merge-file", "unpack-file", "update-server-info", "prune-packed", "clean", "credential", "filter-branch", "lfs", "clone", "pull", "fetch")
-
-var networkCommands = setOf("clone", "fetch", "pull", "push", "ls-remote", "fetch-pack", "send-pack")
-
-// Commands that run another program by design, or that cannot work without a person.
-var codeExecutionCommands = setOf("filter-branch", "difftool", "mergetool", "daemon", "http-backend", "shell", "instaweb")
-var terminalOnlyCommands = setOf("difftool", "mergetool", "gui", "citool", "gitk", "instaweb", "send-email", "imap-send", "web--browse")
-
 var dangerousConfigKey = []*regexp.Regexp{
 	regexp.MustCompile(`^core\.(sshcommand|fsmonitor|hookspath|pager|editor|askpass|gitproxy)$`),
 	regexp.MustCompile(`^(sequence\.editor|diff\.external|uploadpack\.packobjectshook|protocol\.ext\.allow)$`),

@@ -1,0 +1,1577 @@
+{
+  "protocol": "agentsam.runtime.v1",
+  "description": "Canonical runtime operation IDs and effects. Membership is not a capability or authority grant.",
+  "groups": {
+    "health": [
+      {
+        "id": "runtime.health",
+        "effect": "read"
+      },
+      {
+        "id": "runtime.verify",
+        "effect": "read"
+      }
+    ],
+    "terminal": [
+      {
+        "id": "terminal.execute",
+        "effect": "write"
+      }
+    ],
+    "filesystem": [
+      {
+        "id": "filesystem.capabilities",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.list",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.search",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.stat",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.hash",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.preview",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.read",
+        "effect": "read"
+      },
+      {
+        "id": "filesystem.write",
+        "effect": "write"
+      },
+      {
+        "id": "filesystem.create",
+        "effect": "write"
+      },
+      {
+        "id": "filesystem.patch",
+        "effect": "write"
+      },
+      {
+        "id": "filesystem.rename",
+        "effect": "write"
+      },
+      {
+        "id": "filesystem.remove",
+        "effect": "write"
+      },
+      {
+        "id": "filesystem.mkdir",
+        "effect": "write"
+      }
+    ],
+    "process": [
+      {
+        "id": "process.list",
+        "effect": "read"
+      },
+      {
+        "id": "process.kill",
+        "effect": "write"
+      }
+    ],
+    "git": [
+      {
+        "id": "git.discover",
+        "effect": "read"
+      },
+      {
+        "id": "git.execute",
+        "effect": "write"
+      },
+      {
+        "id": "git.inspect",
+        "effect": "read"
+      },
+      {
+        "id": "git.status",
+        "effect": "read"
+      },
+      {
+        "id": "git.diff",
+        "effect": "read"
+      },
+      {
+        "id": "git.log",
+        "effect": "read"
+      },
+      {
+        "id": "git.resolve",
+        "effect": "read"
+      },
+      {
+        "id": "git.refs",
+        "effect": "read"
+      },
+      {
+        "id": "git.branches",
+        "effect": "read"
+      },
+      {
+        "id": "git.worktrees",
+        "effect": "read"
+      },
+      {
+        "id": "git.show",
+        "effect": "read"
+      },
+      {
+        "id": "git.tree",
+        "effect": "read"
+      },
+      {
+        "id": "git.object",
+        "effect": "read"
+      },
+      {
+        "id": "git.index",
+        "effect": "read"
+      },
+      {
+        "id": "git.reflog",
+        "effect": "read"
+      },
+      {
+        "id": "git.blame",
+        "effect": "read"
+      },
+      {
+        "id": "git.add",
+        "effect": "write"
+      },
+      {
+        "id": "git.commit",
+        "effect": "write"
+      },
+      {
+        "id": "git.push",
+        "effect": "write"
+      },
+      {
+        "id": "git.pull",
+        "effect": "write"
+      },
+      {
+        "id": "git.checkout",
+        "effect": "write"
+      },
+      {
+        "id": "git.stash",
+        "effect": "write"
+      },
+      {
+        "id": "git.merge",
+        "effect": "write"
+      },
+      {
+        "id": "git.command.add",
+        "effect": "write",
+        "nativeCommand": "add"
+      },
+      {
+        "id": "git.command.am",
+        "effect": "write",
+        "nativeCommand": "am"
+      },
+      {
+        "id": "git.command.annotate",
+        "effect": "write",
+        "nativeCommand": "annotate"
+      },
+      {
+        "id": "git.command.apply",
+        "effect": "write",
+        "nativeCommand": "apply"
+      },
+      {
+        "id": "git.command.archimport",
+        "effect": "write",
+        "nativeCommand": "archimport"
+      },
+      {
+        "id": "git.command.archive",
+        "effect": "write",
+        "nativeCommand": "archive"
+      },
+      {
+        "id": "git.command.backfill",
+        "effect": "write",
+        "nativeCommand": "backfill"
+      },
+      {
+        "id": "git.command.bisect",
+        "effect": "write",
+        "nativeCommand": "bisect"
+      },
+      {
+        "id": "git.command.blame",
+        "effect": "write",
+        "nativeCommand": "blame"
+      },
+      {
+        "id": "git.command.branch",
+        "effect": "write",
+        "nativeCommand": "branch"
+      },
+      {
+        "id": "git.command.bugreport",
+        "effect": "write",
+        "nativeCommand": "bugreport"
+      },
+      {
+        "id": "git.command.bundle",
+        "effect": "write",
+        "nativeCommand": "bundle"
+      },
+      {
+        "id": "git.command.cat-file",
+        "effect": "write",
+        "nativeCommand": "cat-file"
+      },
+      {
+        "id": "git.command.check-attr",
+        "effect": "write",
+        "nativeCommand": "check-attr"
+      },
+      {
+        "id": "git.command.check-ignore",
+        "effect": "write",
+        "nativeCommand": "check-ignore"
+      },
+      {
+        "id": "git.command.check-mailmap",
+        "effect": "write",
+        "nativeCommand": "check-mailmap"
+      },
+      {
+        "id": "git.command.check-ref-format",
+        "effect": "write",
+        "nativeCommand": "check-ref-format"
+      },
+      {
+        "id": "git.command.checkout",
+        "effect": "write",
+        "nativeCommand": "checkout"
+      },
+      {
+        "id": "git.command.checkout--worker",
+        "effect": "write",
+        "nativeCommand": "checkout--worker"
+      },
+      {
+        "id": "git.command.checkout-index",
+        "effect": "write",
+        "nativeCommand": "checkout-index"
+      },
+      {
+        "id": "git.command.cherry",
+        "effect": "write",
+        "nativeCommand": "cherry"
+      },
+      {
+        "id": "git.command.cherry-pick",
+        "effect": "write",
+        "nativeCommand": "cherry-pick"
+      },
+      {
+        "id": "git.command.citool",
+        "effect": "write",
+        "nativeCommand": "citool"
+      },
+      {
+        "id": "git.command.clean",
+        "effect": "write",
+        "nativeCommand": "clean"
+      },
+      {
+        "id": "git.command.clone",
+        "effect": "write",
+        "nativeCommand": "clone"
+      },
+      {
+        "id": "git.command.column",
+        "effect": "write",
+        "nativeCommand": "column"
+      },
+      {
+        "id": "git.command.commit",
+        "effect": "write",
+        "nativeCommand": "commit"
+      },
+      {
+        "id": "git.command.commit-graph",
+        "effect": "write",
+        "nativeCommand": "commit-graph"
+      },
+      {
+        "id": "git.command.commit-tree",
+        "effect": "write",
+        "nativeCommand": "commit-tree"
+      },
+      {
+        "id": "git.command.config",
+        "effect": "write",
+        "nativeCommand": "config"
+      },
+      {
+        "id": "git.command.count-objects",
+        "effect": "write",
+        "nativeCommand": "count-objects"
+      },
+      {
+        "id": "git.command.credential",
+        "effect": "write",
+        "nativeCommand": "credential"
+      },
+      {
+        "id": "git.command.credential-cache",
+        "effect": "write",
+        "nativeCommand": "credential-cache"
+      },
+      {
+        "id": "git.command.credential-cache--daemon",
+        "effect": "write",
+        "nativeCommand": "credential-cache--daemon"
+      },
+      {
+        "id": "git.command.credential-store",
+        "effect": "write",
+        "nativeCommand": "credential-store"
+      },
+      {
+        "id": "git.command.cvsexportcommit",
+        "effect": "write",
+        "nativeCommand": "cvsexportcommit"
+      },
+      {
+        "id": "git.command.cvsimport",
+        "effect": "write",
+        "nativeCommand": "cvsimport"
+      },
+      {
+        "id": "git.command.cvsserver",
+        "effect": "write",
+        "nativeCommand": "cvsserver"
+      },
+      {
+        "id": "git.command.daemon",
+        "effect": "write",
+        "nativeCommand": "daemon"
+      },
+      {
+        "id": "git.command.describe",
+        "effect": "write",
+        "nativeCommand": "describe"
+      },
+      {
+        "id": "git.command.diagnose",
+        "effect": "write",
+        "nativeCommand": "diagnose"
+      },
+      {
+        "id": "git.command.diff",
+        "effect": "write",
+        "nativeCommand": "diff"
+      },
+      {
+        "id": "git.command.diff-files",
+        "effect": "write",
+        "nativeCommand": "diff-files"
+      },
+      {
+        "id": "git.command.diff-index",
+        "effect": "write",
+        "nativeCommand": "diff-index"
+      },
+      {
+        "id": "git.command.diff-pairs",
+        "effect": "write",
+        "nativeCommand": "diff-pairs"
+      },
+      {
+        "id": "git.command.diff-tree",
+        "effect": "write",
+        "nativeCommand": "diff-tree"
+      },
+      {
+        "id": "git.command.difftool",
+        "effect": "write",
+        "nativeCommand": "difftool"
+      },
+      {
+        "id": "git.command.difftool--helper",
+        "effect": "write",
+        "nativeCommand": "difftool--helper"
+      },
+      {
+        "id": "git.command.fast-export",
+        "effect": "write",
+        "nativeCommand": "fast-export"
+      },
+      {
+        "id": "git.command.fast-import",
+        "effect": "write",
+        "nativeCommand": "fast-import"
+      },
+      {
+        "id": "git.command.fetch",
+        "effect": "write",
+        "nativeCommand": "fetch"
+      },
+      {
+        "id": "git.command.fetch-pack",
+        "effect": "write",
+        "nativeCommand": "fetch-pack"
+      },
+      {
+        "id": "git.command.filter-branch",
+        "effect": "write",
+        "nativeCommand": "filter-branch"
+      },
+      {
+        "id": "git.command.fmt-merge-msg",
+        "effect": "write",
+        "nativeCommand": "fmt-merge-msg"
+      },
+      {
+        "id": "git.command.for-each-ref",
+        "effect": "write",
+        "nativeCommand": "for-each-ref"
+      },
+      {
+        "id": "git.command.for-each-repo",
+        "effect": "write",
+        "nativeCommand": "for-each-repo"
+      },
+      {
+        "id": "git.command.format-patch",
+        "effect": "write",
+        "nativeCommand": "format-patch"
+      },
+      {
+        "id": "git.command.format-rev",
+        "effect": "write",
+        "nativeCommand": "format-rev"
+      },
+      {
+        "id": "git.command.fsck",
+        "effect": "write",
+        "nativeCommand": "fsck"
+      },
+      {
+        "id": "git.command.fsck-objects",
+        "effect": "write",
+        "nativeCommand": "fsck-objects"
+      },
+      {
+        "id": "git.command.fsmonitor--daemon",
+        "effect": "write",
+        "nativeCommand": "fsmonitor--daemon"
+      },
+      {
+        "id": "git.command.gc",
+        "effect": "write",
+        "nativeCommand": "gc"
+      },
+      {
+        "id": "git.command.get-tar-commit-id",
+        "effect": "write",
+        "nativeCommand": "get-tar-commit-id"
+      },
+      {
+        "id": "git.command.gitk",
+        "effect": "write",
+        "nativeCommand": "gitk"
+      },
+      {
+        "id": "git.command.grep",
+        "effect": "write",
+        "nativeCommand": "grep"
+      },
+      {
+        "id": "git.command.gui",
+        "effect": "write",
+        "nativeCommand": "gui"
+      },
+      {
+        "id": "git.command.gui--askpass",
+        "effect": "write",
+        "nativeCommand": "gui--askpass"
+      },
+      {
+        "id": "git.command.gui--askyesno",
+        "effect": "write",
+        "nativeCommand": "gui--askyesno"
+      },
+      {
+        "id": "git.command.hash-object",
+        "effect": "write",
+        "nativeCommand": "hash-object"
+      },
+      {
+        "id": "git.command.help",
+        "effect": "write",
+        "nativeCommand": "help"
+      },
+      {
+        "id": "git.command.history",
+        "effect": "write",
+        "nativeCommand": "history"
+      },
+      {
+        "id": "git.command.hook",
+        "effect": "write",
+        "nativeCommand": "hook"
+      },
+      {
+        "id": "git.command.http-backend",
+        "effect": "write",
+        "nativeCommand": "http-backend"
+      },
+      {
+        "id": "git.command.http-fetch",
+        "effect": "write",
+        "nativeCommand": "http-fetch"
+      },
+      {
+        "id": "git.command.http-push",
+        "effect": "write",
+        "nativeCommand": "http-push"
+      },
+      {
+        "id": "git.command.imap-send",
+        "effect": "write",
+        "nativeCommand": "imap-send"
+      },
+      {
+        "id": "git.command.index-pack",
+        "effect": "write",
+        "nativeCommand": "index-pack"
+      },
+      {
+        "id": "git.command.init",
+        "effect": "write",
+        "nativeCommand": "init"
+      },
+      {
+        "id": "git.command.init-db",
+        "effect": "write",
+        "nativeCommand": "init-db"
+      },
+      {
+        "id": "git.command.instaweb",
+        "effect": "write",
+        "nativeCommand": "instaweb"
+      },
+      {
+        "id": "git.command.interpret-trailers",
+        "effect": "write",
+        "nativeCommand": "interpret-trailers"
+      },
+      {
+        "id": "git.command.last-modified",
+        "effect": "write",
+        "nativeCommand": "last-modified"
+      },
+      {
+        "id": "git.command.lfs",
+        "effect": "write",
+        "nativeCommand": "lfs"
+      },
+      {
+        "id": "git.command.log",
+        "effect": "write",
+        "nativeCommand": "log"
+      },
+      {
+        "id": "git.command.ls-files",
+        "effect": "write",
+        "nativeCommand": "ls-files"
+      },
+      {
+        "id": "git.command.ls-remote",
+        "effect": "write",
+        "nativeCommand": "ls-remote"
+      },
+      {
+        "id": "git.command.ls-tree",
+        "effect": "write",
+        "nativeCommand": "ls-tree"
+      },
+      {
+        "id": "git.command.mailinfo",
+        "effect": "write",
+        "nativeCommand": "mailinfo"
+      },
+      {
+        "id": "git.command.mailsplit",
+        "effect": "write",
+        "nativeCommand": "mailsplit"
+      },
+      {
+        "id": "git.command.maintenance",
+        "effect": "write",
+        "nativeCommand": "maintenance"
+      },
+      {
+        "id": "git.command.merge",
+        "effect": "write",
+        "nativeCommand": "merge"
+      },
+      {
+        "id": "git.command.merge-base",
+        "effect": "write",
+        "nativeCommand": "merge-base"
+      },
+      {
+        "id": "git.command.merge-file",
+        "effect": "write",
+        "nativeCommand": "merge-file"
+      },
+      {
+        "id": "git.command.merge-index",
+        "effect": "write",
+        "nativeCommand": "merge-index"
+      },
+      {
+        "id": "git.command.merge-octopus",
+        "effect": "write",
+        "nativeCommand": "merge-octopus"
+      },
+      {
+        "id": "git.command.merge-one-file",
+        "effect": "write",
+        "nativeCommand": "merge-one-file"
+      },
+      {
+        "id": "git.command.merge-ours",
+        "effect": "write",
+        "nativeCommand": "merge-ours"
+      },
+      {
+        "id": "git.command.merge-recursive",
+        "effect": "write",
+        "nativeCommand": "merge-recursive"
+      },
+      {
+        "id": "git.command.merge-recursive-ours",
+        "effect": "write",
+        "nativeCommand": "merge-recursive-ours"
+      },
+      {
+        "id": "git.command.merge-recursive-theirs",
+        "effect": "write",
+        "nativeCommand": "merge-recursive-theirs"
+      },
+      {
+        "id": "git.command.merge-resolve",
+        "effect": "write",
+        "nativeCommand": "merge-resolve"
+      },
+      {
+        "id": "git.command.merge-subtree",
+        "effect": "write",
+        "nativeCommand": "merge-subtree"
+      },
+      {
+        "id": "git.command.merge-tree",
+        "effect": "write",
+        "nativeCommand": "merge-tree"
+      },
+      {
+        "id": "git.command.mergetool",
+        "effect": "write",
+        "nativeCommand": "mergetool"
+      },
+      {
+        "id": "git.command.mktag",
+        "effect": "write",
+        "nativeCommand": "mktag"
+      },
+      {
+        "id": "git.command.mktree",
+        "effect": "write",
+        "nativeCommand": "mktree"
+      },
+      {
+        "id": "git.command.multi-pack-index",
+        "effect": "write",
+        "nativeCommand": "multi-pack-index"
+      },
+      {
+        "id": "git.command.mv",
+        "effect": "write",
+        "nativeCommand": "mv"
+      },
+      {
+        "id": "git.command.name-rev",
+        "effect": "write",
+        "nativeCommand": "name-rev"
+      },
+      {
+        "id": "git.command.notes",
+        "effect": "write",
+        "nativeCommand": "notes"
+      },
+      {
+        "id": "git.command.p4",
+        "effect": "write",
+        "nativeCommand": "p4"
+      },
+      {
+        "id": "git.command.pack-objects",
+        "effect": "write",
+        "nativeCommand": "pack-objects"
+      },
+      {
+        "id": "git.command.pack-redundant",
+        "effect": "write",
+        "nativeCommand": "pack-redundant"
+      },
+      {
+        "id": "git.command.pack-refs",
+        "effect": "write",
+        "nativeCommand": "pack-refs"
+      },
+      {
+        "id": "git.command.patch-id",
+        "effect": "write",
+        "nativeCommand": "patch-id"
+      },
+      {
+        "id": "git.command.pickaxe",
+        "effect": "write",
+        "nativeCommand": "pickaxe"
+      },
+      {
+        "id": "git.command.prune",
+        "effect": "write",
+        "nativeCommand": "prune"
+      },
+      {
+        "id": "git.command.prune-packed",
+        "effect": "write",
+        "nativeCommand": "prune-packed"
+      },
+      {
+        "id": "git.command.pull",
+        "effect": "write",
+        "nativeCommand": "pull"
+      },
+      {
+        "id": "git.command.push",
+        "effect": "write",
+        "nativeCommand": "push"
+      },
+      {
+        "id": "git.command.quiltimport",
+        "effect": "write",
+        "nativeCommand": "quiltimport"
+      },
+      {
+        "id": "git.command.range-diff",
+        "effect": "write",
+        "nativeCommand": "range-diff"
+      },
+      {
+        "id": "git.command.read-tree",
+        "effect": "write",
+        "nativeCommand": "read-tree"
+      },
+      {
+        "id": "git.command.rebase",
+        "effect": "write",
+        "nativeCommand": "rebase"
+      },
+      {
+        "id": "git.command.receive-pack",
+        "effect": "write",
+        "nativeCommand": "receive-pack"
+      },
+      {
+        "id": "git.command.reflog",
+        "effect": "write",
+        "nativeCommand": "reflog"
+      },
+      {
+        "id": "git.command.refs",
+        "effect": "write",
+        "nativeCommand": "refs"
+      },
+      {
+        "id": "git.command.remote",
+        "effect": "write",
+        "nativeCommand": "remote"
+      },
+      {
+        "id": "git.command.remote-ext",
+        "effect": "write",
+        "nativeCommand": "remote-ext"
+      },
+      {
+        "id": "git.command.remote-fd",
+        "effect": "write",
+        "nativeCommand": "remote-fd"
+      },
+      {
+        "id": "git.command.remote-ftp",
+        "effect": "write",
+        "nativeCommand": "remote-ftp"
+      },
+      {
+        "id": "git.command.remote-ftps",
+        "effect": "write",
+        "nativeCommand": "remote-ftps"
+      },
+      {
+        "id": "git.command.remote-http",
+        "effect": "write",
+        "nativeCommand": "remote-http"
+      },
+      {
+        "id": "git.command.remote-https",
+        "effect": "write",
+        "nativeCommand": "remote-https"
+      },
+      {
+        "id": "git.command.repack",
+        "effect": "write",
+        "nativeCommand": "repack"
+      },
+      {
+        "id": "git.command.replace",
+        "effect": "write",
+        "nativeCommand": "replace"
+      },
+      {
+        "id": "git.command.replay",
+        "effect": "write",
+        "nativeCommand": "replay"
+      },
+      {
+        "id": "git.command.repo",
+        "effect": "write",
+        "nativeCommand": "repo"
+      },
+      {
+        "id": "git.command.request-pull",
+        "effect": "write",
+        "nativeCommand": "request-pull"
+      },
+      {
+        "id": "git.command.rerere",
+        "effect": "write",
+        "nativeCommand": "rerere"
+      },
+      {
+        "id": "git.command.reset",
+        "effect": "write",
+        "nativeCommand": "reset"
+      },
+      {
+        "id": "git.command.restore",
+        "effect": "write",
+        "nativeCommand": "restore"
+      },
+      {
+        "id": "git.command.rev-list",
+        "effect": "write",
+        "nativeCommand": "rev-list"
+      },
+      {
+        "id": "git.command.rev-parse",
+        "effect": "write",
+        "nativeCommand": "rev-parse"
+      },
+      {
+        "id": "git.command.revert",
+        "effect": "write",
+        "nativeCommand": "revert"
+      },
+      {
+        "id": "git.command.rm",
+        "effect": "write",
+        "nativeCommand": "rm"
+      },
+      {
+        "id": "git.command.send-email",
+        "effect": "write",
+        "nativeCommand": "send-email"
+      },
+      {
+        "id": "git.command.send-pack",
+        "effect": "write",
+        "nativeCommand": "send-pack"
+      },
+      {
+        "id": "git.command.sh-i18n",
+        "effect": "write",
+        "nativeCommand": "sh-i18n"
+      },
+      {
+        "id": "git.command.sh-i18n--envsubst",
+        "effect": "write",
+        "nativeCommand": "sh-i18n--envsubst"
+      },
+      {
+        "id": "git.command.sh-setup",
+        "effect": "write",
+        "nativeCommand": "sh-setup"
+      },
+      {
+        "id": "git.command.shell",
+        "effect": "write",
+        "nativeCommand": "shell"
+      },
+      {
+        "id": "git.command.shortlog",
+        "effect": "write",
+        "nativeCommand": "shortlog"
+      },
+      {
+        "id": "git.command.show",
+        "effect": "write",
+        "nativeCommand": "show"
+      },
+      {
+        "id": "git.command.show-branch",
+        "effect": "write",
+        "nativeCommand": "show-branch"
+      },
+      {
+        "id": "git.command.show-index",
+        "effect": "write",
+        "nativeCommand": "show-index"
+      },
+      {
+        "id": "git.command.show-ref",
+        "effect": "write",
+        "nativeCommand": "show-ref"
+      },
+      {
+        "id": "git.command.sparse-checkout",
+        "effect": "write",
+        "nativeCommand": "sparse-checkout"
+      },
+      {
+        "id": "git.command.stage",
+        "effect": "write",
+        "nativeCommand": "stage"
+      },
+      {
+        "id": "git.command.stash",
+        "effect": "write",
+        "nativeCommand": "stash"
+      },
+      {
+        "id": "git.command.status",
+        "effect": "write",
+        "nativeCommand": "status"
+      },
+      {
+        "id": "git.command.stripspace",
+        "effect": "write",
+        "nativeCommand": "stripspace"
+      },
+      {
+        "id": "git.command.submodule",
+        "effect": "write",
+        "nativeCommand": "submodule"
+      },
+      {
+        "id": "git.command.submodule--helper",
+        "effect": "write",
+        "nativeCommand": "submodule--helper"
+      },
+      {
+        "id": "git.command.svn",
+        "effect": "write",
+        "nativeCommand": "svn"
+      },
+      {
+        "id": "git.command.switch",
+        "effect": "write",
+        "nativeCommand": "switch"
+      },
+      {
+        "id": "git.command.symbolic-ref",
+        "effect": "write",
+        "nativeCommand": "symbolic-ref"
+      },
+      {
+        "id": "git.command.tag",
+        "effect": "write",
+        "nativeCommand": "tag"
+      },
+      {
+        "id": "git.command.unpack-file",
+        "effect": "write",
+        "nativeCommand": "unpack-file"
+      },
+      {
+        "id": "git.command.unpack-objects",
+        "effect": "write",
+        "nativeCommand": "unpack-objects"
+      },
+      {
+        "id": "git.command.update-index",
+        "effect": "write",
+        "nativeCommand": "update-index"
+      },
+      {
+        "id": "git.command.update-ref",
+        "effect": "write",
+        "nativeCommand": "update-ref"
+      },
+      {
+        "id": "git.command.update-server-info",
+        "effect": "write",
+        "nativeCommand": "update-server-info"
+      },
+      {
+        "id": "git.command.upload-archive",
+        "effect": "write",
+        "nativeCommand": "upload-archive"
+      },
+      {
+        "id": "git.command.upload-archive--writer",
+        "effect": "write",
+        "nativeCommand": "upload-archive--writer"
+      },
+      {
+        "id": "git.command.upload-pack",
+        "effect": "write",
+        "nativeCommand": "upload-pack"
+      },
+      {
+        "id": "git.command.url-parse",
+        "effect": "write",
+        "nativeCommand": "url-parse"
+      },
+      {
+        "id": "git.command.var",
+        "effect": "write",
+        "nativeCommand": "var"
+      },
+      {
+        "id": "git.command.verify-commit",
+        "effect": "write",
+        "nativeCommand": "verify-commit"
+      },
+      {
+        "id": "git.command.verify-pack",
+        "effect": "write",
+        "nativeCommand": "verify-pack"
+      },
+      {
+        "id": "git.command.verify-tag",
+        "effect": "write",
+        "nativeCommand": "verify-tag"
+      },
+      {
+        "id": "git.command.version",
+        "effect": "write",
+        "nativeCommand": "version"
+      },
+      {
+        "id": "git.command.web--browse",
+        "effect": "write",
+        "nativeCommand": "web--browse"
+      },
+      {
+        "id": "git.command.whatchanged",
+        "effect": "write",
+        "nativeCommand": "whatchanged"
+      },
+      {
+        "id": "git.command.worktree",
+        "effect": "write",
+        "nativeCommand": "worktree"
+      },
+      {
+        "id": "git.command.write-tree",
+        "effect": "write",
+        "nativeCommand": "write-tree"
+      }
+    ],
+    "container": [
+      {
+        "id": "container.list",
+        "effect": "read"
+      },
+      {
+        "id": "container.inspect",
+        "effect": "read"
+      },
+      {
+        "id": "container.create",
+        "effect": "write"
+      },
+      {
+        "id": "container.start",
+        "effect": "write"
+      },
+      {
+        "id": "container.stop",
+        "effect": "write"
+      },
+      {
+        "id": "container.connect",
+        "effect": "write"
+      },
+      {
+        "id": "container.delete",
+        "effect": "write"
+      },
+      {
+        "id": "container.logs",
+        "effect": "read"
+      }
+    ],
+    "pty": [
+      {
+        "id": "terminal.sessions.list",
+        "effect": "read"
+      },
+      {
+        "id": "terminal.sessions.get",
+        "effect": "read"
+      },
+      {
+        "id": "terminal.sessions.create",
+        "effect": "write"
+      },
+      {
+        "id": "terminal.sessions.input",
+        "effect": "write"
+      },
+      {
+        "id": "terminal.sessions.output",
+        "effect": "read"
+      },
+      {
+        "id": "terminal.sessions.signal",
+        "effect": "write"
+      },
+      {
+        "id": "terminal.sessions.close",
+        "effect": "write"
+      }
+    ]
+  },
+  "providerAliases": [
+    "runtime.exec",
+    "terminal.exec",
+    "container.exec"
+  ],
+  "gitExecution": {
+    "description": "Structured Git operations remain stable; git.command.<name> executes a fixed native command with exact subcommand argv. All named raw commands have a conservative write effect. git.execute covers newly installed commands and repository aliases, even before the next catalog release.",
+    "arguments": "args excludes the subcommand for git.command.* and includes it for git.execute. cwd selects the repository.",
+    "availability": "Only advertised when the selected daemon implements the operation and the command is installed. Interactive forms use terminal sessions.",
+    "discovery": "git.discover",
+    "policy": {
+      "readCommands": [
+        "status",
+        "log",
+        "show",
+        "diff",
+        "diff-files",
+        "diff-index",
+        "diff-tree",
+        "rev-list",
+        "rev-parse",
+        "shortlog",
+        "describe",
+        "grep",
+        "blame",
+        "annotate",
+        "ls-files",
+        "ls-tree",
+        "cat-file",
+        "for-each-ref",
+        "show-ref",
+        "name-rev",
+        "merge-base",
+        "count-objects",
+        "fsck",
+        "verify-pack",
+        "verify-commit",
+        "verify-tag",
+        "range-diff",
+        "version",
+        "help",
+        "cherry",
+        "whatchanged",
+        "show-branch",
+        "var",
+        "check-ref-format",
+        "check-attr",
+        "check-ignore",
+        "check-mailmap",
+        "archive",
+        "format-patch",
+        "stripspace",
+        "get-tar-commit-id",
+        "merge-tree"
+      ],
+      "writeCommands": [
+        "add",
+        "rm",
+        "mv",
+        "restore",
+        "commit",
+        "commit-tree",
+        "checkout",
+        "switch",
+        "merge",
+        "rebase",
+        "cherry-pick",
+        "revert",
+        "reset",
+        "apply",
+        "am",
+        "update-index",
+        "update-ref",
+        "symbolic-ref",
+        "mktree",
+        "hash-object",
+        "write-tree",
+        "read-tree",
+        "notes",
+        "init",
+        "gc",
+        "maintenance",
+        "repack",
+        "prune",
+        "pack-objects",
+        "unpack-objects",
+        "index-pack",
+        "bundle",
+        "commit-graph",
+        "multi-pack-index",
+        "worktree",
+        "stash",
+        "branch",
+        "tag",
+        "config",
+        "remote",
+        "sparse-checkout",
+        "submodule",
+        "reflog",
+        "pack-refs",
+        "fast-import",
+        "replace",
+        "bisect",
+        "rerere",
+        "checkout-index",
+        "merge-file",
+        "unpack-file",
+        "update-server-info",
+        "prune-packed",
+        "clean",
+        "credential",
+        "filter-branch",
+        "lfs",
+        "clone",
+        "pull",
+        "fetch"
+      ],
+      "networkCommands": [
+        "clone",
+        "fetch",
+        "pull",
+        "push",
+        "ls-remote",
+        "fetch-pack",
+        "send-pack"
+      ],
+      "codeExecutionCommands": [
+        "filter-branch",
+        "difftool",
+        "mergetool",
+        "daemon",
+        "http-backend",
+        "shell",
+        "instaweb",
+        "for-each-repo",
+        "hook",
+        "remote-ext",
+        "sh-setup",
+        "sh-i18n"
+      ],
+      "terminalOnlyCommands": [
+        "difftool",
+        "mergetool",
+        "gui",
+        "citool",
+        "gitk",
+        "instaweb",
+        "send-email",
+        "imap-send",
+        "web--browse"
+      ]
+    },
+    "aliases": {
+      "git.add": "add",
+      "git.commit": "commit",
+      "git.push": "push",
+      "git.pull": "pull",
+      "git.checkout": "checkout",
+      "git.stash": "stash",
+      "git.merge": "merge"
+    },
+    "domains": [
+      {
+        "name": "Repository lifecycle",
+        "commands": [
+          "init",
+          "clone"
+        ]
+      },
+      {
+        "name": "Configuration",
+        "commands": [
+          "config",
+          "help",
+          "version"
+        ]
+      },
+      {
+        "name": "Working tree",
+        "commands": [
+          "status",
+          "add",
+          "rm",
+          "mv",
+          "restore",
+          "clean"
+        ]
+      },
+      {
+        "name": "Index management",
+        "commands": [
+          "update-index",
+          "ls-files",
+          "read-tree",
+          "write-tree",
+          "checkout-index"
+        ]
+      },
+      {
+        "name": "Change analysis",
+        "commands": [
+          "diff",
+          "diff-files",
+          "diff-index",
+          "diff-tree"
+        ]
+      },
+      {
+        "name": "Commits",
+        "commands": [
+          "commit",
+          "commit-tree"
+        ]
+      },
+      {
+        "name": "Branches",
+        "commands": [
+          "branch",
+          "switch",
+          "checkout"
+        ]
+      },
+      {
+        "name": "References",
+        "commands": [
+          "update-ref",
+          "symbolic-ref",
+          "for-each-ref",
+          "show-ref"
+        ]
+      },
+      {
+        "name": "Tags and annotations",
+        "commands": [
+          "tag",
+          "notes"
+        ]
+      },
+      {
+        "name": "History",
+        "commands": [
+          "log",
+          "show",
+          "rev-list",
+          "shortlog",
+          "describe"
+        ]
+      },
+      {
+        "name": "History integration",
+        "commands": [
+          "merge",
+          "rebase",
+          "cherry-pick",
+          "revert"
+        ]
+      },
+      {
+        "name": "Parallel workspaces",
+        "commands": [
+          "worktree",
+          "stash"
+        ]
+      },
+      {
+        "name": "Search",
+        "commands": [
+          "grep",
+          "blame",
+          "bisect"
+        ]
+      },
+      {
+        "name": "Revision resolution",
+        "commands": [
+          "rev-parse",
+          "merge-base",
+          "name-rev"
+        ]
+      },
+      {
+        "name": "Remote management",
+        "commands": [
+          "remote",
+          "ls-remote"
+        ]
+      },
+      {
+        "name": "Synchronization",
+        "commands": [
+          "fetch",
+          "pull",
+          "push"
+        ]
+      },
+      {
+        "name": "Repository composition",
+        "commands": [
+          "submodule",
+          "sparse-checkout"
+        ]
+      },
+      {
+        "name": "Patch management",
+        "commands": [
+          "apply",
+          "am",
+          "format-patch",
+          "range-diff"
+        ]
+      },
+      {
+        "name": "Object database",
+        "commands": [
+          "cat-file",
+          "hash-object",
+          "ls-tree",
+          "mktree"
+        ]
+      },
+      {
+        "name": "Object transport",
+        "commands": [
+          "pack-objects",
+          "unpack-objects",
+          "bundle"
+        ]
+      },
+      {
+        "name": "Integrity",
+        "commands": [
+          "fsck",
+          "verify-pack",
+          "verify-commit",
+          "verify-tag"
+        ]
+      },
+      {
+        "name": "Recovery",
+        "commands": [
+          "reflog",
+          "reset"
+        ]
+      },
+      {
+        "name": "Maintenance",
+        "commands": [
+          "gc",
+          "maintenance",
+          "repack",
+          "prune"
+        ]
+      },
+      {
+        "name": "Performance",
+        "commands": [
+          "commit-graph",
+          "multi-pack-index",
+          "count-objects"
+        ]
+      },
+      {
+        "name": "Authentication",
+        "commands": [
+          "credential"
+        ]
+      }
+    ],
+    "featureVersions": {
+      "worktree": [
+        2,
+        5
+      ],
+      "switchRestore": [
+        2,
+        23
+      ],
+      "sparseCheckout": [
+        2,
+        25
+      ],
+      "maintenance": [
+        2,
+        29
+      ],
+      "commitGraph": [
+        2,
+        18
+      ],
+      "multiPackIndex": [
+        2,
+        21
+      ],
+      "partialClone": [
+        2,
+        22
+      ],
+      "sha256": [
+        2,
+        29
+      ]
+    }
+  }
+}

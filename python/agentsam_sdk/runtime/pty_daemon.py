@@ -15,7 +15,7 @@ token + OS permissions of the user it runs as) for operations the control
 plane already authorized. It owns no account/plugin authority and no
 durable session records; the account record is the ``terminal_sessions``
 row the Worker writes after create succeeds. Capabilities not implemented
-here (filesystem, git, docker, imessage, supervised process list) are
+here (filesystem, docker, imessage, supervised process list) are
 reported false, never advertised.
 
 Run it with::
@@ -367,8 +367,21 @@ class DaemonState:
         self.lock = threading.Lock()
 
     def capabilities(self) -> dict:
+        from . import git_native
+        from . import runtime_operations as ops
         pty_ok = os.name == "posix"
+        operations = [ops.RUNTIME_HEALTH]
+        if pty_ok:
+            operations += [
+                ops.TERMINAL_SESSIONS_LIST, ops.TERMINAL_SESSIONS_GET,
+                ops.TERMINAL_SESSIONS_CREATE, ops.TERMINAL_SESSIONS_INPUT,
+                ops.TERMINAL_SESSIONS_OUTPUT, ops.TERMINAL_SESSIONS_SIGNAL,
+                ops.TERMINAL_SESSIONS_CLOSE,
+            ]
+        git_ops = git_native.operations()
+        operations += git_ops
         return {
+            "operations": operations,
             "exec": True,
             "process": False,
             "pty": pty_ok,
@@ -376,7 +389,7 @@ class DaemonState:
             "pty.io": pty_ok,
             "process.control": False,
             "filesystem": False,
-            "git": False,
+            "git": bool(git_ops),
             "docker": False,
             "imessage": False,
             "hash": False,
@@ -479,6 +492,29 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if not self._authorized():
             self._error(401, "auth_required")
+            return
+        if method == "GET" and path in ("/v1/git/status", "/v1/git/diff"):
+            from . import git_native
+            try:
+                action = path.rsplit("/",1)[-1]
+                self._send(200, {"ok": True, action: git_native.invoke("git."+action, query)})
+            except git_native.GitError as exc:
+                self._send(exc.status, {"ok": False, "error": {"code": exc.code, "message": str(exc)}})
+            return
+        if method == "POST" and path == "/v1/runtime/invoke":
+            from . import git_native
+            request = self._body()
+            if not request or not isinstance(request.get("operation"), str):
+                self._send(400, {"ok": False, "error": {"code": "invalid_request", "message": "operation required"}})
+                return
+            operation = request["operation"]
+            try:
+                result = git_native.invoke(operation, request.get("input", {}))
+                self._send(200, {"ok": True, "operation": operation, "result": result})
+            except git_native.GitError as exc:
+                self._send(exc.status, {"ok": False, "error": {"code": exc.code, "message": str(exc)}})
+            except (ValueError, TypeError, KeyError, IndexError, OSError) as exc:
+                self._send(400, {"ok": False, "error": {"code": "invalid_input", "message": str(exc)[:500]}})
             return
         if method == "POST" and path == "/v1/exec":
             request = self._body()
