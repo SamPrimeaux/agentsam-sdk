@@ -367,6 +367,18 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     return jsonResponse({
       ok: true,
       authenticated: true,
+      // Same session truth on every surface: web, desktop and CLI read the
+      // auth_sessions row's type/expiry/account from here instead of each
+      // guessing. Desktop sessions renew server-side inside the renewal
+      // window, so expires_at is the current (possibly just-renewed) value;
+      // a 401 is the only signal that means "sign in again".
+      expires_at: ctx.session?.expires_at ?? null,
+      session: {
+        type: ctx.session?.type || 'browser',
+        account_id: ctx.session?.account_id || ctx.user.default_account_id || ctx.user.id,
+        expires_at: ctx.session?.expires_at ?? null,
+        renews_automatically: ctx.session?.type === 'desktop',
+      },
       user: {
         id: ctx.user.id,
         // The authenticated login principal can be an IAM alias. Account-scoped
