@@ -60,7 +60,7 @@ export async function handleSdkContextRequest(request, env, options = {}) {
   if (principal?.id) {
     userId = String(principal.id);
     try {
-      accountId = String(await options.resolveAccountIdForUser?.(env.DB, userId) || '');
+      accountId = String(await options.resolveAccountIdForUser?.(env.DB, userId, authSession?.account_id || "") || '');
     } catch {
       return json({ ok: false, error: 'identity_store_unavailable' }, 503);
     }

@@ -50,3 +50,21 @@ test('hosted account inventory does not substitute local credentials on authoriz
     modelInventoryLoader:async()=>{throw new Error('not authorized')}});
   assert.equal(result.state,'needs_authorization');
 });
+
+test('hosted Cloudflare search and execution use the shared plugin dispatcher, not local credentials', async () => {
+  const requests = [];
+  const options = {
+    env: {CLOUDFLARE_API_TOKEN:'local-must-not-be-used'},
+    write:()=>{},
+    requestStudio: async (route, request) => {
+      requests.push({route,method:request.method,authorityMode:request.authorityMode,body:request.body});
+      return {ok:true,result:{ok:true}};
+    },
+  };
+  await runCloudflare(['search','list Workers scripts','--account','a'.repeat(32),'--json'],options);
+  await runCloudflare(['execute','return await cloudflare.context()','--json'],options);
+  assert.deepEqual(requests.map(r=>r.route), ['/api/plugins/tools/execute','/api/plugins/tools/execute']);
+  assert.ok(requests.every(r=>r.method==='POST'&&r.authorityMode==='account'));
+  assert.deepEqual(requests[0].body,{tool_key:'cloudflare-api-runtime.search',arguments:{query:'list Workers scripts',account_id:'a'.repeat(32)}});
+  assert.deepEqual(requests[1].body,{tool_key:'cloudflare-api-runtime.execute',arguments:{code:'return await cloudflare.context()'}});
+});

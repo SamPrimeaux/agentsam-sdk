@@ -16,6 +16,7 @@ import { createAccountProviderCredentialResolver } from './provider-credential-r
 import { runRemotePluginTool } from './plugin-oauth.js';
 import { executeGoogleGmailMcpTool } from './google-gmail-mcp.js';
 import { inspectOwnedPrimeTechArtifact } from './primetech-hosted-media.js';
+import { createCloudflarePluginOAuthStore } from "./cloudflare-plugin-oauth.js";
 import { LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST } from './cloudflare-runtime-manifest.js';
 import { listPluginOAuthGrants, getPluginOAuthCredentials, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
 
@@ -232,33 +233,23 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
  * Returns granted scopes only — discovery needs no bearer token.
  */
 export async function resolveCloudflareRuntimeGrant(env, accountId, options = {}) {
-  const rows = await listPluginOAuthGrants(env, accountId, {
-    providerKey: "cloudflare", pluginKey: "cloudflare", clientId: env.CLOUDFLARE_OAUTH_CLIENT_ID,
-  });
   const clientId = String(env.CLOUDFLARE_OAUTH_CLIENT_ID || "").trim();
   const requested = String(options.accountId || "").trim().toLowerCase();
-  if (requested && !/^[a-f0-9]{32}$/.test(requested)) {
-    throw Object.assign(new Error("cloudflare_account_identifier_required"), { code: "cloudflare_account_identifier_required" });
-  }
-  const grants = (rows || []).filter(row =>
-    row.plugin_key === "cloudflare" && row.grant_kind === "provider"
-    && (!clientId || String(row.client_id || "") === clientId)
-    && /^[a-f0-9]{32}$/.test(String(row.provider_account_id || "").toLowerCase()));
-  const grant = requested
-    ? grants.find(row => String(row.provider_account_id).toLowerCase() === requested)
-    : grants.length === 1 ? grants[0] : null;
-  if (!grant) {
-    const code = requested ? "cloudflare_account_not_found"
-      : grants.length > 1 ? "cloudflare_account_selection_required" : "cloudflare_connection_missing";
-    throw Object.assign(new Error(code), { code });
-  }
-  if (grant.revoked_at || Number(grant.installation_enabled ?? 1) !== 1 || grant.setup_status === "disabled") {
-    throw Object.assign(new Error("cloudflare_connection_disabled"), { code: "cloudflare_connection_disabled" });
-  }
+  const fail = code => { throw Object.assign(new Error(code), {code}); };
+  if (!clientId) fail("cloudflare_oauth_client_missing");
+  if (requested && !/^[a-f0-9]{32}$/.test(requested)) fail("cloudflare_account_identifier_required");
+  // Use the same selected/preferred provider account as execution, without
+  // decrypting or refreshing a token just to search the API catalog.
+  const grant = await createCloudflarePluginOAuthStore(env).loadConnection(accountId, {
+    connectionId: requested || undefined,
+  });
+  if (!grant) fail(requested ? "cloudflare_account_not_found" : "cloudflare_connection_missing");
+  if (grant.account_selection_required) fail("cloudflare_account_selection_required");
+  if (grant.status === "disabled") fail("cloudflare_connection_disabled");
   return {
-    accountId: String(grant.provider_account_id).toLowerCase(),
-    grantedScopes: uniqueStrings(normalizePluginOAuthScopes(grant.scopes_json || [])),
-    installationId: grant.installation_id || null,
+    accountId: grant.cloudflareAccountId,
+    grantedScopes: uniqueStrings(grant.scopes),
+    installationId: grant.installationId || null,
   };
 }
 
@@ -335,7 +326,17 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
           env,
           executionContext: options.executionContext,
           plugins: registry.plugins,
-          tools: registry.tools,
+          // A parent Code Mode credential cannot delegate scopes it does not hold.
+          tools: typeof options.authorizeTool === 'function'
+            ? (await Promise.all(registry.tools.map(async nestedTool => {
+                if (options.enforceAccountPolicy) {
+                  const policyDecision = await evaluate(nestedTool);
+                  if (!policyDecision.allowed || policyDecision.needsApproval) return null;
+                }
+                const decision = await options.authorizeTool({ tool: nestedTool, context });
+                return (decision === true || decision?.allowed === true) ? nestedTool : null;
+              }))).filter(Boolean)
+            : registry.tools,
           dispatch: mcpDispatch,
           context,
           recordCall: async ({ tool: nestedTool, status, durationMs, error, context: nestedContext }) => {
