@@ -76,9 +76,10 @@ test('knowledge HTTP and gRPC adapters share auth, validation, idempotency, life
   assert.equal(completed.status, 'completed');
   assert.equal((await httpClient.job(fromGrpc.id)).result.repository_id, completed.result.repository_id);
 
-  const blocker = await rpc.submit({ repository: 'sample', operation: 'index', generation_id: 'slow' }, 'blocker');
+  const blocker = await rpc.submit({ repository: 'sample', operation: 'index', generation_id: 'blocker' }, 'blocker');
   await waitFor(rpc, blocker.id, new Set(['running']));
   const watched = await rpc.submit({ repository: 'sample', operation: 'index', generation_id: 'watch' }, 'watched');
+  assert.equal((await rpc.job(watched.id)).status, 'queued');
   const lifecycle = await collect(rpc.watch(watched.id));
   assert.deepEqual(lifecycle.map(event => event.job.status), ['queued', 'running', 'completed']);
   assert.deepEqual(lifecycle.map(event => event.sequence), [1, 2, 3]);
