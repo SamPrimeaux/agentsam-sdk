@@ -8,6 +8,7 @@
  * sides offering at once) the polite peer — the lexicographically smaller id —
  * rolls back and accepts, so pairs converge without wedging.
  */
+import { pollDelayMs } from "@/lib/polling/backoff";
 
 export type SignalKind = "offer" | "answer" | "ice";
 
@@ -105,6 +106,7 @@ export class P2PRoom {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private closed = false;
   private everPolled = false;
+  private pollFailures = 0;
   private lastPeersFingerprint = "";
 
   constructor(opts: P2PRoomOptions) {
@@ -214,10 +216,17 @@ export class P2PRoom {
     if (this.closed) return;
     try {
       await this.pollOnce();
+      this.pollFailures = 0;
     } catch {
-      // Transient poll failures are expected (tab sleep, deploy roll); retry.
+      // Transient poll failures are expected (tab sleep, deploy roll);
+      // retry with exponential backoff + jitter so every peer in every
+      // room does not hammer a failing signaling backend at 400ms.
+      // Presence polling itself is not hidden-paused: the roster may
+      // expire peers that stop polling.
+      this.pollFailures += 1;
     }
-    this.schedulePoll(this.anyPairConnecting() ? FAST_POLL_MS : IDLE_POLL_MS);
+    const baseMs = this.anyPairConnecting() ? FAST_POLL_MS : IDLE_POLL_MS;
+    this.schedulePoll(pollDelayMs({ baseMs, failures: this.pollFailures, maxMs: 30_000 }));
   }
 
   private reconcileRoster(peers: { id: string; name: string }[]): void {

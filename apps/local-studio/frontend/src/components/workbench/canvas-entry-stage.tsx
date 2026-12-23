@@ -9,6 +9,7 @@ import "@inneranimalmedia/agentsam-workbench/design/design-workspace.css";
 import type { DesignWorkspaceSnapshot } from "@inneranimalmedia/agentsam-contracts";
 import type { SideTab } from "@inneranimalmedia/agentsam-local-shared";
 import { useWorkStore } from "@/lib/work/store";
+import { documentHidden, pollDelayMs } from "@/lib/polling/backoff";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { ModelSelect } from "@/components/workbench/model-select";
 import { CanvasStage } from "./canvas/stage";
@@ -151,9 +152,12 @@ function IndependentCanvas({tab,openSources=false}:{tab:SideTab;openSources?:boo
  },[document,dirty,recoveryKey]);
  useEffect(()=>{
   if(!canvas?.id)return;
-  let active=true,timeout:ReturnType<typeof setTimeout>;
+  let active=true,timeout:ReturnType<typeof setTimeout>,failures=0;
   const abort=new AbortController();
   async function poll() {
+   // Hidden tab: nobody sees canvas events; skip the fetch and re-check
+   // shortly instead of burning Worker/D1 budget at 1.5s per open tab.
+   if(documentHidden()){timeout=setTimeout(()=>void poll(),10_000);return;}
    try {
     const data=await canvasRequest<EventResponse>(API+"/"+encodeURIComponent(canvas!.id)+"/events?after="+cursor.current,{signal:abort.signal});
     if(!active)return;
@@ -170,8 +174,9 @@ function IndependentCanvas({tab,openSources=false}:{tab:SideTab;openSources?:boo
      if(local.document&&JSON.stringify(local.document)!==local.saved)setConflict(true);
      else accept(latest,false);
     }
-   }catch(cause){if(active&&!abort.signal.aborted)setConnection(false);}
-   finally{if(active)timeout=setTimeout(()=>void poll(),1500);}
+    failures=0;
+   }catch(cause){if(active&&!abort.signal.aborted){setConnection(false);failures+=1;}}
+   finally{if(active)timeout=setTimeout(()=>void poll(),pollDelayMs({baseMs:1500,failures,maxMs:30_000}));}
   }
   void poll();
   return()=>{active=false;abort.abort();clearTimeout(timeout);};
