@@ -503,16 +503,29 @@ export async function redeemMachineEnrollment(env, input = {}) {
   return { connectionId: token.connection_id, instanceId: token.instance_id, credential, runtimeToken, endpointUrl, possibleDuplicateInstanceIds };
 }
 
+/**
+ * Liveness write coalescing (10k load budget): daemons heartbeat every
+ * 30s, but consumers only treat last_seen as fresh within
+ * MACHINE_HEALTH_FRESH_SECONDS (300s). Writing last_seen/last_used on
+ * every beat is 2 writes/30s/machine into D1's single writer for
+ * granularity nobody reads. Conditional updates coalesce to one write
+ * per 120s per field; status transitions still write immediately.
+ */
+export const MACHINE_LIVENESS_WRITE_COALESCE_SECONDS = 120;
+
 /** Verify the credential the daemon presents on later calls. */
 export async function authenticateMachine(env, credential) {
   if (typeof credential !== 'string' || !credential) return null;
+  const now = nowSeconds();
   const row = await env.DB.prepare(
     `SELECT id,account_id,connection_id FROM terminal_connection_credentials
      WHERE credential_hash=? AND revoked_at_unix IS NULL AND (expires_at_unix IS NULL OR expires_at_unix>?)`)
-    .bind(await sha(credential), nowSeconds()).first();
+    .bind(await sha(credential), now).first();
   if (!row) return null;
-  await env.DB.prepare('UPDATE terminal_connection_credentials SET last_used_at_unix=? WHERE id=?')
-    .bind(nowSeconds(), row.id).run();
+  await env.DB.prepare(
+    `UPDATE terminal_connection_credentials SET last_used_at_unix=?
+     WHERE id=? AND (last_used_at_unix IS NULL OR last_used_at_unix<?)`)
+    .bind(now, row.id, now - MACHINE_LIVENESS_WRITE_COALESCE_SECONDS).run();
   return { accountId: row.account_id, connectionId: row.connection_id };
 }
 
@@ -899,9 +912,19 @@ export async function removeMachine(env, accountId, connectionId) {
 /** Record a tunnel the daemon reports (or the user supplies) for a machine. */
 export async function setMachineTunnel(env, accountId, connectionId, tunnel) {
   const connection = await ownedConnection(env, accountId, connectionId);
+  return applyMachineTunnel(env, accountId, connection, tunnel);
+}
+
+async function applyMachineTunnel(env, accountId, connection, tunnel) {
+  const connectionId = connection.id;
   const metadata = parseJson(connection.provider_metadata_json, {});
   const now = nowSeconds();
   if (tunnel == null || tunnel.status === 'stopped') {
+    // Steady-state heartbeat repeats the same tunnel state every 30s;
+    // re-stamping identical rows is pure D1 write amplification.
+    if (!metadata.tunnel && (connection.endpoint_url || connection.is_active === 0)) {
+      return { connectionId, tunnel: null };
+    }
     const previousTunnel = metadata.tunnel?.publicUrl;
     delete metadata.tunnel;
     if (connection.runtime_adapter === 'agentsamd' &&
@@ -921,6 +944,14 @@ export async function setMachineTunnel(env, accountId, connectionId, tunnel) {
     const publicUrl = remoteEndpointOrNull(tunnel.publicUrl);
     if (!publicUrl) fail('machine_tunnel_url_invalid');
     const provider = typeof tunnel.provider === 'string' && /^[a-z0-9_-]{1,40}$/.test(tunnel.provider) ? tunnel.provider : 'custom';
+    const existingTunnel = metadata.tunnel;
+    if (existingTunnel?.publicUrl === publicUrl && existingTunnel?.provider === provider
+        && existingTunnel?.status === 'running'
+        && (connection.runtime_adapter !== 'agentsamd'
+          || (connection.endpoint_url === publicUrl && connection.is_active === 1
+            && connection.transport === 'direct_https'))) {
+      return { connectionId, tunnel: existingTunnel };
+    }
     metadata.tunnel = { provider, publicUrl, status: 'running', updatedAt: now };
     if (connection.runtime_adapter === 'agentsamd') {
       await env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=?,endpoint_url=?,transport='direct_https',
@@ -942,32 +973,65 @@ export async function setMachineTunnel(env, accountId, connectionId, tunnel) {
  * optional tunnel address it started (or null once the tunnel stops).
  */
 export async function reportMachine(env, credential, report = {}) {
-  const identity = await authenticateMachine(env, credential);
-  if (!identity) fail('machine_credential_invalid');
+  if (typeof credential !== 'string' || !credential) fail('machine_credential_invalid');
+  const now = nowSeconds();
+  // One joined read answers credential validity, supersession, liveness
+  // freshness and tunnel state. A steady-state beat then issues zero
+  // further statements: at 10k machines beating every 30s, every extra
+  // statement per beat is ~333 statements/second into D1.
+  const row = await env.DB.prepare(
+    `SELECT k.id AS credential_id,k.account_id,k.connection_id,k.last_used_at_unix,
+       c.instance_id,c.runtime_adapter,c.transport,c.credential_ref,c.endpoint_url,
+       c.is_active,c.provider_metadata_json,
+       json_extract(c.provider_metadata_json,'$.superseded_by') AS superseded_by,
+       i.status AS instance_status,i.last_seen_at
+     FROM terminal_connection_credentials k
+     LEFT JOIN terminal_connections c ON c.account_id=k.account_id AND c.id=k.connection_id
+     LEFT JOIN terminal_instances i ON i.account_id=k.account_id AND i.id=c.instance_id
+     WHERE k.credential_hash=? AND k.revoked_at_unix IS NULL
+       AND (k.expires_at_unix IS NULL OR k.expires_at_unix>?) LIMIT 1`)
+    .bind(await sha(credential), now).first();
+  if (!row) fail('machine_credential_invalid');
+  const identity = { accountId: row.account_id, connectionId: row.connection_id };
   // A connection another runtime has superseded must not keep the machine
   // looking alive: its heartbeat proves only that a retired process is running.
-  const superseded = await env.DB.prepare(`SELECT instance_id,is_active,json_extract(provider_metadata_json,'$.superseded_by') AS by
-      FROM terminal_connections WHERE account_id=? AND id=? LIMIT 1`)
-    .bind(identity.accountId, identity.connectionId).first();
-  if (superseded?.by && superseded.is_active !== 1) fail('machine_connection_superseded');
+  if (row.superseded_by && row.is_active !== 1) fail('machine_connection_superseded');
   // Verification proves the presented credential is the live one without
   // claiming the runtime is up: it writes no heartbeat, status or health.
-  if (report.verify === true) return { connectionId: identity.connectionId, instanceId: superseded?.instance_id || null, verified: true };
-  const now = nowSeconds();
+  if (report.verify === true) return { connectionId: identity.connectionId, instanceId: row.instance_id || null, verified: true };
   // Older RC clients reported shutdown as session.state='offline' against a
   // registry table that does not exist. Honor the intent on the existing
   // terminal_connections lifecycle (clear tunnel) and store nothing else.
   const offline = report.session?.state === 'offline';
-  if (!offline) {
+  const staleBefore = now - MACHINE_LIVENESS_WRITE_COALESCE_SECONDS;
+  if (row.last_used_at_unix == null || row.last_used_at_unix < staleBefore) {
+    await env.DB.prepare(
+      `UPDATE terminal_connection_credentials SET last_used_at_unix=?
+       WHERE id=? AND (last_used_at_unix IS NULL OR last_used_at_unix<?)`)
+      .bind(now, row.credential_id, staleBefore).run();
+  }
+  if (!offline && row.instance_id
+      && (row.instance_status !== 'ready' || row.last_seen_at == null || row.last_seen_at < staleBefore)) {
     await env.DB.prepare(`UPDATE terminal_instances SET last_seen_at=?,status='ready',updated_at=?
-      WHERE account_id=? AND id=(SELECT instance_id FROM terminal_connections WHERE account_id=? AND id=?)`)
-      .bind(now, now, identity.accountId, identity.accountId, identity.connectionId).run();
+      WHERE account_id=? AND id=?
+        AND (status<>'ready' OR last_seen_at IS NULL OR last_seen_at<?)`)
+      .bind(now, now, identity.accountId, row.instance_id, staleBefore).run();
   }
   if (report.tunnel !== undefined || offline) {
-    await setMachineTunnel(env, identity.accountId, identity.connectionId, offline ? null : report.tunnel);
+    if (!row.instance_id && !row.runtime_adapter) fail('machine_not_found');
+    await applyMachineTunnel(env, identity.accountId, {
+      id: identity.connectionId,
+      instance_id: row.instance_id,
+      runtime_adapter: row.runtime_adapter,
+      transport: row.transport,
+      credential_ref: row.credential_ref,
+      endpoint_url: row.endpoint_url,
+      is_active: row.is_active,
+      provider_metadata_json: row.provider_metadata_json,
+    }, offline ? null : report.tunnel);
   }
   // A heartbeat is a liveness hint only. It refreshes last_seen_at (above);
   // it never writes health_status. 'healthy' is written only by a real
   // execution probe (terminal-runtime-host invokeRuntimeOperation).
-  return { connectionId: identity.connectionId, instanceId: superseded?.instance_id || null, reportedAt: now, ...(offline ? { offline: true } : {}) };
+  return { connectionId: identity.connectionId, instanceId: row.instance_id || null, reportedAt: now, ...(offline ? { offline: true } : {}) };
 }
