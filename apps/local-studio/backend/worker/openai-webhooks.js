@@ -1,7 +1,7 @@
 import {
   insertAgentSamWebhookEvent,
   updateAgentSamWebhookEvent,
-} from "../../../ecommerce-cms-agentsam/backend/agentsam/webhook-events.js";
+} from "@inneranimalmedia/agentsam-cms/webhook-events";
 import { consumeProviderWebhookEvent } from "./provider-webhook-consumers.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;

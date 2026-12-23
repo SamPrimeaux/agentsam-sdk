@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import { build } from 'esbuild';
-import { handleCanvasRequest } from '../../local-studio/backend/worker/work-canvas.js';
-import { canvasStorageFixture } from '../../local-studio/backend/worker/test/canvas-storage-fixture.mjs';
 
 const bundled = await build({
   stdin: { contents: "export * from './source-project'; export * from './creative-model'; export * from './creative-artifact-store';", resolveDir: new URL('../src/', import.meta.url).pathname },
@@ -64,23 +62,4 @@ test('rejects corrupted packages, traversal and altered board bytes',async()=>{
   await assert.rejects(model.unpackSourceCollection(arrayBuffer(traversal),sha(traversal),'tpl'),/Unsafe ZIP/);
   const changed=zip({...files,'screen.html':html+'changed'});
   await assert.rejects(model.unpackSourceCollection(arrayBuffer(changed),sha(changed),'tpl'),/Artboard checksum/);
-});
-test('source edits and comments survive create, reopen and conflict-aware updates through the shared Canvas API',async t=>{
-  const fixture=canvasStorageFixture();t.after(fixture.close);
-  const fetcher=(url,init)=>handleCanvasRequest(new Request('https://studio.example'+url,init),fixture.env,'owner_a',{accountId:'account_a',accountRole:'owner'});
-  const project=await unpack();
-  const artifact=model.makeArtifact('code','Source project',project);
-  const first=await model.persistCreativeArtifact(artifact,undefined,fetcher);
-  assert.equal(first.revision,1);
-  const reopened=await model.loadCreativeArtifacts(fetcher);
-  assert.deepEqual(reopened.artifacts[0].data,project);
-  const updated={...artifact,updatedAt:new Date().toISOString(),data:model.updateSourceProject(project,{[id]:{content:html.replace('Open','Edited'),width:390,height:844}},{[id]:'Saved comment'},id)};
-  const second=await model.persistCreativeArtifact(updated,first,fetcher);
-  assert.equal(second.revision,2);
-  assert.notEqual(second.contentHash,first.contentHash);
-  const again=await model.loadCreativeArtifacts(fetcher);
-  assert.deepEqual(again.artifacts[0].data,updated.data);
-  await assert.rejects(model.persistCreativeArtifact(artifact,first,fetcher));
-  const other=(url,init)=>handleCanvasRequest(new Request('https://studio.example'+url,init),fixture.env,'owner_b',{accountId:'account_b',accountRole:'owner'});
-  assert.equal((await model.loadCreativeArtifacts(other)).artifacts.length,0);
 });

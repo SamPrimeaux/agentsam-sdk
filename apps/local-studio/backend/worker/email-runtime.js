@@ -6,14 +6,14 @@ import {
   createResendEmailAdapter,
   renderEmailTemplate,
   verifyResendWebhookPayload,
-} from "../../../../packages/agentsam-communications/src/index.js";
+} from "@inneranimalmedia/agentsam-communications";
 import {
   QueueControl,
   SqliteQueueAdapter,
   buildQueueTopology,
   computeRetryDelayMs,
   resolvePhysicalQueue,
-} from "../../../../packages/agentsam-queue-control/src/index.js";
+} from "@inneranimalmedia/agentsam-queue-control";
 import { resolveResendEmailConnection, resolveResendWebhookSecret } from "./resend-provider.js";
 import { sendGmailMessage, listGmailConnections, getGmailAccessToken } from "./gmail-service.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";

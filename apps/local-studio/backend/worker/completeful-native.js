@@ -1,9 +1,9 @@
-import { executeCompletefulTool } from "../../../ecommerce-cms-agentsam/backend/agentsam/completeful-tools.js";
+import { executeCompletefulTool } from "@inneranimalmedia/agentsam-cms/completeful-tools";
 import {
   assertCompletefulMutationAllowed,
   completefulRequest,
-} from "../../../ecommerce-cms-agentsam/backend/completeful/client.js";
-import { executeCompletefulProviderTool } from "../../../../packages/providers/completeful/src/tools.js";
+} from "@inneranimalmedia/agentsam-cms/completeful-client";
+import { executeCompletefulProviderTool } from "@inneranimalmedia/agentsam-provider-completeful/tools";
 import {
   createAccountProviderCredentialResolver,
   storeAccountProviderSecret,

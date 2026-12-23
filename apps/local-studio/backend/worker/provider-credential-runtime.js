@@ -2,7 +2,7 @@ import {
   resolveAccountCredential,
   storeAccountCredential,
 } from '@inneranimalmedia/agentsam-vault';
-import { resolveAccountCredentialById } from '../../../../packages/agentsam-vault/src/runtime/account-resolver.js';
+import { resolveAccountCredentialById } from '@inneranimalmedia/agentsam-vault';
 import {
   getPluginOAuthCredentials,
   markPluginOAuthGrantRefreshFailure,
