@@ -15,6 +15,8 @@ const env={...process.env,GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/d
 function git(cwd,...args){return execFileSync('git',args,{cwd,env,encoding:'utf8'}).trim()}
 async function port(){const s=createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p}
 function build(language){
+  if(language==='go'&&process.env.AGENTSAM_CONFORMANCE_GO_BIN) return [process.env.AGENTSAM_CONFORMANCE_GO_BIN,[],{}];
+  if(language==='rust'&&process.env.AGENTSAM_CONFORMANCE_RUST_BIN) return [process.env.AGENTSAM_CONFORMANCE_RUST_BIN,['daemon-serve'],{}];
   if(language==='go'){const bin=join(work,'agentsamd-go');execFileSync('go',['build','-o',bin,'./cmd/agentsamd'],{cwd:join(root,'apps/agentsam-go-worker/runtime'),stdio:'inherit'});return [bin,[],{}]}
   if(language==='rust'){execFileSync('cargo',['build','--quiet','-p','agentsam-machine-cli'],{cwd:join(root,'native/agentsam-machine'),stdio:'inherit'});return [join(root,'native/agentsam-machine/target/debug/agentsam-machine'),['daemon-serve'],{}]}
   return [process.env.PYTHON||'python3',['-m','agentsam_sdk.runtime.pty_daemon'],{PYTHONPATH:join(root,'python')}]

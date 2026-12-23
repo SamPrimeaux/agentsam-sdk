@@ -38,6 +38,7 @@ const SKIP = new Set((process.env.AGENTSAM_CONFORMANCE_SKIP || '').split(',').ma
 const WORK = mkdtempSync(join(tmpdir(), 'agentsam-pty-spine-'));
 
 function buildGo() {
+  if (process.env.AGENTSAM_CONFORMANCE_GO_BIN) return { command: process.env.AGENTSAM_CONFORMANCE_GO_BIN, args: (port) => ['--listen', `127.0.0.1:${port}`] };
   const bin = join(WORK, 'agentsamd-go');
   execFileSync('go', ['build', '-o', bin, './cmd/agentsamd'], {
     cwd: join(ROOT, 'apps/agentsam-go-worker/runtime'),
@@ -47,6 +48,7 @@ function buildGo() {
 }
 
 function buildRust() {
+  if (process.env.AGENTSAM_CONFORMANCE_RUST_BIN) return { command: process.env.AGENTSAM_CONFORMANCE_RUST_BIN, args: (port) => ['daemon-serve', '--listen', `127.0.0.1:${port}`] };
   execFileSync('cargo', ['build', '--quiet', '-p', 'agentsam-machine-cli'], {
     cwd: join(ROOT, 'native/agentsam-machine'),
     stdio: 'inherit',
