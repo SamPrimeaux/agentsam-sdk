@@ -34,10 +34,10 @@ type RuntimeCard = {
 
 const BASE_RUNTIMES: RuntimeCard[] = [
   { id: "local", name: "My Computer", detail: "Native machine execution through agentsamd. Workspace files are provided by the local workspace service; Docker is not required.", adapter: "agentsamd", providerId: "agentsamd", transport: "loopback_http", location: "local", isolation: "none", lane: "local", capabilities: ["exec", "pty", "process"], icon: Monitor },
-  { id: "docker", name: "Docker (optional)", detail: "A local container provider. Select it only when container isolation is requested; it is not the local machine runtime.", adapter: "docker_engine", providerId: "docker_engine", transport: "local_socket", location: "local", isolation: "container", lane: "local", capabilities: ["exec", "pty", "container filesystem"], icon: Container },
+  { id: "docker", name: "Sandbox on this computer", detail: "The sandbox isolation profile on Docker or Apple containers on your computer. Optional and never required for My Computer; runs on your own resources.", adapter: "docker_engine", providerId: "docker_engine", transport: "local_socket", location: "local", isolation: "container", lane: "local", capabilities: ["exec", "pty", "container filesystem"], icon: Container },
   { id: "gcp", name: "Google Cloud", detail: "Remote machine provider. Location is independent from isolation.", adapter: "agentsamd", providerId: "google_cloud", transport: "cloudflare_tunnel", location: "remote", isolation: "none", lane: "remote", capabilities: ["exec", "pty"], icon: Cloud },
-  { id: "cf-sandbox", name: "Cloudflare Sandbox", detail: "Cloudflare's sandbox adapter. Sandbox is an isolation profile; Cloudflare is one provider that can implement it.", adapter: "cloudflare_sandbox", providerId: "cloudflare_sandbox", transport: "service_binding", location: "remote", isolation: "sandbox", lane: "sandbox", capabilities: ["exec", "pty"], icon: Box },
-  { id: "cf-container", name: "Cloudflare Container", detail: "A provider-specific hosted container. It is not the generic sandbox selection.", adapter: "cloudflare_container", providerId: "cloudflare_container", transport: "service_binding", location: "remote", isolation: "container", lane: "sandbox", capabilities: ["exec", "pty"], icon: Cpu },
+  { id: "cf-sandbox", name: "Sandbox on Cloudflare", detail: "The same sandbox isolation profile, hosted on Cloudflare Containers. Bills per use and sleeps when idle.", adapter: "cloudflare_sandbox", providerId: "cloudflare_sandbox", transport: "service_binding", location: "remote", isolation: "sandbox", lane: "sandbox", capabilities: ["exec", "pty"], icon: Box },
+  { id: "cf-container", name: "Cloudflare container applications", detail: "Raw Cloudflare container applications on the same host the sandbox profile uses; registered and visible, exec/PTY through the sandbox profile.", adapter: "cloudflare_container", providerId: "cloudflare_container", transport: "service_binding", location: "remote", isolation: "container", lane: "sandbox", capabilities: ["exec", "pty"], icon: Cpu },
 ];
 
 function ProviderTables({ tables }: { tables: ProviderTable[] }) {
@@ -294,6 +294,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                     <div className="flex gap-2"><dt className="shrink-0 font-medium">Grant</dt><dd className="min-w-0 break-words text-muted-foreground">{view.grant}</dd></div>
                     <div className="flex gap-2"><dt className="shrink-0 font-medium">Discovery</dt><dd className="min-w-0 break-words text-muted-foreground">{view.discovery}</dd></div>
                     <div className="flex gap-2"><dt className="shrink-0 font-medium">Exec/PTY</dt><dd className="min-w-0 break-words text-muted-foreground">{view.exec}</dd></div>
+                    {view.sandboxProfile ? <div className="flex gap-2"><dt className="shrink-0 font-medium">Sandbox</dt><dd className="min-w-0 break-words text-muted-foreground">Profile on {view.sandboxProfile.hosts.join(" / ")} · {view.sandboxProfile.cost} {view.sandboxProfile.lifecycle}</dd></div> : null}
                     <div className="flex gap-2"><dt className="shrink-0 font-medium">Next</dt><dd className="min-w-0 break-words text-muted-foreground">{view.nextAction}</dd></div>
                   </dl>
                   {view.projects?.length ? (

@@ -3,7 +3,7 @@ import type {
   RuntimeProviderEvidence,
   RuntimeProviderResource,
 } from "@/lib/connections/client";
-import type { RuntimeKind } from "./runtime-sessions";
+import { sandboxProfileFor, type RuntimeKind, type SandboxProfile } from "./runtime-sessions.ts";
 import { isVerifiedMachine } from "./runtime-machine-matching.ts";
 
 /**
@@ -51,6 +51,8 @@ export type ProviderRuntimeView = {
     consentScopes?: string[];
     consentAccountIdentifier?: string;
   };
+  /** Present when this card hosts the shared sandbox isolation profile. */
+  sandboxProfile?: SandboxProfile;
   tables: ProviderTable[];
   projects?: string[];
 };
@@ -176,11 +178,12 @@ export function providerRuntimeView(input: {
       canVerify: false, shouldAutoProbe: false,
       canRefreshDiscovery: false,
       createAction: {
-        label: "Create container",
+        label: "Create sandbox",
         available: true,
-        prerequisite: "Create a Docker or Apple container on your computer through its agentsamd connection, or connect a PTY to a running container. Creating and deleting ask for explicit confirmation first.",
+        prerequisite: "Create the sandbox profile on a Docker or Apple container on your computer through its agentsamd connection, or connect a PTY to a running container. Runs on your computer's resources, no cloud per-use charge. Creating and deleting ask for explicit confirmation first.",
       },
       grantPresent: anyContainers || Boolean(dockerVerified || appleVerified),
+      sandboxProfile: sandboxProfileFor(kind),
       tables: [
         containerTable("Docker containers", docker?.containers, dockerVerified),
         containerTable("Apple containers", apple?.containers, appleVerified),
@@ -302,15 +305,16 @@ export function providerRuntimeView(input: {
     canVerify: false, shouldAutoProbe: false,
     canRefreshDiscovery: grantPresent,
     grantPresent,
+    sandboxProfile: sandboxProfileFor(kind),
     createAction: kind === "cf-sandbox" ? {
       label: "Create sandbox",
       available: create?.available === true,
       prerequisite: create?.remediation
-        || "Create registers your per-account sandbox; the container starts on first exec or terminal attach.",
+        || "Create registers your per-account sandbox on Cloudflare Containers; it bills per use, sleeps when idle, and the container starts only on first exec or terminal attach.",
     } : {
       label: "Create container",
       available: false,
-      prerequisite: "Discovered Cloudflare container applications are registered and visible. Creating account containers runs through the AgentSam sandbox Worker on the Cloudflare Sandbox card.",
+      prerequisite: "Same Cloudflare container host as the sandbox profile: discovered applications stay registered and visible, and account exec/PTY runs through the sandbox profile (per-use billing, sleeps when idle) on the Sandbox on Cloudflare card.",
     },
     tables: [{
       title: kind === "cf-sandbox" ? "Cloudflare sandbox applications" : "Cloudflare container applications",
