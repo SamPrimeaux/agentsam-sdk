@@ -83,7 +83,7 @@ test('immutable product sources and packaged shell are the authority', () => {
   }
 
   const app = readFileSync(new URL('../frontend/src/routes/__root.tsx', import.meta.url), 'utf8');
-  assert.match(app, /return \(isApp \|\| isStudioShellAdminPath\(pathname\)\) \? <AgentSamShell \/> : <Outlet \/>/);
+  assert.match(app, /if \(isApp \|\| isStudioShellAdminPath\(pathname\)\) return <AgentSamShell \/>;/);
   assert.match(app, /pathname === "\/admin\/home"/);
   for (const file of [
     'frontend/public/admin/host-config.js',
@@ -95,12 +95,12 @@ test('immutable product sources and packaged shell are the authority', () => {
 test('Local Studio owns exactly one navigation surface without nested Ecommerce shell', () => {
   const root = readFileSync(new URL('../frontend/src/routes/__root.tsx', import.meta.url), 'utf8');
   const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
-  assert.match(root, /return \(isApp \|\| isStudioShellAdminPath\(pathname\)\) \? <AgentSamShell \/> : <Outlet \/>/);
+  assert.match(root, /if \(isApp \|\| isStudioShellAdminPath\(pathname\)\) return <AgentSamShell \/>;/);
   assert.match(root, /pathname === \"\/admin\/home\"[\s\S]{0,250}return <AgentSamShell \/>/);
   assert.equal((shell.match(/<Nav\.Sidenav \/>/g) || []).length, 1);
   assert.doesNotMatch(shell, /includeMobileDrawer|renderShell\(/);
   assert.doesNotMatch(shell, /href: '\/cli'/);
-  assert.match(shell, /defaultOpen=\{false\} mobileBreakpoint=\{\d+\} resizable/);
+  assert.match(shell, /defaultOpen=\{!compactViewport\} mobileBreakpoint=\{\d+\} resizable/);
   assert.doesNotMatch(shell, /defaultOpen peekable/);
   assert.doesNotMatch(shell, /fetch\('\/admin\/data\/navigation\.json'/, 'static manifest data must not bypass account installation checks');
   assert.match(shell, /navigation\.primary/);
@@ -222,7 +222,7 @@ test('Studio-owned admin URLs reuse existing apps and preserve flat compatibilit
   assert.equal(resolveConsoleFile('/admin/theme-editor'), null, 'legacy Theme Editor entry is handled by the host redirect');
   const worker = readFileSync(new URL('../backend/worker/index.js', import.meta.url), 'utf8');
   assert.match(worker, /!isStudioAdminPath\(url\.pathname\)/);
-  assert.match(worker, /import \{ canonicalStudioPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath \} from [^;]+studio-admin-routes\.mjs/);
+  assert.match(worker, /import \{ canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath \} from [^;]+studio-admin-routes\.mjs/);
 });
 
 test('Growth appearance is a host-only, theme-token override', () => {
@@ -288,7 +288,7 @@ test('Chat/Work mode is owned by the AgentSam conversation route, not global she
   assert.ok(route.includes('return <ChatWorkspace chat={chat} />;'));
   assert.ok(shell.includes('mode, onModeChange: setMode, pathname: navPathname,'));
   const page = readFileSync(new URL('../frontend/agentsam/AgentSamPage.tsx', import.meta.url), 'utf8');
-  assert.ok(shell.includes('{isConversation ? (') && shell.includes('<div id="agentsam-chat-header-mode-slot"'));
+  assert.ok(shell.includes('{isConversation && !desktopChrome ? (') && shell.includes('<div id="agentsam-chat-header-mode-slot"'));
   assert.ok(page.includes('<Nav.ModeSwitcher />'));
   assert.equal(shell.split('<Nav.Sidenav />').length - 1, 1);
   assert.equal(shell.includes('<Nav.ModeSwitcher />'), false);
