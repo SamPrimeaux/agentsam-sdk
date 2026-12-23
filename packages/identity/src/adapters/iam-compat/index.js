@@ -4,7 +4,7 @@ import { IdentitySchemaError, IDENTITY_STORE_SCHEMA_VERSION } from '../../contra
 import { toUnixSeconds } from '../../core/account-security.js';
 import { newAccountIdentityId, newAuthUserId, newSessionId, newAuthEventId, nowUnix } from '../cloudflare-d1/ids.js';
 import { createAccountSecurityStore } from '../account-security-store.js';
-import { getColumnInfo, hasColumn, normalizeRevokeReason, timestampForColumn } from '../column-support.js';
+import { getColumnInfo, getTableColumns, hasColumn, normalizeRevokeReason, timestampForColumn } from '../column-support.js';
 import { DEFAULT_COMPANY_ID, DEFAULT_COMPANY_SLUG, normalizeCompanyRow } from '../../contracts/company.js';
 
 async function runStatements(db, statements) {
@@ -359,10 +359,11 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
         'account_id', 'auth_flow_id', 'app_id', 'client_id', 'device_id_hash', 'device_name',
         'platform', 'os_version', 'app_version', 'sdk_version', 'auth_method', 'verified_at',
       ];
-      const availableColumns = [];
-      for (const column of optionalColumns) {
-        if (await hasColumn(db, 'auth_sessions', column)) availableColumns.push(column);
-      }
+      // One schema probe for all optional columns: this runs on every
+      // authenticated request, so per-column probes were ~11 D1
+      // statements before the session row itself (10k load budget).
+      const presentColumns = await getTableColumns(db, 'auth_sessions');
+      const availableColumns = optionalColumns.filter(column => presentColumns.has(column));
       const projection = [
         'id', 'user_id', 'email', 'provider', 'provider_subject', 'display_name',
         'expires_at', 'revoked_at', 'created_at', 'last_active_at', 'type', ...availableColumns,

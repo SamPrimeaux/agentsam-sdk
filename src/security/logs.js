@@ -17,6 +17,12 @@ export function triageLog(text) {
     else if (/\b([1-9]\d*)\s+(?:(?:low|moderate|high|critical)\s+(?:severity\s+)?)?vulnerabilit/i.test(raw) || /npm audit fix/i.test(raw)) add('audit', line, 'rescan-current-lockfile');
     else if (/ExperimentalWarning/.test(raw)) add('experimental-runtime', line, 'informational', { blocking: false });
     else if (/new (?:release|(?:patch |minor |major )?version).*(?:pip|npm)|(?:pip|npm).*new (?:release|version)/i.test(raw)) add('tool-update', line, 'informational', { blocking: false });
+    // An install script npm refused to run because package.json allowScripts does not
+    // cover that exact package version stays blocking: approve it deliberately there.
+    else if (/npm (?:warn|warning) install-scripts\b.*not yet covered by allowScripts/i.test(raw)) {
+      const match = raw.match(/install-scripts\s+((?:@[^/\s]+\/)?[^@\s]+)@([^\s(]+)/i);
+      add('configuration', line, 'update-allowScripts', match && packageName(match[1]) ? { package: match[1], version: match[2].slice(0, 100) } : {});
+    }
     // package.json allowScripts is the project authority; a user/global .npmrc allow-scripts clash is expected noise.
     else if (/npm (?:warn|warning) allow-scripts.*declares its own allowScripts/i.test(raw)) add('configuration', line, 'informational', { blocking: false });
     else if (/npm (?:warn|warning) allow-scripts/i.test(raw)) add('configuration', line, 'review-package-manager-config');

@@ -1,15 +1,27 @@
 /**
- * Account-scoped PTY session lifecycle over terminal_sessions.
+ * Account-scoped PTY session lifecycle over terminal_sessions — the one
+ * session spine every surface records into (desktop, web, CLI, rc, sandbox).
  *
- * A row is the account's record of a daemon PTY session: it is created only
- * after the daemon accepts POST /v1/pty/sessions, and it is closed when the
- * daemon confirms DELETE (or reports the session gone). The daemon session id
- * lives in daemon_session_id (migration 1463); the attach token is stored as
- * a hash and returned raw exactly once at creation.
+ * A row is the account's record of a daemon PTY session. Identity is
+ * (account_id, connection_id, daemon_session_id): the same daemon PTY seen
+ * from any surface resolves to the same row, so list / reattach / close agree
+ * cross-surface. The daemon session id lives in daemon_session_id (migration
+ * 1463); the originating surface rides the existing client_id column as a
+ * `surface:client` prefix — no extra column, no second table.
  *
- * Streaming attach (the /v1/pty websocket) stays local to the daemon until a
- * Worker-side proxy exists; attachTerminalSession records the grant (token
- * check + last_attached_at) but never releases the daemon runtime token.
+ * Two creation mechanisms, one record:
+ *  - Worker-created (rc.session.start): the Worker calls the daemon's
+ *    POST /v1/pty/sessions through runtime-protocol, then writes the row.
+ *  - Daemon-created (desktop/in-app native websocket, CLI container shell,
+ *    hosted ExecOS/sandbox connect): the daemon mints the PTY id first
+ *    (the edge cannot reach a loopback daemon to create it), and the surface
+ *    records it immediately after attach via recordTerminalSession. A record
+ *    failure never kills a live shell; it is reported so the UI/CLI can say
+ *    the session is live but unrecorded.
+ *
+ * Detach (socket close, pane unmount) never closes the row; explicit close,
+ * shell exit, daemon restart and expiry do. Streaming attach stays on the
+ * daemon websocket; this module never releases the daemon runtime token.
  */
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
@@ -31,6 +43,30 @@ async function shaHex(value) {
 function randomToken(bytes = 32) {
   const raw = crypto.getRandomValues(new Uint8Array(bytes));
   return [...raw].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Surfaces that may originate a PTY session. Anything else is refused, never guessed. */
+export const TERMINAL_SESSION_SURFACES = Object.freeze(['desktop', 'web', 'cli', 'rc', 'sandbox']);
+
+export function normalizeTerminalSurface(value, fallback = null) {
+  const surface = clean(value).toLowerCase();
+  if (TERMINAL_SESSION_SURFACES.includes(surface)) return surface;
+  if (!surface && fallback) return fallback;
+  fail('terminal_session_surface_invalid');
+}
+
+/** client_id carries `surface:client` so one column answers "where did this session start". */
+export function surfaceClientId(surface, clientId) {
+  const client = clean(clientId).slice(0, 96);
+  const prefix = `${surface}:`;
+  if (!client) return prefix + 'default';
+  return client.startsWith(prefix) ? client : prefix + client;
+}
+
+export function terminalSessionSurface(row) {
+  const clientId = clean(row?.client_id);
+  const surface = clientId.split(':')[0]?.toLowerCase();
+  return TERMINAL_SESSION_SURFACES.includes(surface) ? surface : null;
 }
 
 export async function findOwnedConnection(env, accountId, connectionId) {
@@ -166,7 +202,7 @@ export async function createTerminalSession(env, accountId, input = {}, options 
     account_id: owner,
     instance_id: connection.instanceId,
     connection_id: connection.connectionId,
-    client_id: clean(input.client_id || input.clientId) || null,
+    client_id: surfaceClientId(normalizeTerminalSurface(input.surface, 'rc'), input.client_id || input.clientId),
     pty_slot: slot,
     status: 'active',
     shell: clean(daemonSession.shell) || 'sh',
@@ -200,6 +236,7 @@ export async function listTerminalSessions(env, accountId, query = {}) {
   const binds = [owner];
   if (clean(query.connection_id || query.connectionId)) { clauses.push('connection_id=?'); binds.push(clean(query.connection_id || query.connectionId)); }
   if (clean(query.status)) { clauses.push('status=?'); binds.push(clean(query.status)); }
+  if (clean(query.daemon_session_id || query.daemonSessionId)) { clauses.push('daemon_session_id=?'); binds.push(clean(query.daemon_session_id || query.daemonSessionId)); }
   const rows = await env.DB.prepare(`SELECT * FROM terminal_sessions WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT 100`)
     .bind(...binds).all();
   return (rows?.results || []).map(publicSession);
@@ -325,10 +362,10 @@ export async function closeTerminalSession(env, accountId, sessionId, input = {}
   if (!row) fail('terminal_session_not_found');
   if (row.status === 'closed') return { session: publicSession(row), daemon_closed: false };
   const reason = CLOSE_REASONS.has(clean(input.reason)) ? clean(input.reason) : 'user_closed';
-  let daemonClosed = false;
+  let daemonClosed = input.daemon_closed === true || input.daemonClosed === true;
   let daemonGone = false;
   try {
-    const connection = await ownedRuntimeConnection(env, clean(accountId), row.connection_id);
+    const connection = daemonClosed ? null : await ownedRuntimeConnection(env, clean(accountId), row.connection_id);
     if (connection && row.daemon_session_id) {
       const closed = await invokeSessionRuntime(env, clean(accountId), row.connection_id, 'terminal.sessions.close', {
         session_id: row.daemon_session_id,
@@ -340,7 +377,8 @@ export async function closeTerminalSession(env, accountId, sessionId, input = {}
     daemonGone = error?.status === 404 || ['http_404', 'pty_session_not_found'].includes(clean(error?.code));
   }
   const now = nowSeconds(options.now);
-  const finalReason = daemonGone && reason === 'user_closed' ? 'daemon_restarted' : reason;
+  const finalReason = daemonGone && reason === 'user_closed' && !options.preserveCloseReason
+    ? 'daemon_restarted' : reason;
   await env.DB.prepare("UPDATE terminal_sessions SET status='closed',close_reason=?,closed_at=?,updated_at=? WHERE id=? AND account_id=?")
     .bind(finalReason, now, now, row.id, clean(accountId)).run();
   return { session: publicSession({ ...row, status: 'closed', close_reason: finalReason, closed_at: now }), daemon_closed: daemonClosed };
@@ -351,4 +389,118 @@ export async function sweepExpiredTerminalSessions(env, options = {}) {
   const result = await env.DB.prepare(`UPDATE terminal_sessions SET status='expired',close_reason='expired',closed_at=?,updated_at=? WHERE status IN ('active','idle') AND expires_at<=?`)
     .bind(now, now, now).run();
   return { expired: Number(result?.meta?.changes || 0), at: now };
+}
+
+/**
+ * Resolve which owned connection a daemon-created session belongs to.
+ * An explicit connection_id must be owned (foreign ids are refused, never
+ * silently remapped). Desktop/in-app native sessions often only know
+ * "runtime-auto": they resolve to the account's agentsamd connection —
+ * the default active one, else the single active one. Zero or several
+ * candidates is a truthful error, never a guess at someone's machine.
+ */
+export async function resolveRecordConnection(env, accountId, connectionId) {
+  const requested = clean(connectionId);
+  if (requested && requested !== 'runtime-auto') {
+    return findOwnedConnection(env, accountId, requested);
+  }
+  const rows = await env.DB.prepare(
+    'SELECT tc.id, tc.instance_id, tc.is_default FROM terminal_connections tc ' +
+    'WHERE tc.account_id=? AND tc.runtime_adapter=? AND tc.is_active=1 ' +
+    'ORDER BY tc.is_default DESC, tc.priority ASC, tc.id ASC',
+  ).bind(clean(accountId), 'agentsamd').all();
+  const candidates = rows?.results || [];
+  if (!candidates.length) fail('terminal_connection_unresolved');
+  const defaults = candidates.filter((row) => Number(row.is_default) === 1);
+  if (defaults.length === 1) return findOwnedConnection(env, accountId, defaults[0].id);
+  if (candidates.length === 1) return findOwnedConnection(env, accountId, candidates[0].id);
+  fail('terminal_connection_ambiguous');
+}
+
+/**
+ * Record (or re-attach to) the durable terminal_sessions row for a PTY the
+ * daemon already created — desktop/in-app native websocket, CLI container
+ * shell, hosted ExecOS/sandbox connect. Idempotent per
+ * (account, connection, daemon_session_id): a reconnect from any surface
+ * touches last_attached_at on the same row. Detach never closes the row;
+ * a closed/expired row is never resurrected. No daemon call is made here
+ * and no attach token is returned (the daemon/ExecOS grant already
+ * authorized the attach; the stored hash is of an unreturned random value).
+ */
+export async function recordTerminalSession(env, accountId, input = {}, options = {}) {
+  const owner = clean(accountId);
+  if (!owner) fail('authenticated_account_required');
+  const daemonSessionId = clean(input.daemon_session_id || input.daemonSessionId || input.session_id);
+  if (!daemonSessionId) fail('daemon_session_id_required');
+  if (!/^[a-z0-9][a-z0-9_-]{2,127}$/i.test(daemonSessionId)) fail('daemon_session_id_invalid');
+  const surface = normalizeTerminalSurface(input.surface, 'web');
+  const connection = await resolveRecordConnection(env, owner, input.connection_id || input.connectionId);
+  const now = nowSeconds(options.now);
+  const existing = await env.DB.prepare(
+    'SELECT * FROM terminal_sessions WHERE account_id=? AND connection_id=? AND daemon_session_id=? ORDER BY created_at DESC LIMIT 1',
+  ).bind(owner, connection.connectionId, daemonSessionId).first();
+  if (existing) {
+    if (existing.status === 'closed') fail('terminal_session_closed');
+    if (existing.status === 'expired' || (existing.expires_at && Number(existing.expires_at) <= now)) {
+      fail('terminal_session_expired');
+    }
+    await env.DB.prepare(
+      "UPDATE terminal_sessions SET status='active',last_attached_at=?,updated_at=?,cwd=COALESCE(?,cwd),shell=COALESCE(?,shell) WHERE id=? AND account_id=?",
+    ).bind(now, now, clean(input.cwd) || null, clean(input.shell) || null, existing.id, owner).run();
+    const saved = await env.DB.prepare('SELECT * FROM terminal_sessions WHERE id=? AND account_id=?')
+      .bind(existing.id, owner).first();
+    return { session: publicSession(saved), created: false, reattached: true, surface: terminalSessionSurface(saved) || surface };
+  }
+  const cols = Number.isInteger(input.cols) && input.cols > 0 ? input.cols : 220;
+  const rows = Number.isInteger(input.rows) && input.rows > 0 ? input.rows : 50;
+  const slot = clean(input.pty_slot || input.ptySlot) || 'primary';
+  if (!/^[a-z0-9_-]{1,32}$/i.test(slot)) fail('terminal_session_slot_invalid');
+  const row = {
+    account_id: owner,
+    instance_id: connection.instanceId,
+    connection_id: connection.connectionId,
+    client_id: surfaceClientId(surface, input.client_id || input.clientId),
+    pty_slot: slot,
+    status: 'active',
+    shell: clean(input.shell) || 'sh',
+    cwd: clean(input.cwd) || null,
+    cols, rows,
+    auth_token_hash: await shaHex(randomToken(32)),
+    expires_at: now + DEFAULT_TTL_SECONDS,
+    daemon_session_id: daemonSessionId,
+    last_attached_at: now,
+    created_at: now,
+    updated_at: now,
+  };
+  const columns = Object.keys(row);
+  await env.DB.prepare('INSERT INTO terminal_sessions(' + columns.join(',') + ') VALUES (' + columns.map(() => '?').join(',') + ')')
+    .bind(...columns.map((key) => row[key])).run();
+  const saved = await env.DB.prepare(
+    'SELECT * FROM terminal_sessions WHERE account_id=? AND connection_id=? AND daemon_session_id=? ORDER BY created_at DESC LIMIT 1',
+  ).bind(owner, connection.connectionId, daemonSessionId).first();
+  return { session: publicSession(saved), created: true, reattached: false, surface };
+}
+
+/** Hosted-connect spelling of recordTerminalSession (ExecOS/sandbox payloads). */
+export async function recordHostedTerminalSession(env, accountId, input = {}, options = {}) {
+  return recordTerminalSession(env, accountId, { surface: 'web', ...input }, options);
+}
+
+/** Owner-scoped attach touch for a recorded session (detach is not close). */
+export async function touchTerminalSessionRecord(env, accountId, sessionId, options = {}) {
+  const owner = clean(accountId);
+  if (!owner) fail('authenticated_account_required');
+  const row = await env.DB.prepare('SELECT * FROM terminal_sessions WHERE id=? AND account_id=?')
+    .bind(clean(sessionId), owner).first();
+  if (!row) fail('terminal_session_not_found');
+  if (row.status === 'closed') fail('terminal_session_closed');
+  const now = nowSeconds(options.now);
+  if (row.expires_at && Number(row.expires_at) <= now) {
+    await env.DB.prepare("UPDATE terminal_sessions SET status='expired',updated_at=? WHERE id=? AND account_id=?")
+      .bind(now, row.id, owner).run();
+    fail('terminal_session_expired');
+  }
+  await env.DB.prepare("UPDATE terminal_sessions SET status='active',last_attached_at=?,updated_at=? WHERE id=? AND account_id=?")
+    .bind(now, now, row.id, owner).run();
+  return { ok: true, session_id: row.id, daemon_session_id: row.daemon_session_id, connection_id: row.connection_id, last_attached_at: now };
 }

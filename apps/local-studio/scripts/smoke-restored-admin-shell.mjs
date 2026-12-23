@@ -10,7 +10,7 @@ const shellRoutes = new Set(["/admin/store", "/media/images"]);
 const routes = [
   { pathname: "/admin/store", search: "", heading: "Online Store", themesView: false },
   { pathname: "/admin/store", search: "?view=themes", heading: "Themes", themesView: true },
-  { pathname: "/media/images", search: "", heading: "Media Library", themesView: false },
+  { pathname: "/media/images", search: "", heading: "Images", themesView: false },
 ];
 const types = new Map([
   [".html", "text/html"], [".js", "text/javascript"], [".mjs", "text/javascript"],
@@ -85,7 +85,9 @@ try {
         } });
       }
       let asset = url.pathname;
-      if (shellRoutes.has(asset)) asset = "/studio-app-shell/" + asset.slice("/admin/".length) + "/index.html";
+      // Staged mounts drop the /admin prefix (/admin/store -> store) but keep
+      // other route prefixes (/media/images -> media/images).
+      if (shellRoutes.has(asset)) asset = "/studio-app-shell/" + asset.replace(/^\/(?:admin\/)?/, "") + "/index.html";
       if (asset.startsWith("/ecommerce-cms-agentsam/admin/") && !extname(asset)) asset += ".html";
       for (const candidate of [asset, "/ecommerce-cms-agentsam" + asset]) {
         const file = resolve(assets, "." + candidate);

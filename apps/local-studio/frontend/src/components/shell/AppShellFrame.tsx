@@ -3,11 +3,15 @@ import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Toaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { CommandPalette } from "@/components/workbench/command-palette";
+import { ConnectionFixHost } from "@/components/workbench/connection-fix-modal";
 import { NavRail } from "@/components/shell/nav-rail";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { LocalStudioRuntimeField } from "@/components/runtime/LocalStudioRuntimeField";
 import { CliDrawer } from "@/components/shell/cli-drawer";
 import { registerOfflineShell } from "@/lib/offline/register-sw";
+import { startOfflineSync } from "@/lib/offline/sync";
+import { captureInstallPrompt } from "@/lib/offline/install";
+import { startNotificationInboxSync } from "@/lib/notifications/inbox-sync";
 import { useOnline } from "@/hooks/use-online";
 import { cn } from "@/lib/utils";
 import { useWorkStore } from "@/lib/work/store";
@@ -49,6 +53,9 @@ export function AppShellFrame() {
       console.warn("[Local Studio] Could not load the active CMS theme", error);
     });
     registerOfflineShell();
+    startOfflineSync();
+    captureInstallPrompt();
+    startNotificationInboxSync();
     return () => {
       unsub();
       unsubscribeTheme();
@@ -138,6 +145,7 @@ export function AppShellFrame() {
           </div>
           <CliDrawer />
           <CommandPalette />
+          <ConnectionFixHost />
           <Toaster
             theme={shellMode}
             position="bottom-center"

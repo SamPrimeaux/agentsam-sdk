@@ -1,16 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Cloud, Container, Cpu, Loader2, Monitor, RefreshCw } from "lucide-react";
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { Button } from "@/components/ui/button";
-import { listLocalStudioConnections, type LocalStudioConnectionsResponse } from "@/lib/connections/client";
+import { discoverRuntimeProvider, getRuntimeProviderEvidence, listLocalStudioConnections, type LocalStudioConnectionsResponse, type RuntimeProviderEvidence } from "@/lib/connections/client";
+import { verifyMachineRuntime } from "@/lib/machines/client";
 import { DockerConnectionPanel } from "./DockerConnectionPanel";
+import { AppleContainerPanel } from "./AppleContainerPanel";
+import { ProviderCreatePanel } from "./ProviderCreatePanel";
 import { MachinesPanel } from "./MachinesPanel";
+import { CloudflareRuntimePanel } from "./CloudflareRuntimePanel";
 import { getTauriInvoke } from "@/lib/desktop/tauri";
 import { isConnectedRuntimeSession, type RuntimeKind } from "./runtime-sessions";
+import { selectRuntimeMachine } from "./runtime-machine-matching";
+import { providerRuntimeView, type ProbeState, type ProviderTable } from "./provider-runtime-view";
 import { useTerminalSessionStore, type StudioTerminalSession } from "@/lib/work/terminal-sessions";
 import { useWorkStore } from "@/lib/work/store";
 
-type RuntimeState = "online" | "available" | "offline" | "setup_required" | "unknown";
 type RuntimeCard = {
   id: RuntimeKind;
   name: string;
@@ -21,38 +26,116 @@ type RuntimeCard = {
   location: "local" | "remote";
   isolation: "none" | "container" | "sandbox";
   lane: "local" | "remote" | "sandbox";
-  state: RuntimeState;
   capabilities: string[];
-  missing?: string[];
   icon: typeof Monitor;
   activeSession?: StudioTerminalSession;
   machine?: NonNullable<LocalStudioConnectionsResponse["machines"]>["items"][number];
+  duplicateCount?: number;
 };
 
 const BASE_RUNTIMES: RuntimeCard[] = [
-  { id: "local", name: "My Computer", detail: "Native machine execution through agentsamd. Workspace files are provided by the local workspace service; Docker is not required.", adapter: "agentsamd", providerId: "agentsamd", transport: "loopback_http", location: "local", isolation: "none", lane: "local", state: "unknown", capabilities: ["exec", "pty", "process"], icon: Monitor },
-  { id: "docker", name: "Docker (optional)", detail: "A local container provider. Select it only when container isolation is requested; it is not the local machine runtime.", adapter: "docker_engine", providerId: "docker_engine", transport: "local_socket", location: "local", isolation: "container", lane: "local", state: "unknown", capabilities: ["exec", "pty", "container filesystem"], icon: Container },
-  { id: "gcp", name: "Google Cloud", detail: "Remote machine provider. Location is independent from isolation.", adapter: "agentsamd", providerId: "google_cloud", transport: "cloudflare_tunnel", location: "remote", isolation: "none", lane: "remote", state: "unknown", capabilities: ["exec", "pty"], icon: Cloud },
-  { id: "cf-sandbox", name: "Cloudflare Sandbox", detail: "Cloudflare's sandbox adapter. Sandbox is an isolation profile; Cloudflare is one provider that can implement it.", adapter: "cloudflare_sandbox", providerId: "cloudflare_sandbox", transport: "service_binding", location: "remote", isolation: "sandbox", lane: "sandbox", state: "unknown", capabilities: ["exec", "pty"], icon: Box },
-  { id: "cf-container", name: "Cloudflare Container", detail: "A provider-specific hosted container. It is not the generic sandbox selection.", adapter: "cloudflare_container", providerId: "cloudflare_container", transport: "service_binding", location: "remote", isolation: "container", lane: "sandbox", state: "unknown", capabilities: ["exec", "pty"], icon: Cpu },
+  { id: "local", name: "My Computer", detail: "Native machine execution through agentsamd. Workspace files are provided by the local workspace service; Docker is not required.", adapter: "agentsamd", providerId: "agentsamd", transport: "loopback_http", location: "local", isolation: "none", lane: "local", capabilities: ["exec", "pty", "process"], icon: Monitor },
+  { id: "docker", name: "Sandbox on this computer", detail: "The sandbox isolation profile on Docker or Apple containers on your computer. Optional and never required for My Computer; runs on your own resources.", adapter: "docker_engine", providerId: "docker_engine", transport: "local_socket", location: "local", isolation: "container", lane: "local", capabilities: ["exec", "pty", "container filesystem"], icon: Container },
+  { id: "gcp", name: "Google Cloud", detail: "Remote machine provider. Location is independent from isolation.", adapter: "agentsamd", providerId: "google_cloud", transport: "cloudflare_tunnel", location: "remote", isolation: "none", lane: "remote", capabilities: ["exec", "pty"], icon: Cloud },
+  { id: "cf-sandbox", name: "Sandbox on Cloudflare", detail: "The same sandbox isolation profile, hosted on Cloudflare Containers. Bills per use and sleeps when idle.", adapter: "cloudflare_sandbox", providerId: "cloudflare_sandbox", transport: "service_binding", location: "remote", isolation: "sandbox", lane: "sandbox", capabilities: ["exec", "pty"], icon: Box },
+  { id: "cf-container", name: "Cloudflare container applications", detail: "Raw Cloudflare container applications on the same host the sandbox profile uses; registered and visible, exec/PTY through the sandbox profile.", adapter: "cloudflare_container", providerId: "cloudflare_container", transport: "service_binding", location: "remote", isolation: "container", lane: "sandbox", capabilities: ["exec", "pty"], icon: Cpu },
 ];
+
+function ProviderTables({ tables }: { tables: ProviderTable[] }) {
+  return (
+    <div className="mt-3 grid gap-3">
+      {tables.map((table) => (
+        <div key={table.title} className="min-w-0">
+          <h3 className="text-xs font-semibold">{table.title}</h3>
+          {table.rows.length ? (
+            <div className="mt-1 overflow-x-auto rounded-lg border border-border">
+              <table className="w-full min-w-[560px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border bg-muted/40">
+                    {table.headers.map((header) => (
+                      <th key={header} scope="col" className="px-2 py-1.5 font-medium text-muted-foreground">{header}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {table.rows.map((row, index) => (
+                    <tr key={`${row[0]}-${index}`} className="border-b border-border last:border-b-0">
+                      {row.map((cell, cellIndex) => (
+                        <td key={cellIndex} className={`px-2 py-1.5 align-top ${cellIndex === 0 ? "font-medium" : "text-muted-foreground"} break-words`}>
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="mt-1 text-xs text-muted-foreground">{table.empty}</p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [loading, setLoading] = useState(true);
   const [nativeStatus, setNativeStatus] = useState<{ online: boolean } | null>(null);
+  const [serviceStatus, setServiceStatus] = useState<{
+    supported: boolean; plist_installed: boolean; loaded: boolean; running: boolean;
+    pid: number | null; disabled: boolean; starts_at_login: boolean; label: string;
+  } | null>(null);
+  const [serviceBusy, setServiceBusy] = useState(false);
   const sessions = useTerminalSessionStore((state) => state.sessions);
   const [machines, setMachines] = useState<LocalStudioConnectionsResponse["machines"]>();
+  const [evidence, setEvidence] = useState<RuntimeProviderEvidence | null>(null);
+  const [discoveryNotes, setDiscoveryNotes] = useState<string[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [expandedRuntime, setExpandedRuntime] = useState<string | null>(null);
   const [terminalTarget, setTerminalTarget] = useState<RuntimeKind | null>(null);
   const [terminalCwd, setTerminalCwd] = useState("");
+  const [probes, setProbes] = useState<Record<string, ProbeState>>({});
+  const [createNotice, setCreateNotice] = useState<RuntimeKind | null>(null);
+  const [discovering, setDiscovering] = useState<string | null>(null);
+  const autoProbedRef = useRef<Set<string>>(new Set());
   const activeProject = useWorkStore((state) => state.projects.find((item) => item.id === (state.activeCodeProjectId ?? state.activeProjectId)));
   const createSession = useTerminalSessionStore((state) => state.createSession);
 
-  async function refresh() {
+  async function loadEvidence() {
+    try { setEvidence(await getRuntimeProviderEvidence()); } catch { /* evidence axis stays unknown */ }
+  }
+
+  async function loadMachines() {
+    try {
+      const result = await listLocalStudioConnections();
+      setMachines(result.machines);
+      return result.machines;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function refresh(discover = false) {
     setLoading(true);
     setMessage(null);
-    const registry = listLocalStudioConnections().then(result => result.machines, () => undefined);
+    if (discover) {
+      // Refresh probes the connected provider grants and registers what
+      // they can see (Cloudflare container apps, Google Cloud VMs).
+      // Discovery is evidence, not execution: exec/PTY stay unavailable
+      // until a runtime connection is actually attached.
+      const results = await Promise.all([
+        discoverRuntimeProvider("cloudflare"),
+        discoverRuntimeProvider("google_cloud"),
+      ]);
+      setDiscoveryNotes(results.flatMap((result) => {
+        if (result.ok) return [];
+        const label = result.provider === "cloudflare" ? "Cloudflare" : "Google Cloud";
+        return [`${label} discovery: ${result.error || "failed"}${result.remediation ? ` — ${result.remediation}` : ""}`];
+      }));
+    }
+    void loadEvidence();
+    const registry = loadMachines();
     const invoke = getTauriInvoke();
     if (invoke) {
       try {
@@ -62,61 +145,124 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
         setNativeStatus(null);
         setMessage(error instanceof Error ? error.message : String(error));
       }
+      try {
+        setServiceStatus(await invoke("agentsamd_service_status", {}) as typeof serviceStatus);
+      } catch {
+        setServiceStatus(null);
+      }
     } else {
-      // The hosted browser discovers connected PTYs from the live terminal store;
-      // Tauri-specific probes are not evidence that a hosted lane is unavailable.
       setNativeStatus(null);
+      setServiceStatus(null);
     }
-    setMachines(await registry);
+    await registry;
     setLoading(false);
+  }
+
+  async function refreshDiscovery(provider: "cloudflare" | "google_cloud") {
+    setDiscovering(provider);
+    const result = await discoverRuntimeProvider(provider);
+    const label = provider === "cloudflare" ? "Cloudflare" : "Google Cloud";
+    setDiscoveryNotes(result.ok
+      ? [`${label} discovery refreshed. Registered resources are listed below; discovery alone does not enable exec/PTY.`]
+      : [`${label} discovery: ${result.error || "failed"}${result.remediation ? ` — ${result.remediation}` : ""}`]);
+    await Promise.all([loadEvidence(), loadMachines()]);
+    setDiscovering(null);
+  }
+
+  async function verifyMachine(runtime: RuntimeCard) {
+    const connectionId = runtime.machine?.connection_id;
+    if (!connectionId) return;
+    setProbes((old) => ({ ...old, [runtime.id]: { state: "checking" } }));
+    try {
+      const result = await verifyMachineRuntime(
+        connectionId,
+        runtime.machine?.execution_lane || runtime.lane,
+      );
+      setProbes((old) => ({ ...old, [runtime.id]: { state: "verified", checkedAt: result.checkedAt } }));
+      window.dispatchEvent(new Event("agentsam:runtime-health-changed"));
+      await Promise.all([loadMachines(), loadEvidence()]);
+    } catch (error) {
+      setProbes((old) => ({
+        ...old,
+        [runtime.id]: { state: "failed", error: error instanceof Error ? error.message : String(error) },
+      }));
+      await loadMachines();
+    }
+  }
+
+  async function setServiceEnabled(enabled: boolean) {
+    const invoke = getTauriInvoke();
+    if (!invoke) return;
+    setServiceBusy(true);
+    try {
+      setServiceStatus(await invoke("agentsamd_service_set_enabled", { enabled }) as typeof serviceStatus);
+      const daemon = await invoke("ensure_agentsamd", {}) as { ok?: boolean };
+      setNativeStatus({ online: daemon.ok === true });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setServiceBusy(false);
+    }
   }
 
   useEffect(() => {
     void refresh();
-    const onRuntimeHealthChanged = () => {
-      void listLocalStudioConnections().then(result => setMachines(result.machines)).catch(() => undefined);
-    };
+    const onRuntimeHealthChanged = () => { void loadMachines(); };
     window.addEventListener("agentsam:runtime-health-changed", onRuntimeHealthChanged);
     return () => window.removeEventListener("agentsam:runtime-health-changed", onRuntimeHealthChanged);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Machine-registry evidence is distinct from an attached PTY session. A
-  // recently healthy, account-scoped machine may be selected for connection;
-  // only the actual terminal handshake can mark it connected.
-  const registeredMachine = (kind: RuntimeKind) => machines?.items.find((machine) => {
-    const provider = `${machine.provider || ""} ${machine.runtime_adapter || ""}`.toLowerCase().replaceAll("_", "-");
-    const matches = kind === "local" ? /agentsamd|local-host|\blocal\b/.test(provider)
-      : kind === "docker" ? /docker/.test(provider)
-      : kind === "gcp" ? /google-cloud|google_cloud|\bgcp\b/.test(provider)
-      : kind === "cf-sandbox" ? /cloudflare.*sandbox|cf-sandbox/.test(provider)
-      : /cloudflare.*container|cf-container/.test(provider);
-    return Boolean(machine.connection_id) && matches;
-  });
-  const healthyMachine = (machine: ReturnType<typeof registeredMachine>) => {
-    const checkedAt = Number(machine?.health_checked_at || machine?.last_seen_at || 0);
-    return Boolean(machine?.connection_id) && /healthy|ready|online|ok/i.test(machine?.health_status || "")
-      && checkedAt > 0 && Math.abs(Date.now() / 1000 - checkedAt) < 600;
-  };
+
+  // Structured matching on adapter/provider/lane/substrate, ranked by the
+  // server status vocabulary. Duplicates are surfaced, never silently
+  // resolved by whichever row a regex happened to hit first.
   const runtimes = useMemo(() => BASE_RUNTIMES.map((item): RuntimeCard => {
-    const machine = registeredMachine(item.id);
+    const { machine, duplicateCount } = selectRuntimeMachine(item.id, machines?.items);
     const activeSession = sessions.find((session) => isConnectedRuntimeSession(item.id, session));
-    const state: RuntimeState = activeSession ? "online"
-      : healthyMachine(machine) ? "available"
-      : item.id === "local" && nativeStatus ? (nativeStatus.online ? "available" : "offline")
-      : "unknown";
     return {
       ...item,
-      state,
       activeSession,
       machine,
+      duplicateCount,
       adapter: machine?.runtime_adapter || item.adapter,
       transport: machine?.transport || item.transport,
-      detail: activeSession ? [activeSession.runtimeLabel || item.name, activeSession.cwd].filter(Boolean).join(" · ")
+      detail: activeSession
+        ? [activeSession.runtimeLabel || item.name, activeSession.cwd].filter(Boolean).join(" · ")
         : machine
-          ? `${machine.name} · ${healthyMachine(machine) ? "verified machine" : "registered machine, connection not verified"} · PTY not attached`
+          ? `${machine.name} · ${machine.status?.label || "registered machine"}${duplicateCount ? ` · ${duplicateCount} more record${duplicateCount === 1 ? "" : "s"} for this runtime` : ""}`
           : item.detail,
     };
-  }), [sessions, nativeStatus, machines]);
+  }), [sessions, machines]);
+
+  // Auto-probe: a registered My Computer / Google Cloud machine that is not
+  // verified gets one runtime.verify per connection on load, so the card
+  // leaves "Not verified" on evidence instead of waiting for a click that
+  // the old usable-gate made unreachable. Failure is specific, not generic.
+  useEffect(() => {
+    if (loading) return;
+    for (const runtime of runtimes) {
+      if (runtime.id !== "local" && runtime.id !== "gcp") continue;
+      const connectionId = runtime.machine?.connection_id;
+      if (!connectionId || autoProbedRef.current.has(connectionId)) continue;
+      const view = providerRuntimeView({
+        kind: runtime.id, evidence, machine: runtime.machine,
+        hasActiveSession: Boolean(runtime.activeSession), probe: probes[runtime.id],
+      });
+      if (!view.shouldAutoProbe) continue;
+      autoProbedRef.current.add(connectionId);
+      void verifyMachine(runtime);
+    }
+    // verifyMachine is stable enough for this one-shot probe; probes change
+    // state but autoProbedRef prevents repeats.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, runtimes, evidence]);
+
   const local = runtimes.find((item) => item.id === "local");
+  const localView = local ? providerRuntimeView({
+    kind: "local", evidence, machine: local.machine,
+    hasActiveSession: Boolean(local.activeSession), probe: probes.local,
+    nativeOnline: nativeStatus?.online ?? null,
+  }) : null;
 
   return (
     <div className={embedded ? "space-y-6" : "mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-6 lg:p-8"}>
@@ -126,26 +272,36 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
           <h1 className="text-xl font-semibold tracking-tight">Machines &amp; Runtimes</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">Manage execution environments separately from connected provider accounts. A detected CLI or authorized account is not a running container or terminal.</p>
         </div>
-        <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh()}>
+        <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh(true)}>
           {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh
         </Button>
       </header> : null}
+      {discoveryNotes.length ? <div className="mx-auto w-full max-w-3xl space-y-1">{discoveryNotes.map((note) => <p key={note} className="text-xs text-muted-foreground" role="status">{note}</p>)}</div> : null}
       <MachinesPanel />
-      <details className="mx-auto w-full max-w-3xl rounded-xl border border-border p-4">
-      <summary className="cursor-pointer text-sm font-medium">Advanced runtime settings</summary>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-        <div><h2 className="text-sm font-semibold">Execution providers</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Location, isolation and provider are independent. Local execution uses agentsamd directly; Docker is optional. Sandbox is an isolation mode, not a Cloudflare product.</p></div>
+      <CloudflareRuntimePanel />
+      <details className="mx-auto w-full max-w-3xl rounded-xl border border-border p-4" open>
+      <summary className="cursor-pointer text-sm font-medium">Execution providers</summary>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3 pt-3">
+        <div><h2 className="text-sm font-semibold">Providers</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Location, isolation and provider are independent. Local execution uses agentsamd directly; Docker is optional. Sandbox is an isolation mode, not a Cloudflare product. Grant, discovery, registration and exec/PTY are shown separately — authorizing a provider approves its tools, with no second approval layer.</p></div>
         <div className="flex items-center gap-2">
-          {embedded ? <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh()}>
+          {embedded ? <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh(true)}>
             {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh
           </Button> : null}
           <a className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-muted" href="/admin/settings/customize?view=plugins">Manage connected providers</a>
         </div>
       </div>
-      <div className="grid gap-3">
+      <div className="grid gap-3 pt-3">
         {runtimes.map((runtime) => {
           const Icon = runtime.icon;
-          const usable = runtime.state === "online" || ((runtime.id === "local" || runtime.id === "gcp" || runtime.id === "docker") && runtime.state === "available");
+          const view = providerRuntimeView({
+            kind: runtime.id, evidence, machine: runtime.machine,
+            hasActiveSession: Boolean(runtime.activeSession), probe: probes[runtime.id],
+            nativeOnline: runtime.id === "local" ? nativeStatus?.online ?? null : null,
+            localConnectionId: local?.machine?.connection_id || undefined,
+          });
+          const probe = probes[runtime.id];
+          const discoveryProvider = runtime.id === "gcp" ? "google_cloud" as const
+            : runtime.id.startsWith("cf-") ? "cloudflare" as const : null;
           return (
             <section key={runtime.id} className="rounded-xl border border-border bg-card p-4">
               <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3 sm:flex sm:items-start">
@@ -153,26 +309,107 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-sm font-medium">{runtime.name}</h2>
-                    <span className="rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground">{runtime.state === "online" ? "Runtime connected" : runtime.state === "available" ? (runtime.machine || runtime.id === "local" ? "Machine available · PTY not attached" : "Tool detected · not attached") : runtime.state === "setup_required" ? "Setup needed" : runtime.state === "offline" ? "Offline" : "Not verified"}</span>
+                    <span className="rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                      {runtime.activeSession ? "Runtime connected"
+                        : view.attachable ? "Machine verified · PTY not attached"
+                        : probe?.state === "checking" ? "Verifying…"
+                        : view.grantPresent ? "Registered · exec/PTY not available"
+                        : "Not verified"}
+                    </span>
                   </div>
                   <p className="mt-1 break-words text-xs text-muted-foreground">{runtime.detail}</p>
-                  {runtime.missing?.length ? <p className="mt-2 text-xs text-muted-foreground">{runtime.missing.join(", ")}</p> : null}
-                  {runtime.id === "docker" ? <p className="mt-2 text-xs text-muted-foreground">Open Details to verify an engine through the Docker integration.</p> : null}
-                  {runtime.id !== "local" && runtime.state === "unknown" ? <p className="mt-2 text-xs text-muted-foreground">Connect the provider and attach an authorized runtime before a terminal can start.</p> : null}
+                  <dl className="mt-2 grid gap-1 text-xs">
+                    <div className="flex gap-2"><dt className="shrink-0 font-medium">Grant</dt><dd className="min-w-0 break-words text-muted-foreground">{view.grant}</dd></div>
+                    <div className="flex gap-2"><dt className="shrink-0 font-medium">Discovery</dt><dd className="min-w-0 break-words text-muted-foreground">{view.discovery}</dd></div>
+                    <div className="flex gap-2"><dt className="shrink-0 font-medium">Exec/PTY</dt><dd className="min-w-0 break-words text-muted-foreground">{view.exec}</dd></div>
+                    {view.sandboxProfile ? <div className="flex gap-2"><dt className="shrink-0 font-medium">Sandbox</dt><dd className="min-w-0 break-words text-muted-foreground">Profile on {view.sandboxProfile.hosts.join(" / ")} · {view.sandboxProfile.cost} {view.sandboxProfile.lifecycle}</dd></div> : null}
+                    <div className="flex gap-2"><dt className="shrink-0 font-medium">Next</dt><dd className="min-w-0 break-words text-muted-foreground">{view.nextAction}</dd></div>
+                    {runtime.id === "local" && serviceStatus?.supported ? (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <dt className="shrink-0 font-medium">Mac service</dt>
+                        <dd className="min-w-0 break-words text-muted-foreground">
+                          {serviceStatus.disabled
+                            ? "Disabled in macOS Login Items — will not start at login"
+                            : serviceStatus.starts_at_login
+                              ? `Starts at login via launchd${serviceStatus.running ? ` · running${serviceStatus.pid ? ` (pid ${serviceStatus.pid})` : ""}` : serviceStatus.loaded ? " · loaded, not running" : " · not loaded yet"}`
+                              : serviceStatus.plist_installed
+                                ? "LaunchAgent installed but not set to start at login"
+                                : "Not installed as a Mac background service — runs only while the app is open"}
+                        </dd>
+                        <button type="button" disabled={serviceBusy} className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted disabled:opacity-50" onClick={() => void setServiceEnabled(!serviceStatus.starts_at_login)}>
+                          {serviceBusy ? "Working…" : serviceStatus.starts_at_login ? "Don't start at login" : "Start at login"}
+                        </button>
+                        <button type="button" className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" onClick={() => { const invoke = getTauriInvoke(); if (invoke) void invoke("agentsamd_open_login_items", {}); }}>
+                          Open Login Items settings
+                        </button>
+                      </div>
+                    ) : null}
+                  </dl>
+                  {view.actions?.length ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Apple container actions">
+                      {view.actions.map((action) => (
+                        <button key={action.id} type="button" disabled={!action.available}
+                          title={action.available ? action.label : action.reason}
+                          className="inline-flex min-h-8 items-center rounded-md border border-border px-2.5 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                          onClick={() => {
+                            if (action.id === "create_sandbox") setCreateNotice(runtime.id);
+                            else setExpandedRuntime(runtime.id);
+                          }}>
+                          {action.label}
+                        </button>
+                      ))}
+                      {view.actions.some((action) => !action.available && action.reason) ? (
+                        <p className="w-full text-xs text-muted-foreground">
+                          {view.actions.find((action) => !action.available && action.reason)?.reason}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {view.projects?.length ? (
+                    <p className="mt-2 break-words text-xs text-muted-foreground">Projects: {view.projects.join(", ")}</p>
+                  ) : null}
                 </div>
                 <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0">
                 <button type="button" className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" aria-expanded={expandedRuntime === runtime.id} onClick={() => setExpandedRuntime(value => value === runtime.id ? null : runtime.id)}>
                   {expandedRuntime === runtime.id ? "Hide details" : "Details"}
                 </button>
-                {usable && runtime.capabilities.includes("pty") ? (
+                {view.canRefreshDiscovery && discoveryProvider ? (
+                  <button type="button" disabled={discovering !== null} className="inline-flex min-h-9 items-center gap-1 rounded-md border border-border px-3 text-xs hover:bg-muted disabled:opacity-50" onClick={() => void refreshDiscovery(discoveryProvider)}>
+                    {discovering === discoveryProvider ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />} Refresh discovery
+                  </button>
+                ) : null}
+                {view.canVerify ? (
+                  <button type="button" disabled={probe?.state === "checking"} className="inline-flex min-h-9 items-center gap-1 rounded-md border border-border px-3 text-xs hover:bg-muted disabled:opacity-50" onClick={() => void verifyMachine(runtime)}>
+                    {probe?.state === "checking" ? <Loader2 className="size-3 animate-spin" /> : null}
+                    {view.attachable && !runtime.activeSession ? "Re-verify machine" : "Verify machine"}
+                  </button>
+                ) : null}
+                {view.createAction ? (
+                  <button type="button" aria-expanded={createNotice === runtime.id} className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" onClick={() => setCreateNotice(value => value === runtime.id ? null : runtime.id)}>
+                    {view.createAction.label}
+                  </button>
+                ) : null}
+                {view.attachable && runtime.capabilities.includes("pty") ? (
                   <Button type="button" size="sm" onClick={() => { setTerminalCwd(""); setTerminalTarget(runtime.id); }}>
                     <TerminalIcon className="size-4" /> {runtime.activeSession ? "New terminal" : "Connect terminal"}
                   </Button>
-                ) : runtime.id === "gcp" || runtime.id.startsWith("cf-") ? (
+                ) : runtime.id.startsWith("cf-") ? (
+                  <button type="button" className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" onClick={() => document.getElementById("cloudflare-runtime")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Open Cloudflare panel</button>
+                ) : runtime.id === "gcp" && !view.grantPresent ? (
                   <a className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" href="/admin/settings/customize?view=plugins">Provider settings</a>
                 ) : null}
                 </div>
               </div>
+              {createNotice === runtime.id && view.createAction ? (
+                <ProviderCreatePanel
+                  kind={runtime.id}
+                  view={view}
+                  evidence={evidence}
+                  localConnectionId={local?.machine?.connection_id || undefined}
+                  onChanged={() => { void Promise.all([loadEvidence(), loadMachines()]); }}
+                />
+              ) : null}
+              <ProviderTables tables={view.tables} />
               {terminalTarget === runtime.id ? (
                 <form className="mt-4 grid gap-3 border-t border-border pt-4" onSubmit={event => {
                   event.preventDefault();
@@ -210,18 +447,26 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                   <div><p className="text-muted-foreground">Provider</p><p className="mt-1 font-medium">{runtime.providerId}</p></div>
                   <div><p className="text-muted-foreground">Location · isolation</p><p className="mt-1 font-medium">{runtime.location} · {runtime.isolation}</p></div>
                   <div><p className="text-muted-foreground">Connection transport</p><p className="mt-1 font-medium">{runtime.transport.replaceAll("_", " ")}</p></div>
+                  <div><p className="text-muted-foreground">Adapter</p><p className="mt-1 font-medium">{runtime.adapter}</p></div>
                   <div><p className="text-muted-foreground">Expected capabilities</p><p className="mt-1 font-medium">{runtime.capabilities.join(", ")} (adapter contract)</p></div>
-                  {runtime.activeSession ? <div className="sm:col-span-3"><p className="text-muted-foreground">Verified session</p><p className="mt-1 break-all font-medium">{runtime.activeSession.connectionId} · {runtime.activeSession.cwd || "Default directory"}</p></div> : <p className="text-muted-foreground sm:col-span-3">No active PTY session in this Work view. Use Connect terminal to request a live session; registered-machine health alone is not a terminal grant.</p>}
+                  <div><p className="text-muted-foreground">Workspace</p><p className="mt-1 font-medium">{activeProject?.workspaceRoot || "Machine default directory"}</p></div>
+                  {runtime.activeSession ? <div className="sm:col-span-3"><p className="text-muted-foreground">Verified session</p><p className="mt-1 break-all font-medium">{runtime.activeSession.connectionId} · {runtime.activeSession.cwd || "Default directory"}{runtime.activeSession.runtimeSessionId ? ` · PTY ${runtime.activeSession.runtimeSessionId}` : ""}{runtime.activeSession.daemonPid ? ` · pid ${runtime.activeSession.daemonPid}` : ""}</p></div> : <p className="text-muted-foreground sm:col-span-3">No active PTY session in this Work view. {view.attachable ? "Use Connect terminal to attach one." : view.nextAction}</p>}
                 </div>
               ) : null}
               {runtime.id === "docker" && expandedRuntime === "docker" ?
-                <div className="mt-4 border-t border-border pt-4"><DockerConnectionPanel /></div> : null}
+                <div className="mt-4 grid gap-4 border-t border-border pt-4">
+                  <AppleContainerPanel
+                    localConnectionId={local?.machine?.connection_id || undefined}
+                    onChanged={() => { void Promise.all([loadEvidence(), loadMachines()]); }}
+                  />
+                  <DockerConnectionPanel />
+                </div> : null}
             </section>
           );
         })}
       </div>
       </details>
-      {local?.state === "online" ? <p className="text-xs text-muted-foreground">Your computer is available for terminal sessions.</p> : null}
+      {local?.activeSession ? <p className="text-xs text-muted-foreground">Your computer is available for terminal sessions.</p> : localView?.attachable ? <p className="text-xs text-muted-foreground">Your computer is verified. Connect a terminal from My Computer above.</p> : null}
       {message ? <p className="text-sm text-destructive" role="alert">{message}</p> : null}
     </div>
   );

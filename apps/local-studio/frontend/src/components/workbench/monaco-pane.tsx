@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AgentSamMonacoEditor, type AgentSamEditorPalette } from '@inneranimalmedia/agentsam-ide/monaco';
 import type { Artifact } from '@inneranimalmedia/agentsam-local-shared';
-import { HttpLspTransport, workspaceRootFileUri } from '@inneranimalmedia/agentsam-ide/lsp';
+import { workspaceRootFileUri } from '@inneranimalmedia/agentsam-ide/lsp';
+import { HttpLspTransport } from '@/lib/work/http-lsp-transport';
 import { isPackagedDesktop } from '@/lib/desktop/tauri';
 import { NativeLspTransport } from '@/lib/desktop/native-lsp';
 import { fromCmsStudioTheme } from '@/lib/work/monaco-theme';

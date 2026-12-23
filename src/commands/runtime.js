@@ -25,8 +25,11 @@ import {
   stopWindowsScheduledTask,
   bootstrapDarwinLaunchAgent,
   unloadDarwinLaunchAgent,
+  darwinLaunchAgentStatus,
+  setDarwinLaunchAgentEnabled,
 } from '../lib/setup/runtime-persist.js';
 import { runConnect, runDisconnect, CONNECT_HELP } from './runtime-connect.js';
+import { agentsamdBuildLdflags } from '../go/build-metadata.js';
 import { runContainer } from './container.js';
 import { RUNTIME_PROTOCOL_SCHEMA } from '../../packages/runtime-protocol/src/index.js';
 
@@ -51,7 +54,9 @@ function printHelp(write) {
   writeLine(write, '  Day to day');
   writeLine(write, '    agentsam runtime status        Is it connected and running?');
   writeLine(write, '    agentsam runtime start         Start the background service');
-  writeLine(write, '    agentsam runtime stop          Stop it');
+  writeLine(write, '    agentsam runtime stop          Stop it (still starts at next login)');
+  writeLine(write, '    agentsam runtime disable       Stop it and do not start at login');
+  writeLine(write, '    agentsam runtime enable        Start at login (macOS Login Items)');
   writeLine(write, '');
   writeLine(write, '  When something is wrong');
   writeLine(write, '    agentsam runtime doctor        Check everything and say what to fix');
@@ -85,7 +90,7 @@ async function buildAgentsamd(write, home, env) {
   const out = preferredAgentsamdPath(home, env);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   writeLine(write, `  Building agentsamd → ${out}`);
-  await execFileAsync('go', ['build', '-o', out, './cmd/agentsamd'], {
+  await execFileAsync('go', ['build', '-trimpath', '-buildvcs=false', '-ldflags', agentsamdBuildLdflags(REPO_ROOT, GO_RUNTIME_ROOT), '-o', out, './cmd/agentsamd'], {
     cwd: GO_RUNTIME_ROOT,
     env: { ...env, CGO_ENABLED: '0' },
     timeout: 120000,
@@ -191,7 +196,7 @@ export async function stopAgentsamd(home, write = () => {}, env = process.env) {
       const result = await unloadDarwinLaunchAgent(plist);
       if (result.ok) {
         serviceStopped = true;
-        writeLine(write, `  Unloaded LaunchAgent ${DARWIN_LAUNCH_LABEL}`);
+        writeLine(write, `  Stopped LaunchAgent ${DARWIN_LAUNCH_LABEL} (plist remains; starts again at next login — use agentsam runtime disable to prevent that)`);
       } else if (result.error) {
         writeLine(write, `  ○ LaunchAgent unload failed: ${result.error}`);
       }
@@ -243,6 +248,7 @@ export async function runRuntime(argv = [], options = {}) {
   if (sub === 'status' || sub === 'doctor') {
     const facts = await discoverRuntimeFacts({ env, home });
     const probe = await probeAgentsamd({ env });
+    const service = process.platform === 'darwin' ? await darwinLaunchAgentStatus(home) : null;
     const out = {
       schema: RUNTIME_SETUP_SCHEMA,
       protocol: RUNTIME_PROTOCOL_SCHEMA,
@@ -252,6 +258,7 @@ export async function runRuntime(argv = [], options = {}) {
       facts,
       listen: listenAddr(env),
       probe,
+      service,
     };
     if (json) {
       write(`${JSON.stringify(out, null, 2)}\n`);
@@ -264,6 +271,11 @@ export async function runRuntime(argv = [], options = {}) {
       writeLine(write, `  Health     ${probe.ok ? '✓' : '○'} ${probe.ok ? probe.url : (probe.error || 'unreachable')}`);
       if (probe.ok && probe.body?.implementation) {
         writeLine(write, `  Impl       ${probe.body.implementation}`);
+      }
+      if (service) {
+        writeLine(write, `  Service    ${service.plist_installed ? `LaunchAgent ${service.label}` : 'no LaunchAgent installed'}`);
+        writeLine(write, `  At login   ${service.disabled ? 'disabled (macOS Login Items override)' : service.starts_at_login ? 'starts automatically' : 'does not start automatically'}`);
+        writeLine(write, `  launchd    ${service.loaded ? `${service.state || 'loaded'}${service.pid ? ` · pid ${service.pid}` : ''}` : 'not loaded'}${probe.ok && !service.running ? ' · daemon answering outside launchd' : ''}`);
       }
       writeLine(write, '');
       if (probe.ok) {
@@ -297,6 +309,19 @@ export async function runRuntime(argv = [], options = {}) {
     if (json) write(`${JSON.stringify(probe, null, 2)}\n`);
     else writeLine(write, probe.ok ? `  ✓ ${probe.url}` : `  ✕ ${probe.error || probe.url}`);
     return probe.ok ? 0 : 2;
+  }
+
+  if (sub === 'enable' || sub === 'disable') {
+    if (process.platform !== 'darwin') {
+      writeLine(write, '  Start-at-login control is macOS LaunchAgent only in this command; Windows uses the Scheduled Task from agentsam runtime install.');
+      return 1;
+    }
+    const result = await setDarwinLaunchAgentEnabled(home, sub === 'enable');
+    if (json) write(`${JSON.stringify(result, null, 2)}\n`);
+    else if (result.ok && sub === 'enable') writeLine(write, `  ✓ ${DARWIN_LAUNCH_LABEL} enabled; starts at login${result.status?.running ? ` · running pid ${result.status.pid}` : ''}`);
+    else if (result.ok) writeLine(write, `  ✓ ${DARWIN_LAUNCH_LABEL} disabled and stopped; will not start at login (same override as macOS Settings > General > Login Items)`);
+    else writeLine(write, `  ✕ launchctl: ${result.error || 'failed'}`);
+    return result.ok ? 0 : 2;
   }
 
   if (sub === 'stop') {

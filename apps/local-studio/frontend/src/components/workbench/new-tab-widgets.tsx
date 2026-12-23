@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { documentHidden, pollDelayMs } from "@/lib/polling/backoff";
 import { BuiltinWidget, WidgetFrame, creativeWidgetEntry, ASK_AGENTSAM_LAUNCH_EVENT, type AskAgentSamHost, type CreativeWidgetHost } from '@inneranimalmedia/agentsam-workbench/widgets';
 import type { AgentSamWidgetDataHost, AgentSamWidgetProviderData } from '@inneranimalmedia/agentsam-contracts/widgets';
 import '@inneranimalmedia/agentsam-workbench/widgets/widgets.css';
@@ -134,13 +135,23 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
       }
     };
     targets.forEach(widget => { void loadOne(widget); });
-    const refreshers = targets.map(widget => window.setInterval(
-      () => { void loadOne(widget); }, 5 * 60_000,
-    ));
+    // 5-minute refresh, jittered per widget and skipped while hidden:
+    // synchronized intervals across 10k tabs are a self-made thundering herd.
+    const refreshers = targets.map(widget => {
+      let timer = 0;
+      const schedule = () => {
+        timer = window.setTimeout(() => {
+          if (!documentHidden()) void loadOne(widget);
+          schedule();
+        }, pollDelayMs({ baseMs: 5 * 60_000 }));
+      };
+      schedule();
+      return () => window.clearTimeout(timer);
+    });
     return () => {
       cancelled = true;
       controller.abort();
-      refreshers.forEach(window.clearInterval);
+      refreshers.forEach(clear => clear());
     };
   }, [installed, user?.id]);
   const providerDataFor = (widget: AccountWidget) => widget.componentKey === 'ProviderWidget' && widget.requiredProvider

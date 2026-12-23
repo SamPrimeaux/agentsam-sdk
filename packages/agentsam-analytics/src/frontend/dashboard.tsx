@@ -88,7 +88,10 @@ export function TimeSeries({ chart }: { chart: ChartSpec }) {
         ))}
         {mode === "line"
           ? chart.series.map((s) => (
-              <path key={s.name} d={s.data.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join(" ")} fill="none" stroke={color(s.color)} strokeWidth="2" strokeLinejoin="round" />
+              <g key={s.name}>
+                <path d={s.data.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join(" ")} fill="none" stroke={color(s.color)} strokeWidth="2" strokeLinejoin="round" />
+                {s.data.map((v, i) => <circle key={i} cx={X(i)} cy={Y(v)} r={n === 1 ? 4 : 2.5} fill={color(s.color)} />)}
+              </g>
             ))
           : Array.from({ length: n }, (_, i) => {
               let base = Y1;
@@ -260,6 +263,16 @@ export function DashboardView({ spec, loading }: { spec: DashboardSpec; loading:
       </div>
       {spec.chart && spec.chart.labels.length > 0 ? <TimeSeries chart={spec.chart} /> : null}
       {spec.tables.length ? <TableCard tables={spec.tables} loading={loading} active={tab} onActive={setTab} /> : null}
+      {spec.actions?.length ? (
+        <div className="aa-actions">
+          {spec.actions.map((a) => (
+            <div key={a.href + a.label} className="aa-action-row">
+              <a className="aa-btn aa-btn-primary" href={a.href}>{a.label}</a>
+              {a.detail ? <span>{a.detail}</span> : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
       {spec.notes?.length ? <div className="aa-notes">{spec.notes.map((n) => <p key={n}>{n}</p>)}</div> : null}
     </>
   );

@@ -10,7 +10,7 @@ use crate::menu::{focus_or_open_window, target_window};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    App, AppHandle, Emitter, State,
+    AppHandle, Emitter, State,
 };
 
 pub const CHECK_UPDATE_EVENT: &str = "agentsam://check-update-requested";
@@ -48,12 +48,14 @@ fn request_update_check(app: &AppHandle) {
     });
 }
 
-pub fn setup_tray(app: &App) -> tauri::Result<()> {
+pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let open_item = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
+    let quick_capture_item =
+        MenuItem::with_id(app, "quick_capture", "Quick Capture", true, None::<&str>)?;
     let update_item =
         MenuItem::with_id(app, "check_update", "Check for Updates", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_item, &update_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&open_item, &quick_capture_item, &update_item, &quit_item])?;
 
     TrayIconBuilder::with_id("agentsam-notification-tray")
         .menu(&menu)
@@ -62,6 +64,7 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
             "open" => {
                 focus_or_open_window(app);
             }
+            "quick_capture" => crate::quick_capture::trigger(app),
             "check_update" => request_update_check(app),
             "quit" => {
                 app.exit(0);
@@ -155,10 +158,19 @@ pub fn sync_native_notifications(
     if let Some(window) = target_window(&app) {
         let _ = window.set_badge_count(if count > 0 { Some(count) } else { None });
     }
+    // Same account-bound snapshot feeds the Swift island menu bar extra
+    // when it is alive; the tray tooltip/badge above stay correct either way.
+    crate::swift_island::push_state(&app, count, !account_id.is_empty());
     if !account_id.is_empty() {
         // Native OS notifications are reserved for newly observed high-priority items.
         // The frontend filters by the server's high/urgent priority field.
+        // The Swift island presents them with actions when it reported
+        // notifications authorized; otherwise the plugin path below is the
+        // presentation, exactly as before the island existed.
         for alert in new_alerts.into_iter().take(3) {
+            if crate::swift_island::notify(&app, &alert.id, &alert.title, &alert.message) {
+                continue;
+            }
             let _ = app
                 .notification()
                 .builder()

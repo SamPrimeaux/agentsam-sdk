@@ -7,6 +7,7 @@
  */
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
 import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
+import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
 import { mintStudioCredential } from './agentsam-credentials-mint.js';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
 import { accountPolicyFor, evaluateAccountToolPolicy } from './account-policy.js';
@@ -95,13 +96,6 @@ function parseJson(value, fallback) {
   if (value == null || value === '') return fallback;
   if (typeof value === 'object') return value;
   try { return JSON.parse(value); } catch { return fallback; }
-}
-
-function hasScope(scopes, required) {
-  const key = String(required || '').trim();
-  const grants = Array.isArray(scopes) ? scopes : [];
-  return Boolean(key) && (grants.includes('*') || grants.includes(key)
-    || grants.some((scope) => String(scope).endsWith('.*') && key.startsWith(String(scope).slice(0, -1))));
 }
 
 function redirectAllowed(value) {
@@ -558,7 +552,7 @@ async function listMcpToolRows(db, accountId, scopes, capabilities, { allowDisab
     };
     const required = requiredCapabilitiesForTool(tool);
     if (!required.length) continue;
-    if (required.some((key) => !activeCapabilities.has(key) || !hasScope(scopes, key))) continue;
+    if (required.some((key) => !activeCapabilities.has(key) || !scopeCovers(scopes, key))) continue;
     tool.required_capability_keys = required;
     if (!evaluateAccountToolPolicy(policy, tool).allowed) continue;
     tools.push(tool);
@@ -664,7 +658,7 @@ async function handleMcp(request, env, urls, ctx) {
             const required = requiredCapabilitiesForTool(registered);
             return (registered.account_id == null || registered.account_id === key.accountId)
               && required.length > 0
-              && required.every((capability) => activeCapabilityKeys.has(capability) && hasScope(key.scopes, capability));
+              && required.every((capability) => activeCapabilityKeys.has(capability) && scopeCovers(key.scopes, capability));
           },
         });
         const result = await runtime.execute(tool.tool_key, args, {

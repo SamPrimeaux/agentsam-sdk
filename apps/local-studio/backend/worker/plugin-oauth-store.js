@@ -37,6 +37,14 @@ export function isLegacyPluginOAuthGrant(row) {
     && (!metadataClientId || metadataClientId === LEGACY_OAUTH_CLIENT_ID);
 }
 
+/** Canonical preferred-connection marker: metadata_json.is_preferred, the
+ * field the provider store's setPreferred rewrites on every grant. Mirrors
+ * in resource_scope_json go stale on reselection and are not authority. */
+export function pluginOAuthGrantIsPreferred(row) {
+  const metadata = parseObject(row?.metadata_json);
+  return metadata.is_preferred === true || metadata.is_preferred === 1;
+}
+
 export function normalizePluginOAuthScopes(value) {
   let values = [];
   if (Array.isArray(value)) values = value;
@@ -171,7 +179,7 @@ export async function ensurePluginOAuthInstallation(env, input = {}) {
       `SELECT * FROM agentsam_plugin_installations
        WHERE account_id=? AND plugin_id=?
          AND (
-           instance_key=?
+           lower(instance_key)=lower(?)
            OR (
              json_valid(resource_scope_json)
              AND lower(json_extract(resource_scope_json,'$.provider_account_id'))=lower(?)
@@ -182,6 +190,11 @@ export async function ensurePluginOAuthInstallation(env, input = {}) {
     ).bind(accountId,plugin.id,instanceKey,providerAccountId,instanceKey).first();
     if (existingByIdentity) return {plugin,installation:existingByIdentity};
   }
+  const existingCaseVariant = await env.DB.prepare(
+    `SELECT * FROM agentsam_plugin_installations
+     WHERE account_id=? AND plugin_id=? AND lower(instance_key)=lower(?) LIMIT 1`,
+  ).bind(accountId,plugin.id,instanceKey).first();
+  if (existingCaseVariant) return {plugin,installation:existingCaseVariant};
   await env.DB.prepare(
     `INSERT OR IGNORE INTO agentsam_plugin_installations
        (account_id,plugin_id,instance_key,enabled,setup_status,secret_ref,
@@ -279,6 +292,10 @@ export async function listPluginOAuthGrants(env, accountId, options = {}) {
     clauses.push('g.client_id=?');
     binds.push(clean(options.clientId));
   }
+  if (options.grantKind) {
+    clauses.push('g.grant_kind=?');
+    binds.push(clean(options.grantKind));
+  }
   const result = await env.DB.prepare(
     `SELECT g.*,i.instance_key,i.enabled AS installation_enabled,i.setup_status,
             i.secret_ref,i.health_status,i.resource_scope_json,i.config_json,p.plugin_key,p.display_name,p.plugin_kind
@@ -297,7 +314,8 @@ export async function resolvePluginOAuthGrant(env, accountId, providerKey, conne
   const matchesIdentity = grant => Boolean(grant)
     && grant.provider_key === clean(providerKey)
     && (!options.pluginKey || grant.plugin_key === clean(options.pluginKey))
-    && (!options.clientId || grant.client_id === clean(options.clientId));
+    && (!options.clientId || grant.client_id === clean(options.clientId))
+    && (!options.grantKind || grant.grant_kind === clean(options.grantKind));
   const requireEnabled = grant => {
     if (Number(grant.installation_enabled ?? 1)!==1 || grant.setup_status==='disabled') {
       throw new Error('plugin_oauth_connection_disabled');
@@ -318,6 +336,7 @@ export async function resolvePluginOAuthGrant(env, accountId, providerKey, conne
     providerKey,
     ...(options.pluginKey ? {pluginKey:options.pluginKey} : {}),
     ...(options.clientId ? {clientId:options.clientId} : {}),
+    ...(options.grantKind ? {grantKind:options.grantKind} : {}),
   };
   if (selected) {
     const separator = selected.indexOf(':');
@@ -332,7 +351,14 @@ export async function resolvePluginOAuthGrant(env, accountId, providerKey, conne
   }
   const grants = await listPluginOAuthGrants(env,accountId,filters);
   if (!grants.length) return null;
-  if (grants.length > 1) throw new Error('plugin_oauth_connection_required');
+  if (grants.length > 1) {
+    // No explicit selection: the single preferred connection wins. Zero or
+    // several preferred markers is ambiguous and fails closed instead of
+    // guessing a provider account.
+    const preferred = grants.filter(pluginOAuthGrantIsPreferred);
+    if (preferred.length !== 1) throw new Error('plugin_oauth_connection_required');
+    return requireEnabled(preferred[0]);
+  }
   return requireEnabled(grants[0]);
 }
 
@@ -489,24 +515,20 @@ export async function savePluginOAuthGrant(env, input = {}, options = {}) {
     provider_account_id: clean(input.providerAccountId) || null,
     credential_authority: 'agentsam_plugin_oauth_grants',
   };
+  // Single-authorization principle: savePluginOAuthGrant is only called from
+  // explicit Connect/Reconnect callbacks (connector, cloudflare, gmail,
+  // remote plugin). Authorizing the plugin IS the approval, so an explicit
+  // connect clears any prior user_disabled switch-off and enables the
+  // installation. Never report connected while the row stays disabled.
   const updateInstallation = env.DB.prepare(
     `UPDATE agentsam_plugin_installations
      SET secret_ref=(SELECT 'plugin-oauth-grant:' || g.id FROM agentsam_plugin_oauth_grants g
                      WHERE g.installation_id=agentsam_plugin_installations.id),
-         enabled=CASE WHEN COALESCE(
-           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-           0
-         )=1 THEN 0 ELSE 1 END,
-         composer_visible=CASE WHEN COALESCE(
-           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-           0
-         )=1 THEN composer_visible ELSE 1 END,
-         setup_status=CASE
-           WHEN COALESCE(
-             CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-             0
-           )=1 THEN 'disabled' ELSE 'connected' END,
-         resource_scope_json=?,health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'unknown' END,last_health_at=NULL,last_healthy_at=NULL,
+         config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
+         enabled=1,
+         composer_visible=1,
+         setup_status='connected',
+         resource_scope_json=?,health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,
          consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=?
      WHERE id=? AND account_id=? AND plugin_id=?
        AND EXISTS (SELECT 1 FROM agentsam_plugin_oauth_grants g

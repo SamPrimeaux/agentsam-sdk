@@ -6,6 +6,12 @@ import { CLOUDFLARE_PLUGIN_KEY, CLOUDFLARE_PLUGIN_NAME, loadPluginRegistry, mate
 import { listAccountSideStages } from "./plugin-side-stages.js";
 import { listPluginOAuthGrants } from "./plugin-oauth-store.js";
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
+import { listMachines } from "./machine-pairing.js";
+import { createLoadGuard } from "./load-guard.js";
+
+// One registry fanout per account at a time per isolate, bounded across
+// accounts; excess load sheds as retryable 503 instead of piling onto D1.
+const registryLoadGuard = createLoadGuard({ maxConcurrent: 32, maxQueue: 128, queueWaitMs: 3_000 });
 
 export const BYOK_PROVIDER_DEFINITIONS = Object.freeze([
   { provider: "openai", service: "openai", label: "OpenAI" },
@@ -49,7 +55,10 @@ function safeCloudflarePermissionPack(plugin) {
     id: String(pack.id || plugin.plugin_key),
     label: typeof pack.label === "string" ? pack.label : plugin.display_name,
     description: typeof pack.description === "string" ? pack.description : "",
-    granted_scope_count: Math.max(0, Number(install.granted_scope_count || 0)),
+    granted_scopes: safeStringArray(install.granted_scopes),
+    granted_scope_count: Array.isArray(install.granted_scopes)
+      ? install.granted_scopes.length
+      : Math.max(0, Number(install.granted_scope_count || 0)),
     required_scope_count: Array.isArray(install.required_scopes) ? install.required_scopes.length : 0,
     missing_scopes: safeStringArray(install.missing_scopes),
     refresh_token_available: install.refresh_token_available === true,
@@ -61,6 +70,32 @@ function isCloudflarePermissionDefinition(plugin) {
     plugin?.plugin_kind === "oauth" &&
     plugin?.plugin_key !== CLOUDFLARE_PLUGIN_KEY &&
     Boolean(plugin?.config?.oauth_permissions && typeof plugin.config.oauth_permissions === "object");
+}
+
+// Whitelisted GitHub App installation snapshot: the permissions GitHub
+// actually granted, beside AgentSam's descriptive capability lanes. Never
+// pass raw resource_scope through (it carries repositories + sync internals).
+export function safeGithubAppInstallations(plugin) {
+  if (plugin?.provider_key !== "github") return null;
+  const rows = Array.isArray(plugin.resource_scope?.github_app_installations)
+    ? plugin.resource_scope.github_app_installations : [];
+  if (!rows.length) return null;
+  return rows.map((row) => {
+    const permissions = {};
+    for (const [name, level] of Object.entries(row?.permissions || {})) {
+      if (["read", "write", "admin"].includes(String(level))) permissions[String(name)] = String(level);
+    }
+    return {
+      account_login: typeof row?.account_login === "string" ? row.account_login : "",
+      account_type: typeof row?.account_type === "string" ? row.account_type : "",
+      repository_selection: typeof row?.repository_selection === "string" ? row.repository_selection : "unknown",
+      repository_count: row?.repository_count == null ? null : Number(row.repository_count),
+      status: typeof row?.status === "string" ? row.status : "unknown",
+      permissions_status: typeof row?.permissions_status === "string" ? row.permissions_status : "observed",
+      last_synced_at: Number(row?.last_synced_at) || null,
+      permissions,
+    };
+  });
 }
 
 export function safePluginSettingsRecord(plugin, tools = []) {
@@ -117,24 +152,75 @@ export function safePluginSettingsRecord(plugin, tools = []) {
     error_rate_24h: Number(plugin.error_rate_24h || 0),
     last_error_code: plugin.last_error_code || null,
     last_error_message: plugin.last_error_message || null,
-    capabilities: safeStringArray(plugin.capabilities),
+    // Domain permission packs declare capabilities in config_json.oauth_permissions
+    // while capabilities_json may still be empty; surface the pack's, not [].
+    capabilities: safeStringArray(plugin.capabilities).length
+      ? safeStringArray(plugin.capabilities)
+      : safeStringArray(safeCloudflarePermissionPack(plugin)?.capabilities),
     tool_lanes: safeStringArray(plugin.tool_lanes),
     tool_count: pluginTools.length,
     permission_pack: safeCloudflarePermissionPack(plugin),
+    github_app_installations: safeGithubAppInstallations(plugin),
     mention_aliases: safeStringArray(plugin.mention_aliases),
   };
 }
 
-export async function loadConnectionsRegistry(env, userId) {
+/** Composer visibility: connected/enabled installs always; catalog rows need the flag. */
+export function isComposerPluginVisible(row) {
+  if (!row || row.installation_key === 'side-stage-v1') return false;
+  const truthy = (v) => v === 1 || v === true;
+  return truthy(row.composer_visible) || row.metadata?.store?.listed === 1 ||
+    truthy(row.is_enabled) || ['connected', 'configured'].includes(String(row.setup_status || ''));
+}
+
+/** Registry rows are the listMachines projection, one row per connection. */
+export function machineRegistryItems(machines) {
+  return machines.flatMap(machine => machine.connections.map(connection => ({
+        id: machine.instanceId,
+        name: machine.name,
+        provider: machine.provider,
+        substrate: connection.substrate || machine.substrate,
+        provider_product: machine.providerProduct,
+        hostname: machine.hostname,
+        platform: machine.platform,
+        arch: machine.arch,
+        hw_model: machine.hwModel,
+        identity_key: machine.identityKey,
+        possible_duplicate_instance_ids: machine.possibleDuplicateInstanceIds,
+        last_seen_at: machine.lastSeenAt,
+        connection_id: connection.connectionId,
+        connection_name: connection.name,
+        runtime_name: connection.runtimeName,
+        transport: connection.transport,
+        runtime_adapter: connection.runtimeAdapter,
+        endpoint_url: connection.endpointUrl,
+        execution_lane: connection.executionLane,
+        is_active: connection.isActive,
+        is_default: connection.isDefault,
+        priority: connection.priority,
+        health_status: connection.health,
+        health_checked_at: connection.healthCheckedAt,
+        health_error: connection.healthError,
+        active_credentials: connection.activeCredentials,
+        expired_credentials: connection.expiredCredentials,
+        status: connection.connectionStatus,
+        device_status: machine.deviceStatus,
+  })));
+}
+
+export function loadConnectionsRegistry(env, userId) {
+  return registryLoadGuard.singleflight(String(userId), () => loadConnectionsRegistryUncached(env, userId));
+}
+
+async function loadConnectionsRegistryUncached(env, userId) {
   const [machineRegistry, cloudflareRow, secretsResult, oauthRecords, repositories] = await Promise.all([
-    env.DB.prepare(`SELECT i.id, i.name, i.provider, i.last_seen_at,
-        c.id AS connection_id, c.name AS connection_name, c.transport, c.runtime_adapter,
-        c.health_status, c.health_checked_at
-      FROM terminal_instances i LEFT JOIN terminal_connections c
-        ON c.instance_id = i.id AND c.account_id = i.account_id AND c.is_active = 1
-      WHERE i.account_id = ? ORDER BY i.name, i.id, c.name, c.id`)
-      .bind(userId).all().then(value => ({available:true, items:value.results || []}),
-        () => ({available:false, items:[]})),
+    // One projection, owned by listMachines: every connection (paired-local
+    // and inactive included), expiry-aware credentials, probe freshness and
+    // the server status vocabulary. The registry must not re-derive health
+    // from a second query with different rules.
+    listMachines(env, userId).then(machines => ({ available: true, items: machineRegistryItems(machines) }),
+      () => ({ available: false, items: [] })),
+
     loadCloudflareConnectionRecord(env, userId).catch(error=>{
       console.warn('cloudflare_connection_status_unavailable',String(error?.message||error).slice(0,120));
       return null;
@@ -223,9 +309,11 @@ export async function loadConnectionsRegistry(env, userId) {
       && !nativeSideStage(row) && !nativeAdminApp(row))
     .map((row) => safePluginSettingsRecord(row, pluginRegistry.tools));
   const composerPlugins = pluginRegistry.plugins
-    // Public catalog plugins and explicitly composer-visible installations are
-    // discoverable even when disabled; readiness is a separate runtime state.
-    .filter((row) => isInstall(row) && (row.composer_visible === 1 || row.composer_visible === true || row.metadata?.store?.listed === 1)
+    // Connected/enabled installations are always offered in the composer:
+    // composer_visible only governs discoverability of not-yet-connected
+    // catalog entries. Filtering connected installs on it hid plugins the
+    // account had already authorized. Readiness stays a separate state.
+    .filter((row) => isComposerPluginVisible(row)
       && !nativeSideStage(row) && !nativeAdminApp(row) && !isCloudflarePermissionDefinition(row))
     .map((row) => safePluginSettingsRecord(row, pluginRegistry.tools));
 

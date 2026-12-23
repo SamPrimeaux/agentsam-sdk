@@ -7,7 +7,8 @@ import { ChevronDown, FolderOpen, FolderPlus, GitBranch, Monitor, Plus, RefreshC
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { AgentSamFilesystem, type AgentSamFilesystemSource, type AgentSamFilesystemContext, type IDEFileSource, type IDEFileSourceId } from '@inneranimalmedia/agentsam-ide/surface';
 import type { AgentSamEditorPalette } from '@inneranimalmedia/agentsam-ide/monaco';
-import { HttpLspTransport, workspaceRootFileUri } from '@inneranimalmedia/agentsam-ide/lsp';
+import { workspaceRootFileUri } from '@inneranimalmedia/agentsam-ide/lsp';
+import { HttpLspTransport } from '@/lib/work/http-lsp-transport';
 import { isPackagedDesktop } from '@/lib/desktop/tauri';
 import { NativeLspTransport } from '@/lib/desktop/native-lsp';
 import { fromCmsStudioTheme } from '@/lib/work/monaco-theme';
@@ -21,7 +22,8 @@ import { isAuthorizedHostProject, projectNeedsConnection } from '@/lib/work/work
 import { createRuntimeIDEWorkspace } from '@/lib/work/ide-workspace';
 import { discoverLocalRuntime } from '@/lib/work/workspace-fs';
 import { createProjectArtifactWorkspace } from '@/lib/work/project-artifact-workspace';
-import { browserFsaAvailable, chooseBrowserFsaIDEWorkspace, restoreBrowserFsaIDEWorkspace, reconnectBrowserFsaIDEWorkspace, type FileWorkspace, type WorkspaceFile, type BrowserFsaRestore } from '@inneranimalmedia/agentsam-ide/workspace';
+import type { FileWorkspace, WorkspaceFile } from '@inneranimalmedia/agentsam-ide/workspace';
+import { browserFsaAvailable, chooseBrowserFsaIDEWorkspace, restoreBrowserFsaIDEWorkspace, reconnectBrowserFsaIDEWorkspace, type BrowserFsaRestore } from '@/lib/work/browser-fsa-workspace';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
 import { WorkspaceGate } from '@/components/workbench/workspace-gate';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -47,7 +49,7 @@ const descriptions: Record<IDEFileSourceId, string> = {
 
 const EMPTY_FILES_STAGE_TAB: Pick<SideTab, 'fileId' | 'attachedResource'> = { fileId: null, attachedResource: null };
 
-export function FilesStage({ tab = EMPTY_FILES_STAGE_TAB, active = true, onRequestFocus, projectId, onProjectSelect, codeMode = false, editorStateKey, onNewWorkspaceTab, toolbarContextAddon, toolbarActionsAddon, explorerSide = 'right' }: {
+export function FilesStage({ tab = EMPTY_FILES_STAGE_TAB, active = true, onRequestFocus, projectId, onProjectSelect, codeMode = false, editorStateKey, onNewWorkspaceTab, toolbarContextAddon, toolbarActionsAddon, explorerSide = 'left' }: {
   tab?: Pick<SideTab, 'fileId' | 'attachedResource'>;
   active?: boolean;
   onRequestFocus?: () => void;
@@ -118,7 +120,7 @@ export function FilesStage({ tab = EMPTY_FILES_STAGE_TAB, active = true, onReque
 }
 
 
-function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect, onSourceChange, codeMode = false, editorStateKey, onNewWorkspaceTab, toolbarContextAddon, toolbarActionsAddon, explorerSide = 'right' }: { tab: Pick<SideTab, 'fileId' | 'attachedResource'>; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: (preferredSessionId?: string) => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void; onSourceChange?: (source: IDEFileSourceId) => void; codeMode?: boolean; editorStateKey?: string; onNewWorkspaceTab?: () => void; toolbarContextAddon?: ReactNode; toolbarActionsAddon?: ReactNode; explorerSide?: 'left' | 'right' }) {
+function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect, onSourceChange, codeMode = false, editorStateKey, onNewWorkspaceTab, toolbarContextAddon, toolbarActionsAddon, explorerSide = 'left' }: { tab: Pick<SideTab, 'fileId' | 'attachedResource'>; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: (preferredSessionId?: string) => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void; onSourceChange?: (source: IDEFileSourceId) => void; codeMode?: boolean; editorStateKey?: string; onNewWorkspaceTab?: () => void; toolbarContextAddon?: ReactNode; toolbarActionsAddon?: ReactNode; explorerSide?: 'left' | 'right' }) {
   const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const { user, isPending: identityPending } = useCurrentUserState();
   const browserScope = !identityPending && user?.id ? user.id : '';

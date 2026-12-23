@@ -70,3 +70,41 @@ describe('dispatch', () => {
     assert.equal((await dispatch({ connections: [agentsamd], job: { command: ' ' } })).error.code, 'input_invalid');
   });
 });
+
+describe('dispatch probe failures', () => {
+  it('preserves retryable on the final failure envelope', async () => {
+    const out = await dispatch({
+      connections: [agentsamd], job: { operation: 'runtime.verify', input: {} },
+      fetch: async () => { throw new TypeError('fetch failed'); },
+    });
+    assert.equal(out.ok, false);
+    assert.equal(out.retryable, true);
+    assert.equal(out.error.code, 'transport_error');
+  });
+  it('classifies an aborted probe fetch as a retryable daemon timeout with a bounded signal', async () => {
+    let seen;
+    const out = await dispatch({
+      connections: [agentsamd], job: { operation: 'runtime.verify', input: {} },
+      fetch: async (url, init) => {
+        seen = { url, init };
+        const error = new Error('timed out'); error.name = 'TimeoutError'; throw error;
+      },
+    });
+    assert.equal(seen.url, 'http://d.test/v1/runtime/invoke');
+    assert.ok(seen.init.signal instanceof AbortSignal);
+    assert.equal(out.ok, false);
+    assert.equal(out.retryable, true);
+    assert.equal(out.error.code, 'runtime_timeout');
+    assert.equal(out.error.reason, 'daemon_timeout');
+  });
+  it('bounds terminal.sessions.list probes with the same health signal', async () => {
+    let seen;
+    const out = await dispatch({
+      connections: [{ ...agentsamd, capabilities: { 'pty.sessions': true } }],
+      job: { operation: 'terminal.sessions.list', input: {} },
+      fetch: async (url, init) => { seen = { url, init }; return json(200, { sessions: [] }); },
+    });
+    assert.equal(out.ok, true);
+    assert.ok(seen.init.signal instanceof AbortSignal);
+  });
+});

@@ -13,12 +13,11 @@ export const CLOUDFLARE_PLUGIN_MANIFEST = normalizePluginManifest({
   transport: 'http_rest',
   auth_type: 'oauth',
   oauth_connect_url: '/api/connections/cloudflare/start',
-  capabilities: [
-    { capability_key: 'cloudflare.api.docs', domain: 'cloudflare', verb: 'read', description: 'Search Cloudflare developer documentation.', is_mutating: false },
-    { capability_key: 'cloudflare.api.search', domain: 'cloudflare', verb: 'search', description: 'Search the Cloudflare OpenAPI operation catalog.', is_mutating: false },
-    { capability_key: 'cloudflare.api.execute', domain: 'cloudflare', verb: 'execute', description: 'Execute a bounded Cloudflare API Code Mode program.', is_mutating: true },
-  ],
-  tool_lanes: ['typed', 'mcp', 'api', 'codemode'],
+  // Canonical ownership: this row is the shared provider OAuth grant authority
+  // only. The eight domain plugins own permission packs/scopes, and
+  // cloudflare-api-runtime alone owns docs/search/execute capabilities+tools.
+  capabilities: [],
+  tool_lanes: [],
   resource_scope: { owner: 'account', credential_authority: 'agentsam_plugin_oauth_grants' },
   config: {
     oauth_authority: 'cloudflare',
@@ -36,31 +35,9 @@ export const CLOUDFLARE_PLUGIN_MANIFEST = normalizePluginManifest({
     disconnect_url: '/api/connections/cloudflare/disconnect',
     status_url: '/api/connections/cloudflare',
   },
-  metadata: { execution_strategy: 'runtime_selected', code_mode_is_plugin: false },
+  metadata: { execution_strategy: 'runtime_selected', code_mode_is_plugin: false, permission_owner: 'cloudflare-domain-plugins', execution_owner: 'cloudflare-api-runtime', grant_authority: 'agentsam_plugin_oauth_grants' },
   health_strategy: 'none',
-  tools: [
-    {
-      tool_key: 'cloudflare.docs', tool_name: 'cloudflare_docs', display_name: 'Cloudflare docs',
-      description: 'Search Cloudflare developer documentation.', dispatch_target: 'mcp',
-      capability_key: 'cloudflare.api.docs', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'docs' },
-      input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
-      risk_level: 'low', connector_access_class: 'read', intent_tags: ['cloudflare', 'docs', 'search'],
-    },
-    {
-      tool_key: 'cloudflare.search', tool_name: 'cloudflare_search', display_name: 'Search Cloudflare API',
-      description: 'Search Cloudflare’s current OpenAPI spec for operations before executing code.', dispatch_target: 'plugin',
-      capability_key: 'cloudflare.api.search', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'search', network: 'none' },
-      input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
-      risk_level: 'low', connector_access_class: 'read', intent_tags: ['cloudflare', 'openapi', 'search'],
-    },
-    {
-      tool_key: 'cloudflare.execute', tool_name: 'cloudflare_execute', display_name: 'Execute Cloudflare API',
-      description: 'Run an approved AgentSam Cloudflare program with the connected OAuth token kept outside generated code.', dispatch_target: 'codemode',
-      capability_key: 'cloudflare.api.execute', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'execute', network: 'cloudflare_api_only' },
-      input_schema: { type: 'object', properties: { code: { type: 'string' }, account_id: { type: 'string' } }, required: ['code'], additionalProperties: false },
-      risk_level: 'high', connector_access_class: 'write', intent_tags: ['cloudflare', 'api', 'execute'],
-    },
-  ],
+  tools: [],
 });
 
 // Backward-compatible export name for early SDK adopters. The installed
@@ -81,9 +58,11 @@ export const CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST = normalizePluginManifest({
   transport: 'http_rest',
   auth_type: 'oauth',
   oauth_connect_url: null,
-  // Capability definitions are seeded in agentsam_capabilities; this manifest
-  // only references those keys from its tool definitions.
-  capabilities: [],
+  capabilities: [
+    { capability_key: 'cloudflare.api.docs', domain: 'cloudflare', verb: 'read', description: 'Search Cloudflare developer documentation.', is_mutating: false },
+    { capability_key: 'cloudflare.api.search', domain: 'cloudflare', verb: 'search', description: 'Search the Cloudflare OpenAPI operation catalog for operations permitted by the shared provider grant.', is_mutating: false },
+    { capability_key: 'cloudflare.api.execute', domain: 'cloudflare', verb: 'execute', description: 'Execute a bounded Cloudflare API Code Mode program.', is_mutating: true },
+  ],
   tool_lanes: ['typed', 'mcp', 'api', 'codemode'],
   resource_scope: { owner: 'account', credential_authority: 'agentsam_plugin_oauth_grants' },
   config: { token_source: 'agentsam_plugin_oauth_grants', permission_owner: 'cloudflare-domain-plugins' },
@@ -104,7 +83,7 @@ export const CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST = normalizePluginManifest({
       tool_key: 'cloudflare-api-runtime.search', tool_name: 'cloudflare_api_runtime_search', display_name: 'Search Cloudflare API',
       description: 'Search Cloudflare’s current OpenAPI spec for operations before executing code.', dispatch_target: 'plugin',
       capability_key: 'cloudflare.api.search', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'search', network: 'none' },
-      input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
+      input_schema: { type: 'object', properties: { query: { type: 'string' }, account_id: { type: 'string' } }, required: ['query'], additionalProperties: false },
       risk_level: 'low', connector_access_class: 'read', intent_tags: ['cloudflare', 'openapi', 'search'],
     },
     {

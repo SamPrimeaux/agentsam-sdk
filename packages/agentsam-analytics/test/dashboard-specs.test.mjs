@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assertAnalyticsShape, fetchAgentSamAnalytics } from '../dist/client/index.js';
-import { healthSpec, overviewSpec, toolsSpec, performanceSpec, scoresSpec, usageSpec } from '../dist/frontend/specs.js';
+import { healthDashboardSpec, healthSpec, overviewSpec, toolsSpec, performanceSpec, scoresSpec, usageSpec } from '../dist/frontend/specs.js';
 import { sampleSpec } from '../dist/frontend/sample.js';
 import { tableToCsv } from '../dist/frontend/dashboard.js';
 
@@ -76,4 +76,59 @@ test('csv export escapes quotes, commas and newlines and flattens child rows', (
   const csv = tableToCsv({ id: 't', label: 't', columns: [{ label: 'A' }, { label: 'B' }], rows: [
     { cells: ['x,y', { kind: 'pill', value: 'say "hi"', tone: 'ok' }], children: [{ cells: ['child', 2] }] }] });
   assert.equal(csv, 'A,B\n"x,y","say ""hi"""\nchild,2');
+});
+
+test('usage spec survives a workers_ai model without daily rows (undefined length crash)', () => {
+  const spec = usageSpec({
+    range: '30d', generated_at: '',
+    totals: { input_tokens: 10, output_tokens: 5, reasoning_tokens: 0, cached_input_tokens: 0, total_cost_usd: 0.01 },
+    by_provider_model: undefined,
+    workers_ai: { total_neurons: 0, estimated_gross_cost_usd: 0, cache_savings_neurons: 0, estimated_paid_plan_overage_cost_usd: null, unpriced_requests: 0, paid_billing_method_required_requests: 0, pricing_as_of: '2026-12-22', billing_note: '' },
+  });
+  assert.equal(spec.chart, undefined);
+  assert.equal(spec.tables[0].rows.length, 0);
+});
+
+test('health dashboard maps containers, Durable Objects, packs and connect actions', () => {
+  const spec = healthDashboardSpec({
+    ok: true, range: '30d', generatedAt: '',
+    edge: { available: true, requests: 200, errors: 10, errorRate: 5, byStatus: [] },
+    app: { available: true, totals: { events: 3, failures: 0, successes: 3, costUsd: 0.005, avgDurationMs: 150 }, operations: [], failures: [] },
+    cloudflare: {
+      available: true,
+      containers: [{ id: 'a', name: 'agentsam-go-worker', image: 'img:latest', instancesActive: 1, instancesAssigned: 1, observabilityLogs: true }],
+      containerUsage: { instances: 1, vcpus: 0.5, memoryMib: 512, diskMb: 1024 },
+      durableObjects: { requests: 107, errors: 6, rowsRead: 119, rowsWritten: 4, byScript: [{ script: 'agentsam-go-worker', requests: 107, errors: 6, rowsRead: 119, rowsWritten: 4, activeTimeSeconds: 543 }] },
+      workers: [{ script: 'agentsam-sdk', requests: 500, errors: 2, subrequests: 40, wallTimeMs: 74000 }],
+      packs: [
+        { key: 'cloudflare-developer-platform', label: 'Developer Platform', description: '', connected: true, enabled: true, health: 'healthy', grantedScopes: 65, capabilities: ['cloudflare.containers'], connectHref: null },
+        { key: 'cloudflare-ai-services', label: 'AI Services', description: 'Workers AI', connected: false, enabled: false, health: 'unknown', grantedScopes: 0, capabilities: [], connectHref: '/api/connections/cloudflare/start?packs=cloudflare-ai-services' },
+      ],
+    },
+  });
+  assert.equal(spec.tables.find((t) => t.id === 'containers').rows.length, 1);
+  assert.equal(spec.tables.find((t) => t.id === 'durable-objects').rows.length, 1);
+  assert.equal(spec.tables.find((t) => t.id === 'cloudflare-packs').rows.length, 2);
+  assert.ok(spec.actions.some((a) => a.label === 'Connect AI Services'));
+});
+
+test('health dashboard without a grant renders a connect button, not a dead label', () => {
+  const spec = healthDashboardSpec({
+    ok: true, range: '30d', generatedAt: '',
+    edge: { available: false, requests: null, errors: null, errorRate: null, byStatus: [], connect: { label: 'Connect Cloudflare', href: '/admin/settings/integrations?capabilities=cloudflare.containers,cloudflare.analytics', detail: 'Authorize' } },
+    app: { available: true, totals: { events: 0, failures: 0, successes: 0, costUsd: null, avgDurationMs: null }, operations: [], failures: [] },
+    cloudflare: { available: false, containers: [], containerUsage: null, durableObjects: null, workers: [], connect: { label: 'Connect Cloudflare', href: '/admin/settings/integrations?capabilities=cloudflare.containers,cloudflare.analytics', detail: 'Authorize' }, packs: [] },
+  });
+  assert.equal(spec.actions.length, 1);
+  assert.match(spec.actions[0].href, /capabilities=cloudflare\.containers/);
+});
+
+test('tools dashboard accepts server bucket rows without day/cache_hits (live crash regression)', () => {
+  const tools = toolsSpec({ schema: 'agentsam.tool-usage.v2', range: '30d', generated_at: '', source: 'agentsam_tool_call_log', scope: 'authenticated_account',
+    coverage: { measured_calls: 3 },
+    totals: { calls: 3, successes: 2, failures: 1, success_rate: 2/3, average_duration_ms: 10, recorded_cost_usd: 0 },
+    by_tool: [{ tool_key: 'catalog.search', calls: 3, successes: 2, failures: 1, average_duration_ms: 10, recorded_cost_usd: 0 }],
+    by_day: [{ bucket: '2026-12-22', calls: 3, successes: 2, failures: 1 }] });
+  assert.deepEqual(tools.chart.labels, ['Dec 22']);
+  assert.equal(tools.tables[0].rows.length, 1);
 });

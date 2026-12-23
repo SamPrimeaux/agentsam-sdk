@@ -8,7 +8,20 @@ export function validateTerminalRuntimeTarget(body = {}) {
   const isolationMode = String(body.isolation_mode || "").trim().toLowerCase();
   const executionLocation = String(body.execution_location || "").trim().toLowerCase();
   const connectionId = String(body.connection_id || "").trim();
+  // Reconnect identity: the daemon/ExecOS session id and the durable
+  // terminal_sessions row id travel with the request so a reconnect
+  // re-attaches the same PTY instead of silently starting a new shell.
+  for (const field of ["session_id", "terminal_session_id"]) {
+    const value = String(body[field] || "").trim();
+    if (value && !/^[a-z0-9][a-z0-9_-]{2,127}$/i.test(value)) {
+      return { status: 400, error: "invalid_terminal_session_id", message: "Reconnect session id is malformed." };
+    }
+  }
 
+  const surface = String(body.surface || "").trim().toLowerCase();
+  if (surface && !["desktop", "web", "cli", "rc", "sandbox"].includes(surface)) {
+    return { status: 400, error: "invalid_terminal_surface" };
+  }
   if (lane && !["local", "remote", "sandbox"].includes(lane)) {
     return { status: 400, error: "invalid_terminal_lane" };
   }

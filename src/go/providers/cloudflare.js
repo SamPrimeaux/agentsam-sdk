@@ -187,13 +187,12 @@ export function readLatestWranglerDeployment(productRoot, product, {
 function deploymentArgs({
   dryRun = false,
   source = null,
-  builtAt = null,
   configName = 'wrangler.jsonc',
 } = {}) {
   const args = ['deploy', '-c', configName];
-  if (source?.identity) args.push('--var', 'AGENTSAM_BUILD_SOURCE:' + source.identity);
-  if (source?.commit) args.push('--var', 'AGENTSAM_BUILD_COMMIT:' + source.commit);
-  if (builtAt) args.push('--var', 'AGENTSAM_BUILT_AT:' + builtAt);
+  // Source identity rides Cloudflare's native version tag, read back at
+  // runtime through the version_metadata binding. No ad-hoc build vars.
+  if (source?.identity) args.push('--tag', source.identity);
   if (dryRun) args.push('--dry-run');
   return args;
 }
@@ -205,8 +204,8 @@ function deploymentArgs({
  *   - no InnerAnimalMedia D1 mutation
  *   - state/receipts stay in the caller's AgentSam state root
  *
- * InnerAnimalMedia product registration requires BOTH officialRelease=true and
- * AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE=1.
+ * InnerAnimalMedia product registration requires explicit officialRelease=true
+ * (maintainer source + explicit account are enforced by the CLI command).
  */
 export async function deployGoCloudflare({
   productRoot,
@@ -219,7 +218,6 @@ export async function deployGoCloudflare({
   accountId = null,
   cloudflareIdentity = null,
   source = null,
-  builtAt = null,
   artifactDigest = null,
   containerDigest = null,
   spawn = spawnSync,
@@ -269,7 +267,6 @@ export async function deployGoCloudflare({
       deploymentArgs({
         dryRun: true,
         source,
-        builtAt,
         configName,
       }),
       { productRoot, spawn, accountId },
@@ -286,7 +283,6 @@ export async function deployGoCloudflare({
       wrangler,
       deploymentArgs({
         source,
-        builtAt,
         configName,
       }),
       { productRoot, spawn, accountId },

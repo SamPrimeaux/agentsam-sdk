@@ -361,6 +361,18 @@ func (a *Apple) Delete(ctx context.Context, id string, force bool) error {
 	return err
 }
 
+// Logs returns the last tail lines of the container's stdio (`container logs -n`).
+func (a *Apple) Logs(ctx context.Context, id string, tail int) (string, error) {
+	if err := ValidID(id); err != nil {
+		return "", err
+	}
+	if tail <= 0 {
+		tail = 250
+	}
+	b, err := a.run(ctx, "logs", "-n", strconv.Itoa(tail), id)
+	return string(b), err
+}
+
 func (a *Apple) ShellCommand(id, shell string) []string {
 	return []string{a.bin(), "exec", "-it", id, shell}
 }

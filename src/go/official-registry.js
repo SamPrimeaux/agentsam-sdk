@@ -5,7 +5,6 @@ import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { SDK_ROOT } from './discover.js';
 import { buildProductRow, writeProductRegistryLocal } from './receipts.js';
-import { innerAnimalMediaOfficialReleaseEnabled } from './official-release.js';
 
 const DEFAULT_DB = 'inneranimalmedia-business';
 const DEFAULT_WRANGLER = 'apps/local-studio/backend/wrangler.jsonc';
@@ -173,7 +172,7 @@ export function applyInnerAnimalMediaOfficialGoProductRegistry({
   spawn = spawnSync,
   repositoryId = DEFAULT_REPOSITORY_ID,
 } = {}) {
-  if (!officialRelease || !innerAnimalMediaOfficialReleaseEnabled()) {
+  if (!officialRelease) {
     const err = new Error('inneranimalmedia_registry_official_release_required');
     err.code = 'inneranimalmedia_registry_official_release_required';
     err.legacy_code = 'iam_registry_official_release_required';

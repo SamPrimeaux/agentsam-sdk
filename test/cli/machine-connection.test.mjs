@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { pairThisMachine, machineConfigPath, runtimeTokenPath, removeMachineConfig } from '../../src/remote-control/machine-connection.js';
+import { pairThisMachine, machineConfigPath, runtimeTokenPath, removeMachineConfig, readMachineConfig, reportMachine, verifyMachineCredential } from '../../src/remote-control/machine-connection.js';
 
 test('machine pairing stores the server-issued daemon token locally and never sends a local token to the server', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-pair-'));
@@ -111,4 +111,55 @@ test('the shared machine.json record is the contract with the Go daemon (same fi
   // Fields the daemon requires to load the record.
   for (const key of ['server', 'connectionId', 'instanceId', 'credential']) assert.ok(read[key], `daemon requires ${key}`);
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('pairing sends normalized identity from the collector, including hw model', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-identity-'));
+  const env = { ...process.env, AGENTSAM_HOME: path.join(home, '.agentsam') };
+  let requestBody;
+  try {
+    await pairThisMachine({
+      server: 'https://agentsam.example.test', code: 'agsm-ABCD-EFGH-JKLM', home, env,
+      collectIdentity: async () => ({ hostname: 'Sams-iMac', platform: 'macos', arch: 'arm64', model: 'iMac18,3' }),
+      fetch: async (_url, init) => {
+        requestBody = JSON.parse(init.body);
+        return new Response(JSON.stringify({
+          connectionId: 'conn_test', instanceId: 'tinst_test', credential: 'agsc_test', runtimeToken: 'c'.repeat(64),
+        }), { status: 201, headers: { 'content-type': 'application/json' } });
+      },
+    });
+    assert.deepEqual(
+      [requestBody.hostname, requestBody.platform, requestBody.arch, requestBody.hwModel],
+      ['Sams-iMac', 'macos', 'arm64', 'iMac18,3'],
+    );
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('report and verify self-heal the saved instance id after an owner-confirmed merge', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-heal-'));
+  const env = { ...process.env, AGENTSAM_HOME: path.join(home, '.agentsam') };
+  try {
+    const { cfg } = await pairThisMachine({
+      server: 'https://agentsam.example.test', code: 'agsm-ABCD-EFGH-JKLM', home, env,
+      collectIdentity: async () => ({}),
+      fetch: async () => new Response(JSON.stringify({
+        connectionId: 'conn_dup', instanceId: 'tinst_duplicate', credential: 'agsc_test', runtimeToken: 'd'.repeat(64),
+      }), { status: 201, headers: { 'content-type': 'application/json' } }),
+    });
+    const survivorFetch = async () => new Response(JSON.stringify({
+      ok: true, connectionId: 'conn_dup', instanceId: 'tinst_survivor', verified: true,
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+    const verified = await verifyMachineCredential(cfg, { fetch: survivorFetch, home, env });
+    assert.equal(verified.instanceId, 'tinst_survivor');
+    assert.equal(readMachineConfig(home, env).instanceId, 'tinst_survivor');
+    assert.equal(cfg.instanceId, 'tinst_survivor');
+    // A report naming yet another survivor (second merge) heals again.
+    await reportMachine(cfg, {
+      home, env,
+      fetch: async () => new Response(JSON.stringify({ ok: true, connectionId: 'conn_dup', instanceId: 'tinst_final' }),
+        { status: 200, headers: { 'content-type': 'application/json' } }),
+    });
+    assert.equal(readMachineConfig(home, env).instanceId, 'tinst_final');
+    assert.equal(readMachineConfig(home, env).credential, 'agsc_test', 'credential untouched by heal');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

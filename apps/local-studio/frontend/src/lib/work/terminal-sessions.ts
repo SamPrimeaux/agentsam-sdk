@@ -20,6 +20,11 @@ export type StudioTerminalSession = {
   runtimeSessionId?: string;
   /** Actual attachment path, not a credential or provider preference. */
   runtimeTransport?: "native" | "hosted";
+  /** Durable terminal_sessions row id recorded at hosted connect. */
+  terminalSessionRecordId?: string;
+  /** Daemon shell process identity from session_attached, when reported. */
+  daemonPid?: number;
+  daemonStartedAt?: string;
   runtimeLabel?: string;
   /** Presentation-only selection. Never written into the PTY stream. */
   companionId?: string;

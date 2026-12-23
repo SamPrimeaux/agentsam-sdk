@@ -1,6 +1,6 @@
 process.once('message', payload => {
   const generation = payload?.request?.generation_id || null;
-  const delay = generation === 'slow' ? 180 : 20;
+  const delay = generation === 'blocker' ? 1500 : generation === 'slow' ? 180 : 20;
   setTimeout(() => {
     if (generation === 'fail') {
       process.send?.({ ok: false, error: 'fixture knowledge failure' });

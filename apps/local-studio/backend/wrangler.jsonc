@@ -124,6 +124,9 @@
       "binding": "PLUGIN_CATALOG",
       "service": "agentsam-plugin-mcp"
     }
+    // No SANDBOX binding: no new sandbox Worker (Sam, 2026-12-23).
+    // Hosted sandbox terminals use EXECOS above; Cloudflare container
+    // applications are discovered/registered via the account grant.
   ],
   "vpc_services": [
     {
@@ -154,7 +157,9 @@
   // Ollama is a machine-side execution option, not a production Worker var.
   // No OLLAMA_MODEL/OLLAMA_EMBED_MODEL/OLLAMA_BASE_URL belong here. The Worker
   // reaches the developer's local 127.0.0.1:11434 through EXECOS target=local;
-  // PTY_SERVICE remains the VPC/PTY transport binding.
+  // PTY_SERVICE is the iam-vpc Workers VPC service -> localhost:3099 on
+  // the iam-tunnel platform VM, not agentsamd/iMac. See
+  // docs/architecture/TUNNELS_AND_VPC.md.
   //
   // Optional Grok gate identity remains a separate auth lane and may receive
   // GROK_PROJECT_ID / GROK_GATE_ORIGIN from its deployer. It is not XAI inference.

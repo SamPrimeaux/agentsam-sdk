@@ -64,6 +64,8 @@ export type DashboardSpec = {
   tables: TableSpec[];
   /** Short factual caveats shown under the content (coverage, pricing basis). */
   notes?: string[];
+  /** Clickable next steps (connect/repair paths) — never a dead label. */
+  actions?: Array<{ label: string; href: string; detail?: string }>;
   /** True when the numbers are illustrative, not measured. */
   sample?: boolean;
 };

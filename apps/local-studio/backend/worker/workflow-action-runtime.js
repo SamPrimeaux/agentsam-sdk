@@ -297,7 +297,10 @@ export async function resolveWorkflowAction(env, accountId, node, options = {}) 
     capability: auth.capability,
     decision: auth.decision,
     operation: operation || null,
-    requiresApproval: Boolean(auth.requiresApproval),
+    // Single authorization removes the plugin/account second approval layer,
+    // but a workflow author explicitly gating this node is a distinct,
+    // deliberate approval requirement and remains binding.
+    requiresApproval: Boolean(auth.requiresApproval) || node.config?.requires_approval === true,
   };
 }
 

@@ -18,6 +18,20 @@ test('nested Studio source packages do not request unpublished SDK workspaces fr
     for (const [name, spec] of Object.entries(pkg.dependencies ?? {})) {
       const local = workspace[`node_modules/${name}`];
       if (!local?.link) continue;
+      // Published packages are pinned exactly (reconciled in c5392ca1); the pin
+      // must equal the local package version so a stale registry request fails.
+      // Every other workspace package is unpublished and must use file: source.
+      const published = new Set([
+        '@inneranimalmedia/agentsam-sdk',
+        '@inneranimalmedia/primetech-procedures',
+      ]);
+      if (published.has(name)) {
+        const localVersion = local.resolved
+          ? workspace[local.resolved]?.version
+          : load('package.json').version;
+        assert.equal(spec, localVersion, `${rel}: ${name} pins the published local version exactly`);
+        continue;
+      }
       assert.match(spec, /^file:/, `${rel}: ${name} uses local source, not an unpublished registry version`);
       const packagePath = resolve(root, rel, spec.slice(5), 'package.json');
       assert.ok(existsSync(packagePath), `${rel}: linked ${name} exists`);

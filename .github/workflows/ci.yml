@@ -474,16 +474,70 @@ jobs:
       - name: Production-equivalent Worker build, startup and route/auth smoke
         run: npm run cf:build:source:clean
 
+  # Native Linux on both CPU architectures. No implementation skips; exercise
+  # the real daemon/Worker/SQLite paths and the shipped non-root sandbox image.
+  runtime-conformance:
+    name: runtime-conformance (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node for packaged daemon smoke
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - name: Verify native runner and container engine
+        shell: bash
+        run: |
+          case "${{ matrix.arch }}:$(uname -m)" in
+            amd64:x86_64|arm64:aarch64) ;;
+            *) echo "::error::Unexpected native runner architecture"; exit 1 ;;
+          esac
+          docker info --format '{{.OSType}} {{.Architecture}} {{.ServerVersion}}'
+      - name: Run Git and PTY conformance (Go, Rust, Python)
+        shell: bash
+        run: |
+          set -o pipefail
+          bash scripts/test-runtime-container.sh HEAD 2>&1 | tee "$RUNNER_TEMP/runtime-conformance.log"
+      - name: Run packaged daemon smoke
+        shell: bash
+        run: |
+          set -o pipefail
+          bash scripts/test-runtime-sandbox-image.sh HEAD 2>&1 | tee "$RUNNER_TEMP/runtime-sandbox.log"
+      - name: Upload conformance receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-conformance-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/runtime-conformance.log
+            ${{ runner.temp }}/runtime-sandbox.log
+          if-no-files-found: warn
+          retention-days: 14
+
   # One stable required-check name for the whole suite.
   verify:
     name: verify
     if: always()
-    needs: [sdk, checks, apps, ui, go, packaging, rc, release-build, studio-worker-gate]
+    needs: [sdk, checks, apps, ui, go, packaging, rc, release-build, studio-worker-gate, runtime-conformance]
     runs-on: ubuntu-latest
     steps:
       - name: Require every verification job
         run: |
           echo '${{ toJSON(needs) }}'
+          if [ "${{ needs.runtime-conformance.result }}" != "success" ]; then
+            echo "Native runtime conformance must succeed on every matrix runner."
+            exit 1
+          fi
           if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then
             echo "A verification job failed or was cancelled."
             exit 1

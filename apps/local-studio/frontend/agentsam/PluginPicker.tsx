@@ -15,6 +15,7 @@ import { resolveComposerPopoverLayout } from './composer-popover-layout';
 import { COMMANDS, runCommand } from '@/lib/commands/native-commands';
 import { toast } from 'sonner';
 import { announceModelInventoryChanged } from '@/lib/work/model-inventory';
+import { openConnectionFix } from '@/lib/work/connection-fix';
 
 /** Brand action art when the asset server has it; a themed icon otherwise (local dev, offline, SDK installs). */
 function ActionImage({ src, fallback }: { src: string; fallback: ReactNode }) {
@@ -252,8 +253,19 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       window.dispatchEvent(new CustomEvent('agentsam:navigate', { detail: { to: '/admin/settings/customize?view=apps' } }));
       replaceMention(entry,false);
     } else if(entry.action.type==='setup'||!entry.ready){
-      window.dispatchEvent(new CustomEvent('agentsam:navigate', { detail: { to: '/admin/settings/integrations' } }));
+      // Never a dead end or a settings redirect: modal with one-click repair.
       replaceMention(entry,false);
+      openConnectionFix({
+        kind:'plugin',
+        title:(entry.status==='reconnect'?'Reconnect ':'Connect ')+entry.label,
+        description:entry.status==='reconnect'
+          ? entry.label+' needs to be reconnected before the agent can use it. Reconnecting takes you through the provider sign-in and back.'
+          : entry.status==='enable'
+            ? entry.label+' is installed but switched off. Open connection settings to enable it.'
+            : entry.label+' is not connected yet. Connect it so the agent can use it in this conversation.',
+        setupUrl:entry.setupUrl,
+        actionLabel:entry.setupUrl?(entry.status==='reconnect'?'Reconnect':'Connect'):undefined,
+      });
     } else {
       const start=match?cursor-match[1].length-1:value.length;
       const end=match?cursor:value.length;
@@ -484,7 +496,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
                 const index=shown.indexOf(entry);
                 return <button type="button" key={entry.id} role="option" aria-selected={index===active} className="agentsam-plugin-row agentsam-plugin-row--compact" data-active={index===active} onClick={()=>choose(entry)}>
                   {rowIcon(entry)}<span className="agentsam-plugin-row-copy"><strong>{entry.label}</strong><small>{entry.description||entry.status}</small></span>
-                  <small className="agentsam-plugin-row-meta">{entry.id.startsWith('action:')?'Tool':!entry.ready?(entry.status==='enable'?'Enable':entry.status==='reconnect'?'Reconnect':'Set up'):({plugin:'Plugin',connection:'Connection',mcp:'MCP',widget:'App',skill:'Skill',agent:'Agent',command:'Command'} as const)[entry.kind]}</small>
+                  <small className="agentsam-plugin-row-meta">{entry.id.startsWith('action:')?'Tool':!entry.ready?(entry.status==='enable'?'Enable':entry.status==='reconnect'?'Reconnect':'Connect'):entry.status==='unknown'?'Connected · check pending':entry.status==='connected'?'Connected':({plugin:'Plugin',connection:'Connection',mcp:'MCP',widget:'App',skill:'Skill',agent:'Agent',command:'Command'} as const)[entry.kind]}</small>
                 </button>;
               })}
             </section>)}

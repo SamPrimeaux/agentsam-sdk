@@ -37,9 +37,17 @@ export function mimeTypeForPath(path:string,contentType?:string|null):string {
   if(mime.startsWith('image/')||mime.startsWith('video/')||mime.startsWith('audio/')||mime==='application/pdf')return mime;
   return mimeByExtension[extensionForPath(path)]||mime||'application/octet-stream';
 }
+const textBasenames=new Set([
+  'dockerfile','makefile','license','licence','readme','changelog','authors','notice',
+  '.gitignore','.gitattributes','.editorconfig','.env.example','.npmrc','.nvmrc',
+]);
 export function isTextPath(path:string,contentType?:string|null):boolean {
   const mime=normalizedMime(contentType);
   if(mime.startsWith('text/')||/^(application\/(json|xml|javascript|x-javascript|yaml|toml))$/.test(mime))return true;
+  const basename=(path.split(/[?#]/,1)[0]?.split('/').at(-1)||'').toLowerCase();
+  // Extensionless and dotfile text (Dockerfile, LICENSE, .gitignore) must open
+  // directly in Monaco, not round-trip through the binary preview fetch.
+  if(textBasenames.has(basename)||basename.startsWith('dockerfile.'))return true;
   return textExtensions.has(extensionForPath(path));
 }
 /** Conservative byte sniff: unknown files that are not valid UTF-8 text stay binary. */

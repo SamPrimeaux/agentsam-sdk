@@ -18,7 +18,7 @@ import (
 // Operations is the canonical container operation set this daemon implements.
 var Operations = []string{
 	"container.list", "container.inspect", "container.create", "container.start",
-	"container.stop", "container.delete", "container.connect",
+	"container.stop", "container.delete", "container.connect", "container.logs",
 }
 
 // Service routes operations to the backends present on this machine.
@@ -99,6 +99,7 @@ type input struct {
 	Scope    string `json:"scope"`
 	CWD      string `json:"cwd"`
 	Cols     int    `json:"cols"`
+	Tail     int    `json:"tail"`
 	Rows     int    `json:"rows"`
 	CreateSpec
 }
@@ -332,6 +333,34 @@ func (s *Service) Register(r *runtimeops.Registry) {
 			return nil, fail(http.StatusBadGateway, "container_delete_failed", err.Error())
 		}
 		return map[string]any{"deleted": true, "id": in.ID, "provider": b.Provider()}, nil
+	})
+	r.Register("container.logs", func(ctx context.Context, raw json.RawMessage) (any, error) {
+		in, err := decode(raw)
+		if err != nil {
+			return nil, err
+		}
+		b, c, err := s.find(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+		tail := in.Tail
+		if tail <= 0 {
+			tail = 250
+		}
+		if tail > 1000 {
+			tail = 1000
+		}
+		logs, err := b.Logs(ctx, in.ID, tail)
+		if err != nil {
+			return nil, fail(http.StatusBadGateway, "container_logs_failed", err.Error())
+		}
+		const maxLogBytes = 64 << 10
+		truncated := false
+		if len(logs) > maxLogBytes {
+			logs, truncated = logs[len(logs)-maxLogBytes:], true
+		}
+		return map[string]any{"logs": logs, "tail": tail, "truncated": truncated,
+			"container": map[string]any{"id": c.ID, "provider": b.Provider(), "state": c.State}}, nil
 	})
 	r.Register("container.connect", func(ctx context.Context, raw json.RawMessage) (any, error) {
 		in, err := decode(raw)

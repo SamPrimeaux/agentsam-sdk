@@ -46,7 +46,7 @@ agentsam-sdk
 ├─ WEBSITE_ASSETS      -> agentsam-os-blueprint-content
 ├─ AGENTSAM_WAI        -> Workers AI provider
 ├─ EXECOS              -> execos service binding
-├─ PTY_SERVICE         -> iam-vpc VPC service
+├─ PTY_SERVICE         -> iam-vpc VPC service (localhost:3099 on iam-tunnel VM; not agentsamd/iMac)
 ├─ IAM_OAUTH_ISSUER    -> https://inneranimalmedia.com
 ├─ IAM_ORIGIN          -> migration fallback
 ├─ IAM_CLIENT_ID       -> public OAuth client id
@@ -74,7 +74,7 @@ agentsam-sdk Worker
   -> http://127.0.0.1:11434
 ```
 
-There is no production `OLLAMA_BASE_URL` and no public Ollama hostname. `PTY_SERVICE` remains the lower-level VPC/PTY health lane; model execution goes through ExecOS rather than bypassing the dispatcher. Ollama commands are filesystem-independent, so the ExecOS cwd defaults to portable `/`; `OLLAMA_LOCAL_CWD` can override it when needed. Default local models are `qwen2.5-coder` for chat/code and `mxbai-embed-large` for embeddings.
+There is no production `OLLAMA_BASE_URL` and no public Ollama hostname. `PTY_SERVICE` is the iam-vpc private transport to the platform VM service on port 3099 (see `docs/architecture/TUNNELS_AND_VPC.md`); it is not a PTY daemon lane, and model execution goes through ExecOS rather than bypassing the dispatcher. Ollama commands are filesystem-independent, so the ExecOS cwd defaults to portable `/`; `OLLAMA_LOCAL_CWD` can override it when needed. Default local models are `qwen2.5-coder` for chat/code and `mxbai-embed-large` for embeddings.
 
 ## Merkle persistence
 

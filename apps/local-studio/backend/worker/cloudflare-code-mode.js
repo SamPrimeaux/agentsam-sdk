@@ -1,4 +1,4 @@
-import { loadCloudflareAccessToken } from '@inneranimalmedia/agentsam-connector-cloudflare';
+import { createCloudflarePluginOAuthStore } from './cloudflare-plugin-oauth.js';
 
 const API_BASE = 'https://api.cloudflare.com/client/v4';
 const OPENAPI_SPEC_URL = 'https://raw.githubusercontent.com/cloudflare/api-schemas/main/openapi.json';
@@ -25,9 +25,24 @@ async function loadOpenApiSpec(fetchImpl = fetch) {
   return openApiPromise;
 }
 
+const WRITE_SCOPE = /\.(write|run|send|purge|index)$/i;
+
+/**
+ * Discovery over the Cloudflare OpenAPI catalog, bounded by the shared
+ * provider grant. The spec carries no per-operation OAuth scope annotation,
+ * so permission is enforced at the level the evidence supports: a grant with
+ * no write-capable scopes exposes read operations only, and every result is
+ * annotated with its access class. Scope-level denial still happens at
+ * execution time in Cloudflare itself; discovery never claims a scope it
+ * cannot prove. Without grantedScopes (no grant resolved) only read
+ * operations are exposed.
+ */
 export async function searchCloudflareApi(query, options = {}) {
   const terms = clean(query).toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
   if (!terms.length) throw new Error('cloudflare_search_query_required');
+  const grantedScopes = Array.isArray(options.grantedScopes)
+    ? options.grantedScopes.map((scope) => clean(scope)).filter(Boolean) : null;
+  const writePermitted = grantedScopes !== null && grantedScopes.some((scope) => WRITE_SCOPE.test(scope));
   const spec = await loadOpenApiSpec(options.fetchImpl || fetch);
   const results = [];
   for (const [path, pathItem] of Object.entries(spec?.paths || {})) {
@@ -37,18 +52,32 @@ export async function searchCloudflareApi(query, options = {}) {
         .filter(Boolean).join(' ').toLowerCase();
       const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 1 : 0), 0);
       if (!score) continue;
+      const access = method.toUpperCase() === 'GET' ? 'read' : 'write';
+      if (access === 'write' && !writePermitted) continue;
       results.push({
         method: method.toUpperCase(),
         path,
         operation_id: operation.operationId || null,
         summary: operation.summary || null,
         tags: Array.isArray(operation.tags) ? operation.tags : [],
+        access,
+        // The OpenAPI document does not establish per-operation OAuth grants.
+        // "permitted" is only the coarse access-class discovery filter.
+        permitted: true,
+        authorization_state: 'provider_check_required',
         score,
       });
     }
   }
   results.sort((left, right) => right.score - left.score || String(left.path).localeCompare(String(right.path)));
-  return { query: clean(query), total: results.length, results: results.slice(0, 20), source: OPENAPI_SPEC_URL };
+  return {
+    query: clean(query), total: results.length, results: results.slice(0, 20), source: OPENAPI_SPEC_URL,
+    grant: grantedScopes === null ? null : {
+      granted_scope_count: grantedScopes.length,
+      write_operations_permitted: writePermitted,
+      account_id: clean(options.accountId) || null,
+    },
+  };
 }
 
 export async function callCloudflareMcpTool(toolName, args = {}, options = {}) {
@@ -222,7 +251,7 @@ export async function createAgentSamMcpConnectors(options = {}) {
   return connectors;
 }
 
-function buildApiUrl(requestOptions, accountId) {
+export function buildApiUrl(requestOptions, accountId) {
   let path = clean(requestOptions?.path);
   if (!path.startsWith('/') || path.startsWith('//') || path.includes('://')) {
     throw new Error('cloudflare_api_relative_path_required');
@@ -230,6 +259,16 @@ function buildApiUrl(requestOptions, accountId) {
   path = path.replace(/^\/client\/v4(?=\/|$)/, '');
   if (accountId) path = path.replaceAll('{account_id}', accountId).replaceAll(':account_id', accountId);
   const url = new URL(`${API_BASE}${path}`);
+  if (url.origin !== new URL(API_BASE).origin || !url.pathname.startsWith('/client/v4/')) {
+    throw new Error('cloudflare_api_relative_path_required');
+  }
+  // An account-scoped runtime must not use the same token with an explicit
+  // different account path. Zone and other provider resource IDs remain
+  // subject to Cloudflare's own grant enforcement.
+  const accountPath = url.pathname.match(/^\/client\/v4\/accounts\/([^/]+)/);
+  if (accountPath && accountId && decodeURIComponent(accountPath[1]) !== accountId) {
+    throw new Error('cloudflare_account_scope_mismatch');
+  }
   for (const [key, value] of Object.entries(requestOptions?.query || {})) {
     if (value == null) continue;
     if (Array.isArray(value)) value.forEach((item) => url.searchParams.append(key, String(item)));
@@ -266,6 +305,7 @@ function cloudflareProvider(connection, options = {}) {
           if (!METHODS.has(method)) throw new Error(`cloudflare_api_method_not_allowed:${method}`);
           const response = await fetchImpl(buildApiUrl(input, connection.accountId), {
             method,
+            redirect: 'error',
             headers: {
               authorization: `Bearer ${connection.accessToken}`,
               accept: 'application/json',
@@ -294,13 +334,29 @@ function cloudflareProvider(connection, options = {}) {
  * implementation detail; policy, account scope, approval, and evidence stay
  * in AgentSam's plugin runtime before this function is called.
  */
+// This is a customer operation, not a platform Worker-binding operation. Resolve
+// the account-owned installation grant directly even when the caller passes the
+// raw Worker env (workflows, agent tools, HTTP). Never fall back to the legacy
+// OAuth table or a platform token, and never discard account-selection errors.
+export async function resolveCloudflareCodeModeConnection(env, ownerId, options = {}) {
+  const selected = clean(options.accountId);
+  const grant = await createCloudflarePluginOAuthStore(env).resolveAccessToken(ownerId, {
+    connectionId: selected || undefined,
+    fetchImpl: options.fetchImpl || fetch,
+  });
+  if (!grant?.bearerToken) {
+    const code=selected ? 'cloudflare_account_not_found' : 'cloudflare_connection_missing';
+    throw Object.assign(new Error(code), { code });
+  }
+  return { accountId: grant.accountId, accessToken: grant.bearerToken };
+}
+
 export async function executeAgentSamCloudflareProgram(env, ownerId, code, options = {}) {
   const source = clean(code);
   if (!source) throw new Error('cloudflare_code_required');
   if (source.length > 24_000) throw new Error('cloudflare_code_too_large');
   if (!env?.LOADER) throw new Error('cloudflare_code_mode_loader_missing');
-  const connection = await loadCloudflareAccessToken(env, ownerId);
-  if (!connection) throw new Error('cloudflare_connection_missing');
+  const connection = await resolveCloudflareCodeModeConnection(env, ownerId, options);
   const { DynamicWorkerExecutor, resolveProvider, runCode, truncateResult } = await import('@cloudflare/codemode');
   const executor = new DynamicWorkerExecutor({ loader: env.LOADER, timeout: 45_000, globalOutbound: null });
   const outcome = await runCode({

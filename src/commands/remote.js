@@ -26,6 +26,7 @@ import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { TUNNEL_PROVIDERS } from '../tunnel/providers.js';
 import { usageError, processError } from '../errors/index.js';
+import { assertExecutionLane } from '../lib/setup/execution-lane.js';
 
 const execFileAsync = promisify(execFile);
 const line = (write, value = '') => write(`${value}\n`);
@@ -172,9 +173,7 @@ function parseRemoteArgs(argv = []) {
   if (flags.instanceId && !isDeviceInstanceId(flags.instanceId)) throw usageError('Invalid machine instance ID.', { command: 'agentsam remote' });
   if (flags.runtimeName && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(flags.runtimeName) || flags.runtimeName.length > 64)) throw usageError('Invalid runtime name.', { command: 'agentsam remote' });
   if ((flags.instanceId || flags.runtimeName) && resolvedCommand !== 'start' && resolvedCommand !== 'setup') throw usageError('--instance-id and --runtime-name are only available when starting or setting up Remote Control.', { command: 'agentsam remote' });
-  if (!['local', 'remote', 'sandbox'].includes(flags.lane)) throw usageError('remote lane must be local, remote, or sandbox', { command: 'agentsam remote' });
-  if (flags.lane === 'sandbox' && flags.substrate === 'host') throw usageError('Sandbox execution requires a container, VM, or sandbox substrate.', { command: 'agentsam remote' });
-  if (!['host', 'vm', 'container', 'sandbox'].includes(flags.substrate)) throw usageError('remote substrate must be host, vm, container, or sandbox', { command: 'agentsam remote' });
+  assertExecutionLane(flags, { command: 'agentsam remote', subject: 'remote' });
   if (flags.localOnly && flags.via) throw usageError('--local-only cannot be combined with --via', { command: 'agentsam remote' });
   if (flags.via && flags.via !== 'local' && flags.via !== 'url' && !TUNNEL_PROVIDERS.some((provider) => provider.id === flags.via)) {
     throw usageError(`unknown remote transport "${flags.via}"; choose local, url, ${TUNNEL_PROVIDERS.map((provider) => provider.id).join(', ')}`, { command: 'agentsam remote' });
@@ -653,7 +652,7 @@ export async function runRemote(argv = [], options = {}) {
     };
     const cfgAfterSetup = readConfig(home, env);
     const shutdown = createRemoteShutdown({
-      cfg: cfgAfterSetup, fetchImpl: options.fetchImpl, write,
+      cfg: cfgAfterSetup, fetchImpl: options.fetchImpl, reportImpl: report, write,
     });
     const connectCode = await runConnectImpl(args, {
       ...sessionOptions, write, env, home, interactive,
@@ -762,17 +761,15 @@ export async function runRemote(argv = [], options = {}) {
     else if (tunnel.error) line(write, 'Could not stop the managed tunnel: ' + tunnel.error);
     const config = readConfig(home, env);
     if (config) {
+      // Shutdown's offline report (tunnel: null) is the one canonical
+      // endpoint-clearing report; a second report here would duplicate it
+      // and bypass the injected report implementation.
       const shutdown = createRemoteShutdown({
-        cfg: config, fetchImpl: options.fetchImpl || options.fetch, write,
+        cfg: config, fetchImpl: options.fetchImpl || options.fetch, reportImpl: report, write,
       });
-      await shutdown('stop');
-      try {
-        await report(config, { tunnel: null, fetch: options.fetchImpl || options.fetch || fetch });
-        line(write, 'Cleared the registered remote endpoint.');
-      } catch (error) {
-        stopFailed = true;
-        line(write, 'Could not clear the remote endpoint: ' + (error?.message || error));
-      }
+      const { markedOffline } = await shutdown('stop');
+      if (markedOffline) line(write, 'Cleared the registered remote endpoint.');
+      else stopFailed = true;
     }
     const code = await runRuntimeImpl(['stop'], { ...options, write, env, home });
     const runtimeCode = typeof code === 'number' ? code : (code?.ok === false ? 2 : 0);

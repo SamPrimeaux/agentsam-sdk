@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -120,4 +120,29 @@ test('fingerprint changes when lockfile, Node, or npm version changes', () => {
     writeFileSync(manifestPath, JSON.stringify({ name: 'fixture', version: '1.0.1' }));
     assert.notEqual(npmInstallFingerprint({ cwd, npmVersion: '10.9.11', nodeVersion: 'v24.22.1' }), base);
   } finally { cleanup(cwd); }
+});
+
+test('symlinked node_modules is unlinked, never reused or installed through', () => {
+  const { cwd, packages } = fixture();
+  // Shared tree standing in for the monorepo root workspace node_modules.
+  const shared = fsTemp();
+  mkdirSync(path.join(shared, 'react'), { recursive: true });
+  writeFileSync(path.join(shared, 'react/package.json'), JSON.stringify({ name: 'react', version: '19.3.0' }));
+  rmSync(path.join(cwd, 'node_modules'), { recursive: true, force: true });
+  symlinkSync(shared, path.join(cwd, 'node_modules'), 'dir');
+  try {
+    const calls = [];
+    const run = (program, args, options) => {
+      calls.push({ program, args, options });
+      mkdirSync(path.join(cwd, 'node_modules/example'), { recursive: true });
+      writeFileSync(path.join(cwd, 'node_modules/example/package.json'), JSON.stringify({ name: 'example', version: '1.0.0' }));
+      writeHiddenLock(cwd, packages);
+    };
+    const result = ensureNpmDependencies({ cwd, requiredPaths: ['node_modules/example/package.json'], environment: { CI: 'true' }, npmVersion: '10.9.11', run, log: () => {} });
+    assert.equal(result.installed, true);
+    assert.equal(calls.length, 1);
+    assert.equal(existsSync(path.join(shared, 'react/package.json')), true);
+    assert.equal(existsSync(path.join(shared, 'example')), false);
+    assert.equal(lstatSync(path.join(cwd, 'node_modules')).isSymbolicLink(), false);
+  } finally { cleanup(cwd); cleanup(shared); }
 });

@@ -27,3 +27,14 @@ test('missing terminal authority recommends minting canonical registry scopes', 
   assert.match(result.next, /workspace\.read,workspace\.list,workspace\.stat/);
   assert.doesNotMatch(result.next, /terminal:exec:/);
 });
+
+test('canonical scope coverage is delegated: domain grants do not cover prefix-sharing strings', () => {
+  assert.equal(credentialHasScope(['terminal.*'], 'terminal.execute'), true);
+  assert.equal(credentialHasScope(['terminal.*'], TERMINAL_SCOPES.LOCAL), true);
+  assert.equal(credentialHasScope(['terminal.*'], TERMINAL_SCOPES.ENROLL), true);
+  assert.equal(credentialHasScope(['terminal.*'], 'terminalfoo'), false);
+  assert.equal(credentialHasScope(['terminal.*'], 'terminal-foo'), false);
+  assert.equal(credentialHasScope(['terminal.execute'], 'terminal.manage'), false);
+  assert.equal(credentialHasScope(['*'], TERMINAL_SCOPES.LOCAL), true);
+  assert.equal(credentialHasScope([' terminal.execute '], TERMINAL_SCOPES.REMOTE), true);
+});

@@ -3,6 +3,7 @@ import { EXECUTION_TIMEOUTS } from '../../../../packages/runtime-protocol/src/ti
 import { workflowMembership, canRunWorkflow } from './workflow-account.js';
 import { dispatchStudioHookEvent } from './studio-hook-runtime.js';
 import { emitOutboundWebhookEvent } from './webhook-operations.js';
+import { emitStudioNotifyEvent } from './notify-host.js';
 import { authorizeWorkflowProject, collectWorkflowProjectEvidence, getAccountProject, isProjectCatchUp, WorkflowProjectError } from './workflow-project-access.js';
 import { selectWorkflowEdge, validateWorkflowEdge, validateWorkflowOutgoingEdges } from './workflow-edge-routing.js';
 import { resolveWorkflowAction, validateWorkflowActionGraph, executeWorkflowAction, workflowActionApprovalBinding, approvalMatchesWorkflowAction } from './workflow-action-runtime.js';
@@ -481,7 +482,7 @@ async function dispatchWorkflowHooks(env, step, context, eventType, trigger, pay
   });
 }
 
-async function savePendingApproval(db, runId, accountId, pending, executionStepId) {
+async function savePendingApproval(db, runId, accountId, pending, executionStepId, env = null) {
   const row = await db.prepare(`SELECT r.metadata_json,w.workflow_key
     FROM agentsam_workflow_runs r JOIN agentsam_workflows w ON w.id=r.workflow_id
     WHERE r.id=? AND r.account_id=?`).bind(runId, accountId).first();
@@ -549,6 +550,13 @@ async function savePendingApproval(db, runId, accountId, pending, executionStepI
   metadata.pendingApproval = { ...pending, executionStepId: executionStepId || null };
   await db.prepare("UPDATE agentsam_workflow_runs SET metadata_json=?,status='waiting',waiting_reason='human_input',updated_at=unixepoch() WHERE id=? AND account_id=? AND status IN ('running','waiting')")
     .bind(JSON.stringify(metadata), runId, accountId).run();
+  if (env) {
+    await emitStudioNotifyEvent(env, {
+      accountId, type: 'approval_needed', title: 'Approval needed',
+      body: String(pending.actionSummary || pending.title || 'A workflow action needs your approval.').slice(0, 500),
+      destination: '/admin/agentsam', dedupKey: `approval:${pending.id}`,
+    });
+  }
   return metadata.pendingApproval;
 }
 
@@ -914,7 +922,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
             routeKey: targetAction?.tool?.route_key || null,
             dispatchTarget: targetAction?.plugin?.transport || null,
           };
-          return savePendingApproval(db, id, accountId, approval, executionStep.id);
+          return savePendingApproval(db, id, accountId, approval, executionStep.id, env);
         });
         let event;
         try {
@@ -992,7 +1000,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
                 ...binding,
                 createdAt,
                 expiresAt: createdAt + ttlSec * 1000,
-              }, executionStep.id);
+              }, executionStep.id, env);
             });
             let event;
             try {
@@ -1153,6 +1161,11 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
     if (!matchesSchema(result, row.graph.outputSchema)) throw new Error('Workflow output did not match its schema.');
     if (catchUp && !validProjectBrief(initial, result)) throw new Error('Project brief contains an unsupported citation.');
     await step.do('Save result', () => db.prepare("UPDATE agentsam_workflow_runs SET status='completed',output_json=?,completed_at=unixepoch(),updated_at=unixepoch() WHERE id=? AND account_id=? AND status='running'").bind(workflowReceiptJson(result), id, accountId).run().then(() => true));
+    await step.do('Notify workflow completed', () => emitStudioNotifyEvent(env, {
+      accountId, type: 'agent_done', title: 'Workflow finished',
+      body: 'Your workflow run completed successfully.',
+      destination: '/admin/agentsam', dedupKey: `workflow:${id}:completed`,
+    }));
     await dispatchWorkflowHooks(env, step, context, 'workflow.completed', 'stop', {
       runId: id, workflowId, revision, output: result,
     }, loadGraph);
@@ -1185,6 +1198,11 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
       WHERE account_id=? AND workflow_run_id=? AND status='pending'`)
       .bind(accountId, id).run().then(() => true));
     await step.do('Save failure', () => db.prepare("UPDATE agentsam_workflow_runs SET status='failed',error_json=?,completed_at=unixepoch(),updated_at=unixepoch() WHERE id=? AND account_id=? AND status IN ('queued','running','waiting')").bind(JSON.stringify({ message }), id, accountId).run().then(() => true));
+    await step.do('Notify workflow failed', () => emitStudioNotifyEvent(env, {
+      accountId, type: 'task_failed', title: 'Workflow failed',
+      body: message.slice(0, 500),
+      destination: '/admin/agentsam', dedupKey: `workflow:${id}:failed`,
+    }));
     if (context) await dispatchWorkflowHooks(env, step, context, 'workflow.failed', 'error', {
       runId: id, workflowId, revision, error: message,
     }, loadGraph);

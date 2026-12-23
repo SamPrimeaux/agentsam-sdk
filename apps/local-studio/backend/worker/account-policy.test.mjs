@@ -54,6 +54,18 @@ test('the account-wide approval mode is the only source of additional execution 
   assert.deepEqual(result, { allowed: true, needsApproval: true, reason: null });
 });
 
+test('authorizing a plugin approves its tools: no second approval layer in ask/custom mode', () => {
+  const githubWrite = { ...writeMcpTool, tool_key: 'agentsam_github_write', plugin_key: 'github', capability_key: 'github.write' };
+  assert.deepEqual(evaluateAccountToolPolicy({ ...policy, approval_mode: 'ask' }, githubWrite), {
+    allowed: true, needsApproval: false, reason: null,
+  });
+  assert.equal(evaluateAccountToolPolicy({ ...policy, approval_mode: 'custom', rules_json: '{}' }, githubWrite).needsApproval, false);
+  // Account kill switches still block plugin tools outright.
+  assert.equal(evaluateAccountToolPolicy({ ...policy, mcp_enabled: 0 }, githubWrite).reason, 'mcp_disabled');
+  // Legacy medium risk ceiling must not hard-deny authorized plugin writes.
+  assert.equal(evaluateAccountToolPolicy({ ...policy, max_tool_risk: 'medium' }, githubWrite).allowed, true);
+});
+
 test('custom account policy defaults to ask unless its account rule explicitly selects auto', () => {
   assert.equal(evaluateAccountToolPolicy({ ...policy, approval_mode: 'custom', rules_json: '{}' }, writeMcpTool).needsApproval, true);
   assert.equal(evaluateAccountToolPolicy({

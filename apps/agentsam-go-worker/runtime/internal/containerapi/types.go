@@ -88,6 +88,8 @@ type Backend interface {
 	Start(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
 	Delete(ctx context.Context, id string, force bool) error
+	// Logs returns the last tail lines of the container's own output.
+	Logs(ctx context.Context, id string, tail int) (string, error)
 	// ShellCommand is the argv that opens an interactive shell in a container.
 	ShellCommand(id string, shell string) []string
 }

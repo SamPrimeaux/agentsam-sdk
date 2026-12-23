@@ -1,9 +1,10 @@
 //! Deterministic asset-reference perception (read-only, network-free).
 //! Extracts literal + resolved local/remote references with usage evidence.
 
+use crate::content::ContentCache;
+use crate::util::{attr_value, extract_anchors, extract_attr, short_hash};
 use crate::MachineReceipt;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -17,7 +18,7 @@ struct AssetHit {
     role: String,
 }
 
-pub fn enrich_assets(root: &Path, receipt: &mut MachineReceipt) {
+pub fn enrich_assets(root: &Path, receipt: &mut MachineReceipt, cache: &mut ContentCache) {
     let mut hits: Vec<AssetHit> = Vec::new();
 
     let html_paths: Vec<String> = receipt
@@ -56,29 +57,25 @@ pub fn enrich_assets(root: &Path, receipt: &mut MachineReceipt) {
         .collect();
 
     for rel in &html_paths {
-        let abs = root.join(rel);
-        let Ok(text) = std::fs::read_to_string(&abs) else {
+        let Some(text) = cache.get(&root.join(rel)) else {
             continue;
         };
         collect_html_assets(rel, &text, &mut hits);
     }
     for rel in &css_paths {
-        let abs = root.join(rel);
-        let Ok(text) = std::fs::read_to_string(&abs) else {
+        let Some(text) = cache.get(&root.join(rel)) else {
             continue;
         };
         collect_css_urls(rel, &text, &mut hits);
     }
     for rel in &svg_paths {
-        let abs = root.join(rel);
-        let Ok(text) = std::fs::read_to_string(&abs) else {
+        let Some(text) = cache.get(&root.join(rel)) else {
             continue;
         };
         collect_svg_refs(rel, &text, &mut hits);
     }
     for rel in &code_paths {
-        let abs = root.join(rel);
-        let Ok(text) = std::fs::read_to_string(&abs) else {
+        let Some(text) = cache.get(&root.join(rel)) else {
             continue;
         };
         collect_code_asset_literals(rel, &text, &mut hits);
@@ -332,22 +329,26 @@ fn collect_meta_images(rel: &str, text: &str, hits: &mut Vec<AssetHit>) {
 }
 
 fn collect_css_urls(rel: &str, text: &str, hits: &mut Vec<AssetHit>) {
-    let mut search = text;
-    while let Some(idx) = search.to_ascii_lowercase().find("url(") {
-        let after = &search[idx + 4..];
+    // Lowercase once up front: per-iteration lowercasing made this scan
+    // quadratic on stylesheets with many url(...) references.
+    let lower = text.to_ascii_lowercase();
+    let mut from = 0usize;
+    while let Some(rel_idx) = lower[from..].find("url(") {
+        let idx = from + rel_idx;
+        let after = &text[idx + 4..];
         let trimmed = after.trim_start();
         let (raw, rest) = if trimmed.starts_with('"') || trimmed.starts_with('\'') {
             let q = trimmed.as_bytes()[0] as char;
             if let Some(end) = trimmed[1..].find(q) {
                 (&trimmed[1..1 + end], &trimmed[2 + end..])
             } else {
-                search = &search[idx + 1..];
+                from = idx + 1;
                 continue;
             }
         } else if let Some(end) = trimmed.find(')') {
             (trimmed[..end].trim(), &trimmed[end..])
         } else {
-            search = &search[idx + 1..];
+            from = idx + 1;
             continue;
         };
         let _ = rest;
@@ -365,7 +366,7 @@ fn collect_css_urls(rel: &str, text: &str, hits: &mut Vec<AssetHit>) {
             };
             record_hit(rel, value, attr, role.as_str(), hits);
         }
-        search = &search[idx + 1..];
+        from = idx + 1;
     }
 }
 
@@ -462,27 +463,7 @@ fn normalize_local(from_rel: &str, href: &str) -> String {
 }
 
 fn asset_id(resolved: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(resolved.as_bytes());
-    let digest = hasher.finalize();
-    format!("asset_{}", hex_prefix(&digest, 12))
-}
-
-fn short_hash(s: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(s.as_bytes());
-    format!("{:x}", hasher.finalize())[..12].to_string()
-}
-
-fn hex_prefix(bytes: &[u8], n: usize) -> String {
-    bytes
-        .iter()
-        .take((n + 1) / 2)
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>()
-        .chars()
-        .take(n)
-        .collect()
+    format!("asset_{}", short_hash(resolved))
 }
 
 fn is_remote_url(s: &str) -> bool {
@@ -648,57 +629,6 @@ fn split_srcset(value: &str) -> Vec<String> {
         }
     }
     out
-}
-
-fn extract_anchors(html: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut search = html;
-    while let Some(idx) = search.find("<a ") {
-        let slice = &search[idx..];
-        let end = slice.find('>').unwrap_or(slice.len());
-        let tag = &slice[..end];
-        let href = attr_value(tag, "href").unwrap_or_default();
-        if !href.is_empty() {
-            out.push((href, String::new()));
-        }
-        search = &slice[1..];
-    }
-    out
-}
-
-fn extract_attr(html: &str, name: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let needle = format!("{name}=");
-    let mut search = html;
-    while let Some(idx) = search.to_ascii_lowercase().find(&needle) {
-        let slice = &search[idx + needle.len()..];
-        if let Some(v) = quoted_value(slice) {
-            out.push(v);
-        }
-        search = &search[idx + 1..];
-    }
-    out
-}
-
-fn attr_value(tag: &str, name: &str) -> Option<String> {
-    let needle = format!("{name}=");
-    let lower = tag.to_ascii_lowercase();
-    let idx = lower.find(&needle)?;
-    quoted_value(&tag[idx + needle.len()..])
-}
-
-fn quoted_value(slice: &str) -> Option<String> {
-    let bytes = slice.as_bytes();
-    if bytes.is_empty() {
-        return None;
-    }
-    let q = bytes[0];
-    if q == b'"' || q == b'\'' {
-        let rest = &slice[1..];
-        let end = rest.find(q as char)?;
-        return Some(rest[..end].to_string());
-    }
-    None
 }
 
 #[cfg(test)]

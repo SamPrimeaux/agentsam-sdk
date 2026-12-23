@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { agentsamdBuildLdflags } from '../../../src/go/build-metadata.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHELL_ROOT = path.resolve(HERE, '..');
@@ -66,7 +67,7 @@ const output = path.join(OUT_DIR, 'agentsamd-' + target + ext);
 console.log('[prepare-sidecars] building agentsamd for ' + target + ' (' + goos + '/' + goarch + ')');
 const r = spawnSync(
   'go',
-  ['build', '-trimpath', '-o', output, './cmd/agentsamd'],
+  ['build', '-trimpath', '-buildvcs=false', '-ldflags', agentsamdBuildLdflags(REPO_ROOT, GO_RUNTIME), '-o', output, './cmd/agentsamd'],
   {
     cwd: GO_RUNTIME,
     stdio: 'inherit',
@@ -110,3 +111,36 @@ const nodeOutput = path.join(OUT_DIR, 'node-' + target + ext);
 copyFileSync(nodeSource, nodeOutput);
 if (goos !== 'windows') chmodSync(nodeOutput, 0o755);
 console.log('[prepare-sidecars] bundled node runtime: ' + nodeOutput);
+
+// Swift island (macOS menu bar extra + notification actions). Built only for
+// darwin targets on a darwin host with a Swift toolchain; build-brand only
+// bundles it (externalBin) when this step produced the binary, and the shell
+// falls back to its Tauri tray when it is absent. Ad-hoc signing is the
+// shipping identity: Tauri signs the sidecar with the app, and the island
+// reports its real notification authorization at runtime either way.
+if (goos === 'darwin' && process.platform === 'darwin') {
+  const swiftArch = target.startsWith('aarch64-') ? 'arm64' : 'x86_64';
+  const islandDir = path.join(SHELL_ROOT, 'swift-island');
+  const probe = spawnSync('swift', ['--version'], { encoding: 'utf8' });
+  if (probe.status !== 0) {
+    console.log('[prepare-sidecars] swift toolchain not found; Swift island not bundled (tray fallback)');
+  } else {
+    console.log('[prepare-sidecars] building Swift island for ' + target);
+    const build = spawnSync(
+      'swift',
+      ['build', '--package-path', islandDir, '-c', 'release', '--arch', swiftArch],
+      { stdio: 'inherit' },
+    );
+    if (build.status !== 0) fail('Swift island build failed (exit ' + build.status + ')');
+    const candidates = [
+      path.join(islandDir, '.build', swiftArch + '-apple-macosx', 'release', 'agentsam-swift-island'),
+      path.join(islandDir, '.build', 'release', 'agentsam-swift-island'),
+    ];
+    const built = candidates.find((candidate) => existsSync(candidate));
+    if (!built) fail('Swift island binary not found after build: ' + candidates.join(', '));
+    const islandOutput = path.join(OUT_DIR, 'agentsam-swift-island-' + target);
+    copyFileSync(built, islandOutput);
+    chmodSync(islandOutput, 0o755);
+    console.log('[prepare-sidecars] bundled Swift island: ' + islandOutput);
+  }
+}

@@ -59,3 +59,27 @@ test('terminal --help is help-only and does not collect machine identity', async
   assert.match(lines.join('\n'), /agentsam runtime connect/);
   assert.doesNotMatch(lines.join('\n'), /ExecOS/);
 });
+
+test('terminal sessions list/close/record use the account spine routes', async () => {
+  const calls = [];
+  const api = {
+    getJson: async (path) => { calls.push(['GET', path]); return { ok: true, sessions: [{ id: 'term_1', status: 'active', surface: 'desktop', daemon_session_id: 'pty_b710', connection_id: 'conn_live', cwd: '/home/sam' }] }; },
+    postJson: async (path, body) => { calls.push(['POST', path, body]); return { ok: true, state: 'recorded', terminal_session_id: 'term_2' }; },
+    deleteJson: async (path, body) => { calls.push(['DELETE', path, body]); return { ok: true, session_id: 'term_1', close_reason: 'user_closed' }; },
+  };
+  const lines = [];
+  const listed = await runTerminal(['sessions', '--status', 'active'], { write: (l) => lines.push(l), api });
+  assert.equal(listed.ok, true);
+  assert.match(lines.join('\n'), /term_1\s+active\s+desktop\s+pty_b710/);
+  const recorded = await runTerminal(['sessions', 'record', 'pty_cli1', '--connection', 'conn_live'], { write: (l) => lines.push(l), api });
+  assert.equal(recorded.terminal_session_id, 'term_2');
+  const closed = await runTerminal(['sessions', 'close', 'term_1'], { write: (l) => lines.push(l), api });
+  assert.equal(closed.ok, true);
+  assert.deepEqual(calls.map((c) => c.slice(0, 2)), [
+    ['GET', '/api/agent/terminal/sessions?status=active'],
+    ['POST', '/api/agent/terminal/sessions/record'],
+    ['DELETE', '/api/agent/terminal/sessions/term_1'],
+  ]);
+  assert.equal(calls[1][2].surface, 'cli');
+  assert.equal(calls[1][2].daemon_session_id, 'pty_cli1');
+});

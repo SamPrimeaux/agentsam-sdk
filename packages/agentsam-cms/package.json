@@ -26,7 +26,16 @@
       "types": "./src/index.d.ts",
       "import": "./src/application.js"
     },
-    "./studio-bridge-protocol": "./src/studio-bridge-protocol.js"
+    "./studio-bridge-protocol": "./src/studio-bridge-protocol.js",
+    "./webhook-events": "./src/webhook-events.js",
+    "./media-serve": "./src/media-serve.js",
+    "./asset-storage": "./src/asset-storage.js",
+    "./asset-storage-runtime": "./src/asset-storage-runtime.js",
+    "./company": "./src/company.js",
+    "./integration-config": "./src/integration-config.js",
+    "./completeful-client": "./src/completeful-client.js",
+    "./completeful-catalog": "./src/completeful-catalog.js",
+    "./completeful-tools": "./src/completeful-tools.js"
   },
   "engines": {
     "node": ">=22"
@@ -44,6 +53,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@inneranimalmedia/agentsam-contracts": "^2.6.20"
+    "@inneranimalmedia/agentsam-contracts": "^2.6.20",
+    "@inneranimalmedia/agentsam-provider-completeful": "^2.6.14"
   }
 }

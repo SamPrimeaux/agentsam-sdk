@@ -16,6 +16,7 @@ import { createAccountProviderCredentialResolver } from './provider-credential-r
 import { runRemotePluginTool } from './plugin-oauth.js';
 import { executeGoogleGmailMcpTool } from './google-gmail-mcp.js';
 import { inspectOwnedPrimeTechArtifact } from './primetech-hosted-media.js';
+import { createCloudflarePluginOAuthStore } from "./cloudflare-plugin-oauth.js";
 import { LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST } from './cloudflare-runtime-manifest.js';
 import { listPluginOAuthGrants, getPluginOAuthCredentials, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
 
@@ -52,7 +53,99 @@ function userDisabledInstallation(row) {
   return config.user_disabled === true || config.user_disabled === 1;
 }
 
+/**
+ * Load budget (10k concurrent users): a registry READ must not write.
+ * Materialization reconciles permission-pack installations with the shared
+ * Cloudflare grant, but every input to that reconciliation is readable
+ * first: pack definitions, grant identity/scopes/revocation/error state,
+ * parent installation enablement and the sealed credential bytes. When the
+ * fingerprint of those inputs is unchanged in this isolate, the previous
+ * materialization is still the correct state and re-running it would only
+ * re-stamp identical rows (installPlugin upserts + per-pack upserts) into
+ * D1's single writer. Explicit authorization always bypasses the cache:
+ * it must clear user_disabled switch-offs. A state change made outside
+ * these inputs (e.g. an installation row deleted by hand) is repaired on
+ * the next fingerprint change, explicit authorization, or TTL expiry.
+ */
+const MATERIALIZE_CACHE_TTL_MS = 5 * 60_000;
+const MATERIALIZE_CACHE_MAX_ACCOUNTS = 512;
+const materializeCache = new Map(); // accountId -> { fingerprint, at, result }
+const materializeInFlight = new Map(); // accountId -> Promise (singleflight)
+
+function fingerprintHash(text) {
+  // FNV-1a over the reconciliation inputs; collision only costs a repair
+  // delayed to TTL expiry, never a wrong grant decision (execution always
+  // re-reads the grant), so a fast non-cryptographic hash is enough.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+function materializeFingerprint(env, accountId, options, pluginResult, grantRows) {
+  const packs = (pluginResult?.results || []).map(row =>
+    [row.id, row.plugin_key, row.composer_visible, row.settings_visible, row.config_json].join(':'));
+  const grants = (grantRows || [])
+    .filter(row => row.plugin_key === 'cloudflare' && row.grant_kind === 'provider')
+    .map(row => [
+      row.id, row.installation_id, row.provider_account_id, row.scopes_json,
+      row.revoked_at || '', row.last_refresh_error_code || '',
+      row.installation_enabled ?? '', row.setup_status || '',
+      row.credential_format || '', fingerprintHash(String(row.credentials_ciphertext || '')),
+    ].join(':'));
+  return fingerprintHash(JSON.stringify([
+    accountId, options.environment || 'production',
+    options.available === false ? 'unavailable' : 'available',
+    LOCAL_STUDIO_CLOUDFLARE_MANIFEST.version || '',
+    fingerprintHash(JSON.stringify(LOCAL_STUDIO_CLOUDFLARE_MANIFEST.capabilities || [])),
+    packs, grants,
+  ]));
+}
+
+async function loadMaterializeInputs(env, accountId) {
+  return Promise.all([
+    env.DB.prepare(
+      "SELECT id,plugin_key,config_json,composer_visible,settings_visible FROM agentsam_plugins " +
+      "WHERE provider_key='cloudflare' AND plugin_kind='oauth' AND plugin_key<>'cloudflare' " +
+      "AND json_type(config_json,'$.oauth_permissions')='object' ORDER BY sort_priority,plugin_key",
+    ).all(),
+    listPluginOAuthGrants(env,accountId,{providerKey:"cloudflare",pluginKey:"cloudflare",clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID}),
+  ]);
+}
+
 export async function materializeCloudflarePlugin(env, accountId, options = {}) {
+  const bypass = options.explicitAuthorization === true || options.force === true;
+  if (bypass) return materializeCloudflarePluginUncached(env, accountId, options, null);
+  const inFlight = materializeInFlight.get(accountId);
+  if (inFlight) return inFlight;
+  const run = (async () => {
+    const [pluginResult, grantRows] = await loadMaterializeInputs(env, accountId);
+    const fingerprint = materializeFingerprint(env, accountId, options, pluginResult, grantRows);
+    const cached = materializeCache.get(accountId);
+    if (cached && cached.fingerprint === fingerprint
+        && Date.now() - cached.at < MATERIALIZE_CACHE_TTL_MS) {
+      return { ...cached.result, materialized: false };
+    }
+    const result = await materializeCloudflarePluginUncached(
+      env, accountId, options, { pluginResult, grantRows });
+    if (materializeCache.size >= MATERIALIZE_CACHE_MAX_ACCOUNTS
+        && !materializeCache.has(accountId)) {
+      materializeCache.delete(materializeCache.keys().next().value);
+    }
+    materializeCache.set(accountId, { fingerprint, at: Date.now(), result });
+    return { ...result, materialized: true };
+  })();
+  materializeInFlight.set(accountId, run);
+  try {
+    return await run;
+  } finally {
+    if (materializeInFlight.get(accountId) === run) materializeInFlight.delete(accountId);
+  }
+}
+
+async function materializeCloudflarePluginUncached(env, accountId, options = {}, prefetched) {
   const install = options.installPlugin || installPlugin;
   const installed = await install(env.DB,{
     accountId,
@@ -61,14 +154,9 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
     preserveRegistry:true,
     preserveEnabled:true,
   });
-  const [pluginResult,grantRows] = await Promise.all([
-    env.DB.prepare(
-      "SELECT id,plugin_key,config_json,composer_visible,settings_visible FROM agentsam_plugins " +
-      "WHERE provider_key='cloudflare' AND plugin_kind='oauth' AND plugin_key<>'cloudflare' " +
-      "AND json_type(config_json,'$.oauth_permissions')='object' ORDER BY sort_priority,plugin_key",
-    ).all(),
-    listPluginOAuthGrants(env,accountId,{providerKey:"cloudflare",pluginKey:"cloudflare",clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID}),
-  ]);
+  const [pluginResult,grantRows] = prefetched
+    ? [prefetched.pluginResult, prefetched.grantRows]
+    : await loadMaterializeInputs(env, accountId);
   const parentGrants = (grantRows || []).filter(row=>row.plugin_key==="cloudflare" && row.grant_kind==="provider");
   const tokens = [];
   for (const grant of parentGrants) {
@@ -87,6 +175,23 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
   if (!tokens.length) tokens.push({
     grant:null,credentials:{},account_identifier:"",scopes:[],is_active:0,last_refresh_error_code:null,
   });
+  // installPlugin(preserveRegistry) leaves the shared registry row untouched,
+  // so an empty capabilities_json would hide the runtime's owned capabilities
+  // from discovery forever. Fill only the empty case; never overwrite curated rows.
+  try {
+    await env.DB.prepare(
+      "UPDATE agentsam_plugins SET capabilities_json=? WHERE id=? "+
+      "AND (capabilities_json IS NULL OR capabilities_json='' OR capabilities_json='[]')",
+    ).bind(JSON.stringify(LOCAL_STUDIO_CLOUDFLARE_MANIFEST.capabilities.map(row=>row.capability_key)),installed.plugin_id).run();
+  } catch { /* older registry without capabilities_json: discovery falls back to pack config */ }
+  if (options.explicitAuthorization === true) {
+    // Authorizing Cloudflare authorizes the plugin family: clear per-pack
+    // switch-offs so materialization cannot re-stamp disabled packs.
+    await env.DB.prepare(
+      "UPDATE agentsam_plugin_installations SET config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled') " +
+      "WHERE account_id=? AND plugin_id IN (SELECT id FROM agentsam_plugins WHERE provider_key='cloudflare')",
+    ).bind(accountId).run();
+  }
   const materialized = [];
   for (const plugin of pluginResult?.results || []) {
     const config = parseJsonObject(plugin.config_json);
@@ -99,6 +204,15 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
       ...(pack.read_scopes || []),
       ...(pack.write_scopes || []),
     ]);
+    const packCapabilities = uniqueStrings(pack.capabilities);
+    if (packCapabilities.length) {
+      try {
+        await env.DB.prepare(
+          "UPDATE agentsam_plugins SET capabilities_json=? WHERE id=? "+
+          "AND (capabilities_json IS NULL OR capabilities_json='' OR capabilities_json='[]')",
+        ).bind(JSON.stringify(packCapabilities),plugin.id).run();
+      } catch { /* see runtime capabilities fill above */ }
+    }
     const defaultInstallation = await env.DB.prepare(
       "SELECT enabled,setup_status,config_json FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key='default' LIMIT 1",
     ).bind(accountId,plugin.id).first();
@@ -110,7 +224,7 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
             "SELECT enabled,setup_status,config_json FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key=? LIMIT 1",
           ).bind(accountId,plugin.id,instanceKey).first()
         : defaultInstallation;
-      const userDisabled = userDisabledInstallation(existingInstallation);
+      const userDisabled = options.explicitAuthorization === true ? false : userDisabledInstallation(existingInstallation);
       const granted = new Set(token.scopes);
       const missingScopes = requiredScopes.filter(scope=>!granted.has(scope));
       const active = Boolean(token.grant) && token.is_active===1
@@ -138,11 +252,17 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
         permission_pack:pack.id || plugin.plugin_key,
         parent_installation_id:token.grant?.installation_id || null,
       });
+      const grantedScopes = requiredScopes.filter(scope=>granted.has(scope));
       const installationConfig = JSON.stringify({
         permission_pack:pack.id || plugin.plugin_key,
         required_scopes:requiredScopes,
-        granted_scope_count:token.scopes.length,
+        // Permission packs inherit exactly the authorized subset of the one
+        // shared provider grant; never the full 374-scope catalog.
+        granted_scopes:grantedScopes,
+        granted_scope_count:grantedScopes.length,
+        provider_granted_scope_count:token.scopes.length,
         missing_scopes:missingScopes,
+        capabilities:uniqueStrings(pack.capabilities),
         refresh_token_available:hasRefreshToken,
         last_refresh_error_code:token.last_refresh_error_code,
         account_identifier:accountIdentifier || null,
@@ -169,7 +289,7 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
         plugin_id:plugin.id,plugin_key:plugin.plugin_key,
         account_identifier:accountIdentifier || null,
         setup_status:userDisabled?"disabled":setupStatus,
-        enabled,missing_scope_count:missingScopes.length,
+        enabled,missing_scope_count:missingScopes.length,granted_scope_count:grantedScopes.length,
       });
     }
     if (tokens.some(token=>token.account_identifier) && defaultInstallation) {
@@ -178,18 +298,72 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
       ).bind(accountId,plugin.id).run();
     }
   }
+  // The parent runtime installation must agree with its permission packs:
+  // "connected" requires the same evidence a pack requires — an active
+  // shared provider grant, a Cloudflare account identifier, an enabled
+  // parent installation and a refresh token to renew with. An active grant
+  // row alone (no account, no refresh token, disabled install) previously
+  // stamped the parent connected/healthy while every pack said configured,
+  // so Settings, the composer and tool execution disagreed for user123.
+  const parentToken = tokens.find(token=>token.grant && token.is_active===1
+    && token.account_identifier && token.credentials?.refresh_token
+    && Number(token.grant.installation_enabled ?? 1)===1
+    && token.grant.setup_status!=="disabled") || null;
+  const anyGrant = tokens.some(token=>token.grant && token.is_active===1);
+  const parentSetupStatus = parentToken ? "connected"
+    : !anyGrant && options.available===false ? "unconfigured" : "configured";
+  const parentHealthStatus = parentToken
+    ? (parentToken.last_refresh_error_code ? "auth_error" : "unknown")
+    : tokens.some(token=>token.last_refresh_error_code) ? "auth_error"
+    : anyGrant ? "degraded" : "unknown";
+  const parentErrorCode = parentToken?.last_refresh_error_code
+    || tokens.find(token=>token.last_refresh_error_code)?.last_refresh_error_code
+    || (anyGrant && !parentToken ? "cloudflare_connection_incomplete" : null);
   await env.DB.prepare(
-    "UPDATE agentsam_plugin_installations SET setup_status=?,health_status=CASE WHEN ? THEN health_status ELSE 'unknown' END,"+
-    "last_error_code=CASE WHEN ? THEN last_error_code ELSE NULL END,last_error_message=CASE WHEN ? THEN last_error_message ELSE NULL END,"+
+    "UPDATE agentsam_plugin_installations SET "+
+    "setup_status=CASE WHEN COALESCE(CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,0)=1 THEN 'disabled' ELSE ? END,"+
+    "health_status=?,last_error_code=?,last_error_message=CASE WHEN ? IS NULL THEN NULL ELSE last_error_message END,"+
     "updated_at=unixepoch() WHERE plugin_id=? AND account_id=? AND instance_key='local-studio-pkce'",
   ).bind(
-    tokens.some(token=>token.grant && token.is_active===1) ? "connected" : options.available===false ? "unconfigured" : "configured",
-    tokens.some(token=>token.grant && token.is_active===1) ? 1 : 0,
-    tokens.some(token=>token.grant && token.is_active===1) ? 1 : 0,
-    tokens.some(token=>token.grant && token.is_active===1) ? 1 : 0,
+    parentSetupStatus,
+    parentHealthStatus,
+    parentErrorCode,
+    parentErrorCode,
     installed.plugin_id,accountId,
   ).run();
-  return {installed,domainPlugins:materialized};
+  return {installed,domainPlugins:materialized,parent:{
+    setup_status:parentSetupStatus,health_status:parentHealthStatus,
+    connected:Boolean(parentToken),
+    account_identifier:parentToken?.account_identifier || null,
+  }};
+}
+
+/**
+ * Resolve the one shared Cloudflare provider grant for the internal runtime.
+ * Authority is agentsam_plugin_oauth_grants under plugin_key='cloudflare'
+ * with the Local Studio OAuth client; the disabled inneranimalmedia-cf-oauth
+ * installation (different plugin_key and client) can never satisfy this.
+ * Returns granted scopes only — discovery needs no bearer token.
+ */
+export async function resolveCloudflareRuntimeGrant(env, accountId, options = {}) {
+  const clientId = String(env.CLOUDFLARE_OAUTH_CLIENT_ID || "").trim();
+  const requested = String(options.accountId || "").trim().toLowerCase();
+  const fail = code => { throw Object.assign(new Error(code), {code}); };
+  if (!clientId) fail("cloudflare_oauth_client_missing");
+  if (requested && !/^[a-f0-9]{32}$/.test(requested)) fail("cloudflare_account_identifier_required");
+  // Use the same selected/preferred provider account as execution, without
+  // decrypting or refreshing a token just to search the API catalog.
+  const grant = await createCloudflarePluginOAuthStore(env).loadConnection(accountId, {
+    connectionId: requested || undefined,
+  });
+  if (!grant) fail(requested ? "cloudflare_account_not_found" : "cloudflare_connection_missing");
+  if (grant.account_selection_required) fail("cloudflare_account_selection_required");
+  if (grant.status === "disabled") fail("cloudflare_connection_disabled");
+  return {
+    accountId: grant.cloudflareAccountId,
+    grantedScopes: uniqueStrings(grant.scopes),
+    installationId: grant.installationId || null,
+  };
 }
 
 export async function loadPluginRegistry(env, accountId, options = {}) {
@@ -249,14 +423,33 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
     const startedAt = Date.now();
     try {
       let result;
-      if (tool.tool_key === 'cloudflare-api-runtime.docs' || tool.tool_key === 'cloudflare-api-runtime.search') {
-        result = await searchCloudflareApi(args.query || args.code, { fetchImpl: options.mcpFetch || fetch });
+      if (tool.tool_key === 'cloudflare-api-runtime.docs') {
+        result = await callCloudflareMcpTool('docs', { query: args.query || args.code }, {
+          endpoint: tool.handler_config?.server_url, fetchImpl: options.mcpFetch || fetch,
+        });
+      } else if (tool.tool_key === 'cloudflare-api-runtime.search') {
+        const grant = await resolveCloudflareRuntimeGrant(env, accountId, { accountId: args.account_id });
+        result = await searchCloudflareApi(args.query || args.code, {
+          fetchImpl: options.mcpFetch || fetch,
+          grantedScopes: grant.grantedScopes,
+          accountId: grant.accountId,
+        });
       } else if (tool.tool_key === 'cloudflare-api-runtime.execute') {
         const connectors = await createAgentSamMcpConnectors({
           env,
           executionContext: options.executionContext,
           plugins: registry.plugins,
-          tools: registry.tools,
+          // A parent Code Mode credential cannot delegate scopes it does not hold.
+          tools: typeof options.authorizeTool === 'function'
+            ? (await Promise.all(registry.tools.map(async nestedTool => {
+                if (options.enforceAccountPolicy) {
+                  const policyDecision = await evaluate(nestedTool);
+                  if (!policyDecision.allowed || policyDecision.needsApproval) return null;
+                }
+                const decision = await options.authorizeTool({ tool: nestedTool, context });
+                return (decision === true || decision?.allowed === true) ? nestedTool : null;
+              }))).filter(Boolean)
+            : registry.tools,
           dispatch: mcpDispatch,
           context,
           recordCall: async ({ tool: nestedTool, status, durationMs, error, context: nestedContext }) => {
@@ -283,6 +476,7 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
           },
         });
         result = await executeAgentSamCloudflareProgram(env, accountId, args.code, {
+          accountId: args.account_id,
           fetchImpl: options.mcpFetch || fetch,
           connectors,
         });

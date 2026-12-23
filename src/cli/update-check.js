@@ -71,8 +71,16 @@ export function releaseNotesUrl(version) {
   return `https://github.com/SamPrimeaux/agentsam-sdk/releases/tag/v${version}`;
 }
 
-export function updateCommand() {
-  return `npm install -g ${PACKAGE_NAME}@latest`;
+// Only an exact semver may reach the installer argument or the printed
+// recovery command; anything else (poisoned cache/registry value) falls
+// back to the dist-tag rather than being interpolated into a shell line.
+function exactVersion(version) {
+  const v = String(version || '');
+  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(v) ? v : 'latest';
+}
+
+export function updateCommand(version = 'latest') {
+  return `npm install -g ${PACKAGE_NAME}@${exactVersion(version)}`;
 }
 
 /**
@@ -101,9 +109,9 @@ export function renderUpdateHeader({ current, latest }) {
   ].join('\n');
 }
 
-function runInstall() {
+function runInstall(version) {
   return new Promise((resolve) => {
-    const child = spawn('npm', ['install', '-g', `${PACKAGE_NAME}@latest`], { stdio: 'inherit' });
+    const child = spawn('npm', ['install', '-g', `${PACKAGE_NAME}@${exactVersion(version)}`], { stdio: 'inherit' });
     child.on('error', () => resolve(1));
     child.on('close', (code) => resolve(code ?? 1));
   });
@@ -114,7 +122,7 @@ export async function promptForUpdate(info, { home, write = (s) => process.stder
   if (!select) ({ select, isCancel } = await import('@clack/prompts'));
   write(`${renderUpdateHeader(info)}\n`);
   const options = [];
-  if (info.install === 'npm-global') options.push({ value: 'now', label: '1. Update now', hint: `runs ${updateCommand()}` });
+  if (info.install === 'npm-global') options.push({ value: 'now', label: '1. Update now', hint: `runs ${updateCommand(info.latest)}` });
   else options.push({ value: 'now', label: '1. Show update command', hint: 'this copy runs from source; update with git pull' });
   options.push({ value: 'skip', label: '2. Skip' }, { value: 'version', label: '3. Skip until next version' });
   const choice = await select({ message: 'Update AgentSam?  (enter continue · esc skip)', options });
@@ -124,8 +132,8 @@ export async function promptForUpdate(info, { home, write = (s) => process.stder
     write(`  Run: git pull && npm install   (or install globally: ${updateCommand()})\n`);
     return 'skipped';
   }
-  const code = await install();
+  const code = await Promise.resolve().then(() => install(info.latest)).catch(() => 1);
   if (code === 0) { write(`\n  ✓ Updated to ${info.latest}. Run \`agentsam\` again to start the new version.\n`); return 'updated'; }
-  write(`\n  ✕ Update failed. Run it yourself: ${updateCommand()}\n`);
+  write(`\n  ✕ Update failed. Run it yourself: ${updateCommand(info.latest)}\n`);
   return 'failed';
 }

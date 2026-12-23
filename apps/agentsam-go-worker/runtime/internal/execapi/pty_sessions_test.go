@@ -193,3 +193,106 @@ func mustJSONString(value string) string {
 }
 
 var _ = os.ErrNotExist
+
+func TestPTYSessionSnapshotCarriesPIDAndStartedAt(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	manager := NewPTYSessionManager()
+	defer manager.CloseAll()
+	session, err := manager.Create(t.TempDir(), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := session.snapshot()
+	if snapshot.PID <= 0 {
+		t.Fatalf("snapshot must carry the shell pid, got %#v", snapshot)
+	}
+	if snapshot.StartedAt.IsZero() || !snapshot.StartedAt.Equal(snapshot.CreatedAt) {
+		t.Fatalf("started_at must be the process start time, got %#v", snapshot)
+	}
+	if session.cmd == nil || session.cmd.Process == nil || snapshot.PID != session.cmd.Process.Pid {
+		t.Fatalf("snapshot pid %d does not match process %#v", snapshot.PID, session.cmd)
+	}
+}
+
+func TestPTYSessionUnknownIDReportsGoneInsteadOfSubstitutingShell(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	manager := NewPTYSessionManager()
+	defer manager.CloseAll()
+	handler := PersistentPTYHandler(func(token string) bool { return token == "test-token" }, manager)
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/pty?token=test-token&session_id=pty_gone_after_restart"
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+	_, message, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame map[string]any
+	if err := json.Unmarshal(message, &frame); err != nil {
+		t.Fatal(err)
+	}
+	if frame["type"] != "error" || frame["code"] != "pty_session_not_found" {
+		t.Fatalf("unknown session must report gone, got %#v", frame)
+	}
+	if len(manager.List()) != 0 {
+		t.Fatalf("no substitute shell may be created, sessions=%#v", manager.List())
+	}
+}
+
+func TestPTYSessionDetachKeepsProcessCloseKillsIt(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	manager := NewPTYSessionManager()
+	defer manager.CloseAll()
+	session, err := manager.Create(t.TempDir(), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := PersistentPTYHandler(func(token string) bool { return token == "test-token" }, manager)
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/pty?token=test-token&session_id=" + url.QueryEscape(session.id)
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, message, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var attached map[string]any
+	if err := json.Unmarshal(message, &attached); err != nil {
+		t.Fatal(err)
+	}
+	if attached["pid"] == nil || attached["started_at"] == nil {
+		t.Fatalf("session_attached must carry pid and started_at, got %#v", attached)
+	}
+	// Detach: socket close only.
+	_ = conn.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if snap := session.snapshot(); snap.State == "running" && !snap.Attached {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if snap := session.snapshot(); snap.State != "running" {
+		t.Fatalf("detach must not kill the process, state=%q", snap.State)
+	}
+	if _, ok := manager.Get(session.id); !ok {
+		t.Fatal("detach must keep the session registered for reattach")
+	}
+	// Close: kill + unregister.
+	if !manager.Close(session.id) {
+		t.Fatal("close should report the session existed")
+	}
+	if _, ok := manager.Get(session.id); ok {
+		t.Fatal("close must unregister the session")
+	}
+	if snap := session.snapshot(); snap.State != "closed" {
+		t.Fatalf("close must mark closed, state=%q", snap.State)
+	}
+}

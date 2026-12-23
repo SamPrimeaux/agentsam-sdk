@@ -37,6 +37,10 @@ curl -s http://127.0.0.1:18765/v1/runtime
 
 Default listen: `127.0.0.1:18765` (override with `--listen` or `AGENTSAMD_LISTEN`).
 
+Set `--target local|remote|sandbox` (or `AGENTSAMD_TARGET`) to describe the daemon's deployment placement. Omission reports `unspecified` rather than guessing; placement is not the account's execution-lane authorization or proof of remote readiness. The sandbox image sets `sandbox` by default.
+
+`/health` reports liveness and embedded build provenance. Managed SDK and desktop builds identify the SDK distribution version and source-tree digest; sandbox builds identify the Go Worker distribution version. An unstamped development build reports `(devel)` and omits unknown build timestamps. Build-time metadata is not taken from environment overrides or the current request time. The authenticated `/v1/runtime` response includes daemon PID, parent PID and startup timestamp, while `runtime.verify` remains the separate authenticated readiness operation.
+
 ## Machine capabilities
 
 All local operations use the operating-system permissions of the user running agentsamd. The daemon does not require a selected workspace or project.
@@ -60,6 +64,10 @@ curl -H "X-Agentsamd-Token: $TOKEN" \
 ```
 
 Relative paths default to the user's home directory. Absolute paths work normally. The IDE may choose to present a project-scoped view, but that scope is a consumer convenience and is not imposed on PTY or machine execution.
+
+## Authority boundary
+
+`agentsamd` **enforces** authority; it does not **own** it. Account identity, plugin installations, OAuth grants, and execution-lane authorization are owned by the hosted AgentSam control plane. The daemon's job is the machine boundary: pairing-token authentication, approval on the machine, and running operations with the OS permissions of the user it runs as, only for work the control plane has already authorized. Deployment placement (`--target`) and build provenance describe this process — they are facts, not grants, and never widen what a caller may do.
 
 ## Provider and plugin ownership
 
@@ -96,11 +104,32 @@ agentsamd tunnel --target user@server [--local 127.0.0.1:28765] [--remote 127.0.
 
 Uses the system SSH client, including `~/.ssh/config`, agents and ProxyJump.
 
+## Implementations
+
+One daemon protocol (`agentsam.runtime.v1`), three implementations. Each
+reports only the capabilities it actually serves:
+
+| Implementation | Source | Serves |
+|---|---|---|
+| Go | `apps/agentsam-go-worker/runtime/cmd/agentsamd` | exec, PTY sessions, filesystem, git, containers, iMessage |
+| Rust | `native/agentsam-machine` (`daemon-serve`) | exec, supervised process, PTY sessions |
+| Python | `python/agentsam_sdk/runtime/pty_daemon.py` | exec, PTY sessions |
+
+All three share the pairing-token file/header and the canonical PTY
+session surface in `protocol/runtime/pty-sessions.conformance.v1.json`.
+The account record of a session is the `terminal_sessions` row the Worker
+writes after the daemon accepts create — no daemon writes that table or
+keeps a parallel session store.
+
 ## Verification
 
 ```bash
 cd apps/agentsam-go-worker/runtime
 go test ./internal/fsapi ./internal/gitapi ./internal/execapi ./cmd/agentsamd
+
+# Cross-language PTY spine: boots each real daemon and drives it through
+# the Worker terminal-sessions lifecycle into terminal_sessions.
+npm run test:conformance:pty
 ```
 
 <!-- agentsam:trademark-notice -->

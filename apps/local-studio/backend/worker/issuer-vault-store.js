@@ -5,7 +5,7 @@
  * vault readers cannot decrypt it even if they see the ciphertext. Private values are
  * never returned to UI/tool callers.
  */
-import { deriveVaultPurposeKey, encryptVaultSecret, decryptVaultSecret } from '../../../../packages/agentsam-vault/src/crypto/aes-gcm.js';
+import { deriveVaultPurposeKey, encryptVaultSecret, decryptVaultSecret } from '@inneranimalmedia/agentsam-vault/crypto';
 const SERVICE = 'agentsam-identity-issuer';
 const FORMAT = 'issuer-keyring-purpose-v1';
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('');

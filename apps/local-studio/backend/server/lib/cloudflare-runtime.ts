@@ -66,7 +66,17 @@ export async function bindingHealth(env: AgentSamCloudflareEnv) {
   const db = { configured: Boolean(env.DB), reachable: false };
   const websiteAssets = { configured: Boolean(env.WEBSITE_ASSETS), reachable: false };
   const execos = { configured: Boolean(env.EXECOS?.fetch) };
-  const ptyService = { configured: Boolean(env.PTY_SERVICE?.fetch), reachable: false };
+  // PTY_SERVICE is the iam-vpc Workers VPC service: pinned destination
+  // localhost:3099 on the iam-tunnel platform VM (docs/architecture/
+  // TUNNELS_AND_VPC.md). It is not agentsamd and not Sam's iMac, whatever
+  // the binding name suggests, and a VPC Service binding ignores the
+  // fetch URL host/port for routing.
+  const ptyService = {
+    configured: Boolean(env.PTY_SERVICE?.fetch),
+    reachable: false,
+    target: "iam-vpc localhost:3099 via inneranimalmedia tunnel (iam-tunnel VM)",
+    service_identity: null as string | null,
+  };
 
   if (env.DB) {
     try {
@@ -87,18 +97,16 @@ export async function bindingHealth(env: AgentSamCloudflareEnv) {
   }
 
   if (env.PTY_SERVICE?.fetch) {
-    for (const target of ["http://localhost:18765/health", "http://localhost/health"]) {
-      try {
-        const response = await env.PTY_SERVICE.fetch(new Request(target));
-        if (!response.ok) continue;
-        const health = await response.json().catch(() => null) as { implementation?: string } | null;
-        if (health?.implementation === "agentsamd") {
-          ptyService.reachable = true;
-          break;
-        }
-      } catch {
-        // Try the next canonical PTY health address.
-      }
+    try {
+      // Any HTTP response proves the VPC transport reached the VM service;
+      // identity is reported, never assumed to be agentsamd.
+      const response = await env.PTY_SERVICE.fetch(new Request("http://localhost/health"));
+      ptyService.reachable = true;
+      const health = await response.json().catch(() => null) as
+        { implementation?: string; service?: string } | null;
+      ptyService.service_identity = health?.implementation || health?.service || null;
+    } catch {
+      ptyService.reachable = false;
     }
   }
 

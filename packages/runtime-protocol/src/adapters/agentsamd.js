@@ -5,6 +5,7 @@
  */
 import { RUNTIME_HEALTH_OPERATIONS, RUNTIME_OPERATION_ID_SET } from "../operations.js";
 import { invalidExecResult, invalidOperationResult, runtimeResponseError } from "../result.js";
+import { EXECUTION_TIMEOUTS } from "../timeouts.js";
 
 export const ADAPTER_ID = "agentsamd";
 export const TOKEN_HEADER = "X-Agentsamd-Token";
@@ -61,7 +62,8 @@ export function discoverAgentsamdOperations(files, capabilities = {}) {
     operations.add("terminal.sessions.output");
     operations.add("terminal.sessions.signal");
   }
-  if (capabilities["process.control"] === true || capabilities.process === true) {
+  // An explicit denial wins over the legacy process flag (supervision is not host process control).
+  if (capabilities["process.control"] === true || (capabilities["process.control"] === undefined && capabilities.process === true)) {
     operations.add("process.list");
     operations.add("process.kill");
   }
@@ -110,9 +112,18 @@ function operationRequest(connection, operation, input = {}) {
   const route = (path, method = "GET", body = undefined) => {
     const url = new URL(base + path);
     for (const [key, value] of query.entries()) url.searchParams.set(key, value);
+    // Probe-class operations get the SDK health budget (~8s) so a hung daemon
+    // or dead tunnel fails as a classified timeout instead of hanging the
+    // Check connection click indefinitely. Ordinary operations keep their own
+    // caller/job deadlines.
+    const probe = ["runtime.health", "runtime.verify", "terminal.sessions.list"].includes(operation);
     return {
       url: url.toString(),
-      init: { method, redirect: "error", headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) },
+      init: {
+        method, redirect: "error", headers,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(probe ? { signal: AbortSignal.timeout(EXECUTION_TIMEOUTS.healthMs) } : {}),
+      },
     };
   };
   const path = input.path || ".";
@@ -215,6 +226,9 @@ export async function invoke({ connection, operation, input, fetch: fetchImpl = 
   try {
     response = await fetchImpl(request.url, request.init);
   } catch (error) {
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+      return { ok: false, retryable: true, error: { code: "runtime_timeout", message: "agentsamd did not answer within the health budget", reason: "daemon_timeout" } };
+    }
     return { ok: false, retryable: true, error: { code: "transport_error", message: String(error?.message || error) } };
   }
   const data = await response.json().catch(() => null);

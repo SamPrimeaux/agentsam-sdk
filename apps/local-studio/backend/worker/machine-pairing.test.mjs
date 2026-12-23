@@ -6,6 +6,7 @@ import { resolveAccountCredentialById } from '../../../../packages/agentsam-vaul
 import {
   mintMachineEnrollment, redeemMachineEnrollment, authenticateMachine, listMachines,
   updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel, reportMachine,
+  mergeMachines, deriveMachineConnectionStatus, machineIdentityKey, normalizeMachineIdentity,
 } from './machine-pairing.js';
 
 const migration = readFileSync(new URL('../migrations/1405_local_studio_terminal_schema_alignment.sql', import.meta.url), 'utf8');
@@ -103,6 +104,7 @@ test('redeem provisions a Vault runtime token without inventing a transport when
   const paired = await redeemMachineEnrollment(env, {
     code: minted.code, hostname: 'sams-mac', platform: 'darwin', arch: 'arm64', endpointUrl: 'http://127.0.0.1:7421/',
     capabilities: { exec: true, tunnel: ['cloudflared'] },
+    daemon: { implementation: 'agentsamd', language: 'go' },
   });
   assert.match(paired.credential, /^agsc_/);
   assert.match(paired.runtimeToken, /^[a-f0-9]{64}$/);
@@ -121,6 +123,10 @@ test('redeem provisions a Vault runtime token without inventing a transport when
   const resolved = await resolveAccountCredentialById({ env, accountId: 'acct-a', credentialId: connection.credential_ref, purpose: 'terminal.runtime' });
   assert.equal(resolved.value, paired.runtimeToken);
   assert.deepEqual(machine.capabilities, { exec: true, tunnel: ['cloudflared'] });
+  // Enrollment records which daemon implementation actually paired, and
+  // listMachines surfaces it instead of assuming the Go binary.
+  assert.equal(machine.connections[0].daemon.id, 'agentsamd-go');
+  assert.equal(machine.connections[0].daemon.language, 'go');
   await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_invalid_or_used' });
   assert.deepEqual(await authenticateMachine(env, paired.credential), { accountId: 'acct-a', connectionId: minted.connectionId });
   assert.equal(await authenticateMachine(env, 'agsc_wrong'), null);
@@ -380,4 +386,160 @@ test('pairing and rotation codes have no built-in expiry but stay single-use and
   const second = await rotateMachineCredential(env, 'acct-a', minted.connectionId);
   assert.equal(second.expiresAt, null);
   await assert.rejects(redeemMachineEnrollment(env, { code: first.code }), { code: 'machine_code_invalid_or_used' });
+});
+
+test('redeem normalizes identity for unnamed and named runtimes and writes hw_model', async () => {
+  const { sqlite, env } = fixture();
+  const host = await mintMachineEnrollment(env, 'acct-a', { name: 'Sam iMac' });
+  const paired = await redeemMachineEnrollment(env, {
+    code: host.code, hostname: 'Sams-iMac.local', platform: 'darwin', arch: 'x64', hwModel: 'iMac18,3',
+  });
+  assert.deepEqual(paired.possibleDuplicateInstanceIds, []);
+  let row = sqlite.prepare('SELECT hostname,platform,arch,hw_model,metadata_json FROM terminal_instances WHERE id=?').get(host.instanceId);
+  assert.deepEqual([row.hostname, row.platform, row.arch, row.hw_model], ['Sams-iMac', 'macos', 'x86_64', 'iMac18,3']);
+  assert.equal(JSON.parse(row.metadata_json).identity.key, 'sams-imac|macos|x86_64|imac18,3');
+  assert.equal(JSON.parse(row.metadata_json).identity.unique, false);
+
+  // A named container runtime reports its own identity on its connection and
+  // must not overwrite the host record.
+  const docker = await mintMachineEnrollment(env, 'acct-a', { instanceId: host.instanceId, runtimeName: 'docker-build', substrate: 'container' });
+  await redeemMachineEnrollment(env, { code: docker.code, hostname: 'container-1', platform: 'linux', arch: 'arm64', capabilities: { exec: true } });
+  row = sqlite.prepare('SELECT hostname,platform FROM terminal_instances WHERE id=?').get(host.instanceId);
+  assert.deepEqual([row.hostname, row.platform], ['Sams-iMac', 'macos']);
+  const connMeta = JSON.parse(sqlite.prepare('SELECT provider_metadata_json FROM terminal_connections WHERE id=?').get(docker.connectionId).provider_metadata_json);
+  assert.equal(connMeta.identity.hostname, 'container-1');
+
+  // Named runtime on a host record with no identity yet fills the gaps.
+  const bare = await mintMachineEnrollment(env, 'acct-a', { name: 'Bare' });
+  const named = await mintMachineEnrollment(env, 'acct-a', { instanceId: bare.instanceId, runtimeName: 'agent', substrate: 'host' });
+  await redeemMachineEnrollment(env, { code: named.code, hostname: 'Bare-Mac.local', platform: 'darwin', arch: 'arm64', model: 'Mac14,2' });
+  row = sqlite.prepare('SELECT hostname,platform,arch,hw_model FROM terminal_instances WHERE id=?').get(bare.instanceId);
+  assert.deepEqual([row.hostname, row.platform, row.arch, row.hw_model], ['Bare-Mac', 'macos', 'arm64', 'Mac14,2']);
+});
+
+test('legacy darwin/.local rows normalize on read and surface as duplicate candidates, never auto-merged', async () => {
+  const { sqlite, env } = fixture();
+  const insert = (instanceId, connectionId, hostname, platform) => {
+    sqlite.prepare(`INSERT INTO terminal_instances(id,account_id,name,provider,substrate,provider_product,status,hostname,platform,arch,metadata_json)
+      VALUES (?,'acct-a','Sam iMac','agentsam','host','agentsamd','ready',?,?,'arm64','{}')`).run(instanceId, hostname, platform);
+    sqlite.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_default,is_active,priority,provider_metadata_json)
+      VALUES (?,'acct-a',?,'Sam iMac','agentsamd','pairing','connection_token',0,0,50,'{"execution_lane":"local"}')`).run(connectionId, instanceId);
+  };
+  insert('tinst_legacy_a', 'conn_legacy_a', 'Sams-iMac.local', 'darwin');
+  insert('tinst_legacy_b', 'conn_legacy_b', 'Sams-iMac', 'macos');
+  const machines = await listMachines(env, 'acct-a');
+  assert.equal(machines.length, 2, 'candidates are suggested, not merged');
+  for (const machine of machines) {
+    assert.equal(machine.platform, 'macos');
+    assert.equal(machine.hostname, 'Sams-iMac');
+    assert.equal(machine.possibleDuplicateInstanceIds.length, 1);
+  }
+  assert.equal(machineIdentityKey({ hostname: 'Sams-iMac.local', platform: 'darwin', arch: 'arm64' }),
+    machineIdentityKey({ hostname: 'sams-imac', platform: 'macos', arch: 'aarch64' }));
+  assert.deepEqual(normalizeMachineIdentity({ platform: 'freebsd', arch: 'sparc' }),
+    { hostname: null, platform: null, arch: null, hwModel: null });
+});
+
+test('status vocabulary separates enrollment, reachability, verification and heartbeat', () => {
+  const now = 100000;
+  const base = { runtimeAdapter: 'agentsamd', transport: 'direct_https', endpointUrl: 'https://mac.example.com',
+    isActive: true, health: 'unknown', healthCheckedAt: null, healthError: null, activeCredentials: 1, expiredCredentials: 0 };
+  const status = (patch, opts = {}) => deriveMachineConnectionStatus({ ...base, ...patch }, { now, ...opts }).code;
+  assert.equal(status({ activeCredentials: 0 }, { instanceStatus: 'provisioning' }), 'waiting_for_pairing');
+  assert.equal(status({ activeCredentials: 0 }), 'not_paired');
+  assert.equal(status({ activeCredentials: 0, expiredCredentials: 1 }), 'credential_expired');
+  assert.equal(status({ healthError: 'machine_credentials_revoked', activeCredentials: 0 }), 'revoked');
+  assert.equal(status({ endpointUrl: null, isActive: false, health: 'unreachable' }), 'paired_local_only');
+  assert.equal(status({ isActive: false }), 'disabled');
+  assert.equal(status({ health: 'healthy', healthCheckedAt: now - 300 }), 'verified_online');
+  assert.equal(status({ health: 'healthy', healthCheckedAt: now - 301 }), 'paired_not_verified');
+  assert.equal(status({ health: 'unreachable', healthCheckedAt: now - 10 }), 'probe_failed');
+  assert.equal(status({ transport: 'cloudflare_relay' }), 'transport_retired');
+  // A fresh heartbeat is liveness only; it never upgrades verification.
+  const heartbeatOnly = deriveMachineConnectionStatus(base, { now, lastSeenAt: now - 5 });
+  assert.equal(heartbeatOnly.code, 'paired_not_verified');
+  assert.equal(heartbeatOnly.heartbeat.fresh, true);
+  assert.equal(heartbeatOnly.verification, 'not_verified');
+});
+
+test('device rollup is the best connection and credential counts are expiry-aware', async () => {
+  const { sqlite, env } = fixture();
+  const host = await mintMachineEnrollment(env, 'acct-a', { name: 'Sam iMac' });
+  const paired = await redeemMachineEnrollment(env, { code: host.code, hostname: 'Sams-iMac.local', platform: 'darwin', arch: 'arm64' });
+  await setMachineTunnel(env, 'acct-a', host.connectionId, { provider: 'cloudflared', publicUrl: 'https://mac.example.com' });
+  const now = Math.floor(Date.now() / 1000);
+  sqlite.prepare("UPDATE terminal_connections SET health_status='healthy',health_checked_at=? WHERE id=?").run(now, host.connectionId);
+  // Second, stale-primary-shaped connection: default + priority would sort it
+  // first, but its probe failed; the healthy connection must win the rollup.
+  sqlite.prepare("UPDATE terminal_connections SET is_default=0 WHERE id=?").run(host.connectionId);
+  sqlite.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,endpoint_url,auth_mode,is_default,is_active,priority,health_status,health_checked_at,provider_metadata_json)
+    VALUES ('conn_stale','acct-a',?,'Stale','agentsamd','direct_https','https://stale.example.com','connection_token',1,1,1,'unreachable',?,'{"execution_lane":"local"}')`).run(host.instanceId, now);
+  // Expired credential must not count as active.
+  sqlite.prepare(`INSERT INTO terminal_connection_credentials(account_id,connection_id,credential_hash,prefix,expires_at_unix)
+    VALUES ('acct-a',?,'expired-hash','agsc_exp',?)`).run(host.connectionId, now - 10);
+  const [machine] = await listMachines(env, 'acct-a');
+  assert.equal(machine.deviceStatus.code, 'verified_online');
+  assert.equal(machine.bestConnectionId, host.connectionId);
+  const healthy = machine.connections.find(c => c.connectionId === host.connectionId);
+  assert.equal(healthy.activeCredentials, 1);
+  assert.equal(healthy.expiredCredentials, 1);
+  assert.ok(await authenticateMachine(env, paired.credential));
+});
+
+test('owner-confirmed merge repoints connections, sessions, tokens and instance-bound credentials; pairing survives', async () => {
+  const { sqlite, env } = fixture();
+  sqlite.exec(readFileSync(new URL('../migrations/1462_terminal_execution_tables_backfill.sql', import.meta.url), 'utf8'));
+  sqlite.exec(readFileSync(new URL('../migrations/1450_agentsam_api_credential_identity.sql', import.meta.url), 'utf8'));
+  // Survivor: the record Sam keeps. Duplicate: legacy darwin/.local record
+  // holding the live pairing, a session, a job, a forward and a subject key.
+  const survivor = await mintMachineEnrollment(env, 'acct-a', { name: 'Sam iMac' });
+  await redeemMachineEnrollment(env, { code: survivor.code, hostname: 'Sams-iMac', platform: 'macos', arch: 'arm64' });
+  const duplicate = await mintMachineEnrollment(env, 'acct-a', { name: 'Sams-iMac.local' });
+  const dupPair = await redeemMachineEnrollment(env, { code: duplicate.code, hostname: 'Sams-iMac.local', platform: 'darwin', arch: 'arm64', hwModel: 'iMac18,3' });
+  assert.deepEqual(dupPair.possibleDuplicateInstanceIds, [survivor.instanceId]);
+  sqlite.prepare(`INSERT INTO terminal_sessions(id,account_id,instance_id,connection_id,pty_slot,status,shell,auth_token_hash,expires_at)
+    VALUES ('term_1','acct-a',?,?,'primary','active','/bin/zsh','hash',9999999999)`).run(duplicate.instanceId, duplicate.connectionId);
+  sqlite.prepare(`INSERT INTO terminal_jobs(id,account_id,instance_id,connection_id,status) VALUES ('tjob_1','acct-a',?,?,'completed')`)
+    .run(duplicate.instanceId, duplicate.connectionId);
+  sqlite.prepare(`INSERT INTO terminal_port_forwards(id,account_id,instance_id,connection_id,local_port,status)
+    VALUES ('fwd_1','acct-a',?, ?,3000,'active')`).run(duplicate.instanceId, duplicate.connectionId);
+  sqlite.prepare(`INSERT INTO agentsam_api_credentials(id,account_id,credential_hash,prefix,label,subject_type,subject_id,scopes_json)
+    VALUES ('cred_1','acct-a','hash-1','brk_','device','instance',?,'["terminal.read"]')`).run(duplicate.instanceId);
+  sqlite.prepare(`INSERT INTO terminal_instances(id,account_id,name,provider,substrate,status,metadata_json)
+    VALUES ('tinst_container','acct-a','box','agentsam','container','ready',?)`)
+    .run(JSON.stringify({ host_instance_id: duplicate.instanceId }));
+
+  await assert.rejects(mergeMachines(env, 'acct-a', { survivorInstanceId: survivor.instanceId, duplicateInstanceId: survivor.instanceId }),
+    { code: 'machine_merge_same_instance' });
+  await assert.rejects(mergeMachines(env, 'acct-b', { survivorInstanceId: survivor.instanceId, duplicateInstanceId: duplicate.instanceId }),
+    { code: 'machine_not_found' });
+  await assert.rejects(mergeMachines(env, 'acct-a', { survivorInstanceId: survivor.instanceId, duplicateInstanceId: 'tinst_container' }),
+    { code: 'machine_merge_substrate_mismatch' });
+
+  const merged = await mergeMachines(env, 'acct-a', { survivorInstanceId: survivor.instanceId, duplicateInstanceId: duplicate.instanceId });
+  assert.deepEqual(merged.movedConnectionIds, [duplicate.connectionId]);
+  const alias = sqlite.prepare('SELECT status,metadata_json FROM terminal_instances WHERE id=?').get(duplicate.instanceId);
+  assert.ok(alias, 'duplicate record is preserved as an aligned alias, never deleted');
+  assert.equal(alias.status, 'stopped');
+  assert.equal(JSON.parse(alias.metadata_json).merged_into, survivor.instanceId);
+  assert.equal(JSON.parse(alias.metadata_json).superseded, true);
+  await assert.rejects(mergeMachines(env, 'acct-a', { survivorInstanceId: survivor.instanceId, duplicateInstanceId: duplicate.instanceId }),
+    { code: 'machine_already_merged' });
+  for (const table of ['terminal_connections', 'terminal_sessions', 'terminal_jobs', 'terminal_port_forwards', 'terminal_enrollment_tokens']) {
+    const rows = sqlite.prepare(`SELECT instance_id FROM ${table} WHERE account_id='acct-a'`).all();
+    assert.ok(rows.every(row => row.instance_id === survivor.instanceId), `${table} repointed`);
+  }
+  assert.equal(sqlite.prepare("SELECT subject_id FROM agentsam_api_credentials WHERE id='cred_1'").get().subject_id, survivor.instanceId);
+  assert.equal(JSON.parse(sqlite.prepare("SELECT metadata_json FROM terminal_instances WHERE id='tinst_container'").get().metadata_json).host_instance_id, survivor.instanceId);
+  const survivorRow = sqlite.prepare('SELECT hw_model,metadata_json FROM terminal_instances WHERE id=?').get(survivor.instanceId);
+  assert.equal(survivorRow.hw_model, 'iMac18,3', 'identity gaps fill from the duplicate');
+  assert.deepEqual(JSON.parse(survivorRow.metadata_json).merged_instance_ids, [duplicate.instanceId]);
+  // The daemon paired under the duplicate still authenticates, and its next
+  // report carries the survivor instance id for local self-heal.
+  assert.equal((await authenticateMachine(env, dupPair.credential)).connectionId, duplicate.connectionId);
+  const report = await reportMachine(env, dupPair.credential, { verify: true });
+  assert.equal(report.instanceId, survivor.instanceId);
+  const machines = await listMachines(env, 'acct-a');
+  assert.equal(machines.filter(m => m.substrate === 'host').length, 1);
+  assert.equal(machines[0].connections.length, 2);
 });

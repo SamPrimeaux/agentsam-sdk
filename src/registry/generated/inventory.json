@@ -156,11 +156,14 @@
     {
       "id": "skill",
       "aliases": [],
-      "summary": "Create, inspect, and install a specific skill",
+      "summary": "Create, inspect, install, and invoke a specific skill",
       "topic": "start",
       "usage": [
         "agentsam skill list",
-        "agentsam skill inspect <path>"
+        "agentsam skill inspect <id>",
+        "agentsam skill create <id>",
+        "agentsam skill install <path|npm-package> [--alias /trigger]",
+        "agentsam skill invoke </trigger> [args...]"
       ],
       "operation": null
     },
@@ -201,10 +204,12 @@
     {
       "id": "terminal",
       "aliases": [],
-      "summary": "Inspect local device identity; pair through the managed agentsamd runtime",
+      "summary": "Local device identity and account terminal sessions (same spine as desktop/web)",
       "topic": "runtime",
       "usage": [
         "agentsam terminal identity",
+        "agentsam terminal sessions",
+        "agentsam terminal sessions close <term_id>",
         "agentsam runtime connect"
       ],
       "operation": null
@@ -366,13 +371,14 @@
     },
     {
       "id": "skills",
-      "aliases": [
-        "skill"
-      ],
+      "aliases": [],
       "summary": "List or load portable skill instructions",
       "topic": "create",
       "usage": [
-        "agentsam skills"
+        "agentsam skills",
+        "agentsam skills <id-or-alias>",
+        "agentsam skills <id-or-alias> --references",
+        "agentsam skills <id-or-alias> --json"
       ],
       "operation": null
     },
@@ -429,7 +435,9 @@
       "usage": [
         "agentsam models",
         "agentsam models --json",
-        "agentsam models --local-only"
+        "agentsam models --local-only",
+        "agentsam models --no-discover",
+        "agentsam models --setup"
       ],
       "operation": null
     },
@@ -483,7 +491,11 @@
       "summary": "Configure machine-local provider credentials using secure OS-backed storage; account vault credentials remain Worker-owned",
       "topic": "start",
       "usage": [
-        "agentsam providers"
+        "agentsam providers",
+        "agentsam providers status [provider] [--verify] [--json]",
+        "agentsam providers add <provider> [--from-env NAME|--from-stdin]",
+        "agentsam providers verify [provider] [--json]",
+        "agentsam providers remove <provider> [--yes]"
       ],
       "operation": null
     },
@@ -579,7 +591,9 @@
       "summary": "Resume a saved AgentSam session",
       "topic": "start",
       "usage": [
-        "agentsam resume"
+        "agentsam resume [session-id]",
+        "agentsam resume --list [--cwd <path>]",
+        "agentsam resume [session-id] --cwd <path> [--json]"
       ],
       "operation": null
     },
@@ -1053,7 +1067,10 @@
       "summary": "Inspect and control AgentSam runs across local or hosted control planes",
       "topic": "work",
       "usage": [
-        "agentsam run"
+        "agentsam run start --objective <text> [--model <key>] [--runtime-connection <id>] [--json]",
+        "agentsam run get|tree|events|watch|cancel|receipt <run_id> [--json]",
+        "agentsam run spawn <parent_run_id> --objective <text> [--json]",
+        "agentsam run get <run_id> [--local-db | --url <base-url>]"
       ],
       "operation": null
     },

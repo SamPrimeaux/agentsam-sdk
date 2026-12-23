@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const DEFAULT_CI_ARGS = [
@@ -89,6 +89,23 @@ export function hiddenLockfileMatches({ cwd, lockfile = 'package-lock.json', req
   return true;
 }
 
+/**
+ * A symlinked node_modules is another tree (e.g. the monorepo root), never
+ * this package's verified install. Unlink the symlink itself before any
+ * reuse check or npm ci: npm ci through the symlink empties its target,
+ * which deleted the root workspace react/@types/react tree in CI and broke
+ * the analytics-ui build with TS2307.
+ */
+export function unlinkSymlinkedNodeModules(cwd, log = console.log) {
+  const nodeModules = path.join(cwd, 'node_modules');
+  let stat;
+  try { stat = lstatSync(nodeModules); } catch { return false; }
+  if (!stat.isSymbolicLink()) return false;
+  rmSync(nodeModules, { force: true });
+  log(`[deps] removed symlinked node_modules at ${nodeModules}; installing an isolated tree`);
+  return true;
+}
+
 function readInstallMarker(markerPath) {
   try {
     return JSON.parse(readFileSync(markerPath, 'utf8'));
@@ -120,6 +137,7 @@ export function ensureNpmDependencies({
   log = console.log,
 } = {}) {
   if (!cwd) throw new Error('ensureNpmDependencies requires cwd');
+  unlinkSymlinkedNodeModules(cwd, log);
   const env = cleanInstallEnvironment(environment);
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   const version = npmVersion ?? run(npm, ['--version'], { cwd, encoding: 'utf8', env }).trim();

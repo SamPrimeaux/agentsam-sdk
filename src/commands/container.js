@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { processError, usageError } from '../../packages/agentsam-errors/src/cli.js';
 import { runtimeTokenPath, DEFAULT_DAEMON_ADDRESS } from '../remote-control/machine-connection.js';
+import { postJson } from '../lib/core-client.js';
 
 const COMMAND = 'agentsam container';
 const PROVIDERS = { apple: 'apple_container', apple_container: 'apple_container', 'apple-container': 'apple_container', docker: 'docker' };
@@ -24,6 +25,7 @@ const HELP = `
     agentsam container start|stop <id>
     agentsam container delete <id> --yes [--force]
     agentsam container shell <id> [--shell /bin/sh]
+    agentsam container logs <id> [--tail 250]
 
   Providers: apple (Apple Container, macOS) or docker. With several ready, pass --provider.
   Targets this machine's agentsamd; use --base-url for another reachable agentsamd.
@@ -62,6 +64,7 @@ export function parseContainerArgs(args = []) {
     else if (arg === '--memory') out.memoryBytes = parseSize(next());
     else if (arg === '--workdir') out.workingDir = next();
     else if (arg === '--shell') out.shell = next();
+    else if (arg === '--tail') out.tail = Number(next());
     else if (arg === '--base-url') out.baseUrl = next();
     else if (arg === '--env') { const [k, ...v] = next().split('='); out.env[k] = v.join('='); }
     else if (arg === '--mount') {
@@ -189,9 +192,39 @@ export async function runContainer(argv = [], options = {}) {
     emit(await invoke(target, 'container.delete', { id, force: flags.force === true, ...provider }, fetchImpl), `\n  ✓ deleted ${id}\n`);
     return 0;
   }
+  if (sub === 'logs') {
+    const result = await invoke(target, 'container.logs', { id: needId(), ...provider, ...(flags.tail ? { tail: flags.tail } : {}) }, fetchImpl);
+    emit(result, result?.logs ? (result.logs.endsWith('\n') ? result.logs : result.logs + '\n') : '\n  No log output yet.\n');
+    return 0;
+  }
   if (sub === 'shell' || sub === 'connect') {
     const result = await invoke(target, 'container.connect', { id: needId(), ...provider, ...(flags.shell ? { shell: flags.shell } : {}), cols: process.stdout.columns || 120, rows: process.stdout.rows || 32 }, fetchImpl);
-    emit(result, `\n  ✓ shell session ${result?.session?.id}\n  attach: ${target.base}${result?.attach}\n`);
+    // The daemon minted a PTY: record it on the account terminal_sessions
+    // spine (surface cli) so desktop/web list and close the same session.
+    // A record failure never hides the shell; it is said plainly.
+    let recordNote = '';
+    if (result?.session?.id) {
+      try {
+        const record = options.recordSessionImpl
+          ? await options.recordSessionImpl(result)
+          : await postJson('/api/agent/terminal/sessions/record', {
+            surface: 'cli',
+            daemon_session_id: result.session.id,
+            client_id: `container:${needId()}`,
+            shell: flags.shell || '/bin/sh',
+            cols: process.stdout.columns || 120,
+            rows: process.stdout.rows || 32,
+          }, { env: options.env || process.env, home: options.home, fetchImpl: options.accountFetchImpl });
+        result.terminal_session_id = record?.terminal_session_id || null;
+        result.session_record = { state: record?.state || 'recorded', terminal_session_id: result.terminal_session_id };
+        recordNote = `\n  recorded: ${result.terminal_session_id} (agentsam terminal sessions)`;
+      } catch (error) {
+        result.terminal_session_id = null;
+        result.session_record = { state: 'unavailable', error: String(error?.message || 'terminal_session_record_failed') };
+        recordNote = `\n  not recorded: ${result.session_record.error} — desktop/web will not see this session`;
+      }
+    }
+    emit(result, `\n  ✓ shell session ${result?.session?.id}\n  attach: ${target.base}${result?.attach}${recordNote}\n`);
     return 0;
   }
   throw usageError(`container_subcommand_unknown:${sub}`, { command: COMMAND });

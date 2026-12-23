@@ -6,7 +6,7 @@ const ISSUER = 'https://issuer.example.test';
 const RESOURCE = 'https://issuer.example.test/mcp';
 const SECRET = 'test-consent-secret-that-is-at-least-32-bytes';
 
-async function fixture(redirectUri) {
+async function fixture(redirectUri, { sessionAccountId = null, resolveAccount = null } = {}) {
   const validated = {
     client: { clientId: 'client_1', name: 'ChatGPT' },
     resource: { id: 'res_agentsam', audience: RESOURCE, display_name: 'AgentSam' },
@@ -60,10 +60,11 @@ async function fixture(redirectUri) {
         return {
           user: { id: 'user_1', email: 'sam@example.test' },
           sessionId: 'session_1',
+          accountId: sessionAccountId,
         };
       },
     },
-    resolveAccount: async () => 'account_1',
+    resolveAccount: resolveAccount || (async () => 'account_1'),
     secret: SECRET,
     stateStore,
     loginUrl: (next) => next,
@@ -162,4 +163,21 @@ test('loopback and native-app redirects receive only their registered transport 
     native.response.headers.get('content-security-policy'),
     /form-action 'self' cursor:(?:;|$)/,
   );
+});
+
+test('the session-selected account reaches resolveAccount instead of the default', async () => {
+  const seen = [];
+  const f = await fixture('https://chatgpt.com/connector_platform_oauth_redirect', {
+    sessionAccountId: 'account_selected',
+    resolveAccount: async ({ user, accountId, sessionId }) => {
+      seen.push({ userId: user.id, accountId, sessionId });
+      return accountId;
+    },
+  });
+  assert.equal(f.response.status, 200);
+  assert.deepEqual(seen, [{ userId: 'user_1', accountId: 'account_selected', sessionId: 'session_1' }]);
+  const response = await f.submit();
+  assert.equal(response.status, 302);
+  assert.equal(seen.length, 2, 'consent submission re-resolves the same selected account');
+  assert.ok(seen.every((entry) => entry.accountId === 'account_selected'));
 });

@@ -13,7 +13,11 @@ import {
   sweepExpiredTerminalSessions,
   writeTerminalSessionInput,
   syncTerminalSession,
+  recordHostedTerminalSession,
+  recordTerminalSession,
+  touchTerminalSessionRecord,
 } from './terminal-sessions.js';
+import { handleTerminalSessionRoute, recordHostedConnect } from './terminal-session-routes.js';
 
 const SCHEMA_1405 = readFileSync(new URL('../migrations/1405_local_studio_terminal_schema_alignment.sql', import.meta.url), 'utf8');
 const SCHEMA_1462 = readFileSync(new URL('../migrations/1462_terminal_execution_tables_backfill.sql', import.meta.url), 'utf8');
@@ -248,4 +252,173 @@ test('input to an exited shell reports the state instead of throwing', async () 
   assert.equal(result.ok, false);
   assert.equal(result.error, 'pty_session_not_running');
   assert.equal(result.state, 'exited');
+});
+
+test('hosted connect records a durable row, reconnect reattaches it, close kills it', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const recorded = await recordHostedConnect(env, 'acct-owner',
+    { connection_id: 'conn_live', client_id: 'term_ui_1', pty_slot: 'slot_0', cols: 120, rows: 40 },
+    { ok: true, ws_url: 'wss://example/pty', session_id: 'pty_hosted1', connection_id: 'conn_live', cwd: '/home/agentsam', shell: 'zsh' });
+  assert.equal(recorded.state, 'recorded');
+  assert.match(recorded.terminal_session_id, /^term_/);
+  const row = await getTerminalSession(env, 'acct-owner', recorded.terminal_session_id);
+  assert.equal(row.daemon_session_id, 'pty_hosted1');
+  assert.equal(row.status, 'active');
+  assert.ok(Number(row.last_attached_at) > 0);
+  assert.ok(!('auth_token_hash' in row));
+
+  // Reconnect with the same daemon session touches the same row.
+  const again = await recordHostedTerminalSession(env, 'acct-owner', {
+    connection_id: 'conn_live', daemon_session_id: 'pty_hosted1', cwd: '/home/agentsam/project',
+  });
+  assert.equal(again.created, false);
+  assert.equal(again.reattached, true);
+  assert.equal(again.session.id, recorded.terminal_session_id);
+  assert.equal(again.session.cwd, '/home/agentsam/project');
+  assert.equal((await listTerminalSessions(env, 'acct-owner', {})).length, 1);
+
+  const touched = await touchTerminalSessionRecord(env, 'acct-owner', recorded.terminal_session_id);
+  assert.equal(touched.daemon_session_id, 'pty_hosted1');
+  await assert.rejects(touchTerminalSessionRecord(env, 'acct-other', recorded.terminal_session_id), /terminal_session_not_found/);
+
+  // Explicit close through the route: record closed, daemon + ExecOS axes separate.
+  const execosCalls = [];
+  const response = await handleTerminalSessionRoute(
+    new Request(`https://studio.example/api/agent/terminal/sessions/${recorded.terminal_session_id}`, { method: 'DELETE' }),
+    env,
+    { sessionAccount: async () => 'acct-owner' },
+    {
+      vaultResolveImpl, daemonFetchImpl: daemon('pty_hosted1'),
+      execosClose: async (e, accountId, daemonSessionId) => {
+        execosCalls.push([accountId, daemonSessionId]);
+        return { state: 'closed', status: 200 };
+      },
+    },
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.record, 'closed');
+  assert.equal(payload.daemon_closed, true);
+  assert.equal(payload.execos.state, 'closed');
+  assert.deepEqual(execosCalls, [['acct-owner', 'pty_hosted1']]);
+  assert.equal((await getTerminalSession(env, 'acct-owner', recorded.terminal_session_id)).status, 'closed');
+
+  // A closed row is never resurrected by a later record attempt.
+  await assert.rejects(
+    recordHostedTerminalSession(env, 'acct-owner', { connection_id: 'conn_live', daemon_session_id: 'pty_hosted1' }),
+    /terminal_session_closed/,
+  );
+});
+
+test('hosted record refuses foreign connections and missing ExecOS identity truthfully', async () => {
+  const { env } = fixture();
+  await assert.rejects(
+    recordHostedTerminalSession(env, 'acct-other', { connection_id: 'conn_live', daemon_session_id: 'pty_x' }),
+    /runtime_connection_not_found/,
+  );
+  const missing = await recordHostedConnect(env, 'acct-owner', {}, { ok: true, ws_url: 'wss://example/pty' });
+  assert.equal(missing.state, 'unavailable');
+  assert.equal(missing.error, 'execos_payload_missing_session_or_connection');
+  const unauthenticated = await handleTerminalSessionRoute(
+    new Request('https://studio.example/api/agent/terminal/sessions/term_x', { method: 'DELETE' }),
+    env, { sessionAccount: async () => null },
+  );
+  assert.equal(unauthenticated.status, 401);
+});
+
+test('desktop native PTY records on the spine, reattaches cross-surface, closes without ExecOS', async () => {
+  const { env } = fixture();
+  const identity = { sessionAccount: async () => 'acct-owner' };
+  // Desktop knows only runtime-auto: resolves to the default agentsamd connection.
+  const recorded = await handleTerminalSessionRoute(
+    new Request('https://studio.example/api/agent/terminal/sessions/record', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        surface: 'desktop', daemon_session_id: 'pty_b710desktop', client_id: 'term_local_1',
+        pty_slot: 'slot_0', cols: 120, rows: 40, cwd: '/home/agentsam', shell: 'zsh',
+      }),
+    }), env, identity);
+  assert.equal(recorded.status, 201);
+  const recordedPayload = await recorded.json();
+  assert.equal(recordedPayload.state, 'recorded');
+  assert.equal(recordedPayload.connection_id, 'conn_live');
+  assert.equal(recordedPayload.surface, 'desktop');
+  const rowId = recordedPayload.terminal_session_id;
+  assert.equal((await getTerminalSession(env, 'acct-owner', rowId)).client_id, 'desktop:term_local_1');
+
+  // Web/CLI see the same row; a CLI record of the same daemon PTY reattaches it.
+  const listed = await handleTerminalSessionRoute(
+    new Request('https://studio.example/api/agent/terminal/sessions?status=active'), env, identity);
+  const listedPayload = await listed.json();
+  assert.equal(listedPayload.sessions.length, 1);
+  assert.equal(listedPayload.sessions[0].id, rowId);
+  assert.equal(listedPayload.sessions[0].surface, 'desktop');
+  const reattached = await recordTerminalSession(env, 'acct-owner', {
+    surface: 'cli', daemon_session_id: 'pty_b710desktop', connection_id: 'conn_live',
+  });
+  assert.equal(reattached.reattached, true);
+  assert.equal(reattached.session.id, rowId);
+  assert.equal((await listTerminalSessions(env, 'acct-owner', {})).length, 1);
+
+  // Native close: daemon already killed locally, ExecOS never consulted.
+  let execosCalled = false;
+  const closed = await handleTerminalSessionRoute(
+    new Request(`https://studio.example/api/agent/terminal/sessions/${rowId}`, {
+      method: 'DELETE', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: 'user_closed', daemon_closed: true }),
+    }), env, identity,
+    { execosClose: async () => { execosCalled = true; return { state: 'closed' }; } });
+  assert.equal(closed.status, 200);
+  const closedPayload = await closed.json();
+  assert.equal(closedPayload.execos.state, 'not_applicable');
+  assert.equal(closedPayload.daemon_closed, true);
+  assert.equal(execosCalled, false);
+  assert.equal((await getTerminalSession(env, 'acct-owner', rowId)).status, 'closed');
+});
+
+test('record refuses ambiguous machines, foreign connections and bad surfaces truthfully', async () => {
+  const { env } = fixture();
+  // Second active agentsamd connection, neither default: runtime-auto must not guess.
+  env.DB.prepare(`UPDATE terminal_connections SET is_default=0 WHERE id='conn_live'`).run();
+  env.DB.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_active)
+    VALUES ('conn_second','acct-owner','tinst_imac','Second','agentsamd','pairing','connection_token',1)`).run();
+  await assert.rejects(
+    recordTerminalSession(env, 'acct-owner', { surface: 'desktop', daemon_session_id: 'pty_ambig1' }),
+    /terminal_connection_ambiguous/,
+  );
+  await assert.rejects(
+    recordTerminalSession(env, 'acct-other', { surface: 'cli', daemon_session_id: 'pty_ambig1', connection_id: 'conn_live' }),
+    /runtime_connection_not_found/,
+  );
+  await assert.rejects(
+    recordTerminalSession(env, 'acct-owner', { surface: 'carrier-pigeon', daemon_session_id: 'pty_ambig1', connection_id: 'conn_live' }),
+    /terminal_session_surface_invalid/,
+  );
+  await assert.rejects(
+    recordTerminalSession(env, 'acct-owner', { surface: 'cli', daemon_session_id: 'bad id!', connection_id: 'conn_live' }),
+    /daemon_session_id_invalid/,
+  );
+  assert.equal((await listTerminalSessions(env, 'acct-owner', {})).length, 0);
+});
+
+test('CLI credential identity lists and closes the same spine rows', async () => {
+  const { env } = fixture();
+  const recorded = await recordTerminalSession(env, 'acct-owner', {
+    surface: 'cli', daemon_session_id: 'pty_cli_container', connection_id: 'conn_live', client_id: 'container:box1',
+  });
+  assert.equal(recorded.session.client_id, 'cli:container:box1');
+  const identity = {
+    sessionAccount: async () => null,
+    cliAccount: async () => 'acct-owner',
+  };
+  const listed = await handleTerminalSessionRoute(
+    new Request('https://studio.example/api/agent/terminal/sessions'), env, identity);
+  assert.equal(listed.status, 200);
+  assert.equal((await listed.json()).sessions[0].surface, 'cli');
+  const closed = await handleTerminalSessionRoute(
+    new Request(`https://studio.example/api/agent/terminal/sessions/${recorded.session.id}`, {
+      method: 'DELETE', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: 'process_exited', daemon_closed: true }),
+    }), env, identity);
+  assert.equal((await closed.json()).close_reason, 'process_exited');
 });

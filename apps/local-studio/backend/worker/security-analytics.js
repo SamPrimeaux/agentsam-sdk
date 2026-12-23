@@ -67,8 +67,12 @@ export async function handleSecurityAnalytics(request, env, accountId) {
     const days = {"24h":1,"7d":7,"30d":30,"90d":90,"1y":365,"365d":365};
     const now = new Date();
     const since = range === "ytd" ? Date.UTC(now.getUTCFullYear(),0,1)/1000 : range === "all" ? 0 : Math.floor(Date.now()/1000-(days[range]||30)*86400);
-    const result = await env.DB.prepare("SELECT id, repository_id, git_sha, outcome, source_client, created_at_unix, dimensions_json, metrics_json FROM agentsam_analytics WHERE account_id = ? AND domain = 'security' AND operation = 'security.scan' AND created_at_unix >= ? ORDER BY created_at_unix DESC, id DESC LIMIT 100").bind(accountId,since).all();
+    const requestedStatus = String(url.searchParams.get("status") || "").toLowerCase();
+    if (requestedStatus && !statuses.has(requestedStatus)) return response(400,{ok:false,error:"invalid_security_status"});
+    const filter = requestedStatus ? " AND outcome = ?" : "";
+    const bindings = requestedStatus ? [accountId,since,requestedStatus] : [accountId,since];
+    const result = await env.DB.prepare("SELECT id, repository_id, git_sha, outcome, source_client, created_at_unix, dimensions_json, metrics_json FROM agentsam_analytics WHERE account_id = ? AND domain = 'security' AND operation = 'security.scan' AND created_at_unix >= ?" + filter + " ORDER BY created_at_unix DESC, id DESC LIMIT 100").bind(...bindings).all();
     const scans = (result.results||[]).map(row=>({id:row.id,repository:row.repository_id,git_sha:row.git_sha,status:row.outcome,source:row.source_client,checked_at:new Date(row.created_at_unix*1000).toISOString(),dimensions:JSON.parse(row.dimensions_json||"{}"),metrics:JSON.parse(row.metrics_json||"{}")}));
-    return response(200,{ok:true,range,scans,limit:100,source:"agentsam_analytics"});
+    return response(200,{ok:true,range,status:requestedStatus||null,scans,limit:100,source:"agentsam_analytics"});
   } catch { return response(503,{ok:false,error:"security_analytics_unavailable"}); }
 }

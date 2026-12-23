@@ -28,6 +28,21 @@ export function normalizeAnalyticsRange(value: unknown) {
   return VALID_RANGES.has(requested) ? requested : "30d";
 }
 
+/**
+ * Server-side dashboard filter for the Tools dashboard (`tool_key`).
+ * Returns the trimmed key, or null when no filter was requested. Malformed
+ * values fail closed with a 400 so a typo never silently shows everything.
+ */
+export function normalizeToolFilter(value: unknown): string | null {
+  if (value == null) return null;
+  const requested = String(value).trim();
+  if (!requested) return null;
+  if (!/^[A-Za-z0-9_.-]{1,64}$/.test(requested)) {
+    throw Object.assign(new Error("analytics_invalid_filter"), { status: 400 });
+  }
+  return requested;
+}
+
 export function rangeStartUnix(range: unknown, nowUnix = Math.floor(Date.now() / 1000)) {
   const normalized = normalizeAnalyticsRange(range);
 
@@ -73,7 +88,7 @@ async function summary(ctx: AnalyticsQueryContext, since: number) {
       SELECT
         COUNT(*) AS total_events,
         SUM(CASE WHEN outcome IN ('passed','success','succeeded','completed','ok') THEN 1 ELSE 0 END) AS successful_events,
-        SUM(CASE WHEN outcome IN ('failed','error','blocked','timeout','cancelled') THEN 1 ELSE 0 END) AS failed_events,
+        SUM(CASE WHEN outcome IN ('failed','error','blocked','timeout','timed_out','cancelled','action-required') THEN 1 ELSE 0 END) AS failed_events,
         COALESCE(SUM(cost_usd), 0) AS total_cost_usd,
         AVG(duration_ms) AS average_duration_ms,
         COALESCE(SUM(retry_count), 0) AS total_retries
@@ -106,7 +121,7 @@ async function operations(ctx: AnalyticsQueryContext, since: number, limit = 50)
         operation,
         COUNT(*) AS samples,
         SUM(CASE WHEN outcome IN ('passed','success','succeeded','completed','ok') THEN 1 ELSE 0 END) AS successes,
-        SUM(CASE WHEN outcome IN ('failed','error','blocked','timeout','cancelled') THEN 1 ELSE 0 END) AS failures,
+        SUM(CASE WHEN outcome IN ('failed','error','blocked','timeout','timed_out','cancelled','action-required') THEN 1 ELSE 0 END) AS failures,
         AVG(duration_ms) AS average_duration_ms,
         MAX(duration_ms) AS max_duration_ms,
         AVG(queue_wait_ms) AS average_queue_wait_ms,
@@ -158,7 +173,7 @@ async function timeline(ctx: AnalyticsQueryContext, since: number, range: string
       SELECT
         ${bucket} AS bucket,
         COUNT(*) AS events,
-        SUM(CASE WHEN outcome IN ('failed','error','blocked','timeout','cancelled') THEN 1 ELSE 0 END) AS failures,
+        SUM(CASE WHEN outcome IN ('failed','error','blocked','timeout','timed_out','cancelled','action-required') THEN 1 ELSE 0 END) AS failures,
         COALESCE(SUM(cost_usd), 0) AS cost_usd,
         COALESCE(SUM(duration_ms), 0) AS duration_ms
       FROM agentsam_analytics
@@ -179,19 +194,79 @@ async function timeline(ctx: AnalyticsQueryContext, since: number, range: string
   }));
 }
 
+
+/** Tool/run ledgers are canonical activity; agentsam_analytics alone can be
+ * empty while the account is busy. Aggregate all three, degrading per-ledger. */
+async function ledgerActivity(ctx: AnalyticsQueryContext, range: string) {
+  const emptyTools = { totals: { calls: 0, successes: 0, failures: 0, average_duration_ms: null, recorded_cost_usd: 0 }, by_tool: [] as any[], by_day: [] as any[] };
+  const emptyRuns = { totals: { runs: 0, successes: 0, failures: 0, average_latency_ms: null, cost_usd: 0 }, by_day: [] as any[] };
+  const [tools, runs] = await Promise.all([
+    queryAgentSamToolUsage(ctx, range).catch(() => emptyTools),
+    queryAgentSamAgentRuns(ctx, range).catch(() => emptyRuns),
+  ]);
+  return { tools, runs };
+}
+
 async function overview(ctx: AnalyticsQueryContext, range: string, since: number) {
-  const [totals, points, top] = await Promise.all([
+  const [totals, points, top, ledger] = await Promise.all([
     summary(ctx, since),
     timeline(ctx, since, range),
     operations(ctx, since, 20),
+    ledgerActivity(ctx, range),
   ]);
-
+  const toolCalls = number(ledger.tools.totals.calls);
+  const runs = number(ledger.runs.totals.runs);
+  const total = totals.total_events + toolCalls + runs;
+  const successes = totals.successful_events + number(ledger.tools.totals.successes) + number(ledger.runs.totals.successes);
+  const failures = totals.failed_events + number(ledger.tools.totals.failures) + number(ledger.runs.totals.failures);
+  const byBucket = new Map(points.map((point) => [point.bucket, { ...point }]));
+  for (const day of ledger.tools.by_day) {
+    const key = String(day.bucket);
+    const cur = byBucket.get(key) || { bucket: key, events: 0, failures: 0, cost_usd: 0, duration_ms: 0 };
+    cur.events += number(day.calls); cur.failures += number(day.failures); cur.cost_usd += number(day.recorded_cost_usd);
+    byBucket.set(key, cur);
+  }
+  for (const day of ledger.runs.by_day) {
+    const key = String(day.bucket);
+    const cur = byBucket.get(key) || { bucket: key, events: 0, failures: 0, cost_usd: 0, duration_ms: 0 };
+    cur.events += number(day.runs); cur.failures += number(day.failures);
+    byBucket.set(key, cur);
+  }
+  const toolOps = ledger.tools.by_tool.map((row: any) => ({
+    domain: "tools", operation: String(row.tool_key), samples: number(row.calls),
+    successes: number(row.successes), failures: number(row.failures),
+    success_rate: ratio(number(row.successes), number(row.calls)),
+    average_duration_ms: nullableNumber(row.average_duration_ms), max_duration_ms: null,
+    average_queue_wait_ms: null, average_external_wait_ms: null, average_active_model_ms: null,
+    total_retries: 0, total_cost_usd: number(row.recorded_cost_usd),
+  }));
+  const runOps = runs > 0 ? [{
+    domain: "agents", operation: "agent.run", samples: runs,
+    successes: number(ledger.runs.totals.successes), failures: number(ledger.runs.totals.failures),
+    success_rate: ratio(number(ledger.runs.totals.successes), runs),
+    average_duration_ms: nullableNumber(ledger.runs.totals.average_latency_ms), max_duration_ms: null,
+    average_queue_wait_ms: null, average_external_wait_ms: null, average_active_model_ms: null,
+    total_retries: 0, total_cost_usd: number(ledger.runs.totals.cost_usd),
+  }] : [];
+  const weighted = total > 0
+    ? ((totals.average_duration_ms || 0) * totals.total_events
+      + (ledger.tools.totals.average_duration_ms || 0) * toolCalls
+      + (ledger.runs.totals.average_latency_ms || 0) * runs) / total
+    : null;
   return {
     range,
     generated_at: new Date().toISOString(),
-    summary: totals,
-    timeline: points,
-    top_operations: top,
+    summary: {
+      ...totals,
+      total_events: total,
+      successful_events: successes,
+      failed_events: failures,
+      success_rate: ratio(successes, total),
+      total_cost_usd: totals.total_cost_usd + number(ledger.tools.totals.recorded_cost_usd) + number(ledger.runs.totals.cost_usd),
+      average_duration_ms: weighted,
+    },
+    timeline: [...byBucket.values()].sort((a, b) => a.bucket.localeCompare(b.bucket)),
+    top_operations: [...top, ...toolOps, ...runOps].sort((a, b) => b.samples - a.samples).slice(0, 20),
   };
 }
 
@@ -312,10 +387,28 @@ async function usage(ctx: AnalyticsQueryContext, range: string, since: number) {
 }
 
 async function performance(ctx: AnalyticsQueryContext, range: string, since: number) {
+  const [ops, ledger] = await Promise.all([operations(ctx, since, 100), ledgerActivity(ctx, range)]);
+  const toolOps = ledger.tools.by_tool.map((row: any) => ({
+    domain: "tools", operation: String(row.tool_key), samples: number(row.calls),
+    successes: number(row.successes), failures: number(row.failures),
+    success_rate: ratio(number(row.successes), number(row.calls)),
+    average_duration_ms: nullableNumber(row.average_duration_ms), max_duration_ms: null,
+    average_queue_wait_ms: null, average_external_wait_ms: null, average_active_model_ms: null,
+    total_retries: 0, total_cost_usd: number(row.recorded_cost_usd),
+  }));
+  const runs = number(ledger.runs.totals.runs);
+  const runOps = runs > 0 ? [{
+    domain: "agents", operation: "agent.run", samples: runs,
+    successes: number(ledger.runs.totals.successes), failures: number(ledger.runs.totals.failures),
+    success_rate: ratio(number(ledger.runs.totals.successes), runs),
+    average_duration_ms: nullableNumber(ledger.runs.totals.average_latency_ms), max_duration_ms: null,
+    average_queue_wait_ms: null, average_external_wait_ms: null, average_active_model_ms: null,
+    total_retries: 0, total_cost_usd: number(ledger.runs.totals.cost_usd),
+  }] : [];
   return {
     range,
     generated_at: new Date().toISOString(),
-    operations: await operations(ctx, since, 100),
+    operations: [...ops, ...toolOps, ...runOps].sort((a, b) => b.samples - a.samples).slice(0, 100),
   };
 }
 
@@ -333,7 +426,7 @@ async function health(ctx: AnalyticsQueryContext, range: string, since: number) 
           COUNT(*) AS failures
         FROM agentsam_analytics
         WHERE account_id = ? AND created_at_unix >= ?
-          AND outcome IN ('failed','error','blocked','timeout','cancelled')
+          AND outcome IN ('failed','error','blocked','timeout','timed_out','cancelled','action-required')
         GROUP BY domain, operation, error_code, failure_origin
         ORDER BY failures DESC
         LIMIT 50
@@ -353,7 +446,7 @@ async function health(ctx: AnalyticsQueryContext, range: string, since: number) 
           created_at_unix
         FROM agentsam_analytics
         WHERE account_id = ? AND created_at_unix >= ?
-          AND outcome IN ('failed','error','blocked','timeout','cancelled')
+          AND outcome IN ('failed','error','blocked','timeout','timed_out','cancelled','action-required')
         ORDER BY created_at_unix DESC
         LIMIT 50
       `,
@@ -425,7 +518,7 @@ async function scores(ctx: AnalyticsQueryContext, range: string, since: number) 
 }
 
 /** Account-scoped tool execution receipts from the canonical D1 tool-call ledger. */
-export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRange: unknown) {
+export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRange: unknown, rawTool?: unknown) {
   if (!ctx?.db || typeof ctx.db.prepare !== "function") {
     throw new TypeError("analytics DB binding unavailable");
   }
@@ -434,10 +527,13 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
   }
 
   const range = normalizeAnalyticsRange(rawRange);
+  const tool = normalizeToolFilter(rawTool);
   const since = rangeStartUnix(range);
   const bucket = range === "24h"
     ? "strftime('%Y-%m-%dT%H:00:00Z', created_at_unix, 'unixepoch')"
     : "strftime('%Y-%m-%d', created_at_unix, 'unixepoch')";
+  const toolPredicate = tool == null ? "" : " AND tool_key = ?";
+  const toolBindings: string[] = tool == null ? [] : [tool];
 
   const [summaryRows, toolRows, dayRows, failureRows] = await Promise.all([
     all(ctx, `
@@ -451,8 +547,8 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
         MIN(created_at_unix) AS first_event_unix,
         MAX(created_at_unix) AS last_event_unix
       FROM agentsam_tool_call_log
-      WHERE account_id = ? AND created_at_unix >= ?
-    `, since),
+      WHERE account_id = ? AND created_at_unix >= ?${toolPredicate}
+    `, since, ...toolBindings),
     all(ctx, `
       SELECT
         tool_key,
@@ -463,11 +559,11 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
         COALESCE(SUM(CASE WHEN cost_basis IN ('api_metered','external_subscription') THEN cost_usd ELSE 0 END), 0) AS recorded_cost_usd,
         SUM(CASE WHEN cost_basis IN ('api_metered','external_subscription') AND cost_usd > 0 THEN 1 ELSE 0 END) AS priced_calls
       FROM agentsam_tool_call_log
-      WHERE account_id = ? AND created_at_unix >= ?
+      WHERE account_id = ? AND created_at_unix >= ?${toolPredicate}
       GROUP BY tool_key
       ORDER BY calls DESC, tool_key ASC
       LIMIT 100
-    `, since),
+    `, since, ...toolBindings),
     all(ctx, `
       SELECT
         ${bucket} AS bucket,
@@ -476,18 +572,18 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
         SUM(CASE WHEN status != 'success' THEN 1 ELSE 0 END) AS failures,
         COALESCE(SUM(CASE WHEN cost_basis IN ('api_metered','external_subscription') THEN cost_usd ELSE 0 END), 0) AS recorded_cost_usd
       FROM agentsam_tool_call_log
-      WHERE account_id = ? AND created_at_unix >= ?
+      WHERE account_id = ? AND created_at_unix >= ?${toolPredicate}
       GROUP BY bucket
       ORDER BY bucket ASC
       LIMIT 500
-    `, since),
+    `, since, ...toolBindings),
     all(ctx, `
       SELECT id, tool_key, status, error_code, failure_origin, duration_ms, cost_usd, created_at_unix
       FROM agentsam_tool_call_log
-      WHERE account_id = ? AND created_at_unix >= ? AND status != 'success'
+      WHERE account_id = ? AND created_at_unix >= ? AND status != 'success'${toolPredicate}
       ORDER BY created_at_unix DESC
       LIMIT 50
-    `, since),
+    `, since, ...toolBindings),
   ]);
 
   const summaryRow = summaryRows[0] || {};
@@ -495,17 +591,21 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
     schema: "agentsam.tool-usage.v2",
     range,
     scope: "authenticated_account",
+    filter: { tool_key: tool },
     totals: {
       calls: number(summaryRow.calls),
       successes: number(summaryRow.successes),
       failures: number(summaryRow.failures),
       average_duration_ms: nullableNumber(summaryRow.average_duration_ms),
+      success_rate: ratio(number(summaryRow.successes), number(summaryRow.calls)),
       recorded_cost_usd: number(summaryRow.recorded_cost_usd),
       priced_calls: number(summaryRow.priced_calls),
       first_event_unix: nullableNumber(summaryRow.first_event_unix),
       last_event_unix: nullableNumber(summaryRow.last_event_unix),
     },
     coverage: {
+      first_event_unix: nullableNumber(summaryRow.first_event_unix),
+      last_event_unix: nullableNumber(summaryRow.last_event_unix),
       measured_calls: number(summaryRow.priced_calls),
       unpriced_calls: Math.max(0, number(summaryRow.calls) - number(summaryRow.priced_calls)),
     },
@@ -515,11 +615,15 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
       successes: number(row.successes),
       failures: number(row.failures),
       average_duration_ms: nullableNumber(row.average_duration_ms),
+      max_duration_ms: null,
+      success_rate: ratio(number(row.successes), number(row.calls)),
+      cache_hits: 0,
       recorded_cost_usd: number(row.recorded_cost_usd),
       priced_calls: number(row.priced_calls),
     })),
     by_day: dayRows.map((row) => ({
       bucket: String(row.bucket),
+      day: String(row.bucket),
       calls: number(row.calls),
       successes: number(row.successes),
       failures: number(row.failures),
@@ -594,6 +698,7 @@ export async function queryAgentSamAgentRuns(ctx: AnalyticsQueryContext, rawRang
     },
     by_day: dayRows.map((row) => ({
       bucket: String(row.bucket),
+      day: String(row.bucket),
       runs: number(row.runs),
       successes: number(row.successes),
       failures: number(row.failures),
@@ -645,6 +750,12 @@ export async function handleAnalyticsQueryRequest(request: Request, ctx: Analyti
   const range = url.searchParams.get("range") || "30d";
 
   try {
+    if (section === "tool-usage") {
+      return {
+        status: 200,
+        body: await queryAgentSamToolUsage(ctx, range, url.searchParams.get("tool")),
+      };
+    }
     return {
       status: 200,
       body: await queryAgentSamAnalytics(ctx, section, range),

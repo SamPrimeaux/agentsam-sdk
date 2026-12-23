@@ -42,10 +42,24 @@ export const RUNTIME_ADAPTERS = Object.freeze([
   'agentsamd',
   'execos_legacy',
   'cloudflare_sandbox',
+  // Vocabulary only: a discovered Cloudflare Containers application is
+  // registered under this adapter with exec/pty false until a deployed
+  // Worker/Durable Object binding actually backs it. Naming the adapter
+  // never makes it dispatchable (see ADAPTERS in dispatch.js).
+  'cloudflare_container',
   'docker_engine',
+  'apple_container',
   'ssh',
   'provider_native',
 ]);
+
+/**
+ * Ownership taxonomy: where the instance lives relative to the user.
+ * localized = the user's own machine or a container on it; remote = a
+ * provider-hosted machine/VM; sandbox = an ephemeral isolated environment.
+ * Independent of provider, adapter and substrate.
+ */
+export const RUNTIME_OWNERSHIP = Object.freeze(['localized', 'remote', 'sandbox']);
 
 /** How Studio/IAM reaches the adapter. */
 export const RUNTIME_TRANSPORTS = Object.freeze([
@@ -89,6 +103,7 @@ export const RUNTIME_CAPABILITY_KEYS = Object.freeze([
   'container.stop',
   'container.connect',
   'container.delete',
+  'container.logs',
   'container.exec',
   'container.apple_container',
   'container.docker',
@@ -139,7 +154,10 @@ export function normalizeLegacyConnection(row = {}) {
     else if (legacyTransport === 'container') runtime_adapter = 'provider_native';
     else if (product === 'agentsamd') runtime_adapter = 'agentsamd';
     else if (provider === 'cloudflare' && product === 'sandbox') runtime_adapter = 'cloudflare_sandbox';
+    else if (product === 'cloudflare_sandbox') runtime_adapter = 'cloudflare_sandbox';
+    else if (product === 'cloudflare_container') runtime_adapter = 'cloudflare_container';
     else if (product === 'docker') runtime_adapter = 'docker_engine';
+    else if (product === 'apple_container') runtime_adapter = 'apple_container';
   }
 
   const declaredTransport = legacyProvider || legacyTransport;

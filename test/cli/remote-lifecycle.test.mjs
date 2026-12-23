@@ -54,10 +54,10 @@ test('returning customer: one command restores the session, recognizes the devic
   const { options: opts, output, calls } = options(state);
   assert.equal(await runRemote(['start', '--server', SERVER], opts), 0);
   const text = output.join('').replace(/\x1b\[[0-9;]*m/g, '');
-  const order = ['Signed in — Example · session restored', 'Device recognized — example-mac · tinst_example_mac', 'Runtime credential verified', 'Connecting your device', 'Presence confirmed', 'Local execution verified', 'AgentSam accepts this computer', 'Remote execution verified', 'Device   example-mac · tinst_example_mac', 'Account  Example', 'Version  agentsam-rc 9.9.9', 'Next'];
+  const order = ['Signed in — Example · session restored', 'Device recognized — example-mac · tinst_example_mac', 'Runtime credential verified', 'Connecting your device', 'Presence confirmed', 'Local execution verified', 'AgentSam accepts this computer', 'Remote execution verified', 'Device      example-mac', 'Account     Example', 'Device ID   tinst_example_mac', 'Next', 'Version  agentsam-rc 9.9.9'];
   let at = -1;
   for (const fragment of order) {
-    const found = text.indexOf(fragment);
+    const found = text.indexOf(fragment, at + 1);
     assert.ok(found > at, `"${fragment}" appears, in order (after ${at}): \n${text}`);
     at = found;
   }

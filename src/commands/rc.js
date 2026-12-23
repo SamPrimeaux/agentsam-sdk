@@ -3,6 +3,7 @@ import { readAccountSession } from '../lib/account-session.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { usageError } from '../errors/index.js';
+import { assertExecutionLane } from '../lib/setup/execution-lane.js';
 
 const line = (write, value = '') => write(`${value}\n`);
 
@@ -34,9 +35,7 @@ function parse(args = []) {
   if (!flags.connection && positionals[0]) flags.connection = positionals[0];
   if (!['machines', 'machine'].includes(resource)) throw usageError(`unknown rc resource: ${resource}`, { command: 'agentsam rc' });
   if (!['list', 'create', 'update', 'rotate', 'revoke', 'remove', 'tunnel'].includes(action)) throw usageError(`unknown rc machines action: ${action}`, { command: 'agentsam rc' });
-  if (flags.lane && !['local', 'remote', 'sandbox'].includes(flags.lane)) throw usageError('machine lane must be local, remote, or sandbox', { command: 'agentsam rc' });
-  if (!['host', 'vm', 'container', 'sandbox'].includes(flags.substrate)) throw usageError('machine substrate must be host, vm, container, or sandbox', { command: 'agentsam rc' });
-  if (action === 'create' && flags.lane === 'sandbox' && flags.substrate === 'host') throw usageError('Sandbox execution requires a container, VM, or sandbox substrate.', { command: 'agentsam rc' });
+  assertExecutionLane(flags, { command: 'agentsam rc', subject: 'machine', requireLane: false, checkSandboxSubstrate: action === 'create' });
   if (flags.priority !== null && (!Number.isInteger(flags.priority) || flags.priority < 0 || flags.priority > 10000)) throw usageError('priority must be an integer between 0 and 10000', { command: 'agentsam rc' });
   if (action !== 'list' && action !== 'create' && !/^conn_[a-z0-9]+$/i.test(flags.connection)) throw usageError(`agentsam rc machines ${action} requires --connection <conn_id>`, { command: 'agentsam rc' });
   if (action === 'tunnel' && flags.tunnelUrl && !flags.tunnelProvider) throw usageError('tunnel --url requires --provider', { command: 'agentsam rc' });

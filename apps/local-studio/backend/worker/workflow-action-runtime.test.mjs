@@ -126,7 +126,8 @@ test('account action catalog exposes only installed, capability-mapped runtime t
   assert.equal(catalog.tools.length, 1);
   assert.equal(catalog.tools[0].id, tool.id);
   assert.equal(catalog.tools[0].ready, true);
-  assert.equal(catalog.tools[0].requiresApproval, true);
+  // Single authorization: the authorized plugin tool needs no second approval layer.
+  assert.equal(catalog.tools[0].requiresApproval, false);
   assert.deepEqual(catalog.tools[0].operations, ['campaign.create']);
   assert.equal(catalog.capabilities[0].key, capabilityKey);
   assert.equal(catalog.capabilities[0].ready, true);
@@ -138,7 +139,13 @@ test('routed capability resolves the exact registered operation and rejects ambi
   const resolved = await resolveWorkflowAction(f.env, accountId, actionNode(), { loadPluginRegistry: f.loadPluginRegistry });
   assert.equal(resolved.tool.id, tool.id);
   assert.equal(resolved.operation, 'campaign.create');
-  assert.equal(resolved.requiresApproval, true);
+  assert.equal(resolved.requiresApproval, false);
+  const gatedNode = actionNode({ config: { ...actionNode().config, requires_approval: true } });
+  assert.equal(
+    (await resolveWorkflowAction(f.env, accountId, gatedNode, { loadPluginRegistry: f.loadPluginRegistry })).requiresApproval,
+    true,
+    'an explicit workflow-node approval gate remains binding',
+  );
 
   const secondTool = { ...tool, id: 'tool_campaign_archive', tool_key: 'brand.campaign.archive', display_name: 'Archive campaign', input_schema: { type: 'object' } };
   f.registry.tools.push(secondTool);
@@ -180,7 +187,7 @@ test('inactive capabilities and unconnected plugin installations fail closed', a
 
 test('workflow action uses one account-wide approval and an exact approval binding', async t => {
   const f = fixture(t);
-  const node = actionNode();
+  const node = actionNode({ config: { ...actionNode().config, requires_approval: true } });
   const resolved = await resolveWorkflowAction(f.env, accountId, node, { loadPluginRegistry: f.loadPluginRegistry });
   const binding = workflowActionApprovalBinding(node, resolved, args, 3);
   const approval = { approvalId: 'appr_0123456789abcdef0123456789abcdef', decision: 'approved', ...binding };

@@ -154,6 +154,8 @@ export type AgentSamToolUsageReadModel = {
   generated_at: string;
   source: "agentsam_tool_call_log";
   scope: "authenticated_account";
+  /** Echo of the server-side `tool` filter; null when unfiltered. */
+  filter?: { tool_key: string | null };
   coverage: { first_event_unix:number|null; last_event_unix:number|null; measured_calls:number };
   totals: { calls:number; successes:number; failures:number; success_rate:number|null;
     average_duration_ms:number|null; recorded_cost_usd:number };

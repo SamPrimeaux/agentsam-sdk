@@ -53,6 +53,11 @@
     "./repository/dependency-schema": "./protocol/repository/repository-dependency.schema.json",
     "./agent": "./src/agent/index.js",
     "./agent/spend-control": "./src/agent/spend-control.js",
+    "./agent/tool-round-policy": {
+      "types": "./src/agent/tool-round-policy.d.ts",
+      "import": "./src/agent/tool-round-policy.js",
+      "default": "./src/agent/tool-round-policy.js"
+    },
     "./presets": "./src/presets/index.js",
     "./preset-catalog": "./protocol/presets/catalog.json",
     "./brand": "./packages/agentsam-brand/src/index.js",
@@ -304,8 +309,9 @@
     "skills/agentsam-arch-verify",
     "skills/agentsam-arch-orchestrate",
     "packages/agentsam-architectural-intelligence",
-    "apps/agentsam-go-worker/runtime",
-    "apps/agentsam-go-worker/runtime/**",
+    "apps/agentsam-go-worker/runtime/go.mod",
+    "apps/agentsam-go-worker/runtime/go.sum",
+    "apps/agentsam-go-worker/runtime/**/*.go",
     "docs/agentsam-remote-control",
     "docs/agentsam-remote-control/**"
   ],
@@ -500,7 +506,9 @@
     "prepack": "node scripts/registry/generate-universal.mjs --write",
     "verify:registry:universal": "npm run registry:universal:check && npm run test:registry:universal",
     "verify:product-catalog": "node --test apps/local-studio/scripts/app-product-catalog-migration.test.mjs apps/local-studio/scripts/studio-platform-products.test.mjs apps/local-studio/scripts/app-product-catalog-authority.test.mjs apps/ecommerce-cms-agentsam/tests/product-catalog.test.mjs apps/ecommerce-cms-agentsam/tests/cms-theme-site-scope.test.mjs src/go/product-catalog.test.mjs",
-    "app:inventory": "node bin/agentsam app inventory"
+    "app:inventory": "node bin/agentsam app inventory",
+    "test:conformance:pty": "node --test test/conformance/pty-spine.test.mjs",
+    "test:conformance:git": "node --test test/conformance/git-runtime.test.mjs"
   },
   "engines": {
     "node": ">=22"
@@ -518,7 +526,7 @@
     "parse5": "^8.0.0",
     "pg": "8.16.3",
     "picocolors": "^1.1.1",
-    "semver": "^7.8.5",
+    "semver": "^7.8.6",
     "typescript": "5.9.3",
     "undici": "7.30.1",
     "ws": "^8.18.0",
@@ -547,7 +555,6 @@
   },
   "homepage": "https://github.com/SamPrimeaux/agentsam-sdk#readme",
   "allowScripts": {
-    "grpc-tools@1.13.1": true,
     "protobufjs@7.6.6": true,
     "esbuild@0.28.1": true,
     "fsevents@2.3.3": true,
@@ -559,28 +566,35 @@
     "sharp@0.34.5": true,
     "sharp@0.35.4": true,
     "sharp@0.35.5": true,
-    "workerd@1.20261103.1": true
+    "workerd@1.20261103.1": true,
+    "workerd@1.20261208.1": true
   },
   "devDependencies": {
     "@changesets/changelog-github": "^1.0.1",
     "@changesets/cli": "^3.0.3",
     "@electric-sql/pglite": "0.5.8",
     "@electric-sql/pglite-pgvector": "0.0.9",
+    "@inneranimalmedia/agentsam-sdk": "file:.",
     "ajv": "^8.17.1",
     "esbuild": "0.28.1",
-    "grpc-tools": "^1.13.1",
     "wrangler": "^4.173.1"
   },
   "overrides": {
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.3",
     "esbuild": "0.28.1",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.2",
     "sharp": "0.35.5",
     "shell-quote": "1.12.0",
     "undici": "7.30.1",
     "@hono/node-server": "2.1.6",
-    "hono": "4.13.18"
+    "hono": "4.13.26",
+    "css-select": "7.0.0",
+    "css-what": "8.1.0",
+    "domutils": "4.1.0",
+    "formdata-node": "6.0.3",
+    "tar": "^8.0.2",
+    "semver": "$semver"
   },
   "packageManager": "npm@10.9.2",
   "peerDependencies": {

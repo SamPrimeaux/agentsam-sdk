@@ -20,6 +20,7 @@ import {
   disconnectCatalogPlugin, renderCatalog, renderPluginInfo,
 } from './plugins-catalog.js';
 import { processError, usageError } from '../../packages/agentsam-errors/src/cli.js';
+import { resolveHostedOrigin } from '../remote-control/hosted-account.js';
 
 /**
  * Local-install manifests are discovered from the plugin modules, never listed here:
@@ -79,23 +80,26 @@ function writeJson(value) { process.stdout.write(`${JSON.stringify(value, null, 
 
 async function resolveCliBearer(opts) {
   const apiKey = resolveAccountApiKey();
-  if (apiKey.value) return { token: apiKey.value, source: apiKey.source };
+  if (apiKey.value) return { token: apiKey.value, source: apiKey.source, kind: 'agentsam_api_key' };
   let session = readAccountSession();
-  if (!session?.access_token) {
+  if (!session?.access_token && !session?.session_id) {
     if (opts.json) writeJson({ ok: false, step: 'account_login_required' });
     else console.log('\n  No AgentSam account session found. Opening account sign-in first.\n');
     session = await authenticateViaBrowser();
     if (!readAccountSession()) saveAccountSession(session);
   }
-  if (!session?.access_token) throw processError('account_login_did_not_return_access_token', { command: 'agentsam plugins', reason: 'execution_failed' });
-  return { token: session.access_token, source: 'agentsam_browser_oauth' };
+  const token = session?.access_token || session?.session_id;
+  if (!token) throw processError('account_login_did_not_return_access_token', { command: 'agentsam plugins', reason: 'execution_failed' });
+  return { token, source: session.credential_kind || 'agentsam_browser_oauth', kind: session.credential_kind || 'agentsam_browser_oauth', host_origin: session.host_origin || '' };
 }
 
 async function fetchConnector(opts, token, pathname, init = {}) {
-  const origin = String(opts.origin || '').replace(/\/$/, '');
+  // API-key authority has no recorded host: fall back to the default hosted
+  // origin (hosted-account owns that rule) instead of host_not_selected.
+  const { origin } = resolveHostedOrigin(opts, { kind: opts.authKind, session: { host_origin: opts.hostOrigin || '' } });
   if (!origin) {
     throw usageError(
-      'origin_required: pass --origin https://<your-local-studio-host> (no AGENTSAM_ORIGIN / hardcoded host fallback).',
+      'host_not_selected: pass --origin https://<your-local-studio-host> or sign in with `agentsam login`.',
       { command: 'agentsam plugins' },
     );
   }
@@ -153,7 +157,7 @@ export function summarizeHostedPluginReadiness(hosted, { registry = null, connec
       items: toolRows.map((tool) => ({ name: tool.name, access: tool.access, capability: tool.capabilityKey || null })),
     },
     approvals: 'Write tools return the provider approval request through the shared approval queue; decide it with the existing /api/agent-control approvals route or the dashboard Approvals tab. A missing OAuth scope is a grant failure (reconnect), never an approval.',
-    next: status === 'connected' ? null : `agentsam plugins connect ${hosted.plugin_key} --origin <host>`,
+    next: status === 'connected' ? null : `agentsam plugins connect ${hosted.plugin_key}`,
   };
 }
 
@@ -184,6 +188,8 @@ export function mergeRegistryPlugins(localRows, registry) {
       description: row.description || previous.description || '',
       installed: previous.installed || row.enabled === true || row.enabled === 1,
       hosted: true,
+      category: row.category || previous.category || '',
+      provider_key: row.provider_key || row.provider || previous.provider_key || '',
       setup_status: row.setup_status || null,
       health_status: row.health_status || null,
       tools: previous.tools || [],
@@ -193,10 +199,10 @@ export function mergeRegistryPlugins(localRows, registry) {
   return [...byKey.values()];
 }
 
-async function readAccountRegistry(opts) {
+export async function readAccountRegistry(opts) {
   try {
     const auth = await resolveAccountAuthority({});
-    const origin = String(opts.origin || auth?.session?.host_origin || '').replace(/\/$/, '');
+    const { origin } = resolveHostedOrigin(opts, auth);
     if (!auth?.value || !origin) return { registry: null, reason: !auth?.value ? 'not_signed_in' : 'host_not_selected' };
     const body = await readHostedJson({ ...opts, origin }, auth.value, '/api/connections');
     return { registry: body, reason: null };
@@ -216,8 +222,8 @@ async function collectHostedStatus(opts, hosted, token) {
 }
 
 async function statusHostedPlugin(opts, hosted) {
-  const { token } = await resolveCliBearer(opts);
-  const result = await collectHostedStatus(opts, hosted, token);
+  const bearer = await resolveCliBearer(opts);
+  const result = await collectHostedStatus({ ...opts, authKind: bearer.kind, hostOrigin: bearer.host_origin }, hosted, bearer.token);
   if (opts.json) writeJson(result);
   else {
     console.log(`\n  ${result.status === 'connected' ? '✓' : '○'} @${hosted.plugin_key}  ${result.status}`);
@@ -230,7 +236,9 @@ async function statusHostedPlugin(opts, hosted) {
 }
 
 async function connectHostedPlugin(opts, hosted) {
-  const { token } = await resolveCliBearer(opts);
+  const bearer = await resolveCliBearer(opts);
+  const token = bearer.token;
+  opts = { ...opts, authKind: bearer.kind, hostOrigin: bearer.host_origin };
   const start = await fetchConnector(opts, token, hosted.start_path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -284,7 +292,9 @@ async function connectPlugin(opts, key, hostOptions = {}) {
     return payload;
   }
 
-  const { token } = await resolveCliBearer(opts);
+  const bearer = await resolveCliBearer(opts);
+  const token = bearer.token;
+  opts = { ...opts, authKind: bearer.kind, hostOrigin: bearer.host_origin };
   const pack = String(opts.pack || '').trim();
   if (!pack) throw usageError('cloudflare_plugin_required: pass --plugin <cloudflare-domain-plugin-key>', { command: 'agentsam plugins connect' });
   const startPath = `/api/connections/cloudflare/start?packs=${encodeURIComponent(pack)}`;
@@ -358,7 +368,9 @@ async function statusPlugin(opts, key, hostOptions = {}) {
     return result;
   }
   if (manifest?.provider_key !== 'cloudflare') throw usageError(`unknown_plugin:${key}`, { command: 'agentsam plugins' });
-  const { token } = await resolveCliBearer(opts);
+  const bearer = await resolveCliBearer(opts);
+  const token = bearer.token;
+  opts = { ...opts, authKind: bearer.kind, hostOrigin: bearer.host_origin };
   const response = await fetchConnector(opts, token, '/api/connections/cloudflare');
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw processError(`plugin_status_failed:${body.error || response.status}`, { command: 'agentsam plugins', reason: 'execution_failed' });
@@ -371,7 +383,7 @@ async function statusPlugin(opts, key, hostOptions = {}) {
 export async function runPlugins(argv = [], hostOptions = {}) {
   const opts = parse(argv);
   const hostedTarget = HOSTED_OAUTH_PLUGINS[String(opts.key || '').trim().toLowerCase()];
-  if (opts.action === 'inspect' && hostedTarget && opts.origin) return statusHostedPlugin(opts, hostedTarget);
+  if (opts.action === 'inspect' && hostedTarget) return statusHostedPlugin(opts, hostedTarget);
   if (opts.action === 'sync') {
     const result = syncHostManifests(path.resolve(opts.cwd, opts.key || '.'), { check: opts.check });
     if (opts.json) writeJson(result);
@@ -409,11 +421,13 @@ export async function runPlugins(argv = [], hostOptions = {}) {
       plugin_key: manifest.plugin_key,
       display_name: manifest.display_name,
       description: manifest.description,
+      category: manifest.category || '',
+      provider_key: manifest.provider_key || '',
       installed: Boolean(state.plugins[manifest.plugin_key]),
       tools: manifest.tools.map((tool) => tool.tool_key),
     }));
     for (const hostedPlugin of Object.values(HOSTED_OAUTH_PLUGINS)) {
-      rows.push({ plugin_key: hostedPlugin.plugin_key, display_name: hostedPlugin.display_name, description: 'Hosted OAuth plugin; use `agentsam plugins status ' + hostedPlugin.plugin_key + ' --origin <host>`', installed: false, hosted: true, tools: [] });
+      rows.push({ plugin_key: hostedPlugin.plugin_key, display_name: hostedPlugin.display_name, category: 'connections', provider_key: hostedPlugin.provider, description: 'Hosted OAuth plugin; use `agentsam plugins status ' + hostedPlugin.plugin_key + '`', installed: false, hosted: true, tools: [] });
     }
     const catalog = await loadAccountCatalog(opts);
     if (catalog.rows) {
@@ -428,8 +442,14 @@ export async function runPlugins(argv = [], hostOptions = {}) {
     const merged = mergeRegistryPlugins(rows, registry);
     if (opts.json) process.stdout.write(`${JSON.stringify(merged, null, 2)}\n`);
     else {
-      for (const row of merged) console.log(`  ${row.installed ? '✓' : '○'} @${row.plugin_key.padEnd(24)} ${row.description || row.display_name}`);
-      if (!registry) console.log(`\n  Showing local manifests only (account registry unavailable: ${reason}). Run \`agentsam login\`.`);
+      const grouped = merged.map((row) => ({
+        ...row,
+        name: row.display_name,
+        state: row.installed ? 'installed' : 'available',
+      }));
+      process.stdout.write(renderCatalog(grouped, {
+        reason: registry ? null : `account registry unavailable: ${reason}`,
+      }));
     }
     return merged;
   }

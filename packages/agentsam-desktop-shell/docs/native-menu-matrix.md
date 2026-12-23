@@ -23,10 +23,11 @@ Legend: **Native** = handled in Rust. **Cmd** = forwarded as a command to the fr
 | AgentSam | About / Services / Hide / Quit | (AppKit predefined) | Native | works |
 | AgentSam | Check for Updates… | `app.check_updates` | Cmd | new — `check_for_update` → toast → `install_update` |
 | AgentSam | Settings… ⌘, | `settings.open` | Cmd | was Rust `eval` of `agentsam:navigate`; now contract |
-| AgentSam | Delete Local Cache… | `delete_cache` | Native | works; result sent as `app.cache_deleted` / `app.cache_delete_failed` |
+| AgentSam | Delete Local Cache… | `delete_cache` | Native | works; empties disposable `app_cache_dir()` only via guarded `cache::delete_disposable_cache` (see safety contract below); result sent as `app.cache_deleted` / `app.cache_delete_failed` |
 | AgentSam | Import Settings & Workspaces… | `import_workspace` | Off | no import capability |
 | File | New Window ⇧⌘N | `new_window` | Native | works (`studio-N`) |
 | File | New Chat ⌘N | `chat.new` | Cmd | **was synthetic KeyboardEvent**; now `startTrail()` + navigate |
+| File | Quick Capture ⇧⌘Space | `chat.quick_capture` | Cmd | global hotkey `CmdOrCtrl+Shift+Space` (`tauri-plugin-global-shortcut`, works from any app) + tray item + this menu item converge on one Rust `trigger`: focus-or-reopen window, emit command → `startChat()` + navigate `/admin/agentsam` + composer focus via `agentsam:composer-launch`. Registration failure (chord already owned) is logged and non-fatal; tray/menu still work |
 | File | New Temporary Chat | `new_temp_chat` | Off | no ephemeral-chat capability |
 | File | New Project… | `project.new` | Cmd | empty browser project via `createProject()` (no silent Scratch seed; host/sample remain explicit) |
 | File | Open Folder in Terminal… ⇧⌘O | `folder.open_in_terminal` | Cmd | native folder picker (`local_sqlite_pick_directory`) → new terminal with that cwd. A full filesystem IDE view uses the paired agentsamd machine runtime; the daemon itself accepts ordinary machine paths and does not require workspace registration |
@@ -66,14 +67,59 @@ Legend: **Native** = handled in Rust. **Cmd** = forwarded as a command to the fr
 Palette-only (no menu item): `shell.appearance` (Terminal Appearance…, also the palette button in the terminal toolbar —
 profile, background, font size 10–24px, line height 1.0–2.0, contrast readout).
 
+## Delete Local Cache safety contract
+
+Delete Local Cache removes **disposable cache only** — never projects, files, sessions,
+credentials, settings, or any other user data. The single implementation is
+`src-tauri/src/cache.rs` (`delete_disposable_cache`); menu code must never delete
+directories directly (a source-guard test in `menu.rs` enforces this).
+
+**The only deletable tree** is the contents of Tauri's `app_cache_dir()` for the runtime
+bundle identifier (root kept for the running app): `~/Library/Caches/<identifier>` on
+macOS, `~/.cache/<identifier>` on Linux. Before deleting, every guard must pass or
+nothing is deleted: absolute path with no `..`; final component exactly the bundle
+identifier; no overlap (equal/ancestor/descendant, lexical or canonical) with the
+protected app-data, app-config, app-local-data, or app-log trees; existing root is a
+real directory, not a symlink; canonical location still inside the user's home.
+Symlinks inside the cache are unlinked, never followed. If any protected location
+cannot be resolved, deletion fails closed.
+
+**Windows is refused, deliberately.** Tauri resolves both `app_cache_dir()` and
+`app_local_data_dir()` to `%LOCALAPPDATA%\<identifier>` there, and that folder holds
+webview website data (sessions, local storage). The overlap guard refuses and the user
+sees the failure toast instead of losing data. Do not "fix" this by deleting selected
+subfolders without proving each one is disposable cache.
+
+**Audited protected locations** (2026-12-23) — none of these may ever be added to the
+deletion path: `app_data_dir()` contents (`identity.sqlite`, `cad/projects`,
+`cad/artifacts`, `browser/chrome-profile`, `.agentsam` local content, `handoffs`),
+app config/local-data/log dirs, the OS keychain vault (`commands/keychain.rs`),
+webview website data (localStorage/session bearer, IndexedDB offline outbox/read
+cache), and everything under the user's home outside the cache dir (projects/files).
+Webview HTTP cache inside the cache dir is disposable and goes; website data does not
+live there on macOS/Linux and is never targeted.
+
+**Future developers:** a new deletable location requires proof it is disposable cache,
+an updated protected-tree audit here, and tests proving sentinel project/session/
+credential files survive — mirroring `cache.rs` tests. Widening this to "reset app
+data" is a different, separately-confirmed feature, not an extension of this one.
+
 ## Tray
 
 | Item | Behaviour |
 |---|---|
 | Open Dashboard | `focus_or_open_window`: `main` → else any `studio-N` → else reopens a window |
+| Quick Capture | same `quick_capture::trigger` as the global hotkey and File menu item |
 | Check for Updates | broadcasts `agentsam://check-update-requested` with the target window label; only that window's bridge acts (reopened windows get it after mount) → `app.check_updates` |
 | Quit | `app.exit(0)` |
 | Notification click | same `focus_or_open_window` |
+
+When the Swift island helper is bundled and alive (macOS), its menu bar
+extra replaces this tray (one presence, never two) and presents
+notifications with Open / Quick Capture actions; menu items dispatch the
+same registry commands (`chat.quick_capture` converges on the same
+`quick_capture::trigger`). Island absent/exited/denied → this tray and the
+notification plugin, unchanged. Contract: `docs/swift-island.md`.
 
 ## Appearance layering
 

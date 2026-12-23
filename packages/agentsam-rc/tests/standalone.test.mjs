@@ -13,7 +13,7 @@ const pkg = new URL('../', import.meta.url);
 const canonical = new URL('../../', pkg);
 test('RC packages the canonical source, not an SDK npm dependency', () => {
   const manifest = JSON.parse(readFileSync(new URL('package.json', pkg)));
-  assert.equal(manifest.version, '0.1.2');
+  assert.equal(manifest.version, '0.1.4');
   assert.equal(manifest.dependencies['@inneranimalmedia/agentsam-sdk'], undefined);
   for (const rel of ['src/lib/auth.js', 'src/commands/remote.js', 'src/lib/account-session.js', 'src/remote-control/studio-client.js', 'apps/agentsam-go-worker/runtime/go.mod']) assert.deepEqual(readFileSync(new URL('dist/' + rel, pkg)), readFileSync(new URL(rel, canonical)));
   assert.equal(execFileSync(process.execPath, ['bin/agentsam-rc', '--version'], { cwd: pkg, encoding: 'utf8' }).trim(), manifest.version);
@@ -65,8 +65,8 @@ test('ANSI boot wordmark fits the terminal and honors NO_COLOR', () => {
   const colored = renderRemoteBoot({ columns: 80, color: true });
   const plain = renderRemoteBoot({ columns: 80, color: false });
   assert.match(colored, /\x1b\[38;2;/);
-  assert.match(colored, /\x1b\[38;2;0;45;252m/);
-  assert.match(plain, /AGENTSAM REMOTE/);
+  assert.match(colored, /\x1b\[38;2;56;189;248m/);
+  assert.match(plain, /AgentSam Remote Control/);
   assert.doesNotMatch(plain, /\x1b/);
   for (const columns of [78,98,134,178]) {
     const result = renderRemoteBoot({ columns });
@@ -75,7 +75,7 @@ test('ANSI boot wordmark fits the terminal and honors NO_COLOR', () => {
   assert.ok(plain.split('\n').every(row => [...row].length <= 80));
   assert.equal(remoteBootColor({ NO_COLOR: '' }), false);
   assert.equal(remoteBootColor({ TERM: 'dumb' }), false);
-  assert.match(renderRemoteBoot({ columns: 30 }), /AGENTSAM REMOTE/);
+  assert.match(renderRemoteBoot({ columns: 30 }), /AgentSam/);
 });
 
 import { preferredAgentsamdPath, legacyAgentsamdPath, installedAgentsamdPath } from '../dist/src/lib/setup/runtime.js';

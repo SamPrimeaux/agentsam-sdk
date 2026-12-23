@@ -1,6 +1,7 @@
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
 import { agentsamdExec, ensureAgentsamdToken } from "./agentsamd-client";
 import { probeLocalRuntime } from "./workspace-fs";
+import { openWorkspaceFix } from "./connection-fix";
 
 type CodeMessage={role:string;content:string;images?:unknown[]};
 type CodeRuntimeInput={project:Project;messages:CodeMessage[];provider:string;modelId:string;reasoningEffort?:string;serviceTier?:string;signal:AbortSignal};
@@ -31,12 +32,21 @@ export function parseCodeExecReceipt(stdout:string,stderr:string):CodeExecReceip
 
 export async function runLocalCodeAgent(input:CodeRuntimeInput):Promise<string>{
   const project=input.project;
-  if(project.kind!=="filesystem"||!project.workspaceRoot||!project.runtimeBaseUrl||!project.runtimeCapability)throw Error("Connect an authorized local workspace before executing Code.");
+  if(project.kind!=="filesystem"||!project.workspaceRoot||!project.runtimeBaseUrl||!project.runtimeCapability){openWorkspaceFix("Code needs an authorized local workspace. Connect or select one to continue.");throw Error("Connect an authorized local workspace before executing Code.");}
   if(input.signal.aborted)throw new DOMException("Aborted","AbortError");
-  const live=await probeLocalRuntime(project.runtimeBaseUrl);
-  if(!live.ok||live.cwd!==project.workspaceRoot||!live.capability||(project.workspaceId && project.workspaceId!==live.workspace_id))throw Error("Selected workspace is not authorized on this device. Reconnect it before running Code.");
+  // Probe the selected root itself: omitting it lists the daemon default
+  // folder, so cwd never matched the workspace and Code always dead-ended.
+  // Workspace is organizational context; the device pairing + root access
+  // check below is the execution boundary, not a model-reply gate.
+  const live=await probeLocalRuntime(project.runtimeBaseUrl,project.workspaceRoot);
+  const normalizeRoot=(value:string)=>value.replace(/\/+$/,"")||"/";
+  if(!live.ok||normalizeRoot(live.cwd)!==normalizeRoot(project.workspaceRoot)||!live.capability){
+    const reason=!live.ok?live.error:"workspace_root_mismatch";
+    openWorkspaceFix("Code could not reach the selected workspace on this device ("+reason+"). Reconnect it, or select an authorized workspace, before running Code.");
+    throw Error("Selected workspace is not reachable on this device ("+reason+"). Reconnect it before running Code.");
+  }
   const token=await ensureAgentsamdToken();
-  if(!token)throw Error("Pair this device with agentsamd before running Code.");
+  if(!token){openWorkspaceFix("This device is not paired with agentsamd yet. Pair it to run Code in your workspace.");throw Error("Pair this device with agentsamd before running Code.");}
   const result=await agentsamdExec("agentsam",codeAgentArgs(input,project.workspaceRoot),{cwd:project.workspaceRoot,token,signal:input.signal,timeoutMs:240000});
   const receipt=parseCodeExecReceipt(result.stdout,result.stderr);
   if(receipt.approval||receipt.status==="pending"||receipt.status==="needs_approval"){

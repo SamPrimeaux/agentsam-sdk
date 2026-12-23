@@ -22,6 +22,19 @@ import type { FitAddon } from "@xterm/addon-fit";
 import { canAttachAuthorizedTerminal, usesHostedTerminalTransport } from "@inneranimalmedia/agentsam-ide/terminal";
 import { discoverLocalRuntime, DEFAULT_LOCAL_WORKSPACE_URL } from "@/lib/work/workspace-fs";
 import { agentsamdFetch } from "@/lib/work/agentsamd-client";
+import {
+  ATTACH_CONFIRM_TIMEOUT_MS,
+  attachFallbackPatch,
+  decideAttachMessage,
+  hostedTerminalConnectBody,
+  terminalCloseRequest,
+  terminalRecordBody,
+  terminalRecordCloseUrl,
+  TERMINAL_RECORD_URL,
+  terminalHeaderRoute,
+  TerminalFrameDecoder,
+  type TerminalControlMessage,
+} from "@/lib/work/terminal-attach";
 
 async function postJson(url: string, body: unknown) {
   const res = await fetch(url, {
@@ -378,6 +391,8 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
     error?: string;
     ws_url?: string;
     session_id?: string;
+    terminal_session_id?: string | null;
+    session_record?: { state?: string; error?: string; terminal_session_id?: string | null };
     connection_id?: string;
     instance_id?: string;
     instance_kind?: string;
@@ -390,20 +405,21 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
   let hostedConnectError = "";
   if (useHostedTransport) {
     try {
-      const requestBody: Record<string, unknown> = {
-        kind: terminalSession.lane,
-        client_id: sessionId,
-        pty_slot: `slot_${terminalSession.ptySlot}`,
+      const requestBody = hostedTerminalConnectBody({
+        lane: terminalSession.lane,
+        surface: tauriInvoke ? "desktop" : "web",
+        clientId: sessionId,
+        ptySlot: terminalSession.ptySlot,
         cols: term.cols,
         rows: term.rows,
-      };
-      if (terminalSession.connectionId && terminalSession.connectionId !== "runtime-auto") {
-        requestBody.connection_id = terminalSession.connectionId;
-      }
-      if (terminalSession.runtimeProviderId) requestBody.runtime_provider_id = terminalSession.runtimeProviderId;
-      if (terminalSession.executionLocation) requestBody.execution_location = terminalSession.executionLocation;
-      if (terminalSession.isolationMode) requestBody.isolation_mode = terminalSession.isolationMode;
-      if (terminalSession.cwd) requestBody.cwd = terminalSession.cwd;
+        connectionId: terminalSession.connectionId,
+        runtimeProviderId: terminalSession.runtimeProviderId,
+        executionLocation: terminalSession.executionLocation,
+        isolationMode: terminalSession.isolationMode,
+        cwd: terminalSession.cwd,
+        runtimeSessionId: terminalSession.runtimeSessionId,
+        terminalSessionRecordId: terminalSession.terminalSessionRecordId,
+      });
       const response = await fetch("/api/agent/terminal/connect", {
         method: "POST",
         credentials: "same-origin",
@@ -411,8 +427,28 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         body: JSON.stringify(requestBody),
       });
       const payload = (await response.json().catch(() => ({}))) as HostedTerminalConnect;
-      if (response.ok && payload.ok && payload.ws_url) hostedConnect = payload;
-      else hostedConnectError = String(payload.error || `terminal_connect_${response.status}`);
+      if (response.ok && payload.ok && payload.ws_url) {
+        hostedConnect = payload;
+        // Persist the hosted PTY identity now, not only if a later
+        // session_attached frame happens to arrive: reconnect and close
+        // both need the daemon session id and the terminal_sessions row.
+        useTerminalSessionStore.getState().patchSession(sessionId, {
+          state: "connecting",
+          runtimeTransport: "hosted",
+          runtimeSessionId: payload.session_id || terminalSession.runtimeSessionId,
+          terminalSessionRecordId: payload.terminal_session_id
+            || payload.session_record?.terminal_session_id
+            || terminalSession.terminalSessionRecordId,
+          connectionId: payload.connection_id || terminalSession.connectionId,
+          instanceId: payload.instance_id || terminalSession.instanceId,
+          runtimeLabel: payload.runtime_label || terminalSession.runtimeLabel,
+          cwd: payload.cwd || terminalSession.cwd,
+          shell: payload.shell || terminalSession.shell,
+        });
+        if (payload.session_record?.state === "unavailable") {
+          term.writeln(`Terminal session is live but was not recorded (${payload.session_record.error || "record unavailable"}); reconnect/close may not find its durable record.`);
+        }
+      } else hostedConnectError = String(payload.error || `terminal_connect_${response.status}`);
     } catch (error) {
       hostedConnectError = error instanceof Error ? error.message : "terminal_connect_failed";
     }
@@ -572,73 +608,183 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
 
     if (socket) {
       socket.binaryType = "arraybuffer";
-      let ptySessionId: string | null = hostedConnect?.session_id || null;
+      // Expected PTY identity: the id ExecOS just issued, else the persisted
+      // daemon session we asked to reattach. Connected requires a matching
+      // session_attached frame; socket-open alone is only "connecting".
+      let ptySessionId: string | null = hostedConnect?.session_id || terminalSession.runtimeSessionId || null;
+      const headerRoute = terminalHeaderRoute({
+        lane: terminalSession.lane,
+        runtimeTransport: hostedConnect ? "hosted" : usingAgentsamd ? "native" : terminalSession.runtimeTransport,
+        executionLocation: terminalSession.executionLocation,
+        isolationMode: terminalSession.isolationMode,
+        runtimeProviderId: terminalSession.runtimeProviderId,
+      });
+      const runtimeLabel = hostedConnect?.runtime_label || `${headerRoute.label} runtime`;
+      let attachConfirmed = false;
+      let attachTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearAttachTimer = () => {
+        if (attachTimer) { clearTimeout(attachTimer); attachTimer = null; }
+      };
       socket.onopen = () => {
-        const runtimeLabel = hostedConnect?.runtime_label || (usingAgentsamd ? "Local runtime" : "AgentSam runtime");
         useTerminalSessionStore.getState().patchSession(sessionId, {
-          state: "connected",
+          state: "connecting",
           runtimeTransport: hostedConnect ? "hosted" : "native",
+          runtimeSessionId: ptySessionId || undefined,
           connectionId: hostedConnect?.connection_id || terminalSession.connectionId,
           instanceId: hostedConnect?.instance_id || terminalSession.instanceId,
           runtimeLabel,
           cwd: resolvedCwd || undefined,
-          shell: hostedConnect?.shell || "zsh",
+          shell: hostedConnect?.shell || terminalSession.shell || undefined,
           error: undefined,
         });
-        term.writeln(`${runtimeLabel}  ·  ${resolvedCwd || "Home"}`);
         if (usingAgentsamd && socket && socket.readyState === WebSocket.OPEN) {
           socket.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
         }
+        clearAttachTimer();
+        attachTimer = setTimeout(() => {
+          if (attachConfirmed) return;
+          // Documented ExecOS fallback: ExecOS may never send
+          // session_attached. The socket is open and usable, but the
+          // attach is unproven, so this is degraded — never "connected".
+          useTerminalSessionStore.getState().patchSession(sessionId, attachFallbackPatch(runtimeLabel));
+          term.writeln(`${runtimeLabel}  ·  ${resolvedCwd || "Home"}  ·  attach unconfirmed (no session_attached frame)`);
+        }, ATTACH_CONFIRM_TIMEOUT_MS);
       };
-      socket.onmessage = (ev) => {
-        if (typeof ev.data === "string") {
-          if (ev.data.startsWith("{")) {
-            try {
-              const msg = JSON.parse(ev.data) as {
-                type?: string;
-                session_id?: string;
-                cwd?: string;
-                shell?: string;
-                root?: string;
-                workspace_id?: string;
-                code?: string;
-                message?: string;
-                exit_code?: number;
-              };
-              if (msg.type === "session_id" || msg.type === "workspace_identity" || msg.type === "session_attached") {
-                if (msg.session_id) {
-                  ptySessionId = msg.session_id;
-                  useTerminalSessionStore.getState().patchSession(sessionId, {
-                    runtimeSessionId: msg.session_id,
-                    cwd: msg.cwd || resolvedCwd || undefined,
-                    shell: msg.shell || terminalSession.shell || undefined,
-                  });
-                }
-                return;
-              }
-              if (msg.type === "error") {
-                useTerminalSessionStore.getState().patchSession(sessionId, {
-                  state: "error",
-                  error: msg.message || msg.code || "PTY error",
-                });
-                term.writeln(`PTY error: ${msg.code || ""} ${msg.message || ""}`);
-                return;
-              }
-              if (msg.type === "exit") {
-                useTerminalSessionStore.getState().patchSession(sessionId, { state: "exited" });
-                term.writeln(`\r\nshell exited (code ${msg.exit_code ?? "?"})`);
-                return;
-              }
-            } catch {
-              /* raw */
-            }
+      // Control frames (session_attached, exit, error, …) are consumed by
+      // the UI in every delivery shape — text, binary, glued to shell
+      // output, or split across frames — and never printed as raw JSON.
+      const frameDecoder = new TerminalFrameDecoder();
+      // One spine: a daemon-created PTY (native desktop/in-app, or a hosted
+      // connect whose record failed) is recorded on terminal_sessions as
+      // soon as attach proves its id, so web/CLI list, reattach and close
+      // the same row. Recording never blocks or kills the live shell; a
+      // failure is said out loud in the terminal.
+      let recordAttemptedFor: string | null = null;
+      const recordSession = (daemonSessionId: string, cwd?: string, shell?: string) => {
+        const current = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
+        if (current?.terminalSessionRecordId && hostedConnect) return;
+        if (recordAttemptedFor === daemonSessionId && current?.terminalSessionRecordId) return;
+        recordAttemptedFor = daemonSessionId;
+        void fetch(TERMINAL_RECORD_URL, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(terminalRecordBody({
+            surface: getTauriInvoke() ? "desktop" : "web",
+            daemonSessionId,
+            clientId: sessionId,
+            ptySlot: terminalSession.ptySlot,
+            cols: term.cols,
+            rows: term.rows,
+            connectionId: hostedConnect?.connection_id || current?.connectionId || terminalSession.connectionId,
+            cwd: cwd || resolvedCwd || undefined,
+            shell: shell || hostedConnect?.shell || terminalSession.shell || undefined,
+          })),
+        }).then(async (response) => {
+          const payload = (await response.json().catch(() => ({}))) as {
+            terminal_session_id?: string; connection_id?: string; error?: string;
+          };
+          if (response.ok && payload.terminal_session_id) {
+            useTerminalSessionStore.getState().patchSession(sessionId, {
+              terminalSessionRecordId: payload.terminal_session_id,
+              connectionId: payload.connection_id || current?.connectionId || terminalSession.connectionId,
+            });
+          } else {
+            term.writeln(`Terminal session is live but was not recorded (${payload.error || `record_http_${response.status}`}); web/CLI will not see it until recording succeeds.`);
           }
-          term.write(ev.data);
+        }).catch((error) => {
+          term.writeln(`Terminal session is live but was not recorded (${error instanceof Error ? error.message : "record_failed"}); web/CLI will not see it until recording succeeds.`);
+        });
+      };
+      const settleRecord = (reason: "process_exited" | "daemon_restarted") => {
+        const current = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
+        if (!current?.terminalSessionRecordId) return;
+        void fetch(terminalRecordCloseUrl(current.terminalSessionRecordId), {
+          method: "DELETE",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ reason, daemon_closed: true }),
+        }).catch(() => { /* row expires/sweeps; the shell state is already shown */ });
+      };
+      const handleControl = (msg: TerminalControlMessage) => {
+        const decision = decideAttachMessage(ptySessionId, msg);
+        if (decision.kind === "connected") {
+          attachConfirmed = true;
+          clearAttachTimer();
+          ptySessionId = decision.sessionId;
+          useTerminalSessionStore.getState().patchSession(sessionId, {
+            state: "connected",
+            runtimeTransport: hostedConnect ? "hosted" : "native",
+            runtimeSessionId: decision.sessionId,
+            daemonPid: decision.pid,
+            daemonStartedAt: decision.startedAt,
+            runtimeLabel,
+            cwd: msg.cwd || resolvedCwd || undefined,
+            shell: msg.shell || terminalSession.shell || undefined,
+            error: undefined,
+          });
+          term.writeln(`${runtimeLabel}  ·  ${msg.cwd || resolvedCwd || "Home"}${decision.pid ? `  ·  pid ${decision.pid}` : ""}`);
+          recordSession(decision.sessionId, msg.cwd, msg.shell);
           return;
         }
-        term.write(new TextDecoder().decode(ev.data as ArrayBuffer));
+        if (decision.kind === "mismatch") {
+          clearAttachTimer();
+          useTerminalSessionStore.getState().patchSession(sessionId, {
+            state: "error",
+            error: `pty_session_mismatch: expected ${decision.expected}, daemon attached ${decision.received}; refusing to substitute a different shell.`,
+          });
+          term.writeln("PTY attach mismatch — the daemon attached a different session than requested. Socket closed; retry to reattach the recorded session.");
+          try { socket?.close(); } catch { /* ignore */ }
+          return;
+        }
+        if (decision.kind === "daemon_restarted") {
+          clearAttachTimer();
+          settleRecord("daemon_restarted");
+          // Closed, not reconnected: clear the dead identity so the
+          // Retry action ("Start new shell") creates a fresh PTY.
+          useTerminalSessionStore.getState().patchSession(sessionId, {
+            state: "disconnected",
+            runtimeSessionId: undefined,
+            terminalSessionRecordId: undefined,
+            daemonPid: undefined,
+            daemonStartedAt: undefined,
+            error: `daemon_restarted: ${decision.message}`,
+          });
+          term.writeln(`\r\n${decision.message}`);
+          return;
+        }
+        if (decision.kind === "error") {
+          clearAttachTimer();
+          useTerminalSessionStore.getState().patchSession(sessionId, {
+            state: "error",
+            error: decision.message,
+          });
+          term.writeln(`PTY error: ${decision.code} ${decision.message}`);
+          return;
+        }
+        if (msg.type === "exit" || msg.type === "closed") {
+          clearAttachTimer();
+          if (msg.type === "exit") settleRecord("process_exited");
+          useTerminalSessionStore.getState().patchSession(sessionId, {
+            state: msg.type === "exit" ? "exited" : "disconnected",
+          });
+          term.writeln(msg.type === "exit" ? `\r\nshell exited (code ${msg.exit_code ?? "?"})` : "\r\nPTY session closed.");
+        }
+        // Any other control frame (heartbeat, resize_ack, an id-less
+        // session_attached, …) is consumed silently: attach truth comes
+        // only from a matching session_attached, never from printing JSON.
+      };
+      socket.onmessage = (ev) => {
+        const { controls, output } = frameDecoder.push(
+          typeof ev.data === "string" ? ev.data : (ev.data as ArrayBuffer),
+        );
+        for (const control of controls) handleControl(control);
+        if (output != null && output.length) term.write(output);
       };
       socket.onerror = () => {
+        clearAttachTimer();
+        const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
+        if (session?.error?.startsWith("daemon_restarted:")) return;
         useTerminalSessionStore.getState().patchSession(sessionId, { state: "error", error: "PTY socket error" });
         term.writeln(
           isHostedWeb
@@ -647,11 +793,15 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         );
       };
       socket.onclose = () => {
+        clearAttachTimer();
         const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
-        if (session && session.state !== "error" && session.state !== "exited") {
+        // Socket close is a detach: the daemon process and its persisted
+        // session id survive for reattach. Only explicit close kills it.
+        if (session && session.state !== "error" && session.state !== "exited"
+          && !session.error?.startsWith("daemon_restarted:")) {
           useTerminalSessionStore.getState().patchSession(sessionId, { state: "disconnected" });
         }
-        term.writeln("\r\nPTY disconnected.");
+        term.writeln("\r\nPTY disconnected (detached; the shell keeps running until you close the tab).");
       };
 
       term.onData((data) => {
@@ -679,6 +829,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         },
       };
       (runtime as TerminalRuntime & { _ptyCleanup?: () => void; _ptySessionId?: string | null })._ptyCleanup = () => {
+        clearAttachTimer();
         try {
           if (socket) {
             socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
@@ -688,7 +839,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
           /* ignore */
         }
       };
-      (runtime as TerminalRuntime & { _ptySessionId?: string | null })._ptySessionId = ptySessionId;
+      Object.defineProperty(runtime, "_ptySessionId", { get: () => ptySessionId });
       return runtime;
     }
   }
@@ -802,6 +953,8 @@ export async function attachSharedTerminal(
   return { run: runtime.run, term: runtime.term };
 }
 
+/** Detach only: park the pane. The daemon PTY keeps running and its
+ * persisted session id reattaches on return; closing the tab kills it. */
 export function detachSharedTerminal(host: HTMLElement, sessionId = activeTerminalSession().id) {
   const runtime = runtimes.get(sessionId);
   if (!runtime) return;
@@ -846,20 +999,62 @@ export async function retrySharedTerminal(sessionId: string, fallbackHost?: HTML
   }
 }
 
-/** Close the daemon-owned process when the user closes a terminal tab. */
+/**
+ * Close = kill the daemon-owned process when the user closes a terminal
+ * tab. Hosted sessions close through the account backend (terminal_sessions
+ * row + ExecOS); native sessions kill the daemon PTY and settle the same
+ * row. Detach (pane unmount, socket drop, retry) never calls this and
+ * keeps the shell running.
+ */
 export async function closeSharedTerminalSession(sessionId: string) {
   const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
   const runtime = runtimes.get(sessionId) as (TerminalRuntime & { _ptyCleanup?: () => void }) | undefined;
   try {
     const browserHost = typeof window !== "undefined" ? window.location.hostname : "";
     const hostedWeb = !getTauriInvoke() && !["localhost", "127.0.0.1", "::1"].includes(browserHost);
-    const nativeSession = session?.runtimeTransport === "native" || (session && !session.runtimeTransport && !usesHostedTerminalTransport({ hostedWeb, ...session }));
-    if (session?.lane === "local" && nativeSession && session.runtimeSessionId) {
-      const response = await agentsamdFetch(`/v1/pty/sessions/${encodeURIComponent(session.runtimeSessionId)}`, {
+    const request = session ? terminalCloseRequest({
+      lane: session.lane,
+      runtimeTransport: session.runtimeTransport,
+      runtimeSessionId: session.runtimeSessionId,
+      terminalSessionRecordId: session.terminalSessionRecordId,
+      hostedWeb,
+      usesHostedTransport: usesHostedTerminalTransport({ hostedWeb, ...session }),
+    }) : { kind: "none" as const };
+    if (request.kind === "hosted_record" || request.kind === "hosted_daemon") {
+      const response = await fetch(request.url, {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok && response.status !== 404) {
+        const payload = (await response.json().catch(() => ({}))) as { error?: string; execos?: { state?: string; error?: string } };
+        throw new Error(
+          `Could not close hosted terminal session (${response.status})`
+          + `${payload.error ? `: ${payload.error}` : ""}`
+          + `${payload.execos?.error ? ` · ExecOS: ${payload.execos.error}` : ""}.`,
+        );
+      }
+    } else if (request.kind === "native_daemon") {
+      const response = await agentsamdFetch(request.path, {
         method: "DELETE",
       }, { baseUrl: DEFAULT_LOCAL_WORKSPACE_URL });
       if (!response.ok && response.status !== 404) {
         throw new Error(`Could not close terminal session (${response.status}).`);
+      }
+      if (request.recordUrl) {
+        const recordResponse = await fetch(request.recordUrl, {
+          method: "DELETE",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ reason: "user_closed", daemon_closed: true }),
+        });
+        if (!recordResponse.ok && recordResponse.status !== 404) {
+          const payload = (await recordResponse.json().catch(() => ({}))) as { error?: string };
+          throw new Error(
+            `Terminal closed on this computer, but its session record could not be settled (${recordResponse.status})`
+            + `${payload.error ? `: ${payload.error}` : ""}.`,
+          );
+        }
       }
     }
   } catch (error) {

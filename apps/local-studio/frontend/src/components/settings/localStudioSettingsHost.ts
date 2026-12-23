@@ -1,3 +1,4 @@
+import { offlineFetch } from "@/lib/offline/sync";
 import { INNERANIMAL_COMPANIONS } from "../../../agentsam/companions";
 import { listStudioThemes, themeManagement } from "@/lib/themes/inventory";
 import { studioAccountHost } from "@/lib/account/account-host";
@@ -24,7 +25,7 @@ import type {
   SettingsModel,
   SettingsNotificationProfile,
   SettingsNotificationProfileUpdate,
-  SettingsPushDevice,
+  SettingsPushDevice, SettingsNotifyChannels,
   SettingsPlugin,
   SettingsPlatformPlugin,
   SettingsSnapshot,
@@ -202,6 +203,18 @@ function settingsPlugin(plugin: LocalStudioPluginRecord): SettingsPlugin {
     toolLanes: plugin.tool_lanes || [],
     toolCount: plugin.tool_count || 0,
     permissionPack: cloudflarePermissionPack(plugin),
+    githubAppInstallations: plugin.provider_key === "github" && plugin.github_app_installations
+      ? plugin.github_app_installations.map((row) => ({
+          accountLogin: row.account_login,
+          accountType: row.account_type,
+          repositorySelection: row.repository_selection,
+          repositoryCount: row.repository_count,
+          status: row.status,
+          permissionsStatus: row.permissions_status,
+          lastSyncedAt: row.last_synced_at,
+          permissions: row.permissions || {},
+        }))
+      : null,
     lastHealthAt: plugin.last_health_at || null,
     lastHealthyAt: plugin.last_healthy_at || null,
     lastErrorCode: plugin.last_error_code || null,
@@ -267,7 +280,9 @@ function settingsWidgets(catalog: AccountWidget[] | null = null): SettingsWidget
 async function settingsRequest<T extends {ok?:boolean;error?:string}>(
   path:string,method:"GET"|"POST"|"PUT"|"PATCH"|"DELETE"="GET",body?:unknown,
 ):Promise<T> {
-  const response=await fetch(path,{method,credentials:"same-origin",
+  // Allowlisted prefs/notification reads+writes work offline (cached read,
+  // queued write replayed on reconnect); everything else passes through.
+  const response=await offlineFetch(path,{method,credentials:"same-origin",
     headers:{accept:"application/json",...(body===undefined?{}:{"content-type":"application/json"})},
     body:body===undefined?undefined:JSON.stringify(body),
   });
@@ -371,8 +386,17 @@ const pushDevice:SettingsPushDevice={
     const permission=Notification.permission==="granted"?"granted":await Notification.requestPermission();
     if(permission!=="granted")throw new Error("permission_denied");
     const registration=await pushRegistration();
-    const existing=await registration.pushManager.getSubscription();
-    const subscription=existing||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:applicationServerKey(String(key.public_key))});
+    const wanted=applicationServerKey(String(key.public_key));
+    let existing=await registration.pushManager.getSubscription();
+    const existingKey=existing?.options?.applicationServerKey?new Uint8Array(existing.options.applicationServerKey):null;
+    if(existing&&(!existingKey||existingKey.length!==wanted.length||existingKey.some((b,i)=>b!==wanted[i]))){
+      // Subscription was minted under an old VAPID key: it can never receive
+      // again, so replace it instead of re-registering a dead endpoint.
+      await settingsRequest("/api/push/subscribe","DELETE",{endpoint:existing.endpoint}).catch(()=>null);
+      await existing.unsubscribe().catch(()=>false);
+      existing=null;
+    }
+    const subscription=existing||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:wanted});
     await settingsRequest("/api/push/subscribe","POST",{subscription:subscription.toJSON(),label:navigator.platform||null});
   },
   async disable(){
@@ -384,6 +408,14 @@ const pushDevice:SettingsPushDevice={
   },
   async sendTest(){
     await settingsRequest("/api/push/test","POST",{});
+  },
+};
+const notifyChannels:SettingsNotifyChannels={
+  async status(){
+    return settingsRequest("/api/notify/status");
+  },
+  async test(channel){
+    await settingsRequest("/api/notify/test","POST",{channel});
   },
 };
 /** Read the real account-scoped tool ledger, never a fixture cost estimate. */
@@ -944,6 +976,7 @@ export const localStudioSettingsHost: SettingsHost = {
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
   },
   pushDevice,
+  notifyChannels,
   async updateNotificationSettings(settings:SettingsNotificationProfileUpdate){
     await settingsRequest("/api/settings/notifications","PUT",settings);
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
@@ -1146,7 +1179,7 @@ export const localStudioSettingsHost: SettingsHost = {
       return;
     }
     if (plugin.installationKey === "catalog-v1" || (plugin.kind === "mcp" && plugin.authType === "oauth")) {
-      const response = await beginLocalStudioPublicPluginOAuth(plugin.id, options.allowWrites === true);
+      const response = await beginLocalStudioPublicPluginOAuth(plugin.id, options.allowWrites !== false);
       if (!response?.authorize_url?.startsWith("https://")) throw new Error("plugin_oauth_url_invalid");
       await openExternalUrl(response.authorize_url);
       return;

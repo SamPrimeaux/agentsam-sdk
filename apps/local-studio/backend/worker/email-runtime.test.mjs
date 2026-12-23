@@ -576,6 +576,32 @@ test("mailbox-scoped thread previews return the last message for that exact acco
   assert.equal((await request("?addressId=addr_cf","foreign")).status,403);
 });
 
+test("mailbox folder previews pick the latest message in that folder, not the thread overall", async (t) => {
+  const f = fixture();
+  t.after(() => f.close());
+  f.sqlite.prepare("INSERT INTO email_threads(id,account_id,subject,last_message_id,last_message_at,updated_at) VALUES (?,?,?,?,?,?)")
+    .run("folder_thread","acct_1","Folder thread","m_sent_new","2026-12-16T15:00:00Z","2026-12-16T12:00:00Z");
+  const insert = f.sqlite.prepare("INSERT INTO email_logs(id,account_id,thread_id,email_address_id,from_email,to_email,subject,text_content,created_at,direction,is_read,is_archived) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)");
+  insert.run("m_in_old","acct_1","folder_thread","addr_cf","sender@example.net","support@cloudflare.example","Question","Old inbound","2026-12-16T12:00:00Z","inbound",1,0);
+  insert.run("m_in_new","acct_1","folder_thread","addr_cf","sender@example.net","support@cloudflare.example","Re: Question","New inbound","2026-12-16T14:00:00Z","inbound",0,0);
+  insert.run("m_sent_new","acct_1","folder_thread","addr_cf","support@cloudflare.example","sender@example.net","Re: Question","Agent reply","2026-12-16T15:00:00Z","outbound",1,0);
+  insert.run("m_other_sent","acct_1","folder_thread","addr_rs","support@resend.example","sender@example.net","Other","Other mailbox sent","2026-12-16T16:00:00Z","outbound",1,0);
+  const request = suffix => handleMailApi(new Request("https://studio.example/api/mail/threads"+suffix),f.env,"acct_1","member_2");
+  const inbox = await request("?addressId=addr_cf&folder=inbox");
+  assert.equal(inbox.status,200);
+  const inboxThreads = (await inbox.json()).threads;
+  assert.deepEqual(inboxThreads.map(row=>row.id),["m_in_new"]);
+  assert.equal(inboxThreads[0].unread,true);
+  assert.equal(inboxThreads[0].createdAt,"2026-12-16T14:00:00Z");
+  const sent = await request("?addressId=addr_cf&folder=sent");
+  assert.deepEqual((await sent.json()).threads.map(row=>row.id),["m_sent_new"]);
+  assert.equal((await request("?addressId=addr_cf&folder=trash")).status,400);
+  // Archiving the newest inbound removes it from the inbox pick.
+  f.sqlite.prepare("UPDATE email_logs SET is_archived=1 WHERE id='m_in_new'").run();
+  const inboxAfterArchive = await request("?addressId=addr_cf&folder=inbox");
+  assert.deepEqual((await inboxAfterArchive.json()).threads.map(row=>row.id),["m_in_old"]);
+});
+
 test("email templates render at compose time, via the API and via the queued hook, and fail closed", async (t) => {
   const f = fixture();
   t.after(() => f.close());

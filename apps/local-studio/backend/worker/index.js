@@ -8,6 +8,7 @@ import { testResendProviderConnection } from "./resend-provider.js";
 import { selectProviderConnection } from "./provider-connection-runtime.js";
 import { handleStudioConversationShares, handlePublicConversationShare } from "./studio-conversation-shares.js";
 import { handleStudioQueueObservability } from "./studio-queue-observability.js";
+import { handleExecutionReadiness } from "./studio-execution-readiness.js";
 import { serveStudioNavigationAsset } from "./studio-navigation-asset.js";
 import { serveDesignCanvasAdminRoute } from "./design-canvas-admin-route.js";
 import { decideChatIdentity } from "./studio-chat-gate.js";
@@ -16,10 +17,10 @@ import { resolveStudioSession, resolveStudioSessionUser, resolveStudioAccountIdF
 import { handleSdkContextRequest } from "./sdk-context.js";
 import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
-import { resolveStudioGoalsCliAccount } from "./studio-goals-auth.js";
+import { resolveStudioGoalsCliAccount, resolveStudioAccountCredential, accountCredentialAllowsTool } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
 import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition } from "./agentsam-rc-mcp-server.js";
-import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections } from "./terminal-runtime-host.js";
+import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, runtimeErrorEnvelope } from "./terminal-runtime-host.js";
 import { resolveManifestRouteNamespace } from "./manifest-route-namespace.js";
 import { serveIncludedWasmAsset } from "./included-wasm-assets.js";
 import installScript from "../../../../scripts/install.sh";
@@ -94,6 +95,11 @@ import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } 
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { redeemMachineEnrollment, reportMachine } from "./machine-pairing.js";
 import { handleMachineAccountRoute, machineErrorCode, machineErrorResponse } from "./machine-pairing-routes.js";
+import { handleRuntimeProviderDiscoveryRoute } from "./runtime-provider-discovery.js";
+import { handleCloudflareRuntimeRoute } from "./cloudflare-runtime.js";
+import { handleTerminalSessionRoute, recordHostedConnect } from "./terminal-session-routes.js";
+import { connectSandboxTerminal, handleSandboxTerminalUpgrade } from "./sandbox-bridge.js";
+import { handleGoogleCloudProvisionRoute } from "./google-cloud-provision.js";
 import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-routes.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
@@ -110,7 +116,7 @@ import { handleStudioNotificationSettings, assertMutationGuards } from "./studio
 import { readPluginWorkspace } from "./plugin-workspace.js";
 import { handleBrandRegistryRequest } from "./brand-registry.js";
 import { emitAnalyticsFact } from "./analytics-service.js";
-import { handleAgentControlRequest } from "./agent-control-service.js";
+import { agentControlAuthMode, handleAgentControlRequest } from "./agent-control-service.js";
 import { drainHostedAcpQueue } from "./acp-execution-host.js";
 import { handleAnalyticsQueryRequest } from "./analytics-query-service.js";
 import {
@@ -141,15 +147,15 @@ import { handleBrowserPage } from "./browser-page.js";
 import { handleAgentSamFormsApi, handleAgentSamFormsPublic } from "./agentsam-forms.js";
 import { servePackagedConsole, shouldServeProductCatalogView } from "./packaged-console.js";
 import { handleAdminApi as handleEcommerceAdminApi } from "../../../ecommerce-cms-agentsam/backend/admin/api.js";
-import { ensureAssetStorage } from "../../../ecommerce-cms-agentsam/backend/assets/runtime.js";
-import { handleMediaServe } from "../../../ecommerce-cms-agentsam/backend/assets/media-serve.js";
+import { ensureAssetStorage } from "@inneranimalmedia/agentsam-cms/asset-storage-runtime";
+import { handleMediaServe } from "@inneranimalmedia/agentsam-cms/media-serve";
 import { handleStudioContentMediaApi, resolveCloudflareProductMediaReference } from "./content-media-api.js";
 import { handleCompletefulWebhook } from "../../../ecommerce-cms-agentsam/backend/webhooks/completeful.js";
 import { handleGitHubAppWebhook } from "./github-app-webhooks.js";
 import { handleOpenAIWebhook } from "./openai-webhooks.js";
 import { handleGitHubAppSettingsRequest } from "./github-app-settings.js";
 import { serveCatalogImage } from "../../../ecommerce-cms-agentsam/backend/completeful/images.js";
-import { completefulRequest } from "../../../ecommerce-cms-agentsam/backend/completeful/client.js";
+import { completefulRequest } from "@inneranimalmedia/agentsam-cms/completeful-client";
 import { resolveAccountProviderCredential } from "./provider-credential-runtime.js";
 
 const APP = localStudioApp;
@@ -513,6 +519,12 @@ async function handleCreate(env, accountId, body) {
   try { serviceMetadata = JSON.parse(String(known.metadata_json || "{}")); } catch { serviceMetadata = {}; }
   if (serviceMetadata.credential_storage === "agentsam_api_credentials" || serviceMetadata.credential_kind === "agentsam_api_credential") {
     return json({ ok: false, error: "use_agentsam_api_credential_manager" }, 409);
+  }
+  // Internal infrastructure registry rows (tunnels, VPC, ExecOS, sandbox,
+  // go-worker) are inventory, not key providers: never mint user secrets
+  // against them just because a registry row exists.
+  if (serviceMetadata.internal === true || serviceMetadata.credential_storage === "none") {
+    return json({ ok: false, error: "service_not_a_credential_provider" }, 409);
   }
 
   // AAD must match decrypt sites exactly: `${accountId}:${service_name}:${secret_name}`.
@@ -1098,13 +1110,25 @@ export default {
       let actorId = null;
       let authenticatedSession = false;
       try {
-        const principal = await resolveSessionUser(request, env);
-        authenticatedSession = Boolean(principal?.id);
-        actorId = principal?.id || null;
-        accountId = principal
-          ? await resolveStudioAccountIdForUser(env.DB, principal.id)
-          : await resolveStudioGoalsCliAccount(request, env);
-        if (!actorId) actorId = accountId;
+        if (agentControlAuthMode(request) === "key") {
+          // Key principal: a cookie riding along never upgrades this to a
+          // human session, so keys cannot decide approvals (self-approval).
+          accountId = await resolveStudioGoalsCliAccount(request, env);
+          actorId = accountId;
+        } else {
+          const ctx = await resolveStudioSession(request, env, { app: APP, routeRegistry: ROUTE_REGISTRY });
+          const principal = ctx?.user || null;
+          authenticatedSession = Boolean(principal?.id);
+          actorId = principal?.id || null;
+          if (principal) {
+            // Honor the selected account (explicit header, else the
+            // session's selection); membership is enforced by the resolver
+            // and a non-member selection fails closed, never the default.
+            const selected = request.headers.get(WORKFLOW_ACCOUNT_HEADER) || ctx?.session?.account_id || "";
+            accountId = await resolveStudioAccountIdForUser(env.DB, principal.id, selected);
+            if (!accountId) return json({ ok: false, error: "account_membership_unavailable" }, 403);
+          }
+        }
       } catch {
         return json({ ok: false, error: "unauthorized" }, 401);
       }
@@ -1389,6 +1413,24 @@ export default {
         console.warn('studio_queue_observability_unavailable', String(error?.message || error).slice(0, 140));
         return json({ ok: false, error: 'queue_observability_unavailable' }, 503, { 'cache-control': 'private, no-store' });
       }
+    }
+
+    // Execution readiness: queue wait vs dispatch/startup vs execution timing
+    // for this account's ACP runs and terminal jobs. Same bridge-or-session
+    // gate as health diagnostics; rows stay account-scoped inside the handler.
+    // This block must stay above the Nitro delegation below, which answers
+    // every other non-vault path first.
+    if (url.pathname === "/api/health/readiness") {
+      const gate = await requireStudioBridgeKey(request, env, { requiredScope: "health.diagnostics.read" });
+      let accountId = gate.ok && gate.accountId ? gate.accountId : null;
+      if (!accountId) {
+        try {
+          accountId = await resolveStudioAccountIdForUser(env.DB, await resolveSessionUserId(request, env));
+        } catch {
+          accountId = null;
+        }
+      }
+      return handleExecutionReadiness(request, env, accountId);
     }
 
     if (url.pathname === '/api/notifications' || url.pathname.startsWith('/api/notifications/')) {
@@ -1957,7 +1999,10 @@ export default {
       const method = isIdeRuntimeConnections ? "GET" : "POST";
       if (request.method !== method) return json({ ok: false, error: "method_not_allowed" }, 405, { allow: method });
       const accountId = await sessionAccount();
-      if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      if (!accountId) {
+        const envelope = runtimeErrorEnvelope(Object.assign(new Error("authenticated_account_required"), { code: "authenticated_account_required" }));
+        return json(envelope.body, envelope.status);
+      }
       try {
         if (isIdeRuntimeConnections) {
           const lane = url.searchParams.get("lane") || null;
@@ -1971,9 +2016,11 @@ export default {
         const result = await invokeRuntimeOperation(env, accountId, body);
         return json({ ok: true, result });
       } catch (error) {
-        const code = String(error?.code || error?.message || "runtime_operation_failed").slice(0, 160);
-        const status = /not_found/.test(code) ? 404 : /required|invalid|not_allowed/.test(code) ? 400 : 403;
-        return json({ ok: false, error: code }, status);
+        // Truthful envelope: sanitized code, classified reason, retryable,
+        // remediation, the checked connection and when, upstream status when
+        // the daemon answered. Never a bare code with a blanket 403.
+        const envelope = runtimeErrorEnvelope(error);
+        return json(envelope.body, envelope.status);
       }
     }
 
@@ -1983,17 +2030,21 @@ export default {
       }
       const userId = await sessionAccount();
       if (!userId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      const body = await request.json().catch(() => ({}));
+      const targetPolicyError = validateTerminalRuntimeTarget(body);
+      if (targetPolicyError) {
+        return json({ ok: false, ...targetPolicyError }, targetPolicyError.status);
+      }
+      // Sandbox terminals use the pre-existing EXECOS hosted service.
+      // No new sandbox Worker/binding (Sam declined, 2026-12-23);
+      // discovered Cloudflare container apps stay registered/visible
+      // via provider discovery, local sandboxes via Docker/Apple.
       if (!env.EXECOS?.fetch) {
         return json({ ok: false, error: "execos_binding_unavailable" }, 503);
       }
       const bridgeKey = String(env.AGENTSAM_BRIDGE_KEY || "").trim();
       if (!bridgeKey) {
         return json({ ok: false, error: "execos_bridge_key_unavailable" }, 503);
-      }
-      const body = await request.json().catch(() => ({}));
-      const targetPolicyError = validateTerminalRuntimeTarget(body);
-      if (targetPolicyError) {
-        return json({ ok: false, ...targetPolicyError }, targetPolicyError.status);
       }
       try {
         const upstream = await env.EXECOS.fetch("https://execos.internal/terminal/connect", {
@@ -2008,6 +2059,17 @@ export default {
           ok: false,
           error: `execos_terminal_connect_http_${upstream.status}`,
         }));
+        if (upstream.ok && payload?.ok && payload?.ws_url) {
+          // Durable terminal_sessions record for this hosted session, so the
+          // UI resumes/closes the same row instead of bypassing it. A record
+          // failure is reported, never hidden behind the connect success.
+          const sessionRecord = await recordHostedConnect(env, userId, body, payload);
+          return json({
+            ...payload,
+            terminal_session_id: sessionRecord.terminal_session_id,
+            session_record: sessionRecord,
+          }, upstream.status);
+        }
         return json(payload, upstream.status);
       } catch (error) {
         console.error("execos_terminal_connect_error", String(error));
@@ -2023,7 +2085,10 @@ export default {
       }
 
       const accountId = await sessionAccount();
-      if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      if (!accountId) {
+        const envelope = runtimeErrorEnvelope(Object.assign(new Error("authenticated_account_required"), { code: "authenticated_account_required" }));
+        return json(envelope.body, envelope.status);
+      }
       const gate = await requireStudioBridgeKey(request, env, { allowServiceCredential: false });
       if (!gate.ok) {
         return json(
@@ -2069,7 +2134,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       // Private analytics are always scoped to the account resolved from the
       // authenticated session. A bridge key is not an identity substitute.
       const accountId = await sessionAccount();
-      if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      if (!accountId) {
+        const envelope = runtimeErrorEnvelope(Object.assign(new Error("authenticated_account_required"), { code: "authenticated_account_required" }));
+        return json(envelope.body, envelope.status);
+      }
 
       const result = await handleAnalyticsQueryRequest(request, env, accountId);
       return json(result.body, result.status, result.headers || {});
@@ -2165,6 +2233,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       try {
         return json({ ok: true, ...(await loadConnectionsRegistry(env, accountId)) });
       } catch (err) {
+        if (err?.code === "load_shed") {
+          return json({ ok: false, error: "load_shed", retryable: true }, 503,
+            { "retry-after": String(err.retryAfterSeconds || 2) });
+        }
         console.error("connections_registry_error", String(err));
         return json({ ok: false, error: "internal_error" }, 500);
       }
@@ -2218,6 +2290,21 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         return json({ok:false,error:code},code.endsWith('_not_found')?404:code==='machine_code_invalid_or_used'?403:400);
       }
     }
+    const terminalSessionResponse = await handleTerminalSessionRoute(request, env, {
+      sessionAccount,
+      // CLI account credentials (aak_*) with terminal.manage use the same
+      // session spine routes as the browser/desktop session.
+      cliAccount: (req) => resolveStudioGoalsCliAccount(req, env, { requiredScope: "terminal.manage" }),
+    });
+    if (terminalSessionResponse) return terminalSessionResponse;
+    const runtimeDiscoveryResponse = await handleRuntimeProviderDiscoveryRoute(request, env, { sessionAccount });
+    if (runtimeDiscoveryResponse) return runtimeDiscoveryResponse;
+    const googleProvisionResponse = await handleGoogleCloudProvisionRoute(request, env, { sessionAccount });
+    if (googleProvisionResponse) return googleProvisionResponse;
+    const sandboxTerminalResponse = await handleSandboxTerminalUpgrade(request, env, { sessionAccount });
+    if (sandboxTerminalResponse) return sandboxTerminalResponse;
+    const cloudflareRuntimeResponse = await handleCloudflareRuntimeRoute(request, env, { sessionAccount });
+    if (cloudflareRuntimeResponse) return cloudflareRuntimeResponse;
     const machineAccountResponse = await handleMachineAccountRoute(request, env, { sessionAccount });
     if (machineAccountResponse) return machineAccountResponse;
     const delegatedCredentialResponse = await handleDelegatedCredentialRoute(request, env);
@@ -2574,7 +2661,14 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (request.method !== "POST") {
         return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
       }
-      const accountId = await sessionAccount();
+      const blocked = assertMutationGuards(request);
+      if (blocked) return blocked;
+      // An explicitly presented API key must never become a browser session
+      // with broader authority (even when a cookie is present).
+      const keyRequest = /^Bearer\s+aak_/i.test(request.headers.get("authorization") || "");
+      const sid = keyRequest ? null : await sessionUser();
+      const credential = keyRequest ? await resolveStudioAccountCredential(request, env) : null;
+      const accountId = sid ? await sessionAccount() : credential?.accountId;
       if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
       const body = await request.json().catch(() => ({}));
       const toolKey = String(body?.tool_key || "").trim();
@@ -2584,22 +2678,23 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           toolKey,
           enforceAccountPolicy:true,
           mcpFetch,
-          executionContext: ctx,
+          executionContext: context,
           handlers: createNotifyHost(env, { origin: url.origin }).handlers,
-          authorizeTool: ({ tool }) => ({
+          authorizeTool: async ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
             // not a hard-coded provider allowlist, decides which installed
             // plugin may execute.
-            allowed: (tool.account_id == null || tool.account_id === accountId) && Boolean(tool.plugin_key),
+            allowed: (tool.account_id == null || tool.account_id === accountId) && Boolean(tool.plugin_key)
+              && (!credential || await accountCredentialAllowsTool(env.DB, credential, tool)),
           }),
-          requireApproval: () => body?.approved === true,
+          requireApproval: () => Boolean(sid && body?.approved === true),
         });
         const result = await runtime.execute(toolKey, body?.arguments || {}, {
           accountId,
           agentRunId: body?.agent_run_id || null,
           conversationId: body?.conversation_id || null,
           callIndex: body?.call_index,
-          sourceClient: "local-studio",
+          sourceClient: credential ? "sdk-api-key" : "local-studio",
         });
         return json({ ok: true, tool_key: toolKey, result });
       } catch (error) {
@@ -2627,25 +2722,26 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
 
     if (!isVault && url.pathname !== "/health") {
-      // Nitro-bound chat and account model inventory accept a browser session,
-      // a scoped AgentSam CLI bearer key, or the explicit service bridge.
-      if (
-        (url.pathname === "/api/chat" && request.method === "POST") ||
-        (url.pathname === "/api/llm/inventory" && request.method === "GET")
-      ) {
+      // Nitro chat binds the selected account, regardless of client surface.
+      // Inventory is authorized independently by its Worker-owned routes below.
+      if (url.pathname === "/api/chat" && request.method === "POST") {
         const sid = await sessionUser();
+        const sessionAccountId = sid ? await sessionAccount() : null;
+        if (sid && !sessionAccountId) {
+          return json({ ok: false, error: "account_membership_unavailable" }, 403, vaultCors(request));
+        }
         let cliAccountId = null;
         if (!sid) {
-          try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
+          try { cliAccountId = await resolveStudioGoalsCliAccount(request, env, { requiredScope: "models.invoke" }); } catch { cliAccountId = null; }
         }
         const bridgeGate = sid || cliAccountId
           ? { ok: false }
           : await requireStudioBridgeKey(request, env, {
-              requiredScope: url.pathname === "/api/chat" ? "models.invoke" : "models.list",
+              requiredScope: "models.invoke",
             });
         const bridgeAccountId = bridgeGate.ok ? bridgeGate.accountId || null : null;
         const decision = decideChatIdentity({
-          sessionUserId: sid || cliAccountId || bridgeAccountId,
+          sessionUserId: sessionAccountId || cliAccountId || bridgeAccountId,
           bridgeOk: bridgeGate.ok,
           headerUserId: request.headers.get("x-user-id"),
         });
@@ -2751,13 +2847,14 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const sid = await sessionUser();
       let cliAccountId = null;
       if (!sid) {
-        try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
+        try { cliAccountId = await resolveStudioGoalsCliAccount(request, env, { requiredScope: "models.visibility.write" }); } catch { cliAccountId = null; }
       }
-      const gate = sid || cliAccountId ? { ok: false } : await requireStudioBridgeKey(request, env, { requiredScope: request.method === "PATCH" ? "models.visibility.write" : "models.list" });
+      const gate = sid || cliAccountId ? { ok: false } : await requireStudioBridgeKey(request, env, { requiredScope: "models.visibility.write" });
       if (!gate.ok && !sid && !cliAccountId) return json({ ok: false, error: gate.error || "unauthorized" }, gate.status || 401, headers);
       const accountId = sid
-        ? await resolveStudioAccountIdForUser(env.DB, sid)
+        ? await sessionAccount()
         : cliAccountId || (gate.ok ? (gate.accountId || request.headers.get("x-user-id") || "").trim() : "");
+      if (sid && !accountId) return json({ ok: false, error: "account_membership_unavailable" }, 403, headers);
       if (!accountId || accountId.length < 3) {
         return json({ ok: false, error: "account_id_required" }, 400, headers);
       }
@@ -2776,13 +2873,14 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const sid = await sessionUser();
       let cliAccountId = null;
       if (!sid) {
-        try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
+        try { cliAccountId = await resolveStudioGoalsCliAccount(request, env, { requiredScope: "models.list" }); } catch { cliAccountId = null; }
       }
-      const gate = sid || cliAccountId ? { ok: false } : await requireStudioBridgeKey(request, env, { requiredScope: request.method === "PATCH" ? "models.visibility.write" : "models.list" });
+      const gate = sid || cliAccountId ? { ok: false } : await requireStudioBridgeKey(request, env, { requiredScope: "models.list" });
       if (!gate.ok && !sid && !cliAccountId) return json({ ok: false, error: gate.error || "unauthorized" }, gate.status || 401, headers);
       const accountId = sid
-        ? await resolveStudioAccountIdForUser(env.DB, sid)
+        ? await sessionAccount()
         : cliAccountId || (gate.ok ? (gate.accountId || request.headers.get("x-user-id") || "").trim() : "");
+      if (sid && !accountId) return json({ ok: false, error: "account_membership_unavailable" }, 403, headers);
       if (!accountId || accountId.length < 3) {
         return json({ ok: false, error: "account_id_required" }, 400, headers);
       }
@@ -2852,7 +2950,15 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const rows = await env.DB.prepare(
           "SELECT service_name, label, kind, metadata_json, updated_at FROM agentsam_service_registry ORDER BY label, service_name"
         ).all();
-        return json({ ok: true, services: rows.results || [], can_manage: false }, 200, headers);
+        // Vault key providers only: internal infrastructure inventory rows
+        // (tunnels/VPC/ExecOS/sandbox/go-worker) must not appear as
+        // add-a-key options.
+        const services = (rows.results || []).filter((row) => {
+          let metadata = {};
+          try { metadata = JSON.parse(String(row.metadata_json || "{}")); } catch { metadata = {}; }
+          return metadata.internal !== true && metadata.credential_storage !== "none";
+        });
+        return json({ ok: true, services, can_manage: false }, 200, headers);
       }
 
       if (url.pathname === "/api/vault/secrets" && request.method === "GET") {

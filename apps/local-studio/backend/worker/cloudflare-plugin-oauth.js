@@ -12,7 +12,6 @@ import {
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
 } from "./plugin-oauth-store.js";
-import { materializeCloudflarePlugin } from "./plugin-registry.js";
 
 const PROVIDER = "cloudflare";
 const PLUGIN_KEY = "cloudflare";
@@ -58,7 +57,7 @@ function accountRecord(row) {
 async function listRows(env,ownerId,options={}) {
   const rows = await listPluginOAuthGrants(env,ownerId,{providerKey:PROVIDER,pluginKey:PLUGIN_KEY,clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID});
   const clientId = clean(options.clientId || env.CLOUDFLARE_OAUTH_CLIENT_ID);
-  const matching=rows.filter(row=>accountId(row.provider_account_id)
+  const matching=rows.filter(row=>row.grant_kind==="provider" && accountId(row.provider_account_id)
     && (!options.installationId || clean(row.installation_id)===clean(options.installationId))
     && (!clientId || clean(row.client_id)===clientId));
   const byAccount=new Map();
@@ -77,7 +76,9 @@ async function listConnections(env,ownerId,options={}) {
 async function loadConnection(env,ownerId,options={}) {
   const rows = await listRows(env,ownerId,options);
   if (!rows.length) return null;
-  const requested = accountId(options.connectionId || options.accountId || options.cloudflareAccountId);
+  const selection=clean(options.connectionId || options.accountId || options.cloudflareAccountId);
+  const requested=accountId(selection);
+  if (selection&&!requested) return null;
   let selected = requested ? rows.find(row=>accountId(row.provider_account_id)===requested) : null;
   if (requested && !selected) return null;
   if (!selected) {
@@ -204,14 +205,17 @@ async function refreshGrant(env,ownerId,grant,options={}) {
     return {ok:false,error:invalid?"cloudflare_reconnect_required":"cloudflare_token_refresh_failed"};
   }
   const oldScopes=parseScopes(grant);
-  const nextScopes=normalizePluginOAuthScopes(tokens.scope || oldScopes);
-  const nextSet=new Set(nextScopes);
-  const dropped=oldScopes.filter(scope=>scope!=="offline_access"&&!nextSet.has(scope));
-  if (dropped.length) {
-    await markPluginOAuthGrantRefreshFailure(env,grant,"CLOUDFLARE_REFRESH_SCOPE_DOWNGRADE",{
-      authError:false,message:"Provider refresh omitted previously granted permissions",
-    });
-    return {ok:false,error:"cloudflare_refresh_scope_downgrade"};
+  const refreshedScopes=normalizePluginOAuthScopes(tokens.scope || oldScopes);
+  const refreshedSet=new Set(refreshedScopes);
+  const omitted=oldScopes.filter(scope=>scope!=="offline_access"&&!refreshedSet.has(scope));
+  // Refresh is not a consent operation: it must never change the granted
+  // permission set. Cloudflare may omit scopes from the refresh response,
+  // so preserve the union instead of failing the refresh or disconnecting
+  // a permission pack. A truly revoked scope fails at the provider and
+  // health probes surface it; refresh does not silently narrow the grant.
+  const nextScopes=normalizePluginOAuthScopes([...oldScopes,...refreshedScopes]);
+  if (omitted.length) {
+    console.warn("cloudflare_refresh_omitted_existing_scopes_preserved",{count:omitted.length,scopes:omitted});
   }
   const now=Math.floor(Date.now()/1000);
   const expiresAt=tokens.expires_in?now+Number(tokens.expires_in):null;
@@ -227,9 +231,12 @@ async function refreshGrant(env,ownerId,grant,options={}) {
 }
 
 async function resolveAccessToken(env,ownerId,options={}) {
+  if (!clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)) throw Object.assign(new Error("cloudflare_oauth_client_missing"),{code:"cloudflare_oauth_client_missing"});
+  const selection=clean(options.connectionId||options.accountId||options.cloudflareAccountId);
+  const requested=accountId(selection);
+  if (selection&&!requested) throw Object.assign(new Error("cloudflare_account_identifier_required"),{code:"cloudflare_account_identifier_required"});
   const rows=await listRows(env,ownerId,options);
   if (!rows.length) return null;
-  const requested=accountId(options.connectionId||options.accountId||options.cloudflareAccountId);
   let grant=requested?rows.find(row=>accountId(row.provider_account_id)===requested):null;
   if (requested&&!grant) return null;
   if (!grant) {
@@ -242,6 +249,9 @@ async function resolveAccessToken(env,ownerId,options={}) {
       error.accounts=rows.map(accountRecord);
       throw error;
     }
+  }
+  if (Number(grant.installation_enabled ?? 1)!==1 || grant.setup_status==="disabled") {
+    throw Object.assign(new Error("cloudflare_connection_disabled"),{code:"cloudflare_connection_disabled"});
   }
   let credentials;
   try { credentials=await getPluginOAuthCredentials(env,grant); }
@@ -381,7 +391,8 @@ export function createCloudflarePluginOAuthStore(env, options = {}) {
         if (!preference.ok) return preference;
       }
       try {
-        await materializeCloudflarePlugin(env,input.ownerId,options);
+        const { materializeCloudflarePlugin }=await import("./plugin-registry.js");
+        await materializeCloudflarePlugin(env,input.ownerId,{...options,explicitAuthorization:true});
       } catch {
         return {ok:false,error:"cloudflare_installation_sync_failed"};
       }

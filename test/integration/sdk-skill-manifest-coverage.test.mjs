@@ -83,8 +83,21 @@ test('npm package skill selection is explicit and package-owned skills have an i
       return relativeDir === prefix || relativeDir.startsWith(prefix + '/') || prefix.startsWith(relativeDir + '/');
     });
     assert.ok(packageIncludesSkill, 'package files allowlist omits ' + entry.id);
-    assert.equal(pkg.dependencies[entry.package_name], entry.package_version,
-      'root SDK must install the canonical npm package at the catalogued version');
+    // PrimeTech is an intentional optional peer (core CLI works without it);
+    // the catalogued version must satisfy the peer range, and it must not
+    // become a hard dependency again.
+    assert.equal(pkg.dependencies[entry.package_name], undefined,
+      'package-owned skills must not make the root SDK hard-depend on the package');
+    assert.equal(pkg.peerDependenciesMeta?.[entry.package_name]?.optional, true,
+      'package-owned skill package must be an optional peer');
+    const peerRange = pkg.peerDependencies?.[entry.package_name];
+    assert.ok(peerRange, 'optional peer range missing for ' + entry.package_name);
+    const [rangeMajor, rangeMinor, rangePatch] = peerRange.replace(/^>=/, '').split('.').map(Number);
+    const [major, minor, patch] = entry.package_version.split('.').map(Number);
+    assert.ok(
+      major > rangeMajor || (major === rangeMajor && (minor > rangeMinor || (minor === rangeMinor && patch >= rangePatch))),
+      `catalogued ${entry.package_name}@${entry.package_version} must satisfy peer range ${peerRange}`,
+    );
     assert.equal([...rootFiles].some((file) => file.startsWith('packages/primetech-procedures/')), false,
       'root SDK must not vendor a duplicate copy of the PrimeTech package');
   }

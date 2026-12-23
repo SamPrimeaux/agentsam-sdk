@@ -1,5 +1,10 @@
 export type MachineTunnel = { provider: string; publicUrl: string; status: "running" | "stopped"; updatedAt: number };
 
+export type MachineStatus = {
+  code: string; label: string; enrollment: string; reachability: string; verification: string;
+  heartbeat: { lastSeenAt: number | null; fresh: boolean };
+};
+
 export type Machine = {
   instanceId: string;
   connectionId: string;
@@ -12,6 +17,11 @@ export type Machine = {
   hostname: string | null;
   platform: string | null;
   arch: string | null;
+  hwModel?: string | null;
+  identityKey?: string | null;
+  possibleDuplicateInstanceIds?: string[];
+  deviceStatus?: MachineStatus;
+  bestConnectionId?: string;
   capabilities: { tools?: string[]; [key: string]: unknown };
   lastSeenAt: number | null;
   runtimeAdapter: string;
@@ -22,16 +32,59 @@ export type Machine = {
   priority: number;
   health: string;
   healthCheckedAt: number | null;
+  healthError?: string | null;
   tunnel: MachineTunnel | null;
   activeCredentials: number;
+  expiredCredentials?: number;
   credentialLastUsed: number | null;
   runtimeName?: string | null;
-  connections?: Array<Omit<Machine, "connections" | "instanceId" | "provider" | "providerProduct" | "status" | "hostname" | "platform" | "arch" | "lastSeenAt">>;
+  connections?: Array<Omit<Machine, "connections" | "instanceId" | "provider" | "providerProduct" | "status" | "hostname" | "platform" | "arch" | "lastSeenAt"> & { connectionStatus?: MachineStatus }>;
 };
 
 export type MachineEnrollment = { instanceId: string; connectionId: string; name: string; code: string; expiresAt: number | null };
 
 type MachinePatch = Partial<{ name: string; priority: number; isActive: boolean; isDefault: boolean; endpointUrl: string | null }>;
+
+export type MachineProbeErrorFields = {
+  code: string;
+  reason: string;
+  retryable: boolean;
+  remediation: string;
+  connectionId: string | null;
+  checkedAt: number | null;
+  upstreamStatus: number | null;
+  status: number;
+};
+
+/** Typed probe/operation failure: the server classifies, the UI explains. */
+export class MachineProbeError extends Error implements MachineProbeErrorFields {
+  code: string; reason: string; retryable: boolean; remediation: string;
+  connectionId: string | null; checkedAt: number | null; upstreamStatus: number | null; status: number;
+  constructor(fields: MachineProbeErrorFields) {
+    super(machineProbeMessage(fields.reason, fields.code));
+    this.name = "MachineProbeError";
+    this.code = fields.code; this.reason = fields.reason; this.retryable = fields.retryable;
+    this.remediation = fields.remediation; this.connectionId = fields.connectionId;
+    this.checkedAt = fields.checkedAt; this.upstreamStatus = fields.upstreamStatus; this.status = fields.status;
+  }
+}
+
+const PROBE_MESSAGES: Record<string, string> = {
+  session_expired: "Your sign-in expired. Sign in again, then check the connection.",
+  connection_not_found: "This connection no longer exists on your account. Refresh your devices.",
+  connection_disabled: "This connection is disabled. Enable it, then check again.",
+  connection_not_selectable: "This connection is not set up for remote checks yet. Finish setup on the device.",
+  credential_missing: "AgentSam has no saved credential for this connection. Pair the device again.",
+  device_credential_invalid: "The device answered but rejected the credential AgentSam holds, so the copies are out of sync. Pair the device again.",
+  endpoint_unreachable: "AgentSam could not reach the device. Make sure it is awake, online, and its tunnel or endpoint is running.",
+  daemon_timeout: "The device did not answer in time. It may be asleep or its tunnel may be down.",
+  daemon_error: "The device answered but reported an error while checking itself.",
+  daemon_not_found: "Something answered at the device address, but it does not look like a current AgentSam runtime. Update or re-pair the device.",
+};
+export function machineProbeMessage(reason?: string | null, code?: string | null): string {
+  if (reason && PROBE_MESSAGES[reason]) return PROBE_MESSAGES[reason];
+  return machineErrorMessage(code || undefined);
+}
 
 async function machineRequest<T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -40,8 +93,25 @@ async function machineRequest<T>(path: string, method: "GET" | "POST" | "PATCH" 
     headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string } & Record<string, unknown>;
-  if (!response.ok || payload.ok === false) throw new Error(machineErrorMessage(payload.error));
+  const payload = (await response.json().catch(() => ({}))) as {
+    ok?: boolean;
+    error?: string | { code?: string; reason?: string; retryable?: boolean; remediation?: string; connection_id?: string | null; checked_at?: number; upstream_status?: number };
+  } & Record<string, unknown>;
+  if (!response.ok || payload.ok === false) {
+    if (payload.error && typeof payload.error === "object") {
+      throw new MachineProbeError({
+        code: payload.error.code || "runtime_operation_failed",
+        reason: payload.error.reason || "unknown",
+        retryable: payload.error.retryable === true,
+        remediation: payload.error.remediation || "retry",
+        connectionId: payload.error.connection_id || null,
+        checkedAt: typeof payload.error.checked_at === "number" ? payload.error.checked_at : null,
+        upstreamStatus: typeof payload.error.upstream_status === "number" ? payload.error.upstream_status : null,
+        status: response.status,
+      });
+    }
+    throw new Error(machineErrorMessage(typeof payload.error === "string" ? payload.error : undefined));
+  }
   return payload as T;
 }
 
@@ -57,6 +127,11 @@ const MESSAGES: Record<string, string> = {
   machine_tunnel_url_invalid: "A tunnel address must be a publicly reachable HTTPS URL.",
   machine_execution_lane_invalid: "Choose whether this machine is local or remote.",
   machine_substrate_invalid: "Choose a supported machine type.",
+  machine_merge_same_instance: "Choose two different device records to merge.",
+  machine_merge_substrate_mismatch: "Only records of the same kind of machine can be merged.",
+  machine_merge_instance_required: "Choose the duplicate record to merge into this device.",
+  container_confirmation_required: "Confirm the container change first, then try again.",
+  container_operation_failed: "The container operation did not complete on your machine.",
 };
 export function machineErrorMessage(code?: string): string {
   return (code && MESSAGES[code]) || "That didn't work. Try again.";
@@ -66,15 +141,73 @@ export const listMachines = () => machineRequest<{ machines: Machine[] }>("/api/
 export const createMachineEnrollment = (input: { name: string; executionLane: 'local' | 'remote'; substrate: 'host' | 'vm' | 'container' }) => machineRequest<MachineEnrollment>("/api/machines", "POST", input);
 export const updateMachine = (id: string, patch: MachinePatch) => machineRequest<unknown>(`/api/machines/${id}`, "PATCH", patch);
 export const removeMachine = (id: string) => machineRequest<unknown>(`/api/machines/${id}`, "DELETE");
+/** Owner-confirmed same-device merge; never triggered automatically. */
+export const mergeMachines = (survivorInstanceId: string, duplicateInstanceId: string) =>
+  machineRequest<{ survivorInstanceId: string; mergedInstanceId: string; movedConnectionIds: string[] }>(
+    "/api/machines/merge", "POST", { survivorInstanceId, duplicateInstanceId });
 export const rotateMachineCredential = (id: string) => machineRequest<{ instanceId: string; connectionId: string; code: string; expiresAt: number | null }>(`/api/machines/${id}/rotate`, "POST", {});
 export const revokeMachineCredentials = (id: string) => machineRequest<unknown>(`/api/machines/${id}/revoke`, "POST", {});
 export const setMachineTunnel = (id: string, tunnel: { provider?: string; publicUrl: string } | null) =>
   tunnel ? machineRequest<unknown>(`/api/machines/${id}/tunnel`, "PUT", tunnel) : machineRequest<unknown>(`/api/machines/${id}/tunnel`, "DELETE");
 
 /** The Worker resolves the selected account-owned connection and its Vault credential.
- * Never send the runtime token or connect directly from the browser. */
+ * Never send the runtime token or connect directly from the browser.
+ * runtime.verify is the canonical readiness probe: the daemon itself reports
+ * liveness, authentication and a real execution probe. A transport success
+ * without execution evidence is not a verified connection. */
 export async function verifyMachineRuntime(connectionId: string, lane: string | null) {
-  if (!lane || !["local", "remote", "sandbox"].includes(lane)) throw new Error("Choose a registered runtime first.");
-  const value = await machineRequest<{ ok: boolean; result?: { connection_id?: string; runtime_adapter?: string; ok?: boolean } }>("/api/work/ide/runtime/operation", "POST", { lane, connection_id: connectionId, operation: "terminal.sessions.list", input: {} });
-  if (!value.ok || value.result?.ok === false || value.result?.connection_id !== connectionId) throw new Error("AgentSam could not verify this connection.");
+  if (!lane || !["local", "remote", "sandbox"].includes(lane)) {
+    throw new MachineProbeError({
+      code: "runtime_execution_lane_invalid", reason: "connection_not_selectable", retryable: false,
+      remediation: "setup_device", connectionId, checkedAt: null, upstreamStatus: null, status: 400,
+    });
+  }
+  const value = await machineRequest<{
+    ok: boolean;
+    result?: {
+      connection_id?: string; runtime_adapter?: string; checked_at?: number;
+      execution?: { ok?: boolean }; connectivity?: { ok?: boolean; state?: string };
+    };
+  }>("/api/work/ide/runtime/operation", "POST", { lane, connection_id: connectionId, operation: "runtime.verify", input: {} });
+  if (!value.ok || value.result?.connection_id !== connectionId || value.result?.execution?.ok !== true) {
+    throw new MachineProbeError({
+      code: "runtime_verify_execution_failed", reason: "daemon_error", retryable: true,
+      remediation: "retry", connectionId, checkedAt: value.result?.checked_at ?? null,
+      upstreamStatus: null, status: 502,
+    });
+  }
+  return { connectionId, checkedAt: value.result.checked_at ?? null };
+}
+
+export type ContainerOperationResult = {
+  connection_id?: string;
+  checked_at?: number;
+  container?: { id: string; provider?: string; image?: string; state?: string; name?: string };
+  containers?: Array<{ id: string; provider?: string; image?: string; state?: string; managed?: boolean }>;
+  providers?: Array<{ provider: string; ready: boolean; state: string; version?: string; detail?: string; remediation?: string; canPrepare?: boolean }>;
+  logs?: string;
+  tail?: number;
+  truncated?: boolean;
+  session?: { id: string };
+  attach?: string;
+  deleted?: boolean;
+};
+
+/**
+ * Docker / Apple container operations on the user's own machine, through
+ * the account-owned agentsamd connection. Create/delete carry the
+ * explicit confirmation the UI collected; the Worker rejects them
+ * without it. container.connect returns the daemon PTY session to attach.
+ */
+export async function invokeContainerOperation(
+  connectionId: string,
+  operation: "container.list" | "container.inspect" | "container.create" | "container.connect" | "container.start" | "container.stop" | "container.delete" | "container.logs",
+  input: Record<string, unknown> = {},
+): Promise<ContainerOperationResult> {
+  const value = await machineRequest<{ ok: boolean; result?: ContainerOperationResult }>(
+    "/api/work/ide/runtime/operation", "POST",
+    { lane: "local", connection_id: connectionId, operation, input },
+  );
+  if (!value.ok || !value.result) throw new Error(machineErrorMessage("container_operation_failed"));
+  return value.result;
 }

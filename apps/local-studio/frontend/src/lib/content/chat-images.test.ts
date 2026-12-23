@@ -1,9 +1,9 @@
 import { MEDIA_LIMITS } from "@inneranimalmedia/agentsam-assets-core";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import {
   acceptsChatFile,
-  CHAT_ATTACHMENT_ACCEPT,
   isChatImageFile,
   isTextChatFile,
   isVisionChatImage,
@@ -29,15 +29,29 @@ test("composer accepts source code, office documents, slides, media and unknown 
     ["voice.m4a", "audio/mp4"],
     ["model.glb", "model/gltf-binary"],
     ["unknown.project", "application/octet-stream"],
+    ["building.rvt", ""],
+    ["drawing.dwg", "application/octet-stream"],
+    ["model.ifc", ""],
+    ["Dockerfile", ""],
+    ["README", ""],
+    [".customrc", ""],
   ]) {
     assert.equal(acceptsChatFile(name, mime), true, name);
   }
 });
 
-test("file picker advertises the supported media, office and source-code families", () => {
-  for (const type of ["image/*", ".avif", ".svg", "video/*", "audio/*", "application/pdf", ".docx", ".pptx", ".xlsx", ".ts", ".tsx", ".py", ".glb"]) {
-    assert.ok(CHAT_ATTACHMENT_ACCEPT.includes(type), type);
-  }
+test("general file pickers do not restrict selectable extensions or MIME types", () => {
+  const composer = readFileSync(new URL("../../components/workbench/composer.tsx", import.meta.url), "utf8");
+  const mini = readFileSync(new URL("../../../agentsam/AnnotationHelper.tsx", import.meta.url), "utf8");
+  const generalPicker = composer.match(/<input\s+ref=\{fileRef\}[\s\S]*?\/>/)?.[0];
+  const miniPicker = mini.match(/<input\s+type="file"\s+ref=\{fileInput\}[\s\S]*?\/>/)?.[0];
+  assert.ok(generalPicker);
+  assert.ok(miniPicker);
+  assert.doesNotMatch(generalPicker, /\baccept\s*=/);
+  assert.doesNotMatch(miniPicker, /\baccept\s*=/);
+  assert.match(composer, /ref=\{cameraRef\}[^>]*accept="image\/\*"/);
+  assert.match(composer, /ref=\{photosRef\}[^>]*accept="image\/\*"/);
+  assert.match(composer, /onDrop=\{\(event\) => \{[\s\S]*?void onFiles\(files\)/);
 });
 
 test("source and configuration formats are passed as readable text context", () => {

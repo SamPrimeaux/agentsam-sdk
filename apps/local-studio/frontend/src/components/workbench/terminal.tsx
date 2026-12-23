@@ -11,6 +11,7 @@ import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 import { useSessionAppearance } from "@/lib/work/terminal-appearance";
 import { TerminalAppearancePopover } from "./terminal-dialogs";
 import { TerminalIcon, CloudTerminalIcon } from "@/lib/icons/terminal-icon";
+import { terminalHeaderRoute } from "@/lib/work/terminal-attach";
 
 /**
  * Identifies a terminal by text, not color alone: profile name (when not the theme
@@ -103,9 +104,10 @@ export function TerminalPane({
               type="button"
               className="flex min-w-0 items-center gap-2 px-2"
               onClick={() => setActiveSession(session.id)}
-              title={'' + (session.runtimeLabel || session.lane) + (session.cwd ? ' · ' + session.cwd : '')}
+              title={terminalHeaderRoute(session).label + ' · ' + (session.runtimeLabel || session.lane) + (session.cwd ? ' · ' + session.cwd : '')}
+              data-terminal-route={terminalHeaderRoute(session).kind}
             >
-              {session.lane === "local" ? <TerminalIcon size={14} aria-hidden="true"/> : <CloudTerminalIcon size={16} aria-hidden="true"/>}
+              {terminalHeaderRoute(session).kind === "local" ? <TerminalIcon size={14} aria-hidden="true"/> : <CloudTerminalIcon size={16} aria-hidden="true"/>}
               <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground data-[state=connected]:bg-primary" data-state={session.state} />
               <span className="truncate">{session.title}</span>
               <SessionIdentity sessionId={session.id} cwd={session.cwd} />
@@ -185,7 +187,7 @@ export function TerminalPane({
                   <div className="terminal-tile-toolbar">
                     <button type="button" onClick={() => setActiveSession(id)} aria-label={'Focus ' + session.title} className="flex min-w-0 items-center gap-2 text-xs text-foreground">
                       <span className="text-muted-foreground">{index + 1}</span>
-                      {session.lane === "local" ? <TerminalIcon size={14} aria-hidden="true"/> : <CloudTerminalIcon size={16} aria-hidden="true"/>}
+                      {terminalHeaderRoute(session).kind === "local" ? <TerminalIcon size={14} aria-hidden="true"/> : <CloudTerminalIcon size={16} aria-hidden="true"/>}
               <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground data-[state=connected]:bg-primary" data-state={session.state} />
                       <span className="truncate">{session.title}</span>
                     </button>
@@ -276,10 +278,10 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
     {failed && <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-3 py-2 text-xs">
       <div className="min-w-0 flex-1">
-        <div className="font-medium">{session?.state === "exited" ? "Shell exited" : "Terminal disconnected"}</div>
+        <div className="font-medium">{session?.state === "exited" ? "Shell exited" : session?.error?.startsWith("daemon_restarted:") ? "Terminal session closed — the daemon restarted" : session?.state === "degraded" ? "Terminal attach unconfirmed" : "Terminal disconnected"}</div>
         <div className="truncate text-muted-foreground" title={session?.error}>{session?.runtimeLabel || session?.lane}{session?.error ? ` · ${session.error}` : ""}</div>
       </div>
-      <Button size="sm" variant="outline" onClick={() => void retrySharedTerminal(sessionId, hostRef.current, () => projectRef.current)}><RotateCw className="size-3.5" /> Retry</Button>
+      <Button size="sm" variant="outline" onClick={() => void retrySharedTerminal(sessionId, hostRef.current, () => projectRef.current)}><RotateCw className="size-3.5" /> {session?.error?.startsWith("daemon_restarted:") ? "Start new shell" : "Retry"}</Button>
     </div>}
     {session?.state === "connecting" && <div role="status" className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground">Connecting to {session.runtimeLabel || session.lane}…</div>}
     <div
@@ -295,7 +297,7 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
       const chatId = useWorkStore.getState().activeChatId;
       queueChatImages(chatId, Array.from(event.dataTransfer.files));
       navigateApp("/admin/agentsam");
-      toast("Opening Chat to attach screenshot — no terminal input sent.");
+      toast("Opening Chat to attach files — no terminal input sent.");
     }}
   /></div>;
 }

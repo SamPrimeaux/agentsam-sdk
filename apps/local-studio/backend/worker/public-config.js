@@ -25,14 +25,16 @@ export function buildPublicConfig(env = {}, opts = {}) {
     cloudflare_oauth_client_id: clean(env.CLOUDFLARE_OAUTH_CLIENT_ID) || null,
     cloudflare_oauth_start_path: '/api/oauth/cloudflare/start',
     runtime_protocol: 'agentsam.runtime.v1',
+    // Declared means present in this Worker's env, probed from the actual
+    // bindings -- never hardcoded true. Presence is not health.
     bindings_declared: {
-      DB: true,
-      EXECOS: true,
-      PTY_SERVICE: true,
-      AGENTSAM_WAI: true,
-      HYPERDRIVE: true,
-      WEBSITE_ASSETS: true,
-      LOADER: true,
+      DB: Boolean(env.DB),
+      EXECOS: Boolean(env.EXECOS),
+      PTY_SERVICE: Boolean(env.PTY_SERVICE),
+      AGENTSAM_WAI: Boolean(env.AGENTSAM_WAI),
+      HYPERDRIVE: Boolean(env.HYPERDRIVE),
+      WEBSITE_ASSETS: Boolean(env.WEBSITE_ASSETS),
+      LOADER: Boolean(env.LOADER),
     },
   };
 }

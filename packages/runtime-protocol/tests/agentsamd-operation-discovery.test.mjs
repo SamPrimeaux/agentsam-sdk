@@ -92,6 +92,8 @@ test('declared operations dispatch through one generic route with no per-operati
   const declaredConnection = { ...connection, capabilities: { operations: [
     'git.discover', 'git.execute', 'git.inspect', 'git.log', 'git.resolve', 'git.refs', 'git.branches', 'git.worktrees',
     'git.show', 'git.tree', 'git.object', 'git.index', 'git.reflog', 'git.blame',
+    'git.add', 'git.commit', 'git.push', 'git.pull', 'git.checkout', 'git.stash', 'git.merge',
+    'git.command.update-ref', 'git.command.rebase', 'git.command.fast-export', 'git.command.clone', 'git.command.cat-file', 'git.command.credential',
   ] } };
   const seen = [];
   for (const operation of declaredConnection.capabilities.operations) {
@@ -162,4 +164,17 @@ test('runtime.verify is a health-class operation: supported without being advert
   assert.equal(calls[0].init.method, 'POST');
   assert.equal(calls[0].init.headers['X-Agentsamd-Token'], 'tok');
   assert.deepEqual(JSON.parse(calls[0].init.body), { operation: 'runtime.verify', input: { skip_connectivity: true } });
+});
+
+
+test('Rust supervised process handles do not advertise host PID operations', async () => {
+  const capabilities = { process: true, 'process.control': false, 'pty.sessions': true, 'pty.io': true };
+  const actual = discoverAgentsamdOperations(null, capabilities);
+  assert.ok(actual.includes('terminal.sessions.create'));
+  assert.ok(!actual.includes('process.list'));
+  assert.ok(!actual.includes('process.kill'));
+  const { supportsOperation } = await import('../src/adapters/agentsamd.js');
+  assert.equal(supportsOperation('process.kill', { capabilities }), false);
+  assert.ok(discoverAgentsamdOperations(null, { process: true }).includes('process.list'));
+  assert.ok(discoverAgentsamdOperations(null, { 'process.control': true }).includes('process.kill'));
 });

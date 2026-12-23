@@ -1,31 +1,28 @@
-import { env as workerEnv } from 'cloudflare:workers';
 import { Container, getContainer } from '@cloudflare/containers';
 import { runtimeInstanceKey } from './identity.js';
+import { goWorkerClassification, goWorkerGuard } from './guard.js';
 
 /**
  * Edge adapter: route AgentSam Go runtime traffic to the native Linux container.
- * Deployment identity arrives as explicit Worker vars from the AgentSam deploy
- * command and is forwarded into the native process. No package-shipped IAM
- * credential or account identifier exists here.
- *
- * Cloudflare's Container class reads envVars as a class property. Use the
- * Workers global env binding here rather than mutating envVars after super().
+ * Deployment identity comes from Cloudflare's version_metadata binding
+ * (version id, tag, timestamp) — no ad-hoc build vars. The deploy command
+ * sets the version tag to the source identity (e.g. git:<sha>). The
+ * container binary reports its own embedded package/version/built_at.
  */
 export class AgentSamGoRuntime extends Container {
   defaultPort = 8080;
   sleepAfter = '10m';
   envVars = {
     AGENTSAM_TARGET: 'cloudflare',
-    AGENTSAM_BUILD_SOURCE: String(workerEnv.AGENTSAM_BUILD_SOURCE || ''),
-    AGENTSAM_BUILD_COMMIT: String(workerEnv.AGENTSAM_BUILD_COMMIT || ''),
-    AGENTSAM_BUILT_AT: String(workerEnv.AGENTSAM_BUILT_AT || ''),
   };
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const source = String(env.AGENTSAM_BUILD_SOURCE || '');
+    const version = env.CF_VERSION_METADATA || {};
+    const source = String(version.tag || '');
+    const instanceKey = runtimeInstanceKey(version.id || source);
 
     if (url.pathname === '/' || url.pathname === '/edge/health') {
       return Response.json({
@@ -34,11 +31,17 @@ export default {
         edge: 'worker',
         runtime: 'go/native-container',
         source: source || null,
-        container_instance: runtimeInstanceKey(source),
+        version_id: version.id || null,
+        version_timestamp: version.timestamp || null,
+        container_instance: instanceKey,
+        ...goWorkerClassification(env),
       });
     }
 
-    const container = getContainer(env.GO_RUNTIME, runtimeInstanceKey(source));
+    const denied = goWorkerGuard(request, env);
+    if (denied) return denied;
+
+    const container = getContainer(env.GO_RUNTIME, instanceKey);
     return container.fetch(request);
   },
 };

@@ -98,6 +98,7 @@ test("Gmail OAuth refuses to overwrite an AgentSam plugin grant owned by another
     CREATE TABLE agentsam_plugins (
       id TEXT PRIMARY KEY, plugin_key TEXT NOT NULL, provider_key TEXT NOT NULL,
       plugin_kind TEXT NOT NULL, auth_type TEXT NOT NULL, display_name TEXT NOT NULL,
+      config_json TEXT NOT NULL DEFAULT '{}',
       composer_visible INTEGER DEFAULT 1, settings_visible INTEGER DEFAULT 1
     );
     CREATE TABLE agentsam_plugin_installations (

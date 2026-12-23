@@ -63,7 +63,7 @@ func installedCommands(ctx context.Context) map[string]bool {
 		return knownCommand
 	}
 	out := map[string]bool{}
-	if raw, err := runGitContext(ctx, "", []string{"--list-cmds=main,others"}, maxStatusBytes, false); err == nil {
+	if raw, err := runGitContext(ctx, "", []string{"--list-cmds=main,others,builtins"}, maxStatusBytes, false); err == nil {
 		for _, name := range strings.Fields(string(raw)) {
 			out[name] = true
 		}

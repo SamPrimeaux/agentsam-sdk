@@ -1,3 +1,4 @@
+import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
 import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 import { lookupServiceApiKey } from '@inneranimalmedia/agentsam-identity/core/service-api-key';
 import { createAccountWorkspacePolicy } from '@inneranimalmedia/agentsam-identity/server/mcp-workspace-policy';
@@ -7,17 +8,6 @@ import { mcpWorkspaceGrantFor } from '../../../../packages/runtime-protocol/src/
 // Callers may name an operation canonically (filesystem.read) or by the legacy
 // workspace.* alias; the exact persisted grant is the same either way.
 
-function scopeAllows(scopes, required) {
-  const requested = String(required || '').trim();
-  const grants = new Set(Array.isArray(scopes) ? scopes : []);
-  if (!requested) return false;
-  if (grants.has(requested)) return true;
-  const parts = requested.split('.');
-  for (let length = parts.length - 1; length > 0; length -= 1) {
-    if (grants.has(parts.slice(0, length).join('.') + '.*')) return true;
-  }
-  return false;
-}
 
 async function capabilityIsActive(db, capability) {
   const row = await db.prepare(
@@ -75,13 +65,13 @@ export async function resolveMcpCliAccount(request, env, purpose) {
     if (!operation) return null;
 
     const hasLocalExecution = scopes.includes('terminal:exec:local') ||
-      scopes.includes('terminal:exec:*') || scopeAllows(scopes, 'terminal.execute');
+      scopes.includes('terminal:exec:*') || scopeCovers(scopes, 'terminal.execute');
     if (!hasLocalExecution || !(await capabilityIsActive(env.DB, 'terminal.execute'))) return null;
 
     const hasLegacyRead = scopes.includes('account:read') || scopes.includes('iam:workspaces');
-    const hasCanonicalAccountRead = scopeAllows(scopes, 'account.read') &&
+    const hasCanonicalAccountRead = scopeCovers(scopes, 'account.read') &&
       await capabilityIsActive(env.DB, 'account.read');
-    const hasOperationRead = scopeAllows(scopes, operation);
+    const hasOperationRead = scopeCovers(scopes, operation);
     if (!hasLegacyRead && !hasCanonicalAccountRead && !hasOperationRead) return null;
     if (!(await capabilityIsActive(env.DB, operation))) return null;
   } else if (context.auth_type === 'agentsam_bridge_key') {
@@ -102,10 +92,10 @@ export async function resolveMcpCliAccount(request, env, purpose) {
       return null;
     }
     if (!operation) return null;
-    if (!scopeAllows(scopes, 'mcp.servers.read')) return null;
+    if (!scopeCovers(scopes, 'mcp.servers.read')) return null;
     const required = operation;
 
-    if (!scopeAllows(scopes, required)) return null;
+    if (!scopeCovers(scopes, required)) return null;
     if (!(await capabilityIsActive(env.DB, required))) return null;
     if (context.credentialId) {
       try {

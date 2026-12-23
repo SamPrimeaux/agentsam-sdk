@@ -216,13 +216,18 @@ try{
     const brandContrast=await checkContrast(page);
     await page.screenshot({path:join(outputDir,size.label+'-'+size.width+'-brand.png'),fullPage:true});
     const additionalScreens=[];
-    for(const [unit,heading] of [['git-prs','Git & PRs'],['general','Account'],['customize','Customize']]){
+    for(const [unit,heading] of [['git-prs','Git & PRs'],['general','General'],['customize','Customize']]){
       await page.evaluate(value=>window.__setQualityUnit(value),unit);
       if(unit==='customize'){
         // Customize intentionally owns its gallery hierarchy and omits the generic unit heading.
         await page.getByRole('button',{name:'Plugins',exact:true}).first().waitFor({timeout:10000});
       }else{
         await page.getByRole('heading',{name:heading,exact:true}).first().waitFor({timeout:10000});
+        if(unit==='general'){
+          // The remastered General overview leads with the Account row, not an
+          // "Account" heading; assert that entry point is present and visible.
+          await page.getByRole('button',{name:/^Account\b/}).first().waitFor({timeout:10000});
+        }
       }
       const measured=await checkContrast(page);
       const viewport=await page.evaluate(()=>({

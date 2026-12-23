@@ -1,3 +1,4 @@
+import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
 import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 import { requireStudioBridgeKey } from './studio-bridge-auth.js';
 import {
@@ -8,9 +9,10 @@ import {
   rotateMachineCredential,
   revokeMachineCredentials,
   setMachineTunnel,
+  mergeMachines,
 } from './machine-pairing.js';
 
-const MACHINE_ROUTE = /^\/api\/machines(?:\/(conn_[a-z0-9]+)(?:\/(rotate|revoke|tunnel))?)?$/i;
+const MACHINE_ROUTE = /^\/api\/machines(?:\/(merge|conn_[a-z0-9]+)(?:\/(rotate|revoke|tunnel))?)?$/i;
 const MACHINE_READ = 'terminal.read';
 const MACHINE_MANAGE = 'terminal.manage';
 
@@ -57,18 +59,6 @@ function bearerFrom(request) {
   return /^Bearer\s+\S+$/i.test(authorization) ? authorization.replace(/^Bearer\s+/i, '').trim() : '';
 }
 
-function scopeAllows(scopes, required) {
-  const need = String(required || '').trim();
-  const grants = new Set(Array.isArray(scopes) ? scopes.map((scope) => String(scope).trim()) : []);
-  if (!need) return false;
-  if (grants.has('*') || grants.has(need)) return true;
-  if (need === MACHINE_READ && grants.has(MACHINE_MANAGE)) return true;
-  const parts = need.split('.');
-  for (let length = parts.length - 1; length > 0; length -= 1) {
-    if (grants.has(parts.slice(0, length).join('.') + '.*')) return true;
-  }
-  return false;
-}
 
 async function activeCapability(db, capability) {
   return db.prepare(
@@ -105,7 +95,7 @@ async function resolveMachinePrincipal(request, env, { sessionAccount } = {}, re
     try { credential = await lookupAccountApiKey(env.DB, bearer); }
     catch { return { error: 'credential_store_unavailable', status: 503, retryable: true }; }
     if (!credential) return { error: 'unauthorized', status: 401 };
-    if (!scopeAllows(credential.scopes, requiredScope)) return { error: 'machine_scope_denied', status: 403 };
+    if (!(requiredScope === MACHINE_READ && credential.scopes.includes(MACHINE_MANAGE)) && !scopeCovers(credential.scopes, requiredScope)) return { error: 'machine_scope_denied', status: 403 };
     const capability = await activeCapability(env.DB, requiredScope);
     if (!capability) return { error: 'machine_capability_inactive', status: 403 };
     const account = await env.DB.prepare(
@@ -201,6 +191,14 @@ export async function handleMachineAccountRoute(request, env, identity = {}) {
         }
         return response({ ok: true, ...await mintMachineEnrollment(env, principal.accountId, body) }, 201);
       }
+    } else if (connectionId === 'merge') {
+      // Owner-confirmed same-device merge. Account principals only: a
+      // resource-bound credential must never fold another record into itself.
+      if (principal.subjectType !== 'account') {
+        return response({ ok: false, error: 'machine_subject_cannot_merge' }, 403);
+      }
+      if (request.method !== 'POST') return response({ ok: false, error: 'method_not_allowed' }, 405);
+      return response({ ok: true, ...await mergeMachines(env, principal.accountId, body) });
     } else {
       const machines = await listMachines(env, principal.accountId);
       const target = machines.find((machine) => machine.connections.some((item) => item.connectionId === connectionId));

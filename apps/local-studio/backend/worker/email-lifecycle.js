@@ -1,4 +1,4 @@
-import { normalizeCloudflareEmailEvent, projectEmailLifecycle } from "../../../../packages/agentsam-communications/src/index.js";
+import { normalizeCloudflareEmailEvent, projectEmailLifecycle } from "@inneranimalmedia/agentsam-communications";
 
 const json = value => { try { return JSON.parse(value || "{}") || {}; } catch { return {}; } };
 const fail = code => { throw Object.assign(new Error(code), { code }); };

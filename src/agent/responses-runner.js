@@ -10,6 +10,7 @@ import { createAgentEvent } from '../telemetry/index.js';
 import { diagnosticFromError } from '../errors/index.js';
 import { createToolError } from '@inneranimalmedia/agentsam-errors';
 import { runAgentSamModelTurn } from './model-turn.js';
+import { createToolRoundGuard } from './tool-round-policy.js';
 import {
   createHookedCapabilityAdapter,
   createHookedProviderAdapter,
@@ -17,14 +18,6 @@ import {
 } from '../../packages/agentsam-hooks/src/index.js';
 
 const RUNTIME_OWNED_KEYS = new Set(['account_id', 'user_id', 'tenant_id', 'workspace_id', 'connection_id', 'runtime_lease_id', 'execution_id']);
-
-// A single integer ceiling ("die after 8 rounds") is not a meaningful safety
-// invariant for genuine engineering work -- it stops runs mid-task for no
-// reason tied to risk, cost, or progress. Replace it with named modes so
-// callers pick a budget that matches the work, while `quick` preserves the
-// exact previous default (8) for any caller that doesn't opt in.
-const RUN_MODE_BUDGETS = Object.freeze({ quick: 8, interactive: 32, agent: 128, long: 512 });
-const DEFAULT_NO_PROGRESS_LIMIT = 4;
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function hash(value) { return `sha256:${createHash('sha256').update(String(value)).digest('hex')}`; }
@@ -487,20 +480,12 @@ async function runAgentSamTurnCore(options = {}) {
   cumulativeUsage = response.usage_snapshot?.cumulative || cumulativeUsage;
 
   const toolReceipts = [];
-  const maxToolRounds = Number.isInteger(options.maxToolRounds) && options.maxToolRounds > 0
-    ? options.maxToolRounds
-    : (RUN_MODE_BUDGETS[options.runMode] ?? RUN_MODE_BUDGETS.quick);
-  const maxNoProgressRounds = Number.isInteger(options.maxNoProgressRounds) && options.maxNoProgressRounds > 0
-    ? options.maxNoProgressRounds
-    : DEFAULT_NO_PROGRESS_LIMIT;
+  const toolRoundGuard = createToolRoundGuard(options);
+  const { maxToolRounds, maxNoProgressRounds } = toolRoundGuard;
   const runStartedAt = Date.now();
   let toolCallCount = 0;
-  let lastRoundSignature = null;
-  let repeatedRoundCount = 0;
-  let rounds = 0;
   while (response.tool_calls?.length) {
-    rounds += 1;
-    if (rounds > maxToolRounds) throw new Error(`tool_round_limit_exceeded:${maxToolRounds}`);
+    toolRoundGuard.beginRound();
     toolCallCount += response.tool_calls.length;
     const roundSignatureParts = [];
     const outputs = [];
@@ -561,11 +546,7 @@ async function runAgentSamTurnCore(options = {}) {
       }
     }
     const roundSignature = roundSignatureParts.slice().sort().join('|');
-    repeatedRoundCount = (roundSignature && roundSignature === lastRoundSignature) ? repeatedRoundCount + 1 : 0;
-    lastRoundSignature = roundSignature;
-    if (repeatedRoundCount >= maxNoProgressRounds) {
-      throw new Error(`no_progress_detected:${repeatedRoundCount + 1}`);
-    }
+    toolRoundGuard.observeRoundSignature(roundSignature);
     const nextCumulativeInput = Math.max(cumulativeInputTokens(response.usage_snapshot), observedCumulativeInput);
     const cumulativeLimit = budget?.maxCumulativeInputTokens ?? null;
     const guardrailCrossed = cumulativeLimit != null && nextCumulativeInput > cumulativeLimit;
@@ -667,7 +648,7 @@ async function runAgentSamTurnCore(options = {}) {
     run_budget: Object.freeze({
       run_mode: options.runMode || 'quick',
       max_tool_rounds: maxToolRounds,
-      tool_rounds: rounds,
+      tool_rounds: toolRoundGuard.rounds,
       tool_calls: toolCallCount,
       elapsed_ms: Date.now() - runStartedAt,
       max_no_progress_rounds: maxNoProgressRounds,

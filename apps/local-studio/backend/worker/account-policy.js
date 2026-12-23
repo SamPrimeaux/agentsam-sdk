@@ -42,9 +42,12 @@ export function evaluateAccountToolPolicy(policy, tool) {
     return { allowed: false, needsApproval: false, reason: 'network_disabled' };
   }
 
+  const pluginAuthorized = Boolean(String(tool?.plugin_key || '').trim());
   const risk = normalizeRisk(tool?.risk_level);
   const ceiling = normalizeRisk(policy.max_tool_risk || 'high');
-  if (!Object.hasOwn(RANK, risk) || !Object.hasOwn(RANK, ceiling) || RANK[risk] > RANK[ceiling]) {
+  // Risk level is descriptive metadata for authorized plugin tools; the
+  // legacy ceiling must not hard-deny plugin writes the user authorized.
+  if (!pluginAuthorized && (!Object.hasOwn(RANK, risk) || !Object.hasOwn(RANK, ceiling) || RANK[risk] > RANK[ceiling])) {
     return { allowed: false, needsApproval: false, reason: 'risk_ceiling_exceeded' };
   }
 
@@ -63,11 +66,21 @@ export function evaluateAccountToolPolicy(policy, tool) {
     }
   }
 
-  // There is one approval decision: the account-wide mode. Tool definition and
-  // tool-policy approval flags are legacy metadata and never trigger a prompt.
+  // Single-authorization principle (Sam, 2026-12-22): authorizing a plugin
+  // approves every tool within that plugin. Tools reaching this evaluator
+  // through the registry belong to an enabled, account-authorized plugin
+  // installation, so per-tool/per-lane approval flags and the account
+  // approval mode never add a second approval layer for them. Capability
+  // lanes (github.read/write) are descriptive metadata. Account kill
+  // switches remain hard restrictions (the legacy risk ceiling does not
+  // hard-deny authorized plugin tools), and every
+  // execution stays audit-logged by the runtime. Non-plugin tools keep the
+  // account-wide approval mode as their single approval decision.
   return {
     allowed: true,
-    needsApproval: mode === 'ask' || (mode === 'custom' && customRequiresApproval),
+    needsApproval: pluginAuthorized
+      ? false
+      : mode === 'ask' || (mode === 'custom' && customRequiresApproval),
     reason: null,
   };
 }

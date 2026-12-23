@@ -11,7 +11,6 @@
   "apps/local-studio/backend/worker/studio-cms-assistant.test.mjs imports apps/ecommerce-cms-agentsam (../../../ecommerce-cms-agentsam/frontend/static/js/agentsam-response.mjs)",
   "apps/local-studio/backend/worker/studio-site-drafts.test.mjs imports apps/ecommerce-cms-agentsam (../../../ecommerce-cms-agentsam/tests/cms-test-db.mjs)",
   "apps/local-studio/backend/worker/studio-sites-overview.js imports apps/ecommerce-cms-agentsam (../../../ecommerce-cms-agentsam/backend/cms/theme-project-store.mjs)",
-  "apps/local-studio/backend/worker/studio-website-theme-install.js imports apps/ecommerce-cms-agentsam (../../../ecommerce-cms-agentsam/backend/cms/theme-draft-sites.mjs)",
   "apps/local-studio/backend/worker/studio-website-theme-install.js imports apps/ecommerce-cms-agentsam (../../../ecommerce-cms-agentsam/backend/cms/theme-project-store.mjs)",
   "apps/local-studio/backend/worker/studio-website-theme-install.test.mjs imports apps/ecommerce-cms-agentsam (../../../ecommerce-cms-agentsam/backend/cms/theme-draft-sites.mjs)",
   "apps/local-studio/backend/worker/studio-website-theme-install.test.mjs imports apps/ecommerce-cms-agentsam (../../../ecommerce-cms-agentsam/backend/cms/theme-project-store.mjs)",

@@ -1,5 +1,5 @@
 import { handleWorkersAIMarkdownRequest, isWorkersAIMarkdownRequest } from "./work-workers-ai-markdown.js";
-import { listPluginOAuthGrants, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
+import { normalizePluginOAuthScopes, resolvePluginOAuthGrant } from "./plugin-oauth-store.js";
 /**
  * Hosted WorkHost API — real account-owned snapshot for Artifacts / Projects / Tickets.
  */
@@ -93,11 +93,12 @@ function parseScopeSet(...values) {
 async function loadCloudflareMailConnection(env, userId) {
   if (!env.DB?.prepare) return null;
   try {
-    const grants = await listPluginOAuthGrants(env,userId,{providerKey:"cloudflare",pluginKey:"cloudflare",clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID});
-    const rows = grants.filter(row=>row.plugin_key==="cloudflare" && row.grant_kind==="provider");
-    const row = rows.length===1 ? rows[0] : rows.find(item=>{
-      try { return JSON.parse(item.resource_scope_json || "{}").preferred === true; } catch { return false; }
-    });
+    // Shared OAuth store resolver owns grant selection (explicit, single, or
+    // the one preferred connection); ambiguous or disabled grants resolve to
+    // no connection here instead of a guessed provider account.
+    const row = await resolvePluginOAuthGrant(env,userId,"cloudflare","",{
+      pluginKey:"cloudflare",grantKind:"provider",clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID,
+    }).catch(()=>null);
     if (!row) return null;
     const scopeSet = parseScopeSet(normalizePluginOAuthScopes(row.scopes_json || []));
     const capabilities = [];

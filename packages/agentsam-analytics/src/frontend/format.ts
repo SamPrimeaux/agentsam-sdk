@@ -51,7 +51,8 @@ export function niceMax(peak: number): number {
   return step * 4;
 }
 
-export function bucketLabel(bucket: string): string {
+export function bucketLabel(bucket: string | null | undefined): string {
+  if (!bucket || typeof bucket !== "string") return "—";
   const d = new Date(bucket.length <= 10 ? `${bucket}T00:00:00` : bucket.replace(" ", "T"));
   if (Number.isNaN(d.getTime())) return bucket;
   return bucket.length > 10

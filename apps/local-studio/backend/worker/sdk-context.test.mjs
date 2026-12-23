@@ -172,7 +172,11 @@ test('account email and user email stay aligned to their own rows', async () => 
       user: { id: 'auth_user_1', email: 'sam@example.test', display_name: 'Sam' },
       session: { id: 'auth_sess_1', user_id: 'auth_user_1', account_id: 'acct_main', type: 'desktop', expires_at: 9999999999, email: 'stale-snapshot@example.test' },
     }),
-    resolveAccountIdForUser: async () => 'acct_main',
+    resolveAccountIdForUser: async (_db, userId, selectedAccountId) => {
+      assert.equal(userId, 'auth_user_1');
+      assert.equal(selectedAccountId, 'acct_main');
+      return selectedAccountId;
+    },
   });
   assert.equal(response.status, 200);
   const body = await response.json();

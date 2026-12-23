@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createToolCallCollector, toProviderMessages, uiToolsForProvider, providerSupportsUiTools } from "./chat-tools.ts";
-import { createToolFrameParser, UI_TOOLS } from "../../lib/work/ui-tools.ts";
+import { createToolFrameParser, shouldAttachUiTools, UI_TOOLS } from "../../lib/work/ui-tools.ts";
 
 test("tool schemas match each provider's shape", () => {
   const openai = uiToolsForProvider("openai") as Array<{ type: string; function: { name: string } }>;
@@ -45,4 +45,18 @@ test("history converts to provider tool messages", () => {
   const anthropic = toProviderMessages("anthropic", history);
   assert.equal(anthropic.length, 3);
   assert.equal((anthropic[2].content as unknown[]).length, 2);
+});
+
+
+test("viewer tools are selected for the current turn, not automatically for every historic attachment", () => {
+  const old = { role: "user", content: "Here is a file", attachments: [{ name: "plan.ifc" }] };
+  const greeting = { role: "user", content: "hey" };
+  assert.equal(shouldAttachUiTools([greeting]), false);
+  assert.equal(shouldAttachUiTools([old, greeting]), false);
+  assert.equal(shouldAttachUiTools([greeting], undefined, [{ path: "main.rs" }]), false);
+  assert.equal(shouldAttachUiTools([{ ...greeting, attachments: [{ name: "photo.png" }] }]), true);
+  assert.equal(shouldAttachUiTools([old, { role: "user", content: "Open the attachment" }]), true);
+  assert.equal(shouldAttachUiTools([{ role: "user", content: "View main.rs" }], undefined, [{ path: "main.rs" }]), true);
+  assert.equal(shouldAttachUiTools([{ role: "user", content: "Show me the weather" }], undefined, [{ path: "main.rs" }]), false);
+  assert.equal(shouldAttachUiTools([greeting], [{ path: "main.rs" }]), true);
 });

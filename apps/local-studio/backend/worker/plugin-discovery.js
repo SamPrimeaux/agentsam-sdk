@@ -163,23 +163,36 @@ export async function listCatalogForAccount(env, accountId) {
   };
 }
 
-/** First-party native Docker capability. Installation does NOT authorize the host. */
-export async function installFirstPartyDocker(env,accountId) {
+/**
+ * First-party native container-engine capabilities (Docker, Apple
+ * container). Installation does NOT authorize the host or prove the
+ * engine is ready; health is the paired daemon's substrate status.
+ */
+export const FIRST_PARTY_NATIVE_CONTAINER_PLUGINS = Object.freeze({
+  'agentsam-docker-engine': { instanceKey: 'docker-v1', notRegistered: 'docker_plugin_not_registered' },
+  'apple-container': { instanceKey: 'apple-container-v1', notRegistered: 'apple_container_plugin_not_registered' },
+});
+export async function installFirstPartyNativeContainer(env,accountId,pluginKey) {
   if(!accountId)throw Error('plugin_account_required');
+  const spec=FIRST_PARTY_NATIVE_CONTAINER_PLUGINS[pluginKey];
+  if(!spec)throw Error('plugin_catalog_key_invalid');
   const plugin=await env.DB.prepare(
-    "SELECT id FROM agentsam_plugins WHERE plugin_key='agentsam-docker-engine' AND plugin_kind='native' LIMIT 1"
-  ).first();
-  if(!plugin)throw Error('docker_plugin_not_registered');
+    "SELECT id FROM agentsam_plugins WHERE plugin_key=? AND plugin_kind='native' LIMIT 1"
+  ).bind(pluginKey).first();
+  if(!plugin)throw Error(spec.notRegistered);
   await env.DB.prepare(
-    "INSERT INTO agentsam_plugin_installations (account_id,plugin_id,instance_key,enabled,setup_status,health_status) VALUES (?,?,'docker-v1',1,'configured','unknown') "
+    "INSERT INTO agentsam_plugin_installations (account_id,plugin_id,instance_key,enabled,setup_status,health_status) VALUES (?,?,?,1,'configured','unknown') "
     + "ON CONFLICT(account_id,plugin_id,instance_key) DO UPDATE SET enabled=1,setup_status='configured',updated_at=unixepoch()"
-  ).bind(accountId,plugin.id).run();
+  ).bind(accountId,plugin.id,spec.instanceKey).run();
   return {pluginId:plugin.id,installed:true,enabled:true,setup_status:'configured',authorization:'host_required'};
+}
+export async function installFirstPartyDocker(env,accountId) {
+  return installFirstPartyNativeContainer(env,accountId,'agentsam-docker-engine');
 }
 
 export async function installFromCatalog(env,accountId,pluginKey) {
   if(ENTERTAINMENT_PLUGIN_KEYS.includes(pluginKey))return installFirstPartyEntertainment(env,accountId,pluginKey);
-  if(pluginKey==='agentsam-docker-engine')return installFirstPartyDocker(env,accountId);
+  if(FIRST_PARTY_NATIVE_CONTAINER_PLUGINS[pluginKey])return installFirstPartyNativeContainer(env,accountId,pluginKey);
   if (!isCatalogPluginKey(pluginKey)) throw new Error('plugin_catalog_key_invalid');
   const definition = await env.DB.prepare(`
     SELECT * FROM agentsam_plugins
@@ -238,7 +251,7 @@ export async function removeCatalogInstallation(env,accountId,pluginId) {
   const row = await env.DB.prepare(
     `SELECT id,instance_key,setup_status FROM agentsam_plugin_installations
      WHERE plugin_id = ? AND account_id = ?
-     ORDER BY CASE instance_key WHEN 'catalog-v1' THEN 0 WHEN 'default' THEN 1 WHEN 'docker-v1' THEN 2 ELSE 3 END
+     ORDER BY CASE instance_key WHEN 'catalog-v1' THEN 0 WHEN 'default' THEN 1 WHEN 'docker-v1' THEN 2 WHEN 'apple-container-v1' THEN 3 ELSE 4 END
      LIMIT 1`
   ).bind(pluginId,accountId).first();
   if (!row) throw new Error('plugin_installation_not_found');

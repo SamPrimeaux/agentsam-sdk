@@ -14,7 +14,7 @@ export {
   probeGoDeployment,
   probeGoDeploymentWithRetry,
 } from './probe.js';
-export { verifyGoContainer } from './container.js';
+export { verifyGoContainer, dockerDaemonAvailable, GO_WORKER_REMOTE_BUILD_HINT } from './container.js';
 export { verifyGoProduct } from './verify.js';
 export {
   applyInnerAnimalMediaOfficialGoProductRegistry,

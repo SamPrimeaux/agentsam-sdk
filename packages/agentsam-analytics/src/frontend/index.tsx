@@ -1,16 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchAgentSamAnalytics } from "../client";
+import {
+  fetchAgentSamAnalytics,
+  fetchAgentSamFinancial,
+  fetchAgentSamHealthDashboard,
+  fetchAgentSamSecurity,
+} from "../client";
+import type {
+  AgentSamFinancialReadModel,
+  AgentSamHealthDashboard,
+  AgentSamSecurityReadModel,
+} from "../client";
 import type { AgentSamAnalyticsRange, AgentSamAnalyticsReadModels, AgentSamAnalyticsSection } from "../contracts";
 import { DashboardView, InlineNotice, PanelBoundary, tableToCsv } from "./dashboard.js";
 import type { DashboardSpec } from "./dashboard-types";
 import { sampleSpec, type SampleSection } from "./sample.js";
-import { healthSpec, overviewSpec, performanceSpec, scoresSpec, toolsSpec, usageSpec } from "./specs.js";
+import { financeSpec, healthDashboardSpec, healthSpec, overviewSpec, performanceSpec, scoresSpec, securitySpec, toolsSpec, usageSpec } from "./specs.js";
+
+type LiveSection = AgentSamAnalyticsSection | "finance" | "security";
 
 type PageSection = {
   key: string;
   label: string;
-  /** Read-model section behind it, when the platform measures it today. */
-  live?: AgentSamAnalyticsSection;
+  /** Read-model section behind it. Every dashboard now reads measured data. */
+  live: LiveSection;
   sample: SampleSection;
 };
 
@@ -21,28 +33,62 @@ const SECTIONS: PageSection[] = [
   { key: "performance", label: "Performance", live: "performance", sample: "performance" },
   { key: "health", label: "Health", live: "health", sample: "health" },
   { key: "scores", label: "Scores", live: "scores", sample: "scores" },
-  { key: "finance", label: "Finance", sample: "finance" },
-  { key: "security", label: "Security", sample: "security" },
+  { key: "finance", label: "Finance", live: "finance", sample: "finance" },
+  { key: "security", label: "Security", live: "security", sample: "security" },
 ];
 
 const RANGES: AgentSamAnalyticsRange[] = ["24h", "7d", "30d", "90d", "YTD", "All"];
 
-type Models = Partial<AgentSamAnalyticsReadModels>;
+type Models = Partial<AgentSamAnalyticsReadModels> & {
+  finance?: AgentSamFinancialReadModel;
+  security?: AgentSamSecurityReadModel;
+  "health-dashboard"?: AgentSamHealthDashboard;
+};
 
-function liveSpec(section: AgentSamAnalyticsSection, models: Models): DashboardSpec | null {
+function fetchLive(
+  section: LiveSection,
+  range: AgentSamAnalyticsRange,
+  baseUrl: string,
+  signal: AbortSignal,
+  tool?: string,
+): Promise<unknown> {
+  if (section === "finance") return fetchAgentSamFinancial(range, { baseUrl, signal });
+  if (section === "health") {
+    // Aggregated health (app + Cloudflare containers/DO/Workers) when the host
+    // serves it; portable hosts without that endpoint fall back to the
+    // package health read model instead of a blank panel.
+    return fetchAgentSamHealthDashboard(range, { baseUrl, signal })
+      .then((dashboard) => ({ __healthDashboard: dashboard }))
+      .catch((cause) => {
+        if (signal.aborted) throw cause;
+        return fetchAgentSamAnalytics("health", range, { baseUrl, signal });
+      });
+  }
+  if (section === "security") return fetchAgentSamSecurity(range, { baseUrl, signal });
+  return fetchAgentSamAnalytics(section, range, {
+    baseUrl,
+    signal,
+    tool: section === "tool-usage" ? tool || undefined : undefined,
+  });
+}
+
+function liveSpec(section: LiveSection, models: Models): DashboardSpec | null {
   switch (section) {
     case "overview": return models.overview ? overviewSpec(models.overview) : null;
     case "usage": return models.usage ? usageSpec(models.usage) : null;
     case "tool-usage": return models["tool-usage"] ? toolsSpec(models["tool-usage"]) : null;
     case "performance": return models.performance ? performanceSpec(models.performance) : null;
-    case "health": return models.health ? healthSpec(models.health) : null;
+    case "health": return models["health-dashboard"] ? healthDashboardSpec(models["health-dashboard"]) : models.health ? healthSpec(models.health) : null;
     case "scores": return models.scores ? scoresSpec(models.scores) : null;
+    case "finance": return models.finance ? financeSpec(models.finance) : null;
+    case "security": return models.security ? securitySpec(models.security) : null;
   }
 }
 
 function describeError(message: string): string {
   if (message.includes("authenticated_account_required")) return "Sign in to the same AgentSam account to see these numbers.";
   if (message.startsWith("analytics_shape_mismatch")) return "This source returned an unexpected response, so it can't be shown. Everything else on this page is unaffected.";
+  if (message.includes("analytics_invalid_filter")) return "That tool filter isn't valid. Use letters, numbers, dots, dashes and underscores only.";
   return `Couldn't load this dashboard: ${message}`;
 }
 
@@ -55,25 +101,31 @@ function download(name: string, body: string) {
   URL.revokeObjectURL(url);
 }
 
-export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref }: { baseUrl?: string; settingsHref?: string }) {
+export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSection }: { baseUrl?: string; settingsHref?: string; initialSection?: string }) {
   const [range, setRange] = useState<AgentSamAnalyticsRange>("30d");
-  const [key, setKey] = useState("overview");
+  const [key, setKey] = useState(() => SECTIONS.some((s) => s.key === initialSection) ? initialSection! : "overview");
   const [useSample, setUseSample] = useState(false);
   const [models, setModels] = useState<Models>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [toolDraft, setToolDraft] = useState("");
+  const [toolFilter, setToolFilter] = useState("");
 
   const section = SECTIONS.find((s) => s.key === key) ?? SECTIONS[0]!;
-  const live = !useSample ? section.live : undefined;
+  const live: LiveSection | undefined = useSample ? undefined : section.live;
+  const activeTool = !useSample && section.live === "tool-usage" ? toolFilter.trim() : "";
 
   useEffect(() => {
     if (!live) { setLoading(false); return; }
     const controller = new AbortController();
     setLoading(true);
-    fetchAgentSamAnalytics(live, range, { baseUrl, signal: controller.signal })
+    fetchLive(live, range, baseUrl, controller.signal, activeTool || undefined)
       .then((data) => {
-        setModels((previous) => ({ ...previous, [live]: data }));
+        const dashboard = (data as { __healthDashboard?: AgentSamHealthDashboard })?.__healthDashboard;
+        setModels((previous) => dashboard
+          ? { ...previous, "health-dashboard": dashboard, health: previous.health }
+          : { ...previous, [live]: data });
         setErrors((previous) => { const { [live]: _drop, ...rest } = previous; return rest; });
       })
       .catch((cause) => {
@@ -82,22 +134,36 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref }: { baseUrl?
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [baseUrl, live, range, refresh]);
+  }, [baseUrl, live, range, refresh, activeTool]);
 
-  const spec = useMemo<DashboardSpec>(() => {
-    if (!live) return sampleSpec(section.sample);
-    return liveSpec(live, models) ?? { id: live, title: section.label, subtitle: "", kpis: [], tables: [] };
+  const specResult = useMemo<{ spec: DashboardSpec; specError?: string }>(() => {
+    try {
+      if (!live) return { spec: sampleSpec(section.sample) };
+      return { spec: liveSpec(live, models) ?? { id: live, title: section.label, subtitle: "", kpis: [], tables: [] } };
+    } catch (cause) {
+      console.error("analytics spec failed", live, cause);
+      return {
+        spec: { id: live ?? section.key, title: section.label, subtitle: "", kpis: [], tables: [] },
+        specError: String((cause as Error)?.message || cause),
+      };
+    }
   }, [live, models, section]);
+  const spec = specResult.spec;
 
   const error = live ? errors[live] : undefined;
-  const waiting = !!live && !models[live] && loading;
-  const unavailable = !!live && !models[live] && !loading;
+  const hasModel = !!live && (!!models[live] || (live === "health" && !!models["health-dashboard"]));
+  const waiting = !!live && !hasModel && loading;
+  const unavailable = !!live && !hasModel && !loading;
   const retry = useCallback(() => setRefresh((v) => v + 1), []);
   const exportCsv = () => {
     const table = spec.tables[0];
     if (table) download(`analytics-${spec.id}.csv`, tableToCsv(table));
   };
   const showSamplePill = !!spec.sample;
+  const applyToolFilter = (value: string) => {
+    setToolFilter(value.trim());
+    setModels((previous) => ({ ...previous, ["tool-usage"]: undefined }));
+  };
 
   return (
     <div className="aa-shell">
@@ -107,7 +173,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref }: { baseUrl?
         <div className="aa-spacer" />
         <div className="aa-seg-group" role="group" aria-label="Range">
           {RANGES.map((r) => (
-            <button key={r} type="button" className="aa-seg" aria-pressed={range === r} onClick={() => setRange(r)} disabled={!live}>{r}</button>
+            <button key={r} type="button" className="aa-seg" aria-pressed={range === r} onClick={() => { setRange(r); setModels({}); }} disabled={!live}>{r}</button>
           ))}
         </div>
         <button type="button" className="aa-btn" onClick={retry} disabled={!live || loading} aria-label="Refresh">
@@ -138,8 +204,36 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref }: { baseUrl?
             <h2>{spec.title || section.label}</h2>
             <span>{spec.subtitle}</span>
           </div>
+          {!useSample && section.live === "tool-usage" ? (
+            <form
+              className="aa-filter-row"
+              onSubmit={(event) => { event.preventDefault(); applyToolFilter(toolDraft); }}
+            >
+              <label htmlFor="aa-tool-filter">Tool</label>
+              <input
+                id="aa-tool-filter"
+                type="text"
+                value={toolDraft}
+                onChange={(event) => setToolDraft(event.target.value)}
+                placeholder="catalog.search"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button type="submit" className="aa-btn">Apply</button>
+              {activeTool ? (
+                <button
+                  type="button"
+                  className="aa-btn"
+                  onClick={() => { setToolDraft(""); applyToolFilter(""); }}
+                >
+                  Clear: {activeTool}
+                </button>
+              ) : null}
+            </form>
+          ) : null}
+          {specResult.specError ? <InlineNotice message={`This dashboard couldn't be displayed (${specResult.specError}). Other dashboards are unaffected.`} onRetry={retry} /> : null}
           {error ? <InlineNotice message={describeError(error)} tone={error.includes("authenticated_account_required") ? "warn" : "bad"} onRetry={retry} /> : null}
-          <PanelBoundary resetKey={`${key}:${useSample}:${range}`}>
+          <PanelBoundary resetKey={`${key}:${useSample}:${range}:${activeTool}`}>
             {waiting ? (
               <div className="aa-loading" role="status">Loading measured analytics…</div>
             ) : unavailable ? (
@@ -148,7 +242,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref }: { baseUrl?
                 <div className="aa-empty-body">{error ? "Fix the connection above, then retry." : "Try a longer range or refresh."}</div>
               </div>
             ) : (
-              <DashboardView spec={spec} loading={loading && !!live && !models[live]} />
+              <DashboardView spec={spec} loading={loading && !!live && !hasModel} />
             )}
           </PanelBoundary>
         </main>

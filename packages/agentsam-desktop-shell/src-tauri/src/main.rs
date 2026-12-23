@@ -1,8 +1,11 @@
 // Deliberately thin. All business logic stays in packages/identity
 // and the dashboard itself -- this file is window setup + command wiring.
 
+mod cache;
 mod commands;
 mod menu;
+mod quick_capture;
+mod swift_island;
 mod selftest;
 mod tray;
 
@@ -19,6 +22,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(quick_capture::plugin())
         .manage(cloudflare_desktop_identity::PkceState::default())
         .manage(agentsamd::AgentsamdState::default())
         .manage(cad_engine::CadEngineState::default())
@@ -27,12 +31,17 @@ fn main() {
         .manage(deep_link::DeepLinkState::default())
         .manage(system::WorkspaceOpenState::default())
         .manage(tray::NotificationState::default())
+        .manage(swift_island::SwiftIslandState::default())
         .manage(keychain::IdentityPendingState::default())
         .manage(keychain::IdentitySessionState::default())
         .setup(|app| {
             let native_menu = menu::build_menu(app.handle())?;
             app.set_menu(native_menu)?;
-            tray::setup_tray(app)?;
+            tray::setup_tray(app.handle())?;
+            // Non-fatal: absent/exited island leaves the tray above in place.
+            swift_island::start(app.handle());
+            // Non-fatal: a chord another app owns logs and the app still starts.
+            quick_capture::register(app.handle());
             // Tauri notification 2.6+ reports native banner clicks on desktop.
             // Bring the existing app forward (main, else any studio-N, else reopen)
             // rather than silently doing nothing after the main window was closed.
@@ -67,6 +76,9 @@ fn main() {
             agentsamd::ensure_agentsamd,
             docker_bridge::docker_bridge,
             agentsamd::agentsamd_health,
+            agentsamd::agentsamd_service_status,
+            agentsamd::agentsamd_service_set_enabled,
+            agentsamd::agentsamd_open_login_items,
             agentsamd::agentsamd_language_packs,
             agentsamd::agentsamd_install_language_pack,
             agentsamd::agentsamd_pairing_token,

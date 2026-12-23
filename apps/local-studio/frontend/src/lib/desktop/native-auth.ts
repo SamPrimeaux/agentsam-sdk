@@ -250,7 +250,15 @@ export async function exchangeNativeHandoff(callbackUrl: string): Promise<Native
 
 export async function restoreNativeSession(): Promise<NativeIdentityStatus> {
   const status = (await getDesktopIdentityStatus(true)) as NativeIdentityStatus;
-  if (!status.authenticated) notifyDesktopIdentity(false, null);
+  // Only a definitive session rejection means signed out. A transient
+  // service/network failure (5xx, identity_unavailable) must not tell the
+  // UI the user signed out or discard the Keychain session — the native
+  // bridge already deletes the stored session only on a real 401, and the
+  // desktop auth_sessions row renews server-side near expiry. Repair is
+  // simply retrying status; re-login is required only on session_required.
+  const definitiveSignOut = status.authenticated !== true
+    && (status.error === "session_required" || status.error === "unauthorized");
+  if (definitiveSignOut) notifyDesktopIdentity(false, null);
   return status;
 }
 

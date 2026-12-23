@@ -6,6 +6,6 @@ This is a reduced OpenCascade.js WebAssembly build for the Boolean preview opera
 - Build configuration: `apps/samsketch/scripts/occt-browser.yml`
 - Regeneration command: `npm --prefix apps/samsketch run build:occt-browser`
 - Exposed bindings: sphere primitives, Boolean cut, transforms, tessellation, XCAF document/shape tools, and GLB export.
-- License notices: `LICENSE.opencascade.js` and `LICENSE.opencascade.txt`.
+- License notices: `LICENSE.opencascade-js.txt` and `LICENSE.opencascade.txt`.
 
 The generated JS and WASM are kept together so normal application builds do not require Docker or an Emscripten toolchain.

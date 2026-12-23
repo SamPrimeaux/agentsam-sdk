@@ -7,13 +7,13 @@
  * vault and connection registry. Declared public issuer routes fail closed if
  * configuration, resource activation or protected key storage is unavailable.
  */
-import { createAuthorizationServer } from '../../../../packages/identity/src/oauth/authorization-server.js';
+import { createAuthorizationServer } from '@inneranimalmedia/agentsam-identity/oauth/authorization-server';
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
 import { createAgentSamRcServer, RC_DEFAULT_PATHS } from '@inneranimalmedia/agentsam-sdk/mcp/server/rc';
-import { createAccountOwnedD1OAuthStore, createAccountOwnedD1ConsentStateStore } from '../../../../packages/identity/src/oauth/account-owned-d1-store.js';
+import { createAccountOwnedD1OAuthStore, createAccountOwnedD1ConsentStateStore } from '@inneranimalmedia/agentsam-identity/oauth/account-owned-d1-store';
 import { createHostedIssuerVaultStore } from './issuer-vault-store.js';
-import { createIssuerKeyManager } from '../../../../packages/identity/src/oauth/issuer-keys.js';
-import { deriveVaultPurposeKey } from '../../../../packages/agentsam-vault/src/crypto/aes-gcm.js';
+import { createIssuerKeyManager } from '@inneranimalmedia/agentsam-identity/oauth/issuer-keys';
+import { deriveVaultPurposeKey } from '@inneranimalmedia/agentsam-vault/crypto';
 import { createRcRuntimeBindings } from './terminal-runtime-host.js';
 import { createRcMachineToolBinding } from './terminal-tool-authorization.js';
 import { resolveStudioAccountIdForUser } from './studio-session.js';
@@ -100,10 +100,13 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
     sessions: {
       sessionFromRequest: async (request) => {
         const ctx = await cookieSession(request, env, readSession);
-        return ctx ? { user: ctx.user, sessionId: ctx.sessionId } : null;
+        return ctx ? { user: ctx.user, sessionId: ctx.sessionId, accountId: ctx.session?.account_id || null } : null;
       },
     },
-    resolveAccount: ({ user }) => resolveStudioAccountIdForUser(env.DB, user.id),
+    // Honor the session-selected account; the resolver joins active
+    // membership, so a selected account the actor does not belong to
+    // resolves to null (consent refused) rather than the default account.
+    resolveAccount: ({ user, accountId }) => resolveStudioAccountIdForUser(env.DB, user.id, accountId || ''),
     loginUrl: (next) => `${origin}${loginPath}?next=${encodeURIComponent(next)}`,
     loadProfile: async ({ subject, accountId }) => {
       const row = await env.DB.prepare(

@@ -645,3 +645,23 @@
   font-weight: 550;
   letter-spacing: .01em;
 }
+
+.code-workspace__machine-menu {
+  display: flex;
+  width: min(360px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  flex-direction: column;
+  padding: 8px;
+  gap: 6px;
+}
+
+.code-workspace__machine-row--unavailable {
+  opacity: .72;
+}
+
+.code-workspace__machine-note {
+  margin: 2px 10px 6px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.45;
+}

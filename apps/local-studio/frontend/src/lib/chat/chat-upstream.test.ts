@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { applyStudioModelControls, buildStudioChatBody, translateStudioChatUpstreamBody } from "./chat-upstream.ts";
+import { applyStudioModelControls, buildStudioChatBody, stripReasoningEffortForFunctionTools, translateStudioChatUpstreamBody } from "./chat-upstream.ts";
 
 describe("buildStudioChatBody", () => {
   it("uses the provider defaults without injecting temperature or top_p", () => {
@@ -55,6 +55,43 @@ describe("translateStudioChatUpstreamBody", () => {
   });
 });
 
+
+describe("stripReasoningEffortForFunctionTools", () => {
+  const tools = [{ type: "function", function: { name: "file_open" } }];
+  const withBoth = (model = "gpt-5.6-sol") => ({
+    model,
+    stream: true,
+    max_tokens: 4200,
+    messages: [{ role: "user", content: "hi" }],
+    reasoning_effort: "high",
+    tools,
+  });
+
+  it("drops reasoning_effort when tools are attached (openai, meta)", () => {
+    for (const provider of ["openai", "meta"]) {
+      const out = stripReasoningEffortForFunctionTools(provider, withBoth());
+      assert.equal("reasoning_effort" in out, false);
+      assert.deepEqual(out.tools, tools);
+      assert.equal(out.model, "gpt-5.6-sol");
+    }
+  });
+
+  it("keeps reasoning_effort when no tools are attached", () => {
+    const { tools: _none, ...noTools } = withBoth();
+    const out = stripReasoningEffortForFunctionTools("openai", noTools);
+    assert.equal(out.reasoning_effort, "high");
+  });
+
+  it("leaves other lanes and tool-free bodies untouched", () => {
+    for (const provider of ["anthropic", "grok", "gemini", "cloudflare"]) {
+      const body = withBoth();
+      assert.equal(stripReasoningEffortForFunctionTools(provider, body), body);
+    }
+    const plain = withBoth();
+    delete (plain as Record<string, unknown>).reasoning_effort;
+    assert.equal(stripReasoningEffortForFunctionTools("openai", plain), plain);
+  });
+});
 
 describe("applyStudioModelControls", () => {
   const body = buildStudioChatBody({

@@ -1,4 +1,4 @@
-import { hasSpendLimit, contextWindowCostBound } from '../agent/spend-control.js';
+import { hasSpendLimit, contextWindowCostBound, spendError } from '../agent/spend-control.js';
 import { calculateModelCost } from '../models/catalog.js';
 import { resolveProviderPricing } from '../models/provider-pricing.js';
 import { createOpenAIResponsesAdapter } from './openai-responses.js';
@@ -85,28 +85,55 @@ function createBaseProviderAdapter(options = {}) {
   throw new Error(`interactive_provider_adapter_unavailable:${provider}`);
 }
 
-// Providers whose billing is a plain per-token rate card with an explicit output
-// maximum and no separately billed tools, so a context-window bound is a true
-// upper bound. Any other adapter has no verified bound and stays declined.
-const CONTEXT_BOUNDED_PROVIDERS = new Set(['cloudflare']);
+// Admission is pricing-driven, not provider-driven: any model with a verified
+// published rate card (record pricing or the reference table), a known context
+// window and an explicit output maximum has a true upper bound — input cannot
+// exceed the context window and output is capped by the request. A model with
+// no verified price stays declined under a cap rather than guessed at.
+// Separately billed provider tools (web search grounding, code execution, ...)
+// are not covered by a per-token bound, so capped calls carrying them decline.
+function assertBoundedBillingSurface(params) {
+  const tools = Array.isArray(params.tools) ? params.tools : [];
+  const separatelyBilled = tools.some(tool => tool && tool.type !== 'function');
+  if (separatelyBilled || params.background === true) {
+    throw spendError('spend_billing_surface_unbounded',
+      'This call uses a provider tool that bills separately from tokens, so AgentSam cannot cap its cost yet. It was not sent.');
+  }
+}
 
 function observedUsage(result) {
   const usage = result?.usage_delta || result?.usage;
-  if (!usage) throw new Error('spend_provider_usage_unavailable');
+  if (!usage) throw spendError('spend_provider_usage_unavailable',
+    'The provider did not report token usage for this call, so the full reserved amount was kept against your spend limit.');
   // The adapter coerces a missing count to zero; a raw response that omitted
-  // usage must retain the full reservation rather than settle at zero.
+  // usage must retain the full reservation rather than settle at zero. Raw
+  // usage is Responses-shaped (input/output) or Chat-shaped (prompt/completion)
+  // depending on the adapter.
   const raw = result.raw?.usage;
-  if (result.raw && (!Number.isSafeInteger(raw?.prompt_tokens) || !Number.isSafeInteger(raw?.completion_tokens))) throw new Error('spend_provider_usage_unavailable');
+  if (result.raw) {
+    const input = raw?.input_tokens ?? raw?.prompt_tokens;
+    const output = raw?.output_tokens ?? raw?.completion_tokens;
+    if (!Number.isSafeInteger(input) || input < 0 || !Number.isSafeInteger(output) || output < 0) {
+      throw spendError('spend_provider_usage_unavailable',
+        'The provider did not report token usage for this call, so the full reserved amount was kept against your spend limit.');
+    }
+  }
   return usage;
 }
 
 async function admitBoundedCall(spend, record, method, params) {
   const pricing = resolveProviderPricing(record);
-  if (!pricing) throw new Error('spend_provider_bound_unavailable');
+  if (!pricing) {
+    throw spendError('spend_provider_bound_unavailable',
+      `AgentSam has no verified price for ${record?.provider_model_id || 'this model'} yet, so it cannot enforce your spend limit and the call was not sent.`);
+  }
   // compact() sends its own summary request capped at 4096 output tokens.
   const requested = Number(params.maxOutputTokens);
   const maxOutput = method === 'compact' ? Math.min(requested > 0 ? requested : 4096, 4096) : requested;
-  if (!Number.isSafeInteger(maxOutput) || maxOutput <= 0) throw new Error('spend_output_limit_required');
+  if (!Number.isSafeInteger(maxOutput) || maxOutput <= 0) {
+    throw spendError('spend_output_limit_required',
+      'A spend limit is set, so this call needs an explicit maximum output size before it can be sent.');
+  }
   const bound = contextWindowCostBound(record, pricing, maxOutput);
   const policy = await spend.policy();
   const reservation = await spend.admit(policy, bound, { model_key: record.model_key, input_tokens: record.context_window, max_output_tokens: maxOutput, bound: 'context_window' });
@@ -123,7 +150,7 @@ export function createProviderAdapter(options = {}) {
     if (!hasSpendLimit(await spend.policy())) return provider[method](...args);
     const params = args[0] || {};
     const record = params.modelRecord || options.modelRecord;
-    if (!CONTEXT_BOUNDED_PROVIDERS.has(String(record?.provider || '').toLowerCase())) throw new Error('spend_provider_bound_unavailable');
+    assertBoundedBillingSurface(params);
     const { reservation, pricing } = await admitBoundedCall(spend, record, method, params);
     // A thrown provider call may still have been billed: the reservation stays.
     const result = await provider[method](...args);

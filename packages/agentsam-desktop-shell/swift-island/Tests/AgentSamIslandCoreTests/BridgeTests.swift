@@ -1,0 +1,66 @@
+import XCTest
+@testable import AgentSamIslandCore
+
+final class BridgeTests: XCTestCase {
+    func testParsesStateSnapshot() {
+        XCTAssertEqual(
+            HostMessage.parse(line: #"{"v":1,"type":"state","unreadCount":3,"signedIn":true}"#),
+            .state(unreadCount: 3, signedIn: true)
+        )
+    }
+
+    func testParsesNotify() {
+        XCTAssertEqual(
+            HostMessage.parse(line: #"{"v":1,"type":"notify","id":"n1","title":"Hi","body":"There"}"#),
+            .notify(id: "n1", title: "Hi", body: "There")
+        )
+    }
+
+    func testRejectsWrongVersionAndGarbage() {
+        XCTAssertNil(HostMessage.parse(line: #"{"v":2,"type":"state","unreadCount":0,"signedIn":false}"#))
+        XCTAssertNil(HostMessage.parse(line: "not json"))
+        XCTAssertNil(HostMessage.parse(line: #"{"v":1,"type":"teleport"}"#))
+    }
+
+    func testRejectsOversizedOrNegativeState() {
+        XCTAssertNil(HostMessage.parse(line: #"{"v":1,"type":"state","unreadCount":-1,"signedIn":true}"#))
+        XCTAssertNil(HostMessage.parse(line: #"{"v":1,"type":"notify","id":"","title":"Hi","body":""}"#))
+    }
+
+    func testCommandEventSerializesOnlyAllowlistedCommands() {
+        XCTAssertEqual(
+            IslandEvent.command("chat.quick_capture").line(),
+            #"{"command":"chat.quick_capture","type":"command","v":1}"#
+        )
+        // A command the registry does not own can never leave the island.
+        XCTAssertNil(IslandEvent.command("shell.rm_rf").line())
+        XCTAssertNil(IslandEvent.command("").line())
+    }
+
+    func testReadyEventCarriesNotificationTruth() {
+        let line = IslandEvent.ready(
+            notifications: .unavailable,
+            reason: "no app bundle identity",
+            bundleIdentifier: nil
+        ).line()
+        XCTAssertNotNil(line)
+        XCTAssertTrue(line!.contains(#""notifications":"unavailable""#))
+        XCTAssertTrue(line!.contains(#""type":"ready""#))
+    }
+
+    func testMenuReflectsStateAndOnlyAllowlistedCommands() {
+        let signedOut = IslandMenu.entries(unreadCount: 0, signedIn: false)
+        XCTAssertEqual(signedOut.first, .header("AgentSam — not signed in"))
+
+        let unread = IslandMenu.entries(unreadCount: 2, signedIn: true)
+        XCTAssertEqual(unread.first, .header("AgentSam — 2 unread"))
+
+        for entry in unread {
+            if case .command(_, let command, _) = entry {
+                XCTAssertTrue(IslandCommand.isAllowed(command), "menu command \(command) not allowlisted")
+            }
+        }
+        XCTAssertTrue(unread.contains(.hostAction(title: "Quit AgentSam", action: .quit, keyEquivalent: nil)))
+        XCTAssertTrue(unread.contains(.command(title: "Quick Capture", command: "chat.quick_capture", keyEquivalent: nil)))
+    }
+}

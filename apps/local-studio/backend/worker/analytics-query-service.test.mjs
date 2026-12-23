@@ -108,6 +108,13 @@ test("Local Studio analytics routes are login-first and account-scoped across D1
         if (method === "POST" && path.endsWith("/graphql")) {
           graphCalls += 1;
           assert.equal(options.body.variables.accountTag, "cf-account-real");
+          if (options.body.query.includes("durableObjectsInvocationsAdaptiveGroups")) {
+            return { raw: { data: { viewer: { accounts: [{
+              durableObjects: [{ sum: { requests: 107, errors: 6 }, dimensions: { scriptName: "agentsam-go-worker" } }],
+              durableObjectStorage: [{ sum: { rowsRead: 119, rowsWritten: 4, activeTime: 543 }, dimensions: { scriptName: "agentsam-go-worker" } }],
+              workers: [{ sum: { requests: 500, errors: 2, subrequests: 40, wallTime: 74000 }, dimensions: { scriptName: "agentsam-sdk" } }],
+            }] } } } };
+          }
           return {
             raw: {
               data: {
@@ -125,6 +132,11 @@ test("Local Studio analytics routes are login-first and account-scoped across D1
           };
         }
         assert.equal(method, "GET");
+        if (path.includes("/containers/applications")) return { result: [
+          { id: "app-1", name: "agentsam-go-worker-agentsamgoruntime", configuration: { image: "registry/agentsam-go-worker:latest" }, observability: { logs: { enabled: true } }, instances: 1, max_instances: 20, health: "healthy" },
+          { id: "app-2", name: "agentsamremix-sandbox", configuration: { image: "registry/sandbox:latest" }, instances: 0, max_instances: 5 },
+        ] };
+        if (path.endsWith("/containers/usage")) return { result: { usage: { instances: 1, vcpus: 0.5, memory_mib: 512, disk_mb: 1024 }, maximum: { vcpus: 10, memory_mib: 8192, disk_mb: 20480 }, utilization: { vcpus: 5, memory_mib: 6.25, disk_mb: 5 } } };
         if (path.endsWith("/basin-catalog")) return { result: { warehouses: [{ id: "warehouse-1", name: "agentsam-analytics" }] } };
         if (path.endsWith("/pipelines/v1/pipelines")) return { result: [{ id: "pipeline-1", name: "agentsam-activity", status: "running" }] };
         throw new Error("unexpected_cloudflare_path");
@@ -145,11 +157,20 @@ test("Local Studio analytics routes are login-first and account-scoped across D1
     assert.equal(health.body.edge.errors, 10);
     assert.equal(health.body.edge.errorRate, 5);
     assert.equal(health.body.edge.byStatus.length, 2);
-    assert.equal(graphCalls, 1);
+    assert.equal(graphCalls, 2);
+    assert.equal(health.body.cloudflare.available, true);
+    assert.equal(health.body.cloudflare.containers.length, 2);
+    assert.equal(health.body.cloudflare.containers[0].instancesActive, 1);
+    assert.equal(health.body.cloudflare.containers[0].observabilityLogs, true);
+    assert.equal(health.body.cloudflare.containerUsage.instances, 1);
+    assert.equal(health.body.cloudflare.durableObjects.requests, 107);
+    assert.equal(health.body.cloudflare.durableObjects.errors, 6);
+    assert.equal(health.body.cloudflare.durableObjects.rowsRead, 119);
+    assert.equal(health.body.cloudflare.workers[0].script, "agentsam-sdk");
     const longRange = await handleAnalyticsQueryRequest(new Request("https://localhost/api/analytics/health-dashboard?range=90d"), env, "account_A");
     assert.equal(longRange.body.edge.available, false);
     assert.equal(longRange.body.edge.reason, "cloudflare_analytics_retention_limit");
-    assert.equal(graphCalls, 1);
+    assert.equal(graphCalls, 3, "platform GraphQL caps at 31 days instead of refusing");
     assert.equal(health.body.basin.enabled, true);
     assert.equal(health.body.basin.status, "connected");
     assert.equal(health.body.basin.warehouses[0].id, "warehouse-1");

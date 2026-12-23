@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use agentsam_machine_core::daemon::{daemon_health, DaemonTarget, HostProvider};
+use agentsam_machine_core::daemon_server::{serve_daemon, TokenStore};
 use agentsam_machine_core::{inspect_path_with_options, InspectOptions};
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -18,6 +20,24 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Recursively inventory and hash an explicit filesystem target.
+    /// Print agentsamd health receipt (Go parity fields) for a target/host.
+    DaemonHealth {
+        #[arg(long, default_value = "")]
+        target: String,
+        #[arg(long, default_value = "local")]
+        host_provider: String,
+    },
+    /// Run the Rust agentsamd daemon: HTTP listener with pairing-token
+    /// auth, /health, /v1/exec, supervised /v1/process, and (Unix)
+    /// /v1/pty/sessions. Same token file and header as Go agentsamd.
+    DaemonServe {
+        #[arg(long, default_value = "127.0.0.1:18765")]
+        listen: String,
+        #[arg(long, default_value = "")]
+        target: String,
+        #[arg(long, default_value = "local")]
+        host_provider: String,
+    },
     Inspect {
         target: PathBuf,
         #[arg(long)]
@@ -33,6 +53,48 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Command::DaemonHealth {
+            target,
+            host_provider,
+        } => {
+            let provider = HostProvider::parse(&host_provider).map_err(anyhow::Error::msg)?;
+            let target = if target.trim().is_empty() {
+                provider.default_target()
+            } else {
+                DaemonTarget::parse(&target).map_err(anyhow::Error::msg)?
+            };
+            println!(
+                "{}",
+                serde_json::to_string(&daemon_health(target, provider))?
+            );
+        }
+        Command::DaemonServe {
+            listen,
+            target,
+            host_provider,
+        } => {
+            let provider = HostProvider::parse(&host_provider).map_err(anyhow::Error::msg)?;
+            let target = if target.trim().is_empty() {
+                provider.default_target()
+            } else {
+                DaemonTarget::parse(&target).map_err(anyhow::Error::msg)?
+            };
+            let tokens = TokenStore::load_or_create()?;
+            eprintln!(
+                "agentsamd (rust): pairing token ready at {} (first-run clients must present it once)",
+                tokens.path().display()
+            );
+            if !listen.starts_with("127.0.0.1")
+                && !listen.starts_with("[::1]")
+                && !listen.starts_with("localhost")
+            {
+                eprintln!(
+                    "agentsamd (rust): WARNING binding non-loopback {listen}; the pairing token is the only auth boundary"
+                );
+            }
+            eprintln!("agentsamd (rust) listening on http://{listen} (agentsam.runtime.v1)");
+            serve_daemon(&listen, target, provider, tokens)?;
+        }
         Command::Inspect {
             target,
             run_id,
@@ -48,7 +110,12 @@ fn main() -> Result<()> {
                 // Compact JSON for CLI consumers (bounded receipt).
                 println!("{}", serde_json::to_string(&receipt)?);
             } else {
-                let facts = receipt.summary.as_ref().and_then(|s| s.get("facts_total")).and_then(|v| v.as_u64()).unwrap_or(receipt.stats.files);
+                let facts = receipt
+                    .summary
+                    .as_ref()
+                    .and_then(|s| s.get("facts_total"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(receipt.stats.files);
                 println!(
                     "machine.inspect {} files={} facts_total={} bytes={} externalized={}",
                     receipt.root,

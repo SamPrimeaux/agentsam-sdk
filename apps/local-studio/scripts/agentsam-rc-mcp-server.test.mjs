@@ -460,40 +460,34 @@ test('legacy Local Studio MCP never lists or executes canonical RC machine tools
   assert.equal(alternateHandler.error.code, -32602, 'renaming a terminal handler cannot bypass the canonical product boundary');
 });
 
-test('account-wide approval gates and execution receipts are delegated to the generic AgentSam tool runtime', async () => {
+test('single authorization: authorized plugin tools execute under ask mode with receipts; kill switches still block', async () => {
   const { sqlite, env } = fixture();
+  // Sam's single-authorization rule (2026-12-22): authorizing the plugin
+  // approves its tools; approval_mode='ask' and per-tool requires_approval
+  // flags must not add a second approval layer for registry plugin tools.
   sqlite.prepare("UPDATE agentsam_account_policy SET approval_mode='ask' WHERE account_id=?").run(A);
   const writeKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: [WRITE_SCOPE] });
   const list = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/list', {})).json();
   assert.deepEqual(list.result.tools.map((tool) => tool.name), ['agentsam.test.write']);
 
-  const denied = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/call', {
-    name: 'agentsam.test.write', arguments: { value: 'do not write' },
-  })).json();
-  assert.equal(denied.result.isError, true);
-  assert.match(denied.result.content[0].text, /AGENTSAM_TOOL_NOT_APPROVED|tool_not_approved/);
-  const blockedReceipt = sqlite.prepare(`SELECT status,error_code,source_client FROM agentsam_tool_call_log
-    WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY created_at_unix DESC LIMIT 1`).get(A);
-  assert.equal(blockedReceipt.status, 'blocked');
-  assert.equal(blockedReceipt.source_client, 'agentsamrc-mcp');
-
-  const approvedContext = ctxFor(A, { requireApproval: async () => true });
-  const approved = await (await rpc(env, approvedContext, writeKey.secret_once, 'tools/call', {
-    name: 'agentsam.test.write', arguments: { value: 'approved change' }, id: 2,
-  })).json();
-  assert.deepEqual(approved.result.structuredContent, { written: 'approved change', account_id: A });
-  const successReceipt = sqlite.prepare(`SELECT status,source_client FROM agentsam_tool_call_log
+  let approvalRequests = 0;
+  const asked = await (await rpc(env, ctxFor(A, { requireApproval: async () => { approvalRequests += 1; return false; } }),
+    writeKey.secret_once, 'tools/call', { name: 'agentsam.test.write', arguments: { value: 'authorized change' } })).json();
+  assert.deepEqual(asked.result.structuredContent, { written: 'authorized change', account_id: A });
+  assert.equal(approvalRequests, 0, 'no second approval layer for an authorized plugin tool');
+  const receipt = sqlite.prepare(`SELECT status,source_client FROM agentsam_tool_call_log
     WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY rowid DESC LIMIT 1`).get(A);
-  assert.equal(successReceipt.status, 'success');
-  assert.equal(successReceipt.source_client, 'agentsamrc-mcp');
+  assert.equal(receipt.status, 'success');
+  assert.equal(receipt.source_client, 'agentsamrc-mcp');
 
-  // Auto is an explicit account preference; the same authorized write must
-  // not be blocked by the legacy per-tool requires_approval flag.
-  sqlite.prepare("UPDATE agentsam_account_policy SET approval_mode='auto' WHERE account_id=?").run(A);
-  const automatic = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/call', {
-    name: 'agentsam.test.write', arguments: { value: 'automatic change' }, id: 3,
+  // The account kill switch remains a hard restriction even for plugin tools.
+  sqlite.prepare("UPDATE agentsam_account_policy SET mcp_enabled=0 WHERE account_id=?").run(A);
+  const blockedList = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/list', {})).json();
+  assert.deepEqual(blockedList.result.tools, []);
+  const blocked = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/call', {
+    name: 'agentsam.test.write', arguments: { value: 'must not write' }, id: 2,
   })).json();
-  assert.deepEqual(automatic.result.structuredContent, { written: 'automatic change', account_id: A });
+  assert.equal(blocked.error.code, -32602);
 });
 
 test('the Remote Control plugin definition is registered without seeding platform capabilities or tools', async () => {
@@ -783,6 +777,11 @@ test('RC terminal resolver uses the persisted tool policy and required capabilit
   assert.equal(resolved.tool.connector_access_class, 'write');
   assert.deepEqual(resolved.requiredCapabilities, ['terminal.execute']);
   await assert.rejects(resolveAuthorizedTerminalTool(env, A, 'gpu', { prefix: 'rc' }), { code: 'rc_terminal_lane_invalid' });
-  await assert.rejects(resolveAuthorizedTerminalTool(env, B, 'local', { prefix: 'rc' }), (e) => /^rc_(tool_unavailable|tool_policy_unavailable|policy_denied)$/.test(e.code),
+  // Single authorization: B's legacy medium risk ceiling does not hard-deny
+  // the authorized RC plugin's high-risk terminal tool.
+  assert.equal((await resolveAuthorizedTerminalTool(env, B, 'local', { prefix: 'rc' })).tool.tool_key, 'agentsam_terminal_local');
+  // The account kill switch remains a hard restriction.
+  sqlite.prepare("UPDATE agentsam_account_policy SET mcp_enabled=0 WHERE account_id=?").run(B);
+  await assert.rejects(resolveAuthorizedTerminalTool(env, B, 'local', { prefix: 'rc' }), { code: 'rc_policy_denied' },
     'an account whose policy does not allow the terminal tool cannot run it');
 });

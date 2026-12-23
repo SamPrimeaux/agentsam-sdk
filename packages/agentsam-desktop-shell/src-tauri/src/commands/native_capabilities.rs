@@ -101,7 +101,9 @@ fn detect(id: &str, path_names: &[&str], fixed: &[&str], bundled_name: Option<&s
 }
 
 #[tauri::command]
-pub fn native_capabilities() -> NativeCapabilityReport {
+pub fn native_capabilities(
+  island: tauri::State<'_, crate::swift_island::SwiftIslandState>,
+) -> NativeCapabilityReport {
   let mut tools = BTreeMap::new();
 
   let definitions: &[(&str, &[&str], &[&str], Option<&str>)] = &[
@@ -162,6 +164,26 @@ pub fn native_capabilities() -> NativeCapabilityReport {
   capabilities.insert("cad.openscad".into(), has("openscad"));
   capabilities.insert("cad.freecad".into(), has("freecad"));
   capabilities.insert("cad.blender".into(), has("blender"));
+  // Swift island truth: running means the helper's ready event arrived;
+  // notification actions only when it reported authorization. Absent or
+  // exited island = tray/plugin fallback, reported as unavailable here.
+  let island_status = island.status();
+  tools.insert(
+    "agentsam-swift-island".into(),
+    NativeTool {
+      id: "agentsam-swift-island".into(),
+      available: island_status.available,
+      path: island_status.path.clone(),
+      source: island_status
+        .available
+        .then(|| "bundled".to_string()),
+    },
+  );
+  capabilities.insert("desktop.swift_island".into(), island_status.running);
+  capabilities.insert(
+    "desktop.native_notification_actions".into(),
+    island_status.running && island_status.notifications == "authorized",
+  );
 
   NativeCapabilityReport {
     schema: "agentsam.native-capabilities.v1".into(),

@@ -4,6 +4,7 @@
  * and execution clients are owned by this package.
  */
 export * from './schema.js';
+export * from './daemon.js';
 export * from './normalize.js';
 export * from './operations.js';
 export * from './filesystem.js';

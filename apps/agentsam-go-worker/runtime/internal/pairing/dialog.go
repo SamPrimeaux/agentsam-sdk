@@ -8,6 +8,15 @@ import (
 	"strings"
 )
 
+// approvalMessage is the consent text shown on the computer itself. Pairing
+// connects the browser to AgentSam on this machine; it never requires Docker
+// or any other optional tool. Optional providers (Docker, Apple containers,
+// cloud sandboxes) are detected and used only when the user chooses them, so
+// they are not named as a condition of connecting.
+func approvalMessage(origin string) string {
+	return "Allow " + origin + " to connect to AgentSam on this computer?\n\nThis lets that site run commands here through AgentSam. Only allow sites you trust."
+}
+
 // NativeApprover shows the platform's own Allow/Deny dialog. Dialog text is
 // built from a validated origin and passed as argv, never through a shell.
 func NativeApprover() Approver {
@@ -15,7 +24,7 @@ func NativeApprover() Approver {
 		if !ValidOrigin(origin) {
 			return false, errors.New("invalid origin")
 		}
-		msg := "Allow " + origin + " to connect to AgentSam on this computer?\n\nThis lets that site run commands and use Docker here. Only allow sites you trust."
+		msg := approvalMessage(origin)
 		var cmd *exec.Cmd
 		switch runtime.GOOS {
 		case "darwin":
@@ -30,7 +39,7 @@ func NativeApprover() Approver {
 				return false, errors.New("no dialog tool (zenity or kdialog) found")
 			}
 		case "windows":
-			ps := "Add-Type -AssemblyName PresentationFramework; $r=[System.Windows.MessageBox]::Show('Allow " + origin + " to connect to AgentSam on this computer?','AgentSam','YesNo','Warning','No'); if($r -eq 'Yes'){exit 0}else{exit 1}"
+			ps := "Add-Type -AssemblyName PresentationFramework; $r=[System.Windows.MessageBox]::Show('" + strings.ReplaceAll(msg, "\n", " ") + "','AgentSam','YesNo','Warning','No'); if($r -eq 'Yes'){exit 0}else{exit 1}"
 			cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", ps)
 		default:
 			return false, errors.New("unsupported platform")

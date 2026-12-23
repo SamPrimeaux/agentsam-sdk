@@ -14,7 +14,8 @@
     "./schema": "./src/schema.js",
     "./normalize": "./src/normalize.js",
     "./candidates": "./src/candidates.js",
-    "./selection": "./src/selection.js"
+    "./selection": "./src/selection.js",
+    "./daemon": "./src/daemon.js"
   },
   "files": [
     "src"

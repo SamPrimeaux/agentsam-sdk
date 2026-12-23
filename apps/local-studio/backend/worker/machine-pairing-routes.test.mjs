@@ -389,3 +389,33 @@ test('infrastructure failures never reach callers as raw error text', async () =
   assert.deepEqual(await response.json(), { ok: false, error: 'machine_service_unavailable', retryable: true });
   assert.equal(machineErrorResponse('machine_code_invalid_or_used'), null);
 });
+
+test('merge route is owner-confirmed, account-scoped and rejects resource-bound subjects', async () => {
+  const { sqlite, env } = fixture();
+  const sessionAccount = async () => 'acct-owner';
+  const create = async (name) => (await (await handleMachineAccountRoute(
+    request('/api/machines', 'POST', { name, executionLane: 'local', substrate: 'host' }), env, { sessionAccount },
+  )).json());
+  const survivor = await create('Sam iMac');
+  const duplicate = await create('Sams-iMac.local');
+
+  const merged = await handleMachineAccountRoute(
+    request('/api/machines/merge', 'POST', { survivorInstanceId: survivor.instanceId, duplicateInstanceId: duplicate.instanceId }),
+    env, { sessionAccount },
+  );
+  assert.equal(merged.status, 200);
+  const body = await merged.json();
+  assert.equal(body.survivorInstanceId, survivor.instanceId);
+  assert.deepEqual(body.movedConnectionIds, [duplicate.connectionId]);
+  assert.equal(sqlite.prepare('SELECT instance_id FROM terminal_connections WHERE id=?').get(duplicate.connectionId).instance_id, survivor.instanceId);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances WHERE account_id=?').get('acct-owner').n, 2, 'duplicate preserved as alias');
+
+  // Cross-account merge target is a plain not-found, and GET is not a merge.
+  const other = await handleMachineAccountRoute(
+    request('/api/machines/merge', 'POST', { survivorInstanceId: survivor.instanceId, duplicateInstanceId: 'tinst_missing' }),
+    env, { sessionAccount },
+  );
+  assert.equal(other.status, 404);
+  const wrongMethod = await handleMachineAccountRoute(request('/api/machines/merge'), env, { sessionAccount });
+  assert.equal(wrongMethod.status, 405);
+});
