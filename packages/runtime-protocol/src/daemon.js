@@ -43,11 +43,13 @@ export const DAEMON_IMPLEMENTATIONS = Object.freeze([
   Object.freeze({
     id: 'agentsam-machine-rust', label: 'agentsam-machine (Rust)', kind: 'machine_daemon',
     language: 'rust', adapter: 'agentsamd', protocol: RUNTIME_PROTOCOL_SCHEMA,
-    // Foundation: target/health vocabulary + supervised child processes.
-    // No listener, PTY, or auth yet, so it is registered, not dispatchable.
-    dispatchable: false, maturity: 'foundation',
-    source: 'native/agentsam-machine/core/src/daemon.rs',
-    capabilities: Object.freeze(['process']),
+    // Real listener with pairing-token auth, exec, supervised processes,
+    // and Unix PTY sessions (daemon_server.rs). Filesystem/git/docker/
+    // imessage routes are not served yet, so maturity stays partial and
+    // capabilities list only what has a live route behind it.
+    dispatchable: true, maturity: 'partial',
+    source: 'native/agentsam-machine/core/src/daemon_server.rs',
+    capabilities: Object.freeze(['exec', 'process', 'pty', 'pty.sessions', 'pty.io']),
   }),
   Object.freeze({
     id: 'execos', label: 'ExecOS', kind: 'platform_service',

@@ -3,6 +3,7 @@
 
 mod assets;
 pub mod daemon;
+pub mod daemon_server;
 mod bound;
 mod content;
 mod enrich;
