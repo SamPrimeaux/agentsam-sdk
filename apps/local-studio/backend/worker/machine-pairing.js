@@ -74,6 +74,141 @@ function remoteEndpointOrNull(value) {
   if (isPrivateHost(url.hostname)) fail('machine_endpoint_not_public');
   return endpoint;
 }
+
+/** One freshness window for probe evidence everywhere (Settings, registry, runtime manager). */
+export const MACHINE_HEALTH_FRESH_SECONDS = 300;
+
+/**
+ * Canonical machine identity vocabulary, shared with the CLI collector
+ * (src/lib/terminal/machine-identity.js): macos|linux|windows,
+ * arm64|x86_64|x86, hostname without the mDNS ".local" suffix. Legacy rows
+ * written with raw os values (darwin, Sams-iMac.local, x64) normalize on read
+ * so duplicate detection compares like with like.
+ */
+export function normalizeMachineHostname(value) {
+  const raw = typeof value === 'string' ? value.trim().replace(/[\u0000\r\n]/g, '').replace(/\.local$/i, '').replace(/\.$/, '') : '';
+  return raw ? raw.slice(0, 120) : null;
+}
+export function normalizeMachinePlatform(value) {
+  const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (['darwin', 'macos', 'mac', 'osx'].includes(raw)) return 'macos';
+  if (['win32', 'windows', 'win'].includes(raw)) return 'windows';
+  if (raw === 'linux') return 'linux';
+  return null;
+}
+export function normalizeMachineArch(value) {
+  const raw = typeof value === 'string' ? value.trim().toLowerCase().replace(/-/g, '_') : '';
+  if (['arm64', 'aarch64'].includes(raw)) return 'arm64';
+  if (['x64', 'x86_64', 'amd64'].includes(raw)) return 'x86_64';
+  if (['ia32', 'i386', 'i686', 'x86'].includes(raw)) return 'x86';
+  return null;
+}
+export function normalizeMachineHwModel(value) {
+  const raw = typeof value === 'string' ? value.trim().replace(/[\u0000\r\n]/g, ' ').replace(/\s+/g, ' ') : '';
+  if (!raw || ['unknown', 'to be filled by o.e.m.', 'system product name'].includes(raw.toLowerCase())) return null;
+  return raw.slice(0, 128);
+}
+/** Normalized identity reported at pairing. Never a raw OS machine-id. */
+export function normalizeMachineIdentity(input = {}) {
+  return {
+    hostname: normalizeMachineHostname(input.hostname),
+    platform: normalizeMachinePlatform(input.platform),
+    arch: normalizeMachineArch(input.arch),
+    hwModel: normalizeMachineHwModel(input.hwModel ?? input.hw_model ?? input.model),
+  };
+}
+/**
+ * Duplicate-candidate key only. Identical models with the same hostname can
+ * collide, so this suggests a merge for the owner to confirm; it never
+ * merges or attaches anything by itself and is not a unique device id.
+ */
+export function machineIdentityKey(identity = {}) {
+  const { hostname, platform, arch, hwModel } = normalizeMachineIdentity({
+    hostname: identity.hostname, platform: identity.platform, arch: identity.arch,
+    hwModel: identity.hwModel ?? identity.hw_model ?? identity.model,
+  });
+  if (!hostname || !platform) return null;
+  return [hostname.toLowerCase(), platform, arch || '', (hwModel || '').toLowerCase()].join('|');
+}
+
+/**
+ * Candidate match: hostname + platform must agree; arch and hardware model
+ * must agree when both records report them (a legacy record missing hw_model
+ * still matches its twin that has one).
+ */
+export function machineIdentitiesMatch(a = {}, b = {}) {
+  const left = normalizeMachineIdentity({ ...a, hwModel: a.hwModel ?? a.hw_model ?? a.model });
+  const right = normalizeMachineIdentity({ ...b, hwModel: b.hwModel ?? b.hw_model ?? b.model });
+  if (!left.hostname || !left.platform) return false;
+  if (left.hostname.toLowerCase() !== (right.hostname || '').toLowerCase()) return false;
+  if (left.platform !== right.platform) return false;
+  if (left.arch && right.arch && left.arch !== right.arch) return false;
+  if (left.hwModel && right.hwModel && left.hwModel.toLowerCase() !== right.hwModel.toLowerCase()) return false;
+  return true;
+}
+
+const STATUS_LABELS = {
+  waiting_for_pairing: 'Waiting for pairing',
+  not_paired: 'Not paired',
+  credential_expired: 'Pairing expired',
+  revoked: 'Access revoked',
+  transport_retired: 'Transport retired',
+  paired_local_only: 'Paired \u00b7 local only',
+  disabled: 'Disabled',
+  verified_online: 'Verified online',
+  paired_not_verified: 'Paired \u00b7 not verified',
+  probe_failed: 'Connection check failed',
+};
+/**
+ * Server-owned status vocabulary. Enrollment (paired?), reachability
+ * (remote endpoint / local only / disabled), verification (fresh execution
+ * probe?) and heartbeat (last seen) are separate axes; the headline code is
+ * derived from them once, here, so every surface tells the same story.
+ * A heartbeat never proves health and "not verified" is never a catch-all
+ * for paired-local, revoked, expired or probe-failed states.
+ */
+export function deriveMachineConnectionStatus(connection, { instanceStatus = null, lastSeenAt = null, now = nowSeconds() } = {}) {
+  const retired = connection.transport === 'cloudflare_relay';
+  const revoked = connection.healthError === 'machine_credentials_revoked';
+  const native = connection.runtimeAdapter === 'agentsamd';
+  const credentialed = !native || Number(connection.activeCredentials || 0) > 0;
+  const enrollment = revoked ? 'revoked'
+    : credentialed ? 'paired'
+    : Number(connection.expiredCredentials || 0) > 0 ? 'credential_expired'
+    : instanceStatus === 'provisioning' ? 'waiting_for_pairing' : 'not_paired';
+  const reachability = retired ? 'retired'
+    : !connection.endpointUrl ? 'local_only'
+    : connection.isActive ? 'remote' : 'disabled';
+  const probeFresh = connection.health === 'healthy' && connection.healthCheckedAt
+    && now - connection.healthCheckedAt >= 0 && now - connection.healthCheckedAt <= MACHINE_HEALTH_FRESH_SECONDS;
+  const verification = probeFresh ? 'verified'
+    : ['degraded', 'unreachable'].includes(connection.health) && connection.endpointUrl ? 'probe_failed'
+    : 'not_verified';
+  const code = retired ? 'transport_retired'
+    : enrollment !== 'paired' ? enrollment
+    : reachability === 'local_only' ? 'paired_local_only'
+    : reachability === 'disabled' ? 'disabled'
+    : verification === 'verified' ? 'verified_online'
+    : verification === 'probe_failed' ? 'probe_failed'
+    : 'paired_not_verified';
+  return {
+    code,
+    label: STATUS_LABELS[code],
+    enrollment,
+    reachability,
+    verification,
+    heartbeat: {
+      lastSeenAt: lastSeenAt ?? null,
+      fresh: Boolean(lastSeenAt && now - lastSeenAt >= 0 && now - lastSeenAt <= MACHINE_HEALTH_FRESH_SECONDS),
+    },
+  };
+}
+const STATUS_RANK = {
+  verified_online: 0, paired_not_verified: 1, paired_local_only: 2, probe_failed: 3,
+  disabled: 4, waiting_for_pairing: 5, credential_expired: 6, not_paired: 7,
+  revoked: 8, transport_retired: 9,
+};
+
 function parseJson(text, fallback) {
   try { const value = JSON.parse(text); return value && typeof value === 'object' ? value : fallback; }
   catch { return fallback; }
@@ -227,9 +362,12 @@ export async function redeemMachineEnrollment(env, input = {}) {
     .bind(now, hash, now).run();
   if (Number(claimed?.meta?.changes || 0) !== 1) fail('machine_code_invalid_or_used');
   const token = await env.DB.prepare(`
-    SELECT t.account_id,t.instance_id,t.connection_id,c.credential_ref,c.endpoint_url,c.runtime_adapter,c.provider_metadata_json
+    SELECT t.account_id,t.instance_id,t.connection_id,c.credential_ref,c.endpoint_url,c.runtime_adapter,c.provider_metadata_json,
+      i.hostname AS instance_hostname,i.platform AS instance_platform,i.arch AS instance_arch,
+      i.hw_model AS instance_hw_model,i.substrate AS instance_substrate,i.metadata_json AS instance_metadata_json
       FROM terminal_enrollment_tokens t
       JOIN terminal_connections c ON c.account_id=t.account_id AND c.id=t.connection_id
+      JOIN terminal_instances i ON i.account_id=t.account_id AND i.id=t.instance_id
      WHERE t.token_hash=? LIMIT 1`).bind(hash).first();
   if (!token?.account_id || !token?.connection_id) fail('machine_code_invalid_or_used');
 
@@ -241,6 +379,24 @@ export async function redeemMachineEnrollment(env, input = {}) {
   const capabilities = input.capabilities && typeof input.capabilities === 'object' && !Array.isArray(input.capabilities)
     ? input.capabilities : {};
   const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '') || null;
+  // Normalized identity for both named and unnamed runtimes. A named runtime
+  // (e.g. a container on this host) only fills identity the host record is
+  // missing; it never overwrites the host's own hostname/platform. An unnamed
+  // pairing is the host reporting itself, so its report wins, but a missing
+  // field never erases a known one.
+  const reported = normalizeMachineIdentity(input);
+  const existingIdentity = normalizeMachineIdentity({
+    hostname: token.instance_hostname, platform: token.instance_platform,
+    arch: token.instance_arch, hwModel: token.instance_hw_model,
+  });
+  const identity = Object.fromEntries(Object.keys(reported).map((field) => [
+    field, namedRuntime ? (existingIdentity[field] ?? reported[field]) : (reported[field] ?? existingIdentity[field]),
+  ]));
+  const identityKey = machineIdentityKey(identity);
+  const instanceMetadata = parseJson(token.instance_metadata_json, {});
+  if (identityKey) {
+    instanceMetadata.identity = { key: identityKey, ...identity, source: 'pairing_report', unique: false };
+  }
   let runtimeCredential = null;
   try {
     runtimeCredential = await storeAccountProviderSecret(env, token.account_id, {
@@ -249,7 +405,7 @@ export async function redeemMachineEnrollment(env, input = {}) {
       value: runtimeToken,
       kind: 'app_secret',
       secretType: 'token',
-      description: `Local runtime authentication for ${text(input.hostname, 120) || 'paired machine'}`,
+      description: `Local runtime authentication for ${identity.hostname || 'paired machine'}`,
       purpose: RUNTIME_TOKEN_PURPOSE,
       resourceScope: token.connection_id,
       scopes: ['terminal.execute'],
@@ -261,12 +417,14 @@ export async function redeemMachineEnrollment(env, input = {}) {
       env.DB.prepare(`INSERT INTO terminal_connection_credentials(account_id,connection_id,credential_hash,prefix)
         VALUES (?,?,?,?)`).bind(token.account_id, token.connection_id, await sha(credential), credential.slice(0, 9)),
       namedRuntime
-        ? env.DB.prepare(`UPDATE terminal_instances SET status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=?`)
-          .bind(now, now, token.account_id, token.instance_id)
-        : env.DB.prepare(`UPDATE terminal_instances SET hostname=?,platform=?,arch=?,default_shell=?,capabilities_json=?,
+        ? env.DB.prepare(`UPDATE terminal_instances SET hostname=?,platform=?,arch=?,hw_model=?,metadata_json=?,
+            status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=?`)
+          .bind(identity.hostname, identity.platform, identity.arch, identity.hwModel,
+            JSON.stringify(instanceMetadata), now, now, token.account_id, token.instance_id)
+        : env.DB.prepare(`UPDATE terminal_instances SET hostname=?,platform=?,arch=?,hw_model=?,default_shell=?,capabilities_json=?,metadata_json=?,
           status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=?`)
-          .bind(text(input.hostname, 120), text(input.platform, 40), text(input.arch, 40), text(input.defaultShell, 200),
-            JSON.stringify(capabilities), now, now, token.account_id, token.instance_id),
+          .bind(identity.hostname, identity.platform, identity.arch, identity.hwModel, text(input.defaultShell, 200),
+            JSON.stringify(capabilities), JSON.stringify(instanceMetadata), now, now, token.account_id, token.instance_id),
       env.DB.prepare(`UPDATE terminal_connections SET runtime_adapter='agentsamd',transport=?,endpoint_url=?,credential_ref=?,auth_mode='connection_token',
         is_active=?,health_status=?,health_checked_at=NULL,health_error=?,updated_at=? WHERE account_id=? AND id=?`)
         .bind(endpointUrl ? 'direct_https' : 'pairing', endpointUrl, runtimeCredential.credentialId,
@@ -276,7 +434,7 @@ export async function redeemMachineEnrollment(env, input = {}) {
     if (namedRuntime) {
       statements.push(env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=?
         WHERE account_id=? AND id=?`)
-        .bind(JSON.stringify({ ...metadata, capabilities }), token.account_id, token.connection_id));
+        .bind(JSON.stringify({ ...metadata, capabilities, identity: { ...reported, key: machineIdentityKey(reported) } }), token.account_id, token.connection_id));
     }
     const deactivatePrevious = deactivateVaultCredential(env, token.account_id, token.credential_ref, now);
     if (deactivatePrevious) statements.push(deactivatePrevious);
@@ -297,7 +455,17 @@ export async function redeemMachineEnrollment(env, input = {}) {
     } catch { /* preserve the original pairing failure */ }
     throw error;
   }
-  return { connectionId: token.connection_id, instanceId: token.instance_id, credential, runtimeToken, endpointUrl };
+  // Suggest, never silently attach: another host record with the same
+  // normalized identity may be this same computer (or an identical twin).
+  // The owner confirms a merge in Settings; pairing itself changes nothing.
+  let possibleDuplicateInstanceIds = [];
+  if (identityKey) {
+    const others = await env.DB.prepare(`SELECT id,hostname,platform,arch,hw_model FROM terminal_instances
+      WHERE account_id=? AND id<>? AND substrate=?`).bind(token.account_id, token.instance_id, token.instance_substrate).all();
+    possibleDuplicateInstanceIds = (others.results || [])
+      .filter((row) => machineIdentitiesMatch(identity, row)).map((row) => row.id);
+  }
+  return { connectionId: token.connection_id, instanceId: token.instance_id, credential, runtimeToken, endpointUrl, possibleDuplicateInstanceIds };
 }
 
 /** Verify the credential the daemon presents on later calls. */
@@ -314,17 +482,24 @@ export async function authenticateMachine(env, credential) {
 }
 
 export async function listMachines(env, accountId) {
-  const rows = await env.DB.prepare(`SELECT i.id AS instance_id,i.name AS instance_name,i.provider,i.substrate,i.provider_product,i.status,i.hostname,i.platform,i.arch,
+  const now = nowSeconds();
+  const rows = await env.DB.prepare(`SELECT i.id AS instance_id,i.name AS instance_name,i.provider,i.substrate,i.provider_product,i.status,i.hostname,i.platform,i.arch,i.hw_model,
       i.capabilities_json,i.last_seen_at,i.metadata_json,c.id AS connection_id,c.name AS connection_name,c.runtime_adapter,c.transport,c.endpoint_url,c.is_default,c.is_active,
       c.priority,c.health_status,c.health_checked_at,c.health_error,c.provider_metadata_json,
-      (SELECT COUNT(*) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id AND k.revoked_at_unix IS NULL) AS active_credentials,
+      (SELECT COUNT(*) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id AND k.revoked_at_unix IS NULL AND (k.expires_at_unix IS NULL OR k.expires_at_unix>?)) AS active_credentials,
+      (SELECT COUNT(*) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id AND k.revoked_at_unix IS NULL AND k.expires_at_unix IS NOT NULL AND k.expires_at_unix<=?) AS expired_credentials,
       (SELECT MAX(last_used_at_unix) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id) AS credential_last_used
     FROM terminal_instances i JOIN terminal_connections c ON c.instance_id=i.id AND c.account_id=i.account_id
-    WHERE i.account_id=? ORDER BY i.name,c.priority,c.name,c.id`).bind(accountId).all();
+    WHERE i.account_id=? ORDER BY i.name,c.priority,c.name,c.id`).bind(now, now, accountId).all();
   const machines = new Map();
   for (const row of rows.results || []) {
     let machine = machines.get(row.instance_id);
     if (!machine) {
+      // Legacy rows normalize on read (darwin -> macos, host.local -> host)
+      // so every surface and duplicate detection share one vocabulary.
+      const identity = normalizeMachineIdentity({
+        hostname: row.hostname, platform: row.platform, arch: row.arch, hwModel: row.hw_model,
+      });
       machine = {
         instanceId: row.instance_id,
         name: row.instance_name || row.connection_name,
@@ -332,9 +507,11 @@ export async function listMachines(env, accountId) {
         substrate: row.substrate,
         providerProduct: row.provider_product,
         status: row.status,
-        hostname: row.hostname,
-        platform: row.platform,
-        arch: row.arch,
+        hostname: identity.hostname,
+        platform: identity.platform,
+        arch: identity.arch,
+        hwModel: identity.hwModel,
+        identityKey: machineIdentityKey(identity),
         capabilities: parseJson(row.capabilities_json, {}),
         lastSeenAt: row.last_seen_at,
         connections: [],
@@ -345,7 +522,7 @@ export async function listMachines(env, accountId) {
     const instanceMetadata = parseJson(row.metadata_json, {});
     // During migration, retired relay rows must not advertise a live transport.
     const retiredRelay = row.transport === 'cloudflare_relay';
-    machine.connections.push({
+    const connection = {
       connectionId: row.connection_id,
       name: row.connection_name,
       runtimeName: metadata.runtime_name || null,
@@ -361,16 +538,31 @@ export async function listMachines(env, accountId) {
       // Stored health is evidence with a timestamp, not a badge: a healthy
       // value with no fresh probe behind it reads as unknown.
       health: retiredRelay ? 'unreachable'
-        : row.health_status === 'healthy' && (!row.health_checked_at || nowSeconds() - row.health_checked_at > 300)
+        : row.health_status === 'healthy' && (!row.health_checked_at || now - row.health_checked_at > MACHINE_HEALTH_FRESH_SECONDS)
           ? 'unknown' : row.health_status,
       healthCheckedAt: row.health_checked_at,
       healthError: retiredRelay ? 'transport_retired' : (row.health_error || null),
       tunnel: metadata.tunnel || null,
       activeCredentials: Number(row.active_credentials || 0),
+      expiredCredentials: Number(row.expired_credentials || 0),
       credentialLastUsed: row.credential_last_used,
+    };
+    connection.connectionStatus = deriveMachineConnectionStatus(connection, {
+      instanceStatus: row.status, lastSeenAt: row.last_seen_at, now,
     });
+    machine.connections.push(connection);
   }
-  return [...machines.values()].map((machine) => {
+  const list = [...machines.values()];
+  // Duplicate candidates: same substrate + same normalized identity key.
+  // A suggestion for owner-confirmed merge, never proof of sameness.
+  for (const machine of list) {
+    machine.possibleDuplicateInstanceIds = machine.identityKey
+      ? list.filter((other) => other.instanceId !== machine.instanceId
+          && other.substrate === machine.substrate && machineIdentitiesMatch(machine, other))
+        .map((other) => other.instanceId)
+      : [];
+  }
+  return list.map((machine) => {
     machine.connections.sort((a, b) => {
       const aAgent = a.runtimeAdapter === 'agentsamd' ? 0 : 1;
       const bAgent = b.runtimeAdapter === 'agentsamd' ? 0 : 1;
@@ -378,8 +570,15 @@ export async function listMachines(env, accountId) {
         || Number(b.isActive) - Number(a.isActive) || a.priority - b.priority;
     });
     const primary = machine.connections[0];
+    // Device rollup is the best connection's status, so a healthy second
+    // connection is never hidden behind a stale primary row.
+    const best = [...machine.connections].sort((a, b) =>
+      STATUS_RANK[a.connectionStatus.code] - STATUS_RANK[b.connectionStatus.code]
+      || Number(b.isDefault) - Number(a.isDefault) || a.priority - b.priority)[0];
     return {
       ...machine,
+      deviceStatus: best.connectionStatus,
+      bestConnectionId: best.connectionId,
       connectionId: primary.connectionId,
       runtimeAdapter: primary.runtimeAdapter,
       transport: primary.transport,
@@ -394,9 +593,127 @@ export async function listMachines(env, accountId) {
       healthError: primary.healthError,
       tunnel: primary.tunnel,
       activeCredentials: primary.activeCredentials,
+      expiredCredentials: primary.expiredCredentials,
       credentialLastUsed: primary.credentialLastUsed,
     };
   });
+}
+
+
+/**
+ * Owner-confirmed merge of two records for the same physical machine.
+ * Never automatic: identity keys only suggest candidates, because identical
+ * machines can share a hostname and model. Every connection, credential,
+ * session, job, port forward, enrollment token and instance-bound API
+ * credential of the duplicate is repointed to the survivor in one batch;
+ * credentials themselves are preserved untouched, so a daemon paired under
+ * the duplicate keeps authenticating and learns the survivor instance id
+ * from its next report. Defaults that would collide are demoted. The
+ * duplicate record itself is NOT deleted: it stays as an aligned alias
+ * (metadata merged_into + status stopped, no connections), so history and
+ * external references to its id remain resolvable. Deployed/built records
+ * are registered and aligned, never orphan-deleted.
+ */
+export async function mergeMachines(env, accountId, { survivorInstanceId, duplicateInstanceId } = {}) {
+  const survivorId = String(survivorInstanceId || '').trim();
+  const duplicateId = String(duplicateInstanceId || '').trim();
+  if (!survivorId || !duplicateId) fail('machine_merge_instance_required');
+  if (survivorId === duplicateId) fail('machine_merge_same_instance');
+  const instances = await env.DB.prepare(`SELECT id,name,substrate,status,hostname,platform,arch,hw_model,
+      default_shell,last_seen_at,metadata_json FROM terminal_instances
+    WHERE account_id=? AND id IN (?,?)`).bind(accountId, survivorId, duplicateId).all();
+  const byId = new Map((instances.results || []).map((row) => [row.id, row]));
+  const survivor = byId.get(survivorId);
+  const duplicate = byId.get(duplicateId);
+  if (!survivor || !duplicate) fail('machine_not_found');
+  if (survivor.substrate !== duplicate.substrate) fail('machine_merge_substrate_mismatch');
+  if (parseJson(duplicate.metadata_json, {}).merged_into) fail('machine_already_merged');
+
+  const connectionRows = await env.DB.prepare(`SELECT id,instance_id,is_default,is_active,
+      json_extract(provider_metadata_json,'$.execution_lane') AS execution_lane
+    FROM terminal_connections WHERE account_id=? AND instance_id IN (?,?)`)
+    .bind(accountId, survivorId, duplicateId).all();
+  const connections = connectionRows.results || [];
+  const survivorDefaults = connections.filter((row) => row.instance_id === survivorId && row.is_default === 1);
+  const demoteIds = connections
+    .filter((row) => row.instance_id === duplicateId && row.is_default === 1)
+    .filter((row) => survivorDefaults.some((other) =>
+      (other.execution_lane || 'local') === (row.execution_lane || 'local')
+      || (other.is_active === 1 && row.is_active === 1)))
+    .map((row) => row.id);
+  const movedConnectionIds = connections.filter((row) => row.instance_id === duplicateId).map((row) => row.id);
+
+  // Optional execution tables exist in deployed databases but not in every
+  // fixture or self-hosted install; repoint only what is actually there.
+  const optional = ['terminal_sessions', 'terminal_jobs', 'terminal_port_forwards', 'agentsam_api_credentials'];
+  const present = await env.DB.prepare(
+    `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${optional.map(() => '?').join(',')})`,
+  ).bind(...optional).all();
+  const presentTables = new Set((present.results || []).map((row) => row.name));
+
+  const now = nowSeconds();
+  const survivorIdentity = normalizeMachineIdentity({ ...survivor, hwModel: survivor.hw_model });
+  const duplicateIdentity = normalizeMachineIdentity({ ...duplicate, hwModel: duplicate.hw_model });
+  const identity = Object.fromEntries(Object.keys(survivorIdentity).map((field) => [
+    field, survivorIdentity[field] ?? duplicateIdentity[field],
+  ]));
+  const metadata = parseJson(survivor.metadata_json, {});
+  const duplicateMetadata = parseJson(duplicate.metadata_json, {});
+  metadata.merged_instance_ids = [...new Set([
+    ...(Array.isArray(metadata.merged_instance_ids) ? metadata.merged_instance_ids : []),
+    ...(Array.isArray(duplicateMetadata.merged_instance_ids) ? duplicateMetadata.merged_instance_ids : []),
+    duplicateId,
+  ])];
+  const identityKey = machineIdentityKey(identity);
+  if (identityKey) metadata.identity = { key: identityKey, ...identity, source: 'owner_confirmed_merge', unique: false };
+  const status = survivor.status === 'ready' || duplicate.status === 'ready' ? 'ready' : survivor.status;
+  const lastSeenAt = Math.max(Number(survivor.last_seen_at || 0), Number(duplicate.last_seen_at || 0)) || null;
+
+  const statements = [
+    // Sessions/jobs/forwards/tokens reference (account, instance, connection);
+    // deferring FK checks to commit lets parent and children move together.
+    env.DB.prepare('PRAGMA defer_foreign_keys=ON'),
+  ];
+  for (const id of demoteIds) {
+    statements.push(env.DB.prepare('UPDATE terminal_connections SET is_default=0,updated_at=? WHERE account_id=? AND id=?')
+      .bind(now, accountId, id));
+  }
+  statements.push(
+    env.DB.prepare('UPDATE terminal_connections SET instance_id=?,updated_at=? WHERE account_id=? AND instance_id=?')
+      .bind(survivorId, now, accountId, duplicateId),
+    env.DB.prepare('UPDATE terminal_enrollment_tokens SET instance_id=? WHERE account_id=? AND instance_id=?')
+      .bind(survivorId, accountId, duplicateId),
+  );
+  for (const table of ['terminal_sessions', 'terminal_jobs', 'terminal_port_forwards']) {
+    if (presentTables.has(table)) {
+      statements.push(env.DB.prepare(`UPDATE ${table} SET instance_id=? WHERE account_id=? AND instance_id=?`)
+        .bind(survivorId, accountId, duplicateId));
+    }
+  }
+  if (presentTables.has('agentsam_api_credentials')) {
+    statements.push(env.DB.prepare(`UPDATE agentsam_api_credentials SET subject_id=?
+      WHERE account_id=? AND subject_type='instance' AND subject_id=?`)
+      .bind(survivorId, accountId, duplicateId));
+  }
+  // Container instances point at their host in metadata, not a column.
+  statements.push(env.DB.prepare(`UPDATE terminal_instances
+      SET metadata_json=json_set(metadata_json,'$.host_instance_id',?),updated_at=?
+    WHERE account_id=? AND json_extract(metadata_json,'$.host_instance_id')=?`)
+    .bind(survivorId, now, accountId, duplicateId));
+  statements.push(
+    env.DB.prepare(`UPDATE terminal_instances SET hostname=?,platform=?,arch=?,hw_model=?,
+        default_shell=COALESCE(default_shell,?),status=?,last_seen_at=?,metadata_json=?,updated_at=?
+      WHERE account_id=? AND id=?`)
+      .bind(identity.hostname, identity.platform, identity.arch, identity.hwModel,
+        duplicate.default_shell, status, lastSeenAt, JSON.stringify(metadata), now, accountId, survivorId),
+    // Preserve the duplicate as a superseded alias record, never delete it.
+    env.DB.prepare(`UPDATE terminal_instances SET status='stopped',metadata_json=?,updated_at=?
+      WHERE account_id=? AND id=?`)
+      .bind(JSON.stringify({ ...duplicateMetadata, merged_into: survivorId, merged_at: now, superseded: true }),
+        now, accountId, duplicateId),
+  );
+  await env.DB.batch(statements);
+  return { survivorInstanceId: survivorId, mergedInstanceId: duplicateId, movedConnectionIds, demotedDefaultConnectionIds: demoteIds };
 }
 
 async function ownedConnection(env, accountId, connectionId) {
@@ -583,13 +900,13 @@ export async function reportMachine(env, credential, report = {}) {
   if (!identity) fail('machine_credential_invalid');
   // A connection another runtime has superseded must not keep the machine
   // looking alive: its heartbeat proves only that a retired process is running.
-  const superseded = await env.DB.prepare(`SELECT json_extract(provider_metadata_json,'$.superseded_by') AS by
-      FROM terminal_connections WHERE account_id=? AND id=? AND is_active=0 LIMIT 1`)
+  const superseded = await env.DB.prepare(`SELECT instance_id,is_active,json_extract(provider_metadata_json,'$.superseded_by') AS by
+      FROM terminal_connections WHERE account_id=? AND id=? LIMIT 1`)
     .bind(identity.accountId, identity.connectionId).first();
-  if (superseded?.by) fail('machine_connection_superseded');
+  if (superseded?.by && superseded.is_active !== 1) fail('machine_connection_superseded');
   // Verification proves the presented credential is the live one without
   // claiming the runtime is up: it writes no heartbeat, status or health.
-  if (report.verify === true) return { connectionId: identity.connectionId, verified: true };
+  if (report.verify === true) return { connectionId: identity.connectionId, instanceId: superseded?.instance_id || null, verified: true };
   const now = nowSeconds();
   // Older RC clients reported shutdown as session.state='offline' against a
   // registry table that does not exist. Honor the intent on the existing
@@ -606,5 +923,5 @@ export async function reportMachine(env, credential, report = {}) {
   // A heartbeat is a liveness hint only. It refreshes last_seen_at (above);
   // it never writes health_status. 'healthy' is written only by a real
   // execution probe (terminal-runtime-host invokeRuntimeOperation).
-  return { connectionId: identity.connectionId, reportedAt: now, ...(offline ? { offline: true } : {}) };
+  return { connectionId: identity.connectionId, instanceId: superseded?.instance_id || null, reportedAt: now, ...(offline ? { offline: true } : {}) };
 }

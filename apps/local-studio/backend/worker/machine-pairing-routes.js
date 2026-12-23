@@ -9,9 +9,10 @@ import {
   rotateMachineCredential,
   revokeMachineCredentials,
   setMachineTunnel,
+  mergeMachines,
 } from './machine-pairing.js';
 
-const MACHINE_ROUTE = /^\/api\/machines(?:\/(conn_[a-z0-9]+)(?:\/(rotate|revoke|tunnel))?)?$/i;
+const MACHINE_ROUTE = /^\/api\/machines(?:\/(merge|conn_[a-z0-9]+)(?:\/(rotate|revoke|tunnel))?)?$/i;
 const MACHINE_READ = 'terminal.read';
 const MACHINE_MANAGE = 'terminal.manage';
 
@@ -190,6 +191,14 @@ export async function handleMachineAccountRoute(request, env, identity = {}) {
         }
         return response({ ok: true, ...await mintMachineEnrollment(env, principal.accountId, body) }, 201);
       }
+    } else if (connectionId === 'merge') {
+      // Owner-confirmed same-device merge. Account principals only: a
+      // resource-bound credential must never fold another record into itself.
+      if (principal.subjectType !== 'account') {
+        return response({ ok: false, error: 'machine_subject_cannot_merge' }, 403);
+      }
+      if (request.method !== 'POST') return response({ ok: false, error: 'method_not_allowed' }, 405);
+      return response({ ok: true, ...await mergeMachines(env, principal.accountId, body) });
     } else {
       const machines = await listMachines(env, principal.accountId);
       const target = machines.find((machine) => machine.connections.some((item) => item.connectionId === connectionId));

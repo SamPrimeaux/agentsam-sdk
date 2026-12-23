@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { findOnPath } from '../tunnel/providers.js';
 import { writeDeviceIdentity } from './device-identity.js';
+import { collectMachineIdentity } from '../lib/terminal/machine-identity.js';
 
 export function findMachineConnection(machines, connectionId) {
   for (const machine of machines) {
@@ -89,14 +90,22 @@ async function post(fetchImpl, url, body, bearer, signal) {
 }
 
 /** Trade a one-time code for this machine's credential and save it. */
-export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEMON_ADDRESS, fetch: fetchImpl = fetch, home = os.homedir(), env = process.env } = {}) {
+export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEMON_ADDRESS, fetch: fetchImpl = fetch, home = os.homedir(), env = process.env, collectIdentity = collectMachineIdentity } = {}) {
   const origin = normalizeServer(server);
   const trimmed = String(code || '').trim();
   if (!trimmed) throw new Error('A pairing code is needed. Create one in Settings → Machines & Runtimes → Add machine.');
   let result;
   try {
+    // Normalized identity (macos not darwin, no .local suffix, hw model when
+    // the OS reports one) so the server never has to guess whether two
+    // records are the same computer. No raw OS machine-id is collected.
+    const identity = await collectIdentity().catch(() => ({}));
     result = await post(fetchImpl, `${origin}/api/machines/pair`, {
-      code: trimmed, endpointUrl, hostname: os.hostname(), platform: process.platform, arch: process.arch,
+      code: trimmed, endpointUrl,
+      hostname: identity.hostname || os.hostname(),
+      platform: identity.platform || process.platform,
+      arch: identity.arch || process.arch,
+      hwModel: identity.model || undefined,
       defaultShell: env.SHELL || '', capabilities: detectCapabilities({ env }),
     });
   } catch (error) {
@@ -127,11 +136,29 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
   }
 }
 
+/**
+ * After an owner-confirmed merge, this computer's connection lives under the
+ * survivor instance. The server reports that instance id; adopt it locally
+ * so saved state stops pointing at the merged-away record. Best effort: a
+ * read-only home must not break heartbeats.
+ */
+export function healMachineInstanceId(cfg, instanceId, home = os.homedir(), env = process.env) {
+  if (!cfg || !instanceId || cfg.instanceId === instanceId) return false;
+  try {
+    const saved = readMachineConfig(home, env);
+    if (!saved || saved.connectionId !== cfg.connectionId || saved.server !== cfg.server) return false;
+    writeMachineConfig({ ...saved, instanceId }, home, env);
+    cfg.instanceId = instanceId;
+    return true;
+  } catch { return false; }
+}
+
 /** Heartbeat. tunnel: { provider, publicUrl } while up, null to clear, undefined to leave alone. */
-export async function reportMachine(cfg, { tunnel, fetch: fetchImpl = fetch } = {}) {
+export async function reportMachine(cfg, { tunnel, fetch: fetchImpl = fetch, home = os.homedir(), env = process.env } = {}) {
   const body = { ...(tunnel === undefined ? {} : { tunnel }) };
   const { status, payload } = await post(fetchImpl, `${cfg.server}/api/machines/report`, body, cfg.credential, AbortSignal.timeout(10_000));
   if (status !== 200) throw Object.assign(new Error(`Local Studio did not accept the update (${status}${payload.error ? ': ' + payload.error : ''}).`), { status });
+  healMachineInstanceId(cfg, payload.instanceId, home, env);
   return payload;
 }
 
@@ -140,7 +167,7 @@ export async function reportMachine(cfg, { tunnel, fetch: fetchImpl = fetch } = 
  * the live one. Read-only: it records no heartbeat. Only an explicit refusal is
  * `rejected`; an unreachable server is `unverified`, never evidence of drift.
  */
-export async function verifyMachineCredential(cfg, { fetch: fetchImpl = fetch } = {}) {
+export async function verifyMachineCredential(cfg, { fetch: fetchImpl = fetch, home = os.homedir(), env = process.env } = {}) {
   let result;
   try {
     result = await post(fetchImpl, `${cfg.server}/api/machines/report`, { verify: true }, cfg.credential, AbortSignal.timeout(10_000));
@@ -148,7 +175,10 @@ export async function verifyMachineCredential(cfg, { fetch: fetchImpl = fetch } 
     return { state: 'unverified', reason: 'server_unreachable' };
   }
   const { status, payload } = result;
-  if (status === 200 && payload.verified === true) return { state: 'valid', connectionId: payload.connectionId };
+  if (status === 200 && payload.verified === true) {
+    healMachineInstanceId(cfg, payload.instanceId, home, env);
+    return { state: 'valid', connectionId: payload.connectionId, instanceId: payload.instanceId || cfg.instanceId || null };
+  }
   if (status === 401 || payload.error === 'machine_credential_invalid') return { state: 'rejected', reason: 'machine_credential_invalid' };
   if (payload.error === 'machine_connection_superseded') return { state: 'superseded', reason: payload.error };
   return { state: 'unverified', reason: payload.error || `status_${status}` };

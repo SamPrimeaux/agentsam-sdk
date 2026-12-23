@@ -1,5 +1,10 @@
 export type MachineTunnel = { provider: string; publicUrl: string; status: "running" | "stopped"; updatedAt: number };
 
+export type MachineStatus = {
+  code: string; label: string; enrollment: string; reachability: string; verification: string;
+  heartbeat: { lastSeenAt: number | null; fresh: boolean };
+};
+
 export type Machine = {
   instanceId: string;
   connectionId: string;
@@ -12,6 +17,11 @@ export type Machine = {
   hostname: string | null;
   platform: string | null;
   arch: string | null;
+  hwModel?: string | null;
+  identityKey?: string | null;
+  possibleDuplicateInstanceIds?: string[];
+  deviceStatus?: MachineStatus;
+  bestConnectionId?: string;
   capabilities: { tools?: string[]; [key: string]: unknown };
   lastSeenAt: number | null;
   runtimeAdapter: string;
@@ -25,9 +35,10 @@ export type Machine = {
   healthError?: string | null;
   tunnel: MachineTunnel | null;
   activeCredentials: number;
+  expiredCredentials?: number;
   credentialLastUsed: number | null;
   runtimeName?: string | null;
-  connections?: Array<Omit<Machine, "connections" | "instanceId" | "provider" | "providerProduct" | "status" | "hostname" | "platform" | "arch" | "lastSeenAt">>;
+  connections?: Array<Omit<Machine, "connections" | "instanceId" | "provider" | "providerProduct" | "status" | "hostname" | "platform" | "arch" | "lastSeenAt"> & { connectionStatus?: MachineStatus }>;
 };
 
 export type MachineEnrollment = { instanceId: string; connectionId: string; name: string; code: string; expiresAt: number | null };
@@ -116,6 +127,9 @@ const MESSAGES: Record<string, string> = {
   machine_tunnel_url_invalid: "A tunnel address must be a publicly reachable HTTPS URL.",
   machine_execution_lane_invalid: "Choose whether this machine is local or remote.",
   machine_substrate_invalid: "Choose a supported machine type.",
+  machine_merge_same_instance: "Choose two different device records to merge.",
+  machine_merge_substrate_mismatch: "Only records of the same kind of machine can be merged.",
+  machine_merge_instance_required: "Choose the duplicate record to merge into this device.",
 };
 export function machineErrorMessage(code?: string): string {
   return (code && MESSAGES[code]) || "That didn't work. Try again.";
@@ -125,6 +139,10 @@ export const listMachines = () => machineRequest<{ machines: Machine[] }>("/api/
 export const createMachineEnrollment = (input: { name: string; executionLane: 'local' | 'remote'; substrate: 'host' | 'vm' | 'container' }) => machineRequest<MachineEnrollment>("/api/machines", "POST", input);
 export const updateMachine = (id: string, patch: MachinePatch) => machineRequest<unknown>(`/api/machines/${id}`, "PATCH", patch);
 export const removeMachine = (id: string) => machineRequest<unknown>(`/api/machines/${id}`, "DELETE");
+/** Owner-confirmed same-device merge; never triggered automatically. */
+export const mergeMachines = (survivorInstanceId: string, duplicateInstanceId: string) =>
+  machineRequest<{ survivorInstanceId: string; mergedInstanceId: string; movedConnectionIds: string[] }>(
+    "/api/machines/merge", "POST", { survivorInstanceId, duplicateInstanceId });
 export const rotateMachineCredential = (id: string) => machineRequest<{ instanceId: string; connectionId: string; code: string; expiresAt: number | null }>(`/api/machines/${id}/rotate`, "POST", {});
 export const revokeMachineCredentials = (id: string) => machineRequest<unknown>(`/api/machines/${id}/revoke`, "POST", {});
 export const setMachineTunnel = (id: string, tunnel: { provider?: string; publicUrl: string } | null) =>
