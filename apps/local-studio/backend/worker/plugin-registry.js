@@ -211,18 +211,44 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
       ).bind(accountId,plugin.id).run();
     }
   }
+  // The parent runtime installation must agree with its permission packs:
+  // "connected" requires the same evidence a pack requires — an active
+  // shared provider grant, a Cloudflare account identifier, an enabled
+  // parent installation and a refresh token to renew with. An active grant
+  // row alone (no account, no refresh token, disabled install) previously
+  // stamped the parent connected/healthy while every pack said configured,
+  // so Settings, the composer and tool execution disagreed for user123.
+  const parentToken = tokens.find(token=>token.grant && token.is_active===1
+    && token.account_identifier && token.credentials?.refresh_token
+    && Number(token.grant.installation_enabled ?? 1)===1
+    && token.grant.setup_status!=="disabled") || null;
+  const anyGrant = tokens.some(token=>token.grant && token.is_active===1);
+  const parentSetupStatus = parentToken ? "connected"
+    : !anyGrant && options.available===false ? "unconfigured" : "configured";
+  const parentHealthStatus = parentToken
+    ? (parentToken.last_refresh_error_code ? "auth_error" : "unknown")
+    : tokens.some(token=>token.last_refresh_error_code) ? "auth_error"
+    : anyGrant ? "degraded" : "unknown";
+  const parentErrorCode = parentToken?.last_refresh_error_code
+    || tokens.find(token=>token.last_refresh_error_code)?.last_refresh_error_code
+    || (anyGrant && !parentToken ? "cloudflare_connection_incomplete" : null);
   await env.DB.prepare(
-    "UPDATE agentsam_plugin_installations SET setup_status=?,health_status=CASE WHEN ? THEN health_status ELSE 'unknown' END,"+
-    "last_error_code=CASE WHEN ? THEN last_error_code ELSE NULL END,last_error_message=CASE WHEN ? THEN last_error_message ELSE NULL END,"+
+    "UPDATE agentsam_plugin_installations SET "+
+    "setup_status=CASE WHEN COALESCE(CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,0)=1 THEN 'disabled' ELSE ? END,"+
+    "health_status=?,last_error_code=?,last_error_message=CASE WHEN ? IS NULL THEN NULL ELSE last_error_message END,"+
     "updated_at=unixepoch() WHERE plugin_id=? AND account_id=? AND instance_key='local-studio-pkce'",
   ).bind(
-    tokens.some(token=>token.grant && token.is_active===1) ? "connected" : options.available===false ? "unconfigured" : "configured",
-    tokens.some(token=>token.grant && token.is_active===1) ? 1 : 0,
-    tokens.some(token=>token.grant && token.is_active===1) ? 1 : 0,
-    tokens.some(token=>token.grant && token.is_active===1) ? 1 : 0,
+    parentSetupStatus,
+    parentHealthStatus,
+    parentErrorCode,
+    parentErrorCode,
     installed.plugin_id,accountId,
   ).run();
-  return {installed,domainPlugins:materialized};
+  return {installed,domainPlugins:materialized,parent:{
+    setup_status:parentSetupStatus,health_status:parentHealthStatus,
+    connected:Boolean(parentToken),
+    account_identifier:parentToken?.account_identifier || null,
+  }};
 }
 
 /**

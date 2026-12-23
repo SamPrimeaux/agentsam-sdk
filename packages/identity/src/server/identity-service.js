@@ -128,25 +128,43 @@ export function createIdentityService(config) {
     },
 
     async sessionFromRequest(request) {
-      const sessionId = parseBearerSessionId(request.headers.get('Authorization'))
-        || parseSessionId(request.headers.get('Cookie'));
-      if (!sessionId) return null;
-      const session = await adapter.getSession(sessionId);
-      if (!session) return null;
-      const user = await adapter.findUserById(session.user_id);
-      if (!isActiveUser(user)) return null;
-      try {
-        await adapter.markSessionVerified?.({ session, user, request });
-      } catch {
-        // First-use telemetry is non-blocking; session authentication remains authoritative.
+      // One auth_sessions spine, two transports: desktop/CLI present the
+      // session as a bearer token, the browser as a cookie. A stale or
+      // non-session bearer (revoked desktop session, aak_*/brk_* API key)
+      // must not mask a valid browser cookie, and vice versa — try every
+      // presented credential, explicit bearer first, and accept the first
+      // that resolves to a live session for an active user. user123 never
+      // has to know which transport went stale to stay signed in.
+      const presented = [
+        parseBearerSessionId(request.headers.get('Authorization')),
+        parseSessionId(request.headers.get('Cookie')),
+      ].filter((value, index, all) => value && all.indexOf(value) === index);
+      for (const sessionId of presented) {
+        const session = await adapter.getSession(sessionId);
+        if (!session) continue;
+        const user = await adapter.findUserById(session.user_id);
+        if (!isActiveUser(user)) continue;
+        try {
+          await adapter.markSessionVerified?.({ session, user, request });
+        } catch {
+          // First-use telemetry is non-blocking; session authentication remains authoritative.
+        }
+        return { session, user, sessionId };
       }
-      return { session, user, sessionId };
+      return null;
     },
 
     async logout(request) {
-      const sessionId = parseBearerSessionId(request.headers.get('Authorization'))
-        || parseSessionId(request.headers.get('Cookie'));
-      if (sessionId) await adapter.revokeSession(sessionId, 'logout');
+      // Revoke every presented session, not just the first transport:
+      // signing out on desktop must not leave the browser cookie session
+      // (or the reverse) silently alive on the same auth_sessions spine.
+      const presented = [
+        parseBearerSessionId(request.headers.get('Authorization')),
+        parseSessionId(request.headers.get('Cookie')),
+      ].filter((value, index, all) => value && all.indexOf(value) === index);
+      for (const sessionId of presented) {
+        await adapter.revokeSession(sessionId, 'logout');
+      }
       return { ok: true };
     },
 

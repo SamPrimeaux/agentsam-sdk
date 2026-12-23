@@ -63,10 +63,12 @@ function normalizeDesktopUser(user: DesktopIdentityMessage["user"]): AppUser | n
 const desktopListeners = new Set<() => void>();
 let desktopRestorationStarted = false;
 let desktopReadyListenerRegistered = false;
-let desktopSnapshot: CurrentUserState = { user: DEV_USER, isPending: false };
+// Never present the dev fallback as the desktop user while the real
+// auth_sessions status is still restoring or temporarily unreachable.
+let desktopSnapshot: CurrentUserState = { user: null, isPending: true };
 
-function publishDesktopUser(user: AppUser | null) {
-  desktopSnapshot = { user: user ?? DEV_USER, isPending: false };
+function publishDesktopUser(user: AppUser | null, error: string | null = null) {
+  desktopSnapshot = { user, isPending: false, error };
   for (const listener of desktopListeners) listener();
 }
 
@@ -83,9 +85,16 @@ function startDesktopIdentityRestore() {
   // signed macOS builds this can request Keychain consent, so it must not race
   // the initial window paint or interrupt a blank/partial startup surface.
   void getDesktopIdentityStatus(true).then((raw) => {
-    const status = raw as DesktopIdentityMessage;
-    publishDesktopUser(status.authenticated ? normalizeDesktopUser(status.user) : null);
-  }).catch(() => publishDesktopUser(null));
+    const status = raw as DesktopIdentityMessage & { error?: string };
+    if (status.authenticated) {
+      publishDesktopUser(normalizeDesktopUser(status.user));
+    } else if (status.error === 'session_required' || status.error === 'unauthorized') {
+      publishDesktopUser(null);
+    } else {
+      // Transient identity failure is recoverable, not a sign-out.
+      publishDesktopUser(null, status.error || 'identity_unavailable');
+    }
+  }).catch(() => publishDesktopUser(null, 'identity_unavailable'));
 }
 
 function subscribeDesktopIdentity(listener: () => void): () => void {

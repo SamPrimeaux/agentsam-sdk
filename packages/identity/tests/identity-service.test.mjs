@@ -183,3 +183,44 @@ describe('identity service', () => {
     );
   });
 });
+
+describe('identity session transports (Slice F alignment)', () => {
+  it('a stale bearer never masks a valid cookie session, and logout revokes both', async () => {
+    const { app, routeRegistry } = createTestRouting();
+    const adapter = createMemoryAdapter();
+    const identity = createIdentityService({ adapter, app, routeRegistry });
+    const signup = await identity.signup({
+      email: 'aligned@example.com', password: 'correct-horse-battery', displayName: 'Aligned',
+    });
+    assert.equal(signup.ok, true);
+    const cookie = `${identity.cookieName}=${signup.sessionId}`;
+
+    // Revoked desktop bearer / API key presented alongside a live cookie.
+    const viaCookie = await identity.sessionFromRequest(new Request('https://example.test/api/auth/me', {
+      headers: { Authorization: 'Bearer aak_stale_or_revoked', Cookie: cookie },
+    }));
+    assert.equal(viaCookie?.user?.email, 'aligned@example.com');
+    assert.equal(viaCookie?.sessionId, signup.sessionId);
+
+    // Stale cookie alongside a live bearer resolves the bearer.
+    const viaBearer = await identity.sessionFromRequest(new Request('https://example.test/api/auth/me', {
+      headers: { Authorization: `Bearer ${signup.sessionId}`, Cookie: `${identity.cookieName}=sess_gone` },
+    }));
+    assert.equal(viaBearer?.sessionId, signup.sessionId);
+
+    // Logout revokes every presented transport on the same spine.
+    const second = await identity.loginWithPassword({
+      email: 'aligned@example.com', password: 'correct-horse-battery',
+    });
+    await identity.logout(new Request('https://example.test/api/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${second.sessionId}`, Cookie: cookie },
+    }));
+    assert.equal(await identity.sessionFromRequest(new Request('https://example.test/api/auth/me', {
+      headers: { Cookie: cookie },
+    })), null);
+    assert.equal(await identity.sessionFromRequest(new Request('https://example.test/api/auth/me', {
+      headers: { Authorization: `Bearer ${second.sessionId}` },
+    })), null);
+  });
+});

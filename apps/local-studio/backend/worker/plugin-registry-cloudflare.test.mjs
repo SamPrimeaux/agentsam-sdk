@@ -240,3 +240,54 @@ test('runtime grant resolution uses the shared provider grant and rejects IAM, d
   await assert.rejects(resolveCloudflareRuntimeGrant(env, 'au_owner', { accountId: cfAccount }),
     { code: 'cloudflare_connection_disabled' });
 });
+
+test('Cloudflare parent runtime agrees with packs: an incomplete grant is configured, never connected', async t => {
+  const { createPluginOAuthTestFixture } = await import('./plugin-oauth-test-fixture.mjs');
+  const { ensurePluginOAuthInstallation, savePluginOAuthGrant } = await import('./plugin-oauth-store.js');
+  const fixture = createPluginOAuthTestFixture({ providers: [
+    {
+      id: 'plg_cloudflare_parent', pluginKey: 'cloudflare', provider: 'cloudflare',
+      connectUrl: '/api/oauth/cloudflare/start', defaults: ['offline_access'],
+      available: ['offline_access'], required: [],
+    },
+  ] });
+  t.after(() => fixture.sqlite.close());
+  const { sqlite, env } = fixture;
+  const accountId = 'au_test';
+  const cloudflareAccountId = '0123456789abcdef0123456789abcdef';
+  const now = Math.floor(Date.now() / 1000);
+
+  // Parent runtime installation previously stamped connected/healthy.
+  sqlite.prepare(`INSERT INTO agentsam_plugins(id,plugin_key,provider_key,plugin_kind,auth_type,config_json,display_name)
+    VALUES('plg_runtime','cloudflare-api-runtime','cloudflare','oauth','oauth','{}','Cloudflare')`).run();
+  sqlite.prepare(`INSERT INTO agentsam_plugin_installations(account_id,plugin_id,instance_key,enabled,setup_status,health_status)
+    VALUES(?, 'plg_runtime', 'local-studio-pkce', 1, 'connected', 'healthy')`).run(accountId);
+
+  const { plugin, installation } = await ensurePluginOAuthInstallation(env, {
+    accountId, pluginKey: 'cloudflare', providerKey: 'cloudflare',
+    instanceKey: cloudflareAccountId, providerAccountId: cloudflareAccountId,
+  });
+  // Active grant row, but no refresh token: packs call this configured/
+  // degraded, so the parent must not claim connected.
+  await savePluginOAuthGrant(env, {
+    accountId, pluginId: plugin.id, installationId: installation.id,
+    grantKind: 'provider', providerKey: 'cloudflare', providerAccountId: cloudflareAccountId,
+    clientId: env.CLOUDFLARE_OAUTH_CLIENT_ID,
+    resourceUrl: 'https://api.cloudflare.com/client/v4/', issuerUrl: 'https://dash.cloudflare.com',
+    credentials: { access_token: 'cloudflare-access-token', token_type: 'Bearer', expires_at: now + 3600, scopes: ['offline_access'] },
+    scopes: ['offline_access'], expiresAt: now + 3600,
+    metadata: { oauth_client_id: env.CLOUDFLARE_OAUTH_CLIENT_ID },
+  });
+
+  const result = await materializeCloudflarePlugin(env, accountId, {
+    installPlugin: async () => ({ plugin_id: 'plg_runtime', plugin_key: 'cloudflare-api-runtime' }),
+  });
+  assert.equal(result.parent.connected, false);
+  assert.equal(result.parent.setup_status, 'configured');
+  assert.equal(result.parent.health_status, 'degraded');
+  const parent = sqlite.prepare(`SELECT setup_status,health_status,last_error_code FROM agentsam_plugin_installations
+    WHERE account_id=? AND plugin_id='plg_runtime' AND instance_key='local-studio-pkce'`).get(accountId);
+  assert.equal(parent.setup_status, 'configured');
+  assert.equal(parent.health_status, 'degraded');
+  assert.equal(parent.last_error_code, 'cloudflare_connection_incomplete');
+});
