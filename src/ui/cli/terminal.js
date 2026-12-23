@@ -60,9 +60,9 @@ export const MARKERS = Object.freeze({
 });
 
 /** "🦍💎 AgentSam" — companion emoji swaps with the selected companion. */
-export function identityLine({ companion = null, env, preferences = null, suffix = '', color = true } = {}) {
+export function identityLine({ companion = null, env, preferences = null, suffix = '', color = true, name: productName = 'AgentSam' } = {}) {
   const pet = resolveCompanion(companion, { env, preferences });
-  const name = paint('heading', 'AgentSam', { color, bold: true });
+  const name = paint('heading', productName, { color, bold: true });
   return `${pet.emoji}${MARKERS.diamond} ${name}${suffix ? ` ${paint('separator', MARKERS.separator, { color })} ${suffix}` : ''}`;
 }
 

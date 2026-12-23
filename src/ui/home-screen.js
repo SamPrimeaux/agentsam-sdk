@@ -47,7 +47,7 @@ export function renderHomeScreen(options = {}) {
   const brand = resolveCliBrandProfile(options.brand || null);
   const paint = (text, code) => (color ? code + text + RESET : text);
   const where = branch ? cwd + ' · ' + branch : cwd;
-  const identity = identityLine({ preferences: options.preferences || null, color });
+  const identity = identityLine({ preferences: options.preferences || null, color, name: brand.name });
   const header = [
     '',
     centerLine(identity + ' ' + paint('(v' + version + ')', fg(PALETTE.dim)), cols),

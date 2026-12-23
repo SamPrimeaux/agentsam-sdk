@@ -26,7 +26,7 @@ import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { TUNNEL_PROVIDERS } from '../tunnel/providers.js';
 import { usageError, processError } from '../errors/index.js';
-import { assertExecutionLane } from '../lib/execution-lane.js';
+import { assertExecutionLane } from '../lib/setup/execution-lane.js';
 
 const execFileAsync = promisify(execFile);
 const line = (write, value = '') => write(`${value}\n`);

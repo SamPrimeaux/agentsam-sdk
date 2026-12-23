@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createToolRoundGuard, resolveToolRoundBudget } from '../src/agent/tool-round-policy.js';
+import { createToolRoundGuard, resolveToolRoundBudget } from '../../src/agent/tool-round-policy.js';
 
 test('SDK policy preserves its existing named execution budgets', () => {
   for (const [runMode, maxToolRounds] of Object.entries({ quick: 8, interactive: 32, agent: 128, long: 512 })) {

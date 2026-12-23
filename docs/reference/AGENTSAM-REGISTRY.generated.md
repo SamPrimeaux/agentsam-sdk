@@ -101,7 +101,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam setup` | start | Discover → plan → approve → install capabilities (Homebrew-style) |
 | `agentsam shell` | inside | Interactive slash-command shell |
 | `agentsam site` | work | Project-scoped site.scrape crawl and evidence |
-| `agentsam skill` | start | Create, inspect, and install a specific skill |
+| `agentsam skill` | start | Create, inspect, install, and invoke a specific skill |
 | `agentsam skills` | create | List or load portable skill instructions |
 | `agentsam status` | runtime | Account, models, terminal, and deploy status |
 | `agentsam terminal` | runtime | Inspect local device identity; pair through the managed agentsamd runtime |

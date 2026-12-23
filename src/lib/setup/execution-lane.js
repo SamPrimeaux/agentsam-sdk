@@ -5,7 +5,7 @@
  * The validation lives here once so the three commands cannot drift apart;
  * each caller keeps its own subject word in the error text.
  */
-import { usageError } from '../errors/index.js';
+import { usageError } from '../../errors/index.js';
 
 export const EXECUTION_LANES = Object.freeze(['local', 'remote', 'sandbox']);
 export const EXECUTION_SUBSTRATES = Object.freeze(['host', 'vm', 'container', 'sandbox']);

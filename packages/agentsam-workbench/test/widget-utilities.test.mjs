@@ -41,10 +41,10 @@ test('calculator supports safe arithmetic and rejects code, invalid expressions 
 });
 
 test('provider-backed widgets and graduated utilities are built-in and package render real, safe controls', () => {
-  assert.deepEqual(BUILTIN_WIDGET_DEFINITIONS.map(item=>item.id),['queues','cloudflare-resources','github-activity','google-drive-recent','countdown','clock','ask-agentsam','calculator','pull-request-summary','release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','media']);
-  assert.equal(WIDGET_GALLERY_DEFINITIONS.length,33);
+  assert.deepEqual(BUILTIN_WIDGET_DEFINITIONS.map(item=>item.id),['queues','cloudflare-resources','github-activity','google-drive-recent','countdown','clock','ask-agentsam','calculator','pull-request-summary','release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','daily-scripture','media']);
+  assert.equal(WIDGET_GALLERY_DEFINITIONS.length,34);
   assert.deepEqual(WIDGET_GALLERY_DEFINITIONS.filter(item=>item.availability==='ready').map(item=>item.id),
-    ['queues','cloudflare-resources','github-activity','google-drive-recent','countdown','clock','ask-agentsam','calculator','pull-request-summary','release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','media']);
+    ['queues','cloudflare-resources','github-activity','google-drive-recent','countdown','clock','ask-agentsam','calculator','pull-request-summary','release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','daily-scripture','media']);
   const providerWidgets = BUILTIN_WIDGET_DEFINITIONS.filter(item => item.componentKey === 'ProviderWidget');
   assert.deepEqual(providerWidgets.map(item => [item.id, item.requiredProvider]), [['cloudflare-resources','cloudflare'],['github-activity','github'],['google-drive-recent','google_drive']]);
   const clock = renderToStaticMarkup(createElement(ClockWidget));

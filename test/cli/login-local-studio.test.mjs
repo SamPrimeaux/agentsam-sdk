@@ -174,7 +174,7 @@ test('runLogin verifies its new session even when AGENTSAM_API_KEY has higher pr
     assert.equal(status.active_auth.kind, 'agentsam_api_key');
     assert.equal(status.active_auth.valid, false);
     assert.match(output, /AgentSam login session verified/);
-    assert.match(output, /The account request selected AGENTSAM_API_KEY/);
+    assert.match(output, /The account request selected agentsam_api_key/);
     assert.match(output, /saved and independently verified; not currently authoritative/);
     assert.match(output, /rejected/);
   } finally {
