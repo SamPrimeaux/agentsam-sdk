@@ -46,6 +46,19 @@ test('Wrangler native result preserves JSON and real exit code on failure', asyn
   );
 });
 
+test('Wrangler operational JSON is not truncated by diagnostic redaction limits', async () => {
+  const root = tempRoot();
+  const bindings = Array.from({ length: 50 }, (_, index) => ({ name: `BINDING_${index}`, type: 'plain_text', text: 'x' }));
+  bindings.push({ name: 'WEBSITE_ASSETS', type: 'r2_bucket', bucket_name: 'website-assets' });
+  const result = await runWranglerNative(
+    'versions.view',
+    { cwd: root, name: 'agentsam-sdk', version_id: 'ver_51_bindings' },
+    { run: async () => ({ code: 0, stdout: JSON.stringify({ resources: { bindings } }), stderr: '' }) },
+  );
+  assert.equal(result.data.resources.bindings.length, 51);
+  assert.equal(result.data.resources.bindings.at(-1).name, 'WEBSITE_ASSETS');
+});
+
 test('CPU profile summary ranks self-time hotspots and explicitly rejects production timer inference', () => {
   const profile = {
     nodes: [

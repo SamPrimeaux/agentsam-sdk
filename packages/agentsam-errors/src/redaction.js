@@ -23,14 +23,16 @@ export function redactString(value, maxChars = DEFAULT_MAX_DETAIL_CHARS) {
 
 export function redactErrorValue(value, options = {}, depth = 0, key = '') {
   const maxChars = Number.isInteger(options.maxChars) && options.maxChars > 0 ? options.maxChars : DEFAULT_MAX_DETAIL_CHARS;
+  const maxArrayItems = Number.isInteger(options.maxArrayItems) && options.maxArrayItems > 0 ? options.maxArrayItems : 50;
+  const maxObjectEntries = Number.isInteger(options.maxObjectEntries) && options.maxObjectEntries > 0 ? options.maxObjectEntries : 80;
   if (SECRET_KEY.test(key)) return '[REDACTED]';
   if (depth > 6) return '[TRUNCATED_DEPTH]';
   if (value == null || typeof value === 'number' || typeof value === 'boolean') return value;
   if (typeof value === 'string') return redactString(value, maxChars);
-  if (Array.isArray(value)) return value.slice(0, 50).map(item => redactErrorValue(item, options, depth + 1));
+  if (Array.isArray(value)) return value.slice(0, maxArrayItems).map(item => redactErrorValue(item, options, depth + 1));
   if (typeof value === 'object') {
     const out = {};
-    for (const [childKey, childValue] of Object.entries(value).slice(0, 80)) {
+    for (const [childKey, childValue] of Object.entries(value).slice(0, maxObjectEntries)) {
       out[childKey] = redactErrorValue(childValue, options, depth + 1, childKey);
     }
     return out;
