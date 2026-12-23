@@ -2646,25 +2646,26 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
 
     if (!isVault && url.pathname !== "/health") {
-      // Nitro-bound chat and account model inventory accept a browser session,
-      // a scoped AgentSam CLI bearer key, or the explicit service bridge.
-      if (
-        (url.pathname === "/api/chat" && request.method === "POST") ||
-        (url.pathname === "/api/llm/inventory" && request.method === "GET")
-      ) {
+      // Nitro chat binds the selected account, regardless of client surface.
+      // Inventory is authorized independently by its Worker-owned routes below.
+      if (url.pathname === "/api/chat" && request.method === "POST") {
         const sid = await sessionUser();
+        const sessionAccountId = sid ? await sessionAccount() : null;
+        if (sid && !sessionAccountId) {
+          return json({ ok: false, error: "account_membership_unavailable" }, 403, vaultCors(request));
+        }
         let cliAccountId = null;
         if (!sid) {
-          try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
+          try { cliAccountId = await resolveStudioGoalsCliAccount(request, env, { requiredScope: "models.invoke" }); } catch { cliAccountId = null; }
         }
         const bridgeGate = sid || cliAccountId
           ? { ok: false }
           : await requireStudioBridgeKey(request, env, {
-              requiredScope: url.pathname === "/api/chat" ? "models.invoke" : "models.list",
+              requiredScope: "models.invoke",
             });
         const bridgeAccountId = bridgeGate.ok ? bridgeGate.accountId || null : null;
         const decision = decideChatIdentity({
-          sessionUserId: sid || cliAccountId || bridgeAccountId,
+          sessionUserId: sessionAccountId || cliAccountId || bridgeAccountId,
           bridgeOk: bridgeGate.ok,
           headerUserId: request.headers.get("x-user-id"),
         });
@@ -2770,13 +2771,14 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const sid = await sessionUser();
       let cliAccountId = null;
       if (!sid) {
-        try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
+        try { cliAccountId = await resolveStudioGoalsCliAccount(request, env, { requiredScope: "models.visibility.write" }); } catch { cliAccountId = null; }
       }
-      const gate = sid || cliAccountId ? { ok: false } : await requireStudioBridgeKey(request, env, { requiredScope: request.method === "PATCH" ? "models.visibility.write" : "models.list" });
+      const gate = sid || cliAccountId ? { ok: false } : await requireStudioBridgeKey(request, env, { requiredScope: "models.visibility.write" });
       if (!gate.ok && !sid && !cliAccountId) return json({ ok: false, error: gate.error || "unauthorized" }, gate.status || 401, headers);
       const accountId = sid
-        ? await resolveStudioAccountIdForUser(env.DB, sid)
+        ? await sessionAccount()
         : cliAccountId || (gate.ok ? (gate.accountId || request.headers.get("x-user-id") || "").trim() : "");
+      if (sid && !accountId) return json({ ok: false, error: "account_membership_unavailable" }, 403, headers);
       if (!accountId || accountId.length < 3) {
         return json({ ok: false, error: "account_id_required" }, 400, headers);
       }
@@ -2795,13 +2797,14 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const sid = await sessionUser();
       let cliAccountId = null;
       if (!sid) {
-        try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
+        try { cliAccountId = await resolveStudioGoalsCliAccount(request, env, { requiredScope: "models.list" }); } catch { cliAccountId = null; }
       }
-      const gate = sid || cliAccountId ? { ok: false } : await requireStudioBridgeKey(request, env, { requiredScope: request.method === "PATCH" ? "models.visibility.write" : "models.list" });
+      const gate = sid || cliAccountId ? { ok: false } : await requireStudioBridgeKey(request, env, { requiredScope: "models.list" });
       if (!gate.ok && !sid && !cliAccountId) return json({ ok: false, error: gate.error || "unauthorized" }, gate.status || 401, headers);
       const accountId = sid
-        ? await resolveStudioAccountIdForUser(env.DB, sid)
+        ? await sessionAccount()
         : cliAccountId || (gate.ok ? (gate.accountId || request.headers.get("x-user-id") || "").trim() : "");
+      if (sid && !accountId) return json({ ok: false, error: "account_membership_unavailable" }, 403, headers);
       if (!accountId || accountId.length < 3) {
         return json({ ok: false, error: "account_id_required" }, 400, headers);
       }

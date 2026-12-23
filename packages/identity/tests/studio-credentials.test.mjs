@@ -98,6 +98,21 @@ describe('canonical studio credentials (mint/validate/rotate round-trip)', () =>
     assert.equal(await lookupAccountApiKey(db, 'aak_bogus'), null);
   });
 
+  it('keeps multiple independent account keys active with optional expiry', async () => {
+    const { sqlite, db } = createDb();
+    const expiresAtUnix = Math.floor(Date.now() / 1000) + 3600;
+    const first = await mintStudioCredential({ DB: db }, { accountId: 'acct_test', name: 'Desktop', expiresAtUnix: null });
+    const second = await mintStudioCredential({ DB: db }, { accountId: 'acct_test', name: 'CLI', expiresAtUnix });
+    assert.notEqual(first.id, second.id);
+    assert.equal(sqlite.prepare('SELECT expires_at_unix FROM agentsam_api_credentials WHERE id=?').get(first.id).expires_at_unix, null);
+    assert.equal(sqlite.prepare('SELECT expires_at_unix FROM agentsam_api_credentials WHERE id=?').get(second.id).expires_at_unix, expiresAtUnix);
+    assert.equal((await lookupAccountApiKey(db, first.secret_once))?.id, first.id);
+    assert.equal((await lookupAccountApiKey(db, second.secret_once))?.id, second.id);
+    await revokeStudioCredential({ DB: db }, { accountId: 'acct_test', credentialId: first.id });
+    assert.equal(await lookupAccountApiKey(db, first.secret_once), null);
+    assert.equal((await lookupAccountApiKey(db, second.secret_once))?.id, second.id);
+  });
+
   it('mints a service credential, rotates it, and the old secret stops validating', async () => {
     const { db } = createDb();
     const minted = await mintStudioCredential({ DB: db }, {

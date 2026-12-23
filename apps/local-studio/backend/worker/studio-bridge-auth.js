@@ -1,3 +1,4 @@
+import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
 import { lookupServiceApiKey } from '@inneranimalmedia/agentsam-identity/core/service-api-key';
 
 async function equalSecret(left, right) {
@@ -13,17 +14,6 @@ async function equalSecret(left, right) {
   return difference === 0;
 }
 
-function scopeAllows(scopes, requiredScope) {
-  const requested = String(requiredScope || '').trim();
-  if (!requested) return false;
-  const grants = new Set(Array.isArray(scopes) ? scopes : []);
-  if (grants.has(requested)) return true;
-  const parts = requested.split('.');
-  for (let length = parts.length - 1; length > 0; length -= 1) {
-    if (grants.has(parts.slice(0, length).join('.') + '.*')) return true;
-  }
-  return false;
-}
 
 /**
  * The static Worker bridge secret remains available for trusted platform
@@ -70,7 +60,7 @@ export async function requireStudioBridgeKey(
 
     if (requiredScope === 'terminal.read' && credential.scopes.includes('terminal.manage')) {
       // Managing a connection necessarily includes reading its current state.
-    } else if (!scopeAllows(credential.scopes, requiredScope)) {
+    } else if (!scopeCovers(credential.scopes, requiredScope)) {
       return { ok: false, error: 'bridge_scope_denied', status: 403 };
     }
 

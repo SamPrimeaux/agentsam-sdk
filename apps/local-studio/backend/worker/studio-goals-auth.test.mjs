@@ -92,3 +92,24 @@ test('platform IAM bearer tokens are not introspected, even when a legacy issuer
   assert.equal(await resolveStudioGoalsCliAccount(request('iam_access_token'), env), null);
   assert.deepEqual(env.queries, []);
 });
+
+test('canonical key permissions and domain grants match the legacy invocation contract', async () => {
+  for (const scopes of [['account.read','models.invoke'], ['account.*','models.*'], ['*']]) {
+    assert.equal(await resolveStudioGoalsCliAccount(request(), fixture({ row: keyRow({ scopes_json: JSON.stringify(scopes) }) })), 'account_fixture');
+  }
+});
+
+test('inventory accepts a read-only key but invocation does not', async () => {
+  const env = fixture({ row: keyRow({ scopes_json: JSON.stringify(['account.read','models.list']) }) });
+  assert.equal(await resolveStudioGoalsCliAccount(request(), env, { requiredScope: 'models.list' }), 'account_fixture');
+  assert.equal(await resolveStudioGoalsCliAccount(request(), env), null);
+});
+
+test('invocation does not authorize model visibility mutation', async () => {
+  for (const scopes of [['account.read','models.invoke'], ['agentsam:context','models:invoke']]) {
+    const env = fixture({ row: keyRow({ scopes_json: JSON.stringify(scopes) }) });
+    assert.equal(await resolveStudioGoalsCliAccount(request(), env, { requiredScope: 'models.visibility.write' }), null);
+  }
+  const env = fixture({ row: keyRow({ scopes_json: JSON.stringify(['account.read','models.visibility.write']) }) });
+  assert.equal(await resolveStudioGoalsCliAccount(request(), env, { requiredScope: 'models.visibility.write' }), 'account_fixture');
+});

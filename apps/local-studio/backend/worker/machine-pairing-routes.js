@@ -1,3 +1,4 @@
+import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
 import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 import { requireStudioBridgeKey } from './studio-bridge-auth.js';
 import {
@@ -57,18 +58,6 @@ function bearerFrom(request) {
   return /^Bearer\s+\S+$/i.test(authorization) ? authorization.replace(/^Bearer\s+/i, '').trim() : '';
 }
 
-function scopeAllows(scopes, required) {
-  const need = String(required || '').trim();
-  const grants = new Set(Array.isArray(scopes) ? scopes.map((scope) => String(scope).trim()) : []);
-  if (!need) return false;
-  if (grants.has('*') || grants.has(need)) return true;
-  if (need === MACHINE_READ && grants.has(MACHINE_MANAGE)) return true;
-  const parts = need.split('.');
-  for (let length = parts.length - 1; length > 0; length -= 1) {
-    if (grants.has(parts.slice(0, length).join('.') + '.*')) return true;
-  }
-  return false;
-}
 
 async function activeCapability(db, capability) {
   return db.prepare(
@@ -105,7 +94,7 @@ async function resolveMachinePrincipal(request, env, { sessionAccount } = {}, re
     try { credential = await lookupAccountApiKey(env.DB, bearer); }
     catch { return { error: 'credential_store_unavailable', status: 503, retryable: true }; }
     if (!credential) return { error: 'unauthorized', status: 401 };
-    if (!scopeAllows(credential.scopes, requiredScope)) return { error: 'machine_scope_denied', status: 403 };
+    if (!(requiredScope === MACHINE_READ && credential.scopes.includes(MACHINE_MANAGE)) && !scopeCovers(credential.scopes, requiredScope)) return { error: 'machine_scope_denied', status: 403 };
     const capability = await activeCapability(env.DB, requiredScope);
     if (!capability) return { error: 'machine_capability_inactive', status: 403 };
     const account = await env.DB.prepare(

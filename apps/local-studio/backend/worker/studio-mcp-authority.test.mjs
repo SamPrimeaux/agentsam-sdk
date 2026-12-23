@@ -248,3 +248,10 @@ test('workspace policy endpoint rejects canonical mutating operations', async ()
   assert.equal((await handleMcpWorkspacePolicy(request(suffix('filesystem.write')), keyEnv(), 'a')).status, 400);
   assert.equal((await handleMcpWorkspacePolicy(request(suffix('filesystem.search')), keyEnv(), 'a')).status, 400);
 });
+
+test('account wildcard uses the same registered capability gate as scoped account keys', async () => {
+  const account = accountRow({ scopes_json: JSON.stringify(['*']) });
+  assert.equal(await resolveMcpCliAccount(workspaceRequest(), keyEnv({ account }), 'workspace'), 'a');
+  assert.equal(await resolveMcpCliAccount(workspaceRequest(), keyEnv({ account, activeCapabilities: ['terminal.execute'] }), 'workspace'), null);
+  assert.equal(await resolveMcpCliAccount(workspaceRequest('workspace.write'), keyEnv({ account }), 'workspace'), null);
+});
