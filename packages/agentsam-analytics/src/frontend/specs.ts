@@ -1,5 +1,5 @@
 import type { AgentSamAnalyticsReadModels } from "../contracts";
-import type { AgentSamFinancialReadModel, AgentSamSecurityReadModel } from "../client";
+import type { AgentSamFinancialReadModel, AgentSamHealthDashboard, AgentSamSecurityReadModel } from "../client";
 import type { Cell, DashboardSpec, KpiSpec, Row, SeriesColor, Tone } from "./dashboard-types";
 import { bucketLabel, money, ms, num, pct, rate, short } from "./format.js";
 
@@ -27,7 +27,7 @@ function dayLabel(unix: number): string {
 }
 
 export function overviewSpec(data: Models["overview"]): DashboardSpec {
-  const t = data.timeline;
+  const t = Array.isArray(data.timeline) ? data.timeline : [];
   const s = data.summary;
   const avgPerBucket = t.map((p) => (p.events > 0 ? p.duration_ms / p.events : 0));
   const okRate = t.map((p) => (p.events > 0 ? (p.events - p.failures) / p.events : 1));
@@ -64,7 +64,7 @@ export function overviewSpec(data: Models["overview"]): DashboardSpec {
           { label: "Avg duration", align: "right" },
           { label: "Cost", align: "right" },
         ],
-        rows: data.top_operations.map((o) => ({
+        rows: (data.top_operations ?? []).map((o) => ({
           cells: [
             { kind: "mono", value: `${o.domain}.${o.operation}` },
             bar(o.success_rate, o.successes, o.samples),
@@ -81,12 +81,12 @@ export function overviewSpec(data: Models["overview"]): DashboardSpec {
 }
 
 export function usageSpec(data: Models["usage"]): DashboardSpec {
-  const w = data.workers_ai;
+  const w = data.workers_ai ?? ({} as Models["usage"]["workers_ai"]);
   const tokens = data.totals.input_tokens + data.totals.output_tokens + data.totals.reasoning_tokens;
-  const requests = data.by_provider_model.reduce((a, r) => a + r.samples, 0);
+  const requests = (data.by_provider_model ?? []).reduce((a, r) => a + r.samples, 0);
   const cached = data.totals.cached_input_tokens;
   const cachedShare = data.totals.input_tokens > 0 ? cached / data.totals.input_tokens : null;
-  const rows: Row[] = data.by_provider_model.map((r) => ({
+  const rows: Row[] = (data.by_provider_model ?? []).map((r) => ({
     cells: [
       { kind: "text", value: r.model_key ?? "Unknown model", weight: "strong" },
       muted(r.provider ?? "—"),
@@ -97,7 +97,8 @@ export function usageSpec(data: Models["usage"]): DashboardSpec {
       right(money(r.total_cost_usd)),
     ],
   }));
-  const hasDaily = w.daily.length > 0;
+  const daily = Array.isArray(w.daily) ? w.daily : [];
+  const hasDaily = daily.length > 0;
   return {
     id: "usage",
     title: "Usage and cost",
@@ -115,10 +116,10 @@ export function usageSpec(data: Models["usage"]): DashboardSpec {
           stack: false,
           allowBar: true,
           total: "sum",
-          labels: w.daily.map((d) => bucketLabel(d.day)),
+          labels: daily.map((d) => bucketLabel(d.day)),
           series: [
-            { name: "Neurons", color: "s1", data: w.daily.map((d) => d.total_neurons) },
-            { name: "Cache savings", color: "s2", data: w.daily.map((d) => d.cache_savings_neurons) },
+            { name: "Neurons", color: "s1", data: daily.map((d) => d.total_neurons) },
+            { name: "Cache savings", color: "s2", data: daily.map((d) => d.cache_savings_neurons) },
           ],
         }
       : undefined,
@@ -162,7 +163,7 @@ export function usageSpec(data: Models["usage"]): DashboardSpec {
 
 export function toolsSpec(data: Models["tool-usage"]): DashboardSpec {
   const t = data.totals;
-  const days = data.by_day;
+  const days = Array.isArray(data.by_day) ? data.by_day : [];
   return {
     id: "tools",
     title: "Tools",
@@ -197,7 +198,7 @@ export function toolsSpec(data: Models["tool-usage"]): DashboardSpec {
           { label: "Avg latency", align: "right" },
           { label: "Cache hits", align: "right" },
         ],
-        rows: data.by_tool.map((r) => ({
+        rows: (data.by_tool ?? []).map((r) => ({
           cells: [
             { kind: "mono", value: r.tool_key },
             bar(r.success_rate, r.successes, r.calls),
@@ -217,7 +218,7 @@ export function toolsSpec(data: Models["tool-usage"]): DashboardSpec {
 }
 
 export function performanceSpec(data: Models["performance"]): DashboardSpec {
-  const ops = data.operations;
+  const ops = Array.isArray(data.operations) ? data.operations : [];
   const samples = ops.reduce((a, o) => a + o.samples, 0);
   const weighted = (pick: (o: (typeof ops)[number]) => number | null) => {
     let sum = 0;
@@ -311,7 +312,7 @@ export function healthSpec(data: Models["health"]): DashboardSpec {
           { label: "Origin" },
           { label: "Failures", align: "right" },
         ],
-        rows: data.failure_clusters.map((c) => ({
+        rows: (data.failure_clusters ?? []).map((c) => ({
           cells: [
             { kind: "mono", value: `${c.domain}.${c.operation}` },
             c.error_code ? { kind: "pill", value: c.error_code, tone: "bad" } : muted("—"),
@@ -331,7 +332,7 @@ export function healthSpec(data: Models["health"]): DashboardSpec {
           { label: "Reference" },
           { label: "When", align: "right" },
         ],
-        rows: data.recent_failures.map((f) => ({
+        rows: (data.recent_failures ?? []).map((f) => ({
           cells: [
             { kind: "mono", value: `${f.domain}.${f.operation}` },
             f.error_code ? { kind: "pill", value: f.error_code, tone: "bad" } : muted("—"),
@@ -389,7 +390,7 @@ export function financeSpec(data: AgentSamFinancialReadModel): DashboardSpec {
           { label: "State" },
           { label: "Source", align: "right" },
         ],
-        rows: data.metrics.map((m) => ({
+        rows: (data.metrics ?? []).map((m) => ({
           cells: [
             { kind: "text", value: metricLabel(m.id), weight: "strong" },
             right(metricDisplay(m.value, m.unit)),
@@ -412,7 +413,7 @@ export function financeSpec(data: AgentSamFinancialReadModel): DashboardSpec {
           { label: "Records", align: "right" },
           { label: "Latest", align: "right" },
         ],
-        rows: data.sources.map((s) => ({
+        rows: (data.sources ?? []).map((s) => ({
           cells: [
             { kind: "text", value: s.label, weight: "strong" },
             s.state === "available"
@@ -441,13 +442,13 @@ const scanTone = (status: string): Tone =>
  */
 export function securitySpec(data: AgentSamSecurityReadModel): DashboardSpec {
   const counts = new Map<string, number>();
-  for (const scan of data.scans) counts.set(scan.status, (counts.get(scan.status) ?? 0) + 1);
+  for (const scan of data.scans ?? []) counts.set(scan.status, (counts.get(scan.status) ?? 0) + 1);
   return {
     id: "security",
     title: "Security",
     subtitle: "Imported software-composition scan receipts for this account.",
     kpis: [
-      { label: "Scans", value: num(data.scans.length), color: "s1" },
+      { label: "Scans", value: num((data.scans ?? []).length), color: "s1" },
       { label: "Clean", value: num(counts.get("clean") ?? 0), tone: (counts.get("clean") ?? 0) > 0 ? "ok" : "neutral", color: "s2" },
       { label: "Action required", value: num(counts.get("action-required") ?? 0), tone: (counts.get("action-required") ?? 0) > 0 ? "bad" : "neutral", color: "s3" },
       { label: "Incomplete", value: num(counts.get("incomplete") ?? 0), tone: (counts.get("incomplete") ?? 0) > 0 ? "warn" : "neutral", color: "s4" },
@@ -462,7 +463,7 @@ export function securitySpec(data: AgentSamSecurityReadModel): DashboardSpec {
           { label: "Source" },
           { label: "Checked", align: "right" },
         ],
-        rows: data.scans.map((scan) => ({
+        rows: (data.scans ?? []).map((scan) => ({
           cells: [
             { kind: "text", value: scan.repository, weight: "strong" },
             { kind: "pill", value: scan.status, tone: scanTone(scan.status) },
@@ -478,7 +479,7 @@ export function securitySpec(data: AgentSamSecurityReadModel): DashboardSpec {
 }
 
 export function scoresSpec(data: Models["scores"]): DashboardSpec {
-  const f = data.families;
+  const f = Array.isArray(data.families) ? data.families : [];
   const samples = f.reduce((a, r) => a + r.samples, 0);
   const avg = samples > 0 ? f.reduce((a, r) => a + r.average_score * r.samples, 0) / samples : null;
   return {
@@ -529,6 +530,194 @@ export function scoresSpec(data: Models["scores"]): DashboardSpec {
         })),
         empty: { title: "No scores yet", body: "Score families appear once evaluations are recorded." },
       },
+    ],
+  };
+}
+
+/**
+ * Aggregated health: app ledgers plus Cloudflare edge, containers, Durable
+ * Objects and Workers. A missing Cloudflare grant renders a connect button,
+ * never a dead "unavailable" label.
+ */
+export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpec {
+  const cf = data.cloudflare;
+  const edge = data.edge ?? ({} as AgentSamHealthDashboard["edge"]);
+  const totals = data.app?.totals ?? { events: 0, failures: 0, successes: 0, costUsd: null, avgDurationMs: null };
+  const containers = cf?.containers ?? [];
+  const running = containers.reduce((sum, c) => sum + (c.instancesActive || 0), 0);
+  const connect = cf?.connect ?? edge.connect;
+  const packs = cf?.packs ?? [];
+  const missingPacks = packs.filter((pack) => !pack.connected && pack.connectHref);
+  const actions = [
+    ...(connect && (!cf?.available || !edge.available)
+      ? [{ label: connect.label, href: connect.href, detail: connect.detail }]
+      : []),
+    ...missingPacks.map((pack) => ({
+      label: `Connect ${pack.label}`,
+      href: pack.connectHref!,
+      detail: pack.description || "One authorization approves this pack's tools.",
+    })),
+  ];
+  return {
+    id: "health",
+    title: "Health",
+    subtitle: "App reliability plus your Cloudflare containers, Durable Objects and Workers.",
+    kpis: [
+      { label: "App events", value: short(totals.events), color: "s1" },
+      { label: "App failures", value: num(totals.failures), tone: totals.failures > 0 ? "warn" : "ok", color: "s2" },
+      { label: "Edge requests", value: edge.available ? short(edge.requests ?? 0) : "Connect", tone: edge.available ? undefined : "warn", color: "s3" },
+      { label: "Durable Object requests", value: cf?.durableObjects ? short(cf.durableObjects.requests) : "Connect", tone: cf?.durableObjects ? undefined : "warn", color: "s4" },
+    ],
+    actions,
+    tables: [
+      {
+        id: "containers",
+        label: `Cloudflare containers (${containers.length}, ${running} running)`,
+        columns: [
+          { label: "Container" },
+          { label: "Image" },
+          { label: "Running", align: "right" },
+          { label: "Assigned", align: "right" },
+          { label: "Logs" },
+        ],
+        rows: containers.map((c) => ({
+          cells: [
+            { kind: "text", value: c.name, weight: "strong" },
+            { kind: "mono", value: c.image ?? "—" },
+            right(num(c.instancesActive)),
+            right(num(c.instancesAssigned)),
+            c.observabilityLogs
+              ? { kind: "pill", value: "Observability on", tone: "ok" as Tone }
+              : { kind: "pill", value: "Logs off", tone: "warn" as Tone },
+          ],
+        })),
+        empty: {
+          title: cf?.available ? "No containers on this Cloudflare account" : "Connect Cloudflare to see your containers",
+          body: cf?.available
+            ? "Container applications appear here as soon as they exist on the connected account."
+            : "Use the Connect Cloudflare button above — one authorization covers containers and analytics.",
+        },
+      },
+      {
+        id: "cloudflare-packs",
+        label: `Cloudflare permission packs (${packs.filter((pack) => pack.connected).length}/${packs.length} connected)`,
+        columns: [
+          { label: "Pack" },
+          { label: "State" },
+          { label: "Health" },
+          { label: "Granted scopes", align: "right" },
+          { label: "Capabilities", align: "right" },
+        ],
+        rows: packs.map((pack) => ({
+          cells: [
+            { kind: "text", value: pack.label, weight: "strong" },
+            pack.connected
+              ? { kind: "pill", value: pack.enabled ? "Connected" : "Connected · disabled", tone: pack.enabled ? "ok" as Tone : "warn" as Tone }
+              : { kind: "pill", value: "Connect below", tone: "warn" as Tone },
+            muted(pack.health),
+            right(num(pack.grantedScopes)),
+            right(num(pack.capabilities.length)),
+          ],
+        })),
+        empty: {
+          title: "Connect Cloudflare to inventory your permission packs",
+          body: "Each pack is one authorization covering its tools — containers, analytics, observability and the rest of your Cloudflare account.",
+        },
+      },
+      {
+        id: "durable-objects",
+        label: "Durable Objects",
+        columns: [
+          { label: "Worker script" },
+          { label: "Requests", align: "right" },
+          { label: "Errors", align: "right" },
+          { label: "Rows read", align: "right" },
+          { label: "Rows written", align: "right" },
+          { label: "Active time", align: "right" },
+        ],
+        rows: (cf?.durableObjects?.byScript ?? []).map((row) => ({
+          cells: [
+            { kind: "mono", value: row.script },
+            right(num(row.requests)),
+            right(num(row.errors)),
+            right(num(row.rowsRead)),
+            right(num(row.rowsWritten)),
+            right(`${num(Math.round(row.activeTimeSeconds))}s`),
+          ],
+        })),
+        empty: {
+          title: cf?.available ? "No Durable Object traffic in this period" : "Connect Cloudflare to see Durable Object metrics",
+          body: "Requests, errors and storage rows come from Cloudflare GraphQL Analytics through your grant.",
+        },
+      },
+      {
+        id: "workers",
+        label: "Workers",
+        columns: [
+          { label: "Worker script" },
+          { label: "Requests", align: "right" },
+          { label: "Errors", align: "right" },
+          { label: "Subrequests", align: "right" },
+          { label: "Wall time", align: "right" },
+        ],
+        rows: (cf?.workers ?? []).map((row) => ({
+          cells: [
+            { kind: "mono", value: row.script },
+            right(num(row.requests)),
+            right(num(row.errors)),
+            right(num(row.subrequests)),
+            right(ms(row.wallTimeMs)),
+          ],
+        })),
+        empty: {
+          title: cf?.available ? "No Worker traffic in this period" : "Connect Cloudflare to see Worker metrics",
+          body: "Worker requests and errors come from Cloudflare GraphQL Analytics through your grant.",
+        },
+      },
+      {
+        id: "operations",
+        label: "App operations",
+        columns: [
+          { label: "Operation" },
+          { label: "Samples", align: "right" },
+          { label: "Failures", align: "right" },
+          { label: "Avg duration", align: "right" },
+        ],
+        rows: (data.app?.operations ?? []).map((row) => ({
+          cells: [
+            { kind: "mono", value: `${row.domain}.${row.operation}` },
+            right(num(row.samples)),
+            right(num(row.failures)),
+            right(ms(row.duration_ms)),
+          ],
+        })),
+        empty: EMPTY,
+      },
+      {
+        id: "recent",
+        label: "Recent app failures",
+        columns: [
+          { label: "Operation" },
+          { label: "Error" },
+          { label: "When", align: "right" },
+        ],
+        rows: (data.app?.failures ?? []).map((row) => ({
+          cells: [
+            { kind: "mono", value: `${row.domain}.${row.operation}` },
+            row.error_code ? { kind: "pill", value: row.error_code, tone: "bad" as Tone } : muted("—"),
+            muted(dayLabel(row.occurred_at), true),
+          ],
+        })),
+        empty: { title: "No recent failures", body: "No failed app events were recorded in the selected range." },
+      },
+    ],
+    notes: [
+      edge.available
+        ? `Edge: ${num(edge.requests ?? 0)} requests, ${num(edge.errors ?? 0)} server errors (${(edge.errorRate ?? 0).toFixed(2)}%).`
+        : "Edge metrics need the Cloudflare Account Analytics permission — connect above to enable them.",
+      cf?.containerUsage
+        ? `Containers live usage: ${num(cf.containerUsage.instances)} instances, ${cf.containerUsage.vcpus} vCPUs, ${num(cf.containerUsage.memoryMib)} MiB memory, ${num(cf.containerUsage.diskMb)} MB disk.`
+        : "Container usage appears once Cloudflare is connected.",
     ],
   };
 }

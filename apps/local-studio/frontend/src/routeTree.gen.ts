@@ -101,6 +101,8 @@ import { Route as appsSettingsRuntimeRouteImport } from './routes/(apps)/setting
 import { Route as appsSettingsThemesRouteImport } from './routes/(apps)/settings/themes'
 import { Route as ApiContentOptimizeRouteImport } from './routes/api/content.optimize'
 import { Route as ApiLlmInventoryRouteImport } from './routes/api/llm.inventory'
+import { Route as appsAdminAnalyticsIndexRouteImport } from './routes/(apps)/admin/analytics/index'
+import { Route as appsAdminAnalyticsHealthRouteImport } from './routes/(apps)/admin/analytics/health'
 import { Route as appsAdminAppsEcommerceCmsAgentsamRouteImport } from './routes/(apps)/admin/apps/ecommerce-cms-agentsam'
 import { Route as appsAdminArtifactsIndexRouteImport } from './routes/(apps)/admin/artifacts/index'
 import { Route as appsAdminArtifactsTicketsRouteImport } from './routes/(apps)/admin/artifacts/tickets'
@@ -592,6 +594,17 @@ const ApiLlmInventoryRoute = ApiLlmInventoryRouteImport.update({
   path: '/api/llm/inventory',
   getParentRoute: () => rootRouteImport,
 } as any)
+const appsAdminAnalyticsIndexRoute = appsAdminAnalyticsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => appsAdminAnalyticsRoute,
+} as any)
+const appsAdminAnalyticsHealthRoute =
+  appsAdminAnalyticsHealthRouteImport.update({
+    id: '/health',
+    path: '/health',
+    getParentRoute: () => appsAdminAnalyticsRoute,
+  } as any)
 const appsAdminAppsEcommerceCmsAgentsamRoute =
   appsAdminAppsEcommerceCmsAgentsamRouteImport.update({
     id: '/apps/ecommerce-cms-agentsam',
@@ -774,7 +787,7 @@ export interface FileRoutesByFullPath {
   '/api/github': typeof ApiGithubRoute
   '/onboarding/companion': typeof OnboardingCompanionRoute
   '/admin/agentsam': typeof appsAdminAgentsamRoute
-  '/admin/analytics': typeof appsAdminAnalyticsRoute
+  '/admin/analytics': typeof appsAdminAnalyticsRouteWithChildren
   '/admin/artifacts': typeof appsAdminArtifactsRouteWithChildren
   '/admin/browse': typeof appsAdminBrowseRoute
   '/admin/cad': typeof appsAdminCadRoute
@@ -830,6 +843,7 @@ export interface FileRoutesByFullPath {
   '/chats/': typeof appsChatsIndexRoute
   '/projects/': typeof appsProjectsIndexRoute
   '/settings/': typeof appsSettingsIndexRoute
+  '/admin/analytics/health': typeof appsAdminAnalyticsHealthRoute
   '/admin/apps/ecommerce-cms-agentsam': typeof appsAdminAppsEcommerceCmsAgentsamRoute
   '/admin/artifacts/tickets': typeof appsAdminArtifactsTicketsRouteWithChildren
   '/admin/chats/$chatId': typeof appsAdminChatsChatIdRoute
@@ -850,6 +864,7 @@ export interface FileRoutesByFullPath {
   '/artifacts/tickets/$ticketId': typeof appsArtifactsTicketsTicketIdRoute
   '/api/content/local/bridge': typeof ApiContentLocalBridgeRoute
   '/api/database/local/bridge': typeof ApiDatabaseLocalBridgeRoute
+  '/admin/analytics/': typeof appsAdminAnalyticsIndexRoute
   '/admin/artifacts/': typeof appsAdminArtifactsIndexRoute
   '/admin/chats/': typeof appsAdminChatsIndexRoute
   '/admin/projects/': typeof appsAdminProjectsIndexRoute
@@ -891,7 +906,6 @@ export interface FileRoutesByTo {
   '/api/github': typeof ApiGithubRoute
   '/onboarding/companion': typeof OnboardingCompanionRoute
   '/admin/agentsam': typeof appsAdminAgentsamRoute
-  '/admin/analytics': typeof appsAdminAnalyticsRoute
   '/admin/browse': typeof appsAdminBrowseRoute
   '/admin/cad': typeof appsAdminCadRoute
   '/admin/campaigns': typeof appsAdminCampaignsRoute
@@ -943,6 +957,7 @@ export interface FileRoutesByTo {
   '/chats': typeof appsChatsIndexRoute
   '/projects': typeof appsProjectsIndexRoute
   '/settings': typeof appsSettingsIndexRoute
+  '/admin/analytics/health': typeof appsAdminAnalyticsHealthRoute
   '/admin/apps/ecommerce-cms-agentsam': typeof appsAdminAppsEcommerceCmsAgentsamRoute
   '/admin/chats/$chatId': typeof appsAdminChatsChatIdRoute
   '/admin/help/cms': typeof appsAdminHelpCmsRoute
@@ -962,6 +977,7 @@ export interface FileRoutesByTo {
   '/artifacts/tickets/$ticketId': typeof appsArtifactsTicketsTicketIdRoute
   '/api/content/local/bridge': typeof ApiContentLocalBridgeRoute
   '/api/database/local/bridge': typeof ApiDatabaseLocalBridgeRoute
+  '/admin/analytics': typeof appsAdminAnalyticsIndexRoute
   '/admin/artifacts': typeof appsAdminArtifactsIndexRoute
   '/admin/chats': typeof appsAdminChatsIndexRoute
   '/admin/projects': typeof appsAdminProjectsIndexRoute
@@ -1008,7 +1024,7 @@ export interface FileRoutesById {
   '/api/github': typeof ApiGithubRoute
   '/onboarding/companion': typeof OnboardingCompanionRoute
   '/(apps)/admin/agentsam': typeof appsAdminAgentsamRoute
-  '/(apps)/admin/analytics': typeof appsAdminAnalyticsRoute
+  '/(apps)/admin/analytics': typeof appsAdminAnalyticsRouteWithChildren
   '/(apps)/admin/artifacts': typeof appsAdminArtifactsRouteWithChildren
   '/(apps)/admin/browse': typeof appsAdminBrowseRoute
   '/(apps)/admin/cad': typeof appsAdminCadRoute
@@ -1064,6 +1080,7 @@ export interface FileRoutesById {
   '/(apps)/chats/': typeof appsChatsIndexRoute
   '/(apps)/projects/': typeof appsProjectsIndexRoute
   '/(apps)/settings/': typeof appsSettingsIndexRoute
+  '/(apps)/admin/analytics/health': typeof appsAdminAnalyticsHealthRoute
   '/(apps)/admin/apps/ecommerce-cms-agentsam': typeof appsAdminAppsEcommerceCmsAgentsamRoute
   '/(apps)/admin/artifacts/tickets': typeof appsAdminArtifactsTicketsRouteWithChildren
   '/(apps)/admin/chats/$chatId': typeof appsAdminChatsChatIdRoute
@@ -1084,6 +1101,7 @@ export interface FileRoutesById {
   '/(apps)/artifacts/tickets/$ticketId': typeof appsArtifactsTicketsTicketIdRoute
   '/api/content/local/bridge': typeof ApiContentLocalBridgeRoute
   '/api/database/local/bridge': typeof ApiDatabaseLocalBridgeRoute
+  '/(apps)/admin/analytics/': typeof appsAdminAnalyticsIndexRoute
   '/(apps)/admin/artifacts/': typeof appsAdminArtifactsIndexRoute
   '/(apps)/admin/chats/': typeof appsAdminChatsIndexRoute
   '/(apps)/admin/projects/': typeof appsAdminProjectsIndexRoute
@@ -1187,6 +1205,7 @@ export interface FileRouteTypes {
     | '/chats/'
     | '/projects/'
     | '/settings/'
+    | '/admin/analytics/health'
     | '/admin/apps/ecommerce-cms-agentsam'
     | '/admin/artifacts/tickets'
     | '/admin/chats/$chatId'
@@ -1207,6 +1226,7 @@ export interface FileRouteTypes {
     | '/artifacts/tickets/$ticketId'
     | '/api/content/local/bridge'
     | '/api/database/local/bridge'
+    | '/admin/analytics/'
     | '/admin/artifacts/'
     | '/admin/chats/'
     | '/admin/projects/'
@@ -1248,7 +1268,6 @@ export interface FileRouteTypes {
     | '/api/github'
     | '/onboarding/companion'
     | '/admin/agentsam'
-    | '/admin/analytics'
     | '/admin/browse'
     | '/admin/cad'
     | '/admin/campaigns'
@@ -1300,6 +1319,7 @@ export interface FileRouteTypes {
     | '/chats'
     | '/projects'
     | '/settings'
+    | '/admin/analytics/health'
     | '/admin/apps/ecommerce-cms-agentsam'
     | '/admin/chats/$chatId'
     | '/admin/help/cms'
@@ -1319,6 +1339,7 @@ export interface FileRouteTypes {
     | '/artifacts/tickets/$ticketId'
     | '/api/content/local/bridge'
     | '/api/database/local/bridge'
+    | '/admin/analytics'
     | '/admin/artifacts'
     | '/admin/chats'
     | '/admin/projects'
@@ -1420,6 +1441,7 @@ export interface FileRouteTypes {
     | '/(apps)/chats/'
     | '/(apps)/projects/'
     | '/(apps)/settings/'
+    | '/(apps)/admin/analytics/health'
     | '/(apps)/admin/apps/ecommerce-cms-agentsam'
     | '/(apps)/admin/artifacts/tickets'
     | '/(apps)/admin/chats/$chatId'
@@ -1440,6 +1462,7 @@ export interface FileRouteTypes {
     | '/(apps)/artifacts/tickets/$ticketId'
     | '/api/content/local/bridge'
     | '/api/database/local/bridge'
+    | '/(apps)/admin/analytics/'
     | '/(apps)/admin/artifacts/'
     | '/(apps)/admin/chats/'
     | '/(apps)/admin/projects/'
@@ -2141,6 +2164,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiLlmInventoryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/(apps)/admin/analytics/': {
+      id: '/(apps)/admin/analytics/'
+      path: '/'
+      fullPath: '/admin/analytics/'
+      preLoaderRoute: typeof appsAdminAnalyticsIndexRouteImport
+      parentRoute: typeof appsAdminAnalyticsRoute
+    }
+    '/(apps)/admin/analytics/health': {
+      id: '/(apps)/admin/analytics/health'
+      path: '/health'
+      fullPath: '/admin/analytics/health'
+      preLoaderRoute: typeof appsAdminAnalyticsHealthRouteImport
+      parentRoute: typeof appsAdminAnalyticsRoute
+    }
     '/(apps)/admin/apps/ecommerce-cms-agentsam': {
       id: '/(apps)/admin/apps/ecommerce-cms-agentsam'
       path: '/apps/ecommerce-cms-agentsam'
@@ -2333,6 +2370,19 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface appsAdminAnalyticsRouteChildren {
+  appsAdminAnalyticsHealthRoute: typeof appsAdminAnalyticsHealthRoute
+  appsAdminAnalyticsIndexRoute: typeof appsAdminAnalyticsIndexRoute
+}
+
+const appsAdminAnalyticsRouteChildren: appsAdminAnalyticsRouteChildren = {
+  appsAdminAnalyticsHealthRoute: appsAdminAnalyticsHealthRoute,
+  appsAdminAnalyticsIndexRoute: appsAdminAnalyticsIndexRoute,
+}
+
+const appsAdminAnalyticsRouteWithChildren =
+  appsAdminAnalyticsRoute._addFileChildren(appsAdminAnalyticsRouteChildren)
+
 interface appsAdminArtifactsTicketsRouteChildren {
   appsAdminArtifactsTicketsTicketIdRoute: typeof appsAdminArtifactsTicketsTicketIdRoute
   appsAdminArtifactsTicketsIndexRoute: typeof appsAdminArtifactsTicketsIndexRoute
@@ -2430,7 +2480,7 @@ const appsAdminSettingsRouteWithChildren =
 
 interface appsAdminRouteRouteChildren {
   appsAdminAgentsamRoute: typeof appsAdminAgentsamRoute
-  appsAdminAnalyticsRoute: typeof appsAdminAnalyticsRoute
+  appsAdminAnalyticsRoute: typeof appsAdminAnalyticsRouteWithChildren
   appsAdminArtifactsRoute: typeof appsAdminArtifactsRouteWithChildren
   appsAdminBrowseRoute: typeof appsAdminBrowseRoute
   appsAdminCadRoute: typeof appsAdminCadRoute
@@ -2473,7 +2523,7 @@ interface appsAdminRouteRouteChildren {
 
 const appsAdminRouteRouteChildren: appsAdminRouteRouteChildren = {
   appsAdminAgentsamRoute: appsAdminAgentsamRoute,
-  appsAdminAnalyticsRoute: appsAdminAnalyticsRoute,
+  appsAdminAnalyticsRoute: appsAdminAnalyticsRouteWithChildren,
   appsAdminArtifactsRoute: appsAdminArtifactsRouteWithChildren,
   appsAdminBrowseRoute: appsAdminBrowseRoute,
   appsAdminCadRoute: appsAdminCadRoute,
