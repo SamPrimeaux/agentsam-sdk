@@ -65,11 +65,17 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
           return {
             async all() {
               if (sql.includes('FROM terminal_instances i JOIN terminal_connections c')) {
-                calls.push({ kind: 'machine_list', accountId: args[0] });
-                return { results: connections.filter((row) => row.account_id === args[0]).map((row) => ({
+                // listMachines binds (now, now, accountId): the credential
+                // subqueries consume the first two placeholders, the account
+                // scope is last. Model the real bind order, not args[0].
+                const accountId = args.at(-1);
+                calls.push({ kind: 'machine_list', accountId });
+                return { results: connections.filter((row) => row.account_id === accountId).map((row) => ({
                   ...row,
                   connection_id: row.id,
+                  connection_name: row.name,
                   instance_id: row.instance_id,
+                  instance_name: row.instance_name || row.name,
                   metadata_json: row.metadata_json || row.instance_metadata_json || '{}',
                 })) };
               }
