@@ -179,23 +179,183 @@ export async function stopWindowsScheduledTask(options = {}) {
   return { ok: true, taskName };
 }
 
-export async function bootstrapDarwinLaunchAgent(plist, label = DARWIN_LAUNCH_LABEL) {
-  if (process.platform !== 'darwin' || !plist) return { ok: false };
+/**
+ * Modern launchd control (macOS 10.10+): the per-user GUI domain.
+ * `launchctl load/unload` are legacy aliases that cannot report the
+ * disabled override macOS Settings > General > Login Items writes, so
+ * status/start/stop go through print/bootstrap/bootout/enable/disable
+ * against gui/<uid>/<label> — the same state the user sees in Settings.
+ */
+export function darwinLaunchTarget(uid, label = DARWIN_LAUNCH_LABEL) {
+  return `gui/${uid}/${label}`;
+}
+
+function darwinUid(options = {}) {
+  if (Number.isInteger(options.uid)) return options.uid;
+  return typeof process.getuid === 'function' ? process.getuid() : null;
+}
+
+function isDarwin(options = {}) {
+  return (options.platform || process.platform) === 'darwin';
+}
+
+/** Parse `launchctl print gui/<uid>/<label>` output. Pure; exported for tests. */
+export function parseLaunchctlPrint(stdout) {
+  const text = String(stdout || '');
+  const state = text.match(/^\s*state\s*=\s*(\S+)/m)?.[1] || null;
+  const pidRaw = text.match(/^\s*pid\s*=\s*(\d+)/m)?.[1];
+  const lastExitRaw = text.match(/^\s*last exit code\s*=\s*(-?\d+)/m)?.[1];
+  const program = text.match(/^\s*program\s*=\s*(.+)$/m)?.[1]?.trim() || null;
+  return {
+    loaded: Boolean(state),
+    state,
+    running: state === 'running',
+    pid: pidRaw ? Number(pidRaw) : null,
+    last_exit_code: lastExitRaw ? Number(lastExitRaw) : null,
+    program,
+  };
+}
+
+/** Parse `launchctl print-disabled gui/<uid>` output. Pure; exported for tests. */
+export function parseLaunchctlDisabled(stdout, label = DARWIN_LAUNCH_LABEL) {
+  const match = String(stdout || '').match(new RegExp(`"${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s*=>\\s*(true|false)`));
+  return match ? match[1] === 'true' : false;
+}
+
+function plistFacts(plist) {
   try {
-    await execFileAsync('launchctl', ['unload', plist], { timeout: 10000 }).catch(() => {});
-    await execFileAsync('launchctl', ['load', plist], { timeout: 10000 });
-    return { ok: true, label, plist };
-  } catch (err) {
-    return { ok: false, error: String(err?.message || err), label, plist };
+    const text = fs.readFileSync(plist, 'utf8');
+    return {
+      plist_installed: true,
+      run_at_load: /<key>RunAtLoad<\/key>\s*<true\/>/.test(text),
+      keep_alive: /<key>KeepAlive<\/key>\s*<true\/>/.test(text),
+      program: text.match(/<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]+)<\/string>/)?.[1] || null,
+    };
+  } catch {
+    return { plist_installed: false, run_at_load: false, keep_alive: false, program: null };
   }
 }
 
-export async function unloadDarwinLaunchAgent(plist) {
-  if (process.platform !== 'darwin' || !plist) return { ok: false };
+/**
+ * Truthful launchd status for agentsamd: plist on disk, loaded in the GUI
+ * domain, running pid, and the Login Items disabled override. Never infers
+ * "starts at login" from the plist alone.
+ */
+export async function darwinLaunchAgentStatus(home, options = {}) {
+  const label = options.label || DARWIN_LAUNCH_LABEL;
+  const plist = options.plist || path.join(home, 'Library', 'LaunchAgents', `${label}.plist`);
+  const facts = plistFacts(plist);
+  const base = {
+    supported: isDarwin(options),
+    kind: 'launch_agent',
+    label,
+    plist,
+    ...facts,
+    loaded: false,
+    state: null,
+    running: false,
+    pid: null,
+    last_exit_code: null,
+    disabled: false,
+    starts_at_login: false,
+  };
+  if (!base.supported) return base;
+  const uid = darwinUid(options);
+  if (uid === null) return { ...base, error: 'uid_unavailable' };
+  const execImpl = options.execFileAsync || execFileAsync;
+  let printed = { loaded: false, state: null, running: false, pid: null, last_exit_code: null, program: null };
   try {
-    await execFileAsync('launchctl', ['unload', plist], { timeout: 10000 });
-    return { ok: true, plist };
+    const { stdout } = await execImpl('launchctl', ['print', darwinLaunchTarget(uid, label)], { timeout: 10000 });
+    printed = parseLaunchctlPrint(stdout);
+  } catch {
+    /* not loaded in the GUI domain */
+  }
+  let disabled = false;
+  try {
+    const { stdout } = await execImpl('launchctl', ['print-disabled', `gui/${uid}`], { timeout: 10000 });
+    disabled = parseLaunchctlDisabled(stdout, label);
+  } catch {
+    /* override unknown; report not-disabled rather than inventing state */
+  }
+  return {
+    ...base,
+    ...printed,
+    program: printed.program || facts.program,
+    disabled,
+    starts_at_login: facts.plist_installed && facts.run_at_load && !disabled,
+  };
+}
+
+/**
+ * Start via launchd: clear any Login Items disabled override (explicit user
+ * start), bootstrap the plist if not loaded, then kickstart. Returns the
+ * post-start status so callers report evidence, not intent.
+ */
+export async function bootstrapDarwinLaunchAgent(plist, label = DARWIN_LAUNCH_LABEL, options = {}) {
+  if (!isDarwin(options) || !plist) return { ok: false };
+  const uid = darwinUid(options);
+  if (uid === null) return { ok: false, error: 'uid_unavailable', label, plist };
+  const execImpl = options.execFileAsync || execFileAsync;
+  const target = darwinLaunchTarget(uid, label);
+  try {
+    await execImpl('launchctl', ['enable', target], { timeout: 10000 }).catch(() => {});
+    const status = await darwinLaunchAgentStatus(options.home || '', { ...options, plist, label });
+    if (!status.loaded) {
+      await execImpl('launchctl', ['bootstrap', `gui/${uid}`, plist], { timeout: 10000 });
+    }
+    await execImpl('launchctl', ['kickstart', target], { timeout: 10000 }).catch(() => {});
+    return { ok: true, label, plist, target };
   } catch (err) {
-    return { ok: false, error: String(err?.message || err), plist };
+    return { ok: false, error: String(err?.stderr || err?.message || err), label, plist, target };
+  }
+}
+
+/**
+ * Stop via launchd bootout. The plist stays installed, so RunAtLoad starts
+ * it again at next login unless the user disables it (Login Items toggle
+ * or `agentsam runtime disable`). Callers must say so.
+ */
+export async function unloadDarwinLaunchAgent(plist, label = DARWIN_LAUNCH_LABEL, options = {}) {
+  if (!isDarwin(options) || !plist) return { ok: false };
+  const uid = darwinUid(options);
+  if (uid === null) return { ok: false, error: 'uid_unavailable', plist };
+  const execImpl = options.execFileAsync || execFileAsync;
+  const target = darwinLaunchTarget(uid, label);
+  try {
+    await execImpl('launchctl', ['bootout', target], { timeout: 10000 });
+    return { ok: true, plist, target, starts_at_login: true };
+  } catch (err) {
+    // bootout of a not-loaded service errors; that is already stopped.
+    const status = await darwinLaunchAgentStatus(options.home || '', { ...options, plist, label });
+    if (!status.loaded) return { ok: true, plist, target, already_stopped: true, starts_at_login: status.starts_at_login };
+    return { ok: false, error: String(err?.stderr || err?.message || err), plist, target };
+  }
+}
+
+/**
+ * Enable/disable start-at-login exactly as the macOS Login Items toggle
+ * does: the launchd disabled override. Disable also boots the service out
+ * so it stops now, not only at next login.
+ */
+export async function setDarwinLaunchAgentEnabled(home, enabled, options = {}) {
+  const label = options.label || DARWIN_LAUNCH_LABEL;
+  const plist = options.plist || path.join(home, 'Library', 'LaunchAgents', `${label}.plist`);
+  if (!isDarwin(options)) return { ok: false, error: 'not_darwin', label, plist };
+  const uid = darwinUid(options);
+  if (uid === null) return { ok: false, error: 'uid_unavailable', label, plist };
+  const execImpl = options.execFileAsync || execFileAsync;
+  const target = darwinLaunchTarget(uid, label);
+  try {
+    await execImpl('launchctl', [enabled ? 'enable' : 'disable', target], { timeout: 10000 });
+    if (!enabled) {
+      await execImpl('launchctl', ['bootout', target], { timeout: 10000 }).catch(() => {});
+    } else if (fs.existsSync(plist)) {
+      const boot = await bootstrapDarwinLaunchAgent(plist, label, { ...options, home });
+      if (!boot.ok) return { ...boot, enabled: true };
+    }
+    const status = await darwinLaunchAgentStatus(home, { ...options, plist, label });
+    return { ok: true, enabled, label, plist, target, status };
+  } catch (err) {
+    return { ok: false, error: String(err?.stderr || err?.message || err), label, plist, target };
   }
 }
