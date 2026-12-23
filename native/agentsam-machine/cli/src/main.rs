@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use agentsam_machine_core::daemon::{daemon_health, DaemonTarget, HostProvider};
 use agentsam_machine_core::{inspect_path_with_options, InspectOptions};
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -18,6 +19,13 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Recursively inventory and hash an explicit filesystem target.
+    /// Print agentsamd health receipt (Go parity fields) for a target/host.
+    DaemonHealth {
+        #[arg(long, default_value = "")]
+        target: String,
+        #[arg(long, default_value = "local")]
+        host_provider: String,
+    },
     Inspect {
         target: PathBuf,
         #[arg(long)]
@@ -33,6 +41,15 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Command::DaemonHealth { target, host_provider } => {
+            let provider = HostProvider::parse(&host_provider).map_err(anyhow::Error::msg)?;
+            let target = if target.trim().is_empty() {
+                provider.default_target()
+            } else {
+                DaemonTarget::parse(&target).map_err(anyhow::Error::msg)?
+            };
+            println!("{}", serde_json::to_string(&daemon_health(target, provider))?);
+        }
         Command::Inspect {
             target,
             run_id,
