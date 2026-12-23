@@ -12,6 +12,8 @@ import {
   deployGoCloudflare,
   resolveWranglerIdentity,
   verifyGoContainer,
+  dockerDaemonAvailable,
+  GO_WORKER_REMOTE_BUILD_HINT,
   verifyGoProduct,
   readLatestStatus,
   runGoTests,
@@ -483,11 +485,30 @@ async function shipCloudflare({ discovery, productRoot, stateRoot, runtimeRoot, 
     }
   }
 
+  // Docker is never required to deploy a Cloudflare Worker. It is only an
+  // optional local verification capability; the image build belongs to
+  // Cloudflare Workers Builds. A local Wrangler deploy of a Dockerfile
+  // container does need a Docker daemon, so fail fast with the remote
+  // path instead of building everything and dying at the container step.
+  const liveDeploy = !args.skipDeploy && !args.dryRun;
+  const dockerAvailable = liveDeploy ? dockerDaemonAvailable() : false;
+  if (liveDeploy && !dockerAvailable) {
+    const err = new Error('go_deploy_requires_remote_build');
+    err.code = 'go_deploy_requires_remote_build';
+    err.hint = GO_WORKER_REMOTE_BUILD_HINT;
+    throw err;
+  }
   const preflight = preflightToolchain({
-    requireDocker: !args.skipDeploy && !args.dryRun,
+    requireDocker: false,
     productRoot,
   });
   for (const check of preflight.checks) {
+    if (check.id === 'docker') {
+      note(liveDeploy
+        ? '✓ docker · available (local container verification)'
+        : '· docker · not required (remote build verifies the image)');
+      continue;
+    }
     note((check.ok ? '✓' : '·') + ' ' + check.id
       + (check.detail ? ' · ' + String(check.detail).slice(0, 80) : ''));
   }

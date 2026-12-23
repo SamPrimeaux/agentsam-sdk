@@ -1,6 +1,37 @@
 import { spawnSync } from 'node:child_process';
 import { probeGoDeploymentWithRetry } from './probe.js';
 
+/**
+ * Local Docker is an optional verification capability, never the deploy
+ * authority for a Cloudflare Worker. Wrangler builds a Dockerfile image
+ * with the local Docker daemon, so a machine without Docker cannot run
+ * that deploy path at all. The clean path is Cloudflare Workers Builds:
+ * Cloudflare builds the Dockerfile in its own environment on push to the
+ * production branch. No local Docker, no API-token secret to manage.
+ */
+export const GO_WORKER_REMOTE_BUILD_HINT = [
+  'Docker is not running on this machine, and a local Wrangler deploy of a',
+  'Dockerfile container needs it. Do not start Docker just to deploy a',
+  'Cloudflare Worker: use Cloudflare Workers Builds (one-time setup):',
+  '  Workers & Pages > agentsam-go-worker > Settings > Builds > Connect',
+  '  Repository: SamPrimeaux/agentsam-sdk   Production branch: main',
+  '  Root directory: apps/agentsam-go-worker',
+  '  Deploy command: npm run deploy:official:builds',
+  '  Non-production branch builds: disabled',
+  'After that, pushing to main deploys the Worker and container image;',
+  'Cloudflare builds the image remotely. Verify at',
+  'https://runtime.inneranimalmedia.com/health (source tag = git:<sha>).',
+].join('\n');
+
+export function dockerDaemonAvailable({ spawn = spawnSync } = {}) {
+  try {
+    const res = spawn('docker', ['info'], { encoding: 'utf8', timeout: 8000 });
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+}
+
 function runDocker(args, { productRoot, spawn = spawnSync } = {}) {
   const res = spawn('docker', args, {
     cwd: productRoot,
@@ -28,6 +59,7 @@ export async function verifyGoContainer({
   if (build.status !== 0) {
     const err = new Error('go_container_build_failed');
     err.detail = build.output.slice(-4000);
+    err.hint = GO_WORKER_REMOTE_BUILD_HINT;
     throw err;
   }
 
