@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, GitBranch, Plus, Search, X } from "lucide-react";
+import { Check, ChevronDown, GitBranch, Plug, Plus, Search, X } from "lucide-react";
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
-import { agentsamdExec } from "@/lib/work/agentsamd-client";
+import { AgentsamdError, agentsamdExec, requestAgentsamdPairing } from "@/lib/work/agentsamd-client";
 import { trustedLoopbackRuntimeOrigin } from "@/lib/work/workspace-origin";
 import { useWorkStore } from "@/lib/work/store";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,8 @@ export function CodeBranchPicker({ project }: { project: Project }) {
   const [newBranch, setNewBranch] = useState("");
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
+  const [needsPairing, setNeedsPairing] = useState(false);
+  const [pairing, setPairing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -40,9 +42,13 @@ export function CodeBranchPicker({ project }: { project: Project }) {
     }
     setBusy(true);
     setError("");
+    setNeedsPairing(false);
     setBranches([]);
     try {
-      const root = await git(["rev-parse", "--show-toplevel"]);
+      const root = await git(["rev-parse", "--show-toplevel"]).catch((cause) => {
+        if (cause instanceof AgentsamdError && cause.code === "agentsamd_pairing_required") throw cause;
+        throw Error("This workspace folder is not inside a Git repository, so it has no branches. Pick a repository workspace (for example agentsam-sdk) to switch branches.");
+      });
       const repositoryRoot = root.replace(/\/$/, "");
       const workspaceRoot = project.workspaceRoot!.replace(/\/$/, "");
       if (workspaceRoot !== repositoryRoot && !workspaceRoot.startsWith(repositoryRoot + "/")) {
@@ -55,9 +61,30 @@ export function CodeBranchPicker({ project }: { project: Project }) {
       setCurrent(active);
       setBranches([...new Set([active, ...refs.split("\n")].filter(Boolean))]);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (cause instanceof AgentsamdError && cause.code === "agentsamd_pairing_required") {
+        setNeedsPairing(true);
+        setError("This browser is not paired with this computer yet, so AgentSam cannot read Git branches in the selected workspace. Pairing is per browser — selecting a saved workspace does not pair it.");
+      } else {
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function pairAndReload() {
+    if (pairing) return;
+    setPairing(true);
+    try {
+      const result = await requestAgentsamdPairing();
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      setNeedsPairing(false);
+      await load();
+    } finally {
+      setPairing(false);
     }
   }
 
@@ -160,6 +187,12 @@ export function CodeBranchPicker({ project }: { project: Project }) {
           <div className="code-workspace__branch-list" aria-busy={busy} role="group" aria-label="Branches">
             {busy ? <p role="status" className="code-workspace__branch-empty">Checking repository…</p> : null}
             {error ? <p role="alert" className="code-workspace__branch-empty text-destructive">{error}</p> : null}
+            {needsPairing ? (
+              <button type="button" className="code-workspace__connect-workspace" onClick={() => void pairAndReload()} disabled={pairing}>
+                <Plug size={15} aria-hidden="true" />
+                {pairing ? "Waiting for approval on this computer…" : "Pair this browser with this computer"}
+              </button>
+            ) : null}
             {!busy && !error && visibleBranches.map(branch => (
               <button
                 type="button"
@@ -178,7 +211,7 @@ export function CodeBranchPicker({ project }: { project: Project }) {
               <p className="code-workspace__branch-empty">{branches.length ? "No matching branches." : "No local branches found."}</p>
             ) : null}
           </div>
-          {canQuery ? (
+          {canQuery && !error ? (
             <>
               <div className="code-workspace__menu-separator" />
               <button type="button" className="agentsam-menu-item" onClick={() => { setOpen(false); setError(""); setCreateOpen(true); }}>

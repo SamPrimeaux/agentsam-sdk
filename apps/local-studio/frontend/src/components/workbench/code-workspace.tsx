@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, FolderOpen, Laptop, Plus, Search, SquarePen } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, FolderOpen, Plus, Search, SquarePen } from "lucide-react";
 import { IconAction } from "@/components/ui/icon-action";
 import { Composer } from "@/components/workbench/composer";
 import { CodeBranchPicker } from "./code-branch-picker";
+import { CodeMachinePicker } from "./code-machine-picker";
 import { MessageList } from "@/components/workbench/thread";
 import { WorkspaceGate } from "@/components/workbench/workspace-gate";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -46,6 +47,7 @@ export function CodeWorkspace({ active = true }: Props) {
   const showThread = Boolean(codeChat?.messages.some(message => message.role === "user") || streaming);
 
   const [connectOpen, setConnectOpen] = useState(false);
+  const [pairingNonce, setPairingNonce] = useState(0);
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
   const [workspaceSearch, setWorkspaceSearch] = useState("");
   const workspaceSearchRef = useRef<HTMLInputElement>(null);
@@ -236,11 +238,8 @@ export function CodeWorkspace({ active = true }: Props) {
 
               {codeProject?.kind === "filesystem" ? (
                 <>
-                  <span className="code-workspace__runtime-chip" title="AgentSam local host — authorized filesystem and terminal access">
-                    <Laptop aria-hidden="true" />
-                    This computer
-                  </span>
-                  <CodeBranchPicker key={codeProject.id} project={codeProject} />
+                  <CodeMachinePicker onPaired={() => setPairingNonce(nonce => nonce + 1)} />
+                  <CodeBranchPicker key={codeProject.id + ":" + pairingNonce} project={codeProject} />
                 </>
               ) : codeProject ? (
                 <span className="code-workspace__runtime-chip">Scratch project</span>
