@@ -57,12 +57,23 @@ for (const group of order) for (const {id} of catalog.groups[group]) {
   rust += 'pub const ' + name + ': &str = ' + JSON.stringify(id) + ';\n';
 }
 const gitNative = catalog.groups.git.filter(row => row.nativeCommand);
+const gitBindings = [...gitNative.map(row => [row.id, row.nativeCommand]), ...Object.entries(catalog.gitExecution.aliases)];
+const policy = catalog.gitExecution.policy;
+for (const [name, commands] of Object.entries(policy)) {
+  if (!/^[a-zA-Z]+$/.test(name) || !Array.isArray(commands) || commands.some(c => !/^[a-z][a-z0-9-]*$/.test(c))) throw Error("Invalid Git policy table: " + name);
+}
+rust += '\n// Native Git command bindings and shared policy tables.\n';
+rust += 'pub const GIT_BINDINGS: &[(&str, &str)] = &[\n' + gitBindings.map(([id, command]) => '    (' + JSON.stringify(id) + ', ' + JSON.stringify(command) + '),').join('\n') + '\n];\n';
+for (const [name, commands] of Object.entries(policy)) rust += 'pub const GIT_' + name.replace(/([A-Z])/g, '_$1').toUpperCase() + ': &[&str] = &[' + commands.map(c => JSON.stringify(c)).join(', ') + '];\n';
+
 const gitGo = banner + 'package gitapi\n\n// Operations is the Git contract subset served by this package.\nvar Operations = []string{\n' + items('git').map(id => '\t' + JSON.stringify(id) + ',').join('\n') + '\n}\n\n// nativeCommands binds exact Git subcommands; no per-command executor is generated.\nvar nativeCommands = map[string]string{\n' + gitNative.map(row => '\t' + (JSON.stringify(row.id) + ':').padEnd(Math.max(...gitNative.map(item => JSON.stringify(item.id).length + 1)) + 1) + JSON.stringify(row.nativeCommand) + ',').join('\n') + '\n}\n';
-const python = banner.replace(/^\/\//, '#') + '\n' + order.flatMap(group => items(group)).map(id => id.toUpperCase().replace(/[.-]/g, '_') + ' = ' + JSON.stringify(id)).join('\n') + '\n';
+const gitPolicyGo = banner + 'package gitapi\n\n' + Object.entries(policy).map(([name, commands]) => 'var ' + name + ' = setOf(' + commands.map(c => JSON.stringify(c)).join(', ') + ')').join('\n') + '\n';
+const python = banner.replace(/^\/\//, '#') + '\n' + order.flatMap(group => items(group)).map(id => id.toUpperCase().replace(/[.-]/g, '_') + ' = ' + JSON.stringify(id)).join('\n') + '\n\nGIT_BINDINGS = ' + JSON.stringify(Object.fromEntries(gitBindings), null, 4) + '\nGIT_POLICY = ' + JSON.stringify(policy, null, 4) + '\n';
 for (const [path, expected] of Object.entries({
   'packages/runtime-protocol/src/operations.js': js,
   'native/agentsam-machine/core/src/runtime_operations.rs': rust,
   'apps/agentsam-go-worker/runtime/internal/gitapi/runtime_operations_gen.go': gitGo,
+  'apps/agentsam-go-worker/runtime/internal/gitapi/runtime_policy_gen.go': gitPolicyGo,
   'python/agentsam_sdk/runtime/runtime_operations.py': python,
 })) {
   const target = resolve(root, path);

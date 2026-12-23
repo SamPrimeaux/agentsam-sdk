@@ -11,7 +11,7 @@
 //! (`~/.agentsam/agentsamd.token`, 32-byte hex, 0600), same
 //! `X-Agentsamd-Token` header, same `/health`, `/v1/capabilities`,
 //! `/v1/runtime`, `/v1/exec`, `/v1/pty/sessions` shapes. Capabilities not
-//! implemented here (filesystem, git, docker, imessage, system process
+//! implemented here (filesystem, docker, imessage, system process
 //! list) are reported false — never advertised.
 
 use crate::daemon::{
@@ -664,6 +664,9 @@ impl DaemonServer {
             ops::TERMINAL_SESSIONS_OUTPUT, ops::TERMINAL_SESSIONS_SIGNAL,
             ops::TERMINAL_SESSIONS_CLOSE,
         ]);
+        let git_ops = crate::git_native::available_operations();
+        let git_ready = !git_ops.is_empty();
+        operations.extend(git_ops);
         json!({
             "operations": operations,
             "exec": true,
@@ -673,7 +676,7 @@ impl DaemonServer {
             "pty.io": cfg!(unix),
             "process.control": false,
             "filesystem": false,
-            "git": false,
+            "git": git_ready,
             "docker": false,
             "imessage": false,
             "hash": false,
@@ -767,6 +770,39 @@ impl DaemonServer {
     fn route_authorized(&self, request: &Request) -> (u16, Value) {
         let path = request.path.as_str();
         match (request.method.as_str(), path) {
+            ("GET", "/v1/git/status" | "/v1/git/diff") => {
+                let action = path.rsplit('/').next().unwrap_or("status");
+                let mut input = json!({});
+                for part in request.query.split('&') {
+                    if let Some((key, value)) = part.split_once('=') {
+                        if matches!(key, "cwd" | "path") {
+                            let Some(decoded) = decode_query(value) else {
+                                return error(400,"invalid_input","invalid query encoding");
+                            };
+                            input[key] = json!(decoded);
+                        }
+                    }
+                }
+                match crate::git_native::invoke(&format!("git.{action}"), &input) {
+                    Ok(result) => { let mut body=json!({"ok":true}); body[action]=result; (200,body) }
+                    Err(crate::git_native::GitError(status,code,message)) => (status,json!({"ok":false,"error":{"code":code,"message":message}})),
+                }
+            }
+            ("POST", "/v1/runtime/invoke") => {
+                let envelope: Value = match serde_json::from_slice(&request.body) {
+                    Ok(v) => v,
+                    Err(_) => return (400,json!({"ok":false,"error":{"code":"invalid_request","message":"invalid operation envelope"}})),
+                };
+                let Some(operation) = envelope["operation"].as_str() else {
+                    return (400,json!({"ok":false,"error":{"code":"invalid_request","message":"operation required"}}));
+                };
+                let default_input = json!({});
+                let input = envelope.get("input").unwrap_or(&default_input);
+                match crate::git_native::invoke(operation,input) {
+                    Ok(result) => (200,json!({"ok":true,"operation":operation,"result":result})),
+                    Err(crate::git_native::GitError(status,code,message)) => (status,json!({"ok":false,"error":{"code":code,"message":message}})),
+                }
+            }
             ("POST", "/v1/exec") => {
                 let req: ExecRequest = match serde_json::from_slice(&request.body) {
                     Ok(req) => req,
@@ -1117,12 +1153,30 @@ fn error(status: u16, code: &str, message: &str) -> (u16, Value) {
     )
 }
 
+fn decode_query(value: &str) -> Option<String> {
+    let bytes=value.as_bytes(); let mut out=Vec::new(); let mut i=0;
+    while i<bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' => { let a=(*bytes.get(i+1)? as char).to_digit(16)?; let b=(*bytes.get(i+2)? as char).to_digit(16)?; out.push((a*16+b) as u8); i+=2; }
+            b => out.push(b),
+        }
+        i+=1;
+    }
+    String::from_utf8(out).ok()
+}
+
 fn reason_phrase(status: u16) -> &'static str {
     match status {
         200 => "OK",
         201 => "Created",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
+        413 => "Payload Too Large",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
         404 => "Not Found",
         405 => "Method Not Allowed",
         409 => "Conflict",
