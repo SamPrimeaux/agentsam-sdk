@@ -104,6 +104,7 @@ test('redeem provisions a Vault runtime token without inventing a transport when
   const paired = await redeemMachineEnrollment(env, {
     code: minted.code, hostname: 'sams-mac', platform: 'darwin', arch: 'arm64', endpointUrl: 'http://127.0.0.1:7421/',
     capabilities: { exec: true, tunnel: ['cloudflared'] },
+    daemon: { implementation: 'agentsamd', language: 'go' },
   });
   assert.match(paired.credential, /^agsc_/);
   assert.match(paired.runtimeToken, /^[a-f0-9]{64}$/);
@@ -122,6 +123,10 @@ test('redeem provisions a Vault runtime token without inventing a transport when
   const resolved = await resolveAccountCredentialById({ env, accountId: 'acct-a', credentialId: connection.credential_ref, purpose: 'terminal.runtime' });
   assert.equal(resolved.value, paired.runtimeToken);
   assert.deepEqual(machine.capabilities, { exec: true, tunnel: ['cloudflared'] });
+  // Enrollment records which daemon implementation actually paired, and
+  // listMachines surfaces it instead of assuming the Go binary.
+  assert.equal(machine.connections[0].daemon.id, 'agentsamd-go');
+  assert.equal(machine.connections[0].daemon.language, 'go');
   await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_invalid_or_used' });
   assert.deepEqual(await authenticateMachine(env, paired.credential), { accountId: 'acct-a', connectionId: minted.connectionId });
   assert.equal(await authenticateMachine(env, 'agsc_wrong'), null);

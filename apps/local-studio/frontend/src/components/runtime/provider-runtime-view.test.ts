@@ -108,7 +108,7 @@ test("gcp projects and VM table are separate from exec; create names its prerequ
   assert.equal(view.tables[0].rows[0][2], "us-central1-a");
   assert.match(view.tables[0].rows[0][4], /RUNNING/);
   assert.equal(view.attachable, false);
-  assert.match(view.nextAction, /pair agentsamd on the VM/);
+  assert.match(view.nextAction, /pair the machine daemon on the VM/);
   assert.match(view.createAction?.prerequisite || "", /cloud-platform/);
 });
 

@@ -122,7 +122,10 @@ pub fn daemon_health(target: DaemonTarget, host_provider: HostProvider) -> Daemo
         target,
         host_provider,
         pid: std::process::id(),
-        capabilities: vec!["exec", "process", "pty.sessions"],
+        // Truthful capability claim: this foundation supervises child
+        // processes only. It has no listener, exec route, or PTY yet, so
+        // it must not advertise exec/pty.sessions it cannot serve.
+        capabilities: vec!["process"],
     }
 }
 

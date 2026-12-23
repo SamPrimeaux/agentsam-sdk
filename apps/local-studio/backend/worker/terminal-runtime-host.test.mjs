@@ -58,6 +58,7 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
     },
   };
   const DB = {
+    async batch(statements) { return Promise.all(statements.map((statement) => statement.run())); },
     prepare(sql) {
       return {
         async all() { return { results: [] }; },
@@ -98,6 +99,10 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
               return { results: [] };
             },
             async first() {
+              if (sql.includes('FROM terminal_connections WHERE account_id=? AND id=?')) {
+                const row = connections.find((item) => item.account_id === args[0] && item.id === args[1]);
+                return row ? { ...row } : null;
+              }
               if (sql.includes('WHERE c.account_id = ? AND c.id = ?')) {
                 const row = connections.find((item) => item.account_id === args[0] && item.id === args[1]);
                 return row ? { ...row } : null;
@@ -499,15 +504,23 @@ test('credential-backed terminal connections fail closed when their account Vaul
 });
 
 
-test('AgentSam RC lists all account-owned runtime adapters while keeping adapter-specific lifecycle actions scoped', async () => {
+test('AgentSam RC lists all account-owned runtime adapters; management is behavior-gated, not name-gated', async () => {
   const legacy = { ...connection, id: 'conn_legacy', name: 'Legacy ExecOS', runtime_adapter: 'execos_legacy' };
   const state = makeEnv({ connections: [connection, legacy] });
   const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
   const machines = await handlers['terminal.machine.list']({ context: { accountId: ACCOUNT } });
   assert.deepEqual(new Set(machines.map((machine) => machine.connectionId)), new Set(['conn_local', 'conn_legacy']));
+  // Rename is an account-record operation: an ExecOS connection is a real
+  // daemon connection and is manageable like any other owned connection.
+  const updated = await handlers['terminal.machine.update']({
+    args: { connection_id: 'conn_legacy', name: 'Legacy ExecOS renamed' }, context: { accountId: ACCOUNT },
+  });
+  assert.equal(updated.connectionId, 'conn_legacy');
+  // Credential rotation stays scoped to credential-bearing daemon
+  // connections; ExecOS holds no pairing credential to rotate.
   await assert.rejects(
-    handlers['terminal.machine.update']({ args: { connection_id: 'conn_legacy', name: 'Nope' }, context: { accountId: ACCOUNT } }),
-    { code: 'agentsamd_machine_not_found' },
+    handlers['terminal.machine.rotate']({ args: { connection_id: 'conn_legacy' }, context: { accountId: ACCOUNT } }),
+    { code: 'machine_capability_unavailable' },
   );
 });
 

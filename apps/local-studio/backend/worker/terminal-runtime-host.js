@@ -12,6 +12,7 @@ import { createTerminalSession, listTerminalSessions, closeTerminalSession, writ
 import { reconcileContainerInstances } from './container-instances.js';
 
 import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
+import { daemonQualification, isProtocolDaemon } from '../../../../packages/runtime-protocol/src/daemon.js';
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_INLINE_OUTPUT_CHARS = 4000;
@@ -508,7 +509,9 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
  * reporting it healthy) and say exactly how to re-pair.
  */
 function isRuntimeTokenRejection(connection, error) {
-  if (clean(connection?.runtime_adapter).toLowerCase() !== 'agentsamd') return false;
+  // Any daemon speaking agentsam.runtime.v1 with a connection token, in
+  // whatever language it is implemented — not only the Go binary.
+  if (!isProtocolDaemon(connection || {})) return false;
   if (clean(connection?.auth_mode).toLowerCase() !== 'connection_token') return false;
   const code = clean(error?.code).toUpperCase();
   return Number(error?.status) === 401 || code === 'UNAUTHENTICATED' || code === 'HTTP_401';
@@ -522,7 +525,7 @@ export async function classifyRuntimeFailure(env, accountId, connection, error) 
     await env.DB.prepare(`
       UPDATE terminal_connections
          SET health_status = 'degraded', health_checked_at = ?, health_error = 'runtime_token_rejected', updated_at = ?
-       WHERE account_id = ? AND id = ? AND runtime_adapter = 'agentsamd'
+       WHERE account_id = ? AND id = ?
     `).bind(checkedAt, checkedAt, accountId, connectionId).run().catch(() => {});
   }
   const rejected = new Error('The machine is online but rejected its runtime token, so the account copy is out of sync with the daemon. '
@@ -582,7 +585,7 @@ export function classifyRuntimeProbeFailure(error, connection = null) {
       || lower.includes('session_expired')) {
     return make('session_expired', 401, 'sign_in', 'unknown', { retryable: false });
   }
-  if (lower.includes('connection_not_found') || lower === 'agentsamd_machine_not_found'
+  if (lower.includes('connection_not_found') || lower === 'machine_connection_not_found' || lower === 'agentsamd_machine_not_found'
       || lower === 'machine_not_found') {
     return make('connection_not_found', 404, 'refresh_devices', 'unknown', { retryable: false });
   }
@@ -723,7 +726,7 @@ async function getMachineTerminalOutput(env, entry) {
   const metadata = { ...parseObject(connection.instance_metadata_json), ...parseObject(connection.metadata_json) };
   const installationId = clean(metadata.plugin_installation_id || metadata.plugin?.installation_id || metadata.installation_id);
   const adapter = resolveRuntimeAdapterForConnection(connection, installationId);
-  if (adapter !== 'agentsamd' && !(adapter === 'provider_native' && installationId
+  if (!isProtocolDaemon({ runtime_adapter: adapter, metadata }) && !(adapter === 'provider_native' && installationId
     && ['remote', 'sandbox'].includes(runtimeLane({ ...connection, metadata_json: metadata })))) {
     throw fail('terminal_job_not_found');
   }
@@ -826,6 +829,7 @@ export async function listRuntimeConnections(env, accountId, lane = null) {
       provider_product: row.provider_product || row.product || null,
       substrate: row.substrate || null,
       runtime_adapter: row.runtime_adapter,
+      daemon: daemonQualification(row).daemon,
       transport: row.transport,
       status: row.status,
       health_status: row.health_status,
@@ -965,15 +969,29 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
     if (!/^conn_[a-z0-9]+$/i.test(id)) throw fail('machine_connection_id_required');
     return id;
   };
-  const requireAgentsamdMachine = async (entry) => {
+  // Behavior gates, not name gates. A daemon qualifies by what it is and
+  // what it can prove — protocol, credential, capabilities — never by
+  // being the Go binary specifically. Management (rename/remove) is an
+  // account-record operation open to any owned connection (ExecOS and
+  // sandbox connections included); credential rotation/revocation and
+  // tunnel reporting require a credential-bearing daemon connection; PTY
+  // session creation requires a proven pty.sessions capability.
+  const requireMachineConnection = async (entry, gate = 'manageable') => {
     const accountId = ownerFor(entry);
     const connectionId = connectionFor(entry?.args);
     const machines = await listMachines(env, accountId);
     const machine = machines.flatMap((candidate) => candidate.connections).find(
-      (connection) => connection.connectionId === connectionId && connection.runtimeAdapter === 'agentsamd',
+      (connection) => connection.connectionId === connectionId,
     );
-    if (!machine) throw fail('agentsamd_machine_not_found');
-    return { accountId, connectionId, machine };
+    if (!machine) throw fail('machine_connection_not_found');
+    const qualification = daemonQualification(machine);
+    if (!qualification[gate]) {
+      const error = fail('machine_capability_unavailable');
+      error.daemon = qualification.daemon?.id || null;
+      error.gate = gate;
+      throw error;
+    }
+    return { accountId, connectionId, machine, qualification };
   };
   return Object.freeze({
     'terminal.execute': (entry) => executeTerminalCommand(env, entry, { remoteControl: isAgentSamRc }),
@@ -1006,7 +1024,7 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
       });
     },
     'terminal.machine.update': async (entry) => {
-      const { accountId, connectionId } = await requireAgentsamdMachine(entry);
+      const { accountId, connectionId } = await requireMachineConnection(entry, 'manageable');
       const args = entry?.args || {};
       return updateMachine(env, accountId, connectionId, {
         ...(args.name !== undefined ? { name: args.name } : {}),
@@ -1018,19 +1036,19 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
       });
     },
     'terminal.machine.rotate': async (entry) => {
-      const { accountId, connectionId } = await requireAgentsamdMachine(entry);
+      const { accountId, connectionId } = await requireMachineConnection(entry, 'credentialBearing');
       return rotateMachineCredential(env, accountId, connectionId);
     },
     'terminal.machine.revoke': async (entry) => {
-      const { accountId, connectionId } = await requireAgentsamdMachine(entry);
+      const { accountId, connectionId } = await requireMachineConnection(entry, 'credentialBearing');
       return revokeMachineCredentials(env, accountId, connectionId);
     },
     'terminal.machine.remove': async (entry) => {
-      const { accountId, connectionId } = await requireAgentsamdMachine(entry);
+      const { accountId, connectionId } = await requireMachineConnection(entry, 'manageable');
       return removeMachine(env, accountId, connectionId);
     },
     'terminal.machine.tunnel': async (entry) => {
-      const { accountId, connectionId } = await requireAgentsamdMachine(entry);
+      const { accountId, connectionId } = await requireMachineConnection(entry, 'tunnelReporting');
       const args = entry?.args || {};
       return setMachineTunnel(env, accountId, connectionId, args.public_url || args.publicUrl ? {
         provider: args.provider,
@@ -1040,7 +1058,7 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
     'terminal.sessions.create': async (entry) => {
       const accountId = ownerFor(entry);
       const args = entry?.args || {};
-      const connection = await requireAgentsamdMachine({ ...entry, args: { ...args, connection_id: args.connection_id || args.connectionId } });
+      const connection = await requireMachineConnection({ ...entry, args: { ...args, connection_id: args.connection_id || args.connectionId } }, 'ptySessions');
       return createTerminalSession(env, accountId, {
         connection_id: connection.connectionId,
         cwd: args.cwd,
