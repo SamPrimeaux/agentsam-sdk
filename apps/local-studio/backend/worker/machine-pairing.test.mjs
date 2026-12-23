@@ -513,7 +513,13 @@ test('owner-confirmed merge repoints connections, sessions, tokens and instance-
 
   const merged = await mergeMachines(env, 'acct-a', { survivorInstanceId: survivor.instanceId, duplicateInstanceId: duplicate.instanceId });
   assert.deepEqual(merged.movedConnectionIds, [duplicate.connectionId]);
-  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances WHERE id=?').get(duplicate.instanceId).n, 0);
+  const alias = sqlite.prepare('SELECT status,metadata_json FROM terminal_instances WHERE id=?').get(duplicate.instanceId);
+  assert.ok(alias, 'duplicate record is preserved as an aligned alias, never deleted');
+  assert.equal(alias.status, 'stopped');
+  assert.equal(JSON.parse(alias.metadata_json).merged_into, survivor.instanceId);
+  assert.equal(JSON.parse(alias.metadata_json).superseded, true);
+  await assert.rejects(mergeMachines(env, 'acct-a', { survivorInstanceId: survivor.instanceId, duplicateInstanceId: duplicate.instanceId }),
+    { code: 'machine_already_merged' });
   for (const table of ['terminal_connections', 'terminal_sessions', 'terminal_jobs', 'terminal_port_forwards', 'terminal_enrollment_tokens']) {
     const rows = sqlite.prepare(`SELECT instance_id FROM ${table} WHERE account_id='acct-a'`).all();
     assert.ok(rows.every(row => row.instance_id === survivor.instanceId), `${table} repointed`);

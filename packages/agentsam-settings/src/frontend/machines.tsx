@@ -168,7 +168,7 @@ function MergeDevice({machine, records, host, refresh, onError}: {machine: Setti
       {duplicate && !confirming ? <button className={button} disabled={busy} onClick={() => setConfirming(true)}>Merge into this device…</button> : null}
     </div>
     {confirming && duplicate ? <div className="grid gap-2 rounded-lg border border-border p-3 text-xs leading-5">
-      <p>Merge <strong>{duplicate.name}</strong> into <strong>{machine.name}</strong>? Its connections, pairing and history move here and the duplicate record is removed. The computer itself stays paired.</p>
+      <p>Merge <strong>{duplicate.name}</strong> into <strong>{machine.name}</strong>? Its connections, pairing and history move here; the duplicate record stays as a superseded alias, not deleted. The computer itself stays paired.</p>
       <div className="flex gap-2">
         <button className={button} disabled={busy} onClick={() => void merge()}>{busy ? 'Merging…' : 'Confirm merge'}</button>
         <button className={button} disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>

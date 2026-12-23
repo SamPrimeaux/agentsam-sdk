@@ -608,7 +608,11 @@ export async function listMachines(env, accountId) {
  * credential of the duplicate is repointed to the survivor in one batch;
  * credentials themselves are preserved untouched, so a daemon paired under
  * the duplicate keeps authenticating and learns the survivor instance id
- * from its next report. Defaults that would collide are demoted.
+ * from its next report. Defaults that would collide are demoted. The
+ * duplicate record itself is NOT deleted: it stays as an aligned alias
+ * (metadata merged_into + status stopped, no connections), so history and
+ * external references to its id remain resolvable. Deployed/built records
+ * are registered and aligned, never orphan-deleted.
  */
 export async function mergeMachines(env, accountId, { survivorInstanceId, duplicateInstanceId } = {}) {
   const survivorId = String(survivorInstanceId || '').trim();
@@ -623,6 +627,7 @@ export async function mergeMachines(env, accountId, { survivorInstanceId, duplic
   const duplicate = byId.get(duplicateId);
   if (!survivor || !duplicate) fail('machine_not_found');
   if (survivor.substrate !== duplicate.substrate) fail('machine_merge_substrate_mismatch');
+  if (parseJson(duplicate.metadata_json, {}).merged_into) fail('machine_already_merged');
 
   const connectionRows = await env.DB.prepare(`SELECT id,instance_id,is_default,is_active,
       json_extract(provider_metadata_json,'$.execution_lane') AS execution_lane
@@ -701,7 +706,11 @@ export async function mergeMachines(env, accountId, { survivorInstanceId, duplic
       WHERE account_id=? AND id=?`)
       .bind(identity.hostname, identity.platform, identity.arch, identity.hwModel,
         duplicate.default_shell, status, lastSeenAt, JSON.stringify(metadata), now, accountId, survivorId),
-    env.DB.prepare('DELETE FROM terminal_instances WHERE account_id=? AND id=?').bind(accountId, duplicateId),
+    // Preserve the duplicate as a superseded alias record, never delete it.
+    env.DB.prepare(`UPDATE terminal_instances SET status='stopped',metadata_json=?,updated_at=?
+      WHERE account_id=? AND id=?`)
+      .bind(JSON.stringify({ ...duplicateMetadata, merged_into: survivorId, merged_at: now, superseded: true }),
+        now, accountId, duplicateId),
   );
   await env.DB.batch(statements);
   return { survivorInstanceId: survivorId, mergedInstanceId: duplicateId, movedConnectionIds, demotedDefaultConnectionIds: demoteIds };

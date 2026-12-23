@@ -408,7 +408,7 @@ test('merge route is owner-confirmed, account-scoped and rejects resource-bound 
   assert.equal(body.survivorInstanceId, survivor.instanceId);
   assert.deepEqual(body.movedConnectionIds, [duplicate.connectionId]);
   assert.equal(sqlite.prepare('SELECT instance_id FROM terminal_connections WHERE id=?').get(duplicate.connectionId).instance_id, survivor.instanceId);
-  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances WHERE account_id=?').get('acct-owner').n, 1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances WHERE account_id=?').get('acct-owner').n, 2, 'duplicate preserved as alias');
 
   // Cross-account merge target is a plain not-found, and GET is not a merge.
   const other = await handleMachineAccountRoute(
