@@ -10,7 +10,11 @@
       "class_name": "AgentSamGoRuntime",
       "image": "./Dockerfile",
       "max_instances": 20,
-      "instance_type": "basic"
+      "instance_type": "basic",
+      "observability": {
+        "enabled": true,
+        "logs": { "enabled": true }
+      }
     }
   ],
   "durable_objects": {
