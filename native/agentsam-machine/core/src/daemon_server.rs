@@ -298,7 +298,10 @@ mod pty {
         buffer: Arc<Mutex<VecDeque<u8>>>,
         total_written: Arc<AtomicU64>,
         created_at_unix_ms: u128,
+        cols: u16,
+        rows: u16,
         exit_code: Option<i32>,
+        exited_at_unix_ms: Option<u128>,
     }
 
     impl PtySession {
@@ -398,7 +401,10 @@ mod pty {
                 buffer,
                 total_written,
                 created_at_unix_ms: unix_ms(),
+                cols,
+                rows,
                 exit_code: None,
+                exited_at_unix_ms: None,
             })
         }
 
@@ -406,39 +412,65 @@ mod pty {
             if self.exit_code.is_none() {
                 if let Ok(Some(status)) = self.child.try_wait() {
                     self.exit_code = Some(status.code().unwrap_or(-1));
+                    self.exited_at_unix_ms = Some(unix_ms());
                 }
             }
         }
 
         pub fn describe(&mut self) -> Value {
             self.refresh_exit();
-            json!({
+            // Canonical session shape: protocol/runtime/pty-sessions.conformance.v1.json
+            // (the live Go agentsamd snapshot). exit_code/exited_at appear only
+            // after the shell exits, matching Go's omitempty pointers.
+            let mut value = json!({
                 "id": self.id,
                 "state": if self.exit_code.is_some() { "exited" } else { "running" },
                 "cwd": self.cwd,
                 "shell": self.shell,
+                "created_at": rfc3339_utc(self.created_at_unix_ms),
+                "started_at": rfc3339_utc(self.created_at_unix_ms),
                 "pid": self.child.id(),
                 "attached": false,
-                "exit_code": self.exit_code,
-                "created_at_unix_ms": self.created_at_unix_ms,
-                "output_bytes_total": self.total_written.load(Ordering::Relaxed),
-            })
+                "cols": self.cols,
+                "rows": self.rows,
+            });
+            if let Some(code) = self.exit_code {
+                value["exit_code"] = json!(code);
+            }
+            if let Some(at) = self.exited_at_unix_ms {
+                value["exited_at"] = json!(rfc3339_utc(at));
+            }
+            value
         }
 
-        pub fn output_from(&self, offset: u64) -> Value {
+        pub fn output_from(&mut self, offset: u64, limit: usize) -> Value {
+            self.refresh_exit();
             let total = self.total_written.load(Ordering::Relaxed);
             let guard = self.buffer.lock().unwrap();
             let buffered_start = total.saturating_sub(guard.len() as u64);
-            let from = offset.max(buffered_start);
+            let from = offset.max(buffered_start).min(total);
             let skip = (from - buffered_start) as usize;
-            let bytes: Vec<u8> = guard.iter().skip(skip).copied().collect();
-            json!({
+            let bytes: Vec<u8> = guard.iter().skip(skip).take(limit).copied().collect();
+            let next = from + bytes.len() as u64;
+            let mut value = json!({
                 "ok": true,
+                "session_id": self.id,
+                "state": if self.exit_code.is_some() { "exited" } else { "running" },
                 "data": String::from_utf8_lossy(&bytes),
                 "offset": from,
-                "next_offset": total,
+                "next_offset": next,
+                "total": total,
                 "truncated": offset < buffered_start,
-            })
+            });
+            if let Some(code) = self.exit_code {
+                value["exit_code"] = json!(code);
+            }
+            value
+        }
+
+        pub fn is_running(&mut self) -> bool {
+            self.refresh_exit();
+            self.exit_code.is_none()
         }
 
         pub fn write_input(&mut self, data: &str) -> std::io::Result<()> {
@@ -446,7 +478,7 @@ mod pty {
             self.master.flush()
         }
 
-        pub fn resize(&self, cols: u16, rows: u16) -> std::io::Result<()> {
+        pub fn resize(&mut self, cols: u16, rows: u16) -> std::io::Result<()> {
             use std::os::unix::io::AsRawFd;
             let winsize = libc::winsize {
                 ws_row: rows.max(1),
@@ -458,16 +490,23 @@ mod pty {
             if rc != 0 {
                 return Err(std::io::Error::last_os_error());
             }
+            self.cols = cols;
+            self.rows = rows;
             Ok(())
         }
 
         pub fn signal(&mut self, name: &str) -> Result<(), String> {
-            let sig = match name {
-                "int" | "SIGINT" => libc::SIGINT,
-                "term" | "SIGTERM" => libc::SIGTERM,
-                "hup" | "SIGHUP" => libc::SIGHUP,
-                "kill" | "SIGKILL" => libc::SIGKILL,
-                other => return Err(format!("unknown signal {other:?}")),
+            if !self.is_running() {
+                return Err("pty_session_not_running".to_string());
+            }
+            let normalized = name.trim().to_ascii_lowercase();
+            let normalized = normalized.strip_prefix("sig").unwrap_or(&normalized);
+            let sig = match normalized {
+                "int" => libc::SIGINT,
+                "term" => libc::SIGTERM,
+                "hup" => libc::SIGHUP,
+                "kill" => libc::SIGKILL,
+                _ => return Err("signal_unsupported".to_string()),
             };
             let rc = unsafe { libc::kill(self.child.id() as i32, sig) };
             if rc != 0 {
@@ -484,6 +523,31 @@ mod pty {
             self.refresh_exit();
         }
     }
+}
+
+/// RFC 3339 UTC timestamp from unix milliseconds (Go time.Time JSON shape).
+fn rfc3339_utc(ms: u128) -> String {
+    let secs = (ms / 1000) as i64;
+    let millis = (ms % 1000) as u32;
+    let days = secs.div_euclid(86_400);
+    let tod = secs.rem_euclid(86_400);
+    // Civil-from-days (Howard Hinnant's algorithm), no date crate needed.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!(
+        "{year:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{millis:03}Z",
+        tod / 3600,
+        (tod % 3600) / 60,
+        tod % 60
+    )
 }
 
 fn unix_ms() -> u128 {
@@ -504,6 +568,67 @@ pub struct DaemonServer {
     pty_sessions: Mutex<HashMap<String, pty::PtySession>>,
     counter: AtomicU64,
     started_at_unix_ms: u128,
+}
+
+/// Go resolvePTYCwd parity: requested cwd, else home, else process cwd;
+/// the result must be an existing directory, reported absolute.
+#[cfg(unix)]
+fn resolve_pty_cwd(requested: &str) -> Result<String, &'static str> {
+    let mut candidate = requested.trim().to_string();
+    if candidate.is_empty() {
+        if let Ok(home) = std::env::var("HOME") {
+            if std::path::Path::new(home.trim()).is_dir() {
+                candidate = home.trim().to_string();
+            }
+        }
+    }
+    if candidate.is_empty() {
+        candidate = std::env::current_dir()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+    }
+    if candidate.is_empty() {
+        return Err("terminal_cwd_unavailable");
+    }
+    let path = std::path::Path::new(&candidate);
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|base| base.join(path))
+            .unwrap_or_else(|_| path.to_path_buf())
+    };
+    match std::fs::metadata(&absolute) {
+        Ok(meta) if meta.is_dir() => Ok(absolute.to_string_lossy().into_owned()),
+        Ok(_) => Err("terminal_cwd_not_directory"),
+        Err(_) => Err("terminal_cwd_unavailable"),
+    }
+}
+
+/// Go shell resolution parity: $SHELL, else zsh, else bash on PATH.
+#[cfg(unix)]
+fn resolve_shell() -> Option<String> {
+    let wanted = std::env::var("SHELL").unwrap_or_default();
+    let wanted = if wanted.trim().is_empty() {
+        "/bin/zsh"
+    } else {
+        wanted.trim()
+    };
+    let exists = |candidate: &str| std::path::Path::new(candidate).exists();
+    if exists(wanted) {
+        return Some(wanted.to_string());
+    }
+    for name in [wanted, "bash"] {
+        if let Ok(path) = std::env::var("PATH") {
+            for dir in path.split(':') {
+                let candidate = format!("{dir}/{name}");
+                if exists(&candidate) {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    None
 }
 
 impl DaemonServer {
@@ -731,43 +856,52 @@ impl DaemonServer {
 
     #[cfg(unix)]
     fn create_pty_session(&self, request: &Request) -> (u16, Value) {
+        // Canonical create input is {cwd, cols, rows} only. Unknown fields
+        // (including command/shell) are ignored exactly as Go's JSON decoder
+        // ignores them: a create request can never name an arbitrary command.
         #[derive(Deserialize, Default)]
         struct Create {
             #[serde(default)]
             cwd: String,
             #[serde(default)]
-            cols: u16,
+            cols: i64,
             #[serde(default)]
-            rows: u16,
-            #[serde(default)]
-            shell: String,
-            #[serde(default)]
-            command: String,
-            #[serde(default)]
-            args: Vec<String>,
+            rows: i64,
         }
         let req: Create = if request.body.is_empty() {
             Create::default()
         } else {
             match serde_json::from_slice(&request.body) {
                 Ok(req) => req,
-                Err(err) => return error(400, "input_invalid", &err.to_string()),
+                Err(_) => return error(400, "input_invalid", "input_invalid"),
             }
         };
-        let (command, args) = if !req.command.trim().is_empty() {
-            (req.command.clone(), req.args.clone())
-        } else {
-            let shell = if !req.shell.trim().is_empty() {
-                req.shell.clone()
-            } else {
-                std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string())
-            };
-            (shell, vec!["-i".to_string()])
+        let cwd = match resolve_pty_cwd(&req.cwd) {
+            Ok(cwd) => cwd,
+            Err(code) => return error(400, code, code),
         };
-        let id = self.next_id("pty");
-        let cols = if req.cols == 0 { 80 } else { req.cols };
-        let rows = if req.rows == 0 { 24 } else { req.rows };
-        match pty::PtySession::spawn(id.clone(), &command, &args, &req.cwd, cols, rows) {
+        let shell = match resolve_shell() {
+            Some(shell) => shell,
+            None => {
+                return error(
+                    400,
+                    "terminal_shell_unavailable",
+                    "terminal_shell_unavailable",
+                )
+            }
+        };
+        let id = format!("pty_{}", random_token()[..32].to_string());
+        let cols = if (1..=500).contains(&req.cols) {
+            req.cols as u16
+        } else {
+            80
+        };
+        let rows = if (1..=300).contains(&req.rows) {
+            req.rows as u16
+        } else {
+            24
+        };
+        match pty::PtySession::spawn(id.clone(), &shell, &[], &cwd, cols, rows) {
             Ok(mut session) => {
                 let value = session.describe();
                 self.pty_sessions.lock().unwrap().insert(id, session);
@@ -802,21 +936,49 @@ impl DaemonServer {
     fn pty_action(&self, request: &Request, rest: &str) -> (u16, Value) {
         let mut parts = rest.splitn(2, '/');
         let id = parts.next().unwrap_or_default().to_string();
-        let action = parts.next().unwrap_or_default();
+        let action = parts.next().unwrap_or_default().to_string();
+        if action.is_empty() && request.method == "DELETE" {
+            // Canonical close: the session is removed, not kept as exited.
+            // A later GET answers 404 pty_session_not_found, which is how the
+            // Worker distinguishes user_closed from daemon_restarted.
+            let removed = self.pty_sessions.lock().unwrap().remove(&id);
+            return match removed {
+                Some(mut session) => {
+                    session.kill();
+                    (200, json!({"ok": true, "closed": true, "session_id": id}))
+                }
+                None => error(404, "pty_session_not_found", "pty_session_not_found"),
+            };
+        }
         let mut guard = self.pty_sessions.lock().unwrap();
         let Some(session) = guard.get_mut(&id) else {
-            return error(404, "pty_session_not_found", "no such PTY session");
+            return error(404, "pty_session_not_found", "pty_session_not_found");
         };
-        match (request.method.as_str(), action) {
+        match (request.method.as_str(), action.as_str()) {
             ("GET", "") => (200, json!({"ok": true, "session": session.describe()})),
             ("GET", "output") => {
-                let offset = request
-                    .query
-                    .split('&')
-                    .find_map(|pair| pair.strip_prefix("offset="))
-                    .and_then(|v| v.parse::<u64>().ok())
-                    .unwrap_or(0);
-                (200, session.output_from(offset))
+                let query_value = |key: &str| {
+                    request
+                        .query
+                        .split('&')
+                        .find_map(|pair| pair.strip_prefix(&format!("{key}=")))
+                        .map(|v| v.to_string())
+                };
+                let offset = match query_value("offset") {
+                    None => 0,
+                    Some(raw) => match raw.parse::<u64>() {
+                        Ok(value) => value,
+                        Err(_) => return error(400, "offset_invalid", "offset_invalid"),
+                    },
+                };
+                let mut limit = query_value("limit")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .filter(|v| *v >= 1)
+                    .unwrap_or(16_000);
+                if limit > 64_000 {
+                    limit = 64_000;
+                }
+                (200, session.output_from(offset, limit))
             }
             ("POST", "input") => {
                 #[derive(Deserialize)]
@@ -827,29 +989,55 @@ impl DaemonServer {
                 }
                 let input: Input = match serde_json::from_slice(&request.body) {
                     Ok(input) => input,
-                    Err(err) => return error(400, "input_invalid", &err.to_string()),
+                    Err(_) => return error(400, "input_invalid", "input_invalid"),
                 };
+                if input.data.len() > 64 * 1024 {
+                    return error(400, "input_invalid", "input_invalid");
+                }
+                if !session.is_running() {
+                    return (
+                        409,
+                        json!({"ok": false, "error": "pty_session_not_running", "state": "exited"}),
+                    );
+                }
                 let mut data = input.data;
                 if input.enter {
-                    data.push('\r');
+                    data.push('\n');
                 }
+                let written = data.len();
                 match session.write_input(&data) {
-                    Ok(()) => (200, json!({"ok": true})),
+                    Ok(()) => (
+                        200,
+                        json!({"ok": true, "session_id": id, "written": written}),
+                    ),
                     Err(err) => error(500, "input_failed", &err.to_string()),
                 }
             }
             ("POST", "resize") => {
                 #[derive(Deserialize)]
                 struct Resize {
-                    cols: u16,
-                    rows: u16,
+                    cols: i64,
+                    rows: i64,
                 }
                 let resize: Resize = match serde_json::from_slice(&request.body) {
                     Ok(resize) => resize,
-                    Err(err) => return error(400, "input_invalid", &err.to_string()),
+                    Err(_) => return error(400, "input_invalid", "input_invalid"),
                 };
-                match session.resize(resize.cols, resize.rows) {
-                    Ok(()) => (200, json!({"ok": true})),
+                let cols = if (1..=500).contains(&resize.cols) {
+                    resize.cols as u16
+                } else {
+                    80
+                };
+                let rows = if (1..=300).contains(&resize.rows) {
+                    resize.rows as u16
+                } else {
+                    24
+                };
+                match session.resize(cols, rows) {
+                    Ok(()) => (
+                        200,
+                        json!({"ok": true, "session_id": id, "cols": cols, "rows": rows}),
+                    ),
                     Err(err) => error(500, "resize_failed", &err.to_string()),
                 }
             }
@@ -860,21 +1048,26 @@ impl DaemonServer {
                 }
                 let signal: Signal = match serde_json::from_slice(&request.body) {
                     Ok(signal) => signal,
-                    Err(err) => return error(400, "input_invalid", &err.to_string()),
+                    Err(_) => return error(400, "input_invalid", "input_invalid"),
                 };
-                match session.signal(&signal.signal) {
-                    Ok(()) => (200, json!({"ok": true})),
-                    Err(err) => error(400, "signal_failed", &err),
+                if signal.signal.trim().is_empty() {
+                    return error(400, "input_invalid", "input_invalid");
                 }
-            }
-            ("DELETE", "") => {
-                session.kill();
-                (200, json!({"ok": true, "session": session.describe()}))
+                match session.signal(&signal.signal) {
+                    Ok(()) => (
+                        200,
+                        json!({"ok": true, "session_id": id, "signal": signal.signal.to_ascii_lowercase()}),
+                    ),
+                    Err(code) if code == "pty_session_not_running" => {
+                        (409, json!({"ok": false, "error": code, "state": "exited"}))
+                    }
+                    Err(code) => error(400, &code, &code),
+                }
             }
             _ => error(
                 404,
                 "pty_session_action_unknown",
-                "unknown PTY session action",
+                "pty_session_action_unknown",
             ),
         }
     }
@@ -921,6 +1114,7 @@ fn reason_phrase(status: u16) -> &'static str {
         401 => "Unauthorized",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
         500 => "Internal Server Error",
         501 => "Not Implemented",
         _ => "Unknown",
@@ -1165,11 +1359,21 @@ mod tests {
             "POST",
             "/v1/pty/sessions",
             Some(&token),
-            r#"{"command":"sh","cols":80,"rows":24}"#,
+            r#"{"cwd":"/tmp","cols":80,"rows":24,"command":"/bin/false"}"#,
         );
         assert_eq!(status, 201, "{body}");
         let id = body["session"]["id"].as_str().unwrap().to_string();
         assert!(body["session"]["pid"].as_u64().unwrap() > 0);
+        assert!(id.starts_with("pty_") && id.len() == 36, "id was {id}");
+        assert_eq!(body["session"]["state"], "running");
+        assert_eq!(body["session"]["cwd"], "/tmp");
+        assert_eq!(body["session"]["cols"], 80);
+        assert_eq!(body["session"]["rows"], 24);
+        assert!(body["session"]["created_at"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z'));
+        assert!(body["session"].get("exit_code").is_none());
         let (status, _) = http(
             &addr,
             "POST",
@@ -1211,7 +1415,19 @@ mod tests {
             "",
         );
         assert_eq!(status, 200);
-        assert_eq!(body["session"]["state"], "exited");
+        assert_eq!(body["closed"], true);
+        assert_eq!(body["session_id"], id);
+        // Closed means gone: the Worker reads this 404 as daemon_restarted
+        // only when it did not close the session itself.
+        let (status, body) = http(
+            &addr,
+            "GET",
+            &format!("/v1/pty/sessions/{id}"),
+            Some(&token),
+            "",
+        );
+        assert_eq!(status, 404);
+        assert_eq!(body["error"], "pty_session_not_found");
     }
 
     #[test]

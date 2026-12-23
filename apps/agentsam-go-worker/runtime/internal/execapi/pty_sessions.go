@@ -41,6 +41,8 @@ type PTYSessionSnapshot struct {
 	PID       int        `json:"pid,omitempty"`
 	StartedAt time.Time  `json:"started_at"`
 	Attached  bool       `json:"attached"`
+	Cols      int        `json:"cols"`
+	Rows      int        `json:"rows"`
 	ExitCode  *int       `json:"exit_code,omitempty"`
 	ExitedAt  *time.Time `json:"exited_at,omitempty"`
 }
@@ -70,6 +72,8 @@ type managedPTYSession struct {
 	createdAt time.Time
 
 	mu          sync.Mutex
+	cols        int
+	rows        int
 	state       string
 	exitCode    *int
 	exitedAt    *time.Time
@@ -181,7 +185,7 @@ func (m *PTYSessionManager) create(cwd string, cols, rows int, argv []string) (*
 
 	now := time.Now().UTC()
 	session := &managedPTYSession{
-		id: id, cwd: absolute, shell: shell, cmd: cmd, master: master, createdAt: now,
+		id: id, cwd: absolute, shell: shell, cmd: cmd, master: master, createdAt: now, cols: cols, rows: rows,
 		state: "running", lastActive: now, clients: make(map[*ptyClient]struct{}),
 	}
 	m.mu.Lock()
@@ -217,7 +221,7 @@ func (s *managedPTYSession) snapshot() PTYSessionSnapshot {
 	return PTYSessionSnapshot{
 		ID: s.id, State: s.state, CWD: s.cwd, Shell: s.shell, CreatedAt: s.createdAt,
 		PID: s.pid(), StartedAt: s.createdAt,
-		Attached: len(s.clients) > 0, ExitCode: s.exitCode, ExitedAt: s.exitedAt,
+		Attached: len(s.clients) > 0, Cols: s.cols, Rows: s.rows, ExitCode: s.exitCode, ExitedAt: s.exitedAt,
 	}
 }
 
@@ -297,7 +301,7 @@ func (s *managedPTYSession) attach(conn *websocket.Conn, replay bool) {
 	s.clients[client] = struct{}{}
 	s.lastActive = time.Now().UTC()
 	chunks := append([]ptyOutputChunk(nil), s.output...)
-	snapshot := PTYSessionSnapshot{ID: s.id, State: s.state, CWD: s.cwd, Shell: s.shell, CreatedAt: s.createdAt, PID: s.pid(), StartedAt: s.createdAt, Attached: true, ExitCode: s.exitCode, ExitedAt: s.exitedAt}
+	snapshot := PTYSessionSnapshot{ID: s.id, State: s.state, CWD: s.cwd, Shell: s.shell, CreatedAt: s.createdAt, PID: s.pid(), StartedAt: s.createdAt, Attached: true, Cols: s.cols, Rows: s.rows, ExitCode: s.exitCode, ExitedAt: s.exitedAt}
 	s.mu.Unlock()
 
 	// Serialize initial state and replay against live output broadcasts.
@@ -337,7 +341,7 @@ func (s *managedPTYSession) attach(conn *websocket.Conn, replay bool) {
 				switch control.Type {
 				case "resize":
 					if control.Cols > 0 && control.Rows > 0 {
-						_ = pty.Setsize(s.master, &pty.Winsize{Cols: uint16(control.Cols), Rows: uint16(control.Rows)})
+						_ = s.resize(control.Cols, control.Rows)
 					}
 					continue
 				case "close":
@@ -348,6 +352,27 @@ func (s *managedPTYSession) attach(conn *websocket.Conn, replay bool) {
 			s.writeInput(data)
 		}
 	}
+}
+
+// resize applies a new window size and records it so the session snapshot
+// (and therefore the terminal_sessions row the Worker maintains) stays
+// truthful about the size the shell actually sees.
+func (s *managedPTYSession) resize(cols, rows int) error {
+	if cols < 1 || cols > 500 {
+		cols = 80
+	}
+	if rows < 1 || rows > 300 {
+		rows = 24
+	}
+	if err := pty.Setsize(s.master, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.cols = cols
+	s.rows = rows
+	s.lastActive = time.Now().UTC()
+	s.mu.Unlock()
+	return nil
 }
 
 func (s *managedPTYSession) writeInput(data []byte) {
@@ -664,6 +689,11 @@ const (
 //	GET  /v1/pty/sessions/{id}/output?offset=&limit=
 //	POST /v1/pty/sessions/{id}/input   {"data": "...", "enter": true}
 //	POST /v1/pty/sessions/{id}/signal  {"signal": "int|term|hup|kill"}
+//	POST /v1/pty/sessions/{id}/resize  {"cols": 120, "rows": 40}
+//
+// This is the canonical PTY session surface every agentsamd implementation
+// (Go, Rust, Python) serves identically; see
+// protocol/runtime/pty-sessions.conformance.v1.json.
 func handlePTYSessionAction(w http.ResponseWriter, r *http.Request, manager *PTYSessionManager, id, action string) {
 	session, ok := manager.Get(id)
 	if !ok {
@@ -743,6 +773,26 @@ func handlePTYSessionAction(w http.ResponseWriter, r *http.Request, manager *PTY
 			return
 		}
 		writeJSON(w, 200, map[string]any{"ok": true, "session_id": id, "signal": strings.ToLower(input.Signal)})
+	case "resize":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			writeJSON(w, 405, map[string]any{"ok": false, "error": "method_not_allowed"})
+			return
+		}
+		var input struct {
+			Cols int `json:"cols"`
+			Rows int `json:"rows"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&input); err != nil {
+			writeJSON(w, 400, map[string]any{"ok": false, "error": "input_invalid"})
+			return
+		}
+		if err := session.resize(input.Cols, input.Rows); err != nil {
+			writeJSON(w, 500, map[string]any{"ok": false, "error": "resize_failed"})
+			return
+		}
+		snap := session.snapshot()
+		writeJSON(w, 200, map[string]any{"ok": true, "session_id": id, "cols": snap.Cols, "rows": snap.Rows})
 	default:
 		writeJSON(w, 404, map[string]any{"ok": false, "error": "pty_session_action_unknown"})
 	}
