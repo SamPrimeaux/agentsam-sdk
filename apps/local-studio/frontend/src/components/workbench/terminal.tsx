@@ -11,6 +11,7 @@ import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 import { useSessionAppearance } from "@/lib/work/terminal-appearance";
 import { TerminalAppearancePopover } from "./terminal-dialogs";
 import { TerminalIcon, CloudTerminalIcon } from "@/lib/icons/terminal-icon";
+import { terminalHeaderRoute } from "@/lib/work/terminal-attach";
 
 /**
  * Identifies a terminal by text, not color alone: profile name (when not the theme
@@ -103,9 +104,10 @@ export function TerminalPane({
               type="button"
               className="flex min-w-0 items-center gap-2 px-2"
               onClick={() => setActiveSession(session.id)}
-              title={'' + (session.runtimeLabel || session.lane) + (session.cwd ? ' · ' + session.cwd : '')}
+              title={terminalHeaderRoute(session).label + ' · ' + (session.runtimeLabel || session.lane) + (session.cwd ? ' · ' + session.cwd : '')}
+              data-terminal-route={terminalHeaderRoute(session).kind}
             >
-              {session.lane === "local" ? <TerminalIcon size={14} aria-hidden="true"/> : <CloudTerminalIcon size={16} aria-hidden="true"/>}
+              {terminalHeaderRoute(session).kind === "local" ? <TerminalIcon size={14} aria-hidden="true"/> : <CloudTerminalIcon size={16} aria-hidden="true"/>}
               <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground data-[state=connected]:bg-primary" data-state={session.state} />
               <span className="truncate">{session.title}</span>
               <SessionIdentity sessionId={session.id} cwd={session.cwd} />
@@ -185,7 +187,7 @@ export function TerminalPane({
                   <div className="terminal-tile-toolbar">
                     <button type="button" onClick={() => setActiveSession(id)} aria-label={'Focus ' + session.title} className="flex min-w-0 items-center gap-2 text-xs text-foreground">
                       <span className="text-muted-foreground">{index + 1}</span>
-                      {session.lane === "local" ? <TerminalIcon size={14} aria-hidden="true"/> : <CloudTerminalIcon size={16} aria-hidden="true"/>}
+                      {terminalHeaderRoute(session).kind === "local" ? <TerminalIcon size={14} aria-hidden="true"/> : <CloudTerminalIcon size={16} aria-hidden="true"/>}
               <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground data-[state=connected]:bg-primary" data-state={session.state} />
                       <span className="truncate">{session.title}</span>
                     </button>

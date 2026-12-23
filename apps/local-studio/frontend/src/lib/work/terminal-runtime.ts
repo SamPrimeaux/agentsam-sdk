@@ -28,6 +28,9 @@ import {
   decideAttachMessage,
   hostedTerminalConnectBody,
   terminalCloseRequest,
+  terminalHeaderRoute,
+  TerminalFrameDecoder,
+  type TerminalControlMessage,
 } from "@/lib/work/terminal-attach";
 
 async function postJson(url: string, body: unknown) {
@@ -605,7 +608,14 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
       // daemon session we asked to reattach. Connected requires a matching
       // session_attached frame; socket-open alone is only "connecting".
       let ptySessionId: string | null = hostedConnect?.session_id || terminalSession.runtimeSessionId || null;
-      const runtimeLabel = hostedConnect?.runtime_label || (usingAgentsamd ? "Local runtime" : "AgentSam runtime");
+      const headerRoute = terminalHeaderRoute({
+        lane: terminalSession.lane,
+        runtimeTransport: hostedConnect ? "hosted" : usingAgentsamd ? "native" : terminalSession.runtimeTransport,
+        executionLocation: terminalSession.executionLocation,
+        isolationMode: terminalSession.isolationMode,
+        runtimeProviderId: terminalSession.runtimeProviderId,
+      });
+      const runtimeLabel = hostedConnect?.runtime_label || `${headerRoute.label} runtime`;
       let attachConfirmed = false;
       let attachTimer: ReturnType<typeof setTimeout> | null = null;
       const clearAttachTimer = () => {
@@ -636,93 +646,81 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
           term.writeln(`${runtimeLabel}  ·  ${resolvedCwd || "Home"}  ·  attach unconfirmed (no session_attached frame)`);
         }, ATTACH_CONFIRM_TIMEOUT_MS);
       };
-      socket.onmessage = (ev) => {
-        if (typeof ev.data === "string") {
-          if (ev.data.startsWith("{")) {
-            try {
-              const msg = JSON.parse(ev.data) as {
-                type?: string;
-                session_id?: string;
-                cwd?: string;
-                shell?: string;
-                root?: string;
-                workspace_id?: string;
-                code?: string;
-                message?: string;
-                exit_code?: number;
-                pid?: number;
-                started_at?: string;
-                created_at?: string;
-              };
-              const decision = decideAttachMessage(ptySessionId, msg);
-              if (decision.kind === "connected") {
-                attachConfirmed = true;
-                clearAttachTimer();
-                ptySessionId = decision.sessionId;
-                useTerminalSessionStore.getState().patchSession(sessionId, {
-                  state: "connected",
-                  runtimeTransport: hostedConnect ? "hosted" : "native",
-                  runtimeSessionId: decision.sessionId,
-                  daemonPid: decision.pid,
-                  daemonStartedAt: decision.startedAt,
-                  runtimeLabel,
-                  cwd: msg.cwd || resolvedCwd || undefined,
-                  shell: msg.shell || terminalSession.shell || undefined,
-                  error: undefined,
-                });
-                term.writeln(`${runtimeLabel}  ·  ${msg.cwd || resolvedCwd || "Home"}${decision.pid ? `  ·  pid ${decision.pid}` : ""}`);
-                return;
-              }
-              if (decision.kind === "mismatch") {
-                clearAttachTimer();
-                useTerminalSessionStore.getState().patchSession(sessionId, {
-                  state: "error",
-                  error: `pty_session_mismatch: expected ${decision.expected}, daemon attached ${decision.received}; refusing to substitute a different shell.`,
-                });
-                term.writeln("PTY attach mismatch — the daemon attached a different session than requested. Socket closed; retry to reattach the recorded session.");
-                try { socket?.close(); } catch { /* ignore */ }
-                return;
-              }
-              if (decision.kind === "daemon_restarted") {
-                clearAttachTimer();
-                // Closed, not reconnected: clear the dead identity so the
-                // Retry action ("Start new shell") creates a fresh PTY.
-                useTerminalSessionStore.getState().patchSession(sessionId, {
-                  state: "disconnected",
-                  runtimeSessionId: undefined,
-                  terminalSessionRecordId: undefined,
-                  daemonPid: undefined,
-                  daemonStartedAt: undefined,
-                  error: `daemon_restarted: ${decision.message}`,
-                });
-                term.writeln(`\r\n${decision.message}`);
-                return;
-              }
-              if (decision.kind === "error") {
-                clearAttachTimer();
-                useTerminalSessionStore.getState().patchSession(sessionId, {
-                  state: "error",
-                  error: decision.message,
-                });
-                term.writeln(`PTY error: ${decision.code} ${decision.message}`);
-                return;
-              }
-              if (msg.type === "exit" || msg.type === "closed") {
-                clearAttachTimer();
-                useTerminalSessionStore.getState().patchSession(sessionId, {
-                  state: msg.type === "exit" ? "exited" : "disconnected",
-                });
-                term.writeln(msg.type === "exit" ? `\r\nshell exited (code ${msg.exit_code ?? "?"})` : "\r\nPTY session closed.");
-                return;
-              }
-            } catch {
-              /* raw */
-            }
-          }
-          term.write(ev.data);
+      // Control frames (session_attached, exit, error, …) are consumed by
+      // the UI in every delivery shape — text, binary, glued to shell
+      // output, or split across frames — and never printed as raw JSON.
+      const frameDecoder = new TerminalFrameDecoder();
+      const handleControl = (msg: TerminalControlMessage) => {
+        const decision = decideAttachMessage(ptySessionId, msg);
+        if (decision.kind === "connected") {
+          attachConfirmed = true;
+          clearAttachTimer();
+          ptySessionId = decision.sessionId;
+          useTerminalSessionStore.getState().patchSession(sessionId, {
+            state: "connected",
+            runtimeTransport: hostedConnect ? "hosted" : "native",
+            runtimeSessionId: decision.sessionId,
+            daemonPid: decision.pid,
+            daemonStartedAt: decision.startedAt,
+            runtimeLabel,
+            cwd: msg.cwd || resolvedCwd || undefined,
+            shell: msg.shell || terminalSession.shell || undefined,
+            error: undefined,
+          });
+          term.writeln(`${runtimeLabel}  ·  ${msg.cwd || resolvedCwd || "Home"}${decision.pid ? `  ·  pid ${decision.pid}` : ""}`);
           return;
         }
-        term.write(new TextDecoder().decode(ev.data as ArrayBuffer));
+        if (decision.kind === "mismatch") {
+          clearAttachTimer();
+          useTerminalSessionStore.getState().patchSession(sessionId, {
+            state: "error",
+            error: `pty_session_mismatch: expected ${decision.expected}, daemon attached ${decision.received}; refusing to substitute a different shell.`,
+          });
+          term.writeln("PTY attach mismatch — the daemon attached a different session than requested. Socket closed; retry to reattach the recorded session.");
+          try { socket?.close(); } catch { /* ignore */ }
+          return;
+        }
+        if (decision.kind === "daemon_restarted") {
+          clearAttachTimer();
+          // Closed, not reconnected: clear the dead identity so the
+          // Retry action ("Start new shell") creates a fresh PTY.
+          useTerminalSessionStore.getState().patchSession(sessionId, {
+            state: "disconnected",
+            runtimeSessionId: undefined,
+            terminalSessionRecordId: undefined,
+            daemonPid: undefined,
+            daemonStartedAt: undefined,
+            error: `daemon_restarted: ${decision.message}`,
+          });
+          term.writeln(`\r\n${decision.message}`);
+          return;
+        }
+        if (decision.kind === "error") {
+          clearAttachTimer();
+          useTerminalSessionStore.getState().patchSession(sessionId, {
+            state: "error",
+            error: decision.message,
+          });
+          term.writeln(`PTY error: ${decision.code} ${decision.message}`);
+          return;
+        }
+        if (msg.type === "exit" || msg.type === "closed") {
+          clearAttachTimer();
+          useTerminalSessionStore.getState().patchSession(sessionId, {
+            state: msg.type === "exit" ? "exited" : "disconnected",
+          });
+          term.writeln(msg.type === "exit" ? `\r\nshell exited (code ${msg.exit_code ?? "?"})` : "\r\nPTY session closed.");
+        }
+        // Any other control frame (heartbeat, resize_ack, an id-less
+        // session_attached, …) is consumed silently: attach truth comes
+        // only from a matching session_attached, never from printing JSON.
+      };
+      socket.onmessage = (ev) => {
+        const { controls, output } = frameDecoder.push(
+          typeof ev.data === "string" ? ev.data : (ev.data as ArrayBuffer),
+        );
+        for (const control of controls) handleControl(control);
+        if (output != null && output.length) term.write(output);
       };
       socket.onerror = () => {
         clearAttachTimer();

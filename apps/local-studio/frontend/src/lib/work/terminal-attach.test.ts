@@ -5,6 +5,8 @@ import {
   decideAttachMessage,
   hostedTerminalConnectBody,
   terminalCloseRequest,
+  TerminalFrameDecoder,
+  terminalHeaderRoute,
 } from "./terminal-attach.ts";
 
 test("connected only on a matching session_attached frame", () => {
@@ -67,4 +69,57 @@ test("ExecOS fallback timeout is degraded and truthful, never connected", () => 
   assert.equal(patch.state, "degraded");
   assert.match(patch.runtimeLabel, /attach unconfirmed/);
   assert.match(patch.error, /attach_unconfirmed/);
+});
+
+test("session_attached is consumed in every delivery shape, never printed", () => {
+  const frame = JSON.stringify({ type: "session_attached", session_id: "pty_1", cwd: "/home/sam", pid: 42 });
+  // Plain text frame (the shape that already worked).
+  assert.deepEqual(new TerminalFrameDecoder().push(frame),
+    { controls: [JSON.parse(frame)], output: null });
+  // Binary frame: a relay re-encoding JSON as bytes must not leak either.
+  const binary = new TerminalFrameDecoder().push(new TextEncoder().encode(frame));
+  assert.equal(binary.controls[0]?.session_id, "pty_1");
+  assert.equal(binary.output, null);
+  // Glued to the first shell output, with and without a separator.
+  assert.equal(new TerminalFrameDecoder().push(`${frame}\r\nsam@host $ `).output, "sam@host $ ");
+  assert.equal(new TerminalFrameDecoder().push(`${frame}sam@host $ `).output, "sam@host $ ");
+  // Leading whitespace and back-to-back control frames.
+  const pair = new TerminalFrameDecoder().push(`  ${frame}\n${JSON.stringify({ type: "heartbeat" })}ready`);
+  assert.deepEqual(pair.controls.map((c) => c.type), ["session_attached", "heartbeat"]);
+  assert.equal(pair.output, "ready");
+  // Split across socket frames: held, then completed, never half-printed.
+  const split = new TerminalFrameDecoder();
+  assert.deepEqual(split.push(frame.slice(0, 20)), { controls: [], output: null });
+  const completed = split.push(`${frame.slice(20)}$ `);
+  assert.equal(completed.controls[0]?.session_id, "pty_1");
+  assert.equal(completed.output, "$ ");
+  // An id-less session_attached proves nothing but is still consumed.
+  const idless = new TerminalFrameDecoder().push(JSON.stringify({ type: "session_attached" }));
+  assert.equal(idless.output, null);
+  assert.equal(decideAttachMessage("pty_1", idless.controls[0]!).kind, "ignore");
+});
+
+test("shell output that merely looks like JSON is preserved exactly", () => {
+  const printed = '{"type":"output","data":"hi"}\r\n{"not":"control"}\r\n$ ';
+  assert.deepEqual(new TerminalFrameDecoder().push(printed), { controls: [], output: printed });
+  assert.deepEqual(new TerminalFrameDecoder().push("{ not json"), { controls: [], output: "{ not json" });
+  // Untouched binary output keeps its bytes.
+  const bytes = new Uint8Array([0x1b, 0x5b, 0x32, 0x4a, 0xff, 0xfe]);
+  assert.deepEqual(new TerminalFrameDecoder().push(bytes).output, bytes);
+  // A partial control-looking prefix that turns out to be output is flushed whole.
+  const partial = new TerminalFrameDecoder();
+  partial.push('{"type":"sess');
+  assert.equal(partial.push('ion notes"}\n').output, '{"type":"session notes"}\n');
+});
+
+test("terminal header routes by where the shell runs, not the picked lane", () => {
+  // Native daemon is local whatever the stale lane says.
+  assert.equal(terminalHeaderRoute({ lane: "remote", runtimeTransport: "native" }).kind, "local");
+  // A "local" lane opened over hosted transport with no local evidence is remote.
+  assert.equal(terminalHeaderRoute({ lane: "local", runtimeTransport: "hosted" }).kind, "remote");
+  // Sandbox on this computer stays local; Cloudflare sandbox is remote.
+  assert.equal(terminalHeaderRoute({ lane: "sandbox", runtimeTransport: "hosted", executionLocation: "local", runtimeProviderId: "docker_engine" }).kind, "local");
+  assert.equal(terminalHeaderRoute({ lane: "local", runtimeTransport: "hosted", runtimeProviderId: "cloudflare_sandbox" }).kind, "remote");
+  assert.equal(terminalHeaderRoute({ lane: "remote", executionLocation: "remote" }).label, "Remote");
+  assert.equal(terminalHeaderRoute({ lane: "local" }).kind, "local");
 });

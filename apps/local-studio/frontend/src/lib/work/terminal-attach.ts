@@ -141,3 +141,169 @@ export function attachFallbackPatch(runtimeLabel: string): {
     error: `attach_unconfirmed: no session_attached frame within ${ATTACH_CONFIRM_TIMEOUT_MS / 1000}s (ExecOS may not send one); socket is open but the PTY attach is not proven.`,
   };
 }
+
+/**
+ * Terminal wire-frame routing: control frames are consumed by the UI and
+ * must never reach xterm as text. Producers (agentsamd/ExecOS, the Go PTY
+ * worker, the Cloudflare sandbox worker) send `session_attached` and friends
+ * as JSON, but a relay may deliver that JSON as a binary frame, glued to the
+ * first shell output, preceded by whitespace, back-to-back with another
+ * control frame, or split across frames. Every one of those shapes used to
+ * fall through to `term.write(...)` and print raw JSON in the terminal.
+ *
+ * Only the known control types below are consumed. Any other JSON a shell
+ * prints (including `{"type":"output",...}`) is ordinary output and is
+ * preserved byte-for-byte.
+ */
+export const TERMINAL_CONTROL_TYPES = new Set([
+  "session_attached",
+  "session_id",
+  "workspace_identity",
+  "error",
+  "exit",
+  "closed",
+  "ping",
+  "pong",
+  "heartbeat",
+  "resize_ack",
+]);
+
+export type TerminalControlMessage = {
+  type: string;
+  session_id?: string;
+  cwd?: string;
+  shell?: string;
+  code?: string;
+  message?: string;
+  exit_code?: number;
+  pid?: number;
+  started_at?: string;
+  created_at?: string;
+  [key: string]: unknown;
+};
+
+export type TerminalFrameResult = {
+  controls: TerminalControlMessage[];
+  /** Shell output to write to xterm, or null when the frame was all control. */
+  output: string | Uint8Array | null;
+};
+
+const CONTROL_PREFIX = /^\s*\{\s*"type"\s*:\s*"([a-z_]+)"/;
+
+/** End index (exclusive) of the first JSON object, or -1 when incomplete. */
+function firstJsonObjectEnd(text: string): number {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return -1;
+}
+
+/** True while `text` could still grow into a known control frame. */
+function couldBeControlPrefix(text: string): boolean {
+  const match = CONTROL_PREFIX.exec(text);
+  if (match) return TERMINAL_CONTROL_TYPES.has(match[1]!);
+  // Split inside the `{"type":"…` preamble itself.
+  return /^\s*(\{\s*("t(y(p(e("(\s*:\s*("([a-z_]*)?)?)?)?)?)?)?)?)?$/.test(text)
+    && [...TERMINAL_CONTROL_TYPES].some((type) => {
+      const partial = /"([a-z_]*)$/.exec(text)?.[1] ?? "";
+      return type.startsWith(partial);
+    });
+}
+
+export class TerminalFrameDecoder {
+  private buffered = "";
+
+  push(data: string | ArrayBuffer | Uint8Array): TerminalFrameResult {
+    const wasBinary = typeof data !== "string";
+    const bytes = wasBinary
+      ? (data instanceof Uint8Array ? data : new Uint8Array(data))
+      : null;
+    let text = this.buffered + (bytes ? new TextDecoder().decode(bytes) : (data as string));
+    this.buffered = "";
+    const controls: TerminalControlMessage[] = [];
+
+    for (;;) {
+      const match = CONTROL_PREFIX.exec(text);
+      if (!match || !TERMINAL_CONTROL_TYPES.has(match[1]!)) break;
+      const end = firstJsonObjectEnd(text.slice(match[0].indexOf("{")));
+      if (end < 0) {
+        // Known control frame split across socket frames: hold it instead
+        // of printing half a JSON object; the next frame completes it.
+        this.buffered = text;
+        return { controls, output: null };
+      }
+      const jsonStart = text.indexOf("{");
+      let message: TerminalControlMessage;
+      try {
+        message = JSON.parse(text.slice(jsonStart, jsonStart + end)) as TerminalControlMessage;
+      } catch {
+        break; // Looked like control, is not valid JSON: preserve as output.
+      }
+      controls.push(message);
+      text = text.slice(jsonStart + end);
+      // One frame separator glued on by a relay is not shell output.
+      text = text.replace(/^\r\n|^\n/, "");
+      if (!text) break;
+    }
+
+    if (!controls.length && couldBeControlPrefix(text) && firstJsonObjectEnd(text) < 0) {
+      this.buffered = text;
+      return { controls, output: null };
+    }
+    if (!text) return { controls, output: null };
+    // Untouched binary output keeps its exact bytes; only a frame we had to
+    // decode to strip control JSON comes back as text.
+    if (bytes && !controls.length) return { controls, output: bytes };
+    return { controls, output: text };
+  }
+
+  /** Whatever partial control-looking text remains, as plain output. */
+  flush(): string | null {
+    const rest = this.buffered;
+    this.buffered = "";
+    return rest || null;
+  }
+}
+
+/**
+ * Which side of the local/remote line a terminal header must show. The
+ * session `lane` is the target the user picked; the transport and execution
+ * location are where the shell actually runs, and they win: a "local" lane
+ * opened from hosted web runs remotely, and a sandbox on this computer
+ * (Docker/Apple container) is local even though it uses the hosted path.
+ */
+export function terminalHeaderRoute(session: {
+  lane?: string;
+  runtimeTransport?: "native" | "hosted";
+  executionLocation?: string;
+  isolationMode?: string;
+  runtimeProviderId?: string;
+}): { kind: "local" | "remote"; label: "Local" | "Remote" } {
+  const provider = String(session.runtimeProviderId || "").trim().toLowerCase();
+  const local = { kind: "local", label: "Local" } as const;
+  const remote = { kind: "remote", label: "Remote" } as const;
+  if (session.runtimeTransport === "native") return local;
+  if (session.executionLocation === "local") return local;
+  if (session.executionLocation === "remote") return remote;
+  if (provider === "docker_engine" || provider === "apple_container" || provider === "agentsamd") return local;
+  if (provider.startsWith("cloudflare_") || provider === "google_cloud" || provider === "google") return remote;
+  if (session.lane === "remote" || session.lane === "sandbox") return remote;
+  // Hosted transport with no location evidence is not this computer.
+  if (session.runtimeTransport === "hosted") return remote;
+  return local;
+}
