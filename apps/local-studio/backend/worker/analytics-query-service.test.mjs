@@ -132,9 +132,9 @@ test("Local Studio analytics routes are login-first and account-scoped across D1
           };
         }
         assert.equal(method, "GET");
-        if (path.endsWith("/containers/applications")) return { result: [
-          { id: "app-1", name: "agentsam-go-worker-agentsamgoruntime", configuration: { image: "registry/agentsam-go-worker:latest", observability: { logs: { enabled: true } } }, instances: { active: 1, assigned: 1 } },
-          { id: "app-2", name: "agentsamremix-sandbox", configuration: { image: "registry/sandbox:latest" }, instances: { active: 0, assigned: 0 } },
+        if (path.includes("/containers/applications")) return { result: [
+          { id: "app-1", name: "agentsam-go-worker-agentsamgoruntime", configuration: { image: "registry/agentsam-go-worker:latest" }, observability: { logs: { enabled: true } }, instances: 1, max_instances: 20, health: "healthy" },
+          { id: "app-2", name: "agentsamremix-sandbox", configuration: { image: "registry/sandbox:latest" }, instances: 0, max_instances: 5 },
         ] };
         if (path.endsWith("/containers/usage")) return { result: { usage: { instances: 1, vcpus: 0.5, memory_mib: 512, disk_mb: 1024 }, maximum: { vcpus: 10, memory_mib: 8192, disk_mb: 20480 }, utilization: { vcpus: 5, memory_mib: 6.25, disk_mb: 5 } } };
         if (path.endsWith("/basin-catalog")) return { result: { warehouses: [{ id: "warehouse-1", name: "agentsam-analytics" }] } };

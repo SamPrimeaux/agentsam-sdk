@@ -122,3 +122,13 @@ test('health dashboard without a grant renders a connect button, not a dead labe
   assert.equal(spec.actions.length, 1);
   assert.match(spec.actions[0].href, /capabilities=cloudflare\.containers/);
 });
+
+test('tools dashboard accepts server bucket rows without day/cache_hits (live crash regression)', () => {
+  const tools = toolsSpec({ schema: 'agentsam.tool-usage.v2', range: '30d', generated_at: '', source: 'agentsam_tool_call_log', scope: 'authenticated_account',
+    coverage: { measured_calls: 3 },
+    totals: { calls: 3, successes: 2, failures: 1, success_rate: 2/3, average_duration_ms: 10, recorded_cost_usd: 0 },
+    by_tool: [{ tool_key: 'catalog.search', calls: 3, successes: 2, failures: 1, average_duration_ms: 10, recorded_cost_usd: 0 }],
+    by_day: [{ bucket: '2026-12-22', calls: 3, successes: 2, failures: 1 }] });
+  assert.deepEqual(tools.chart.labels, ['Dec 22']);
+  assert.equal(tools.tables[0].rows.length, 1);
+});

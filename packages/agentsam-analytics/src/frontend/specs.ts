@@ -180,7 +180,7 @@ export function toolsSpec(data: Models["tool-usage"]): DashboardSpec {
       stack: true,
       allowBar: true,
       total: "sum",
-      labels: days.map((d) => bucketLabel(d.day)),
+      labels: days.map((d) => bucketLabel((d as {day?:string;bucket?:string}).day ?? (d as {bucket?:string}).bucket)),
       series: [
         { name: "Succeeded", color: "s2", data: days.map((d) => d.successes) },
         { name: "Failed", color: "bad", data: days.map((d) => d.failures) },
@@ -205,14 +205,14 @@ export function toolsSpec(data: Models["tool-usage"]): DashboardSpec {
             right(num(r.calls)),
             right(num(r.failures)),
             right(ms(r.average_duration_ms)),
-            right(num(r.cache_hits)),
+            right(num(r.cache_hits ?? 0)),
           ],
         })),
         empty: EMPTY,
       },
     ],
     notes: [
-      `Covers ${num(data.coverage.measured_calls || t.calls)} recorded calls. Untracked executions and unrecorded provider costs are not included.`,
+      `Covers ${num(data.coverage?.measured_calls || t.calls)} recorded calls. Untracked executions and unrecorded provider costs are not included.`,
     ],
   };
 }
@@ -428,6 +428,9 @@ export function financeSpec(data: AgentSamFinancialReadModel): DashboardSpec {
         empty: { title: "No sources", body: "No finance sources are installed for this account." },
       },
     ],
+    actions: (data.sources ?? []).some((s) => s.state === "available") ? [] : [
+      { label: "Connect a sales source", href: "/admin/settings/integrations", detail: "Connect Shopify or Stripe — one authorization, then recorded sales appear here." },
+    ],
     notes: [`Generated ${data.generatedAt}. Values are recorded D1 rows, not invoice reconciliation.`],
   };
 }
@@ -473,6 +476,10 @@ export function securitySpec(data: AgentSamSecurityReadModel): DashboardSpec {
         })),
         empty: { title: "No security scans yet", body: "Import a scan receipt to see measured results here." },
       },
+    ],
+    actions: (data.scans ?? []).length ? [] : [
+      { label: "Import a security scan", href: "/admin/store/analytics/security", detail: "Run the scanner on your repo, then import the JSON summary — only metrics and evidence hashes are submitted." },
+      { label: "Connect GitHub", href: "/admin/settings/integrations", detail: "One authorization approves GitHub tools for repository work." },
     ],
     notes: [`Source: ${data.source}. Showing up to ${data.limit} scans.`],
   };
@@ -530,6 +537,9 @@ export function scoresSpec(data: Models["scores"]): DashboardSpec {
         })),
         empty: { title: "No scores yet", body: "Score families appear once evaluations are recorded." },
       },
+    ],
+    actions: f.length ? [] : [
+      { label: "Open Workflows", href: "/admin/agentsam", detail: "Run an evaluation workflow — recorded scores appear here by family." },
     ],
   };
 }

@@ -23,7 +23,7 @@ const RANGE_SECONDS: Record<string, number | null> = {
   YTD: null,
   All: null,
 };
-const VALID_TABLES = ["orders", "finance_transactions", "agentsam_tool_call_log"] as const;
+const VALID_TABLES = ["orders", "finance_transactions", "agentsam_tool_call_log", "agentsam_usage_events"] as const;
 type SourceTable = (typeof VALID_TABLES)[number];
 
 const count = (value: unknown): number => Number.isFinite(Number(value)) ? Number(value) : 0;
@@ -107,13 +107,14 @@ export async function buildFinancialAnalyticsReadModel(
 
   const range = cleanRange(rawRange);
   const start = rangeStart(range, nowMs);
-  const [ordersTable, financeTable, usageTable] = await Promise.all([
+  const [ordersTable, financeTable, usageTable, modelUsageTable] = await Promise.all([
     accountScopedTable(ctx.db, "orders"),
     accountScopedTable(ctx.db, "finance_transactions"),
     accountScopedTable(ctx.db, "agentsam_tool_call_log"),
+    accountScopedTable(ctx.db, "agentsam_usage_events"),
   ]);
 
-  const [orders, finance, usage] = await Promise.all([
+  const [orders, finance, usage, modelUsage] = await Promise.all([
     ordersTable.scoped
       ? first(ctx.db, `
           SELECT
@@ -148,6 +149,14 @@ export async function buildFinancialAnalyticsReadModel(
           WHERE account_id = ? AND created_at_unix >= ?
         `, ctx.accountId, start.unix)
       : Promise.resolve<Row>({}),
+    modelUsageTable.scoped
+      ? first(ctx.db, `
+          SELECT COUNT(*) AS calls, COALESCE(SUM(cost_usd), 0) AS recorded_cost_usd,
+            MAX(created_at_unix) AS latest_at
+          FROM agentsam_usage_events
+          WHERE account_id = ? AND created_at_unix >= ?
+        `, ctx.accountId, start.unix).catch(() => ({} as Row))
+      : Promise.resolve<Row>({}),
   ]);
 
   const orderCount = count(orders.order_count);
@@ -158,8 +167,8 @@ export async function buildFinancialAnalyticsReadModel(
   const expenses = count(finance.expenses_cents) / 100;
   const averageTransaction = count(finance.average_transaction_cents) / 100;
   const usageCalls = count(usage.calls);
-  const pricedCalls = count(usage.priced_calls);
-  const usageCost = count(usage.recorded_cost_usd);
+  const pricedCalls = count(usage.priced_calls) + count(modelUsage.calls);
+  const usageCost = count(usage.recorded_cost_usd) + count(modelUsage.recorded_cost_usd);
   const latestUsageAt = count(usage.latest_at) > 0 ? new Date(count(usage.latest_at) * 1000).toISOString() : null;
 
   const capabilities: FinancialCapability[] = [];

@@ -229,7 +229,7 @@ async function queryCloudflarePlatformHealth(env, ownerAccountId, rawRange) {
     ].join("\n");
 
     const [appsResult, usageResult, graphResult] = await Promise.allSettled([
-      client.request("GET", `${accountPath}/containers/applications`, { capabilityId: "cloudflare.containers" }),
+      client.request("GET", `${accountPath}/containers/applications?per_page=100`, { capabilityId: "cloudflare.containers" }),
       client.request("GET", `${accountPath}/containers/usage`, { capabilityId: "cloudflare.containers" }),
       client.request("POST", "https://api.cloudflare.com/client/v4/graphql", {
         body: { query, variables: { accountTag: client.accountId, start: startIso, end: endIso } },
@@ -250,9 +250,10 @@ async function queryCloudflarePlatformHealth(env, ownerAccountId, rawRange) {
       id: String(app.id || ""),
       name: String(app.name || app.configuration?.name || app.id || "container"),
       image: app.configuration?.image ? String(app.configuration.image) : null,
-      instancesActive: asNumber(app.instances?.active ?? app.health?.instances?.active),
-      instancesAssigned: asNumber(app.instances?.assigned ?? app.health?.instances?.assigned),
-      observabilityLogs: Boolean(app.configuration?.observability?.logs?.enabled ?? app.observability?.logs?.enabled),
+      instancesActive: asNumber(typeof app.instances === "number" ? app.instances : app.instances?.active ?? app.health?.instances?.active),
+      instancesAssigned: asNumber(app.max_instances ?? app.configuration?.max_instances ?? app.instances?.assigned),
+      health: typeof app.health === "string" ? app.health : app.health?.status || null,
+      observabilityLogs: Boolean(app.observability?.logs?.enabled ?? app.configuration?.observability?.logs?.enabled),
       updatedAt: app.updated_at ? String(app.updated_at) : null,
     })).sort((a, b) => a.name.localeCompare(b.name));
 
@@ -294,7 +295,7 @@ async function queryCloudflarePlatformHealth(env, ownerAccountId, rawRange) {
             errors: asNumber(row.sum?.errors),
             rowsRead: asNumber(storage.rowsRead),
             rowsWritten: asNumber(storage.rowsWritten),
-            activeTimeSeconds: asNumber(storage.activeTime),
+            activeTimeSeconds: asNumber(storage.activeTime) / 1e6,
           };
         }).sort((a, b) => b.requests - a.requests);
         durableObjects = {
@@ -309,7 +310,7 @@ async function queryCloudflarePlatformHealth(env, ownerAccountId, rawRange) {
           requests: asNumber(row.sum?.requests),
           errors: asNumber(row.sum?.errors),
           subrequests: asNumber(row.sum?.subrequests),
-          wallTimeMs: asNumber(row.sum?.wallTime),
+          wallTimeMs: asNumber(row.sum?.wallTime) / 1000,
         })).sort((a, b) => b.requests - a.requests);
       }
     }
@@ -369,7 +370,7 @@ async function cloudflarePackInventory(env, accountId) {
 }
 
 async function buildHealthDashboard(ctx, env, range) {
-  const [overview, performance, health, toolUsage, modelUsage, agentRuns, basin, edge, cloudflare, cloudflarePacks] = await Promise.all([
+  const settled = await Promise.allSettled([
     queryAgentSamAnalytics(ctx, "overview", range),
     queryAgentSamAnalytics(ctx, "performance", range),
     queryAgentSamAnalytics(ctx, "health", range),
@@ -381,6 +382,17 @@ async function buildHealthDashboard(ctx, env, range) {
     queryCloudflarePlatformHealth(env, ctx.accountId, range),
     cloudflarePackInventory(env, ctx.accountId),
   ]);
+  const value = (index, fallback) => settled[index].status === "fulfilled" ? settled[index].value : fallback;
+  const overview = value(0, { range, timeline: [] });
+  const performance = value(1, { operations: [] });
+  const health = value(2, { summary: {}, recent_failures: [], generated_at: new Date().toISOString() });
+  const toolUsage = value(3, { totals: {}, by_tool: [], by_day: [], recent_failures: [] });
+  const modelUsage = value(4, { totals: {}, by_provider_model: [] });
+  const agentRuns = value(5, { totals: {}, by_day: [], recent_failures: [] });
+  const basin = value(6, { enabled: false, status: "not_connected" });
+  const edge = value(7, { available: false, requests: null, errors: null, errorRate: null, byStatus: [], ...cloudflareConnect("cloudflare_analytics_unavailable") });
+  const cloudflare = value(8, { available: false, containers: [], containerUsage: null, durableObjects: null, workers: [], ...cloudflareConnect("cloudflare_authorization_required") });
+  const cloudflarePacks = value(9, []);
 
   const eventTotals = health.summary || {};
   const toolTotals = toolUsage.totals || {};
