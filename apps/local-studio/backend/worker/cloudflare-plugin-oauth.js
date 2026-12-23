@@ -205,14 +205,17 @@ async function refreshGrant(env,ownerId,grant,options={}) {
     return {ok:false,error:invalid?"cloudflare_reconnect_required":"cloudflare_token_refresh_failed"};
   }
   const oldScopes=parseScopes(grant);
-  const nextScopes=normalizePluginOAuthScopes(tokens.scope || oldScopes);
-  const nextSet=new Set(nextScopes);
-  const dropped=oldScopes.filter(scope=>scope!=="offline_access"&&!nextSet.has(scope));
-  if (dropped.length) {
-    await markPluginOAuthGrantRefreshFailure(env,grant,"CLOUDFLARE_REFRESH_SCOPE_DOWNGRADE",{
-      authError:false,message:"Provider refresh omitted previously granted permissions",
-    });
-    return {ok:false,error:"cloudflare_refresh_scope_downgrade"};
+  const refreshedScopes=normalizePluginOAuthScopes(tokens.scope || oldScopes);
+  const refreshedSet=new Set(refreshedScopes);
+  const omitted=oldScopes.filter(scope=>scope!=="offline_access"&&!refreshedSet.has(scope));
+  // Refresh is not a consent operation: it must never change the granted
+  // permission set. Cloudflare may omit scopes from the refresh response,
+  // so preserve the union instead of failing the refresh or disconnecting
+  // a permission pack. A truly revoked scope fails at the provider and
+  // health probes surface it; refresh does not silently narrow the grant.
+  const nextScopes=normalizePluginOAuthScopes([...oldScopes,...refreshedScopes]);
+  if (omitted.length) {
+    console.warn("cloudflare_refresh_omitted_existing_scopes_preserved",{count:omitted.length,scopes:omitted});
   }
   const now=Math.floor(Date.now()/1000);
   const expiresAt=tokens.expires_in?now+Number(tokens.expires_in):null;
