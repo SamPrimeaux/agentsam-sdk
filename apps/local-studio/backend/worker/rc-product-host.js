@@ -100,10 +100,13 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
     sessions: {
       sessionFromRequest: async (request) => {
         const ctx = await cookieSession(request, env, readSession);
-        return ctx ? { user: ctx.user, sessionId: ctx.sessionId } : null;
+        return ctx ? { user: ctx.user, sessionId: ctx.sessionId, accountId: ctx.session?.account_id || null } : null;
       },
     },
-    resolveAccount: ({ user }) => resolveStudioAccountIdForUser(env.DB, user.id),
+    // Honor the session-selected account; the resolver joins active
+    // membership, so a selected account the actor does not belong to
+    // resolves to null (consent refused) rather than the default account.
+    resolveAccount: ({ user, accountId }) => resolveStudioAccountIdForUser(env.DB, user.id, accountId || ''),
     loginUrl: (next) => `${origin}${loginPath}?next=${encodeURIComponent(next)}`,
     loadProfile: async ({ subject, accountId }) => {
       const row = await env.DB.prepare(

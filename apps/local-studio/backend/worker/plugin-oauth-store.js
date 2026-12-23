@@ -37,6 +37,14 @@ export function isLegacyPluginOAuthGrant(row) {
     && (!metadataClientId || metadataClientId === LEGACY_OAUTH_CLIENT_ID);
 }
 
+/** Canonical preferred-connection marker: metadata_json.is_preferred, the
+ * field the provider store's setPreferred rewrites on every grant. Mirrors
+ * in resource_scope_json go stale on reselection and are not authority. */
+export function pluginOAuthGrantIsPreferred(row) {
+  const metadata = parseObject(row?.metadata_json);
+  return metadata.is_preferred === true || metadata.is_preferred === 1;
+}
+
 export function normalizePluginOAuthScopes(value) {
   let values = [];
   if (Array.isArray(value)) values = value;
@@ -284,6 +292,10 @@ export async function listPluginOAuthGrants(env, accountId, options = {}) {
     clauses.push('g.client_id=?');
     binds.push(clean(options.clientId));
   }
+  if (options.grantKind) {
+    clauses.push('g.grant_kind=?');
+    binds.push(clean(options.grantKind));
+  }
   const result = await env.DB.prepare(
     `SELECT g.*,i.instance_key,i.enabled AS installation_enabled,i.setup_status,
             i.secret_ref,i.health_status,i.resource_scope_json,i.config_json,p.plugin_key,p.display_name,p.plugin_kind
@@ -302,7 +314,8 @@ export async function resolvePluginOAuthGrant(env, accountId, providerKey, conne
   const matchesIdentity = grant => Boolean(grant)
     && grant.provider_key === clean(providerKey)
     && (!options.pluginKey || grant.plugin_key === clean(options.pluginKey))
-    && (!options.clientId || grant.client_id === clean(options.clientId));
+    && (!options.clientId || grant.client_id === clean(options.clientId))
+    && (!options.grantKind || grant.grant_kind === clean(options.grantKind));
   const requireEnabled = grant => {
     if (Number(grant.installation_enabled ?? 1)!==1 || grant.setup_status==='disabled') {
       throw new Error('plugin_oauth_connection_disabled');
@@ -323,6 +336,7 @@ export async function resolvePluginOAuthGrant(env, accountId, providerKey, conne
     providerKey,
     ...(options.pluginKey ? {pluginKey:options.pluginKey} : {}),
     ...(options.clientId ? {clientId:options.clientId} : {}),
+    ...(options.grantKind ? {grantKind:options.grantKind} : {}),
   };
   if (selected) {
     const separator = selected.indexOf(':');
@@ -337,7 +351,14 @@ export async function resolvePluginOAuthGrant(env, accountId, providerKey, conne
   }
   const grants = await listPluginOAuthGrants(env,accountId,filters);
   if (!grants.length) return null;
-  if (grants.length > 1) throw new Error('plugin_oauth_connection_required');
+  if (grants.length > 1) {
+    // No explicit selection: the single preferred connection wins. Zero or
+    // several preferred markers is ambiguous and fails closed instead of
+    // guessing a provider account.
+    const preferred = grants.filter(pluginOAuthGrantIsPreferred);
+    if (preferred.length !== 1) throw new Error('plugin_oauth_connection_required');
+    return requireEnabled(preferred[0]);
+  }
   return requireEnabled(grants[0]);
 }
 

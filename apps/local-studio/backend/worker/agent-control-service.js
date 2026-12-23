@@ -10,6 +10,20 @@ import { resumeGoogleGmailMcpApproval } from "./google-gmail-mcp.js";
 
 const ROUTE_PREFIX = "/api/agent-control";
 
+/**
+ * Which credential class a request presents. An aak_/brk_ API key is a
+ * key principal even when a browser cookie rides along: the cookie must
+ * never upgrade a key request into an authenticated human session (that
+ * would let a key borrow session authority, e.g. to approve its own work).
+ * Only a request without a key bearer can be a session principal.
+ */
+export function agentControlAuthMode(request) {
+  const authorization = request.headers.get("authorization") || "";
+  if (/^Bearer\s+(?:aak_|brk_)\S+$/i.test(authorization.trim())) return "key";
+  if (request.headers.get("cookie") || /^Bearer\s+\S+$/i.test(authorization.trim())) return "session";
+  return "none";
+}
+
 function json(body, status) {
   return Response.json(body, {
     status,
@@ -114,9 +128,11 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
   const decideApproval=control.decideApproval.bind(control);
   control.decideApproval=async (id,input)=>{
     const approvalId=String(id||'').trim();
-    const launch=approvalId.startsWith('appr_acp_')||await env.DB.prepare("SELECT e.event_id FROM agentsam_agent_run_event e JOIN agentsam_agent_run r ON r.id=e.run_id WHERE r.account_id=? AND e.event_type='run.dispatch_requested' AND json_extract(e.evidence_json,'$.approval_id')=? LIMIT 1").bind(accountId,approvalId).first();
-    if(launch&&!authenticatedSession)throw Object.assign(new Error('acp_launch_requires_account_session'),{code:'forbidden',status:403});
-    if(launch&&assertMutationGuards(request))throw Object.assign(new Error('acp_launch_request_rejected'),{code:'forbidden',status:403});
+    // Approval decisions are human session acts. An API-key principal must
+    // never decide any approval — launch or tool — including approvals its
+    // own runs requested (no self-approval), with or without a cookie.
+    if(!authenticatedSession)throw Object.assign(new Error('approval_decision_requires_account_session'),{code:'forbidden',status:403});
+    if(assertMutationGuards(request))throw Object.assign(new Error('approval_decision_request_rejected'),{code:'forbidden',status:403});
     // Re-check policy on approval, not only when the original request was made.
     if(input?.decision==='approved'){
       const row=await env.DB.prepare("SELECT j.master_run_id,j.cost_cap_usd FROM agentsam_approval_queue a JOIN agentsam_spawn_job j ON j.id=json_extract(a.metadata_json,'$.spawn_job_id') AND j.account_id=a.account_id WHERE a.id=? AND a.account_id=?").bind(approvalId,accountId).first();
