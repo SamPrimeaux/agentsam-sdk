@@ -5,6 +5,7 @@ mod cache;
 mod commands;
 mod menu;
 mod quick_capture;
+mod swift_island;
 mod selftest;
 mod tray;
 
@@ -30,12 +31,15 @@ fn main() {
         .manage(deep_link::DeepLinkState::default())
         .manage(system::WorkspaceOpenState::default())
         .manage(tray::NotificationState::default())
+        .manage(swift_island::SwiftIslandState::default())
         .manage(keychain::IdentityPendingState::default())
         .manage(keychain::IdentitySessionState::default())
         .setup(|app| {
             let native_menu = menu::build_menu(app.handle())?;
             app.set_menu(native_menu)?;
-            tray::setup_tray(app)?;
+            tray::setup_tray(app.handle())?;
+            // Non-fatal: absent/exited island leaves the tray above in place.
+            swift_island::start(app.handle());
             // Non-fatal: a chord another app owns logs and the app still starts.
             quick_capture::register(app.handle());
             // Tauri notification 2.6+ reports native banner clicks on desktop.
