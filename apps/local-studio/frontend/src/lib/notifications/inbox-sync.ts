@@ -1,5 +1,6 @@
 import { getTauriInvoke } from "@/lib/desktop/tauri";
 import { offlineFetch } from "@/lib/offline/sync";
+import { documentHidden, pollDelayMs, retryAfterMsFromHeader } from "@/lib/polling/backoff";
 
 /**
  * Inbox -> device sync. The in-app inbox (`/api/notifications`) is the SSOT;
@@ -26,20 +27,26 @@ export function startNotificationInboxSync() {
   const seen = new Set<string>();
   let accountId = "account";
   let first = true;
+  let failures = 0;
+  let retryAfterMs: number | null = null;
 
-  const poll = async () => {
+  const poll = async (): Promise<boolean> => {
     try {
       const response = await offlineFetch("/api/notifications?limit=20", {
         credentials: "same-origin",
         headers: { accept: "application/json" },
       });
-      if (!response.ok) return;
+      if (!response.ok) {
+        retryAfterMs = retryAfterMsFromHeader(response.headers.get("retry-after"));
+        return false;
+      }
+      retryAfterMs = null;
       const payload = (await response.json()) as {
         ok?: boolean;
         unreadCount?: number;
         notifications?: InboxRow[];
       };
-      if (!payload.ok || !Array.isArray(payload.notifications)) return;
+      if (!payload.ok || !Array.isArray(payload.notifications)) return false;
       const unread = payload.notifications.filter((row) => row.readAt == null);
       const invoke = getTauriInvoke();
       if (invoke) {
@@ -75,11 +82,30 @@ export function startNotificationInboxSync() {
       }
       for (const row of unread) seen.add(row.id);
       first = false;
+      return true;
     } catch {
       // Offline or signed out: next poll retries; never break the shell.
+      return false;
     }
   };
 
-  void poll();
-  window.setInterval(() => void poll(), 30_000);
+  // 30s cadence, jittered; hidden tabs skip the fetch entirely and a
+  // failing backend backs off exponentially (Retry-After honored) so
+  // 10k open tabs cannot retry-storm a struggling Worker/D1.
+  const schedule = () => {
+    window.setTimeout(() => {
+      if (documentHidden()) {
+        schedule();
+        return;
+      }
+      void poll().then((ok) => {
+        failures = ok ? 0 : failures + 1;
+        schedule();
+      });
+    }, pollDelayMs({ baseMs: 30_000, failures, retryAfterMs }));
+  };
+  void poll().then((ok) => {
+    failures = ok ? 0 : 1;
+    schedule();
+  });
 }
