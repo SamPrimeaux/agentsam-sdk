@@ -320,9 +320,9 @@ export function providerRuntimeView(input: {
         : !account.containers_scope
           ? "Add the containers scope from the Cloudflare panel above (developer/build permission pack, containers.read), then Refresh discovery."
           : kind === "cf-sandbox"
-            ? "Deploy apps/agentsam-sandbox-worker and Local Studio with its SANDBOX binding (Sam deploys), then Refresh discovery — exec/PTY appear only after the health probe passes."
+            ? "No new sandbox Worker: hosted terminals use the existing ExecOS service, local sandboxes use Docker/Apple container, and Refresh discovery registers existing Cloudflare container applications."
             : resources.length
-              ? "These applications are registered and visible. Account exec/PTY runs through the AgentSam sandbox Worker; discovered container applications stay registered-only."
+              ? "These applications are registered and visible. Hosted exec/PTY runs through the existing ExecOS service; discovered container applications stay registered-only."
               : "Refresh discovery to register the container applications this grant can see.";
   const create = cf?.create;
   return {

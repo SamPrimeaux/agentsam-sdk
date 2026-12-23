@@ -145,7 +145,7 @@ async function sandboxFetch(env, accountId, path, init = {}, options = {}) {
   if (!env?.SANDBOX?.fetch) {
     throw Object.assign(new Error('sandbox_binding_unavailable'), {
       code: 'sandbox_binding_unavailable', status: 503,
-      remediation: 'Deploy apps/agentsam-sandbox-worker and the Local Studio SANDBOX service binding (Sam deploys), then Refresh discovery.',
+      remediation: 'No new sandbox Worker is authorized. Use the existing hosted ExecOS terminal, a sandbox on this computer (Docker/Apple container), or Refresh discovery to register existing Cloudflare container applications.',
     });
   }
   const assertion = await mintSandboxAssertion(env, accountId, options);
@@ -163,7 +163,7 @@ async function sandboxFetch(env, accountId, path, init = {}, options = {}) {
  */
 export async function probeSandboxWorker(env, accountId, options = {}) {
   if (!env?.SANDBOX?.fetch) {
-    return { state: 'not_bound', exec: false, pty: false, reason: 'sandbox_binding_unavailable' };
+    return { state: 'not_bound', exec: false, pty: false, reason: 'sandbox_worker_not_authorized' };
   }
   try {
     const response = await sandboxFetch(env, accountId, '/health', { method: 'GET' }, options);
@@ -266,7 +266,7 @@ export async function connectSandbox(env, accountId, options = {}) {
   if (probe.state === 'not_bound') {
     throw Object.assign(new Error(probe.reason), {
       code: probe.reason, status: 503, probe,
-      remediation: 'Deploy apps/agentsam-sandbox-worker and Local Studio with its SANDBOX service binding (Sam deploys), then retry.',
+      remediation: 'No new sandbox Worker is authorized. Use the existing hosted ExecOS terminal, a sandbox on this computer (Docker/Apple container), or Refresh discovery to register existing Cloudflare container applications.',
     });
   }
   const registered = await registerSandboxInstance(env, accountId, probe, options);
@@ -301,7 +301,7 @@ export async function connectSandboxTerminal(env, accountId, requestBody = {}, r
   if (!connected.attachable || connected.probe.pty !== true) {
     throw Object.assign(new Error('sandbox_pty_unavailable'), {
       code: 'sandbox_pty_unavailable', status: 503, probe: connected.probe,
-      remediation: 'The sandbox Worker health probe did not report PTY. Check the sandbox Worker deploy, then Refresh discovery.',
+      remediation: 'No new sandbox Worker is authorized. Use the existing hosted ExecOS terminal, a sandbox on this computer (Docker/Apple container), or Refresh discovery to register existing Cloudflare container applications.',
     });
   }
   const requested = clean(requestBody.session_id || requestBody.pty_slot || requestBody.client_id);

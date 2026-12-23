@@ -449,7 +449,7 @@ test('evidence payload keeps grant, discovery, resources and exec as separate ax
   assert.equal(goWorker.instances.declared, 1);
   assert.equal(goWorker.attachable, false);
   assert.match(goWorker.exec_unavailable_reason, /not account-bound/);
-  assert.equal(cf.create.reason, 'sandbox_worker_not_deployed');
+  assert.equal(cf.create.reason, 'sandbox_worker_not_authorized');
   assert.match(cf.create.remediation, /Sam deploys/);
   assert.equal(cf.capabilities.exec, false);
   assert.equal(cf.capabilities.pty, false);

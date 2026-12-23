@@ -132,3 +132,14 @@ test('terminal upgrade checks session account and ticket session', async () => {
   assert.match(calls.at(-1).url, /\/terminal\?session=main/);
   assert.ok(calls.at(-1).headers['x-agentsam-account-assertion']);
 });
+
+test('no SANDBOX service binding is declared (no new sandbox Worker)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  for (const path of ['../cloudflare.config.ts', '../wrangler.jsonc', '../wrangler.preview.jsonc']) {
+    const text = await readFile(new URL(path, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, /agentsam-sandbox-worker/);
+    assert.doesNotMatch(text, /"binding":\s*"SANDBOX"|SANDBOX:\s*bindings\.worker/);
+  }
+  const probe = await probeSandboxWorker({}, 'au_one');
+  assert.equal(probe.reason, 'sandbox_worker_not_authorized');
+});
