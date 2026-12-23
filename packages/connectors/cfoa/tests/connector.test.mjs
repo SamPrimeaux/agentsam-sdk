@@ -392,10 +392,17 @@ describe('cloudflare connector', () => {
   });
 
 
-  it('does not persist a refresh response that drops scopes granted to other plugin packs', async () => {
+  it('preserves the union of granted scopes when a refresh response omits some', async () => {
     const writes = [];
+    let savedGrant = null;
     const env = {
       CLOUDFLARE_OAUTH_CLIENT_ID: 'real-client-id',
+      pluginOAuthStore: {
+        async saveGrant(input) {
+          savedGrant = input;
+          return { ok: true, scopes: String(input.scopes).split(' ').filter(Boolean), expiresAt: input.expiresAt };
+        },
+      },
       DB: {
         prepare(sql) {
           return {
@@ -424,17 +431,15 @@ describe('cloudflare connector', () => {
         expires_in: 3600,
       }), { status: 200, headers: { 'content-type': 'application/json' } }),
     });
-
-    assert.equal(result.ok, false);
-    assert.equal(result.error, 'cloudflare_refresh_scope_downgrade');
-    assert.equal(writes.length, 1);
-    assert.match(writes[0].sql, /last_refresh_error_code='scope_downgrade'/);
-    assert.ok(writes[0].sql.includes("account_id=?"));
-    assert.ok(writes[0].sql.includes("LOWER(provider)='cloudflare'"));
-    assert.ok(writes[0].sql.includes("account_identifier=?"));
-    assert.ok(writes[0].sql.includes("$.oauth_owner"));
-    assert.ok(writes[0].sql.includes("$.oauth_client_id"));
-    assert.ok(writes[0].sql.includes("$.connected_via_client_id"));
-    assert.equal(writes.some(write => write.sql.includes('INSERT INTO user_oauth_tokens')), false);
+    assert.equal(result.ok, true);
+    assert.deepEqual(
+      [...result.grantedScopes].sort(),
+      ['d1.read', 'images.read', 'offline_access', 'workers-scripts.read'],
+    );
+    assert.deepEqual(
+      String(savedGrant.scopes).split(' ').filter(Boolean).sort(),
+      ['d1.read', 'images.read', 'offline_access', 'workers-scripts.read'],
+    );
+    assert.equal(writes.some(write => write.sql.includes("last_refresh_error_code='scope_downgrade'")), false);
   });
 });

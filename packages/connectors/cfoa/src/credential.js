@@ -306,34 +306,24 @@ export async function refreshCloudflareUserOauthToken(env, ownerId, row, options
   const refreshedScopeText = typeof tokens.scope === 'string' && tokens.scope.trim()
     ? tokens.scope
     : String(row.scopes || '');
-  const refreshedScopeSet = new Set(refreshedScopeText.split(/[\s,]+/).filter(Boolean));
-  const droppedExistingScopes = scopesFromRow(row).filter(scope =>
+  const refreshedScopes = refreshedScopeText.split(/[\s,]+/).filter(Boolean);
+  const refreshedScopeSet = new Set(refreshedScopes);
+  const omittedExistingScopes = scopesFromRow(row).filter(scope =>
     scope !== 'offline_access' && !refreshedScopeSet.has(scope)
   );
-  if (droppedExistingScopes.length) {
-    // Refresh is not a consent operation. Never replace the stored provider
-    // credential with a narrower grant that disconnects another permission pack.
-    try {
-      await env.DB.prepare(`
-        UPDATE user_oauth_tokens
-        SET last_refresh_error_code='scope_downgrade',
-            refresh_failure_count=COALESCE(refresh_failure_count, 0) + 1,
-            updated_at=unixepoch()
-        WHERE account_id=? AND LOWER(provider)='cloudflare' AND account_identifier=?
-          AND (
-            (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
-              AND COALESCE(
-                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,
-                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END
-              ) = ?)
-            OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
-          )
-      `).bind(ownerId, accountId, clientId, clientId).run();
-    } catch {
-      /* best effort */
-    }
-    console.warn('cloudflare_refresh_would_drop_existing_scopes', { count: droppedExistingScopes.length });
-    return { ok: false, error: 'cloudflare_refresh_scope_downgrade' };
+  // Refresh is not a consent operation: it must never change the granted
+  // permission set. Cloudflare may omit scopes from the refresh response
+  // (identity/protocol scopes are not always echoed), so preserve the union
+  // of previously granted and refreshed scopes instead of failing the
+  // refresh or disconnecting a permission pack. If Cloudflare truly revoked
+  // a scope, calls needing it fail at the provider and health probes surface
+  // that; the stored grant is not silently narrowed by a token refresh.
+  const preservedScopes = [...new Set([...scopesFromRow(row), ...refreshedScopes])];
+  if (omittedExistingScopes.length) {
+    console.warn('cloudflare_refresh_omitted_existing_scopes_preserved', {
+      count: omittedExistingScopes.length,
+      scopes: omittedExistingScopes,
+    });
   }
 
   const { upsertCloudflareUserOauthToken } = await import('./oauth-persist.js');
@@ -341,7 +331,7 @@ export async function refreshCloudflareUserOauthToken(env, ownerId, row, options
     userId: ownerId,
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token || refreshToken,
-    scopes: tokens.scope || row.scopes || '',
+    scopes: preservedScopes.join(' '),
     accountId,
     accountDisplay: row.account_display || null,
     expiresAt: tokens.expires_in
@@ -380,7 +370,7 @@ export async function refreshCloudflareUserOauthToken(env, ownerId, row, options
     expiresAt: spine.expiresAt || (tokens.expires_in
       ? Math.floor(Date.now() / 1000) + Number(tokens.expires_in)
       : null),
-    grantedScopes: Array.isArray(spine.scopes) ? spine.scopes : scopesFromRow({ scopes: tokens.scope }),
+    grantedScopes: Array.isArray(spine.scopes) ? spine.scopes : preservedScopes,
   };
 }
 
