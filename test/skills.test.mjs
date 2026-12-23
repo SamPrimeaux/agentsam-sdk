@@ -71,13 +71,25 @@ test('PrimeTech package skills are all built into the SDK CLI at the matching pa
 });
 
 
-test('SDK consumes PrimeTech skills from the npm dependency without bundling a duplicate workspace copy', () => {
+test('SDK consumes PrimeTech skills from the optional peer package without bundling a duplicate workspace copy', () => {
   const sdkRoot = fileURLToPath(new URL('../', import.meta.url));
   const sdkPackage = JSON.parse(fs.readFileSync(`${sdkRoot}package.json`, 'utf8'));
   const primeTechPackage = JSON.parse(fs.readFileSync(`${sdkRoot}packages/primetech-procedures/package.json`, 'utf8'));
   const primeTech = listSkills().filter((skill) => skill.package_name === '@inneranimalmedia/primetech-procedures');
 
-  assert.equal(sdkPackage.dependencies['@inneranimalmedia/primetech-procedures'], primeTechPackage.version);
+  // PrimeTech is an optional peer (not a hard dependency) so the core CLI
+  // installs and runs when the package is absent; the peer range must still
+  // admit the matching in-repo package version.
+  assert.equal(sdkPackage.dependencies['@inneranimalmedia/primetech-procedures'], undefined);
+  assert.equal(sdkPackage.peerDependenciesMeta['@inneranimalmedia/primetech-procedures'].optional, true);
+  const peerRange = sdkPackage.peerDependencies['@inneranimalmedia/primetech-procedures'];
+  assert.match(peerRange, /^>=\d+\.\d+\.\d+$/);
+  const [peerMajor, peerMinor, peerPatch] = peerRange.slice(2).split('.').map(Number);
+  const [major, minor, patch] = primeTechPackage.version.split('.').map(Number);
+  assert.ok(
+    major > peerMajor || (major === peerMajor && (minor > peerMinor || (minor === peerMinor && patch >= peerPatch))),
+    `primetech-procedures ${primeTechPackage.version} must satisfy SDK peer range ${peerRange}`,
+  );
   assert.equal(sdkPackage.files.some((entry) => entry.startsWith('packages/primetech-procedures')), false);
   assert.ok(primeTech.every((skill) => skill.entry === `${skill.id}/SKILL.md`));
   assert.ok(primeTech.every((skill) => skill.package_root === '@inneranimalmedia/primetech-procedures'));

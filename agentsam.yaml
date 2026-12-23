@@ -538,14 +538,14 @@ security_contract:
 release:
   root_sdk:
     target_version: "2.6.21"
-    state: candidate
+    state: published
     registry: npm
-    current_latest: "2.6.20"
+    current_latest: "2.6.21"
     current_alpha: "2.0.0-alpha.identity.12"
     candidate_base_head: dcf0e64a2955ef846d17c342c1430f830659926b
-    published_at_utc: "2026-12-19T08:58:19.548Z"
-    published_git_head: af44a1f11c2febe4c8230a7e76ff62c817d18663
-    dist_integrity: "sha512-Ba4A9gKdOK8AkalrGGmME47pUgKYSWTvNNhi3ZQEctPAg1uoyzeMAorZwdsIulWIX0qmdgblbUaf3YvG4yGEZg=="
+    published_at_utc: "2026-12-20T21:19:35.639Z"
+    published_git_head: dc267bc3244d4ba09d58766ff56a3fa35ad9184f
+    dist_integrity: "sha512-IPDZNllfSBoZJy+WMB4ESu08sIVTwsus+Vu2D2lVSdIT4+WPoJeSNvrKTS5shHYrASOIEDhbe8TITFiiFcA9og=="
     git_tag: null
     verification_command: npm run verify:release
     publish_mode: manual
