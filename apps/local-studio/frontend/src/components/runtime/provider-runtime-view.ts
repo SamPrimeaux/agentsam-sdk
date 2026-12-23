@@ -42,7 +42,15 @@ export type ProviderRuntimeView = {
   /** Discovery refresh is meaningful only once a grant exists. */
   canRefreshDiscovery: boolean;
   grantPresent: boolean;
-  createAction?: { label: string; prerequisite: string };
+  createAction?: {
+    label: string;
+    prerequisite: string;
+    /** True when the create/connect form can actually run. */
+    available?: boolean;
+    /** Incremental OAuth consent needed before create (Google Cloud). */
+    consentScopes?: string[];
+    consentAccountIdentifier?: string;
+  };
   tables: ProviderTable[];
   projects?: string[];
 };
@@ -167,6 +175,11 @@ export function providerRuntimeView(input: {
       attachable: hasActiveSession,
       canVerify: false, shouldAutoProbe: false,
       canRefreshDiscovery: false,
+      createAction: {
+        label: "Create container",
+        available: true,
+        prerequisite: "Create a Docker or Apple container on your computer through its agentsamd connection, or connect a PTY to a running container. Creating and deleting ask for explicit confirmation first.",
+      },
       grantPresent: anyContainers || Boolean(dockerVerified || appleVerified),
       tables: [
         containerTable("Docker containers", docker?.containers, dockerVerified),
@@ -218,10 +231,14 @@ export function providerRuntimeView(input: {
       projects,
       createAction: {
         label: "Create VM",
+        available: create?.available === true,
+        consentScopes: create?.reason === "oauth_scope_upgrade_required" && create?.required_scope
+          ? [create.required_scope] : undefined,
+        consentAccountIdentifier: connection?.account_identifier,
         prerequisite: create?.remediation
           || (create?.reason === "oauth_scope_upgrade_required"
-            ? "Creating VMs needs the full cloud-platform scope; reconnect Google Cloud and approve it when you are ready to provision."
-            : "VM creation needs an explicit project, zone and machine type, a billing-enabled project, and an agentsamd install/pairing step on the new VM. No VM is created from this button today."),
+            ? "Creating VMs needs the full cloud-platform scope; approve it in the Google consent screen when you are ready to provision."
+            : "Choose a project, zone, machine type and image from the allowlist and confirm the cost. The VM enrolls agentsamd from its startup script."),
       },
       tables: [{
         title: "Google Cloud virtual machines",
@@ -255,12 +272,16 @@ export function providerRuntimeView(input: {
   const discovery = !grantPresent
     ? "Discovery has not run: connect Cloudflare first, then Refresh discovery."
     : `Discovery ${cf?.discovery.state || "not run"} · verified ${when(cf?.discovery.verified_at)} · ${allResources.length} application(s) registered in total, ${resources.length} ${label} application(s) on this card.`;
-  const resourceAttachable = resources.some((row) => row.attachable && row.exec_available) && verified;
+  const sandboxProbe = cf?.sandbox;
+  const sandboxHealthy = kind === "cf-sandbox"
+    && sandboxProbe?.state === "healthy" && sandboxProbe.exec === true;
+  const resourceAttachable = resources.some((row) => row.attachable && row.exec_available)
+    || sandboxHealthy;
   const exec = hasActiveSession
     ? "Exec/PTY: attached in this Work view."
     : resourceAttachable
-      ? "Exec/PTY: application attachable and machine verified; PTY not attached yet."
-      : `Exec/PTY: not available — ${resources[0]?.exec_unavailable_reason || cf?.capabilities.reason || "no AgentSam sandbox/container Worker binding is deployed for these applications yet."}`;
+      ? "Exec/PTY: sandbox Worker health probe passed; PTY not attached yet."
+      : `Exec/PTY: not available — ${cf?.capabilities.reason || resources[0]?.exec_unavailable_reason || "no AgentSam sandbox/container Worker binding is deployed for these applications yet."}`;
   const nextAction = hasActiveSession
     ? "Open a new terminal, or keep using the attached session."
     : resourceAttachable
@@ -269,9 +290,11 @@ export function providerRuntimeView(input: {
         ? "Use Connect Cloudflare in the Cloudflare panel above, then Refresh discovery to register container applications."
         : !account.containers_scope
           ? "Add the containers scope from the Cloudflare panel above (developer/build permission pack, containers.read), then Refresh discovery."
-          : resources.length
-            ? "These applications are registered and visible. Deploy and bind an AgentSam sandbox/container Worker (Sam deploys) to enable exec/PTY; the Cloudflare API alone cannot attach a terminal."
-            : "Refresh discovery to register the container applications this grant can see.";
+          : kind === "cf-sandbox"
+            ? "Deploy apps/agentsam-sandbox-worker and Local Studio with its SANDBOX binding (Sam deploys), then Refresh discovery — exec/PTY appear only after the health probe passes."
+            : resources.length
+              ? "These applications are registered and visible. Account exec/PTY runs through the AgentSam sandbox Worker; discovered container applications stay registered-only."
+              : "Refresh discovery to register the container applications this grant can see.";
   const create = cf?.create;
   return {
     grant, discovery, exec, nextAction,
@@ -279,10 +302,15 @@ export function providerRuntimeView(input: {
     canVerify: false, shouldAutoProbe: false,
     canRefreshDiscovery: grantPresent,
     grantPresent,
-    createAction: {
-      label: kind === "cf-sandbox" ? "Create sandbox" : "Create container",
+    createAction: kind === "cf-sandbox" ? {
+      label: "Create sandbox",
+      available: create?.available === true,
       prerequisite: create?.remediation
-        || "Creating needs a deployed AgentSam sandbox/container Worker bound to this Cloudflare account (Sam deploys; the Worker owns exec/PTY inside the container). Discovery alone cannot create or attach.",
+        || "Create registers your per-account sandbox; the container starts on first exec or terminal attach.",
+    } : {
+      label: "Create container",
+      available: false,
+      prerequisite: "Discovered Cloudflare container applications are registered and visible. Creating account containers runs through the AgentSam sandbox Worker on the Cloudflare Sandbox card.",
     },
     tables: [{
       title: kind === "cf-sandbox" ? "Cloudflare sandbox applications" : "Cloudflare container applications",

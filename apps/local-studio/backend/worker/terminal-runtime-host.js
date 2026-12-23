@@ -9,6 +9,7 @@ import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
 import { listMachines, mintMachineEnrollment, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel } from './machine-pairing.js';
 import { createTerminalSession, listTerminalSessions, closeTerminalSession, writeTerminalSessionInput, readTerminalSessionOutput, signalTerminalSession } from './terminal-sessions.js';
+import { reconcileContainerInstances } from './container-instances.js';
 
 import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
 
@@ -852,6 +853,12 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
   if (!['local', 'remote', 'sandbox'].includes(lane)) throw fail('runtime_execution_lane_invalid');
   const connectionId = clean(input.connection_id || input.connectionId) || null;
   const payload = input.input && typeof input.input === 'object' && !Array.isArray(input.input) ? input.input : {};
+  // Approval gate: creating or deleting a container on the user's machine
+  // needs the explicit confirmation the UI collects; the session alone
+  // (or an agent replaying this route) is not that approval.
+  if (['container.create', 'container.delete'].includes(operation) && payload.confirm !== true) {
+    throw fail('container_confirmation_required');
+  }
   const probe = Boolean(connectionId) && RUNTIME_PROBE_OPERATIONS.has(operation);
   // The connection store lists only active rows, so an explicit probe first
   // distinguishes "gone" and "disabled" from "unreachable" against the
@@ -933,6 +940,15 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
       throw classifiedProbeError(
         classifyRuntimeProbeFailure(fail('runtime_connection_not_found')), verifiedConnectionId);
     }
+  }
+  if (operation.startsWith('container.') && verifiedConnectionId) {
+    await reconcileContainerInstances(env, {
+      accountId: owner,
+      connection: { id: verifiedConnectionId },
+      operation,
+      input: payload,
+      result,
+    });
   }
   return { ...result, checked_at: checkedAt };
 }

@@ -82,7 +82,12 @@ export async function reconcileContainerInstances(env, { accountId, connection, 
         }
         // A container the machine no longer reports is not running anywhere. Only substrates that
         // answered (ready) are judged, so an unreachable one never marks its containers gone.
-        const answered = (provider) => result?.providers?.[provider]?.ready === true
+        // The daemon reports providers as a status array; the browser
+        // bridge report uses a ready map. Accept both shapes.
+        const providerReady = (provider) => Array.isArray(result?.providers)
+          ? result.providers.some((entry) => clean(entry?.provider) === provider && entry?.ready === true)
+          : result?.providers?.[provider]?.ready === true;
+        const answered = (provider) => providerReady(provider)
           && (!clean(input?.provider) || clean(input.provider) === provider);
         const indexed = await db.prepare(
           "SELECT provider_resource_id, provider_product FROM terminal_instances WHERE account_id = ? "
@@ -96,10 +101,14 @@ export async function reconcileContainerInstances(env, { accountId, connection, 
         return;
       }
       case 'container.create':
-        await upsertContainer(db, scope, result, input?.autoRemove ? 'ephemeral' : 'persistent');
+        // The daemon returns {container: {...}}; unwrap before indexing.
+        await upsertContainer(db, scope, result?.container || result, input?.autoRemove ? 'ephemeral' : 'persistent');
         return;
       case 'container.inspect':
-        await upsertContainer(db, scope, result);
+        await upsertContainer(db, scope, result?.container || result);
+        return;
+      case 'container.connect':
+        await upsertContainer(db, scope, result?.container || result);
         return;
       case 'container.start':
       case 'container.stop':

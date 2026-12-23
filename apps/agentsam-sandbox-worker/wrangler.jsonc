@@ -1,0 +1,43 @@
+{
+  "$schema": "../local-studio/node_modules/wrangler/config-schema.json",
+  "name": "agentsam-sandbox-worker",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-11",
+  "compatibility_flags": ["nodejs_compat"],
+  // No public route: Local Studio reaches this Worker through its SANDBOX
+  // service binding, and every request still needs a signed account
+  // assertion. Sam enables workers_dev only for a manual smoke test.
+  "workers_dev": false,
+  "observability": { "enabled": true },
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  "vars": {
+    // Set to "false" to run sandboxes with no Internet egress.
+    "SANDBOX_ENABLE_INTERNET": "true"
+  },
+  // Durable Object scheduling policy: each account's sandbox object starts
+  // its own container from the named image. This policy takes no `image`,
+  // `instance_type` or `max_instances`; the image is built from the
+  // Dockerfile and started by the Durable Object.
+  "containers": [
+    {
+      "class_name": "AgentSamSandbox",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "sandbox": { "dockerfile": "./Dockerfile" }
+      },
+      "observability": { "enabled": true, "logs": { "enabled": true } }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "SANDBOX", "class_name": "AgentSamSandbox" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AgentSamSandbox"] }
+  ]
+  // Secret (never a var, never in the container):
+  //   AGENTSAM_SANDBOX_BRIDGE_SECRET — same value as the Local Studio
+  //   Worker's secret of the same name. Set with:
+  //     npx wrangler secret put AGENTSAM_SANDBOX_BRIDGE_SECRET
+}

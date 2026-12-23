@@ -125,6 +125,9 @@ export default defineConfig({
 			PLUGIN_CATALOG: bindings.worker({
 				worker: "agentsam-plugin-mcp",
 			}),
+			SANDBOX: bindings.worker({
+				worker: "agentsam-sandbox-worker",
+			}),
 			CANVAS_WORKFLOW: bindings.workflow({
 				name: "agentsam-canvas-workflows",
 				// Keep the explicit binding for existing workflow dispatchers; the
