@@ -5,6 +5,8 @@
 
 const WORKERS_AI_SOURCE = 'https://developers.cloudflare.com/workers-ai/platform/pricing/';
 const WORKERS_AI_AS_OF = '2026-12-14';
+const META_SOURCE = 'https://dev.meta.ai/docs/pricing-rate-limits';
+const META_AS_OF = '2026-12-22';
 
 // USD per million tokens. `cached` is null where the provider lists no cached
 // rate: those tokens are then charged at the full input rate, never discounted.
@@ -20,7 +22,25 @@ const WORKERS_AI_RATES = Object.freeze({
   '@cf/meta/llama-3.2-11b-vision-instruct': Object.freeze({ input: 0.049, cached: null, output: 0.676 }),
 });
 
-function workersAiPricing(rate) {
+// Meta Model API Standard-mode list prices, USD per million tokens. Ember 1.0
+// bills the whole request at 3x once input passes 200K tokens (cached included);
+// Ember 1.1, Spark and Wonder have no long-context premium.
+const META_RATES = Object.freeze({
+  'muse-wonder-1.0': Object.freeze({ input: 4.0, cached: 0.2, output: 20.0 }),
+  'muse-spark-1.3': Object.freeze({ input: 1.25, cached: 0.15, output: 4.25 }),
+  'muse-spark-1.2': Object.freeze({ input: 1.25, cached: 0.15, output: 4.25 }),
+  'muse-spark-1.1': Object.freeze({ input: 1.25, cached: 0.15, output: 4.25 }),
+  'muse-ember-1.1': Object.freeze({ input: 0.07, cached: 0.002, output: 0.35 }),
+  'muse-ember-1.0': Object.freeze({
+    input: 0.10, cached: 0.004, output: 0.50,
+    thresholds: Object.freeze([Object.freeze({
+      input_tokens_gt: 200_000,
+      multipliers: Object.freeze({ input: 3, cached_input: 3, cache_write: 1, output: 3 }),
+    })]),
+  }),
+});
+
+function rateCardPricing(rate, source, asOf) {
   return Object.freeze({
     currency: 'USD',
     unit: 'per_million_tokens',
@@ -28,16 +48,19 @@ function workersAiPricing(rate) {
     cached_input: rate.cached ?? rate.input,
     cache_write: 0,
     output: rate.output,
-    thresholds: Object.freeze([]),
+    thresholds: rate.thresholds ?? Object.freeze([]),
     service_tier_multipliers: Object.freeze({ default: 1 }),
-    source: WORKERS_AI_SOURCE,
-    as_of: WORKERS_AI_AS_OF,
+    source,
+    as_of: asOf,
   });
 }
 
 const PROVIDER_PRICING = Object.freeze({
   cloudflare: Object.freeze(Object.fromEntries(
-    Object.entries(WORKERS_AI_RATES).map(([id, rate]) => [id, workersAiPricing(rate)]),
+    Object.entries(WORKERS_AI_RATES).map(([id, rate]) => [id, rateCardPricing(rate, WORKERS_AI_SOURCE, WORKERS_AI_AS_OF)]),
+  )),
+  meta: Object.freeze(Object.fromEntries(
+    Object.entries(META_RATES).map(([id, rate]) => [id, rateCardPricing(rate, META_SOURCE, META_AS_OF)]),
   )),
 });
 

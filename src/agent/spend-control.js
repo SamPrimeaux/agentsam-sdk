@@ -17,6 +17,14 @@ export function normalizeSpendPolicy(policy) {
 
 export function hasSpendLimit(policy) { return policy.maxCall !== null || policy.maxSession !== null; }
 
+// Spend refusals reach the user verbatim, so the message is plain English and
+// the machine code rides on `error.code` for programmatic handling.
+export function spendError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
 // Round reservations UP in integer nano-dollars; compare to caps rounded DOWN.
 export const costUnits = usd => {
   if (typeof usd !== 'number' || !Number.isFinite(usd) || usd < 0 || !Number.isSafeInteger(Math.ceil(usd * 1e9))) throw new Error('spend_cost_unverifiable');
@@ -51,7 +59,7 @@ export function responseCostBound(record, inputTokens, maxOutputTokens) {
 // pricing, no context window or no output maximum there is no bound and the
 // caller must decline capped inference.
 export function contextWindowCostBound(record, pricing, maxOutputTokens) {
-  if (!pricing || !Number.isSafeInteger(record?.context_window) || record.context_window <= 0 || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0 || maxOutputTokens > record.context_window) throw new Error('spend_cost_bound_unavailable');
+  if (!pricing || !Number.isSafeInteger(record?.context_window) || record.context_window <= 0 || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0 || maxOutputTokens > record.context_window) throw spendError('spend_cost_bound_unavailable', 'AgentSam cannot verify an upper-bound cost for this model yet, so the capped call was not sent.');
   return boundCost(pricing, record.context_window, maxOutputTokens);
 }
 
@@ -60,7 +68,7 @@ export function createSpendController({ loadPolicy, reserve, settle, record = nu
     async policy() { return normalizeSpendPolicy(await loadPolicy()); },
     async admit(policy, usd, request) {
       const units = costUnits(usd);
-      if (units > capUnits(policy.maxCall)) throw new Error('spend_call_limit_exceeded');
+      if (units > capUnits(policy.maxCall)) throw spendError('spend_call_limit_exceeded', 'This call could cost more than your per-call spend limit, so it was not sent. Raise the limit in Settings to run it.');
       return reserve(units, capUnits(policy.maxSession), request);
     },
     // Exact observed usage for a reservation. Telemetry only: it never changes the ledger or masks a
@@ -74,7 +82,7 @@ export function createSpendController({ loadPolicy, reserve, settle, record = nu
       if (!Number.isFinite(actualUsd) || actualUsd < 0) return; // ambiguous billing: retain the reservation
       const units = costUnits(actualUsd);
       await settle(reservation, units);
-      if (units > reservation.units) throw new Error('spend_provider_bound_exceeded');
+      if (units > reservation.units) throw spendError('spend_provider_bound_exceeded', 'The provider charged more than the reserved upper bound for this call. The reservation was kept; check your spend limit before retrying.');
     },
   });
 }

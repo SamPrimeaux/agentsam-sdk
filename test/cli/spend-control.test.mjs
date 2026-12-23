@@ -33,7 +33,7 @@ test('a capped call counts the actual wire input and reconciles measured usage',
 });
 test('zero and small caps decline generation; continuation also requires admission',async()=>{
   const blocked=fixture(policy(0,1));
-  await assert.rejects(blocked.provider.create(args),/spend_call_limit_exceeded/);assert.equal(blocked.calls(),0);
+  await assert.rejects(blocked.provider.create(args),e=>e.code==='spend_call_limit_exceeded'&&/per-call spend limit/.test(e.message));assert.equal(blocked.calls(),0);
   const f=fixture(policy(1,0.00013));
   await f.provider.create(args);
   await assert.rejects(f.provider.continueWithToolOutputs({...args,previousResponseId:'resp_test', toolOutputs:[{call_id:'call1',output:'result'}]}),/spend_session_limit_exceeded/);
@@ -45,7 +45,7 @@ test('ambiguous billing is retained and unbounded compaction never reaches provi
   await assert.rejects(f.provider.compact({model:model.provider_model_id,previousResponseId:'resp_test'}),/spend_compaction_bound_unavailable/);
   assert.equal(f.calls(),1);
   const g=fixture(policy(1,1),{usage:false});
-  await assert.rejects(g.provider.create(args),/spend_provider_usage_unavailable/);assert.ok(g.committed()>0);
+  await assert.rejects(g.provider.create(args),e=>e.code==='spend_provider_usage_unavailable');assert.ok(g.committed()>0);
 });
 test('unknown or malformed policy and missing model price fail closed',()=>{
   assert.throws(()=>normalizeSpendPolicy({}),/spend_policy_unavailable/);
