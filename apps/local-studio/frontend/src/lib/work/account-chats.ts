@@ -1,4 +1,5 @@
 /** One authenticated, account-owned session identity across the SDK and IAM. */
+import { offlineFetch } from "@/lib/offline/sync";
 export type AccountChat = {
   id: string;
   title: string;
@@ -26,10 +27,10 @@ export function listAccountChats(options: {
 } = {}, signal?: AbortSignal): Promise<AccountChatsPage> {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(options)) if (value !== undefined && value !== "") query.set(key, String(value));
-  return fetch("/api/studio/chats?" + query, { credentials: "same-origin", signal }).then(parse<AccountChatsPage>);
+  return offlineFetch("/api/studio/chats?" + query, { credentials: "same-origin", signal }).then(parse<AccountChatsPage>);
 }
 export function patchAccountChat(id: string, changes: Partial<Pick<AccountChat, "title" | "pinned" | "state" | "projectId">>) {
-  return fetch("/api/studio/chats/" + encodeURIComponent(id), {
+  return offlineFetch("/api/studio/chats/" + encodeURIComponent(id), {
     method: "PATCH", credentials: "same-origin", headers: { "content-type": "application/json" },
     body: JSON.stringify(changes),
   }).then(parse<{ok:boolean}>);
@@ -39,7 +40,7 @@ export async function patchAccountChatIfPresent(
   id: string,
   changes: Partial<Pick<AccountChat, "title" | "pinned" | "state" | "projectId">>,
 ): Promise<boolean> {
-  const response = await fetch("/api/studio/chats/" + encodeURIComponent(id), {
+  const response = await offlineFetch("/api/studio/chats/" + encodeURIComponent(id), {
     method: "PATCH",
     credentials: "same-origin",
     headers: { "content-type": "application/json" },
@@ -55,13 +56,13 @@ export async function patchAccountChatIfPresent(
   return true;
 }
 export function trashAccountChat(id: string) {
-  return fetch("/api/studio/chats/" + encodeURIComponent(id), {
+  return offlineFetch("/api/studio/chats/" + encodeURIComponent(id), {
     method: "DELETE", credentials: "same-origin",
   }).then(parse<{ok:boolean}>);
 }
 export type AccountChatMessage = { id?: string; role?: string; content?: string; ts?: string; createdAt?: number; status?: string };
 export function loadAccountMessages(id: string, signal?: AbortSignal) {
-  return fetch("/api/studio/chats/" + encodeURIComponent(id) + "/messages", {
+  return offlineFetch("/api/studio/chats/" + encodeURIComponent(id) + "/messages", {
     credentials: "same-origin", signal,
   }).then(parse<{messages:AccountChatMessage[];source:string;recoverable?:boolean}>);
 }
@@ -89,7 +90,7 @@ export function saveAccountChatTranscript(
   if (!id || !Array.isArray(messages) || !messages.length) return Promise.resolve(false);
   const previous = transcriptWrites.get(id) || Promise.resolve(true);
   const next = previous.catch(() => false).then(async () => {
-    const response = await fetch("/api/studio/chats/" + encodeURIComponent(id) + "/messages", {
+    const response = await offlineFetch("/api/studio/chats/" + encodeURIComponent(id) + "/messages", {
       method: "PUT",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },

@@ -1,22 +1,43 @@
 /**
- * The hosted and bundled Studio require an online, authoritative identity/CMS
- * API. Documents are never cached: a stale HTML shell can request JS chunks
- * removed by a newer deployment and strand editors on a blank page. The app
- * worker (/push-sw.js) is therefore network-only by design — it delivers push,
- * routes notification clicks, and recovers failed navigations with a static
- * offline page — and registering it keeps the installed PWA backed by a live
- * worker with a fetch handler.
+ * Offline shell registration.
+ *
+ * The app worker (/push-sw.js) makes Studio loadable and usable offline:
+ * network-first navigations with cached-shell fallback, stale-while-
+ * revalidate hashed assets, network-first allowlisted account reads, push
+ * delivery and click routing. After registration we hand the worker the
+ * exact asset URLs this shell loaded so the first offline launch is
+ * complete, and register Background Sync so queued offline mutations get
+ * a replay attempt on reconnect even if the tab was backgrounded.
+ *
+ * Packaged desktop loads a bundled frontend where service workers do not
+ * run; there the IndexedDB outbox/read cache (lib/offline/sync) is the
+ * offline path and this registration simply no-ops.
  */
 const LEGACY_CACHE_PREFIX = "agentsam-work-shell-";
 
-/** App worker: push + click routing + network-only navigation recovery. No caches. */
+/** App worker: offline shell + push + click routing + background sync. */
 export const APP_WORKER_URL = "/push-sw.js";
+
+function shellAssetUrls(): string[] {
+  const urls = new Set<string>([window.location.href, "/"]);
+  try {
+    for (const entry of performance.getEntriesByType("resource")) {
+      const url = new URL(entry.name);
+      if (url.origin !== window.location.origin) continue;
+      if (/\.(?:js|mjs|css|woff2?|png|jpe?g|svg|webp|ico)$/i.test(url.pathname)) {
+        urls.add(url.href);
+      }
+    }
+  } catch {
+    // Performance entries are best-effort; runtime caching covers the rest.
+  }
+  return [...urls].slice(0, 200);
+}
 
 export function registerOfflineShell() {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
 
-  // Retire the legacy offline shell and its caches exactly once per load; the
-  // app worker below is cache-free, so nothing it serves can go stale.
+  // Retire the pre-release legacy shell (/sw.js) and its caches once.
   void (async () => {
     try {
       const registrations = await navigator.serviceWorker.getRegistrations();
@@ -36,9 +57,24 @@ export function registerOfflineShell() {
   })();
 
   const register = () => {
-    void navigator.serviceWorker.register(APP_WORKER_URL, { scope: "/", updateViaCache: "none" }).catch(() => {
-      // The app worker may be unavailable on some preview hosts; Studio works without it.
-    });
+    void (async () => {
+      try {
+        const registration = await navigator.serviceWorker.register(APP_WORKER_URL, {
+          scope: "/",
+          updateViaCache: "none",
+        });
+        const ready = await navigator.serviceWorker.ready;
+        (ready.active ?? registration.active)?.postMessage({
+          type: "agentsam:cache-shell",
+          urls: shellAssetUrls(),
+        });
+        const syncManager = (registration as { sync?: { register(tag: string): Promise<void> } }).sync;
+        await syncManager?.register("agentsam-outbox").catch(() => undefined);
+      } catch {
+        // The app worker may be unavailable on some preview hosts; Studio
+        // still works online and via the IndexedDB outbox.
+      }
+    })();
   };
   if (document.readyState === "complete") register();
   else window.addEventListener("load", register, { once: true });

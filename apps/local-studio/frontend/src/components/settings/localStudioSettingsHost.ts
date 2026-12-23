@@ -1,3 +1,4 @@
+import { offlineFetch } from "@/lib/offline/sync";
 import { INNERANIMAL_COMPANIONS } from "../../../agentsam/companions";
 import { listStudioThemes, themeManagement } from "@/lib/themes/inventory";
 import { studioAccountHost } from "@/lib/account/account-host";
@@ -279,7 +280,9 @@ function settingsWidgets(catalog: AccountWidget[] | null = null): SettingsWidget
 async function settingsRequest<T extends {ok?:boolean;error?:string}>(
   path:string,method:"GET"|"POST"|"PUT"|"PATCH"|"DELETE"="GET",body?:unknown,
 ):Promise<T> {
-  const response=await fetch(path,{method,credentials:"same-origin",
+  // Allowlisted prefs/notification reads+writes work offline (cached read,
+  // queued write replayed on reconnect); everything else passes through.
+  const response=await offlineFetch(path,{method,credentials:"same-origin",
     headers:{accept:"application/json",...(body===undefined?{}:{"content-type":"application/json"})},
     body:body===undefined?undefined:JSON.stringify(body),
   });

@@ -28,6 +28,8 @@ import { useWorkStore } from '@/lib/work/store';
 import { listAccountChats, patchAccountChat, trashAccountChat, type AccountChat } from '@/lib/work/account-chats';
 import { useCurrentUser } from '@/lib/auth/use-current-user';
 import { registerOfflineShell } from '@/lib/offline/register-sw';
+import { startOfflineSync } from '@/lib/offline/sync';
+import { captureInstallPrompt } from '@/lib/offline/install';
 import { brand } from './brand';
 import './shell.css';
 import './platform-console.css';
@@ -340,6 +342,8 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   useEffect(() => {
     void useWorkStore.persist.rehydrate();
     registerOfflineShell();
+    startOfflineSync();
+    captureInstallPrompt();
     const stop = useWorkStore.persist.onFinishHydration(() => useWorkStore.getState().setHydrated(true));
     if (useWorkStore.persist.hasHydrated()) useWorkStore.getState().setHydrated(true);
     return stop;
