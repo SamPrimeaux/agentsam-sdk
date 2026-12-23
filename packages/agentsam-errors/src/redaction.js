@@ -27,10 +27,11 @@ export function redactErrorValue(value, options = {}, depth = 0, key = '') {
   if (depth > 6) return '[TRUNCATED_DEPTH]';
   if (value == null || typeof value === 'number' || typeof value === 'boolean') return value;
   if (typeof value === 'string') return redactString(value, maxChars);
-  if (Array.isArray(value)) return value.slice(0, 50).map(item => redactErrorValue(item, options, depth + 1));
+  const maxItems = Number.isInteger(options.maxItems) && options.maxItems > 0 ? options.maxItems : 50;
+  if (Array.isArray(value)) return value.slice(0, maxItems).map(item => redactErrorValue(item, options, depth + 1));
   if (typeof value === 'object') {
     const out = {};
-    for (const [childKey, childValue] of Object.entries(value).slice(0, 80)) {
+    for (const [childKey, childValue] of Object.entries(value).slice(0, Number.isInteger(options.maxKeys) && options.maxKeys > 0 ? options.maxKeys : 80)) {
       out[childKey] = redactErrorValue(childValue, options, depth + 1, childKey);
     }
     return out;

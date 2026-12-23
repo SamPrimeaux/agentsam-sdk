@@ -39,6 +39,7 @@ import { preparedTurnOne, saveTurnOneLocally } from '../registry/turn-one.js';
 import { resolveProviderCredential } from '../lib/provider-credentials.js';
 import { getAccountProviderCredential } from './account-model-inventory.js';
 import { createLocalSession, saveLocalSession, localSessionElapsedMs, loadSessionContinuation } from '../lib/local-sessions.js';
+import { syncSessionToRemoteQuietly } from '../lib/remote-session-sync.js';
 import { runtimeDatabasePath } from '../local/runtime-store.js';
 import { grantExecutionApproval, isExecutionApproved, toolApprovalKey } from '../lib/execution-approvals.js';
 import { runWhoami } from './whoami.js';
@@ -623,6 +624,9 @@ export function renderSessionReceipt(session) {
 function persistSession(state, patch = {}) {
   if (!state.session) return null;
   state.session = saveLocalSession({ ...state.session, ...patch }, { home: state.home, projectRoot: state.projectRoot });
+  // Local SQLite is mirror/outbox; remote account DB is session truth.
+  state.remoteSessionSync = syncSessionToRemoteQuietly(state.session)
+    .then((result) => { state.remoteSessionSyncResult = result; return result; });
   return state.session;
 }
 
@@ -1560,6 +1564,7 @@ export async function runShell(argv = [], options = {}) {
       active_started_at: new Date().toISOString(),
     }, { home: state.home, projectRoot: state.projectRoot });
     state.usageSnapshot = state.session.usage_snapshot || state.usageSnapshot;
+    syncSessionToRemoteQuietly(state.session, { force: true });
   } else {
     const preferences = readCliPreferences(state.cwd) || {};
     state.session = createLocalSession({
@@ -1570,6 +1575,7 @@ export async function runShell(argv = [], options = {}) {
       reasoning_effort: preferences.reasoningEffort !== 'auto' ? preferences.reasoningEffort : null,
       requested_service_tier: preferences.serviceTier || 'default',
     }, { home: state.home, projectRoot: state.projectRoot });
+    syncSessionToRemoteQuietly(state.session, { force: true });
   }
 
   if (options.intro !== 'quiet') {
