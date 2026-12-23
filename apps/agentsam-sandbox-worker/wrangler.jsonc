@@ -4,9 +4,11 @@
   "main": "src/index.js",
   "compatibility_date": "2026-09-11",
   "compatibility_flags": ["nodejs_compat"],
-  // No public route: Local Studio reaches this Worker through its SANDBOX
-  // service binding, and every request still needs a signed account
-  // assertion. Sam enables workers_dev only for a manual smoke test.
+  // No public route: Local Studio reaches this Worker only through its
+  // SANDBOX service binding, which is the trust boundary — no shared
+  // bridge secret. Sam enables workers_dev only for a manual smoke test,
+  // and must turn it back off: a public route would let anyone present
+  // an account assertion.
   "workers_dev": false,
   "observability": { "enabled": true },
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
@@ -36,8 +38,6 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["AgentSamSandbox"] }
   ]
-  // Secret (never a var, never in the container):
-  //   AGENTSAM_SANDBOX_BRIDGE_SECRET — same value as the Local Studio
-  //   Worker's secret of the same name. Set with:
-  //     npx wrangler secret put AGENTSAM_SANDBOX_BRIDGE_SECRET
+  // No secrets: the service binding authenticates the caller and the
+  // account assertion names the account Local Studio authenticated.
 }

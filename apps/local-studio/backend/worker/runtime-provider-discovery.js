@@ -707,14 +707,7 @@ export function cloudflareCreateCapability(grantAccounts = [], sandboxProbe = nu
     return {
       available: false,
       reason: 'sandbox_worker_unhealthy',
-      remediation: `The bound AgentSam sandbox Worker did not pass its health probe (${sandboxProbe.reason || 'unknown'}). Check the sandbox Worker deploy and bridge secret, then Refresh discovery.`,
-    };
-  }
-  if (sandboxProbe?.state === 'not_configured') {
-    return {
-      available: false,
-      reason: 'sandbox_bridge_secret_missing',
-      remediation: 'Set AGENTSAM_SANDBOX_BRIDGE_SECRET on both the sandbox Worker and Local Studio (Sam deploys), then Refresh discovery.',
+      remediation: `The bound AgentSam sandbox Worker did not pass its health probe (${sandboxProbe.reason || 'unknown'}). Check the sandbox Worker deploy, then Refresh discovery.`,
     };
   }
   return {

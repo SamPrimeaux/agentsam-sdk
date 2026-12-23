@@ -9,7 +9,9 @@ import {
   verifySandboxTerminalTicket,
 } from './sandbox-bridge.js';
 
-const SECRET = 'test-bridge-secret-not-a-real-credential';
+// Existing deployment vault root; terminal tickets derive a purpose key
+// from it. No sandbox bridge secret exists anymore.
+const VAULT_MASTER_KEY = `v1.${Buffer.alloc(32, 7).toString('base64')}`;
 
 function fakeDb() {
   const instances = [];
@@ -63,7 +65,7 @@ function sandboxEnv(db, health = { ok: true, exec: true, pty: true, container_ru
     calls,
     env: {
       DB: db,
-      AGENTSAM_SANDBOX_BRIDGE_SECRET: SECRET,
+      VAULT_MASTER_KEY,
       SANDBOX: {
         fetch: async (url, init) => {
           calls.push({ url, headers: init.headers });
@@ -77,10 +79,8 @@ function sandboxEnv(db, health = { ok: true, exec: true, pty: true, container_ru
   };
 }
 
-test('probe is truthful: no binding or no secret means no exec claim', async () => {
+test('probe is truthful: no binding means no exec claim, binding alone suffices', async () => {
   assert.equal((await probeSandboxWorker({}, 'au_one')).state, 'not_bound');
-  assert.equal((await probeSandboxWorker({ SANDBOX: { fetch: async () => {} } }, 'au_one')).state,
-    'not_configured');
   const { env, calls } = sandboxEnv(fakeDb());
   const probe = await probeSandboxWorker(env, 'au_one');
   assert.equal(probe.state, 'healthy');

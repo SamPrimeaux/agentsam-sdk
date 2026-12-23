@@ -1,7 +1,8 @@
 /**
  * HTTP surface of the AgentSam sandbox Worker.
  *
- * Every route requires a signed account assertion (see auth.js); the
+ * Every route requires the account assertion Local Studio sends over
+ * the private service binding (see auth.js); the
  * sandbox addressed is always the one derived from that account, never a
  * caller-chosen id. Routes:
  *
@@ -60,7 +61,7 @@ export function normalizeExecInput(body = {}) {
   if (body.env && typeof body.env === 'object' && !Array.isArray(body.env)) {
     for (const [key, value] of Object.entries(body.env).slice(0, 32)) {
       if (!/^[A-Z_][A-Z0-9_]*$/i.test(key)) return { error: 'sandbox_env_key_invalid' };
-      // The bridge secret and account credentials never enter the sandbox.
+      // Account credentials never enter the sandbox.
       if (/SECRET|TOKEN|PASSWORD|API_KEY|BRIDGE/i.test(key)) return { error: 'sandbox_env_key_forbidden' };
       env[key] = String(value).slice(0, 4096);
     }
@@ -72,12 +73,12 @@ export function normalizeExecInput(body = {}) {
   return { argv: argv?.length ? argv : ['bash', '-lc', command], cwd, env, timeoutMs };
 }
 
-export function createSandboxHandler({ getStub, secret, verify = verifyAccountAssertion } = {}) {
+export function createSandboxHandler({ getStub, verify = verifyAccountAssertion } = {}) {
   return async function handleSandboxRequest(request, env) {
     const url = new URL(request.url);
     let identity;
     try {
-      identity = await verify(secret(env), request.headers.get(ASSERTION_HEADER));
+      identity = await verify(request.headers.get(ASSERTION_HEADER));
     } catch (error) {
       return fail(clean(error?.code) || 'sandbox_assertion_invalid', 401);
     }

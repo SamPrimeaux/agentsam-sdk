@@ -148,8 +148,7 @@
   // Local Studio owns its identity, sessions and provider connections. Its
   // production Worker does not require an IAM issuer or IAM OAuth client.
   // Server-only values are Worker secrets:
-  // AGENTSAM_BRIDGE_KEY, AGENTSAM_SANDBOX_BRIDGE_SECRET (shared with
-  // agentsam-sandbox-worker), GOOGLE_CLIENT_SECRET, GOOGLE_DESKTOP_CLIENT_SECRET,
+  // AGENTSAM_BRIDGE_KEY, GOOGLE_CLIENT_SECRET, GOOGLE_DESKTOP_CLIENT_SECRET,
   // GOOGLE_AGENT_DESKTOP_CLIENT_SECRET, XAI_API_KEY, OPENAI_API_KEY,
   // GEMINI_API_KEY, CLOUDFLARE_OAUTH_CLIENT_ID.
   //
