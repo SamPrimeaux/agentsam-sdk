@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectCapabilityCatalog, renderCapabilityCatalog } from '../../src/lib/capability-catalog.js';
+import { projectCapabilityCatalog, renderCapabilityCatalog } from '../../src/capabilities/catalog.js';
 const manifest = { capabilities: { stable: { id: 'stable', status: 'stable' }, experimental: { id: 'experimental', status: 'experimental' } } };
 test('default lists stable and experimental declarations, credential scopes, hosted definitions and tools', () => {
   const result = projectCapabilityCatalog(manifest, { authenticated: true, account_id: 'acct', tokenPermissions: ['memory.read'], capability_catalog: { state: 'verified', capabilities: [{ capability_key: 'memory.write' }] }, tool_catalog: { state: 'observed', tools: [{ tool_key: 'memory_search', is_active: 1 }, { tool_key: 'old_tool', is_active: 0 }] } });

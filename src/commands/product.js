@@ -147,7 +147,7 @@ export async function runInspect(argv = []) {
 
 // Query the same canonical registry used by the agent's capability view.
 import { createRegistry } from '../registry/index.js';
-import { projectCapabilityCatalog, renderCapabilityCatalog } from '../lib/capability-catalog.js';
+import { projectCapabilityCatalog, renderCapabilityCatalog } from '../capabilities/catalog.js';
 
 export async function runCapabilities(argv = [], options = {}) {
   const opts = parseCommon(argv);
