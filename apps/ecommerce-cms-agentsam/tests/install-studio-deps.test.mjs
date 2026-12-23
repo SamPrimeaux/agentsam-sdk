@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -114,4 +114,32 @@ test('studio installer invalidates only the changed package lock and CI forces c
     assert.equal(cleanCi.every((result) => result.installed), true);
     assert.equal(calls.length, 2);
   } finally { clean(appDirectory); }
+});
+
+test('studio installer unlinks a symlinked node_modules instead of installing through it', () => {
+  const appDirectory = makeFixture();
+  // Shared tree standing in for the monorepo root workspace node_modules.
+  const shared = mkdtempSync(path.join(os.tmpdir(), 'agentsam-shared-root-'));
+  mkdirSync(path.join(shared, 'react'), { recursive: true });
+  writeFileSync(path.join(shared, 'react/package.json'), JSON.stringify({ name: 'react', version: '19.3.0' }));
+  rmSync(path.join(appDirectory, 'node_modules'), { recursive: true, force: true });
+  symlinkSync(shared, path.join(appDirectory, 'node_modules'), 'dir');
+  try {
+    const calls = [];
+    const results = installStudioDependencies({
+      appDirectory,
+      environment: { CI: 'true' },
+      npmVersion: '10.9.11',
+      run: fakeInstaller(calls),
+      log: () => {},
+    });
+    assert.equal(results.every((result) => result.installed), true);
+    assert.equal(calls.length, 2);
+    // The shared root tree is untouched and the app got its own real tree.
+    assert.equal(existsSync(path.join(shared, 'react/package.json')), true);
+    assert.equal(existsSync(path.join(shared, 'esbuild')), false);
+    assert.equal(existsSync(path.join(shared, '.package-lock.json')), false);
+    assert.equal(lstatSync(path.join(appDirectory, 'node_modules')).isSymbolicLink(), false);
+    assert.equal(existsSync(path.join(appDirectory, 'node_modules/esbuild/package.json')), true);
+  } finally { clean(appDirectory); clean(shared); }
 });
