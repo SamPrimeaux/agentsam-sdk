@@ -170,7 +170,7 @@ export async function listCatalogForAccount(env, accountId) {
  */
 export const FIRST_PARTY_NATIVE_CONTAINER_PLUGINS = Object.freeze({
   'agentsam-docker-engine': { instanceKey: 'docker-v1', notRegistered: 'docker_plugin_not_registered' },
-  'agentsam-apple-container': { instanceKey: 'apple-container-v1', notRegistered: 'apple_container_plugin_not_registered' },
+  'apple-container': { instanceKey: 'apple-container-v1', notRegistered: 'apple_container_plugin_not_registered' },
 });
 export async function installFirstPartyNativeContainer(env,accountId,pluginKey) {
   if(!accountId)throw Error('plugin_account_required');
