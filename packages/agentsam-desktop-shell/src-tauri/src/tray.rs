@@ -50,10 +50,12 @@ fn request_update_check(app: &AppHandle) {
 
 pub fn setup_tray(app: &App) -> tauri::Result<()> {
     let open_item = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
+    let quick_capture_item =
+        MenuItem::with_id(app, "quick_capture", "Quick Capture", true, None::<&str>)?;
     let update_item =
         MenuItem::with_id(app, "check_update", "Check for Updates", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_item, &update_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&open_item, &quick_capture_item, &update_item, &quit_item])?;
 
     TrayIconBuilder::with_id("agentsam-notification-tray")
         .menu(&menu)
@@ -62,6 +64,7 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
             "open" => {
                 focus_or_open_window(app);
             }
+            "quick_capture" => crate::quick_capture::trigger(app),
             "check_update" => request_update_check(app),
             "quit" => {
                 app.exit(0);

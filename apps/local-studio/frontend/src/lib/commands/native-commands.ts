@@ -28,6 +28,11 @@ export type CommandSpec = {
 
 export const COMMANDS: readonly CommandSpec[] = [
   { id: "chat.new", title: "New Chat", group: "File", accel: "mod+n", palette: true },
+  // Global hotkey (CmdOrCtrl+Shift+Space, registered in the desktop shell even
+  // when Studio is unfocused), tray item, and File menu item all emit this id;
+  // the web accel below is the focused-window fallback and duplicate delivery
+  // collapses in runCommand.
+  { id: "chat.quick_capture", title: "Quick Capture", group: "File", accel: "mod+shift+space", palette: true },
   { id: "project.new", title: "New Project…", group: "File", palette: true },
   { id: "folder.open_in_terminal", title: "Open Folder in Terminal…", group: "File", accel: "mod+shift+o", palette: true },
   { id: "settings.open", title: "Settings…", group: "App", accel: "mod+,", palette: true },
@@ -129,6 +134,7 @@ export function matchAccelerator(event: KeyLike, accel: string): boolean {
   if (wantAlt !== event.altKey || wantShift !== event.shiftKey) return false;
   if (/^[a-z]$/.test(key)) return event.code ? event.code === `Key${key.toUpperCase()}` : event.key.toLowerCase() === key;
   if (key.startsWith("arrow")) return event.key.toLowerCase() === key;
+  if (key === "space") return event.code ? event.code === "Space" : event.key === " ";
   return event.key.toLowerCase() === key;
 }
 

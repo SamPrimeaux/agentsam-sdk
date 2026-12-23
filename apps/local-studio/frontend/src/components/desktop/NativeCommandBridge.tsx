@@ -83,6 +83,21 @@ export function NativeCommandBridge() {
         useWorkStore.getState().startChat();
         navigateApp("/admin/agentsam");
       },
+      "chat.quick_capture": () => {
+        useWorkStore.getState().startChat();
+        navigateApp("/admin/agentsam");
+        // Focus the composer through the event it already listens to
+        // (ASK_AGENTSAM_LAUNCH_EVENT in agentsam-workbench, target "chat").
+        // Retried briefly because navigation may mount the composer after
+        // this handler runs; focusing the same field again is harmless.
+        for (const delay of [0, 150, 400]) {
+          window.setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent("agentsam:composer-launch", { detail: { target: "chat" } }),
+            );
+          }, delay);
+        }
+      },
       "project.new": () => {
         useWorkStore.getState().createProject();
         navigateApp("/admin/projects");
