@@ -298,3 +298,68 @@ func TestDiscoverDescribesInstalledGit(t *testing.T) {
 		t.Fatalf("status must be discoverable under Working tree: %#v", found["domains"])
 	}
 }
+
+func TestTypedGitWritesShareExecutionPolicy(t *testing.T) {
+	root := newRepo(t)
+	run := func(op string, args ...string) {
+		t.Helper()
+		result := call(t, "git."+op, map[string]any{"cwd": root, "args": args})
+		if result["command"] != op || result["exitCode"] != float64(0) {
+			t.Fatalf("git.%s failed: %#v", op, result)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "b.txt"), []byte("new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "b.txt")
+	run("commit", "-m", "typed commit")
+	run("checkout", "-b", "topic")
+	run("stash", "list")
+	run("checkout", "main")
+	run("merge", "--ff-only", "topic")
+	remote := t.TempDir()
+	runTestGit(t, remote, "init", "--bare")
+	runTestGit(t, root, "remote", "add", "origin", remote)
+	run("push", "-u", "origin", "main")
+	run("pull", "--ff-only")
+	if got := callError(t, "git.commit", map[string]any{"cwd": root, "interactive": true}); got.Code != "git_requires_terminal" {
+		t.Fatalf("expected interactive refusal: %v", got)
+	}
+}
+
+
+func TestNativeCommandInventoryAndRepositoryAliases(t *testing.T) {
+	root := newRepo(t)
+	runTestGit(t, root, "config", "alias.sam-proof", "status --short")
+	found := call(t, "git.discover", map[string]any{"cwd": root})
+	inventory := map[string]map[string]any{}
+	for _, raw := range found["commands"].([]any) {
+		row := raw.(map[string]any)
+		inventory[row["name"].(string)] = row
+	}
+	for name := range installedCommands(context.Background()) {
+		row := inventory[name]
+		if row == nil || row["available"] != true {
+			t.Fatalf("installed command missing from discovery: %s", name)
+		}
+	}
+	if inventory["sam-proof"]["operation"] != "git.execute" {
+		t.Fatalf("repository alias not discoverable: %#v", inventory["sam-proof"])
+	}
+	for _, command := range []string{"rev-parse", "cat-file", "status"} {
+		if inventory[command]["operation"] != "git.command."+command {
+			t.Fatalf("native binding missing: %s", command)
+		}
+	}
+	result := call(t, "git.command.rev-parse", map[string]any{"cwd": root, "args": []string{"HEAD"}})
+	if result["exitCode"] != float64(0) || result["command"] != "rev-parse" {
+		t.Fatalf("raw plumbing invocation failed: %#v", result)
+	}
+	alias := call(t, "git.execute", map[string]any{"cwd": root, "args": []string{"sam-proof"}})
+	if alias["exitCode"] != float64(0) {
+		t.Fatalf("alias invocation failed: %#v", alias)
+	}
+	if got := callError(t, "git.command.rebase", map[string]any{"cwd": root, "args": []string{"-i", "HEAD"}}); got.Code != "git_requires_terminal" {
+		t.Fatalf("interactive rebase must use PTY: %v", got)
+	}
+}

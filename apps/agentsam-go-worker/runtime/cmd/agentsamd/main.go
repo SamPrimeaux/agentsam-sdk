@@ -304,7 +304,7 @@ func localDockerAvailable(ctx context.Context) bool {
 func advertisedOperations(registry *runtimeops.Registry, caps map[string]any) []string {
 	available := []string{}
 	for _, name := range registry.Names() {
-		if strings.HasPrefix(name, "git.") && caps["git"] != true {
+		if strings.HasPrefix(name, "git.") && (caps["git"] != true || !gitapi.OperationAvailable(name)) {
 			continue
 		}
 		if strings.HasPrefix(name, "container.") && caps["container"] != true {

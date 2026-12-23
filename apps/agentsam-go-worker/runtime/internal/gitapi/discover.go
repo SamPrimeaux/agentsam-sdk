@@ -59,7 +59,12 @@ func parseGitVersion(raw string) (major, minor, patch int) {
 }
 
 // discover reports what Git is installed, what it can do and how execution is bounded.
-func discover(ctx context.Context) (map[string]any, error) {
+func discover(ctx context.Context, cwd string) (map[string]any, error) {
+	if cwd != "" {
+		resolved, err := resolveCWD(cwd)
+		if err != nil { return nil, gitErr("git_cwd_invalid", err.Error(), 400) }
+		cwd = resolved
+	}
 	path, err := exec.LookPath("git")
 	if err != nil {
 		return map[string]any{"installed": false}, nil
@@ -108,7 +113,7 @@ func discover(ctx context.Context) (map[string]any, error) {
 		}
 	}
 	aliases := []string{}
-	if raw, err := runGitContext(ctx, "", []string{"config", "--get-regexp", `^alias\.`}, 256<<10, true); err == nil {
+	if raw, err := runGitContext(ctx, cwd, []string{"config", "--get-regexp", `^alias\.`}, 256<<10, true); err == nil {
 		for _, line := range strings.Split(string(raw), "\n") {
 			key, _, _ := strings.Cut(line, " ")
 			if name, ok := strings.CutPrefix(key, "alias."); ok && name != "" {
@@ -117,7 +122,25 @@ func discover(ctx context.Context) (map[string]any, error) {
 		}
 		slices.Sort(aliases)
 	}
-	has := func(key string) bool { return configValue(ctx, "", key) != "" }
+	// Full installed inventory, including commands introduced after the portable
+	// catalog was released. Future commands and aliases remain callable through
+	// git.execute without any SDK vocabulary update.
+	allCommands := make([]map[string]any, 0, len(installed)+len(aliases))
+	for name := range installed {
+		operation := "git.execute"
+		if _, ok := nativeCommands["git.command."+name]; ok { operation = "git.command."+name }
+		allCommands = append(allCommands, map[string]any{
+			"name": name, "operation": operation, "available": true,
+			"argsIncludeCommand": operation == "git.execute",
+		})
+	}
+	for _, name := range aliases {
+		if !installed[name] {
+			allCommands = append(allCommands, map[string]any{"name": name, "operation": "git.execute", "available": true, "argsIncludeCommand": true, "alias": true})
+		}
+	}
+	sort.Slice(allCommands, func(i,j int) bool { return allCommands[i]["name"].(string) < allCommands[j]["name"].(string) })
+	has := func(key string) bool { return configValue(ctx, cwd, key) != "" }
 	execPath, _ := runGitContext(ctx, "", []string{"--exec-path"}, 4096, false)
 	return map[string]any{
 		"installed":   true,
@@ -125,6 +148,7 @@ func discover(ctx context.Context) (map[string]any, error) {
 		"path":        path,
 		"execPath":    strings.TrimSpace(string(execPath)),
 		"domains":     domains,
+		"commands": allCommands,
 		"otherNative": other,
 		"external":    external,
 		"aliases":     aliases,
@@ -135,7 +159,7 @@ func discover(ctx context.Context) (map[string]any, error) {
 		},
 		"identity": map[string]bool{
 			"userName": has("user.name"), "userEmail": has("user.email"),
-			"signing": configValue(ctx, "", "commit.gpgsign") == "true", "credentialHelper": has("credential.helper"),
+			"signing": configValue(ctx, cwd, "commit.gpgsign") == "true", "credentialHelper": has("credential.helper"),
 		},
 		"execution": map[string]any{
 			"defaultTimeoutMs": defaultExecTimeout.Milliseconds(), "networkTimeoutMs": networkExecTimeout.Milliseconds(),

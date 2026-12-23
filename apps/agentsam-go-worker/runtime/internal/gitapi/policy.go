@@ -31,7 +31,7 @@ var readCommands = setOf("status", "log", "show", "diff", "diff-files", "diff-in
 	"shortlog", "describe", "grep", "blame", "annotate", "ls-files", "ls-tree", "cat-file", "for-each-ref", "show-ref",
 	"name-rev", "merge-base", "count-objects", "fsck", "verify-pack", "verify-commit", "verify-tag", "range-diff",
 	"version", "help", "cherry", "whatchanged", "show-branch", "var", "check-ref-format", "check-attr", "check-ignore",
-	"check-mailmap", "archive", "format-patch", "stripspace", "get-tar-commit-id", "merge-tree", "for-each-repo")
+	"check-mailmap", "archive", "format-patch", "stripspace", "get-tar-commit-id", "merge-tree")
 
 var writeCommands = setOf("add", "rm", "mv", "restore", "commit", "commit-tree", "checkout", "switch", "merge", "rebase",
 	"cherry-pick", "revert", "reset", "apply", "am", "update-index", "update-ref", "symbolic-ref", "mktree", "hash-object",
@@ -43,7 +43,7 @@ var writeCommands = setOf("add", "rm", "mv", "restore", "commit", "commit-tree",
 var networkCommands = setOf("clone", "fetch", "pull", "push", "ls-remote", "fetch-pack", "send-pack")
 
 // Commands that run another program by design, or that cannot work without a person.
-var codeExecutionCommands = setOf("filter-branch", "difftool", "mergetool", "daemon", "http-backend", "shell", "instaweb")
+var codeExecutionCommands = setOf("filter-branch", "difftool", "mergetool", "daemon", "http-backend", "shell", "instaweb", "for-each-repo", "hook", "remote-ext", "sh-setup", "sh-i18n")
 var terminalOnlyCommands = setOf("difftool", "mergetool", "gui", "citool", "gitk", "instaweb", "send-email", "imap-send", "web--browse")
 
 var dangerousConfigKey = []*regexp.Regexp{

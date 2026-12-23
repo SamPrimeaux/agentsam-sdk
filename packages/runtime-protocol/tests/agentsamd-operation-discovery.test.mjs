@@ -92,6 +92,8 @@ test('declared operations dispatch through one generic route with no per-operati
   const declaredConnection = { ...connection, capabilities: { operations: [
     'git.discover', 'git.execute', 'git.inspect', 'git.log', 'git.resolve', 'git.refs', 'git.branches', 'git.worktrees',
     'git.show', 'git.tree', 'git.object', 'git.index', 'git.reflog', 'git.blame',
+    'git.add', 'git.commit', 'git.push', 'git.pull', 'git.checkout', 'git.stash', 'git.merge',
+    'git.command.update-ref', 'git.command.rebase', 'git.command.fast-export', 'git.command.clone', 'git.command.cat-file', 'git.command.credential',
   ] } };
   const seen = [];
   for (const operation of declaredConnection.capabilities.operations) {

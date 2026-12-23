@@ -13,8 +13,9 @@ const ids = new Set();
 const valid = id => typeof id === 'string' && /^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+$/.test(id);
 for (const group of groups) {
   if (!Array.isArray(catalog.groups[group])) throw Error('Missing group: ' + group);
-  for (const {id, effect} of catalog.groups[group]) {
+  for (const {id, effect, nativeCommand} of catalog.groups[group]) {
     if (!valid(id) || ids.has(id) || !['read', 'write'].includes(effect)) throw Error('Invalid/duplicate operation: ' + id);
+    if (nativeCommand !== undefined && (group !== "git" || effect !== "write" || !/^[a-z][a-z0-9-]*$/.test(nativeCommand) || id !== "git.command." + nativeCommand)) throw Error("Invalid native Git binding: " + id);
     ids.add(id);
   }
 }
@@ -55,9 +56,14 @@ for (const group of order) for (const {id} of catalog.groups[group]) {
   names.add(name);
   rust += 'pub const ' + name + ': &str = ' + JSON.stringify(id) + ';\n';
 }
+const gitNative = catalog.groups.git.filter(row => row.nativeCommand);
+const gitGo = banner + 'package gitapi\n\n// Operations is the Git contract subset served by this package.\nvar Operations = []string{\n' + items('git').map(id => '\t' + JSON.stringify(id) + ',').join('\n') + '\n}\n\n// nativeCommands binds exact Git subcommands; no per-command executor is generated.\nvar nativeCommands = map[string]string{\n' + gitNative.map(row => '\t' + (JSON.stringify(row.id) + ':').padEnd(Math.max(...gitNative.map(item => JSON.stringify(item.id).length + 1)) + 1) + JSON.stringify(row.nativeCommand) + ',').join('\n') + '\n}\n';
+const python = banner.replace(/^\/\//, '#') + '\n' + order.flatMap(group => items(group)).map(id => id.toUpperCase().replace(/[.-]/g, '_') + ' = ' + JSON.stringify(id)).join('\n') + '\n';
 for (const [path, expected] of Object.entries({
   'packages/runtime-protocol/src/operations.js': js,
   'native/agentsam-machine/core/src/runtime_operations.rs': rust,
+  'apps/agentsam-go-worker/runtime/internal/gitapi/runtime_operations_gen.go': gitGo,
+  'python/agentsam_sdk/runtime/runtime_operations.py': python,
 })) {
   const target = resolve(root, path);
   if (process.argv.includes('--check')) {
