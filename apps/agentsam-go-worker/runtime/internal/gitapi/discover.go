@@ -17,34 +17,6 @@ type domain struct {
 
 // commandDomains groups Git's native commands by the job they do. It is a
 // classification of Git, not an allowlist: git.execute accepts any installed command.
-var commandDomains = []domain{
-	{"Repository lifecycle", []string{"init", "clone"}},
-	{"Configuration", []string{"config", "help", "version"}},
-	{"Working tree", []string{"status", "add", "rm", "mv", "restore", "clean"}},
-	{"Index management", []string{"update-index", "ls-files", "read-tree", "write-tree", "checkout-index"}},
-	{"Change analysis", []string{"diff", "diff-files", "diff-index", "diff-tree"}},
-	{"Commits", []string{"commit", "commit-tree"}},
-	{"Branches", []string{"branch", "switch", "checkout"}},
-	{"References", []string{"update-ref", "symbolic-ref", "for-each-ref", "show-ref"}},
-	{"Tags and annotations", []string{"tag", "notes"}},
-	{"History", []string{"log", "show", "rev-list", "shortlog", "describe"}},
-	{"History integration", []string{"merge", "rebase", "cherry-pick", "revert"}},
-	{"Parallel workspaces", []string{"worktree", "stash"}},
-	{"Search", []string{"grep", "blame", "bisect"}},
-	{"Revision resolution", []string{"rev-parse", "merge-base", "name-rev"}},
-	{"Remote management", []string{"remote", "ls-remote"}},
-	{"Synchronization", []string{"fetch", "pull", "push"}},
-	{"Repository composition", []string{"submodule", "sparse-checkout"}},
-	{"Patch management", []string{"apply", "am", "format-patch", "range-diff"}},
-	{"Object database", []string{"cat-file", "hash-object", "ls-tree", "mktree"}},
-	{"Object transport", []string{"pack-objects", "unpack-objects", "bundle"}},
-	{"Integrity", []string{"fsck", "verify-pack", "verify-commit", "verify-tag"}},
-	{"Recovery", []string{"reflog", "reset"}},
-	{"Maintenance", []string{"gc", "maintenance", "repack", "prune"}},
-	{"Performance", []string{"commit-graph", "multi-pack-index", "count-objects"}},
-	{"Authentication", []string{"credential"}},
-}
-
 var versionPattern = regexp.MustCompile(`(\d+)\.(\d+)(?:\.(\d+))?`)
 
 func parseGitVersion(raw string) (major, minor, patch int) {
@@ -142,6 +114,8 @@ func discover(ctx context.Context, cwd string) (map[string]any, error) {
 	sort.Slice(allCommands, func(i,j int) bool { return allCommands[i]["name"].(string) < allCommands[j]["name"].(string) })
 	has := func(key string) bool { return configValue(ctx, cwd, key) != "" }
 	execPath, _ := runGitContext(ctx, "", []string{"--exec-path"}, 4096, false)
+	features := map[string]bool{"lfs": externalSet["lfs"]}
+	for name, version := range featureVersions { features[name] = atLeast(version[0], version[1]) }
 	return map[string]any{
 		"installed":   true,
 		"version":     version,
@@ -152,11 +126,7 @@ func discover(ctx context.Context, cwd string) (map[string]any, error) {
 		"otherNative": other,
 		"external":    external,
 		"aliases":     aliases,
-		"features": map[string]bool{
-			"lfs": externalSet["lfs"], "worktree": atLeast(2, 5), "switchRestore": atLeast(2, 23),
-			"sparseCheckout": atLeast(2, 25), "maintenance": atLeast(2, 29), "commitGraph": atLeast(2, 18),
-			"multiPackIndex": atLeast(2, 21), "partialClone": atLeast(2, 22), "sha256": atLeast(2, 29),
-		},
+		"features": features,
 		"identity": map[string]bool{
 			"userName": has("user.name"), "userEmail": has("user.email"),
 			"signing": configValue(ctx, cwd, "commit.gpgsign") == "true", "credentialHelper": has("credential.helper"),

@@ -444,3 +444,40 @@ pub const GIT_WRITE_COMMANDS: &[&str] = &["add", "rm", "mv", "restore", "commit"
 pub const GIT_NETWORK_COMMANDS: &[&str] = &["clone", "fetch", "pull", "push", "ls-remote", "fetch-pack", "send-pack"];
 pub const GIT_CODE_EXECUTION_COMMANDS: &[&str] = &["filter-branch", "difftool", "mergetool", "daemon", "http-backend", "shell", "instaweb", "for-each-repo", "hook", "remote-ext", "sh-setup", "sh-i18n"];
 pub const GIT_TERMINAL_ONLY_COMMANDS: &[&str] = &["difftool", "mergetool", "gui", "citool", "gitk", "instaweb", "send-email", "imap-send", "web--browse"];
+pub const GIT_DOMAINS: &[(&str, &[&str])] = &[
+    ("Repository lifecycle", &["init", "clone"]),
+    ("Configuration", &["config", "help", "version"]),
+    ("Working tree", &["status", "add", "rm", "mv", "restore", "clean"]),
+    ("Index management", &["update-index", "ls-files", "read-tree", "write-tree", "checkout-index"]),
+    ("Change analysis", &["diff", "diff-files", "diff-index", "diff-tree"]),
+    ("Commits", &["commit", "commit-tree"]),
+    ("Branches", &["branch", "switch", "checkout"]),
+    ("References", &["update-ref", "symbolic-ref", "for-each-ref", "show-ref"]),
+    ("Tags and annotations", &["tag", "notes"]),
+    ("History", &["log", "show", "rev-list", "shortlog", "describe"]),
+    ("History integration", &["merge", "rebase", "cherry-pick", "revert"]),
+    ("Parallel workspaces", &["worktree", "stash"]),
+    ("Search", &["grep", "blame", "bisect"]),
+    ("Revision resolution", &["rev-parse", "merge-base", "name-rev"]),
+    ("Remote management", &["remote", "ls-remote"]),
+    ("Synchronization", &["fetch", "pull", "push"]),
+    ("Repository composition", &["submodule", "sparse-checkout"]),
+    ("Patch management", &["apply", "am", "format-patch", "range-diff"]),
+    ("Object database", &["cat-file", "hash-object", "ls-tree", "mktree"]),
+    ("Object transport", &["pack-objects", "unpack-objects", "bundle"]),
+    ("Integrity", &["fsck", "verify-pack", "verify-commit", "verify-tag"]),
+    ("Recovery", &["reflog", "reset"]),
+    ("Maintenance", &["gc", "maintenance", "repack", "prune"]),
+    ("Performance", &["commit-graph", "multi-pack-index", "count-objects"]),
+    ("Authentication", &["credential"]),
+];
+pub const GIT_FEATURE_VERSIONS: &[(&str, (u32, u32))] = &[
+    ("worktree", (2, 5)),
+    ("switchRestore", (2, 23)),
+    ("sparseCheckout", (2, 25)),
+    ("maintenance", (2, 29)),
+    ("commitGraph", (2, 18)),
+    ("multiPackIndex", (2, 21)),
+    ("partialClone", (2, 22)),
+    ("sha256", (2, 29)),
+];

@@ -43,6 +43,8 @@ for(const language of ['go','rust','python']) test('native Git conformance: '+la
   assert.equal((await request('git.command.not-a-real-command',{}))[0],404);
   const discovered=await call('git.discover');const names=new Set(discovered.commands.map(o=>o.name));for(const command of installed)assert.ok(names.has(command),command);
   assert.ok(names.has('sam-check'));
+  assert.deepEqual(discovered.domains.map(d=>d.name),catalog.gitExecution.domains.map(d=>d.name));
+  for(const feature of Object.keys(catalog.gitExecution.featureVersions)) assert.equal(typeof discovered.features[feature],'boolean',feature);
   assert.equal((await call('git.execute',{args:['sam-check']})).exitCode,0);
   const head=git(cwd,'rev-parse','HEAD');
   assert.equal((await call('git.command.rev-parse',{args:['HEAD']})).stdout.trim(),head);
@@ -67,6 +69,22 @@ for(const language of ['go','rust','python']) test('native Git conformance: '+la
   assert.equal((await call('git.commit',{args:['-m','second']})).exitCode,0);
   assert.equal((await call('git.command.branch',{args:['feature']})).exitCode,0);
   assert.equal((await call('git.command.checkout',{args:['feature']})).exitCode,0);
+  writeFileSync(join(cwd,'a.txt'),'stash me\n');
+  assert.equal((await call('git.command.stash',{args:['push','-m','conformance']})).exitCode,0);
+  assert.equal((await call('git.command.stash',{args:['pop']})).exitCode,0);
+  assert.equal((await call('git.command.restore',{args:['a.txt']})).exitCode,0);
+  assert.equal((await call('git.command.checkout',{args:['main']})).exitCode,0);
+  assert.equal((await call('git.command.merge',{args:['--ff-only','feature']})).exitCode,0);
+  const remote=mkdtempSync(join(work,language+'-bare-'));git(remote,'init','--bare');
+  assert.equal((await call('git.command.remote',{args:['add','origin',remote]})).exitCode,0);
+  assert.equal((await call('git.command.push',{args:['-u','origin','main']})).exitCode,0);
+  assert.equal((await call('git.command.fetch',{args:['origin']})).exitCode,0);
+  assert.equal((await call('git.command.pull',{args:['--ff-only']})).exitCode,0);
+  assert.equal((await call('git.command.fsck',{args:['--no-progress']})).exitCode,0);
+  assert.equal((await call('git.command.update-ref',{args:['refs/heads/conformance',head]})).exitCode,0);
+  assert.equal((await call('git.command.rev-parse',{args:['refs/heads/conformance']})).stdout.trim(),head);
+  assert.equal((await call('git.command.clean',{args:['-n']})).exitCode,0);
+
   const small=await call('git.command.log',{args:['--oneline'],maxOutputBytes:3});assert.equal(small.stdoutTruncated,true);assert.ok(Buffer.byteLength(small.stdout)<=3);
   for(const [op,input,code,status] of [['git.execute',{args:['-C',cwd,'status']},'git_global_option_denied',400],['git.command.rebase',{args:['-i','HEAD']},'git_requires_terminal',409],['git.command.rebase',{args:['--exec','true','HEAD']},'git_code_execution_not_allowed',403]]){
     const [http,body]=await request(op,input);assert.equal(http,status,JSON.stringify(body));assert.equal(body.error.code,code);

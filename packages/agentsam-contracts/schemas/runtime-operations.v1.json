@@ -1331,6 +1331,247 @@
       "git.checkout": "checkout",
       "git.stash": "stash",
       "git.merge": "merge"
+    },
+    "domains": [
+      {
+        "name": "Repository lifecycle",
+        "commands": [
+          "init",
+          "clone"
+        ]
+      },
+      {
+        "name": "Configuration",
+        "commands": [
+          "config",
+          "help",
+          "version"
+        ]
+      },
+      {
+        "name": "Working tree",
+        "commands": [
+          "status",
+          "add",
+          "rm",
+          "mv",
+          "restore",
+          "clean"
+        ]
+      },
+      {
+        "name": "Index management",
+        "commands": [
+          "update-index",
+          "ls-files",
+          "read-tree",
+          "write-tree",
+          "checkout-index"
+        ]
+      },
+      {
+        "name": "Change analysis",
+        "commands": [
+          "diff",
+          "diff-files",
+          "diff-index",
+          "diff-tree"
+        ]
+      },
+      {
+        "name": "Commits",
+        "commands": [
+          "commit",
+          "commit-tree"
+        ]
+      },
+      {
+        "name": "Branches",
+        "commands": [
+          "branch",
+          "switch",
+          "checkout"
+        ]
+      },
+      {
+        "name": "References",
+        "commands": [
+          "update-ref",
+          "symbolic-ref",
+          "for-each-ref",
+          "show-ref"
+        ]
+      },
+      {
+        "name": "Tags and annotations",
+        "commands": [
+          "tag",
+          "notes"
+        ]
+      },
+      {
+        "name": "History",
+        "commands": [
+          "log",
+          "show",
+          "rev-list",
+          "shortlog",
+          "describe"
+        ]
+      },
+      {
+        "name": "History integration",
+        "commands": [
+          "merge",
+          "rebase",
+          "cherry-pick",
+          "revert"
+        ]
+      },
+      {
+        "name": "Parallel workspaces",
+        "commands": [
+          "worktree",
+          "stash"
+        ]
+      },
+      {
+        "name": "Search",
+        "commands": [
+          "grep",
+          "blame",
+          "bisect"
+        ]
+      },
+      {
+        "name": "Revision resolution",
+        "commands": [
+          "rev-parse",
+          "merge-base",
+          "name-rev"
+        ]
+      },
+      {
+        "name": "Remote management",
+        "commands": [
+          "remote",
+          "ls-remote"
+        ]
+      },
+      {
+        "name": "Synchronization",
+        "commands": [
+          "fetch",
+          "pull",
+          "push"
+        ]
+      },
+      {
+        "name": "Repository composition",
+        "commands": [
+          "submodule",
+          "sparse-checkout"
+        ]
+      },
+      {
+        "name": "Patch management",
+        "commands": [
+          "apply",
+          "am",
+          "format-patch",
+          "range-diff"
+        ]
+      },
+      {
+        "name": "Object database",
+        "commands": [
+          "cat-file",
+          "hash-object",
+          "ls-tree",
+          "mktree"
+        ]
+      },
+      {
+        "name": "Object transport",
+        "commands": [
+          "pack-objects",
+          "unpack-objects",
+          "bundle"
+        ]
+      },
+      {
+        "name": "Integrity",
+        "commands": [
+          "fsck",
+          "verify-pack",
+          "verify-commit",
+          "verify-tag"
+        ]
+      },
+      {
+        "name": "Recovery",
+        "commands": [
+          "reflog",
+          "reset"
+        ]
+      },
+      {
+        "name": "Maintenance",
+        "commands": [
+          "gc",
+          "maintenance",
+          "repack",
+          "prune"
+        ]
+      },
+      {
+        "name": "Performance",
+        "commands": [
+          "commit-graph",
+          "multi-pack-index",
+          "count-objects"
+        ]
+      },
+      {
+        "name": "Authentication",
+        "commands": [
+          "credential"
+        ]
+      }
+    ],
+    "featureVersions": {
+      "worktree": [
+        2,
+        5
+      ],
+      "switchRestore": [
+        2,
+        23
+      ],
+      "sparseCheckout": [
+        2,
+        25
+      ],
+      "maintenance": [
+        2,
+        29
+      ],
+      "commitGraph": [
+        2,
+        18
+      ],
+      "multiPackIndex": [
+        2,
+        21
+      ],
+      "partialClone": [
+        2,
+        22
+      ],
+      "sha256": [
+        2,
+        29
+      ]
     }
   }
 }

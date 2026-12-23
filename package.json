@@ -507,7 +507,8 @@
     "verify:registry:universal": "npm run registry:universal:check && npm run test:registry:universal",
     "verify:product-catalog": "node --test apps/local-studio/scripts/app-product-catalog-migration.test.mjs apps/local-studio/scripts/studio-platform-products.test.mjs apps/local-studio/scripts/app-product-catalog-authority.test.mjs apps/ecommerce-cms-agentsam/tests/product-catalog.test.mjs apps/ecommerce-cms-agentsam/tests/cms-theme-site-scope.test.mjs src/go/product-catalog.test.mjs",
     "app:inventory": "node bin/agentsam app inventory",
-    "test:conformance:pty": "node --test test/conformance/pty-spine.test.mjs"
+    "test:conformance:pty": "node --test test/conformance/pty-spine.test.mjs",
+    "test:conformance:git": "node --test test/conformance/git-runtime.test.mjs"
   },
   "engines": {
     "node": ">=22"
