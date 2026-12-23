@@ -182,7 +182,9 @@ test('Cloudflare self-host dry run binds the resolved account and never mutates 
     }
     if (args.includes('deploy') && args.includes('--dry-run')) {
       assert.equal(options.env.CLOUDFLARE_ACCOUNT_ID, 'acc_user');
-      assert.ok(args.includes('AGENTSAM_BUILD_SOURCE:npm:@inneranimalmedia/agentsam-go-worker@0.1.0'));
+      assert.ok(args.includes('--tag'));
+      assert.ok(args.includes('npm:@inneranimalmedia/agentsam-go-worker@0.1.0'));
+      assert.ok(!args.some((a) => String(a).startsWith('AGENTSAM_BUILD')));
       return { status: 0, stdout: 'Total Upload: 1 KiB', stderr: '' };
     }
     throw new Error('unexpected spawn: ' + [command, ...args].join(' '));
@@ -200,7 +202,6 @@ test('Cloudflare self-host dry run binds the resolved account and never mutates 
       package_name: '@inneranimalmedia/agentsam-go-worker',
       package_version: '0.1.0',
     },
-    builtAt: '2026-09-25T00:00:00.000Z',
     spawn,
   });
 

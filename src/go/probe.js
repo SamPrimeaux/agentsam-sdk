@@ -69,8 +69,16 @@ export async function probeGoDeployment(origin, {
     && health?.ok === true
     && health?.runtime === 'go'
     && (!expectedTarget || health?.target === expectedTarget);
-  checks.source_identity = expectedSource ? health?.build?.source === expectedSource : true;
-  checks.source_commit = expectedSourceCommit ? health?.build?.commit === expectedSourceCommit : true;
+  // Source identity is proven by the edge version tag (Cloudflare
+  // version_metadata), not by environment claims inside the container.
+  // Local container probes (edge=false) rely on the image digest instead.
+  checks.source_identity = edge && expectedSource
+    ? results.edge_root?.body?.source === expectedSource
+    : true;
+  checks.source_commit = edge && expectedSourceCommit
+    ? results.edge_root?.body?.source === 'git:' + expectedSourceCommit
+      || health?.build?.commit === expectedSourceCommit
+    : true;
   checks.runtime = results.runtime?.status === 200
     && runtime?.schema === 'agentsam.go-runtime.v1'
     && runtime?.os === 'linux';

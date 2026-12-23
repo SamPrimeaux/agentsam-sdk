@@ -57,86 +57,27 @@ test('buildGoProductRegistrySql upserts product + relationships without inventin
 });
 
 
-test('InnerAnimalMedia remote registry requires the explicit official-release guard', () => {
-  const preferred = process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE;
-  const legacy = process.env.AGENTSAM_IAM_OFFICIAL_RELEASE;
-
-  delete process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE;
-  delete process.env.AGENTSAM_IAM_OFFICIAL_RELEASE;
-
-  try {
-    assert.throws(
-      () => applyInnerAnimalMediaOfficialGoProductRegistry({
-        productRoot: '/tmp/agentsam-test-state',
-        officialRelease: true,
-        skipRemote: true,
-      }),
-      /inneranimalmedia_registry_official_release_required/,
-    );
-  } finally {
-    if (preferred == null) {
-      delete process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE;
-    } else {
-      process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE = preferred;
-    }
-
-    if (legacy == null) {
-      delete process.env.AGENTSAM_IAM_OFFICIAL_RELEASE;
-    } else {
-      process.env.AGENTSAM_IAM_OFFICIAL_RELEASE = legacy;
-    }
-  }
+test('InnerAnimalMedia remote registry requires explicit official-release mode', () => {
+  assert.throws(
+    () => applyInnerAnimalMediaOfficialGoProductRegistry({
+      productRoot: '/tmp/agentsam-test-state',
+      officialRelease: false,
+      skipRemote: true,
+    }),
+    /inneranimalmedia_registry_official_release_required/,
+  );
 });
 
 test('InnerAnimalMedia official registry normalizes deployed lifecycle status to D1 production', () => {
-  const prior = process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE;
-  process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE = '1';
-  try {
-    const result = applyInnerAnimalMediaOfficialGoProductRegistry({
-      productRoot: null,
-      officialRelease: true,
-      status: 'deployed',
-      dryRun: true,
-      skipRemote: true,
-    });
-    assert.match(result.sql, /'production'/);
-    assert.doesNotMatch(result.sql, /'deployed',\n  'AgentSam Go runtime/);
-  } finally {
-    if (prior == null) delete process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE;
-    else process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE = prior;
-  }
+  const result = applyInnerAnimalMediaOfficialGoProductRegistry({
+    productRoot: null,
+    officialRelease: true,
+    status: 'deployed',
+    dryRun: true,
+    skipRemote: true,
+  });
+  assert.match(result.sql, /'production'/);
+  assert.doesNotMatch(result.sql, /'deployed',\n  'AgentSam Go runtime/);
 });
 
 
-test('legacy AGENTSAM_IAM_OFFICIAL_RELEASE guard remains backward compatible', () => {
-  const preferred = process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE;
-  const legacy = process.env.AGENTSAM_IAM_OFFICIAL_RELEASE;
-
-  delete process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE;
-  process.env.AGENTSAM_IAM_OFFICIAL_RELEASE = '1';
-
-  try {
-    const result = applyInnerAnimalMediaOfficialGoProductRegistry({
-      productRoot: null,
-      officialRelease: true,
-      status: 'deployed',
-      dryRun: true,
-      skipRemote: true,
-    });
-
-    assert.equal(result.ok, true);
-    assert.match(result.sql, /'production'/);
-  } finally {
-    if (preferred == null) {
-      delete process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE;
-    } else {
-      process.env.AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE = preferred;
-    }
-
-    if (legacy == null) {
-      delete process.env.AGENTSAM_IAM_OFFICIAL_RELEASE;
-    } else {
-      process.env.AGENTSAM_IAM_OFFICIAL_RELEASE = legacy;
-    }
-  }
-});

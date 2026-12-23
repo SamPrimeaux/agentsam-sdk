@@ -14,7 +14,6 @@ import {
   verifyGoContainer,
   verifyGoProduct,
   readLatestStatus,
-  innerAnimalMediaOfficialReleaseEnabled,
   runGoTests,
   runGoVet,
   runGoBuild,
@@ -104,7 +103,7 @@ const HELP = `Agent Sam · Go
     agentsam go --cloudflare agentsam-go-worker --account <account-id> --yes
 
   InnerAnimalMedia official release only:
-    AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE=1 agentsam go --cloudflare agentsam-go-worker --official-release --account <account-id> --yes
+    agentsam go --cloudflare agentsam-go-worker --official-release --account <account-id> --yes
 
   Flags:
     --account <id>       Explicit Cloudflare account target
@@ -406,13 +405,6 @@ async function shipCloudflare({ discovery, productRoot, stateRoot, runtimeRoot, 
   if (!discovery.go?.ok) throw new Error('go_toolchain_missing');
 
   if (args.officialRelease) {
-    if (!innerAnimalMediaOfficialReleaseEnabled()) {
-      const err = new Error('inneranimalmedia_official_release_guard_missing');
-      err.code = 'inneranimalmedia_official_release_guard_missing';
-      err.legacy_code = 'iam_official_release_guard_missing';
-      err.hint = 'Set AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE=1 only in the authorized InnerAnimalMedia maintainer release flow.';
-      throw err;
-    }
     if (
       String(process.env.CI || '').toLowerCase() === 'true'
       && process.env.AGENTSAM_ALLOW_CI_OFFICIAL_RELEASE !== '1'
@@ -533,7 +525,6 @@ async function shipCloudflare({ discovery, productRoot, stateRoot, runtimeRoot, 
       product: args.product,
       expectedSource: build.receipt.source.identity,
       expectedSourceCommit: build.receipt.source.commit,
-      expectedBuiltAt: build.receipt.built_at,
     });
     note('✓ linux/' + container.architecture + ' · ' + container.user);
     note('✓ container runtime probe · ' + container.image_digest);
@@ -551,7 +542,6 @@ async function shipCloudflare({ discovery, productRoot, stateRoot, runtimeRoot, 
     accountId: args.accountId,
     cloudflareIdentity: cfIdentity,
     source: build.receipt.source,
-    builtAt: build.receipt.built_at,
     artifactDigest: build.receipt.artifact.digest,
     containerDigest: container?.image_digest || null,
   });

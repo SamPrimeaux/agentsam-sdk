@@ -179,7 +179,6 @@ Self-host never mutates inneranimalmedia-business.
 
 InnerAnimalMedia product registration is a separate authority:
 
-    AGENTSAM_INNERANIMALMEDIA_OFFICIAL_RELEASE=1 \
       agentsam go --cloudflare agentsam-go-worker \
       --official-release \
       --account <iam-account-id> \
