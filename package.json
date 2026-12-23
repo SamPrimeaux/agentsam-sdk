@@ -309,8 +309,9 @@
     "skills/agentsam-arch-verify",
     "skills/agentsam-arch-orchestrate",
     "packages/agentsam-architectural-intelligence",
-    "apps/agentsam-go-worker/runtime",
-    "apps/agentsam-go-worker/runtime/**",
+    "apps/agentsam-go-worker/runtime/go.mod",
+    "apps/agentsam-go-worker/runtime/go.sum",
+    "apps/agentsam-go-worker/runtime/**/*.go",
     "docs/agentsam-remote-control",
     "docs/agentsam-remote-control/**"
   ],
