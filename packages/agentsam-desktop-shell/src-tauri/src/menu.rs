@@ -396,7 +396,7 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
         let label = window.label().to_owned();
         let confirmation = rfd::MessageDialog::new()
             .set_title("Delete AgentSam Cache")
-            .set_description("Clear application cache files? This does not delete projects, files, sessions, or credentials.")
+            .set_description("Delete disposable cache files only? Projects, files, sessions, credentials, and settings are kept.")
             .set_buttons(rfd::MessageButtons::YesNo)
             .show();
         if confirmation != rfd::MessageDialogResult::Yes {
@@ -404,17 +404,35 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
         }
         let app = app.clone();
         std::thread::spawn(move || {
-            let outcome = app
-                .path()
-                .app_cache_dir()
-                .map_err(|e| e.to_string())
-                .and_then(|path| {
-                    if path.exists() {
-                        std::fs::remove_dir_all(path).map_err(|e| e.to_string())
-                    } else {
-                        Ok(())
-                    }
-                });
+            // Disposable cache only: `cache::delete_disposable_cache` owns
+            // every guard (identifier match, protected-tree overlap,
+            // symlink refusal) and is the only cache-deletion path. If any
+            // protected location cannot be resolved, fail closed and
+            // delete nothing.
+            let path = app.path();
+            let outcome = (|| {
+                let cache_dir = path.app_cache_dir().map_err(|e| e.to_string())?;
+                let protected = crate::cache::ProtectedPaths {
+                    trees: vec![
+                        path.app_data_dir().map_err(|e| e.to_string())?,
+                        path.app_config_dir().map_err(|e| e.to_string())?,
+                        path.app_local_data_dir().map_err(|e| e.to_string())?,
+                        path.app_log_dir().map_err(|e| e.to_string())?,
+                    ],
+                    home: Some(path.home_dir().map_err(|e| e.to_string())?),
+                };
+                crate::cache::delete_disposable_cache(
+                    &cache_dir,
+                    &app.config().identifier,
+                    &protected,
+                )
+            })();
+            if let Ok(report) = &outcome {
+                eprintln!(
+                    "Local cache deleted ({} entries); user data untouched",
+                    report.removed_entries
+                );
+            }
             if let Err(error) = &outcome {
                 eprintln!("Cache deletion failed: {error}");
             }
@@ -498,6 +516,21 @@ mod tests {
     fn payload_is_versioned_command_contract() {
         let json = serde_json::to_string(&menu_payload("shell.new_tab", "main")).unwrap();
         assert_eq!(json, r#"{"v":1,"command":"shell.new_tab","window":"main"}"#);
+    }
+
+    #[test]
+    fn delete_cache_only_goes_through_the_guarded_cache_module() {
+        // Guard for future developers: menu code must never delete the
+        // cache (or anything else) directly. The one deletion path is
+        // `cache::delete_disposable_cache`, whose tests prove projects,
+        // files, sessions, and credentials survive.
+        let source = include_str!("menu.rs");
+        assert!(source.contains("delete_disposable_cache"));
+        let direct = ["remove_dir", "_all"].concat();
+        assert!(
+            !source.contains(direct.as_str()),
+            "menu.rs must not delete directories directly; use cache::delete_disposable_cache"
+        );
     }
 
     #[test]

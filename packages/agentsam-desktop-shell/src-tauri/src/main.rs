@@ -1,6 +1,7 @@
 // Deliberately thin. All business logic stays in packages/identity
 // and the dashboard itself -- this file is window setup + command wiring.
 
+mod cache;
 mod commands;
 mod menu;
 mod quick_capture;
