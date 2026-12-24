@@ -23,6 +23,7 @@ Legend: **Native** = handled in Rust. **Cmd** = forwarded as a command to the fr
 | AgentSam | About / Services / Hide / Quit | (AppKit predefined) | Native | works |
 | AgentSam | Check for Updates… | `app.check_updates` | Cmd | new — `check_for_update` → toast → `install_update` |
 | AgentSam | Settings… ⌘, | `settings.open` | Cmd | was Rust `eval` of `agentsam:navigate`; now contract |
+| AgentSam | macOS Permissions ▸ Full Disk Access (iMessage) / Automation — Messages / Notifications / Login Items & Background | `permission.*` | Native | labels carry probed state (✓ / not granted / check in Settings); click opens the real Apple System Settings pane. Canonical owner `src-tauri/src/macos_permissions.rs`; same items in tray + Swift island. Automation/notifications have no non-prompting Rust probe (`unknown`, never guessed; island shows its UNUserNotificationCenter truth). Accessibility not used, no item. Ad-hoc signing: TCC grants tie to binary hash and can reset on rebuild |
 | AgentSam | Delete Local Cache… | `delete_cache` | Native | works; empties disposable `app_cache_dir()` only via guarded `cache::delete_disposable_cache` (see safety contract below); result sent as `app.cache_deleted` / `app.cache_delete_failed` |
 | AgentSam | Import Settings & Workspaces… | `import_workspace` | Off | no import capability |
 | File | New Window ⇧⌘N | `new_window` | Native | works (`studio-N`) |

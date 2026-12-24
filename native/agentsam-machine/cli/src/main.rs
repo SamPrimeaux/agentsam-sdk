@@ -28,8 +28,10 @@ enum Command {
         host_provider: String,
     },
     /// Run the Rust agentsamd daemon: HTTP listener with pairing-token
-    /// auth, /health, /v1/exec, supervised /v1/process, and (Unix)
-    /// /v1/pty/sessions. Same token file and header as Go agentsamd.
+    /// auth, /health, /v1/exec, supervised /v1/process, (Unix)
+    /// /v1/pty/sessions and /v1/proc, /v1/fs/*, /v1/imessage/* and
+    /// /v1/runtime/invoke (filesystem/process/engine/container/iMessage/
+    /// git ops). Same token file and header as Go agentsamd.
     DaemonServe {
         #[arg(long, default_value = "127.0.0.1:18765")]
         listen: String,

@@ -43,6 +43,13 @@ public enum IslandCommand {
 public enum HostAction: String, Codable {
     case open
     case quit
+    /// Apple System Settings panes. Raw values match the Rust canonical
+    /// owner (`macos_permissions::Permission::menu_id`); the host opens
+    /// the real pane, the island never builds its own permissions UI.
+    case permissionFullDiskAccess = "permission.full_disk_access"
+    case permissionAutomationMessages = "permission.automation_messages"
+    case permissionNotifications = "permission.notifications"
+    case permissionLoginItems = "permission.login_items"
 }
 
 // MARK: - Host -> island
@@ -175,7 +182,11 @@ public enum MenuEntry: Equatable {
 }
 
 public enum IslandMenu {
-    public static func entries(unreadCount: Int, signedIn: Bool) -> [MenuEntry] {
+    public static func entries(
+        unreadCount: Int,
+        signedIn: Bool,
+        notifications: NotificationAuthorization = .unavailable
+    ) -> [MenuEntry] {
         let header: String
         if !signedIn {
             header = "AgentSam — not signed in"
@@ -195,6 +206,15 @@ public enum IslandMenu {
             .command(title: "Open Terminal", command: "view.open_terminal", keyEquivalent: nil),
             .separator,
             .command(title: "Settings…", command: "settings.open", keyEquivalent: nil),
+            .header("macOS Permissions"),
+            .hostAction(title: "Full Disk Access (iMessage)…", action: .permissionFullDiskAccess, keyEquivalent: nil),
+            .hostAction(title: "Automation — Messages…", action: .permissionAutomationMessages, keyEquivalent: nil),
+            .hostAction(
+                title: "Notifications\(notifications == .authorized ? " ✓" : notifications == .denied ? " — not granted" : " — check in Settings")…",
+                action: .permissionNotifications,
+                keyEquivalent: nil
+            ),
+            .hostAction(title: "Login Items & Background…", action: .permissionLoginItems, keyEquivalent: nil),
             .command(title: "Check for Updates…", command: "app.check_updates", keyEquivalent: nil),
             .separator,
             .hostAction(title: "Quit AgentSam", action: .quit, keyEquivalent: nil),
