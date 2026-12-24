@@ -46,7 +46,8 @@
     "externalBin": [
       "binaries/agentsamd",
       "binaries/agentsamd-rust",
-      "binaries/node"
+      "binaries/node",
+      "binaries/agentsam-swift-island"
     ],
     "resources": {
       "generated/identity-runtime.json": "runtime/identity/runtime.json",
