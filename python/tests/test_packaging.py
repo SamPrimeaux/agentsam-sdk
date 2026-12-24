@@ -39,12 +39,13 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(scripts.get("agentsam-py"), "agentsam_sdk.cli:main")
         self.assertNotIn("agentsam", scripts)
 
-    def test_daemon_installs_without_tui_dependencies(self):
-        # Daemon/SDK core is stdlib-only so offline installs work; rich is
-        # the optional [tui] extra, never a default dependency.
-        self.assertEqual(self.meta["project"]["dependencies"], [])
-        tui = self.meta["project"]["optional-dependencies"]["tui"]
-        self.assertTrue(any(dep.startswith("rich>=") for dep in tui))
+    def test_rich_tui_bundled_in_base_dependencies(self):
+        # Sam ruling 2026-12-24: Rich/TUI ships bundled with the base pip
+        # package, not behind an extra the user must discover.
+        deps = self.meta["project"]["dependencies"]
+        self.assertTrue(any(dep.startswith("rich>=") for dep in deps))
+        # Daemon imports must not require Rich at import time.
+        import agentsam_sdk.runtime.pty_daemon  # noqa: F401
 
 
 if __name__ == "__main__":
