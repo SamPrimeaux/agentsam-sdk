@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { expectedSdkTarballVersion } from './sdk-package-lock-phase.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const load = (p) => JSON.parse(readFileSync(resolve(root, p), 'utf8'));
@@ -19,17 +20,21 @@ test('nested Studio source packages do not request unpublished SDK workspaces fr
       const local = workspace[`node_modules/${name}`];
       if (!local?.link) continue;
       // Published packages are pinned exactly (reconciled in c5392ca1); the pin
-      // must equal the local package version so a stale registry request fails.
+      // must equal the published version so a stale registry request fails. For
+      // the SDK that is the release-phase authority: while a candidate is
+      // unpublished, pins stay on the latest published SDK, not the candidate.
       // Every other workspace package is unpublished and must use file: source.
       const published = new Set([
         '@inneranimalmedia/agentsam-sdk',
         '@inneranimalmedia/primetech-procedures',
       ]);
       if (published.has(name)) {
-        const localVersion = local.resolved
-          ? workspace[local.resolved]?.version
-          : load('package.json').version;
-        assert.equal(spec, localVersion, `${rel}: ${name} pins the published local version exactly`);
+        const localVersion = name === '@inneranimalmedia/agentsam-sdk'
+          ? expectedSdkTarballVersion(root, load('apps/local-studio/package.json').version).version
+          : local.resolved
+            ? workspace[local.resolved]?.version
+            : load('package.json').version;
+        assert.equal(spec, localVersion, `${rel}: ${name} pins the published version exactly`);
         continue;
       }
       assert.match(spec, /^file:/, `${rel}: ${name} uses local source, not an unpublished registry version`);
