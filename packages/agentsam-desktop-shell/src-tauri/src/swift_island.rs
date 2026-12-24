@@ -388,9 +388,9 @@ pub fn start(app: &AppHandle) {
             }
             match parse_event(line) {
                 Some(event) => {
-                    let app = app.clone();
+                    let app_for_event = app.clone();
                     // Window/menu work belongs on the main thread.
-                    let _ = app.run_on_main_thread(move || handle_event(&app, event));
+                    let _ = app.run_on_main_thread(move || handle_event(&app_for_event, event));
                 }
                 None => eprintln!("Swift island sent unparseable event; dropped"),
             }
