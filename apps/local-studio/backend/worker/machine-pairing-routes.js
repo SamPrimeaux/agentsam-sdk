@@ -11,6 +11,12 @@ import {
   setMachineTunnel,
   mergeMachines,
 } from './machine-pairing.js';
+import {
+  beginDeviceEnrollment,
+  activateDeviceEnrollment,
+  compromiseDeviceKey,
+  listDeviceKeys,
+} from './device-enrollment.js';
 
 const MACHINE_ROUTE = /^\/api\/machines(?:\/(merge|conn_[a-z0-9]+)(?:\/(rotate|revoke|tunnel))?)?$/i;
 const MACHINE_READ = 'terminal.read';
@@ -50,7 +56,10 @@ function machineError(error) {
   }
   return response(
     { ok: false, error: code },
-    code.endsWith('_not_found') ? 404 : code.startsWith('machine_code_') ? 403 : 400,
+    code.endsWith('_not_found') ? 404
+      : code.startsWith('machine_code_') || code === 'device_scope_exceeds_catalog' ? 403
+      : ['device_pop_replayed', 'device_key_already_active', 'device_enrollment_conflict'].includes(code) ? 409
+      : 400,
   );
 }
 
@@ -216,6 +225,118 @@ export async function handleMachineAccountRoute(request, env, identity = {}) {
       } else if (action === 'tunnel' && (request.method === 'PUT' || request.method === 'DELETE')) {
         return response({ ok: true, ...await setMachineTunnel(env, principal.accountId, connectionId, request.method === 'DELETE' ? null : body) });
       }
+    }
+    return response({ ok: false, error: 'method_not_allowed' }, 405);
+  } catch (error) {
+    return machineError(error);
+  }
+}
+
+const DEVICE_ENROLLMENT_ROUTE = /^\/api\/machines\/device-enrollment\/(begin|activate|keys)(?:\/(pdk_[a-z0-9]+)\/(compromise))?$/i;
+
+async function sha256Hex(value) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Claim a Decision-D enrollment code for device enrollment: same atomic
+ * single-use gate as pairing redemption (bounded expiry, NULL = expired,
+ * connection bound to account+instance, revoked/superseded refused). The
+ * code authorizes exactly one begin; account/instance/connection come from
+ * the token row, never from the request body.
+ */
+async function claimEnrollmentCodeForDevice(env, code) {
+  const hash = await sha256Hex(code);
+  const now = Math.floor(Date.now() / 1000);
+  const claimed = await env.DB.prepare(
+    `UPDATE terminal_enrollment_tokens SET consumed_at=?
+      WHERE token_hash=? AND consumed_at IS NULL
+        AND expires_at IS NOT NULL AND expires_at>?
+        AND EXISTS (SELECT 1 FROM terminal_connections c
+          WHERE c.account_id=terminal_enrollment_tokens.account_id
+            AND c.id=terminal_enrollment_tokens.connection_id
+            AND c.instance_id=terminal_enrollment_tokens.instance_id
+            AND COALESCE(c.health_error,'')<>'machine_credentials_revoked'
+            AND json_extract(c.provider_metadata_json,'$.superseded_by') IS NULL)
+        AND EXISTS (SELECT 1 FROM terminal_instances i
+          WHERE i.account_id=terminal_enrollment_tokens.account_id
+            AND i.id=terminal_enrollment_tokens.instance_id)`,
+  ).bind(now, hash, now).run();
+  if (Number(claimed?.meta?.changes || 0) !== 1) {
+    const state = await env.DB.prepare(
+      `SELECT consumed_at,expires_at FROM terminal_enrollment_tokens WHERE token_hash=? LIMIT 1`,
+    ).bind(hash).first();
+    const error = new Error(
+      state && state.consumed_at == null && (state.expires_at == null || state.expires_at <= now)
+        ? 'machine_code_expired' : 'machine_code_invalid_or_used',
+    );
+    error.code = error.message;
+    throw error;
+  }
+  const token = await env.DB.prepare(
+    `SELECT account_id,instance_id,connection_id FROM terminal_enrollment_tokens
+     WHERE token_hash=? LIMIT 1`,
+  ).bind(hash).first();
+  return {
+    accountId: token.account_id, instanceId: token.instance_id,
+    connectionId: token.connection_id, source: 'enrollment_code',
+  };
+}
+
+/**
+ * Device enrollment endpoints (Slice 2). Begin is authorized by an
+ * authenticated account session (terminal.manage) or a Decision-D
+ * enrollment code; activate is authorized by the proof-of-possession
+ * signature itself; compromise/list are account operations.
+ */
+export async function handleDeviceEnrollmentRoute(request, env, identity = {}) {
+  const url = new URL(request.url);
+  const match = DEVICE_ENROLLMENT_ROUTE.exec(url.pathname);
+  if (!match) return null;
+  const [, action, keyId, keyAction] = match;
+  const body = request.method === 'GET' ? {} : await request.json().catch(() => ({}));
+  try {
+    if (action === 'activate') {
+      if (request.method !== 'POST') return response({ ok: false, error: 'method_not_allowed' }, 405);
+      return response({ ok: true, ...await activateDeviceEnrollment(env, body) });
+    }
+    if (action === 'begin' && request.method === 'POST'
+        && typeof body.code === 'string' && body.code.trim()) {
+      const auth = await claimEnrollmentCodeForDevice(env, body.code.trim());
+      return response({ ok: true, ...await beginDeviceEnrollment(env, auth, body) }, 201);
+    }
+    const readOnly = request.method === 'GET';
+    const principal = await resolveMachinePrincipal(
+      request, env, identity, readOnly ? MACHINE_READ : MACHINE_MANAGE,
+    );
+    if (!principal.accountId) {
+      return response(
+        { ok: false, error: principal.error || 'unauthorized', ...(principal.retryable ? { retryable: true } : {}) },
+        principal.status || 401,
+        { 'cache-control': 'private, no-store' },
+      );
+    }
+    if (request.method !== 'GET') {
+      const origin = request.headers.get('origin');
+      if (origin && origin !== url.origin) return response({ ok: false, error: 'origin_not_allowed' }, 403);
+    }
+    if (action === 'begin' && request.method === 'POST') {
+      if (principal.subjectType !== 'account') {
+        return response({ ok: false, error: 'machine_subject_cannot_enroll_device' }, 403);
+      }
+      const auth = { accountId: principal.accountId, source: 'session' };
+      return response({ ok: true, ...await beginDeviceEnrollment(env, auth, body) }, 201);
+    }
+    if (action === 'keys' && request.method === 'GET' && !keyId) {
+      const keys = await listDeviceKeys(env, principal.accountId, url.searchParams.get('instanceId') || null);
+      return response({ ok: true, keys });
+    }
+    if (action === 'keys' && keyAction === 'compromise' && request.method === 'POST') {
+      if (principal.subjectType !== 'account') {
+        return response({ ok: false, error: 'machine_subject_cannot_compromise_key' }, 403);
+      }
+      return response({ ok: true, ...await compromiseDeviceKey(env, principal.accountId, keyId) });
     }
     return response({ ok: false, error: 'method_not_allowed' }, 405);
   } catch (error) {
