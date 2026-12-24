@@ -8,6 +8,7 @@
  * configuration, resource activation or protected key storage is unavailable.
  */
 import { createAuthorizationServer } from '@inneranimalmedia/agentsam-identity/oauth/authorization-server';
+import { createCimdSafeFetch } from '@inneranimalmedia/agentsam-identity/oauth/cimd-safe-fetch';
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
 import { createAgentSamRcServer, RC_DEFAULT_PATHS } from '@inneranimalmedia/agentsam-sdk/mcp/server/rc';
 import { createAccountOwnedD1OAuthStore, createAccountOwnedD1ConsentStateStore } from '@inneranimalmedia/agentsam-identity/oauth/account-owned-d1-store';
@@ -128,7 +129,9 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
       if (!resource) throw new Error('oauth_resource_unavailable');
       return { audience, displayName: resource.display_name, logoUrl: resource.logo_url };
     },
-    // CIMD is not advertised: no DNS-rebinding-safe metadata transport is configured here.
+    // CIMD advertised with the SSRF/DNS-rebinding-safe metadata transport:
+    // https only, every DNS answer public, no redirects, bounded time/size.
+    cimd: { fetch: createCimdSafeFetch() },
   });
 }
 

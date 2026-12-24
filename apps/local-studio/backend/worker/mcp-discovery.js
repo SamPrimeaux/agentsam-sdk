@@ -5,8 +5,12 @@
  * Everything here is network data: https only, public hosts only, no redirects,
  * bounded size and time.
  */
+import { isPrivateHostname } from '@inneranimalmedia/agentsam-identity/oauth/cimd-safe-fetch';
+
 const MAX_JSON = 48_000;
-const PRIVATE_HOST = /^(?:localhost|.*\.localhost|.*\.local|.*\.internal|0\.0\.0\.0|127(?:\.\d+){3}|10(?:\.\d+){3}|192\.168(?:\.\d+){2}|169\.254(?:\.\d+){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d+){2}|\[.*\]|[^.]+)$/i;
+// Shared SSRF host policy (identity package); discovery additionally refuses
+// IP-literal hosts outright, as before.
+const isPrivateHost = (hostname) => hostname.startsWith('[') || isPrivateHostname(hostname);
 
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
 
@@ -23,7 +27,7 @@ export function publicHttpsUrl(value, { allowSearch = false } = {}) {
   let url;
   try { url = new URL(String(value || '').trim()); } catch { fail('mcp_url_invalid'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.hash
-    || (!allowSearch && url.search) || PRIVATE_HOST.test(url.hostname)) fail('mcp_url_invalid');
+    || (!allowSearch && url.search) || isPrivateHost(url.hostname)) fail('mcp_url_invalid');
   return url;
 }
 
