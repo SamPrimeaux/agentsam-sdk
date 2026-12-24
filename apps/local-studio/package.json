@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-local-studio",
-  "version": "2.6.22",
+  "version": "2.6.23",
   "sideEffects": false,
   "type": "module",
   "workspaces": [
@@ -127,7 +127,12 @@
     "bin/",
     "agentsam.app.json",
     "README.md",
-    "desktop-dist/"
+    "desktop-dist/",
+    "!desktop-dist/site/**",
+    "!desktop-dist/docs/**",
+    "!desktop-dist/learn/**",
+    "!desktop-dist/privacy/**",
+    "!desktop-dist/terms/**"
   ],
   "agentsam": {
     "releaseIgnore": [
@@ -135,6 +140,6 @@
       "attachments"
     ]
   },
-  "description": "Portable AgentSam Local Studio desktop and hosted workbench for local-first projects, terminals, providers, and packaged apps.",
+  "description": "AgentSam desktop and hosted workbench for agent-assisted projects, workspace management, local and remote terminals, connected machines, sandbox providers, and packaged applications.",
   "license": "FSL-1.1-MIT"
 }

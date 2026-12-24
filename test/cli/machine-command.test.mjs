@@ -53,10 +53,17 @@ test('machine CLI crate has a crates.io-safe versioned core dependency', () => {
     path.join(root, 'native/agentsam-machine/cli/Cargo.toml'),
     'utf8',
   );
-  assert.match(
-    manifest,
-    /agentsam-machine-core\s*=\s*\{\s*version\s*=\s*"0\.1\.0"\s*,\s*path\s*=\s*"\.\.\/core"\s*\}/,
+  const coreManifest = fs.readFileSync(
+    path.join(root, 'native/agentsam-machine/core/Cargo.toml'),
+    'utf8',
   );
+  const coreVersion = coreManifest.match(/^version\s*=\s*"([^"]+)"\s*$/m)?.[1];
+  const dependency = manifest.match(
+    /agentsam-machine-core\s*=\s*\{\s*version\s*=\s*"([^"]+)"\s*,\s*path\s*=\s*"\.\.\/core"\s*\}/,
+  );
+  assert.ok(coreVersion, 'core crate must declare its package version');
+  assert.ok(dependency, 'CLI must declare a registry version and local core path');
+  assert.equal(dependency[1], coreVersion, 'CLI dependency must match the core release');
 });
 
 test('managed Machine runtime outranks explicit override and PATH fallbacks', (t) => {

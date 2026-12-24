@@ -1129,13 +1129,17 @@ impl ContainerService {
 
     #[cfg(test)]
     pub fn with_binaries(apple: Option<PathBuf>, docker: Option<PathBuf>) -> Self {
+        // A missing fixture must stay absent, never discover an installed host CLI.
+        // An explicit empty path fails the executable check without PATH discovery.
         Self {
             backends: vec![
                 Box::new(AppleBackend {
-                    binary: apple,
+                    binary: Some(apple.unwrap_or_default()),
                     host: Some(("darwin".into(), "arm64".into(), "26.1".into())),
                 }),
-                Box::new(DockerBackend { binary: docker }),
+                Box::new(DockerBackend {
+                    binary: Some(docker.unwrap_or_default()),
+                }),
             ],
             cache: Mutex::new(HashMap::new()),
         }

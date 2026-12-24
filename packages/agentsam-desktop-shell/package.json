@@ -1,7 +1,7 @@
 {
   "name": "@inneranimalmedia/agentsam-desktop-shell",
-  "version": "2.6.19",
-  "description": "Tauri desktop application packaging for AgentSam Local Studio, including native macOS app/DMG builds, desktop bridges, and the bundled agentsamd runtime. Independent project; not affiliated with Tauri.",
+  "version": "2.6.23",
+  "description": "Native AgentSam desktop application shell with Tauri packaging, macOS system menus and permission integration, Swift companion surfaces, runtime sidecars, deep links, and desktop update delivery. Independent project; not affiliated with Tauri.",
   "type": "module",
   "scripts": {
     "dev": "npm run build:desktop-assets && node scripts/build-brand.mjs local-studio && tauri dev",

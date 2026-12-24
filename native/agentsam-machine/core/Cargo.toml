@@ -2,7 +2,7 @@
 name = "agentsam-machine-core"
 version = "0.1.1"
 edition = "2021"
-description = "Deterministic repository and asset perception primitives for AgentSam."
+description = "Native AgentSam runtime and deterministic repository inspection library with filesystem and process operations, PTY support, engine discovery, and container adapters."
 license = "FSL-1.1-MIT"
 repository = "https://github.com/SamPrimeaux/agentsam-sdk"
 homepage = "https://github.com/SamPrimeaux/agentsam-sdk/tree/main/native/agentsam-machine"

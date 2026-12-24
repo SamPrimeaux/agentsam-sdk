@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 // Hosted documentation and marketing pages belong to the website Worker,
 // not to the offline desktop artifact. Keep app-owned runtime assets intact.
-const HOSTED_ONLY = new Set(['site', 'docs', '.gitignore']);
+const HOSTED_ONLY = new Set(['site', 'docs', 'learn', 'privacy', 'terms', '.gitignore']);
 
 export function stageDesktopPublicAssets(source, output) {
   mkdirSync(output, { recursive: true });
