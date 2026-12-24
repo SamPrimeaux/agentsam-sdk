@@ -22,8 +22,12 @@ enum Command {
     /// Recursively inventory and hash an explicit filesystem target.
     /// Print agentsamd health receipt (Go parity fields) for a target/host.
     DaemonHealth {
+        /// Placement lane: local (alias localized), remote, sandbox.
         #[arg(long, default_value = "")]
         target: String,
+        /// Host that created this environment: local, docker,
+        /// apple_container, cloudflare_sandbox, cloudflare_container,
+        /// google_cloud, custom (hyphenated spellings accepted).
         #[arg(long, default_value = "local")]
         host_provider: String,
     },
@@ -35,8 +39,12 @@ enum Command {
     DaemonServe {
         #[arg(long, default_value = "127.0.0.1:18765")]
         listen: String,
+        /// Placement lane: local (alias localized), remote, sandbox.
         #[arg(long, default_value = "")]
         target: String,
+        /// Host that created this environment: local, docker,
+        /// apple_container, cloudflare_sandbox, cloudflare_container,
+        /// google_cloud, custom (hyphenated spellings accepted).
         #[arg(long, default_value = "local")]
         host_provider: String,
     },
