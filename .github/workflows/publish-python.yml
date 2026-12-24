@@ -67,8 +67,8 @@ jobs:
           python -m venv "$RUNNER_TEMP/smoke"
           "$RUNNER_TEMP/smoke/bin/pip" install dist/*.whl
           cd "$RUNNER_TEMP"
-          "$RUNNER_TEMP/smoke/bin/agentsam" --help
-          "$RUNNER_TEMP/smoke/bin/agentsam" doctor --json
+          "$RUNNER_TEMP/smoke/bin/agentsam-py" --help
+          "$RUNNER_TEMP/smoke/bin/agentsam-py" doctor --json
           "$RUNNER_TEMP/smoke/bin/python" -c "import agentsam_sdk; from agentsam_sdk import AgentSamClient; assert hasattr(AgentSamClient(), 'assets'); print(agentsam_sdk.__version__)"
 
       - uses: actions/upload-artifact@v4
