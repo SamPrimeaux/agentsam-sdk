@@ -118,9 +118,9 @@ export async function verifyInboundExecution({ requestStudio, studioOptions = {}
   return { verified: true, stage: 'inbound', durationMs: Date.now() - started, transport: result.transport || null };
 }
 
-export async function verifyPresence(cfg, { fetchImpl = fetch } = {}) {
+export async function verifyPresence(cfg, { fetchImpl = fetch, home, env } = {}) {
   try {
-    const result = await reportMachine(cfg, { fetch: fetchImpl });
+    const result = await reportMachine(cfg, { fetch: fetchImpl, home, env });
     return { present: true, connectionId: result?.connectionId || cfg.connectionId };
   } catch (error) {
     return { present: false, reason: error?.status === 401 ? 'credential_rejected' : 'server_unreachable' };

@@ -31,6 +31,7 @@ function options({ home, env }, extra = {}) {
       studioRequestImpl: async (pathname) => {
         calls.push(pathname);
         if (pathname === '/api/sdk/context') return { authenticated: true, account_id: 'acct_example', account: { display_name: 'Example' } };
+        if (pathname === '/api/machines') return { machines: [{ connectionId: 'conn_example', instanceId: INSTANCE, endpointUrl: 'https://device.example.test', executionLane: 'local' }] };
         throw new Error(`unexpected ${pathname}`);
       },
       confirmFn: async () => { throw new Error('a returning device must not be asked for consent again'); },
@@ -63,7 +64,7 @@ test('returning customer: one command restores the session, recognizes the devic
   }
   // The only account call after connecting is the read-only machine list used to address
   // the hosted verification; there is no device selection and no enrollment.
-  assert.deepEqual(calls, ['/api/sdk/context', 'setup', 'connect', '/api/machines'], 'no enrollment, one read-only list to address the hosted check');
+  assert.deepEqual(calls, ['/api/sdk/context', '/api/machines', 'setup', 'connect', '/api/machines'], 'account ownership preflight and hosted verification are read-only; no enrollment');
   assert.doesNotMatch(text, /Allow AgentSam|Add as a new device|Opening your browser/);
   assert.doesNotMatch(text, /agsc_fixture_secret|a{64}/, 'no credential values in output');
 });
@@ -162,7 +163,7 @@ test('setup pairs or repairs without connecting', async () => {
   const state = pairedHome();
   const { options: opts, output, calls } = options(state);
   assert.equal(await runRemote(['setup', '--server', SERVER], opts), 0);
-  assert.deepEqual(calls, ['/api/sdk/context', 'setup']);
+  assert.deepEqual(calls, ['/api/sdk/context', '/api/machines', 'setup']);
   assert.match(output.join(''), /This computer is paired/);
 });
 

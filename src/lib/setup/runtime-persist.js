@@ -106,19 +106,24 @@ export function buildWindowsScheduledTaskXml(opts) {
 /**
  * @returns {{ kind: 'launch_agent', label: string, plist: string } | null}
  */
-export function writeLaunchAgent(home, binary, listen) {
+export function runtimeLaunchLabel(env = process.env) {
+  const scoped = String(env?.AGENTSAM_RC_PROFILE || '');
+  return /^[a-f0-9]{24}$/.test(scoped) ? `${DARWIN_LAUNCH_LABEL}.${scoped}` : DARWIN_LAUNCH_LABEL;
+}
+
+export function writeLaunchAgent(home, binary, listen, env = process.env) {
   if (process.platform !== 'darwin') return null;
-  const label = DARWIN_LAUNCH_LABEL;
+  const label = runtimeLaunchLabel(env);
   const plistDir = path.join(home, 'Library', 'LaunchAgents');
   fs.mkdirSync(plistDir, { recursive: true });
   const plist = path.join(plistDir, `${label}.plist`);
-  const logDir = path.join(runtimeStateDir(home), 'logs');
+  const logDir = path.join(runtimeStateDir(home, env), 'logs');
   fs.mkdirSync(logDir, { recursive: true });
   const contents = buildLaunchAgentPlist({
     binary,
     listen,
     label,
-    agentsamHome: agentsamHomeDir(home),
+    agentsamHome: agentsamHomeDir(home, env),
     stdoutLog: path.join(logDir, 'agentsamd.stdout.log'),
     stderrLog: path.join(logDir, 'agentsamd.stderr.log'),
   });

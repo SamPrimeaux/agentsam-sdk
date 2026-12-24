@@ -90,7 +90,7 @@ async function post(fetchImpl, url, body, bearer, signal) {
 }
 
 /** Trade a one-time code for this machine's credential and save it. */
-export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEMON_ADDRESS, fetch: fetchImpl = fetch, home = os.homedir(), env = process.env, collectIdentity = collectMachineIdentity } = {}) {
+export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEMON_ADDRESS, fetch: fetchImpl = fetch, home = os.homedir(), env = process.env, collectIdentity = collectMachineIdentity, accountId, instanceId, connectionId } = {}) {
   const origin = normalizeServer(server);
   const trimmed = String(code || '').trim();
   if (!trimmed) throw new Error('A pairing code is needed. Create one in Settings → Machines & Runtimes → Add machine.');
@@ -102,6 +102,9 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
     const identity = await collectIdentity().catch(() => ({}));
     result = await post(fetchImpl, `${origin}/api/machines/pair`, {
       code: trimmed, endpointUrl,
+      ...(accountId ? { accountId } : {}),
+      ...(instanceId ? { instanceId } : {}),
+      ...(connectionId ? { connectionId } : {}),
       hostname: identity.hostname || os.hostname(),
       platform: identity.platform || process.platform,
       arch: identity.arch || process.arch,
@@ -120,18 +123,28 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
   if (!result.payload.connectionId || !result.payload.instanceId || !result.payload.credential) {
     throw new Error('The pairing response was incomplete. Create a new pairing code and try again.');
   }
-  const cfg = { server: origin, connectionId: result.payload.connectionId, instanceId: result.payload.instanceId, credential: result.payload.credential, endpointUrl: result.payload.endpointUrl || endpointUrl };
+  // Verify the returned identity before replacing any local state (the server
+  // also checks these expectations before atomically consuming the code).
+  if ((accountId && result.payload.accountId !== accountId) || (instanceId && result.payload.instanceId !== instanceId) || (connectionId && result.payload.connectionId !== connectionId)) throw new Error('Pairing response belongs to a different account, device or connection. Local credentials were preserved.');
+  if (!/^[a-f0-9]{64}$/i.test(String(result.payload.runtimeToken || '').trim())) throw new Error('The pairing response did not include a valid agentsamd runtime token.');
+  const cfg = { server: origin, connectionId: result.payload.connectionId, instanceId: result.payload.instanceId, credential: result.payload.credential, endpointUrl: result.payload.endpointUrl || endpointUrl, ...(result.payload.accountId ? { accountId: result.payload.accountId } : {}) };
   // Renewing the credential of the same connection must not forget how the
   // customer chose to reach this computer (including an explicit "local only").
   const previous = readMachineConfig(home, env);
   if (previous && previous.connectionId === cfg.connectionId && previous.server === cfg.server && previous.remoteAccess !== undefined) cfg.remoteAccess = previous.remoteAccess;
-  const file = writeMachineConfig(cfg, home, env);
+  const previousToken = (() => { try { return fs.readFileSync(runtimeTokenPath(home, env), 'utf8').trim(); } catch { return ''; } })();
+  let file;
   try {
+    file = writeMachineConfig(cfg, home, env);
     const tokenFile = writeRuntimeToken(result.payload.runtimeToken, home, env);
     writeDeviceIdentity({ instanceId: result.payload.instanceId, hostOrigin: origin, name: os.hostname() }, home, env);
     return { cfg, file, tokenFile };
   } catch (error) {
-    removeMachineConfig(home, env);
+    // Best-effort restoration; never discard an earlier pairing on a local write failure.
+    if (previous) { try { writeMachineConfig(previous, home, env); } catch { /* preserve original error */ } }
+    else { try { fs.unlinkSync(machineConfigPath(home, env)); } catch { /* absent */ } }
+    if (previousToken) { try { writeRuntimeToken(previousToken, home, env); } catch { /* preserve original error */ } }
+    else { try { fs.unlinkSync(runtimeTokenPath(home, env)); } catch { /* absent */ } }
     throw error;
   }
 }
@@ -176,6 +189,7 @@ export async function verifyMachineCredential(cfg, { fetch: fetchImpl = fetch, h
   }
   const { status, payload } = result;
   if (status === 200 && payload.verified === true) {
+    if (payload.connectionId !== cfg.connectionId || (cfg.accountId && payload.accountId !== cfg.accountId)) return { state: 'unverified', reason: 'machine_identity_mismatch' };
     healMachineInstanceId(cfg, payload.instanceId, home, env);
     return { state: 'valid', connectionId: payload.connectionId, instanceId: payload.instanceId || cfg.instanceId || null };
   }

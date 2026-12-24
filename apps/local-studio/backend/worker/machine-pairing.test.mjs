@@ -227,7 +227,8 @@ test('removing or revoking the AgentSam transport never deletes or takes offline
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connections WHERE id=?').get('conn_execos_shared').n, 1);
   assert.equal(await authenticateMachine(env, paired.credential), null);
 
-  const second = await mintMachineEnrollment(env, 'acct-a', { instanceId, name: 'Example Workstation' });
+  await assert.rejects(mintMachineEnrollment(env, 'acct-a', { instanceId, name: 'Example Workstation' }), { code: 'machine_runtime_already_paired' });
+  const second = await rotateMachineCredential(env, 'acct-a', enrollment.connectionId);
   await redeemMachineEnrollment(env, { code: second.code, hostname: 'sams-mac' });
   await removeMachine(env, 'acct-a', second.connectionId);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances WHERE id=?').get(instanceId).n, 1);
@@ -542,4 +543,123 @@ test('owner-confirmed merge repoints connections, sessions, tokens and instance-
   const machines = await listMachines(env, 'acct-a');
   assert.equal(machines.filter(m => m.substrate === 'host').length, 1);
   assert.equal(machines[0].connections.length, 2);
+});
+
+
+test('bounded account-owned enrollment binds the exact device, account and connection; receipt identifies this code only', async () => {
+  const { env, sqlite } = fixture();
+  const a = await mintMachineEnrollment(env, 'acct-a', { name: 'Same Mac', expiresInSeconds: 900 });
+  const b = await mintMachineEnrollment(env, 'acct-b', { name: 'Same Mac', expiresInSeconds: 900 });
+  assert.equal(a.accountId, 'acct-a');
+  assert.notEqual(a.instanceId, b.instanceId);
+  assert.notEqual(a.connectionId, b.connectionId);
+  assert.notEqual(a.enrollmentId, b.enrollmentId);
+  const now = Math.floor(Date.now() / 1000);
+  assert.ok(a.expiresAt >= now + 899 && a.expiresAt <= now + 900);
+  assert.equal((await listMachines(env, 'acct-a'))[0].activeEnrollmentId, null);
+  for (const wrong of [{ accountId: b.accountId }, { instanceId: b.instanceId }, { connectionId: b.connectionId }]) {
+    await assert.rejects(redeemMachineEnrollment(env, { code: a.code, accountId: a.accountId,
+      instanceId: a.instanceId, connectionId: a.connectionId, ...wrong }), { code: 'machine_code_invalid_or_used' });
+  }
+  assert.equal(sqlite.prepare('SELECT consumed_at FROM terminal_enrollment_tokens WHERE id=?').get(a.enrollmentId).consumed_at, null);
+  const paired = await redeemMachineEnrollment(env, { code: a.code, accountId: a.accountId,
+    instanceId: a.instanceId, connectionId: a.connectionId, hostname: 'same-mac.local', platform: 'macos' });
+  assert.deepEqual([paired.accountId, paired.instanceId, paired.connectionId, paired.enrollmentId],
+    [a.accountId, a.instanceId, a.connectionId, a.enrollmentId]);
+  assert.deepEqual(await reportMachine(env, paired.credential, { verify: true }),
+    { accountId: a.accountId, connectionId: a.connectionId, instanceId: a.instanceId, verified: true });
+  const [first] = await listMachines(env, 'acct-a');
+  assert.equal(first.activeEnrollmentId, a.enrollmentId);
+  assert.equal(first.connections[0].activeEnrollmentId, a.enrollmentId);
+  const originalCredential = sqlite.prepare('SELECT id,rotated_from_id FROM terminal_connection_credentials WHERE account_id=? AND connection_id=?')
+    .get(a.accountId, a.connectionId);
+  assert.equal(originalCredential.rotated_from_id, null);
+  const [other] = await listMachines(env, 'acct-b');
+  assert.equal(other.instanceId, b.instanceId);
+  assert.equal(other.activeEnrollmentId, null);
+  const rotated = await rotateMachineCredential(env, 'acct-a', a.connectionId, { expiresInSeconds: 900 });
+  assert.equal((await listMachines(env, 'acct-a'))[0].activeEnrollmentId, a.enrollmentId, 'old credential remains active until new code redeems');
+  await redeemMachineEnrollment(env, { code: rotated.code, accountId: a.accountId, instanceId: a.instanceId, connectionId: a.connectionId });
+  assert.equal((await listMachines(env, 'acct-a'))[0].activeEnrollmentId, rotated.enrollmentId);
+  const newCredential = sqlite.prepare('SELECT id,rotated_from_id FROM terminal_connection_credentials WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL')
+    .get(a.accountId, a.connectionId);
+  assert.equal(newCredential.rotated_from_id, originalCredential.id);
+  assert.equal(await authenticateMachine(env, paired.credential), null);
+  assert.deepEqual((await listMachines(env, 'acct-b')).map(row => row.instanceId), [b.instanceId]);
+});
+
+test('reissuing an unpaired enrollment invalidates only its previous code; revoked runtime requires explicit rotation', async () => {
+  const { env, sqlite } = fixture();
+  const first = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac', expiresInSeconds: 900 });
+  const second = await mintMachineEnrollment(env, 'acct-a', { instanceId: first.instanceId, expiresInSeconds: 900 });
+  assert.equal(first.connectionId, second.connectionId);
+  assert.notEqual(first.enrollmentId, second.enrollmentId);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connections').get().n, 1);
+  await assert.rejects(redeemMachineEnrollment(env, { code: first.code }), { code: 'machine_code_invalid_or_used' });
+  const paired = await redeemMachineEnrollment(env, { code: second.code });
+  const unused = await rotateMachineCredential(env, 'acct-a', second.connectionId, { expiresInSeconds: 900 });
+  await revokeMachineCredentials(env, 'acct-a', second.connectionId);
+  await assert.rejects(redeemMachineEnrollment(env, { code: unused.code }), { code: 'machine_code_invalid_or_used' });
+  assert.equal(await authenticateMachine(env, paired.credential), null);
+  assert.equal((await listMachines(env, 'acct-a'))[0].activeEnrollmentId, null);
+  await assert.rejects(mintMachineEnrollment(env, 'acct-a', { instanceId: first.instanceId }), { code: 'machine_runtime_already_paired' });
+  await assert.rejects(rotateMachineCredential(env, 'acct-a', first.connectionId, { refuseRevoked: true }), { code: 'machine_connection_revoked' });
+  const prior = sqlite.prepare('SELECT id FROM terminal_connection_credentials WHERE account_id=? AND connection_id=?').get('acct-a', first.connectionId);
+  const approved = await rotateMachineCredential(env, 'acct-a', first.connectionId, { expiresInSeconds: 900 });
+  assert.ok(await redeemMachineEnrollment(env, { code: approved.code }));
+  assert.equal(sqlite.prepare('SELECT rotated_from_id FROM terminal_connection_credentials WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL')
+    .get('acct-a', first.connectionId).rotated_from_id, prior.id);
+  const neverPaired = await mintMachineEnrollment(env, 'acct-a', { expiresInSeconds: 900 });
+  await revokeMachineCredentials(env, 'acct-a', neverPaired.connectionId);
+  await assert.rejects(redeemMachineEnrollment(env, { code: neverPaired.code }), { code: 'machine_code_invalid_or_used' });
+  await assert.rejects(mintMachineEnrollment(env, 'acct-a', { instanceId: neverPaired.instanceId }), { code: 'machine_runtime_already_paired' });
+});
+
+test('a revoke during a provisional code claim blocks the credential swap and cannot resurrect access', async () => {
+  const { env, sqlite } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { expiresInSeconds: 900 });
+  const paired = await redeemMachineEnrollment(env, { code: minted.code });
+  const replacement = await rotateMachineCredential(env, 'acct-a', minted.connectionId, { expiresInSeconds: 900 });
+  const originalBatch = env.DB.batch;
+  let interrupted = false;
+  env.DB.batch = async statements => {
+    // A guarded credential swap has seven or more statements: intercept the
+    // actual commit boundary after Vault has provisioned the candidate token.
+    if (!interrupted && statements.length >= 7) {
+      interrupted = true;
+      assert.equal(sqlite.prepare("SELECT json_extract(metadata_json,'$.enrollment_state') AS state FROM terminal_enrollment_tokens WHERE id=?").get(replacement.enrollmentId).state, 'claimed');
+      await revokeMachineCredentials(env, 'acct-a', minted.connectionId);
+    }
+    return originalBatch(statements);
+  };
+  await assert.rejects(redeemMachineEnrollment(env, { code: replacement.code }), { code: 'machine_code_invalid_or_used' });
+  assert.equal(interrupted, true);
+  assert.equal(await authenticateMachine(env, paired.credential), null);
+  assert.equal((await listMachines(env, 'acct-a'))[0].activeEnrollmentId, null);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM user_secrets WHERE is_active=1').get().n, 0);
+  await assert.rejects(redeemMachineEnrollment(env, { code: replacement.code }), { code: 'machine_code_invalid_or_used' });
+});
+
+
+test('superseding a provisional rotation preserves the already-active credential and only the new code can replace it', async () => {
+  const { env, sqlite } = fixture();
+  const original = await mintMachineEnrollment(env, 'acct-a', { expiresInSeconds: 900 });
+  const paired = await redeemMachineEnrollment(env, { code: original.code });
+  const first = await rotateMachineCredential(env, 'acct-a', original.connectionId, { expiresInSeconds: 900 });
+  const originalBatch = env.DB.batch;
+  let newer = null;
+  env.DB.batch = async statements => {
+    if (!newer && statements.length >= 7) {
+      newer = await rotateMachineCredential(env, 'acct-a', original.connectionId, { expiresInSeconds: 900 });
+    }
+    return originalBatch(statements);
+  };
+  await assert.rejects(redeemMachineEnrollment(env, { code: first.code }), { code: 'machine_code_invalid_or_used' });
+  assert.ok(newer);
+  assert.ok(await authenticateMachine(env, paired.credential));
+  assert.equal((await listMachines(env, 'acct-a'))[0].activeEnrollmentId, original.enrollmentId);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM user_secrets WHERE is_active=1').get().n, 1);
+  await redeemMachineEnrollment(env, { code: newer.code, accountId: original.accountId, instanceId: original.instanceId, connectionId: original.connectionId });
+  assert.equal((await listMachines(env, 'acct-a'))[0].activeEnrollmentId, newer.enrollmentId);
+  assert.equal(await authenticateMachine(env, paired.credential), null);
 });

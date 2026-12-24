@@ -17,7 +17,7 @@ const MACHINE_READ = 'terminal.read';
 const MACHINE_MANAGE = 'terminal.manage';
 
 function response(body, status = 200, headers = {}) {
-  return Response.json(body, { status, headers });
+  return Response.json(body, { status, headers: { 'cache-control': 'private, no-store', ...headers } });
 }
 
 /**
@@ -50,7 +50,8 @@ function machineError(error) {
   }
   return response(
     { ok: false, error: code },
-    code.endsWith('_not_found') ? 404 : code === 'machine_code_invalid_or_used' ? 403 : 400,
+    code.endsWith('_not_found') ? 404 : code === 'machine_code_invalid_or_used' ? 403
+      : code === 'machine_connection_revoked' ? 409 : 400,
   );
 }
 
@@ -69,6 +70,8 @@ async function activeCapability(db, capability) {
 async function resolveMachinePrincipal(request, env, { sessionAccount } = {}, requiredScope) {
   const bearer = bearerFrom(request);
   const cookiePresent = Boolean(request.headers.get('cookie'));
+  const requestedAccount = String(request.headers.get('x-agentsam-account') || '').trim();
+  const accountMismatch = id => !!requestedAccount && requestedAccount !== id;
   let accountId = null;
 
   // Interactive browser identity wins when a browser cookie is present. AAK
@@ -76,8 +79,11 @@ async function resolveMachinePrincipal(request, env, { sessionAccount } = {}, re
   // credential registry used by every other AgentSam API surface.
   if (cookiePresent || (!bearer.startsWith('aak_') && !bearer.startsWith('brk_'))) {
     try {
-      accountId = typeof sessionAccount === 'function' ? await sessionAccount() : null;
-    } catch {
+      accountId = typeof sessionAccount === 'function' ? await sessionAccount(requestedAccount) : null;
+    } catch (error) {
+      if (error?.code === 'account_membership_unavailable') {
+        return { error: 'account_membership_unavailable', status: 403 };
+      }
       if (!bearer.startsWith('aak_') && !bearer.startsWith('brk_')) {
         return { error: 'identity_unavailable', status: 503, retryable: true };
       }
@@ -85,6 +91,7 @@ async function resolveMachinePrincipal(request, env, { sessionAccount } = {}, re
   }
 
   if (accountId) {
+    if (accountMismatch(accountId)) return { error: 'account_membership_unavailable', status: 403 };
     const capability = await activeCapability(env.DB, requiredScope);
     if (!capability) return { error: 'machine_capability_inactive', status: 403 };
     return { accountId, subjectType: 'account', subjectId: accountId, scopes: ['*'], source: 'browser_session' };
@@ -95,6 +102,7 @@ async function resolveMachinePrincipal(request, env, { sessionAccount } = {}, re
     try { credential = await lookupAccountApiKey(env.DB, bearer); }
     catch { return { error: 'credential_store_unavailable', status: 503, retryable: true }; }
     if (!credential) return { error: 'unauthorized', status: 401 };
+    if (accountMismatch(credential.accountId)) return { error: 'account_membership_unavailable', status: 403 };
     if (!(requiredScope === MACHINE_READ && credential.scopes.includes(MACHINE_MANAGE)) && !scopeCovers(credential.scopes, requiredScope)) return { error: 'machine_scope_denied', status: 403 };
     const capability = await activeCapability(env.DB, requiredScope);
     if (!capability) return { error: 'machine_capability_inactive', status: 403 };
@@ -119,6 +127,7 @@ async function resolveMachinePrincipal(request, env, { sessionAccount } = {}, re
     });
     if (!gate.ok) return { error: gate.error || 'unauthorized', status: gate.status || 401 };
     if (gate.source !== 'service_credential' || !gate.accountId) return { error: 'unauthorized', status: 401 };
+    if (accountMismatch(gate.accountId)) return { error: 'account_membership_unavailable', status: 403 };
     return {
       accountId: gate.accountId,
       id: gate.credentialId,
@@ -130,6 +139,8 @@ async function resolveMachinePrincipal(request, env, { sessionAccount } = {}, re
     };
   }
 
+  // An explicit selection denied for a verified browser user is handled above.
+  // An absent/invalid session is still unauthenticated, independent of a header.
   return { error: 'unauthorized', status: 401 };
 }
 
@@ -183,7 +194,7 @@ export async function handleMachineAccountRoute(request, env, identity = {}) {
             const connection = machine.connections.find((item) => item.connectionId === principal.subjectId);
             return { ...machine, ...connection, name: machine.name, connections: [connection], machineIsActive: connection.isActive };
           });
-        return response({ ok: true, machines: visible });
+        return response({ ok: true, accountId: principal.accountId, machines: visible });
       }
       if (request.method === 'POST') {
         if (principal.subjectType !== 'account') {
@@ -210,7 +221,10 @@ export async function handleMachineAccountRoute(request, env, identity = {}) {
         if (request.method === 'PATCH') return response({ ok: true, ...await updateMachine(env, principal.accountId, connectionId, body) });
         if (request.method === 'DELETE') return response({ ok: true, ...await removeMachine(env, principal.accountId, connectionId) });
       } else if (action === 'rotate' && request.method === 'POST') {
-        return response({ ok: true, ...await rotateMachineCredential(env, principal.accountId, connectionId, { refuseRevoked: body?.recover === true }) });
+        return response({ ok: true, ...await rotateMachineCredential(env, principal.accountId, connectionId, {
+          refuseRevoked: body?.recover === true,
+          expiresInSeconds: body?.expiresInSeconds ?? body?.expires_in_seconds ?? null,
+        }) });
       } else if (action === 'revoke' && request.method === 'POST') {
         return response({ ok: true, ...await revokeMachineCredentials(env, principal.accountId, connectionId) });
       } else if (action === 'tunnel' && (request.method === 'PUT' || request.method === 'DELETE')) {

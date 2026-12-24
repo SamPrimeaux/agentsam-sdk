@@ -2284,7 +2284,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       // The one-time code is the credential; the daemon has no browser session.
       if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
       const body=await request.json().catch(()=>({}));
-      try{return json({ok:true,...await redeemMachineEnrollment(env,body)},201);}catch(error){
+      try{return json({ok:true,...await redeemMachineEnrollment(env,body)},201,{'cache-control':'private, no-store'});}catch(error){
         const code=machineErrorCode(error);
         console.warn('machine_request_failed',code||'internal_error');
         if(!code)return machineErrorResponse(null);
@@ -2306,7 +2306,16 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     if (sandboxTerminalResponse) return sandboxTerminalResponse;
     const cloudflareRuntimeResponse = await handleCloudflareRuntimeRoute(request, env, { sessionAccount });
     if (cloudflareRuntimeResponse) return cloudflareRuntimeResponse;
-    const machineAccountResponse = await handleMachineAccountRoute(request, env, { sessionAccount });
+    const machineAccountResponse = await handleMachineAccountRoute(request, env, {
+      sessionAccount: async (requestedAccount) => {
+        if (!requestedAccount) return sessionAccount();
+        const userId = await sessionUser();
+        if (!userId) return null;
+        const selected = await resolveStudioAccountIdForUser(env.DB, userId, requestedAccount);
+        if (!selected) throw Object.assign(new Error('account_membership_unavailable'), { code: 'account_membership_unavailable' });
+        return selected;
+      },
+    });
     if (machineAccountResponse) return machineAccountResponse;
     const delegatedCredentialResponse = await handleDelegatedCredentialRoute(request, env);
     if (delegatedCredentialResponse) return delegatedCredentialResponse;
@@ -2721,7 +2730,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       return handleSdkContextRequest(request, env, {
         resolveSessionContext: () => sessionContext(),
         resolveSessionUser: async () => (await sessionContext())?.user ?? null,
-        resolveAccountIdForUser: sessionAccount,
+        resolveAccountIdForUser: (db, userId, selected) => resolveStudioAccountIdForUser(db, userId, selected),
       });
     }
     if (url.pathname === "/api/sdk/provider-credentials/resolve") {

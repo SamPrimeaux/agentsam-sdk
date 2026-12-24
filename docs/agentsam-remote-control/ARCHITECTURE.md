@@ -16,6 +16,27 @@ Authenticated machine-management HTTP routes must resolve the verified session p
 
 Use the existing shared plugin authorization flow. Do not create an AgentSamRC OAuth issuer, another MCP server token store, or RC-specific substitutes in `user_oauth_tokens`, `mcp_workspace_tokens` or `agentsam_api_credentials`.
 
+## Device enrollment and local pairing profiles
+
+The server mints the account-owned device/instance ID (`tinst_…`) and a connection ID (`conn_…`). A hostname, display name, email address, or local fingerprint is descriptive metadata, never an ownership credential or sufficient proof that two records describe the same runtime. A physical computer may have independent authorized pairings for several accounts; account-scoped device identifiers must not reveal or enumerate another account's pairings.
+
+The signed-in Machines & Runtimes UI requests an enrollment code for an exact account, instance and connection. The RC flow specifies a 15-minute expiry and displays the one-time code and enrollment command. The legacy API's explicit non-expiring enrollment compatibility is not a default for the new interactive RC flow. Example (placeholder identifiers only):
+
+```sh
+npx @inneranimalmedia/agentsam-rc@latest remote --server https://<your-agent-host> --account <account-id> --instance-id <instance-id> --connection <connection-id> --pair-code <one-time-code>
+```
+
+The command verifies the account through the existing identity service. Redemption validates the expected account, instance and connection, consumes the code exactly once and returns the canonical identifiers. Do not log or persist the enrollment code in profile metadata. The UI must match the exact enrollment receipt before claiming success; a device name, old credential, or unrelated heartbeat is not a receipt. Reconnect an existing pairing by selecting the exact account/instance/connection without a fresh code. Issue a new code only for explicit enrollment or repair.
+
+RC pairing profiles are private local state under `remote-controller/profiles/` in the configured AgentSam home, keyed by verified server origin, account ID, instance ID, runtime name and connection ID. Explicit-account sign-ins also have a separate private session namespace under `remote-controller/auth/`, using the existing account-session contract. Each profile owns its pairing descriptor, machine credential, runtime token, private daemon state and loopback listen endpoint. macOS profiles use distinct launch service labels; an existing legacy runtime is not stopped or overwritten merely because a different account or machine is selected. Explicit selection is required where multiple profiles match. An existing Cloudflare tunnel route pointing at the legacy listener cannot prove reachability for a scoped profile on a different loopback port; an exact endpoint registration and authenticated probe are still required. On an account switch, authenticate the new account and select or enroll its own device, never reuse a different account's credentials. Legacy state remains usable only when the exact canonical pairing is verified in the authenticated account.
+
+This is not a new identity authority, global device-sharing registry or a second OAuth issuer. Sharing across accounts requires separate authorized account memberships/enrollments and explicit local approval. Native runtime capability and OS-level permissions remain separate from account enrollment. Pairing profiles isolate credentials, runtime control and account authorization; they are not filesystem or OS-user sandboxes. Two profiles running as the same macOS user may have the same operating-system file access. Do not enroll an untrusted account on a personal host; use a separate OS user or isolated runtime for that boundary.
+
+
+## Release coordination
+
+The hosted enrollment UI depends on the RC CLI supporting the account, instance, connection and one-time-code selectors. Validate the packed RC artifact outside the monorepo and the hosted backend/UI together before release. Merge the gated source first; publish the owner-approved RC version from clean synchronized main before exposing the new code-bearing hosted setup command. Verify both the existing legacy pairing and the new exact enrollment journey on the released app. A healthy tunnel or an issued code alone is not proof of an authenticated runtime connection.
+
 ## Machine credentials are separate from user OAuth
 
 | Credential | Owner | Purpose | Storage |
@@ -31,11 +52,11 @@ The daemon listens on loopback by default. Remote access requires a public HTTPS
 
 ## Lifecycle
 
-1. `mintMachineEnrollment` creates an inactive machine/connection shell and stores only a hash of a ten-minute pairing code.
+1. `mintMachineEnrollment` creates an inactive machine/connection shell and stores only a hash of the pairing code, with a bounded expiry for the interactive RC flow.
 2. `redeemMachineEnrollment` consumes the code once, rotates the heartbeat credential, encrypts a new runtime token in Vault, links its opaque reference to the connection and records machine capabilities.
 3. A loopback endpoint does not activate remote execution. A valid public HTTPS tunnel report sets the connection endpoint and enables the connection.
 4. Heartbeats update the machine's last-seen state. A stopped tunnel clears the endpoint and disables the connection.
-5. Re-pairing revokes prior heartbeat credentials and Vault secrets before issuing a fresh pairing code.
+5. Explicit re-pairing issues a replacement code for the selected connection while the current credential remains valid. Successful redemption atomically commits the new credential and revokes the previous heartbeat credential and Vault reference; superseded or revoked codes cannot commit.
 6. Revocation disables server-side credentials first and best-effort invalidates the local daemon token. Managed expose sessions terminate when the server rejects their heartbeat.
 7. Removal deactivates the current Vault credential and deletes the account-owned machine record; dependent terminal rows cascade.
 

@@ -26,7 +26,7 @@ import { withRecoveryLock } from '../remote-control/recovery-lock.js';
 import { readAccountSession } from '../lib/account-session.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
-import { runRuntime, probeAgentsamd } from './runtime.js';
+import { runRuntime, probeAgentsamd, listenAddr } from './runtime.js';
 import { getCliCommand } from '../cli/command-catalog.js';
 import { usageError, processError } from '../errors/index.js';
 import { assertExecutionLane } from '../lib/setup/execution-lane.js';
@@ -112,6 +112,8 @@ function parseRuntimeSetupArgs(argv = []) {
     instanceId: '',
     runtimeName: '',
     recoverConnectionId: '',
+    pairCode: '',
+    connectionId: '',
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -123,12 +125,15 @@ function parseRuntimeSetupArgs(argv = []) {
     else if (arg === '--host') parsed.host = String(argv[++i] || '').trim();
     else if (arg === '--instance-id') parsed.instanceId = String(argv[++i] || '').trim();
     else if (arg === '--runtime-name') parsed.runtimeName = String(argv[++i] || '').trim();
+    else if (arg === '--pair-code') parsed.pairCode = String(argv[++i] || '').trim();
+    else if (arg === '--connection') parsed.connectionId = String(argv[++i] || '').trim();
     else if (arg === '--recover-connection') parsed.recoverConnectionId = String(argv[++i] || '').trim();
     else if (arg === '--endpoint-url' || arg === '--endpoint') parsed.endpointUrl = String(argv[++i] || '').trim();
     else if (['--list', '--json', '--yes', '-y', '--dry-run'].includes(arg)) { /* already captured */ }
     else if (arg === 'help' || arg === '--help' || arg === '-h') parsed.help = true;
     else if (arg.startsWith('-')) throw usageError(`unexpected setup runtime argument: ${arg}`, { command: 'agentsam setup' });
   }
+  if (parsed.pairCode && (!/^agsm-[A-Za-z0-9-]+$/.test(parsed.pairCode) || !parsed.connectionId || !parsed.instanceId)) throw usageError('Pairing requires a valid one-time code and exact device and connection IDs.', { command: 'agentsam setup' });
   assertExecutionLane(parsed, { command: 'agentsam setup', subject: 'runtime' });
   if (parsed.endpointUrl && !/^https:\/\//i.test(parsed.endpointUrl)) throw usageError('endpoint-url must be an externally reachable HTTPS URL', { command: 'agentsam setup' });
   if (parsed.recoverConnectionId && !/^conn_[A-Za-z0-9_-]{4,80}$/.test(parsed.recoverConnectionId)) throw usageError('--recover-connection requires a connection ID (conn_…).', { command: 'agentsam setup' });
@@ -196,11 +201,12 @@ export async function runSetupRuntime(argv = [], options = {}) {
   const profileId = parsed.profileId ? (RUNTIME_PROFILE_ALIASES[parsed.profileId] || parsed.profileId) : 'native_host';
   const plan = await planRuntimeSetupImpl({
     home,
+    env,
     profileId,
     executionLane: parsed.lane,
     substrate: parsed.substrate,
   });
-  const planPath = writePlanReceipt(plan, home);
+  const planPath = writePlanReceipt(plan, home, env);
   if (!options.consumerRemote) write(renderRuntimePlan(plan));
   else if (parsed.dryRun) writeLine(write, `  ${plan.recommended?.eligible ? "✓ This computer is ready for pairing." : "✕ Machine runtime prerequisites are missing."}`);
 
@@ -236,6 +242,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
     fetchImpl: options.fetchImpl,
     authorityLoader: options.authorityLoader,
     authorityMode: 'account',
+    accountId: options.accountId,
     hostOrigin,
     root: options.root,
   });
@@ -247,6 +254,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
   let stoppedExisting = false;
   let serviceResult = { status: 'not_started' };
   let localProbe = await probeRuntime({ env });
+  if (env.AGENTSAM_RC_PROFILE && localProbe.ok && !machineConfig) throw processError('The selected pairing listener is already occupied; no credentials were changed.', { command: 'agentsam setup' });
 
   // Pairing rotates the local machine credential. Stop an already-running
   // daemon first so it cannot keep using the pre-enrollment token.
@@ -266,7 +274,10 @@ export async function runSetupRuntime(argv = [], options = {}) {
     await pairMachine({
       server: hostOrigin,
       code,
-      ...(parsed.endpointUrl ? { endpointUrl: parsed.endpointUrl } : {}),
+      endpointUrl: parsed.endpointUrl || (env.AGENTSAMD_LISTEN ? 'http://' + listenAddr(env).replace(/^https?:\/\//, '') : undefined),
+      ...(options.accountId ? { accountId: options.accountId } : {}),
+      ...(created?.instanceId || recovered?.instanceId || parsed.instanceId ? { instanceId: created?.instanceId || recovered?.instanceId || parsed.instanceId } : {}),
+      ...(created?.connectionId || recovered?.connectionId || parsed.connectionId ? { connectionId: created?.connectionId || recovered?.connectionId || parsed.connectionId } : {}),
       fetch: options.fetchImpl || options.fetch || fetch,
       home,
       env,
@@ -279,7 +290,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
   // identity, and the previous credential is revoked only when the new one is
   // redeemed. Never a new machine, never a deleted record.
   const recoverConnection = async (connectionId) => {
-    const rotated = await request(`/api/machines/${encodeURIComponent(connectionId)}/rotate`, 'POST', { recover: true });
+    const rotated = await request(`/api/machines/${encodeURIComponent(connectionId)}/rotate`, 'POST', { recover: true, expiresInSeconds: 900 });
     if (!rotated?.code || rotated.connectionId !== connectionId) throw processError('machine_rotation_response_incomplete', { command: 'agentsam setup' });
     if (parsed.instanceId && rotated.instanceId && rotated.instanceId !== parsed.instanceId) {
       throw processError('machine_recovery_connection_mismatch: the connection belongs to a different device', { command: 'agentsam setup' });
@@ -290,17 +301,24 @@ export async function runSetupRuntime(argv = [], options = {}) {
   let recovered = null;
 
   try {
-    if (machineConfig?.connectionId || machineConfig?.connection_id) {
+    if (parsed.pairCode) {
+      const list = await request('/api/machines');
+      const target = findMachineConnection(list?.machines || [], parsed.connectionId);
+      if (!options.accountId || !target || (target.instanceId || target.instance_id) !== parsed.instanceId || (machineConfig && machineConfig.connectionId !== parsed.connectionId)) throw processError('The pairing code target is not the selected account-owned connection; no credential changed.', { command: 'agentsam setup' });
+      await pairWithCode(parsed.pairCode);
+    } else if (machineConfig?.connectionId || machineConfig?.connection_id) {
       const connectionId = machineConfig.connectionId || machineConfig.connection_id;
       const list = await request('/api/machines');
       machineRecord = findMachineConnection(list?.machines || [], connectionId);
-      if (parsed.instanceId && parsed.instanceId !== machineConfig.instanceId) throw usageError('This runtime is already paired to another machine. Use separate runtime state for a different pairing.', { command: 'agentsam setup' });
+      if (!machineRecord) throw processError('The saved machine connection is not owned by the selected account.', { command: 'agentsam setup' });
+      if ((parsed.instanceId && parsed.instanceId !== (machineRecord.instanceId || machineRecord.instance_id)) || (parsed.connectionId && parsed.connectionId !== connectionId)) throw processError('This runtime belongs to another device or connection. No pairing state was changed.', { command: 'agentsam setup' });
       if (parsed.runtimeName && machineRecord && machineRecord.runtimeName !== parsed.runtimeName) throw usageError('This state directory already belongs to a different runtime. Use a separate AGENTSAM_HOME.', { command: 'agentsam setup' });
       if (!machineRecord) throw processError(`existing_machine_connection_not_owned:${connectionId}`, { command: 'agentsam setup' });
       // Drift is established by the account authority, never inferred from a
       // missing or unreadable local file: the saved credential is asked about
       // (read-only), and the server's own runtime health is consulted.
-      const verification = await verifyCredential(machineConfig, { fetch: options.fetchImpl || options.fetch || fetch });
+      const verification = await verifyCredential(machineConfig, { fetch: options.fetchImpl || options.fetch || fetch, home, env });
+      if (parsed.instanceId && parsed.instanceId !== machineConfig.instanceId && !(verification.state === 'valid' && verification.instanceId === parsed.instanceId)) throw processError('The saved device ID disagrees with the account registry and could not be verified. No credentials were changed.', { command: 'agentsam setup' });
       const runtimeRejected = machineRecord.healthError === 'runtime_token_rejected';
       emit('credential.checked', { state: verification.state, runtimeRejected, connectionId });
       if (verification.state === 'superseded') {
@@ -312,7 +330,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
         await withRecoveryLock(home, env, async () => {
           const current = readConfig(home, env);
           if (current?.credential && current.credential !== stale
-            && (await verifyCredential(current, { fetch: options.fetchImpl || options.fetch || fetch })).state === 'valid') {
+            && (await verifyCredential(current, { fetch: options.fetchImpl || options.fetch || fetch, home, env })).state === 'valid') {
             machineConfig = current;
             emit('credential.recovered_by_peer', { connectionId });
             return;
@@ -334,7 +352,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
       await withRecoveryLock(home, env, async () => {
         const current = readConfig(home, env);
         if (current?.connectionId === parsed.recoverConnectionId
-          && (await verifyCredential(current, { fetch: options.fetchImpl || options.fetch || fetch })).state === 'valid') {
+          && (await verifyCredential(current, { fetch: options.fetchImpl || options.fetch || fetch, home, env })).state === 'valid') {
           machineConfig = current;
           emit('credential.recovered_by_peer', { connectionId: parsed.recoverConnectionId });
           return;
@@ -350,6 +368,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
           name: parsed.name || os.hostname(),
           executionLane: parsed.lane,
           substrate: parsed.substrate,
+          expiresInSeconds: 900,
           ...(parsed.instanceId ? { instanceId: parsed.instanceId } : {}),
           ...(parsed.runtimeName ? { runtimeName: parsed.runtimeName } : {}),
         });
@@ -428,7 +447,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
       remote_access: remoteAccess,
       local_health_probe: { ok: Boolean(localProbe.ok), url: localProbe.url || null, error: localProbe.error || null },
       plan_receipt: planPath,
-    }, home);
+    }, home, env);
 
     if (options.consumerRemote) {
       writeLine(write, `  ✓ ${paired || recovered ? 'Device paired' : 'Device already paired'}: ${machine.name || os.hostname()}`);
@@ -469,7 +488,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
         },
         machine: { instanceId: created.instanceId, connectionId: created.connectionId, status: 'pending_pairing' },
         plan_receipt: planPath,
-      }, home);
+      }, home, env);
       writeLine(write, `  ✕ ${options.consumerRemote ? "Device connection incomplete" : "Runtime setup incomplete"}: ${error?.message || error}`);
       if (!options.consumerRemote) {
         writeLine(write, `  Pairing record     ${created.connectionId}`);

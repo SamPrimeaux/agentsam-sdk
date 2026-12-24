@@ -7,6 +7,8 @@ export type MachineStatus = {
 
 export type Machine = {
   instanceId: string;
+  /** Derived solely from the authorized GET /api/machines response. */
+  accountId?: string;
   connectionId: string;
   name: string;
   provider: string;
@@ -37,11 +39,37 @@ export type Machine = {
   activeCredentials: number;
   expiredCredentials?: number;
   credentialLastUsed: number | null;
+  activeEnrollmentId?: string | null;
   runtimeName?: string | null;
   connections?: Array<Omit<Machine, "connections" | "instanceId" | "provider" | "providerProduct" | "status" | "hostname" | "platform" | "arch" | "lastSeenAt"> & { connectionStatus?: MachineStatus }>;
 };
 
-export type MachineEnrollment = { instanceId: string; connectionId: string; name: string; code: string; expiresAt: number | null };
+export type MachineEnrollment = { accountId: string; instanceId: string; connectionId: string; enrollmentId: string; name?: string; code: string; expiresAt: number | null };
+
+type MachineCommandTarget = Pick<MachineEnrollment, 'accountId' | 'instanceId' | 'connectionId'>;
+
+/** Existing-runtime start uses the same explicit account/device/connection
+ * selectors as enrollment, but no code and no implicit credential rotation. */
+export function machineReconnectCommand(origin: string, target: MachineCommandTarget, runtimeName?: string | null): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(target.accountId) ||
+      !/^tinst_[a-z0-9_]+$/i.test(target.instanceId) ||
+      !/^conn_[a-z0-9_-]+$/i.test(target.connectionId) ||
+      !/^https?:\/\/[A-Za-z0-9.:[\]-]+$/.test(origin)) {
+    throw new Error("Invalid device target. Refresh your devices.");
+  }
+  const runtime = runtimeName && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(runtimeName) ? ` --runtime-name ${runtimeName}` : "";
+  return `npx @inneranimalmedia/agentsam-rc@latest remote --server "${origin}" --account ${target.accountId} --instance-id ${target.instanceId} --connection ${target.connectionId}` + runtime;
+}
+/** An enrollment code is an expiring secret, not a log field or persisted setting.
+ * IDs and the code come from the signed-in account's enrollment response. */
+export function machineEnrollmentCommand(origin: string, enrollment: MachineEnrollment, runtimeName?: string | null): string {
+  if (!/^tenr_[a-z0-9_-]+$/i.test(enrollment.enrollmentId) ||
+      !/^agsm-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(enrollment.code)) {
+    throw new Error("Invalid device enrollment response. Refresh your devices and generate a new code.");
+  }
+  const runtime = runtimeName && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(runtimeName) ? ` --runtime-name ${runtimeName}` : "";
+  return machineReconnectCommand(origin, enrollment) + ` --pair-code ${enrollment.code}` + runtime;
+}
 
 type MachinePatch = Partial<{ name: string; priority: number; isActive: boolean; isDefault: boolean; endpointUrl: string | null }>;
 
@@ -119,6 +147,7 @@ const MESSAGES: Record<string, string> = {
   unauthorized: "Sign in again to manage machines.",
   machine_not_found: "That machine no longer exists.",
   machine_name_required: "Enter a name.",
+  machine_enrollment_expiry_invalid: "The pairing code expiration is invalid. Refresh and try again.",
   machine_priority_invalid: "Priority must be a whole number from 0 to 1000.",
   machine_endpoint_invalid: "Enter a valid public HTTPS address.",
   machine_endpoint_https_required: "Remote machine addresses must use HTTPS.",
@@ -137,15 +166,15 @@ export function machineErrorMessage(code?: string): string {
   return (code && MESSAGES[code]) || "That didn't work. Try again.";
 }
 
-export const listMachines = () => machineRequest<{ machines: Machine[] }>("/api/machines").then(value => value.machines);
-export const createMachineEnrollment = (input: { name: string; executionLane: 'local' | 'remote'; substrate: 'host' | 'vm' | 'container' }) => machineRequest<MachineEnrollment>("/api/machines", "POST", input);
+export const listMachines = () => machineRequest<{ accountId?: string; machines: Machine[] }>("/api/machines").then(value => value.machines.map(machine => ({ ...machine, accountId: value.accountId })));
+export const createMachineEnrollment = (input: { name: string; executionLane: 'local' | 'remote'; substrate: 'host' | 'vm' | 'container'; expiresInSeconds?: number }) => machineRequest<MachineEnrollment>("/api/machines", "POST", input);
 export const updateMachine = (id: string, patch: MachinePatch) => machineRequest<unknown>(`/api/machines/${id}`, "PATCH", patch);
 export const removeMachine = (id: string) => machineRequest<unknown>(`/api/machines/${id}`, "DELETE");
 /** Owner-confirmed same-device merge; never triggered automatically. */
 export const mergeMachines = (survivorInstanceId: string, duplicateInstanceId: string) =>
   machineRequest<{ survivorInstanceId: string; mergedInstanceId: string; movedConnectionIds: string[] }>(
     "/api/machines/merge", "POST", { survivorInstanceId, duplicateInstanceId });
-export const rotateMachineCredential = (id: string) => machineRequest<{ instanceId: string; connectionId: string; code: string; expiresAt: number | null }>(`/api/machines/${id}/rotate`, "POST", {});
+export const rotateMachineCredential = (id: string, expiresInSeconds?: number) => machineRequest<MachineEnrollment>(`/api/machines/${id}/rotate`, "POST", expiresInSeconds === undefined ? {} : { expiresInSeconds });
 export const revokeMachineCredentials = (id: string) => machineRequest<unknown>(`/api/machines/${id}/revoke`, "POST", {});
 export const setMachineTunnel = (id: string, tunnel: { provider?: string; publicUrl: string } | null) =>
   tunnel ? machineRequest<unknown>(`/api/machines/${id}/tunnel`, "PUT", tunnel) : machineRequest<unknown>(`/api/machines/${id}/tunnel`, "DELETE");

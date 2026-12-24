@@ -1,5 +1,5 @@
 import { SettingsMachinesPanel, type SettingsMachineHost } from "@inneranimalmedia/agentsam-settings/frontend";
-import { listMachines, mergeMachines, removeMachine, revokeMachineCredentials, setMachineTunnel, updateMachine } from "@/lib/machines/client";
+import { createMachineEnrollment, listMachines, machineEnrollmentCommand, machineReconnectCommand, mergeMachines, removeMachine, revokeMachineCredentials, rotateMachineCredential, setMachineTunnel, updateMachine } from "@/lib/machines/client";
 import { verifyMachineRuntime } from "@/lib/machines/client";
 
 const host: SettingsMachineHost = {
@@ -9,9 +9,16 @@ const host: SettingsMachineHost = {
   revoke: revokeMachineCredentials,
   remove: removeMachine,
   merge: mergeMachines,
-  setupCommand: (instanceId, runtimeName) => {
+  createEnrollment: name => createMachineEnrollment({ name, executionLane: 'local', substrate: 'host', expiresInSeconds: 900 }),
+  rotateEnrollment: connectionId => rotateMachineCredential(connectionId, 900),
+  reconnectCommand: (machine, connection) => machine.accountId ? machineReconnectCommand(window.location.origin, { accountId: machine.accountId, instanceId: machine.instanceId, connectionId: connection.connectionId }, connection.runtimeName) : null,
+  setupCommand: (instanceId, runtimeName, enrollment) => {
     const origin = window.location.origin;
     const base = "npx @inneranimalmedia/agentsam-rc@latest remote";
+    if (enrollment) {
+      if (instanceId !== enrollment.instanceId) throw new Error("Device enrollment target changed. Refresh your devices.");
+      return machineEnrollmentCommand(origin, enrollment, runtimeName);
+    }
     // Public hosted clients use the package default; self-hosted hosts remain explicit.
     const server = origin === "https://agentsam.inneranimalmedia.com" ? "" : ` --server ${origin}`;
     const instance = instanceId && /^tinst_[a-z0-9_]+$/i.test(instanceId) ? ` --instance-id ${instanceId}` : "";

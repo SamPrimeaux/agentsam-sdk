@@ -37,6 +37,17 @@ function randomToken(length) {
   return [...bytes].map(byte => ALPHABET[byte % ALPHABET.length]).join('');
 }
 const nowSeconds = () => Math.floor(Date.now() / 1000);
+const newEnrollmentId = () => 'tenr_' + randomToken(16).toLowerCase();
+// Keep the single account/connection authority. A stale code may be revoked
+// even after a daemon has provisionally claimed it, until the credential swap
+// commits. It cannot undo a newer rotation or resurrect a revoked connection.
+function invalidateEnrollment(env, accountId, connectionId, now, state = 'superseded', extra = '', params = []) {
+  return env.DB.prepare(`UPDATE terminal_enrollment_tokens
+    SET consumed_at=COALESCE(consumed_at,?),metadata_json=json_set(metadata_json,'$.enrollment_state',?)
+    WHERE account_id=? AND connection_id=?
+      AND (consumed_at IS NULL OR json_extract(metadata_json,'$.enrollment_state')='claimed')${extra}`)
+    .bind(now, state, accountId, connectionId, ...params);
+}
 function randomHexToken(bytes = 32) {
   return [...crypto.getRandomValues(new Uint8Array(bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
@@ -312,17 +323,18 @@ export async function mintMachineEnrollment(env, accountId, input = {}) {
   const connectionName = runtimeName || name;
   let existingAgentConnection = null;
   if (existingInstance) {
-    existingAgentConnection = await env.DB.prepare(`SELECT c.id,c.is_default,c.credential_ref,
+    existingAgentConnection = await env.DB.prepare(`SELECT c.id,c.is_default,c.credential_ref,c.health_error,
         (SELECT COUNT(*) FROM terminal_connection_credentials k
-          WHERE k.account_id=c.account_id AND k.connection_id=c.id
-            AND k.revoked_at_unix IS NULL AND (k.expires_at_unix IS NULL OR k.expires_at_unix>?)) AS active_credentials
+          WHERE k.account_id=c.account_id AND k.connection_id=c.id) AS previous_credentials
       FROM terminal_connections c
       WHERE c.account_id=? AND c.instance_id=? AND c.runtime_adapter='agentsamd'
         AND COALESCE(json_extract(c.provider_metadata_json,'$.runtime_name'),'')=?
-      ORDER BY c.updated_at DESC LIMIT 1`).bind(nowSeconds(), accountId, instanceId, runtimeName).first();
-    if (Number(existingAgentConnection?.active_credentials || 0) > 0) {
-      // Enrollment never replaces a live credential. Credential recovery for this
-      // connection is an explicit rotation (POST /api/machines/:id/rotate).
+      ORDER BY c.updated_at DESC LIMIT 1`).bind(accountId, instanceId, runtimeName).first();
+    if (Number(existingAgentConnection?.previous_credentials || 0) > 0 || existingAgentConnection?.credential_ref
+      || existingAgentConnection?.health_error === 'machine_credentials_revoked') {
+      // Enrollment only creates a new or as-yet-unpaired runtime. A previously
+      // paired connection (including disabled, expired or revoked) must be
+      // recovered by exact, explicit rotation (POST /api/machines/:id/rotate).
       const error = new Error('machine_runtime_already_paired');
       error.code = 'machine_runtime_already_paired';
       error.connectionId = existingAgentConnection.id;
@@ -337,6 +349,7 @@ export async function mintMachineEnrollment(env, accountId, input = {}) {
     ? (await sha(JSON.stringify([accountId, instanceId, runtimeName]))).slice(0, 32)
     : randomToken(16).toLowerCase());
   const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
+  const enrollmentId = newEnrollmentId();
   // Single-use and revocable; expiry only when the caller bounds it
   // (provisioning), never silently for interactive pairing.
   const expiresAt = enrollmentExpiry(input);
@@ -356,21 +369,39 @@ export async function mintMachineEnrollment(env, accountId, input = {}) {
       VALUES (?,?,?,'agentsam',?,'agentsamd','provisioning',?)`)
       .bind(instanceId, accountId, name, substrate, JSON.stringify({ execution_lane: executionLane })));
   }
+  const issueNow = nowSeconds();
+  // Check again inside the batch: a redeem could have committed since the
+  // initial read. A normal enrollment must never replace an existing credential.
+  const noPriorCredential = `NOT EXISTS(SELECT 1 FROM terminal_connection_credentials
+    WHERE account_id=? AND connection_id=?)
+    AND NOT EXISTS(SELECT 1 FROM terminal_connections
+      WHERE account_id=? AND id=? AND health_error='machine_credentials_revoked')`;
+  const unpairedParams = [accountId, connectionId, accountId, connectionId];
   if (existingAgentConnection) {
+    statements.push(invalidateEnrollment(env, accountId, connectionId, issueNow,
+      'superseded', ' AND ' + noPriorCredential, unpairedParams));
     statements.push(env.DB.prepare(`UPDATE terminal_connections SET name=?,runtime_adapter='agentsamd',transport='pairing',
       endpoint_url=NULL,auth_mode='connection_token',is_default=?,is_active=0,priority=50,health_status='unknown',
       health_checked_at=NULL,health_error=NULL,provider_metadata_json=?,updated_at=?
-      WHERE account_id=? AND id=? AND instance_id=?`)
-      .bind(connectionName, isDefault, JSON.stringify(runtimeMetadata), nowSeconds(), accountId, connectionId, instanceId));
+      WHERE account_id=? AND id=? AND instance_id=? AND ${noPriorCredential}`)
+      .bind(connectionName, isDefault, JSON.stringify(runtimeMetadata), issueNow, accountId, connectionId, instanceId, ...unpairedParams));
   } else {
     statements.push(env.DB.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_default,is_active,priority,provider_metadata_json)
       VALUES (?,?,?,?,'agentsamd','pairing','connection_token',?,0,50,?)`)
       .bind(connectionId, accountId, instanceId, connectionName, isDefault, JSON.stringify(runtimeMetadata)));
   }
-  statements.push(env.DB.prepare(`INSERT INTO terminal_enrollment_tokens(token_hash,account_id,instance_id,connection_id,created_by_account_id,expires_at)
-    VALUES (?,?,?,?,?,?)`).bind(await sha(code), accountId, instanceId, connectionId, accountId, expiresAt));
-  await env.DB.batch(statements);
-  return { instanceId, connectionId, name, runtimeName: runtimeName || null, code, expiresAt, attachedToExistingMachine: Boolean(existingInstance) };
+  statements.push(env.DB.prepare(`INSERT INTO terminal_enrollment_tokens(id,token_hash,account_id,instance_id,connection_id,created_by_account_id,expires_at)
+    SELECT ?,?,?,?,?,?,? WHERE ${noPriorCredential}`)
+    .bind(enrollmentId, await sha(code), accountId, instanceId, connectionId, accountId, expiresAt, ...unpairedParams));
+  const results = await env.DB.batch(statements);
+  if (Number(results.at(-1)?.meta?.changes || 0) !== 1) {
+    const error = new Error('machine_runtime_already_paired');
+    error.code = 'machine_runtime_already_paired';
+    error.connectionId = connectionId;
+    error.instanceId = instanceId;
+    throw error;
+  }
+  return { accountId, enrollmentId, instanceId, connectionId, name, runtimeName: runtimeName || null, code, expiresAt, attachedToExistingMachine: Boolean(existingInstance) };
 }
 
 /** The daemon trades the code for its machine credential and local runtime token. */
@@ -380,19 +411,39 @@ export async function redeemMachineEnrollment(env, input = {}) {
   const endpointUrl = remoteEndpointOrNull(input.endpointUrl);
   const hash = await sha(code);
   const now = nowSeconds();
+  // New clients bind the exact account and device selected by the user.
+  // A mismatched command does not burn the legitimate owner's code, nor
+  // reveal which account or connection a supplied code belongs to.
+  const expected = [input.accountId, input.instanceId, input.connectionId].map(value => {
+    if (value == null) return null; // compatibility with older clients
+    if (typeof value !== 'string' || !value.trim() || value.length > 160) fail('machine_code_invalid_or_used');
+    return value;
+  });
   const claimed = await env.DB.prepare(
-    `UPDATE terminal_enrollment_tokens SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at>?)`)
-    .bind(now, hash, now).run();
+    `UPDATE terminal_enrollment_tokens
+        SET consumed_at=?,metadata_json=json_set(metadata_json,'$.enrollment_state','claimed')
+      WHERE token_hash=? AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at>?)
+        AND (? IS NULL OR account_id=?) AND (? IS NULL OR instance_id=?) AND (? IS NULL OR connection_id=?)`)
+    .bind(now, hash, now, ...expected.flatMap(value => [value, value])).run();
   if (Number(claimed?.meta?.changes || 0) !== 1) fail('machine_code_invalid_or_used');
   const token = await env.DB.prepare(`
-    SELECT t.account_id,t.instance_id,t.connection_id,c.credential_ref,c.endpoint_url,c.runtime_adapter,c.provider_metadata_json,
+    SELECT t.id AS enrollment_id,t.account_id,t.instance_id,t.connection_id,c.credential_ref,c.endpoint_url,c.runtime_adapter,c.provider_metadata_json,
       i.hostname AS instance_hostname,i.platform AS instance_platform,i.arch AS instance_arch,
       i.hw_model AS instance_hw_model,i.substrate AS instance_substrate,i.metadata_json AS instance_metadata_json
       FROM terminal_enrollment_tokens t
       JOIN terminal_connections c ON c.account_id=t.account_id AND c.id=t.connection_id
       JOIN terminal_instances i ON i.account_id=t.account_id AND i.id=t.instance_id
-     WHERE t.token_hash=? LIMIT 1`).bind(hash).first();
-  if (!token?.account_id || !token?.connection_id) fail('machine_code_invalid_or_used');
+     WHERE t.token_hash=? AND t.consumed_at=? AND json_extract(t.metadata_json,'$.enrollment_state')='claimed'
+       AND (? IS NULL OR t.account_id=?) AND (? IS NULL OR t.instance_id=?) AND (? IS NULL OR t.connection_id=?)
+     LIMIT 1`).bind(hash, now, ...expected.flatMap(value => [value, value])).first();
+  if (!token?.account_id || !token?.connection_id) {
+    // A concurrent owner-confirmed merge may have retargeted the enrollment
+    // between claim and read. Preserve the code only if this exact claim still
+    // exists; a superseded/revoked claim remains unusable.
+    await env.DB.prepare(`UPDATE terminal_enrollment_tokens SET consumed_at=NULL,metadata_json=json_remove(metadata_json,'$.enrollment_state')
+      WHERE token_hash=? AND consumed_at=? AND json_extract(metadata_json,'$.enrollment_state')='claimed'`).bind(hash, now).run();
+    fail('machine_code_invalid_or_used');
+  }
 
   const metadata = parseJson(token.provider_metadata_json, {});
   const namedRuntime = Boolean(metadata.runtime_name);
@@ -431,6 +482,14 @@ export async function redeemMachineEnrollment(env, input = {}) {
     instanceMetadata.identity = { key: identityKey, ...identity, source: 'pairing_report', unique: false };
   }
   let runtimeCredential = null;
+  // D1 executes every guarded swap statement in one atomic batch. Rotation,
+  // revocation or re-issue may invalidate a provisional claim while Vault
+  // stores the candidate secret; in that case, no active credential or
+  // runtime connection may be altered by this stale redemption.
+  const claimGuard = `EXISTS(SELECT 1 FROM terminal_enrollment_tokens
+    WHERE token_hash=? AND consumed_at=? AND account_id=? AND instance_id=? AND connection_id=?
+      AND json_extract(metadata_json,'$.enrollment_state')='claimed')`;
+  const claimParams = [hash, now, token.account_id, token.instance_id, token.connection_id];
   try {
     runtimeCredential = await storeAccountProviderSecret(env, token.account_id, {
       provider: 'agentsamd',
@@ -445,35 +504,44 @@ export async function redeemMachineEnrollment(env, input = {}) {
       actor: 'agentsam:machine-pairing',
     });
     const statements = [
-      env.DB.prepare('UPDATE terminal_connection_credentials SET revoked_at_unix=? WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL')
-        .bind(now, token.account_id, token.connection_id),
-      env.DB.prepare(`INSERT INTO terminal_connection_credentials(account_id,connection_id,credential_hash,prefix)
-        VALUES (?,?,?,?)`).bind(token.account_id, token.connection_id, await sha(credential), credential.slice(0, 9)),
+      env.DB.prepare(`UPDATE terminal_connection_credentials SET revoked_at_unix=? WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL AND ${claimGuard}`)
+        .bind(now, token.account_id, token.connection_id, ...claimParams),
+      env.DB.prepare(`INSERT INTO terminal_connection_credentials(account_id,connection_id,credential_hash,prefix,rotated_from_id,metadata_json)
+        SELECT ?,?,?,?,(SELECT k.id FROM terminal_connection_credentials k WHERE k.account_id=? AND k.connection_id=?
+          ORDER BY k.created_at_unix DESC,k.rowid DESC LIMIT 1),? WHERE ${claimGuard}`)
+        .bind(token.account_id, token.connection_id, await sha(credential), credential.slice(0, 9),
+          token.account_id, token.connection_id, JSON.stringify({ enrollment_id: token.enrollment_id }), ...claimParams),
       namedRuntime
         ? env.DB.prepare(`UPDATE terminal_instances SET hostname=?,platform=?,arch=?,hw_model=?,metadata_json=?,
-            status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=?`)
+            status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=? AND ${claimGuard}`)
           .bind(identity.hostname, identity.platform, identity.arch, identity.hwModel,
-            JSON.stringify(instanceMetadata), now, now, token.account_id, token.instance_id)
+            JSON.stringify(instanceMetadata), now, now, token.account_id, token.instance_id, ...claimParams)
         : env.DB.prepare(`UPDATE terminal_instances SET hostname=?,platform=?,arch=?,hw_model=?,default_shell=?,capabilities_json=?,metadata_json=?,
-          status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=?`)
+          status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=? AND ${claimGuard}`)
           .bind(identity.hostname, identity.platform, identity.arch, identity.hwModel, text(input.defaultShell, 200),
-            JSON.stringify(capabilities), JSON.stringify(instanceMetadata), now, now, token.account_id, token.instance_id),
+            JSON.stringify(capabilities), JSON.stringify(instanceMetadata), now, now, token.account_id, token.instance_id, ...claimParams),
       env.DB.prepare(`UPDATE terminal_connections SET runtime_adapter='agentsamd',transport=?,endpoint_url=?,credential_ref=?,auth_mode='connection_token',
-        is_active=?,health_status=?,health_checked_at=NULL,health_error=?,updated_at=? WHERE account_id=? AND id=?`)
+        is_active=?,health_status=?,health_checked_at=NULL,health_error=?,updated_at=? WHERE account_id=? AND id=? AND ${claimGuard}`)
         .bind(endpointUrl ? 'direct_https' : 'pairing', endpointUrl, runtimeCredential.credentialId,
           endpointUrl ? 1 : 0, endpointUrl ? 'unknown' : 'unreachable',
-          endpointUrl ? null : 'machine_endpoint_required', now, token.account_id, token.connection_id),
+          endpointUrl ? null : 'machine_endpoint_required', now, token.account_id, token.connection_id, ...claimParams),
     ];
     statements.push(env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=?
-      WHERE account_id=? AND id=?`)
+      WHERE account_id=? AND id=? AND ${claimGuard}`)
       .bind(JSON.stringify({
         ...metadata, capabilities,
         ...(daemonMetadata ? { daemon: daemonMetadata } : {}),
         ...(namedRuntime ? { identity: { ...reported, key: machineIdentityKey(reported) } } : {}),
-      }), token.account_id, token.connection_id));
-    const deactivatePrevious = deactivateVaultCredential(env, token.account_id, token.credential_ref, now);
-    if (deactivatePrevious) statements.push(deactivatePrevious);
-    await env.DB.batch(statements);
+      }), token.account_id, token.connection_id, ...claimParams));
+    if (token.credential_ref) statements.push(env.DB.prepare(`UPDATE user_secrets SET is_active=0,updated_at=? WHERE id=? AND account_id=? AND ${claimGuard}`)
+      .bind(now, token.credential_ref, token.account_id, ...claimParams));
+    statements.push(env.DB.prepare(`UPDATE terminal_enrollment_tokens
+      SET metadata_json=json_set(metadata_json,'$.enrollment_state','redeemed')
+      WHERE token_hash=? AND consumed_at=? AND account_id=? AND instance_id=? AND connection_id=?
+        AND json_extract(metadata_json,'$.enrollment_state')='claimed'`)
+      .bind(...claimParams));
+    const committed = await env.DB.batch(statements);
+    if (Number(committed.at(-1)?.meta?.changes || 0) !== 1) fail('machine_code_invalid_or_used');
     // The new daemon is authoritative now; best-effort revoke the previous
     // runtime token after the account-side credential swap has committed.
     if (token.credential_ref && token.endpoint_url) {
@@ -485,7 +553,8 @@ export async function redeemMachineEnrollment(env, input = {}) {
       catch { /* best-effort cleanup of an orphaned Vault secret */ }
     }
     try {
-      await env.DB.prepare('UPDATE terminal_enrollment_tokens SET consumed_at=NULL WHERE token_hash=? AND consumed_at=?')
+      await env.DB.prepare(`UPDATE terminal_enrollment_tokens SET consumed_at=NULL,metadata_json=json_remove(metadata_json,'$.enrollment_state')
+        WHERE token_hash=? AND consumed_at=? AND json_extract(metadata_json,'$.enrollment_state')='claimed'`)
         .bind(hash, now).run();
     } catch { /* preserve the original pairing failure */ }
     throw error;
@@ -500,7 +569,7 @@ export async function redeemMachineEnrollment(env, input = {}) {
     possibleDuplicateInstanceIds = (others.results || [])
       .filter((row) => machineIdentitiesMatch(identity, row)).map((row) => row.id);
   }
-  return { connectionId: token.connection_id, instanceId: token.instance_id, credential, runtimeToken, endpointUrl, possibleDuplicateInstanceIds };
+  return { accountId: token.account_id, enrollmentId: token.enrollment_id, connectionId: token.connection_id, instanceId: token.instance_id, credential, runtimeToken, endpointUrl, possibleDuplicateInstanceIds };
 }
 
 /**
@@ -536,9 +605,13 @@ export async function listMachines(env, accountId) {
       c.priority,c.health_status,c.health_checked_at,c.health_error,c.provider_metadata_json,c.auth_mode,
       (SELECT COUNT(*) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id AND k.revoked_at_unix IS NULL AND (k.expires_at_unix IS NULL OR k.expires_at_unix>?)) AS active_credentials,
       (SELECT COUNT(*) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id AND k.revoked_at_unix IS NULL AND k.expires_at_unix IS NOT NULL AND k.expires_at_unix<=?) AS expired_credentials,
-      (SELECT MAX(last_used_at_unix) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id) AS credential_last_used
+      (SELECT MAX(last_used_at_unix) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id) AS credential_last_used,
+      (SELECT json_extract(k.metadata_json,'$.enrollment_id') FROM terminal_connection_credentials k
+        WHERE k.connection_id=c.id AND k.account_id=c.account_id AND k.revoked_at_unix IS NULL
+          AND (k.expires_at_unix IS NULL OR k.expires_at_unix>?)
+        ORDER BY k.created_at_unix DESC,k.id DESC LIMIT 1) AS active_enrollment_id
     FROM terminal_instances i JOIN terminal_connections c ON c.instance_id=i.id AND c.account_id=i.account_id
-    WHERE i.account_id=? ORDER BY i.name,c.priority,c.name,c.id`).bind(now, now, accountId).all();
+    WHERE i.account_id=? ORDER BY i.name,c.priority,c.name,c.id`).bind(now, now, now, accountId).all();
   const machines = new Map();
   for (const row of rows.results || []) {
     let machine = machines.get(row.instance_id);
@@ -602,6 +675,7 @@ export async function listMachines(env, accountId) {
       activeCredentials: Number(row.active_credentials || 0),
       expiredCredentials: Number(row.expired_credentials || 0),
       credentialLastUsed: row.credential_last_used,
+      activeEnrollmentId: row.active_enrollment_id || null,
     };
     connection.connectionStatus = deriveMachineConnectionStatus(connection, {
       instanceStatus: row.status, lastSeenAt: row.last_seen_at, now,
@@ -655,6 +729,7 @@ export async function listMachines(env, accountId) {
       activeCredentials: primary.activeCredentials,
       expiredCredentials: primary.expiredCredentials,
       credentialLastUsed: primary.credentialLastUsed,
+      activeEnrollmentId: primary.activeEnrollmentId,
     };
   });
 }
@@ -862,15 +937,21 @@ export async function rotateMachineCredential(env, accountId, connectionId, { re
   const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
   const now = nowSeconds();
   const expiresAt = enrollmentExpiry({ expiresInSeconds }, now);
-  await env.DB.batch([
-    env.DB.prepare(`UPDATE terminal_enrollment_tokens SET consumed_at=?
-      WHERE account_id=? AND connection_id=? AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at>?)`)
-      .bind(now, accountId, connectionId, now),
-    env.DB.prepare(`INSERT INTO terminal_enrollment_tokens(token_hash,account_id,instance_id,connection_id,created_by_account_id,expires_at)
-      VALUES (?,?,?,?,?,?)`)
-      .bind(await sha(code), accountId, connection.instance_id, connectionId, accountId, expiresAt),
+  const enrollmentId = newEnrollmentId();
+  // Re-check refusal policy in the same D1 batch as mint. A concurrent revoke
+  // must not allow automatic recovery to issue a code after the owner revoked it.
+  const recoveryGuard = refuseRevoked
+    ? `EXISTS(SELECT 1 FROM terminal_connections WHERE account_id=? AND id=?
+        AND COALESCE(health_error,'')<>'machine_credentials_revoked')` : '1=1';
+  const recoveryParams = refuseRevoked ? [accountId, connectionId] : [];
+  const issued = await env.DB.batch([
+    invalidateEnrollment(env, accountId, connectionId, now, 'superseded', ' AND ' + recoveryGuard, recoveryParams),
+    env.DB.prepare(`INSERT INTO terminal_enrollment_tokens(id,token_hash,account_id,instance_id,connection_id,created_by_account_id,expires_at)
+      SELECT ?,?,?,?,?,?,? WHERE ${recoveryGuard}`)
+      .bind(enrollmentId, await sha(code), accountId, connection.instance_id, connectionId, accountId, expiresAt, ...recoveryParams),
   ]);
-  return { connectionId, instanceId: connection.instance_id, code, expiresAt };
+  if (Number(issued.at(-1)?.meta?.changes || 0) !== 1) fail('machine_connection_revoked');
+  return { accountId, enrollmentId, connectionId, instanceId: connection.instance_id, code, expiresAt };
 }
 
 export async function revokeMachineCredentials(env, accountId, connectionId) {
@@ -878,6 +959,7 @@ export async function revokeMachineCredentials(env, accountId, connectionId) {
   const runtimeToken = await resolveRuntimeToken(env, accountId, connection.credential_ref);
   const now = nowSeconds();
   const statements = [
+    invalidateEnrollment(env, accountId, connectionId, now, 'revoked'),
     env.DB.prepare('UPDATE terminal_connection_credentials SET revoked_at_unix=? WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL')
       .bind(now, accountId, connectionId),
     env.DB.prepare(`UPDATE terminal_connections SET credential_ref=NULL,is_active=0,endpoint_url=NULL,transport='pairing',health_status='unreachable',
@@ -998,7 +1080,7 @@ export async function reportMachine(env, credential, report = {}) {
   if (row.superseded_by && row.is_active !== 1) fail('machine_connection_superseded');
   // Verification proves the presented credential is the live one without
   // claiming the runtime is up: it writes no heartbeat, status or health.
-  if (report.verify === true) return { connectionId: identity.connectionId, instanceId: row.instance_id || null, verified: true };
+  if (report.verify === true) return { accountId: identity.accountId, connectionId: identity.connectionId, instanceId: row.instance_id || null, verified: true };
   // Older RC clients reported shutdown as session.state='offline' against a
   // registry table that does not exist. Honor the intent on the existing
   // terminal_connections lifecycle (clear tunnel) and store nothing else.

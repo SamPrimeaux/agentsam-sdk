@@ -251,7 +251,8 @@ test('machine HTTP routes reject missing sessions, identity failures, and cross-
 
 test('the Local Studio Worker delegates machine management to the account-scoped route handler', () => {
   const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-  assert.match(source, /handleMachineAccountRoute\(request,\s*env,\s*\{\s*sessionAccount\s*\}\)/);
+  assert.match(source, /handleMachineAccountRoute\(request,\s*env,\s*\{\s*sessionAccount:\s*async\s*\(requestedAccount\)\s*=>/);
+  assert.match(source, /resolveStudioAccountIdForUser\(env\.DB,\s*userId,\s*requestedAccount\)/);
   assert.match(source, /async function sessionAccount\(\)[\s\S]*?resolveStudioAccountIdForUser\(env\.DB,\s*ctx\?\.user\?\.id,\s*ctx\?\.session\?\.account_id\)/);
 });
 
@@ -418,4 +419,61 @@ test('merge route is owner-confirmed, account-scoped and rejects resource-bound 
   assert.equal(other.status, 404);
   const wrongMethod = await handleMachineAccountRoute(request('/api/machines/merge'), env, { sessionAccount });
   assert.equal(wrongMethod.status, 405);
+});
+
+
+test('explicit machine account selector is scoped by active membership, never a body or arbitrary account ID', async () => {
+  const { sqlite, env, DB } = fixture();
+  sqlite.prepare("INSERT INTO accounts(id,status) VALUES ('acct-shared','active')").run();
+  sqlite.prepare("INSERT INTO account_memberships(account_id,user_id,status) VALUES ('acct-shared','user-member','active')").run();
+  const sessionAccount = async requested => {
+    const result = await resolveStudioAccountIdForUser(DB, 'user-member', requested);
+    if (requested && !result) throw Object.assign(new Error('account_membership_unavailable'), { code: 'account_membership_unavailable' });
+    return result;
+  };
+  const selected = (account, path = '/api/machines', method = 'GET', body) => {
+    const req = request(path, method, body);
+    req.headers.set('x-agentsam-account', account);
+    return req;
+  };
+  const created = await handleMachineAccountRoute(selected('acct-shared', '/api/machines', 'POST',
+    { name: 'Shared Mac', accountId: 'acct-other', expiresInSeconds: 900 }), env, { sessionAccount });
+  assert.equal(created.status, 201);
+  assert.equal(created.headers.get('cache-control'), 'private, no-store');
+  const enrollment = await created.json();
+  assert.equal(enrollment.accountId, 'acct-shared');
+  assert.match(enrollment.enrollmentId, /^tenr_/);
+  assert.equal(sqlite.prepare('SELECT account_id FROM terminal_enrollment_tokens WHERE id=?').get(enrollment.enrollmentId).account_id, 'acct-shared');
+  assert.equal((await (await handleMachineAccountRoute(selected('acct-owner'), env, { sessionAccount })).json()).machines.length, 0);
+  const shared = await (await handleMachineAccountRoute(selected('acct-shared'), env, { sessionAccount })).json();
+  assert.equal(shared.accountId, "acct-shared");
+  assert.deepEqual(shared.machines.map(row => row.instanceId), [enrollment.instanceId]);
+  const rotated = await handleMachineAccountRoute(selected('acct-shared', '/api/machines/' + enrollment.connectionId + '/rotate', 'POST',
+    { expiresInSeconds: 900 }), env, { sessionAccount });
+  const result = await rotated.json();
+  assert.equal(rotated.status, 200);
+  assert.equal(result.accountId, 'acct-shared');
+  assert.equal(result.instanceId, enrollment.instanceId);
+  assert.notEqual(result.enrollmentId, enrollment.enrollmentId);
+  assert.ok(result.expiresAt >= Math.floor(Date.now() / 1000) + 899);
+  const denied = await handleMachineAccountRoute(selected('acct-other', '/api/machines', 'POST', { name: 'Foreign' }), env, { sessionAccount });
+  assert.equal(denied.status, 403);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM terminal_instances WHERE account_id='acct-other'").get().n, 0);
+  const wrongConnection = await handleMachineAccountRoute(selected('acct-owner', '/api/machines/' + enrollment.connectionId + '/rotate', 'POST', {}), env, { sessionAccount });
+  assert.equal(wrongConnection.status, 404);
+  const unauthenticated = await handleMachineAccountRoute(selected('acct-shared'), env, { sessionAccount: async () => null });
+  assert.equal(unauthenticated.status, 401);
+});
+
+test('machine account selector does not re-scope an account API key', async () => {
+  const { sqlite, env } = fixture();
+  const token = 'aak_machine_account_selection_test';
+  await insertCredential(sqlite, { id: 'aakcred_selector', token, accountId: 'acct-owner',
+    authorityType: 'delegated', clientType: 'cli', subjectType: 'account', subjectId: 'acct-owner',
+    scopes: ['terminal.manage'] });
+  const req = request('/api/machines', 'POST', { name: 'Foreign' }, undefined, 'Bearer ' + token);
+  req.headers.set('x-agentsam-account', 'acct-other');
+  const result = await handleMachineAccountRoute(req, env, { sessionAccount: async () => null });
+  assert.equal(result.status, 403);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances').get().n, 0);
 });

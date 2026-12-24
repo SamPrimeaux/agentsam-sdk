@@ -187,13 +187,14 @@ test('concurrent recoveries for one device cannot both win or create duplicates'
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials WHERE revoked_at_unix IS NULL').get().n, 1);
 });
 
-test('a revoked device is not recovered automatically; it re-enrolls on the same connection', async () => {
+test('a revoked device requires explicit replacement code and keeps the same connection', async () => {
   const { sqlite, env } = store();
   const { minted } = await pairedDevice(env);
   await revokeMachineCredentials(env, 'acct-a', minted.connectionId);
   const [machine] = await listMachines(env, 'acct-a');
   assert.equal(machine.connections[0].activeCredentials, 0, 'nothing for the client to recover');
-  const again = await mintMachineEnrollment(env, 'acct-a', { instanceId: minted.instanceId });
+  await assert.rejects(mintMachineEnrollment(env, 'acct-a', { instanceId: minted.instanceId }), /machine_runtime_already_paired/);
+  const again = await rotateMachineCredential(env, 'acct-a', minted.connectionId, { expiresInSeconds: 900 });
   assert.equal(again.connectionId, minted.connectionId);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connections').get().n, 1);
 });

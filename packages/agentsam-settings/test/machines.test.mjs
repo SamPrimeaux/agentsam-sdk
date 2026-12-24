@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { SettingsMachinesPanel, settingsMachineAggregateStatus, settingsMachineCheckedConnection, settingsMachineProbeFailure, settingsMachineStatus } from '../dist/frontend/index.js';
+import { SettingsMachinesPanel, settingsMachineAggregateStatus, settingsMachineCheckedConnection, settingsMachineProbeFailure, settingsMachineStatus, settingsMachineEnrollmentMatch } from '../dist/frontend/index.js';
 const now=10000;
 const paired={runtimeAdapter:'agentsamd',activeCredentials:1,endpointUrl:null,isActive:false,health:'unreachable',healthCheckedAt:null};
 const machine={status:'ready'};
@@ -25,7 +25,12 @@ test('setup copies before advancing and verifies using the account host, not a d
  const host=await readFile(new URL('../../../apps/local-studio/frontend/src/components/runtime/MachinesPanel.tsx',import.meta.url),'utf8');
  const client=await readFile(new URL('../../../apps/local-studio/frontend/src/lib/machines/client.ts',import.meta.url),'utf8');
  const runtimePage=await readFile(new URL('../../../apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx',import.meta.url),'utf8');
- assert.match(source,/await navigator\.clipboard\.writeText\(command\);setError\(''\);setStep\(1\)/);
+ assert.match(source,/await navigator\.clipboard\.writeText\(command\);setError\(''\);setCopied\(true\)/);
+ assert.match(source,/Generate pairing code/);
+ assert.match(source,/Generate replacement code/);
+ assert.match(host,/createEnrollment: name => createMachineEnrollment/);
+ assert.match(host,/rotateEnrollment: connectionId => rotateMachineCredential\(connectionId, 900\)/);
+ assert.match(host,/machineEnrollmentCommand\(origin, enrollment, runtimeName\)/);
  assert.match(source,/Paste this in Terminal/);
  assert.match(source,/window\.setInterval\(\(\)=>void refresh\(\),3500\)/);
  assert.match(host,/SettingsMachinesPanel host=\{host\}/);
@@ -91,6 +96,34 @@ test('same-device merge is an explicit confirmed action wired through the host',
  assert.match(source,/Confirm merge/);
  assert.match(source,/Nothing is merged automatically/);
  assert.match(source,/possible duplicate/);
+ assert.match(source,/not proof of the same physical computer/);
+ assert.match(source,/useState\(''\)/);
  assert.match(host,/merge: mergeMachines/);
  assert.match(client,/\/api\/machines\/merge/);
+});
+
+test('enrollment completion requires the exact account device, connection and redeemed code ID', () => {
+ const enrollment={accountId:'au_test',instanceId:'tinst_target',connectionId:'conn_target',enrollmentId:'tenr_NEW',code:'agsm-ABCD-EFGH-JKLM',expiresAt:now+900};
+ const connection={...paired,connectionId:'conn_target',activeEnrollmentId:'tenr_OLD',credentialLastUsed:now};
+ const target={...machine,instanceId:'tinst_target',name:'Same name',lastSeenAt:now,connections:[connection]};
+ assert.equal(settingsMachineEnrollmentMatch([target],enrollment),null,'existing active credential and heartbeat is not proof');
+ assert.equal(settingsMachineEnrollmentMatch([{...target,instanceId:'tinst_other',connections:[{...connection,activeEnrollmentId:'tenr_NEW'}]}],enrollment),null,'same name is not proof');
+ assert.equal(settingsMachineEnrollmentMatch([{...target,connections:[{...connection,connectionId:'conn_other',activeEnrollmentId:'tenr_NEW'}]}],enrollment),null,'different runtime is not proof');
+ assert.equal(settingsMachineEnrollmentMatch([{...target,connections:[{...connection,activeCredentials:0,activeEnrollmentId:'tenr_NEW'}]}],enrollment),null,'revoked pairing is not proof');
+ const confirmed={...target,connections:[{...connection,activeEnrollmentId:'tenr_NEW'}]};
+ assert.equal(settingsMachineEnrollmentMatch([confirmed],enrollment)?.c.connectionId,'conn_target');
+ assert.equal(settingsMachineStatus(target,confirmed.connections[0],now),'Paired · local only','redemption is not remote readiness');
+});
+test('host command validates and carries the authorized account and exact runtime target', async () => {
+ const { machineEnrollmentCommand, machineReconnectCommand }=await import('../../../apps/local-studio/frontend/src/lib/machines/client.ts');
+ const enrollment={accountId:'au_test',instanceId:'tinst_target',connectionId:'conn_target',enrollmentId:'tenr_NEW',code:'agsm-ABCD-EFGH-JKLM',expiresAt:now+900};
+ assert.equal(machineEnrollmentCommand('https://host.example.test',enrollment,'native-runtime'),
+   'npx @inneranimalmedia/agentsam-rc@latest remote --server "https://host.example.test" --account au_test --instance-id tinst_target --connection conn_target --pair-code agsm-ABCD-EFGH-JKLM --runtime-name native-runtime');
+ assert.throws(()=>machineEnrollmentCommand('https://host.example.test', {...enrollment,accountId:'au_test;echo bad'}),/Invalid device target/);
+ assert.throws(()=>machineEnrollmentCommand('https://host.example.test', {...enrollment,connectionId:'conn_foo;bad'}),/Invalid device target/);
+ assert.throws(()=>machineEnrollmentCommand('https://host.example.test', {...enrollment,code:'agsm-fake'}),/Invalid device enrollment response/);
+ assert.throws(()=>machineEnrollmentCommand('https://host.example.test/path', enrollment),/Invalid device target/);
+ const reconnect=machineReconnectCommand('https://host.example.test',enrollment,'native-runtime');
+ assert.equal(reconnect,'npx @inneranimalmedia/agentsam-rc@latest remote --server "https://host.example.test" --account au_test --instance-id tinst_target --connection conn_target --runtime-name native-runtime');
+ assert.doesNotMatch(reconnect,/--pair-code/);
 });

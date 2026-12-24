@@ -27,6 +27,7 @@ export async function handleSdkContextRequest(request, env, options = {}) {
   if (request.method !== 'GET') return json({ ok: false, error: 'method_not_allowed' }, 405);
   if (!env?.DB?.prepare) return json({ ok: false, error: 'identity_store_unavailable' }, 503);
 
+  const requestedAccount = String(request.headers.get('x-agentsam-account') || '').trim();
   let principal = null;
   let authSession = null;
   try {
@@ -60,11 +61,13 @@ export async function handleSdkContextRequest(request, env, options = {}) {
   if (principal?.id) {
     userId = String(principal.id);
     try {
-      accountId = String(await options.resolveAccountIdForUser?.(env.DB, userId, authSession?.account_id || "") || '');
+      accountId = String(await options.resolveAccountIdForUser?.(env.DB, userId, requestedAccount || authSession?.account_id || "") || '');
     } catch {
       return json({ ok: false, error: 'identity_store_unavailable' }, 503);
     }
-    if (!accountId) return json({ ok: false, error: 'account_membership_unavailable' }, 403);
+    if (!accountId || (requestedAccount && requestedAccount !== accountId)) {
+      return json({ ok: false, error: 'account_membership_unavailable' }, 403);
+    }
     authType = 'local_studio_session';
     tokenPermissions = ['*'];
   } else {
@@ -83,6 +86,9 @@ export async function handleSdkContextRequest(request, env, options = {}) {
     if (!resolved?.accountId) return json({ ok: false, error: 'invalid_account_credential' }, 401);
 
     accountId = resolved.accountId;
+    if (requestedAccount && requestedAccount !== accountId) {
+      return json({ ok: false, error: 'account_membership_unavailable' }, 403);
+    }
     authType = 'api_key';
     tokenPermissions = resolved.scopes || [];
     credential = {
