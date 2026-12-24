@@ -15,8 +15,8 @@ def inspect_installation(*, verify_cad: bool = False) -> dict:
     occt = discover_occt()
     checks = [
         {"name": "Python SDK", "state": "ready", "detail": f"{version_string()} · Python {sys.version_info.major}.{sys.version_info.minor}"},
-        {"name": "Default terminal UI", "state": "ready" if importlib.util.find_spec("rich") else "missing",
-         "detail": "Rich included in the base pip package"},
+        {"name": "Default terminal UI", "state": "ready" if importlib.util.find_spec("rich") else "optional",
+         "detail": "Rich installed" if importlib.util.find_spec("rich") else "Rich not installed; run 'pip install agentsam-sdk[tui]' for the terminal UI"},
         {"name": "Local Python operations", "state": "ready", "detail": "Workspace, repository and bounded process execution"},
         {"name": "Node bridge", "state": "optional", "detail": "Only needed for bridge-only operations"},
         {"name": "Procedure host", "state": "optional", "detail": "Required for client.assets.inventory()"},
@@ -33,7 +33,8 @@ def inspect_installation(*, verify_cad: bool = False) -> dict:
             "name": "Native OCCT", "state": "discovered" if occt else "optional",
             "detail": occt or "Not installed; run 'agentsam doctor --verify-cad' for an actual kernel proof",
         })
-    ready = all(row["state"] == "ready" for row in checks[:3])
+    # Core readiness: Python SDK + local operations. Rich/TUI is optional.
+    ready = checks[0]["state"] == "ready" and checks[2]["state"] == "ready"
     if verify_cad:
         ready = ready and bool(checks[-1].get("evidence", {}).get("ready"))
     return {
