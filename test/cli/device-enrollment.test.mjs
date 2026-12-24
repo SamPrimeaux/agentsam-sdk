@@ -70,7 +70,7 @@ test('helper enrollment: key.ensure -> begin -> key.sign -> activate, record per
   });
   assert.deepEqual(helper.calls, ['key.ensure', 'key.sign']);
   assert.equal(record.storageClass, 'secure_enclave');
-  assert.equal(readDeviceEnrollment(home, {}).keyId, 'pdk_1');
+  assert.equal(readDeviceEnrollment(home, {}, 'tinst_mac').keyId, 'pdk_1');
   assert.equal(fs.existsSync(deviceFileKeyPath(home, {})), false);
 });
 
@@ -105,13 +105,68 @@ test('explicit file fallback: 0600 key, storage_class=file, visible warning', as
   });
   assert.equal(record.storageClass, 'file');
   assert.ok(warnings.some((message) => message.includes('file-backed')));
-  const stat = fs.statSync(deviceFileKeyPath(home, {}));
+  const stat = fs.statSync(deviceFileKeyPath(home, {}, 'tinst_vm'));
   assert.equal(stat.mode & 0o777, 0o600);
-  // Reused, not regenerated, on the next enrollment.
-  const before = fs.readFileSync(deviceFileKeyPath(home, {}), 'utf8');
+  // Reused, not regenerated, on re-enrollment of the SAME instance.
+  const before = fs.readFileSync(deviceFileKeyPath(home, {}, 'tinst_vm'), 'utf8');
   const signer = await resolveDeviceSigner({
-    home, env: {}, allowFileKey: true, helperRequestImpl: async () => null,
+    home, env: {}, allowFileKey: true, instanceId: 'tinst_vm',
+    helperRequestImpl: async () => null,
   });
   assert.equal(signer.storageClass, 'file');
-  assert.equal(fs.readFileSync(deviceFileKeyPath(home, {}), 'utf8'), before);
+  assert.equal(fs.readFileSync(deviceFileKeyPath(home, {}, 'tinst_vm'), 'utf8'), before);
+});
+
+function thumbprintOf(jwk) {
+  const canonical = JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y });
+  return crypto.createHash('sha256').update(canonical).digest('base64url');
+}
+
+test('two instances on one home get different keys; same instance idempotent', async () => {
+  const home = tempHome();
+  const noHelper = async () => null;
+  const a = await resolveDeviceSigner({ home, env: {}, allowFileKey: true, instanceId: 'tinst_a', helperRequestImpl: noHelper });
+  const b = await resolveDeviceSigner({ home, env: {}, allowFileKey: true, instanceId: 'tinst_b', helperRequestImpl: noHelper });
+  assert.notEqual(thumbprintOf(a.publicKeyJwk), thumbprintOf(b.publicKeyJwk));
+  const a2 = await resolveDeviceSigner({ home, env: {}, allowFileKey: true, instanceId: 'tinst_a', helperRequestImpl: noHelper });
+  assert.equal(thumbprintOf(a2.publicKeyJwk), thumbprintOf(a.publicKeyJwk));
+});
+
+test('legacy global key adopted only by the instance its record names', async () => {
+  const home = tempHome();
+  const noHelper = async () => null;
+  // Pre-scoping state: global key + record naming tinst_first.
+  const legacy = await resolveDeviceSigner({ home, env: {}, allowFileKey: true, helperRequestImpl: noHelper });
+  const legacyPath = deviceFileKeyPath(home, {});
+  assert.ok(fs.existsSync(legacyPath));
+  const { deviceEnrollmentPath } = await import('../../src/remote-control/device-enrollment.js');
+  fs.writeFileSync(deviceEnrollmentPath(home, {}), JSON.stringify({
+    schema: 'agentsam.device-enrollment.v1', instanceId: 'tinst_first',
+    installationId: 'pinst_1', keyId: 'pdk_1', thumbprint: thumbprintOf(legacy.publicKeyJwk),
+    storageClass: 'file', scopes: [], enrolledAt: new Date().toISOString(),
+  }), { mode: 0o600 });
+  // Second instance must NOT reuse the legacy key.
+  const other = await resolveDeviceSigner({ home, env: {}, allowFileKey: true, instanceId: 'tinst_second', helperRequestImpl: noHelper });
+  assert.notEqual(thumbprintOf(other.publicKeyJwk), thumbprintOf(legacy.publicKeyJwk));
+  assert.ok(fs.existsSync(legacyPath), 'legacy key untouched by other instance');
+  // The named instance adopts it (same thumbprint, moved to scoped path).
+  const adopted = await resolveDeviceSigner({ home, env: {}, allowFileKey: true, instanceId: 'tinst_first', helperRequestImpl: noHelper });
+  assert.equal(thumbprintOf(adopted.publicKeyJwk), thumbprintOf(legacy.publicKeyJwk));
+  assert.equal(fs.existsSync(legacyPath), false);
+  assert.ok(fs.existsSync(deviceFileKeyPath(home, {}, 'tinst_first')));
+});
+
+test('helper lane passes per-instance keyLabel to ensure and sign', async () => {
+  const home = tempHome();
+  const seen = [];
+  const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = pair.publicKey.export({ format: 'jwk' });
+  const impl = async (command, fields) => {
+    seen.push([command, fields.keyLabel]);
+    if (command === 'key.ensure') return { ok: true, storageClass: 'keychain', publicKeyJWK: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y } };
+    return { ok: true, signatureBase64URL: 'c2ln' };
+  };
+  const signer = await resolveDeviceSigner({ home, env: {}, instanceId: 'tinst_mac', helperRequestImpl: impl });
+  await signer.sign('payload');
+  assert.deepEqual(seen, [['key.ensure', 'instance:tinst_mac'], ['key.sign', 'instance:tinst_mac']]);
 });

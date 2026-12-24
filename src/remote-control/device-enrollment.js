@@ -29,12 +29,34 @@ function agentsamHome(home = os.homedir(), env = process.env) {
   return override ? path.resolve(override) : path.join(path.resolve(String(home || os.homedir())), '.agentsam');
 }
 
-export function deviceEnrollmentPath(home = os.homedir(), env = process.env) {
-  return path.join(agentsamHome(home, env), 'remote-controller', 'device-enrollment.json');
+// One hardware may hold several instances (accounts/connections); each
+// instance/device installation gets its OWN key material and enrollment
+// record. Sharing one keypair across installations makes compromise of
+// one compromise both and provenance ambiguous (live-proven 2026-12-24:
+// tinst_iam_tunnel and tinst_sams_imac enrolled with the same thumbprint).
+function instanceScope(instanceId) {
+  const clean = String(instanceId || '').trim();
+  return clean ? clean.replace(/[^A-Za-z0-9._-]/g, '_') : null;
 }
 
-export function deviceFileKeyPath(home = os.homedir(), env = process.env) {
-  return path.join(agentsamHome(home, env), 'remote-controller', 'device-key.pem');
+export function deviceEnrollmentPath(home = os.homedir(), env = process.env, instanceId = null) {
+  const scope = instanceScope(instanceId);
+  return scope
+    ? path.join(agentsamHome(home, env), 'remote-controller', 'device-enrollments', `${scope}.json`)
+    : path.join(agentsamHome(home, env), 'remote-controller', 'device-enrollment.json');
+}
+
+export function deviceFileKeyPath(home = os.homedir(), env = process.env, instanceId = null) {
+  const scope = instanceScope(instanceId);
+  return scope
+    ? path.join(agentsamHome(home, env), 'remote-controller', 'device-keys', `${scope}.pem`)
+    : path.join(agentsamHome(home, env), 'remote-controller', 'device-key.pem');
+}
+
+/** Helper key label: per-instance so Enclave/Keychain keys never share. */
+export function deviceKeyLabel(instanceId = null) {
+  const scope = instanceScope(instanceId);
+  return scope ? `instance:${scope}` : null;
 }
 
 function writePrivateJson(file, value) {
@@ -45,13 +67,20 @@ function writePrivateJson(file, value) {
   try { fs.chmodSync(file, 0o600); } catch { /* best effort */ }
 }
 
-export function readDeviceEnrollment(home = os.homedir(), env = process.env) {
-  try {
-    const value = JSON.parse(fs.readFileSync(deviceEnrollmentPath(home, env), 'utf8'));
-    return value?.schema === DEVICE_ENROLLMENT_SCHEMA ? value : null;
-  } catch {
-    return null;
+export function readDeviceEnrollment(home = os.homedir(), env = process.env, instanceId = null) {
+  const candidates = instanceId
+    ? [deviceEnrollmentPath(home, env, instanceId), deviceEnrollmentPath(home, env)]
+    : [deviceEnrollmentPath(home, env)];
+  for (const file of candidates) {
+    try {
+      const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (value?.schema !== DEVICE_ENROLLMENT_SCHEMA) continue;
+      // A legacy global record only speaks for the instance it names.
+      if (instanceId && value.instanceId && value.instanceId !== instanceId) continue;
+      return value;
+    } catch { /* try next */ }
   }
+  return null;
 }
 
 /** Where the staged helper lives inside AgentSam.app; env overrides. */
@@ -115,8 +144,20 @@ function base64Url(buffer) {
  * Explicit-opt-in file key. Existing file is reused (rotation/recovery
  * pass `regenerate`); permissions are enforced on every load.
  */
-export function ensureFileKey({ home = os.homedir(), env = process.env, regenerate = false } = {}) {
-  const file = deviceFileKeyPath(home, env);
+export function ensureFileKey({ home = os.homedir(), env = process.env, regenerate = false, instanceId = null } = {}) {
+  const file = deviceFileKeyPath(home, env, instanceId);
+  // Legacy migration: a pre-scoping global key is adopted ONLY by the
+  // instance its enrollment record names; never silently reused for a
+  // different instance (that was the shared-thumbprint flaw).
+  if (instanceId && !regenerate && !fs.existsSync(file)) {
+    const legacy = deviceFileKeyPath(home, env);
+    const legacyRecord = readDeviceEnrollment(home, env);
+    if (fs.existsSync(legacy) && legacyRecord?.instanceId === instanceId) {
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      fs.renameSync(legacy, file);
+      try { fs.chmodSync(file, 0o600); } catch { /* best effort */ }
+    }
+  }
   let privateKey = null;
   if (!regenerate && fs.existsSync(file)) {
     const stat = fs.statSync(file);
@@ -151,10 +192,11 @@ export function ensureFileKey({ home = os.homedir(), env = process.env, regenera
  * Returns { storageClass, publicKeyJwk, thumbprint?, sign(payload) }.
  */
 export async function resolveDeviceSigner({
-  home = os.homedir(), env = process.env, allowFileKey = false,
+  home = os.homedir(), env = process.env, allowFileKey = false, instanceId = null,
   helperPath, helperRequestImpl = helperRequest, regenerateFileKey = false,
 } = {}) {
-  const ensured = await helperRequestImpl('key.ensure', {}, { helperPath, env }).catch((error) => {
+  const keyLabel = deviceKeyLabel(instanceId);
+  const ensured = await helperRequestImpl('key.ensure', keyLabel ? { keyLabel } : {}, { helperPath, env }).catch((error) => {
     if (error?.code === 'device_helper_failed' && error.storageClass === 'unavailable') return null;
     throw error;
   });
@@ -165,7 +207,7 @@ export async function resolveDeviceSigner({
         ? JSON.parse(ensured.publicKeyJWK) : ensured.publicKeyJWK,
       thumbprint: ensured.thumbprint || null,
       sign: async (payload) => {
-        const signed = await helperRequestImpl('key.sign', { payload: base64Url(Buffer.from(payload)) }, { helperPath, env });
+        const signed = await helperRequestImpl('key.sign', { payload: base64Url(Buffer.from(payload)), ...(keyLabel ? { keyLabel } : {}) }, { helperPath, env });
         if (!signed?.signatureBase64URL && !signed?.signature) {
           throw Object.assign(new Error('agentsam-rc-helper did not return a signature.'), { code: 'device_helper_failed' });
         }
@@ -183,7 +225,7 @@ export async function resolveDeviceSigner({
       { code: 'device_key_helper_unavailable' },
     );
   }
-  return ensureFileKey({ home, env, regenerate: regenerateFileKey });
+  return ensureFileKey({ home, env, regenerate: regenerateFileKey, instanceId });
 }
 
 /**
@@ -199,7 +241,7 @@ export async function enrollDevice({
   helperPath, helperRequestImpl, requestImpl = studioRequest, write = () => {},
 } = {}) {
   const signer = await resolveDeviceSigner({
-    home, env, allowFileKey, helperPath, helperRequestImpl,
+    home, env, allowFileKey, helperPath, helperRequestImpl, instanceId,
     regenerateFileKey: mode === 'recover',
   });
   if (signer.storageClass === 'file') {
@@ -227,7 +269,7 @@ export async function enrollDevice({
       storageClass: signer.storageClass, scopes: begun.scopes || [],
       enrolledAt: new Date().toISOString(),
     };
-    writePrivateJson(deviceEnrollmentPath(home, env), record);
+    writePrivateJson(deviceEnrollmentPath(home, env, record.instanceId), record);
     return { ...record, alreadyEnrolled: true };
   }
   const signature = await signer.sign(begun.popPayload);
@@ -242,6 +284,6 @@ export async function enrollDevice({
     thumbprint: activated.thumbprint, storageClass: activated.storageClass,
     scopes: begun.scopes || [], enrolledAt: new Date().toISOString(),
   };
-  writePrivateJson(deviceEnrollmentPath(home, env), record);
+  writePrivateJson(deviceEnrollmentPath(home, env, record.instanceId), record);
   return record;
 }

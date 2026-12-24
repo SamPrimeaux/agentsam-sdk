@@ -89,14 +89,19 @@ public struct HelperRequest: Equatable {
     public var holdId: String?
     /// Human-readable reason surfaced in power-assertion listings.
     public var reason: String?
+    /// Per-instance key scope for key.* commands. Distinct instances on
+    /// one hardware must never share key material; nil = legacy default.
+    public var keyLabel: String?
 
     public init(id: String, command: String, payloadBase64URL: String? = nil,
-                holdId: String? = nil, reason: String? = nil) {
+                holdId: String? = nil, reason: String? = nil,
+                keyLabel: String? = nil) {
         self.id = id
         self.command = command
         self.payloadBase64URL = payloadBase64URL
         self.holdId = holdId
         self.reason = reason
+        self.keyLabel = keyLabel
     }
 
     private struct Wire: Decodable {
@@ -106,6 +111,7 @@ public struct HelperRequest: Equatable {
         var payload: String?
         var holdId: String?
         var reason: String?
+        var keyLabel: String?
     }
 
     /// Parse one request line. Returns nil for malformed input, a newer
@@ -120,6 +126,11 @@ public struct HelperRequest: Equatable {
               !wire.id.isEmpty, wire.id.count <= 128,
               HelperCommand.isAllowed(wire.command)
         else { return nil }
+        if let keyLabel = wire.keyLabel {
+            guard !keyLabel.isEmpty, keyLabel.count <= 128,
+                  keyLabel.allSatisfy({ $0.isLetter || $0.isNumber || "._-:".contains($0) })
+            else { return nil }
+        }
         switch wire.command {
         case "key.sign":
             guard let payload = wire.payload, !payload.isEmpty,
@@ -135,7 +146,8 @@ public struct HelperRequest: Equatable {
         }
         return HelperRequest(id: wire.id, command: wire.command,
                              payloadBase64URL: wire.payload,
-                             holdId: wire.holdId, reason: wire.reason)
+                             holdId: wire.holdId, reason: wire.reason,
+                             keyLabel: wire.keyLabel)
     }
 }
 

@@ -46,14 +46,22 @@ final class KeyStore {
         case keychain(SecKey)
     }
 
-    private let enclaveAccount = "enclave-p256-v1"
-    private let keychainKeyLabel = "com.inneranimalmedia.agentsam-rc.device-key.p256-v1"
-    private var cached: Loaded?
+    // Per-instance scope: nil label keeps the legacy account/label so an
+    // existing default key is preserved; a labeled instance gets its own
+    // Enclave blob account and Keychain label, never shared material.
+    private func enclaveAccount(_ label: String?) -> String {
+        label.map { "enclave-p256-v1:\($0)" } ?? "enclave-p256-v1"
+    }
+    private func keychainKeyLabel(_ label: String?) -> String {
+        label.map { "com.inneranimalmedia.agentsam-rc.device-key.p256-v1.\($0)" }
+            ?? "com.inneranimalmedia.agentsam-rc.device-key.p256-v1"
+    }
+    private var cached: [String: Loaded] = [:]
 
     // MARK: - Public surface
 
-    func status() -> KeyInfo? {
-        guard let loaded = try? loadExisting() else { return nil }
+    func status(label: String? = nil) -> KeyInfo? {
+        guard let loaded = try? loadExisting(label: label) else { return nil }
         return try? info(for: loaded)
     }
 
@@ -61,18 +69,18 @@ final class KeyStore {
     /// Creation is the enrollment act; callers must already hold
     /// enrollment authority (pairing code / authenticated session). The
     /// helper proves possession by signing, it does not grant authority.
-    func ensure() throws -> KeyInfo {
-        if let loaded = try loadExisting() {
+    func ensure(label: String? = nil) throws -> KeyInfo {
+        if let loaded = try loadExisting(label: label) {
             return try info(for: loaded)
         }
-        let created = try create()
-        cached = created
+        let created = try create(label: label)
+        cached[label ?? ""] = created
         return try info(for: created)
     }
 
     /// ES256 signature (raw r||s) over SHA-256 of `payload`.
-    func sign(payload: Data) throws -> (signature: Data, info: KeyInfo) {
-        guard let loaded = try loadExisting() else {
+    func sign(payload: Data, label: String? = nil) throws -> (signature: Data, info: KeyInfo) {
+        guard let loaded = try loadExisting(label: label) else {
             throw KeyError.unavailable("no_key_enrolled")
         }
         let signature: Data
@@ -100,14 +108,14 @@ final class KeyStore {
 
     // MARK: - Load / create
 
-    private func loadExisting() throws -> Loaded? {
-        if let cached { return cached }
-        if SecureEnclave.isAvailable, let blob = try readEnclaveBlob() {
+    private func loadExisting(label: String? = nil) throws -> Loaded? {
+        if let hit = cached[label ?? ""] { return hit }
+        if SecureEnclave.isAvailable, let blob = try readEnclaveBlob(label: label) {
             do {
                 let key = try SecureEnclave.P256.Signing.PrivateKey(
                     dataRepresentation: blob)
-                cached = .enclave(key)
-                return cached
+                cached[label ?? ""] = .enclave(key)
+                return cached[label ?? ""]
             } catch {
                 // Blob exists but the Enclave refuses it (identity churn,
                 // device migration, corrupted item). Fail closed with the
@@ -115,20 +123,20 @@ final class KeyStore {
                 throw KeyError.unavailable("enclave_key_unloadable")
             }
         }
-        if let key = try findKeychainKey() {
-            cached = .keychain(key)
-            return cached
+        if let key = try findKeychainKey(label: label) {
+            cached[label ?? ""] = .keychain(key)
+            return cached[label ?? ""]
         }
         return nil
     }
 
-    private func create() throws -> Loaded {
+    private func create(label: String? = nil) throws -> Loaded {
         if SecureEnclave.isAvailable {
             do {
                 let access = try makeAccessControl()
                 let key = try SecureEnclave.P256.Signing.PrivateKey(
                     accessControl: access)
-                try storeEnclaveBlob(key.dataRepresentation)
+                try storeEnclaveBlob(key.dataRepresentation, label: label)
                 return .enclave(key)
             } catch let error as KeyError {
                 throw error
@@ -140,7 +148,7 @@ final class KeyStore {
                     "rc-helper: enclave create failed, keychain fallback: \(error)\n".utf8))
             }
         }
-        return .keychain(try createKeychainKey())
+        return .keychain(try createKeychainKey(label: label))
     }
 
     private func info(for loaded: Loaded) throws -> KeyInfo {
@@ -171,11 +179,11 @@ final class KeyStore {
 
     // MARK: - Enclave blob persistence (Keychain generic password)
 
-    private func readEnclaveBlob() throws -> Data? {
+    private func readEnclaveBlob(label: String? = nil) throws -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: HelperBridge.keychainService,
-            kSecAttrAccount as String: enclaveAccount,
+            kSecAttrAccount as String: enclaveAccount(label),
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
@@ -188,11 +196,11 @@ final class KeyStore {
         return item as? Data
     }
 
-    private func storeEnclaveBlob(_ blob: Data) throws {
+    private func storeEnclaveBlob(_ blob: Data, label: String? = nil) throws {
         let attributes: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: HelperBridge.keychainService,
-            kSecAttrAccount as String: enclaveAccount,
+            kSecAttrAccount as String: enclaveAccount(label),
             kSecValueData as String: blob,
             kSecAttrAccessible as String:
                 kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
@@ -208,12 +216,12 @@ final class KeyStore {
 
     // MARK: - Keychain SecKey fallback
 
-    private func findKeychainKey() throws -> SecKey? {
+    private func findKeychainKey(label: String? = nil) throws -> SecKey? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassKey,
             kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
-            kSecAttrLabel as String: keychainKeyLabel,
+            kSecAttrLabel as String: keychainKeyLabel(label),
             kSecReturnRef as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
@@ -227,11 +235,11 @@ final class KeyStore {
         return (item as! SecKey)
     }
 
-    private func createKeychainKey() throws -> SecKey {
+    private func createKeychainKey(label: String? = nil) throws -> SecKey {
         let access = try makeAccessControl()
         let privateAttributes: [String: Any] = [
             kSecAttrIsPermanent as String: true,
-            kSecAttrLabel as String: keychainKeyLabel,
+            kSecAttrLabel as String: keychainKeyLabel(label),
             kSecAttrAccessControl as String: access,
         ]
         let attributes: [String: Any] = [
