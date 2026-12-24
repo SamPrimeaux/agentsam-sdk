@@ -4,6 +4,9 @@ inputs:
   studio:
     description: Also install Local Studio runtime dependencies (needed by SDK integration tests).
     default: 'false'
+  contracts:
+    description: Build portable contracts here unless the selected shard builds them before use.
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -37,6 +40,7 @@ runs:
         done
 
     - name: Build packaged portable contracts
+      if: inputs.contracts == 'true'
       shell: bash
       run: npm run build:contracts
 

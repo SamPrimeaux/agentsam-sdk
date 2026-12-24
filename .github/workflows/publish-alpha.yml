@@ -2,14 +2,22 @@ name: Publish AgentSam SDK Alpha
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Exact approved alpha version
+        required: true
+        type: string
 
 permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: agentsam-npm-immutable-release
+  cancel-in-progress: false
+
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -23,6 +31,10 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
+      - name: Validate exact approved alpha and current main before install
+        env:
+          APPROVED_VERSION: ${{ inputs.version }}
+        run: node scripts/ci/release-input.mjs alpha
       - name: Require npm OIDC compatible CLI
         run: npm install --global npm@^11.21.0
       - name: Install
@@ -37,15 +49,10 @@ jobs:
       - name: Verify SDK
         run: npm run verify
 
-      - name: Refuse existing version
-        run: |
-          NAME=$(node -p "require('./package.json').name")
-          VERSION=$(node -p "require('./package.json').version")
-          if npm view "${NAME}@${VERSION}" version >/dev/null 2>&1; then
-            echo "${NAME}@${VERSION} is already published"
-            exit 1
-          fi
-
+      - name: Recheck current main and registry before publish
+        env:
+          APPROVED_VERSION: ${{ inputs.version }}
+        run: node scripts/ci/release-input.mjs alpha
       - name: Publish alpha
         run: npm publish --tag alpha --access public --provenance
       - name: Dependency health receipt

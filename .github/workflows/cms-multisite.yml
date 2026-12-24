@@ -1,18 +1,27 @@
 name: CMS Multisite Contract Checks
 on:
-  push:
-    branches:
-      - feat/cms-multisite-authority-20261006
+  workflow_dispatch:
   pull_request:
     paths:
+      - 'apps/local-studio/backend/worker/cms-*.mjs'
       - 'apps/local-studio/backend/worker/cms-*.js'
+      - 'apps/local-studio/backend/worker/studio-cms-*.mjs'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'apps/ecommerce-cms-agentsam/package*.json'
+      - '.nvmrc'
       - 'apps/ecommerce-cms-agentsam/backend/cms/studio-bridge*.js'
       - 'apps/ecommerce-cms-agentsam/frontend/theme-editor/remote-worker-adapter.mjs'
       - 'test/integration/cms-multisite-security.test.mjs'
       - '.github/workflows/cms-multisite.yml'
+concurrency:
+  group: cms-multisite-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'source' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
   cms-contract:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -20,6 +29,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/ecommerce-cms-agentsam/package-lock.json
       - name: Install workspace package boundaries
         # Security tests import the canonical CMS package from this checkout.
         # Scripts are not needed; avoid downloading grpc-tools native binaries.

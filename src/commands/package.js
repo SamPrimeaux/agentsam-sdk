@@ -230,8 +230,10 @@ async function mapLimit(items, limit, worker) {
   return results;
 }
 
-export async function auditPackages({ root = SDK_ROOT, publicOnly = false, offline = false } = {}) {
+export async function auditPackages({ root = SDK_ROOT, publicOnly = false, offline = false, selectedNames = [] } = {}) {
   let packages = collectPackageManifests(root);
+  const selection = new Set(selectedNames);
+  if (selection.size) packages = packages.filter((pkg) => selection.has(pkg.name));
   if (publicOnly) {
     packages = packages.filter((pkg) =>
       pkg.manifest.private !== true &&
@@ -260,11 +262,12 @@ export async function auditPackages({ root = SDK_ROOT, publicOnly = false, offli
 }
 
 export async function buildPublishPlan({ root = SDK_ROOT, offline = false, selectedNames = [] } = {}) {
-  const audit = await auditPackages({ root, publicOnly: true, offline });
+  const explicitNames = new Set((Array.isArray(selectedNames) ? selectedNames : [selectedNames]).filter(Boolean));
+  // An explicit, approved selection must not query every unrelated public package.
+  const audit = await auditPackages({ root, publicOnly: true, offline, selectedNames: [...explicitNames] });
   const packages = collectPackageManifests(root);
   const packageByNameAndPath = new Map(packages.map((pkg) => [`${pkg.name}\0${pkg.relativeDir}`, pkg]));
   const snapshot = readGitReleaseSnapshot(root);
-  const explicitNames = new Set((Array.isArray(selectedNames) ? selectedNames : [selectedNames]).filter(Boolean));
   const explicitMode = explicitNames.size > 0;
   const candidates = [];
   const blocked = [];
@@ -359,6 +362,7 @@ export async function buildPublishPlan({ root = SDK_ROOT, offline = false, selec
       selection: status.explicit_selection ? 'explicit' : 'source-change',
       changed_files: status.source.changedFiles,
       registry_latest: status.registry.latest,
+      internal_dependencies: status.internal_dependencies,
       verification_required: true,
     })),
     blocked: blocked.map((status) => ({

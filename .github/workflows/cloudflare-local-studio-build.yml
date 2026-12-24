@@ -78,6 +78,12 @@ jobs:
         id: sdk_registry
         run: node scripts/check-first-party-registry.mjs --github-output
 
+      - name: Refuse unready registry prerequisites
+        if: steps.sdk_registry.outputs.ready != 'true'
+        run: |
+          echo "::error::Local Studio registry prerequisites are not ready. No build was verified."
+          exit 1
+
       # The source build compiles monorepo packages, so app-only npm ci is
       # insufficient. Reuse the same clean source pipeline as Workers Builds.
       - name: Compile Local Studio and verify Worker assets
