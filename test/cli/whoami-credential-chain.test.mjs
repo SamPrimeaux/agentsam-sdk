@@ -68,10 +68,10 @@ import { buildReauthFailure } from '../../src/remote-control/reauth.js';
 test('reauth failure carries what was rejected and a sign-in link, never credential values', () => {
   const r = buildReauthFailure({ rejected: [{ kind: 'agentsam_api_key', source: 'environment', status: 401 }] });
   assert.equal(r.code, 'reauthentication_required');
-  assert.equal(r.login_url, 'https://agentsam.inneranimalmedia.com/auth/login?next=/admin/agentsam');
+  assert.equal(r.login_url, 'https://agentsam.inneranimalmedia.com/auth/login?next=/agentsam');
   assert.equal(r.rejected[0].kind, 'agentsam_api_key');
   const app = buildReauthFailure({ rejected: [], hostOrigin: 'https://studio.example' });
-  assert.equal(app.login_url, 'https://studio.example/auth/login?next=/admin/agentsam');
+  assert.equal(app.login_url, 'https://studio.example/auth/login?next=/agentsam');
   assert.match(r.message, /agentsam login/);
 });
 
@@ -84,7 +84,7 @@ test('ACP: a revoked stored session is refreshed once; if still rejected the err
   assert.deepEqual(await ok.getRun('r'), { ok: true });
   assert.equal(refreshed, 1);
   const dead = await createAuthorizedAgentControlClient({ url: 'https://studio.example', env: {}, fetchImpl: async () => new Response('{}', { status: 401 }), resolveAuthority: async () => ({ value: 'x', kind: 'agentsam_browser_oauth' }) });
-  await assert.rejects(dead.getRun('r'), (e) => e.reauth?.login_url === 'https://studio.example/auth/login?next=/admin/agentsam' && /Sign in again/.test(e.message));
+  await assert.rejects(dead.getRun('r'), (e) => e.reauth?.login_url === 'https://studio.example/auth/login?next=/agentsam' && /Sign in again/.test(e.message));
 });
 
 test('ACP: a rejected API key is not swapped for the stored session', async () => {

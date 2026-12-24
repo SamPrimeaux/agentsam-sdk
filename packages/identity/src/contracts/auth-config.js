@@ -12,6 +12,7 @@
  */
 
 export const AGENTSAM_AUTH_ENV = Object.freeze({
+  hostOrigin: 'AGENTSAM_HOST_ORIGIN',
   iamIssuer: 'IAM_OAUTH_ISSUER',
   iamOrigin: 'IAM_ORIGIN',
   iamClientId: 'IAM_CLIENT_ID',
@@ -39,6 +40,17 @@ export const AGENTSAM_AUTH_ENV = Object.freeze({
  */
 export const PLATFORM_ACCOUNT_ISSUER = 'https://inneranimalmedia.com';
 
+/**
+ * Canonical hosted AgentSam installation (Sam decision 2026-12-24).
+ * `agentsam login` sends people here by default; a self-hosted installation
+ * overrides with --host or AGENTSAM_HOST_ORIGIN. Desktop/agent/web are doors
+ * into the same account (au_*); each door gets its own scoped session/grant.
+ * This is the APP host, never an alias of the IAM issuer above.
+ */
+export const CANONICAL_AGENTSAM_HOST_ORIGIN = 'https://agentsam.inneranimalmedia.com';
+export const CANONICAL_AGENTSAM_LOGIN_URL = 'https://agentsam.inneranimalmedia.com/auth/login?next=/agentsam';
+export const CANONICAL_AGENTSAM_SIGNUP_URL = 'https://agentsam.inneranimalmedia.com/auth/signup?next=%2Fagentsam';
+
 export const AGENTSAM_AUTH_CONTRACT = Object.freeze({
   version: 2,
   authority: 'agentsam-sdk',
@@ -60,6 +72,12 @@ export const AGENTSAM_AUTH_CONTRACT = Object.freeze({
     storage: '~/.agentsam/auth/session.json',
     subject: 'interactive/user',
     reusableApiCredential: false,
+  }),
+  host: Object.freeze({
+    env: AGENTSAM_AUTH_ENV.hostOrigin,
+    defaultOrigin: CANONICAL_AGENTSAM_HOST_ORIGIN,
+    loginUrl: CANONICAL_AGENTSAM_LOGIN_URL,
+    signupUrl: CANONICAL_AGENTSAM_SIGNUP_URL,
   }),
   bridge: Object.freeze({
     env: AGENTSAM_AUTH_ENV.bridgeKey,
@@ -113,4 +131,38 @@ export function buildApiAuthorizationHeaders(key, headers = {}) {
     ...headers,
     Authorization: `Bearer ${resolved}`,
   };
+}
+
+/**
+ * Resolve the AgentSam installation host origin.
+ * Order: explicit (--host) -> AGENTSAM_HOST_ORIGIN -> canonical hosted host.
+ * Self-hosters set the override; nobody is forced onto Sam's host, and nobody
+ * has to pick a host to log in. Invalid overrides fail closed.
+ */
+export function resolveAgentsamHostOrigin(env = {}, explicit = '') {
+  const raw = clean(explicit || env?.AGENTSAM_HOST_ORIGIN || '');
+  if (!raw) return CANONICAL_AGENTSAM_HOST_ORIGIN;
+  let parsed;
+  try { parsed = new URL(raw); } catch { throw new Error('agentsam_host_origin_invalid'); }
+  if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('agentsam_host_origin_invalid');
+  return parsed.origin;
+}
+
+function buildAgentsamAuthUrl(pathname, options = {}) {
+  const origin = resolveAgentsamHostOrigin(options.env || {}, options.hostOrigin || '');
+  const next = clean(options.next || '/agentsam');
+  if (!next.startsWith('/') || next.startsWith('//')) throw new Error('agentsam_auth_next_invalid');
+  // Canonical form keeps next=/agentsam readable (signup constant uses %2F;
+  // both decode identically). encodeURI preserves path slashes.
+  return `${origin}${pathname}?next=${encodeURI(next)}`;
+}
+
+/** Canonical login page for the selected installation (default next=/agentsam). */
+export function buildAgentsamLoginUrl(options = {}) {
+  return buildAgentsamAuthUrl('/auth/login', options);
+}
+
+/** Canonical signup page for new users on the selected installation. */
+export function buildAgentsamSignupUrl(options = {}) {
+  return buildAgentsamAuthUrl('/auth/signup', options);
 }

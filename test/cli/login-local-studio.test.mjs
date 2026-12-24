@@ -35,7 +35,7 @@ async function fakeStudio() {
       const ok = challenge && b64u(createHash('sha256').update(code_verifier, 'ascii').digest()) === challenge;
       res.writeHead(ok ? 200 : 400, { 'content-type': 'application/json' });
       return res.end(JSON.stringify(ok
-        ? { ok: true, session_id: 'sess_fixture', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'usr_1', email: 'user@example.test' } }
+        ? { ok: true, session_id: 'sess_fixture', account_id: 'au_fixture', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'usr_1', email: 'user@example.test' } }
         : { ok: false, error: 'pkce_verification_failed' }));
     }
     if (url.pathname === '/api/auth/me') {
@@ -62,6 +62,9 @@ test('agentsam login uses the Local Studio native handoff and preserves the host
     assert.equal(session.session_id, 'sess_fixture');
     assert.equal(session.access_token, null);
     assert.equal(session.host_origin, studio.origin);
+    // Google lane login captures the one account, au_*.
+    assert.equal(session.account_id, 'au_fixture');
+    assert.equal(readAccountSession({ home }).account_id, 'au_fixture');
     assert.equal(studio.seen.startUrl.searchParams.get('client'), 'native');
     assert.equal(studio.seen.startUrl.searchParams.get('client_id'), 'agentsam-cli');
     assert.match(studio.seen.startUrl.searchParams.get('device_id'), /^[0-9a-f-]{36}$/i);

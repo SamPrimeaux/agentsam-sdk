@@ -217,6 +217,7 @@ export function createIdentityService(config) {
         ok: true,
         redirect,
         session_id: result.sessionId,
+        account_id: result.accountId || result.session?.account_id || null,
         expires_at: result.session?.expires_at ?? null,
         user: result.user
           ? {

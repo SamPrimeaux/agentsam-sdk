@@ -493,7 +493,7 @@ export async function authenticateViaLocalStudio(options = {}) {
     if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('local_studio_host_invalid');
     hostOrigin = parsed.origin;
   } else {
-    hostOrigin = resolveLocalStudioHostOrigin({ root: options.root });
+    hostOrigin = resolveLocalStudioHostOrigin({ root: options.root, env: options.env || process.env });
   }
   if (!hostOrigin) throw new Error('local_studio_host_required: select your AgentSam installation with --host');
   const provider = LOCAL_STUDIO_LOGIN_PROVIDERS.includes(options.loginProvider) ? options.loginProvider : 'google';
@@ -550,6 +550,8 @@ export async function authenticateViaLocalStudio(options = {}) {
       token_type: 'Bearer',
       expires_at: toIsoExpiry(body.expires_at),
       user_id: clean(body.user?.id),
+      // Google (or any door) login captures the one account, au_*.
+      account_id: clean(body.account_id || body.user?.account_id) || null,
       email: clean(body.user?.email),
       host_origin: hostOrigin,
       client_id: 'local-studio-native',
