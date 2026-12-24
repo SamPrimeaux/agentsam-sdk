@@ -2288,7 +2288,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const code=machineErrorCode(error);
         console.warn('machine_request_failed',code||'internal_error');
         if(!code)return machineErrorResponse(null);
-        return json({ok:false,error:code},code.endsWith('_not_found')?404:code==='machine_code_invalid_or_used'?403:400);
+        return json({ok:false,error:code},code.endsWith('_not_found')?404:code.startsWith('machine_code_')?403:400);
       }
     }
     const terminalSessionResponse = await handleTerminalSessionRoute(request, env, {

@@ -99,8 +99,8 @@ test('create input is allowlisted and cost confirmation is mandatory', () => {
   assert.equal(validateGoogleCreateInput(createBody).name, 'agentsam-vm-2');
 });
 
-test('enrollment expiry is bounded for provisioning, optional interactively', () => {
-  assert.equal(enrollmentExpiry({}, 1000), null);
+test('enrollment expiry defaults to 900 seconds and is explicitly boundable', () => {
+  assert.equal(enrollmentExpiry({}, 1000), 1900);
   assert.equal(enrollmentExpiry({ expiresInSeconds: 7200 }, 1000), 8200);
   assert.throws(() => enrollmentExpiry({ expiresInSeconds: 60 }, 1000),
     (error) => error.code === 'machine_enrollment_expiry_invalid');
