@@ -1,4 +1,4 @@
-"""AgentSam CLI -- stdlib argparse and native operations with built-in Rich UI.
+"""AgentSam CLI -- stdlib argparse and native operations; Rich UI via [tui] extra.
 
   agentsam data d1-bloat --quick --format markdown --output-dir /tmp/d1-bloat
   agentsam data agentsam-walk --prefix agentsam_ --output-dir /tmp/walk
@@ -21,8 +21,11 @@ def _print_result(result: ToolResult, fmt: str) -> None:
     if fmt == "json":
         print(json.dumps(result.to_dict(), indent=2, default=str))
     else:
-        from .terminal_ui import show_result
-        show_result(result)
+        try:
+            from .terminal_ui import show_result
+            show_result(result)
+        except ImportError:
+            print(json.dumps(result.to_dict(), indent=2, default=str))
         # When markdown artifacts were written, surface path; else dump summary data keys
         if fmt == "markdown" and result.ok and result.data.get("categories"):
             # stdout stays quiet when artifacts exist; callers use the .md file
@@ -191,10 +194,14 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(report, indent=2))
     else:
-        from .terminal_ui import show_data_table
-        show_data_table("AgentSam installation", [
-            (row["name"], f'{row["state"]} · {row["detail"]}') for row in report["checks"]
-        ])
+        try:
+            from .terminal_ui import show_data_table
+            show_data_table("AgentSam installation", [
+                (row["name"], f'{row["state"]} · {row["detail"]}') for row in report["checks"]
+            ])
+        except ImportError:
+            for row in report["checks"]:
+                print(f'{row["name"]}: {row["state"]} · {row["detail"]}')
     return 0 if report["ok"] else 1
 
 
@@ -330,8 +337,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args)
     except (OSError, RuntimeError, ValueError) as exc:
-        from .terminal_ui import show_error
-        show_error(exc)
+        try:
+            from .terminal_ui import show_error
+            show_error(exc)
+        except ImportError:
+            print(f"error: {exc}", file=sys.stderr)
         return 2 if isinstance(exc, ValueError) else 1
 
 

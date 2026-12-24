@@ -39,9 +39,12 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(scripts.get("agentsam-py"), "agentsam_sdk.cli:main")
         self.assertNotIn("agentsam", scripts)
 
-    def test_terminal_renderer_is_a_default_dependency(self):
-        self.assertTrue(any(dep.startswith("rich>=") for dep in self.meta["project"]["dependencies"]))
-        self.assertNotIn("tui", self.meta["project"].get("optional-dependencies", {}))
+    def test_daemon_installs_without_tui_dependencies(self):
+        # Daemon/SDK core is stdlib-only so offline installs work; rich is
+        # the optional [tui] extra, never a default dependency.
+        self.assertEqual(self.meta["project"]["dependencies"], [])
+        tui = self.meta["project"]["optional-dependencies"]["tui"]
+        self.assertTrue(any(dep.startswith("rich>=") for dep in tui))
 
 
 if __name__ == "__main__":

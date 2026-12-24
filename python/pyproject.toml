@@ -25,9 +25,10 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Typing :: Typed",
 ]
-dependencies = ["rich>=13.7,<15"]
+dependencies = []
 
 [project.optional-dependencies]
+tui = ["rich>=13.7,<15"]
 opencv = ["opencv-python-headless>=4.10,<5"]
 mcp = ["mcp>=2.3,<3"]
 
