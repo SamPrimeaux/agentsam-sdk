@@ -253,7 +253,7 @@ An APP definition is not a user-scoped installation. `agentsam app install <id>`
 | `agentsam-content-studio` | `@inneranimalmedia/agentsam-content-studio` | needs-review | Canonical React UI for AgentSam Content Studio: library, inspectors, assistant rail. Host apps provide a ContentRu… |
 | `agentsam-contracts` | `@inneranimalmedia/agentsam-contracts` | needs-review | Portable AgentSam contracts for agents, runs, parent/child spawn orchestration, approvals, events, tools, authorit… |
 | `agentsam-database-editor` | `@inneranimalmedia/agentsam-database-editor` | active | Portable AgentSam Database Editor — adapters for SQLite/D1/Postgres/Supabase + vectors surface. Donor: IAM /dashbo… |
-| `agentsam-desktop-shell` | `@inneranimalmedia/agentsam-desktop-shell` | needs-review | Tauri desktop application and downloadable AgentSam Local Studio .app/.dmg packaging, including native bridges, bu… |
+| `agentsam-desktop-shell` | `@inneranimalmedia/agentsam-desktop-shell` | needs-review | Tauri desktop application and downloadable AgentSam .app/.dmg packaging, including native bridges, bu… |
 | `agentsam-docs-theme` | `@inneranimalmedia/agentsam-docs-theme` | needs-review | Violet docs skin tokens for AgentSam public guides (Systematic Autonomous Machinery). |
 | `agentsam-errors` | `@inneranimalmedia/agentsam-errors` | needs-review | Canonical AgentSam runtime error normalization, classification, transport, remediation and rendering. |
 | `agentsam-goap` | `@inneranimalmedia/agentsam-goap` | needs-review | Portable AgentSam GOAP control-plane contracts and adapters over existing blackboard, ticket, workflow, execution,… |
