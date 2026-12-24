@@ -2042,13 +2042,26 @@ mod tests {
         // process ops: list contains us, kill guards, spawn/status/stop
         #[cfg(unix)]
         {
-            let (status, body) = http(&addr, "GET", "/v1/proc?limit=5000", Some(&token), "");
+            // The HTTP route caps valid limits at 2000; 5000 falls back to 200.
+            // Query the test executable so this assertion works on busy machines.
+            let exe = std::env::current_exe().unwrap();
+            let name = exe.file_name().unwrap().to_string_lossy();
+            let (status, body) = http(
+                &addr,
+                "GET",
+                &format!("/v1/proc?limit=2000&q={name}"),
+                Some(&token),
+                "",
+            );
             assert_eq!(status, 200, "{body}");
             assert!(body["processes"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .any(|p| p["pid"].as_u64() == Some(std::process::id() as u64)));
+            let (status, body) = http(&addr, "GET", "/v1/proc?limit=5000", Some(&token), "");
+            assert_eq!(status, 200, "{body}");
+            assert!(body["count"].as_u64().unwrap() <= 200);
             let (status, body) = http(
                 &addr,
                 "POST",
