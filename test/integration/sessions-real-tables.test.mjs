@@ -52,7 +52,7 @@ test('session normalization and durable outbox in an empty repo, nested git repo
   const nested=path.join(repo,'nested'); fs.mkdirSync(nested);
   const empty=path.join(root,'empty'); fs.mkdirSync(empty);
   const offline=createLocalSession({cwd:empty});
-  assert.equal(offline.project_root,fs.realpathSync(empty)); assert.equal(offline.sync_state,'local_only');
+  assert.ok(offline.project_root.includes(path.join('.agentsam','workspaces'))); assert.equal(fs.existsSync(path.join(empty,'.agentsam')),false); assert.equal(offline.sync_state,'local_only');
   const session=createLocalSession({cwd:nested,account_id:'a',title:'CLI work'});
   assert.equal(session.project_root,fs.realpathSync(repo));
   assert.equal(listSessionOutbox({cwd:repo,accountId:'b'}).length,0);

@@ -84,7 +84,7 @@ export async function collectLocalStatus(cwd = process.cwd(), { offline = false 
       ready: Boolean(
         db.exists &&
           db.tables?.includes('agentsam_schema_migrations') &&
-          db.tables?.includes('agentsam_project_sessions'),
+          db.tables?.includes('agentsam_chat_sessions'),
       ),
       path: db.dbPath || path.join(root, '.agentsam/data/agentsam.sqlite'),
       tables: db.tables || [],

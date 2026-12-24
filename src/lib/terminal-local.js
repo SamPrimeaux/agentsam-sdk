@@ -14,7 +14,10 @@ function clean(value) {
   return value == null ? '' : String(value).trim();
 }
 // Identity alignment with terminal_instances: one machine, one identity.
-// darwin -> macos, strip mDNS .local, lowercase hostname.
+// Display hostname preserved as reported (Sams-iMac.local is real mDNS);
+// only the matching key lowercases and strips .local. darwin -> macos.
+export function displayHostname(value) { return clean(value) || null; }
+export function normalizeHostname(value) { return hostnameMatchKey(value); }
 export function hostnameMatchKey(value) {
   const h = clean(value).toLowerCase().replace(/\.local$/, '');
   return h || null;

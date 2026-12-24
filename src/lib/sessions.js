@@ -44,8 +44,9 @@ export async function createSession({ env, agent, lane, goal, accountId, account
     const session = { schema_version:'agentsam-local-session-v1', id, agent, lane, goal:goal ?? null,
       title:clean(title) || clean(goal) || 'Agent Sam session', status:'active', project_root:root, cwd:root,
       account_id:null, conversation_id:null, sync_state:'local_only', created_at:timestamp, updated_at:timestamp };
-    await db.prepare(`INSERT INTO agentsam_project_sessions (id,project_root,cwd,status,title,state_json,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?)`).bind(id,root,root,'active',session.title,JSON.stringify(session),timestamp,timestamp).run();
+    const unix = Math.floor(Date.parse(timestamp) / 1000);
+    await db.prepare(`INSERT INTO agentsam_chat_sessions (conversation_id,title,created_at,updated_at,session_kind,state,sync_state,project_root,cwd,local_status,local_state_json)
+      VALUES (?,?,?,?, 'cli','active','local_only',?,?, 'active',?)`).bind(id,session.title,unix,unix,root,root,JSON.stringify(session)).run();
     return session;
   }
   const account = requireAccount(accountId || account_id, env);
@@ -67,7 +68,7 @@ export async function getSession({ env, sessionId, accountId, account_id } = {})
   if (db.localRuntime === true) {
     await db.ensureRuntimeMigrations();
     const root = clean(env?.AGENTSAM_PROJECT_ROOT) || clean(db.projectRoot);
-    const row = await db.prepare('SELECT state_json FROM agentsam_project_sessions WHERE id = ? AND project_root = ?').bind(sessionId,root).first();
+    const row = await db.prepare('SELECT local_state_json AS state_json FROM agentsam_chat_sessions WHERE conversation_id = ? AND project_root = ?').bind(sessionId,root).first();
     return row ? JSON.parse(row.state_json) : null;
   }
   const account = requireAccount(accountId || account_id, env);

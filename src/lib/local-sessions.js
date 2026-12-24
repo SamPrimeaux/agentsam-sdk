@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { findCliProjectRoot } from './cli-preferences.js';
 import { runtimeDatabasePath, SQLITE_RUNTIME_CAPABILITIES } from '../local/runtime-store.js';
 import { createLocalSqliteDatabaseSync } from '../local/sqlite.js';
@@ -40,8 +40,36 @@ function filenameFor(sessionId, options = {}) {
   return path.join(localSessionDirectory(options), `${validateSessionId(sessionId)}.json`);
 }
 
+function homeDir(options = {}) {
+  return path.resolve(clean(options.home) || clean(options.env?.HOME) || clean(options.env?.USERPROFILE) || os.homedir());
+}
+function writable(dir) { try { fs.accessSync(dir, fs.constants.W_OK); return true; } catch { return false; } }
+function homeFallback(start, options) {
+  const key = createHash('sha256').update(start).digest('hex').slice(0, 16);
+  return path.join(homeDir(options), '.agentsam', 'workspaces', key);
+}
+/**
+ * Any-repo storage root: explicit root > .agentsam/config.json ancestor >
+ * git toplevel > home-scoped workspace keyed by cwd hash. Non-git, empty,
+ * and home contexts never get .agentsam/ written into the user's directory;
+ * a read-only repo falls back to home storage.
+ */
+export function resolveSessionStorageRoot(value = {}, options = {}) {
+  const explicit = clean(options.projectRoot) || clean(value.project_root);
+  if (explicit && writable(path.resolve(explicit))) return path.resolve(explicit);
+  const start = path.resolve(clean(value.cwd) || clean(options.cwd) || process.cwd());
+  let dir = start;
+  for (let i = 0; i < 32; i += 1) {
+    if (fs.existsSync(path.join(dir, '.agentsam', 'config.json'))) return writable(dir) ? dir : homeFallback(start, options);
+    if (fs.existsSync(path.join(dir, '.git'))) return writable(dir) ? dir : homeFallback(start, options);
+    const parent = path.dirname(dir);
+    if (parent === dir || dir === homeDir(options)) break;
+    dir = parent;
+  }
+  return homeFallback(start, options);
+}
 function projectRoot(value = {}, options = {}) {
-  return findCliProjectRoot(options.projectRoot || value.project_root || value.cwd || options.cwd || process.cwd());
+  return resolveSessionStorageRoot(value, options);
 }
 
 function withSessionDb(root, fn) {
@@ -113,11 +141,11 @@ export function localSessionElapsedMs(session = {}, at = Date.now()) {
   return accumulated + Math.max(0, Number(at) - startedAt);
 }
 
-export function normalizeLocalSession(value = {}) {
+export function normalizeLocalSession(value = {}, options = {}) {
   const createdAt = clean(value.created_at) || now();
   const status = clean(value.status) || 'active';
   const updatedAt = clean(value.updated_at) || createdAt;
-  const root = projectRoot(value);
+  const root = projectRoot(value, options);
   const dbPath = runtimeDatabasePath(root);
   const relativeDbPath = path.relative(root, dbPath);
   return {
@@ -164,7 +192,7 @@ export function normalizeLocalSession(value = {}) {
 }
 
 export function saveLocalSession(session, options = {}) {
-  const normalized = normalizeLocalSession({ ...session, project_root: projectRoot(session, options), updated_at: now(), sync_state:session.account_id?'pending':'local_only' });
+  const normalized = normalizeLocalSession({ ...session, project_root: projectRoot(session, options), updated_at: now(), sync_state:session.account_id?'pending':'local_only' }, options);
   const compactedInput = session.provider_state?.compacted_input;
   const serialized = Array.isArray(compactedInput) ? JSON.stringify(compactedInput) : null;
   if (serialized && Buffer.byteLength(serialized) > 10 * 1024 * 1024) throw new Error('provider_continuation_too_large');
@@ -172,21 +200,52 @@ export function saveLocalSession(session, options = {}) {
   withSessionDb(normalized.project_root, (db) => {
     db.exec('BEGIN IMMEDIATE');
     try {
-      const previous = db.prepare('SELECT account_id FROM agentsam_project_sessions WHERE id=?').get(normalized.id);
+      const previous = db.prepare('SELECT account_id FROM agentsam_chat_sessions WHERE conversation_id=? OR json_extract(local_state_json, ?) = ?').get(normalized.conversation_id || normalized.id, '$.id', normalized.id);
       if (previous?.account_id && previous.account_id !== normalized.account_id) throw new Error('session_account_mismatch');
+      const conversationId = normalized.conversation_id || normalized.id;
+      const createdUnix = Math.floor(Date.parse(normalized.created_at) / 1000) || Math.floor(Date.now() / 1000);
+      const updatedUnix = Math.floor(Date.parse(normalized.updated_at) / 1000) || createdUnix;
       db.prepare(`
-        INSERT INTO agentsam_project_sessions (id, project_root, cwd, status, title, state_json, created_at, updated_at, account_id, conversation_id, agent_run_id, terminal_session_id, sync_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          cwd = excluded.cwd, status = excluded.status, title = excluded.title,
-          state_json = excluded.state_json, updated_at = excluded.updated_at,
-          account_id = excluded.account_id, conversation_id = excluded.conversation_id,
-          agent_run_id = excluded.agent_run_id, terminal_session_id = excluded.terminal_session_id,
-          sync_state = excluded.sync_state
-      `).run(normalized.id, normalized.project_root, normalized.cwd, normalized.status,
-        normalized.title, JSON.stringify(normalized), normalized.created_at, normalized.updated_at,
-        normalized.account_id, normalized.conversation_id, normalized.agent_run_id,
-        normalized.terminal_session_id, normalized.sync_state);
+        INSERT INTO agentsam_chat_sessions (conversation_id, account_id, title, created_at, updated_at,
+          last_model_key, session_kind, state, sync_state, project_root, cwd, local_status, local_state_json)
+        VALUES (?, ?, ?, ?, ?, ?, 'cli', 'active', ?, ?, ?, ?, ?)
+        ON CONFLICT(conversation_id) DO UPDATE SET
+          account_id = excluded.account_id, title = excluded.title, updated_at = excluded.updated_at,
+          last_model_key = excluded.last_model_key, sync_state = excluded.sync_state,
+          project_root = excluded.project_root, cwd = excluded.cwd,
+          local_status = excluded.local_status, local_state_json = excluded.local_state_json
+      `).run(conversationId, normalized.account_id, normalized.title, createdUnix, updatedUnix,
+        normalized.model_key, normalized.sync_state, normalized.project_root, normalized.cwd,
+        normalized.status, JSON.stringify(normalized));
+      if (normalized.agent_run_id) {
+        db.prepare(`
+          INSERT INTO agentsam_agent_run (id, account_id, conversation_id, surface, mode, model_key, status,
+            input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, cost_usd, sync_state)
+          VALUES (?, ?, ?, 'cli', 'agent', ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            account_id = excluded.account_id, conversation_id = excluded.conversation_id,
+            model_key = excluded.model_key, status = excluded.status,
+            input_tokens = excluded.input_tokens, cached_input_tokens = excluded.cached_input_tokens,
+            output_tokens = excluded.output_tokens, reasoning_tokens = excluded.reasoning_tokens,
+            cost_usd = excluded.cost_usd, sync_state = excluded.sync_state,
+            updated_at_unix = unixepoch()
+        `).run(normalized.agent_run_id, normalized.account_id, conversationId, normalized.model_key,
+          normalized.status === 'completed' ? 'completed' : 'running',
+          normalized.cumulative_usage.input_tokens, normalized.cumulative_usage.cached_input_tokens,
+          normalized.cumulative_usage.output_tokens, normalized.cumulative_usage.reasoning_tokens,
+          normalized.total_cost_usd, normalized.sync_state);
+      }
+      if (normalized.terminal_session_id) {
+        db.prepare(`
+          INSERT INTO terminal_sessions (id, account_id, agent_run_id, conversation_id, cwd, sync_state)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            account_id = excluded.account_id, agent_run_id = excluded.agent_run_id,
+            conversation_id = excluded.conversation_id, cwd = excluded.cwd,
+            sync_state = excluded.sync_state, updated_at = unixepoch()
+        `).run(normalized.terminal_session_id, normalized.account_id, normalized.agent_run_id,
+          conversationId, normalized.cwd, normalized.sync_state);
+      }
       if (normalized.account_id) {
         db.prepare(`INSERT INTO agentsam_session_outbox (id, session_id, account_id, conversation_id, payload_json, state, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)
@@ -205,7 +264,7 @@ export function saveLocalSession(session, options = {}) {
 }
 
 export function createLocalSession(value = {}, options = {}) {
-  return saveLocalSession(normalizeLocalSession({ ...value, id: value.id || createLocalSessionId(), created_at: now(), updated_at: now() }), options);
+  return saveLocalSession(normalizeLocalSession({ ...value, id: value.id || createLocalSessionId(), created_at: now(), updated_at: now() }, options), options);
 }
 
 export function loadLocalSession(sessionId, options = {}) {
@@ -213,9 +272,9 @@ export function loadLocalSession(sessionId, options = {}) {
   const dbPath = runtimeDatabasePath(root);
   if (fs.existsSync(dbPath)) {
     const row = withSessionDb(root, (db) => db.prepare(
-      'SELECT state_json FROM agentsam_project_sessions WHERE id = ? AND project_root = ?'
-    ).get(validateSessionId(sessionId), root));
-    if (row) return normalizeLocalSession(JSON.parse(row.state_json));
+      'SELECT local_state_json AS state_json FROM agentsam_chat_sessions WHERE (conversation_id = ? OR json_extract(local_state_json, ?) = ?) AND project_root = ?'
+    ).get(validateSessionId(sessionId), '$.id', validateSessionId(sessionId), root));
+    if (row) return normalizeLocalSession(JSON.parse(row.state_json), options);
   }
   // Read-only compatibility with older ~/.agentsam/sessions/*.json state.
   // Import only when the saved cwd belongs to the selected project; never
@@ -224,7 +283,7 @@ export function loadLocalSession(sessionId, options = {}) {
   if (!fs.existsSync(filename)) return null;
   const parsed = JSON.parse(fs.readFileSync(filename, 'utf8'));
   if (parsed?.schema_version !== LOCAL_SESSION_SCHEMA) throw new Error(`unsupported_local_session_schema:${parsed?.schema_version || 'missing'}`);
-  if (projectRoot(parsed) !== root) return null;
+  if (projectRoot(parsed, options) !== root) return null;
   return saveLocalSession(parsed, { projectRoot: root });
 }
 
@@ -247,8 +306,8 @@ export function listLocalSessions(options = {}) {
   if (!fs.existsSync(runtimeDatabasePath(root))) return [];
   const limit = Number.isInteger(options.limit) && options.limit > 0 ? Math.min(options.limit, 100) : 20;
   return withSessionDb(root, (db) => db.prepare(
-    'SELECT state_json FROM agentsam_project_sessions WHERE project_root = ? ORDER BY updated_at DESC LIMIT ?'
-  ).all(root, limit).map((row) => normalizeLocalSession(JSON.parse(row.state_json))));
+    'SELECT local_state_json AS state_json FROM agentsam_chat_sessions WHERE project_root = ? AND local_state_json IS NOT NULL ORDER BY updated_at DESC LIMIT ?'
+  ).all(root, limit).map((row) => normalizeLocalSession(JSON.parse(row.state_json), options)));
 }
 
 export function loadSessionContinuation(session) {
@@ -330,12 +389,12 @@ export async function syncLocalSession(session, { env, accountId, transport, ...
     const saved=withSessionDb(root,db=>{
       db.exec('BEGIN IMMEDIATE');
       try {
-        const current=db.prepare("SELECT state_json FROM agentsam_project_sessions WHERE id=? AND account_id=?").get(session.id,account);
+        const current=db.prepare("SELECT local_state_json AS state_json FROM agentsam_chat_sessions WHERE json_extract(local_state_json, ?) = ? AND account_id=?").get('$.id',session.id,account);
         const result=db.prepare("UPDATE agentsam_session_outbox SET state='synced',last_error=NULL,updated_at=? WHERE id=? AND account_id=? AND state='pending' AND payload_json=?").run(now(),row.id,account,row.payload_json);
         let value=current?JSON.parse(current.state_json):session;
         if (result.changes && current) {
           value=normalizeLocalSession({...value,conversation_id:hosted.conversation_id,sync_state:'synced'});
-          db.prepare("UPDATE agentsam_project_sessions SET conversation_id=?,sync_state='synced',state_json=? WHERE id=? AND account_id=?").run(hosted.conversation_id,JSON.stringify(value),session.id,account);
+          db.prepare("UPDATE agentsam_chat_sessions SET conversation_id=?,sync_state='synced',local_state_json=? WHERE json_extract(local_state_json, ?) = ? AND account_id=?").run(hosted.conversation_id,JSON.stringify(value),'$.id',session.id,account);
         }
         db.exec('COMMIT');
         return value;
@@ -357,4 +416,16 @@ export async function flushLocalSessionOutbox(options={}) {
     if (results.at(-1)?.synced===false) break; // offline/auth failures are retried on the next lifecycle boundary
   }
   return results;
+}
+
+/** Save locally, then auto-sync when authenticated. Never throws on sync. */
+export async function saveLocalSessionAndSync(session, options = {}) {
+  const saved = saveLocalSession(session, options);
+  if (!saved.account_id && !options.accountId) return { session: saved, synced: false, reason: 'local_only' };
+  return syncLocalSession(saved, options);
+}
+
+/** Carry PTY-minted terminal_session_id onto the session graph linkage. */
+export function linkTerminalSession(session, terminalSessionId, options = {}) {
+  return saveLocalSession({ ...session, terminal_session_id: clean(terminalSessionId) || null }, options);
 }
