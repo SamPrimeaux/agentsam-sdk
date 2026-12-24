@@ -22,6 +22,12 @@ test('desktop stages app assets without hosted website, docs or overwriting gene
     for (const dir of ['brand', 'cad-creator']) assert.equal(readFileSync(join(output, dir, 'index.html'), 'utf8'), dir);
     assert.equal(readFileSync(join(output, 'theme-editor/index.html'), 'utf8'), 'generated');
     assert.equal(existsSync(join(source, 'site/index.html')), true);
+    // Static desktop artifact carries the PWA manifest the hosted Worker
+    // serves dynamically; the service worker cache.addAll() requires it.
+    const manifest = JSON.parse(readFileSync(join(output, '__agentsam/pwa/manifest.webmanifest'), 'utf8'));
+    assert.equal(manifest.name, 'AgentSam');
+    assert.equal(manifest.display, 'standalone');
+    assert.ok(manifest.icons.some((icon) => icon.src === '/__agentsam/pwa/icon-512.png'));
     mkdirSync(join(output, 'site'));
     assert.throws(() => assertDesktopPublicBoundary(output), /hosted-only asset: site/);
   } finally {

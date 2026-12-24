@@ -1,5 +1,6 @@
-import { cpSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, mkdirSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { PWA_MANIFEST_PATH, renderWebManifest, snapshotPwaIdentity } from './agentsam-pwa-shared.mjs';
 
 // Hosted documentation and marketing pages belong to the website Worker,
 // not to the offline desktop artifact. Keep app-owned runtime assets intact.
@@ -12,6 +13,15 @@ export function stageDesktopPublicAssets(source, output) {
     // Generated Vite assets take precedence over public mirrors.
     cpSync(join(source, entry), join(output, entry), { recursive: true, force: false });
   }
+  // The hosted Worker serves the PWA manifest dynamically (agentsam-pwa
+  // middleware); the desktop artifact is static, so stage the same manifest
+  // rendered from the canonical shared source. Without it the service
+  // worker's cache.addAll() 404s on the manifest in the packaged app.
+  // Identity comes from agentsam.app.json at the app root (source is
+  // frontend/public), matching the hosted snapshot.
+  const manifestFile = join(output, PWA_MANIFEST_PATH.replace(/^\//, ''));
+  mkdirSync(dirname(manifestFile), { recursive: true });
+  writeFileSync(manifestFile, renderWebManifest(snapshotPwaIdentity(resolve(source, '..', '..'))));
   assertDesktopPublicBoundary(output);
 }
 

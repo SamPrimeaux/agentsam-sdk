@@ -8,6 +8,26 @@ import {
   writeStudioAppearanceCache,
 } from '../../../../shared/shell-appearance.mjs';
 
+/**
+ * Packaged desktop without the Tauri bridge (static preview / smoke server)
+ * has no API transport: desktop-api-fetch only installs when the native
+ * invoke bridge exists, so /api/* would 404 against the static file server.
+ * Reads degrade truthfully to "no registry themes" instead of a console
+ * error; the real desktop app (bridge present) and hosted web are unaffected.
+ * Mutations still go through registryRequest and fail loudly.
+ */
+function themeRegistryUnavailable(): boolean {
+  if (typeof window === 'undefined') return true;
+  const w = window as Window & {
+    __AGENTSAM_DESKTOP__?: boolean;
+    __TAURI__?: { core?: { invoke?: unknown } };
+    __AGENTSAM_DESKTOP_API_FETCH_INSTALLED__?: boolean;
+  };
+  return Boolean(w.__AGENTSAM_DESKTOP__)
+    && typeof w.__TAURI__?.core?.invoke !== 'function'
+    && !w.__AGENTSAM_DESKTOP_API_FETCH_INSTALLED__;
+}
+
 async function registryRequest(path: string, method = 'GET', body?: unknown) {
   const response = await fetch(path, {
     method, credentials: 'same-origin',
@@ -121,7 +141,7 @@ export function subscribeToActiveStudioTheme(callback: (theme: SettingsTheme) =>
 
 /** The Settings theme inventory is exclusively the account-scoped cms_themes registry. */
 export async function listStudioThemes(): Promise<SettingsTheme[]> {
-  if (typeof window === 'undefined') return [];
+  if (typeof window === 'undefined' || themeRegistryUnavailable()) return [];
   const registry = await registryRequest('/api/studio/themes');
   const themes: SettingsTheme[] = Array.isArray(registry?.themes) ? registry.themes.map(apiTheme) : [];
   const activeId = registry?.activeThemeId ? String(registry.activeThemeId) : undefined;
@@ -132,7 +152,7 @@ export async function listStudioThemes(): Promise<SettingsTheme[]> {
 
 /** Apply the active cms_themes appearance record; storefront themes are not shell themes. */
 export async function applyActiveStudioTheme(force = false): Promise<SettingsTheme | null> {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined' || themeRegistryUnavailable()) return null;
   if (!force && activeStudioTheme) return activeStudioTheme;
   if (!force && activeThemeLoadPromise) return activeThemeLoadPromise;
   const request = (async () => {
