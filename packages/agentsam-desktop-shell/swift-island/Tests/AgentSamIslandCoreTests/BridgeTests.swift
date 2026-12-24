@@ -63,4 +63,23 @@ final class BridgeTests: XCTestCase {
         XCTAssertTrue(unread.contains(.hostAction(title: "Quit AgentSam", action: .quit, keyEquivalent: nil)))
         XCTAssertTrue(unread.contains(.command(title: "Quick Capture", command: "chat.quick_capture", keyEquivalent: nil)))
     }
+
+    func testMenuLinksAppleSettingsPanesWithNotificationTruth() {
+        let denied = IslandMenu.entries(unreadCount: 0, signedIn: true, notifications: .denied)
+        XCTAssertTrue(denied.contains(.hostAction(
+            title: "Notifications — not granted…",
+            action: .permissionNotifications,
+            keyEquivalent: nil
+        )))
+        // Raw values are the Rust canonical owner's menu ids.
+        XCTAssertEqual(HostAction.permissionFullDiskAccess.rawValue, "permission.full_disk_access")
+        XCTAssertEqual(HostAction.permissionAutomationMessages.rawValue, "permission.automation_messages")
+        XCTAssertEqual(HostAction.permissionLoginItems.rawValue, "permission.login_items")
+        let granted = IslandMenu.entries(unreadCount: 0, signedIn: true, notifications: .authorized)
+        XCTAssertTrue(granted.contains(.hostAction(
+            title: "Notifications ✓…",
+            action: .permissionNotifications,
+            keyEquivalent: nil
+        )))
+    }
 }

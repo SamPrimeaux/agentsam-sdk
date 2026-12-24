@@ -140,6 +140,22 @@ fn shell_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
         .build()
 }
 
+fn permissions_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    // Apple System Settings is the authority (Sam, 2026-12-23): labels
+    // carry probed state, clicks open the real pane. Pane/probe logic
+    // lives in macos_permissions; this only renders it.
+    let mut builder = SubmenuBuilder::new(app, "macOS Permissions");
+    for permission in crate::macos_permissions::Permission::ALL {
+        builder = builder.item(&action(
+            app,
+            &permission.menu_id(),
+            &crate::macos_permissions::menu_title(permission),
+            None,
+        )?);
+    }
+    builder.build()
+}
+
 pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let app_menu = SubmenuBuilder::new(app, "AgentSam Local Studio")
         .about(Some(AboutMetadata {
@@ -151,6 +167,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&action(app, "app.check_updates", "Check for Updates…", None)?)
         .separator()
         .item(&action(app, "settings.open", "Settings…", Some("CmdOrCtrl+,"))?)
+        .item(&permissions_menu(app)?)
         .item(&action(
             app,
             "delete_cache",
@@ -375,6 +392,9 @@ pub(crate) fn emit_command(app: &AppHandle, label: &str, command: &str) {
 }
 
 pub fn handle_menu_event(app: &AppHandle, id: &str) {
+    if crate::macos_permissions::handle_action(id) {
+        return;
+    }
     if id == "new_window" {
         if let Err(err) = open_studio_window(app) {
             eprintln!("New Studio window failed: {err}");

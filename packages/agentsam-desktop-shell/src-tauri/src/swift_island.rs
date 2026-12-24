@@ -283,6 +283,7 @@ fn handle_event(app: &AppHandle, event: IslandEvent) {
                 crate::menu::focus_or_open_window(app);
             }
             "quit" => app.exit(0),
+            id if crate::macos_permissions::handle_action(id) => {}
             other => eprintln!("Swift island asked for unknown host action {other:?}; dropped"),
         },
         IslandEvent::NotificationAction {

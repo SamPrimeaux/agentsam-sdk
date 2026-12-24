@@ -503,16 +503,9 @@ pub fn agentsamd_service_set_enabled(enabled: bool) -> Result<AgentsamdServiceSt
 /// background item this status describes.
 #[tauri::command]
 pub fn agentsamd_open_login_items() -> Result<(), String> {
-  #[cfg(target_os = "macos")]
-  {
-    Command::new("open")
-      .arg("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
-      .spawn()
-      .map_err(|e| format!("open_login_items_failed: {e}"))?;
-    Ok(())
-  }
-  #[cfg(not(target_os = "macos"))]
-  { Err("login_items_macos_only".into()) }
+  // Pane URLs live in macos_permissions (one owner); this command stays
+  // as the frontend's existing door.
+  crate::macos_permissions::open_settings_pane(crate::macos_permissions::Permission::LoginItems)
 }
 
 #[cfg(test)]

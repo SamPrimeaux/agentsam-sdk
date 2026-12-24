@@ -3,6 +3,7 @@
 
 mod cache;
 mod commands;
+mod macos_permissions;
 mod menu;
 mod quick_capture;
 mod swift_island;
@@ -79,6 +80,8 @@ fn main() {
             agentsamd::agentsamd_service_status,
             agentsamd::agentsamd_service_set_enabled,
             agentsamd::agentsamd_open_login_items,
+            macos_permissions::macos_permissions_status,
+            macos_permissions::macos_permissions_open,
             agentsamd::agentsamd_language_packs,
             agentsamd::agentsamd_install_language_pack,
             agentsamd::agentsamd_pairing_token,

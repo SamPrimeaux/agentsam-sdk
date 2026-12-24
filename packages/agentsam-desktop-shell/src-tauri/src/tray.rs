@@ -8,7 +8,7 @@
 
 use crate::menu::{focus_or_open_window, target_window};
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, SubmenuBuilder},
     tray::TrayIconBuilder,
     AppHandle, Emitter, State,
 };
@@ -55,7 +55,23 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let update_item =
         MenuItem::with_id(app, "check_update", "Check for Updates", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_item, &quick_capture_item, &update_item, &quit_item])?;
+    // Same canonical permissions owner as the app menu: probed labels,
+    // click opens the real Apple Settings pane.
+    let mut permissions = SubmenuBuilder::new(app, "macOS Permissions");
+    for permission in crate::macos_permissions::Permission::ALL {
+        permissions = permissions.item(&MenuItem::with_id(
+            app,
+            permission.menu_id(),
+            crate::macos_permissions::menu_title(permission),
+            true,
+            None::<&str>,
+        )?);
+    }
+    let permissions = permissions.build()?;
+    let menu = Menu::with_items(
+        app,
+        &[&open_item, &quick_capture_item, &update_item, &permissions, &quit_item],
+    )?;
 
     TrayIconBuilder::with_id("agentsam-notification-tray")
         .menu(&menu)
@@ -66,6 +82,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "quick_capture" => crate::quick_capture::trigger(app),
             "check_update" => request_update_check(app),
+            id if crate::macos_permissions::handle_action(id) => {}
             "quit" => {
                 app.exit(0);
             }
