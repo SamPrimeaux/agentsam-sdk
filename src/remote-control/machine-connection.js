@@ -269,6 +269,10 @@ export async function reportMachine(cfg, { tunnel, fetch: fetchImpl = fetch, hom
  * `rejected`; an unreachable server is `unverified`, never evidence of drift.
  */
 export async function verifyMachineCredential(cfg, { fetch: fetchImpl = fetch, home = os.homedir(), env = process.env } = {}) {
+  // No saved credential means there is nothing to verify: never fire a
+  // network request bearing an empty credential (it hangs on unreachable
+  // hosts and can only ever answer unverified).
+  if (!cfg?.server || !cfg?.credential) return { state: 'unverified', reason: 'no_saved_credential' };
   let result;
   try {
     result = await post(fetchImpl, `${cfg.server}/api/machines/report`, { verify: true }, cfg.credential, AbortSignal.timeout(10_000));
