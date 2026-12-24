@@ -23,7 +23,7 @@
     "@inneranimalmedia/agentsam-local-shared": "file:../shared/agentsam",
     "@inneranimalmedia/agentsam-provider-completeful": "file:../../../packages/providers/completeful",
     "@inneranimalmedia/agentsam-queue-control": "file:../../../packages/agentsam-queue-control",
-    "@inneranimalmedia/agentsam-sdk": "2.6.21",
+    "@inneranimalmedia/agentsam-sdk": "2.6.22",
     "@inneranimalmedia/agentsam-vault": "file:../../../packages/agentsam-vault",
     "@inneranimalmedia/agentsam-work": "file:../../../packages/agentsam-work",
     "@inneranimalmedia/copro-project": "file:../../../packages/copro-project",
