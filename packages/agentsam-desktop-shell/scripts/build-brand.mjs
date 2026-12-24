@@ -441,6 +441,10 @@ const config = {
       ? {
           externalBin: [
             'binaries/agentsamd',
+            // Rust daemon: prepare-sidecars builds it unconditionally (build
+            // fails without it), so it is always declared here. Go stays the
+            // default; Rust runs only on the advanced Runtime choice.
+            'binaries/agentsamd-rust',
             'binaries/node',
             // Swift island rides along only when prepare-sidecars built it
             // for this target (macOS + Swift toolchain); otherwise the

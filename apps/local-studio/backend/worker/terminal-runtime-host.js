@@ -973,6 +973,15 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
         shell: payload.shell,
         cols: payload.cols,
         rows: payload.rows,
+        // The PTY lives inside a container the host daemon spawned; the
+        // daemon implementation is whichever daemon served the connect
+        // (result evidence first, then the connection's enrolled metadata
+        // inside recordTerminalSession).
+        spawn_level: 'container',
+        daemon_implementation: result.daemon_implementation
+          || result.session.daemon_implementation
+          || payload.daemon_implementation
+          || undefined,
       });
       return {
         ...result, checked_at: checkedAt,
