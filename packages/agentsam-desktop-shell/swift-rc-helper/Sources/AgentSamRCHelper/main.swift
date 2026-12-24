@@ -37,9 +37,9 @@ func handle(_ request: HelperRequest) -> HelperResponse {
     do {
         switch request.command {
         case "key.ensure":
-            fillKeyFields(&response, info: try keyStore.ensure())
+            fillKeyFields(&response, info: try keyStore.ensure(label: request.keyLabel))
         case "key.status":
-            if let info = keyStore.status() {
+            if let info = keyStore.status(label: request.keyLabel) {
                 fillKeyFields(&response, info: info)
             } else {
                 response.storageClass = .unavailable
@@ -50,7 +50,7 @@ func handle(_ request: HelperRequest) -> HelperResponse {
                   let payload = Base64URL.decode(payloadText) else {
                 throw HelperFailure("invalid_payload")
             }
-            let (signature, info) = try keyStore.sign(payload: payload)
+            let (signature, info) = try keyStore.sign(payload: payload, label: request.keyLabel)
             fillKeyFields(&response, info: info)
             response.signatureBase64URL = Base64URL.encode(signature)
         case "service.register":
@@ -78,7 +78,7 @@ func handle(_ request: HelperRequest) -> HelperResponse {
         response.ok = false
         response.error = String(describing: error)
         if request.command.hasPrefix("key.") {
-            response.storageClass = keyStore.status()?.storageClass ?? .unavailable
+            response.storageClass = keyStore.status(label: request.keyLabel)?.storageClass ?? .unavailable
         }
         if request.command.hasPrefix("service.") {
             response.serviceStatus = ServiceLifecycle.status()
