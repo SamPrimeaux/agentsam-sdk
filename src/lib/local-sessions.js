@@ -7,6 +7,8 @@ import { runtimeDatabasePath, SQLITE_RUNTIME_CAPABILITIES } from '../local/runti
 import { createLocalSqliteDatabaseSync } from '../local/sqlite.js';
 import { applyRuntimeMigrationsSync } from '../local/migrations.js';
 import { upsertHostedSession } from './sessions.js';
+import { studioRequest } from '../remote-control/studio-client.js';
+import { DEFAULT_DAEMON_ADDRESS, readMachineConfig, runtimeTokenPath } from '../remote-control/machine-connection.js';
 
 export const LOCAL_SESSION_SCHEMA = 'agentsam-local-session-v1';
 
@@ -123,7 +125,7 @@ export function normalizeLocalSession(value = {}) {
     id: validateSessionId(value.id || createLocalSessionId()),
     status,
     project_root: root,
-    storage: { runtime: 'sqlite', path: relativeDbPath.startsWith('..') ? dbPath : relativeDbPath, remote: clean(value.conversation_id) ? { table: 'agentsam_chat_sessions', conversation_id: clean(value.conversation_id) } : null, capabilities: SQLITE_RUNTIME_CAPABILITIES },
+    storage: { runtime: 'sqlite', path: relativeDbPath.startsWith('..') ? dbPath : relativeDbPath, remote: clean(value.conversation_id) && value.sync_state === 'synced' ? { table: 'agentsam_chat_sessions', conversation_id: clean(value.conversation_id) } : null, capabilities: SQLITE_RUNTIME_CAPABILITIES },
     cwd: path.resolve(clean(value.cwd) || process.cwd()),
     title: clean(value.title) || 'Agent Sam session',
     last_input: null,
@@ -162,7 +164,7 @@ export function normalizeLocalSession(value = {}) {
 }
 
 export function saveLocalSession(session, options = {}) {
-  const normalized = normalizeLocalSession({ ...session, project_root: projectRoot(session, options), updated_at: now() });
+  const normalized = normalizeLocalSession({ ...session, project_root: projectRoot(session, options), updated_at: now(), sync_state:session.account_id?'pending':'local_only' });
   const compactedInput = session.provider_state?.compacted_input;
   const serialized = Array.isArray(compactedInput) ? JSON.stringify(compactedInput) : null;
   if (serialized && Buffer.byteLength(serialized) > 10 * 1024 * 1024) throw new Error('provider_continuation_too_large');
@@ -170,6 +172,8 @@ export function saveLocalSession(session, options = {}) {
   withSessionDb(normalized.project_root, (db) => {
     db.exec('BEGIN IMMEDIATE');
     try {
+      const previous = db.prepare('SELECT account_id FROM agentsam_project_sessions WHERE id=?').get(normalized.id);
+      if (previous?.account_id && previous.account_id !== normalized.account_id) throw new Error('session_account_mismatch');
       db.prepare(`
         INSERT INTO agentsam_project_sessions (id, project_root, cwd, status, title, state_json, created_at, updated_at, account_id, conversation_id, agent_run_id, terminal_session_id, sync_state)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -186,9 +190,9 @@ export function saveLocalSession(session, options = {}) {
       if (normalized.account_id) {
         db.prepare(`INSERT INTO agentsam_session_outbox (id, session_id, account_id, conversation_id, payload_json, state, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)
-          ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json, state='pending', updated_at=excluded.updated_at`
+          ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json, conversation_id=excluded.conversation_id, state='pending', updated_at=excluded.updated_at`
         ).run(`outbox_${normalized.id}`, normalized.id, normalized.account_id,
-          normalized.conversation_id || normalized.id, JSON.stringify(normalized), normalized.updated_at, normalized.updated_at);
+          normalized.conversation_id || normalized.id, JSON.stringify(sessionMetadata(normalized)), normalized.updated_at, normalized.updated_at);
       }
       if (serialized) db.prepare(`INSERT INTO agentsam_provider_continuations (session_id, provider, output_json, updated_at)
         VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET provider=excluded.provider, output_json=excluded.output_json, updated_at=excluded.updated_at`
@@ -257,43 +261,100 @@ export function loadSessionContinuation(session) {
 }
 
 
-/** Pending hosted-graph sync rows (protected outbox; survives cache clears). */
+function sessionMetadata(session) {
+  return {
+    conversation_id:session.conversation_id || session.id,
+    title:session.title, model_key:session.model_key, updated_at:session.updated_at,
+    tokens_in:session.cumulative_usage?.input_tokens || 0,
+    tokens_out:session.cumulative_usage?.output_tokens || 0,
+  };
+}
+
+/** The existing project outbox is retained offline and scoped to its owner. */
 export function listSessionOutbox(options = {}) {
   const root = projectRoot({}, options);
   if (!fs.existsSync(runtimeDatabasePath(root))) return [];
-  return withSessionDb(root, (db) => db.prepare(
-    "SELECT * FROM agentsam_session_outbox WHERE state = 'pending' ORDER BY updated_at ASC LIMIT 100"
-  ).all());
+  return withSessionDb(root, db => options.accountId
+    ? db.prepare("SELECT * FROM agentsam_session_outbox WHERE state='pending' AND account_id=? ORDER BY updated_at ASC LIMIT 100").all(options.accountId)
+    : db.prepare("SELECT * FROM agentsam_session_outbox WHERE state='pending' ORDER BY updated_at ASC LIMIT 100").all());
 }
 
-/**
- * Sync one local session into D1 agentsam_chat_sessions when authenticated.
- * Local mirror remains for offline use; hosted row is the shared truth.
- * conversation_id defaults to the local session id so CLI/web/desktop agree.
- */
-export async function syncLocalSession(session, { env, accountId, ...options } = {}) {
-  const account = clean(accountId) || clean(session?.account_id) || clean(env?.AGENTSAM_ACCOUNT_ID);
-  if (!account) return { synced: false, reason: 'account_required', session };
-  const conversationId = clean(session?.conversation_id) || session.id;
+async function sendHostedMetadata(payload, accountId, options) {
+  const body=await studioRequest('/api/sdk/sessions',{
+    ...options, method:'POST', authorityMode:'account', accountId,
+    signal:AbortSignal.timeout(3000), body:payload,
+  });
+  if (!body?.session || body.session.account_id !== accountId || body.session.conversation_id!==payload.conversation_id) throw new Error('The account service did not acknowledge this session.');
+  return body.session;
+}
+
+// The daemon owns the PTY identity; the account owns the durable terminal row.
+export async function recordLocalSessionTerminal(session, options={}) {
+  const env=options.env || process.env;
+  const daemonId=clean(env.AGENTSAM_PTY_SESSION_ID);
+  if (!session?.account_id || session.terminal_session_id || !/^pty_[a-z0-9-]{16,80}$/i.test(daemonId)) return session;
+  const config=readMachineConfig(options.home,env);
+  if (!config) return session;
   try {
-    const hosted = await upsertHostedSession({
-      env, accountId: account, conversationId,
-      title: session.title, modelKey: session.model_key,
-      tokensIn: session.cumulative_usage?.input_tokens,
-      tokensOut: session.cumulative_usage?.output_tokens,
+    const token=fs.readFileSync(runtimeTokenPath(options.home,env),'utf8').trim();
+    const response=await (options.daemonFetch || fetch)(new URL('/v1/pty/sessions/'+encodeURIComponent(daemonId),DEFAULT_DAEMON_ADDRESS),{
+      headers:{'x-agentsamd-token':token},redirect:'error',signal:AbortSignal.timeout(2000),
     });
-    const saved = saveLocalSession(
-      { ...session, account_id: account, conversation_id: conversationId, sync_state: 'synced' }, options);
-    withSessionDb(saved.project_root, (db) => db.prepare(
-      "UPDATE agentsam_session_outbox SET state='synced', updated_at=? WHERE session_id=?"
-    ).run(now(), saved.id));
-    return { synced: true, hosted, session: saved };
-  } catch (error) {
-    const saved = saveLocalSession(
-      { ...session, account_id: account, conversation_id: conversationId, sync_state: 'pending' }, options);
-    withSessionDb(saved.project_root, (db) => db.prepare(
-      "UPDATE agentsam_session_outbox SET attempts=attempts+1, last_error=?, updated_at=? WHERE session_id=?"
-    ).run(String(error?.message || error).slice(0, 500), now(), saved.id));
-    return { synced: false, reason: String(error?.message || error), session: saved };
+    if (!response.ok) return session;
+    const payload=await response.json();
+    const pty=payload.session || payload;
+    if (pty.id!==daemonId || pty.state==='exited') return session;
+    const receipt=await (options.studioRequest || studioRequest)('/api/agent/terminal/sessions/record',{
+      home:options.home,env,method:'POST',authorityMode:'account',accountId:session.account_id,
+      signal:AbortSignal.timeout(3000),
+      body:{surface:'cli',connection_id:config.connectionId,daemon_session_id:daemonId,client_id:'cli',cwd:pty.cwd || session.cwd,shell:pty.shell},
+    });
+    if (receipt?.session?.account_id!==session.account_id || receipt.daemon_session_id!==daemonId || receipt.connection_id!==config.connectionId || !receipt.terminal_session_id) return session;
+    return saveLocalSession({...session,terminal_session_id:receipt.terminal_session_id},options);
+  } catch { return session; } // Offline: retry at the next lifecycle boundary, never fabricate a row.
+}
+
+/** Reconcile an exact outbox snapshot; never overwrite a newer local edit. */
+export async function syncLocalSession(session, { env, accountId, transport, ...options } = {}) {
+  const account=clean(accountId) || clean(session?.account_id);
+  if (!account || account!==session.account_id) return { synced:false,reason:'This session has no matching signed-in account.',session };
+  const root=projectRoot(session,options);
+  const row=withSessionDb(root,db=>db.prepare("SELECT * FROM agentsam_session_outbox WHERE session_id=? AND account_id=? AND state='pending'").get(session.id,account));
+  if (!row) return { synced:session.sync_state==='synced',session };
+  const payload=JSON.parse(row.payload_json);
+  try {
+    const hosted=transport ? await transport(payload,account) : env?.DB
+      ? await upsertHostedSession({env,accountId:account,conversationId:payload.conversation_id,title:payload.title,modelKey:payload.model_key,tokensIn:payload.tokens_in,tokensOut:payload.tokens_out,updatedAt:payload.updated_at})
+      : await sendHostedMetadata(payload,account,{...options,env});
+    if (!hosted || hosted.account_id!==account || hosted.conversation_id!==payload.conversation_id) throw new Error('The account service did not acknowledge this session.');
+    const saved=withSessionDb(root,db=>{
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const current=db.prepare("SELECT state_json FROM agentsam_project_sessions WHERE id=? AND account_id=?").get(session.id,account);
+        const result=db.prepare("UPDATE agentsam_session_outbox SET state='synced',last_error=NULL,updated_at=? WHERE id=? AND account_id=? AND state='pending' AND payload_json=?").run(now(),row.id,account,row.payload_json);
+        let value=current?JSON.parse(current.state_json):session;
+        if (result.changes && current) {
+          value=normalizeLocalSession({...value,conversation_id:hosted.conversation_id,sync_state:'synced'});
+          db.prepare("UPDATE agentsam_project_sessions SET conversation_id=?,sync_state='synced',state_json=? WHERE id=? AND account_id=?").run(hosted.conversation_id,JSON.stringify(value),session.id,account);
+        }
+        db.exec('COMMIT');
+        return value;
+      } catch(error){db.exec('ROLLBACK');throw error;}
+    });
+    return {synced:saved.sync_state==='synced',hosted,session:saved};
+  } catch(error) {
+    withSessionDb(root,db=>db.prepare("UPDATE agentsam_session_outbox SET attempts=attempts+1,last_error=?,updated_at=? WHERE id=? AND account_id=? AND payload_json=? AND state='pending'").run(String(error.message||error).slice(0,500),now(),row.id,account,row.payload_json));
+    return {synced:false,reason:String(error.message||error),session:loadLocalSession(session.id,{...options,projectRoot:root})||session};
   }
+}
+
+export async function flushLocalSessionOutbox(options={}) {
+  if (!options.accountId) return [];
+  const results=[];
+  for (const row of listSessionOutbox(options)) {
+    const session=loadLocalSession(row.session_id,options);
+    if (session) results.push(await syncLocalSession(session,options));
+    if (results.at(-1)?.synced===false) break; // offline/auth failures are retried on the next lifecycle boundary
+  }
+  return results;
 }

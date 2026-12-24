@@ -38,7 +38,7 @@ import { createShellSamAdapter, resolveShellSamIdentity } from '../sam/shell-hos
 import { preparedTurnOne, saveTurnOneLocally } from '../registry/turn-one.js';
 import { resolveProviderCredential } from '../lib/provider-credentials.js';
 import { getAccountProviderCredential } from './account-model-inventory.js';
-import { createLocalSession, saveLocalSession, localSessionElapsedMs, loadSessionContinuation } from '../lib/local-sessions.js';
+import { createLocalSession, saveLocalSession, localSessionElapsedMs, loadSessionContinuation, flushLocalSessionOutbox, recordLocalSessionTerminal } from '../lib/local-sessions.js';
 import { runtimeDatabasePath } from '../local/runtime-store.js';
 import { grantExecutionApproval, isExecutionApproved, toolApprovalKey } from '../lib/execution-approvals.js';
 import { runWhoami } from './whoami.js';
@@ -626,6 +626,14 @@ function persistSession(state, patch = {}) {
   return state.session;
 }
 
+async function syncShellSessions(state) {
+  const accountId=readAccountSession({home:state.home})?.account_id;
+  if (!accountId) return;
+  state.session=await recordLocalSessionTerminal(state.session,{home:state.home,projectRoot:state.projectRoot});
+  const results=await flushLocalSessionOutbox({home:state.home,projectRoot:state.projectRoot,accountId});
+  for (const result of results) if (result.session?.id===state.session?.id) state.session=result.session;
+}
+
 function recordSessionInput(state, input) {
   const value = String(input || '').trim();
   if (!state.session || !value) return;
@@ -1139,7 +1147,9 @@ async function runInteractiveModelTurn(prompt, state) {
         key, Number(startingCostBreakdown[key] || 0) + Number(result.cost_breakdown_usd?.[key] || 0),
       ])),
       last_error: null,
+      agent_run_id: runtimeRunId || state.session.agent_run_id,
     });
+    await syncShellSessions(state);
   }
 
   const identity = resolveShellIdentity(state);
@@ -1345,7 +1355,7 @@ export async function dispatchShellLine(line, state = {}) {
         if (nextRoot !== (state.projectRoot || findCliProjectRoot(state.cwd))) {
           if (state.session) {
             persistSession(state, { status: 'paused', active_elapsed_ms: localSessionElapsedMs(state.session), active_started_at: null });
-            state.session = createLocalSession({ cwd: next, project_root: nextRoot }, { projectRoot: nextRoot, home: state.home });
+            state.session = createLocalSession({ cwd: next, project_root: nextRoot, account_id:readAccountSession({home:state.home})?.account_id || null }, { projectRoot: nextRoot, home: state.home });
           }
           state.projectRoot = nextRoot;
           state.usageSnapshot = null;
@@ -1565,6 +1575,7 @@ export async function runShell(argv = [], options = {}) {
     state.session = createLocalSession({
       cwd: state.cwd,
       project_root: state.projectRoot,
+      account_id: readAccountSession({home:state.home})?.account_id || null,
       status: 'active',
       model_key: preferences.modelPreference !== 'auto' ? preferences.modelPreference : null,
       reasoning_effort: preferences.reasoningEffort !== 'auto' ? preferences.reasoningEffort : null,
@@ -1572,6 +1583,7 @@ export async function runShell(argv = [], options = {}) {
     }, { home: state.home, projectRoot: state.projectRoot });
   }
 
+  await syncShellSessions(state);
   if (options.intro !== 'quiet') {
     write(renderShellCatalog());
     writeLine(write, '  Interactive shell ready. Type / for the command picker; /exit to return to your host shell.\n');
@@ -1663,6 +1675,7 @@ export async function runShell(argv = [], options = {}) {
       active_elapsed_ms: activeElapsedMs,
       active_started_at: null,
     });
+    await syncShellSessions(state);
     if (options.receipt !== false) write(renderSessionReceipt(state.session));
   }
   return state.session;
