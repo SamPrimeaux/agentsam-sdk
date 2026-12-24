@@ -1,5 +1,6 @@
 import { dispatchStudioHookEvent } from "./studio-hook-runtime.js";
 import { captureOpenAIUsage } from "./openai-usage-capture.js";
+import { githubCICompletion } from "./github-ci-completion.js";
 
 // One consumer for every authenticated provider delivery (GitHub, OpenAI, and
 // generic inbound providers such as Cloudflare). A receiver verifies the
@@ -57,6 +58,7 @@ function normalizeGitHub(eventType, payload) {
   const durationSeconds = Object.keys(run).length ? seconds(run.run_started_at, run.updated_at)
     : seconds(subject.started_at, subject.completed_at);
   const advisory = object(payload.security_advisory);
+  const completion = githubCICompletion(eventType, payload);
   return {
     eventKey: "github." + eventType + (action ? "." + action : ""),
     summary: strip({
@@ -70,6 +72,7 @@ function normalizeGitHub(eventType, payload) {
       forced: typeof payload.forced === "boolean" ? payload.forced : null,
       severity: clean(advisory.severity) || null,
       durationSeconds,
+      ...(completion || {}),
     }),
   };
 }
@@ -124,17 +127,24 @@ export async function consumeProviderWebhookEvent(env, {
   try { normalized = normalizeProviderWebhookEvent({ provider, eventType, payload }); }
   catch { return { status: "failed", errorCode: "webhook_normalization_failed", errorMessage: "The delivery could not be normalized.", metadata: { consumer: "provider-webhook-analytics" } }; }
 
+  // A verified Actions attempt has a semantic identity beyond the transport
+  // delivery ID. Separate deliveries for the same completion must not wake
+  // an account hook twice. Other providers and incomplete payloads keep the
+  // existing delivery-key behavior.
+  const completionKey = normalized.summary.completionIdentityVerified === true
+    ? normalized.summary.completionKey : null;
+  const eventId = completionKey || clean(provider) + ":" + (clean(deliveryId) || clean(ledgerId));
   let dispatch = { dispatched: 0, duplicates: 0, errors: 0 };
   let dispatchError = null;
   try {
     const result = await dispatchStudioHookEvent(env, {
-      id: clean(provider) + ":" + (clean(deliveryId) || clean(ledgerId)),
+      id: eventId,
       eventKey: normalized.eventKey,
       occurredAt: (occurredAtUnix || Math.floor(Date.now() / 1000)) * 1000,
       source: { kind: "webhook", ref: clean(webhookId) || clean(provider) },
       accountId,
-      correlationId: normalized.summary.objectId || clean(deliveryId) || undefined,
-      metadata: { trigger: normalized.eventKey, idempotencyKey: clean(provider) + ":" + clean(deliveryId) },
+      correlationId: completionKey || normalized.summary.objectId || clean(deliveryId) || undefined,
+      metadata: { trigger: normalized.eventKey, idempotencyKey: completionKey || clean(provider) + ":" + clean(deliveryId) },
       payload: normalized.summary,
     }, {
       log_only: async ({ hook }) => ({ metadata: { recorded: true, hook_id: hook.id } }),
