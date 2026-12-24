@@ -15,12 +15,13 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; }
 }
 
-export function recoveryLockPath(home, env) {
-  return path.join(path.dirname(machineConfigPath(home, env)), 'recovery.lock');
+export function recoveryLockPath(home, env, connectionId = null) {
+  const name = connectionId ? `recovery-${encodeURIComponent(String(connectionId))}.lock` : 'recovery.lock';
+  return path.join(path.dirname(machineConfigPath(home, env)), name);
 }
 
-export async function withRecoveryLock(home, env, task, { staleMs = 120_000, waitMs = 60_000, pollMs = 100 } = {}) {
-  const file = recoveryLockPath(home, env);
+export async function withRecoveryLock(home, env, task, { staleMs = 120_000, waitMs = 60_000, pollMs = 100, connectionId = null } = {}) {
+  const file = recoveryLockPath(home, env, connectionId);
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const deadline = Date.now() + waitMs;
   let fd = null;

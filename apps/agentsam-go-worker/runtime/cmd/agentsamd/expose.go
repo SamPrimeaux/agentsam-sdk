@@ -25,7 +25,16 @@ var quickTunnelURL = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`
 func parseTunnelURL(line string) string { return quickTunnelURL.FindString(line) }
 
 func loadMachineConfig() (*machineConfig, error) {
+	return loadMachineConfigFor(os.Getenv("AGENTSAMD_CONNECTION_ID"))
+}
+
+// loadMachineConfigFor selects one pairing on this computer; empty selects
+// the default connection mirrored to machine.json.
+func loadMachineConfigFor(connectionID string) (*machineConfig, error) {
 	path, err := machineConfigPath()
+	if err == nil && connectionID != "" {
+		path, err = connectionConfigPath(connectionID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -69,10 +78,11 @@ func reportToServer(client *http.Client, cfg *machineConfig, tunnelURL string, c
 func runExpose(args []string) int {
 	fs := flag.NewFlagSet("expose", flag.ContinueOnError)
 	listen := fs.String("listen", envOr("AGENTSAMD_LISTEN", "127.0.0.1:18765"), "local daemon address to expose")
+	connection := fs.String("connection", os.Getenv("AGENTSAMD_CONNECTION_ID"), "connection id to expose (default: the default pairing)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cfg, err := loadMachineConfig()
+	cfg, err := loadMachineConfigFor(*connection)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agentsamd expose:", err)
 		return 1

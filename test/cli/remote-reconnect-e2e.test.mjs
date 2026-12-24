@@ -271,7 +271,9 @@ test('an unverifiable credential (server unreachable) is never treated as drift'
 test('missing local metadata alone is not a rejected credential: nothing is rotated without verification', async () => {
   const { sqlite, env } = store();
   const { minted, home } = await recoveredDevice(env, sqlite);
+  // All local pairing metadata gone (legacy mirror + per-connection records).
   fs.rmSync(path.join(home, '.agentsam', 'machine.json'));
+  fs.rmSync(path.join(home, '.agentsam', 'connections'), { recursive: true, force: true });
   const routes = hostedRoutes(env, 'acct-a');
   // Plain startup cannot enroll over a live credential and cannot silently rotate it either.
   await assert.rejects(runSetupRuntime([...HOST, '--instance-id', minted.instanceId], cliOptions(home, routes, [], verifier(env))), /machine_runtime_already_paired/);
