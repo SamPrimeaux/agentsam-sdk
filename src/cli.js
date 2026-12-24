@@ -401,6 +401,16 @@ if (command === 'ast') {
   // Keep the existing inspect path/world-state help authoritative instead of a
   // generic registry stub that hides its positional argument and safety boundary.
   await runInspect(rest);
+} else if (command === 'remote' && (rest.includes('--help') || rest.includes('-h'))) {
+  // Remote owns a full lifecycle help (enroll-device, whoami, logout, report…);
+  // the catalog summary must not shadow it for `remote [<sub>] --help`.
+  try {
+    const code = await runRemote(rest);
+    if (code) process.exitCode = code;
+  } catch (e) {
+    reportCliError(e);
+    process.exitCode = 1;
+  }
 } else if (command && !command.startsWith('-') && (rest.includes('--help') || rest.includes('-h'))) {
   const entry = getCliCommand(command);
   if (!entry) { console.error('Unknown command: ' + command); process.exitCode = 2; }
