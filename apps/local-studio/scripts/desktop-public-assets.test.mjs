@@ -28,3 +28,10 @@ test('desktop stages app assets without hosted website, docs or overwriting gene
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('published package files exclude hosted website trees even if staged', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  for (const dir of ['site', 'docs', 'learn', 'privacy', 'terms']) {
+    assert.ok(pkg.files.includes(`!desktop-dist/${dir}/**`), `missing exclusion for ${dir}`);
+  }
+});

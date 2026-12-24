@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-local-studio",
-  "version": "2.6.22",
+  "version": "2.6.23",
   "sideEffects": false,
   "type": "module",
   "workspaces": [
@@ -127,7 +127,12 @@
     "bin/",
     "agentsam.app.json",
     "README.md",
-    "desktop-dist/"
+    "desktop-dist/",
+    "!desktop-dist/site/**",
+    "!desktop-dist/docs/**",
+    "!desktop-dist/learn/**",
+    "!desktop-dist/privacy/**",
+    "!desktop-dist/terms/**"
   ],
   "agentsam": {
     "releaseIgnore": [
