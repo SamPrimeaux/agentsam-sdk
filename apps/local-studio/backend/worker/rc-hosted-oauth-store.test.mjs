@@ -44,7 +44,7 @@ function d1(sqlite) {
   return { prepare(sql) { const st = sqlite.prepare(sql); let p = []; const o = { bind(...a) { p = a; return o; }, async first() { return st.get(...p) ?? null; }, async all() { return { results: st.all(...p) }; }, async run() { const r = st.run(...p); return { success: true, meta: { changes: r.changes } }; } }; return o; }, exec: async (s) => sqlite.exec(s), batch: async () => [] };
 }
 
-async function build({ now } = {}) {
+async function build({ now, cimd } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(HOSTED_DDL);
   const t = now ? now() : Math.floor(Date.now() / 1000);
@@ -68,7 +68,7 @@ async function build({ now } = {}) {
   const sessions = new Map([['sess_a', { id: 'user_a', email: 'a@x.test' }], ['sess_b', { id: 'user_b', email: 'b@x.test' }]]);
   const rc = await createAgentSamRcServer({
     issuer: ORIGIN, resource: RES, store, ...(now ? { now } : {}), signingKey: await generateRcSigningKey({ kid: 'k' }), consentSecret: 'h'.repeat(48), consentStateStore: createHostedConsentStateStore(db),
-    dcrClientIdPrefix: 'agentsam_dcr_',
+    dcrClientIdPrefix: 'agentsam_dcr_', ...(cimd ? { cimd } : {}),
     authorizeAccount: async ({ actorId, accountId }) => !!(await db.prepare(`SELECT 1 AS ok FROM account_memberships WHERE user_id = ? AND account_id = ? AND status = 'active'`).bind(actorId, accountId).first()),
     sessions: { sessionFromRequest: async (req) => { const m = /sid=([^;]+)/.exec(req.headers.get('cookie') || ''); const user = m && sessions.get(m[1]); return user ? { user, sessionId: m[1] } : null; } },
     resolveAccount: async () => 'acct_a',
@@ -223,5 +223,33 @@ test('read-only plugin grant binds actor, account, resource, client and scopes w
   }
   await assert.rejects(verify({}, ['terminal.execute']), /plugin_oauth_identity_mismatch/);
   assert.equal((await mcp(rc, tok.access_token)).status, 200);
+  sqlite.close();
+});
+
+test('hosted CIMD: advertised, persisted with expiry, cached, refreshed, stale never served', async () => {
+  const id = 'https://client.example.test/meta.json';
+  let calls = 0; let redirect = CB; let status = 200;
+  const fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ client_id: id, client_name: 'Meta', redirect_uris: [redirect] }),
+      { status, headers: { 'content-type': 'application/json', 'cache-control': 'max-age=120' } });
+  };
+  let current = 1_800_000_000;
+  const { rc, sqlite } = await build({ now: () => current, cimd: { fetch } });
+  const meta = await (await call(rc, '/.well-known/oauth-authorization-server')).json();
+  assert.equal(meta.client_id_metadata_document_supported, true);
+  const c1 = await rc.authorizationServer.resolveClient(id);
+  assert.equal(c1.registrationMethod, 'cimd');
+  assert.deepEqual(c1.redirectUris, [CB]);
+  const row = sqlite.prepare('SELECT description, owner_account_id FROM oauth_clients WHERE client_id=?').get(id);
+  assert.equal(row.description, `agentsam:cimd:v1:expires=${current + 120}`);
+  assert.equal(row.owner_account_id, 'system_dcr');
+  await rc.authorizationServer.resolveClient(id);
+  assert.equal(calls, 1, 'cached within TTL');
+  current += 121; redirect = 'https://app.example.test/new-cb';
+  assert.deepEqual((await rc.authorizationServer.resolveClient(id)).redirectUris, [redirect]);
+  assert.equal(calls, 2, 'refreshed after expiry');
+  current += 121; status = 500;
+  await assert.rejects(rc.authorizationServer.resolveClient(id), (e) => e.code === 'invalid_client', 'stale never served');
   sqlite.close();
 });

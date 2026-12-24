@@ -4,6 +4,7 @@
  * authorization server. Persistence, fetching and host policy are injected.
  */
 import { OAuthError } from './oauth-error.js';
+import { isPrivateHostname } from './cimd-safe-fetch.js';
 
 const BAD_SCHEMES = new Set(['javascript', 'data', 'file', 'vbscript', 'blob', 'about', 'ftp', 'ws', 'wss']);
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -83,10 +84,8 @@ export function createClientRegistry({
     if (u.pathname.split('/').some((s) => s === '.' || s === '..')) return null;
     return u;
   }
-  const privateHost = (h) => /^(localhost|.*\.localhost|.*\.local|.*\.internal|.*\.lan)$/i.test(h)
-    || /^\[/.test(h) // IPv6 literals are not accepted as client hosts
-    || /^(0|10|127)\./.test(h) || /^169\.254\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)
-    || /^\d+\.\d+\.\d+\.\d+$/.test(h) && /^(0\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h);
+  // Shared SSRF host policy; IPv6 literals are not accepted as CIMD client hosts.
+  const privateHost = (h) => h.startsWith('[') || isPrivateHostname(h);
 
   async function fetchCimd(url) {
     if (privateHost(url.hostname) || (cimdOpts.isHostAllowed && !(await cimdOpts.isHostAllowed(url.hostname)))) {
