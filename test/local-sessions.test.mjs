@@ -39,13 +39,14 @@ test('local sessions persist safe continuation, usage, cost, and an explicit tit
   assert.equal(loaded.provider_state.previous_response_id, 'resp_123');
   assert.equal(loaded.cumulative_usage.cached_input_tokens, 60_544);
   assert.equal(listLocalSessions({ home, cwd })[0].id, session.id);
-  assert.equal(loaded.project_root, cwd);
+  assert.ok(loaded.project_root.startsWith(path.join(home, '.agentsam', 'workspaces'))); // non-git cwd: home-scoped storage, user dir untouched
+  assert.equal(loaded.cwd, cwd);
   assert.equal(loaded.storage.runtime, 'sqlite');
   assert.equal(loaded.storage.path, '.agentsam/data/agentsam.sqlite');
   assert.equal(loaded.storage.remote, null);
   assert.equal(loaded.storage.capabilities.local_only, true);
   assert.equal(fs.existsSync(path.join(home, '.agentsam', 'sessions', `${session.id}.json`)), false);
-  assert.equal(fs.existsSync(path.join(cwd, '.agentsam', 'data', 'agentsam.sqlite')), true);
+  assert.equal(fs.existsSync(path.join(cwd, '.agentsam')), false);
 
   const receipt = renderSessionReceipt(loaded);
   assert.match(receipt, /Token usage: total=21,463 input=21,244 \(\+ 60,544 cached\) output=219 reasoning=31/);

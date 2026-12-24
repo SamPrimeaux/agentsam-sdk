@@ -6,10 +6,25 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { collectMachineIdentity } from './terminal/machine-identity.js';
+import { readDeviceIdentity } from '../remote-control/device-identity.js';
+import { readMachineConfig } from '../remote-control/machine-connection.js';
+import { collectMachineIdentity, normalizeTerminalPlatform } from './terminal/machine-identity.js';
 
 function clean(value) {
   return value == null ? '' : String(value).trim();
+}
+// Identity alignment with terminal_instances: one machine, one identity.
+// Display hostname preserved as reported (Sams-iMac.local is real mDNS);
+// only the matching key lowercases and strips .local. darwin -> macos.
+export function displayHostname(value) { return clean(value) || null; }
+export function normalizeHostname(value) { return hostnameMatchKey(value); }
+export function hostnameMatchKey(value) {
+  const h = clean(value).toLowerCase().replace(/\.local$/, '');
+  return h || null;
+}
+export function normalizePlatform(value) {
+  const p = clean(value).toLowerCase();
+  return normalizeTerminalPlatform(p);
 }
 
 function homeDirectory(options = {}) {
@@ -56,7 +71,7 @@ function listExecosProfiles(options = {}) {
       compute_provider: 'execos',
       status: clean(env.AGENTSAM_BRIDGE_KEY) || clean(env.IAM_CONNECTION_KEY) ? 'paired' : 'profile',
       hostname: null,
-      platform: process.platform === 'darwin' ? 'macos' : process.platform,
+      platform: normalizePlatform(process.platform),
       arch: process.arch === 'arm64' ? 'arm64' : process.arch,
       hw_model: null,
       active_connection_count: clean(env.IAM_CONNECTION_ID) ? 1 : 0,
@@ -80,12 +95,23 @@ function listExecosProfiles(options = {}) {
 export async function collectLocalTerminalContext(options = {}) {
   const identity = await (options.collectIdentity || collectMachineIdentity)();
   const profiles = listExecosProfiles(options);
+  const device = readDeviceIdentity(homeDirectory(options), options.env || process.env);
+  const pairing = readMachineConfig(homeDirectory(options), options.env || process.env);
+  const instanceId = pairing?.instanceId || device?.instanceId || null;
+  if (instanceId && !profiles.some(row=>row.instance_id===instanceId)) {
+    profiles.push({id:instanceId,instance_id:instanceId,name:device?.name || identity.hostname,kind:'local_device',
+      provider:'agentsamd',status:'local_identity',source:'stable_machine_identity',connection_id:pairing?.instanceId===instanceId?pairing.connectionId:null,
+      endpoint_url:pairing?.instanceId===instanceId?pairing.endpointUrl:null});
+  }
   const instances = profiles.map((row) => ({
     ...row,
     hostname: row.hostname || identity.hostname || null,
+    hostname_key: hostnameMatchKey(row.hostname || identity.hostname),
     hw_model: row.hw_model || identity.model || null,
     arch: row.arch || identity.arch || null,
-    platform: row.platform || identity.platform || null,
+    platform: normalizePlatform(row.platform || identity.platform),
+    daemon_implementation: row.daemon_implementation || null,
+    spawn_level: row.spawn_level || 'host',
   }));
 
   const connections = profiles
@@ -103,12 +129,12 @@ export async function collectLocalTerminalContext(options = {}) {
       endpoint_url: row.endpoint_url,
       route_hostname: null,
       public_url: row.public_url,
-      is_active: true,
-      is_default: true,
-      health_status: 'local_profile',
+      is_active: row.source === 'execos_profile' ? true : null,
+      is_default: row.source === 'execos_profile' ? true : null,
+      health_status: row.source === 'stable_machine_identity' ? 'unverified' : 'local_profile',
       last_seen_at: null,
       last_seen_at_iso: null,
-      source: 'execos_profile',
+      source: row.source || 'execos_profile',
     }));
 
   return {
@@ -116,8 +142,10 @@ export async function collectLocalTerminalContext(options = {}) {
     instances,
     connections,
     local: {
+      instance_id: instanceId,
       hostname: identity.hostname || null,
-      platform: identity.platform || null,
+      hostname_key: hostnameMatchKey(identity.hostname),
+      platform: normalizePlatform(identity.platform),
       arch: identity.arch || null,
       hw_model: identity.model || null,
       execos_profiles: profiles.length,
