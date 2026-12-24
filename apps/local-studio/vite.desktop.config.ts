@@ -4,6 +4,7 @@ import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { themeSurfacesPlugin } from "./scripts/theme-surfaces-plugin.mjs";
 import baseExport from "./vite.config.ts";
+import { stageDesktopPublicAssets } from "./scripts/desktop-public-assets.mjs";
 
 function desktopApiRouteStubs(): Plugin {
   const prefix = "\0agentsam-desktop-api-route:";
@@ -55,9 +56,14 @@ const shared = baseFactory({ command: "build", mode: "production", isPreview: fa
 export default defineConfig({
   root: resolve(studioRoot, "frontend/desktop"),
   base: "./",
-  publicDir: resolve(studioRoot, "frontend/public"),
+  publicDir: false,
   resolve: shared.resolve,
-  plugins: [themeSurfacesPlugin(), desktopApiRouteStubs(), forbidDesktopNodeBuiltins(), tailwindcss(), viteReact()],
+  plugins: [{
+    name: "agentsam-desktop-public-boundary",
+    writeBundle() {
+      stageDesktopPublicAssets(resolve(studioRoot, "frontend/public"), resolve(studioRoot, "desktop-dist"));
+    },
+  }, themeSurfacesPlugin(), desktopApiRouteStubs(), forbidDesktopNodeBuiltins(), tailwindcss(), viteReact()],
   build: {
     ...(shared.build || {}),
     outDir: resolve(studioRoot, "desktop-dist"),

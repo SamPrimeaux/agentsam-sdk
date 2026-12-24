@@ -14,9 +14,9 @@ Authority boundary: this daemon enforces the machine boundary (pairing
 token + OS permissions of the user it runs as) for operations the control
 plane already authorized. It owns no account/plugin authority and no
 durable session records; the account record is the ``terminal_sessions``
-row the Worker writes after create succeeds. Capabilities not implemented
-here (filesystem, docker, imessage, supervised process list) are
-reported false, never advertised.
+row the Worker writes after create succeeds. Filesystem, supervised processes, inspect/hash, engine probing and
+(macOS) iMessage are implemented; capability flags reflect probed
+machine/OS-permission reality, never hardcoded false.
 
 Run it with::
 
@@ -25,6 +25,8 @@ Run it with::
 from __future__ import annotations
 
 import argparse
+import hashlib
+import platform
 import hmac
 import json
 import os
@@ -44,7 +46,7 @@ from urllib.parse import parse_qs, urlsplit
 
 TOKEN_HEADER = "X-Agentsamd-Token"
 RUNTIME_SCHEMA = "agentsam.runtime.v1"
-MAX_BODY_BYTES = 1024 * 1024
+MAX_BODY_BYTES = 40 * 1024 * 1024
 EXEC_OUTPUT_CAP = 256 * 1024
 PTY_BUFFER_CAP = 512 * 1024
 DEFAULT_EXEC_TIMEOUT_MS = 30_000
@@ -356,6 +358,113 @@ class PtySession:
             pass
 
 
+# ------------------------------------------------- filesystem / process etc
+
+from . import filesystem_native as native_fs
+
+FS_OPERATIONS = {"filesystem."+op for op in (*native_fs.OPS, "capabilities")}
+
+def filesystem_invoke(operation, request):
+    return native_fs.invoke(operation.split(".",1)[1], request)
+
+def _fs_path(request, key="path"):
+    return native_fs.resolve(request,key)
+
+def _stat_dict(path):
+    return native_fs.entry(path)
+
+def hash_invoke(request: dict) -> dict:
+    if request.get("path"):
+        result = filesystem_invoke("filesystem.hash", request)
+        return {**result, "algorithm":"sha256", "hash":result["sha256"]}
+    text = str(request.get("text") or request.get("content") or "")
+    return {"algorithm": "sha256", "hash": hashlib.sha256(text.encode()).hexdigest()}
+
+def inspect_invoke(request: dict) -> dict:
+    if request.get("path"):
+        return _stat_dict(_fs_path(request))
+    return {"platform": sys.platform, "system": platform.system(),
+            "release": platform.release(), "machine": platform.machine(),
+            "python": platform.python_version(), "pid": os.getpid(),
+            "home": str(Path.home()), "cwd": os.getcwd(),
+            "cpu_count": os.cpu_count()}
+
+def process_list(limit: int = 500, query: str = "") -> dict:
+    out = subprocess.run(["ps","-axo","pid=,ppid=,user=,pcpu=,pmem=,etime=,command="],capture_output=True,text=True,timeout=10,check=True)
+    rows=[]
+    for line in out.stdout.splitlines():
+        fields=line.split(None,6)
+        if len(fields)!=7 or not fields[0].isdigit() or query.lower() not in fields[6].lower(): continue
+        try:
+            rows.append(dict(pid=int(fields[0]),ppid=int(fields[1]),user=fields[2],cpu_percent=float(fields[3]),mem_percent=float(fields[4]),elapsed=fields[5],command=fields[6]))
+        except ValueError: continue
+    return dict(processes=rows[:limit],count=min(len(rows),limit),total=len(rows),truncated=len(rows)>limit)
+
+class SupervisedProcess:
+    def __init__(self, proc_id: str, command: list[str], cwd: str | None):
+        self.id, self.command, self.created_at = proc_id, command, _now_rfc3339()
+        self.proc = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True,
+            start_new_session=(os.name == "posix"))
+        self._out: deque[str] = deque(maxlen=2000)
+        self._reader = threading.Thread(target=self._pump, daemon=True)
+        self._reader.start()
+    def _pump(self):
+        try:
+            with self.proc.stdout as stream:
+                for line in stream: self._out.append(line.rstrip("\n")[:4096])
+        except (OSError, ValueError): pass
+    def describe(self) -> dict:
+        code = self.proc.poll()
+        return {"id": self.id, "pid": self.proc.pid, "command": self.command,
+                "state": "running" if code is None else "exited", "exit_code": code,
+                "created_at": self.created_at, "output_tail": list(self._out)[-100:]}
+    def stop(self) -> dict:
+        if self.proc.poll() is None:
+            try: os.killpg(self.proc.pid, signal.SIGTERM)
+            except (OSError, AttributeError): self.proc.terminate()
+            try: self.proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                try: os.killpg(self.proc.pid, signal.SIGKILL)
+                except (OSError, AttributeError): self.proc.kill()
+                self.proc.wait(timeout=3)
+        self._reader.join(timeout=1)
+        return self.describe()
+
+def _probe_cli(argv: list[str], timeout: float = 3.0) -> dict:
+    exe = shutil.which(argv[0])
+    if not exe:
+        return {"installed": False, "running": False, "reason": "binary_not_found"}
+    try:
+        r = subprocess.run([exe, *argv[1:]], capture_output=True, text=True, timeout=timeout)
+        first = (r.stdout or r.stderr).strip().splitlines()
+        return {"installed": True, "running": r.returncode == 0, "path": exe,
+                "detail": first[0][:200] if first else "", "exit_code": r.returncode}
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return {"installed": True, "running": False, "path": exe, "reason": str(err)[:200]}
+
+def engine_probe() -> dict:
+    """Probe whatever engines this machine actually has; report reality."""
+    engines = {
+        "docker": _probe_cli(["docker", "info", "--format", "{{.ServerVersion}}"]),
+        "apple_container": _probe_cli(["container", "system", "status"]),
+        "podman": _probe_cli(["podman", "info", "--format", "{{.Version.Version}}"]),
+        "native_daemon": {"installed": bool(shutil.which("agentsamd")),
+                        "running": None, "path": shutil.which("agentsamd") or "", "reason":"Installed binary does not prove a listening runtime"},
+        "python_native": {"installed": True, "running": True, "detail": platform.python_version()},
+        "linux_namespaces": {"installed": sys.platform.startswith("linux"),
+            "running": os.path.isdir("/proc/self/ns") if sys.platform.startswith("linux") else False,
+            "cgroups": os.path.isdir("/sys/fs/cgroup")},
+    }
+    return {"engines": engines,
+            "available": [k for k, v in engines.items() if v.get("installed")]}
+
+from .imessage_native import IMessageService, IMessageError
+
+def imessage_state():
+    available = sys.platform == "darwin" and bool(shutil.which("osascript"))
+    return {"available":available,"platform":sys.platform, "reason":"" if available else "Messages.app automation is unavailable on this host"}
+
 # -------------------------------------------------------------------- server
 
 class DaemonState:
@@ -364,13 +473,23 @@ class DaemonState:
         self.target = target
         self.started_at = _now_rfc3339()
         self.sessions: dict[str, PtySession] = {}
+        self.supervised: dict[str, SupervisedProcess] = {}
+        self.imessage = IMessageService(tokens.path.with_name("imessage.json"))
+        self._engine_cache: dict | None = None
+        self._engine_cache_at = 0.0
         self.lock = threading.Lock()
 
     def capabilities(self) -> dict:
         from . import git_native
         from . import runtime_operations as ops
         pty_ok = os.name == "posix"
-        operations = [ops.RUNTIME_HEALTH]
+        if self._engine_cache is None or time.monotonic() - self._engine_cache_at > 30:
+            self._engine_cache = engine_probe()
+            self._engine_cache_at = time.monotonic()
+        engines = self._engine_cache["engines"]
+        imsg = imessage_state()
+        operations = [ops.RUNTIME_HEALTH, ops.RUNTIME_VERIFY, "runtime.inspect", "hash.sha256",
+                      "engine.probe", "process.spawn", "process.status", "process.stop"]
         if pty_ok:
             operations += [
                 ops.TERMINAL_SESSIONS_LIST, ops.TERMINAL_SESSIONS_GET,
@@ -378,26 +497,81 @@ class DaemonState:
                 ops.TERMINAL_SESSIONS_OUTPUT, ops.TERMINAL_SESSIONS_SIGNAL,
                 ops.TERMINAL_SESSIONS_CLOSE,
             ]
+        operations += sorted(FS_OPERATIONS)
+        operations += [ops.PROCESS_LIST, ops.PROCESS_KILL]
+        if imsg["available"]:
+            operations += ["imessage.status", "imessage.send", "imessage.inbound", "imessage.ack", "imessage.config"]
         git_ops = git_native.operations()
         operations += git_ops
         return {
             "operations": operations,
             "exec": True,
-            "process": False,
+            "process": True,
             "pty": pty_ok,
             "pty.sessions": pty_ok,
             "pty.io": pty_ok,
-            "process.control": False,
-            "filesystem": False,
+            "process.control": True,
+            "filesystem": True,
             "git": bool(git_ops),
-            "docker": False,
-            "imessage": False,
-            "hash": False,
-            "inspect": False,
+            "docker": bool(engines["docker"]["running"]),
+            "engines": self._engine_cache,
+            "imessage": bool(imsg["available"]),
+            "imessage_state": imsg,
+            "hash": True,
+            "inspect": True,
         }
 
+    def invoke(self, operation: str, request: dict) -> dict:
+        from . import git_native
+        if operation == "runtime.verify":
+            nonce = secrets.token_hex(8)
+            receipt = run_exec({"command":sys.executable,"args":["-c","import sys; print(sys.argv[1])",nonce],"timeout_ms":8000})
+            execution = {"ok":receipt["ok"] and receipt["stdout"].strip()==nonce,"duration_ms":receipt["duration_ms"]}
+            if not execution["ok"]: execution["reason"]="exec_failed"
+            connectivity = {"ok":True,"state":"skipped"} if request.get("skip_connectivity") is True else {"ok":False,"state":"unverified","reason":"Machine control-plane credential not verified by this daemon"}
+            return {"schema":RUNTIME_SCHEMA,"liveness":{"ok":True},"authentication":{"ok":True},"execution":execution,"connectivity":connectivity,"ready_local":execution["ok"]}
+        if operation in FS_OPERATIONS:
+            return filesystem_invoke(operation, request)
+        if operation == "process.list":
+            return process_list(_clamp(request.get("limit"), 1, 5000, 500))
+        if operation == "process.kill":
+            pid = int(request.get("pid") or 0)
+            if pid <= 1 or pid == os.getpid(): raise ValueError("pid_protected")
+            sig_name = str(request.get("signal") or "term").lower().removeprefix("sig")
+            sig = _SIGNALS.get(sig_name)
+            if sig is None: raise ValueError("signal_unsupported")
+            os.kill(pid, sig)
+            return {"pid": pid, "signal": sig_name, "sent": True}
+        if operation == "process.spawn":
+            command = request.get("command")
+            argv = [str(a) for a in command] if isinstance(command, list) else [str(command or "")]
+            argv += [str(a) for a in (request.get("args") or [])]
+            if not argv[0]: raise ValueError("command required")
+            proc_id = "proc_" + secrets.token_hex(8)
+            supervised = SupervisedProcess(proc_id, argv, str(request.get("cwd") or "") or None)
+            with self.lock: self.supervised[proc_id] = supervised
+            return supervised.describe()
+        if operation in ("process.status", "process.stop"):
+            proc_id = str(request.get("id") or "")
+            with self.lock: supervised = self.supervised.get(proc_id)
+            if supervised is None: raise ValueError("process_not_found")
+            return supervised.stop() if operation == "process.stop" else supervised.describe()
+        if operation == "runtime.inspect" or operation == "inspect":
+            return inspect_invoke(request)
+        if operation in ("hash.sha256", "hash"):
+            return hash_invoke(request)
+        if operation == "engine.probe":
+            self._engine_cache = engine_probe()
+            self._engine_cache_at = time.monotonic()
+            return self._engine_cache
+        if operation.startswith("imessage."):
+            return self.imessage.invoke(operation.split(".",1)[1], request)
+        return git_native.invoke(operation, request)
+
     def capability_names(self) -> list[str]:
-        names = ["exec"]
+        names = ["exec", "filesystem", "process", "process.control", "inspect", "hash", "engines"]
+        if imessage_state()["available"]:
+            names.append("imessage")
         if os.name == "posix":
             names += ["pty", "pty.sessions", "pty.io"]
         return names
@@ -456,6 +630,12 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._route("POST")
 
+    def do_PUT(self) -> None:
+        self._route("PUT")
+
+    def do_PATCH(self) -> None:
+        self._route("PATCH")
+
     def do_DELETE(self) -> None:
         self._route("DELETE")
 
@@ -501,6 +681,53 @@ class _Handler(BaseHTTPRequestHandler):
             except git_native.GitError as exc:
                 self._send(exc.status, {"ok": False, "error": {"code": exc.code, "message": str(exc)}})
             return
+        if path.startswith("/v1/imessage/"):
+            op=path.rsplit("/",1)[-1]
+            methods={"status":("GET",),"send":("POST",),"inbound":("GET",),"ack":("POST",),"config":("GET","PUT")}
+            if method not in methods.get(op,()):
+                self._error(404,"not_found")
+                return
+            data=query if method=="GET" else self._body()
+            if data is None:
+                self._error(400,"input_invalid")
+                return
+            try:
+                self._send(200,state.imessage.invoke(op,data))
+            except IMessageError as exc:
+                self._send(exc.status,{"ok":False,"error":exc.code,"message":str(exc)})
+            except (ValueError,TypeError,KeyError):
+                self._error(400,"input_invalid")
+            return
+        if path.startswith("/v1/fs/"):
+            op = path.rsplit("/",1)[-1]
+            expected = {"write":"PUT","create":"POST","patch":"PATCH","rename":"POST","remove":"DELETE","mkdir":"POST"}.get(op,"GET")
+            if method != expected:
+                self._error(405,"method_not_allowed")
+                return
+            data = query if method == "GET" else self._body()
+            if data is None:
+                self._error(400,"input_invalid")
+                return
+            try:
+                result = native_fs.invoke(op,data)
+                self._send(201 if op in ("create","mkdir") else 200,result)
+            except native_fs.FilesystemError as exc:
+                self._send(exc.status, {"ok":False,"error":{"code":exc.code,"message":str(exc)}})
+            except OSError as exc:
+                status = 403 if isinstance(exc,PermissionError) else 404 if isinstance(exc,FileNotFoundError) else 409 if isinstance(exc,FileExistsError) or exc.errno in (39,66) else 400
+                self._send(status, {"ok":False,"error":{"code":"filesystem_error","message":str(exc)}})
+            return
+        if path == "/v1/proc":
+            try:
+                if method == "GET":
+                    self._send(200, dict(ok=True,**process_list(_clamp(query.get("limit"),1,2000,200),query.get("q",""))))
+                elif method == "POST":
+                    self._send(200, dict(ok=True,**state.invoke("process.kill",self._body() or {})))
+                else: self._error(405,"method_not_allowed")
+            except PermissionError: self._error(403,"process_signal_not_permitted")
+            except ProcessLookupError: self._error(404,"process_not_found")
+            except (ValueError,TypeError): self._error(400,"input_invalid")
+            return
         if method == "POST" and path == "/v1/runtime/invoke":
             from . import git_native
             request = self._body()
@@ -509,10 +736,12 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             operation = request["operation"]
             try:
-                result = git_native.invoke(operation, request.get("input", {}))
+                result = self.state.invoke(operation, request.get("input", {}) or {})
                 self._send(200, {"ok": True, "operation": operation, "result": result})
             except git_native.GitError as exc:
                 self._send(exc.status, {"ok": False, "error": {"code": exc.code, "message": str(exc)}})
+            except (native_fs.FilesystemError, IMessageError) as exc:
+                self._send(exc.status, {"ok":False,"error":{"code":exc.code,"message":str(exc)}})
             except (ValueError, TypeError, KeyError, IndexError, OSError) as exc:
                 self._send(400, {"ok": False, "error": {"code": "invalid_input", "message": str(exc)[:500]}})
             return
