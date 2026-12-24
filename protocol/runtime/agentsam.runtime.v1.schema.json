@@ -26,7 +26,7 @@
     },
     "runtime_adapter": {
       "type": "string",
-      "enum": ["agentsamd", "execos_legacy", "cloudflare_sandbox", "docker_engine", "ssh", "provider_native"]
+      "enum": ["agentsamd", "execos_legacy", "cloudflare_sandbox", "cloudflare_container", "docker_engine", "apple_container", "ssh", "provider_native"]
     },
     "protocol": { "const": "agentsam.runtime.v1" },
     "architecture": { "type": "string", "enum": ["arm64", "x86_64", "unknown"] },

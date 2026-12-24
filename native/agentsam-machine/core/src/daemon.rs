@@ -34,13 +34,17 @@ pub enum DaemonTarget {
 
 impl DaemonTarget {
     pub fn parse(value: &str) -> Result<Self, String> {
-        match value.trim() {
-            "" => Ok(Self::Unspecified),
-            "local" => Ok(Self::Local),
+        // Placement lane only. Transport (ssh, cloudflare_tunnel), host
+        // substrate (docker, apple_container) and implementation language
+        // (go/rust/python) are separate axes — see runtime-protocol
+        // schema.js. "localized" is the ownership spelling of "local".
+        match value.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "" | "unspecified" => Ok(Self::Unspecified),
+            "local" | "localized" => Ok(Self::Local),
             "remote" => Ok(Self::Remote),
             "sandbox" => Ok(Self::Sandbox),
             other => Err(format!(
-                "invalid target {other:?}: choose local, remote or sandbox"
+                "invalid target {other:?}: choose local (alias localized), remote or sandbox"
             )),
         }
     }
@@ -70,15 +74,20 @@ pub enum HostProvider {
 
 impl HostProvider {
     pub fn parse(value: &str) -> Result<Self, String> {
-        match value.trim() {
+        // Canonical wire vocabulary is snake_case (runtime-protocol
+        // adapters). Hyphenated spellings and the adapter name
+        // "docker_engine" are accepted aliases, never emitted.
+        match value.trim().to_ascii_lowercase().replace('-', "_").as_str() {
             "" | "local" => Ok(Self::Local),
-            "docker" => Ok(Self::Docker),
+            "docker" | "docker_engine" => Ok(Self::Docker),
             "apple_container" => Ok(Self::AppleContainer),
             "cloudflare_sandbox" => Ok(Self::CloudflareSandbox),
             "cloudflare_container" => Ok(Self::CloudflareContainer),
-            "google_cloud" => Ok(Self::GoogleCloud),
+            "google_cloud" | "gcp" => Ok(Self::GoogleCloud),
             "custom" => Ok(Self::Custom),
-            other => Err(format!("invalid host provider {other:?}")),
+            other => Err(format!(
+                "invalid host provider {other:?}: choose local, docker, apple_container, cloudflare_sandbox, cloudflare_container, google_cloud or custom"
+            )),
         }
     }
     /// Default placement lane for a host when the operator did not say.
@@ -331,6 +340,10 @@ mod tests {
             DaemonTarget::parse("sandbox").unwrap(),
             DaemonTarget::Sandbox
         );
+        assert_eq!(
+            DaemonTarget::parse("localized").unwrap(),
+            DaemonTarget::Local
+        );
         assert!(DaemonTarget::parse("moon").is_err());
     }
 
@@ -348,6 +361,14 @@ mod tests {
         assert_eq!(
             HostProvider::GoogleCloud.default_target(),
             DaemonTarget::Remote
+        );
+        assert_eq!(
+            HostProvider::parse("cloudflare-container").unwrap(),
+            HostProvider::CloudflareContainer
+        );
+        assert_eq!(
+            HostProvider::parse("docker_engine").unwrap(),
+            HostProvider::Docker
         );
         assert!(HostProvider::parse("nope").is_err());
     }

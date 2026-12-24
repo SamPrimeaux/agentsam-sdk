@@ -44,12 +44,25 @@ export const DAEMON_IMPLEMENTATIONS = Object.freeze([
     id: 'agentsam-machine-rust', label: 'agentsam-machine (Rust)', kind: 'machine_daemon',
     language: 'rust', adapter: 'agentsamd', protocol: RUNTIME_PROTOCOL_SCHEMA,
     // Real listener with pairing-token auth, exec, supervised processes,
-    // and Unix PTY sessions (daemon_server.rs). Filesystem/git/docker/
-    // imessage routes are not served yet, so maturity stays partial and
+    // Unix PTY sessions, filesystem, native Git, container adapters and
+    // iMessage routes (daemon_server.rs + daemon_ops.rs, Dec 23 parity).
+    // Maturity stays partial until real-Mac click-through proof lands;
     // capabilities list only what has a live route behind it.
     dispatchable: true, maturity: 'partial',
     source: 'native/agentsam-machine/core/src/daemon_server.rs',
-    capabilities: Object.freeze(['exec', 'process', 'pty', 'pty.sessions', 'pty.io']),
+    capabilities: Object.freeze(['exec', 'process', 'pty', 'pty.sessions', 'pty.io', 'filesystem', 'git', 'container', 'imessage']),
+  }),
+  Object.freeze({
+    id: 'agentsamd-python', label: 'agentsamd (Python)', kind: 'machine_daemon',
+    language: 'python', adapter: 'agentsamd', protocol: RUNTIME_PROTOCOL_SCHEMA,
+    // Real listener speaking agentsam.runtime.v1 (pty_daemon.py): exec,
+    // PTY sessions, supervised processes, filesystem, native Git,
+    // container adapters and iMessage operations, with capability flags
+    // probed per host. A long-running instance may predate this surface;
+    // its own /v1/capabilities answer is the truth for that instance.
+    dispatchable: true, maturity: 'partial',
+    source: 'python/agentsam_sdk/runtime/pty_daemon.py',
+    capabilities: Object.freeze(['exec', 'process', 'pty', 'pty.sessions', 'pty.io', 'filesystem', 'git', 'container', 'imessage']),
   }),
   Object.freeze({
     id: 'execos', label: 'ExecOS', kind: 'platform_service',
@@ -118,6 +131,7 @@ export function normalizeDaemonImplementation(input = {}) {
   const implementation = clean(raw.implementation || raw.service);
   const language = clean(raw.language || raw.runtime);
   if (implementation === 'agentsamd' && language === 'rust') return BY_ID.get('agentsam-machine-rust');
+  if (implementation === 'agentsamd' && language === 'python') return BY_ID.get('agentsamd-python');
   if (implementation === 'agentsamd' && (language === 'go' || language === '')) return BY_ID.get('agentsamd-go');
   if (implementation === 'execos') return BY_ID.get('execos');
   if (!implementation && !declaredId) return null;
