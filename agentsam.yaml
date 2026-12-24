@@ -537,7 +537,7 @@ security_contract:
 
 release:
   root_sdk:
-    target_version: "2.6.21"
+    target_version: "2.6.22"
     state: published
     registry: npm
     current_latest: "2.6.21"
