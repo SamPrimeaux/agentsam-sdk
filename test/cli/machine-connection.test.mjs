@@ -163,3 +163,165 @@ test('report and verify self-heal the saved instance id after an owner-confirmed
     assert.equal(readMachineConfig(home, env).credential, 'agsc_test', 'credential untouched by heal');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test('one computer pairs several instances/accounts side by side (per-connection state)', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-multi-'));
+  const env = { ...process.env, AGENTSAM_HOME: path.join(home, '.agentsam') };
+  const pair = (server, connectionId, instanceId, credential, tokenChar) => pairThisMachine({
+    server, code: 'agsm-XXXX', home, env, collectIdentity: async () => ({}),
+    fetch: async () => new Response(JSON.stringify({
+      connectionId, instanceId, credential, runtimeToken: tokenChar.repeat(64),
+    }), { status: 201, headers: { 'content-type': 'application/json' } }),
+  });
+  try {
+    const { listMachineConfigs, connectionConfigPath } = await import('../../src/remote-control/machine-connection.js');
+    const { readDeviceIdentity } = await import('../../src/remote-control/device-identity.js');
+    await pair('https://one.example.test', 'conn_one', 'tinst_one', 'agsc_one', 'a');
+    const second = await pair('https://two.example.test', 'conn_two', 'tinst_two', 'agsc_two', 'b');
+
+    // Both pairings coexist; the second did not overwrite the first.
+    assert.equal(listMachineConfigs(home, env).length, 2);
+    assert.equal(readMachineConfig(home, env, { connectionId: 'conn_one' }).credential, 'agsc_one');
+    assert.equal(readMachineConfig(home, env, { instanceId: 'tinst_two' }).connectionId, 'conn_two');
+    assert.equal(readMachineConfig(home, env, { server: 'https://two.example.test' }).connectionId, 'conn_two');
+    assert.ok(fs.existsSync(connectionConfigPath('conn_one', home, env)));
+    assert.ok(fs.existsSync(connectionConfigPath('conn_two', home, env)));
+    assert.equal(second.file, connectionConfigPath('conn_two', home, env));
+
+    // No selector = the default (first) pairing, mirrored to legacy machine.json.
+    assert.equal(readMachineConfig(home, env).connectionId, 'conn_one');
+    assert.equal(JSON.parse(fs.readFileSync(machineConfigPath(home, env), 'utf8')).connectionId, 'conn_one');
+
+    // Pairing the second instance did not re-point the device identity.
+    assert.equal(readDeviceIdentity(home, env).instanceId, 'tinst_one');
+
+    // A failed additional pairing rolls back only itself.
+    await assert.rejects(pairThisMachine({
+      server: 'https://three.example.test', code: 'agsm-XXXX', home, env, collectIdentity: async () => ({}),
+      fetch: async () => new Response(JSON.stringify({
+        connectionId: 'conn_three', instanceId: 'tinst_three', credential: 'agsc_three', runtimeToken: 'bad',
+      }), { status: 201, headers: { 'content-type': 'application/json' } }),
+    }), /valid agentsamd runtime token/);
+    assert.equal(listMachineConfigs(home, env).length, 2);
+    assert.ok(fs.existsSync(runtimeTokenPath(home, env)), 'runtime token survives a failed additional pairing');
+
+    // Removing the default promotes the remaining pairing into the mirror and
+    // keeps the token; removing the last one clears mirror and token.
+    assert.equal(removeMachineConfig(home, env, { connectionId: 'conn_one' }), true);
+    assert.equal(readMachineConfig(home, env).connectionId, 'conn_two');
+    assert.equal(JSON.parse(fs.readFileSync(machineConfigPath(home, env), 'utf8')).connectionId, 'conn_two');
+    assert.ok(fs.existsSync(runtimeTokenPath(home, env)));
+    assert.equal(removeMachineConfig(home, env, { connectionId: 'conn_two' }), true);
+    assert.equal(readMachineConfig(home, env), null);
+    assert.equal(fs.existsSync(machineConfigPath(home, env)), false);
+    assert.equal(fs.existsSync(runtimeTokenPath(home, env)), false);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('logout of one connection leaves the other pairing working; output names the removed path', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-logout-'));
+  const env = { ...process.env, AGENTSAM_HOME: path.join(home, '.agentsam') };
+  try {
+    const { writeMachineConfig, connectionConfigPath } = await import('../../src/remote-control/machine-connection.js');
+    const { writeDeviceIdentity, readDeviceIdentity } = await import('../../src/remote-control/device-identity.js');
+    writeMachineConfig({ server: 'https://one.example.test', connectionId: 'conn_one', instanceId: 'tinst_one', credential: 'agsc_one', endpointUrl: 'http://127.0.0.1:18765' }, home, env);
+    writeMachineConfig({ server: 'https://two.example.test', connectionId: 'conn_two', instanceId: 'tinst_two', credential: 'agsc_two', endpointUrl: 'http://127.0.0.1:18765' }, home, env);
+    writeDeviceIdentity({ instanceId: 'tinst_one', hostOrigin: 'https://one.example.test', name: 'test-mac' }, home, env);
+
+    const { runRemote } = await import('../../src/commands/remote.js');
+    const out = [];
+    const revoked = [];
+    const code = await runRemote(['--logout', '--connection', 'conn_one'], {
+      home, env, interactive: false, write: (v) => out.push(v),
+      authorityLoader: async () => ({ value: 'native-session', session: { host_origin: 'https://one.example.test' } }),
+      studioRequestImpl: async (pathname) => { revoked.push(pathname); return {}; },
+      runRuntimeImpl: async () => { throw new Error('runtime must keep running for the remaining pairing'); },
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(revoked, ['/api/machines/conn_one/revoke'], 'server-side revoke called for the selected connection');
+    const text = out.join('');
+    assert.match(text, /Logged out\. Saved credentials for conn_one/);
+    assert.ok(text.includes(connectionConfigPath('conn_one', home, env)), 'output names the removed path');
+    assert.match(text, /other pairing\(s\) on this computer were left untouched/);
+    assert.match(text, /Device identity kept by design/);
+    assert.equal(readMachineConfig(home, env, { connectionId: 'conn_one' }), null);
+    assert.equal(readMachineConfig(home, env, { connectionId: 'conn_two' }).credential, 'agsc_two');
+    assert.equal(readDeviceIdentity(home, env).instanceId, 'tinst_one', 'device identity survives logout');
+
+    // --forget-device removes device.json too.
+    const out2 = [];
+    const code2 = await runRemote(['--logout', '--connection', 'conn_two', '--forget-device'], {
+      home, env, interactive: false, write: (v) => out2.push(v),
+      authorityLoader: async () => ({ value: 'native-session', session: { host_origin: 'https://two.example.test' } }),
+      studioRequestImpl: async () => ({}),
+      runRuntimeImpl: async () => 0,
+    });
+    assert.equal(code2, 0);
+    assert.equal(readDeviceIdentity(home, env), null);
+    assert.match(out2.join(''), /device identity forgotten/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('remote --help lists the real flags and examples in both spellings', async () => {
+  const { runRemote } = await import('../../src/commands/remote.js');
+  for (const [consumerRemote, prefix] of [[true, 'npx @inneranimalmedia/agentsam-rc@latest remote'], [false, 'agentsam remote']]) {
+    const out = [];
+    assert.equal(await runRemote(['--help'], { consumerRemote, write: (v) => out.push(v), env: {}, home: os.tmpdir() }), 0);
+    const text = out.join('');
+    for (const flag of ['--logout', '--report', '--no-upload', '--no-persist-session', '--disable-no-sleep', '--debug', '--help', '--connection', '--forget-device']) {
+      assert.ok(text.includes(flag), `help lists ${flag}`);
+    }
+    assert.ok(text.includes(`${prefix} --debug`), 'example uses our command spelling');
+    assert.ok(text.includes(`${prefix} --logout`));
+    assert.ok(text.includes(`${prefix} --report`));
+  }
+});
+
+test('remote --report saves a redacted bundle without starting or signing in', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-report-'));
+  const env = { ...process.env, AGENTSAM_HOME: path.join(home, '.agentsam'), AGENTSAM_API_KEY: 'aak_should_never_appear' };
+  try {
+    const { writeMachineConfig } = await import('../../src/remote-control/machine-connection.js');
+    writeMachineConfig({ server: 'https://one.example.test', connectionId: 'conn_one', instanceId: 'tinst_one', credential: 'agsc_top_secret', endpointUrl: 'http://127.0.0.1:18765' }, home, env);
+    const { runRemote } = await import('../../src/commands/remote.js');
+    const out = [];
+    assert.equal(await runRemote(['--report', '--no-upload'], { home, env, write: (v) => out.push(v), interactive: false }), 0);
+    const text = out.join('');
+    assert.match(text, /Diagnostics report saved:/);
+    assert.match(text, /Not uploaded \(--no-upload\)/);
+    const file = text.match(/Diagnostics report saved: (.+)/)[1].trim();
+    const bundle = fs.readFileSync(file, 'utf8');
+    assert.equal(bundle.includes('agsc_top_secret'), false, 'credential redacted');
+    assert.equal(bundle.includes('aak_should_never_appear'), false, 'api key absent');
+    assert.match(bundle, /conn_one/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('connect is idempotent and reconnect after disconnect/logout converges', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-reconnect-'));
+  const env = { ...process.env, AGENTSAM_HOME: path.join(home, '.agentsam') };
+  const pairFetch = async () => new Response(JSON.stringify({
+    connectionId: 'conn_same', instanceId: 'tinst_same', credential: 'agsc_same', runtimeToken: 'e'.repeat(64),
+  }), { status: 201, headers: { 'content-type': 'application/json' } });
+  try {
+    const { listMachineConfigs } = await import('../../src/remote-control/machine-connection.js');
+    const pair = () => pairThisMachine({ server: 'https://one.example.test', code: 'agsm-XXXX', home, env, collectIdentity: async () => ({}), fetch: pairFetch });
+    await pair();
+    await pair(); // second connect: same connection, no duplicate record
+    assert.equal(listMachineConfigs(home, env).length, 1);
+    assert.equal(readMachineConfig(home, env).connectionId, 'conn_same');
+
+    // Disconnect keeps the pairing; reconnecting needs no re-pair.
+    const { runDisconnect } = await import('../../src/commands/runtime-connect.js');
+    const out = [];
+    assert.equal(await runDisconnect(['--yes'], { home, env, write: (v) => out.push(v), interactive: false, fetch: async () => new Response('{}', { status: 200 }) }), 0);
+    assert.equal(readMachineConfig(home, env).connectionId, 'conn_same');
+
+    // After logout removal, pairing again recreates cleanly, still one record.
+    removeMachineConfig(home, env, { connectionId: 'conn_same' });
+    assert.equal(readMachineConfig(home, env), null);
+    await pair();
+    assert.equal(listMachineConfigs(home, env).length, 1);
+    assert.equal(readMachineConfig(home, env).credential, 'agsc_same');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

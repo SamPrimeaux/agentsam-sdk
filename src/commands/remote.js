@@ -14,12 +14,13 @@ import { confirm, isCancel, select, text } from '@clack/prompts';
 import { runSetupRuntime } from './setup.js';
 import { runRuntime, probeAgentsamd } from './runtime.js';
 import { runConnect, runDisconnect } from './runtime-connect.js';
-import { readMachineConfig, removeMachineConfig, reportMachine, normalizeServer, findMachineConnection } from '../remote-control/machine-connection.js';
+import { readMachineConfig, listMachineConfigs, removeMachineConfig, connectionConfigPath, machineConfigPath, reportMachine, normalizeServer, findMachineConnection } from '../remote-control/machine-connection.js';
 import { readAccountSession } from '../lib/account-session.js';
-import { readDeviceIdentity, writeDeviceIdentity, isDeviceInstanceId } from '../remote-control/device-identity.js';
+import { readDeviceIdentity, writeDeviceIdentity, deviceIdentityPath, isDeviceInstanceId } from '../remote-control/device-identity.js';
 import { renderRemoteBoot, remoteBootColor } from '../remote-control/remote-boot.js';
 import { renderRemoteIdentity, createRemoteStyle, createDedupedWriter, remoteColorEnabled } from '../remote-control/presentation.js';
 import { createRemoteShutdown } from '../remote-control/shutdown.js';
+import { writeRemoteReport } from '../remote-control/report.js';
 import { verifyExecutionReadiness, verifyInboundExecution, verifyPresence } from '../remote-control/readiness.js';
 import { authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
@@ -123,8 +124,12 @@ export async function stopManagedTunnel(file, { platform = process.platform, kil
 function parseRemoteArgs(argv = []) {
   const helpRequested = argv.includes('--help') || argv.includes('-h');
   const args = helpRequested ? [] : [...argv];
-  const command = helpRequested ? 'help' : (args.shift() || 'status');
-  const resolvedCommand = command === '--logout' ? 'logout' : command;
+  // Bare `remote` (and flags-only, e.g. `remote --debug`) starts/connects.
+  // --logout/--report are command-level spellings, not start flags.
+  let command = helpRequested ? 'help' : (args[0] || 'start');
+  if (!helpRequested && command.startsWith('-') && command !== '--logout' && command !== '--report') command = 'start';
+  else if (!helpRequested) args.shift();
+  const resolvedCommand = command === '--logout' ? 'logout' : command === '--report' ? 'report' : command;
   const flags = {
     yes: false, json: false, dryRun: false, localOnly: false,
     server: '', name: '', instanceId: '', runtimeName: '', lane: 'local', substrate: 'host',
@@ -140,6 +145,11 @@ function parseRemoteArgs(argv = []) {
     else if (arg === '--json') flags.json = true;
     else if (arg === '--dry-run') flags.dryRun = true;
     else if (arg === '--local-only') flags.localOnly = true;
+    else if (arg === '--forget-device') flags.forgetDevice = true;
+    else if (arg === '--report') flags.report = true;
+    else if (arg === '--no-upload') flags.noUpload = true;
+    else if (arg === '--no-persist-session') flags.noPersistSession = true;
+    else if (arg === '--disable-no-sleep') flags.disableNoSleep = true;
     else if (arg === '--server' || arg === '--host') flags.server = String(args[++i] || '').trim();
     else if (arg === '--instance-id' || arg === '--runtime-name') {
       const value = String(args[++i] || '').trim();
@@ -167,7 +177,7 @@ function parseRemoteArgs(argv = []) {
     else if (arg === '--timeout') flags.timeout = String(args[++i] || '').trim();
     else throw usageError(`unknown remote option: ${arg}`, { command: 'agentsam remote' });
   }
-  if (!['start', 'setup', 'status', 'whoami', 'stop', 'doctor', 'disconnect', 'logout', 'upgrade-runtime', 'help'].includes(resolvedCommand)) {
+  if (!['start', 'setup', 'status', 'whoami', 'stop', 'doctor', 'disconnect', 'logout', 'report', 'upgrade-runtime', 'help'].includes(resolvedCommand)) {
     throw usageError(`unknown remote command: ${command}`, { command: 'agentsam remote' });
   }
   if (flags.instanceId && !isDeviceInstanceId(flags.instanceId)) throw usageError('Invalid machine instance ID.', { command: 'agentsam remote' });
@@ -181,8 +191,11 @@ function parseRemoteArgs(argv = []) {
   if (flags.via === 'url' && !/^https:\/\//i.test(flags.address)) throw usageError('--via url requires --address https://…', { command: 'agentsam remote' });
   if (flags.via === 'ssh' && !flags.target) throw usageError('--via ssh requires --target user@server', { command: 'agentsam remote' });
   if (flags.timeout && !/^\d+$/.test(flags.timeout)) throw usageError('--timeout requires milliseconds', { command: 'agentsam remote' });
-  if (flags.connection && resolvedCommand !== 'whoami' && resolvedCommand !== 'status' && resolvedCommand !== 'doctor') {
-    throw usageError('--connection selects a connection for whoami/status/doctor', { command: 'agentsam remote' });
+  if (flags.forgetDevice && resolvedCommand !== 'logout') {
+    throw usageError('--forget-device is only available with remote --logout', { command: 'agentsam remote' });
+  }
+  if (flags.connection && !['whoami', 'status', 'doctor', 'logout', 'disconnect'].includes(resolvedCommand)) {
+    throw usageError('--connection selects a connection for whoami/status/doctor/logout/disconnect', { command: 'agentsam remote' });
   }
   return { command: resolvedCommand, flags };
 }
@@ -215,8 +228,8 @@ function connectArgs(flags) {
   return args;
 }
 
-async function remoteSnapshot({ home, env, fetchImpl, authorityLoader, root, readConfig, probeRuntime, requestStudio, processCommandImpl, platform }) {
-  const config = readConfig(home, env);
+async function remoteSnapshot({ home, env, fetchImpl, authorityLoader, root, readConfig, probeRuntime, requestStudio, processCommandImpl, platform, selector = null }) {
+  const config = readConfig(home, env, selector || undefined);
   const local = await probeRuntime({ env });
   const managedPath = managedTunnelStatePath(home, env);
   const tunnel = await inspectManagedTunnel(managedPath, { platform, processCommandImpl });
@@ -369,7 +382,7 @@ function accountLabelOf(authority) {
 }
 
 async function confirmReady({ options, write, env, home, readConfig, authority, deviceName, flags = {} }) {
-  const cfg = readConfig(home, env);
+  const cfg = readConfig(home, env, flags.instanceId ? { instanceId: flags.instanceId } : flags.connection ? { connectionId: flags.connection } : undefined);
   if (!cfg) { line(write, '  ◇ Pairing state was not found after connecting; run remote status.'); return 0; }
   const presence = await (options.verifyPresenceImpl || verifyPresence)(cfg, { fetchImpl: options.fetchImpl });
   line(write, presence.present ? '  ✓ Presence confirmed — AgentSam accepted this computer\'s report' : `  ✕ AgentSam did not accept this computer\'s presence (${presence.reason})`);
@@ -469,6 +482,15 @@ export async function runRemote(argv = [], options = {}) {
   const parsed = parseRemoteArgs(argv);
   const interactive = (options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY)) && !parsed.flags.nonInteractive;
   const { command, flags } = parsed;
+  // Session/power preferences travel as config for every downstream lane
+  // (setup, connect, daemon supervisor). The CLI holds no power assertion
+  // itself yet; --disable-no-sleep is recorded so the runtime lane that
+  // lands the assertion honors it from day one.
+  if (flags.noPersistSession) env.AGENTSAM_NO_PERSIST_SESSION = '1';
+  if (flags.disableNoSleep) env.AGENTSAM_DISABLE_NO_SLEEP = '1';
+  const debug = (...parts) => { if (flags.debug) line(write, `  [debug] ${parts.join(' ')}`); };
+  debug('command', command, 'consumerRemote', Boolean(options.consumerRemote),
+    'noPersistSession', Boolean(flags.noPersistSession), 'disableNoSleep', Boolean(flags.disableNoSleep));
   const runSetup = options.runSetupRuntimeImpl || runSetupRuntime;
   const runConnectImpl = options.runConnectImpl || runConnect;
   const runRuntimeImpl = options.runRuntimeImpl || runRuntime;
@@ -480,39 +502,71 @@ export async function runRemote(argv = [], options = {}) {
   const statePath = options.managedTunnelStatePath || managedTunnelStatePath(home, env);
 
   if (command === 'help') {
+    const cmd = options.consumerRemote ? 'npx @inneranimalmedia/agentsam-rc@latest remote' : 'agentsam remote';
+    const rows = [
+      ['', 'Connect this computer (pair if needed, then start remote access)'],
+      ['start', 'Same as bare remote: pair if needed, then start remote access'],
+      ['status', 'What is paired and running (state unknown until probed)'],
+      ['whoami', 'Account, device and session identity'],
+      ['doctor', 'Verify this computer can actually execute commands'],
+      ['setup', 'Pair or repair without connecting'],
+      ['stop', 'Stop remote access cleanly'],
+      ['disconnect', 'Stop presence for the selected connection; pairing stays saved'],
+      ['upgrade-runtime', 'Rebuild the local runtime from this package (needs Go)'],
+      ['--logout', 'Revoke and remove saved credentials for the selected connection'],
+      ['--report', 'Save a redacted diagnostics bundle for support and exit'],
+      ['help', 'Show this help'],
+    ];
     line(write, 'AgentSam Remote Control');
     line(write, '');
-    if (options.consumerRemote) {
-      line(write, '  npx @inneranimalmedia/agentsam-rc@latest remote            connect this computer');
-      line(write, '  agentsam-rc remote status                                  what is paired and running (state unknown until probed)');
-      line(write, '  agentsam-rc remote whoami                                  account, device and session identity');
-      line(write, '  agentsam-rc remote doctor                                  verify it can execute commands');
-      line(write, '  agentsam-rc remote setup                                   pair or repair without connecting');
-      line(write, '  agentsam-rc remote stop                                    stop remote access cleanly');
-      line(write, '  agentsam-rc remote upgrade-runtime                         rebuild the local runtime from this package (needs Go)');
-      line(write, '  agentsam-rc remote --logout                                revoke this computer and sign out');
-      line(write, '  agentsam-rc remote help');
-      line(write, '');
-      line(write, '  Optional: --server <your AgentSam installation>');
-      line(write, '  Run it again any time: a returning computer is recognized, not re-enrolled.');
-      return 0;
-    }
-    line(write, '  agentsam remote start [--via cloudflare|tailscale|ngrok|ssh|url] [--local-only]');
-    line(write, '  agentsam remote status [--json]');
-    line(write, '  agentsam remote whoami [--json]');
-    line(write, '  agentsam remote doctor [--json]');
-    line(write, '  agentsam remote stop');
-    line(write, '  agentsam remote upgrade-runtime');
-    line(write, '  agentsam remote disconnect');
-    line(write, '  agentsam remote --logout');
+    line(write, 'Usage:');
+    for (const [name, desc] of rows) line(write, `  ${(cmd + (name ? ' ' + name : '')).padEnd(58)} ${desc}`);
     line(write, '');
-    line(write, '  start installs/reuses agentsamd, pairs this machine to the signed-in AgentSam account,');
-    line(write, '  and optionally starts a user-selected tunnel. Ctrl+C stops a foreground tunnel.');
+    line(write, 'Options:');
+    const optionsRows = [
+      ['--server <url>', 'Your AgentSam installation address'],
+      ['--connection <id>', 'Select one pairing on this computer (whoami/status/doctor/logout/disconnect)'],
+      ['--instance-id <id>', 'Select or add a specific instance when starting/setting up'],
+      ['--logout', 'Revoke the selected connection server-side, then remove its saved credentials'],
+      ['--forget-device', 'With --logout: also remove the device identity (next login is a new device)'],
+      ['--report', 'Save diagnostics bundle and exit without starting or signing in'],
+      ['--no-upload', 'With --report: save only, never upload'],
+      ['--no-persist-session', 'Do not reuse or save auth for this run'],
+      ['--disable-no-sleep', 'Do not hold a power assertion to keep this computer awake'],
+      ['--debug', 'Verbose logging'],
+      ['-h, --help', 'Show this help'],
+    ];
+    for (const [name, desc] of optionsRows) line(write, `  ${name.padEnd(24)} ${desc}`);
+    line(write, '');
+    line(write, 'Examples:');
+    line(write, `  ${cmd}`);
+    line(write, `  ${cmd} --debug`);
+    line(write, `  ${cmd} --logout`);
+    line(write, `  ${cmd} --report`);
+    line(write, '');
+    line(write, 'Notes:');
+    line(write, '  One computer can hold several pairings (instances/accounts) at once;');
+    line(write, '  --connection selects which one an operation acts on.');
+    line(write, '  Disconnect stops presence only. Logout revokes and removes credentials;');
+    line(write, '  if the server does not confirm revocation, credentials are kept for retry.');
+    line(write, '  Device identity survives logout by design, so logging in again reuses');
+    line(write, '  the same device with a new credential.');
+    line(write, '  Run it again any time: a returning computer is recognized, not re-enrolled.');
+    return 0;
+  }
+
+  if (command === 'report' || flags.report) {
+    const { file } = writeRemoteReport({ home, env, version: options.version || '' });
+    line(write, `Diagnostics report saved: ${file}`);
+    line(write, 'Secrets, credentials and tokens are redacted from the bundle.');
+    line(write, flags.noUpload
+      ? 'Not uploaded (--no-upload). Share the file with support when ready.'
+      : 'Upload is not configured for this installation; the report was saved locally only. Share the file with support when ready.');
     return 0;
   }
 
   if (command === 'logout') {
-    const config = await readConfig(home, env);
+    const config = await readConfig(home, env, flags.connection ? { connectionId: flags.connection } : undefined);
     if (!config?.connectionId) { line(write, 'This machine is not paired.'); return 0; }
     const hostOrigin = config.server;
     const authority = await ensureRemoteAccountAuthority({ options, env, home, hostOrigin, interactive, write });
@@ -522,13 +576,29 @@ export async function runRemote(argv = [], options = {}) {
         method: 'POST', body: {}, env, home, hostOrigin, authorityMode: 'account',
         authorityLoader: options.consumerRemote ? async () => authority : options.authorityLoader, fetchImpl: options.fetchImpl, root: options.root,
       });
-    } catch (error) { line(write, `Could not revoke this machine: ${error.message}. Local credentials retained.`); return 2; }
+    } catch (error) { line(write, `Could not revoke this machine: ${error.message}. Local credentials were kept so you can retry: run remote --logout again.`); return 2; }
     if (config.instanceId) writeDeviceIdentity({ instanceId: config.instanceId, hostOrigin }, home, env);
-    const tunnel = await stopManagedTunnel(statePath, { platform: options.platform, kill: options.killProcess, processCommandImpl: options.processCommandImpl });
-    const stopped = await runRuntimeImpl(['stop'], { ...options, write, env, home });
-    (options.removeMachineConfigImpl || removeMachineConfig)(home, env);
-    if (tunnel.error || (typeof stopped === 'number' && stopped !== 0) || stopped?.ok === false) { line(write, 'Device revoked and local credentials removed; tunnel/runtime cleanup needs attention.'); return 2; }
-    line(write, 'Machine revoked and local credentials removed. Your account session remains signed in.');
+    (options.removeMachineConfigImpl || removeMachineConfig)(home, env, { connectionId: config.connectionId });
+    // Other pairings on this computer keep the runtime and tunnel alive;
+    // only the last logout stops them.
+    const remaining = options.readMachineConfigImpl ? [] : listMachineConfigs(home, env);
+    const tunnel = remaining.length ? {} : await stopManagedTunnel(statePath, { platform: options.platform, kill: options.killProcess, processCommandImpl: options.processCommandImpl });
+    const stopped = remaining.length ? 0 : await runRuntimeImpl(['stop'], { ...options, write, env, home });
+    const removedPath = connectionConfigPath(config.connectionId, home, env);
+    line(write, `Logged out. Saved credentials for ${config.connectionId} (${hostOrigin}) were removed.`);
+    line(write, `  Removed: ${removedPath}`);
+    if (!remaining.length) line(write, `  Removed: ${machineConfigPath(home, env)} (legacy mirror; no pairings remain)`);
+    else line(write, `  ${remaining.length} other pairing(s) on this computer were left untouched.`);
+    if (flags.forgetDevice) {
+      const devicePath = deviceIdentityPath(home, env);
+      try { fs.unlinkSync(devicePath); line(write, `  Removed: ${devicePath} (device identity forgotten; next login enrolls as a new device)`); }
+      catch { line(write, `  Device identity file was already absent: ${devicePath}`); }
+    } else {
+      line(write, '  Device identity kept by design: logging in again reuses this same device with a new credential.');
+      line(write, '  To forget the device identity too: agentsam remote --logout --forget-device');
+    }
+    line(write, '  Start remote again to pair this computer from scratch. Your account session remains signed in.');
+    if (tunnel.error || (typeof stopped === 'number' && stopped !== 0) || stopped?.ok === false) { line(write, 'Tunnel/runtime cleanup needs attention.'); return 2; }
     return 0;
   }
 
@@ -566,15 +636,21 @@ export async function runRemote(argv = [], options = {}) {
       }
     }
 
-    const config = await readConfig(home, env);
-    let selectedHost = flags.server || config?.server || readAccountSession({ env, home })?.host_origin || env.AGENTSAM_SERVER || resolveLocalStudioHostOrigin({ root: options.root });
+    const defaultConfig = await readConfig(home, env);
+    const config = flags.instanceId
+      ? await readConfig(home, env, { instanceId: flags.instanceId })
+      : flags.server
+        ? await readConfig(home, env, { server: flags.server })
+        : defaultConfig;
+    let selectedHost = flags.server || config?.server || defaultConfig?.server || readAccountSession({ env, home })?.host_origin || env.AGENTSAM_SERVER || resolveLocalStudioHostOrigin({ root: options.root });
     if (!selectedHost && interactive) {
       selectedHost = await (options.hostPromptImpl || text)({ message: 'AgentSam installation URL', placeholder: 'https://your-agentsam.example.com', validate: (value) => { try { normalizeServer(value); } catch (error) { return error.message; } } });
       if (isCancel(selectedHost)) return 0;
     }
     if (!selectedHost) throw usageError('local_studio_host_required: use --server', { command: 'agentsam remote', hint: 'Run agentsam remote --server <https://your-installation>.' });
     const hostOrigin = normalizeServer(selectedHost);
-    if (config?.server && new URL(config.server).origin !== new URL(hostOrigin).origin) throw processError('machine_already_paired_to_different_installation', { command: 'agentsam remote' });
+    // A different host than the default pairing is an additional pairing on
+    // this same computer, not an error: setup selects-or-adds by instance/host.
     if (narrate) line(write, `  ◇ AgentSam  ${hostOrigin}`);
     const authority = await ensureRemoteAccountAuthority({ options, env, home, hostOrigin, interactive, write });
     if (!authority) return 0;
@@ -650,7 +726,7 @@ export async function runRemote(argv = [], options = {}) {
         .catch(() => 2);
       return confirmOnce;
     };
-    const cfgAfterSetup = readConfig(home, env);
+    const cfgAfterSetup = readConfig(home, env, instanceId ? { instanceId } : { server: hostOrigin });
     const shutdown = createRemoteShutdown({
       cfg: cfgAfterSetup, fetchImpl: options.fetchImpl, reportImpl: report, write,
     });
@@ -665,7 +741,7 @@ export async function runRemote(argv = [], options = {}) {
   }
 
   if (command === 'whoami') {
-    const cfg = readConfig(home, env);
+    const cfg = readConfig(home, env, flags.connection ? { connectionId: flags.connection } : undefined);
     let authority = null;
     try {
       authority = await (options.authorityLoader || resolveAccountAuthority)({ env, home, fetchImpl: options.fetchImpl });
@@ -718,6 +794,7 @@ export async function runRemote(argv = [], options = {}) {
       requestStudio,
       processCommandImpl: options.processCommandImpl,
       platform: options.platform,
+      selector: flags.connection ? { connectionId: flags.connection } : null,
     });
     if (flags.json) { if (command === 'status') write(`${JSON.stringify(status, null, 2)}\n`); }
     else {
@@ -735,7 +812,7 @@ export async function runRemote(argv = [], options = {}) {
     if (command === 'doctor') {
       let verified = false;
       let jsonDoc = { ...status, verified: false };
-      const cfg = status.local_runtime.ok && status.pairing.paired ? readConfig(home, env) : null;
+      const cfg = status.local_runtime.ok && status.pairing.paired ? readConfig(home, env, flags.connection ? { connectionId: flags.connection } : undefined) : null;
       if (cfg) {
         const ready = await (options.verifyExecutionReadinessImpl || verifyExecutionReadiness)({ home, env, fetchImpl: options.runtimeFetchImpl });
         const checks = [];
@@ -795,7 +872,7 @@ export async function runRemote(argv = [], options = {}) {
   if (command === 'disconnect') {
     const stopCode = await runRemote(['stop'], options);
     if (stopCode !== 0) return stopCode;
-    return runDisconnectImpl(['--yes'], { ...options, write, env, home });
+    return runDisconnectImpl(flags.connection ? ['--yes', '--connection', flags.connection] : ['--yes'], { ...options, write, env, home });
   }
 
   return 0;

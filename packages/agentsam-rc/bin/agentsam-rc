@@ -11,7 +11,7 @@ if (command === '--version' || command === '-v') {
 } else if (command === 'remote') {
   try {
     const { default: { version } } = await import('../package.json', { with: { type: 'json' } });
-    const code = await runRemote(args.length && (args[0] === '--logout' || args[0] === '--help' || !args[0].startsWith('-')) ? args : ['start', ...args], { consumerRemote: true, version });
+    const code = await runRemote(args, { consumerRemote: true, version });
     process.exitCode = Number.isInteger(code) ? code : 0;
   } catch (error) {
     process.stderr.write(`${renderCliError(error, { json: args.includes('--json') })}\n`);
@@ -26,6 +26,8 @@ if (command === '--version' || command === '-v') {
     '  npx @inneranimalmedia/agentsam-rc@latest remote status',
     '  npx @inneranimalmedia/agentsam-rc@latest remote whoami',
     '  npx @inneranimalmedia/agentsam-rc@latest remote --logout',
+    '  npx @inneranimalmedia/agentsam-rc@latest remote --report',
+    '  npx @inneranimalmedia/agentsam-rc@latest remote --help',
     '',
   ].join('\n'));
 } else {

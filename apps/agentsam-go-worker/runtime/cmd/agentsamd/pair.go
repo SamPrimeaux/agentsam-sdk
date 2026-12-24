@@ -38,6 +38,17 @@ func machineConfigPath() (string, error) {
 	return filepath.Join(stateDir, "machine.json"), nil
 }
 
+// connectionConfigPath is the per-connection pairing record. One computer
+// runs several instances/accounts; machine.json mirrors only the default
+// connection for legacy readers.
+func connectionConfigPath(connectionID string) (string, error) {
+	stateDir, err := localauth.Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(stateDir, "connections", url.PathEscape(connectionID)+".json"), nil
+}
+
 // detectCapabilities reports which optional tools exist on this machine so the
 // server can show what the machine can do. Detection only; nothing is started.
 func detectCapabilities() map[string]any {
@@ -113,17 +124,41 @@ func pairMachine(client *http.Client, server, code, endpoint string) (*machineCo
 	return cfg, nil
 }
 
-// saveMachineConfig writes the pairing record. machine.json has more than one
-// writer (this daemon and the JavaScript CLI), so a save must never drop a field
-// it does not own: the existing record is read and only the fields this struct
-// owns are replaced. The file is replaced atomically.
+// saveMachineConfig writes the pairing record to connections/<id>.json and,
+// when this connection is the default (first pairing, or the one machine.json
+// already names), mirrors it to machine.json for legacy readers. The record
+// has more than one writer (this daemon and the JavaScript CLI), so a save
+// must never drop a field it does not own: the existing record is read and
+// only the fields this struct owns are replaced. Files are replaced atomically.
 func saveMachineConfig(cfg *machineConfig) (string, error) {
-	path, err := machineConfigPath()
+	legacyPath, err := machineConfigPath()
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	connectionPath, err := connectionConfigPath(cfg.ConnectionID)
+	if err != nil {
 		return "", err
+	}
+	if err := writeMachineRecord(connectionPath, cfg); err != nil {
+		return "", err
+	}
+	legacy := map[string]any{}
+	legacyRaw, legacyErr := os.ReadFile(legacyPath)
+	if legacyErr == nil {
+		_ = json.Unmarshal(legacyRaw, &legacy)
+	}
+	if legacyErr != nil || legacy["connectionId"] == cfg.ConnectionID {
+		if err := writeMachineRecord(legacyPath, cfg); err != nil {
+			return "", err
+		}
+		return legacyPath, nil
+	}
+	return connectionPath, nil
+}
+
+func writeMachineRecord(path string, cfg *machineConfig) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
 	}
 	record := map[string]any{}
 	if existing, readErr := os.ReadFile(path); readErr == nil {
@@ -136,17 +171,17 @@ func saveMachineConfig(cfg *machineConfig) (string, error) {
 	}
 	raw, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
-		return "", err
+		return err
 	}
 	temporary := fmt.Sprintf("%s.tmp-%d", path, os.Getpid())
 	if err := os.WriteFile(temporary, append(raw, '\n'), 0o600); err != nil {
-		return "", err
+		return err
 	}
 	if err := os.Rename(temporary, path); err != nil {
 		_ = os.Remove(temporary)
-		return "", err
+		return err
 	}
-	return path, nil
+	return nil
 }
 
 // runPair implements `agentsamd pair --server <url> --code <code>`.

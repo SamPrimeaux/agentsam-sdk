@@ -14,7 +14,7 @@ const line = (write, text = '') => write(`${text}\n`);
 export async function runTunnelSession({
   providerId, port, target, remotePort, yes = false, interactive = false,
   write = (v) => process.stdout.write(v), env = process.env, home, fetch: fetchImpl,
-  spawn, announceOnly = false, onSignal = true, confirmFn = confirm, managedStatePath, onRegistered, onRemoteShutdown, heartbeatMs = 30000,
+  spawn, announceOnly = false, onSignal = true, confirmFn = confirm, managedStatePath, onRegistered, onRemoteShutdown, heartbeatMs = 30000, connectionId, instanceId, server,
 } = {}) {
   const provider = providerById(providerId);
   if (!provider) { line(write, `  I don't know a tunnel called "${providerId}". Run: agentsam tunnel providers`); return 1; }
@@ -35,7 +35,7 @@ export async function runTunnelSession({
     }
   }
 
-  const cfg = readMachineConfig(home, env);
+  const cfg = readMachineConfig(home, env, connectionId ? { connectionId } : instanceId ? { instanceId } : server ? { server } : undefined);
   let session;
   let address = null;
   let registration;
@@ -59,7 +59,7 @@ export async function runTunnelSession({
     line(write, `  Tunnel address: ${url}`);
     if (reportable(url)) {
       const publish = async () => {
-        const current = readMachineConfig(home, env);
+        const current = readMachineConfig(home, env, { connectionId: cfg.connectionId });
         if (!current || current.credential !== cfg.credential || current.connectionId !== cfg.connectionId ||
             current.server !== cfg.server) {
           line(write, '  Pairing changed. Stopping tunnel.');

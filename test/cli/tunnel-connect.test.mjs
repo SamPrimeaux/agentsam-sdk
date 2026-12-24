@@ -106,8 +106,10 @@ test('runtime connect: local-only end to end, then disconnect', async () => {
   out.length = 0;
   code = await runRuntime(['disconnect', '--yes'], { write: (v) => out.push(v), home, fetch: okFetch([]), interactive: false });
   assert.equal(code, 0);
-  assert.equal(readMachineConfig(home), null);
-  assert.match(out.join(''), /Disconnected/);
+  // Disconnect stops presence only; pairing/credential remain for reconnect.
+  assert.equal(readMachineConfig(home).connectionId, 'conn_q');
+  assert.match(out.join(''), /Disconnected conn_q/);
+  assert.match(out.join(''), /Pairing and credential remain saved/);
 });
 
 test('runtime connect: missing pieces tell you the exact flag; help is grouped', async () => {
