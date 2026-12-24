@@ -168,7 +168,7 @@ export function guidanceForRunTarget(runTarget, { projectName } = {}) {
     return [
       'agentsam app doctor local-studio     # Verify the bundled desktop product contract',
       `cd ${name} && npm install           # Install the scaffolded app workspace`,
-      'Open AgentSam Local Studio.app       # Desktop authority uses local SQLite when the adapter supports it',
+      'Open AgentSam.app       # Desktop authority uses local SQLite when the adapter supports it',
     ];
   }
   if (runTarget === 'gcp') {

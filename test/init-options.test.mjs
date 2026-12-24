@@ -28,7 +28,7 @@ test('run targets are operational paths, not aspirational later flags', () => {
   assert.match(RUN_TARGET_OPTIONS.find((row) => row.value === 'cloudflare').hint, /OAuth/);
   assert.match(RUN_TARGET_OPTIONS.find((row) => row.value === 'tauri').hint, /SQLite/);
   assert.match(guidanceForRunTarget('cloudflare').join('\n'), /connections setup/);
-  assert.match(guidanceForRunTarget('tauri', { projectName: 'demo' }).join('\n'), /Local Studio/);
+  assert.match(guidanceForRunTarget('tauri', { projectName: 'demo' }).join('\n'), /AgentSam\.app/);
   assert.match(guidanceForRunTarget('gcp').join('\n'), /google-cloud/);
   assert.match(guidanceForRunTarget('docker').join('\n'), /dockerize/);
 });

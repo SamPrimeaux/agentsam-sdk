@@ -69,17 +69,19 @@ test('workspace handoff creation prunes expired unredeemed token files', () => {
 });
 
 test('findDesktopApp prefers canonical installs and ignores versioned/build/backup copies', () => {
-  const versioned = '/Users/u/Applications/AgentSam Local Studio 2.6.18.app';
+  const versioned = '/Users/u/Applications/AgentSam 2.6.18.app';
   const out = [
-    '/Users/u/Library/Application Support/com.inneranimalmedia.local-studio/backups/AgentSam Local Studio.app',
-    '/Users/u/iam-workspaces/x/installers/AgentSam Local Studio.app',
+    '/Users/u/Library/Application Support/com.inneranimalmedia.local-studio/backups/AgentSam.app',
+    '/Users/u/iam-workspaces/x/installers/AgentSam.app',
     versioned,
-    '/Users/u/worktrees/sdk/packages/agentsam-desktop-shell/target/release/bundle/macos/AgentSam Local Studio.app',
-    '/Applications/AgentSam Local Studio.app',
+    '/Users/u/worktrees/sdk/packages/agentsam-desktop-shell/target/release/bundle/macos/AgentSam.app',
+    '/Applications/AgentSam.app',
   ].join('\n');
-  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => out, exists: (p) => p === '/Applications/AgentSam Local Studio.app' }), '/Applications/AgentSam Local Studio.app');
-  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => [versioned, '/Users/u/Library/Application Support/com.inneranimalmedia.local-studio/backups/AgentSam Local Studio.app'].join('\n'), exists: () => false }), null);
-  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => '/Users/u/Tools/AgentSam Local Studio.app', exists: (p) => p === '/Users/u/Tools/AgentSam Local Studio.app' }), '/Users/u/Tools/AgentSam Local Studio.app');
+  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => out, exists: (p) => p === '/Applications/AgentSam.app' }), '/Applications/AgentSam.app');
+  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => [versioned, '/Users/u/Library/Application Support/com.inneranimalmedia.local-studio/backups/AgentSam.app'].join('\n'), exists: () => false }), null);
+  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => '/Users/u/Tools/AgentSam.app', exists: (p) => p === '/Users/u/Tools/AgentSam.app' }), '/Users/u/Tools/AgentSam.app');
+  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => { throw new Error('no spotlight'); }, exists: (p) => p === '/Applications/AgentSam.app' }), '/Applications/AgentSam.app');
+  // Pre-rename installs still launch (same bundle id) until replaced.
   assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => { throw new Error('no spotlight'); }, exists: (p) => p === '/Applications/AgentSam Local Studio.app' }), '/Applications/AgentSam Local Studio.app');
   assert.equal(findDesktopApp({ platform: 'linux' }), null);
 });
@@ -87,13 +89,13 @@ test('findDesktopApp prefers canonical installs and ignores versioned/build/back
 test('launchDesktop uses argv and passes only the one-time token to the discovered app', () => {
   const calls = [];
   const run = (cmd, args, opts) => calls.push({ cmd, args, opts });
-  const find = () => '/Applications/AgentSam Local Studio.app';
+  const find = () => '/Applications/AgentSam.app';
   const home = path.join(tmp, 'launch-home');
   const token = 'b'.repeat(64);
   launchDesktop({ platform: 'darwin', find, run });
   launchDesktop({ platform: 'darwin', find, run, home, projectDir: '/tmp/a b', token });
-  assert.deepEqual(calls[0].args, ['-a', '/Applications/AgentSam Local Studio.app']);
-  assert.deepEqual(calls[1].args, ['-a', '/Applications/AgentSam Local Studio.app', `agentsamstudio://open?handoff=${token}`]);
+  assert.deepEqual(calls[0].args, ['-a', '/Applications/AgentSam.app']);
+  assert.deepEqual(calls[1].args, ['-a', '/Applications/AgentSam.app', `agentsamstudio://open?handoff=${token}`]);
   assert.equal(calls[1].cmd, 'open');
   assert.ok(!calls[1].opts.shell);
   const handoffFile = path.join(home, 'Library', 'Application Support', 'com.inneranimalmedia.local-studio', 'handoffs', `${token}.json`);
@@ -104,7 +106,7 @@ test('launchDesktop removes an unredeemed handoff when LaunchServices fails', ()
   const home = path.join(tmp, 'failed-launch-home');
   const token = 'c'.repeat(64);
   assert.throws(() => launchDesktop({
-    platform: 'darwin', find: () => '/Applications/AgentSam Local Studio.app', home,
+    platform: 'darwin', find: () => '/Applications/AgentSam.app', home,
     projectDir: weird, token, run: () => { throw new Error('open failed'); },
   }), (error) => error.code === 'launch_failed');
   const handoffFile = path.join(home, 'Library', 'Application Support', 'com.inneranimalmedia.local-studio', 'handoffs', `${token}.json`);

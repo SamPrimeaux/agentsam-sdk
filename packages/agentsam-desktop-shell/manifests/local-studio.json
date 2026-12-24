@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "app_id": "local-studio",
-  "app_name": "AgentSam Local Studio",
+  "app_name": "AgentSam",
   "bundle_identifier": "com.inneranimalmedia.local-studio",
   "base_url": "app://local-studio",
   "surface": "app",

@@ -13,7 +13,7 @@ import UserNotifications
 // loose binary, non-macOS), the shell behaves exactly as it did before.
 //
 // Signing truth: UserNotifications needs an app bundle identity. Bundled
-// inside AgentSam Local Studio.app, notifications attribute to the app.
+// inside AgentSam.app, notifications attribute to the app.
 // Run loose (`swift run`, no bundle) the menu bar extra still works but
 // notifications report `unavailable` instead of crashing or pretending.
 
