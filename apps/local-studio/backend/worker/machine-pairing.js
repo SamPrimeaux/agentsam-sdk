@@ -507,9 +507,13 @@ export async function redeemMachineEnrollment(env, input = {}) {
       env.DB.prepare(`UPDATE terminal_connection_credentials SET revoked_at_unix=?
         WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL AND ${liveConnection}`)
         .bind(now, token.account_id, token.connection_id, ...guard),
-      env.DB.prepare(`INSERT INTO terminal_connection_credentials(account_id,connection_id,credential_hash,prefix)
-        SELECT ?,?,?,? WHERE ${liveConnection}`)
-        .bind(token.account_id, token.connection_id, await sha(credential), credential.slice(0, 9), ...guard),
+      // Enrollment redemption is an account-authorized mint: scopes are
+      // persisted non-null (legacy NULL = restricted). Effective permission
+      // still intersects the device grant once adoption creates one.
+      env.DB.prepare(`INSERT INTO terminal_connection_credentials(account_id,connection_id,credential_hash,prefix,scopes_json)
+        SELECT ?,?,?,?,? WHERE ${liveConnection}`)
+        .bind(token.account_id, token.connection_id, await sha(credential), credential.slice(0, 9),
+          JSON.stringify(['terminal.execute', 'terminal.read', 'terminal.machine.tunnel']), ...guard),
       namedRuntime
         ? env.DB.prepare(`UPDATE terminal_instances SET hostname=?,platform=?,arch=?,hw_model=?,metadata_json=?,
             status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=? AND ${liveConnection}`)
@@ -589,7 +593,7 @@ export async function authenticateMachine(env, credential) {
   if (typeof credential !== 'string' || !credential) return null;
   const now = nowSeconds();
   const row = await env.DB.prepare(
-    `SELECT id,account_id,connection_id FROM terminal_connection_credentials
+    `SELECT id,account_id,connection_id,scopes_json FROM terminal_connection_credentials
      WHERE credential_hash=? AND revoked_at_unix IS NULL AND (expires_at_unix IS NULL OR expires_at_unix>?)`)
     .bind(await sha(credential), now).first();
   if (!row) return null;
@@ -597,7 +601,7 @@ export async function authenticateMachine(env, credential) {
     `UPDATE terminal_connection_credentials SET last_used_at_unix=?
      WHERE id=? AND (last_used_at_unix IS NULL OR last_used_at_unix<?)`)
     .bind(now, row.id, now - MACHINE_LIVENESS_WRITE_COALESCE_SECONDS).run();
-  return { accountId: row.account_id, connectionId: row.connection_id };
+  return { accountId: row.account_id, connectionId: row.connection_id, restricted: row.scopes_json == null, scopes: row.scopes_json == null ? [] : JSON.parse(row.scopes_json) };
 }
 
 export async function listMachines(env, accountId) {
@@ -1071,7 +1075,7 @@ export async function reportMachine(env, credential, report = {}) {
   // further statements: at 10k machines beating every 30s, every extra
   // statement per beat is ~333 statements/second into D1.
   const row = await env.DB.prepare(
-    `SELECT k.id AS credential_id,k.account_id,k.connection_id,k.last_used_at_unix,
+    `SELECT k.id AS credential_id,k.account_id,k.connection_id,k.last_used_at_unix,k.scopes_json,
        c.instance_id,c.runtime_adapter,c.transport,c.credential_ref,c.endpoint_url,
        c.is_active,c.provider_metadata_json,
        json_extract(c.provider_metadata_json,'$.superseded_by') AS superseded_by,
@@ -1108,6 +1112,9 @@ export async function reportMachine(env, credential, report = {}) {
         AND (status<>'ready' OR last_seen_at IS NULL OR last_seen_at<?)`)
       .bind(now, now, identity.accountId, row.instance_id, staleBefore).run();
   }
+  // Legacy NULL-scope credentials are restricted to heartbeat/report,
+  // self-verify and self-logout: tunnel changes are denied until rotated.
+  if (row.scopes_json == null && report.tunnel !== undefined && !offline) fail('scope_denied');
   if (report.tunnel !== undefined || offline) {
     if (!row.instance_id && !row.runtime_adapter) fail('machine_not_found');
     await applyMachineTunnel(env, identity.accountId, {

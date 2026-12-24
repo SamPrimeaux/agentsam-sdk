@@ -18,6 +18,8 @@ function fixture() {
   sqlite.exec("PRAGMA foreign_keys=ON; CREATE TABLE accounts(id TEXT PRIMARY KEY); CREATE TABLE tenants(id TEXT PRIMARY KEY); CREATE TABLE workspaces(id TEXT PRIMARY KEY,tenant_id TEXT,owner_tenant_id TEXT,default_tenant_id TEXT); CREATE TABLE cloud_provider_connections (id TEXT PRIMARY KEY, owner_account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE, ownership_mode TEXT NOT NULL CHECK(ownership_mode IN ('customer_managed','platform_managed')));");
   sqlite.exec(migration);
   sqlite.exec(noExpiryMigration);
+  // Live prod schema (migrations/d1/0040): credential scopes + provenance.
+  sqlite.exec("ALTER TABLE terminal_connection_credentials ADD COLUMN scopes_json TEXT; ALTER TABLE terminal_connection_credentials ADD COLUMN issued_by_device_key_id TEXT;");
   sqlite.exec(readFileSync(new URL('../migrations/1457_agentsamd_vault_service.sql', import.meta.url), 'utf8'));
   sqlite.exec("CREATE TABLE user_secrets (id TEXT PRIMARY KEY,account_id TEXT NOT NULL,secret_name TEXT NOT NULL,secret_value_encrypted TEXT NOT NULL,secret_type TEXT,kind TEXT,description TEXT,service_name TEXT REFERENCES agentsam_service_registry(service_name),is_active INTEGER,scopes_json TEXT,created_at INTEGER,updated_at INTEGER,metadata_json TEXT,expires_at INTEGER,UNIQUE(account_id,secret_name,service_name)); INSERT INTO accounts(id) VALUES ('acct-a'),('acct-b')");
   const runtimeCalls = [];
@@ -128,7 +130,7 @@ test('redeem provisions a Vault runtime token without inventing a transport when
   assert.equal(machine.connections[0].daemon.id, 'agentsamd-go');
   assert.equal(machine.connections[0].daemon.language, 'go');
   await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_invalid_or_used' });
-  assert.deepEqual(await authenticateMachine(env, paired.credential), { accountId: 'acct-a', connectionId: minted.connectionId });
+  assert.deepEqual(await authenticateMachine(env, paired.credential), { accountId: 'acct-a', connectionId: minted.connectionId, restricted: false, scopes: ['terminal.execute', 'terminal.read', 'terminal.machine.tunnel'] });
   assert.equal(await authenticateMachine(env, 'agsc_wrong'), null);
 });
 
@@ -180,7 +182,7 @@ test('machine controls are account-scoped and rotation requires a fresh pairing'
   assert.match(rotated.code, /^agsm-/);
   // Pairing a replacement is non-disruptive: the old daemon remains usable
   // until the new daemon successfully redeems the one-time code.
-  assert.deepEqual(await authenticateMachine(env, paired.credential), { accountId: 'acct-a', connectionId: a.connectionId });
+  assert.deepEqual(await authenticateMachine(env, paired.credential), { accountId: 'acct-a', connectionId: a.connectionId, restricted: false, scopes: ['terminal.execute', 'terminal.read', 'terminal.machine.tunnel'] });
   assert.equal(sqlite.prepare('SELECT is_active FROM user_secrets WHERE id=?').get(oldRef).is_active, 1);
   assert.equal(sqlite.prepare('SELECT credential_ref,is_active,endpoint_url FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref, oldRef);
   assert.equal(sqlite.prepare('SELECT status FROM terminal_instances WHERE id=?').get(a.instanceId).status, 'ready');
