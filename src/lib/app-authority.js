@@ -13,7 +13,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  CANONICAL_AGENTSAM_HOST_ORIGIN,
   PLATFORM_ACCOUNT_ISSUER,
+  resolveAgentsamHostOrigin,
   resolveIamIssuer,
 } from '../../packages/identity/src/contracts/auth-config.js';
 
@@ -21,7 +23,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../..');
 
 /** PLATFORM account-authority issuer — re-export from identity contract. */
-export { PLATFORM_ACCOUNT_ISSUER };
+export { CANONICAL_AGENTSAM_HOST_ORIGIN, PLATFORM_ACCOUNT_ISSUER };
 
 /** APP.id for the Local Studio host product. */
 export const LOCAL_STUDIO_APP_ID = 'local-studio';
@@ -162,13 +164,20 @@ export function resolvePlatformAccountIssuer(env = process.env, explicit = '') {
  * HOST namespace from APP.hosts — never aliased to IAM_OAUTH_ISSUER.
  */
 export function resolveLocalStudioHostOrigin(options = {}) {
+  // Self-host override wins: explicit host, then AGENTSAM_HOST_ORIGIN.
+  const env = options.env === undefined ? process.env : options.env;
+  if (clean(options.hostOrigin) || clean(env?.AGENTSAM_HOST_ORIGIN)) {
+    return resolveAgentsamHostOrigin(env || {}, options.hostOrigin || '');
+  }
   const fromManifest = resolveAppHostOrigin(LOCAL_STUDIO_APP_ID, {
     root: options.root,
     role: options.role || 'production',
     hostId: options.hostId,
   });
   if (fromManifest) return fromManifest;
-  return '';
+  // Canonical hosted installation: login works with zero host picking,
+  // including standalone RC installs with no app manifest on disk.
+  return CANONICAL_AGENTSAM_HOST_ORIGIN;
 }
 
 /** A route path declared in an APP manifest (routes[routeId].path), or ''. */

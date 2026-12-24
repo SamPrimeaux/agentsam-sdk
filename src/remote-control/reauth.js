@@ -1,4 +1,5 @@
-import { resolveLocalStudioHostOrigin, resolveAppRoutePath, LOCAL_STUDIO_APP_ID } from '../lib/app-authority.js';
+import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
+import { buildAgentsamLoginUrl, buildAgentsamSignupUrl } from '../../packages/identity/src/contracts/auth-config.js';
 
 /**
  * Structured "every credential was rejected" failure. Carries what was
@@ -9,16 +10,13 @@ export function buildReauthFailure({ rejected = [], hostOrigin = '' } = {}) {
   // Everything comes from the app manifest (hosts[], routes['identity.login'],
   // routes['app.authenticated']); nothing here names a host or path.
   let loginUrl = null;
+  let signupUrl = null;
   try {
     hostOrigin = hostOrigin || resolveLocalStudioHostOrigin();
-    const loginPath = resolveAppRoutePath(LOCAL_STUDIO_APP_ID, 'identity.login');
-    const landing = resolveAppRoutePath(LOCAL_STUDIO_APP_ID, 'app.authenticated');
-    if (hostOrigin && loginPath) {
-      const url = new URL(loginPath, `${new URL(hostOrigin).origin}/`);
-      if (landing) url.search = `?next=${landing}`;
-      loginUrl = url.toString();
-    }
-  } catch { loginUrl = null; }
+    // Canonical login/signup pages, next=/agentsam (Sam decision 2026-12-24).
+    loginUrl = buildAgentsamLoginUrl({ hostOrigin });
+    signupUrl = buildAgentsamSignupUrl({ hostOrigin });
+  } catch { loginUrl = null; signupUrl = null; }
   const kinds = rejected.map((row) => row.kind).filter(Boolean);
   return Object.freeze({
     ok: false,
@@ -28,6 +26,7 @@ export function buildReauthFailure({ rejected = [], hostOrigin = '' } = {}) {
     }))),
     host_origin: hostOrigin || null,
     login_url: loginUrl,
+    signup_url: signupUrl,
     login_command: 'agentsam login',
     message: `AgentSam rejected ${kinds.length ? kinds.join(' and ') : 'your credential'}. Sign in again: ${loginUrl || 'run `agentsam login`'}  (or run \`agentsam login\`).`,
   });

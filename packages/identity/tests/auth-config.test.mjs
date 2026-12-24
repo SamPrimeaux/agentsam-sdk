@@ -7,6 +7,12 @@ import {
   resolveApiKey,
   resolveBridgeKey,
   resolveIamOrigin,
+  CANONICAL_AGENTSAM_HOST_ORIGIN,
+  CANONICAL_AGENTSAM_LOGIN_URL,
+  CANONICAL_AGENTSAM_SIGNUP_URL,
+  resolveAgentsamHostOrigin,
+  buildAgentsamLoginUrl,
+  buildAgentsamSignupUrl,
 } from '../src/contracts/auth-config.js';
 
 describe('auth configuration contract', () => {
@@ -49,5 +55,28 @@ describe('auth configuration contract', () => {
       Authorization: 'Bearer aak_abc',
     });
     assert.throws(() => buildApiAuthorizationHeaders('bridge_machine'), /AGENTSAM_API_KEY_required/);
+  });
+});
+
+describe('canonical AgentSam host (Sam decision 2026-12-24)', () => {
+  it('defaults to the canonical hosted installation, no host picking', () => {
+    assert.equal(resolveAgentsamHostOrigin({}), 'https://agentsam.inneranimalmedia.com');
+    assert.equal(CANONICAL_AGENTSAM_HOST_ORIGIN, 'https://agentsam.inneranimalmedia.com');
+    assert.equal(buildAgentsamLoginUrl(), 'https://agentsam.inneranimalmedia.com/auth/login?next=/agentsam');
+    assert.equal(buildAgentsamSignupUrl(), 'https://agentsam.inneranimalmedia.com/auth/signup?next=/agentsam');
+    assert.equal(CANONICAL_AGENTSAM_LOGIN_URL, buildAgentsamLoginUrl());
+    assert.equal(new URL(CANONICAL_AGENTSAM_SIGNUP_URL).searchParams.get('next'), '/agentsam');
+  });
+
+  it('self-host override wins via explicit host or AGENTSAM_HOST_ORIGIN', () => {
+    assert.equal(resolveAgentsamHostOrigin({ AGENTSAM_HOST_ORIGIN: 'https://studio.example.test/' }), 'https://studio.example.test');
+    assert.equal(resolveAgentsamHostOrigin({ AGENTSAM_HOST_ORIGIN: 'https://env.example.test' }, 'https://flag.example.test'), 'https://flag.example.test');
+    assert.equal(buildAgentsamLoginUrl({ hostOrigin: 'https://studio.example.test' }), 'https://studio.example.test/auth/login?next=/agentsam');
+    assert.equal(buildAgentsamSignupUrl({ env: { AGENTSAM_HOST_ORIGIN: 'https://studio.example.test' } }), 'https://studio.example.test/auth/signup?next=/agentsam');
+  });
+
+  it('invalid override and open-redirect next fail closed', () => {
+    assert.throws(() => resolveAgentsamHostOrigin({ AGENTSAM_HOST_ORIGIN: 'not a url' }), /agentsam_host_origin_invalid/);
+    assert.throws(() => buildAgentsamLoginUrl({ next: '//evil.example.test' }), /agentsam_auth_next_invalid/);
   });
 });
