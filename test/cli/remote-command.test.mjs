@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { runRemote, managedTunnelStatePath, stopManagedTunnel } from '../../src/commands/remote.js';
+import { getCliCommand } from '../../src/cli/command-catalog.js';
 
 function tempHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-remote-command-'));
@@ -177,6 +180,21 @@ test('remote --help and remote start --help show the lifecycle rather than start
     assert.equal(result, 0);
     assert.match(output.join(''), /agentsam remote start/);
     assert.match(output.join(''), /agentsam remote stop/);
+  }
+});
+
+test('cli routes remote [<sub>] --help to full remote help, and catalog lists enroll-device', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  for (const args of [['remote', '--help'], ['remote', 'enroll-device', '--help']]) {
+    const result = spawnSync(process.execPath, ['src/cli.js', ...args], { cwd: root, encoding: 'utf8', timeout: 25000 });
+    assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+    assert.match(result.stdout, /enroll-device/);
+    assert.match(result.stdout, /--allow-file-key/);
+    assert.match(result.stdout, /whoami/);
+  }
+  const usage = getCliCommand('remote')?.usage || [];
+  for (const sub of ['setup', 'whoami', 'enroll-device', '--logout', '--report', 'upgrade-runtime']) {
+    assert.ok(usage.some((line) => line.includes(sub)), `catalog usage missing ${sub}`);
   }
 });
 
