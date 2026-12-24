@@ -74,6 +74,8 @@ fn main() {
             updater::install_update,
             local_node::enroll_as_local_node,
             agentsamd::ensure_agentsamd,
+            agentsamd::agentsamd_daemon_preference,
+            agentsamd::agentsamd_set_daemon_preference,
             docker_bridge::docker_bridge,
             agentsamd::agentsamd_health,
             agentsamd::agentsamd_service_status,
