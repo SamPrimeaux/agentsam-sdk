@@ -26,7 +26,7 @@
     "rust"
   ],
   "name": "@inneranimalmedia/agentsam-desktop-shell",
-  "purpose": "Tauri desktop application and downloadable AgentSam Local Studio .app/.dmg packaging, including native bridges, bundled frontend and agentsamd sidecar.",
+  "purpose": "Tauri desktop application and downloadable AgentSam .app/.dmg packaging, including native bridges, bundled frontend and agentsamd sidecar.",
   "registry": {
     "kind": "npm",
     "name": "@inneranimalmedia/agentsam-desktop-shell",
@@ -44,7 +44,7 @@
     "bundling"
   ],
   "use_when": [
-    "Building and packaging AgentSam Local Studio for desktop installation.",
+    "Building and packaging AgentSam for desktop installation.",
     "Preparing native desktop bridges, frontend assets and the bundled agentsamd sidecar."
   ],
   "version": "2.6.15"

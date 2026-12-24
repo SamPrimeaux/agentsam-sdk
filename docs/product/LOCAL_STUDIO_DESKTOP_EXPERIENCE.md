@@ -13,7 +13,7 @@ The downloadable Local Studio app must look like Local Studio because it **is** 
 Production:
 
 ```text
-AgentSam Local Studio.app
+AgentSam.app
         ↓
 Tauri window
         ↓

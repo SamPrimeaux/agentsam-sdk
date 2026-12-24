@@ -1,5 +1,5 @@
 /**
- * Desktop-first launcher: `agentsam` opens AgentSam Local Studio (Tauri app).
+ * Desktop-first launcher: `agentsam` opens AgentSam (Tauri app).
  *
  * Contract (macOS):
  *  - Discover the installed app by bundle identifier (never a hardcoded path
@@ -19,7 +19,10 @@ import path from 'node:path';
 
 export const DESKTOP_BUNDLE_ID = 'com.inneranimalmedia.local-studio';
 export const DESKTOP_URL_SCHEME = 'agentsamstudio';
-const APP_NAME = 'AgentSam Local Studio.app';
+const APP_NAME = 'AgentSam.app';
+// Pre-rename installs (bundle id unchanged); launch them until replaced.
+const LEGACY_APP_NAME = 'AgentSam Local Studio.app';
+const APP_NAMES = [APP_NAME, LEGACY_APP_NAME];
 const MAX_PATH = 4096;
 
 export class DesktopLaunchError extends Error {
@@ -108,14 +111,14 @@ export function findDesktopApp({
   if (platform !== 'darwin') return null;
   // Prefer the canonical install locations even when Spotlight has not indexed
   // a newly copied app yet. Never launch version-stamped test copies.
-  const preferred = ['/Applications', path.join(home, 'Applications')].map((d) => path.join(d, APP_NAME));
+  const preferred = APP_NAMES.flatMap((name) => ['/Applications', path.join(home, 'Applications')].map((d) => path.join(d, name)));
   for (const candidate of preferred) if (exists(candidate)) return candidate;
 
   let found = [];
   try {
     const out = String(exec('mdfind', [`kMDItemCFBundleIdentifier == '${DESKTOP_BUNDLE_ID}'`], { encoding: 'utf8', timeout: 5000 }));
     found = out.split('\n').map((s) => s.trim()).filter((candidate) =>
-      path.basename(candidate) === APP_NAME && !IGNORED_APP_PATH.test(candidate) && exists(candidate));
+      APP_NAMES.includes(path.basename(candidate)) && !IGNORED_APP_PATH.test(candidate) && exists(candidate));
   } catch { /* Spotlight disabled or unavailable: canonical locations were already checked. */ }
   return found[0] || null;
 }
@@ -137,7 +140,7 @@ export function launchDesktop({
   const app = find({ platform });
   if (!app) {
     throw new DesktopLaunchError('app_not_installed',
-      'AgentSam Local Studio is not installed.\n' +
+      'AgentSam is not installed.\n' +
       '  Install the desktop app, then run agentsam again.\n' +
       '  Terminal agent (no desktop app needed): agentsam');
   }

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AgentSam Local Studio",
+  "productName": "AgentSam",
   "version": "2.6.23",
   "identifier": "com.inneranimalmedia.local-studio",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "AgentSam Local Studio",
+        "title": "AgentSam",
         "width": 1200,
         "height": 800,
         "url": "index.html",

@@ -157,9 +157,9 @@ fn permissions_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
 }
 
 pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let app_menu = SubmenuBuilder::new(app, "AgentSam Local Studio")
+    let app_menu = SubmenuBuilder::new(app, "AgentSam")
         .about(Some(AboutMetadata {
-            name: Some("AgentSam Local Studio".into()),
+            name: Some("AgentSam".into()),
             version: Some(app.package_info().version.to_string().into()),
             authors: Some(vec!["Inner Animal Media".into()]),
             ..Default::default()
@@ -496,7 +496,7 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
     }
     if id == "shortcuts" {
         rfd::MessageDialog::new()
-            .set_title("AgentSam Local Studio · Keyboard Shortcuts")
+            .set_title("AgentSam · Keyboard Shortcuts")
             .set_description(SHORTCUTS_HELP)
             .set_buttons(rfd::MessageButtons::Ok)
             .show();

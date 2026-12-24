@@ -740,7 +740,7 @@ mod tests {
   #[test]
   fn rust_plist_and_spawn_args_use_daemon_serve() {
     let plist = build_launch_agent_plist(
-      "/Applications/AgentSam Local Studio.app/Contents/MacOS/agentsamd-rust",
+      "/Applications/AgentSam.app/Contents/MacOS/agentsamd-rust",
       DaemonImplementation::Rust, "127.0.0.1:18765", "/tmp/out.log", "/tmp/err.log",
     );
     assert!(plist.contains("<string>daemon-serve</string>"));

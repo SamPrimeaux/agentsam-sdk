@@ -13,7 +13,7 @@
 
 ## P0 — Desktop release integrity
 
-1. The built app version, source manifest version and delivery artifact version must agree; verify the installed `/Applications/AgentSam Local Studio.app` independently from repository metadata.
+1. The built app version, source manifest version and delivery artifact version must agree; verify the installed `/Applications/AgentSam.app` independently from repository metadata.
 2. Produce a fresh frontend bundle and native binary from a clean checkout with installed, locked dependencies. Do not reuse a stale `dist` or overwrite an existing user app until the new bundle is tested.
 3. Validate the configured production service origin, signed-in identity status, Apps bridge endpoint methods, and authenticated account ID **without** emitting session tokens or secrets to logs.
 4. Launch the candidate macOS `.app`, sign in to the same account as web, and compare canonical keys/statuses; install only after interactive acceptance. Keep a rollback copy of the previous `.app`.
