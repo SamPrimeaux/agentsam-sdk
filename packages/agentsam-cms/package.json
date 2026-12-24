@@ -53,7 +53,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@inneranimalmedia/agentsam-contracts": "^2.6.20",
+    "@inneranimalmedia/agentsam-contracts": "^2.6.21",
     "@inneranimalmedia/agentsam-provider-completeful": "^2.6.14"
   }
 }
