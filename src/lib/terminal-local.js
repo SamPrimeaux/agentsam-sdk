@@ -11,6 +11,16 @@ import { collectMachineIdentity } from './terminal/machine-identity.js';
 function clean(value) {
   return value == null ? '' : String(value).trim();
 }
+// Identity alignment with terminal_instances: one machine, one identity.
+// darwin -> macos, strip mDNS .local, lowercase hostname.
+export function normalizeHostname(value) {
+  const h = clean(value).toLowerCase().replace(/\.local$/, '');
+  return h || null;
+}
+export function normalizePlatform(value) {
+  const p = clean(value).toLowerCase();
+  return p === 'darwin' ? 'macos' : (p || null);
+}
 
 function homeDirectory(options = {}) {
   return path.resolve(
@@ -56,7 +66,7 @@ function listExecosProfiles(options = {}) {
       compute_provider: 'execos',
       status: clean(env.AGENTSAM_BRIDGE_KEY) || clean(env.IAM_CONNECTION_KEY) ? 'paired' : 'profile',
       hostname: null,
-      platform: process.platform === 'darwin' ? 'macos' : process.platform,
+      platform: normalizePlatform(process.platform),
       arch: process.arch === 'arm64' ? 'arm64' : process.arch,
       hw_model: null,
       active_connection_count: clean(env.IAM_CONNECTION_ID) ? 1 : 0,
@@ -82,10 +92,12 @@ export async function collectLocalTerminalContext(options = {}) {
   const profiles = listExecosProfiles(options);
   const instances = profiles.map((row) => ({
     ...row,
-    hostname: row.hostname || identity.hostname || null,
+    hostname: normalizeHostname(row.hostname || identity.hostname),
     hw_model: row.hw_model || identity.model || null,
     arch: row.arch || identity.arch || null,
-    platform: row.platform || identity.platform || null,
+    platform: normalizePlatform(row.platform || identity.platform),
+    daemon_implementation: row.daemon_implementation || null,
+    spawn_level: row.spawn_level || 'host',
   }));
 
   const connections = profiles
@@ -116,8 +128,8 @@ export async function collectLocalTerminalContext(options = {}) {
     instances,
     connections,
     local: {
-      hostname: identity.hostname || null,
-      platform: identity.platform || null,
+      hostname: normalizeHostname(identity.hostname),
+      platform: normalizePlatform(identity.platform),
       arch: identity.arch || null,
       hw_model: identity.model || null,
       execos_profiles: profiles.length,

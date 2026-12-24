@@ -6,6 +6,7 @@ import { findCliProjectRoot } from './cli-preferences.js';
 import { runtimeDatabasePath, SQLITE_RUNTIME_CAPABILITIES } from '../local/runtime-store.js';
 import { createLocalSqliteDatabaseSync } from '../local/sqlite.js';
 import { applyRuntimeMigrationsSync } from '../local/migrations.js';
+import { upsertHostedSession } from './sessions.js';
 
 export const LOCAL_SESSION_SCHEMA = 'agentsam-local-session-v1';
 
@@ -122,7 +123,7 @@ export function normalizeLocalSession(value = {}) {
     id: validateSessionId(value.id || createLocalSessionId()),
     status,
     project_root: root,
-    storage: { runtime: 'sqlite', path: relativeDbPath.startsWith('..') ? dbPath : relativeDbPath, remote: null, capabilities: SQLITE_RUNTIME_CAPABILITIES },
+    storage: { runtime: 'sqlite', path: relativeDbPath.startsWith('..') ? dbPath : relativeDbPath, remote: clean(value.conversation_id) ? { table: 'agentsam_chat_sessions', conversation_id: clean(value.conversation_id) } : null, capabilities: SQLITE_RUNTIME_CAPABILITIES },
     cwd: path.resolve(clean(value.cwd) || process.cwd()),
     title: clean(value.title) || 'Agent Sam session',
     last_input: null,
@@ -149,6 +150,11 @@ export function normalizeLocalSession(value = {}) {
     cumulative_usage: normalizeUsage(value.cumulative_usage || {}),
     total_cost_usd: Number(value.total_cost_usd || 0),
     hosted_spend_run_id: clean(value.hosted_spend_run_id) || null,
+    account_id: clean(value.account_id) || null,
+    conversation_id: clean(value.conversation_id) || null,
+    agent_run_id: clean(value.agent_run_id) || clean(value.hosted_spend_run_id) || null,
+    terminal_session_id: clean(value.terminal_session_id) || null,
+    sync_state: clean(value.sync_state) || (clean(value.account_id) ? 'pending' : 'local_only'),
     cost_breakdown_usd: normalizeCostBreakdown(value.cost_breakdown_usd || {}),
     approved_projected_call_cost_usd: Number(value.approved_projected_call_cost_usd || 0),
     last_error: safeLastError(value.last_error),
@@ -165,13 +171,25 @@ export function saveLocalSession(session, options = {}) {
     db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare(`
-        INSERT INTO agentsam_project_sessions (id, project_root, cwd, status, title, state_json, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO agentsam_project_sessions (id, project_root, cwd, status, title, state_json, created_at, updated_at, account_id, conversation_id, agent_run_id, terminal_session_id, sync_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           cwd = excluded.cwd, status = excluded.status, title = excluded.title,
-          state_json = excluded.state_json, updated_at = excluded.updated_at
+          state_json = excluded.state_json, updated_at = excluded.updated_at,
+          account_id = excluded.account_id, conversation_id = excluded.conversation_id,
+          agent_run_id = excluded.agent_run_id, terminal_session_id = excluded.terminal_session_id,
+          sync_state = excluded.sync_state
       `).run(normalized.id, normalized.project_root, normalized.cwd, normalized.status,
-        normalized.title, JSON.stringify(normalized), normalized.created_at, normalized.updated_at);
+        normalized.title, JSON.stringify(normalized), normalized.created_at, normalized.updated_at,
+        normalized.account_id, normalized.conversation_id, normalized.agent_run_id,
+        normalized.terminal_session_id, normalized.sync_state);
+      if (normalized.account_id) {
+        db.prepare(`INSERT INTO agentsam_session_outbox (id, session_id, account_id, conversation_id, payload_json, state, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)
+          ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json, state='pending', updated_at=excluded.updated_at`
+        ).run(`outbox_${normalized.id}`, normalized.id, normalized.account_id,
+          normalized.conversation_id || normalized.id, JSON.stringify(normalized), normalized.updated_at, normalized.updated_at);
+      }
       if (serialized) db.prepare(`INSERT INTO agentsam_provider_continuations (session_id, provider, output_json, updated_at)
         VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET provider=excluded.provider, output_json=excluded.output_json, updated_at=excluded.updated_at`
       ).run(normalized.id, normalized.provider_state.provider || '', serialized, normalized.updated_at);
@@ -238,3 +256,44 @@ export function loadSessionContinuation(session) {
   });
 }
 
+
+/** Pending hosted-graph sync rows (protected outbox; survives cache clears). */
+export function listSessionOutbox(options = {}) {
+  const root = projectRoot({}, options);
+  if (!fs.existsSync(runtimeDatabasePath(root))) return [];
+  return withSessionDb(root, (db) => db.prepare(
+    "SELECT * FROM agentsam_session_outbox WHERE state = 'pending' ORDER BY updated_at ASC LIMIT 100"
+  ).all());
+}
+
+/**
+ * Sync one local session into D1 agentsam_chat_sessions when authenticated.
+ * Local mirror remains for offline use; hosted row is the shared truth.
+ * conversation_id defaults to the local session id so CLI/web/desktop agree.
+ */
+export async function syncLocalSession(session, { env, accountId, ...options } = {}) {
+  const account = clean(accountId) || clean(session?.account_id) || clean(env?.AGENTSAM_ACCOUNT_ID);
+  if (!account) return { synced: false, reason: 'account_required', session };
+  const conversationId = clean(session?.conversation_id) || session.id;
+  try {
+    const hosted = await upsertHostedSession({
+      env, accountId: account, conversationId,
+      title: session.title, modelKey: session.model_key,
+      tokensIn: session.cumulative_usage?.input_tokens,
+      tokensOut: session.cumulative_usage?.output_tokens,
+    });
+    const saved = saveLocalSession(
+      { ...session, account_id: account, conversation_id: conversationId, sync_state: 'synced' }, options);
+    withSessionDb(saved.project_root, (db) => db.prepare(
+      "UPDATE agentsam_session_outbox SET state='synced', updated_at=? WHERE session_id=?"
+    ).run(now(), saved.id));
+    return { synced: true, hosted, session: saved };
+  } catch (error) {
+    const saved = saveLocalSession(
+      { ...session, account_id: account, conversation_id: conversationId, sync_state: 'pending' }, options);
+    withSessionDb(saved.project_root, (db) => db.prepare(
+      "UPDATE agentsam_session_outbox SET attempts=attempts+1, last_error=?, updated_at=? WHERE session_id=?"
+    ).run(String(error?.message || error).slice(0, 500), now(), saved.id));
+    return { synced: false, reason: String(error?.message || error), session: saved };
+  }
+}

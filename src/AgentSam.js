@@ -34,7 +34,7 @@ export class AgentSam {
 
     if (request.method === 'POST' && path === '/api/agentsam/session') {
       const body = await readJson(request);
-      const session = await createSession({ env: this.env, agent: this.agent, lane: this.lane, goal: body.goal });
+      const session = await createSession({ env: this.env, agent: this.agent, lane: this.lane, goal: body.goal, accountId: body.account_id });
       return json({ ok: true, session });
     }
 
