@@ -1,6 +1,6 @@
 [package]
 name = "agentsam-machine-core"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Deterministic repository and asset perception primitives for AgentSam."
 license = "FSL-1.1-MIT"
