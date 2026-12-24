@@ -538,9 +538,9 @@ security_contract:
 release:
   root_sdk:
     target_version: "2.6.22"
-    state: candidate
+    state: published
     registry: npm
-    current_latest: "2.6.21"
+    current_latest: "2.6.22"
     current_alpha: "2.0.0-alpha.identity.12"
     candidate_base_head: dcf0e64a2955ef846d17c342c1430f830659926b
     published_at_utc: "2026-12-20T21:19:35.639Z"
