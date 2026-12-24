@@ -16,9 +16,44 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
+  # Cheap, dependency-free admission. Every existing required check is retained;
+  # impact is shadow evidence until its completeness is proven.
+  plan:
+    name: plan (source, impact, required checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - name: Prove control-plane contracts
+        run: node --test test/ci/*.test.mjs
+      - name: Verify governance policy without a separate runner
+        run: node --test test/governance/road-to-real-distribution.test.mjs
+      - name: Plan verification against checked-out source
+        id: plan
+        env:
+          CI_RECEIPT_PATH: ${{ runner.temp }}/ci-plan.json
+        run: node scripts/ci/control-plane.mjs plan
+      - name: Retain source and impact plan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-plan
+          path: ${{ runner.temp }}/ci-plan.json
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The SDK suite, sharded so wall-clock is the slowest shard, not the sum.
   # `npm run verify` runs the same shards in sequence for local use.
   sdk:
+    needs: plan
     name: sdk (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -36,6 +71,7 @@ jobs:
         uses: ./.github/actions/sdk-setup
         with:
           studio: 'true'
+          contracts: ${{ matrix.shard == 'static' || matrix.shard == 'workspaces' }}
 
       - name: Link canonical SDK source for integration tests
         if: matrix.shard == 'integration'
@@ -85,6 +121,7 @@ jobs:
           AGENTSAM_OPENCV_PYTHON="$RUNNER_TEMP/sam-opencv/bin/python" node --test test/integration/sam-opencv-media.test.mjs
 
   checks:
+    needs: plan
     name: checks (contracts, quality, dependency health)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -182,6 +219,7 @@ jobs:
           retention-days: 14
 
   apps:
+    needs: plan
     name: apps (Canvas, CAD, Console, SAM OS)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -289,6 +327,7 @@ jobs:
   # Browser evidence for the Settings UI (fixture-driven, so it cannot see
   # authenticated screens). Runs on main and on demand, not on every pull request.
   ui:
+    needs: plan
     name: ui (Settings evidence)
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -331,6 +370,7 @@ jobs:
           retention-days: 14
 
   go:
+    needs: plan
     name: go (runtime, container, worker)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -361,6 +401,7 @@ jobs:
         run: npm run verify:go-distribution
 
   packaging:
+    needs: plan
     name: packaging (installed package, Python tools)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -399,6 +440,7 @@ jobs:
   # the package's own tests, then the live acceptance (tarball installed outside
   # the monorepo, real agentsamd, isolated HOME, eight transcripts).
   rc:
+    needs: plan
     name: rc (package, live acceptance)
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -434,6 +476,7 @@ jobs:
   # pinned Node. It never deploys and holds no secrets. Missing published
   # prerequisites FAIL here: an unready build is not a passing build.
   studio-worker-gate:
+    needs: plan
     name: studio-worker-gate (production-equivalent build, no deploy)
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -477,6 +520,7 @@ jobs:
   # Native Linux on both CPU architectures. No implementation skips; exercise
   # the real daemon/Worker/SQLite paths and the shipped non-root sandbox image.
   runtime-conformance:
+    needs: plan
     name: runtime-conformance (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
@@ -524,28 +568,39 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # One stable required-check name for the whole suite.
+  # Stable required-check name. Unexpected skipped/missing/cancelled jobs fail.
   verify:
     name: verify
     if: always()
-    needs: [sdk, checks, apps, ui, go, packaging, rc, release-build, studio-worker-gate, runtime-conformance]
+    needs: [plan, sdk, checks, apps, ui, go, packaging, rc, release-build, studio-worker-gate, runtime-conformance]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Require every verification job
-        run: |
-          echo '${{ toJSON(needs) }}'
-          if [ "${{ needs.runtime-conformance.result }}" != "success" ]; then
-            echo "Native runtime conformance must succeed on every matrix runner."
-            exit 1
-          fi
-          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then
-            echo "A verification job failed or was cancelled."
-            exit 1
-          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - name: Require exact source-bound verification results
+        env:
+          CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
+          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+          CI_RECEIPT_PATH: ${{ runner.temp }}/ci-verdict.json
+        run: node scripts/ci/control-plane.mjs verify
+      - name: Retain terminal verification receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-verdict
+          path: ${{ runner.temp }}/ci-verdict.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Exercise the same release sequence operators use before deploying a Worker.
   # Verify-only SDK checks cannot detect missing included-app bundles or host assets.
   release-build:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

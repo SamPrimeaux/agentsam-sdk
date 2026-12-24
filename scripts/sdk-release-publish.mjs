@@ -6,14 +6,15 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { buildPublishPlan, collectPackageManifests, verifyPackage } from '../src/commands/package.js';
+import { assertRequestedCandidates, queryRegistryVersions } from './ci/release-input.mjs';
 
 const require = createRequire(import.meta.url);
 const semver = require('semver');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const mode = argv.shift() || '--plan';
-if (!['--plan', '--publish', '--publish-local'].includes(mode)) {
-  throw new Error('expected --plan, --publish or --publish-local');
+if (!['--plan', '--preflight', '--publish', '--publish-local'].includes(mode)) {
+  throw new Error('expected --plan, --preflight, --publish or --publish-local');
 }
 
 const selectedNames = [];
@@ -53,8 +54,6 @@ if (mode === '--publish' && (process.env.CI !== 'true' || process.env.GITHUB_REF
 }
 
 const plan = await buildPublishPlan({ root, selectedNames });
-const missingRequired = requiredNames.filter((name) => !plan.publish_order.some((item) => item.name === name));
-if (missingRequired.length) throw new Error(`required_package_not_a_release_candidate:${missingRequired.join(',')}`);
 const packages = collectPackageManifests(root);
 const packageByNameAndPath = new Map(packages.map((pkg) => [`${pkg.name}\0${pkg.relativeDir}`, pkg]));
 
@@ -69,12 +68,10 @@ for (const item of plan.skipped) {
   console.log(`SKIP ${item.name}@${item.version} ${item.reason}`);
 }
 
+// Inspect the actual plan before failing so CI can show the causal reason.
+// Plain --plan remains a read-only diagnostic; preflight/publish are strict.
+assertRequestedCandidates(plan, mode === '--plan' ? [] : selectedNames, requiredNames);
 if (mode === '--plan') process.exit(0);
-
-const explicitBlocked = plan.blocked.filter((item) => selectedNames.includes(item.name));
-if (explicitBlocked.length) {
-  throw new Error(`selected_package_blocked:${explicitBlocked.map((item) => `${item.name}:${item.reason}`).join('; ')}`);
-}
 if (!plan.publish_order.length) {
   console.log('NO_PACKAGE_RELEASE_CANDIDATES');
   process.exit(0);
@@ -112,17 +109,7 @@ function npm(args, cwd = root, quiet = false) {
   return result;
 }
 
-function registryQuery(spec) {
-  const result = npm(['view', spec, 'version', '--json', '--prefer-online', '--fetch-retries=0'], root, true);
-  if (result.status !== 0) return { ok: false, versions: [] };
-  try {
-    const parsed = JSON.parse(result.stdout);
-    const values = Array.isArray(parsed) ? parsed : [parsed];
-    return { ok: true, versions: values.map((value) => typeof value === 'string' ? value : value?.version).filter(Boolean) };
-  } catch {
-    return { ok: false, versions: [] };
-  }
-}
+const registryQuery = (spec) => queryRegistryVersions(spec, { cwd: root });
 
 function dependencyIsAvailable(name, range) {
   const result = registryQuery(`${name}@${range}`);
@@ -134,7 +121,15 @@ function validateInternalDependencies(item, selectedCandidates) {
   if (!pkg) throw new Error(`package_source_missing:${item.name}`);
   const selectedByName = new Map(selectedCandidates.map((candidate) => [candidate.name, candidate]));
 
-  for (const [dependency, details] of Object.entries(item.internal_dependencies || {})) {
+  // Derive from the actual package manifest as a defense against older plan
+  // projections omitting dependency data. The plan must not hide a prerequisite.
+  const dependencies = {};
+  for (const group of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    for (const [name, version] of Object.entries(pkg.manifest[group] || {})) {
+      if (name.startsWith('@inneranimalmedia/')) dependencies[name] = { group, version };
+    }
+  }
+  for (const [dependency, details] of Object.entries(dependencies)) {
     if (details.group === 'peerDependencies' && pkg.manifest.peerDependenciesMeta?.[dependency]?.optional) continue;
     const range = details.version || '*';
     const selected = selectedByName.get(dependency);
@@ -149,10 +144,20 @@ function validateInternalDependencies(item, selectedCandidates) {
 // leave a half-published multi-package release behind.
 for (const item of plan.publish_order) {
   validateInternalDependencies(item, plan.publish_order);
+  const exact = registryQuery(`${item.name}@${item.version}`);
+  if (!exact.ok) throw new Error(`registry_state_unverified:${item.name}@${item.version}`);
+  if (exact.versions.includes(item.version)) throw new Error(`version_already_published:${item.name}@${item.version}`);
+}
+
+if (mode === '--preflight') {
+  console.log(`AGENTSAM_PACKAGE_RELEASE_PREFLIGHT_PASS ${plan.publish_order.length}`);
+  process.exit(0);
+}
+
+// Validate every artifact before the first irreversible mutation.
+for (const item of plan.publish_order) {
   const report = await verifyPackage(item.name, { root });
   if (!report.ok) throw new Error(`package_verification_failed:${item.name}:${report.blockers.join('; ')}`);
-  const exact = registryQuery(`${item.name}@${item.version}`);
-  if (exact.ok && exact.versions.includes(item.version)) throw new Error(`version_already_published:${item.name}@${item.version}`);
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -160,6 +165,9 @@ for (const item of plan.publish_order) {
   const pkg = packageByNameAndPath.get(`${item.name}\0${item.path}`);
   if (!pkg) throw new Error(`package_source_missing:${item.name}`);
   const confirmationLabel = `${item.name}@${item.version}`;
+  const exact = registryQuery(confirmationLabel);
+  if (!exact.ok) throw new Error(`registry_state_unverified:${confirmationLabel}`);
+  if (exact.versions.includes(item.version)) throw new Error(`version_already_published:${confirmationLabel}`);
   console.log(`PUBLISH ${confirmationLabel}`);
   const result = npm(['publish', '--access', 'public', ...(localPublish ? [] : ['--provenance'])], pkg.dir);
   if (result.status !== 0) throw new Error(`npm_publish_failed:${confirmationLabel}`);

@@ -18,12 +18,14 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  pull-requests: write
 
 jobs:
   triage:
     if: github.event_name != 'workflow_dispatch'
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -42,9 +44,14 @@ jobs:
 
   label-catalog:
     if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      issues: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Require trusted main dispatch
+        run: test "$GITHUB_REF" = "refs/heads/main"
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -54,10 +61,14 @@ jobs:
           node-version-file: '.nvmrc'
       - name: Validate or synchronize canonical GitHub labels
         run: |
-          if [ "${{ inputs.mode }}" = apply ]; then
+          if [ "$LABEL_MODE" = apply ]; then
             node scripts/github/sync-labels.mjs --apply
-          else
+          elif [ "$LABEL_MODE" = dry-run ]; then
             node scripts/github/sync-labels.mjs --dry-run
+          else
+            echo "::error::Invalid label mode"
+            exit 1
           fi
         env:
+          LABEL_MODE: ${{ inputs.mode }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,5 +1,6 @@
 name: Universal registry provenance
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -13,19 +14,28 @@ on:
       - 'protocol/sam/registry.seed.json'
       - 'migrations/d1/**'
       - 'package.json'
+      - 'package-lock.json'
+      - 'packages/**/package.json'
+      - 'apps/**/package.json'
+      - '.nvmrc'
       - '.github/workflows/universal-registry.yml'
 permissions:
   contents: read
+concurrency:
+  group: universal-registry-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'source' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
   registry:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: '.nvmrc'
+          cache: npm
       - name: Install workspace package links for source registry resolution
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

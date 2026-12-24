@@ -16,16 +16,19 @@ concurrency:
 
 jobs:
   repair:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Reject non-main maintenance dispatch
+        run: test "$GITHUB_REF" = "refs/heads/main"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
+      - name: Require exact synchronized main before generating a repair
+        run: node scripts/ci/release-input.mjs deploy
       - name: Prepare verified dependency repair
         run: node scripts/security-maintenance.mjs
         env:

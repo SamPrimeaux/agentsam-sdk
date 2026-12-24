@@ -18,6 +18,7 @@ jobs:
   build:
     name: Build and verify
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: python
@@ -26,16 +27,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Tag must point at a commit on main
+      - name: Tag must identify the exact current main source
         working-directory: .
-        run: |
-          git fetch origin main --quiet
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
-            || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+        run: node scripts/ci/release-input.mjs python
 
       - name: Tag must match package version
         run: |
@@ -71,25 +73,51 @@ jobs:
           "$RUNNER_TEMP/smoke/bin/agentsam-py" doctor --json
           "$RUNNER_TEMP/smoke/bin/python" -c "import agentsam_sdk; from agentsam_sdk import AgentSamClient; assert hasattr(AgentSamClient(), 'assets'); print(agentsam_sdk.__version__)"
 
+      - name: Record exact distributable checksums
+        run: (cd dist && sha256sum * > ../SHA256SUMS)
+
       - uses: actions/upload-artifact@v4
         with:
           name: python-dist
-          path: python/dist/
+          path: |
+            python/dist/
+            python/SHA256SUMS
           if-no-files-found: error
 
   publish:
     name: Publish to PyPI
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: pypi
       url: https://pypi.org/project/agentsam-sdk/
     permissions:
+      contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
       - uses: actions/download-artifact@v4
         with:
           name: python-dist
-          path: dist/
+          path: ${{ runner.temp }}/python-dist
+
+      - name: Verify exact tested distributions
+        working-directory: ${{ runner.temp }}/python-dist/dist
+        run: sha256sum -c ../SHA256SUMS
+
+      - name: Recheck exact current main before publishing
+        run: node scripts/ci/release-input.mjs python
+
+      # The Docker publishing action sees GITHUB_WORKSPACE, not arbitrary runner paths.
+      - name: Stage verified distributions for the publisher
+        run: |
+          test ! -e dist
+          mv "$RUNNER_TEMP/python-dist/dist" dist
 
       - uses: pypa/gh-action-pypi-publish@release/v1
