@@ -74,11 +74,11 @@ test('session normalization and durable outbox in an empty repo, nested git repo
 });
 test('display hostname survives and the installed stable device ID remains visible',async t=>{
   const home=tmp(t);
-  writeDeviceIdentity({instanceId:'tinst_fixture',name:'Sams-iMac.local'},home,{});
-  const ctx=await collectLocalTerminalContext({home,env:{},collectIdentity:async()=>({hostname:'Sams-iMac.local',platform:'darwin'})});
-  assert.equal(hostnameMatchKey('Sams-iMac.local'),'sams-imac');
+  writeDeviceIdentity({instanceId:'tinst_fixture',name:'Fixture-iMac.local'},home,{});
+  const ctx=await collectLocalTerminalContext({home,env:{},collectIdentity:async()=>({hostname:'Fixture-iMac.local',platform:'darwin'})});
+  assert.equal(hostnameMatchKey('Fixture-iMac.local'),'fixture-imac');
   assert.equal(normalizePlatform('darwin'),'macos');
-  assert.equal(ctx.local.hostname,'Sams-iMac.local');
+  assert.equal(ctx.local.hostname,'Fixture-iMac.local');
   assert.equal(ctx.local.instance_id,'tinst_fixture');
   assert.equal(ctx.instances[0].id,'tinst_fixture');
 });
