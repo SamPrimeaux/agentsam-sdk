@@ -96,6 +96,7 @@ import { exportPluginPackage, applyPluginVersion, uninstallCustomMcp } from "./p
 import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } from "./plugin-discovery.js";
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { redeemMachineEnrollment, reportMachine } from "./machine-pairing.js";
+import { mintDeviceCredential } from "./device-credential-mint.js";
 import { handleMachineAccountRoute, handleDeviceEnrollmentRoute, machineErrorCode, machineErrorResponse } from "./machine-pairing-routes.js";
 import { handleRuntimeProviderDiscoveryRoute } from "./runtime-provider-discovery.js";
 import { handleCloudflareRuntimeRoute } from "./cloudflare-runtime.js";
@@ -2286,6 +2287,18 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       }
     }
 
+    if (url.pathname === "/api/machines/credential") {
+      // private_key_jwt mint: device assertion is the credential, no session.
+      if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
+      const body=await request.json().catch(()=>({}));
+      try{return json({ok:true,...await mintDeviceCredential(env,{
+        assertion:body?.client_assertion,audience:url.origin+"/api/machines/credential",
+        connectionId:body?.connection_id,requestedScopes:body?.scope?String(body.scope).split(/\s+/).filter(Boolean):(body?.scopes||[]),
+      })},201);}
+      catch(error){const code=machineErrorCode(error);console.warn('machine_request_failed',code||'internal_error');
+        if(!code)return machineErrorResponse(null);
+        return json({ok:false,error:code},code==='scope_denied'?403:code.endsWith('_not_found')?404:401);}
+    }
     const machinePairRoute = url.pathname === "/api/machines/pair";
     const machineReportRoute = url.pathname === "/api/machines/report";
     if (machineReportRoute) {
