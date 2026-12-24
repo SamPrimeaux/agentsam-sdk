@@ -50,7 +50,7 @@ function machineError(error) {
   }
   return response(
     { ok: false, error: code },
-    code.endsWith('_not_found') ? 404 : code === 'machine_code_invalid_or_used' ? 403 : 400,
+    code.endsWith('_not_found') ? 404 : code.startsWith('machine_code_') ? 403 : 400,
   );
 }
 

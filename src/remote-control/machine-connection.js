@@ -112,7 +112,7 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
     throw new Error(`Could not reach ${new URL(origin).host}. Check the address and your connection. (${error.message})`);
   }
   if (result.status !== 201) {
-    if (result.payload.error === 'machine_code_invalid_or_used') {
+    if (String(result.payload.error || '').startsWith('machine_code_')) {
       throw new Error('That code is wrong, already used, or expired. Create a new one in Machines & Runtimes → Add machine.');
     }
     throw new Error(`Pairing was refused (${result.status}${result.payload.error ? ': ' + result.payload.error : ''}).`);

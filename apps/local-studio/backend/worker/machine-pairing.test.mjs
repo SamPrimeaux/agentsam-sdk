@@ -153,7 +153,7 @@ test('expired, unknown, malformed, and private endpoints are rejected', async ()
   await assert.rejects(redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'https://10.0.0.5' }), { code: 'machine_endpoint_not_public' });
   await assert.rejects(redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'https://machine.local' }), { code: 'machine_endpoint_not_public' });
   sqlite.prepare('UPDATE terminal_enrollment_tokens SET expires_at=1').run();
-  await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_invalid_or_used' });
+  await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_expired' });
   await assert.rejects(redeemMachineEnrollment(env, { code: 'agsm-NOPE-NOPE-NOPE' }), { code: 'machine_code_invalid_or_used' });
   await assert.rejects(redeemMachineEnrollment(env, {}), { code: 'machine_code_required' });
 });
@@ -368,24 +368,78 @@ test('a superseded connection cannot keep its machine looking alive, and degrade
   assert.equal(machine.connections[0].healthError, 'runtime_token_rejected');
 });
 
-test('pairing and rotation codes have no built-in expiry but stay single-use and are superseded on re-issue', async () => {
+test('pairing and rotation codes expire in 900 seconds by default, stay single-use, and are superseded on re-issue', async () => {
   const { sqlite, env } = fixture();
-  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'No expiry' });
-  assert.equal(minted.expiresAt, null);
-  assert.equal(sqlite.prepare('SELECT expires_at FROM terminal_enrollment_tokens').get().expires_at, null);
-  // Still redeemable long after the old 10 minute window, exactly once.
-  const realNow = Date.now;
-  Date.now = () => realNow() + 30 * 24 * 3600 * 1000;
-  try {
-    await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'http://127.0.0.1:7421' });
-    await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_invalid_or_used' });
-  } finally { Date.now = realNow; }
+  const before = Math.floor(Date.now() / 1000);
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Bounded' });
+  assert.ok(minted.expiresAt >= before + 900 && minted.expiresAt <= before + 905);
+  assert.equal(sqlite.prepare('SELECT expires_at FROM terminal_enrollment_tokens').get().expires_at, minted.expiresAt);
+  await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'http://127.0.0.1:7421' });
+  await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_invalid_or_used' });
 
   const first = await rotateMachineCredential(env, 'acct-a', minted.connectionId);
-  assert.equal(first.expiresAt, null);
+  assert.ok(first.expiresAt > Math.floor(Date.now() / 1000));
   const second = await rotateMachineCredential(env, 'acct-a', minted.connectionId);
-  assert.equal(second.expiresAt, null);
+  assert.ok(second.expiresAt > Math.floor(Date.now() / 1000));
   await assert.rejects(redeemMachineEnrollment(env, { code: first.code }), { code: 'machine_code_invalid_or_used' });
+});
+
+test('revoked connection cannot be resurrected by a previously issued enrollment code', async () => {
+  const { sqlite, env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
+  const paired = await redeemMachineEnrollment(env, { code: minted.code });
+  // Owner issues a rotation code, then revokes before it is redeemed.
+  const rotation = await rotateMachineCredential(env, 'acct-a', minted.connectionId);
+  await revokeMachineCredentials(env, 'acct-a', minted.connectionId);
+  await assert.rejects(redeemMachineEnrollment(env, { code: rotation.code }),
+    (error) => ['machine_code_revoked', 'machine_code_invalid_or_used'].includes(error.code));
+  assert.equal(await authenticateMachine(env, paired.credential), null);
+  assert.equal(sqlite.prepare(
+    'SELECT COUNT(*) AS n FROM terminal_connection_credentials WHERE revoked_at_unix IS NULL').get().n, 0);
+  assert.equal(sqlite.prepare(
+    'SELECT COUNT(*) AS n FROM terminal_enrollment_tokens WHERE consumed_at IS NULL').get().n, 0);
+});
+
+test('legacy NULL-expiry codes are treated as expired and must be re-issued', async () => {
+  const { sqlite, env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Legacy' });
+  sqlite.prepare('UPDATE terminal_enrollment_tokens SET expires_at=NULL').run();
+  await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_expired' });
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connection_credentials').get().n, 0);
+});
+
+test('concurrent double redemption: exactly one wins', async () => {
+  const { sqlite, env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Race' });
+  const results = await Promise.allSettled([
+    redeemMachineEnrollment(env, { code: minted.code }),
+    redeemMachineEnrollment(env, { code: minted.code }),
+  ]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  assert.equal(results.filter(r => r.status === 'rejected').length, 1);
+  assert.equal(sqlite.prepare(
+    'SELECT COUNT(*) AS n FROM terminal_connection_credentials WHERE revoked_at_unix IS NULL').get().n, 1);
+});
+
+test('redeem against a revoked connection state is rejected and mints nothing', async () => {
+  const { sqlite, env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Revoked state' });
+  // Simulate revoke landing after code issuance without consuming the code
+  // (the race window): the claim guard must still refuse.
+  sqlite.prepare("UPDATE terminal_connections SET health_error='machine_credentials_revoked' WHERE id=?")
+    .run(minted.connectionId);
+  await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_revoked' });
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connection_credentials').get().n, 0);
+});
+
+test('minting a fresh code supersedes outstanding codes for the same connection', async () => {
+  const { env } = fixture();
+  const first = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
+  const second = await mintMachineEnrollment(env, 'acct-a', { instanceId: first.instanceId, name: 'Mac' });
+  assert.equal(second.connectionId, first.connectionId);
+  await assert.rejects(redeemMachineEnrollment(env, { code: first.code }), { code: 'machine_code_invalid_or_used' });
+  const paired = await redeemMachineEnrollment(env, { code: second.code });
+  assert.ok(await authenticateMachine(env, paired.credential));
 });
 
 test('redeem normalizes identity for unnamed and named runtimes and writes hw_model', async () => {
