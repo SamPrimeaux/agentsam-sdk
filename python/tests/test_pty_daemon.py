@@ -55,9 +55,11 @@ class PtyDaemonTest(unittest.TestCase):
         caps = body["capabilities"]
         self.assertTrue(caps["pty.sessions"])
         self.assertTrue(caps["pty.io"])
-        self.assertFalse(caps["filesystem"])
+        self.assertTrue(caps["filesystem"])
+        self.assertTrue(caps["process"])
+        self.assertIn("engines", caps)
         self.assertEqual(caps["git"], bool(__import__("shutil").which("git")))
-        self.assertFalse(caps["docker"])
+        self.assertEqual(caps["docker"], caps["engines"]["engines"]["docker"]["installed"])
 
     def test_auth_required(self):
         status, body = call(self.base, "POST", "/v1/pty/sessions", body={})
@@ -123,3 +125,51 @@ class PtyDaemonTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ParityTests(unittest.TestCase):
+    def _state(self):
+        import tempfile
+        from pathlib import Path
+        from agentsam_sdk.runtime.pty_daemon import DaemonState, TokenStore
+        return DaemonState(TokenStore(Path(tempfile.mkdtemp()) / "t.token"))
+
+    def test_filesystem_round_trip(self):
+        import tempfile, os
+        state = self._state()
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "a.txt")
+            state.invoke("filesystem.create", {"path": target, "content": "hello"})
+            self.assertEqual(state.invoke("filesystem.read", {"path": target})["content"], "hello")
+            state.invoke("filesystem.patch", {"path": target, "old": "hello", "new": "world"})
+            self.assertEqual(state.invoke("filesystem.read", {"path": target})["content"], "world")
+            self.assertEqual(len(state.invoke("filesystem.hash", {"path": target})["hash"]), 64)
+            self.assertEqual(state.invoke("filesystem.list", {"path": tmp})["count"], 1)
+            moved = os.path.join(tmp, "b.txt")
+            state.invoke("filesystem.rename", {"path": target, "destination": moved})
+            state.invoke("filesystem.remove", {"path": moved})
+            self.assertFalse(os.path.exists(moved))
+
+    def test_process_supervision_and_list(self):
+        import sys, time
+        state = self._state()
+        spawned = state.invoke("process.spawn", {"command": [sys.executable, "-c", "import time; time.sleep(30)"]})
+        self.assertEqual(spawned["state"], "running")
+        self.assertGreater(state.invoke("process.list", {})["count"], 0)
+        stopped = state.invoke("process.stop", {"id": spawned["id"]})
+        self.assertEqual(stopped["state"], "exited")
+
+    def test_capabilities_reflect_probed_reality(self):
+        caps = self._state().capabilities()
+        for flag in ("filesystem", "process", "process.control", "hash", "inspect"):
+            self.assertTrue(caps[flag], flag)
+        self.assertIn("engines", caps)
+        self.assertIn("python_native", caps["engines"]["available"])
+        self.assertIn("imessage_state", caps)
+        if caps["imessage_state"]["available"] is False:
+            self.assertTrue(caps["imessage_state"].get("reason") or caps["imessage_state"].get("platform"))
+
+    def test_hash_and_inspect(self):
+        state = self._state()
+        self.assertEqual(len(state.invoke("hash.sha256", {"text": "x"})["hash"]), 64)
+        self.assertIn("platform", state.invoke("runtime.inspect", {}))
