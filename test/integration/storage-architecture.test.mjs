@@ -125,7 +125,7 @@ test('S8: canonical migrations upgrade an older runtime database for project ses
   fs.copyFileSync(path.join(repoRoot, 'migrations/runtime/0001_cli_runtime.sql'), path.join(oldMigrations, '0001_cli_runtime.sql'));
   const db = createLocalSqliteDatabaseSync(runtimeDatabasePath(projectA));
   assert.equal(applyRuntimeMigrationsSync(db, { migrationsDir: oldMigrations }).applied, 1);
-  assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE name = 'agentsam_project_sessions'").get(), undefined);
+  assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE name = 'agentsam_chat_sessions'").get(), undefined);
   db.close();
 
   createLocalSession({ cwd: projectA }, { home });
@@ -133,7 +133,8 @@ test('S8: canonical migrations upgrade an older runtime database for project ses
   const migrationCount = fs.readdirSync(path.join(repoRoot, 'migrations', 'runtime'))
     .filter((name) => /^\d+.*\.sql$/i.test(name)).length;
   assert.equal(upgraded.prepare("SELECT COUNT(*) AS n FROM agentsam_schema_migrations").get().n, migrationCount);
-  assert.ok(upgraded.prepare("SELECT name FROM sqlite_master WHERE name = 'agentsam_project_sessions'").get());
+  assert.ok(upgraded.prepare("SELECT name FROM sqlite_master WHERE name = 'agentsam_chat_sessions'").get());
+  assert.equal(upgraded.prepare("SELECT name FROM sqlite_master WHERE name = 'agentsam_project_sessions'").get(), undefined);
   upgraded.close();
 });
 

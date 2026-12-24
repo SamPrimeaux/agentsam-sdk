@@ -349,7 +349,8 @@ mod pty {
                 .stdin(dup(slave_fd)?)
                 .stdout(dup(slave_fd)?)
                 .stderr(dup(slave_fd)?)
-                .env("TERM", "xterm-256color");
+                .env("TERM", "xterm-256color")
+                .env("AGENTSAM_PTY_SESSION_ID", &id);
             if !cwd.trim().is_empty() {
                 cmd.current_dir(cwd);
             }
