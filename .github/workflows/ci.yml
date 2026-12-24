@@ -622,6 +622,13 @@ jobs:
         run: npm run build --prefix apps/local-studio
       - name: Verify hosted Worker output
         run: npm run cf:verify-output --prefix apps/local-studio
+      - name: Assemble standalone desktop artifact
+        run: npm run build:desktop --prefix apps/local-studio
+      - name: Verify desktop npm pack boundary (no publish)
+        working-directory: apps/local-studio
+        run: |
+          npm pack --dry-run --ignore-scripts --json > "$RUNNER_TEMP/studio-pack.json"
+          node --input-type=module -e 'import fs from "node:fs"; const [pack]=JSON.parse(fs.readFileSync(process.argv[1])); const files=pack.files.map(f=>f.path); if (!files.includes("desktop-dist/index.html") || !files.includes("desktop-dist/auth/login.html") || files.some(f=>/^desktop-dist\/(site|docs)\//.test(f))) throw Error("Desktop pack does not respect its asset boundary"); console.log(JSON.stringify({filename:pack.filename,size:pack.size,unpackedSize:pack.unpackedSize,files:files.length}))' "$RUNNER_TEMP/studio-pack.json"
       - name: Verify hosted Studio backend tests
         run: npm run test --workspace @inneranimalmedia/agentsam-local-studio-backend --prefix apps/local-studio
       - name: Smoke-test hosted Worker routes

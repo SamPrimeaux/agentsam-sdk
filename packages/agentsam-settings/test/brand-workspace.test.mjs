@@ -38,10 +38,10 @@ test("brand workspace sections are real navigation, with source-derived covers",
 test("Settings bundle has a build-only Brand dependency, not a new app runtime", async () => {
   const manifest = JSON.parse(await read("../package.json"));
   const versionOf = async (name) => JSON.parse(await read(`../../${name}/package.json`)).version;
-  assert.equal(manifest.devDependencies["@inneranimalmedia/agentsam-brand"], await versionOf("agentsam-brand"));
+  assert.equal(manifest.devDependencies["@inneranimalmedia/agentsam-brand"], "^" + await versionOf("agentsam-brand"));
   assert.equal(manifest.dependencies?.["@inneranimalmedia/agentsam-brand"], undefined);
   assert.equal(manifest.peerDependencies?.["@inneranimalmedia/agentsam-brand"], undefined);
-  assert.equal(manifest.devDependencies["@inneranimalmedia/agentsam-workbench"], await versionOf("agentsam-workbench"));
+  assert.equal(manifest.devDependencies["@inneranimalmedia/agentsam-workbench"], "^" + await versionOf("agentsam-workbench"));
   assert.equal(manifest.peerDependencies?.["@inneranimalmedia/agentsam-workbench"], undefined);
-  assert.equal(manifest.peerDependencies["@inneranimalmedia/agentsam-contracts"], await versionOf("agentsam-contracts"));
+  assert.equal(manifest.peerDependencies["@inneranimalmedia/agentsam-contracts"], "^" + await versionOf("agentsam-contracts"));
 });
