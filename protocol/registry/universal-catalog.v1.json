@@ -1989,7 +1989,7 @@
       "description": "run the fixed FreeCAD adapter locally on a JSON request",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "6cf4325e86910008e3e84962f1315d0cf0963a27ee5d7d560abbaba1a6935963",
+      "source_sha256": "efa8234f9aa2374586a4939f3a0312b72c95ce4b83a9191515363544121d3d21",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -2011,7 +2011,7 @@
       "description": "verify FreeCAD/OCCT with a real solid operation",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "e23464320eecd311877fc087ce22d18091c8528f076ba16f96fa42243735c8ab",
+      "source_sha256": "a6bf140de73241084ee5eba9ff712f6201c8aa72376e03c0b0254c3b706ec2fc",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -2033,7 +2033,7 @@
       "description": "walk agentsam_* tables",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "d738fdf20e4d74587556dad3a85d77757d1d8e01f9e450dcd7d714421ce15562",
+      "source_sha256": "291e94754e1e55e36452229d1822cf0b5b1bfa0f8ea27c7e5af0d2d7e4375a56",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -2055,7 +2055,7 @@
       "description": "database-scoped D1 audit (--quick=counts, --full=text sizes)",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "5242eaf5620bcf6ab3bcce362f763eb7b87fa843c0265a66bbc35d32cdfb5336",
+      "source_sha256": "39569f3686ae7c84168830358c0487b51a3d2da11ca19b053e141b9d6daf37a2",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -2076,7 +2076,7 @@
       "description": "check installed Python SDK and optional native runtimes",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "580ea2a9226db777082fecb985d08714c6eebef9aa8e0ac9832cda0557c550e7",
+      "source_sha256": "e32b16219331ed6c3dd01bb8965570950f59132e6f319d5f7710eb99c51f36fd",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -2098,7 +2098,7 @@
       "description": "file walk: sizes + dates (+ optional --dupes SHA-256 groups)",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "3b44b608d9f636fee506e4fa3eb58ebaf004bd4fc727ebf5479abd5ec8ac6817",
+      "source_sha256": "252c45ad6473720c928c57a8999e2f33dce2981748ed01bff3512eea60fb9bf5",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -2120,7 +2120,7 @@
       "description": "file counts + sizes by logical category (jq-friendly JSON)",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "5b0383028222424d55e28c56729be551e866ca44ba97235ebe6069f22e4aa81c",
+      "source_sha256": "0e9c16bdd418e8499ea4f24ecfa9e169dd2eeb6970bf8b09063b189bfeadbe87",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -2142,7 +2142,7 @@
       "description": "largest runtime source files (KB/lines/est. tokens)",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "53a7ee3f53d46756c9a7afa164815f7df060123987543b28aa880beb72cf8ed9",
+      "source_sha256": "bb4fce558ee29e054814d89f7b7d04d2bcfad5bb78ffdd067b81e3ec6f208213",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
