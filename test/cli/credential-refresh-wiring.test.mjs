@@ -8,8 +8,8 @@ import {
   refreshConnectionCredential, startCredentialRefresh, readCredentialRefreshState,
   scheduleCredentialRefresh,
 } from '../../src/remote-control/credential-refresh.js';
-import { deviceEnrollmentPath, ensureFileKey } from '../../src/remote-control/device-enrollment.js';
-import { writeMachineConfig, readMachineConfig, connectionConfigPath } from '../../src/remote-control/machine-connection.js';
+import { deviceEnrollmentPath, ensureFileKey, readDeviceEnrollment } from '../../src/remote-control/device-enrollment.js';
+import { writeMachineConfig, readMachineConfig, connectionConfigPath, listMachineConfigs } from '../../src/remote-control/machine-connection.js';
 import { runRemote } from '../../src/commands/remote.js';
 
 const tempHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-refresh-'));
@@ -44,11 +44,13 @@ function mintFetch(calls, { fail = false } = {}) {
     if (fail) return { ok: false, status: 401, json: async () => ({ error: 'assertion_invalid' }) };
     const [, claims] = body.client_assertion.split('.');
     const decoded = JSON.parse(Buffer.from(claims, 'base64url').toString());
+    // Mint-by-instance: the server resolves the connection for the instance.
+    const connectionId = body.connection_id || `conn_for_${body.instance_id}`;
     return {
       ok: true, status: 201,
       json: async () => ({
-        ok: true, credential: `agsc_minted_${body.connection_id}`,
-        connectionId: body.connection_id, scopes: body.scope.split(' '),
+        ok: true, credential: `agsc_minted_${connectionId}`,
+        connectionId, instanceId: body.instance_id || null, scopes: body.scope.split(' '),
         expiresAt: Math.floor(Date.now() / 1000) + 900,
         issuedByDeviceKeyId: `pdk_for_${decoded.iss}`,
       }),
@@ -170,4 +172,117 @@ test('remote refresh-credential command prints truth, never the secret', async (
   assert.match(out, /thumbprint [A-Za-z0-9_-]{12}…/);
   assert.equal(out.includes('agsc_minted'), false);
   assert.equal(readMachineConfig(home, {}, { connectionId: 'conn_a' }).credential, 'agsc_minted_conn_a');
+});
+
+/** Enroll an instance with NO pairing config and a legacy record naming
+ * neither server nor connectionId — Sam's live iMac state. */
+function seedEnrollmentOnly(home, { instanceId, scopes = ['terminal.read', 'terminal.execute'] }) {
+  const signer = ensureFileKey({ home, env: {}, instanceId });
+  const record = {
+    schema: 'agentsam.device-enrollment.v1', installationId: `pinst_${instanceId}`,
+    keyId: `pdk_${instanceId}`, instanceId, thumbprint: thumbprintOf(signer.publicKeyJwk),
+    storageClass: 'file', scopes, enrolledAt: new Date().toISOString(),
+  };
+  const file = deviceEnrollmentPath(home, {}, instanceId);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, JSON.stringify(record), { mode: 0o600 });
+  return record;
+}
+
+test('refresh --instance-id: enrolled instance with no pairing config mints by instance and materializes it, default untouched', async () => {
+  const home = tempHome();
+  // Default pairing is the tunnel; the iMac is enrolled but has no config.
+  seedConnection(home, { connectionId: 'conn_tunnel', instanceId: 'tinst_tunnel' });
+  seedEnrollmentOnly(home, { instanceId: 'tinst_imac' });
+  assert.equal(readMachineConfig(home, {}, { instanceId: 'tinst_imac' }), null);
+  assert.equal(readMachineConfig(home, {}).connectionId, 'conn_tunnel');
+
+  // Status before refresh: both truths visible, credential_refresh non-null.
+  let statusOut = '';
+  const statusCode = await runRemote(['status', '--json'], {
+    home, env: {}, interactive: false, write: (v) => { statusOut += v; },
+    probeAgentsamdImpl: async () => ({ ok: true, url: 'http://127.0.0.1:18765/health' }),
+    studioRequestImpl: async () => ({ machines: [] }),
+  });
+  assert.equal(statusCode, 0);
+  const before = JSON.parse(statusOut);
+  assert.deepEqual(before.pairings.map((p) => [p.connection_id, p.instance_id, p.is_default]),
+    [['conn_tunnel', 'tinst_tunnel', true]]);
+  assert.ok(before.credential_refresh, 'credential_refresh must not be null while an enrollment exists');
+  const imacBefore = before.credential_refreshes.find((s) => s.instanceId === 'tinst_imac');
+  assert.equal(imacBefore.state, 'enrolled_not_refreshed');
+  assert.equal(imacBefore.connectionId, null);
+
+  const calls = [];
+  let out = '';
+  const code = await runRemote(['refresh-credential', '--instance-id', 'tinst_imac'], {
+    home, env: {}, interactive: false, write: (v) => { out += v; },
+    fetchImpl: mintFetch(calls),
+  });
+  assert.equal(code, 0, out);
+  assert.match(out, /created the local pairing for this instance/);
+  assert.equal(out.includes('agsc_minted'), false);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.instance_id, 'tinst_imac');
+  assert.equal('connection_id' in calls[0].body, false, 'mint by instance, not by a guessed connection');
+  assert.equal(calls[0].url, 'https://agentsam.example.com/api/machines/credential',
+    'server borrowed from the existing local pairing');
+
+  const imac = readMachineConfig(home, {}, { instanceId: 'tinst_imac' });
+  assert.equal(imac.connectionId, 'conn_for_tinst_imac');
+  assert.equal(imac.server, 'https://agentsam.example.com');
+  assert.equal(imac.credential, 'agsc_minted_conn_for_tinst_imac');
+  // Tunnel default and its credential are untouched.
+  assert.equal(readMachineConfig(home, {}).connectionId, 'conn_tunnel');
+  assert.equal(readMachineConfig(home, {}, { connectionId: 'conn_tunnel' }).credential, 'agsc_legacy_conn_tunnel');
+  assert.deepEqual(listMachineConfigs(home, {}).map((c) => c.connectionId).sort(),
+    ['conn_for_tinst_imac', 'conn_tunnel']);
+  // Enrollment record backfilled with server + connectionId.
+  const record = readDeviceEnrollment(home, {}, 'tinst_imac');
+  assert.equal(record.server, 'https://agentsam.example.com');
+  assert.equal(record.connectionId, 'conn_for_tinst_imac');
+  assert.equal(readCredentialRefreshState('conn_for_tinst_imac', home, {}).state, 'refreshed');
+
+  // Status after: both pairings listed, tunnel still default, iMac refreshed.
+  statusOut = '';
+  await runRemote(['status', '--json'], {
+    home, env: {}, interactive: false, write: (v) => { statusOut += v; },
+    probeAgentsamdImpl: async () => ({ ok: true, url: 'http://127.0.0.1:18765/health' }),
+    studioRequestImpl: async () => ({ machines: [] }),
+  });
+  const after = JSON.parse(statusOut);
+  assert.deepEqual(after.pairings.map((p) => [p.connection_id, p.instance_id, p.is_default]).sort(),
+    [['conn_for_tinst_imac', 'tinst_imac', false], ['conn_tunnel', 'tinst_tunnel', true]]);
+  assert.equal(after.credential_refreshes.find((s) => s.instanceId === 'tinst_imac').state, 'refreshed');
+  assert.equal(JSON.stringify(after).includes('agsc_'), false, 'status never carries credentials');
+
+  // Whoami carries the same pairings/enrollment truth.
+  let whoOut = '';
+  const whoCode = await runRemote(['whoami', '--json'], {
+    home, env: {}, interactive: false, write: (v) => { whoOut += v; },
+    authorityLoader: async () => null,
+  });
+  assert.equal(whoCode, 0);
+  const who = JSON.parse(whoOut);
+  assert.equal(who.pairings.length, 2);
+  assert.ok(who.credential_refresh);
+  assert.equal(who.enrollments.some((e) => e.instance_id === 'tinst_imac'), true);
+});
+
+test('refresh --instance-id unknown: error names the searched instance and known instances, no network', async () => {
+  const home = tempHome();
+  seedConnection(home, { connectionId: 'conn_tunnel', instanceId: 'tinst_tunnel' });
+  seedEnrollmentOnly(home, { instanceId: 'tinst_imac' });
+  let fetched = false;
+  let out = '';
+  const code = await runRemote(['refresh-credential', '--instance-id', 'tinst_nope'], {
+    home, env: {}, interactive: false, write: (v) => { out += v; },
+    fetchImpl: async () => { fetched = true; throw new Error('must not fetch'); },
+  });
+  assert.equal(code, 2);
+  assert.equal(fetched, false);
+  assert.match(out, /tinst_nope/);
+  assert.match(out, /tinst_tunnel/);
+  assert.match(out, /tinst_imac/);
+  assert.doesNotMatch(out, /not paired\. Run remote setup/);
 });

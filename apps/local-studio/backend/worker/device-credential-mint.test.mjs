@@ -194,6 +194,53 @@ test('compromise revokes exactly the credentials that key issued', async () => {
   await assert.rejects(mint(f, { assertion: await f.assertion(), now: NOW + 12 }), /device_key_compromised/);
 });
 
+test('mint by instance resolves the one live connection when connection_id is omitted', async () => {
+  const f = await fixture();
+  const minted = await mintDeviceCredential(f.env, {
+    assertion: await f.assertion(), audience: AUD, instanceId: 'inst-a',
+    requestedScopes: ['terminal.execute'], now: NOW,
+  });
+  assert.match(minted.credential, /^agsc_/);
+  assert.equal(minted.connectionId, 'conn-a');
+  assert.equal(minted.instanceId, 'inst-a');
+  const row = f.sqlite.prepare('SELECT connection_id FROM terminal_connection_credentials').get();
+  assert.equal(row.connection_id, 'conn-a');
+});
+
+test('mint by instance: zero live connections is typed not_found, several is ambiguous listing ids', async () => {
+  const f = await fixture();
+  f.sqlite.prepare("UPDATE terminal_connections SET is_active=0 WHERE id='conn-a'").run();
+  await assert.rejects(mintDeviceCredential(f.env, {
+    assertion: await f.assertion(), audience: AUD, instanceId: 'inst-a',
+    requestedScopes: ['terminal.execute'], now: NOW,
+  }), (error) => error.code === 'machine_connection_not_found' && error.instanceId === 'inst-a');
+  f.sqlite.prepare("UPDATE terminal_connections SET is_active=1 WHERE id='conn-a'").run();
+  f.sqlite.prepare(`INSERT INTO terminal_connections VALUES
+    ('conn-a2','acct-a','inst-a','connection_token',1,NULL,'{}'),
+    ('conn-a-dead','acct-a','inst-a','connection_token',0,NULL,'{}')`).run();
+  await assert.rejects(mintDeviceCredential(f.env, {
+    assertion: await f.assertion(), audience: AUD, instanceId: 'inst-a',
+    requestedScopes: ['terminal.execute'], now: NOW,
+  }), (error) => error.code === 'machine_connection_ambiguous'
+    && JSON.stringify(error.connectionIds) === JSON.stringify(['conn-a', 'conn-a2']));
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials').get().n, 0);
+});
+
+test('mint by instance: instance must match the key, assertion still required', async () => {
+  const f = await fixture();
+  await assert.rejects(mintDeviceCredential(f.env, {
+    assertion: await f.assertion(), audience: AUD, instanceId: 'inst-b',
+    requestedScopes: ['terminal.execute'], now: NOW,
+  }), (error) => error.code === 'machine_instance_mismatch');
+  await assert.rejects(mintDeviceCredential(f.env, {
+    assertion: 'not-a-jwt', audience: AUD, instanceId: 'inst-a',
+    requestedScopes: ['terminal.execute'], now: NOW,
+  }), /assertion_invalid/);
+  // Existing connection_id path unchanged, including with a matching instance.
+  const minted = await mint(f, { assertion: await f.assertion(), instanceId: 'inst-a' });
+  assert.equal(minted.connectionId, 'conn-a');
+});
+
 test('client refresh flow posts a private_key_jwt assertion', async () => {
   const f = await fixture();
   let posted;

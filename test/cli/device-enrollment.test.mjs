@@ -170,3 +170,34 @@ test('helper lane passes per-instance keyLabel to ensure and sign', async () => 
   await signer.sign('payload');
   assert.deepEqual(seen, [['key.ensure', 'instance:tinst_mac'], ['key.sign', 'instance:tinst_mac']]);
 });
+
+test('enrollment record stores server + connectionId, explicit or from matching pairing', async () => {
+  const { writeMachineConfig } = await import('../../src/remote-control/machine-connection.js');
+  const requestImpl = async (pathname) => pathname.endsWith('/begin')
+    ? { ok: true, state: 'pending', installationId: 'pinst_dev', keyId: 'pdk_1', thumbprint: 'tp', scopes: ['terminal.read'], popPayload: 'payload' }
+    : { ok: true, state: 'active', installationId: 'pinst_dev', keyId: 'pdk_1', instanceId: 'tinst_mac', thumbprint: 'tp', storageClass: 'file' };
+
+  // Explicit server/connection (enrolled instance may have no pairing config).
+  const explicitHome = tempHome();
+  const explicit = await enrollDevice({
+    home: explicitHome, env: {}, instanceId: 'tinst_mac', allowFileKey: true,
+    server: 'https://agentsam.example.com/', connectionId: 'conn_mac',
+    helperRequestImpl: async () => null, requestImpl,
+  });
+  assert.equal(explicit.server, 'https://agentsam.example.com');
+  assert.equal(explicit.connectionId, 'conn_mac');
+  assert.equal(readDeviceEnrollment(explicitHome, {}, 'tinst_mac').server, 'https://agentsam.example.com');
+
+  // Derived from the matching pairing config when not passed.
+  const derivedHome = tempHome();
+  writeMachineConfig({
+    server: 'https://studio.example.test', connectionId: 'conn_derived',
+    instanceId: 'tinst_mac', credential: 'agsc_legacy',
+  }, derivedHome, {});
+  const derived = await enrollDevice({
+    home: derivedHome, env: {}, instanceId: 'tinst_mac', allowFileKey: true,
+    helperRequestImpl: async () => null, requestImpl,
+  });
+  assert.equal(derived.server, 'https://studio.example.test');
+  assert.equal(derived.connectionId, 'conn_derived');
+});

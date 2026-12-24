@@ -2293,11 +2293,14 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const body=await request.json().catch(()=>({}));
       try{return json({ok:true,...await mintDeviceCredential(env,{
         assertion:body?.client_assertion,audience:url.origin+"/api/machines/credential",
-        connectionId:body?.connection_id,requestedScopes:body?.scope?String(body.scope).split(/\s+/).filter(Boolean):(body?.scopes||[]),
+        connectionId:body?.connection_id||null,instanceId:body?.instance_id||null,requestedScopes:body?.scope?String(body.scope).split(/\s+/).filter(Boolean):(body?.scopes||[]),
       })},201);}
       catch(error){const code=machineErrorCode(error);console.warn('machine_request_failed',code||'internal_error');
         if(!code)return machineErrorResponse(null);
-        return json({ok:false,error:code},code==='scope_denied'?403:code.endsWith('_not_found')?404:401);}
+        return json({ok:false,error:code,
+          ...(error.instanceId?{instanceId:error.instanceId}:{}),
+          ...(Array.isArray(error.connectionIds)?{connectionIds:error.connectionIds}:{}),
+        },code==='scope_denied'||code==='machine_instance_mismatch'?403:code==='machine_connection_ambiguous'?409:code.endsWith('_not_found')?404:401);}
     }
     const machinePairRoute = url.pathname === "/api/machines/pair";
     const machineReportRoute = url.pathname === "/api/machines/report";
