@@ -9,9 +9,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  readDeviceEnrollment, resolveDeviceSigner, ensureFileKey, deviceFileKeyPath,
+  readDeviceEnrollment, listDeviceEnrollments, updateDeviceEnrollment,
+  resolveDeviceSigner, ensureFileKey, deviceFileKeyPath,
 } from './device-enrollment.js';
-import { readMachineConfig, writeMachineConfig } from './machine-connection.js';
+import { readMachineConfig, writeMachineConfig, listMachineConfigs } from './machine-connection.js';
 
 const b64url = (bytes) => Buffer.from(bytes).toString('base64url');
 const encodeJson = (value) => b64url(new TextEncoder().encode(JSON.stringify(value)));
@@ -31,7 +32,7 @@ export async function buildClientAssertion({ installationId, thumbprint, audienc
 }
 
 export async function refreshDeviceCredential({
-  server, installationId, thumbprint, connectionId, scopes = [], sign,
+  server, installationId, thumbprint, connectionId = null, instanceId = null, scopes = [], sign,
   fetch: fetchImpl = fetch, now,
 }) {
   const audience = `${String(server).replace(/\/$/, '')}/api/machines/credential`;
@@ -43,15 +44,24 @@ export async function refreshDeviceCredential({
       grant_type: 'client_credentials',
       client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
       client_assertion: assertion,
-      connection_id: connectionId,
+      // connection_id when a local pairing config names one; otherwise
+      // instance_id and the server resolves its one live connection.
+      ...(connectionId ? { connection_id: connectionId } : {}),
+      ...(instanceId ? { instance_id: instanceId } : {}),
       scope: scopes.join(' '),
     }),
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok || !body.credential) {
-    const error = new Error(body.error || 'device_credential_refresh_failed');
-    error.code = body.error || 'device_credential_refresh_failed';
+    const code = body.error || 'device_credential_refresh_failed';
+    const detail = Array.isArray(body.connectionIds) && body.connectionIds.length
+      ? `${code} for instance ${body.instanceId || instanceId || 'unknown'}: ${body.connectionIds.join(', ')} — select one with --connection`
+      : body.instanceId ? `${code} for instance ${body.instanceId}` : code;
+    const error = new Error(detail);
+    error.code = code;
     error.status = response.status;
+    if (body.instanceId) error.instanceId = body.instanceId;
+    if (Array.isArray(body.connectionIds)) error.connectionIds = body.connectionIds;
     throw error;
   }
   return body;
@@ -108,8 +118,8 @@ export function readCredentialRefreshState(connectionId, home = os.homedir(), en
   } catch { return null; }
 }
 
-function writeCredentialRefreshState(state, home, env) {
-  const file = credentialRefreshStatePath(state.connectionId, home, env);
+function writeCredentialRefreshState(state, home, env, key = state.connectionId) {
+  const file = credentialRefreshStatePath(key, home, env);
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = `${file}.tmp-${process.pid}`;
   fs.writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
@@ -166,7 +176,10 @@ export async function resolveEnrollmentSigner({ enrollment, home = os.homedir(),
 }
 
 /**
- * Mint once for one connection and store the result per-connection.
+ * Mint once for one connection — or, when cfg names an enrolled instance
+ * with no local pairing config yet, mint by instance and materialize that
+ * instance's per-connection pairing config from the mint response (the
+ * default/legacy mirror is untouched unless this is the first pairing).
  * Returns a truthful result object; never throws for expected failures and
  * never logs or returns the credential secret to callers that print.
  */
@@ -174,22 +187,27 @@ export async function refreshConnectionCredential({
   cfg, home = os.homedir(), env = process.env, fetchImpl = fetch,
   signerImpl = null, helperPath, helperRequestImpl, now = () => Math.floor(Date.now() / 1000),
 } = {}) {
-  if (!cfg?.connectionId || !cfg?.server) {
-    return { state: 'not_paired', connectionId: cfg?.connectionId || null };
+  if (!cfg?.server || (!cfg?.connectionId && !cfg?.instanceId)) {
+    return { state: 'not_paired', connectionId: cfg?.connectionId || null, instanceId: cfg?.instanceId || null };
   }
   const enrollment = readDeviceEnrollment(home, env, cfg.instanceId || null);
   if (!enrollment) {
     // No enrollment: existing pairing flow is unchanged, nothing recorded.
-    return { state: 'not_enrolled', connectionId: cfg.connectionId, instanceId: cfg.instanceId || null };
+    return { state: 'not_enrolled', connectionId: cfg.connectionId || null, instanceId: cfg.instanceId || null };
   }
+  const instanceId = cfg.instanceId || enrollment.instanceId || null;
   const base = {
     schema: 'agentsam.credential-refresh.v1',
-    connectionId: cfg.connectionId,
-    instanceId: cfg.instanceId || enrollment.instanceId || null,
+    connectionId: cfg.connectionId || null,
+    instanceId,
     installationId: enrollment.installationId,
     storageClass: enrollment.storageClass,
     thumbprintPrefix: String(enrollment.thumbprint).slice(0, 12),
   };
+  // Refresh state is keyed by connection once one is known; before the
+  // pairing materializes it is keyed by instance so status can report the
+  // failure against the enrollment instead of claiming nothing happened.
+  const stateKey = cfg.connectionId || `instance:${instanceId}`;
   try {
     const scopes = Array.isArray(enrollment.scopes) ? enrollment.scopes.filter(Boolean) : [];
     if (!scopes.length) {
@@ -207,32 +225,56 @@ export async function refreshConnectionCredential({
       server: cfg.server,
       installationId: enrollment.installationId,
       thumbprint: enrollment.thumbprint,
-      connectionId: cfg.connectionId,
+      connectionId: cfg.connectionId || null,
+      instanceId: cfg.connectionId ? null : instanceId,
       scopes,
       sign: signer.sign,
       fetch: fetchImpl,
       now: now(),
     });
+    if (!minted.connectionId) {
+      throw Object.assign(
+        new Error('The mint response did not name a connection; no pairing was saved.'),
+        { code: 'device_credential_refresh_failed' },
+      );
+    }
     // Store per-connection (0600 via writeMachineConfig), preserving every
-    // other field (remoteAccess, endpointUrl, ...). Legacy mirror follows
-    // the default-connection rule inside writeMachineConfig.
-    const saved = readMachineConfig(home, env, { connectionId: cfg.connectionId }) || cfg;
+    // other field (remoteAccess, endpointUrl, ...). When no config existed
+    // for this instance, this creates it from the mint response. Legacy
+    // mirror follows the default-connection rule inside writeMachineConfig,
+    // so an existing default pairing stays default.
+    const existing = readMachineConfig(home, env, { connectionId: minted.connectionId });
+    const saved = existing || {
+      server: cfg.server,
+      connectionId: minted.connectionId,
+      instanceId: minted.instanceId || instanceId,
+    };
     writeMachineConfig({
       ...saved,
+      server: saved.server || cfg.server,
+      connectionId: minted.connectionId,
+      instanceId: saved.instanceId || minted.instanceId || instanceId,
       credential: minted.credential,
       credentialExpiresAt: minted.expiresAt,
       credentialScopes: minted.scopes || scopes,
       credentialIssuedByDeviceKeyId: minted.issuedByDeviceKeyId || enrollment.keyId || null,
       credentialThumbprint: enrollment.thumbprint,
     }, home, env);
+    // The enrollment record learns where it lives, so the next refresh
+    // needs no other pairing's server to find the mint endpoint.
+    updateDeviceEnrollment(instanceId, {
+      server: cfg.server, connectionId: minted.connectionId,
+    }, home, env);
     const state = writeCredentialRefreshState({
-      ...base, state: 'refreshed', scopes: minted.scopes || scopes,
+      ...base, connectionId: minted.connectionId,
+      instanceId: minted.instanceId || instanceId,
+      state: 'refreshed', scopes: minted.scopes || scopes,
       expiresAt: minted.expiresAt, issuedByDeviceKeyId: minted.issuedByDeviceKeyId || enrollment.keyId || null,
       lastRefreshAt: now(), lastError: null,
     }, home, env);
-    return { ...state, ok: true };
+    return { ...state, ok: true, server: cfg.server, materializedPairing: !existing };
   } catch (error) {
-    const previous = readCredentialRefreshState(cfg.connectionId, home, env);
+    const previous = readCredentialRefreshState(stateKey, home, env);
     const state = writeCredentialRefreshState({
       ...base,
       state: 'failed',
@@ -241,10 +283,156 @@ export async function refreshConnectionCredential({
       issuedByDeviceKeyId: previous?.issuedByDeviceKeyId || null,
       lastRefreshAt: previous?.lastRefreshAt || null,
       lastError: error?.code || error?.message || 'device_credential_refresh_failed',
+      lastErrorMessage: error?.message || null,
+      ...(Array.isArray(error?.connectionIds) ? { connectionIds: error.connectionIds } : {}),
       lastErrorAt: now(),
-    }, home, env);
-    return { ...state, ok: false, error: state.lastError };
+    }, home, env, stateKey);
+    return { ...state, ok: false, error: state.lastError, message: state.lastErrorMessage };
   }
+}
+
+/** Local pairings + enrollments, secret-free, for truthful errors/status. */
+export function knownLocalPairings(home = os.homedir(), env = process.env) {
+  return {
+    pairings: listMachineConfigs(home, env).map((cfg) => ({
+      connectionId: cfg.connectionId, instanceId: cfg.instanceId || null, server: cfg.server,
+    })),
+    enrollments: listDeviceEnrollments(home, env).map((record) => ({
+      instanceId: record.instanceId || null,
+      installationId: record.installationId || null,
+      connectionId: record.connectionId || null,
+      server: record.server || null,
+    })),
+  };
+}
+
+function knownInstancesText(known) {
+  const instances = [...new Set([
+    ...known.pairings.map((pairing) => pairing.instanceId),
+    ...known.enrollments.map((enrollment) => enrollment.instanceId),
+  ].filter(Boolean))];
+  return instances.length ? instances.join(', ') : 'none';
+}
+
+/**
+ * Refresh by explicit instance. An enrolled instance with no local pairing
+ * config is NOT "not paired": its enrollment record (plus any local
+ * pairing's server, same host) is enough to mint by instance, and the
+ * mint materializes its pairing config. Unknown instances name what was
+ * searched and what is actually known locally.
+ */
+export async function refreshCredentialForInstance({
+  instanceId, server: serverOverride = null, home = os.homedir(), env = process.env, fetchImpl = fetch,
+  signerImpl = null, helperPath, helperRequestImpl, now,
+  refreshConnectionCredentialImpl = refreshConnectionCredential,
+} = {}) {
+  const known = knownLocalPairings(home, env);
+  const configs = listMachineConfigs(home, env);
+  const pairing = configs.find((cfg) => cfg.instanceId === instanceId) || null;
+  const enrollment = listDeviceEnrollments(home, env)
+    .find((record) => record.instanceId === instanceId) || null;
+  if (!pairing && !enrollment) {
+    return {
+      ok: false, state: 'unknown_instance', error: 'machine_instance_not_found_locally',
+      instanceId, knownPairings: known.pairings, knownEnrollments: known.enrollments,
+      message: `No local pairing or device enrollment for instance ${instanceId}. `
+        + `Known instances on this computer: ${knownInstancesText(known)}. `
+        + 'Run remote enroll-device --instance-id <id> first, or select a known instance.',
+    };
+  }
+  if (pairing) {
+    return refreshConnectionCredentialImpl({
+      cfg: pairing, home, env, fetchImpl, signerImpl, helperPath, helperRequestImpl, now,
+    });
+  }
+  const server = String(serverOverride || '').replace(/\/+$/, '') || enrollment.server || configs.find((cfg) => cfg.server)?.server || null;
+  if (!server) {
+    return {
+      ok: false, state: 'server_unknown', error: 'device_enrollment_server_unknown',
+      instanceId, knownPairings: known.pairings, knownEnrollments: known.enrollments,
+      message: `Instance ${instanceId} is enrolled, but its enrollment record names no server `
+        + 'and this computer has no local pairing to borrow one from. '
+        + `Known instances on this computer: ${knownInstancesText(known)}. `
+        + 'Re-run remote enroll-device --instance-id ' + instanceId + ' --server <url> to record it.',
+    };
+  }
+  // Mint by instance (connectionId deliberately null): the server resolves
+  // the one live connection for this instance, and the result creates the
+  // per-connection pairing config this instance was missing.
+  return refreshConnectionCredentialImpl({
+    cfg: { server, instanceId, connectionId: null },
+    home, env, fetchImpl, signerImpl, helperPath, helperRequestImpl, now,
+  });
+}
+
+function enrollmentRefreshState(enrollment, configs, home, env) {
+  const pairing = enrollment.instanceId
+    ? configs.find((cfg) => cfg.instanceId === enrollment.instanceId)
+    : null;
+  const keys = [enrollment.connectionId, pairing?.connectionId,
+    enrollment.instanceId ? `instance:${enrollment.instanceId}` : null].filter(Boolean);
+  for (const key of keys) {
+    const state = readCredentialRefreshState(key, home, env);
+    if (state) return { ...state, instanceId: state.instanceId || enrollment.instanceId || null };
+  }
+  return {
+    schema: 'agentsam.credential-refresh.v1',
+    state: 'enrolled_not_refreshed',
+    connectionId: enrollment.connectionId || pairing?.connectionId || null,
+    instanceId: enrollment.instanceId || null,
+    installationId: enrollment.installationId || null,
+    storageClass: enrollment.storageClass || null,
+    thumbprintPrefix: enrollment.thumbprint ? String(enrollment.thumbprint).slice(0, 12) : null,
+    scopes: Array.isArray(enrollment.scopes) ? enrollment.scopes : [],
+    expiresAt: null, lastRefreshAt: null, lastError: null,
+  };
+}
+
+/**
+ * Status/whoami view: every local pairing, every enrollment, and a
+ * credential_refresh state that is non-null whenever an enrollment exists
+ * — even when the enrolled instance is not the default pairing and has no
+ * pairing config yet (enrolled_not_refreshed until its first mint).
+ */
+export function localCredentialRefreshStatus(home = os.homedir(), env = process.env, selectedConfig = null) {
+  const configs = listMachineConfigs(home, env);
+  if (selectedConfig?.connectionId
+      && !configs.some((cfg) => cfg.connectionId === selectedConfig.connectionId)) {
+    configs.push(selectedConfig);
+  }
+  const enrollments = listDeviceEnrollments(home, env);
+  const credentialRefreshes = enrollments.map((enrollment) =>
+    enrollmentRefreshState(enrollment, configs, home, env));
+  const refreshForConfig = (cfg) => {
+    const byInstance = cfg.instanceId
+      ? credentialRefreshes.find((state) => state.instanceId === cfg.instanceId)
+      : null;
+    return byInstance || readCredentialRefreshState(cfg.connectionId, home, env) || null;
+  };
+  const defaultConnectionId = configs[0]?.connectionId || null;
+  const pairings = configs.map((cfg) => ({
+    connection_id: cfg.connectionId,
+    instance_id: cfg.instanceId || null,
+    server: cfg.server,
+    is_default: cfg.connectionId === defaultConnectionId,
+    credential_refresh: refreshForConfig(cfg),
+  }));
+  const selected = selectedConfig?.connectionId
+    ? configs.find((cfg) => cfg.connectionId === selectedConfig.connectionId)
+    : configs[0] || null;
+  const credentialRefresh = (selected ? refreshForConfig(selected) : null)
+    || credentialRefreshes[0] || null;
+  return {
+    pairings,
+    enrollments: enrollments.map((record) => ({
+      instance_id: record.instanceId || null,
+      installation_id: record.installationId || null,
+      connection_id: record.connectionId || null,
+      server: record.server || null,
+    })),
+    credential_refreshes: credentialRefreshes,
+    credential_refresh: credentialRefresh,
+  };
 }
 
 /**

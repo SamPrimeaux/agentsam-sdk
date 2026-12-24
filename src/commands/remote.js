@@ -26,7 +26,7 @@ import { authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { enrollDevice } from '../remote-control/device-enrollment.js';
-import { refreshConnectionCredential, startCredentialRefresh, readCredentialRefreshState } from '../remote-control/credential-refresh.js';
+import { refreshConnectionCredential, refreshCredentialForInstance, startCredentialRefresh, localCredentialRefreshStatus, knownLocalPairings } from '../remote-control/credential-refresh.js';
 import { TUNNEL_PROVIDERS } from '../tunnel/providers.js';
 import { usageError, processError } from '../errors/index.js';
 import { assertExecutionLane } from '../lib/setup/execution-lane.js';
@@ -187,7 +187,7 @@ function parseRemoteArgs(argv = []) {
   }
   if (flags.instanceId && !isDeviceInstanceId(flags.instanceId)) throw usageError('Invalid machine instance ID.', { command: 'agentsam remote' });
   if (flags.runtimeName && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(flags.runtimeName) || flags.runtimeName.length > 64)) throw usageError('Invalid runtime name.', { command: 'agentsam remote' });
-  if ((flags.instanceId || flags.runtimeName) && !['start','setup','enroll-device','refresh-credential'].includes(resolvedCommand)) throw usageError('--instance-id and --runtime-name are only available when starting, setting up, or enrolling Remote Control.', { command: 'agentsam remote' });
+  if ((flags.instanceId || flags.runtimeName) && !['start','setup','enroll-device','refresh-credential'].includes(resolvedCommand)) throw usageError('--instance-id and --runtime-name are only available when starting, setting up, enrolling, or refreshing a credential.', { command: 'agentsam remote' });
   assertExecutionLane(flags, { command: 'agentsam remote', subject: 'remote' });
   if (flags.localOnly && flags.via) throw usageError('--local-only cannot be combined with --via', { command: 'agentsam remote' });
   if (flags.via && flags.via !== 'local' && flags.via !== 'url' && !TUNNEL_PROVIDERS.some((provider) => provider.id === flags.via)) {
@@ -199,8 +199,8 @@ function parseRemoteArgs(argv = []) {
   if (flags.forgetDevice && resolvedCommand !== 'logout') {
     throw usageError('--forget-device is only available with remote --logout', { command: 'agentsam remote' });
   }
-  if (flags.connection && !['whoami', 'status', 'doctor', 'logout', 'disconnect', 'refresh-credential'].includes(resolvedCommand)) {
-    throw usageError('--connection selects a connection for whoami/status/doctor/logout/disconnect/refresh-credential', { command: 'agentsam remote' });
+  if (flags.connection && !['whoami', 'status', 'doctor', 'logout', 'disconnect', 'refresh-credential', 'enroll-device'].includes(resolvedCommand)) {
+    throw usageError('--connection selects a connection for whoami/status/doctor/logout/disconnect/refresh-credential/enroll-device', { command: 'agentsam remote' });
   }
   return { command: resolvedCommand, flags };
 }
@@ -297,7 +297,10 @@ async function remoteSnapshot({ home, env, fetchImpl, authorityLoader, root, rea
       status: machine?.is_active && machine?.endpoint_url ? 'endpoint_registered' : config ? 'paired_only' : 'not_paired',
     },
     managed_tunnel: tunnel,
-    credential_refresh: config ? readCredentialRefreshState(config.connectionId, home, env) : null,
+    // Every local pairing + enrollment, and credential_refresh non-null
+    // whenever an enrollment exists — even for a non-default instance
+    // with no pairing config yet (enrolled_not_refreshed).
+    ...localCredentialRefreshStatus(home, env, config),
     server_error: serverError,
   };
 }
@@ -534,7 +537,7 @@ export async function runRemote(argv = [], options = {}) {
     const optionsRows = [
       ['--server <url>', 'Your AgentSam installation address'],
       ['--connection <id>', 'Select one pairing on this computer (whoami/status/doctor/logout/disconnect/refresh-credential)'],
-      ['--instance-id <id>', 'Select or add a specific instance when starting/setting up'],
+      ['--instance-id <id>', 'Select or add a specific instance (start/setup/enroll-device/refresh-credential)'],
       ['--logout', 'Revoke the selected connection server-side, then remove its saved credentials'],
       ['--forget-device', 'With --logout: also remove the device identity (next login is a new device)'],
       ['--report', 'Save diagnostics bundle and exit without starting or signing in'],
@@ -567,16 +570,24 @@ export async function runRemote(argv = [], options = {}) {
   }
 
   if (command === 'enroll-device') {
-    const config = await Promise.resolve().then(() => readConfig(home, env, flags.connection ? { connectionId: flags.connection } : undefined)).catch(() => null);
+    const config = await Promise.resolve().then(() => readConfig(home, env,
+      flags.connection ? { connectionId: flags.connection }
+        : flags.instanceId ? { instanceId: flags.instanceId } : undefined)).catch(() => null);
     const identity = readDeviceIdentity(home, env);
     const instanceId = flags.instanceId || config?.instanceId || identity?.instanceId || null;
     if (!instanceId && !flags.code) {
       line(write, 'This computer is not paired yet. Run remote setup first, or pass --code <enrollment-code>.');
       return 1;
     }
+    const matchingConfig = config?.instanceId === instanceId ? config : null;
     const record = await (options.enrollDeviceImpl || enrollDevice)({
       home, env, instanceId, code: flags.code || null,
       mode: flags.mode || 'enroll', allowFileKey: Boolean(flags.allowFileKey),
+      // Record where this enrollment lives so refresh-by-instance works
+      // even if this instance has no local pairing config.
+      server: flags.server || matchingConfig?.server
+        || readAccountSession({ env, home })?.host_origin || null,
+      connectionId: matchingConfig?.connectionId || null,
       requestImpl: options.studioRequestImpl || studioRequest,
       write: (message) => line(write, message),
     });
@@ -591,26 +602,70 @@ export async function runRemote(argv = [], options = {}) {
 
 
   if (command === 'refresh-credential') {
-    const selector = flags.connection ? { connectionId: flags.connection }
-      : flags.instanceId ? { instanceId: flags.instanceId } : undefined;
-    const cfg = readConfig(home, env, selector);
-    if (!cfg) { line(write, 'This computer is not paired. Run remote setup first.'); return 2; }
-    const result = await (options.refreshConnectionCredentialImpl || refreshConnectionCredential)({
-      cfg, home, env, fetchImpl: options.fetchImpl,
+    const refreshArgs = {
+      home, env, fetchImpl: options.fetchImpl,
       signerImpl: options.credentialSignerImpl, helperRequestImpl: options.helperRequestImpl,
-    });
+    };
+    let result;
+    if (flags.connection) {
+      // Explicit connection: direct, exactly as before.
+      const cfg = readConfig(home, env, { connectionId: flags.connection });
+      if (!cfg) {
+        const known = knownLocalPairings(home, env);
+        result = {
+          ok: false, state: 'unknown_connection', error: 'machine_connection_not_found_locally',
+          connectionId: flags.connection, knownPairings: known.pairings, knownEnrollments: known.enrollments,
+          message: `No local pairing for connection ${flags.connection}. Known pairings: `
+            + (known.pairings.map((pairing) => `${pairing.connectionId} (${pairing.instanceId || 'no instance'})`).join(', ') || 'none') + '.',
+        };
+      } else {
+        result = await (options.refreshConnectionCredentialImpl || refreshConnectionCredential)({ cfg, ...refreshArgs });
+      }
+    } else if (flags.instanceId) {
+      // Explicit instance: enrollment record first — an enrolled instance
+      // with no local pairing config mints by instance and materializes
+      // its pairing; it is never reported as "not paired".
+      result = await (options.refreshCredentialForInstanceImpl || refreshCredentialForInstance)({
+        instanceId: flags.instanceId, server: flags.server || null, ...refreshArgs,
+        refreshConnectionCredentialImpl: options.refreshConnectionCredentialImpl || refreshConnectionCredential,
+      });
+    } else {
+      // Neither selector: the default pairing, and only the default.
+      const cfg = readConfig(home, env);
+      if (!cfg) {
+        const known = knownLocalPairings(home, env);
+        const enrolled = known.enrollments.map((enrollment) => enrollment.instanceId).filter(Boolean);
+        result = {
+          ok: false, state: 'not_paired', error: 'machine_not_paired_locally',
+          knownPairings: known.pairings, knownEnrollments: known.enrollments,
+          message: enrolled.length
+            ? `This computer has no default pairing, but device enrollment exists for: ${enrolled.join(', ')}. `
+              + 'Select one with remote refresh-credential --instance-id <id>.'
+            : 'This computer is not paired and no device key is enrolled. Run remote setup first.',
+        };
+      } else {
+        result = await (options.refreshConnectionCredentialImpl || refreshConnectionCredential)({ cfg, ...refreshArgs });
+      }
+    }
     if (flags.json) { write(`${JSON.stringify(result, null, 2)}\n`); return result.ok ? 0 : 2; }
     if (result.state === 'not_enrolled') {
-      line(write, 'No device key is enrolled for this connection. Run remote enroll-device first; the existing pairing credential is unchanged.');
+      line(write, `No device key is enrolled for instance ${result.instanceId || 'unknown'}`
+        + `${result.connectionId ? ` (connection ${result.connectionId})` : ''}. `
+        + 'Run remote enroll-device first; the existing pairing credential is unchanged.');
       return 2;
     }
     if (!result.ok) {
-      line(write, `Device credential refresh failed (${result.error}). The current credential was kept unchanged.`);
+      line(write, result.message
+        || `Device credential refresh failed (${result.error}). The current credential was kept unchanged.`);
+      if (result.state === 'failed') line(write, 'The current credential was kept unchanged.');
       return 2;
     }
-    line(write, 'Device credential minted and saved for this connection.');
+    line(write, result.materializedPairing
+      ? 'Device credential minted; created the local pairing for this instance.'
+      : 'Device credential minted and saved for this connection.');
     line(write, `  connection: ${result.connectionId}`);
     line(write, `  instance: ${result.instanceId}`);
+    if (result.server) line(write, `  server: ${result.server}`);
     line(write, `  scopes: ${result.scopes.join(', ')}`);
     line(write, `  expires: ${new Date(result.expiresAt * 1000).toISOString()}`);
     line(write, `  issued by device key: ${result.issuedByDeviceKeyId || 'unknown'} (thumbprint ${result.thumbprintPrefix}…)`);
@@ -846,7 +901,7 @@ export async function runRemote(argv = [], options = {}) {
       auth_session_id: authority?.session?.session_id || null,
       server: cfg?.server || null,
       paired: Boolean(cfg),
-      credential_refresh: cfg ? readCredentialRefreshState(cfg.connectionId, home, env) : null,
+      ...localCredentialRefreshStatus(home, env, cfg),
       verified: false,
       status: 'unknown',
     };
@@ -887,11 +942,15 @@ export async function runRemote(argv = [], options = {}) {
       line(write, `  Remote access  ${status.remote_access.status}`);
       if (status.remote_access.endpoint_url) line(write, `  Endpoint       ${status.remote_access.endpoint_url}`);
       if (status.managed_tunnel.running) line(write, `  Tunnel         ${status.managed_tunnel.provider} · pid ${status.managed_tunnel.pid}`);
-      if (status.credential_refresh) {
-        const cr = status.credential_refresh;
+      for (const pairing of status.pairings || []) {
+        line(write, `  Pairing        ${pairing.connection_id} · ${pairing.instance_id || 'no instance'} · ${pairing.server}${pairing.is_default ? ' · default' : ''}`);
+      }
+      for (const cr of status.credential_refreshes || []) {
         line(write, cr.state === 'refreshed'
-          ? `  Device credential  minted · scopes ${cr.scopes.join(', ')} · expires ${new Date(cr.expiresAt * 1000).toISOString()}`
-          : `  Device credential  refresh failed (${cr.lastError}); current credential kept`);
+          ? `  Device credential  ${cr.instanceId || cr.connectionId} · minted · scopes ${cr.scopes.join(', ')} · expires ${new Date(cr.expiresAt * 1000).toISOString()}`
+          : cr.state === 'enrolled_not_refreshed'
+            ? `  Device credential  ${cr.instanceId || cr.connectionId} · enrolled, not refreshed yet`
+            : `  Device credential  ${cr.instanceId || cr.connectionId} · refresh failed (${cr.lastError}); current credential kept`);
       }
       if (status.server_error) line(write, `  Server check   unavailable · ${status.server_error}`);
       line(write, '');

@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { studioRequest } from './studio-client.js';
+import { listMachineConfigs } from './machine-connection.js';
 
 export const DEVICE_ENROLLMENT_SCHEMA = 'agentsam.device-enrollment.v1';
 
@@ -81,6 +82,37 @@ export function readDeviceEnrollment(home = os.homedir(), env = process.env, ins
     } catch { /* try next */ }
   }
   return null;
+}
+
+/** Every enrollment record on this computer, scoped records first; a legacy
+ * global record is included only when no scoped record names its instance. */
+export function listDeviceEnrollments(home = os.homedir(), env = process.env) {
+  const records = [];
+  const dir = path.join(agentsamHome(home, env), 'remote-controller', 'device-enrollments');
+  try {
+    for (const name of fs.readdirSync(dir).sort()) {
+      if (!name.endsWith('.json')) continue;
+      try {
+        const value = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+        if (value?.schema === DEVICE_ENROLLMENT_SCHEMA) records.push(value);
+      } catch { /* unreadable record is not an enrollment */ }
+    }
+  } catch { /* no enrollments directory yet */ }
+  const legacy = readDeviceEnrollment(home, env);
+  if (legacy && !records.some((record) => record.instanceId && record.instanceId === legacy.instanceId)) {
+    records.push(legacy);
+  }
+  return records;
+}
+
+/** Backfill fields learned after enrollment (server, connectionId) without
+ * touching key identity. Returns the updated record, or null if none. */
+export function updateDeviceEnrollment(instanceId, patch = {}, home = os.homedir(), env = process.env) {
+  const existing = readDeviceEnrollment(home, env, instanceId);
+  if (!existing || (existing.instanceId && existing.instanceId !== instanceId)) return null;
+  const record = { ...existing, ...patch, instanceId: existing.instanceId || instanceId };
+  writePrivateJson(deviceEnrollmentPath(home, env, record.instanceId), record);
+  return record;
 }
 
 /** Where the staged helper lives inside AgentSam.app; env overrides. */
@@ -238,8 +270,22 @@ export async function resolveDeviceSigner({
 export async function enrollDevice({
   home = os.homedir(), env = process.env, instanceId = null, code = null,
   scopes = null, mode = 'enroll', label = null, allowFileKey = false,
+  server = null, connectionId = null,
   helperPath, helperRequestImpl, requestImpl = studioRequest, write = () => {},
 } = {}) {
+  // The record must be able to find its way back to the mint endpoint even
+  // when this instance has no local pairing config: store the host origin
+  // used and, when a matching pairing config is known, its connectionId.
+  // Explicit values win; otherwise the matching pairing config answers.
+  const locate = (recordInstanceId) => {
+    const matching = recordInstanceId
+      ? listMachineConfigs(home, env).find((cfg) => cfg.instanceId === recordInstanceId)
+      : null;
+    return {
+      server: String(server || matching?.server || '').replace(/\/+$/, '') || null,
+      connectionId: connectionId || matching?.connectionId || null,
+    };
+  };
   const signer = await resolveDeviceSigner({
     home, env, allowFileKey, helperPath, helperRequestImpl, instanceId,
     regenerateFileKey: mode === 'recover',
@@ -267,6 +313,7 @@ export async function enrollDevice({
       schema: DEVICE_ENROLLMENT_SCHEMA, installationId: begun.installationId,
       keyId: begun.keyId, instanceId: instanceId || null, thumbprint: begun.thumbprint,
       storageClass: signer.storageClass, scopes: begun.scopes || [],
+      ...locate(instanceId || null),
       enrolledAt: new Date().toISOString(),
     };
     writePrivateJson(deviceEnrollmentPath(home, env, record.instanceId), record);
@@ -282,7 +329,8 @@ export async function enrollDevice({
     schema: DEVICE_ENROLLMENT_SCHEMA, installationId: activated.installationId,
     keyId: activated.keyId, instanceId: activated.instanceId,
     thumbprint: activated.thumbprint, storageClass: activated.storageClass,
-    scopes: begun.scopes || [], enrolledAt: new Date().toISOString(),
+    scopes: begun.scopes || [], ...locate(activated.instanceId),
+    enrolledAt: new Date().toISOString(),
   };
   writePrivateJson(deviceEnrollmentPath(home, env, record.instanceId), record);
   return record;

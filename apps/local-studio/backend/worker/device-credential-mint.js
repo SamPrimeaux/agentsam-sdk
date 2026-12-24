@@ -12,7 +12,11 @@
  * grant scopes ∩ credential scopes ∩ current account policy.
  */
 const nowSeconds = () => Math.floor(Date.now() / 1000);
-function fail(code) { const error = new Error(code); error.code = code; throw error; }
+function fail(code, details = null) {
+  const error = new Error(code); error.code = code;
+  if (details) Object.assign(error, details);
+  throw error;
+}
 
 export const DEVICE_CREDENTIAL_TTL_SECONDS = 900;
 export const ASSERTION_MAX_LIFETIME_SECONDS = 300;
@@ -155,7 +159,7 @@ export async function verifyClientAssertion(env, { assertion, audience, now = no
  * credential supersedes prior live credentials for that connection only.
  */
 export async function mintDeviceCredential(env, {
-  assertion, audience, connectionId, requestedScopes = [], now = nowSeconds(),
+  assertion, audience, connectionId = null, instanceId = null, requestedScopes = [], now = nowSeconds(),
 } = {}) {
   const { key } = await verifyClientAssertion(env, { assertion, audience, now });
   const accountId = key.account_id;
@@ -180,15 +184,45 @@ export async function mintDeviceCredential(env, {
     .bind(accountId, key.terminal_instance_id).first();
   if (!instance || instance.status === 'failed' || instance.status === 'deleting') fail('machine_not_found');
 
-  const connection = await env.DB.prepare(
-    `SELECT id,instance_id,auth_mode,is_active,health_error,
-       json_extract(provider_metadata_json,'$.superseded_by') AS superseded_by
-     FROM terminal_connections WHERE account_id=? AND id=?`)
-    .bind(accountId, connectionId).first();
-  if (!connection || connection.instance_id !== key.terminal_instance_id) fail('machine_not_found');
-  if (connection.auth_mode !== 'connection_token' || Number(connection.is_active) !== 1
-      || connection.superseded_by || connection.health_error === 'machine_credentials_revoked') {
-    fail('machine_connection_revoked');
+  // The assertion already proved which instance this key speaks for; a
+  // caller naming a different instance is refused, never redirected.
+  if (instanceId && instanceId !== key.terminal_instance_id) {
+    fail('machine_instance_mismatch', { instanceId, keyInstanceId: key.terminal_instance_id });
+  }
+
+  const connectionColumns = `id,instance_id,auth_mode,is_active,health_error,
+       json_extract(provider_metadata_json,'$.superseded_by') AS superseded_by`;
+  const isLiveConnectionToken = (row) => row.auth_mode === 'connection_token'
+    && Number(row.is_active) === 1 && !row.superseded_by
+    && row.health_error !== 'machine_credentials_revoked';
+  let connection;
+  if (connectionId) {
+    connection = await env.DB.prepare(
+      `SELECT ${connectionColumns} FROM terminal_connections WHERE account_id=? AND id=?`)
+      .bind(accountId, connectionId).first();
+    if (!connection || connection.instance_id !== key.terminal_instance_id) fail('machine_not_found');
+    if (!isLiveConnectionToken(connection)) fail('machine_connection_revoked');
+  } else if (instanceId) {
+    // connection_id is optional when the instance is named: an enrolled
+    // device may hold no local pairing config for its instance (the live
+    // iMac case), so the server resolves the connection from account+key
+    // instance. Exactly one live connection_token connection may answer;
+    // zero or several is a typed refusal, never a guess.
+    const rows = (await env.DB.prepare(
+      `SELECT ${connectionColumns} FROM terminal_connections WHERE account_id=? AND instance_id=?`)
+      .bind(accountId, key.terminal_instance_id).all())?.results || [];
+    const live = rows.filter(isLiveConnectionToken);
+    if (!live.length) fail('machine_connection_not_found', { instanceId: key.terminal_instance_id });
+    if (live.length > 1) {
+      fail('machine_connection_ambiguous', {
+        instanceId: key.terminal_instance_id,
+        connectionIds: live.map((row) => row.id),
+      });
+    }
+    [connection] = live;
+    connectionId = connection.id;
+  } else {
+    fail('machine_not_found');
   }
 
   const credential = 'agsc_' + randomToken(40);
