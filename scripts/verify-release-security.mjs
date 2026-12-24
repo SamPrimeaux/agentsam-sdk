@@ -65,7 +65,7 @@ try {
     projectRoot: consumer,
     releaseCandidate: [
       { name: pkg.name, version: pkg.version, location: 'node_modules/@inneranimalmedia/agentsam-sdk' },
-      ...siblingNames.map((name) => ({ name, version: pkg.dependencies[name], location: 'node_modules/' + name })),
+      ...siblingNames.map((name) => ({ name, version: JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', name.split('/')[1], 'package.json'), 'utf8')).version, location: 'node_modules/' + name })),
     ],
   });
   const code = reportExitCode(report);
