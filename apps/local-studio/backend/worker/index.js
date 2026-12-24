@@ -96,7 +96,7 @@ import { exportPluginPackage, applyPluginVersion, uninstallCustomMcp } from "./p
 import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } from "./plugin-discovery.js";
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { redeemMachineEnrollment, reportMachine } from "./machine-pairing.js";
-import { handleMachineAccountRoute, machineErrorCode, machineErrorResponse } from "./machine-pairing-routes.js";
+import { handleMachineAccountRoute, handleDeviceEnrollmentRoute, machineErrorCode, machineErrorResponse } from "./machine-pairing-routes.js";
 import { handleRuntimeProviderDiscoveryRoute } from "./runtime-provider-discovery.js";
 import { handleCloudflareRuntimeRoute } from "./cloudflare-runtime.js";
 import { handleTerminalSessionRoute, recordHostedConnect } from "./terminal-session-routes.js";
@@ -2322,6 +2322,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     if (sandboxTerminalResponse) return sandboxTerminalResponse;
     const cloudflareRuntimeResponse = await handleCloudflareRuntimeRoute(request, env, { sessionAccount });
     if (cloudflareRuntimeResponse) return cloudflareRuntimeResponse;
+    const deviceEnrollmentResponse = await handleDeviceEnrollmentRoute(request, env, { sessionAccount });
+    if (deviceEnrollmentResponse) return deviceEnrollmentResponse;
     const machineAccountResponse = await handleMachineAccountRoute(request, env, { sessionAccount });
     if (machineAccountResponse) return machineAccountResponse;
     const delegatedCredentialResponse = await handleDelegatedCredentialRoute(request, env);

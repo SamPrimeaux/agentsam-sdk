@@ -25,6 +25,7 @@ import { verifyExecutionReadiness, verifyInboundExecution, verifyPresence } from
 import { authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
+import { enrollDevice } from '../remote-control/device-enrollment.js';
 import { TUNNEL_PROVIDERS } from '../tunnel/providers.js';
 import { usageError, processError } from '../errors/index.js';
 import { assertExecutionLane } from '../lib/setup/execution-lane.js';
@@ -150,6 +151,9 @@ function parseRemoteArgs(argv = []) {
     else if (arg === '--no-upload') flags.noUpload = true;
     else if (arg === '--no-persist-session') flags.noPersistSession = true;
     else if (arg === '--disable-no-sleep') flags.disableNoSleep = true;
+    else if (arg === '--allow-file-key') flags.allowFileKey = true;
+    else if (arg === '--code') flags.code = String(args[++i] || '').trim();
+    else if (arg === '--mode') flags.mode = String(args[++i] || '').trim().toLowerCase();
     else if (arg === '--server' || arg === '--host') flags.server = String(args[++i] || '').trim();
     else if (arg === '--instance-id' || arg === '--runtime-name') {
       const value = String(args[++i] || '').trim();
@@ -177,12 +181,12 @@ function parseRemoteArgs(argv = []) {
     else if (arg === '--timeout') flags.timeout = String(args[++i] || '').trim();
     else throw usageError(`unknown remote option: ${arg}`, { command: 'agentsam remote' });
   }
-  if (!['start', 'setup', 'status', 'whoami', 'stop', 'doctor', 'disconnect', 'logout', 'report', 'upgrade-runtime', 'help'].includes(resolvedCommand)) {
+  if (!['start', 'setup', 'status', 'whoami', 'stop', 'doctor', 'disconnect', 'logout', 'report', 'upgrade-runtime', 'enroll-device', 'help'].includes(resolvedCommand)) {
     throw usageError(`unknown remote command: ${command}`, { command: 'agentsam remote' });
   }
   if (flags.instanceId && !isDeviceInstanceId(flags.instanceId)) throw usageError('Invalid machine instance ID.', { command: 'agentsam remote' });
   if (flags.runtimeName && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(flags.runtimeName) || flags.runtimeName.length > 64)) throw usageError('Invalid runtime name.', { command: 'agentsam remote' });
-  if ((flags.instanceId || flags.runtimeName) && resolvedCommand !== 'start' && resolvedCommand !== 'setup') throw usageError('--instance-id and --runtime-name are only available when starting or setting up Remote Control.', { command: 'agentsam remote' });
+  if ((flags.instanceId || flags.runtimeName) && !['start','setup','enroll-device'].includes(resolvedCommand)) throw usageError('--instance-id and --runtime-name are only available when starting, setting up, or enrolling Remote Control.', { command: 'agentsam remote' });
   assertExecutionLane(flags, { command: 'agentsam remote', subject: 'remote' });
   if (flags.localOnly && flags.via) throw usageError('--local-only cannot be combined with --via', { command: 'agentsam remote' });
   if (flags.via && flags.via !== 'local' && flags.via !== 'url' && !TUNNEL_PROVIDERS.some((provider) => provider.id === flags.via)) {
@@ -510,6 +514,7 @@ export async function runRemote(argv = [], options = {}) {
       ['whoami', 'Account, device and session identity'],
       ['doctor', 'Verify this computer can actually execute commands'],
       ['setup', 'Pair or repair without connecting'],
+      ['enroll-device', 'Enroll this computer\'s device key (Secure Enclave/Keychain via helper)'],
       ['stop', 'Stop remote access cleanly'],
       ['disconnect', 'Stop presence for the selected connection; pairing stays saved'],
       ['upgrade-runtime', 'Rebuild the local runtime from this package (needs Go)'],
@@ -533,6 +538,9 @@ export async function runRemote(argv = [], options = {}) {
       ['--no-upload', 'With --report: save only, never upload'],
       ['--no-persist-session', 'Do not reuse or save auth for this run'],
       ['--disable-no-sleep', 'Do not hold a power assertion to keep this computer awake'],
+      ['--allow-file-key', 'With enroll-device: explicitly opt in to a 0600 file-backed key (headless lanes)'],
+      ['--code <code>', 'With enroll-device: authorize with a one-time enrollment code instead of session'],
+      ['--mode <mode>', 'With enroll-device: enroll | rotate | recover'],
       ['--debug', 'Verbose logging'],
       ['-h, --help', 'Show this help'],
     ];
@@ -552,6 +560,29 @@ export async function runRemote(argv = [], options = {}) {
     line(write, '  Device identity survives logout by design, so logging in again reuses');
     line(write, '  the same device with a new credential.');
     line(write, '  Run it again any time: a returning computer is recognized, not re-enrolled.');
+    return 0;
+  }
+
+  if (command === 'enroll-device') {
+    const config = await Promise.resolve().then(() => readConfig(home, env, flags.connection ? { connectionId: flags.connection } : undefined)).catch(() => null);
+    const identity = readDeviceIdentity(home, env);
+    const instanceId = flags.instanceId || config?.instanceId || identity?.instanceId || null;
+    if (!instanceId && !flags.code) {
+      line(write, 'This computer is not paired yet. Run remote setup first, or pass --code <enrollment-code>.');
+      return 1;
+    }
+    const record = await (options.enrollDeviceImpl || enrollDevice)({
+      home, env, instanceId, code: flags.code || null,
+      mode: flags.mode || 'enroll', allowFileKey: Boolean(flags.allowFileKey),
+      requestImpl: options.studioRequestImpl || studioRequest,
+      write: (message) => line(write, message),
+    });
+    line(write, record.alreadyEnrolled
+      ? `Device key already enrolled (${record.storageClass}, ${record.thumbprint}).`
+      : `Device key enrolled (${record.storageClass}, ${record.thumbprint}).`);
+    line(write, `  installation: ${record.installationId}`);
+    line(write, `  instance: ${record.instanceId || instanceId}`);
+    line(write, '  Existing pairing and credentials were preserved.');
     return 0;
   }
 
