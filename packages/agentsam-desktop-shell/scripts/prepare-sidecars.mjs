@@ -176,5 +176,29 @@ if (goos === 'darwin' && process.platform === 'darwin') {
     copyFileSync(built, islandOutput);
     chmodSync(islandOutput, 0o755);
     console.log('[prepare-sidecars] bundled Swift island: ' + islandOutput);
+
+    // RC native helper (device key / SMAppService / power assertions).
+    // Same darwin+toolchain gating as the island; build-brand bundles it
+    // (externalBin) only when produced here, and scripts/stage-rc-helper.mjs
+    // installs the LaunchAgents plist + re-signs inside-out post-bundle.
+    // Absence is reported truthfully by helper status, never faked.
+    const helperDir = path.join(SHELL_ROOT, 'swift-rc-helper');
+    console.log('[prepare-sidecars] building RC native helper for ' + target);
+    const helperBuild = spawnSync(
+      'swift',
+      ['build', '--package-path', helperDir, '-c', 'release', '--arch', swiftArch],
+      { stdio: 'inherit' },
+    );
+    if (helperBuild.status !== 0) fail('RC native helper build failed (exit ' + helperBuild.status + ')');
+    const helperCandidates = [
+      path.join(helperDir, '.build', swiftArch + '-apple-macosx', 'release', 'agentsam-rc-helper'),
+      path.join(helperDir, '.build', 'release', 'agentsam-rc-helper'),
+    ];
+    const helperBuilt = helperCandidates.find((candidate) => existsSync(candidate));
+    if (!helperBuilt) fail('RC native helper binary not found after build: ' + helperCandidates.join(', '));
+    const helperOutput = path.join(OUT_DIR, 'agentsam-rc-helper-' + target);
+    copyFileSync(helperBuilt, helperOutput);
+    chmodSync(helperOutput, 0o755);
+    console.log('[prepare-sidecars] bundled RC native helper: ' + helperOutput);
   }
 }
