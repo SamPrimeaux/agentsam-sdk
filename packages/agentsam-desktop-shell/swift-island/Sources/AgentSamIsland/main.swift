@@ -66,7 +66,7 @@ final class IslandDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
                 : "AgentSam — not signed in"
         }
         let menu = NSMenu()
-        for entry in IslandMenu.entries(unreadCount: unreadCount, signedIn: signedIn) {
+        for entry in IslandMenu.entries(unreadCount: unreadCount, signedIn: signedIn, notifications: notifications) {
             switch entry {
             case .header(let title):
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -150,6 +150,7 @@ final class IslandDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
                     self.notificationsReason = "unknown notification authorization status"
                     emit(.status(notifications: .unavailable, reason: self.notificationsReason))
                 }
+                self.rebuildMenu()
             }
         }
     }
@@ -166,6 +167,7 @@ final class IslandDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
                     self.notificationsReason = error.map { "authorization refused: \($0.localizedDescription)" }
                         ?? "authorization not granted; host plugin path remains"
                 }
+                self.rebuildMenu()
                 emit(.status(notifications: self.notifications, reason: self.notificationsReason))
             }
         }

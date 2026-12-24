@@ -12,6 +12,7 @@ const read = (...parts) => readFileSync(path.join(...parts), 'utf8');
 const swiftCore = read(SHELL, 'swift-island/Sources/AgentSamIslandCore/Bridge.swift');
 const swiftApp = read(SHELL, 'swift-island/Sources/AgentSamIsland/main.swift');
 const rustHost = read(SHELL, 'src-tauri/src/swift_island.rs');
+const rustPermissions = read(SHELL, 'src-tauri/src/macos_permissions.rs');
 const registry = read(
   REPO,
   'apps/local-studio/frontend/src/lib/commands/native-commands.ts',
@@ -86,4 +87,15 @@ test('packaging bundles the island only when built, tray fallback otherwise', ()
   assert.match(buildBrand, /swiftIslandSidecar \? \['binaries\/agentsam-swift-island'\] : \[\]/);
   assert.match(rustHost, /remove_tray_by_id/);
   assert.match(rustHost, /setup_tray/);
+});
+
+test('permission menu ids agree across Swift island and Rust owner', () => {
+  for (const id of ['full_disk_access', 'automation_messages', 'notifications', 'login_items']) {
+    assert.ok(swiftCore.includes(`"permission.${id}"`), `Swift missing permission.${id}`);
+    assert.ok(rustPermissions.includes(`"${id}"`), `Rust owner missing ${id}`);
+  }
+  // Every pane deep-links Apple System Settings; no lookalike UI.
+  assert.match(rustPermissions, /x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_AllFiles/);
+  assert.match(rustPermissions, /Privacy_Automation/);
+  assert.match(rustHost, /macos_permissions::handle_action/);
 });
