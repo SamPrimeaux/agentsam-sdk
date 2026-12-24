@@ -13,7 +13,7 @@ function requireDb(env) {
   return env.DB;
 }
 function requireAccount(accountId, env) {
-  const id = clean(accountId) || clean(env?.AGENTSAM_ACCOUNT_ID);
+  const id = clean(accountId);
   if (!id) throw new Error('session_account_required:account_id');
   return id;
 }
@@ -34,8 +34,20 @@ function shape(row, extra = {}) {
   };
 }
 
-export async function createSession({ env, agent, lane, goal, accountId, account_id, title, sessionKind = 'agent' } = {}) {
+export async function createSession({ env, agent, lane, goal, accountId, account_id, title, sessionKind = 'chat' } = {}) {
   const db = requireDb(env);
+  if (db.localRuntime === true) {
+    await db.ensureRuntimeMigrations();
+    const id = 'asess_' + crypto.randomUUID();
+    const timestamp = new Date().toISOString();
+    const root = clean(env?.AGENTSAM_PROJECT_ROOT) || clean(db.projectRoot);
+    const session = { schema_version:'agentsam-local-session-v1', id, agent, lane, goal:goal ?? null,
+      title:clean(title) || clean(goal) || 'Agent Sam session', status:'active', project_root:root, cwd:root,
+      account_id:null, conversation_id:null, sync_state:'local_only', created_at:timestamp, updated_at:timestamp };
+    await db.prepare(`INSERT INTO agentsam_project_sessions (id,project_root,cwd,status,title,state_json,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?)`).bind(id,root,root,'active',session.title,JSON.stringify(session),timestamp,timestamp).run();
+    return session;
+  }
   const account = requireAccount(accountId || account_id, env);
   const id = crypto.randomUUID();
   const now = Math.floor(Date.now() / 1000);
@@ -44,38 +56,47 @@ export async function createSession({ env, agent, lane, goal, accountId, account
     `INSERT INTO agentsam_chat_sessions
        (conversation_id, account_id, title, created_at, updated_at, message_count, session_kind, state, state_changed_at)
      VALUES (?, ?, ?, ?, ?, 0, ?, 'active', ?)`
-  ).bind(id, account, sessionTitle, now, now, clean(sessionKind) || 'agent', now).run();
-  const row = await db.prepare('SELECT * FROM agentsam_chat_sessions WHERE conversation_id = ?').bind(id).first();
+  ).bind(id, account, sessionTitle, now, now, 'chat', now).run();
+  const row = await db.prepare('SELECT * FROM agentsam_chat_sessions WHERE conversation_id = ? AND account_id = ?').bind(id, account).first();
   return shape(row, { agent, lane, goal: goal ?? null });
 }
 
 export async function getSession({ env, sessionId, accountId, account_id } = {}) {
   if (!sessionId) return null;
   const db = requireDb(env);
-  const account = clean(accountId || account_id) || clean(env?.AGENTSAM_ACCOUNT_ID);
-  const row = account
-    ? await db.prepare('SELECT * FROM agentsam_chat_sessions WHERE conversation_id = ? AND account_id = ?').bind(sessionId, account).first()
-    : await db.prepare('SELECT * FROM agentsam_chat_sessions WHERE conversation_id = ?').bind(sessionId).first();
+  if (db.localRuntime === true) {
+    await db.ensureRuntimeMigrations();
+    const root = clean(env?.AGENTSAM_PROJECT_ROOT) || clean(db.projectRoot);
+    const row = await db.prepare('SELECT state_json FROM agentsam_project_sessions WHERE id = ? AND project_root = ?').bind(sessionId,root).first();
+    return row ? JSON.parse(row.state_json) : null;
+  }
+  const account = requireAccount(accountId || account_id, env);
+  const row = await db.prepare('SELECT * FROM agentsam_chat_sessions WHERE conversation_id = ? AND account_id = ?').bind(sessionId, account).first();
   return row ? shape(row) : null;
 }
 
 /** Upsert a CLI/local session into the hosted graph (conversation linkage). */
-export async function upsertHostedSession({ env, accountId, account_id, conversationId, title, modelKey, tokensIn = 0, tokensOut = 0 } = {}) {
+export async function upsertHostedSession({ env, accountId, account_id, conversationId, title, modelKey, tokensIn = 0, tokensOut = 0, updatedAt } = {}) {
   const db = requireDb(env);
   const account = requireAccount(accountId || account_id, env);
   const id = clean(conversationId);
-  if (!id) throw new Error('session_conversation_required');
-  const now = Math.floor(Date.now() / 1000);
+  if (!/^asess_[0-9a-f-]{36}$/i.test(id)) throw new Error('session_conversation_required:valid CLI session ID required');
+  const now = Math.min(Math.floor(Date.now() / 1000), Math.floor(Date.parse(updatedAt) / 1000) || Math.floor(Date.now() / 1000));
   await db.prepare(
     `INSERT INTO agentsam_chat_sessions
        (conversation_id, account_id, title, created_at, updated_at, message_count, session_kind, state, state_changed_at, last_model_key, total_tokens_in, total_tokens_out)
-     VALUES (?, ?, ?, ?, ?, 0, 'cli', 'active', ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, 0, 'chat', 'active', ?, ?, ?, ?)
      ON CONFLICT(conversation_id) DO UPDATE SET
        title = excluded.title, updated_at = excluded.updated_at,
        last_model_key = excluded.last_model_key,
-       total_tokens_in = excluded.total_tokens_in,
-       total_tokens_out = excluded.total_tokens_out`
+       total_tokens_in = MAX(agentsam_chat_sessions.total_tokens_in, excluded.total_tokens_in),
+       total_tokens_out = MAX(agentsam_chat_sessions.total_tokens_out, excluded.total_tokens_out)
+       WHERE agentsam_chat_sessions.account_id = excluded.account_id
+         AND agentsam_chat_sessions.state = 'active'
+         AND agentsam_chat_sessions.updated_at <= excluded.updated_at`
   ).bind(id, account, clean(title) || 'Agent Sam session', now, now, now, clean(modelKey) || null,
     Math.max(0, Number(tokensIn) || 0), Math.max(0, Number(tokensOut) || 0)).run();
-  return getSession({ env, sessionId: id, accountId: account });
+  const row = await getSession({ env, sessionId: id, accountId: account });
+  if (!row || row.state !== 'active') throw new Error('session_not_found');
+  return row;
 }

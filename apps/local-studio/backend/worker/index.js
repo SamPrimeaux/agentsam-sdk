@@ -79,6 +79,7 @@ export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 export { IamLocalTerminal } from "./iam-local-terminal.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
+import { handleSdkSessionSync } from "./sdk-session-sync.js";
 import { workflowScope, WORKFLOW_ACCOUNT_HEADER } from "./workflow-account.js";
 import {handleOpenScadLibraries} from "./cad-openscad-libraries.js";
 import { canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath } from "../../shared/studio-admin-routes.mjs";
@@ -2707,6 +2708,15 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     // AgentSam SDK account context is served by Local Studio itself. The
     // shared Identity package validates native auth_sessions and aak_* account
     // credentials; this route does not proxy through the InnerAnimalMedia API.
+    if (url.pathname === "/api/sdk/sessions") {
+      const actor = await sessionUser();
+      const requestedAccount = request.headers.get(WORKFLOW_ACCOUNT_HEADER);
+      const account = actor
+        ? await resolveStudioAccountIdForUser(env.DB,actor,requestedAccount || '')
+        : await resolveStudioGoalsCliAccount(request,env,{requiredScope:"models.invoke"});
+      if (!account || (requestedAccount && requestedAccount !== account)) return json({ok:false,error:"Sign in to the account that owns this session."},403);
+      return handleSdkSessionSync(request,env,account);
+    }
     if (url.pathname === "/api/sdk/context") {
       return handleSdkContextRequest(request, env, {
         resolveSessionContext: () => sessionContext(),

@@ -25,7 +25,7 @@ export async function studioRequest(pathname, options = {}) {
   const {
     method = 'GET', body, fetchImpl = fetch, env = process.env, home,
     authorityLoader = resolveAccountAuthority, authorityMode = 'session',
-    hostOrigin = '', root, role = 'production', hostId, signal,
+    hostOrigin = '', root, role = 'production', hostId, signal, accountId,
   } = options;
 
   let auth;
@@ -65,6 +65,7 @@ export async function studioRequest(pathname, options = {}) {
       headers: {
         authorization: `Bearer ${auth.value}`,
         accept: 'application/json',
+        ...(accountId ? { 'x-agentsam-account': accountId } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),

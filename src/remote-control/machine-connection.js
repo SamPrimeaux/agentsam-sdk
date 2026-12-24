@@ -96,7 +96,7 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
   if (!trimmed) throw new Error('A pairing code is needed. Create one in Settings → Machines & Runtimes → Add machine.');
   let result;
   try {
-    // Normalized identity (macos not darwin, no .local suffix, hw model when
+    // Normalized platform (macos not darwin), display hostname, hw model when
     // the OS reports one) so the server never has to guess whether two
     // records are the same computer. No raw OS machine-id is collected.
     const identity = await collectIdentity().catch(() => ({}));

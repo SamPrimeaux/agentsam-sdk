@@ -18,7 +18,8 @@ function gitValue(cwd, args) {
 }
 
 export function findCliProjectRoot(startDir = process.cwd()) {
-  const cwd = path.resolve(startDir);
+  let cwd = path.resolve(startDir);
+  try { cwd = fs.realpathSync.native(cwd); } catch { /* retain unavailable paths for diagnostics */ }
   // An explicit AgentSam project inside a larger Git checkout owns its own
   // state. Git is the fallback boundary, not an override for that manifest.
   let dir = cwd;

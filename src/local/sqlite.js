@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { applyRuntimeMigrations } from './migrations.js';
+import { findCliProjectRoot } from '../lib/cli-preferences.js';
 
 const require = createRequire(import.meta.url);
 
@@ -52,7 +53,7 @@ export function createLocalSqliteDatabaseSync(filePath = '.agentsam/data/agentsa
   return db;
 }
 
-export async function createLocalSqliteDatabase(filePath = '.agentsam/data/agentsam.sqlite') {
+export async function createLocalSqliteDatabase(filePath = '.agentsam/data/agentsam.sqlite', options = {}) {
   const { DatabaseSync } = await loadSqlite();
   const resolved = resolveFile(filePath);
   prepareDatabaseFile(resolved);
@@ -61,6 +62,9 @@ export async function createLocalSqliteDatabase(filePath = '.agentsam/data/agent
 
   return {
     filePath: resolved,
+    localRuntime: true,
+    projectRoot: findCliProjectRoot(options.projectRoot || process.cwd()),
+    ensureRuntimeMigrations() { return applyRuntimeMigrations(this); },
     prepare(sql) {
       const statement = database.prepare(sql);
       const makeBound = (values = []) => ({
