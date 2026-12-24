@@ -140,6 +140,6 @@
       "attachments"
     ]
   },
-  "description": "Portable AgentSam Local Studio desktop and hosted workbench for local-first projects, terminals, providers, and packaged apps.",
+  "description": "AgentSam desktop and hosted workbench for agent-assisted projects, workspace management, local and remote terminals, connected machines, sandbox providers, and packaged applications.",
   "license": "FSL-1.1-MIT"
 }

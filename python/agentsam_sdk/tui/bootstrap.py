@@ -3,7 +3,7 @@ from __future__ import annotations
 
 _MISSING = (
     "AgentSam CLI requires the 'rich' runtime dependency.\n"
-    "  pip install --upgrade agentsam-sdk\n"
+    "  pip install --upgrade 'agentsam-sdk[tui]'\n"
     "  python -m agentsam_sdk.tui --scene boot\n"
 )
 

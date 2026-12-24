@@ -14,8 +14,8 @@ Authority boundary: this daemon enforces the machine boundary (pairing
 token + OS permissions of the user it runs as) for operations the control
 plane already authorized. It owns no account/plugin authority and no
 durable session records; the account record is the ``terminal_sessions``
-row the Worker writes after create succeeds. Filesystem, supervised processes, inspect/hash, engine probing and
-(macOS) iMessage are implemented; capability flags reflect probed
+row the Worker writes after create succeeds. Filesystem, supervised processes, inspect/hash, engine probing, container
+operations (Apple Container + Docker) and (macOS) iMessage are implemented; capability flags reflect probed
 machine/OS-permission reality, never hardcoded false.
 
 Run it with::
@@ -199,7 +199,7 @@ def resolve_shell() -> str | None:
 
 
 class PtySession:
-    def __init__(self, session_id: str, cwd: str, shell: str, cols: int, rows: int):
+    def __init__(self, session_id: str, cwd: str, shell: str, cols: int, rows: int, argv: list[str] | None = None):
         import fcntl
         import pty as pty_module
         import struct
@@ -230,7 +230,7 @@ class PtySession:
         env["AGENTSAM_PTY_SESSION_ID"] = session_id
         try:
             self.proc = subprocess.Popen(
-                [shell],
+                argv or [shell],
                 stdin=slave_fd,
                 stdout=slave_fd,
                 stderr=slave_fd,
@@ -459,6 +459,7 @@ def engine_probe() -> dict:
     return {"engines": engines,
             "available": [k for k, v in engines.items() if v.get("installed")]}
 
+from .container_native import ContainerService, ContainerError, OPERATIONS as CONTAINER_OPERATIONS
 from .imessage_native import IMessageService, IMessageError
 
 def imessage_state():
@@ -475,9 +476,23 @@ class DaemonState:
         self.sessions: dict[str, PtySession] = {}
         self.supervised: dict[str, SupervisedProcess] = {}
         self.imessage = IMessageService(tokens.path.with_name("imessage.json"))
+        self.containers = ContainerService(pty_create=self._create_command_session)
         self._engine_cache: dict | None = None
         self._engine_cache_at = 0.0
         self.lock = threading.Lock()
+
+    def _create_command_session(self, cwd, cols, rows, argv):
+        if os.name != "posix":
+            raise OSError("terminal sessions are not available")
+        resolved, err = resolve_pty_cwd(str(cwd or ""))
+        if err:
+            raise OSError(err)
+        session_id = "pty_" + secrets.token_hex(16)
+        session = PtySession(session_id, resolved or "", argv[-1], _clamp(cols, 1, 500, 80),
+                             _clamp(rows, 1, 300, 24), argv=list(argv))
+        with self.lock:
+            self.sessions[session_id] = session
+        return session.describe()
 
     def capabilities(self) -> dict:
         from . import git_native
@@ -503,6 +518,8 @@ class DaemonState:
             operations += ["imessage.status", "imessage.send", "imessage.inbound", "imessage.ack", "imessage.config"]
         git_ops = git_native.operations()
         operations += git_ops
+        container_caps = self.containers.capabilities()
+        operations += list(CONTAINER_OPERATIONS)
         return {
             "operations": operations,
             "exec": True,
@@ -514,6 +531,7 @@ class DaemonState:
             "filesystem": True,
             "git": bool(git_ops),
             "docker": bool(engines["docker"]["running"]),
+            **container_caps,
             "engines": self._engine_cache,
             "imessage": bool(imsg["available"]),
             "imessage_state": imsg,
@@ -564,12 +582,14 @@ class DaemonState:
             self._engine_cache = engine_probe()
             self._engine_cache_at = time.monotonic()
             return self._engine_cache
+        if operation in CONTAINER_OPERATIONS:
+            return self.containers.invoke(operation, request)
         if operation.startswith("imessage."):
             return self.imessage.invoke(operation.split(".",1)[1], request)
         return git_native.invoke(operation, request)
 
     def capability_names(self) -> list[str]:
-        names = ["exec", "filesystem", "process", "process.control", "inspect", "hash", "engines"]
+        names = ["exec", "filesystem", "process", "process.control", "inspect", "hash", "engines", "container"]
         if imessage_state()["available"]:
             names.append("imessage")
         if os.name == "posix":
@@ -740,7 +760,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send(200, {"ok": True, "operation": operation, "result": result})
             except git_native.GitError as exc:
                 self._send(exc.status, {"ok": False, "error": {"code": exc.code, "message": str(exc)}})
-            except (native_fs.FilesystemError, IMessageError) as exc:
+            except (native_fs.FilesystemError, IMessageError, ContainerError) as exc:
                 self._send(exc.status, {"ok":False,"error":{"code":exc.code,"message":str(exc)}})
             except (ValueError, TypeError, KeyError, IndexError, OSError) as exc:
                 self._send(400, {"ok": False, "error": {"code": "invalid_input", "message": str(exc)[:500]}})

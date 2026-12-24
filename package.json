@@ -1,7 +1,7 @@
 {
   "name": "@inneranimalmedia/agentsam-sdk",
   "version": "2.6.23",
-  "description": "Portable AgentSam SDK and CLI kits for local scaffolding, repository intelligence, incremental indexing, identity adapters, and verified dependency maintenance.",
+  "description": "AgentSam SDK and CLI for account-aware agent workflows, repository intelligence, machine enrollment, runtime execution, provider integration, and portable application scaffolding.",
   "type": "module",
   "main": "./src/index.js",
   "exports": {

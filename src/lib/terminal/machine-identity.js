@@ -27,7 +27,7 @@ export function normalizeTerminalArch(value) {
 }
 
 export function normalizeHostname(value) {
-  const raw = clean(value).replace(/\.local$/i, '').replace(/[\u0000\r\n]/g, '');
+  const raw = clean(value).replace(/[\u0000\r\n]/g, '');
   if (!raw) return null;
   return raw.slice(0, 255);
 }
@@ -88,6 +88,7 @@ export async function collectMachineIdentity() {
   try { model = await readHardwareModel(platform); } catch { model = null; }
   return {
     hostname: normalizeHostname(hostname),
+    hostname_key: normalizeHostname(hostname)?.toLowerCase().replace(/\.local$/,'') || null,
     platform: normalizeTerminalPlatform(platform),
     arch: normalizeTerminalArch(arch),
     model: normalizeHardwareModel(model),

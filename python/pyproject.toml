@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agentsam-sdk"
 dynamic = ["version"]
-description = "AgentSam Python SDK and native-first CLI with built-in interactive terminal experience."
+description = "AgentSam Python SDK, CLI and machine runtime for account-connected workflows, repository inspection, PTY sessions, filesystem operations, and Docker or Apple Container execution."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -25,9 +25,10 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Typing :: Typed",
 ]
-dependencies = ["rich>=13.7,<15"]
+dependencies = []
 
 [project.optional-dependencies]
+tui = ["rich>=13.7,<15"]
 opencv = ["opencv-python-headless>=4.10,<5"]
 mcp = ["mcp>=2.3,<3"]
 
