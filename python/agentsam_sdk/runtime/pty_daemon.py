@@ -27,7 +27,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import platform
-import sqlite3
 import hmac
 import json
 import os
@@ -47,7 +46,7 @@ from urllib.parse import parse_qs, urlsplit
 
 TOKEN_HEADER = "X-Agentsamd-Token"
 RUNTIME_SCHEMA = "agentsam.runtime.v1"
-MAX_BODY_BYTES = 1024 * 1024
+MAX_BODY_BYTES = 40 * 1024 * 1024
 EXEC_OUTPUT_CAP = 256 * 1024
 PTY_BUFFER_CAP = 512 * 1024
 DEFAULT_EXEC_TIMEOUT_MS = 30_000
@@ -361,95 +360,23 @@ class PtySession:
 
 # ------------------------------------------------- filesystem / process etc
 
-FS_READ_CAP = 1024 * 1024
-FS_LIST_CAP = 2000
+from . import filesystem_native as native_fs
 
-def _fs_path(request: dict, key: str = "path") -> Path:
-    raw = str(request.get(key) or "").strip()
-    if not raw:
-        raise ValueError(f"{key} required")
-    return Path(raw).expanduser()
+FS_OPERATIONS = {"filesystem."+op for op in (*native_fs.OPS, "capabilities")}
 
-def _stat_dict(path: Path) -> dict:
-    st = path.stat()
-    return {"path": str(path), "name": path.name, "is_dir": path.is_dir(),
-            "is_file": path.is_file(), "is_symlink": path.is_symlink(),
-            "size": st.st_size, "mode": oct(st.st_mode & 0o7777),
-            "modified_at": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat()}
+def filesystem_invoke(operation, request):
+    return native_fs.invoke(operation.split(".",1)[1], request)
 
-def filesystem_invoke(operation: str, request: dict) -> dict:
-    if operation == "filesystem.capabilities":
-        return {"operations": sorted(FS_OPERATIONS), "read_cap_bytes": FS_READ_CAP,
-                "platform": sys.platform, "home": str(Path.home())}
-    path = _fs_path(request)
-    if operation == "filesystem.stat":
-        return _stat_dict(path)
-    if operation == "filesystem.list":
-        entries = []
-        for child in sorted(path.iterdir(), key=lambda c: c.name)[:FS_LIST_CAP]:
-            try: entries.append(_stat_dict(child))
-            except OSError: entries.append({"path": str(child), "name": child.name, "error": "stat_failed"})
-        return {"path": str(path), "entries": entries, "count": len(entries)}
-    if operation == "filesystem.read":
-        data = path.read_bytes()[:FS_READ_CAP]
-        return {"path": str(path), "content": data.decode("utf-8", "replace"),
-                "bytes": len(data), "truncated": path.stat().st_size > FS_READ_CAP}
-    if operation == "filesystem.preview":
-        data = path.read_bytes()[:8192]
-        return {"path": str(path), "preview": data.decode("utf-8", "replace"), "bytes": len(data)}
-    if operation in ("filesystem.write", "filesystem.create"):
-        if operation == "filesystem.create" and path.exists():
-            raise ValueError("already_exists")
-        content = str(request.get("content") or "")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        return {"path": str(path), "bytes": len(content.encode())}
-    if operation == "filesystem.patch":
-        text = path.read_text(encoding="utf-8")
-        old, new = str(request.get("old") or ""), str(request.get("new") or "")
-        if not old or old not in text:
-            raise ValueError("patch_anchor_not_found")
-        path.write_text(text.replace(old, new, 1), encoding="utf-8")
-        return {"path": str(path), "patched": True}
-    if operation == "filesystem.mkdir":
-        path.mkdir(parents=True, exist_ok=True)
-        return _stat_dict(path)
-    if operation == "filesystem.rename":
-        dest = _fs_path(request, "destination")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        path.rename(dest)
-        return {"path": str(dest), "renamed_from": str(path)}
-    if operation == "filesystem.remove":
-        if path.is_dir() and not path.is_symlink():
-            import shutil as _sh; _sh.rmtree(path)
-        else:
-            path.unlink()
-        return {"path": str(path), "removed": True}
-    if operation == "filesystem.search":
-        needle = str(request.get("query") or request.get("pattern") or "")
-        hits = []
-        for root, dirs, files in os.walk(path):
-            dirs[:] = [d for d in dirs if d not in (".git", "node_modules")]
-            for name in files:
-                if needle.lower() in name.lower():
-                    hits.append(os.path.join(root, name))
-                    if len(hits) >= 500: return {"path": str(path), "matches": hits, "count": len(hits)}
-        return {"path": str(path), "matches": hits, "count": len(hits)}
-    if operation == "filesystem.hash":
-        digest = hashlib.sha256()
-        with path.open("rb") as fh:
-            for chunk in iter(lambda: fh.read(65536), b""): digest.update(chunk)
-        return {"path": str(path), "algorithm": "sha256", "hash": digest.hexdigest()}
-    raise ValueError(f"operation_unsupported:{operation}")
+def _fs_path(request, key="path"):
+    return native_fs.resolve(request,key)
 
-FS_OPERATIONS = {"filesystem.capabilities","filesystem.list","filesystem.search",
-  "filesystem.stat","filesystem.hash","filesystem.preview","filesystem.read",
-  "filesystem.write","filesystem.create","filesystem.patch","filesystem.rename",
-  "filesystem.remove","filesystem.mkdir"}
+def _stat_dict(path):
+    return native_fs.entry(path)
 
 def hash_invoke(request: dict) -> dict:
     if request.get("path"):
-        return filesystem_invoke("filesystem.hash", request)
+        result = filesystem_invoke("filesystem.hash", request)
+        return {**result, "algorithm":"sha256", "hash":result["sha256"]}
     text = str(request.get("text") or request.get("content") or "")
     return {"algorithm": "sha256", "hash": hashlib.sha256(text.encode()).hexdigest()}
 
@@ -462,22 +389,16 @@ def inspect_invoke(request: dict) -> dict:
             "home": str(Path.home()), "cwd": os.getcwd(),
             "cpu_count": os.cpu_count()}
 
-def process_list(limit: int = 500) -> dict:
-    rows = []
-    if sys.platform.startswith("linux") and os.path.isdir("/proc"):
-        for name in os.listdir("/proc"):
-            if not name.isdigit(): continue
-            try:
-                cmd = Path(f"/proc/{name}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8","replace").strip()
-                rows.append({"pid": int(name), "command": cmd})
-            except OSError: continue
-    else:
-        out = subprocess.run(["ps", "-axo", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=10)
-        for line in out.stdout.splitlines():
-            parts = line.split(None, 2)
-            if len(parts) == 3 and parts[0].isdigit():
-                rows.append({"pid": int(parts[0]), "ppid": int(parts[1]), "command": parts[2]})
-    return {"processes": rows[:limit], "count": min(len(rows), limit)}
+def process_list(limit: int = 500, query: str = "") -> dict:
+    out = subprocess.run(["ps","-axo","pid=,ppid=,user=,pcpu=,pmem=,etime=,command="],capture_output=True,text=True,timeout=10,check=True)
+    rows=[]
+    for line in out.stdout.splitlines():
+        fields=line.split(None,6)
+        if len(fields)!=7 or not fields[0].isdigit() or query.lower() not in fields[6].lower(): continue
+        try:
+            rows.append(dict(pid=int(fields[0]),ppid=int(fields[1]),user=fields[2],cpu_percent=float(fields[3]),mem_percent=float(fields[4]),elapsed=fields[5],command=fields[6]))
+        except ValueError: continue
+    return dict(processes=rows[:limit],count=min(len(rows),limit),total=len(rows),truncated=len(rows)>limit)
 
 class SupervisedProcess:
     def __init__(self, proc_id: str, command: list[str], cwd: str | None):
@@ -486,10 +407,12 @@ class SupervisedProcess:
             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True,
             start_new_session=(os.name == "posix"))
         self._out: deque[str] = deque(maxlen=2000)
-        threading.Thread(target=self._pump, daemon=True).start()
+        self._reader = threading.Thread(target=self._pump, daemon=True)
+        self._reader.start()
     def _pump(self):
         try:
-            for line in self.proc.stdout: self._out.append(line.rstrip("\n"))
+            with self.proc.stdout as stream:
+                for line in stream: self._out.append(line.rstrip("\n")[:4096])
         except (OSError, ValueError): pass
     def describe(self) -> dict:
         code = self.proc.poll()
@@ -504,6 +427,8 @@ class SupervisedProcess:
             except subprocess.TimeoutExpired:
                 try: os.killpg(self.proc.pid, signal.SIGKILL)
                 except (OSError, AttributeError): self.proc.kill()
+                self.proc.wait(timeout=3)
+        self._reader.join(timeout=1)
         return self.describe()
 
 def _probe_cli(argv: list[str], timeout: float = 3.0) -> dict:
@@ -524,8 +449,8 @@ def engine_probe() -> dict:
         "docker": _probe_cli(["docker", "info", "--format", "{{.ServerVersion}}"]),
         "apple_container": _probe_cli(["container", "system", "status"]),
         "podman": _probe_cli(["podman", "info", "--format", "{{.Version.Version}}"]),
-        "rust_native": {"installed": bool(shutil.which("agentsamd")),
-                        "running": False, "path": shutil.which("agentsamd") or ""},
+        "native_daemon": {"installed": bool(shutil.which("agentsamd")),
+                        "running": None, "path": shutil.which("agentsamd") or "", "reason":"Installed binary does not prove a listening runtime"},
         "python_native": {"installed": True, "running": True, "detail": platform.python_version()},
         "linux_namespaces": {"installed": sys.platform.startswith("linux"),
             "running": os.path.isdir("/proc/self/ns") if sys.platform.startswith("linux") else False,
@@ -534,49 +459,11 @@ def engine_probe() -> dict:
     return {"engines": engines,
             "available": [k for k, v in engines.items() if v.get("installed")]}
 
-def imessage_state() -> dict:
-    if sys.platform != "darwin":
-        return {"available": False, "reason": "imessage_requires_macos", "platform": sys.platform}
-    db = Path.home() / "Library/Messages/chat.db"
-    readable = os.access(db, os.R_OK) if db.exists() else False
-    return {"available": bool(shutil.which("osascript")), "platform": "darwin",
-            "chat_db_present": db.exists(), "chat_db_readable": readable,
-            "full_disk_access": readable,
-            "send_via": "osascript Messages automation (macOS prompts for approval)",
-            "read_via": "chat.db (requires Full Disk Access grant)"}
+from .imessage_native import IMessageService, IMessageError
 
-def imessage_invoke(operation: str, request: dict) -> dict:
-    state = imessage_state()
-    if not state["available"]:
-        raise ValueError(state.get("reason", "imessage_unavailable"))
-    if operation in ("imessage.status", "imessage.capabilities"):
-        return state
-    if operation == "imessage.send":
-        recipient, text = str(request.get("recipient") or ""), str(request.get("text") or "")
-        if not recipient or not text: raise ValueError("recipient and text required")
-        script = ('on run argv\n tell application "Messages"\n'
-                  '  set targetService to 1st account whose service type = iMessage\n'
-                  '  set targetBuddy to participant (item 1 of argv) of targetService\n'
-                  '  send (item 2 of argv) to targetBuddy\n end tell\nend run')
-        r = subprocess.run(["osascript", "-e", script, recipient, text],
-                           capture_output=True, text=True, timeout=30)
-        if r.returncode != 0:
-            raise ValueError(f"imessage_send_failed:{r.stderr.strip()[:300]}")
-        return {"sent": True, "recipient": recipient}
-    if operation in ("imessage.list", "imessage.recent"):
-        if not state["chat_db_readable"]:
-            raise ValueError("imessage_read_requires_full_disk_access")
-        limit = _clamp(request.get("limit"), 1, 200, 20)
-        conn = sqlite3.connect(f"file:{Path.home()}/Library/Messages/chat.db?mode=ro", uri=True)
-        try:
-            rows = conn.execute(
-                "SELECT m.date, m.is_from_me, m.text, h.id FROM message m "
-                "LEFT JOIN handle h ON m.handle_id=h.ROWID ORDER BY m.date DESC LIMIT ?",
-                (limit,)).fetchall()
-        finally: conn.close()
-        return {"messages": [{"date": r[0], "is_from_me": bool(r[1]), "text": r[2], "handle": r[3]} for r in rows]}
-    raise ValueError(f"operation_unsupported:{operation}")
-
+def imessage_state():
+    available = sys.platform == "darwin" and bool(shutil.which("osascript"))
+    return {"available":available,"platform":sys.platform, "reason":"" if available else "Messages.app automation is unavailable on this host"}
 
 # -------------------------------------------------------------------- server
 
@@ -587,18 +474,21 @@ class DaemonState:
         self.started_at = _now_rfc3339()
         self.sessions: dict[str, PtySession] = {}
         self.supervised: dict[str, SupervisedProcess] = {}
+        self.imessage = IMessageService(tokens.path.with_name("imessage.json"))
         self._engine_cache: dict | None = None
+        self._engine_cache_at = 0.0
         self.lock = threading.Lock()
 
     def capabilities(self) -> dict:
         from . import git_native
         from . import runtime_operations as ops
         pty_ok = os.name == "posix"
-        if self._engine_cache is None:
+        if self._engine_cache is None or time.monotonic() - self._engine_cache_at > 30:
             self._engine_cache = engine_probe()
+            self._engine_cache_at = time.monotonic()
         engines = self._engine_cache["engines"]
         imsg = imessage_state()
-        operations = [ops.RUNTIME_HEALTH, "runtime.inspect", "hash.sha256",
+        operations = [ops.RUNTIME_HEALTH, ops.RUNTIME_VERIFY, "runtime.inspect", "hash.sha256",
                       "engine.probe", "process.spawn", "process.status", "process.stop"]
         if pty_ok:
             operations += [
@@ -610,7 +500,7 @@ class DaemonState:
         operations += sorted(FS_OPERATIONS)
         operations += [ops.PROCESS_LIST, ops.PROCESS_KILL]
         if imsg["available"]:
-            operations += ["imessage.status", "imessage.send", "imessage.list"]
+            operations += ["imessage.status", "imessage.send", "imessage.inbound", "imessage.ack", "imessage.config"]
         git_ops = git_native.operations()
         operations += git_ops
         return {
@@ -623,7 +513,7 @@ class DaemonState:
             "process.control": True,
             "filesystem": True,
             "git": bool(git_ops),
-            "docker": bool(engines["docker"]["installed"]),
+            "docker": bool(engines["docker"]["running"]),
             "engines": self._engine_cache,
             "imessage": bool(imsg["available"]),
             "imessage_state": imsg,
@@ -633,13 +523,20 @@ class DaemonState:
 
     def invoke(self, operation: str, request: dict) -> dict:
         from . import git_native
+        if operation == "runtime.verify":
+            nonce = secrets.token_hex(8)
+            receipt = run_exec({"command":sys.executable,"args":["-c","import sys; print(sys.argv[1])",nonce],"timeout_ms":8000})
+            execution = {"ok":receipt["ok"] and receipt["stdout"].strip()==nonce,"duration_ms":receipt["duration_ms"]}
+            if not execution["ok"]: execution["reason"]="exec_failed"
+            connectivity = {"ok":True,"state":"skipped"} if request.get("skip_connectivity") is True else {"ok":False,"state":"unverified","reason":"Machine control-plane credential not verified by this daemon"}
+            return {"schema":RUNTIME_SCHEMA,"liveness":{"ok":True},"authentication":{"ok":True},"execution":execution,"connectivity":connectivity,"ready_local":execution["ok"]}
         if operation in FS_OPERATIONS:
             return filesystem_invoke(operation, request)
         if operation == "process.list":
             return process_list(_clamp(request.get("limit"), 1, 5000, 500))
         if operation == "process.kill":
             pid = int(request.get("pid") or 0)
-            if pid <= 1: raise ValueError("pid required")
+            if pid <= 1 or pid == os.getpid(): raise ValueError("pid_protected")
             sig_name = str(request.get("signal") or "term").lower().removeprefix("sig")
             sig = _SIGNALS.get(sig_name)
             if sig is None: raise ValueError("signal_unsupported")
@@ -665,14 +562,15 @@ class DaemonState:
             return hash_invoke(request)
         if operation == "engine.probe":
             self._engine_cache = engine_probe()
+            self._engine_cache_at = time.monotonic()
             return self._engine_cache
         if operation.startswith("imessage."):
-            return imessage_invoke(operation, request)
+            return self.imessage.invoke(operation.split(".",1)[1], request)
         return git_native.invoke(operation, request)
 
     def capability_names(self) -> list[str]:
         names = ["exec", "filesystem", "process", "process.control", "inspect", "hash", "engines"]
-        if sys.platform == "darwin":
+        if imessage_state()["available"]:
             names.append("imessage")
         if os.name == "posix":
             names += ["pty", "pty.sessions", "pty.io"]
@@ -732,6 +630,12 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._route("POST")
 
+    def do_PUT(self) -> None:
+        self._route("PUT")
+
+    def do_PATCH(self) -> None:
+        self._route("PATCH")
+
     def do_DELETE(self) -> None:
         self._route("DELETE")
 
@@ -777,6 +681,53 @@ class _Handler(BaseHTTPRequestHandler):
             except git_native.GitError as exc:
                 self._send(exc.status, {"ok": False, "error": {"code": exc.code, "message": str(exc)}})
             return
+        if path.startswith("/v1/imessage/"):
+            op=path.rsplit("/",1)[-1]
+            methods={"status":("GET",),"send":("POST",),"inbound":("GET",),"ack":("POST",),"config":("GET","PUT")}
+            if method not in methods.get(op,()):
+                self._error(404,"not_found")
+                return
+            data=query if method=="GET" else self._body()
+            if data is None:
+                self._error(400,"input_invalid")
+                return
+            try:
+                self._send(200,state.imessage.invoke(op,data))
+            except IMessageError as exc:
+                self._send(exc.status,{"ok":False,"error":exc.code,"message":str(exc)})
+            except (ValueError,TypeError,KeyError):
+                self._error(400,"input_invalid")
+            return
+        if path.startswith("/v1/fs/"):
+            op = path.rsplit("/",1)[-1]
+            expected = {"write":"PUT","create":"POST","patch":"PATCH","rename":"POST","remove":"DELETE","mkdir":"POST"}.get(op,"GET")
+            if method != expected:
+                self._error(405,"method_not_allowed")
+                return
+            data = query if method == "GET" else self._body()
+            if data is None:
+                self._error(400,"input_invalid")
+                return
+            try:
+                result = native_fs.invoke(op,data)
+                self._send(201 if op in ("create","mkdir") else 200,result)
+            except native_fs.FilesystemError as exc:
+                self._send(exc.status, {"ok":False,"error":{"code":exc.code,"message":str(exc)}})
+            except OSError as exc:
+                status = 403 if isinstance(exc,PermissionError) else 404 if isinstance(exc,FileNotFoundError) else 409 if isinstance(exc,FileExistsError) or exc.errno in (39,66) else 400
+                self._send(status, {"ok":False,"error":{"code":"filesystem_error","message":str(exc)}})
+            return
+        if path == "/v1/proc":
+            try:
+                if method == "GET":
+                    self._send(200, dict(ok=True,**process_list(_clamp(query.get("limit"),1,2000,200),query.get("q",""))))
+                elif method == "POST":
+                    self._send(200, dict(ok=True,**state.invoke("process.kill",self._body() or {})))
+                else: self._error(405,"method_not_allowed")
+            except PermissionError: self._error(403,"process_signal_not_permitted")
+            except ProcessLookupError: self._error(404,"process_not_found")
+            except (ValueError,TypeError): self._error(400,"input_invalid")
+            return
         if method == "POST" and path == "/v1/runtime/invoke":
             from . import git_native
             request = self._body()
@@ -789,6 +740,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send(200, {"ok": True, "operation": operation, "result": result})
             except git_native.GitError as exc:
                 self._send(exc.status, {"ok": False, "error": {"code": exc.code, "message": str(exc)}})
+            except (native_fs.FilesystemError, IMessageError) as exc:
+                self._send(exc.status, {"ok":False,"error":{"code":exc.code,"message":str(exc)}})
             except (ValueError, TypeError, KeyError, IndexError, OSError) as exc:
                 self._send(400, {"ok": False, "error": {"code": "invalid_input", "message": str(exc)[:500]}})
             return

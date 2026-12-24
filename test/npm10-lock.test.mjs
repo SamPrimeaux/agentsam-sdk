@@ -31,7 +31,8 @@ describe('Local Studio npm 10 product lock', () => {
       resolved: '../../packages/agentsam-loading-scene',
       link: true,
     });
-    assert.equal(packages['../../packages/agentsam-loading-scene']?.version, lockedVersion);
+    const loadingManifest = JSON.parse(fs.readFileSync(path.join(root, 'packages/agentsam-loading-scene/package.json'), 'utf8'));
+    assert.equal(packages['../../packages/agentsam-loading-scene']?.version, loadingManifest.version);
 
     for (const name of ['agentsam-campaign', 'agentsam-ide']) {
       assert.deepEqual(packages['frontend/node_modules/@inneranimalmedia/' + name], {
