@@ -59,12 +59,38 @@ class PtyDaemonTest(unittest.TestCase):
         self.assertTrue(caps["process"])
         self.assertIn("engines", caps)
         self.assertEqual(caps["git"], bool(__import__("shutil").which("git")))
-        self.assertEqual(caps["docker"], caps["engines"]["engines"]["docker"]["installed"])
+        self.assertEqual(caps["docker"], caps["engines"]["engines"]["docker"]["running"])
 
     def test_auth_required(self):
         status, body = call(self.base, "POST", "/v1/pty/sessions", body={})
         self.assertEqual(status, 401)
         self.assertEqual(body["error"], "auth_required")
+
+    def test_native_http_contract(self):
+        file = str(Path(self.home)/"test.txt")
+        route = "/v1/fs/"
+        self.assertEqual(call(self.base,"GET",route+"capabilities")[0],401)
+        status,cap=call(self.base,"GET",route+"capabilities",self.token)
+        self.assertEqual(status,200)
+        self.assertIn("patch", cap["operations"])
+        status,created=call(self.base,"POST",route+"create",self.token,{"path":file,"content":"hello"})
+        self.assertEqual(status,201)
+        self.assertEqual(call(self.base,"PUT",route+"write",self.token,{"path":file,"content":"bad"})[0],409)
+        self.assertEqual(call(self.base,"PATCH",route+"patch",self.token,{"path":file,"old_text":"hello","new_text":"world","expected_sha256":"stale"})[0],409)
+        status,patched=call(self.base,"PATCH",route+"patch",self.token,{"path":file,"old_text":"hello","new_text":"world","expected_sha256":created["sha256"]})
+        self.assertEqual(status,200)
+        self.assertEqual(Path(file).read_text(),"world")
+        self.assertNotEqual(patched["sha256"],created["sha256"])
+        self.assertEqual(call(self.base,"POST","/v1/proc",self.token,{"pid":os.getpid()})[0],400)
+        status,procs=call(self.base,"GET","/v1/proc?limit=1",self.token)
+        self.assertEqual(status,200)
+        self.assertEqual(procs["count"],1)
+        status,verified=call(self.base,"POST","/v1/runtime/invoke",self.token,{"operation":"runtime.verify","input":{"skip_connectivity":True}})
+        self.assertEqual(status,200)
+        self.assertTrue(verified["result"]["ready_local"])
+        self.assertEqual(call(self.base,"GET","/v1/imessage/config")[0],401)
+        self.assertEqual(call(self.base,"PUT","/v1/imessage/config",self.token,{"allowed_handles":["fixture@example.com"]})[0],200)
+        self.assertEqual(call(self.base,"GET","/v1/imessage/config",self.token)[1]["allowed_handles"],["fixture@example.com"])
 
     def test_session_lifecycle(self):
         status, body = call(
@@ -141,12 +167,13 @@ class ParityTests(unittest.TestCase):
             target = os.path.join(tmp, "a.txt")
             state.invoke("filesystem.create", {"path": target, "content": "hello"})
             self.assertEqual(state.invoke("filesystem.read", {"path": target})["content"], "hello")
-            state.invoke("filesystem.patch", {"path": target, "old": "hello", "new": "world"})
+            digest = state.invoke("filesystem.hash", {"path":target})["sha256"]
+            state.invoke("filesystem.patch", {"path": target, "old_text": "hello", "new_text": "world", "expected_sha256":digest})
             self.assertEqual(state.invoke("filesystem.read", {"path": target})["content"], "world")
-            self.assertEqual(len(state.invoke("filesystem.hash", {"path": target})["hash"]), 64)
-            self.assertEqual(state.invoke("filesystem.list", {"path": tmp})["count"], 1)
+            self.assertEqual(len(state.invoke("filesystem.hash", {"path": target})["sha256"]), 64)
+            self.assertEqual(len(state.invoke("filesystem.list", {"path": tmp})["entries"]), 1)
             moved = os.path.join(tmp, "b.txt")
-            state.invoke("filesystem.rename", {"path": target, "destination": moved})
+            state.invoke("filesystem.rename", {"path": target, "new_path": moved})
             state.invoke("filesystem.remove", {"path": moved})
             self.assertFalse(os.path.exists(moved))
 

@@ -83,8 +83,9 @@ for (const key of ['frontend', 'backend', 'shared/agentsam']) {
 }
 
 const loading = packages['../../packages/agentsam-loading-scene'];
-if (loading?.version !== lockedVersion) {
-  fail('Loading Scene lock metadata is not on actual locked release ' + lockedVersion);
+const loadingManifest = JSON.parse(fs.readFileSync(path.resolve(appRoot, '../../packages/agentsam-loading-scene/package.json'), 'utf8'));
+if (loading?.version !== loadingManifest.version) {
+  fail('Loading Scene lock metadata must match its independently versioned source manifest ' + loadingManifest.version);
 }
 
 // First-party packages are independently versioned. Verify every registry
