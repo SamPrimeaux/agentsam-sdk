@@ -45,6 +45,7 @@
     },
     "externalBin": [
       "binaries/agentsamd",
+      "binaries/agentsamd-rust",
       "binaries/node"
     ],
     "resources": {

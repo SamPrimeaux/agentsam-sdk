@@ -94,6 +94,9 @@ export async function recordHostedConnect(env, accountId, requestBody = {}, payl
       shell: payload.shell,
       cols: requestBody.cols,
       rows: requestBody.rows,
+      spawn_level: requestBody.spawn_level || payload.spawn_level || 'sandbox',
+      daemon_implementation: payload.daemon_implementation
+        || requestBody.daemon_implementation || undefined,
     });
     return {
       state: recorded.created ? 'recorded' : 'reattached',

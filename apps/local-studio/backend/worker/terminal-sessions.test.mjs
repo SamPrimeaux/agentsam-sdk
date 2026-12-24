@@ -422,3 +422,31 @@ test('CLI credential identity lists and closes the same spine rows', async () =>
     }), env, identity);
   assert.equal((await closed.json()).close_reason, 'process_exited');
 });
+
+test('record stores daemon_implementation and spawn_level where the columns exist', async () => {
+  const { env } = fixture();
+  env.DB.prepare(`ALTER TABLE terminal_sessions ADD COLUMN daemon_implementation TEXT`).run();
+  env.DB.prepare(`ALTER TABLE terminal_sessions ADD COLUMN spawn_level TEXT`).run();
+  // Enrolled Rust daemon metadata on the connection decides when the
+  // recording surface does not name the implementation itself.
+  env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=? WHERE id='conn_live'`)
+    .bind(JSON.stringify({ daemon: { daemon_implementation: 'agentsam-machine-rust', language: 'rust' } })).run();
+  const host = await recordTerminalSession(env, 'acct-owner', {
+    surface: 'desktop', daemon_session_id: 'pty_rust_host', connection_id: 'conn_live',
+  });
+  assert.equal(host.session.daemon_implementation, 'rust');
+  assert.equal(host.session.spawn_level, 'host');
+  // Container connect: same daemon, PTY spawned inside a container.
+  const container = await recordTerminalSession(env, 'acct-owner', {
+    surface: 'web', daemon_session_id: 'pty_rust_box', connection_id: 'conn_live',
+    spawn_level: 'container',
+  });
+  assert.equal(container.session.daemon_implementation, 'rust');
+  assert.equal(container.session.spawn_level, 'container');
+  // Explicit surface evidence wins over connection metadata.
+  const explicit = await recordTerminalSession(env, 'acct-owner', {
+    surface: 'cli', daemon_session_id: 'pty_go_cli', connection_id: 'conn_live',
+    daemon_implementation: 'go',
+  });
+  assert.equal(explicit.session.daemon_implementation, 'go');
+});

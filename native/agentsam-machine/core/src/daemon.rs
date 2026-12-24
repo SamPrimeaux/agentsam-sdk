@@ -6,10 +6,9 @@
 //! the account layer, session records stay with the session layer, and
 //! provider adapters (Docker, Apple container, Cloudflare Sandbox/
 //! Container, Google Cloud) create/start/stop the host this daemon runs
-//! in or alongside. The Go agentsamd remains the broader live
-//! implementation; `daemon_server` serves the Rust listener/auth/exec/
-//! process/PTY slice of the same protocol. This is protocol parity, not
-//! a blind rewrite.
+//! in or alongside. `daemon_server` serves the Rust listener/auth/exec/
+//! process/PTY/filesystem/container/iMessage protocol at parity with the
+//! Go and Python daemons. This is protocol parity, not a blind rewrite.
 
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -112,17 +111,36 @@ pub struct DaemonHealth {
 }
 
 /// Capabilities the Rust daemon server (`daemon_server`) actually serves.
-/// PTY sessions are Unix-only (openpty); everything else listed here has a
-/// live route behind it. Filesystem/docker/imessage are not served by
-/// the Rust daemon yet and must not be advertised.
+/// PTY sessions and process-table control are Unix-only; everything listed
+/// here has a live route behind it. Probed substrates (docker, Apple
+/// container, iMessage grants) are reported with their state by
+/// `/v1/capabilities`, not as bare health names.
 pub fn served_capabilities() -> Vec<&'static str> {
     #[cfg(unix)]
     {
-        vec!["exec", "process", "pty", "pty.sessions", "pty.io"]
+        vec![
+            "exec",
+            "process",
+            "process.control",
+            "filesystem",
+            "hash",
+            "inspect",
+            "engines",
+            "pty",
+            "pty.sessions",
+            "pty.io",
+        ]
     }
     #[cfg(not(unix))]
     {
-        vec!["exec", "process"]
+        vec![
+            "exec",
+            "process",
+            "filesystem",
+            "hash",
+            "inspect",
+            "engines",
+        ]
     }
 }
 
@@ -150,6 +168,7 @@ const OUTPUT_CAP: usize = 64 * 1024;
 /// live mechanism: PID, bounded output buffer, status, kill/wait.
 pub struct SupervisedProcess {
     pub pid: u32,
+    pub command: Vec<String>,
     child: Child,
     output: Arc<Mutex<VecDeque<u8>>>,
     started_at_unix_ms: u128,
@@ -187,6 +206,9 @@ impl SupervisedProcess {
         for (key, value) in env {
             command.env(key, value);
         }
+        let argv: Vec<String> = std::iter::once(program.to_string())
+            .chain(args.iter().map(|a| a.to_string()))
+            .collect();
         let mut child = command.spawn()?;
         let pid = child.id();
         let output = Arc::new(Mutex::new(VecDeque::new()));
@@ -222,6 +244,7 @@ impl SupervisedProcess {
         }
         Ok(Self {
             pid,
+            command: argv,
             child,
             output,
             started_at_unix_ms: SystemTime::now()
@@ -261,6 +284,33 @@ impl SupervisedProcess {
 
     pub fn kill(&mut self) -> std::io::Result<()> {
         self.child.kill()
+    }
+
+    pub fn started_at_unix_ms(&self) -> u128 {
+        self.started_at_unix_ms
+    }
+
+    /// Python supervised `stop`: SIGTERM, brief grace, then SIGKILL.
+    pub fn stop(&mut self) -> std::io::Result<Option<i32>> {
+        if self.child.try_wait()?.is_none() {
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(self.pid as i32, libc::SIGTERM);
+            }
+            #[cfg(not(unix))]
+            let _ = self.child.kill();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while std::time::Instant::now() < deadline {
+                if self.child.try_wait()?.is_some() {
+                    break;
+                }
+                thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if self.child.try_wait()?.is_none() {
+                let _ = self.child.kill();
+            }
+        }
+        self.wait()
     }
 
     pub fn wait(&mut self) -> std::io::Result<Option<i32>> {
