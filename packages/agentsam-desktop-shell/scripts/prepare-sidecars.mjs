@@ -82,6 +82,40 @@ const r = spawnSync(
 if (r.status !== 0) process.exit(r.status || 1);
 console.log('[prepare-sidecars] ready: ' + output);
 
+// Rust daemon sidecar: the same agentsam.runtime.v1 protocol implemented by
+// native/agentsam-machine (bin `agentsam-machine`, subcommand `daemon-serve`).
+// Go remains the invisible default for user123; this binary only runs when an
+// advanced user selects the Rust daemon in Runtime settings, and terminal
+// sessions then record daemon_implementation='rust'. Like the Go sidecar it
+// is required: a build that cannot produce it fails here instead of silently
+// shipping a desktop whose Rust choice can never work.
+const RUST_DAEMON_MANIFEST = path.join(REPO_ROOT, 'native/agentsam-machine/Cargo.toml');
+if (!existsSync(RUST_DAEMON_MANIFEST)) fail('missing Rust daemon crate: ' + RUST_DAEMON_MANIFEST);
+console.log('[prepare-sidecars] building agentsamd-rust for ' + target);
+const cargo = spawnSync(
+  'cargo',
+  [
+    'build', '--release', '--locked',
+    '--manifest-path', RUST_DAEMON_MANIFEST,
+    '-p', 'agentsam-machine-cli', '--bin', 'agentsam-machine',
+    '--target', target,
+  ],
+  { stdio: 'inherit', env: process.env },
+);
+if (cargo.status !== 0) {
+  fail('Rust daemon build failed (exit ' + cargo.status + ') for ' + target
+    + '; install the Rust target (rustup target add ' + target + ') and its linker, then rebuild');
+}
+const cargoTargetDir = process.env.CARGO_TARGET_DIR
+  ? path.resolve(process.env.CARGO_TARGET_DIR)
+  : path.join(REPO_ROOT, 'native/agentsam-machine/target');
+const rustBuilt = path.join(cargoTargetDir, target, 'release', 'agentsam-machine' + ext);
+if (!existsSync(rustBuilt)) fail('Rust daemon binary not found after build: ' + rustBuilt);
+const rustOutput = path.join(OUT_DIR, 'agentsamd-rust-' + target + ext);
+copyFileSync(rustBuilt, rustOutput);
+if (goos !== 'windows') chmodSync(rustOutput, 0o755);
+console.log('[prepare-sidecars] ready: ' + rustOutput);
+
 
 // The JS bridges are part of the packaged desktop product. Bundle a Node
 // runtime for the TARGET platform so customers do not need Node installed.

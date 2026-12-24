@@ -25,6 +25,7 @@
  */
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
+import { connectionDaemon } from '../../../../packages/runtime-protocol/src/daemon.js';
 
 const RUNTIME_TOKEN_PURPOSE = 'terminal.runtime';
 const DEFAULT_TTL_SECONDS = 24 * 3600;
@@ -67,6 +68,93 @@ export function terminalSessionSurface(row) {
   const clientId = clean(row?.client_id);
   const surface = clientId.split(':')[0]?.toLowerCase();
   return TERMINAL_SESSION_SURFACES.includes(surface) ? surface : null;
+}
+
+/**
+ * daemon_implementation is the plain language name of the daemon that minted
+ * the PTY ('go' | 'rust' | 'python' | ...), so a session started after the
+ * advanced Rust choice records 'rust'. Explicit input wins (the surface that
+ * attached knows what it spawned); otherwise the connection's enrolled daemon
+ * metadata decides. Unknown stays null — never assumed Go.
+ */
+export function normalizeDaemonImplementationValue(value) {
+  const raw = clean(value).toLowerCase();
+  if (!raw) return null;
+  if (raw === 'agentsamd-go' || raw === 'go') return 'go';
+  if (raw === 'agentsam-machine-rust' || raw === 'agentsam-machine' || raw === 'rust') return 'rust';
+  if (raw === 'agentsamd-python' || raw === 'python') return 'python';
+  return /^[a-z0-9][a-z0-9_-]{0,63}$/.test(raw) ? raw : null;
+}
+
+function parseJsonObject(value) {
+  if (value && typeof value === 'object') return value;
+  if (typeof value !== 'string' || !value.trim()) return {};
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch { return {}; }
+}
+
+export function daemonImplementationFor(connection, input = {}) {
+  const explicit = normalizeDaemonImplementationValue(
+    input.daemon_implementation || input.daemonImplementation,
+  );
+  if (explicit) return explicit;
+  const metadata = {
+    ...parseJsonObject(connection?.metadata_json),
+    ...parseJsonObject(connection?.provider_metadata_json),
+    ...parseJsonObject(connection?.metadata),
+  };
+  // Only enrolled daemon metadata is evidence. The adapter name alone
+  // ('agentsamd') is a protocol, not an implementation — assuming Go from
+  // it would misrecord every Rust session whose enrollment predates the
+  // metadata, so that case stays null.
+  const declared = metadata.daemon && typeof metadata.daemon === 'object'
+    ? metadata.daemon : metadata;
+  if (!declared.daemon_implementation && !declared.daemonImplementation
+    && !declared.language && !declared.implementation) {
+    return null;
+  }
+  const daemon = connectionDaemon({ ...connection, metadata });
+  return normalizeDaemonImplementationValue(daemon?.language || daemon?.id);
+}
+
+/** Where the PTY was spawned: host daemon directly, or inside a container/sandbox it hosts. */
+export function spawnLevelFor(input = {}, surface = 'web') {
+  const explicit = clean(input.spawn_level || input.spawnLevel).toLowerCase();
+  if (['host', 'container', 'sandbox'].includes(explicit)) return explicit;
+  if (surface === 'sandbox') return 'sandbox';
+  return 'host';
+}
+
+// Prod terminal_sessions carries daemon_implementation/spawn_level (the
+// prod-only revision 1497 partially reconciled); repo migrations do not yet.
+// Record into the columns only where they exist so neither schema breaks,
+// and cache the probe per database handle.
+const sessionColumnsCache = new WeakMap();
+async function terminalSessionColumns(env) {
+  const db = env?.DB;
+  if (!db) return new Set();
+  if (!sessionColumnsCache.has(db)) {
+    sessionColumnsCache.set(db, (async () => {
+      try {
+        const info = await db.prepare('PRAGMA table_info(terminal_sessions)').all();
+        return new Set((info?.results || []).map((row) => row.name));
+      } catch { return new Set(); }
+    })());
+  }
+  return sessionColumnsCache.get(db);
+}
+
+async function withDaemonColumns(env, row, connection, input, surface) {
+  const columns = await terminalSessionColumns(env);
+  if (columns.has('daemon_implementation')) {
+    row.daemon_implementation = daemonImplementationFor(connection, input);
+  }
+  if (columns.has('spawn_level')) {
+    row.spawn_level = spawnLevelFor(input, surface);
+  }
+  return row;
 }
 
 export async function findOwnedConnection(env, accountId, connectionId) {
@@ -214,6 +302,7 @@ export async function createTerminalSession(env, accountId, input = {}, options 
     created_at: now,
     updated_at: now,
   };
+  await withDaemonColumns(env, row, connection, input, normalizeTerminalSurface(input.surface, 'rc'));
   const columns = Object.keys(row);
   await env.DB.prepare('INSERT INTO terminal_sessions(' + columns.join(',') + ') VALUES (' + columns.map(() => '?').join(',') + ')')
     .bind(...columns.map((key) => row[key])).run();
@@ -444,9 +533,18 @@ export async function recordTerminalSession(env, accountId, input = {}, options 
     if (existing.status === 'expired' || (existing.expires_at && Number(existing.expires_at) <= now)) {
       fail('terminal_session_expired');
     }
+    const columns = await terminalSessionColumns(env);
+    const fill = columns.has('daemon_implementation')
+      ? ',daemon_implementation=COALESCE(daemon_implementation,?)' : '';
+    const fillSpawn = columns.has('spawn_level')
+      ? ',spawn_level=COALESCE(spawn_level,?)' : '';
+    const binds = [now, now, clean(input.cwd) || null, clean(input.shell) || null];
+    if (fill) binds.push(daemonImplementationFor(connection, input));
+    if (fillSpawn) binds.push(spawnLevelFor(input, surface));
     await env.DB.prepare(
-      "UPDATE terminal_sessions SET status='active',last_attached_at=?,updated_at=?,cwd=COALESCE(?,cwd),shell=COALESCE(?,shell) WHERE id=? AND account_id=?",
-    ).bind(now, now, clean(input.cwd) || null, clean(input.shell) || null, existing.id, owner).run();
+      "UPDATE terminal_sessions SET status='active',last_attached_at=?,updated_at=?,cwd=COALESCE(?,cwd),shell=COALESCE(?,shell)"
+      + fill + fillSpawn + " WHERE id=? AND account_id=?",
+    ).bind(...binds, existing.id, owner).run();
     const saved = await env.DB.prepare('SELECT * FROM terminal_sessions WHERE id=? AND account_id=?')
       .bind(existing.id, owner).first();
     return { session: publicSession(saved), created: false, reattached: true, surface: terminalSessionSurface(saved) || surface };
@@ -472,6 +570,7 @@ export async function recordTerminalSession(env, accountId, input = {}, options 
     created_at: now,
     updated_at: now,
   };
+  await withDaemonColumns(env, row, connection, input, surface);
   const columns = Object.keys(row);
   await env.DB.prepare('INSERT INTO terminal_sessions(' + columns.join(',') + ') VALUES (' + columns.map(() => '?').join(',') + ')')
     .bind(...columns.map((key) => row[key])).run();

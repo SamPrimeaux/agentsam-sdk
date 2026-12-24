@@ -87,6 +87,13 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
     pid: number | null; disabled: boolean; starts_at_login: boolean; label: string;
   } | null>(null);
   const [serviceBusy, setServiceBusy] = useState(false);
+  // Advanced-only local daemon choice (desktop app). Go is the invisible
+  // default; user123 never meets this picker on the main path.
+  const [daemonChoice, setDaemonChoice] = useState<{
+    preference: string; running_implementation: string | null;
+    preference_matches_running: boolean; bundled_rust: boolean; message: string;
+  } | null>(null);
+  const [daemonBusy, setDaemonBusy] = useState(false);
   const sessions = useTerminalSessionStore((state) => state.sessions);
   const [machines, setMachines] = useState<LocalStudioConnectionsResponse["machines"]>();
   const [evidence, setEvidence] = useState<RuntimeProviderEvidence | null>(null);
@@ -150,6 +157,11 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
       } catch {
         setServiceStatus(null);
       }
+      try {
+        setDaemonChoice(await invoke("agentsamd_daemon_preference", {}) as typeof daemonChoice);
+      } catch {
+        setDaemonChoice(null);
+      }
     } else {
       setNativeStatus(null);
       setServiceStatus(null);
@@ -202,6 +214,22 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
       setMessage(error instanceof Error ? error.message : String(error));
     } finally {
       setServiceBusy(false);
+    }
+  }
+
+  async function setDaemonPreference(daemon: "go" | "rust") {
+    const invoke = getTauriInvoke();
+    if (!invoke) return;
+    setDaemonBusy(true);
+    try {
+      setDaemonChoice(await invoke("agentsamd_set_daemon_preference", { daemon }) as typeof daemonChoice);
+      const status = await invoke("ensure_agentsamd", {}) as { ok?: boolean };
+      setNativeStatus({ online: status.ok === true });
+      setDaemonChoice(await invoke("agentsamd_daemon_preference", {}) as typeof daemonChoice);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setDaemonBusy(false);
     }
   }
 
@@ -324,6 +352,33 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                     <div className="flex gap-2"><dt className="shrink-0 font-medium">Exec/PTY</dt><dd className="min-w-0 break-words text-muted-foreground">{view.exec}</dd></div>
                     {view.sandboxProfile ? <div className="flex gap-2"><dt className="shrink-0 font-medium">Sandbox</dt><dd className="min-w-0 break-words text-muted-foreground">Profile on {view.sandboxProfile.hosts.join(" / ")} · {view.sandboxProfile.cost} {view.sandboxProfile.lifecycle}</dd></div> : null}
                     <div className="flex gap-2"><dt className="shrink-0 font-medium">Next</dt><dd className="min-w-0 break-words text-muted-foreground">{view.nextAction}</dd></div>
+                    {runtime.id === "local" && daemonChoice ? (
+                      <div className="pt-1">
+                        <details>
+                          <summary className="cursor-pointer text-xs text-muted-foreground">Advanced: local daemon</summary>
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <label className="text-xs font-medium" htmlFor="local-daemon-choice">Daemon</label>
+                            <select
+                              id="local-daemon-choice"
+                              className="min-h-9 rounded-md border border-border bg-background px-2 text-xs"
+                              value={daemonChoice.preference}
+                              disabled={daemonBusy}
+                              onChange={(event) => void setDaemonPreference(event.target.value as "go" | "rust")}
+                            >
+                              <option value="go">Go (default)</option>
+                              <option value="rust">Rust{daemonChoice.bundled_rust ? "" : " (not bundled; uses agentsam-machine on PATH)"}</option>
+                            </select>
+                            <span className="text-xs text-muted-foreground">
+                              {daemonChoice.running_implementation
+                                ? daemonChoice.preference_matches_running
+                                  ? `Running: ${daemonChoice.running_implementation}. New terminal sessions record daemon_implementation='${daemonChoice.running_implementation}'.`
+                                  : `Selected ${daemonChoice.preference}, but the ${daemonChoice.running_implementation} daemon is running (started outside this app, e.g. at login). It was not stopped; sessions keep recording '${daemonChoice.running_implementation}' until it exits.`
+                                : "Daemon not running; the selected daemon starts with the app."}
+                            </span>
+                          </div>
+                        </details>
+                      </div>
+                    ) : null}
                     {runtime.id === "local" && serviceStatus?.supported ? (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <dt className="shrink-0 font-medium">Mac service</dt>

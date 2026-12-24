@@ -7,12 +7,16 @@
 //! authority and no durable session records; PTY/process handles here are
 //! live mechanism, the session layer owns reattach policy and history.
 //!
-//! Wire parity with Go agentsamd where implemented: same token file
+//! Wire parity with the Go/Python agentsamd: same token file
 //! (`~/.agentsam/agentsamd.token`, 32-byte hex, 0600), same
 //! `X-Agentsamd-Token` header, same `/health`, `/v1/capabilities`,
-//! `/v1/runtime`, `/v1/exec`, `/v1/pty/sessions` shapes. Capabilities not
-//! implemented here (filesystem, docker, imessage, system process
-//! list) are reported false — never advertised.
+//! `/v1/runtime`, `/v1/exec`, `/v1/pty/sessions`, `/v1/fs/*`, `/v1/proc`,
+//! `/v1/imessage/*` and `/v1/runtime/invoke` shapes. Filesystem, process
+//! table/control, engine probing, container substrates (Apple/Docker CLI)
+//! and (macOS) iMessage are implemented in `daemon_ops`/`container_api`;
+//! capability flags and the operations list reflect probed reality — a
+//! substrate or permission grant that is not there is reported with its
+//! state and remediation, never advertised as ready.
 
 use crate::daemon::{
     daemon_health, served_capabilities, DaemonTarget, HostProvider, SupervisedProcess,
@@ -32,7 +36,8 @@ use std::time::{Duration, Instant};
 
 pub const TOKEN_HEADER: &str = "x-agentsamd-token";
 const MAX_HEADER_BYTES: usize = 64 * 1024;
-const MAX_BODY_BYTES: usize = 1024 * 1024;
+// Sized for filesystem.write content (32 MiB, ~43 MiB base64) plus envelope.
+const MAX_BODY_BYTES: usize = 48 * 1024 * 1024;
 const EXEC_OUTPUT_CAP: usize = 256 * 1024;
 const PTY_BUFFER_CAP: usize = 256 * 1024;
 const DEFAULT_EXEC_TIMEOUT_MS: u64 = 30_000;
@@ -526,7 +531,7 @@ mod pty {
 }
 
 /// RFC 3339 UTC timestamp from unix milliseconds (Go time.Time JSON shape).
-fn rfc3339_utc(ms: u128) -> String {
+pub(crate) fn rfc3339_utc(ms: u128) -> String {
     let secs = (ms / 1000) as i64;
     let millis = (ms % 1000) as u32;
     let days = secs.div_euclid(86_400);
@@ -563,6 +568,9 @@ pub struct DaemonServer {
     target: DaemonTarget,
     host_provider: HostProvider,
     tokens: TokenStore,
+    containers: crate::container_api::ContainerService,
+    imessage: crate::daemon_ops::IMessageService,
+    engine_cache: Mutex<Option<(Instant, Value)>>,
     processes: Mutex<HashMap<String, SupervisedProcess>>,
     #[cfg(unix)]
     pty_sessions: Mutex<HashMap<String, pty::PtySession>>,
@@ -633,16 +641,33 @@ fn resolve_shell() -> Option<String> {
 
 impl DaemonServer {
     pub fn new(target: DaemonTarget, host_provider: HostProvider, tokens: TokenStore) -> Self {
+        let imessage_state = tokens
+            .path()
+            .parent()
+            .map(|dir| dir.join("imessage.json"))
+            .unwrap_or_else(|| PathBuf::from("imessage.json"));
         Self {
             target,
             host_provider,
             tokens,
+            containers: crate::container_api::ContainerService::new(),
+            imessage: crate::daemon_ops::IMessageService::new(imessage_state),
+            engine_cache: Mutex::new(None),
             processes: Mutex::new(HashMap::new()),
             #[cfg(unix)]
             pty_sessions: Mutex::new(HashMap::new()),
             counter: AtomicU64::new(0),
             started_at_unix_ms: unix_ms(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_container_service(
+        mut self,
+        containers: crate::container_api::ContainerService,
+    ) -> Self {
+        self.containers = containers;
+        self
     }
 
     fn next_id(&self, prefix: &str) -> String {
@@ -653,35 +678,105 @@ impl DaemonServer {
         )
     }
 
+    fn engine_probe_cached(&self, force: bool) -> Value {
+        if !force {
+            let cache = self.engine_cache.lock().unwrap();
+            if let Some((at, value)) = cache.as_ref() {
+                if at.elapsed() < Duration::from_secs(30) {
+                    return value.clone();
+                }
+            }
+        }
+        let value = crate::daemon_ops::engine_probe();
+        *self.engine_cache.lock().unwrap() = Some((Instant::now(), value.clone()));
+        value
+    }
+
     fn capabilities(&self) -> Value {
         use crate::runtime_operations as ops;
-        // Advertise the implemented canonical routes, not the entire vocabulary.
-        let mut operations = vec![ops::RUNTIME_HEALTH];
+        // Advertise only operations this machine can serve right now:
+        // container.* needs a ready substrate (Go advertisedOperations),
+        // imessage.* needs macOS + osascript, git.* needs the git CLI.
+        let mut operations: Vec<&str> = vec![
+            ops::RUNTIME_HEALTH,
+            ops::RUNTIME_VERIFY,
+            "runtime.inspect",
+            "hash.sha256",
+            "engine.probe",
+            "process.spawn",
+            "process.status",
+            "process.stop",
+        ];
         #[cfg(unix)]
         operations.extend_from_slice(&[
-            ops::TERMINAL_SESSIONS_LIST, ops::TERMINAL_SESSIONS_GET,
-            ops::TERMINAL_SESSIONS_CREATE, ops::TERMINAL_SESSIONS_INPUT,
-            ops::TERMINAL_SESSIONS_OUTPUT, ops::TERMINAL_SESSIONS_SIGNAL,
+            ops::TERMINAL_SESSIONS_LIST,
+            ops::TERMINAL_SESSIONS_GET,
+            ops::TERMINAL_SESSIONS_CREATE,
+            ops::TERMINAL_SESSIONS_INPUT,
+            ops::TERMINAL_SESSIONS_OUTPUT,
+            ops::TERMINAL_SESSIONS_SIGNAL,
             ops::TERMINAL_SESSIONS_CLOSE,
+            ops::PROCESS_LIST,
+            ops::PROCESS_KILL,
         ]);
+        let fs_operations: Vec<String> = crate::daemon_ops::FS_OPS
+            .iter()
+            .chain(std::iter::once(&"capabilities"))
+            .map(|op| format!("filesystem.{op}"))
+            .collect();
+        operations.extend(fs_operations.iter().map(|op| op.as_str()));
+        let container_caps = self.containers.capabilities();
+        let container_ready = container_caps["container"] == json!(true);
+        if container_ready {
+            operations.extend_from_slice(crate::container_api::CONTAINER_OPS);
+        }
+        let imessage_available = self.imessage.available();
+        if imessage_available {
+            operations.extend_from_slice(&[
+                "imessage.status",
+                "imessage.send",
+                "imessage.list",
+                "imessage.inbound",
+                "imessage.ack",
+                "imessage.config",
+            ]);
+        }
         let git_ops = crate::git_native::available_operations();
         let git_ready = !git_ops.is_empty();
         operations.extend(git_ops);
-        json!({
+        let engines = self.engine_probe_cached(false);
+        let imessage_state = if imessage_available {
+            let mut state = self.imessage.status();
+            state["available"] = json!(true);
+            state
+        } else {
+            json!({
+                "available": false,
+                "platform": std::env::consts::OS,
+                "reason": "Messages.app automation is unavailable on this host",
+            })
+        };
+        let mut caps = json!({
             "operations": operations,
             "exec": true,
             "process": true,
             "pty": cfg!(unix),
             "pty.sessions": cfg!(unix),
             "pty.io": cfg!(unix),
-            "process.control": false,
-            "filesystem": false,
+            "process.control": cfg!(unix),
+            "filesystem": true,
             "git": git_ready,
-            "docker": false,
-            "imessage": false,
-            "hash": false,
+            "docker": container_caps["container.docker"].clone(),
+            "engines": engines,
+            "imessage": imessage_available,
+            "imessage_state": imessage_state,
+            "hash": true,
             "inspect": true,
-        })
+        });
+        for (key, value) in container_caps {
+            caps[key] = value;
+        }
+        caps
     }
 
     pub fn serve(self: Arc<Self>, listener: TcpListener) -> std::io::Result<()> {
@@ -777,30 +872,51 @@ impl DaemonServer {
                     if let Some((key, value)) = part.split_once('=') {
                         if matches!(key, "cwd" | "path") {
                             let Some(decoded) = decode_query(value) else {
-                                return error(400,"invalid_input","invalid query encoding");
+                                return error(400, "invalid_input", "invalid query encoding");
                             };
                             input[key] = json!(decoded);
                         }
                     }
                 }
                 match crate::git_native::invoke(&format!("git.{action}"), &input) {
-                    Ok(result) => { let mut body=json!({"ok":true}); body[action]=result; (200,body) }
-                    Err(crate::git_native::GitError(status,code,message)) => (status,json!({"ok":false,"error":{"code":code,"message":message}})),
+                    Ok(result) => {
+                        let mut body = json!({"ok":true});
+                        body[action] = result;
+                        (200, body)
+                    }
+                    Err(crate::git_native::GitError(status, code, message)) => (
+                        status,
+                        json!({"ok":false,"error":{"code":code,"message":message}}),
+                    ),
                 }
             }
             ("POST", "/v1/runtime/invoke") => {
                 let envelope: Value = match serde_json::from_slice(&request.body) {
                     Ok(v) => v,
-                    Err(_) => return (400,json!({"ok":false,"error":{"code":"invalid_request","message":"invalid operation envelope"}})),
+                    Err(_) => {
+                        return (
+                            400,
+                            json!({"ok":false,"error":{"code":"invalid_request","message":"invalid operation envelope"}}),
+                        )
+                    }
                 };
                 let Some(operation) = envelope["operation"].as_str() else {
-                    return (400,json!({"ok":false,"error":{"code":"invalid_request","message":"operation required"}}));
+                    return (
+                        400,
+                        json!({"ok":false,"error":{"code":"invalid_request","message":"operation required"}}),
+                    );
                 };
                 let default_input = json!({});
-                let input = envelope.get("input").unwrap_or(&default_input);
-                match crate::git_native::invoke(operation,input) {
-                    Ok(result) => (200,json!({"ok":true,"operation":operation,"result":result})),
-                    Err(crate::git_native::GitError(status,code,message)) => (status,json!({"ok":false,"error":{"code":code,"message":message}})),
+                let input = envelope.get("input").unwrap_or(&default_input).clone();
+                match self.invoke_operation(operation, &input) {
+                    Ok(result) => (
+                        200,
+                        json!({"ok":true,"operation":operation,"result":result}),
+                    ),
+                    Err(err) => (
+                        err.status,
+                        json!({"ok":false,"error":{"code":err.code,"message":err.message}}),
+                    ),
                 }
             }
             ("POST", "/v1/exec") => {
@@ -824,6 +940,9 @@ impl DaemonServer {
             }
             ("POST", "/v1/pty/sessions") => self.create_pty_session(request),
             ("GET", "/v1/pty/sessions") => self.list_pty_sessions(),
+            ("GET" | "POST", "/v1/proc") => self.proc_route(request),
+            _ if path.starts_with("/v1/fs/") => self.fs_route(request),
+            _ if path.starts_with("/v1/imessage/") => self.imessage_route(request),
             _ => {
                 if let Some(rest) = path.strip_prefix("/v1/process/") {
                     return self.process_action(request, rest);
@@ -833,6 +952,281 @@ impl DaemonServer {
                 }
                 error(404, "not_found", "unknown route")
             }
+        }
+    }
+
+    /// Canonical operation dispatch (`POST /v1/runtime/invoke`), Python
+    /// `DaemonState.invoke` parity: filesystem/process/engine/iMessage/
+    /// container ops here, git.* (and unknown IDs, for its error shape) in
+    /// `git_native`.
+    fn invoke_operation(
+        &self,
+        operation: &str,
+        input: &Value,
+    ) -> Result<Value, crate::daemon_ops::OpError> {
+        use crate::daemon_ops as ops;
+        match operation {
+            "runtime.health" => Ok(serde_json::to_value(daemon_health(
+                self.target,
+                self.host_provider,
+            ))
+            .unwrap_or(json!({"ok": true}))),
+            "runtime.verify" => {
+                let nonce = random_token()[..16].to_string();
+                let receipt = run_exec(&ExecRequest {
+                    command: "sh".to_string(),
+                    args: vec![
+                        "-c".to_string(),
+                        "printf %s \"$1\"".to_string(),
+                        "sh".to_string(),
+                        nonce.clone(),
+                    ],
+                    timeout_ms: 8000,
+                    ..ExecRequest::default()
+                });
+                let execution_ok = receipt["ok"] == json!(true)
+                    && receipt["stdout"].as_str().unwrap_or_default().trim() == nonce;
+                let mut execution = json!({
+                    "ok": execution_ok,
+                    "duration_ms": receipt["duration_ms"].clone(),
+                });
+                if !execution_ok {
+                    execution["reason"] = json!("exec_failed");
+                }
+                let connectivity = if input["skip_connectivity"] == json!(true) {
+                    json!({"ok": true, "state": "skipped"})
+                } else {
+                    json!({
+                        "ok": false, "state": "unverified",
+                        "reason": "Machine control-plane credential not verified by this daemon",
+                    })
+                };
+                Ok(json!({
+                    "schema": RUNTIME_SCHEMA,
+                    "liveness": {"ok": true},
+                    "authentication": {"ok": true},
+                    "execution": execution,
+                    "connectivity": connectivity,
+                    "ready_local": execution_ok,
+                }))
+            }
+            "runtime.inspect" | "inspect" => ops::inspect_invoke(input),
+            "hash.sha256" | "hash" => ops::hash_invoke(input),
+            "engine.probe" => Ok(self.engine_probe_cached(true)),
+            "process.list" => ops::process_list(
+                ops::int_clamp_or(input.get("limit"), 1, 5000, 500),
+                input["q"].as_str().unwrap_or_default(),
+            ),
+            "process.kill" => ops::process_kill(input),
+            "process.spawn" => self.process_spawn(input),
+            "process.status" | "process.stop" => {
+                let id = input["id"].as_str().unwrap_or_default();
+                let mut guard = self.processes.lock().unwrap();
+                let Some(proc) = guard.get_mut(id) else {
+                    return Err(ops::op_err(404, "process_not_found", "process_not_found"));
+                };
+                if operation == "process.stop" {
+                    let _ = proc.stop();
+                }
+                Ok(supervised_describe(id, proc))
+            }
+            "container.connect" => self.container_connect(input),
+            _ if operation.starts_with("container.") => self.containers.invoke(operation, input),
+            _ if operation.starts_with("filesystem.") => {
+                ops::filesystem_invoke(&operation["filesystem.".len()..], input)
+            }
+            _ if operation.starts_with("imessage.") => {
+                self.imessage.invoke(&operation["imessage.".len()..], input)
+            }
+            _ => crate::git_native::invoke(operation, input).map_err(
+                |crate::git_native::GitError(status, code, message)| {
+                    ops::op_err(status, code, message)
+                },
+            ),
+        }
+    }
+
+    fn process_spawn(&self, input: &Value) -> Result<Value, crate::daemon_ops::OpError> {
+        let mut argv: Vec<String> = match &input["command"] {
+            Value::Array(parts) => parts
+                .iter()
+                .map(|part| part.as_str().unwrap_or_default().to_string())
+                .collect(),
+            Value::String(command) => vec![command.clone()],
+            _ => vec![String::new()],
+        };
+        if let Some(args) = input["args"].as_array() {
+            argv.extend(
+                args.iter()
+                    .map(|arg| arg.as_str().unwrap_or_default().to_string()),
+            );
+        }
+        if argv.first().map(|c| c.is_empty()).unwrap_or(true) {
+            return Err(crate::daemon_ops::op_err(
+                400,
+                "invalid_input",
+                "command required",
+            ));
+        }
+        let cwd = input["cwd"].as_str().filter(|s| !s.is_empty());
+        let env: HashMap<String, String> = input["env"]
+            .as_object()
+            .map(|map| {
+                map.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let args: Vec<&str> = argv[1..].iter().map(|a| a.as_str()).collect();
+        match SupervisedProcess::spawn_with_env(&argv[0], &args, cwd, &env) {
+            Ok(mut proc) => {
+                let id = self.next_id("proc");
+                let value = supervised_describe(&id, &mut proc);
+                self.processes.lock().unwrap().insert(id, proc);
+                Ok(value)
+            }
+            Err(err) => Err(crate::daemon_ops::op_err(
+                500,
+                "spawn_failed",
+                err.to_string(),
+            )),
+        }
+    }
+
+    /// container.connect: a PTY session running the substrate's exec shell
+    /// (`container exec -it <id> <shell>` / `docker exec -it ...`), Go
+    /// `container.connect` parity including the attach path.
+    #[cfg(unix)]
+    fn container_connect(&self, input: &Value) -> Result<Value, crate::daemon_ops::OpError> {
+        let (argv, container, cwd, cols, rows) = self.containers.connect_plan(input)?;
+        let cwd =
+            resolve_pty_cwd(&cwd).map_err(|code| crate::daemon_ops::op_err(400, code, code))?;
+        let id = format!("pty_{}", &random_token()[..32]);
+        let cols = if (1..=500).contains(&cols) {
+            cols as u16
+        } else {
+            80
+        };
+        let rows = if (1..=300).contains(&rows) {
+            rows as u16
+        } else {
+            24
+        };
+        let args: Vec<String> = argv[1..].to_vec();
+        match pty::PtySession::spawn(id.clone(), &argv[0], &args, &cwd, cols, rows) {
+            Ok(mut session) => {
+                let value = session.describe();
+                self.pty_sessions
+                    .lock()
+                    .unwrap()
+                    .insert(id.clone(), session);
+                Ok(json!({
+                    "session": value,
+                    "container": container,
+                    "attach": format!("/v1/pty/sessions/{id}"),
+                }))
+            }
+            Err(err) => Err(crate::daemon_ops::op_err(
+                502,
+                "container_connect_failed",
+                err.to_string(),
+            )),
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn container_connect(&self, input: &Value) -> Result<Value, crate::daemon_ops::OpError> {
+        // Validate provider/container/state first, as Go does, then report
+        // the missing terminal layer.
+        let _ = self.containers.connect_plan(input)?;
+        Err(crate::daemon_ops::op_err(
+            503,
+            "terminal_unavailable",
+            "terminal sessions are not available",
+        ))
+    }
+
+    fn fs_route(&self, request: &Request) -> (u16, Value) {
+        let op = request.path.rsplit('/').next().unwrap_or_default();
+        let expected = match op {
+            "write" => "PUT",
+            "create" | "rename" | "mkdir" => "POST",
+            "patch" => "PATCH",
+            "remove" => "DELETE",
+            _ => "GET",
+        };
+        if request.method != expected {
+            return error(405, "method_not_allowed", "method_not_allowed");
+        }
+        let data = if request.method == "GET" {
+            query_object(&request.query)
+        } else {
+            match body_object(request) {
+                Some(data) => data,
+                None => return error(400, "input_invalid", "input_invalid"),
+            }
+        };
+        match crate::daemon_ops::filesystem_invoke(op, &data) {
+            Ok(result) => (
+                if matches!(op, "create" | "mkdir") {
+                    201
+                } else {
+                    200
+                },
+                result,
+            ),
+            Err(err) => (
+                err.status,
+                json!({"ok": false, "error": {"code": err.code, "message": err.message}}),
+            ),
+        }
+    }
+
+    fn imessage_route(&self, request: &Request) -> (u16, Value) {
+        let op = request.path.rsplit('/').next().unwrap_or_default();
+        let methods: &[&str] = match op {
+            "status" | "inbound" | "list" => &["GET"],
+            "send" | "ack" => &["POST"],
+            "config" => &["GET", "PUT"],
+            _ => &[],
+        };
+        if !methods.contains(&request.method.as_str()) {
+            return error(404, "not_found", "not_found");
+        }
+        let data = if request.method == "GET" {
+            query_object(&request.query)
+        } else {
+            match body_object(request) {
+                Some(data) => data,
+                None => return error(400, "input_invalid", "input_invalid"),
+            }
+        };
+        match self.imessage.invoke(op, &data) {
+            Ok(result) => (200, result),
+            Err(err) => error(err.status, &err.code, &err.message),
+        }
+    }
+
+    fn proc_route(&self, request: &Request) -> (u16, Value) {
+        use crate::daemon_ops as ops;
+        let result = if request.method == "GET" {
+            let query = query_object(&request.query);
+            ops::process_list(
+                ops::int_clamp_or(query.get("limit"), 1, 2000, 200),
+                query["q"].as_str().unwrap_or_default(),
+            )
+        } else {
+            match body_object(request) {
+                Some(data) => ops::process_kill(&data),
+                None => return error(400, "input_invalid", "input_invalid"),
+            }
+        };
+        match result {
+            Ok(mut value) => {
+                value["ok"] = json!(true);
+                (200, value)
+            }
+            Err(err) => error(err.status, &err.code, &err.message),
         }
     }
 
@@ -1129,6 +1523,46 @@ impl DaemonServer {
     }
 }
 
+/// Python supervised-process describe shape for process.spawn/status/stop.
+fn supervised_describe(id: &str, proc: &mut SupervisedProcess) -> Value {
+    let status = proc.status();
+    let output = String::from_utf8_lossy(&proc.output_snapshot()).into_owned();
+    let lines: Vec<&str> = output.lines().collect();
+    let tail: Vec<&str> = lines[lines.len().saturating_sub(100)..].to_vec();
+    json!({
+        "id": id,
+        "pid": status.pid,
+        "command": proc.command,
+        "state": if status.running { "running" } else { "exited" },
+        "exit_code": status.exit_code,
+        "created_at": rfc3339_utc(proc.started_at_unix_ms()),
+        "output_tail": tail,
+    })
+}
+
+fn query_object(query: &str) -> Value {
+    let mut map = serde_json::Map::new();
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if let (Some(key), Some(value)) = (decode_query(key), decode_query(value)) {
+            map.insert(key, json!(value));
+        }
+    }
+    Value::Object(map)
+}
+
+/// JSON object body; `None` on empty/invalid (Python `_body` parity, so a
+/// bodyless mutation can never default its way into acting on home).
+fn body_object(request: &Request) -> Option<Value> {
+    if request.body.is_empty() {
+        return None;
+    }
+    match serde_json::from_slice::<Value>(&request.body) {
+        Ok(value @ Value::Object(_)) => Some(value),
+        _ => None,
+    }
+}
+
 fn process_value(id: &str, proc: &mut SupervisedProcess, with_output: bool) -> Value {
     let status = proc.status();
     let mut value = json!({
@@ -1154,14 +1588,21 @@ fn error(status: u16, code: &str, message: &str) -> (u16, Value) {
 }
 
 fn decode_query(value: &str) -> Option<String> {
-    let bytes=value.as_bytes(); let mut out=Vec::new(); let mut i=0;
-    while i<bytes.len() {
+    let bytes = value.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
         match bytes[i] {
             b'+' => out.push(b' '),
-            b'%' => { let a=(*bytes.get(i+1)? as char).to_digit(16)?; let b=(*bytes.get(i+2)? as char).to_digit(16)?; out.push((a*16+b) as u8); i+=2; }
+            b'%' => {
+                let a = (*bytes.get(i + 1)? as char).to_digit(16)?;
+                let b = (*bytes.get(i + 2)? as char).to_digit(16)?;
+                out.push((a * 16 + b) as u8);
+                i += 2;
+            }
             b => out.push(b),
         }
-        i+=1;
+        i += 1;
     }
     String::from_utf8(out).ok()
 }
@@ -1332,17 +1773,43 @@ mod tests {
             .collect();
         assert!(caps.contains(&"exec"));
         assert!(caps.contains(&"process"));
+        assert!(caps.contains(&"filesystem"));
+        assert!(caps.contains(&"hash"));
+        assert!(caps.contains(&"inspect"));
+        assert!(caps.contains(&"engines"));
         #[cfg(unix)]
         assert!(caps.contains(&"pty.sessions"));
         let (status, body) = http(&addr, "GET", "/v1/capabilities", None, "");
         assert_eq!(status, 200);
-        assert_eq!(body["capabilities"]["filesystem"], false);
-        assert_eq!(body["capabilities"]["docker"], false);
-        assert_eq!(body["capabilities"]["process.control"], false);
+        assert_eq!(body["capabilities"]["filesystem"], true);
+        assert_eq!(body["capabilities"]["hash"], true);
+        assert_eq!(body["capabilities"]["inspect"], true);
+        // docker/container/imessage are probed, not hardcoded: the flag,
+        // the provider states and the operations list must agree.
+        assert!(body["capabilities"]["docker"].is_boolean());
+        assert!(body["capabilities"]["container"].is_boolean());
+        assert!(body["capabilities"]["container.providers"].is_object());
+        assert!(body["capabilities"]["engines"]["engines"].is_object());
+        assert!(body["capabilities"]["imessage_state"].is_object());
         let operations = body["capabilities"]["operations"].as_array().unwrap();
         assert!(operations.contains(&json!("runtime.health")));
-        assert!(!operations.contains(&json!("process.kill")));
-        assert!(!operations.contains(&json!("process.list")));
+        assert!(operations.contains(&json!("engine.probe")));
+        assert!(operations.contains(&json!("filesystem.read")));
+        assert!(operations.contains(&json!("filesystem.write")));
+        assert_eq!(
+            operations.contains(&json!("container.list")),
+            body["capabilities"]["container"] == json!(true)
+        );
+        assert_eq!(
+            operations.contains(&json!("imessage.send")),
+            body["capabilities"]["imessage"] == json!(true)
+        );
+        #[cfg(unix)]
+        {
+            assert_eq!(body["capabilities"]["process.control"], true);
+            assert!(operations.contains(&json!("process.kill")));
+            assert!(operations.contains(&json!("process.list")));
+        }
         #[cfg(unix)]
         assert!(operations.contains(&json!("terminal.sessions.create")));
         #[cfg(not(unix))]
@@ -1502,6 +1969,258 @@ mod tests {
         );
         assert_eq!(status, 404);
         assert_eq!(body["error"], "pty_session_not_found");
+    }
+
+    fn invoke_op(addr: &str, token: &str, operation: &str, input: Value) -> (u16, Value) {
+        let body = json!({"operation": operation, "input": input}).to_string();
+        http(addr, "POST", "/v1/runtime/invoke", Some(token), &body)
+    }
+
+    #[test]
+    fn filesystem_and_process_ops_over_http_and_invoke() {
+        let (addr, token) = test_server();
+        let dir = std::env::temp_dir().join(format!(
+            "agentsam-rust-http-fs-{}-{}",
+            std::process::id(),
+            TOKEN_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = dir.to_string_lossy().into_owned();
+        // invoke: create/read/list/search/hash
+        let (status, body) = invoke_op(
+            &addr,
+            &token,
+            "filesystem.create",
+            json!({"base": base, "path": "note.txt", "content": "parity check"}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["result"]["created"], true);
+        let (status, body) = invoke_op(
+            &addr,
+            &token,
+            "filesystem.read",
+            json!({"base": base, "path": "note.txt"}),
+        );
+        assert_eq!(status, 200);
+        assert_eq!(body["result"]["content"], "parity check");
+        let (status, body) = invoke_op(&addr, &token, "hash.sha256", json!({"text": "parity"}));
+        assert_eq!(status, 200);
+        assert_eq!(body["result"]["algorithm"], "sha256");
+        // /v1/fs routes with method discipline
+        let path = dir.join("note.txt").to_string_lossy().into_owned();
+        let encoded = path.replace('/', "%2F");
+        let (status, body) = http(
+            &addr,
+            "GET",
+            &format!("/v1/fs/read?path={encoded}"),
+            Some(&token),
+            "",
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["content"], "parity check");
+        let (status, _) = http(
+            &addr,
+            "GET",
+            &format!("/v1/fs/write?path={encoded}"),
+            Some(&token),
+            "",
+        );
+        assert_eq!(status, 405);
+        let (status, body) = http(
+            &addr,
+            "PUT",
+            "/v1/fs/write",
+            Some(&token),
+            &json!({"path": path, "content": "rewritten", "overwrite": true}).to_string(),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "rewritten");
+        // bodyless mutation refused, never defaults to home
+        let (status, _) = http(&addr, "DELETE", "/v1/fs/remove", Some(&token), "");
+        assert_eq!(status, 400);
+        // process ops: list contains us, kill guards, spawn/status/stop
+        #[cfg(unix)]
+        {
+            let (status, body) = http(&addr, "GET", "/v1/proc?limit=5000", Some(&token), "");
+            assert_eq!(status, 200, "{body}");
+            assert!(body["processes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["pid"].as_u64() == Some(std::process::id() as u64)));
+            let (status, body) = http(
+                &addr,
+                "POST",
+                "/v1/proc",
+                Some(&token),
+                &json!({"pid": 1, "signal": "kill"}).to_string(),
+            );
+            assert_eq!(status, 400);
+            assert_eq!(body["error"], "pid_protected");
+            let (status, body) = invoke_op(&addr, &token, "process.list", json!({"limit": 5}));
+            assert_eq!(status, 200);
+            assert!(body["result"]["count"].as_u64().unwrap() <= 5);
+        }
+        let (status, body) = invoke_op(
+            &addr,
+            &token,
+            "process.spawn",
+            json!({"command": "sh", "args": ["-c", "printf spawned-out"]}),
+        );
+        assert_eq!(status, 200, "{body}");
+        let proc_id = body["result"]["id"].as_str().unwrap().to_string();
+        assert_eq!(body["result"]["command"][0], "sh");
+        let mut tail = String::new();
+        for _ in 0..100 {
+            let (status, body) = invoke_op(&addr, &token, "process.status", json!({"id": proc_id}));
+            assert_eq!(status, 200);
+            tail = body["result"]["output_tail"]
+                .as_array()
+                .map(|lines| {
+                    lines
+                        .iter()
+                        .filter_map(|l| l.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
+            if tail.contains("spawned-out") && body["result"]["state"] == "exited" {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(tail.contains("spawned-out"), "output_tail was {tail:?}");
+        let (status, body) = invoke_op(&addr, &token, "process.stop", json!({"id": proc_id}));
+        assert_eq!(status, 200);
+        assert_eq!(body["result"]["state"], "exited");
+        // engine.probe + runtime.verify + inspect
+        let (status, body) = invoke_op(&addr, &token, "engine.probe", json!({}));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["result"]["engines"]["rust_native"]["running"], true);
+        let (status, body) = invoke_op(
+            &addr,
+            &token,
+            "runtime.verify",
+            json!({"skip_connectivity": true}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["result"]["ready_local"], true);
+        assert_eq!(body["result"]["execution"]["ok"], true);
+        let (status, body) = invoke_op(&addr, &token, "runtime.inspect", json!({}));
+        assert_eq!(status, 200);
+        assert_eq!(body["result"]["pid"], std::process::id());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn imessage_non_macos_is_explicit_over_http() {
+        let (addr, token) = test_server();
+        let (status, body) = http(&addr, "GET", "/v1/imessage/status", Some(&token), "");
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["status"]["blockers"][0], "unsupported_platform");
+        assert_eq!(body["status"]["can_send"], false);
+        let (status, body) = http(
+            &addr,
+            "POST",
+            "/v1/imessage/send",
+            Some(&token),
+            &json!({"text": "hi"}).to_string(),
+        );
+        assert_eq!(status, 503);
+        assert_eq!(body["error"], "unsupported_platform");
+        let (status, body) = invoke_op(&addr, &token, "imessage.list", json!({}));
+        assert_eq!(status, 503);
+        assert_eq!(body["error"]["code"], "unsupported_platform");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn container_connect_opens_pty_running_docker_exec() {
+        let dir = std::env::temp_dir().join(format!(
+            "agentsam-rust-http-container-{}-{}",
+            std::process::id(),
+            TOKEN_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("docker.log");
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$1\" in\n  info) echo 27.0.0 ;;\n  inspect) echo '[{{\"Id\":\"abc\",\"Name\":\"/web\",\"Config\":{{\"Image\":\"node:22\",\"Labels\":{{}}}},\"State\":{{\"Status\":\"running\"}},\"HostConfig\":{{}},\"Mounts\":[],\"NetworkSettings\":{{}}}}]' ;;\n  exec) echo shell-ready ;;\nesac\n",
+            log.display()
+        );
+        let docker = dir.join("docker");
+        std::fs::write(&docker, script).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let tokens = TokenStore::load_or_create_at(dir.join("agentsamd.token")).unwrap();
+        let token = tokens.current();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let server = Arc::new(
+            DaemonServer::new(DaemonTarget::Local, HostProvider::Local, tokens)
+                .with_container_service(crate::container_api::ContainerService::with_binaries(
+                    Some(dir.join("no-container")),
+                    Some(docker),
+                )),
+        );
+        thread::spawn(move || {
+            let _ = server.serve(listener);
+        });
+        // capabilities now advertise container.* because docker is ready
+        let (status, body) = http(&addr, "GET", "/v1/capabilities", None, "");
+        assert_eq!(status, 200);
+        assert_eq!(body["capabilities"]["container"], true);
+        assert_eq!(body["capabilities"]["docker"], true);
+        assert!(body["capabilities"]["operations"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("container.connect")));
+        let (status, body) = invoke_op(
+            &addr,
+            &token,
+            "container.connect",
+            json!({"id": "web", "cwd": "/tmp"}),
+        );
+        assert_eq!(status, 200, "{body}");
+        let session_id = body["result"]["session"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            body["result"]["attach"],
+            format!("/v1/pty/sessions/{session_id}")
+        );
+        assert_eq!(body["result"]["container"]["id"], "web");
+        let mut seen = String::new();
+        for _ in 0..150 {
+            let (status, body) = http(
+                &addr,
+                "GET",
+                &format!("/v1/pty/sessions/{session_id}/output?offset=0"),
+                Some(&token),
+                "",
+            );
+            assert_eq!(status, 200);
+            seen = body["data"].as_str().unwrap_or_default().to_string();
+            if seen.contains("shell-ready") {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(seen.contains("shell-ready"), "pty output was {seen:?}");
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert!(text.contains("exec -it web /bin/sh"), "docker log:\n{text}");
+        let (status, _) = http(
+            &addr,
+            "DELETE",
+            &format!("/v1/pty/sessions/{session_id}"),
+            Some(&token),
+            "",
+        );
+        assert_eq!(status, 200);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
