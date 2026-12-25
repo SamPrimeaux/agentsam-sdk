@@ -18,7 +18,7 @@ export const COMPANION_HABITATS: CompanionHabitat[] = [
   {
     id: 'bayou-gulf', name: 'Bayou & Gulf', subtitle: 'Rooted in brand heritage',
     description: 'A Gulf Coast habitat for leadership, creative collaboration, data movement, debugging, security, and dependable execution.',
-    companionIds: ['geaux', 'meaux', 'bella', 'pelican', 'crawfish', 'gator'], status: 'expansion', accessMode: 'collectible', collectionKey: 'inneranimal.habitat.bayou-gulf',
+    companionIds: ['geaux', 'meaux', 'bella', 'pelican', 'crawfish', 'gator', 'tiggah'], status: 'expansion', accessMode: 'collectible', collectionKey: 'inneranimal.habitat.bayou-gulf',
   },
   {
     id: 'deep-canopy', name: 'Deep Canopy', subtitle: 'Creative & strategy',

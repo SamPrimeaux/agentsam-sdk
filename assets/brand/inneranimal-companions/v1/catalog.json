@@ -558,6 +558,31 @@
       "sourceSha256": "cc21fde4b510e32e453423b1fd27a7001ca5635f23acac45a0654e19dbe7673f",
       "runtimeStateCount": 10,
       "animationFrameCount": 40
+    },
+    {
+      "id": "tiggah",
+      "name": "Tiggah",
+      "animal": "White tiger",
+      "role": "Bayou Vault Trading Co.",
+      "description": "A white tiger cub with electric lime-green eyes and a little attitude, from Bayou Vault Trading Co.",
+      "habitatIds": [
+        "bayou-gulf"
+      ],
+      "capabilities": [],
+      "assetStatus": "workstation-only",
+      "visualNotes": "White fur with black stripes, neon lime eyes, no collar or necklace; seated three-quarter view facing left.",
+      "signatureAction": "Rare Pull: reveals a fleur-de-lis trading card with a celebratory wink.",
+      "version": "0.1.0",
+      "status": "production-review-candidate",
+      "availability": "preview",
+      "visualApproval": "pending",
+      "sourcePackage": "tiggah-v0.1.0.zip",
+      "sourceArchiveSha256": "5f4b6f55a389a5c09a6c3152aa7384337792bf4b83e59a7dcd5ecc36f319dbac",
+      "structuralValidation": {
+        "ok": true,
+        "errors": [],
+        "warnings": []
+      }
     }
   ],
   "habitats": [
@@ -590,7 +615,8 @@
         "bella",
         "pelican",
         "crawfish",
-        "gator"
+        "gator",
+        "tiggah"
       ],
       "status": "expansion",
       "accessMode": "collectible",

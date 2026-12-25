@@ -513,5 +513,50 @@ export const workstations: Record<string, { directory: string; avatar: string; s
         ]
       }
     }
+  },
+  "tiggah": {
+    "directory": "workstation/v1",
+    "avatar": "avatar.png",
+    "states": {
+      "watch": {
+        "src": "tiggah-watch.png",
+        "frames": 4,
+        "plays": 0,
+        "durationMs": [
+          1400,
+          150,
+          180,
+          320
+        ],
+        "label": "Vault Watch"
+      },
+      "rare": {
+        "src": "tiggah-rare.png",
+        "frames": 5,
+        "plays": 0,
+        "durationMs": [
+          500,
+          140,
+          400,
+          900,
+          130
+        ],
+        "label": "Rare Pull"
+      },
+      "pounce": {
+        "src": "tiggah-pounce.png",
+        "frames": 6,
+        "plays": 0,
+        "durationMs": [
+          600,
+          330,
+          110,
+          940,
+          110,
+          170
+        ],
+        "label": "Lucky Pounce"
+      }
+    }
   }
 };

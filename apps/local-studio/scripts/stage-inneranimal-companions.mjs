@@ -21,6 +21,7 @@ for (const item of catalog.companions) {
   found.add(item.id);
 }
 const expected = catalog.companions.filter((item) => item.assetStatus === 'runtime-ready').map((item) => item.id);
+const workstationOnly = catalog.companions.filter((item) => item.assetStatus === 'workstation-only').map((item) => item.id);
 if (!expected.length || !expected.includes(catalog.defaultCompanionId)) {
   throw new Error('Companion catalog must contain a runtime-ready default companion');
 }
@@ -100,7 +101,7 @@ for (const item of planned) {
   }
 }
 const workstations = {};
-for (const id of [...expected].sort()) {
+for (const id of [...expected, ...workstationOnly].sort()) {
   const root = path.join(sourceRoot, id, 'workstation');
   if (!existsSync(root)) continue;
   const version = readdirSync(root).filter(name => /^v[1-9][0-9]*$/.test(name) &&

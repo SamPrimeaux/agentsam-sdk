@@ -99,7 +99,7 @@ export type CompanionVisualIdentity = {
   style: string;
 };
 
-export type CompanionArtworkStatus = 'runtime-ready' | 'generated-awaiting-ingest' | 'brief-only' | 'custom';
+export type CompanionArtworkStatus = 'runtime-ready' | 'workstation-only' | 'generated-awaiting-ingest' | 'brief-only' | 'custom';
 
 export type CompanionProfile = {
   id: string;
@@ -209,6 +209,44 @@ function builtIn(
     ...(options.visualIdentity ? { visualIdentity: options.visualIdentity } : {}),
     ...(options.visualNotes ? { visualNotes: options.visualNotes } : {}),
     ...(gallery.size ? { galleryStates: [...gallery.values()] } : {}),
+  };
+}
+
+/**
+ * A character whose only art is its workstation manifest (no 11-state runtime set yet).
+ * Everything is read from that manifest; it stays unselectable until the full set exists.
+ */
+function workstationOnly(
+  id: string,
+  name: string,
+  animal: string,
+  role: string,
+  description: string,
+  sourcePackage: string,
+  habitatIds: string[],
+  visualNotes: string,
+  signatureAction: string,
+): CompanionProfile {
+  const workstation = workstations[id];
+  if (!workstation) throw new Error('Missing workstation manifest for ' + id);
+  const directory = `${runtimeBase}/${id}/${workstation.directory}`;
+  const states: Record<string, string> = {};
+  const galleryStates: CompanionGalleryState[] = [];
+  for (const [key, clip] of Object.entries(workstation.states)) {
+    const src = directory + '/' + clip.src;
+    states[key] = src;
+    galleryStates.push({
+      id: key, src, label: clip.label || key.replaceAll('-', ' '),
+      description: name + ' workstation animation', frames: clip.frames, loop: clip.plays === 0,
+    });
+  }
+  const avatar = directory + '/' + workstation.avatar;
+  return {
+    id, name, animal, role, description, builtIn: true,
+    status: 'production-review-candidate', selectable: false, artworkStatus: 'workstation-only',
+    habitatIds, capabilities: [], avatarUrl: avatar, portraitUrl: avatar,
+    states, sourcePackage, version: '0.1.0', visualApproval: 'pending',
+    visualNotes, signatureAction, galleryStates,
   };
 }
 
@@ -352,6 +390,11 @@ export const INNERANIMAL_COMPANIONS: CompanionProfile[] = [
     "The momentum keeper. Turns decisions into forward motion, carries operational load, and helps teams finish what they start.", 'InnerAnimal-Field-Operations-v1.0.0.zip', {
       version: '1.0.0', visualApproval: 'approved', habitatIds: ['field-operations'], capabilities: ["operations", "execution", "delivery", "momentum"], personality: ["determined", "reliable", "confident", "persistent"], signatureAction: "A grounded momentum surge that ends in a confident braced stance.", visualNotes: "Muscular brown bull with cream horns, brass goggles, olive IA scarf, heavy field backpack, and a strong chest medallion.",
     }),
+  workstationOnly('tiggah', 'Tiggah', 'White tiger', 'Bayou Vault Trading Co.',
+    'A white tiger cub with electric lime-green eyes and a little attitude, from Bayou Vault Trading Co.',
+    'tiggah-v0.1.0.zip', ['bayou-gulf'],
+    'White fur with black stripes, neon lime eyes, no collar or necklace; seated three-quarter view facing left.',
+    'Rare Pull: reveals a fleur-de-lis trading card with a celebratory wink.'),
 
 ];
 
