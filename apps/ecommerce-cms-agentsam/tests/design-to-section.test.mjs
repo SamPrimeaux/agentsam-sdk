@@ -26,7 +26,7 @@ test('the things a raw design export contains are rejected, with a reason an age
   const cases = [
     ['inline style', (c) => ({ html: c.html.replace('<h2 ', '<h2 style="color:red" ') }), /Unsupported HTML attribute: style|Unsafe generated markup/],
     ['script', (c) => ({ js: 'alert(1)' }), /script-free/],
-    ['media query', (c) => ({ css: c.css + '@media (max-width:600px){}' }), /Unsupported or unsafe generated CSS/],
+    ['colour-scheme media query', (c) => ({ css: c.css + '@media (prefers-color-scheme:dark){}' }), /Unsupported or unsafe generated CSS/],
     ['external link', (c) => ({ html: c.html.replace('href="/signup"', 'href="https://example.com"') }), /External media\/links are not allowed/],
     ['unlisted tag', (c) => ({ html: c.html.replace('<header', '<button').replace('</header>', '</button>') }), /Unsupported generated HTML element: button/],
     ['un-namespaced class', (c) => ({ html: c.html.replace('class="__UID__-head"', 'class="head"') }), /class missing namespace: head/],
@@ -53,4 +53,31 @@ test('section check exits 0 for a good record and 1 with the reason for a bad on
   assert.equal(JSON.parse(good.stdout).ok, true);
   const bad = spawnSync(process.execPath, [bin, 'check', new URL('./fixtures/pricing-plans-from-design.section.json', import.meta.url).pathname.replace('.section.json', '.missing.json')], { encoding: 'utf8' });
   assert.equal(bad.status, 2);
+});
+
+test('width-only @media works, stays scoped to the section, and nothing else at-rule-shaped gets in', () => {
+  const scope = '[data-agentsam-block="__UID__"]';
+  const withMedia = (css) => withCode((c) => ({ css: c.css + css }));
+  const good = withMedia('@media (max-width: 600px) { ' + scope + ' .__UID__-plans { grid-template-columns: 1fr } } @media (min-width:40em) and (max-width:64rem){ ' + scope + ' { padding: 0 } }');
+  const checked = inspectGeneratedSection(good, 'preview-section');
+  assert.equal(checked.ok, true, checked.error);
+  const placed = materializeGeneratedStatic(good, { instanceId: 'cmsps_demo_123', sectionKey: 'pricing-plans-1' });
+  assert.match(placed.css, /@media \(max-width: 600px\) \{ \[data-agentsam-block="[^"]+"\] \.agentsam-gen-[\w-]+-plans/, 'selectors inside the query resolve to this placed instance');
+  assert.doesNotMatch(placed.css, /__UID__/);
+
+  const rejected = {
+    'a selector outside the section': ['@media (max-width:600px){ body { margin:0 } }', /selector must be rooted/],
+    'print media': ['@media print { ' + scope + ' { color:#000 } }', /Unsupported or unsafe generated CSS/],
+    'a mixed condition': ['@media (min-width:600px) and (hover:hover) { ' + scope + ' { color:#000 } }', /Unsupported or unsafe generated CSS/],
+    'an import': ['@import "/x.css";', /Unsupported or unsafe generated CSS/],
+    'supports': ['@supports (display:grid) { ' + scope + ' { color:#000 } }', /Unsupported or unsafe generated CSS/],
+    'too many blocks': [Array.from({ length: 9 }, () => '@media (max-width:600px){ ' + scope + ' { color:#000 } }').join(' '), /At most 8 @media blocks/],
+  };
+  for (const [name, [css, pattern]] of Object.entries(rejected)) {
+    const result = inspectGeneratedSection(withMedia(css), 'preview-section');
+    assert.equal(result.ok, undefined, name + ' must not be accepted');
+    assert.match(result.error, pattern, name);
+  }
+  assert.ok(GENERATED_SECTION_CONTRACT.rules.some((rule) => /only at-rule allowed is @media/.test(rule)));
+  assert.equal(GENERATED_SECTION_CONTRACT.limits.mediaBlocks, 8);
 });
