@@ -57,12 +57,15 @@ export async function selectProviderConnection(env, accountId, provider, body = 
   if (!providerKey || !credentialId) return result({ ok: false, error: "provider_and_credential_required" }, 400);
 
   const credential = await env.DB.prepare(
-    `SELECT id FROM user_secrets
+    `SELECT id, secret_name FROM user_secrets
       WHERE id = ? AND account_id = ? AND LOWER(service_name) = ? AND is_active = 1
         AND (expires_at IS NULL OR expires_at > unixepoch())
       LIMIT 1`,
   ).bind(credentialId, accountId, providerKey).first();
   if (!credential) return result({ ok: false, error: "provider_credential_not_found" }, 404);
+  if (providerKey === "cloudflare" && credential.secret_name === "CLOUDFLARE_BASIN_SQL_TOKEN") {
+    return result({ ok: false, error: "basin_credential_is_purpose_scoped", action: "Use Test to validate Basin SQL. Analytics selects this named credential automatically." }, 400);
+  }
 
   const plugin = await env.DB.prepare(
     "SELECT id FROM agentsam_plugins WHERE LOWER(plugin_key) = ? LIMIT 1",

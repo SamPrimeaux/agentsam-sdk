@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readBasinRuntimeProbeEvidence} from './basin-runtime-probes.js';
+import {readBasinRuntimeProbeEvidence,testBasinSqlCredential} from './basin-runtime-probes.js';
 
 const env={CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),CLOUDFLARE_API_TOKEN:'must-not-use'};
 const args=[env,'acct-a','conn_a'];
@@ -41,4 +41,17 @@ test('empty is zero, provider errors and foreign rows are unavailable with a rea
   });
   assert.equal(result.reason,reason);assert.equal(result.eventCount,expectedCount);assert.ok(!JSON.stringify(result).includes('private token'));
  }
+});
+
+test('Vault validates exact named Basin credential with no tenant data or platform fallback', async()=>{
+ const input=[env,'acct-a','secret-a'];
+ const good=await testBasinSqlCredential(...input,{
+  resolveCredential:async(e,a,q)=>{assert.equal(a,'acct-a');assert.equal(q.secretName,'CLOUDFLARE_BASIN_SQL_TOKEN');assert.equal(q.credentialId,'secret-a');return credential;},
+  createExecutor:({token,bucket})=>{assert.equal(token,credential.value);assert.equal(bucket,'agentsam-analytics');return async sql=>{assert.match(sql,/WHERE 1 = 0 LIMIT 1/);return [];};}
+ });
+ assert.deepEqual(good,{ok:true,kind:'basin_sql'});
+ const bad=await testBasinSqlCredential(...input,{resolveCredential:async()=>({...credential,accountId:'acct-b'}),createExecutor:()=>assert.fail('cross-account query')});
+ assert.equal(bad.reason,'basin_credential_required');
+ const denied=await testBasinSqlCredential(...input,{resolveCredential:async()=>credential,createExecutor:()=>async()=>{throw Object.assign(new Error('secret'),{code:'basin_permission_required'});}});
+ assert.equal(denied.reason,'basin_permission_required');assert.ok(!JSON.stringify(denied).includes('secret'));
 });
