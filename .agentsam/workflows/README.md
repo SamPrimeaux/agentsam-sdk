@@ -41,6 +41,10 @@ first real CI run; all selected crates test and package with locked dependencies
 the direct build tools are pinned but transitive dependency resolution still
 depends on the registry. npm uses the checked-in lockfiles and exact packageManager pin. PyPI standalone verification installs locked JavaScript dependencies for the cross-runtime bridge tests; the aggregate workflow reuses the prepared bridge from its npm lane.
 
+The npm verification and packing order covers the complete public-intent inventory,
+independent of registry publication eligibility. The separate publish planner
+continues to require verified registry provenance.
+
 The workflow runner captures each log and artifact's SHA-256 and byte size
 using the existing AgentSam receipt envelope and local receipt sink. Logs,
 artifacts, and receipts are private per-run directories beneath

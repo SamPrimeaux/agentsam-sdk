@@ -9,6 +9,7 @@ import {
   auditPackages,
   collectPackageManifests,
   buildPublishPlan,
+  orderPublicPackageVerification,
   resolvePackageRoot,
   verifyPackage,
 } from '../../src/commands/package.js';
@@ -49,6 +50,24 @@ test('package audit discovers explicit public package intent offline', async () 
   assert.equal(keyManager.state, 'public_candidate_unchecked');
   assert.deepEqual(keyManager.raw_typescript_entrypoints, ['./src/pages/SettingsKeysPage.tsx']);
   assert.deepEqual(keyManager.structural_blockers, []);
+});
+
+test('complete offline verification is distinct from registry-authorized publication', async () => {
+  const audit = await auditPackages({ root, publicOnly: true, offline: true });
+  const ordered = orderPublicPackageVerification(audit);
+  const order = new Map(ordered.map((row, index) => [row.name, index]));
+  assert.equal(ordered.length, audit.total);
+  assert.equal(order.size, audit.total);
+  assert.ok(order.get('@inneranimalmedia/agentsam-assets-core') < order.get('@inneranimalmedia/agentsam-content'));
+  assert.ok(order.get('@inneranimalmedia/agentsam-key-manager') < order.get('@inneranimalmedia/agentsam-settings'));
+  const publish = await buildPublishPlan({ root, offline: true });
+  assert.equal(publish.publish_order.length, 0);
+  assert.ok(publish.blocked.some(row => row.state === 'blocked_registry_unchecked'));
+  assert.throws(() => orderPublicPackageVerification({...audit, total: audit.total + 1}), /inventory_invalid/);
+  const duplicate = [...audit.packages, audit.packages[0]];
+  assert.throws(() => orderPublicPackageVerification({...audit, total: duplicate.length, packages: duplicate}), /inventory_invalid/);
+  const blocked = audit.packages.map((p,i) => i ? p : {...p, structural_blockers:['invalid']});
+  assert.throws(() => orderPublicPackageVerification({...audit, packages: blocked}), /inventory_invalid/);
 });
 
 test('publish plan orders public internal dependencies before dependents', async () => {

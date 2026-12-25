@@ -75,15 +75,11 @@ case 'npm-verify':
   break;
 case 'npm-pack': {
   prepareNpm();
-  const {auditPackages,buildPublishPlan}=await import('../../src/commands/package.js');
+  const {auditPackages,orderPublicPackageVerification}=await import('../../src/commands/package.js');
   const audit=await auditPackages({root,publicOnly:true,offline:true});
-  const plan=await buildPublishPlan({root,offline:true});
-  const byName=new Map(audit.packages.map(p=>[p.name,p]));
-  if(byName.size!==audit.packages.length||!audit.packages.length||plan.publish_order.length!==audit.packages.length)throw Error('npm_distribution_inventory_incomplete');
+  const ordered=orderPublicPackageVerification(audit);
   const out=artifactDir('npm'),inventory=[];
-  for(const entry of plan.publish_order){
-    const pkg=byName.get(entry.name);
-    if(!pkg||pkg.structural_blockers?.length)throw Error('npm_distribution_package_blocked:'+entry.name);
+  for(const pkg of ordered){
     const cwd=path.resolve(root,pkg.path);
     if(cwd!==root&&!cwd.startsWith(root+path.sep))throw Error('npm_package_path_invalid');
     const raw=capture(npm,['pack','--json','--pack-destination',out],{cwd});
