@@ -8,6 +8,8 @@ import {
   MERKLE_WEBSITE_ASSETS_BINDING,
   buildMerklePersistencePlan,
   merklePersistenceUpsertSql,
+  persistMerkleSnapshotCloudflare,
+  buildMerkleTree,
   merkleSnapshotStorageKey,
   resolveWranglerMerklePersistence,
 } from '../src/merkle/index.js';
@@ -109,7 +111,7 @@ test('deploy captures map to manual with linkage in metadata, and a parent adds 
   assert.equal(plan.row.metadata.deployment_id, 'dep1');
   const sql = merklePersistenceUpsertSql(plan.row);
   assert.match(sql, /INSERT OR IGNORE INTO agentsam_fs_merkle_edges/);
-  assert.match(sql, /graph_generation FROM agentsam_fs_merkle_snapshots/);
+  assert.match(sql, /graph_generation \+ 1 FROM agentsam_fs_merkle_snapshots/);
 });
 
 test('non-deploy persistence requires execution provenance', () => {
@@ -121,4 +123,62 @@ test('non-deploy persistence requires execution provenance', () => {
     snapshot, root: process.cwd(), accountId: 'au_test', repositoryId: 'github:owner/repo', captureKind: 'agent',
     wrangler: { storage_bucket: 'customer-assets', r2_binding: 'WEBSITE_ASSETS', database_name: 'customer-db', d1_binding: 'DB' },
   }), /execution_provenance_required/);
+});
+
+test('explicit environment cannot fall through to base host storage', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-env-'));
+  try {
+    for (const [ext, body] of [
+      ['toml', '[[r2_buckets]]\nbinding = "WEBSITE_ASSETS"\nbucket_name = "platform"\n'],
+      ['json', JSON.stringify({ r2_buckets: [{ binding: 'WEBSITE_ASSETS', bucket_name: 'platform' }], env: { customer: {} } })],
+    ]) {
+      const config = path.join(dir, 'wrangler.' + ext); fs.writeFileSync(config, body);
+      assert.throws(() => resolveWranglerMerklePersistence({ configPath: config, environment: 'customer', r2Only: true }), /wrangler_r2_binding_not_found/);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('account-scoped immutable snapshots and ancestry execute against SQLite', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys=ON; CREATE TABLE code_repositories(id TEXT PRIMARY KEY, account_id TEXT, provider TEXT, repo_full_name TEXT, source_uri TEXT);' + MERKLE_SNAPSHOT_SCHEMA_SQL);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-merkle-sql-'));
+  try {
+    fs.writeFileSync(path.join(root, 'a'), 'a');
+    const snapshot = await buildMerkleTree(root);
+    const plan = (accountId, repositoryId = 'local:demo', parentSnapshotId = null) => buildMerklePersistencePlan({ snapshot, root, accountId, repositoryId, parentSnapshotId, captureKind: 'agent', connectionId: 'conn', wrangler: { storage_bucket: 'b', database_name: 'd' } });
+    const a = plan('acct_a'), b = plan('acct_b');
+    assert.notEqual(a.snapshot_id, b.snapshot_id);
+    db.exec(merklePersistenceUpsertSql(a.row)); db.exec(merklePersistenceUpsertSql(b.row));
+    db.exec(merklePersistenceUpsertSql({ ...a.row, storage_namespace: 'evil' }));
+    assert.equal(db.prepare('SELECT storage_namespace FROM agentsam_fs_merkle_snapshots WHERE snapshot_id=?').get(a.snapshot_id).storage_namespace, 'b');
+    assert.throws(() => db.exec(merklePersistenceUpsertSql(plan('acct_b','local:demo', a.snapshot_id).row)));
+    assert.throws(() => db.exec(merklePersistenceUpsertSql(plan('acct_a','local:other', a.snapshot_id).row)));
+    const child = plan('acct_a','local:demo',a.snapshot_id);
+    db.exec(merklePersistenceUpsertSql(child.row));
+    assert.equal(db.prepare('SELECT graph_generation FROM agentsam_fs_merkle_snapshots WHERE snapshot_id=?').get(child.snapshot_id).graph_generation, 1);
+    assert.equal(db.prepare('SELECT count(*) AS count FROM agentsam_fs_merkle_edges').get().count, 1);
+    db.exec(merklePersistenceUpsertSql(child.row));
+    assert.equal(db.prepare('SELECT count(*) AS count FROM agentsam_fs_merkle_edges').get().count, 1);
+  } finally { db.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('publication uses the resolved bucket, exact manifest bytes and never deletes on ambiguous D1 failure', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-merkle-upload-'));
+  try {
+    fs.writeFileSync(path.join(root, 'source'), 'data');
+    const snapshot = await buildMerkleTree(root);
+    const snapshotPath = path.join(root, 'snapshot.json'); fs.writeFileSync(snapshotPath, JSON.stringify(snapshot, null, 2));
+    const plan = buildMerklePersistencePlan({ snapshot, root, accountId: 'acct', repositoryId: 'local:demo', captureKind: 'agent', connectionId: 'conn', wrangler: { config_path: path.join(root, 'wrangler.json'), storage_bucket: 'customer-assets', r2_binding: 'WEBSITE_ASSETS', database_name: 'customer-db', d1_binding: 'DB' } });
+    const log = path.join(root, 'calls'), uploaded = path.join(root, 'uploaded');
+    const bin = path.join(root, 'wrangler');
+    fs.writeFileSync(bin, '#!/bin/sh\nprintf "%s\\n" "$*" >> "' + log + '"\nif [ "$1" = r2 ] && [ "$3" = put ]; then cp "$6" "' + uploaded + '"; exit 0; fi\nif [ "$1" = d1 ]; then exit 1; fi\nexit 99\n', { mode: 0o700 });
+    assert.equal(persistMerkleSnapshotCloudflare({ snapshotPath, snapshot, plan, dryRun: true }).storage_bucket, 'customer-assets');
+    assert.throws(() => persistMerkleSnapshotCloudflare({ snapshotPath, snapshot, plan, wranglerBin: bin }));
+    const calls = fs.readFileSync(log,'utf8');
+    assert.match(calls, /r2 object put customer-assets\//);
+    assert.match(calls, /d1 execute DB/);
+    assert.doesNotMatch(calls, /object delete/);
+    assert.equal(fs.readFileSync(uploaded, 'utf8'), JSON.stringify(snapshot));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
