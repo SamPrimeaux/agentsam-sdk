@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { prepareDistributionOcct } from '../../src/workflows/distribution-native-occt.js';
+import { packEntries } from '../lib/npm-pack-json.mjs';
 
 const root=process.cwd();
 const artifacts=process.env.AGENTSAM_CI_ARTIFACTS;
@@ -91,7 +92,7 @@ case 'npm-pack': {
     const cwd=path.resolve(root,pkg.path);
     if(cwd!==root&&!cwd.startsWith(root+path.sep))throw Error('npm_package_path_invalid');
     const raw=capture(npm,['pack','--json','--pack-destination',out],{cwd});
-    const values=JSON.parse(raw), item=values[0];
+    const values=packEntries(JSON.parse(raw)), item=values[0];
     if(values.length!==1||item.name!==pkg.name||item.version!==pkg.version||path.basename(item.filename)!==item.filename||!fs.statSync(path.join(out,item.filename)).isFile())throw Error('npm_distribution_artifact_mismatch:'+pkg.name);
     inventory.push({name:item.name,version:item.version,filename:item.filename});
   }
