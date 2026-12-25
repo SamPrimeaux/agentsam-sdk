@@ -192,3 +192,29 @@ test('missing userId resolves the account owner for the inbox', async () => {
     assert.equal(sqlite.prepare('SELECT recipient_id FROM notifications').get().recipient_id, 'owner-1');
   } finally { sqlite.close(); }
 });
+
+test('push delivery profile follows the event: approvals are urgent, sticky and short-lived; completions are normal', async () => {
+  const { sqlite, events, calls } = harness();
+  try {
+    await events.emit({ ...base, type: 'approval_needed', dedupKey: 'run-7' });
+    await events.emit({ ...base, type: 'agent_done', dedupKey: 'run-7' });
+    await events.emit({ ...base, type: 'task_failed', dedupKey: 'run-8' });
+    const [approval, done, failed] = calls;
+    assert.deepEqual({ urgency: approval.urgency, ttl: approval.ttl, sticky: approval.sticky }, { urgency: 'high', ttl: 3600, sticky: true });
+    assert.deepEqual({ urgency: done.urgency, ttl: done.ttl, sticky: done.sticky }, { urgency: 'normal', ttl: 14400, sticky: undefined });
+    assert.deepEqual({ urgency: failed.urgency, ttl: failed.ttl, sticky: failed.sticky }, { urgency: 'high', ttl: 3600, sticky: undefined });
+    assert.equal(approval.tag, 'approval_needed:run-7');
+    assert.notEqual(approval.tag, done.tag, 'different events on one run are different notifications');
+  } finally { sqlite.close(); }
+});
+
+test('only keyed events carry a tag, so unrelated unkeyed events never replace each other', async () => {
+  const { sqlite, events, calls } = harness();
+  try {
+    await events.emit({ ...base, type: 'agent_done' });
+    await events.emit({ ...base, type: 'agent_done' });
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].tag, undefined);
+    assert.equal(calls[1].tag, undefined);
+  } finally { sqlite.close(); }
+});

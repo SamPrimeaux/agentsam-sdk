@@ -26,24 +26,28 @@ export const NOTIFY_EVENT_TYPES = Object.freeze({
     settingsEvent: "notify-runs",
     priority: "normal",
     channel: "agent",
+    push: { urgency: "normal", ttl: 14400 },
     defaultTitle: "Agent run finished",
   },
   approval_needed: {
     settingsEvent: "notify-runs",
     priority: "high",
     channel: "agent",
+    push: { urgency: "high", ttl: 3600, sticky: true }, // expires with the decision it asks for
     defaultTitle: "Approval needed",
   },
   build_done: {
     settingsEvent: "notify-release",
     priority: "normal",
     channel: "release",
+    push: { urgency: "normal", ttl: 14400 },
     defaultTitle: "Build finished",
   },
   task_failed: {
     settingsEvent: "notify-runs",
     priority: "high",
     channel: "alert",
+    push: { urgency: "high", ttl: 3600 },
     defaultTitle: "Task failed",
   },
 });
@@ -168,7 +172,14 @@ export function createNotifyEvents({ db, push, email = null, imessage = null, lo
     const context = { accountId: account, actorId: user || "system" };
     if (wantPush && !(deduped && inboxId)) {
       channelOut.push = await sendChannel("push", () =>
-        push.send({ context, title: subject, body: message, url, purpose: `notify.${type}`, sourceId: inboxId }));
+        push.send({
+          context, title: subject, body: message, url, purpose: `notify.${type}`, sourceId: inboxId,
+          ...def.push,
+          // A keyed event is one logical notification: a repeat or an update
+          // replaces it on the device and at the push service instead of
+          // stacking. Unkeyed events are independent and carry no tag.
+          ...(key ? { tag: `${type}:${key}` } : {}),
+        }));
     }
     if (wantEmail) {
       channelOut.email = await sendChannel("email", () =>
