@@ -758,7 +758,7 @@ export async function runRemote(argv = [], options = {}) {
     const tunnel = remaining.length ? {} : await stopManagedTunnel(statePath, { platform: options.platform, kill: options.killProcess, processCommandImpl: options.processCommandImpl });
     const stopped = remaining.length ? 0 : await runRuntimeImpl(['stop'], { ...options, write, env, home });
     const removedPath = connectionConfigPath(config.connectionId, home, env);
-    line(write, `Logged out. The connection was revoked and saved credentials for ${config.connectionId} (${hostOrigin}) were removed.`);
+    line(write, `Logged out. Saved credentials for ${config.connectionId} (${hostOrigin}) were removed. The connection was revoked.`);
     line(write, `  Removed: ${removedPath}`);
     if (!remaining.length) line(write, `  Removed: ${machineConfigPath(home, env)} (legacy mirror; no pairings remain)`);
     else line(write, `  ${remaining.length} other pairing(s) on this computer were left untouched.`);
