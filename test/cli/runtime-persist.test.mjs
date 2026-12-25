@@ -77,6 +77,16 @@ test('parseLaunchctlDisabled reads the Login Items override', () => {
   assert.equal(parseLaunchctlDisabled(''), false);
 });
 
+test('modern launchctl output preserves the outer job state and exact label override', () => {
+  const parsed = parseLaunchctlPrint('gui/501/example = {\n\tstate = spawn scheduled\n\tpid = 8481\n\tendpoints = {\n\t\tstate = active\n\t\tpid = 9\n\t}\n}');
+  assert.equal(parsed.state, 'spawn scheduled');
+  assert.equal(parsed.running, false);
+  assert.equal(parsed.pid, 8481);
+  assert.equal(parseLaunchctlDisabled('"example" => disabled', 'example'), true);
+  assert.equal(parseLaunchctlDisabled('"example" => enabled', 'example'), false);
+  assert.equal(parseLaunchctlDisabled('"example.other" => disabled', 'example'), false);
+});
+
 test('darwinLaunchAgentStatus never claims starts-at-login when disabled in Settings', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-launchd-'));
   try {
