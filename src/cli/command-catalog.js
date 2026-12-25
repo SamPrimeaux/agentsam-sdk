@@ -46,7 +46,7 @@ export const CLI_COMMAND_CATALOG = Object.freeze([
       'agentsam setup --list',
     ],
   },
-  { id: 'skills', summary: 'List or load portable skill instructions', topic: 'create', skill: 'agentsam-app-fundamentals', common: true, usage: ['agentsam skills', 'agentsam skills <id-or-alias>', 'agentsam skills <id-or-alias> --references', 'agentsam skills <id-or-alias> --json'] },
+  { id: 'skills', summary: 'Every offered skill with state; guided setup into ~/.agentsam/skills', topic: 'create', skill: 'agentsam-app-fundamentals', common: true, usage: ['agentsam skills', 'agentsam skills <search>', 'agentsam skills info <id>', 'agentsam skills setup', 'agentsam skills setup --all -y', 'agentsam skills <id-or-alias> --references'] },
   { id: 'context', summary: 'Git + bridge context from any repo', topic: 'work', skill: 'agentsam-app-fundamentals' },
   {
     id: 'status',

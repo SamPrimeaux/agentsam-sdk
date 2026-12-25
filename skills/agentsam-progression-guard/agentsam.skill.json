@@ -16,5 +16,11 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "progression-guard",
+    "no-regress",
+    "ship-guard",
+    "release-guard"
+  ]
 }

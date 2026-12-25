@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "package": "@inneranimalmedia/primetech-procedures",
   "id": "primetech-design-systems",
-  "name": "PrimeTech \u00b7 Design system production",
+  "name": "PrimeTech · Design system production",
   "description": "Turn an approved visual direction into consistent design tokens, accessible palettes, typography rules and reusable UI foundations.",
   "icon": "layers",
   "slash": {
@@ -53,5 +53,9 @@
       "design_system",
       "design_tokens"
     ]
-  }
+  },
+  "aliases": [
+    "primetech_design_systems",
+    "design-systems"
+  ]
 }

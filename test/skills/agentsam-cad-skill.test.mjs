@@ -12,7 +12,8 @@ test('AgentSam CAD skill loads every progressive-disclosure reference', () => {
   const loaded = loadSkill('agentsam-cad', { references: true });
   assert.ok(loaded.instructions.includes('cad.project.v2'));
   assert.ok(loaded.instructions.includes('agentsam cad project'));
-  assert.ok(loaded.instructions.includes('legacy v1 runtime'));
+  assert.ok(loaded.instructions.includes('canonical runtime'));
+  assert.ok(loaded.instructions.includes('migrated losslessly'));
   assert.ok(loaded.instructions.includes('CadServiceClient'));
   assert.ok(loaded.instructions.includes('CadJobClient'));
   assert.ok(loaded.instructions.includes('assets.inventory()'));
@@ -45,5 +46,19 @@ test('five realistic CAD prompts have explicit safe routing expectations', () =>
   assert.match(cases, /GlobalIds/);
   assert.match(cases, /download_to\(\)/);
   assert.match(cases, /parametric B-Rep reconstruction/);
-  assert.match(cases, /local[\s\S]+still v1/);
+  assert.match(cases, /save\/reopen a scratch revision/);
+  assert.match(cases, /does not prove the connected/);
+});
+
+test('CAD and IFC shortcuts have distinct owners and residential workflow is discoverable', () => {
+  const catalog = JSON.parse(fs.readFileSync(path.join(skillsRoot, 'catalog.json'), 'utf8'));
+  const cad = catalog.skills.find(s => s.id === 'agentsam-cad');
+  const bim = catalog.skills.find(s => s.id === 'agentsam-arch-bim');
+  for (const alias of ['bim', 'ifc']) {
+    assert.equal(catalog.skills.filter(s => s.aliases.includes(alias)).length, 1);
+    assert.ok(bim.aliases.includes(alias));
+    assert.ok(!cad.aliases.includes(alias));
+    assert.equal(loadSkill(alias).id ?? loadSkill(alias).skill?.id, 'agentsam-arch-bim');
+  }
+  assert.ok(cad.references.includes('agentsam-cad/references/residential-development.md'));
 });

@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "package": "@inneranimalmedia/primetech-procedures",
   "id": "primetech-ui-ux-prototypes",
-  "name": "PrimeTech \u00b7 High-fidelity UX flows and demos",
+  "name": "PrimeTech · High-fidelity UX flows and demos",
   "description": "Research, map, implement and verify complete responsive product flows and working demos in the actual application codebase.",
   "icon": "layout",
   "slash": {
@@ -60,5 +60,9 @@
       "ux_flow",
       "interactive_demo"
     ]
-  }
+  },
+  "aliases": [
+    "primetech_ui_ux_prototypes",
+    "ui-ux-prototypes"
+  ]
 }

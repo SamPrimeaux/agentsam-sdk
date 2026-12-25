@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "package": "@inneranimalmedia/primetech-procedures",
   "id": "primetech-creative-delivery",
-  "name": "PrimeTech \u00b7 Creative asset packaging and delivery",
+  "name": "PrimeTech · Creative asset packaging and delivery",
   "description": "Assemble approved creative sources and derivatives into traceable, checksummed delivery packages with explicit formats and handoff status.",
   "icon": "package",
   "slash": {
@@ -53,5 +53,9 @@
       "asset_package",
       "creative_delivery"
     ]
-  }
+  },
+  "aliases": [
+    "primetech_creative_delivery",
+    "creative-delivery"
+  ]
 }

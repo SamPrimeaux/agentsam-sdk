@@ -53,5 +53,10 @@
       "recording_analysis",
       "video_analysis"
     ]
-  }
+  },
+  "aliases": [
+    "primetech_media_intelligence",
+    "media-intelligence",
+    "recording-analysis"
+  ]
 }

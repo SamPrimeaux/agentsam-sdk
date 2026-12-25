@@ -490,7 +490,7 @@ def _execute_ifc(payload: dict[str, Any]) -> dict[str, Any]:
         runtime = _ifc_runtime()
         if runtime["modules"]["ifcopenshell"] is None:
             raise RuntimeError("ifcopenshell is not installed for the CAD service (looked in: "
-                               + ", ".join(runtime["searched"]) + "). Install it with: pip install ifcopenshell")
+                               + ", ".join(runtime["searched"]) + "). Install CI-tested engine: pip install ifcopenshell==0.8.4.post1")
         command = [runtime["python"], str(_find_ifc_adapter()), "--operation", operation, "--request", str(request_path)]
         try:
             proc = subprocess.run(command, cwd=temp, env=runtime["env"], capture_output=True,

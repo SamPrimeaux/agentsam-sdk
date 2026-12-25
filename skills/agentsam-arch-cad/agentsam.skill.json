@@ -16,5 +16,8 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "arch-cad"
+  ]
 }

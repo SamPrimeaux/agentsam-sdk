@@ -77,7 +77,7 @@ export const cadBimIfcDiffOp = defineSamOperation({
 
 export const cadBimIfcEditOp = defineSamOperation({
   ...base('bim.ifc.edit', 'Edit an IFC by GlobalId into a new, proven copy.',
-    `Allowlisted edits (${IFC_EDIT_OPERATIONS.join(', ')}). Never overwrites the source. Writes nothing unless the copy adds no validation errors, keeps every GlobalId (except explicit removals) and changes nothing outside the edited objects. 'base' is the sha256 of the source you read; a mismatch is a revision conflict.`,
+    `Allowlisted edits (${IFC_EDIT_OPERATIONS.join(', ')}). Never overwrites the source. Writes nothing unless the copy adds no validation errors, preserves compared object-definition GlobalIds (except explicit removals) and detects no collateral changes within the compared snapshot. Truncated comparisons fail closed. 'base' is the sha256 of the source you read; a mismatch is a revision conflict.`,
     { risk: 'write', execution: { sideEffects: 'local_write' } }),
   id: 'cad.bim.ifc.edit',
   input_schema: { type: 'object', required: ['input', 'output', 'edits'], additionalProperties: false,

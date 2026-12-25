@@ -15,7 +15,9 @@ function usage() {
   return `AgentSam programmatic CAD
 
 Usage:
+  agentsam cad doctor [--engine <all|blender|ifc|freecad|openscad|occt>] [--json]
   agentsam cad ifc <status|inspect|validate|diff|edit> ...   (real IFC/BIM; see: agentsam cad ifc --help)
+  agentsam cad project <get|validate|apply|save|restore|build|inspect|render|export|tools|workflows> ...
   agentsam cad blender status [--blender-bin <path>] [--json]
   agentsam cad blender inspect <model.blend> [--timeout <seconds>] [--json]
   agentsam cad blender build <recipe.json> --out <model.blend> [--input <base.blend>] [--json]
@@ -108,13 +110,21 @@ function required(value, message) {
 
 export async function runCad(argv) {
   if (argv[0] === 'project') return (await import('../lib/cad/project-cli.js')).runProjectCli(argv.slice(1));
+  if (argv[0] === 'doctor') {
+    const opts = parseArgs(argv.slice(1));
+    if (opts.help) { console.log(usage()); return; }
+    const { cadDoctor, formatCadDoctor } = await import('../lib/cad/doctor.js');
+    const report = await cadDoctor({ engine: opts.engine || 'all' });
+    console.log(opts.json ? JSON.stringify(report, null, 2) : formatCadDoctor(report));
+    return report;
+  }
   if (argv[0] === 'ifc') return (await import('../lib/cad/ifc-cli.js')).runIfcCli(argv.slice(1));
   const engine = argv[0];
   if (!engine || engine === '--help' || engine === '-h') {
     console.log(usage());
     return;
   }
-  if (engine !== 'blender') throw new Error(`unsupported CAD engine: ${engine}. Expected blender.`);
+  if (engine !== 'blender') throw new Error(`unsupported CAD engine: ${engine}. Expected blender, ifc, project, or doctor.`);
 
   const action = argv[1];
   const opts = parseArgs(argv.slice(2));

@@ -16,5 +16,9 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "cms-ready-canvas",
+    "canvas-to-theme"
+  ]
 }

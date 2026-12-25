@@ -12,6 +12,7 @@ function parseStatusArgs(argv = []) {
     offline: false,
     discoverModels: true,
     interactive: false,
+    verbose: false,
     help: false,
   };
   for (const arg of argv) {
@@ -19,6 +20,7 @@ function parseStatusArgs(argv = []) {
     else if (arg === '--offline') opts.offline = true;
     else if (arg === '--no-discover') opts.discoverModels = false;
     else if (arg === '--interactive' || arg === '-i') opts.interactive = true;
+    else if (arg === '--verbose' || arg === '-v') opts.verbose = true;
     else if (arg === '--help' || arg === '-h') opts.help = true;
     else throw new Error(`unknown status option: ${arg}`);
   }
@@ -86,7 +88,7 @@ export async function runStatus(argv = [], opts = {}) {
     const plan = buildStatusActionPlan(status);
     write(`${JSON.stringify({ ...status, next: plan }, null, 2)}\n`);
   } else {
-    write(`\n${renderRuntimeStatus(status)}\n\n`);
+    write(`\n${renderRuntimeStatus(status, { detail: parsed.verbose ? 'full' : 'summary' })}\n\n`);
     if (parsed.interactive || opts.interactive) {
       await runInteractiveMenu(status, write);
     }

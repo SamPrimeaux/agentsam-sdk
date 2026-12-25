@@ -181,7 +181,7 @@ def _cmd_cad_build(args: argparse.Namespace) -> int:
         request["output"] = str(Path(str(request["output"])).expanduser().resolve())
     host = discover_freecad()
     if host is None:
-        print(json.dumps({"ok": False, "error": "FreeCAD not found; run `agentsam cad doctor` for what was checked"}, indent=2))
+        print(json.dumps({"ok": False, "error": "FreeCAD not found; run `agentsam py cad doctor` for what was checked"}, indent=2))
         return 1
     result = host.run(request, operation=args.operation, timeout=args.timeout)
     print(json.dumps(result, indent=2))

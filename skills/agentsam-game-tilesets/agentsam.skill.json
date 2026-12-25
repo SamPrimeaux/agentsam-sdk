@@ -1,8 +1,8 @@
 {
   "schema": "agentsam.skill.v1",
   "id": "agentsam-game-tilesets",
-  "name": "AgentSam · tilesets",
-  "description": "Seamless tiles and transition sets that actually tile",
+  "name": "AgentSam Game Tilesets",
+  "description": "Portable game-development cookbook for game tilesets, engine-independent where applicable.",
   "icon": "skill",
   "slash": {
     "suggested": "/agentsam-game-tilesets"
@@ -21,5 +21,8 @@
     "source": "AgentSam game-development cookbook",
     "status": "adapted",
     "notice": "Original source and licenses retained in accompanying notices"
-  }
+  },
+  "aliases": [
+    "game-tilesets"
+  ]
 }

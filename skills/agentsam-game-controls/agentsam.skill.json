@@ -1,8 +1,8 @@
 {
   "schema": "agentsam.skill.v1",
   "id": "agentsam-game-controls",
-  "name": "AgentSam · controls",
-  "description": "Control signs, inverted A/D fix, vehicle/flight maps, mandatory self-test",
+  "name": "AgentSam Game Controls",
+  "description": "Portable game-development cookbook for game controls, engine-independent where applicable.",
   "icon": "skill",
   "slash": {
     "suggested": "/agentsam-game-controls"
@@ -21,5 +21,9 @@
     "source": "AgentSam game-development cookbook",
     "status": "adapted",
     "notice": "Original source and licenses retained in accompanying notices"
-  }
+  },
+  "aliases": [
+    "controls",
+    "game-controls"
+  ]
 }

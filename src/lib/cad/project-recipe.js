@@ -1,7 +1,8 @@
-import {requireValidProject} from './project-contract.js';
+import {editableCadProjectView} from './project-v2.js';
 // Native geometry is metres, Z-up. Names preserve editable element identifiers.
-export function projectToBlenderRecipe(project) {
- requireValidProject(project);
+export function projectToBlenderRecipe(input) {
+ // Canonical cad.project.v2 in; the editable architecture view is derived, never stored.
+ const project=editableCadProjectView(input);
  if((project.parametricObjects||[]).length)throw new Error('parametric_objects_require_compilation');
  if(project.roofType!=='none')throw new Error('roof_geometry_not_supported_yet');
  const operations=[{op:'clear_scene'}], m=0.0254;

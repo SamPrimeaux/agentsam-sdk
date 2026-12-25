@@ -1,8 +1,8 @@
 {
   "schema": "agentsam.skill.v1",
   "id": "agentsam-game-animation-frames",
-  "name": "AgentSam · animation frames",
-  "description": "Video-first animation frames that actually cycle",
+  "name": "AgentSam Game Animation Frames",
+  "description": "Portable game-development cookbook for game animation frames, engine-independent where applicable.",
   "icon": "skill",
   "slash": {
     "suggested": "/agentsam-game-animation-frames"
@@ -21,5 +21,8 @@
     "source": "AgentSam game-development cookbook",
     "status": "adapted",
     "notice": "Original source and licenses retained in accompanying notices"
-  }
+  },
+  "aliases": [
+    "game-animation-frames"
+  ]
 }

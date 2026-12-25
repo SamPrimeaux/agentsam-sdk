@@ -57,7 +57,7 @@ export async function discoverIfcPython({ python, env = process.env, platform = 
   }
   return {
     available: false, searched,
-    guidance: 'Install IfcOpenShell into any Python 3 (pip install ifcopenshell), or install FreeCAD, which bundles it. '
+    guidance: 'Install IfcOpenShell into any Python 3 (pip install ifcopenshell==0.8.4.post1), the CI-tested recovery version, or use a verified FreeCAD interpreter. '
       + 'Pass python to point at a specific interpreter.',
   };
 }

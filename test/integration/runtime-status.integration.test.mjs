@@ -145,7 +145,7 @@ test('status command supports machine-readable injected runtime status', async (
   assert.ok(parsed.next?.headline);
 });
 
-test('renderRuntimeStatus explicitly displays DB and other resource bindings', () => {
+test('renderRuntimeStatus detail:full explicitly displays DB and other resource bindings', () => {
   const status = {
     local: { project: 'agentsam-sdk', root: '/path/to/project' },
     ready: true,
@@ -183,7 +183,7 @@ test('renderRuntimeStatus explicitly displays DB and other resource bindings', (
   };
 
   const stripAnsi = (text) => String(text || '').replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '');
-  const rendered = stripAnsi(renderRuntimeStatus(status));
+  const rendered = stripAnsi(renderRuntimeStatus(status, { detail: 'full' }));
   assert.match(rendered, /bindings\s+.*5 live/);
   assert.match(rendered, /• DB · d1 \(inneranimalmedia-business\)/);
   assert.match(rendered, /• WEBSITE_ASSETS · r2 \(agentsam-os-blueprint-content\)/);

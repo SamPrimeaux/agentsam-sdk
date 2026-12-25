@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {createOcctNativeProvider} from './occt-native-provider.mjs';
-import {validateProject,applyProjectOperation} from './project-contract.js';
+import {validateCadProject,applyCadProjectOperation,editableCadProjectView} from './project-v2.js';
 import {projectToBlenderRecipe} from './project-recipe.js';
 import {blenderBuild,blenderInspect,blenderRenderPreview,blenderExport} from './blender.js';
 import {CAD_PROJECT_TOOLS} from './project-tools.js';
@@ -18,12 +18,13 @@ export function createProjectRuntime({store,artifactRoot,native={blenderBuild,bl
   for(const key of ['revision','expected_revision'])if(args[key]!==undefined&&(!Number.isInteger(args[key])||args[key]<(key==='revision'?1:0)))throw new Error('invalid_'+key);
   if(args.project_id!==undefined&&(typeof args.project_id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(args.project_id)))throw new Error('invalid_project_id');
   if(name==='design_project_validate'&&args.project===undefined&&args.project_id===undefined)throw new Error('argument_required:project_or_project_id');
-  if(name==='design_project_validate')return validateProject(args.project??(await store.read(args.project_id,args.revision)).project);
+  if(name==='design_project_validate')return validateCadProject(args.project??(await store.read(args.project_id,args.revision)).project);
   if(name==='design_project_get'){
    const hash=args.expected_content_hash;
    if(hash!==undefined&&(typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash)))throw new Error('invalid_expected_content_hash');
    const row=await store.read(args.project_id,args.revision);
-   if(hash!==undefined&&row.content_hash!==hash)throw new Error('reopen_verification_failed');
+  const editable=()=>editableCadProjectView(row.project);
+   if(hash!==undefined&&row.content_hash!==hash&&row.legacy_content_hash!==hash)throw new Error('reopen_verification_failed');
    return row;
   }
   let saved;
@@ -32,10 +33,11 @@ export function createProjectRuntime({store,artifactRoot,native={blenderBuild,bl
   if(name==='design_apply_operation'){
    const current=await store.read(args.project_id);
    if(current.revision!==args.expected_revision)throw new Error('revision_conflict');
-   saved=await store.save(applyProjectOperation(current.project,args.operation),args.expected_revision,args.message??args.operation.type);
+   saved=await store.save(applyCadProjectOperation(current.project,args.operation),args.expected_revision,args.message??args.operation.type);
   }
   if(saved){await onProjectChanged(saved);return saved;}
   const row=await store.read(args.project_id,args.revision);
+  const editable=()=>editableCadProjectView(row.project);
   // Store validates ids. Artifact paths never come from a caller-supplied path.
   if(!/^[A-Za-z0-9_-]{1,100}$/.test(row.project.id))throw new Error('invalid_project_id');
   const dir=path.join(root,row.project.id,String(row.revision)), blend=path.join(dir,'model.blend'), receipt=path.join(dir,'build.json');
@@ -53,7 +55,7 @@ export function createProjectRuntime({store,artifactRoot,native={blenderBuild,bl
    return prior;
   };
   if((name==='design_model_build'||name==='design_model_export')&&args.engine==='occt'&&args.element_id){
-   const history=row.project.nativeHistory;
+   const history=editable().nativeHistory;
    if(history?.version!==1||!Array.isArray(history.operations)||!Number.isInteger(history.cursor))throw new Error('occt_project_feature_history_required');
    const format=name==='design_model_export'?(args.format||'step'):'step';
    const final=path.join(dir,'native-'+crypto.createHash('sha256').update(args.element_id).digest('hex').slice(0,16)+'.'+format);
@@ -64,12 +66,12 @@ export function createProjectRuntime({store,artifactRoot,native={blenderBuild,bl
     return {...prior,operation:name};
    }
    const created=await occt.execute('design_model_build',{kind:'features',units:'mm',operations:history.operations,cursor:history.cursor,elementId:args.element_id,format},{artifactRoot:dir,projectId:row.project.id});
-   const out={...created,operation:name,project_id:row.project.id,revision:row.revision,content_hash:row.content_hash,source:row.project.schema??'cad.project'};
+   const out={...created,operation:name,project_id:row.project.id,revision:row.revision,content_hash:row.content_hash,source:row.project.schema};
    fs.renameSync(out.artifact.path,final);out.artifact.path=final;
    fs.writeFileSync(final+'.json',JSON.stringify(out,null,2));return out;
   }
   if(name==='design_model_build'&&args.engine==='occt'){
-   const object=(row.project.parametricObjects||[]).find(o=>o.id===args.parametric_object_id);
+   const object=(editable().parametricObjects||[]).find(o=>o.id===args.parametric_object_id);
    if(!object||object.generator!=='occt'||object.generatorTemplate!=='box'||object.source!=='occt:box')
     throw new Error('occt_project_primitive_required');
    const {width,depth,height}=object.parameters||{};
@@ -84,7 +86,7 @@ export function createProjectRuntime({store,artifactRoot,native={blenderBuild,bl
    fs.renameSync(created.artifact.path,stepFile);
    const out={...created,artifact:{...created.artifact,path:stepFile},
     project_id:row.project.id,revision:row.revision,content_hash:row.content_hash,
-    parametric_object_id:object.id,source:row.project.schema??'cad.project'};
+    parametric_object_id:object.id,source:row.project.schema};
    fs.writeFileSync(occtReceipt,JSON.stringify(out,null,2));
    return out;
   }

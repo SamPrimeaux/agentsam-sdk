@@ -876,7 +876,7 @@ if (command === 'ast') {
   await runSecurity(rest);
 } else if (command === 'skills') {
   try {
-    runSkills(rest);
+    await runSkills(rest);
   } catch (e) {
     reportCliError(e);
     process.exitCode = 1;

@@ -8,6 +8,7 @@ import {FileProjectStore} from '../../src/lib/cad/project-store.js';
 import {createProjectRuntime} from '../../src/lib/cad/project-runtime.js';
 import {localProjectRuntime} from '../../src/lib/cad/project-cli.js';
 import {projectToBlenderRecipe} from '../../src/lib/cad/project-recipe.js';
+import {editableCadProjectView} from '../../src/lib/cad/project-v2.js';
 import {createCapabilityAdapter} from '../../src/agent/capability-adapter.js';
 const project=JSON.parse(fs.readFileSync(new URL('../fixtures/cad/courtyard-house.json',import.meta.url),'utf8'));
 test('invalid references and non-finite geometry fail before mutation',()=>{
@@ -29,7 +30,7 @@ test('save reopen restore and stale revision checks preserve immutable snapshots
  await store.save(next,1);
  await assert.rejects(store.save(project,1),/revision_conflict/);
  const restored=await new FileProjectStore(dir).restore(project.id,1,2);
- assert.equal(restored.revision,3);assert.equal(restored.project.walls[0].height3D,120);assert.equal((await store.read(project.id,2)).project.walls[0].height3D,132);
+ assert.equal(restored.revision,3);assert.equal(restored.project.schema,'cad.project.v2');assert.equal(editableCadProjectView(restored.project).walls[0].height3D,120);assert.equal(editableCadProjectView((await store.read(project.id,2)).project).walls[0].height3D,132);
 });
 test('native recipe converts inches to metres and preserves a real door gap',()=>{
  const recipe=projectToBlenderRecipe(project);

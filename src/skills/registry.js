@@ -8,7 +8,7 @@ import {
   loadInstalledManifest,
   skillsHome,
 } from './local-store.js';
-import { listSkills as listBuiltinCatalog, resolveSkillFilePath } from './catalog.js';
+import { listSkills as listBuiltinCatalog, resolveSkillPayloadDir } from './catalog.js';
 
 /**
  * SkillRegistry — resolve from layered sources without fake accounts.
@@ -45,7 +45,7 @@ function builtinSuggestedTrigger(skill) {
   }
 }
 
-function builtinToManifest(skill, skillsRoot, skillFile) {
+function builtinToManifest(skill, collectionRoot, skillFile) {
   const declarationPath = path.join(path.dirname(skillFile), 'agentsam.skill.json');
   const declaration = normalizeSkillManifest(JSON.parse(fs.readFileSync(declarationPath, 'utf8')));
   if (declaration.id !== skill.id || declaration.instructions.ref !== 'SKILL.md'
@@ -59,7 +59,7 @@ function builtinToManifest(skill, skillsRoot, skillFile) {
     name: skill.title || declaration.name,
     description: skill.description || declaration.description,
     slash: { suggested: builtinSuggestedTrigger(skill) || declaration.slash?.suggested },
-    instructions: { source: 'package_file', ref: path.relative(skillsRoot, skillFile) },
+    instructions: { source: 'package_file', ref: path.relative(collectionRoot, skillFile) },
     package: declaration.package || skill.package_name || '@inneranimalmedia/agentsam-sdk',
   });
 }
@@ -88,16 +88,20 @@ export class SkillRegistry {
     const byId = new Map();
 
     if (this.includeBuiltins) {
-      for (const row of listBuiltinCatalog()) {
-        // Custom or packaged skill roots may intentionally omit source-only skills.
-        let skillFile;
-        try {
-          skillFile = resolveSkillFilePath(row, { skillsRoot: this.skillsRoot });
-        } catch {
-          continue;
-        }
-        if (!fs.existsSync(skillFile)) continue;
-        const manifest = builtinToManifest(row, this.skillsRoot, skillFile);
+      for (const row of listBuiltinCatalog(this.options)) {
+        // Builtins are only the skills whose payload is physically on this
+        // machine (bundled, installed, or owning package present). Offered
+        // but absent skills stay visible in `agentsam skills` as available;
+        // they are not runnable builtins until setup installs them.
+        const payloadDir = this.options.skillsRoot
+          ? (fs.existsSync(path.join(this.skillsRoot, row.id, 'SKILL.md'))
+            ? path.join(this.skillsRoot, row.id)
+            : null)
+          : resolveSkillPayloadDir(row, this.options);
+        if (!payloadDir) continue;
+        const collectionRoot = path.dirname(payloadDir);
+        const skillFile = path.join(payloadDir, 'SKILL.md');
+        const manifest = builtinToManifest(row, collectionRoot, skillFile);
         byId.set(manifest.id, {
           id: manifest.id,
           name: manifest.name,
@@ -106,7 +110,7 @@ export class SkillRegistry {
           trigger: null, // assigned only when free / aliased
           source: 'builtin',
           manifest,
-          baseDir: this.skillsRoot,
+          baseDir: collectionRoot,
           package: manifest.package || null,
           version: null,
         });

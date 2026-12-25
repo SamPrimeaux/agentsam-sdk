@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "package": "@inneranimalmedia/primetech-procedures",
   "id": "primetech-type-design",
-  "name": "PrimeTech \u00b7 Custom type and letterform design",
+  "name": "PrimeTech · Custom type and letterform design",
   "description": "Develop custom lettering and type systems, then turn approved Typeface Studio glyph geometry into verified static font packages.",
   "icon": "type",
   "slash": {
@@ -49,5 +49,9 @@
       "typeface_design",
       "letterform_design"
     ]
-  }
+  },
+  "aliases": [
+    "primetech_type_design",
+    "type-design"
+  ]
 }

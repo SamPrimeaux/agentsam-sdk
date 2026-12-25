@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "id": "agentsam-cad",
   "name": "AgentSam CAD",
-  "description": "Route CAD, BIM/IFC and 3D work through existing project contracts, engines, host jobs and verified artifacts; includes Blender, FreeCAD, OpenSCAD, OCCT, IAMScene and IAMGeometry.",
+  "description": "Author, inspect and deliver CAD projects through native engines and verified artifacts; coordinate BIM, architecture and residential development through the existing project and host operations.",
   "package": "@inneranimalmedia/agentsam-sdk",
   "slash": {
     "suggested": "/cad"
@@ -16,5 +16,14 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "cad",
+    "blender",
+    "freecad",
+    "openscad",
+    "occt",
+    "iamscene",
+    "iamgeometry"
+  ]
 }

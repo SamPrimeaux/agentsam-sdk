@@ -1,8 +1,8 @@
 export const CAD_PROJECT_TOOLS = [
- ['design_project_get','Read an editable CAD project revision','design.read'],
- ['design_project_validate','Validate inch-based CAD project geometry and references','design.read'],
+ ['design_project_get','Read a canonical cad.project.v2 revision (legacy v1 revisions migrate on read)','design.read'],
+ ['design_project_validate','Validate a cad.project.v2 document (legacy v1 input is migrated then validated)','design.read'],
  ['design_apply_operation','Apply an atomic typed edit with revision conflict detection','design.write'],
- ['design_project_save','Save an immutable CAD project revision','design.write'],
+ ['design_project_save','Save an immutable cad.project.v2 revision (legacy v1 input is migrated on write)','design.write'],
  ['design_project_restore','Restore saved geometry as a new revision','design.write'],
  ['design_model_build','Build a revision model using Blender or a persistent native OCCT feature log','design.write'],
  ['design_model_inspect','Inspect a verified revision model','design.read'],

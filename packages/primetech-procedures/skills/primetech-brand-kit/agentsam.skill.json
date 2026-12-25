@@ -70,5 +70,9 @@
       "brand_identity",
       "brand_refresh"
     ]
-  }
+  },
+  "aliases": [
+    "primetech_brand_kit",
+    "brand-kit"
+  ]
 }

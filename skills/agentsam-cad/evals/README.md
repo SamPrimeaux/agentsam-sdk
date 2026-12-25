@@ -45,12 +45,12 @@ invoker; obtain the host artifact receipt; use `CadServiceClient.download_to()` 
 resumable transfer; verify byte count and SHA-256 before promotion. Do not use inline `download()` or
 create another queue.
 
-## 5. Canonical v2 project vs local legacy CLI
+## 5. Canonical v2 project across installed versions
 
 **Prompt:** "This `cad.project.v2` file validates, but `agentsam cad project validate` rejects it.
 Can you make the v2 project work?"
 
-**Expected route:** explain that v2 is the canonical portable project contract but the local
-`agentsam cad project` file-store runtime is still v1. Check whether the connected SAM host's
-`cad.project.*` adapter advertises v2 support. If not, report the integration gap and do not add a
-second project store or tell the user to downgrade/rescale the source.
+**Expected route:** discover installed SDK and project tools, validate the actual v2 document,
+then save/reopen a scratch revision under the canonical runtime. Older builds may still be
+v1-only; do not downgrade or rescale the source. A local v2 success does not prove the connected
+SAM host offers v2; probe its operation catalog and scoped persistence independently.

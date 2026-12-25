@@ -16,5 +16,9 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "agentsam_jr_dev",
+    "jr-dev"
+  ]
 }

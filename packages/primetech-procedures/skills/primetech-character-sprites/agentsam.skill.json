@@ -64,5 +64,9 @@
       "character_design",
       "sprite_animation"
     ]
-  }
+  },
+  "aliases": [
+    "primetech_character_sprites",
+    "character-sprites"
+  ]
 }

@@ -27,7 +27,9 @@ export {
 } from './local-store.js';
 
 // Legacy catalog surface (agentsam skills list / load)
-export { listSkills, getSkill, loadSkill, resolveSkillFilePath, AGENTSAM_SKILLS_ROOT } from './catalog.js';
+export { listSkills, getSkill, loadSkill, resolveSkillFilePath, resolveSkillPayloadDir, skillState, AGENTSAM_SKILLS_ROOT } from './catalog.js';
+export { detectAgents, planSetup, executeSetup, setupDestination, AGENT_TARGETS } from './setup.js';
+export { buildSkillCatalog, scanSkills } from './catalog-generator.js';
 export { createNullHostedSkillStore } from './hosted-store.js';
 
 export { validateCanvasDirections, loadCanvasCreationKnowledge } from './canvas-knowledge.js';

@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "id": "agentsam-arch-bim",
   "name": "Semantic BIM and IFC",
-  "description": "Read, validate, diff and edit real BIM/IFC by GlobalId, and prove every change by reopening it",
+  "description": "Own BIM and IFC semantic inspection, identity-preserving edits, exchange validation, model requirements and evidence; coordinate project authoring with AgentSam CAD.",
   "version": "0.3.0",
   "slash": {
     "suggested": "/arch-bim"
@@ -16,5 +16,10 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "arch-bim",
+    "bim",
+    "ifc"
+  ]
 }

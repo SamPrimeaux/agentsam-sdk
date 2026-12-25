@@ -1170,7 +1170,8 @@ function PluginCustomizeView({
   const installedCards = filteredInstalled.filter((plugin) => {
     const peers = filteredInstalled.filter((other) => other.pluginKey === plugin.pluginKey);
     const lead = peers.find(isConnected) ?? peers[0];
-    return lead?.id === plugin.id;
+    // Every installation of a plugin shares the plugin id, so compare the row itself.
+    return lead === plugin;
   });
 
   const groupedInstalledCards = useMemo(

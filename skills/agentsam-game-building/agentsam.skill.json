@@ -1,8 +1,8 @@
 {
   "schema": "agentsam.skill.v1",
   "id": "agentsam-game-building",
-  "name": "AgentSam · building",
-  "description": "Browser games: loop, 3D orientation, camera, perf, assets, genres",
+  "name": "AgentSam Game Building",
+  "description": "Portable game-development cookbook for game building, engine-independent where applicable.",
   "icon": "skill",
   "slash": {
     "suggested": "/agentsam-game-building"
@@ -21,5 +21,9 @@
     "source": "AgentSam game-development cookbook",
     "status": "adapted",
     "notice": "Original source and licenses retained in accompanying notices"
-  }
+  },
+  "aliases": [
+    "building-games",
+    "game-building"
+  ]
 }
