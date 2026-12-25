@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { isCancel, select } from '@clack/prompts';
-import { listLocalSessions, loadLocalSession } from '../lib/local-sessions.js';
+import { listLocalSessions, loadLocalSession, pullHostedSessionMetadata, listCachedHostedSessions } from '../lib/local-sessions.js';
+import { readAccountSession } from '../lib/account-session.js';
 import { runShell } from './shell.js';
 
 function writeLine(write, value = '') { write(`${value}\n`); }
@@ -24,6 +25,7 @@ function resumeHelp() {
   return [
     'agentsam resume [session-id]',
     'agentsam resume --list [--cwd <path>] [--json]',
+    'agentsam resume --list --hosted [--since <unix-seconds>] [--json]',
     'agentsam resume [session-id] --cwd <path> [--json]',
     '',
     'Resume a saved AgentSam session in the canonical shell runtime.',
@@ -43,14 +45,36 @@ export async function runResume(argv = [], options = {}) {
   const cwdIndex = argv.indexOf('--cwd');
   if (cwdIndex >= 0 && !argv[cwdIndex + 1]) throw new Error('--cwd requires a project path');
   const cwd = cwdIndex >= 0 ? path.resolve(argv[cwdIndex + 1]) : path.resolve(options.cwd || process.cwd());
-  const args = argv.filter((_, index) => cwdIndex < 0 || (index !== cwdIndex && index !== cwdIndex + 1));
+  const signedInAccount=readAccountSession({home:options.home})?.account_id || null;
+  const hosted=argv.includes('--hosted');
+  const sinceIndex=argv.indexOf('--since');
+  if(sinceIndex>=0&&(!hosted||!/^\d+$/.test(argv[sinceIndex+1]||''))) throw new Error('--since requires --hosted and Unix seconds');
+  const since=sinceIndex<0?0:Number(argv[sinceIndex+1]);
+  const args = argv.filter((_, index) => (cwdIndex < 0 || (index !== cwdIndex && index !== cwdIndex + 1)) &&
+    (sinceIndex<0 || (index!==sinceIndex && index!==sinceIndex+1)));
   const positional = args.filter((arg) => !arg.startsWith('-'));
-  const unknown = args.filter((arg) => arg.startsWith('-') && !['--json', '--list'].includes(arg));
+  const unknown = args.filter((arg) => arg.startsWith('-') && !['--json', '--list', '--hosted'].includes(arg));
   if (unknown.length) throw new Error(`unknown resume option: ${unknown[0]}`);
   if (positional.length > 1) throw new Error('agentsam resume accepts at most one session id');
 
+  if (hosted) {
+    if (!listOnly || positional.length) throw new Error('--hosted requires --list; hosted metadata is not a resumable transcript');
+    const accountId=signedInAccount;
+    if(!accountId) throw new Error('Run agentsam login to list hosted sessions.');
+    const opts={home:options.home,cwd,accountId,since};
+    let pull;
+    try { pull=await pullHostedSessionMetadata(opts); } catch(error) { pull={complete:false,offline:Boolean(error?.transport),reason:error?.status===401||error?.status===403?'Sign in to the owning account.':'Hosted session pull failed; cached metadata is unchanged or partially refreshed.',nextSince:since}; }
+    const sessions=listCachedHostedSessions(opts);
+    if(json) writeLine(write,JSON.stringify({pull,sessions},null,2));
+    else {
+      writeLine(write,pull.complete?'Hosted session metadata':'Hosted session cache (pull incomplete or offline)');
+      for(const row of sessions) writeLine(write,`${row.conversation_id}  ${row.title} [${row.state}; ${row.locally_resumable?'local state available':'metadata only'}]`);
+      if(!sessions.length) writeLine(write,'No cached hosted sessions.');
+    }
+    return {pull,sessions};
+  }
   if (listOnly || (json && !positional[0])) {
-    const sessions = listLocalSessions({ home: options.home, cwd, limit: 30 });
+    const sessions = listLocalSessions({ home: options.home, cwd, limit: 30, accountId:signedInAccount });
     if (json) writeLine(write, JSON.stringify(sessions, null, 2));
     else write(renderSessionList(sessions));
     return sessions;
@@ -58,7 +82,7 @@ export async function runResume(argv = [], options = {}) {
 
   let sessionId = positional[0] || '';
   if (!sessionId) {
-    const sessions = listLocalSessions({ home: options.home, cwd, limit: 30 });
+    const sessions = listLocalSessions({ home: options.home, cwd, limit: 30, accountId:signedInAccount });
     if (!sessions.length) { write(renderSessionList([])); return null; }
     const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
     if (!interactive) { write(renderSessionList(sessions)); return null; }
@@ -74,7 +98,7 @@ export async function runResume(argv = [], options = {}) {
     sessionId = choice;
   }
 
-  const session = loadLocalSession(sessionId, { home: options.home, cwd });
+  const session = loadLocalSession(sessionId, { home: options.home, cwd, accountId:signedInAccount });
   if (!session) throw new Error(`session_not_found:${sessionId}`);
   if (json) { writeLine(write, JSON.stringify(session, null, 2)); return session; }
 

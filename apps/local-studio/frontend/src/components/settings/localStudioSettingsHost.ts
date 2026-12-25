@@ -292,7 +292,7 @@ async function settingsRequest<T extends {ok?:boolean;error?:string}>(
 }
 
 export const studioHooksApi = {
-  list: () => settingsRequest<{ok:boolean;hooks?:StudioHookApiRecord[];access?:CatalogAccess}>("/api/settings/hooks"),
+  list: () => settingsRequest<{ok:boolean;hooks?:StudioHookApiRecord[];access?:CatalogAccess;events?:Array<{value:string;label:string;detail:string}>}>("/api/settings/hooks"),
   workflows: () => settingsRequest<{ok:boolean;workflows?:Array<{id:string;name:string;workflowKey:string;revision:number;accountId:string;accountName:string}>}>("/api/settings/hooks/workflows"),
   executions: (id:string) => settingsRequest<{ok:boolean;executions?:Array<{id:string;status:string;eventType:string|null;action:string|null;actor:string|null;targetType:string|null;targetId:string|null;workflowRunId:string|null;durationMs:number|null;ranAt:string|null}>}>("/api/settings/hooks/"+encodeURIComponent(id)+"/executions"),
   create: (value:Record<string,unknown>) => settingsRequest<{ok:boolean;id:string}>("/api/settings/hooks","POST",value),

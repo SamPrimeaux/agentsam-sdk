@@ -29,6 +29,7 @@ import {
   darwinLaunchAgentStatus,
   setDarwinLaunchAgentEnabled,
 } from '../lib/setup/runtime-persist.js';
+import { signLocalBinary } from '../lib/setup/macos-signing.js';
 import { runConnect, runDisconnect, CONNECT_HELP } from './runtime-connect.js';
 import { linuxScopedProcessIdentity } from '../remote-control/process-identity.js';
 import { agentsamdBuildLdflags } from '../go/build-metadata.js';
@@ -98,6 +99,8 @@ async function buildAgentsamd(write, home, env) {
     timeout: 120000,
   });
   try { fs.chmodSync(out, 0o755); } catch { /* ignore */ }
+  const signed = await signLocalBinary(out, { identifier: 'com.inneranimalmedia.agentsamd' });
+  if (signed.signed) writeLine(write, `  Signed ${signed.identifier} (stable identity, macOS permission grants survive rebuilds)`);
   return out;
 }
 

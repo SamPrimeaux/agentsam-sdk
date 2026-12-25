@@ -216,3 +216,16 @@ test('enforces the portable match_json filter before reserving an invocation', a
   assert.equal(db.state.executions.length, 0);
   assert.equal(db.state.claims.size, 0);
 });
+
+test('explicitly enabled lifecycle dispatch excludes wildcard and unsupported handlers',async()=>{
+  const lifecycle={...hook,id:'hook_local',event_type:'agentsam.session_end',trigger:'agentsam.session_end',match_json:'{}'};
+  const wildcard={...lifecycle,id:'hook_wild',event_type:'*'};
+  const unsupported={...lifecycle,id:'hook_unsupported',handler_type:'agent_turn'};
+  const db=fakeDb([lifecycle,wildcard,unsupported]);
+  const e={...event,id:'cli_test',eventKey:lifecycle.event_type,source:{kind:'user',ref:'agentsam-cli'},metadata:{trigger:lifecycle.trigger,actorUserId:'user_a',idempotencyKey:'cli_test'},payload:{}};
+  const adapters={log_only:async()=>({metadata:{recorded:true}})};
+  const result=await dispatchStudioHookEvent({DB:db},e,adapters,{exactEventOnly:true});
+  assert.equal(result.dispatched,1);assert.equal(db.state.executions.length,1);
+  const duplicate=await dispatchStudioHookEvent({DB:db},e,adapters,{exactEventOnly:true});
+  assert.equal(duplicate.dispatched,0);assert.equal(duplicate.duplicates.length,1);
+});

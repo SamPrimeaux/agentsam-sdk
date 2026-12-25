@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createLocalSqliteDatabase } from '../../../../src/local/sqlite.js';
+import { createLocalSqliteDatabase } from '@inneranimalmedia/agentsam-sdk/local/sqlite';
 import { buildMerkleTree } from '../../../../packages/agentsam-repository/src/merkle/tree.js';
 import { createHash } from 'node:crypto';
 import { handleMerkle } from './merkle-snapshots.js';

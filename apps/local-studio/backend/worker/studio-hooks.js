@@ -9,11 +9,8 @@ const reply=(body,status=200)=>Response.json(body,{status,headers:{'cache-contro
 const NO_ACCESS=Object.freeze({create:false,update:false,remove:false,toggle:false});
 const FULL_ACCESS=Object.freeze({create:true,update:true,remove:true,toggle:true});
 const ID=/^[A-Za-z0-9][A-Za-z0-9_.:-]{2,119}$/;
-const EVENT_TRIGGERS=Object.freeze({
-  'workflow.started':'start',
-  'workflow.completed':'stop',
-  'workflow.failed':'error',
-});
+import { STUDIO_HOOK_EVENT_OPTIONS } from './studio-hook-events.js';
+const EVENT_TRIGGERS=Object.freeze(Object.fromEntries(STUDIO_HOOK_EVENT_OPTIONS.map(item=>[item.value,item])));
 const HANDLERS=new Set(['log_only','workflow']);
 const FIELDS=`h.id,h.account_id,h.user_id,h.hook_key,h.provider,h.trigger,h.handler_type,h.event_type,
   h.is_active,h.run_count,h.last_run_at,h.priority,h.workflow_id,h.metadata_json AS metadata,
@@ -84,10 +81,10 @@ function validate(data){
   const handlerType=String(data.handlerType||'log_only').trim();
   const workflowId=String(data.workflowId||'').trim()||null;
   const priority=Number(data.priority??100);
-  if(name.length<2||name.length>80||description.length>500||!EVENT_TRIGGERS[eventType]||!HANDLERS.has(handlerType)||
+  if(name.length<2||name.length>80||description.length>500||!Object.hasOwn(EVENT_TRIGGERS,eventType)||!HANDLERS.has(handlerType)||
     !Number.isInteger(priority)||priority<1||priority>1000||
     (handlerType==='workflow'&&!workflowId)||(handlerType==='log_only'&&workflowId))return null;
-  return {name,description,eventType,trigger:EVENT_TRIGGERS[eventType],handlerType,workflowId,priority,enabled:data.enabled!==false};
+  return {name,description,eventType,trigger:EVENT_TRIGGERS[eventType].trigger,dispatchTrigger:EVENT_TRIGGERS[eventType].dispatchTrigger||EVENT_TRIGGERS[eventType].trigger,handlerType,workflowId,priority,enabled:data.enabled!==false};
 }
 async function accessibleWorkflow(db,userId,accountId,workflowId){
   return db.prepare(`SELECT w.id,w.account_id,w.display_name,w.revision,w.lifecycle,a.display_name AS account_name,m.role
@@ -121,7 +118,7 @@ export async function handleStudioHooks(request,env,identity={}){
         AND (CASE WHEN json_valid(h.metadata_json) THEN COALESCE(json_extract(h.metadata_json,'$.archived'),0) ELSE 0 END)=0
       ORDER BY h.is_active DESC,h.priority ASC,h.trigger ASC,h.hook_key COLLATE NOCASE ASC LIMIT 200`)
       .bind(accountId).all();
-    return reply({ok:true,hooks:(list.results||[]).map(display),access});
+    return reply({ok:true,hooks:(list.results||[]).map(display),access,events:STUDIO_HOOK_EVENT_OPTIONS.map(({value,label,detail})=>({value,label,detail}))});
   }
   if(request.method==='GET'&&workflowsRoute){
     if(!access.create)return reply({ok:false,error:'hooks_unavailable'},503);
@@ -205,7 +202,7 @@ export async function handleStudioHooks(request,env,identity={}){
   metadata.archived=false;
   metadata.managed_by='settings';
   const metadataJson=JSON.stringify(metadata);
-  const matchJson=JSON.stringify({eventType:value.eventType,trigger:value.trigger});
+  const matchJson=JSON.stringify({eventType:value.eventType,trigger:value.dispatchTrigger});
   if(request.method==='POST'){
     const newId=`hook_${crypto.randomUUID().replaceAll('-','').slice(0,16)}`;
     await env.DB.prepare(`INSERT INTO agentsam_hook

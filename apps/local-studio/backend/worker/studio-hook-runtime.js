@@ -66,7 +66,7 @@ function hookDefinition(row, accountId, eventType) {
  * @param {unknown} env
  * @param {AgentOrchestrationEvent & { metadata?: Record<string, unknown> }} event
  */
-export async function dispatchStudioHookEvent(env, event, adapters = {}) {
+export async function dispatchStudioHookEvent(env, event, adapters = {}, {exactEventOnly=false} = {}) {
   const db = env?.DB;
   const accountId = clean(event?.accountId);
   const eventType = clean(event?.eventKey);
@@ -91,7 +91,7 @@ export async function dispatchStudioHookEvent(env, event, adapters = {}) {
       AND COALESCE(handler_type,'')!='web_push'
       AND (CASE WHEN json_valid(metadata_json) THEN COALESCE(json_extract(metadata_json,'$.archived'),0) ELSE 0 END)=0
     ORDER BY priority ASC,hook_key COLLATE NOCASE ASC`).bind(accountId, trigger, eventType).all();
-  const definitions = rows.results || [];
+  const definitions = (rows.results || []).filter(row => !exactEventOnly || (row.event_type === eventType && Object.hasOwn(adapters,row.handler_type || 'log_only') && typeof adapters[row.handler_type || 'log_only'] === 'function'));
   if (!definitions.length) return { ok: true, dispatched: 0, receipts: [], duplicates: [], errors: [] };
 
   const byId = new Map(definitions.map(row => [String(row.id), row]));

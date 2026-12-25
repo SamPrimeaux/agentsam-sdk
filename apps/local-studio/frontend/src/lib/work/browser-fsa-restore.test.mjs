@@ -4,7 +4,7 @@ import {
   chooseBrowserFsaIDEWorkspace,
   restoreBrowserFsaIDEWorkspace,
   reconnectBrowserFsaIDEWorkspace,
-} from '../dist/workspace/browser-fsa.js';
+} from './browser-fsa-workspace.ts';
 
 test('a persisted browser folder is scoped by account and never prompts permission on load', async () => {
   const before = {

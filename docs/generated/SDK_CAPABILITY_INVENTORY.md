@@ -7,7 +7,7 @@
 - In-shell slash commands: **39**
 - Package catalog registrations: **55**
 - Physical packages with manifests: **61**
-- Apps with manifests: **11**
+- Apps with manifests: **12**
 
 ## CLI commands
 
@@ -23,7 +23,7 @@ Authority: `src/cli/command-catalog.js` (a command being listed does not guarant
 | `agentsam plugin` | — | Inspect and verify governed plugin products |
 | `agentsam install` | — | Install an explicitly selected plugin |
 | `agentsam capabilities` | — | Inspect capability contracts, including experimental and package-only APIs |
-| `agentsam skills` | — | List or load portable skill instructions |
+| `agentsam skills` | — | Every offered skill with state; guided setup into ~/.agentsam/skills |
 | `agentsam init` | — | Adopt or reconcile an existing repository and observe system status; scaffold new projects |
 | `agentsam dockerize` | — | Build/run supported containers |
 | `agentsam mini` | — | Create a small local gadget |
@@ -46,7 +46,7 @@ Authority: `src/cli/command-catalog.js` (a command being listed does not guarant
 | `agentsam py` | — | Manage and use the native Python SDK through the main AgentSam CLI |
 | `agentsam runtime` | agentsamd | Manage an AgentSam runtime instance and connect it to an account-owned machine record |
 | `agentsam container` | containers | Apple Container and Docker through one set of container operations: providers, setup, list, create, start, stop, delete, shell |
-| `agentsam terminal` | — | Inspect local device identity; pair through the managed agentsamd runtime |
+| `agentsam terminal` | — | Local device identity and account terminal sessions (same spine as desktop/web) |
 | `agentsam remote` | — | Start, inspect, stop and diagnose the AgentSam Remote Control runtime on this machine |
 | `agentsam rc` | remote-control | Create, inspect, update, pair, rotate, revoke, remove and tunnel account-owned AgentSam machines |
 | `agentsam sam` | os | Inspect the SAM operations runtime, installed handlers and availability |
@@ -93,7 +93,7 @@ Authority: `src/cli/command-catalog.js` (a command being listed does not guarant
 | `agentsam login` | — | Sign in and persist machine-local session |
 | `agentsam logout` | — | Sign out locally |
 | `agentsam whoami` | — | Verified account identity, credential scopes and observed capabilities |
-| `agentsam resume` | — | Resume a saved AgentSam session |
+| `agentsam resume` | — | Resume local sessions or list account-owned hosted metadata |
 | `agentsam open` | desktop, studio | Open AgentSam Local Studio (desktop app) here or at a directory |
 
 ### work (26)
@@ -311,10 +311,11 @@ Authority: `apps/*/package.json`. Apps may be examples or developer tools; deplo
 | `apps/agentsam-browser-site` | `@inneranimalmedia/agentsam-browser-site` | Public site for AgentSam Browser. Consumes the real ABS and sections packages. |
 | `apps/agentsam-copro-studio` | `@inneranimalmedia/agentsam-copro-studio` | CoPro Studio composition app: mobile-first visual video editor over the portable CoPro package family. |
 | `apps/agentsam-go-worker` | `@inneranimalmedia/agentsam-go-worker` | Deployable AgentSam Go runtime service artifact for Cloudflare Worker + Container self-hosting and official InnerAnimalMedia releases. Independent project; not affiliated with Cloudflare, Inc.. |
+| `apps/agentsam-sandbox-worker` | `@inneranimalmedia/agentsam-sandbox-worker` | Per-account Cloudflare Sandbox Worker (Durable Object + Container) for AgentSam: signed account assertion on every request, exec, workspace files, and a tmux PTY terminal. Local Studio binds it as SANDBOX. |
 | `apps/cad-creator` | `@inneranimalmedia/agentsam-cad-creator` | Prepackaged AgentSam CAD, spatial design, and robotics application kit. |
 | `apps/design-canvas` | `@inneranimalmedia/agentsam-design-canvas` | Creative workspace for Pages, Documents, Spreadsheets, presentations, visual design, reusable design systems and whiteboarding, with native editable artifacts and a direct handoff to AgentSam Work for code implementation. |
 | `apps/ecommerce-cms-agentsam` | `@inneranimalmedia/ecommerce-cms-agentsam` | Installable AgentSam ecommerce and website CMS application with product and inventory management, theme editing, media, analytics, and provider integrations. |
-| `apps/local-studio` | `@inneranimalmedia/agentsam-local-studio` | Portable AgentSam Local Studio desktop and hosted workbench for local-first projects, terminals, providers, and packaged apps. |
+| `apps/local-studio` | `@inneranimalmedia/agentsam-local-studio` | AgentSam desktop and hosted workbench for agent-assisted projects, workspace management, local and remote terminals, connected machines, sandbox providers, and packaged applications. |
 | `apps/project-control` | `@inneranimalmedia/agentsam-work-app` | Not documented in package.json |
 | `apps/samsketch` | `@inneranimalmedia/samsketch` | Source-backed SamSketch model and scene curation application. |
 | `apps/samspeaks` | `@inneranimalmedia/samspeaks` | SamSpeaks: guided voice, lighting and camera direction studio. Creative agentic department. |

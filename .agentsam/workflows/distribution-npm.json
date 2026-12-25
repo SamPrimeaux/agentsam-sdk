@@ -1,0 +1,31 @@
+{
+  "schema": "agentsam.distribution.workflow.v1",
+  "workflow_key": "distribution-npm",
+  "display_name": "npm distributions",
+  "runtime": "local",
+  "revision": 1,
+  "steps": [
+    {
+      "id": "npm-install",
+      "operation": "npm-install",
+      "depends_on": [],
+      "timeout_seconds": 1800
+    },
+    {
+      "id": "npm-verify",
+      "operation": "npm-verify",
+      "depends_on": [
+        "npm-install"
+      ],
+      "timeout_seconds": 5400
+    },
+    {
+      "id": "npm-pack",
+      "operation": "npm-pack",
+      "depends_on": [
+        "npm-verify"
+      ],
+      "timeout_seconds": 1800
+    }
+  ]
+}

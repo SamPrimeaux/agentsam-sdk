@@ -46,7 +46,8 @@ function homeDir(options = {}) {
 function writable(dir) { try { fs.accessSync(dir, fs.constants.W_OK); return true; } catch { return false; } }
 function homeFallback(start, options) {
   const key = createHash('sha256').update(start).digest('hex').slice(0, 16);
-  return path.join(homeDir(options), '.agentsam', 'workspaces', key);
+  const home = homeDir(options);
+  return path.join(fs.existsSync(home) ? fs.realpathSync(home) : home, '.agentsam', 'workspaces', key);
 }
 /**
  * Any-repo storage root: explicit root > .agentsam/config.json ancestor >
@@ -56,12 +57,12 @@ function homeFallback(start, options) {
  */
 export function resolveSessionStorageRoot(value = {}, options = {}) {
   const explicit = clean(options.projectRoot) || clean(value.project_root);
-  if (explicit && writable(path.resolve(explicit))) return path.resolve(explicit);
+  if (explicit && writable(path.resolve(explicit))) return fs.realpathSync(path.resolve(explicit));
   const start = path.resolve(clean(value.cwd) || clean(options.cwd) || process.cwd());
   let dir = start;
   for (let i = 0; i < 32; i += 1) {
-    if (fs.existsSync(path.join(dir, '.agentsam', 'config.json'))) return writable(dir) ? dir : homeFallback(start, options);
-    if (fs.existsSync(path.join(dir, '.git'))) return writable(dir) ? dir : homeFallback(start, options);
+    if (fs.existsSync(path.join(dir, '.agentsam', 'config.json'))) return writable(dir) ? fs.realpathSync(dir) : homeFallback(start, options);
+    if (fs.existsSync(path.join(dir, '.git'))) return writable(dir) ? fs.realpathSync(dir) : homeFallback(start, options);
     const parent = path.dirname(dir);
     if (parent === dir || dir === homeDir(options)) break;
     dir = parent;
@@ -73,7 +74,7 @@ function projectRoot(value = {}, options = {}) {
 }
 
 function withSessionDb(root, fn) {
-  const db = createLocalSqliteDatabaseSync(runtimeDatabasePath(root));
+  const db = createLocalSqliteDatabaseSync(runtimeDatabasePath(root, { exactRoot: true }));
   try {
     applyRuntimeMigrationsSync(db);
     return fn(db);
@@ -146,7 +147,7 @@ export function normalizeLocalSession(value = {}, options = {}) {
   const status = clean(value.status) || 'active';
   const updatedAt = clean(value.updated_at) || createdAt;
   const root = projectRoot(value, options);
-  const dbPath = runtimeDatabasePath(root);
+  const dbPath = runtimeDatabasePath(root, { exactRoot: true });
   const relativeDbPath = path.relative(root, dbPath);
   return {
     schema_version: LOCAL_SESSION_SCHEMA,
@@ -207,15 +208,16 @@ export function saveLocalSession(session, options = {}) {
       const updatedUnix = Math.floor(Date.parse(normalized.updated_at) / 1000) || createdUnix;
       db.prepare(`
         INSERT INTO agentsam_chat_sessions (conversation_id, account_id, title, created_at, updated_at,
-          last_model_key, session_kind, state, sync_state, project_root, cwd, local_status, local_state_json)
-        VALUES (?, ?, ?, ?, ?, ?, 'cli', 'active', ?, ?, ?, ?, ?)
+          last_model_key, total_tokens_in, total_tokens_out, session_kind, state, sync_state, project_root, cwd, local_status, local_state_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'chat', 'active', ?, ?, ?, ?, ?)
         ON CONFLICT(conversation_id) DO UPDATE SET
           account_id = excluded.account_id, title = excluded.title, updated_at = excluded.updated_at,
-          last_model_key = excluded.last_model_key, sync_state = excluded.sync_state,
+          last_model_key = excluded.last_model_key, total_tokens_in = excluded.total_tokens_in,
+          total_tokens_out = excluded.total_tokens_out, sync_state = excluded.sync_state,
           project_root = excluded.project_root, cwd = excluded.cwd,
           local_status = excluded.local_status, local_state_json = excluded.local_state_json
       `).run(conversationId, normalized.account_id, normalized.title, createdUnix, updatedUnix,
-        normalized.model_key, normalized.sync_state, normalized.project_root, normalized.cwd,
+        normalized.model_key, normalized.cumulative_usage.input_tokens, normalized.cumulative_usage.output_tokens, normalized.sync_state, normalized.project_root, normalized.cwd,
         normalized.status, JSON.stringify(normalized));
       if (normalized.agent_run_id) {
         db.prepare(`
@@ -269,12 +271,12 @@ export function createLocalSession(value = {}, options = {}) {
 
 export function loadLocalSession(sessionId, options = {}) {
   const root = projectRoot({}, options);
-  const dbPath = runtimeDatabasePath(root);
+  const dbPath = runtimeDatabasePath(root, { exactRoot: true });
   if (fs.existsSync(dbPath)) {
     const row = withSessionDb(root, (db) => db.prepare(
-      'SELECT local_state_json AS state_json FROM agentsam_chat_sessions WHERE (conversation_id = ? OR json_extract(local_state_json, ?) = ?) AND project_root = ?'
+      'SELECT local_state_json AS state_json, state, account_id FROM agentsam_chat_sessions WHERE (conversation_id = ? OR json_extract(local_state_json, ?) = ?) AND project_root = ?'
     ).get(validateSessionId(sessionId), '$.id', validateSessionId(sessionId), root));
-    if (row) return normalizeLocalSession(JSON.parse(row.state_json), options);
+    if (row) return row.state === 'active' && row.state_json && (!Object.hasOwn(options,'accountId') || row.account_id===(clean(options.accountId)||null)) ? normalizeLocalSession(JSON.parse(row.state_json), options) : null;
   }
   // Read-only compatibility with older ~/.agentsam/sessions/*.json state.
   // Import only when the saved cwd belongs to the selected project; never
@@ -283,7 +285,7 @@ export function loadLocalSession(sessionId, options = {}) {
   if (!fs.existsSync(filename)) return null;
   const parsed = JSON.parse(fs.readFileSync(filename, 'utf8'));
   if (parsed?.schema_version !== LOCAL_SESSION_SCHEMA) throw new Error(`unsupported_local_session_schema:${parsed?.schema_version || 'missing'}`);
-  if (projectRoot(parsed, options) !== root) return null;
+  if (projectRoot(parsed, options) !== root || (Object.hasOwn(options,'accountId') && (clean(parsed.account_id)||null)!==(clean(options.accountId)||null))) return null;
   return saveLocalSession(parsed, { projectRoot: root });
 }
 
@@ -303,11 +305,15 @@ export function listLocalSessions(options = {}) {
       catch { /* legacy corrupt files remain untouched */ }
     }
   }
-  if (!fs.existsSync(runtimeDatabasePath(root))) return [];
+  if (!fs.existsSync(runtimeDatabasePath(root, { exactRoot: true }))) return [];
   const limit = Number.isInteger(options.limit) && options.limit > 0 ? Math.min(options.limit, 100) : 20;
-  return withSessionDb(root, (db) => db.prepare(
-    'SELECT local_state_json AS state_json FROM agentsam_chat_sessions WHERE project_root = ? AND local_state_json IS NOT NULL ORDER BY updated_at DESC LIMIT ?'
-  ).all(root, limit).map((row) => normalizeLocalSession(JSON.parse(row.state_json), options)));
+  return withSessionDb(root, (db) => {
+    const scoped=Object.hasOwn(options,'accountId');
+    return db.prepare(
+      "SELECT local_state_json AS state_json FROM agentsam_chat_sessions WHERE project_root = ? AND local_state_json IS NOT NULL AND state='active'"+
+      (scoped?" AND account_id IS ?":"")+" ORDER BY updated_at DESC LIMIT ?"
+    ).all(...(scoped?[root,clean(options.accountId)||null,limit]:[root,limit])).map((row) => normalizeLocalSession(JSON.parse(row.state_json), options));
+  });
 }
 
 export function loadSessionContinuation(session) {
@@ -332,7 +338,7 @@ function sessionMetadata(session) {
 /** The existing project outbox is retained offline and scoped to its owner. */
 export function listSessionOutbox(options = {}) {
   const root = projectRoot({}, options);
-  if (!fs.existsSync(runtimeDatabasePath(root))) return [];
+  if (!fs.existsSync(runtimeDatabasePath(root, { exactRoot: true }))) return [];
   return withSessionDb(root, db => options.accountId
     ? db.prepare("SELECT * FROM agentsam_session_outbox WHERE state='pending' AND account_id=? ORDER BY updated_at ASC LIMIT 100").all(options.accountId)
     : db.prepare("SELECT * FROM agentsam_session_outbox WHERE state='pending' ORDER BY updated_at ASC LIMIT 100").all());
@@ -428,4 +434,86 @@ export async function saveLocalSessionAndSync(session, options = {}) {
 /** Carry PTY-minted terminal_session_id onto the session graph linkage. */
 export function linkTerminalSession(session, terminalSessionId, options = {}) {
   return saveLocalSession({ ...session, terminal_session_id: clean(terminalSessionId) || null }, options);
+}
+
+// Hosted history is a metadata replica, not provider/transcript resumability.
+// Pull is explicit, uses the signed-in account, and never invents a local cwd.
+const replicaCount = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+export async function pullHostedSessionMetadata(options = {}) {
+  const account = clean(options.accountId);
+  if (!account) throw new Error('Sign in to AgentSam before pulling hosted sessions.');
+  const since = options.since ?? 0;
+  if (!Number.isSafeInteger(since) || since < 0) throw new TypeError('invalid_session_since');
+  const root = projectRoot({}, options);
+  const maxPages = Math.min(100, Math.max(1, Number.isSafeInteger(options.maxPages) ? options.maxPages : 20));
+  let until = null, cursor = null, received = 0, applied = 0, conflicts = 0;
+  for (let page=0; page<maxPages; page++) {
+    const params = new URLSearchParams({state:'all',kind:'chat',sort:'oldest',since:String(since),limit:'100'});
+    if (until !== null) params.set('until',String(until));
+    if (cursor) { params.set('cursor_updated_at',String(cursor.updated_at)); params.set('cursor_id',cursor.id); }
+    const response = await (options.studioRequest || studioRequest)('/api/sdk/sessions?'+params,{
+      ...options, authorityMode:'session', accountId:account, signal:AbortSignal.timeout(5000),
+    });
+    if (response?.account_id!==account || !Array.isArray(response.sessions) || response.sessions.length>100 ||
+        !Number.isSafeInteger(response.until) || response.until<since || (until!==null&&until!==response.until))
+      throw new Error('Invalid hosted session page.');
+    until=response.until;
+    let previous=cursor;
+    for (const row of response.sessions) {
+      if (row?.account_id!==account || typeof row.conversation_id!=='string' || !row.conversation_id ||
+          row.conversation_id.length>256 || typeof row.title!=='string' || row.title.length>160 ||
+          !['active','archived','trashed'].includes(row.state) || row.session_kind!=='chat' ||
+          !Number.isSafeInteger(row.created_at) || row.created_at<0 || !Number.isSafeInteger(row.updated_at) ||
+          row.updated_at<since || row.updated_at>until ||
+          (previous&&(row.updated_at<previous.updated_at||(row.updated_at===previous.updated_at&&row.conversation_id<=previous.id))))
+        throw new Error('Invalid or cross-account hosted session row.');
+      previous={updated_at:row.updated_at,id:row.conversation_id};
+    }
+    const next=response.next_cursor;
+    if(next&&(!response.sessions.length||next.updated_at!==previous.updated_at||next.id!==previous.id)) throw new Error('Invalid hosted session cursor.');
+    withSessionDb(root, db=>{
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const row of response.sessions) {
+          const existing=db.prepare('SELECT account_id, sync_state, updated_at FROM agentsam_chat_sessions WHERE conversation_id=?').get(row.conversation_id);
+          const pending=db.prepare("SELECT 1 FROM agentsam_session_outbox WHERE account_id=? AND conversation_id=? AND state='pending' LIMIT 1").get(account,row.conversation_id);
+          if (pending || (existing&&(existing.account_id!==account||existing.sync_state==='pending'||existing.updated_at>row.updated_at))) { conflicts++; continue; }
+          const parent=row.parent_conversation_id && db.prepare('SELECT 1 FROM agentsam_chat_sessions WHERE conversation_id=? AND account_id=?').get(row.parent_conversation_id,account) ? row.parent_conversation_id : null;
+          db.prepare(`INSERT INTO agentsam_chat_sessions (conversation_id,account_id,title,created_at,updated_at,project_id,is_starred,
+            message_count,artifact_count,last_model_key,last_turn_status,last_turn_at,total_tokens_in,total_tokens_out,
+            state_changed_at,state,session_kind,parent_conversation_id,expires_at,sync_state)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'synced')
+            ON CONFLICT(conversation_id) DO UPDATE SET title=excluded.title, updated_at=excluded.updated_at,
+            project_id=excluded.project_id,is_starred=excluded.is_starred,message_count=excluded.message_count,
+            artifact_count=excluded.artifact_count,last_model_key=excluded.last_model_key,last_turn_status=excluded.last_turn_status,
+            last_turn_at=excluded.last_turn_at,total_tokens_in=excluded.total_tokens_in,total_tokens_out=excluded.total_tokens_out,
+            state_changed_at=excluded.state_changed_at,state=excluded.state,session_kind=excluded.session_kind,
+            parent_conversation_id=excluded.parent_conversation_id,expires_at=excluded.expires_at,sync_state='synced',
+            local_state_json=CASE WHEN local_state_json IS NULL THEN NULL ELSE json_set(local_state_json,
+              '$.title',excluded.title,'$.model_key',excluded.last_model_key,'$.conversation_id',excluded.conversation_id,'$.sync_state','synced') END
+            WHERE account_id=excluded.account_id AND updated_at<=excluded.updated_at`)
+            .run(row.conversation_id,account,row.title,row.created_at,row.updated_at,row.project_id??null,row.is_starred?1:0,
+            replicaCount(row.message_count),replicaCount(row.artifact_count),row.last_model_key??null,row.last_turn_status??null,
+            row.last_turn_at??null,replicaCount(row.total_tokens_in),replicaCount(row.total_tokens_out),
+            replicaCount(row.state_changed_at),row.state,row.session_kind,parent,row.expires_at??null);
+          applied++;
+        }
+        db.exec('COMMIT');
+      } catch(error) { db.exec('ROLLBACK'); throw error; }
+    });
+    received+=response.sessions.length;
+    if (!next) return {complete:true,received,applied,conflicts,nextSince:conflicts?since:until};
+    cursor=next;
+  }
+  return {complete:false,received,applied,conflicts,nextSince:since};
+}
+export function listCachedHostedSessions(options={}) {
+  const account=clean(options.accountId);
+  if (!account) throw new Error('An account is required.');
+  const root=projectRoot({},options);
+  if (!fs.existsSync(runtimeDatabasePath(root, { exactRoot: true }))) return [];
+  return withSessionDb(root,db=>db.prepare(`SELECT conversation_id,account_id,title,updated_at,state,last_model_key,
+    CASE WHEN local_state_json IS NOT NULL AND state='active' THEN 1 ELSE 0 END AS locally_resumable
+    FROM agentsam_chat_sessions WHERE account_id=? AND sync_state='synced'
+    ORDER BY updated_at DESC,conversation_id DESC LIMIT ?`).all(account,Math.min(100,Math.max(1,options.limit||50))));
 }

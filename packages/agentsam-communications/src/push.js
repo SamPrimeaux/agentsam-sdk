@@ -74,29 +74,75 @@ export async function encryptPayload({ subscription, payload }) {
   return concat(header, cipher);
 }
 
+const URGENCIES = new Set(['very-low', 'low', 'normal', 'high']);
+const MAX_TTL = 2419200; // 28 days, the longest RFC 8030 push services honor
+const RETRYABLE = new Set([0, 429, 500, 502, 503, 504]);
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * RFC 8030 section 5.4 Topic: a push service keeps only the newest undelivered
+ * message per topic, so an "approved" update replaces a still-queued
+ * "approval needed" instead of both arriving later. Topics are at most 32
+ * URL-safe base64 characters, so derive one from any tag.
+ */
+export async function pushTopic(tag) {
+  const digest = new Uint8Array(await subtle().digest('SHA-256', enc.encode(String(tag))));
+  return b64uEncode(digest).slice(0, 32);
+}
+
 /**
  * Deliver one push. `gone` is true when the push service says the device is
- * permanently unsubscribed (404/410) so the host can delete it.
+ * permanently unsubscribed (404/410) so the host can delete it. Transient
+ * failures (network error, timeout, 429, 5xx) get one retry. `topic` collapses
+ * undelivered messages; `ttl` is how long the push service may hold it.
  */
-export async function sendWebPush({ subscription, payload, vapid, ttl = 86400, urgency = 'normal',
-  fetchImpl = fetch, now = () => Math.floor(Date.now() / 1000) }) {
+export async function sendWebPush({ subscription, payload, vapid, ttl = 86400, urgency = 'normal', topic = null,
+  timeoutMs = 8000, sleep = defaultSleep, fetchImpl = fetch, now = () => Math.floor(Date.now() / 1000) }) {
   if (!subscription?.endpoint || !/^https:\/\//.test(subscription.endpoint)) throw new TypeError('invalid_subscription');
+  if (!URGENCIES.has(urgency)) throw new TypeError('invalid_urgency');
+  if (topic !== null && !/^[A-Za-z0-9_-]{1,32}$/.test(topic)) throw new TypeError('invalid_topic');
+  const lifetime = Math.max(0, Math.min(MAX_TTL, Math.trunc(Number(ttl))));
+  if (!Number.isFinite(lifetime)) throw new TypeError('invalid_ttl');
   const audience = new URL(subscription.endpoint).origin;
   const body = await encryptPayload({ subscription, payload });
-  let res;
-  try {
-    res = await fetchImpl(subscription.endpoint, {
-      method: 'POST',
-      headers: {
+  const attempt = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const headers = {
         Authorization: await vapidHeader({ privateJwk: vapid.privateJwk, subject: vapid.subject, audience, now: now() }),
         'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream',
-        TTL: String(ttl), Urgency: urgency,
-      },
-      body,
-    });
-  } catch { return { ok: false, status: 0, gone: false }; }
-  return { ok: res.status === 201 || res.status === 200 || res.status === 202, status: res.status, gone: res.status === 404 || res.status === 410 };
+        TTL: String(lifetime), Urgency: urgency,
+      };
+      if (topic) headers.Topic = topic;
+      return await fetchImpl(subscription.endpoint, { method: 'POST', headers, body, signal: controller.signal });
+    } catch { return null; } finally { clearTimeout(timer); }
+  };
+  let res = await attempt();
+  if (RETRYABLE.has(res ? res.status : 0)) {
+    const hinted = Number(res?.headers?.get?.('retry-after'));
+    await sleep(Number.isFinite(hinted) && hinted > 0 ? Math.min(hinted, 2) * 1000 : 300);
+    res = (await attempt()) || res;
+  }
+  if (!res) return { ok: false, status: 0, gone: false };
+  const out = { ok: res.status === 201 || res.status === 200 || res.status === 202, status: res.status, gone: res.status === 404 || res.status === 410 };
+  const retryAfter = Number(res.headers?.get?.('retry-after'));
+  if (!out.ok && Number.isFinite(retryAfter) && retryAfter > 0) out.retryAfter = retryAfter;
+  return out;
 }
+
+/**
+ * Per-event delivery profile. Approvals and failures are time-critical and go
+ * out at high urgency (wakes a sleeping phone); they expire with the decision
+ * they ask for. Completions are normal; chatter is low and may be dropped by
+ * the OS to save battery.
+ */
+export const PUSH_PROFILES = Object.freeze({
+  approval: Object.freeze({ urgency: 'high', ttl: 3600, sticky: true }),
+  alert: Object.freeze({ urgency: 'high', ttl: 3600, sticky: false }),
+  normal: Object.freeze({ urgency: 'normal', ttl: 14400, sticky: false }),
+  low: Object.freeze({ urgency: 'low', ttl: 3600, sticky: false }),
+});
 
 /**
  * @param {{
@@ -111,16 +157,23 @@ export function createPushChannel({ outbox, subscriptions, getVapid, authorize, 
   if (!outbox?.enqueueChannel || !subscriptions?.list || !subscriptions?.remove) throw new TypeError('push_dependencies_required');
   if (typeof getVapid !== 'function' || typeof authorize !== 'function') throw new TypeError('push_dependencies_required');
   return Object.freeze({
-    async send({ context, title, body, url = '/', urgency = 'normal', purpose = 'push.send', sourceId = null }) {
+    async send({ context, title, body, url = '/', urgency = 'normal', ttl, tag = null, sticky = false, resolved = false,
+      purpose = 'push.send', sourceId = null }) {
       const accountId = context?.accountId;
       if (!accountId) throw new TypeError('account_required');
       if ((await authorize({ context, action: 'push.send' })) !== true) throw new Error('push_not_authorized');
       const text = String(body || '').trim();
       if (!text) throw new TypeError('text_required');
+      if (!URGENCIES.has(urgency)) throw new TypeError('invalid_urgency');
+      const cleanTag = tag ? String(tag).slice(0, 100) : null;
       const message = { title: String(title || '').slice(0, 120) || 'Notification', body: text.slice(0, 1000), url };
+      if (cleanTag) message.tag = cleanTag;
+      if (sticky === true) message.sticky = true;
+      if (resolved === true) message.resolved = true;
+      const topic = cleanTag ? await pushTopic(`${accountId}:${cleanTag}`) : null;
       const outboxId = await outbox.enqueueChannel({
         channel: CHANNEL, accountId, to: 'devices', subject: message.title, body: message.body,
-        payload: { kind: 'push', url }, sourceId, eventType: purpose, createdBy: context.actorId || 'system',
+        payload: { kind: 'push', url, tag: cleanTag, urgency }, sourceId, eventType: purpose, createdBy: context.actorId || 'system',
       });
       await outbox.start({ id: outboxId, accountId, channel: CHANNEL });
       const devices = await subscriptions.list({ accountId });
@@ -133,14 +186,18 @@ export function createPushChannel({ outbox, subscriptions, getVapid, authorize, 
         await outbox.complete({ id: outboxId, accountId, ok: false, errorCode: 'vapid_not_configured', channel: CHANNEL });
         return { ok: false, error: 'vapid_not_configured', outboxId, delivered: 0 };
       }
-      let delivered = 0, failed = 0;
-      for (const device of devices) {
-        const r = await sendWebPush({ subscription: device, payload: message, vapid, urgency, fetchImpl });
-        if (r.ok) delivered++; else failed++;
-        if (r.gone) await subscriptions.remove({ accountId, endpoint: device.endpoint });
-      }
+      // Every device in parallel: one slow push service must not delay the rest.
+      const receipts = await Promise.all(devices.map(async (device) => {
+        let r;
+        try { r = await sendWebPush({ subscription: device, payload: message, vapid, urgency, ttl, topic, fetchImpl }); }
+        catch { r = { ok: false, status: 0, gone: false }; }
+        if (r.gone) await subscriptions.remove({ accountId, endpoint: device.endpoint }).catch(() => {});
+        return r;
+      }));
+      const delivered = receipts.filter((r) => r.ok).length;
+      const failed = receipts.length - delivered;
       await outbox.complete({ id: outboxId, accountId, ok: delivered > 0, errorCode: delivered ? null : 'delivery_failed', channel: CHANNEL });
-      return { ok: delivered > 0, outboxId, delivered, failed };
+      return { ok: delivered > 0, outboxId, delivered, failed, receipts: receipts.map(({ ok, status, gone }) => ({ ok, status, gone })) };
     },
   });
 }

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { File } from 'node:buffer';
-import {createBrowserFsaWorkspace} from '../dist/workspace/browser-fsa.js';
-import {createWorkspaceTextFile} from '../dist/workspace/file-creation.js';
+import {createBrowserFsaWorkspace} from './browser-fsa-workspace.ts';
+import {createWorkspaceTextFile} from '@inneranimalmedia/agentsam-ide/workspace';
 
 function fixture({supportsMove=true}={}){
   const notFound=()=>Object.assign(new Error('missing'),{name:'NotFoundError'});

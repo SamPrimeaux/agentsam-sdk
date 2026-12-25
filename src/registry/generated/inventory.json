@@ -949,7 +949,11 @@
         "agentsam workflows review <name>",
         "agentsam workflows runs [name]",
         "agentsam workflows create <name>",
-        "agentsam workflows edit <name>"
+        "agentsam workflows edit <name>",
+        "agentsam workflows local list",
+        "agentsam workflows local review <distribution-name>",
+        "agentsam workflows local run <distribution-name>",
+        "agentsam workflows local verify <receipt.json>"
       ],
       "operation": null
     },
