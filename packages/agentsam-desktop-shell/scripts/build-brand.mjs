@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { composePlatformAppIcons } from './compose-app-icon.mjs';
 import { resolveSigningIdentity, describeSigning } from './signing-identity.mjs';
+import { validateNative, missingRequiredSidecars, targetOs } from './native-requirements.mjs';
 import { buildSync as esbuildSync } from 'esbuild';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -114,6 +115,11 @@ if (manifest.allowed_web_origins) {
       fail(`allowed_web_origin is not a valid URL: ${origin}`);
     }
   }
+}
+
+{
+  const nativeProblems = validateNative(manifest.native);
+  if (nativeProblems.length) fail('manifest.native is invalid: ' + nativeProblems.join('; '));
 }
 
 console.log(`[build-brand] manifest OK: ${manifest.app_id} (${manifest.app_name})`);
@@ -518,6 +524,20 @@ const config = {
       : {}),
   },
 };
+
+// The manifest declares what must be inside the app; a build that is missing
+// any of it fails here rather than shipping without it.
+if (manifest.native && agentsamdSidecar) {
+  const bundledSidecars = (config.bundle.externalBin || []).map((bin) => bin.replace(/^binaries\//, ''));
+  const os = targetOs(swiftIslandTriple);
+  const missing = missingRequiredSidecars(manifest.native, bundledSidecars, os);
+  if (missing.length) {
+    fail(
+      'required native sidecar(s) not bundled for ' + os + ': ' + missing.join(', ')
+        + '. They are required by manifest.native.sidecars; build them (macOS needs the Swift toolchain from Xcode) and retry.',
+    );
+  }
+}
 
 const outPath = path.join(srcTauriDir, 'tauri.conf.json');
 writeFileSync(outPath, JSON.stringify(config, null, 2) + '\n');

@@ -59,6 +59,17 @@ test('service label and plist agree everywhere', () => {
   assert.match(plist, /<string>Contents\/MacOS\/agentsam-rc-helper<\/string>/);
 });
 
+test('the manifest, plist, Swift and Rust all describe the same background service', () => {
+  const manifest = JSON.parse(read(SHELL, 'manifests/local-studio.json'));
+  const service = manifest.native.background_service;
+  assert.equal(service.label, RC_SERVICE_LABEL);
+  assert.equal(service.plist, RC_SERVICE_LABEL + '.plist');
+  assert.ok(rustContract.includes('"' + service.plist + '"'), 'Rust looks for the declared plist name');
+  assert.ok(rustContract.includes('"' + service.helper + '"'), 'Rust launches the declared helper binary');
+  assert.ok(plist.includes('<string>Contents/MacOS/' + service.helper + '</string>'), 'plist runs the declared helper');
+  assert.ok(manifest.native.sidecars.some((sidecar) => sidecar.id === service.helper && sidecar.required_on.includes('macos')));
+});
+
 test('key store never falls back to plaintext file storage', () => {
   assert.match(swiftKeyStore, /SecureEnclave\.P256\.Signing\.PrivateKey/);
   assert.match(swiftKeyStore, /SecKeyCreateRandomKey/);
