@@ -7,10 +7,12 @@
 //       { "id": "agentsamd", "required_on": ["macos", "windows", "linux"] },
 //       { "id": "agentsam-swift-island", "required_on": [], "fallback": "tray" }
 //     ],
-//     "background_service": {
-//       "label": "com.example.service", "plist": "com.example.service.plist",
-//       "helper": "<sidecar id>", "platforms": ["macos"]
-//     }
+//     "background_services": [
+//       { "id": "rc", "label": "com.example.rc", "mechanism": "smappservice",
+//         "plist": "com.example.rc.plist", "sidecar": "<sidecar id>", "platforms": ["macos"] },
+//       { "id": "daemon", "label": "com.example.daemon", "mechanism": "launchd_user_agent",
+//         "sidecar": "<sidecar id>", "platforms": ["macos"] }
+//     ]
 //   }
 //
 // `required_on` lists the operating systems where a missing sidecar fails the
@@ -19,6 +21,7 @@
 export const NATIVE_OSES = Object.freeze(['macos', 'windows', 'linux']);
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const LABEL = /^[a-z0-9][a-z0-9.-]*$/;
+export const SERVICE_MECHANISMS = Object.freeze(['smappservice', 'launchd_user_agent']);
 
 /** Operating system a build targets: from the target triple, else the host. */
 export function targetOs(triple, platform = process.platform) {
@@ -49,25 +52,45 @@ export function validateNative(native) {
     }
     byId.set(sidecar.id, { ...sidecar, required_on: Array.isArray(requiredOn) ? requiredOn : [] });
   }
-  const service = native.background_service;
-  if (service !== undefined) {
-    if (!service || typeof service !== 'object' || Array.isArray(service)) {
-      problems.push('native.background_service must be an object');
+  const services = native.background_services;
+  if (services !== undefined) {
+    if (!Array.isArray(services)) {
+      problems.push('native.background_services must be an array');
     } else {
-      if (typeof service.label !== 'string' || !LABEL.test(service.label)) problems.push('native.background_service.label is invalid');
-      if (typeof service.plist !== 'string' || service.plist !== service.label + '.plist') {
-        problems.push('native.background_service.plist must be "<label>.plist"');
-      }
-      const platforms = service.platforms;
-      if (!Array.isArray(platforms) || platforms.length === 0 || platforms.some((os) => !NATIVE_OSES.includes(os))) {
-        problems.push('native.background_service.platforms must be a non-empty list of ' + NATIVE_OSES.join(', '));
-      }
-      const helper = byId.get(service.helper);
-      if (!helper) {
-        problems.push('native.background_service.helper must name a declared sidecar');
-      } else if (Array.isArray(platforms) && platforms.some((os) => !helper.required_on.includes(os))) {
-        // A service whose helper can be silently dropped is not a service.
-        problems.push('sidecar ' + service.helper + ' must be required_on every platform of the background service');
+      const ids = new Set();
+      const labels = new Set();
+      for (const service of services) {
+        const name = 'native.background_services.' + (service && service.id);
+        if (!service || typeof service !== 'object' || Array.isArray(service)) {
+          problems.push('native.background_services entry must be an object');
+          continue;
+        }
+        if (typeof service.id !== 'string' || !ID.test(service.id)) problems.push('native.background_services entry needs an id matching ' + ID);
+        else if (ids.has(service.id)) problems.push(name + ' is a duplicate id');
+        ids.add(service.id);
+        if (typeof service.label !== 'string' || !LABEL.test(service.label)) problems.push(name + '.label is invalid');
+        else if (labels.has(service.label)) problems.push(name + '.label is already used by another service');
+        labels.add(service.label);
+        if (!SERVICE_MECHANISMS.includes(service.mechanism)) {
+          problems.push(name + '.mechanism must be one of ' + SERVICE_MECHANISMS.join(', '));
+        } else if (service.mechanism === 'smappservice') {
+          if (typeof service.plist !== 'string' || service.plist !== service.label + '.plist') {
+            problems.push(name + '.plist must be "<label>.plist"');
+          }
+        } else if (service.plist !== undefined) {
+          problems.push(name + '.plist is only for smappservice (a launchd user agent writes its own plist at runtime)');
+        }
+        const platforms = service.platforms;
+        if (!Array.isArray(platforms) || platforms.length === 0 || platforms.some((os) => !NATIVE_OSES.includes(os))) {
+          problems.push(name + '.platforms must be a non-empty list of ' + NATIVE_OSES.join(', '));
+        }
+        const sidecar = byId.get(service.sidecar);
+        if (!sidecar) {
+          problems.push(name + '.sidecar must name a declared sidecar');
+        } else if (Array.isArray(platforms) && platforms.some((os) => !sidecar.required_on.includes(os))) {
+          // A service whose program can be silently dropped is not a service.
+          problems.push('sidecar ' + service.sidecar + ' must be required_on every platform of ' + name);
+        }
       }
     }
   }

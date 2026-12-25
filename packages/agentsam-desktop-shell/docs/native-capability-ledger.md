@@ -30,8 +30,8 @@ packaged build (hand-maintained `LIVE` map; "not verified" is the default and is
 | `agentsamd_service_status` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command) | not verified |
 | `agentsamd_service_set_enabled` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command) | not verified |
 | `agentsamd_open_login_items` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command) | not verified |
-| `macos_permissions_status` | `?` | **none (unwired)** | none | not verified |
-| `macos_permissions_open` | `?` | **none (unwired)** | none | not verified |
+| `macos_permissions_status` | `src-tauri/src/macos_permissions.rs` | `apps/local-studio/frontend/src/components/runtime/MacBackgroundPanel.tsx` | Rust tests in module (not per-command) | not verified |
+| `macos_permissions_open` | `src-tauri/src/macos_permissions.rs` | `apps/local-studio/frontend/src/components/runtime/MacBackgroundPanel.tsx` | Rust tests in module (not per-command) | not verified |
 | `agentsamd_language_packs` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/workbench/LspLanguageSetup.tsx` | Rust tests in module (not per-command) | not verified |
 | `agentsamd_install_language_pack` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/workbench/LspLanguageSetup.tsx` | Rust tests in module (not per-command) | not verified |
 | `agentsamd_pairing_token` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/lib/work/agentsamd-client.ts` | Rust tests in module (not per-command) | user-verified (terminal PTY) |
@@ -57,11 +57,11 @@ packaged build (hand-maintained `LIVE` map; "not verified" is the default and is
 | `embedded_browser_close` | `src-tauri/src/commands/embedded_browser.rs` | `apps/local-studio/frontend/src/components/workbench/embedded-browser-viewport.tsx`<br>`apps/local-studio/frontend/src/components/workbench/side-stage.tsx` | Rust tests in module (not per-command) | not verified |
 | `desktop_workspace_context` | `src-tauri/src/commands/system.rs` | `apps/local-studio/frontend/src/lib/desktop/tauri.ts` | Rust tests in module (not per-command) | not verified |
 | `desktop_open_workspace` | `src-tauri/src/commands/system.rs` | `apps/local-studio/frontend/src/lib/desktop/tauri.ts` | Rust tests in module (not per-command) | not verified |
+| `rc_helper_status` | `src-tauri/src/commands/rc_helper.rs` | `apps/local-studio/frontend/src/components/runtime/MacBackgroundPanel.tsx` | none | not verified |
+| `rc_helper_service_register` | `src-tauri/src/commands/rc_helper.rs` | `apps/local-studio/frontend/src/components/runtime/MacBackgroundPanel.tsx` | none | not verified |
+| `rc_helper_service_unregister` | `src-tauri/src/commands/rc_helper.rs` | `apps/local-studio/frontend/src/components/runtime/MacBackgroundPanel.tsx` | none | not verified |
 | `autorag_workflow_bridge` | `src-tauri/src/commands/autorag.rs` | `apps/local-studio/frontend/src/lib/knowledge/autorag-host.ts` | Rust tests in module (not per-command) | not verified |
 | `autorag_choose_repository` | `src-tauri/src/commands/autorag.rs` | `apps/local-studio/frontend/src/lib/knowledge/autorag-host.ts` | Rust tests in module (not per-command) | not verified |
-| `rc_helper_status` | `src-tauri/src/commands/rc_helper.rs` | **none (unwired)** | Rust tests in module (not per-command) | not verified |
-| `rc_helper_service_register` | `src-tauri/src/commands/rc_helper.rs` | **none (unwired)** | Rust tests in module (not per-command) | not verified |
-| `rc_helper_service_unregister` | `src-tauri/src/commands/rc_helper.rs` | **none (unwired)** | Rust tests in module (not per-command) | not verified |
 | `google_desktop_identity_login` | `src-tauri/src/commands/google_desktop_identity.rs` | `apps/local-studio/frontend/src/lib/desktop/native-auth.ts` | Rust tests in module (not per-command)<br>`apps/local-studio/scripts/smoke-desktop-auth.mjs` | not verified |
 | `start_cloudflare_oauth` | `src-tauri/src/commands/cloudflare_desktop_identity.rs` | **none (unwired)** | none | not verified |
 | `handle_oauth_deep_link` | `src-tauri/src/commands/cloudflare_desktop_identity.rs` | **none (unwired)** | none | not verified |
@@ -74,7 +74,7 @@ packaged build (hand-maintained `LIVE` map; "not verified" is the default and is
 | `toggle_agent_sam_pet` | `src-tauri/src/commands/agent_sam_pet.rs` | `apps/local-studio/frontend/src/lib/desktop/tauri.ts` | none | not verified |
 | `close_agent_sam_pet` | `src-tauri/src/commands/agent_sam_pet.rs` | `apps/local-studio/frontend/src/components/desktop/AgentSamPetWindow.tsx` | none | not verified |
 | `sync_native_notifications` | `src-tauri/src/tray.rs` | `apps/local-studio/frontend/src/lib/notifications/inbox-sync.ts`<br>`apps/local-studio/frontend/agentsam/NotificationsMenu.tsx` | none | not verified |
-| `native_selftest_ack` | `?` | `apps/local-studio/frontend/src/components/desktop/NativeCommandBridge.tsx` | none | self-test, packaged build |
+| `native_selftest_ack` | `src-tauri/src/selftest.rs` | `apps/local-studio/frontend/src/components/desktop/NativeCommandBridge.tsx` | Rust tests in module (not per-command) | self-test, packaged build |
 | `native_color_panel_supported` | `src-tauri/src/commands/color_panel.rs` | `apps/local-studio/frontend/src/lib/work/terminal-commands.ts` | Rust tests in module (not per-command) | self-test, packaged build |
 | `native_color_panel_open` | `src-tauri/src/commands/color_panel.rs` | `apps/local-studio/frontend/src/lib/work/terminal-commands.ts` | Rust tests in module (not per-command) | self-test, packaged build |
 | `native_color_panel_close` | `src-tauri/src/commands/color_panel.rs` | `apps/local-studio/frontend/src/lib/work/terminal-commands.ts` | Rust tests in module (not per-command) | not verified |

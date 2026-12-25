@@ -3,6 +3,7 @@
 
 mod cache;
 mod commands;
+mod login_items;
 mod macos_permissions;
 mod menu;
 mod quick_capture;

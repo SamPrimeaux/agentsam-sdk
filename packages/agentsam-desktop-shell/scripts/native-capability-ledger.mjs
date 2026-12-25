@@ -56,7 +56,8 @@ function moduleFile(module) {
   const name = module.split("::").pop();
   const candidate = join(commandsDir, `${name}.rs`);
   if (existsSync(candidate)) return candidate;
-  if (module === "tray") return join(shellRoot, "src-tauri/src/tray.rs");
+  const topLevel = join(shellRoot, "src-tauri/src", `${name}.rs`);
+  if (existsSync(topLevel)) return topLevel;
   return null;
 }
 

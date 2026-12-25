@@ -396,15 +396,24 @@
             }
           }
         },
-        "background_service": {
-          "type": "object",
-          "required": ["label", "plist", "helper", "platforms"],
-          "additionalProperties": false,
-          "properties": {
-            "label": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
-            "plist": { "type": "string", "description": "Must be <label>.plist." },
-            "helper": { "type": "string", "description": "Id of a declared sidecar that must be required_on every platform of the service." },
-            "platforms": { "type": "array", "minItems": 1, "items": { "enum": ["macos", "windows", "linux"] } }
+        "background_services": {
+          "type": "array",
+          "description": "Every service the app keeps running in the background. Any number is allowed; each has its own label and shows as its own item in System Settings > Login Items.",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "mechanism", "sidecar", "platforms"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+              "label": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
+              "mechanism": {
+                "enum": ["smappservice", "launchd_user_agent"],
+                "description": "smappservice: plist bundled in the app, registered with SMAppService. launchd_user_agent: plist written to ~/Library/LaunchAgents at runtime and toggled with launchctl."
+              },
+              "plist": { "type": "string", "description": "smappservice only. Must be <label>.plist." },
+              "sidecar": { "type": "string", "description": "Id of a declared sidecar that must be required_on every platform of the service." },
+              "platforms": { "type": "array", "minItems": 1, "items": { "enum": ["macos", "windows", "linux"] } }
+            }
           }
         }
       }
