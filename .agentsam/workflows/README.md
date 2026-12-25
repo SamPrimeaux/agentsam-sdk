@@ -36,11 +36,10 @@ container. The runner is local and intentionally does not auto-upload evidence.
 
 Crate candidates: agentsam-machine-core, agentsam-machine-cli, agentsam-hooks,
 agentsam-rapid-rust. The CAD kernel, Tauri desktop application and echo fixture
-are not selected as crates.io distribution products. The Rust hooks library
-does not track a lockfile: generate and record a digest then test/package
-with that lock in the same run. Python records the resolved dependency freeze;
+are not selected as crates.io distribution products. The Rust hooks library now has a checked-in lockfile generated during the
+first real CI run; all selected crates test and package with locked dependencies. Python records the resolved dependency freeze;
 the direct build tools are pinned but transitive dependency resolution still
-depends on the registry. npm uses the checked-in lockfiles. PyPI standalone verification installs locked JavaScript dependencies for the cross-runtime bridge tests; the aggregate workflow reuses the prepared bridge from its npm lane.
+depends on the registry. npm uses the checked-in lockfiles and exact packageManager pin. PyPI standalone verification installs locked JavaScript dependencies for the cross-runtime bridge tests; the aggregate workflow reuses the prepared bridge from its npm lane.
 
 The workflow runner captures each log and artifact's SHA-256 and byte size
 using the existing AgentSam receipt envelope and local receipt sink. Logs,

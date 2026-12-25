@@ -24,6 +24,18 @@ function capture(command,args,{cwd=root,env={}}={}){
   if(r.error||r.status!==0) throw Error('distribution_command_failed:'+command+':'+(r.stderr||r.error?.message||r.status));
   return r.stdout;
 }
+function prepareNpm(){
+  const packageManager=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).packageManager;
+  if(!/^npm@\d+\.\d+\.\d+$/.test(packageManager||''))throw Error('npm_package_manager_pin_required');
+  const version=packageManager.slice(4);
+  const toolDir=path.join(state,'npm-tool');
+  const cli=path.join(toolDir,'node_modules','npm','bin','npm-cli.js');
+  if(!fs.existsSync(cli)){
+    run(npm,['install','--prefix',toolDir,'--ignore-scripts','--no-save','--no-audit','--no-fund','--package-lock=false',packageManager]);
+  }
+  process.env.PATH=path.join(toolDir,'node_modules','.bin')+path.delimiter+process.env.PATH;
+  if(capture(npm,['--version']).trim()!==version)throw Error('npm_version_mismatch:'+version);
+}
 function prepareJsBridge({fullInstall=false}={}){
   const marker=path.join(state,'js-bridge-ready');
   if(!fullInstall && fs.existsSync(marker))return;
@@ -36,7 +48,7 @@ function exactly(dir,pattern,count){const found=fs.readdirSync(dir).filter(name=
 const crates=[
   {manifest:'native/agentsam-machine/core/Cargo.toml',name:'agentsam-machine-core'},
   {manifest:'native/agentsam-machine/cli/Cargo.toml',name:'agentsam-machine-cli'},
-  {manifest:'packages/agentsam-hooks/bindings/rust/Cargo.toml',name:'agentsam-hooks',unlocked:true},
+  {manifest:'packages/agentsam-hooks/bindings/rust/Cargo.toml',name:'agentsam-hooks'},
   {manifest:'packages/agentsam-rapid-rust/Cargo.toml',name:'agentsam-rapid-rust'},
 ];
 function crateMetadata(crate){
@@ -48,18 +60,21 @@ function crateMetadata(crate){
 
 switch(process.argv[2]){
 case 'npm-install':
+  prepareNpm();
   run(npm,['--version']);
   prepareJsBridge({fullInstall:true});
   for(const app of ['cad-creator','local-studio','design-canvas'])run(npm,['ci','--prefix','apps/'+app,'--ignore-scripts','--no-audit','--no-fund']);
   run(process.execPath,['apps/local-studio/scripts/link-local-sdk.mjs']);
   break;
 case 'npm-verify':
+  prepareNpm();
   run(npm,['run','release:train:check']);
   run(npm,['run','verify:packages:public']);
   run(npm,['run','pack:check']);
   run(npm,['run','security:release']);
   break;
 case 'npm-pack': {
+  prepareNpm();
   const {auditPackages,buildPublishPlan}=await import('../../src/commands/package.js');
   const audit=await auditPackages({root,publicOnly:true,offline:true});
   const plan=await buildPublishPlan({root,offline:true});
@@ -88,6 +103,7 @@ case 'pypi-prepare':
   fs.writeFileSync(path.join(artifactDir('pypi'),'build-environment.txt'),capture(python,['-m','pip','freeze']));
   break;
 case 'pypi-test':
+  prepareNpm();
   // Full Python tests include the optional JS SAM bridge against this exact source.
   prepareJsBridge();
   run(process.execPath,['scripts/verify-python.mjs'],{env:{PYTHON:python}});
@@ -116,7 +132,6 @@ case 'crates-test': {
   const locks=new Map();
   for(const crate of crates){
     const {workspace}=crateMetadata(crate);
-    if(crate.unlocked)run('cargo',['generate-lockfile','--manifest-path',crate.manifest]);
     const lock=path.join(workspace,'Cargo.lock');
     if(!fs.existsSync(lock))throw Error('crate_lock_missing:'+crate.name);
     locks.set(path.relative(root,lock),createHash('sha256').update(fs.readFileSync(lock)).digest('hex'));
