@@ -1,8 +1,8 @@
 {
   "schema": "agentsam.skill.v1",
   "id": "agentsam-game-ui-icons",
-  "name": "AgentSam · ui icons",
-  "description": "Game UI kits and icon sets",
+  "name": "AgentSam Game UI Icons",
+  "description": "Portable game-development cookbook for game ui icons, engine-independent where applicable.",
   "icon": "skill",
   "slash": {
     "suggested": "/agentsam-game-ui-icons"
@@ -21,5 +21,8 @@
     "source": "AgentSam game-development cookbook",
     "status": "adapted",
     "notice": "Original source and licenses retained in accompanying notices"
-  }
+  },
+  "aliases": [
+    "game-ui-icons"
+  ]
 }

@@ -16,5 +16,11 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "recon",
+    "repo-recon",
+    "inspect-first",
+    "map-repo"
+  ]
 }

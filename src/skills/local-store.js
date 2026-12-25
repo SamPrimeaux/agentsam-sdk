@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { canonicalizeSlashTrigger } from './slash.js';
 import { normalizeSkillManifest, createBlankSkillManifest } from './manifest.js';
+import { hashSkillDir } from './content-hash.js';
 
 /**
  * Local install registry under ~/.agentsam/skills/
@@ -25,7 +26,18 @@ function homeDir(options = {}) {
   );
 }
 
+/**
+ * AgentSam's own global skills home: $AGENTSAM_HOME/skills when set, else
+ * ~/.agentsam/skills. Never the shared ~/.agents/skills — other agents
+ * symlink from here; this directory is the source of truth.
+ * options.skillsHome overrides outright (project scope).
+ */
 export function skillsHome(options = {}) {
+  if (options.skillsHome) return path.resolve(String(options.skillsHome));
+  const configured = String(
+    options.env?.AGENTSAM_HOME || (options.home ? '' : process.env.AGENTSAM_HOME) || '',
+  ).trim();
+  if (configured) return path.join(path.resolve(configured), 'skills');
   return path.join(homeDir(options), '.agentsam', 'skills');
 }
 
@@ -235,29 +247,22 @@ export function installSkillFromPath(sourcePath, options = {}) {
     }
   }
 
-  // Copy into install root for stability
+  // Copy the whole payload (SKILL.md, manifest, references/) into the
+  // install root for stability; a skill without its references is a
+  // half-installed skill.
   const installRoot = path.join(skillsHome(options), 'installed', manifest.id);
-  fs.mkdirSync(installRoot, { recursive: true, mode: 0o700 });
+  fs.rmSync(installRoot, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(installRoot), { recursive: true, mode: 0o700 });
+  fs.cpSync(baseDir, installRoot, {
+    recursive: true,
+    filter: (src) => !src.includes(`${path.sep}node_modules${path.sep}`) && !path.basename(src).startsWith('.'),
+  });
   const destManifest = path.join(installRoot, 'agentsam.skill.json');
-  atomicWrite(destManifest, `${JSON.stringify(manifest, null, 2)}\n`);
-
-  // Copy instruction file if package_file / local_file relative
-  if (
-    (manifest.instructions.source === 'local_file' ||
-      manifest.instructions.source === 'package_file') &&
-    manifest.instructions.ref
-  ) {
-    const src = path.resolve(baseDir, manifest.instructions.ref);
-    if (fs.existsSync(src)) {
-      const dest = path.join(installRoot, path.basename(src));
-      fs.copyFileSync(src, dest);
-      manifest.instructions = {
-        source: 'local_file',
-        ref: path.basename(src),
-      };
-      atomicWrite(destManifest, `${JSON.stringify(manifest, null, 2)}\n`);
-    }
+  if (manifest.instructions.source === 'package_file') {
+    manifest.instructions = { source: 'local_file', ref: 'SKILL.md' };
+    atomicWrite(destManifest, `${JSON.stringify(manifest, null, 2)}\n`);
   }
+  const { contentHash, fileCount } = hashSkillDir(installRoot);
 
   // Clear old trigger for this id if reinstalling
   for (const [t, id] of Object.entries(registry.triggers)) {
@@ -270,13 +275,15 @@ export function installSkillFromPath(sourcePath, options = {}) {
     source: 'package',
     manifestPath: destManifest,
     baseDir: installRoot,
-    package: manifest.package || null,
-    version: manifest.version || null,
+    package: manifest.package || options.package || null,
+    version: manifest.version || options.version || null,
+    contentHash: options.contentHash || contentHash,
+    fileCount,
     installedAt: new Date().toISOString(),
   };
   registry.triggers[trigger] = manifest.id;
   writeLocalRegistry(registry, options);
-  return { id: manifest.id, trigger, manifestPath: destManifest };
+  return { id: manifest.id, trigger, manifestPath: destManifest, installRoot, contentHash, fileCount };
 }
 
 export function aliasSkill(skillId, triggerRaw, options = {}) {

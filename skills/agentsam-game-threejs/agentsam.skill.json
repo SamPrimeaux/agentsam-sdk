@@ -1,8 +1,8 @@
 {
   "schema": "agentsam.skill.v1",
   "id": "agentsam-game-threejs",
-  "name": "AgentSam · threejs",
-  "description": "Three.js + TSL full API (official llms-full reference)",
+  "name": "AgentSam Game Three.js",
+  "description": "Portable game-development cookbook for game three.js, engine-independent where applicable.",
   "icon": "skill",
   "slash": {
     "suggested": "/agentsam-game-threejs"
@@ -21,5 +21,9 @@
     "source": "AgentSam game-development cookbook",
     "status": "adapted",
     "notice": "Original source and licenses retained in accompanying notices"
-  }
+  },
+  "aliases": [
+    "threejs",
+    "game-threejs"
+  ]
 }

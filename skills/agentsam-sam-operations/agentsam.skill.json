@@ -16,5 +16,11 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "sam",
+    "sam-operations",
+    "invoke",
+    "operations"
+  ]
 }

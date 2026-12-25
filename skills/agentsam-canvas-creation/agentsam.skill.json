@@ -16,5 +16,9 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "canvas-creation",
+    "creative-canvas"
+  ]
 }

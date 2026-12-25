@@ -16,5 +16,10 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "app-fundamentals",
+    "application-fundamentals",
+    "quick-bytes"
+  ]
 }

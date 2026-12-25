@@ -16,5 +16,12 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "plan",
+    "plans",
+    "goap",
+    "blackboard",
+    "resume-work"
+  ]
 }

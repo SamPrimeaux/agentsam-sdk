@@ -16,5 +16,10 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "arch-bim",
+    "bim",
+    "ifc"
+  ]
 }

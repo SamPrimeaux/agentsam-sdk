@@ -16,5 +16,11 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "cloudflare",
+    "workers",
+    "wrangler",
+    "cf-native"
+  ]
 }

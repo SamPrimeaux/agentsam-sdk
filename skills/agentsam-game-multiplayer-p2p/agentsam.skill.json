@@ -1,8 +1,8 @@
 {
   "schema": "agentsam.skill.v1",
   "id": "agentsam-game-multiplayer-p2p",
-  "name": "AgentSam · multiplayer p2p",
-  "description": "WebRTC P2P mesh, signaled at /api/rtc",
+  "name": "AgentSam Game Multiplayer P2P",
+  "description": "Portable game-development cookbook for game multiplayer p2p, engine-independent where applicable.",
   "icon": "skill",
   "slash": {
     "suggested": "/agentsam-game-multiplayer-p2p"
@@ -21,5 +21,9 @@
     "source": "AgentSam game-development cookbook",
     "status": "adapted",
     "notice": "Original source and licenses retained in accompanying notices"
-  }
+  },
+  "aliases": [
+    "multiplayer-p2p",
+    "game-multiplayer-p2p"
+  ]
 }

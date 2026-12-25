@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "package": "@inneranimalmedia/primetech-procedures",
   "id": "primetech-visual-qa",
-  "name": "PrimeTech \u00b7 Visual quality assurance",
+  "name": "PrimeTech · Visual quality assurance",
   "description": "Compare approved references and rendered outputs with measurable image evidence and a separate semantic design review.",
   "icon": "scan-eye",
   "slash": {
@@ -57,5 +57,9 @@
       "visual_qa",
       "design_review"
     ]
-  }
+  },
+  "aliases": [
+    "primetech_visual_qa",
+    "visual-qa"
+  ]
 }

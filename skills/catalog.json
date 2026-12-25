@@ -1,21 +1,26 @@
 {
-  "schema_version": 1,
-  "skills": [
+  "schema_version": 2,
+  "generated": true,
+  "generator": "scripts/skills/generate-catalog.mjs",
+  "note": "Generated from skill folders (SKILL.md + agentsam.skill.json). Do not hand-edit; run npm run skills:catalog.",
+  "counts": {
+    "total": 50,
+    "bundled": 40,
+    "package": 10
+  },
+  "alias_collisions": [
     {
-      "id": "agentsam-jr-dev",
-      "aliases": [
-        "agentsam_jr_dev",
-        "jr-dev"
-      ],
-      "title": "AgentSam Jr Dev",
-      "description": "Teach, inspect, build, and revise real software using beginner-friendly language grounded in repository and runtime evidence.",
-      "entry": "agentsam-jr-dev/SKILL.md",
-      "references": [
-        "agentsam-jr-dev/references/web-application-fundamentals.md",
-        "agentsam-jr-dev/references/real-application-logic.md"
-      ],
-      "user_invocable": true
+      "alias": "bim",
+      "resolves_to": "agentsam-cad",
+      "also_claimed_by": "agentsam-arch-bim"
     },
+    {
+      "alias": "ifc",
+      "resolves_to": "agentsam-cad",
+      "also_claimed_by": "agentsam-arch-bim"
+    }
+  ],
+  "skills": [
     {
       "id": "agentsam-app-fundamentals",
       "aliases": [
@@ -25,12 +30,67 @@
       ],
       "title": "AgentSam Application Fundamentals",
       "description": "Build and review applications using explicit execution ownership, contracts, credentialed destinations, dependency graphs, AST evidence, and Merkle evidence.",
+      "short_description": "Application-building laws: ownership, contracts, credentials, graphs, AST, and Merkle evidence",
+      "group": "Core",
       "entry": "agentsam-app-fundamentals/SKILL.md",
       "references": [
         "agentsam-app-fundamentals/references/trust-credentials-and-destinations.md",
         "agentsam-app-fundamentals/references/graphs-contracts-ast-merkle.md"
       ],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/app-fundamentals",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-app-fundamentals",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-app-fundamentals"
+      },
+      "content_hash": "sha256:8c5da83f714379f7384801d52b8a00760bafe3d9157c81cf1ac3d70096072abf",
+      "file_count": 4
+    },
+    {
+      "id": "agentsam-cad",
+      "aliases": [
+        "bim",
+        "blender",
+        "cad",
+        "freecad",
+        "iamgeometry",
+        "iamscene",
+        "ifc",
+        "occt",
+        "openscad"
+      ],
+      "title": "AgentSam CAD",
+      "description": "Route CAD/BIM work across portable project contracts, native engines, IAMScene, IFC and Python host jobs; verify outputs by receipts and hashes.",
+      "short_description": "Route CAD/BIM work through real contracts, engines and verified outputs",
+      "group": "Core",
+      "entry": "agentsam-cad/SKILL.md",
+      "references": [
+        "agentsam-cad/references/projects-and-operations.md",
+        "agentsam-cad/references/engines-and-lanes.md",
+        "agentsam-cad/references/scene-geometry-bim.md",
+        "agentsam-cad/references/python-service-and-jobs.md",
+        "agentsam-cad/references/proof-and-triage.md"
+      ],
+      "user_invocable": true,
+      "slash": "/cad",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-cad",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-cad"
+      },
+      "content_hash": "sha256:d68ea97a63f79ed666c48ad2477ef05fc85063eb2436c0356d0882fa82fc91e1",
+      "file_count": 8
     },
     {
       "id": "agentsam-canvas-creation",
@@ -40,219 +100,468 @@
       ],
       "title": "AgentSam Canvas Creation",
       "description": "Open a clean Canvas, choose one of four contextual creative directions, read real skills and create incrementally with consistent editing UX.",
+      "short_description": "Clean Canvas entry, four contextual directions, source-backed creation and consistent editing",
+      "group": "Core",
       "entry": "agentsam-canvas-creation/SKILL.md",
       "references": [
         "agentsam-canvas-creation/references/creation-journey.md",
         "agentsam-canvas-creation/references/quality-and-consistency.md",
         "agentsam-canvas-creation/references/fullstack-creation-checklist.md"
       ],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/canvas-creation",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-canvas-creation",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-canvas-creation"
+      },
+      "content_hash": "sha256:3c56daa1c8a8dae678a743594af837633c520fe29ac0de607ac6c1eac5a91a72",
+      "file_count": 5
+    },
+    {
+      "id": "agentsam-cloudflare-workers",
+      "aliases": [
+        "cf-native",
+        "cloudflare",
+        "workers",
+        "wrangler"
+      ],
+      "title": "AgentSam Cloudflare Workers",
+      "description": "Operate and debug Cloudflare Workers with typed Wrangler operations, runtime-aware observability, structured errors, and CPU profiling discipline.",
+      "short_description": "Cloudflare Workers/Wrangler native operations, observability, errors, and CPU discipline",
+      "group": "Core",
+      "entry": "agentsam-cloudflare-workers/SKILL.md",
+      "references": [
+        "agentsam-cloudflare-workers/references/cpu-profiling.md",
+        "agentsam-cloudflare-workers/references/errors-and-observability.md",
+        "agentsam-cloudflare-workers/references/wrangler-native-map.md"
+      ],
+      "user_invocable": true,
+      "slash": "/cloudflare-workers",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-cloudflare-workers",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-cloudflare-workers"
+      },
+      "content_hash": "sha256:e2e1232196bb6bc1c56407d1b17aaae9207b47ab608c45502c56131bcaba0227",
+      "file_count": 5
     },
     {
       "id": "agentsam-cms-ready-creation",
       "aliases": [
-        "cms-ready-canvas",
-        "canvas-to-theme"
+        "canvas-to-theme",
+        "cms-ready-canvas"
       ],
       "title": "AgentSam CMS-Ready Creation",
       "description": "Prepare independent web/app Canvas work for an optional full-stack CMS theme conversion without creating or publishing a site by default.",
+      "short_description": "Full-stack CMS-capable design without automatically creating a theme",
+      "group": "Core",
       "entry": "agentsam-cms-ready-creation/SKILL.md",
       "references": [
         "agentsam-cms-ready-creation/references/cms-handoff-map.md",
         "agentsam-cms-ready-creation/references/web-fullstack-readiness.md"
       ],
-      "user_invocable": true
-    },
-    {
-      "id": "agentsam-progression-guard",
-      "aliases": [
-        "progression-guard",
-        "no-regress",
-        "ship-guard",
-        "release-guard"
-      ],
-      "title": "AgentSam Progression Guard",
-      "description": "Prevent silent regression with explicit local, CI, predeploy, deploy, postdeploy, promotion, and runtime evidence gates.",
-      "entry": "agentsam-progression-guard/SKILL.md",
-      "references": [
-        "agentsam-progression-guard/references/checkpoint-chain.md",
-        "agentsam-progression-guard/references/hooks-operational-io.md"
-      ],
-      "user_invocable": true
-    },
-    {
-      "id": "agentsam-cloudflare-workers",
-      "aliases": [
-        "cloudflare",
-        "workers",
-        "wrangler",
-        "cf-native"
-      ],
-      "title": "AgentSam Cloudflare Workers",
-      "description": "Operate and debug Cloudflare Workers with typed Wrangler operations, runtime-aware observability, structured errors, and CPU profiling discipline.",
-      "entry": "agentsam-cloudflare-workers/SKILL.md",
-      "references": [
-        "agentsam-cloudflare-workers/references/wrangler-native-map.md",
-        "agentsam-cloudflare-workers/references/errors-and-observability.md",
-        "agentsam-cloudflare-workers/references/cpu-profiling.md"
-      ],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/cms-ready-creation",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-cms-ready-creation",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-cms-ready-creation"
+      },
+      "content_hash": "sha256:bcd014c3a6cd8e834a6f49789bbb628bab3be88ad3c8c578d28db5283cc73ec5",
+      "file_count": 4
     },
     {
       "id": "agentsam-codebaseindex",
       "aliases": [
-        "codebaseindex",
         "codebase-index",
+        "codebaseindex",
         "ingest",
         "sam.codebaseindex"
       ],
       "title": "AgentSam Codebaseindex",
       "description": "Inventory-first codebase ingest. Pipeline IDs are not shell commands — use agentsam codebaseindex / codebaseindex.ingest.",
+      "short_description": "Inventory-first codebase ingest. Pipeline IDs are not shell commands — use agentsam codebaseindex / codebaseindex.ingest.",
+      "group": "Core",
       "entry": "agentsam-codebaseindex/SKILL.md",
       "references": [],
-      "user_invocable": true
-    },
-    {
-      "id": "agentsam-plan-and-goap",
-      "aliases": [
-        "plan",
-        "plans",
-        "goap",
-        "blackboard",
-        "resume-work"
-      ],
-      "title": "AgentSam Plan and GOAP",
-      "description": "Read plan state first; check, create, advance, and prove durable project-local plans and the GOAP blackboard.",
-      "entry": "agentsam-plan-and-goap/SKILL.md",
-      "references": [],
-      "user_invocable": true
-    },
-    {
-      "id": "agentsam-sam-operations",
-      "aliases": [
-        "sam",
-        "sam-operations",
-        "invoke",
-        "operations"
-      ],
-      "title": "AgentSam SAM Operations",
-      "description": "Exact inputs for each SAM operation and how to tell a real result from an empty one.",
-      "entry": "agentsam-sam-operations/SKILL.md",
-      "references": [],
-      "user_invocable": true
-    },
-    {
-      "id": "agentsam-repo-recon",
-      "aliases": [
-        "recon",
-        "repo-recon",
-        "inspect-first",
-        "map-repo"
-      ],
-      "title": "AgentSam Repo Recon",
-      "description": "Map a repository with deterministic read-only commands before reading files or spending model tokens.",
-      "entry": "agentsam-repo-recon/SKILL.md",
-      "references": [],
-      "user_invocable": true
-    },
-    {
-      "id": "agentsam-cad",
-      "aliases": [
-        "cad",
-        "blender",
-        "freecad",
-        "openscad",
-        "occt",
-        "bim",
-        "ifc",
-        "iamscene",
-        "iamgeometry"
-      ],
-      "title": "AgentSam CAD",
-      "description": "Route CAD/BIM work across portable project contracts, native engines, IAMScene, IFC and Python host jobs; verify outputs by receipts and hashes.",
-      "entry": "agentsam-cad/SKILL.md",
-      "references": [
-        "agentsam-cad/references/engines-and-lanes.md",
-        "agentsam-cad/references/projects-and-operations.md",
-        "agentsam-cad/references/proof-and-triage.md",
-        "agentsam-cad/references/scene-geometry-bim.md",
-        "agentsam-cad/references/python-service-and-jobs.md"
-      ],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/codebaseindex",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-codebaseindex",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-codebaseindex"
+      },
+      "content_hash": "sha256:f07b13bffa06a3fd74819bd0ed3d62d656ad18480413f226c2c99d177d35824e",
+      "file_count": 2
     },
     {
       "id": "agentsam-experience-delivery",
       "aliases": [
-        "experience-delivery",
-        "experience-atlas",
         "brand-experience",
+        "experience-atlas",
+        "experience-delivery",
         "scene-handoff"
       ],
       "title": "AgentSam Experience Delivery",
       "description": "Machinery-first, source-faithful creative experience workflow with real interactive and CMS acceptance gates; preserve originals and founder authority.",
+      "short_description": "Verify SAM first; preserve real creative sources; deliver authored, functional experiences",
+      "group": "Core",
       "entry": "agentsam-experience-delivery/SKILL.md",
       "references": [
         "agentsam-experience-delivery/references/visual-design-fidelity.md"
       ],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/experience-delivery",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-experience-delivery",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-experience-delivery"
+      },
+      "content_hash": "sha256:892f4c90b6f66e68dfded642fbc0aeff2bac155bc8f1f979d2caf564e1d90fb6",
+      "file_count": 3
+    },
+    {
+      "id": "agentsam-geaux",
+      "aliases": [
+        "geaux"
+      ],
+      "title": "Geaux — Principal Systems Engineer",
+      "description": "Principal systems engineering, native/runtime architecture, performance, Git, regression control and maintainer-level integration.",
+      "short_description": "Principal systems engineering and integration stewardship",
+      "group": "Core",
+      "entry": "agentsam-geaux/SKILL.md",
+      "references": [
+        "agentsam-geaux/references/executive-skill-index.md",
+        "agentsam-geaux/references/agentsam-platform-invariants.md",
+        "agentsam-geaux/references/algorithm-engineering.md",
+        "agentsam-geaux/references/budget-management.md",
+        "agentsam-geaux/references/business-continuity.md",
+        "agentsam-geaux/references/business-model-development.md",
+        "agentsam-geaux/references/capacity-planning.md",
+        "agentsam-geaux/references/capital-allocation.md",
+        "agentsam-geaux/references/cash-flow-management.md",
+        "agentsam-geaux/references/commercialization.md",
+        "agentsam-geaux/references/compiler-engineering.md",
+        "agentsam-geaux/references/computer-architecture.md",
+        "agentsam-geaux/references/corporate-strategy.md",
+        "agentsam-geaux/references/cryptography.md",
+        "agentsam-geaux/references/cryptology.md",
+        "agentsam-geaux/references/customer-operations.md",
+        "agentsam-geaux/references/database-systems-engineering.md",
+        "agentsam-geaux/references/developer-productivity.md",
+        "agentsam-geaux/references/distributed-runtime.md",
+        "agentsam-geaux/references/distributed-systems-engineering.md",
+        "agentsam-geaux/references/engineering-delegation.md",
+        "agentsam-geaux/references/engineering-management.md",
+        "agentsam-geaux/references/enterprise-architecture.md",
+        "agentsam-geaux/references/financial-modeling.md",
+        "agentsam-geaux/references/financial-planning-analysis.md",
+        "agentsam-geaux/references/finops.md",
+        "agentsam-geaux/references/formal-methods.md",
+        "agentsam-geaux/references/git-performance-and-regressions.md",
+        "agentsam-geaux/references/internal-financial-controls.md",
+        "agentsam-geaux/references/maintainer-and-evaluation.md",
+        "agentsam-geaux/references/managerial-accounting.md",
+        "agentsam-geaux/references/market-intelligence.md",
+        "agentsam-geaux/references/network-systems-engineering.md",
+        "agentsam-geaux/references/operating-systems-engineering.md",
+        "agentsam-geaux/references/operations-management.md",
+        "agentsam-geaux/references/organizational-leadership.md",
+        "agentsam-geaux/references/performance-management.md",
+        "agentsam-geaux/references/pricing-strategy.md",
+        "agentsam-geaux/references/process-engineering.md",
+        "agentsam-geaux/references/product-strategy.md",
+        "agentsam-geaux/references/program-management.md",
+        "agentsam-geaux/references/programming-language-engineering.md",
+        "agentsam-geaux/references/project-management.md",
+        "agentsam-geaux/references/quality-management.md",
+        "agentsam-geaux/references/research-and-development.md",
+        "agentsam-geaux/references/research-and-reading.md",
+        "agentsam-geaux/references/resource-allocation.md",
+        "agentsam-geaux/references/software-architecture.md",
+        "agentsam-geaux/references/software-verification-and-validation.md",
+        "agentsam-geaux/references/strategic-decision-analysis.md",
+        "agentsam-geaux/references/strategic-prioritization.md",
+        "agentsam-geaux/references/systems-and-native.md",
+        "agentsam-geaux/references/systems-programming.md",
+        "agentsam-geaux/references/technical-debt-management.md",
+        "agentsam-geaux/references/technical-maintainership.md",
+        "agentsam-geaux/references/technology-portfolio-management.md",
+        "agentsam-geaux/references/technology-risk-management.md",
+        "agentsam-geaux/references/technology-strategy.md",
+        "agentsam-geaux/references/unit-economics.md"
+      ],
+      "user_invocable": true,
+      "slash": "/geaux",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-geaux",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-geaux"
+      },
+      "content_hash": "sha256:e980d1f5612937ab66b6bf41d4b7dd44777e15befb8c9c01c7e7b9842690d559",
+      "file_count": 61
+    },
+    {
+      "id": "agentsam-jr-dev",
+      "aliases": [
+        "agentsam_jr_dev",
+        "jr-dev"
+      ],
+      "title": "AgentSam Jr Dev",
+      "description": "Teach, inspect, build, and revise real software using beginner-friendly language grounded in repository and runtime evidence.",
+      "short_description": "Teach real software mechanics from the actual repo, then prove the implementation",
+      "group": "Core",
+      "entry": "agentsam-jr-dev/SKILL.md",
+      "references": [
+        "agentsam-jr-dev/references/web-application-fundamentals.md",
+        "agentsam-jr-dev/references/real-application-logic.md"
+      ],
+      "user_invocable": true,
+      "slash": "/jr-dev",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-jr-dev",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-jr-dev"
+      },
+      "content_hash": "sha256:a5be0093fe06cb540677b2dbfc8f27625918df85599bb508550b96666b97445d",
+      "file_count": 4
+    },
+    {
+      "id": "agentsam-plan-and-goap",
+      "aliases": [
+        "blackboard",
+        "goap",
+        "plan",
+        "plans",
+        "resume-work"
+      ],
+      "title": "AgentSam Plan and GOAP",
+      "description": "Read plan state first; check, create, advance, and prove durable project-local plans and the GOAP blackboard.",
+      "short_description": "Read plan state first; advance steps with evidence, only when asked",
+      "group": "Core",
+      "entry": "agentsam-plan-and-goap/SKILL.md",
+      "references": [],
+      "user_invocable": true,
+      "slash": "/plan-and-goap",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-plan-and-goap",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-plan-and-goap"
+      },
+      "content_hash": "sha256:b5475108d395b9b92c32bb3914b1d8aeaac98b8a454b28f4d66c8e8ef0b3a829",
+      "file_count": 2
+    },
+    {
+      "id": "agentsam-progression-guard",
+      "aliases": [
+        "no-regress",
+        "progression-guard",
+        "release-guard",
+        "ship-guard"
+      ],
+      "title": "AgentSam Progression Guard",
+      "description": "Prevent silent regression with explicit local, CI, predeploy, deploy, postdeploy, promotion, and runtime evidence gates.",
+      "short_description": "Evidence gates and hook contracts that let a growing app progress without silently regressing",
+      "group": "Core",
+      "entry": "agentsam-progression-guard/SKILL.md",
+      "references": [
+        "agentsam-progression-guard/references/checkpoint-chain.md",
+        "agentsam-progression-guard/references/hooks-operational-io.md"
+      ],
+      "user_invocable": true,
+      "slash": "/progression-guard",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-progression-guard",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-progression-guard"
+      },
+      "content_hash": "sha256:29497b4df8a427c9e1506823955c0f6e9a82498edd482bf4e06831c8d9f60bfa",
+      "file_count": 4
+    },
+    {
+      "id": "agentsam-repo-recon",
+      "aliases": [
+        "inspect-first",
+        "map-repo",
+        "recon",
+        "repo-recon"
+      ],
+      "title": "AgentSam Repo Recon",
+      "description": "Map a repository with deterministic read-only commands before reading files or spending model tokens.",
+      "short_description": "Map a repo with deterministic read-only commands first; escalate to the index or a model last",
+      "group": "Core",
+      "entry": "agentsam-repo-recon/SKILL.md",
+      "references": [],
+      "user_invocable": true,
+      "slash": "/repo-recon",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-repo-recon",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-repo-recon"
+      },
+      "content_hash": "sha256:6674211dc24beee465f0cbb533da493504a8f721596879f5644e0056d0d45701",
+      "file_count": 2
+    },
+    {
+      "id": "agentsam-sam-operations",
+      "aliases": [
+        "invoke",
+        "operations",
+        "sam",
+        "sam-operations"
+      ],
+      "title": "AgentSam SAM Operations",
+      "description": "Exact inputs for each SAM operation and how to tell a real result from an empty one.",
+      "short_description": "Exact inputs for each SAM operation, and how to tell a real result from an empty one",
+      "group": "Core",
+      "entry": "agentsam-sam-operations/SKILL.md",
+      "references": [],
+      "user_invocable": true,
+      "slash": "/sam-operations",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-sam-operations",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-sam-operations"
+      },
+      "content_hash": "sha256:879f412b222f75d281d89b853e917d658ba1a8936c00f2932dc2ad891dc3604d",
+      "file_count": 2
     },
     {
       "id": "agentsam-sdk-orientation",
       "aliases": [
+        "catalog",
         "orientation",
         "sdk-map",
-        "where-is-it",
-        "catalog"
+        "where-is-it"
       ],
       "title": "AgentSam SDK Orientation",
       "description": "Authoritative source for each kind of thing in the SDK, and the habit of checking before building.",
+      "short_description": "Authoritative source for each kind of thing, and the habit of checking before building",
+      "group": "Core",
       "entry": "agentsam-sdk-orientation/SKILL.md",
       "references": [],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/sdk-orientation",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-sdk-orientation",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-sdk-orientation"
+      },
+      "content_hash": "sha256:94780adcc1bebca7083ba9f4ec1beda065cd6885959ea031e4d5ccce6628fef4",
+      "file_count": 2
     },
     {
-      "id": "agentsam-arch-materials",
+      "id": "agentsam-arch-accessibility",
       "aliases": [
-        "arch-materials"
+        "arch-accessibility"
       ],
-      "title": "Nominal and actual building materials",
-      "description": "Look up real product sizes and distinguish dimensions from trade names",
-      "entry": "agentsam-arch-materials/SKILL.md",
+      "title": "Accessibility and measured clearances",
+      "description": "Check accessibility scoping and real finished dimensions",
+      "short_description": "Check accessibility scoping and real finished dimensions",
+      "group": "Architecture",
+      "entry": "agentsam-arch-accessibility/SKILL.md",
       "references": [],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/arch-accessibility",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.1.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-accessibility",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-accessibility"
+      },
+      "content_hash": "sha256:a6550ef9c0f358af02e0ae15517bfd7d21d9d24754f8abf846f104692f4abeda",
+      "file_count": 2
     },
     {
-      "id": "agentsam-arch-specifications",
+      "id": "agentsam-arch-assemblies",
       "aliases": [
-        "arch-specifications"
+        "arch-assemblies"
       ],
-      "title": "Construction specifications",
-      "description": "Use classification and verified manufacturer source data instead of model guesses",
-      "entry": "agentsam-arch-specifications/SKILL.md",
+      "title": "Architectural assemblies",
+      "description": "Compute detailed walls, roof, floors and openings from constituent layers",
+      "short_description": "Compute detailed walls, roof, floors and openings from constituent layers",
+      "group": "Architecture",
+      "entry": "agentsam-arch-assemblies/SKILL.md",
       "references": [],
-      "user_invocable": true
-    },
-    {
-      "id": "agentsam-arch-cad",
-      "aliases": [
-        "arch-cad"
-      ],
-      "title": "Precision CAD drawings",
-      "description": "Apply model space, dimension style and DXF drafting conventions",
-      "entry": "agentsam-arch-cad/SKILL.md",
-      "references": [],
-      "user_invocable": true
-    },
-    {
-      "id": "agentsam-arch-geometry",
-      "aliases": [
-        "arch-geometry"
-      ],
-      "title": "OCCT and parametric geometry",
-      "description": "Execute real solid-modeling kernels and inspect resulting topology",
-      "entry": "agentsam-arch-geometry/SKILL.md",
-      "references": [],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/arch-assemblies",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.1.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-assemblies",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-assemblies"
+      },
+      "content_hash": "sha256:e30acf5ea4bb793077d30dab61a417aa8c5b4577e7b7709763b6a71f564c194e",
+      "file_count": 2
     },
     {
       "id": "agentsam-arch-bim",
@@ -263,20 +572,50 @@
       ],
       "title": "Semantic BIM and IFC",
       "description": "Read, validate, diff and edit real BIM/IFC by GlobalId, and prove every change by reopening it",
+      "short_description": "Real BIM/IFC: read semantics, know what is supported, edit by GlobalId, prove by reopening",
+      "group": "Architecture",
       "entry": "agentsam-arch-bim/SKILL.md",
       "references": [],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/arch-bim",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.3.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-bim",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-bim"
+      },
+      "content_hash": "sha256:432e2ad86ad7b539a9f5a3d42d8aea1a6ded2d1055f43cdef14c4555689f08d0",
+      "file_count": 2
     },
     {
-      "id": "agentsam-arch-assemblies",
+      "id": "agentsam-arch-cad",
       "aliases": [
-        "arch-assemblies"
+        "arch-cad"
       ],
-      "title": "Architectural assemblies",
-      "description": "Compute detailed walls, roof, floors and openings from constituent layers",
-      "entry": "agentsam-arch-assemblies/SKILL.md",
+      "title": "Precision CAD drawings",
+      "description": "Apply model space, dimension style and DXF drafting conventions",
+      "short_description": "Apply model space, dimension style and DXF drafting conventions",
+      "group": "Architecture",
+      "entry": "agentsam-arch-cad/SKILL.md",
       "references": [],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/arch-cad",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.1.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-cad",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-cad"
+      },
+      "content_hash": "sha256:c233a2cb2bf166991cbc15b2ae84b629fea2948b932f2d5389cd9513dea40493",
+      "file_count": 2
     },
     {
       "id": "agentsam-arch-codes",
@@ -285,20 +624,24 @@
       ],
       "title": "Jurisdiction and adopted codes",
       "description": "Determine applicable adopted building codes rather than assuming newest ICC edition",
+      "short_description": "Determine applicable adopted building codes rather than assuming newest ICC edition",
+      "group": "Architecture",
       "entry": "agentsam-arch-codes/SKILL.md",
       "references": [],
-      "user_invocable": true
-    },
-    {
-      "id": "agentsam-arch-accessibility",
-      "aliases": [
-        "arch-accessibility"
-      ],
-      "title": "Accessibility and measured clearances",
-      "description": "Check accessibility scoping and real finished dimensions",
-      "entry": "agentsam-arch-accessibility/SKILL.md",
-      "references": [],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/arch-codes",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.1.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-codes",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-codes"
+      },
+      "content_hash": "sha256:35c62173be90a011b2c371aa1b59b2df3445b6c3eda64cc218f8b5bba352222a",
+      "file_count": 2
     },
     {
       "id": "agentsam-arch-coordination",
@@ -307,9 +650,24 @@
       ],
       "title": "Site datum and discipline coordination",
       "description": "Coordinate survey, building coordinates and external structural/MEP references",
+      "short_description": "Coordinate survey, building coordinates and external structural/MEP references",
+      "group": "Architecture",
       "entry": "agentsam-arch-coordination/SKILL.md",
       "references": [],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/arch-coordination",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.1.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-coordination",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-coordination"
+      },
+      "content_hash": "sha256:c1698a0178dd2c226ab1b4b342a63ae3e0ba1e3cc6bab6383722d511b82d84e2",
+      "file_count": 2
     },
     {
       "id": "agentsam-arch-documents",
@@ -318,20 +676,76 @@
       ],
       "title": "Architectural sheets and construction documents",
       "description": "Produce coordinated SD/DD/CD sheets and artifact evidence",
+      "short_description": "Produce coordinated SD/DD/CD sheets and artifact evidence",
+      "group": "Architecture",
       "entry": "agentsam-arch-documents/SKILL.md",
       "references": [],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/arch-documents",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.1.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-documents",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-documents"
+      },
+      "content_hash": "sha256:f35392c46b0852dfc84abe4c999ad8849102fc596eb65f9c6519d34db4430e89",
+      "file_count": 2
     },
     {
-      "id": "agentsam-arch-verify",
+      "id": "agentsam-arch-geometry",
       "aliases": [
-        "arch-verify"
+        "arch-geometry"
       ],
-      "title": "Independent geometry and document verification",
-      "description": "Enforce evidence over process exit codes",
-      "entry": "agentsam-arch-verify/SKILL.md",
+      "title": "OCCT and parametric geometry",
+      "description": "Execute real solid-modeling kernels and inspect resulting topology",
+      "short_description": "Execute real solid-modeling kernels and inspect resulting topology",
+      "group": "Architecture",
+      "entry": "agentsam-arch-geometry/SKILL.md",
       "references": [],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/arch-geometry",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.1.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-geometry",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-geometry"
+      },
+      "content_hash": "sha256:465b34f1ea168de1d3b23961f0d31bc706a06936a6b5ef8adfc021cc31f5b7c2",
+      "file_count": 2
+    },
+    {
+      "id": "agentsam-arch-materials",
+      "aliases": [
+        "arch-materials"
+      ],
+      "title": "Nominal and actual building materials",
+      "description": "Look up real product sizes and distinguish dimensions from trade names",
+      "short_description": "Look up real product sizes and distinguish dimensions from trade names",
+      "group": "Architecture",
+      "entry": "agentsam-arch-materials/SKILL.md",
+      "references": [],
+      "user_invocable": true,
+      "slash": "/arch-materials",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.1.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-materials",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-materials"
+      },
+      "content_hash": "sha256:7a69c0debb7f3232bc39d0df96ed39cd95fee67bd40cafef9b5add9ec860369a",
+      "file_count": 2
     },
     {
       "id": "agentsam-arch-orchestrate",
@@ -340,9 +754,128 @@
       ],
       "title": "Architecture work orchestration",
       "description": "Coordinate intent, facts, models, operations, validation and delivery",
+      "short_description": "Coordinate intent, facts, models, operations, validation and delivery",
+      "group": "Architecture",
       "entry": "agentsam-arch-orchestrate/SKILL.md",
       "references": [],
-      "user_invocable": true
+      "user_invocable": true,
+      "slash": "/arch-orchestrate",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.1.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-orchestrate",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-orchestrate"
+      },
+      "content_hash": "sha256:a03a1d8ed1f5a730bd58676ac2de4dc243b601a6b552d9144c6aa59f23f26057",
+      "file_count": 2
+    },
+    {
+      "id": "agentsam-arch-specifications",
+      "aliases": [
+        "arch-specifications"
+      ],
+      "title": "Construction specifications",
+      "description": "Use classification and verified manufacturer source data instead of model guesses",
+      "short_description": "Use classification and verified manufacturer source data instead of model guesses",
+      "group": "Architecture",
+      "entry": "agentsam-arch-specifications/SKILL.md",
+      "references": [],
+      "user_invocable": true,
+      "slash": "/arch-specifications",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.1.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-specifications",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-specifications"
+      },
+      "content_hash": "sha256:30506a8e431ea8ee6301c6d2ee43850878ab522b57c749d2e4860ab13cc1657c",
+      "file_count": 2
+    },
+    {
+      "id": "agentsam-arch-verify",
+      "aliases": [
+        "arch-verify"
+      ],
+      "title": "Independent geometry and document verification",
+      "description": "Enforce evidence over process exit codes",
+      "short_description": "Enforce evidence over process exit codes",
+      "group": "Architecture",
+      "entry": "agentsam-arch-verify/SKILL.md",
+      "references": [],
+      "user_invocable": true,
+      "slash": "/arch-verify",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "0.1.0",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-arch-verify",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-arch-verify"
+      },
+      "content_hash": "sha256:d4dc642192ceeb259003d0ebd457f60ab774b93a6e8cbe6e04b1428b4b118aab",
+      "file_count": 2
+    },
+    {
+      "id": "agentsam-game-animation-frames",
+      "aliases": [
+        "game-animation-frames"
+      ],
+      "title": "AgentSam Game Animation Frames",
+      "description": "Portable game-development cookbook for game animation frames, engine-independent where applicable.",
+      "short_description": "Video-first animation frames that actually cycle",
+      "group": "Game development",
+      "entry": "agentsam-game-animation-frames/SKILL.md",
+      "references": [],
+      "user_invocable": false,
+      "slash": "/agentsam-game-animation-frames",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-animation-frames",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-animation-frames"
+      },
+      "content_hash": "sha256:74f8ec9b559f39066d6231adfac372b519fd3227c722c3192e89f34bd25cb195",
+      "file_count": 2
+    },
+    {
+      "id": "agentsam-game-asset-core",
+      "aliases": [
+        "game-asset-core"
+      ],
+      "title": "AgentSam Game Asset Core",
+      "description": "Portable game-development cookbook for game asset core, engine-independent where applicable.",
+      "short_description": "Core rules + engine-ready defaults for game assets",
+      "group": "Game development",
+      "entry": "agentsam-game-asset-core/SKILL.md",
+      "references": [],
+      "user_invocable": false,
+      "slash": "/agentsam-game-asset-core",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-asset-core",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-asset-core"
+      },
+      "content_hash": "sha256:65354c35a2b0ca7a0ced97e5c72f2b617c5001f81f00bd4e03b94fd9a4e44996",
+      "file_count": 2
     },
     {
       "id": "agentsam-game-building",
@@ -352,9 +885,73 @@
       ],
       "title": "AgentSam Game Building",
       "description": "Portable game-development cookbook for game building, engine-independent where applicable.",
+      "short_description": "Browser games: loop, 3D orientation, camera, perf, assets, genres",
+      "group": "Game development",
       "entry": "agentsam-game-building/SKILL.md",
+      "references": [
+        "agentsam-game-building/references/threejs-foundational.md",
+        "agentsam-game-building/references/3d-libs.md",
+        "agentsam-game-building/references/babylon.md",
+        "agentsam-game-building/references/phaser.md",
+        "agentsam-game-building/references/ecs-architecture.md",
+        "agentsam-game-building/references/game-feel-juice.md",
+        "agentsam-game-building/references/input.md",
+        "agentsam-game-building/references/audio.md",
+        "agentsam-game-building/references/ai-pathfinding.md",
+        "agentsam-game-building/references/collision-physics.md",
+        "agentsam-game-building/references/genres/board-card-chess.md",
+        "agentsam-game-building/references/genres/endless-runner.md",
+        "agentsam-game-building/references/genres/fps.md",
+        "agentsam-game-building/references/genres/platformer-2d.md",
+        "agentsam-game-building/references/genres/puzzle-match3-tetris.md",
+        "agentsam-game-building/references/genres/racing-kart.md",
+        "agentsam-game-building/references/genres/topdown-twin-stick.md",
+        "agentsam-game-building/references/genres/tower-defense.md",
+        "agentsam-game-building/references/genres/voxel-minecraft.md",
+        "agentsam-game-building/references/procedural-generation.md",
+        "agentsam-game-building/references/save-persistence.md",
+        "agentsam-game-building/references/SOURCE.md"
+      ],
+      "user_invocable": false,
+      "slash": "/agentsam-game-building",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-building",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-building"
+      },
+      "content_hash": "sha256:2f61dde853968e0cf275c53fa2721f698725b68f27647ee09cac5be69b709d9a",
+      "file_count": 24
+    },
+    {
+      "id": "agentsam-game-character-consistency",
+      "aliases": [
+        "game-character-consistency"
+      ],
+      "title": "AgentSam Game Character Consistency",
+      "description": "Portable game-development cookbook for game character consistency, engine-independent where applicable.",
+      "short_description": "Same character, every image",
+      "group": "Game development",
+      "entry": "agentsam-game-character-consistency/SKILL.md",
       "references": [],
-      "user_invocable": false
+      "user_invocable": false,
+      "slash": "/agentsam-game-character-consistency",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-character-consistency",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-character-consistency"
+      },
+      "content_hash": "sha256:20ab90c0cd398278208dd7f0ac2df82ef586e03e3e64d04e9bf59b444a975657",
+      "file_count": 2
     },
     {
       "id": "agentsam-game-controls",
@@ -364,9 +961,24 @@
       ],
       "title": "AgentSam Game Controls",
       "description": "Portable game-development cookbook for game controls, engine-independent where applicable.",
+      "short_description": "Control signs, inverted A/D fix, vehicle/flight maps, mandatory self-test",
+      "group": "Game development",
       "entry": "agentsam-game-controls/SKILL.md",
       "references": [],
-      "user_invocable": false
+      "user_invocable": false,
+      "slash": "/agentsam-game-controls",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-controls",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-controls"
+      },
+      "content_hash": "sha256:13d8ed7b758d601ba38de874ecabadf6a0ea62668df60dc0de9316d78add5890",
+      "file_count": 2
     },
     {
       "id": "agentsam-game-interface-design",
@@ -376,247 +988,485 @@
       ],
       "title": "AgentSam Game Interface Design",
       "description": "Portable game-development cookbook for game interface design, engine-independent where applicable.",
+      "short_description": "Polished, non-generic UI: tokens, layout, type, color, motion, anti-slop",
+      "group": "Game development",
       "entry": "agentsam-game-interface-design/SKILL.md",
-      "references": [],
-      "user_invocable": false
-    },
-    {
-      "id": "agentsam-game-animation-frames",
-      "aliases": [
-        "game-animation-frames",
-        "game-animation-frames"
+      "references": [
+        "agentsam-game-interface-design/references/refined-ui.md",
+        "agentsam-game-interface-design/references/typography.md",
+        "agentsam-game-interface-design/references/surfaces.md",
+        "agentsam-game-interface-design/references/animations.md",
+        "agentsam-game-interface-design/references/performance.md",
+        "agentsam-game-interface-design/references/SOURCE.md"
       ],
-      "title": "AgentSam Game Animation Frames",
-      "description": "Portable game-development cookbook for game animation frames, engine-independent where applicable.",
-      "entry": "agentsam-game-animation-frames/SKILL.md",
-      "references": [],
-      "user_invocable": false
-    },
-    {
-      "id": "agentsam-game-asset-core",
-      "aliases": [
-        "game-asset-core",
-        "game-asset-core"
-      ],
-      "title": "AgentSam Game Asset Core",
-      "description": "Portable game-development cookbook for game asset core, engine-independent where applicable.",
-      "entry": "agentsam-game-asset-core/SKILL.md",
-      "references": [],
-      "user_invocable": false
-    },
-    {
-      "id": "agentsam-game-character-consistency",
-      "aliases": [
-        "game-character-consistency",
-        "game-character-consistency"
-      ],
-      "title": "AgentSam Game Character Consistency",
-      "description": "Portable game-development cookbook for game character consistency, engine-independent where applicable.",
-      "entry": "agentsam-game-character-consistency/SKILL.md",
-      "references": [],
-      "user_invocable": false
-    },
-    {
-      "id": "agentsam-game-tilesets",
-      "aliases": [
-        "game-tilesets",
-        "game-tilesets"
-      ],
-      "title": "AgentSam Game Tilesets",
-      "description": "Portable game-development cookbook for game tilesets, engine-independent where applicable.",
-      "entry": "agentsam-game-tilesets/SKILL.md",
-      "references": [],
-      "user_invocable": false
-    },
-    {
-      "id": "agentsam-game-ui-icons",
-      "aliases": [
-        "game-ui-icons",
-        "game-ui-icons"
-      ],
-      "title": "AgentSam Game UI Icons",
-      "description": "Portable game-development cookbook for game ui icons, engine-independent where applicable.",
-      "entry": "agentsam-game-ui-icons/SKILL.md",
-      "references": [],
-      "user_invocable": false
+      "user_invocable": false,
+      "slash": "/agentsam-game-interface-design",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-interface-design",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-interface-design"
+      },
+      "content_hash": "sha256:c71d3690ead39c1521d20e28febe58e0549ee717f1c9c6683c218adbaa6115fe",
+      "file_count": 8
     },
     {
       "id": "agentsam-game-map-generation",
       "aliases": [
-        "generate2dmap",
-        "game-map-generation"
+        "game-map-generation",
+        "generate2dmap"
       ],
       "title": "AgentSam Game Map Generation",
       "description": "Portable game-development cookbook for game map generation, engine-independent where applicable.",
+      "short_description": "2D game maps: layered art, props, collision metadata",
+      "group": "Game development",
       "entry": "agentsam-game-map-generation/SKILL.md",
-      "references": [],
-      "user_invocable": false
-    },
-    {
-      "id": "agentsam-game-sprite-generation",
-      "aliases": [
-        "generate2dsprite",
-        "game-sprite-generation"
+      "references": [
+        "agentsam-game-map-generation/references/map-strategies.md",
+        "agentsam-game-map-generation/references/object-production-gate.md",
+        "agentsam-game-map-generation/references/layered-map-contract.md",
+        "agentsam-game-map-generation/references/side-scroll-stages.md",
+        "agentsam-game-map-generation/references/prop-pack-contract.md",
+        "agentsam-game-map-generation/references/pipeline.md",
+        "agentsam-game-map-generation/references/deliverables.md"
       ],
-      "title": "AgentSam Game Sprite Generation",
-      "description": "Portable game-development cookbook for game sprite generation, engine-independent where applicable.",
-      "entry": "agentsam-game-sprite-generation/SKILL.md",
-      "references": [],
-      "user_invocable": false
+      "user_invocable": false,
+      "slash": "/agentsam-game-map-generation",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-map-generation",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-map-generation"
+      },
+      "content_hash": "sha256:2ef295b5e9566e9a25ada16b244c66cf6dfaef85eadc0f1fdd00afe1271d93b1",
+      "file_count": 13
     },
     {
       "id": "agentsam-game-multiplayer-p2p",
       "aliases": [
-        "multiplayer-p2p",
-        "game-multiplayer-p2p"
+        "game-multiplayer-p2p",
+        "multiplayer-p2p"
       ],
       "title": "AgentSam Game Multiplayer P2P",
       "description": "Portable game-development cookbook for game multiplayer p2p, engine-independent where applicable.",
+      "short_description": "WebRTC P2P mesh, signaled at /api/rtc",
+      "group": "Game development",
       "entry": "agentsam-game-multiplayer-p2p/SKILL.md",
-      "references": [],
-      "user_invocable": false
+      "references": [
+        "agentsam-game-multiplayer-p2p/references/signaling-relay.md",
+        "agentsam-game-multiplayer-p2p/references/react-binding.md",
+        "agentsam-game-multiplayer-p2p/references/SOURCE.md"
+      ],
+      "user_invocable": false,
+      "slash": "/agentsam-game-multiplayer-p2p",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-multiplayer-p2p",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-multiplayer-p2p"
+      },
+      "content_hash": "sha256:5ec1ff027621cbac412003fea2ead9a28fe4c7a6c24a6559643f6d2ea18cccf0",
+      "file_count": 5
     },
     {
       "id": "agentsam-game-sharing",
       "aliases": [
-        "og",
-        "game-sharing"
+        "game-sharing",
+        "og"
       ],
       "title": "AgentSam Game Sharing and Identity",
       "description": "Portable game-development cookbook for game sharing and identity, engine-independent where applicable.",
+      "short_description": "Game identity, Open Graph previews, favicons and installable icons",
+      "group": "Game development",
       "entry": "agentsam-game-sharing/SKILL.md",
-      "references": [],
-      "user_invocable": false
+      "references": [
+        "agentsam-game-sharing/references/brand-pass.md",
+        "agentsam-game-sharing/references/custom-card.md",
+        "agentsam-game-sharing/references/open-graph-contract.md",
+        "agentsam-game-sharing/references/social-banner.md",
+        "agentsam-game-sharing/references/favicon-and-icons.md",
+        "agentsam-game-sharing/references/placeholder-card.md",
+        "agentsam-game-sharing/references/SOURCE.md"
+      ],
+      "user_invocable": false,
+      "slash": "/agentsam-game-sharing",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-sharing",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-sharing"
+      },
+      "content_hash": "sha256:9875c6d76905512408a8da898fd6e2cf35c7cf80c1327530e6c0a43c912c226d",
+      "file_count": 9
+    },
+    {
+      "id": "agentsam-game-sprite-generation",
+      "aliases": [
+        "game-sprite-generation",
+        "generate2dsprite"
+      ],
+      "title": "AgentSam Game Sprite Generation",
+      "description": "Portable game-development cookbook for game sprite generation, engine-independent where applicable.",
+      "short_description": "2D sprite sheets: image-generation tool + magenta chroma postprocess",
+      "group": "Game development",
+      "entry": "agentsam-game-sprite-generation/SKILL.md",
+      "references": [
+        "agentsam-game-sprite-generation/references/modes.md",
+        "agentsam-game-sprite-generation/references/prompt-rules.md"
+      ],
+      "user_invocable": false,
+      "slash": "/agentsam-game-sprite-generation",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-sprite-generation",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-sprite-generation"
+      },
+      "content_hash": "sha256:426c41545d423e978da8e2298b431f53daf9f32feb8db7edd86efbded9f335ec",
+      "file_count": 8
     },
     {
       "id": "agentsam-game-threejs",
       "aliases": [
-        "threejs",
-        "game-threejs"
+        "game-threejs",
+        "threejs"
       ],
       "title": "AgentSam Game Three.js",
       "description": "Portable game-development cookbook for game three.js, engine-independent where applicable.",
+      "short_description": "Three.js + TSL full API (official llms-full reference)",
+      "group": "Game development",
       "entry": "agentsam-game-threejs/SKILL.md",
+      "references": [
+        "agentsam-game-threejs/references/llms-full.txt",
+        "agentsam-game-threejs/references/SOURCE.md"
+      ],
+      "user_invocable": false,
+      "slash": "/agentsam-game-threejs",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-threejs",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-threejs"
+      },
+      "content_hash": "sha256:2ad53bf422b00bf07e83c47fc76dadb5facadad82c22df5c40f59fb94f764c5c",
+      "file_count": 4
+    },
+    {
+      "id": "agentsam-game-tilesets",
+      "aliases": [
+        "game-tilesets"
+      ],
+      "title": "AgentSam Game Tilesets",
+      "description": "Portable game-development cookbook for game tilesets, engine-independent where applicable.",
+      "short_description": "Seamless tiles and transition sets that actually tile",
+      "group": "Game development",
+      "entry": "agentsam-game-tilesets/SKILL.md",
       "references": [],
-      "user_invocable": false
+      "user_invocable": false,
+      "slash": "/agentsam-game-tilesets",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-tilesets",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-tilesets"
+      },
+      "content_hash": "sha256:4a91051476fbe56d458faabf71a949b5d9869c25a534f3eaf79ec8ce54f146cd",
+      "file_count": 2
+    },
+    {
+      "id": "agentsam-game-ui-icons",
+      "aliases": [
+        "game-ui-icons"
+      ],
+      "title": "AgentSam Game UI Icons",
+      "description": "Portable game-development cookbook for game ui icons, engine-independent where applicable.",
+      "short_description": "Game UI kits and icon sets",
+      "group": "Game development",
+      "entry": "agentsam-game-ui-icons/SKILL.md",
+      "references": [],
+      "user_invocable": false,
+      "slash": "/agentsam-game-ui-icons",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-ui-icons",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-ui-icons"
+      },
+      "content_hash": "sha256:16418e7f03f10e6f392da095b0a01ee416205e18b4b32830e1cf12e665e9202e",
+      "file_count": 2
     },
     {
       "id": "agentsam-game-video-to-sprites",
       "aliases": [
-        "video2dsprite",
-        "game-video-to-sprites"
+        "game-video-to-sprites",
+        "video2dsprite"
       ],
       "title": "AgentSam Game Video to Sprites",
       "description": "Portable game-development cookbook for game video to sprites, engine-independent where applicable.",
+      "short_description": "Video→dense sprites (image-to-video generation tool + chroma postprocess)",
+      "group": "Game development",
       "entry": "agentsam-game-video-to-sprites/SKILL.md",
-      "references": [],
-      "user_invocable": false
+      "references": [
+        "agentsam-game-video-to-sprites/references/prompt-rules.md",
+        "agentsam-game-video-to-sprites/references/pipeline.md"
+      ],
+      "user_invocable": false,
+      "slash": "/agentsam-game-video-to-sprites",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "package_version": "2.6.23",
+      "version": "2.6.23",
+      "bundled": true,
+      "distribution": "bundled",
+      "source_path": "skills/agentsam-game-video-to-sprites",
+      "fetch": {
+        "kind": "bundled",
+        "path": "skills/agentsam-game-video-to-sprites"
+      },
+      "content_hash": "sha256:f794834c3293ccd689e7a8c475bf1a6f12994c4da0ab3b53bbf2be91431d257d",
+      "file_count": 7
     },
     {
       "id": "primetech-brand-kit",
       "aliases": [
-        "primetech_brand_kit",
-        "brand-kit"
+        "brand-kit",
+        "primetech_brand_kit"
       ],
       "title": "PrimeTech · Brand kit development",
       "description": "Lead a complete, approval-led brand identity project from a focused brief through concepts, systems, production checks and usable deliverables.",
+      "short_description": "Lead a complete, approval-led brand identity project from a focused brief through concepts, systems, production checks and usable deliverables.",
+      "group": "PrimeTech procedures",
       "entry": "primetech-brand-kit/SKILL.md",
       "references": [],
       "user_invocable": true,
-      "package_root": "@inneranimalmedia/primetech-procedures",
+      "slash": "/primetech-brand-kit",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.22"
+      "package_root": "@inneranimalmedia/primetech-procedures",
+      "package_version": "2.6.22",
+      "version": "2.6.22",
+      "bundled": false,
+      "distribution": "package",
+      "source_path": "packages/primetech-procedures/skills/primetech-brand-kit",
+      "fetch": {
+        "kind": "npm",
+        "package": "@inneranimalmedia/primetech-procedures",
+        "version": "2.6.22",
+        "path": "skills/primetech-brand-kit"
+      },
+      "content_hash": "sha256:fcb56157ea32a0772a13016793432c3ac9d48a11dcde5d80f5687e6f83e079ed",
+      "file_count": 2
     },
     {
       "id": "primetech-character-sprites",
       "aliases": [
-        "primetech_character_sprites",
-        "character-sprites"
+        "character-sprites",
+        "primetech_character_sprites"
       ],
       "title": "PrimeTech · Character and sprite production",
       "description": "Create consistent character and pet identities, 2D sprite sheets, 3D companion assets, rigging and animation deliverables.",
+      "short_description": "Create consistent character and pet identities, 2D sprite sheets, 3D companion assets, rigging and animation deliverables.",
+      "group": "PrimeTech procedures",
       "entry": "primetech-character-sprites/SKILL.md",
       "references": [],
       "user_invocable": true,
-      "package_root": "@inneranimalmedia/primetech-procedures",
+      "slash": "/primetech-character-sprites",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.22"
+      "package_root": "@inneranimalmedia/primetech-procedures",
+      "package_version": "2.6.22",
+      "version": "2.6.22",
+      "bundled": false,
+      "distribution": "package",
+      "source_path": "packages/primetech-procedures/skills/primetech-character-sprites",
+      "fetch": {
+        "kind": "npm",
+        "package": "@inneranimalmedia/primetech-procedures",
+        "version": "2.6.22",
+        "path": "skills/primetech-character-sprites"
+      },
+      "content_hash": "sha256:39b267cbe5577959facb4913fcb888361adde115f8d07fc2507da89aec5f9666",
+      "file_count": 2
     },
     {
       "id": "primetech-creative-delivery",
       "aliases": [
-        "primetech_creative_delivery",
-        "creative-delivery"
+        "creative-delivery",
+        "primetech_creative_delivery"
       ],
       "title": "PrimeTech · Creative asset packaging and delivery",
       "description": "Assemble approved creative sources and derivatives into traceable, checksummed delivery packages with explicit formats and handoff status.",
+      "short_description": "Assemble approved creative sources and derivatives into traceable, checksummed delivery packages with explicit formats and handoff status.",
+      "group": "PrimeTech procedures",
       "entry": "primetech-creative-delivery/SKILL.md",
       "references": [],
       "user_invocable": true,
-      "package_root": "@inneranimalmedia/primetech-procedures",
+      "slash": "/primetech-creative-delivery",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.22"
+      "package_root": "@inneranimalmedia/primetech-procedures",
+      "package_version": "2.6.22",
+      "version": "2.6.22",
+      "bundled": false,
+      "distribution": "package",
+      "source_path": "packages/primetech-procedures/skills/primetech-creative-delivery",
+      "fetch": {
+        "kind": "npm",
+        "package": "@inneranimalmedia/primetech-procedures",
+        "version": "2.6.22",
+        "path": "skills/primetech-creative-delivery"
+      },
+      "content_hash": "sha256:a02b4f7838fae55c8b6d32f3eeb4046cff8196a910f879ecfe0d5398301efaf9",
+      "file_count": 2
     },
     {
       "id": "primetech-design-systems",
       "aliases": [
-        "primetech_design_systems",
-        "design-systems"
+        "design-systems",
+        "primetech_design_systems"
       ],
       "title": "PrimeTech · Design system production",
       "description": "Turn an approved visual direction into consistent design tokens, accessible palettes, typography rules and reusable UI foundations.",
+      "short_description": "Turn an approved visual direction into consistent design tokens, accessible palettes, typography rules and reusable UI foundations.",
+      "group": "PrimeTech procedures",
       "entry": "primetech-design-systems/SKILL.md",
       "references": [],
       "user_invocable": true,
-      "package_root": "@inneranimalmedia/primetech-procedures",
+      "slash": "/primetech-design-systems",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.22"
+      "package_root": "@inneranimalmedia/primetech-procedures",
+      "package_version": "2.6.22",
+      "version": "2.6.22",
+      "bundled": false,
+      "distribution": "package",
+      "source_path": "packages/primetech-procedures/skills/primetech-design-systems",
+      "fetch": {
+        "kind": "npm",
+        "package": "@inneranimalmedia/primetech-procedures",
+        "version": "2.6.22",
+        "path": "skills/primetech-design-systems"
+      },
+      "content_hash": "sha256:9a912ecd60385a240f84c8c3ec4e9b20f01be96a36e8293dc4421d73e65277b6",
+      "file_count": 2
     },
     {
       "id": "primetech-digital-publishing",
       "aliases": [
-        "primetech_digital_publishing",
-        "digital-publishing"
+        "digital-publishing",
+        "primetech_digital_publishing"
       ],
       "title": "PrimeTech · Digital publication production",
       "description": "Prepare structured book content and produce validated EPUB 3 publications with navigation, preview and source provenance.",
+      "short_description": "Prepare structured book content and produce validated EPUB 3 publications with navigation, preview and source provenance.",
+      "group": "PrimeTech procedures",
       "entry": "primetech-digital-publishing/SKILL.md",
       "references": [],
       "user_invocable": true,
-      "package_root": "@inneranimalmedia/primetech-procedures",
+      "slash": "/primetech-digital-publishing",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.22"
+      "package_root": "@inneranimalmedia/primetech-procedures",
+      "package_version": "2.6.22",
+      "version": "2.6.22",
+      "bundled": false,
+      "distribution": "package",
+      "source_path": "packages/primetech-procedures/skills/primetech-digital-publishing",
+      "fetch": {
+        "kind": "npm",
+        "package": "@inneranimalmedia/primetech-procedures",
+        "version": "2.6.22",
+        "path": "skills/primetech-digital-publishing"
+      },
+      "content_hash": "sha256:1288442caf660322a91fa8aa120725c3fc075e4ff2a27ab56d304a8f2b1dc6f5",
+      "file_count": 2
     },
     {
       "id": "primetech-iconography",
       "aliases": [
-        "primetech_iconography",
-        "iconography"
+        "iconography",
+        "primetech_iconography"
       ],
       "title": "PrimeTech · Icon and mark families",
       "description": "Develop, refine, remaster and compare logo marks, product icons and coherent icon families with vector masters and production-ready variants.",
+      "short_description": "Develop, refine, remaster and compare logo marks, product icons and coherent icon families with vector masters and production-ready variants.",
+      "group": "PrimeTech procedures",
       "entry": "primetech-iconography/SKILL.md",
       "references": [],
       "user_invocable": true,
-      "package_root": "@inneranimalmedia/primetech-procedures",
+      "slash": "/primetech-iconography",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.22"
+      "package_root": "@inneranimalmedia/primetech-procedures",
+      "package_version": "2.6.22",
+      "version": "2.6.22",
+      "bundled": false,
+      "distribution": "package",
+      "source_path": "packages/primetech-procedures/skills/primetech-iconography",
+      "fetch": {
+        "kind": "npm",
+        "package": "@inneranimalmedia/primetech-procedures",
+        "version": "2.6.22",
+        "path": "skills/primetech-iconography"
+      },
+      "content_hash": "sha256:5c41a807b2a4944a5d79466a3186c18016249f87de2daddf48f59db5cb485ef4",
+      "file_count": 2
     },
     {
       "id": "primetech-media-intelligence",
       "aliases": [
-        "primetech_media_intelligence",
         "media-intelligence",
+        "primetech_media_intelligence",
         "recording-analysis"
       ],
       "title": "PrimeTech · Media intelligence and recording analysis",
       "description": "Analyze owned screenshots, recordings and audio with deterministic OCR, change-aware frame sampling and explicitly selected multimodal models.",
+      "short_description": "Analyze owned screenshots, recordings and audio with deterministic OCR, change-aware frame sampling and explicitly selected multimodal models.",
+      "group": "PrimeTech procedures",
       "entry": "primetech-media-intelligence/SKILL.md",
       "references": [],
       "user_invocable": true,
-      "package_root": "@inneranimalmedia/primetech-procedures",
+      "slash": "/primetech-media-intelligence",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.22"
+      "package_root": "@inneranimalmedia/primetech-procedures",
+      "package_version": "2.6.22",
+      "version": "2.6.22",
+      "bundled": false,
+      "distribution": "package",
+      "source_path": "packages/primetech-procedures/skills/primetech-media-intelligence",
+      "fetch": {
+        "kind": "npm",
+        "package": "@inneranimalmedia/primetech-procedures",
+        "version": "2.6.22",
+        "path": "skills/primetech-media-intelligence"
+      },
+      "content_hash": "sha256:964cb5c96726af92cef9226f35958d1bc0b37ed7a38e5db995496931653d9891",
+      "file_count": 2
     },
     {
       "id": "primetech-type-design",
@@ -626,12 +1476,27 @@
       ],
       "title": "PrimeTech · Custom type and letterform design",
       "description": "Develop custom lettering and type systems, then turn approved Typeface Studio glyph geometry into verified static font packages.",
+      "short_description": "Develop custom lettering and type systems, then turn approved Typeface Studio glyph geometry into verified static font packages.",
+      "group": "PrimeTech procedures",
       "entry": "primetech-type-design/SKILL.md",
       "references": [],
       "user_invocable": true,
-      "package_root": "@inneranimalmedia/primetech-procedures",
+      "slash": "/primetech-type-design",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.22"
+      "package_root": "@inneranimalmedia/primetech-procedures",
+      "package_version": "2.6.22",
+      "version": "2.6.22",
+      "bundled": false,
+      "distribution": "package",
+      "source_path": "packages/primetech-procedures/skills/primetech-type-design",
+      "fetch": {
+        "kind": "npm",
+        "package": "@inneranimalmedia/primetech-procedures",
+        "version": "2.6.22",
+        "path": "skills/primetech-type-design"
+      },
+      "content_hash": "sha256:e9568c6b5ab50c76d41722c274245abc3d6d84e50ed5933305de9583f2c1771b",
+      "file_count": 2
     },
     {
       "id": "primetech-ui-ux-prototypes",
@@ -641,12 +1506,27 @@
       ],
       "title": "PrimeTech · High-fidelity UX flows and demos",
       "description": "Research, map, implement and verify complete responsive product flows and working demos in the actual application codebase.",
+      "short_description": "Research, map, implement and verify complete responsive product flows and working demos in the actual application codebase.",
+      "group": "PrimeTech procedures",
       "entry": "primetech-ui-ux-prototypes/SKILL.md",
       "references": [],
       "user_invocable": true,
-      "package_root": "@inneranimalmedia/primetech-procedures",
+      "slash": "/primetech-ui-ux-prototypes",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.22"
+      "package_root": "@inneranimalmedia/primetech-procedures",
+      "package_version": "2.6.22",
+      "version": "2.6.22",
+      "bundled": false,
+      "distribution": "package",
+      "source_path": "packages/primetech-procedures/skills/primetech-ui-ux-prototypes",
+      "fetch": {
+        "kind": "npm",
+        "package": "@inneranimalmedia/primetech-procedures",
+        "version": "2.6.22",
+        "path": "skills/primetech-ui-ux-prototypes"
+      },
+      "content_hash": "sha256:5d6a0c4ec49a419e34185735cd231da532283471dff06e5a4d53de43b7b8fbc1",
+      "file_count": 2
     },
     {
       "id": "primetech-visual-qa",
@@ -656,83 +1536,27 @@
       ],
       "title": "PrimeTech · Visual quality assurance",
       "description": "Compare approved references and rendered outputs with measurable image evidence and a separate semantic design review.",
+      "short_description": "Compare approved references and rendered outputs with measurable image evidence and a separate semantic design review.",
+      "group": "PrimeTech procedures",
       "entry": "primetech-visual-qa/SKILL.md",
       "references": [],
       "user_invocable": true,
-      "package_root": "@inneranimalmedia/primetech-procedures",
+      "slash": "/primetech-visual-qa",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.22"
-    },
-    {
-      "id": "agentsam-geaux",
-      "aliases": [
-        "geaux"
-      ],
-      "title": "Geaux — Principal Systems Engineer",
-      "description": "Principal systems engineering, native/runtime architecture, performance, Git, regression control and maintainer-level integration.",
-      "entry": "agentsam-geaux/SKILL.md",
-      "references": [
-        "agentsam-geaux/references/systems-and-native.md",
-        "agentsam-geaux/references/git-performance-and-regressions.md",
-        "agentsam-geaux/references/distributed-runtime.md",
-        "agentsam-geaux/references/maintainer-and-evaluation.md",
-        "agentsam-geaux/references/research-and-reading.md",
-        "agentsam-geaux/references/algorithm-engineering.md",
-        "agentsam-geaux/references/compiler-engineering.md",
-        "agentsam-geaux/references/computer-architecture.md",
-        "agentsam-geaux/references/cryptography.md",
-        "agentsam-geaux/references/cryptology.md",
-        "agentsam-geaux/references/database-systems-engineering.md",
-        "agentsam-geaux/references/distributed-systems-engineering.md",
-        "agentsam-geaux/references/formal-methods.md",
-        "agentsam-geaux/references/network-systems-engineering.md",
-        "agentsam-geaux/references/operating-systems-engineering.md",
-        "agentsam-geaux/references/programming-language-engineering.md",
-        "agentsam-geaux/references/software-verification-and-validation.md",
-        "agentsam-geaux/references/systems-programming.md",
-        "agentsam-geaux/references/software-architecture.md",
-        "agentsam-geaux/references/technical-maintainership.md",
-        "agentsam-geaux/references/engineering-delegation.md",
-        "agentsam-geaux/references/agentsam-platform-invariants.md",
-        "agentsam-geaux/references/corporate-strategy.md",
-        "agentsam-geaux/references/strategic-prioritization.md",
-        "agentsam-geaux/references/business-model-development.md",
-        "agentsam-geaux/references/market-intelligence.md",
-        "agentsam-geaux/references/product-strategy.md",
-        "agentsam-geaux/references/commercialization.md",
-        "agentsam-geaux/references/organizational-leadership.md",
-        "agentsam-geaux/references/strategic-decision-analysis.md",
-        "agentsam-geaux/references/operations-management.md",
-        "agentsam-geaux/references/program-management.md",
-        "agentsam-geaux/references/project-management.md",
-        "agentsam-geaux/references/process-engineering.md",
-        "agentsam-geaux/references/resource-allocation.md",
-        "agentsam-geaux/references/quality-management.md",
-        "agentsam-geaux/references/capacity-planning.md",
-        "agentsam-geaux/references/business-continuity.md",
-        "agentsam-geaux/references/performance-management.md",
-        "agentsam-geaux/references/customer-operations.md",
-        "agentsam-geaux/references/financial-planning-analysis.md",
-        "agentsam-geaux/references/managerial-accounting.md",
-        "agentsam-geaux/references/cash-flow-management.md",
-        "agentsam-geaux/references/capital-allocation.md",
-        "agentsam-geaux/references/budget-management.md",
-        "agentsam-geaux/references/unit-economics.md",
-        "agentsam-geaux/references/pricing-strategy.md",
-        "agentsam-geaux/references/finops.md",
-        "agentsam-geaux/references/financial-modeling.md",
-        "agentsam-geaux/references/internal-financial-controls.md",
-        "agentsam-geaux/references/technology-strategy.md",
-        "agentsam-geaux/references/engineering-management.md",
-        "agentsam-geaux/references/technology-portfolio-management.md",
-        "agentsam-geaux/references/technical-debt-management.md",
-        "agentsam-geaux/references/research-and-development.md",
-        "agentsam-geaux/references/enterprise-architecture.md",
-        "agentsam-geaux/references/technology-risk-management.md",
-        "agentsam-geaux/references/developer-productivity.md",
-        "agentsam-geaux/references/executive-skill-index.md"
-      ],
-      "user_invocable": true
+      "package_root": "@inneranimalmedia/primetech-procedures",
+      "package_version": "2.6.22",
+      "version": "2.6.22",
+      "bundled": false,
+      "distribution": "package",
+      "source_path": "packages/primetech-procedures/skills/primetech-visual-qa",
+      "fetch": {
+        "kind": "npm",
+        "package": "@inneranimalmedia/primetech-procedures",
+        "version": "2.6.22",
+        "path": "skills/primetech-visual-qa"
+      },
+      "content_hash": "sha256:763fb3d9b1ee9f0c0e77cb81ba8ab71dcf5a55b133e884a8faaf20389228996f",
+      "file_count": 2
     }
   ]
 }

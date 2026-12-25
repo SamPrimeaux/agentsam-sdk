@@ -9,6 +9,7 @@ import { canonicalizeSlashTrigger } from './slash.js';
  *   icon?: string,
  *   version?: string,
  *   package?: string,
+ *   aliases?: string[],
  *   slash?: { suggested?: string },
  *   instructions: {
  *     source: 'inline'|'local_file'|'package_file'|'database'|'object_store',
@@ -66,6 +67,9 @@ export function normalizeSkillManifest(raw) {
     icon: String(input.icon || 'skill').trim() || 'skill',
     version: input.version != null ? String(input.version) : undefined,
     package: input.package != null ? String(input.package) : undefined,
+    aliases: Array.isArray(input.aliases)
+      ? [...new Set(input.aliases.map((a) => String(a).trim().toLowerCase()).filter(Boolean))]
+      : undefined,
     slash: suggested ? { suggested } : undefined,
     instructions: {
       source: /** @type {SkillManifest['instructions']['source']} */ (source),

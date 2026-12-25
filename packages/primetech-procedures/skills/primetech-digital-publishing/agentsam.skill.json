@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "package": "@inneranimalmedia/primetech-procedures",
   "id": "primetech-digital-publishing",
-  "name": "PrimeTech \u00b7 Digital publication production",
+  "name": "PrimeTech · Digital publication production",
   "description": "Prepare structured book content and produce validated EPUB 3 publications with navigation, preview and source provenance.",
   "icon": "book-open",
   "slash": {
@@ -48,5 +48,9 @@
       "ebook_production",
       "epub_export"
     ]
-  }
+  },
+  "aliases": [
+    "primetech_digital_publishing",
+    "digital-publishing"
+  ]
 }

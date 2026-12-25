@@ -16,5 +16,11 @@
     "tools": [],
     "operations": [],
     "capabilities": []
-  }
+  },
+  "aliases": [
+    "orientation",
+    "sdk-map",
+    "where-is-it",
+    "catalog"
+  ]
 }
