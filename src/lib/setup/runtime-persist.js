@@ -206,11 +206,22 @@ function isDarwin(options = {}) {
 
 /** Parse `launchctl print gui/<uid>/<label>` output. Pure; exported for tests. */
 export function parseLaunchctlPrint(stdout) {
-  const text = String(stdout || '');
-  const state = text.match(/^\s*state\s*=\s*(\S+)/m)?.[1] || null;
-  const pidRaw = text.match(/^\s*pid\s*=\s*(\d+)/m)?.[1];
-  const lastExitRaw = text.match(/^\s*last exit code\s*=\s*(-?\d+)/m)?.[1];
-  const program = text.match(/^\s*program\s*=\s*(.+)$/m)?.[1]?.trim() || null;
+  const lines = String(stdout || '').split(/\r?\n/).filter(line => line.trim());
+  // launchctl's outer job and its nested endpoint dictionaries both emit
+  // state/pid fields. Only the shallowest job fields describe the job.
+  if (lines[0]?.trimEnd().endsWith('= {')) lines.shift();
+  const candidates = lines.filter(line => /^\s*[^=]+\s=/.test(line));
+  const indent = line => line.length - line.trimStart().length;
+  const top = Math.min(...candidates.map(indent));
+  const fields = new Map();
+  for (const line of candidates.filter(line => indent(line) === top)) {
+    const [key, ...value] = line.trim().split(' = ');
+    if (!fields.has(key) && value.length) fields.set(key, value.join(' = ').trim());
+  }
+  const state = fields.get('state') || null;
+  const pidRaw = /^\d+$/.test(fields.get('pid') || '') ? fields.get('pid') : null;
+  const lastExitRaw = /^-?\d+$/.test(fields.get('last exit code') || '') ? fields.get('last exit code') : null;
+  const program = fields.get('program') || null;
   return {
     loaded: Boolean(state),
     state,
@@ -223,8 +234,8 @@ export function parseLaunchctlPrint(stdout) {
 
 /** Parse `launchctl print-disabled gui/<uid>` output. Pure; exported for tests. */
 export function parseLaunchctlDisabled(stdout, label = DARWIN_LAUNCH_LABEL) {
-  const match = String(stdout || '').match(new RegExp(`"${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s*=>\\s*(true|false)`));
-  return match ? match[1] === 'true' : false;
+  const match = String(stdout || '').match(new RegExp(`"${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s*=>\\s*(true|false|enabled|disabled)`));
+  return match ? ['true', 'disabled'].includes(match[1]) : false;
 }
 
 function plistFacts(plist) {
