@@ -23,10 +23,10 @@ function apngFrameCount(bytes) {
 test('InnerAnimal catalog keeps eleven validated runtime companions first and separates eight planned habitat briefs', () => {
   assert.equal(catalog.schemaVersion, 2);
   assert.equal(catalog.defaultCompanionId, 'geaux');
-  assert.deepEqual(catalog.companions.filter((item) => item.status !== 'planned').map((item) => item.id), expectedIds);
-  assert.equal(catalog.companions.length, 19);
+  assert.deepEqual(catalog.companions.filter((item) => item.assetStatus === 'runtime-ready').map((item) => item.id), expectedIds);
+  assert.equal(catalog.companions.length, 20);
   assert.equal(catalog.companions.filter((item) => item.status === 'planned').length, 8);
-  assert.ok(catalog.companions.filter((item) => item.status !== 'planned').every((item) => item.sourceArchiveSha256 || item.sourceSha256), 'runtime assets record archive provenance');
+  assert.ok(catalog.companions.filter((item) => item.status !== 'planned' && item.assetStatus === 'runtime-ready').every((item) => item.sourceArchiveSha256 || item.sourceSha256), 'runtime assets record archive provenance');
   assert.equal(catalog.habitats.length, 5);
   assert.equal(catalog.habitats.find((item) => item.id === 'founding-family').accessMode, 'included');
   assert.ok(catalog.habitats.filter((item) => item.id !== 'founding-family').every((item) => item.accessMode === 'collectible'));
@@ -35,6 +35,31 @@ test('InnerAnimal catalog keeps eleven validated runtime companions first and se
   const bellaEntry = catalog.companions.find((item) => item.id === 'bella');
   assert.equal(bellaEntry.sourcePackage, 'InnerAnimal-Bella-v1.0.0.zip');
   assert.equal(bellaEntry.releasePackage, 'InnerAnimal-Bella-v1.1.0.zip');
+});
+
+test('workstation-only companions ship real APNG clips that match their manifest and stay out of the runtime set', () => {
+  const only = catalog.companions.filter((item) => item.assetStatus === 'workstation-only');
+  assert.deepEqual(only.map((item) => item.id), ['tiggah']);
+  for (const item of only) {
+    assert.ok(item.sourceArchiveSha256, `${item.id} records archive provenance`);
+    assert.ok(item.habitatIds.every((id) => catalog.habitats.find((habitat) => habitat.id === id)?.companionIds.includes(item.id)));
+    const folder = path.join(sourceRoot, item.id, 'workstation', 'v1');
+    const manifest = JSON.parse(readFileSync(path.join(folder, 'manifest.json'), 'utf8'));
+    assert.equal(manifest.id, item.id);
+    assert.deepEqual(manifest.size, [256, 256]);
+    assert.ok(existsSync(path.join(folder, manifest.avatar)));
+    assert.ok(Object.keys(manifest.states).length > 0);
+    for (const [state, record] of Object.entries(manifest.states)) {
+      const bytes = readFileSync(path.join(folder, record.src));
+      assert.deepEqual([...bytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+      assert.equal(bytes.readUInt32BE(16), 256);
+      assert.equal(bytes.readUInt32BE(20), 256);
+      assert.equal(bytes[25], 6, `${item.id}/${state} is RGBA`);
+      assert.equal(apngFrameCount(bytes), record.frames, `${item.id}/${state} frame count`);
+      assert.equal(record.frames, record.durationMs.length);
+      assert.equal(record.plays, 0);
+    }
+  }
 });
 
 test('all expansion briefs have a canonical identity and never advertise missing runtime art', () => {

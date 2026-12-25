@@ -6,7 +6,7 @@ import { COMPANION_COSTUME_PACKS, COMPANION_DUO_DYNAMICS, COMPANION_HABITATS, CO
 
 test('habitats reference canonical companion identities without creating duplicates', () => {
   const ids = new Set(INNERANIMAL_COMPANIONS.map((item) => item.id));
-  assert.equal(INNERANIMAL_COMPANIONS.length, 19);
+  assert.equal(INNERANIMAL_COMPANIONS.length, 20);
   assert.equal(ids.size, INNERANIMAL_COMPANIONS.length);
   for (const habitat of COMPANION_HABITATS) {
     assert.ok(habitat.companionIds.length > 0, `${habitat.id} must contain companions`);

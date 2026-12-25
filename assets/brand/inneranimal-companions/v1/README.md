@@ -6,6 +6,10 @@ The canonical catalog now separates **runtime-ready companions**, **approved art
 
 Geaux, Meaux, Coder, Architect, Boudreaux, Py, Bella, Roux, Bruneaux, Nyra, and Toro are eleven selectable local-preview profiles. Geaux remains the default. Their existing runtime assets and visual-review status are preserved.
 
+## Workstation-only companions
+
+**Tiggah** (white tiger, Bayou Vault Trading Co.) has three workstation clips — Vault Watch, Rare Pull and Lucky Pounce — under `tiggah/workstation/v1/`, plus his source strips and generation prompts under `tiggah/source/`. He is catalogued with `assetStatus: "workstation-only"` and stays unselectable until the full runtime state set exists. The Bayou & Gulf habitat membership is provisional.
+
 ## Py costume expansion
 
 **PrimeTechPy** is a ten-direction scientist / creative-tooling add-on for the existing `py` identity. It is a costume pack, not a new pet. Its manifest is under `py/costume-packs/primetechpy/`; the reference sheet still needs local ingestion and frame slicing before runtime release.
