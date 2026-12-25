@@ -247,6 +247,6 @@ export async function invokeContainerOperation(
 }
 
 export async function listMachineProbeHistory(connectionId: string) {
-  const result = await machineRequest<{ok:boolean;source:string;events:Array<{id:string;createdAt:number;outcome:string;durationMs:number|null;errorCode:string|null;dimensions?:{unavailable?:Record<string,string>}}>}>("/api/analytics/runtime-probes?connection="+encodeURIComponent(connectionId),"GET");
-  return result.events;
+  const result = await machineRequest<{ok:boolean;source:string;basin?:{status:"queried"|"unavailable";reason:string|null;action:string|null;eventCount:number|null;eventIds:string[]};events:Array<{id:string;createdAt:number;outcome:string;durationMs:number|null;errorCode:string|null;dimensions?:{unavailable?:Record<string,string>}}>}>("/api/analytics/runtime-probes?connection="+encodeURIComponent(connectionId),"GET");
+  return {events:result.events,basin:result.basin};
 }

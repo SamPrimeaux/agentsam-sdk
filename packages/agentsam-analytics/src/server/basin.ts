@@ -58,7 +58,7 @@ export async function queryScopedBasinRuntimeProbes(options: ScopedBasinActivity
   const qualified = sqlIdentifier(options.namespace) + "." + sqlIdentifier(options.table);
   const since = timestampLiteral(options.sinceUnixMs);
   if (typeof options.execute !== "function") throw new TypeError("basin_account_credential_required");
-  return options.execute(`SELECT event_id, occurred_at, outcome, duration_ms, error_code, dimensions, metrics
+  return options.execute(`SELECT event_id, account_id, source_id, occurred_at, outcome, duration_ms, error_code, dimensions, metrics
     FROM ${qualified}
     WHERE account_id = '${options.accountId}' AND occurred_at >= ${since}
       AND domain = 'runtime' AND operation = 'runtime.verify'

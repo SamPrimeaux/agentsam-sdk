@@ -112,3 +112,26 @@ Existing \`agentsam_analytics\` is a separate normalized stream with different
 coverage. Do not substitute its low event count for the actual number of tool calls.
 Do not read \`agentsam_tool_stats_compacted\` until its compactor is demonstrably
 populated. All metrics remain D1-backed, not mock fixtures.
+
+
+### Local Studio runtime probe warehouse readback
+
+The existing Machines probe history route remains account-scoped and serves the
+immediate D1 mirror. The host also attempts a fixed Basin SQL read of the existing
+installation catalog (last 30 days, at most 100 rows). It reads the exact
+`cloudflare` account Vault provider API key named `CLOUDFLARE_BASIN_SQL_TOKEN`,
+never a general Cloudflare token, a global fallback or a browser-supplied SQL query.
+An owner can store their existing token in Settings → API keys. No Worker secret,
+new table, migration, or pipeline is required for this path.
+
+`basin_read_verified` records whether the scoped query returned a valid response,
+not whether any probe was delivered. The accompanying status, reason, remediation,
+event count and matching IDs distinguish an unavailable query from a successful
+empty result. D1 is immediate and the warehouse may lag. Matching IDs establish
+warehouse visibility, not provenance or execution authority; authenticate ingestion
+before relying on events as production evidence. The existing HTTP ingestion
+configuration must be reviewed separately.
+
+Before release, confirm a real authenticated runtime probe produces a matching row
+after the pipeline batch interval; confirm a second account cannot read the first
+account's history or credential. No secret may be printed or committed.
