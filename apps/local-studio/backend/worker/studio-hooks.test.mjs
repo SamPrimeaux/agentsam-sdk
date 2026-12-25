@@ -183,3 +183,18 @@ test('reports unavailable hook schema instead of presenting an empty registry',a
   assert.equal(response.status,503);
   assert.equal((await response.json()).error,'hooks_unavailable');
 });
+
+test('settings exposes supported lifecycle and Cloudflare events and accepts exact triggers',async()=>{
+  const db=fakeDb();
+  const list=await handle(request('GET','/api/settings/hooks'),db);
+  const data=await list.json();
+  assert.ok(data.events.some(x=>x.value==='agentsam.session_end'));
+  assert.ok(data.events.some(x=>x.value==='cloudflare.expiring_service_token_alert'));
+  for(const eventType of ['agentsam.session_end','cloudflare.expiring_service_token_alert']){
+    const res=await handle(request('POST','/api/settings/hooks',{name:eventType,eventType,handlerType:'log_only',enabled:true}),db);
+    assert.equal(res.status,201);
+    assert.equal(db.state.hooks.at(-1).event_type,eventType);
+    assert.equal(db.state.hooks.at(-1).trigger,'Notification');
+    assert.deepEqual(JSON.parse(db.state.hooks.at(-1).match_json),{eventType,trigger:eventType});
+  }
+});

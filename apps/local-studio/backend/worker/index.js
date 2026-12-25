@@ -109,6 +109,7 @@ import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
+import { handleStudioLifecycleHooks } from "./studio-lifecycle-hooks.js";
 import { handleStudioRules } from "./studio-rules.js";
 import { handleStudioMemory } from "./studio-memory.js";
 import { drainMemoryProjections } from "./studio-memory-retrieval.js";
@@ -1479,6 +1480,12 @@ export default {
     // Nitro delegation below, which answers every other non-vault path
     // first — below it this route returned Nitro's HTML 404 (proven live
     // Dec 24, 2026). Same treatment /api/health/readiness already has.
+    if (url.pathname === "/api/lifecycle/hooks") {
+      const accountId = await sessionAccount();
+      const userId = await sessionUser();
+      return handleStudioLifecycleHooks(request, env, {accountId,userId});
+    }
+
     if (url.pathname.startsWith("/api/merkle/")) {
       const accountId = await sessionAccount() || await resolveStudioGoalsCliAccount(request, env).catch(() => null);
       return handleMerkle(request, env, accountId);

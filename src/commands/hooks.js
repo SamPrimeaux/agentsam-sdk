@@ -11,6 +11,7 @@ import {
 } from '../../packages/agentsam-hooks/src/index.js';
 import { findCliProjectRoot } from '../lib/cli-preferences.js';
 import { readAccountSession } from '../lib/account-session.js';
+import { registerAccountLifecycleHooks } from '../lib/account-lifecycle-hooks.js';
 import {
   listRuntimeHooks,
   listRuntimeHookExecutions,
@@ -69,6 +70,7 @@ export async function createProjectHookRuntime(options = {}) {
   });
 
   registerCodeHooks(runtime, options.hooks);
+  if (options.publishLifecycle === true) registerAccountLifecycleHooks(runtime, {home:options.home,fetchImpl:options.fetchImpl});
   const configFile = options.configFile || findHookConfig(cwd, { stopAt: projectRoot });
   let config = null;
   if (configFile) {
