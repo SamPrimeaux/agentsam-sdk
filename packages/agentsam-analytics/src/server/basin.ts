@@ -22,6 +22,14 @@ function sqlIdentifier(value: string): string {
   }
   return value;
 }
+function timestampLiteral(unixMs: number): string {
+  // Basin's live stream stores occurred_at as timestamp, not an integer.
+  // Basin SQL compares RFC3339 literals; never inject a caller-supplied string.
+  if (!Number.isSafeInteger(unixMs) || unixMs < 0 || unixMs > 253402300799999) {
+    throw new TypeError("invalid_analytics_range");
+  }
+  return "'" + new Date(unixMs).toISOString() + "'";
+}
 /**
  * Execute a fixed read model, not user-submitted SQL. Caller-authenticated
  * Cloudflare credentials and catalog selection are resolved outside this module
@@ -30,10 +38,7 @@ function sqlIdentifier(value: string): string {
 export async function queryScopedBasinActivity(options: ScopedBasinActivityOptions): Promise<unknown> {
   assertInternalAccountId(options?.accountId);
   const qualified = sqlIdentifier(options.namespace) + "." + sqlIdentifier(options.table);
-  const since = options.sinceUnixMs;
-  if (!Number.isSafeInteger(since) || since < 0) {
-    throw new TypeError("invalid_analytics_range");
-  }
+  const since = timestampLiteral(options.sinceUnixMs);
   if (typeof options.execute !== "function") {
     throw new TypeError("basin_account_credential_required");
   }
@@ -51,11 +56,11 @@ export async function queryScopedBasinRuntimeProbes(options: ScopedBasinActivity
   assertInternalAccountId(options?.accountId);
   if (!/^conn_[A-Za-z0-9_-]{1,80}$/.test(options.connectionId)) throw new TypeError("invalid_runtime_connection");
   const qualified = sqlIdentifier(options.namespace) + "." + sqlIdentifier(options.table);
-  if (!Number.isSafeInteger(options.sinceUnixMs) || options.sinceUnixMs < 0) throw new TypeError("invalid_analytics_range");
+  const since = timestampLiteral(options.sinceUnixMs);
   if (typeof options.execute !== "function") throw new TypeError("basin_account_credential_required");
   return options.execute(`SELECT event_id, occurred_at, outcome, duration_ms, error_code, dimensions, metrics
     FROM ${qualified}
-    WHERE account_id = '${options.accountId}' AND occurred_at >= ${options.sinceUnixMs}
+    WHERE account_id = '${options.accountId}' AND occurred_at >= ${since}
       AND domain = 'runtime' AND operation = 'runtime.verify'
       AND source_table = 'terminal_connections' AND source_id = '${options.connectionId}'
     ORDER BY occurred_at DESC LIMIT 100`);
