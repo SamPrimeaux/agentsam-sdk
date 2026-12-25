@@ -631,12 +631,21 @@ export async function reportLocalContainers(env, accountId, body = {}, options =
   }
   const connectionId = clean(body.connection_id || body.connectionId);
   if (!connectionId) throw discoveryError('local_container_connection_required', 400);
+  // A bounded report is not a full inventory if the submitted collection is
+  // oversized. Reject rather than silently truncate and mark unseen rows offline.
+  if (!Array.isArray(body.containers) || body.containers.length > 200) {
+    throw discoveryError('local_container_report_invalid', 400);
+  }
   const containers = normalizeReportedContainers(body.containers, provider);
+  if (containers.length !== body.containers.length) {
+    throw discoveryError('local_container_report_invalid', 400);
+  }
   const reconcile = options.reconcileContainerInstances || reconcileContainerInstances;
   await reconcile(env, {
     accountId,
     connection: { id: connectionId },
     operation: 'container.list',
+    evidenceOnly: true,
     input: { provider },
     result: {
       containers,
@@ -654,8 +663,8 @@ export async function reportLocalContainers(env, accountId, body = {}, options =
   for (const container of containers) {
     const row = await env.DB.prepare(
       "SELECT id, metadata_json FROM terminal_instances WHERE account_id = ? AND substrate = 'container' "
-      + "AND provider_resource_id = ? AND json_extract(metadata_json, '$.host_instance_id') = ? LIMIT 1",
-    ).bind(accountId, container.id, host.instance_id).first().catch(() => null);
+      + "AND provider = 'local' AND provider_resource_id = ? AND json_extract(metadata_json, '$.host_instance_id') = ? AND provider_product = ? LIMIT 1",
+    ).bind(accountId, container.id, host.instance_id, provider).first().catch(() => null);
     if (!row?.id) continue;
     const metadata = {
       ...parseJson(row.metadata_json),
