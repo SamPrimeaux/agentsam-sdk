@@ -181,14 +181,27 @@
         ]
       }
     ],
-    "background_service": {
-      "label": "com.inneranimalmedia.agentsam-rc",
-      "plist": "com.inneranimalmedia.agentsam-rc.plist",
-      "helper": "agentsam-rc-helper",
-      "platforms": [
-        "macos"
-      ]
-    }
+    "background_services": [
+      {
+        "id": "agentsamd",
+        "label": "com.inneranimalmedia.agentsamd",
+        "mechanism": "launchd_user_agent",
+        "sidecar": "agentsamd",
+        "platforms": [
+          "macos"
+        ]
+      },
+      {
+        "id": "agentsam-rc",
+        "label": "com.inneranimalmedia.agentsam-rc",
+        "mechanism": "smappservice",
+        "plist": "com.inneranimalmedia.agentsam-rc.plist",
+        "sidecar": "agentsam-rc-helper",
+        "platforms": [
+          "macos"
+        ]
+      }
+    ]
   },
   "included_modules": [
     {

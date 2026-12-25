@@ -9,6 +9,7 @@ import { AppleContainerPanel } from "./AppleContainerPanel";
 import { ProviderCreatePanel } from "./ProviderCreatePanel";
 import { MachinesPanel } from "./MachinesPanel";
 import { CloudflareRuntimePanel } from "./CloudflareRuntimePanel";
+import { MacBackgroundPanel } from "./MacBackgroundPanel";
 import { getTauriInvoke } from "@/lib/desktop/tauri";
 import { isConnectedRuntimeSession, type RuntimeKind } from "./runtime-sessions";
 import { selectRuntimeMachine } from "./runtime-machine-matching";
@@ -400,6 +401,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                       </div>
                     ) : null}
                   </dl>
+                  {runtime.id === "local" ? <div className="mt-3"><MacBackgroundPanel /></div> : null}
                   {view.actions?.length ? (
                     <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Apple container actions">
                       {view.actions.map((action) => (

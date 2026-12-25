@@ -18,7 +18,9 @@
 //! - Notifications: authorization lives in the Swift island
 //!   (UNUserNotificationCenter); Rust reports `unknown` here and the
 //!   island menu shows its own probed state.
-//! - Login Items: launchd truth via `commands::agentsamd` status.
+//! - Login Items: every background service the app owns, each asked its own
+//!   authority (launchd for agentsamd, SMAppService via the RC helper), then
+//!   combined by `login_items::aggregate`. See that module for the rules.
 //! - Accessibility: not used by the shell today, so no menu item.
 //!   Add it here first if a feature starts requiring it.
 
@@ -146,13 +148,22 @@ fn probe_full_disk_access() -> GrantState {
 fn probe_login_items() -> GrantState {
     #[cfg(target_os = "macos")]
     {
-        let status = crate::commands::agentsamd::agentsamd_service_status();
-        if status.disabled {
-            GrantState::NotGranted
-        } else if status.starts_at_login {
-            GrantState::Granted
-        } else {
-            GrantState::Unknown
+        use crate::login_items::{self, Verdict};
+        let launchd = crate::commands::agentsamd::agentsamd_service_status();
+        let mut truths = vec![login_items::from_launchd(
+            launchd.disabled,
+            launchd.starts_at_login,
+        )];
+        // The RC helper is a separate process; use its last reported state
+        // (refreshed by `macos_permissions_status` and the rc_helper commands)
+        // so building a menu never waits on it.
+        if let Some(truth) = login_items::remembered_smappservice() {
+            truths.push(truth);
+        }
+        match login_items::aggregate(&truths) {
+            Verdict::Granted => GrantState::Granted,
+            Verdict::NotGranted => GrantState::NotGranted,
+            Verdict::Unknown => GrantState::Unknown,
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -228,9 +239,17 @@ pub fn handle_action(id: &str) -> bool {
     }
 }
 
+/// Probed truth for every permission. Asking the RC helper spawns a process,
+/// so this runs off the UI thread and refreshes the helper's remembered state
+/// before the Login Items verdict is computed.
 #[tauri::command]
-pub fn macos_permissions_status() -> Vec<PermissionStatus> {
-    statuses()
+pub async fn macos_permissions_status() -> Vec<PermissionStatus> {
+    tauri::async_runtime::spawn_blocking(|| {
+        crate::commands::rc_helper::refresh_login_item_truth();
+        statuses()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]

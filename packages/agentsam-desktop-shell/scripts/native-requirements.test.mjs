@@ -38,18 +38,31 @@ test('a manifest without a native block keeps today\'s behaviour', () => {
   assert.deepEqual(missingRequiredSidecars(undefined, [], 'macos'), []);
 });
 
-test('a background service whose helper can be silently dropped is rejected', () => {
+test('several background services of different mechanisms are allowed', () => {
+  const services = manifest.native.background_services;
+  assert.deepEqual(services.map((service) => service.mechanism).sort(), ['launchd_user_agent', 'smappservice']);
+  assert.equal(new Set(services.map((service) => service.label)).size, services.length);
+});
+
+test('a background service whose program can be silently dropped is rejected', () => {
   const broken = structuredClone(manifest.native);
   broken.sidecars.find((s) => s.id === 'agentsam-rc-helper').required_on = [];
   assert.match(validateNative(broken).join(';'), /must be required_on every platform/);
 });
 
-test('service, plist, helper and platform declarations are validated', () => {
-  const bad = (change) => validateNative({ ...structuredClone(manifest.native), background_service: { ...manifest.native.background_service, ...change } }).join(';');
-  assert.match(bad({ plist: 'other.plist' }), /plist must be/);
-  assert.match(bad({ helper: 'not-declared' }), /declared sidecar/);
-  assert.match(bad({ platforms: [] }), /platforms/);
-  assert.match(bad({ platforms: ['beos'] }), /platforms/);
+test('service ids, labels, mechanisms, plists, sidecars and platforms are validated', () => {
+  const [daemon, rc] = manifest.native.background_services;
+  const bad = (services) => validateNative({ ...structuredClone(manifest.native), background_services: services }).join(';');
+  assert.match(bad([daemon, { ...rc, id: daemon.id }]), /duplicate id/);
+  assert.match(bad([daemon, { ...rc, label: daemon.label }]), /label is already used/);
+  assert.match(bad([{ ...rc, mechanism: 'cron' }]), /mechanism must be one of/);
+  assert.match(bad([{ ...rc, plist: 'other.plist' }]), /plist must be/);
+  assert.match(bad([{ ...daemon, plist: 'x.plist' }]), /only for smappservice/);
+  assert.match(bad([{ ...rc, sidecar: 'not-declared' }]), /declared sidecar/);
+  assert.match(bad([{ ...rc, platforms: [] }]), /platforms/);
+  assert.match(bad([{ ...rc, platforms: ['beos'] }]), /platforms/);
+  assert.match(bad('nope'), /must be an array/);
+  assert.deepEqual(bad([]), '');
   assert.match(validateNative({ sidecars: [{ id: 'a' }, { id: 'a' }] }).join(';'), /duplicate id a/);
   assert.match(validateNative({ sidecars: [{ id: 'x', required_on: ['amiga'] }] }).join(';'), /required_on/);
   assert.match(validateNative('nope').join(';'), /must be an object/);
