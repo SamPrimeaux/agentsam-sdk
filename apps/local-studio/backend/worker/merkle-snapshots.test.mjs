@@ -15,7 +15,7 @@ test('publishing is off by default and isolated per account', async () => {
   await DB.ensureRuntimeMigrations();
   DB.exec("CREATE TABLE IF NOT EXISTS agentsam_user_ui_preferences (account_id TEXT PRIMARY KEY, ui_preferences_json TEXT NOT NULL DEFAULT '{}', updated_at INTEGER); CREATE TABLE IF NOT EXISTS code_repositories (id TEXT, account_id TEXT, provider TEXT, repo_full_name TEXT)");
   const stored = [];
-  const env = { DB, WEBSITE_ASSETS: { put: async (key) => stored.push(key) } };
+  const env = { DB, COMMUNICATIONS: { put: async (key) => stored.push(key) } };
   const run = async (r, account) => { const res = await handleMerkle(r, env, account); return [res.status, await res.json()]; };
 
   assert.equal((await run(req('/api/merkle/snapshots', 'POST', upload), 'au_a'))[0], 403);

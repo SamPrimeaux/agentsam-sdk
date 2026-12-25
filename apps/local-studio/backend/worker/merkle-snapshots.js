@@ -41,7 +41,7 @@ export async function handleMerkle(request, env, accountId) {
 
   if (url.pathname !== '/api/merkle/snapshots' || request.method !== 'POST') return answer({ ok: false, error: 'not_found' }, 404);
   if (!(await publishEnabled(env, accountId))) return answer({ ok: false, error: 'merkle_publish_disabled' }, 403);
-  if (!env.WEBSITE_ASSETS) return answer({ ok: false, error: 'storage_unavailable' }, 503);
+  if (!env.COMMUNICATIONS) return answer({ ok: false, error: 'storage_unavailable' }, 503);
 
   const raw = await request.text();
   if (raw.length > MAX_BYTES) return answer({ ok: false, error: 'snapshot_too_large' }, 413);
@@ -67,7 +67,7 @@ export async function handleMerkle(request, env, accountId) {
 
   const manifest = JSON.stringify(snapshot);
   const key = merkleSnapshotStorageKey({ accountId, repositoryId: repository, snapshotId });
-  await env.WEBSITE_ASSETS.put(key, manifest, { httpMetadata: { contentType: 'application/json' } });
+  await env.COMMUNICATIONS.put(key, manifest, { httpMetadata: { contentType: 'application/json' } });
 
   const now = Math.floor(Date.now() / 1000);
   const stats = snapshot.stats || {};
@@ -80,7 +80,7 @@ export async function handleMerkle(request, env, accountId) {
        capture_kind, policy_hash, storage_mode, storage_provider, storage_namespace, storage_key,
        entry_count, file_count, directory_count, symlink_count, total_bytes,
        status, created_at, completed_at, persisted_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'repository',?,?,'agent',?,'external','r2','WEBSITE_ASSETS',?,?,?,?,?,?,'ready',?,?,?)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'repository',?,?,'agent',?,'external','r2','COMMUNICATIONS',?,?,?,?,?,?,'ready',?,?,?)
      ON CONFLICT(snapshot_id) DO NOTHING`)
     .bind(snapshotId, accountId, repo?.id ?? null,
       git.dirty ? 'working_tree' : sha ? 'git_commit' : 'filesystem',
