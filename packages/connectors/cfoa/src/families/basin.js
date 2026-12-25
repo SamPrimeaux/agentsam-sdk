@@ -28,3 +28,41 @@ export async function discoverBasinResources(client) {
     // Never turn a warehouse into fictitious tables.
     catalogTables:[],checkedAt:new Date().toISOString()};
 }
+
+/** Construct a dedicated Basin SQL transport. No OAuth or environment fallback.
+ * Callers must supply an authorized token and build their own scoped SQL.
+ */
+export function createBasinSqlExecutor({ accountId, bucket, token, fetchImpl = globalThis.fetch, timeoutMs = 15000 } = {}) {
+  const fail = (code) => Object.assign(new Error(code), { code });
+  if (!/^[a-f0-9]{32}$/i.test(accountId || '') || !/^[a-z0-9][a-z0-9-]{1,62}$/.test(bucket || '')) {
+    throw fail('basin_destination_invalid');
+  }
+  if (typeof token !== 'string' || !token.trim() || /[\r\n]/.test(token)) throw fail('basin_credential_required');
+  const endpoint = 'https://api.sql.cloudflarestorage.com/api/v1/accounts/' + accountId + '/basin-sql/query/' + bucket;
+  const performFetch = fetchImpl === globalThis.fetch ? globalThis.fetch.bind(globalThis) : fetchImpl;
+  return async (query) => {
+    if (typeof query !== 'string' || !/^\s*SELECT\b/i.test(query) || query.length > 10000) throw fail('basin_query_invalid');
+    let response;
+    try {
+      response = await performFetch(endpoint, {
+        method: 'POST',
+        redirect: 'error',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      throw fail('basin_query_unreachable');
+    }
+    if (response.status === 401 || response.status === 403) throw fail('basin_permission_required');
+    if (response.status === 429) throw fail('basin_rate_limited');
+    if (!response.ok) throw fail('basin_query_failed');
+    let body;
+    try { body = await response.json(); } catch { throw fail('basin_response_invalid'); }
+    if (body?.success !== true) throw fail('basin_query_failed');
+    if (!Array.isArray(body.result?.rows) || body.result.rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
+      throw fail('basin_response_invalid');
+    }
+    return body.result.rows;
+  };
+}
