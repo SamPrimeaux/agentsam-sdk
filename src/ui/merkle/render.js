@@ -81,6 +81,7 @@ export function renderSummary(result, { inspect = false, color = false } = {}) {
     `  files: ${tree.stats.files}  links: ${tree.stats.symlinks}  bytes: ${tree.stats.bytes}`, `  root:  ${tree.rootHash}`];
   if (tree.semantic) lines.push(`  meta:  ${tree.semantic.rootHash}  (${tree.semantic.classifier.format}/v${tree.semantic.classifier.version})`);
   if (result.output) lines.push(`  saved: ${safeText(result.output)}`);
+  if (result.persisted) lines.push(`  published: ${safeText(result.persisted.snapshot_id)}`);
   if (diff) {
     lines.push(`  ${diff.equal ? 'MATCH' : 'CHANGED'}  ` + Object.entries(diff.stats).map(([key, value]) => `${value} ${key}`).join(' · '));
     for (const change of diff.changes) lines.push(`  ${{ added: '+', removed: '-', modified: '~' }[change.status]} ${safeText(change.path)}`);

@@ -19,6 +19,7 @@ export function printMerkleHelp() {
 
   --out <file>                Snapshot destination
   --force                     Replace an existing snapshot file
+  --persist                   Explicitly publish (requires --wrangler-config and --storage-account)
   --semantic                  Add agentsam-filemeta classification + AST metadata
   --root <path>               Verify a snapshot against a different directory
   --include <default-rule>    Include an ignored category, e.g. --include dist
@@ -52,7 +53,7 @@ function parse(argv) {
     if (positionalOnly || !arg.startsWith('-')) opts.paths.push(arg);
     else if (arg === '--interactive' || arg === '--tui') opts.tui = true;
     else if (['--json', '--force', '--semantic', '--persist'].includes(arg)) opts[arg.slice(2)] = true;
-    else if (['--out', '--root', '--include', '--exclude', '--connection-id', '--runtime-lease-id', '--capture-kind', '--wrangler-config'].includes(arg)) {
+    else if (['--out', '--root', '--include', '--exclude', '--connection-id', '--runtime-lease-id', '--capture-kind', '--wrangler-config', '--storage-account'].includes(arg)) {
       const value = args[++i];
       if (!value || value.startsWith('--')) throw new Error(`Missing value for ${arg}`);
       if (['--include', '--exclude'].includes(arg)) opts[arg.slice(2)].push(value);
@@ -60,6 +61,7 @@ function parse(argv) {
       else if (arg === '--runtime-lease-id') opts.runtimeLeaseId = value;
       else if (arg === '--capture-kind') opts.captureKind = value;
       else if (arg === '--wrangler-config') opts.wranglerConfig = value;
+      else if (arg === '--storage-account') opts.storageAccount = value;
       else opts[arg.slice(2)] = value;
     } else throw new Error(`Unknown option: ${arg}`);
   }
@@ -68,6 +70,7 @@ function parse(argv) {
   if (!count && !opts.paths.length) opts.paths.push('.');
   if ((opts.out || opts.force) && command !== 'snapshot') throw new Error('--out and --force apply only to snapshot.');
   if (opts.root && command !== 'verify') throw new Error('--root applies only to verify.');
+  if (opts.persist && command !== 'snapshot') throw new Error('--persist applies only to snapshot.');
   if (command === 'snapshot' && opts.tui) throw new Error('Use inspect --interactive after saving a snapshot.');
   if (opts.semantic && !['root', 'snapshot', 'inspect'].includes(command)) throw new Error('--semantic applies only to root, snapshot, or inspect.');
   if (command === 'verify' && (opts.include.length || opts.exclude.length)) throw new Error('Verification uses the snapshot\'s saved ignore rules.');
@@ -111,15 +114,15 @@ export async function runMerkle(argv = []) {
       if (opts.command === 'snapshot') {
         const { snapshot: tree, output } = await saveSnapshot(target, { ...progress, policy: opts.policy, out: opts.out, force: opts.force, semantic: opts.semantic });
         let persisted = null;
-        if (opts.persist || opts.connectionId || opts.runtimeLeaseId) {
+        if (opts.persist) {
           const persistArgs = [output];
           if (opts.wranglerConfig) persistArgs.push('--wrangler-config', opts.wranglerConfig);
+          if (opts.storageAccount) persistArgs.push('--storage-account', opts.storageAccount);
           if (opts.captureKind) persistArgs.push('--capture-kind', opts.captureKind);
           else if (opts.connectionId || opts.runtimeLeaseId) persistArgs.push('--capture-kind', 'agent');
           if (opts.connectionId) persistArgs.push('--connection-id', opts.connectionId);
           if (opts.runtimeLeaseId) persistArgs.push('--runtime-lease-id', opts.runtimeLeaseId);
-          if (opts.json) persistArgs.push('--json');
-          persisted = await runMerklePersist(persistArgs);
+          persisted = await runMerklePersist(persistArgs, { quiet: true });
         }
         return { title: 'Merkle snapshot', tree, output, persisted };
       }
@@ -139,7 +142,7 @@ export async function runMerkle(argv = []) {
       if (opts.json) {
         const { rootPath, rootHash, stats, policy, policyHash, semantic } = result.tree;
         const semanticSummary = semantic ? { metadataRoot: semantic.rootHash, classifier: semantic.classifier, semanticStats: semantic.stats } : {};
-        const value = result.diff ? { ...result.diff, rootPath, policy } : opts.command === 'snapshot' ? { ...result.tree, output: result.output }
+        const value = result.diff ? { ...result.diff, rootPath, policy } : opts.command === 'snapshot' ? { ...result.tree, output: result.output, persisted: result.persisted }
           : opts.command === 'root' ? { rootPath, rootHash, stats, policy, policyHash, ...semanticSummary } : result.tree;
         process.stdout.write(JSON.stringify(value, null, 2) + '\n');
       } else process.stdout.write(renderSummary(result, { inspect: opts.command === 'inspect', color: process.stdout.isTTY && !Object.hasOwn(process.env, 'NO_COLOR') }));

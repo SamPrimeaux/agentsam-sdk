@@ -1,6 +1,8 @@
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 import { readSnapshot } from '../../packages/agentsam-repository/src/merkle/snapshot.js';
-import { readAccountSession } from '../lib/account-session.js';
+import { studioRequest } from '../remote-control/studio-client.js';
 import { getRepositoryId, portableRepositoryIdFromGit, tryReadProjectConfig } from '../lib/project-config.js';
 import {
   buildMerklePersistencePlan,
@@ -18,6 +20,7 @@ export function printMerklePersistHelp() {
   console.log(`
   agentsam merkle persist <snapshot.json> — publish a saved Merkle snapshot through host bindings
 
+  --storage-account <id>     Explicit account selecting operator-managed storage (must match verified identity)
   --wrangler-config <file>    Worker config containing WEBSITE_ASSETS and optionally DB
   --capture-kind <kind>       deploy|manual|agent|index (default manual)
   --connection-id <id>        Execution provenance for non-deploy captures
@@ -33,14 +36,16 @@ export function printMerklePersistHelp() {
   --environment <name>        Wrangler environment
   --wrangler-bin <path>       Wrangler executable (default WRANGLER_BIN or wrangler)
   --r2-only                   Upload object without indexing in D1
-  --dry-run                   Resolve bindings and emit the exact storage/index plan without writes
+  --dry-run                   Verify identity, private storage policy and emit plan without writes
   --json                      Machine-readable output
 
-  CLI ownership comes from the authenticated AgentSam session, while repository identity is
+  CLI ownership comes from live authenticated AgentSam account context, while repository identity is
   derived from Git/provider identity (with the committed project manifest as local fallback).
   Programmatic hosts pass account_id + repository_id directly to the persistence plan. Physical
   bucket/database names come from Wrangler bindings, so customer installs keep WEBSITE_ASSETS/DB
-  while selecting their own storage resources.
+  while selecting their own storage resources. This is an explicit operator-managed
+  storage path, not a hosted tenant upload endpoint. Never pass platform bindings to customers.
+  A private ~/.agentsam/merkle/storage.json allowlist is required (see protocol/MERKLE_PERSISTENCE_V2.md).
 `);
 }
 
@@ -58,7 +63,7 @@ function parse(args) {
     if (arg === '--dry-run') { opts.dryRun = true; continue; }
     if (arg === '--r2-only') { opts.r2Only = true; continue; }
     const map = {
-      '--wrangler-config': 'wranglerConfig',
+      '--wrangler-config': 'wranglerConfig', '--storage-account': 'storageAccount',
       '--capture-kind': 'captureKind', '--connection-id': 'connectionId', '--runtime-lease-id': 'runtimeLeaseId',
       '--deployment-id': 'deploymentId', '--worker-version': 'workerVersionId', '--reference-label': 'referenceLabel', '--parent-snapshot-id': 'parentSnapshotId',
       '--source': 'source', '--prefix': 'storagePrefix', '--r2-binding': 'r2Binding', '--d1-binding': 'd1Binding',
@@ -68,16 +73,15 @@ function parse(args) {
     throw new Error(`Unknown merkle persist option: ${arg}`);
   }
   if (!opts.snapshotPath) throw new Error('snapshot_file_required');
-  opts.wranglerConfig ||= process.env.AGENTSAM_WRANGLER_CONFIG || '';
+  if (!opts.wranglerConfig) throw new Error('explicit_wrangler_config_required');
+  if (!opts.storageAccount) throw new Error('explicit_storage_account_required');
   opts.connectionId ||= process.env.AGENTSAM_CONNECTION_ID || '';
   opts.runtimeLeaseId ||= process.env.AGENTSAM_RUNTIME_LEASE_ID || '';
   return opts;
 }
 
 export function resolveMerklePersistenceIdentity(root, options = {}) {
-  const session = Object.hasOwn(options, 'session')
-    ? options.session
-    : readAccountSession(options.sessionOptions || {});
+  const session = options.session;
   const accountId = String(session?.account_id || '').trim();
   if (!accountId) throw new Error('agentsam_login_required_for_merkle_persistence');
 
@@ -93,13 +97,39 @@ export function resolveMerklePersistenceIdentity(root, options = {}) {
   };
 }
 
-export async function runMerklePersist(args = []) {
+export async function verifyMerkleStorageAccount(storageAccount, root, { contextLoader = () => studioRequest('/api/sdk/context?include=capabilities', { root, authorityMode: 'account' }) } = {}) {
+  const context = await contextLoader();
+  if (context?.authenticated !== true || context?.ok === false) throw new Error('merkle_account_context_unverified');
+  const accountId = String(context.account_id || context.account?.id || context.owner_account_id || '').trim();
+  if (!accountId || accountId !== storageAccount) throw new Error('merkle_storage_account_mismatch');
+  return { account_id: accountId };
+}
+
+// A private, machine-local operator policy explicitly registers physical
+// destinations. A repository config or an authenticated account alone cannot
+// opt a customer into writing platform storage.
+export function authorizeMerkleStorage(accountId, wrangler, { policyPath = path.join(os.homedir(), '.agentsam/merkle/storage.json') } = {}) {
+  let policy;
+  try {
+    const stat = fs.lstatSync(policyPath);
+    if (!stat.isFile() || (process.platform !== 'win32' && (stat.mode & 0o077))) throw new Error('not_private');
+    policy = JSON.parse(fs.readFileSync(policyPath, 'utf8'));
+  } catch { throw new Error('merkle_private_storage_policy_required'); }
+  const allowed = policy?.schema === 'agentsam.merkle.storage.v1' && Array.isArray(policy.destinations) && policy.destinations.some(row =>
+    row.account_id === accountId && row.config_path === wrangler.config_path &&
+    (row.environment || null) === wrangler.environment && row.storage_bucket === wrangler.storage_bucket &&
+    (row.database_name || null) === wrangler.database_name);
+  if (!allowed) throw new Error('merkle_storage_destination_not_authorized');
+}
+
+export async function runMerklePersist(args = [], options = {}) {
   const opts = parse(args);
   if (opts.help) { printMerklePersistHelp(); return null; }
   const snapshotPath = path.resolve(opts.snapshotPath);
   const snapshot = await readSnapshot(snapshotPath);
   const root = path.resolve(opts.root || snapshot.rootPath || process.cwd());
-  const identity = resolveMerklePersistenceIdentity(root);
+  const session = await verifyMerkleStorageAccount(opts.storageAccount, root, options);
+  const identity = resolveMerklePersistenceIdentity(root, { session });
   const wrangler = resolveWranglerMerklePersistence({
     configPath: opts.wranglerConfig,
     environment: opts.environment || null,
@@ -107,12 +137,13 @@ export async function runMerklePersist(args = []) {
     d1Binding: opts.d1Binding,
     r2Only: opts.r2Only,
   });
+  authorizeMerkleStorage(identity.accountId, wrangler, options);
   const plan = buildMerklePersistencePlan({
     snapshot,
     root,
     accountId: identity.accountId,
     repositoryId: identity.repositoryId,
-    source: opts.source,
+    source: identity.repositoryId.includes(':') && ['github', 'gitlab', 'bitbucket'].includes(identity.repositoryId.split(':')[0]) ? identity.repositoryId.split(':')[0] : opts.source,
     captureKind: opts.captureKind,
     connectionId: opts.connectionId,
     runtimeLeaseId: opts.runtimeLeaseId,
@@ -131,6 +162,7 @@ export async function runMerklePersist(args = []) {
     r2Only: opts.r2Only,
     dryRun: opts.dryRun,
   });
+  if (options.quiet) return result;
   if (opts.json) process.stdout.write(`${JSON.stringify(result)}\n`);
   else {
     console.log(`Persisted ${result.snapshot_id}${result.dry_run ? ' (dry run)' : ''}`);

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { resolveGitContext } from '../git-context.js';
+import { validateSnapshot } from './snapshot.js';
 import {
   MERKLE_SNAPSHOT_STORAGE_PREFIX,
   MERKLE_EDGE_TABLE,
@@ -88,8 +89,8 @@ function rowsFromJson(parsed, environment) {
     ? base.env[environment]
     : {};
   return {
-    r2_buckets: [...(env.r2_buckets || []), ...(base.r2_buckets || [])],
-    d1_databases: [...(env.d1_databases || []), ...(base.d1_databases || [])],
+    r2_buckets: ((environment ? env : base).r2_buckets || []).map(row => ({ ...row, environment })),
+    d1_databases: ((environment ? env : base).d1_databases || []).map(row => ({ ...row, environment })),
   };
 }
 
@@ -103,7 +104,7 @@ export function readWranglerPersistenceBindings(configPath, { environment = null
   const scoped = (items) => {
     if (!environment) return items.filter((row) => !row.environment);
     const envRows = items.filter((row) => row.environment === environment);
-    return envRows.length ? envRows : items.filter((row) => !row.environment);
+    return envRows;
   };
   return { configPath: filename, r2_buckets: scoped(rows.r2_buckets), d1_databases: scoped(rows.d1_databases) };
 }
@@ -131,17 +132,11 @@ export function resolveWranglerMerklePersistence({
   };
 }
 
-function safeId(value) {
-  return clean(value).replace(/[^A-Za-z0-9._-]+/g, '').slice(0, 96);
-}
-
-function snapshotIdFor({ snapshot, repositoryId, captureKind, deploymentId }) {
-  const deployment = safeId(deploymentId);
-  if (captureKind === 'deploy' && deployment) return `mrs_dep_${deployment.toLowerCase()}`;
+function snapshotIdFor({ snapshot, accountId, repositoryId, captureKind, deploymentId, parentSnapshotId, connectionId, runtimeLeaseId, wrangler, storagePrefix }) {
   const digest = createHash('sha256')
-    .update([repositoryId, snapshot.rootHash, snapshot.semantic?.rootHash || '', captureKind].join('\0'))
+    .update(JSON.stringify([accountId, repositoryId, snapshot, captureKind, clean(deploymentId), clean(parentSnapshotId), clean(connectionId), clean(runtimeLeaseId), wrangler.storage_bucket, wrangler.database_name, storagePrefix]))
     .digest('hex');
-  return `mrs_${digest.slice(0, 24)}`;
+  return `mrs_${digest}`;
 }
 
 function sqlEsc(value) {
@@ -182,8 +177,8 @@ export function buildMerklePersistencePlan({
   if (captureKind !== 'deploy' && !clean(connectionId) && !clean(runtimeLeaseId)) throw new Error('execution_provenance_required');
   let git = null;
   try { git = resolveGitContext({ cwd: root }); } catch { git = null; }
-  const snapshotId = snapshotIdFor({ snapshot, repositoryId: repository, captureKind, deploymentId });
   const prefix = normalizeMerkleStoragePrefix(storagePrefix);
+  const snapshotId = snapshotIdFor({ snapshot, accountId: account, repositoryId: repository, captureKind, deploymentId, parentSnapshotId, connectionId, runtimeLeaseId, wrangler, storagePrefix: prefix });
   const storageKey = merkleSnapshotStorageKey({ accountId: account, repositoryId: repository, snapshotId, prefix });
   const createdAt = Math.floor(Date.now() / 1000);
   const classifier = snapshot.semantic?.classifier || null;
@@ -195,15 +190,15 @@ export function buildMerklePersistencePlan({
     // resolved from code_repositories at write time; see merklePersistenceUpsertSql.
     repository_ref: repository,
     repository_provider: source,
-    snapshot_kind: git?.dirty ? 'working_tree' : commit ? 'git_commit' : 'filesystem',
+    snapshot_kind: captureKind === 'agent' ? 'agent_checkpoint' : 'filesystem',
     merkle_spec: 'agentsam.fs.v1',
     manifest_format: snapshot.format || 'agentsam-merkle',
     manifest_version: snapshot.version || 1,
     hash_algorithm: snapshot.algorithm || 'sha256',
     root_hash: snapshot.rootHash,
     manifest_hash: `sha256:${createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')}`,
-    git_object_format: commit ? (commit.length === 64 ? 'sha256' : 'sha1') : null,
-    git_native_commit_sha: commit,
+    git_object_format: null,
+    git_native_commit_sha: null,
     git_native_tree_sha: null,
     git_branch: git?.branch || null,
     git_ref: null,
@@ -234,6 +229,7 @@ export function buildMerklePersistencePlan({
     total_bytes: snapshot.stats?.bytes ?? 0,
     status: 'ready',
     metadata: {
+      observed_git_commit_at_publication: commit,
       repository_url: git?.remoteUrl || null,
       capture_trigger: captureKind,
       deployment_id: clean(deploymentId) || null,
@@ -251,7 +247,7 @@ export function merklePersistenceUpsertSql(row) {
   const parent = sqlText(row.parent_snapshot_id);
   const repoId = `(SELECT id FROM code_repositories WHERE account_id = ${sqlText(row.account_id)} AND provider = ${sqlText(row.repository_provider)} AND ${sqlText(row.repository_ref)} IN (repo_full_name, provider || ':' || repo_full_name, source_uri) LIMIT 1)`;
   const generation = row.parent_snapshot_id
-    ? `COALESCE((SELECT graph_generation FROM ${MERKLE_SNAPSHOT_TABLE} WHERE snapshot_id = ${parent} AND account_id = ${sqlText(row.account_id)}), -1) + 1`
+    ? `(SELECT graph_generation + 1 FROM ${MERKLE_SNAPSHOT_TABLE} WHERE snapshot_id = ${parent} AND account_id = ${sqlText(row.account_id)} AND capture_source_ref = ${sqlText(row.capture_source_ref)} AND status = 'ready')`
     : '0';
   const insert = `INSERT INTO ${MERKLE_SNAPSHOT_TABLE} (
   snapshot_id, account_id, repository_id, snapshot_kind,
@@ -274,21 +270,12 @@ export function merklePersistenceUpsertSql(row) {
   ${sqlInt(row.entry_count)}, ${sqlInt(row.file_count)}, ${sqlInt(row.directory_count)}, ${sqlInt(row.symlink_count)}, ${sqlInt(row.total_bytes)},
   ${sqlText(row.status)}, ${sqlText(JSON.stringify(row.metadata || {}))}, ${sqlInt(row.created_at)}, ${sqlInt(row.completed_at)}, ${sqlInt(row.persisted_at)}
 )
-ON CONFLICT(snapshot_id) DO UPDATE SET
-  storage_provider=excluded.storage_provider,
-  storage_namespace=excluded.storage_namespace,
-  storage_key=excluded.storage_key,
-  persisted_at=excluded.persisted_at,
-  metadata_json=excluded.metadata_json,
-  metadata_root=excluded.metadata_root,
-  classifier_format=excluded.classifier_format,
-  classifier_version=excluded.classifier_version,
-  classifier_source=excluded.classifier_source,
-  revision=revision + 1;`;
+ON CONFLICT(snapshot_id) DO NOTHING;`;
   if (!row.parent_snapshot_id) return insert;
   return `${insert}
 INSERT OR IGNORE INTO ${MERKLE_EDGE_TABLE} (account_id, child_snapshot_id, parent_snapshot_id, edge_kind)
-VALUES (${sqlText(row.account_id)}, ${sqlText(row.snapshot_id)}, ${parent}, 'parent');`;
+SELECT account_id, snapshot_id, parent_snapshot_id, 'parent' FROM ${MERKLE_SNAPSHOT_TABLE}
+WHERE snapshot_id = ${sqlText(row.snapshot_id)} AND account_id = ${sqlText(row.account_id)} AND parent_snapshot_id = ${parent} AND manifest_hash = ${sqlText(row.manifest_hash)};`;
 }
 
 function wranglerArgs(base, wrangler) {
@@ -307,12 +294,15 @@ export function persistMerkleSnapshotCloudflare({
 } = {}) {
   const filename = path.resolve(snapshotPath);
   if (!fs.existsSync(filename)) throw new Error('snapshot_file_not_found');
-  // The stored object is the file itself, so its bytes are the manifest identity.
-  plan.row.manifest_hash = `sha256:${createHash('sha256').update(fs.readFileSync(filename)).digest('hex')}`;
+  // Publish the exact validated canonical manifest bytes bound to the plan and ID.
+  validateSnapshot(snapshot);
+  const bytes = JSON.stringify(snapshot);
+  const manifestHash = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+  if (plan.row.manifest_hash !== manifestHash) throw new Error('merkle_manifest_plan_mismatch');
   const result = {
     provider: 'cloudflare',
     binding: plan.wrangler.r2_binding,
-    storage_bucket: plan.row.storage_bucket,
+    storage_bucket: plan.row.storage_namespace,
     storage_key: plan.row.storage_key,
     database_binding: plan.wrangler.d1_binding,
     database_name: plan.wrangler.database_name,
@@ -323,27 +313,25 @@ export function persistMerkleSnapshotCloudflare({
   };
   if (dryRun) return result;
 
-  const object = `${plan.row.storage_bucket}/${plan.row.storage_key}`;
-  execFileSync(wranglerBin, wranglerArgs(['r2', 'object', 'put', object, '--file', filename, '--remote'], plan.wrangler), {
-    stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8',
-  });
-  if (r2Only) return result;
-
-  const tmp = path.join(os.tmpdir(), `agentsam-merkle-persist-${process.pid}-${Date.now()}.sql`);
-  fs.writeFileSync(tmp, `${merklePersistenceUpsertSql(plan.row)}\n`, { encoding: 'utf8', mode: 0o600 });
+  const object = `${plan.row.storage_namespace}/${plan.row.storage_key}`;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-merkle-persist-'));
   try {
-    execFileSync(wranglerBin, wranglerArgs(['d1', 'execute', plan.wrangler.database_name, '--remote', '--yes', `--file=${tmp}`], plan.wrangler), {
+    const manifest = path.join(tmpDir, 'manifest.json');
+    fs.writeFileSync(manifest, bytes, { mode: 0o600 });
+    execFileSync(wranglerBin, wranglerArgs(['r2', 'object', 'put', object, '--file', manifest, '--remote'], plan.wrangler), {
       stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8',
     });
-  } catch (error) {
-    try {
-      execFileSync(wranglerBin, wranglerArgs(['r2', 'object', 'delete', object, '--remote'], plan.wrangler), {
+    if (!r2Only) {
+      const sql = path.join(tmpDir, 'index.sql');
+      fs.writeFileSync(sql, merklePersistenceUpsertSql(plan.row) + '\n', { mode: 0o600 });
+      // Never delete content on an ambiguous D1 failure: a prior successful
+      // invocation may already reference it. Host GC can reconcile orphans.
+      execFileSync(wranglerBin, wranglerArgs(['d1', 'execute', plan.wrangler.d1_binding, '--remote', '--yes', `--file=${sql}`], plan.wrangler), {
         stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8',
       });
-    } catch {}
-    throw error;
+    }
   } finally {
-    fs.rmSync(tmp, { force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
   return result;
 }
