@@ -46,7 +46,7 @@ test('real isolated workflow subprocess, receipt, source protection and artifact
   git('remote','add','origin','https://example.invalid/fixture.git');
   await fsp.writeFile(path.join(root,'.nvmrc'),process.version.slice(1));
   await fsp.writeFile(path.join(root,'.agentsam/workflows/distribution-pypi.json'),JSON.stringify(await readFlow('pypi')));
-  await fsp.writeFile(path.join(root,'scripts/ci/distribution-steps.mjs'),"import fs from 'node:fs'; if(process.env.SECRET_TEST) throw Error('secret leaked'); fs.writeFileSync(process.env.AGENTSAM_CI_ARTIFACTS+'/'+process.argv[2], 'fixture');");
+  await fsp.writeFile(path.join(root,'scripts/ci/distribution-steps.mjs'),"import fs from 'node:fs'; import {execFileSync} from 'node:child_process'; execFileSync('npm',['--version'],{stdio:'ignore'}); if(process.env.SECRET_TEST) throw Error('secret leaked'); fs.writeFileSync(process.env.AGENTSAM_CI_ARTIFACTS+'/'+process.argv[2], 'fixture');");
   git('add','.');git('commit','-qm','fixture');
   const original=process.env.SECRET_TEST;process.env.SECRET_TEST='not-for-child';
   let result;

@@ -85,7 +85,7 @@ function isolatedEnv(home, runDir, node) {
     LANG:'C.UTF-8', CI:'true', GIT_TERMINAL_PROMPT:'0',
     GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',
     GIT_CONFIG_NOSYSTEM:'1',
-    NPM_CONFIG_USERCONFIG:path.join(home,'.npmrc'), NPM_CONFIG_GLOBALCONFIG:path.join(home,'.npmrc'),
+    NPM_CONFIG_USERCONFIG:path.join(home,'.npmrc'), NPM_CONFIG_GLOBALCONFIG:path.join(home,'npm-global.conf'),
     NPM_CONFIG_REGISTRY:'https://registry.npmjs.org/', NPM_CONFIG_CACHE:path.join(runDir,'npm-cache'),
     PIP_CONFIG_FILE:process.platform==='win32'?'NUL':'/dev/null', PIP_INDEX_URL:'https://pypi.org/simple', PIP_DISABLE_PIP_VERSION_CHECK:'1',
     CARGO_HOME:path.join(runDir,'cargo-home'), RUSTUP_HOME:process.env.RUSTUP_HOME || path.join(realHome,'.rustup'),
