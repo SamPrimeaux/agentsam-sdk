@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Byte Boxes: text is numbers too</title>
+<style>
+:root{--bg:#f6f1e7;--panel:#fffaf0;--ink:#2a241c;--muted:#6f6556;--line:#e2d8c4;--box:#fff;--accent:#b4531f;--accent-ink:#fff;--ok:#2f7d4f;--bad:#b3261e;--lead:#c98a1b;--cont:#3b7fa6;--ascii:#6b8f3a}
+@media (prefers-color-scheme:dark){:root{--bg:#171410;--panel:#211c16;--ink:#f1e8d8;--muted:#a79b86;--line:#3a3227;--box:#2a231b;--accent:#e08a4f;--accent-ink:#1a120a;--ok:#6cc08b;--bad:#ff8a80;--lead:#e5b04a;--cont:#6fb4dc;--ascii:#9bc25f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:28px 18px 64px}
+h1{font-size:clamp(28px,5vw,44px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:20px;margin:0 0 10px}
+.sub{color:var(--muted);margin:0 0 22px;max-width:60ch}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Byte Boxes</h1>
+<p class="sub">A computer stores numbers. Everything else is an agreement about what the numbers mean. Type anything below and watch it become numbered boxes, one byte per box.</p>
+
+<style>
+.stage{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+.host{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:12px 14px;display:grid;grid-template-columns:132px 1fr;gap:10px;align-items:end;min-width:0}
+.host img{width:132px;height:132px;object-fit:contain;display:block}
+.bubble{position:relative;background:var(--box);border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:14px;min-height:64px;align-self:center}
+.bubble::before{content:"";position:absolute;left:-7px;top:50%;width:12px;height:12px;background:var(--box);border-left:1px solid var(--line);border-bottom:1px solid var(--line);transform:translateY(-50%) rotate(45deg)}
+.host b.name{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+@media (max-width:720px){.stage{grid-template-columns:1fr}}
+</style>
+<section class="stage" aria-label="Hosts">
+  <div class="host"><img src="../../assets/brand/inneranimal-companions/v1/meaux/workstation/v1/meaux-easel-signature.png" alt="Meaux the raccoon painting at his easel, frustrated, then recovering"><div class="bubble"><b class="name">Meaux, the codebook</b><span id="meauxSays"></span></div></div>
+  <div class="host"><img src="../../assets/brand/inneranimal-companions/v1/engineer/workstation/v1/bridge-signature.png" alt="Boudreaux the beaver building a bridge, falling in the river, climbing out"><div class="bubble"><b class="name">Boudreaux, the verifier</b><span id="boudSays"></span></div></div>
+</section>
+
+<style>
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px 16px 18px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+input[type=text],textarea{width:100%;background:var(--box);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;font-size:18px}
+textarea{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;min-height:110px;resize:vertical}
+input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--box);color:var(--ink);border-radius:10px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.chars{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
+.grp{border:1px dashed var(--line);border-radius:14px;padding:8px 8px 6px;background:color-mix(in srgb,var(--box) 60%,transparent)}
+.grp .glyph{font-size:30px;line-height:1.1;text-align:center;min-width:44px}
+.grp .cp{font:12px ui-monospace,Menlo,monospace;color:var(--muted);text-align:center;margin-bottom:6px}
+.boxes{display:flex;gap:6px;justify-content:center}
+.bx{min-width:46px;padding:7px 6px 5px;border-radius:9px;background:var(--box);border:2px solid var(--line);text-align:center;font:600 15px ui-monospace,Menlo,monospace;opacity:0;transform:translateY(6px);animation:pop .35s forwards}
+.bx small{display:block;font:11px ui-monospace,Menlo,monospace;color:var(--muted);margin-top:2px;font-weight:400}
+.bx.ascii{border-color:var(--ascii)}.bx.lead{border-color:var(--lead)}.bx.cont{border-color:var(--cont)}
+.bx .pre{color:var(--lead)}.bx.cont .pre{color:var(--cont)}.bx.ascii .pre{color:var(--ascii)}
+.bx.bin{font-size:12px;padding-inline:4px}
+@keyframes pop{to{opacity:1;transform:none}}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+.stat{background:var(--box);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stat b{display:block;font-size:26px;line-height:1.1}.stat span{font-size:13px;color:var(--muted)}
+.legend{font-size:13px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 4px 0 10px;vertical-align:-1px}
+.verdict{margin-top:12px;font-size:15px}.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+@media (max-width:560px){.stats{grid-template-columns:1fr}}
+</style>
+<section class="card" aria-labelledby="h-boxes">
+  <h2 id="h-boxes">1. Text becomes boxes</h2>
+  <label for="txt" class="sub" style="margin:0 0 8px;display:block">Type or paste anything. Try an accent, a euro sign, an emoji.</label>
+  <input id="txt" type="text" value="Geaux é€🐊" autocomplete="off" spellcheck="false">
+  <div class="row" style="margin-top:12px">
+    <span class="sub" style="margin:0">Show each box as</span>
+    <span class="seg" role="group" aria-label="Number base">
+      <button id="b-dec" aria-pressed="true">decimal</button><button id="b-hex" aria-pressed="false">hex</button><button id="b-bin" aria-pressed="false">binary</button>
+    </span>
+  </div>
+  <div class="chars" id="chars" aria-live="polite"></div>
+  <div class="legend" id="legend" hidden>In binary view the coloured digits are the label that tells a reader where a character starts:<i style="background:var(--ascii)"></i>one-byte<i style="background:var(--lead)"></i>first byte of a longer character<i style="background:var(--cont)"></i>continuation (always starts 10)</div>
+  <div class="stats">
+    <div class="stat"><b id="sChars">0</b><span>characters (code points)</span></div>
+    <div class="stat"><b id="sUtf16">0</b><span>UTF-16 units: what JavaScript's <code>.length</code> says</span></div>
+    <div class="stat"><b id="sBytes">0</b><span>UTF-8 bytes: what lands on disk</span></div>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button class="primary" id="verify">Boudreaux: verify both ends</button>
+    <button id="wrong">Read it with the wrong codebook</button>
+  </div>
+  <div class="verdict" id="verdict"></div>
+</section>
+
+<style>
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.vis{font:14px/1.6 ui-monospace,Menlo,monospace;background:var(--box);border:1px solid var(--line);border-radius:12px;padding:10px 12px;white-space:pre-wrap;word-break:break-all;min-height:52px}
+.vis .inv{background:color-mix(in srgb,var(--accent) 25%,transparent);border-radius:3px;padding:0 2px}
+.vis .first{outline:2px solid var(--bad);border-radius:3px}
+pre.guard{margin:0 0 12px;background:var(--box);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:13px/1.6 ui-monospace,Menlo,monospace;overflow:auto}
+.hint{margin:6px 0 0;font-size:14px;color:var(--muted)}
+@media (max-width:720px){.two{grid-template-columns:1fr}}
+</style>
+<section class="card" aria-labelledby="h-guard">
+  <h2 id="h-guard">2. The guard that refuses to lie</h2>
+  <pre class="guard">if (readFileSync(target, 'utf8') !== output) {
+  throw new Error('generated_bundle_stale');
+}</pre>
+  <div class="two">
+    <div><label for="fresh" class="sub" style="margin:0 0 6px;display:block"><code>output</code>: freshly generated</label><textarea id="fresh" spellcheck="false"></textarea></div>
+    <div><label for="disk" class="sub" style="margin:0 0 6px;display:block"><code>readFileSync(target, 'utf8')</code>: what is on disk</label><textarea id="disk" spellcheck="false"></textarea></div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button class="primary" id="run">Run the guard</button>
+    <span class="sub" style="margin:0">Break the file on purpose:</span>
+    <button data-p="space">trailing space</button><button data-p="crlf">Windows line endings</button><button data-p="bom">byte-order mark</button><button data-p="accent">é two ways</button><button data-p="reset">reset</button>
+  </div>
+  <div class="verdict" id="guardOut"></div>
+  <div class="two" style="margin-top:12px">
+    <div><div class="hint">Fresh, with the invisibles shown:</div><div class="vis" id="visFresh"></div></div>
+    <div><div class="hint">On disk, with the invisibles shown:</div><div class="vis" id="visDisk"></div></div>
+  </div>
+  <p class="hint" id="why"></p>
+</section>
+
+<p class="sub" style="font-size:14px">Checklist: bytes on disk or wire, text in memory. Decode once at the boundary. UTF-8 everywhere. Never count or slice text by bytes. When an exact comparison fails and your eyes see nothing, dump the bytes.</p>
+<p class="sub" style="font-size:12px">Page code: see LICENSING.md in the repository. Meaux and Boudreaux are Inner Animal Media characters; their names and art are not licensed for reuse.</p>
+</main>
+
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var enc=new TextEncoder();
+  var base='dec', state={ text:'Geaux é€🐊', base:'dec' };
+  function esc(s){return s.replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+  function cpLabel(cp){return 'U+'+cp.toString(16).toUpperCase().padStart(4,'0')}
+  function show(b){return state.base==='hex'?b.toString(16).padStart(2,'0'):state.base==='bin'?b.toString(2).padStart(8,'0'):String(b)}
+  function prefixLen(b){return b<0x80?1:b>=0xF0?5:b>=0xE0?4:b>=0xC0?3:2}
+  function boxHtml(b,i,n,delay){
+    var cls=n===1?'ascii':i===0?'lead':'cont', inner;
+    if(state.base==='bin'){
+      var s=b.toString(2).padStart(8,'0'), p=prefixLen(b);
+      inner='<span class="pre">'+s.slice(0,p)+'</span>'+s.slice(p);
+    } else inner=show(b);
+    var sub=state.base==='dec'?b.toString(16).padStart(2,'0')+'h':state.base==='hex'?b+'':'';
+    return '<div class="bx '+cls+(state.base==='bin'?' bin':'')+'" style="animation-delay:'+delay+'ms">'+inner+(sub?'<small>'+sub+'</small>':'')+'</div>';
+  }
+  function render(){
+    var chars=Array.from(state.text), bytes=enc.encode(state.text), html='', k=0, cap=36;
+    chars.slice(0,cap).forEach(function(ch){
+      var cp=ch.codePointAt(0), bs=enc.encode(ch), boxes='';
+      bs.forEach(function(b,i){boxes+=boxHtml(b,i,bs.length,(k++)*70)});
+      var shown=cp<32||cp===127?'␣':ch.trim()===''&&cp!==0x3000?'·':esc(ch);
+      html+='<div class="grp"><div class="glyph">'+shown+'</div><div class="cp">'+cpLabel(cp)+'</div><div class="boxes">'+boxes+'</div></div>';
+    });
+    if(chars.length>cap) html+='<div class="sub" style="align-self:center">…and '+(chars.length-cap)+' more characters</div>';
+    $('chars').innerHTML=html;
+    $('legend').hidden=state.base!=='bin';
+    $('sChars').textContent=chars.length; $('sUtf16').textContent=state.text.length; $('sBytes').textContent=bytes.length;
+    $('verdict').innerHTML='';
+    var first=chars[0]?chars[0].codePointAt(0):null;
+    $('meauxSays').textContent=first===null?'An empty page. Bold choice.':'« '+(chars[0].trim()?chars[0]:'that space')+' » is '+cpLabel(first)+', number '+first+' in the great codebook. Magnifique.';
+    $('boudSays').textContent=bytes.length+' byte'+(bytes.length===1?'':'s')+' for '+chars.length+' character'+(chars.length===1?'':'s')+'. I am not trusting it until I verify.';
+  }
+  $('txt').addEventListener('input',function(e){state.text=e.target.value;render()});
+  ['dec','hex','bin'].forEach(function(b){$('b-'+b).addEventListener('click',function(){
+    state.base=b; ['dec','hex','bin'].forEach(function(x){$('b-'+x).setAttribute('aria-pressed',String(x===b))}); render();
+  })});
+  $('verify').addEventListener('click',function(){
+    var bytes=enc.encode(state.text), back, ok=false;
+    try{back=new TextDecoder('utf-8',{fatal:true}).decode(bytes); ok=back===state.text}catch(e){}
+    $('verdict').innerHTML=ok?'<span class="ok">✓ Verified.</span> '+bytes.length+' bytes decoded with the same codebook came back as exactly the text you typed.':'<span class="bad">✗ Mismatch.</span>';
+    $('boudSays').textContent=ok?'Every box checked against my plain copy. Nobody crosses until I say so, and I say so.':'Revision B.';
+  });
+  $('wrong').addEventListener('click',function(){
+    var bytes=enc.encode(state.text), s=''; bytes.forEach(function(b){s+=String.fromCharCode(b)});
+    var same=s===state.text;
+    $('verdict').innerHTML=same?'Plain English letters survive even the wrong codebook. That is why ASCII text hides this bug for years.':'<span class="bad">Wrong codebook:</span> <span class="mono">'+esc(s)+'</span><br><span style="color:var(--muted)">Same bytes, read one box at a time as Latin-1. This is where Ã© comes from.</span>';
+    $('meauxSays').textContent=same?'No harm done. This time.':'Mon dieu. The codebook must be the same on both ends.';
+  });
+
+  var BASE='Geaux\nMeaux\nBoudreaux\n';
+  function vis(s,at){
+    var out='';
+    for(var i=0;i<s.length;i++){
+      var c=s[i], code=s.charCodeAt(i), r;
+      if(c===' ') r='<span class="inv">·</span>';
+      else if(c==='\t') r='<span class="inv">→</span>';
+      else if(c==='\r') r='<span class="inv">␍</span>';
+      else if(c==='\n') r='<span class="inv">⏎</span>\n';
+      else if(code===0xFEFF) r='<span class="inv">⟨BOM⟩</span>';
+      else if(code>=0x300&&code<=0x36F) r='<span class="inv">◌'+esc(c)+'</span>';
+      else r=esc(c);
+      if(i===at) r='<span class="first">'+r+'</span>';
+      out+=r;
+    }
+    return out;
+  }
+  function setPreset(p){
+    var f=$('fresh'), d=$('disk');
+    f.value=BASE; d.value=BASE;
+    if(p==='space') d.value=BASE.replace('Geaux\n','Geaux \n');
+    if(p==='crlf') d.value=BASE.replace(/\n/g,'\r\n');
+    if(p==='bom') d.value='\uFEFF'+BASE;
+    if(p==='accent'){f.value='Caf\u00E9\n'; d.value='Cafe\u0301\n'}
+    guard(p!=='reset'&&p!==undefined);
+  }
+  function guard(ran){
+    var a=$('fresh').value, b=$('disk').value, at=-1;
+    for(var i=0;i<Math.max(a.length,b.length);i++){ if(a[i]!==b[i]){at=i;break} }
+    $('visFresh').innerHTML=vis(a,at); $('visDisk').innerHTML=vis(b,at);
+    var same=a===b;
+    if(same){
+      $('guardOut').innerHTML='<span class="ok">✓ Silent.</span> The strings match character for character. The guard is satisfied.'; $('why').textContent='';
+      $('boudSays').textContent='Silence is what a passing guard sounds like.'; return;
+    }
+    $('guardOut').innerHTML='<span class="bad">✗ Error: generated_bundle_stale</span><br><span style="color:var(--muted)">'+enc.encode(a).length+' bytes generated vs '+enc.encode(b).length+' bytes on disk. First difference at position '+at+'.</span>';
+    var why='';
+    if(a.normalize('NFC')===b.normalize('NFC')) why='They are equal after Unicode normalization: one side uses a single é (U+00E9), the other an e plus a combining accent. They look identical and are different numbers.';
+    else if(a.replace(/\r\n/g,'\n')===b.replace(/\r\n/g,'\n')) why='They differ only in line endings: Windows writes two bytes (␍⏎) where Unix writes one.';
+    else if(b.replace(/^\uFEFF/,'')===a) why='The disk copy starts with a byte-order mark: three invisible bytes (ef bb bf) before your first letter.';
+    else if(a.replace(/[ \t]+$/gm,'')===b.replace(/[ \t]+$/gm,'')) why='They differ only in trailing whitespace. One extra space is one extra byte.';
+    $('why').textContent=why;
+    $('boudSays').textContent='One byte off is a different file. A human looks at this one.';
+  }
+  $('run').addEventListener('click',function(){guard(true)});
+  $('fresh').addEventListener('input',function(){guard(true)}); $('disk').addEventListener('input',function(){guard(true)});
+  document.querySelectorAll('[data-p]').forEach(function(btn){btn.addEventListener('click',function(){setPreset(btn.getAttribute('data-p'))})});
+  setPreset('reset'); render();
+  $('boudSays').textContent=$('boudSays').textContent;
+})();
+</script>
+</body>
+</html>
