@@ -320,3 +320,16 @@ test('runtime client preserves retryable, reason and upstream status from dispat
   }), (error) => error.code === 'http_503' && error.retryable === true
     && error.reason === 'daemon_error' && error.status === 503 && error.connectionId === 'conn_remote');
 });
+
+test('runtime store receives only explicit operation and connection discovery hints', async () => {
+  const queries = [];
+  const client = createRuntimeClient({ connectionStore: async (query) => { queries.push(query); return [local]; } });
+  await client.list({ accountId, lane: 'local', discoverCapabilities: true });
+  await client.select({ accountId, lane: 'local', connectionId: local.id });
+  await assert.rejects(client.invoke({ accountId, lane: 'local', connectionId: local.id, operation: 'container.list' }), { code: 'runtime_operation_unsupported' });
+  assert.deepEqual(queries, [
+    { accountId, lane: 'local', discoverCapabilities: true },
+    { accountId, lane: 'local', connectionId: local.id, operation: null },
+    { accountId, lane: 'local', connectionId: local.id, operation: 'container.list' },
+  ]);
+});

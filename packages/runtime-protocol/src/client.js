@@ -275,7 +275,7 @@ export function createRuntimeClient({
   const select = async ({ accountId, lane, connectionId = null, operation = null, runtimeAdapter = null, probe = false } = {}) => {
     const owner = clean(accountId);
     if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
-    const rows = await listConnections({ accountId: owner, lane: lane || null });
+    const rows = await listConnections({ accountId: owner, lane: lane || null, connectionId, operation });
     const selected = selectRuntimeConnection(rows, {
       accountId: owner,
       lane,
@@ -293,10 +293,10 @@ export function createRuntimeClient({
     listAdapters() { return Object.keys(runtimeAdapters); },
     supports,
     select,
-    async list({ accountId, lane } = {}) {
+    async list({ accountId, lane, discoverCapabilities = false } = {}) {
       const owner = clean(accountId);
       if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
-      const rows = await listConnections({ accountId: owner, lane: lane || null });
+      const rows = await listConnections({ accountId: owner, lane: lane || null, discoverCapabilities });
       if (!Array.isArray(rows)) throw runtimeError('runtime_connection_store_invalid', 'connection store must return an array');
       if (rows.some((row) => !clean(row?.account_id))) {
         throw runtimeError('runtime_connection_account_missing', 'runtime connection records must declare their owning account');
@@ -391,7 +391,7 @@ export function createRuntimeClient({
       if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
       const operationName = clean(operation);
       if (!operationName) throw runtimeError('runtime_operation_required', 'operation is required');
-      const rows = await listConnections({ accountId: owner, lane: lane || null });
+      const rows = await listConnections({ accountId: owner, lane: lane || null, connectionId, operation: operationName });
       const selected = selectRuntimeConnection(rows, {
         accountId: owner,
         lane,
