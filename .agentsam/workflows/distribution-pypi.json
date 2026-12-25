@@ -17,7 +17,7 @@
       "depends_on": [
         "pypi-prepare"
       ],
-      "timeout_seconds": 1200
+      "timeout_seconds": 3600
     },
     {
       "id": "pypi-build",

@@ -24,6 +24,13 @@ function capture(command,args,{cwd=root,env={}}={}){
   if(r.error||r.status!==0) throw Error('distribution_command_failed:'+command+':'+(r.stderr||r.error?.message||r.status));
   return r.stdout;
 }
+function prepareJsBridge({fullInstall=false}={}){
+  const marker=path.join(state,'js-bridge-ready');
+  if(!fullInstall && fs.existsSync(marker))return;
+  run(npm,['ci',...(fullInstall?[]:['--ignore-scripts']),'--no-audit','--no-fund']);
+  run(npm,['run','build:contracts']);
+  fs.writeFileSync(marker,'ready\n',{mode:0o600});
+}
 function artifactDir(name){const dir=path.join(artifacts,name);fs.mkdirSync(dir,{recursive:true,mode:0o700});return dir;}
 function exactly(dir,pattern,count){const found=fs.readdirSync(dir).filter(name=>pattern.test(name));if(found.length!==count)throw Error('distribution_artifact_count:'+dir+':'+found.length);return found.map(name=>path.join(dir,name));}
 const crates=[
@@ -42,10 +49,9 @@ function crateMetadata(crate){
 switch(process.argv[2]){
 case 'npm-install':
   run(npm,['--version']);
-  run(npm,['ci','--no-audit','--no-fund']);
+  prepareJsBridge({fullInstall:true});
   for(const app of ['cad-creator','local-studio','design-canvas'])run(npm,['ci','--prefix','apps/'+app,'--ignore-scripts','--no-audit','--no-fund']);
   run(process.execPath,['apps/local-studio/scripts/link-local-sdk.mjs']);
-  run(npm,['--prefix','packages/agentsam-contracts','run','build']);
   break;
 case 'npm-verify':
   run(npm,['run','release:train:check']);
@@ -82,6 +88,8 @@ case 'pypi-prepare':
   fs.writeFileSync(path.join(artifactDir('pypi'),'build-environment.txt'),capture(python,['-m','pip','freeze']));
   break;
 case 'pypi-test':
+  // Full Python tests include the optional JS SAM bridge against this exact source.
+  prepareJsBridge();
   run(process.execPath,['scripts/verify-python.mjs'],{env:{PYTHON:python}});
   break;
 case 'pypi-build': {

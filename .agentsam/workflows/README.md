@@ -30,7 +30,7 @@ container. The runner is local and intentionally does not auto-upload evidence.
 | Workflow | Required gates |
 |---|---|
 | distribution-npm | Locked root/app dependencies, existing release train and public package verification, pack/security checks, actual npm tarballs for complete public inventory |
-| distribution-pypi | Python 3.12 venv, pinned direct build tooling, SDK tests, wheel + sdist, Twine strict metadata and existing dist checks, clean installed-wheel CLI/import smoke |
+| distribution-pypi | Python 3.12 venv, pinned direct build tooling, full SDK tests including the source-matched JS bridge, wheel + sdist, Twine strict metadata and existing dist checks, clean installed-wheel CLI/import smoke |
 | distribution-crates | Rust toolchain discovery, locked tests of the explicit distribution crates, verified Cargo packaging, exact .crate archives and lock hashes |
 | distribution-all | All required steps in the three lanes; independent lanes still execute after another fails |
 
@@ -40,7 +40,7 @@ are not selected as crates.io distribution products. The Rust hooks library
 does not track a lockfile: generate and record a digest then test/package
 with that lock in the same run. Python records the resolved dependency freeze;
 the direct build tools are pinned but transitive dependency resolution still
-depends on the registry. npm uses the checked-in lockfiles.
+depends on the registry. npm uses the checked-in lockfiles. PyPI standalone verification installs locked JavaScript dependencies for the cross-runtime bridge tests; the aggregate workflow reuses the prepared bridge from its npm lane.
 
 The workflow runner captures each log and artifact's SHA-256 and byte size
 using the existing AgentSam receipt envelope and local receipt sink. Logs,
