@@ -87,7 +87,8 @@
       {
         "id": "delivery-closure-start",
         "adapter": "delivery-closure",
-        "failure_mode": "open"
+        "failure_mode": "open",
+        "timeout_ms": 30000
       },
       {
         "id": "ci-source-start",
@@ -108,7 +109,8 @@
       {
         "id": "delivery-closure-end",
         "adapter": "delivery-closure",
-        "failure_mode": "open"
+        "failure_mode": "open",
+        "timeout_ms": 30000
       },
       {
         "id": "ci-source-end",
