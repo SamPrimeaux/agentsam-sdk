@@ -1,0 +1,23 @@
+{
+  "schema": "agentsam.distribution.workflow.v1",
+  "workflow_key": "distribution-crates",
+  "display_name": "crates.io distributions",
+  "runtime": "local",
+  "revision": 1,
+  "steps": [
+    {
+      "id": "crates-test",
+      "operation": "crates-test",
+      "depends_on": [],
+      "timeout_seconds": 3600
+    },
+    {
+      "id": "crates-package",
+      "operation": "crates-package",
+      "depends_on": [
+        "crates-test"
+      ],
+      "timeout_seconds": 3600
+    }
+  ]
+}
