@@ -5,6 +5,7 @@
  * code, then (optionally) make it reachable from outside through a tunnel.
  * Every step can be answered by prompt or by flag.
  */
+import { usageError } from '@inneranimalmedia/agentsam-errors';
 import { cancel, confirm, intro, isCancel, outro, select, text } from '@clack/prompts';
 import {
   DEFAULT_DAEMON_ADDRESS, normalizeServer, pairThisMachine, readMachineConfig, writeMachineConfig, reportMachine,
@@ -58,6 +59,9 @@ export async function runConnect(args = [], options = {}) {
   const write = options.write || ((v) => process.stdout.write(v));
   const env = options.env || process.env;
   const flags = parseConnectFlags(args);
+  const scopedPort = env.AGENTSAM_RC_PROFILE ? Number(String(env.AGENTSAMD_LISTEN || '').split(':').at(-1)) : null;
+  const localPort = scopedPort || DEFAULT_LOCAL_PORT;
+  if (scopedPort && flags.port && Number(flags.port) !== scopedPort) throw usageError('The selected tunnel port does not match this pairing listener.', { command: 'agentsam runtime connect' });
   const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const prompts = { text, select, confirm, ...(options.prompts || {}) };
   const ctx = { home: options.home, fetch: options.fetch, env };
@@ -146,7 +150,7 @@ export async function runConnect(args = [], options = {}) {
       return 1;
     }
     address = endpoint.href.replace(/\/$/, '');
-    try { await reportMachine(cfg, { tunnel: { provider: 'url', publicUrl: address }, fetch: ctx.fetch }); }
+    try { await reportMachine(cfg, { tunnel: { provider: 'url', publicUrl: address }, fetch: ctx.fetch, home: ctx.home, env }); }
     catch (error) { line(write, `  ✕ ${error.message}`); return 1; }
     const ephemeral = /(^|\.)trycloudflare\.com$/i.test(endpoint.hostname);
     remember(ephemeral ? { via: 'cloudflare' } : { via, address });
@@ -161,9 +165,9 @@ export async function runConnect(args = [], options = {}) {
     }
     line(write, '');
     const code = await runTunnelSession({
-      onRegistered: () => { remember({ via, port: Number(flags.port || saved?.port || DEFAULT_LOCAL_PORT) }); options.onTunnelRegistered?.(); },
+      onRegistered: () => { remember({ via, port: Number(flags.port || saved?.port || localPort) }); options.onTunnelRegistered?.(); },
       onRemoteShutdown: options.onRemoteShutdown,
-      providerId: provider.id, port: Number(flags.port || saved?.port || DEFAULT_LOCAL_PORT), target, remotePort: flags['remote-port'],
+      providerId: provider.id, port: Number(flags.port || saved?.port || localPort), target, remotePort: flags['remote-port'],
       yes: Boolean(flags.yes), interactive, write, env, home: ctx.home, fetch: ctx.fetch, spawn: options.spawn, onSignal: options.onSignal ?? true, managedStatePath: options.managedTunnelStatePath, confirmFn: prompts.confirm,
     });
     if (interactive && !flags.json) outro(code === 0 ? 'Done.' : 'Stopped.');
@@ -172,7 +176,7 @@ export async function runConnect(args = [], options = {}) {
 
   if (via === 'local' && options.consumerRemote) {
     remember(null);
-    await reportMachine(cfg, { tunnel: null, fetch: ctx.fetch });
+    await reportMachine(cfg, { tunnel: null, fetch: ctx.fetch, home: ctx.home, env });
   }
   line(write, `  ✓ ${outcome}`);
   line(write, '  Manage it in AgentSam: Settings → Machines & Runtimes.');
@@ -195,7 +199,7 @@ export async function runDisconnect(args = [], options = {}) {
   // Disconnect stops presence only: clear the registered endpoint, keep the
   // pairing and credential so reconnect resumes without re-pairing. Logout
   // (agentsam remote --logout) is the operation that revokes and removes.
-  try { await reportMachine(cfg, { tunnel: null, fetch: options.fetch }); } catch { /* the studio may be offline; presence stops locally regardless */ }
+  try { await reportMachine(cfg, { tunnel: null, fetch: options.fetch, home: options.home, env: options.env }); } catch { /* the studio may be offline; presence stops locally regardless */ }
   line(write, `  ✓ Disconnected ${cfg.connectionId} from ${cfg.server}. Remote presence is off.`);
   line(write, '  Pairing and credential remain saved on this computer; reconnect resumes without re-pairing.');
   line(write, '  To revoke and remove this pairing instead: agentsam remote --logout');

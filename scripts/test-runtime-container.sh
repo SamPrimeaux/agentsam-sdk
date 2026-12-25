@@ -13,11 +13,12 @@ trap 'rm -rf "$ctx"' EXIT
 mkdir "$ctx/repo"
 git archive "$rev" apps/agentsam-go-worker/runtime native/agentsam-machine python \
   test/conformance test/fixtures packages/agentsam-contracts/schemas packages/runtime-protocol \
-  packages/agentsam-vault protocol contracts apps/local-studio/backend/worker \
+  packages/agentsam-vault packages/agentsam-errors protocol contracts apps/local-studio/backend/worker \
   apps/local-studio/backend/migrations apps/ecommerce-cms-agentsam/cms-editor/fixtures package.json |
   tar -xf - -C "$ctx/repo"
 mkdir -p "$ctx/repo/node_modules/@inneranimalmedia"
 ln -s ../../packages/agentsam-vault "$ctx/repo/node_modules/@inneranimalmedia/agentsam-vault"
+ln -s ../../packages/agentsam-errors "$ctx/repo/node_modules/@inneranimalmedia/agentsam-errors"
 git show "$rev:test/conformance/container.Dockerfile" > "$ctx/Dockerfile"
 tag="agentsam-acceptance:${rev:0:12}"
 docker build --build-arg "REVISION=$rev" --tag "$tag" "$ctx"

@@ -537,6 +537,15 @@ export async function handleAnalyticsQueryRequest(request, env, accountId) {
   const range = url.searchParams.get("range") || "30d";
 
   try {
+    if (url.pathname === "/api/analytics/runtime-probes") {
+      const connection = url.searchParams.get("connection") || "";
+      if (!/^conn_[A-Za-z0-9_-]{1,80}$/.test(connection)) return {status:400,headers:PRIVATE_HEADERS,body:{ok:false,error:"invalid_runtime_connection"}};
+      const owned = await env.DB.prepare("SELECT id FROM terminal_connections WHERE account_id=? AND id=?").bind(accountId,connection).first();
+      if (!owned) return {status:404,headers:PRIVATE_HEADERS,body:{ok:false,error:"runtime_connection_not_found"}};
+      const result = await env.DB.prepare("SELECT id,created_at_unix,outcome,duration_ms,error_code,dimensions_json,metrics_json FROM agentsam_analytics WHERE account_id=? AND source_table='terminal_connections' AND source_id=? AND domain='runtime' AND operation='runtime.verify' ORDER BY created_at_unix DESC,id DESC LIMIT 20").bind(accountId,connection).all();
+      const safeJson = (value) => { try { return JSON.parse(value); } catch { return {}; } };
+      return {status:200,headers:PRIVATE_HEADERS,body:{ok:true,source:"d1_analytics_mirror",basin_read_verified:false,events:(result.results||[]).map(row=>({id:row.id,createdAt:row.created_at_unix,outcome:row.outcome,durationMs:row.duration_ms,errorCode:row.error_code,dimensions:safeJson(row.dimensions_json),metrics:safeJson(row.metrics_json)}))}};
+    }
     if (url.pathname === "/api/analytics/financial") {
       return {
         status: 200,

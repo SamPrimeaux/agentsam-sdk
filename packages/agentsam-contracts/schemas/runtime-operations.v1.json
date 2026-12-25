@@ -5,11 +5,13 @@
     "health": [
       {
         "id": "runtime.health",
-        "effect": "read"
+        "effect": "read",
+        "resultSchema": "runtime-health.v1.schema.json"
       },
       {
         "id": "runtime.verify",
-        "effect": "read"
+        "effect": "read",
+        "resultSchema": "runtime-verify.v1.schema.json"
       }
     ],
     "terminal": [

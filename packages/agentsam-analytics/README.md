@@ -39,6 +39,28 @@ and credential. This module does not fetch or accept provider credentials
 from the browser. Never allow browser-supplied SQL, account IDs, catalog names,
 or an `authMode: "auto"` environment-token fallback into this path.
 
+### Runtime probe history
+
+The runtime probe uses the existing `runtime.verify` fact and schema, with a
+bounded set of numeric observations and per-metric unavailable reasons. The
+Studio Machines panel reads the authenticated D1 mirror and identifies it as
+such. Pipeline acceptance is not proof of warehouse persistence.
+
+The owner installation's existing configuration was verified read-only:
+`AGENTSAM_ACTIVITY` → `agentsam_activity_v1` → `agentsam_events_v1` →
+`agentsam_events_v1_sink` → R2 `agentsam-analytics`, catalog table
+`agentsam_runtime.events_v1`. `occurred_at` is a timestamp and `dimensions`
+and `metrics` are JSON fields. No new stream, sink, table, or binding is needed.
+Do not hardcode this deployment's catalog into the portable package.
+
+`queryScopedBasinRuntimeProbes` takes the verified account ID, owned connection
+ID, selected catalog, time range in milliseconds, and an explicitly authorized
+Basin SQL executor. It converts the start time to an RFC3339 timestamp literal
+and queries only the exact connection's `runtime.verify` facts. An active
+catalog and running pipeline alone are not SQL authorization; the operator
+must grant Basin SQL/Catalog/R2 read access before warehouse readback. Never
+write or replace a token in source, logs, or the browser to work around it.
+
 These server contracts protect reads; they are not evidence that an actual
 agent/tool/deploy emitter has been installed, that the Basin stream has rows,
 or that any host has mounted the new exported entrypoint. Verify those

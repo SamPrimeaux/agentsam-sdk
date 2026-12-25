@@ -15,9 +15,35 @@
  * running an operation through the hosted path (verifyInboundExecution).
  */
 import fs from 'node:fs';
+import { grpcStatusForCode } from '@inneranimalmedia/agentsam-errors';
 import { invoke } from '../../packages/runtime-protocol/src/adapters/agentsamd.js';
 import { runtimeTokenPath, reportMachine } from './machine-connection.js';
 import { listenAddr } from '../commands/runtime.js';
+
+// Canonical numeric status + a safe suggested command. The CLI never runs
+// remediation automatically from a diagnostic; user approval stays separate.
+export function readinessDiagnostic(reason) {
+  const table = {
+    runtime_token_missing: ['UNAUTHENTICATED','setup'],
+    runtime_token_rejected: ['UNAUTHENTICATED','doctor'],
+    daemon_unreachable: ['UNAVAILABLE','setup'],
+    daemon_outdated: ['FAILED_PRECONDITION','upgrade-runtime'],
+    verify_runtime_timeout: ['DEADLINE_EXCEEDED','doctor'],
+    exec_timeout: ['DEADLINE_EXCEEDED','doctor'],
+    exec_failed: ['INTERNAL','doctor'],
+    exec_output_mismatch: ['DATA_LOSS','doctor'],
+    credential_rejected: ['UNAUTHENTICATED','doctor'],
+    credential_superseded: ['FAILED_PRECONDITION','doctor'],
+    control_plane_unreachable: ['UNAVAILABLE','doctor'],
+    machine_not_paired: ['FAILED_PRECONDITION','setup'],
+    account_session_rejected: ['UNAUTHENTICATED','doctor'],
+    inbound_wrong_connection: ['FAILED_PRECONDITION','doctor'],
+    inbound_unreachable: ['UNAVAILABLE','doctor'],
+  };
+  const [code, action] = table[reason] || ['UNKNOWN','doctor'];
+  return { code, grpc_status: grpcStatusForCode(code), reason: reason || 'unknown',
+    remediation: { automatic: false, command: ['agentsam-rc','remote',action,...(action==='doctor'?['--json']:[])] } };
+}
 
 const CONNECTIVITY_REASON = {
   rejected: 'credential_rejected',
@@ -60,7 +86,7 @@ export async function verifyExecutionReadiness({
   const report = outcome.result?.result || {};
   const execution = report.execution || {};
   if (!execution.ok) return { ready: false, stage: 'execution', reason: execution.reason || 'exec_failed', stages: report };
-  if (scope === 'local') return { ready: true, stage: 'execution', durationMs: execution.duration_ms ?? null, stages: report };
+  if (scope === 'local') return { ready: true, stage: 'execution', durationMs: execution.duration_ms ?? null, ...(execution.duration_ms == null ? { durationUnavailableReason: execution.unavailable?.duration_ms || 'measurement_contract_unavailable' } : {}), stages: report };
   const connectivity = report.connectivity || {};
   // "valid" means AgentSam accepted this machine's credential on an OUTBOUND
   // request. It does not show that AgentSam can reach the machine; only
@@ -68,7 +94,7 @@ export async function verifyExecutionReadiness({
   if (connectivity.state !== 'valid') {
     return { ready: false, stage: 'connectivity', reason: CONNECTIVITY_REASON[connectivity.state] || 'control_plane_unverified', stages: report };
   }
-  return { ready: true, stage: 'connectivity', durationMs: execution.duration_ms ?? null, stages: report };
+  return { ready: true, stage: 'connectivity', durationMs: execution.duration_ms ?? null, ...(execution.duration_ms == null ? { durationUnavailableReason: execution.unavailable?.duration_ms || 'measurement_contract_unavailable' } : {}), stages: report };
 }
 
 const INBOUND_REASON = {
@@ -104,7 +130,8 @@ export async function verifyInboundExecution({ requestStudio, studioOptions = {}
     });
   } catch (error) {
     const status = Number(error?.status || 0);
-    const code = String(error?.payload?.error || error?.code || '').slice(0, 80);
+    const remoteError = error?.payload?.error;
+    const code = String((typeof remoteError === 'object' ? remoteError?.code : remoteError) || error?.code || '').slice(0, 80);
     if (status === 401) return { verified: false, stage: 'inbound', reason: 'account_session_rejected' };
     if (INBOUND_REASON[code]) return { verified: false, stage: 'inbound', reason: INBOUND_REASON[code] };
     if (status) return { verified: false, stage: 'inbound', reason: `hosted_${/^[a-z0-9_]+$/.test(code) ? code : status}` };
@@ -118,9 +145,9 @@ export async function verifyInboundExecution({ requestStudio, studioOptions = {}
   return { verified: true, stage: 'inbound', durationMs: Date.now() - started, transport: result.transport || null };
 }
 
-export async function verifyPresence(cfg, { fetchImpl = fetch } = {}) {
+export async function verifyPresence(cfg, { fetchImpl = fetch, home, env } = {}) {
   try {
-    const result = await reportMachine(cfg, { fetch: fetchImpl });
+    const result = await reportMachine(cfg, { fetch: fetchImpl, home, env });
     return { present: true, connectionId: result?.connectionId || cfg.connectionId };
   } catch (error) {
     return { present: false, reason: error?.status === 401 ? 'credential_rejected' : 'server_unreachable' };

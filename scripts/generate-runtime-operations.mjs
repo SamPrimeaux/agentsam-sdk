@@ -13,9 +13,13 @@ const ids = new Set();
 const valid = id => typeof id === 'string' && /^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+$/.test(id);
 for (const group of groups) {
   if (!Array.isArray(catalog.groups[group])) throw Error('Missing group: ' + group);
-  for (const {id, effect, nativeCommand} of catalog.groups[group]) {
+  for (const {id, effect, nativeCommand, resultSchema} of catalog.groups[group]) {
     if (!valid(id) || ids.has(id) || !['read', 'write'].includes(effect)) throw Error('Invalid/duplicate operation: ' + id);
     if (nativeCommand !== undefined && (group !== "git" || effect !== "write" || !/^[a-z][a-z0-9-]*$/.test(nativeCommand) || id !== "git.command." + nativeCommand)) throw Error("Invalid native Git binding: " + id);
+    if (resultSchema !== undefined) {
+      if (!/^[a-z0-9-]+\.v[0-9]+\.schema\.json$/.test(resultSchema)) throw Error("Invalid result schema: " + id);
+      JSON.parse(readFileSync(resolve(root, dirname(source), resultSchema), "utf8"));
+    }
     ids.add(id);
   }
 }
@@ -45,6 +49,7 @@ export const RUNTIME_OPERATION_IDS = Object.freeze([
 export const RUNTIME_OPERATION_ID_SET = new Set(RUNTIME_OPERATION_IDS);
 
 `;
+js += 'export const RUNTIME_OPERATION_RESULT_SCHEMAS = Object.freeze(' + JSON.stringify(Object.fromEntries(order.flatMap(group => catalog.groups[group]).filter(item=>item.resultSchema).map(item=>[item.id,item.resultSchema])),null,2) + ');\n\n';
 js += 'export const RUNTIME_PROVIDER_OPERATION_ALIASES = Object.freeze(' + array(catalog.providerAliases) + ');\n\n';
 js += 'const READ_ONLY_OPERATIONS = new Set(' + array(order.flatMap(group => catalog.groups[group].filter(item => item.effect === 'read').map(item => item.id))) + ');\n\n';
 js += "// Unknown operations fail closed as writes.\nexport function runtimeOperationEffect(operation) {\n  return READ_ONLY_OPERATIONS.has(operation) ? 'read' : 'write';\n}\n";

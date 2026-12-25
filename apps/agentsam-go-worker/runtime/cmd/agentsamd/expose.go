@@ -43,7 +43,7 @@ func loadMachineConfigFor(connectionID string) (*machineConfig, error) {
 		return nil, errors.New("this machine is not paired yet — run `agentsamd pair` first")
 	}
 	cfg := &machineConfig{}
-	if err := json.Unmarshal(raw, cfg); err != nil || cfg.Server == "" || cfg.Credential == "" {
+	if err := json.Unmarshal(raw, cfg); err != nil || cfg.Server == "" || cfg.Credential == "" || cfg.ConnectionID == "" || (connectionID != "" && connectionID != cfg.ConnectionID) {
 		return nil, errors.New("machine.json is unreadable — pair this machine again")
 	}
 	return cfg, nil

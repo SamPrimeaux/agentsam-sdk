@@ -25,6 +25,7 @@ function store() {
   for (const file of ['1405_local_studio_terminal_schema_alignment.sql', '1487_terminal_enrollment_tokens_no_expiry.sql', '1457_agentsamd_vault_service.sql']) {
     sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'));
   }
+  sqlite.exec("ALTER TABLE terminal_connection_credentials ADD COLUMN scopes_json TEXT; ALTER TABLE terminal_connection_credentials ADD COLUMN issued_by_device_key_id TEXT;");
   sqlite.exec("CREATE TABLE user_secrets (id TEXT PRIMARY KEY,account_id TEXT NOT NULL,secret_name TEXT NOT NULL,secret_value_encrypted TEXT NOT NULL,secret_type TEXT,kind TEXT,description TEXT,service_name TEXT REFERENCES agentsam_service_registry(service_name),is_active INTEGER,scopes_json TEXT,created_at INTEGER,updated_at INTEGER,metadata_json TEXT,expires_at INTEGER,UNIQUE(account_id,secret_name,service_name)); INSERT INTO accounts(id) VALUES ('acct-a')");
   const DB = {
     prepare(sql) {
@@ -187,13 +188,14 @@ test('concurrent recoveries for one device cannot both win or create duplicates'
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials WHERE revoked_at_unix IS NULL').get().n, 1);
 });
 
-test('a revoked device is not recovered automatically; it re-enrolls on the same connection', async () => {
+test('a revoked device requires explicit replacement code and keeps the same connection', async () => {
   const { sqlite, env } = store();
   const { minted } = await pairedDevice(env);
   await revokeMachineCredentials(env, 'acct-a', minted.connectionId);
   const [machine] = await listMachines(env, 'acct-a');
   assert.equal(machine.connections[0].activeCredentials, 0, 'nothing for the client to recover');
-  const again = await mintMachineEnrollment(env, 'acct-a', { instanceId: minted.instanceId });
+  await assert.rejects(mintMachineEnrollment(env, 'acct-a', { instanceId: minted.instanceId }), /machine_runtime_already_paired/);
+  const again = await rotateMachineCredential(env, 'acct-a', minted.connectionId, { expiresInSeconds: 900 });
   assert.equal(again.connectionId, minted.connectionId);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connections').get().n, 1);
 });

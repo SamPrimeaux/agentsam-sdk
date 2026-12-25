@@ -1,5 +1,6 @@
 import { AGENT_AUTHORITY_TYPES } from './authority';
 import type { AgentAuthorityRequirement } from './authority';
+import type { AgentSamErrorEnvelope } from './errors';
 import type { AgentJsonSchema } from './json-schema';
 import { assertAgentJsonSchema } from './json-schema';
 import type { AgentToolIdempotencyMode } from './tools';
@@ -233,6 +234,8 @@ export interface AgentOperationReceipt {
   mcp?: AgentMcpProjection;
 }
 
+/** Legacy callers retain code/message; canonical envelopes keep all evidence. */
+export type AgentOperationError = AgentSamErrorEnvelope | { code: string; message: string; [key: string]: unknown };
 export interface AgentOperationResult<TData = unknown> {
   schema: 'agentsam.result.v1';
   operation: string;
@@ -251,5 +254,5 @@ export interface AgentOperationResult<TData = unknown> {
   help?: { skill?: string | null };
   warnings?: unknown[];
   diagnostics?: unknown[];
-  error?: unknown;
+  error?: AgentOperationError;
 }

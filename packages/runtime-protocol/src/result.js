@@ -70,3 +70,54 @@ export function runtimeResponseError(response, data, implementation) {
     },
   };
 }
+
+// Tagged receipts are validated at the transport boundary before any UI or
+// caller can classify a successful HTTP response as observed readiness.
+const MEASUREMENTS = ['duration_ms', 'exit_code', 'output_bytes', 'challenge_bytes', 'http_status'];
+const STAGES = ['liveness', 'authentication', 'execution', 'connectivity'];
+const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const integer = (v, min = 0) => Number.isSafeInteger(v) && v >= min;
+const nonempty = (v) => typeof v === 'string' && v.trim().length > 0;
+export function invalidRuntimeProbe(operation, body) {
+  if (operation === 'runtime.health') {
+    if (body.ok !== true) return 'health has no explicit liveness signal';
+    if (body.result_schema === undefined) return null; // legacy descriptor
+    if (body.result_schema !== 'agentsam.runtime.health.v1' || body.schema !== 'agentsam.runtime.v1'
+      || body.implementation !== 'agentsamd' || body.role !== 'machine' || body.service !== 'agentsamd'
+      || !['go','rust','python'].includes(body.language) || body.runtime !== body.language
+      || !nonempty(body.target) || !integer(body.pid, 1)) return 'invalid health contract';
+    return null;
+  }
+  if (operation !== 'runtime.verify') return null;
+  if (body.ok !== true || (body.operation !== undefined && body.operation !== operation)) return 'verification envelope mismatch';
+  const report = body.result ?? body;
+  if (!isRecord(report) || !isRecord(report.execution) || typeof report.execution.ok !== 'boolean') return 'missing execution evidence';
+  // Older daemons speak the untagged contract; do not reinterpret them as
+  // versioned measurement evidence. Tagged reports must never downgrade.
+  if (report.result_schema === undefined) return null;
+  if (report.result_schema !== 'agentsam.runtime.verify.v1' || report.schema !== 'agentsam.runtime.v1'
+    || !integer(report.pid, 1) || !isRecord(report.unavailable)
+    || typeof report.ready_local !== 'boolean') return 'invalid verification contract';
+  if (report.ppid === null ? !nonempty(report.unavailable.ppid)
+    : !integer(report.ppid) || Object.hasOwn(report.unavailable, 'ppid')) return 'invalid parent PID observation';
+  for (const name of STAGES) {
+    const stage = report[name];
+    if (!isRecord(stage) || typeof stage.ok !== 'boolean' || !nonempty(stage.state)
+      || !integer(stage.observed_at_unix_ms, 1) || !isRecord(stage.unavailable)
+      || (!stage.ok && !nonempty(stage.reason))) return 'invalid ' + name + ' stage';
+    for (const key of MEASUREMENTS) {
+      if (stage[key] === null) {
+        if (!nonempty(stage.unavailable[key])) return 'missing reason for ' + name + '.' + key;
+      } else if (!integer(stage[key], key === 'http_status' ? 100 : 0)
+        || (key === 'http_status' && stage[key] > 599) || Object.hasOwn(stage.unavailable, key)) {
+        return 'invalid ' + name + '.' + key;
+      }
+    }
+  }
+  const e = report.execution;
+  if (report.ready_local !== e.ok || (e.ok && (!report.liveness.ok || !report.authentication.ok
+    || e.state !== 'verified' || e.exit_code !== 0 || !integer(e.duration_ms)
+    || !integer(e.output_bytes, 1) || !integer(e.challenge_bytes, 1)))) return 'contradictory execution evidence';
+  if (report.connectivity.ok && (report.connectivity.state !== 'valid' || report.connectivity.http_status !== 200)) return 'contradictory connectivity evidence';
+  return null;
+}

@@ -39,6 +39,8 @@ PACKAGE_SPECS = [
         ("packages/agentsam-contracts/schemas/agent-tool-definition.v1.schema.json", "agent-tool-definition.v1.schema.json"),
         ("packages/agentsam-contracts/schemas/sam-operation.v1.schema.json", "sam-operation.v1.schema.json"),
         ("packages/agentsam-contracts/schemas/sam-result.v1.schema.json", "sam-result.v1.schema.json"),
+        ("packages/agentsam-contracts/schemas/runtime-health.v1.schema.json", "runtime-health.v1.schema.json"),
+        ("packages/agentsam-contracts/schemas/runtime-verify.v1.schema.json", "runtime-verify.v1.schema.json"),
     ]),
     ("agentsam-errors", "@inneranimalmedia/agentsam-errors", "packages/agentsam-errors/package.json", "npm", "agentsam.errors", "2.0.0", "v2", [
         ("packages/agentsam-errors/protocol/agentsam.error.v2.schema.json", "agentsam.error.v2.schema.json"),

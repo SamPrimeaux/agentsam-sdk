@@ -330,8 +330,8 @@ export async function emitAnalyticsFact(env, accountId, input) {
   const changes = Number(write?.meta?.changes ?? write?.changes);
   if (Number.isFinite(changes) && changes === 0) {
     const existing = await env.DB.prepare(
-      'SELECT id, created_at_unix FROM agentsam_analytics WHERE dedup_key = ? OR id = ? LIMIT 1'
-    ).bind(fact.dedup_key, fact.id).first();
+      'SELECT id, created_at_unix FROM agentsam_analytics WHERE account_id = ? AND (dedup_key = ? OR id = ?) LIMIT 1'
+    ).bind(accountId, fact.dedup_key, fact.id).first();
     if (!existing) throw new Error('analytics_fact_insert_ignored');
     return {
       id: existing.id,
@@ -369,4 +369,35 @@ export async function emitAnalyticsFact(env, accountId, input) {
     created_at_unix: fact.created_at_unix,
     basin,
   };
+}
+
+// Project only bounded observations, never daemon bodies, tokens, hostnames,
+// commands or output. The existing D1 fact and Basin pipeline share event_id.
+export async function emitRuntimeProbeFact(env, accountId, { connectionId, lane, report, errorCode, elapsedMs }) {
+  const tagged = report?.result_schema === 'agentsam.runtime.verify.v1';
+  const finite = value => Number.isSafeInteger(value) ? value : null;
+  const reason = value => typeof value === 'string' && /^[a-z0-9_]{1,80}$/.test(value) ? value : 'measurement_unavailable';
+  const metrics = {};
+  const unavailable = {};
+  for (const [stage, field] of [['execution','duration_ms'],['execution','exit_code'],['execution','output_bytes'],['execution','challenge_bytes'],['connectivity','duration_ms'],['connectivity','http_status']]) {
+    const key = stage + '_' + field;
+    metrics[key] = tagged ? finite(report[stage]?.[field]) : null;
+    if (metrics[key] === null) unavailable[key] = tagged ? reason(report[stage]?.unavailable?.[field]) : 'measurement_contract_unavailable';
+  }
+  metrics.hosted_roundtrip_ms = finite(elapsedMs);
+  if (metrics.hosted_roundtrip_ms === null) unavailable.hosted_roundtrip_ms = 'measurement_unavailable';
+  try {
+    const saved = await emitAnalyticsFact(env, accountId, {
+      event_kind: 'runtime', domain: 'runtime', operation: 'runtime.verify',
+      outcome: errorCode ? 'failure' : 'success', source_client: 'hosted_runtime',
+      source_table: 'terminal_connections', source_id: connectionId,
+      duration_ms: metrics.hosted_roundtrip_ms, error_code: errorCode ? reason(errorCode) : null,
+      failure_origin: errorCode ? 'runtime' : null,
+      dimensions: { lane, result_schema: tagged ? report.result_schema : null, unavailable },
+      metrics,
+    });
+    return { event_id: saved.id, basin: saved.basin };
+  } catch {
+    return { event_id: null, basin: { ok: false, skipped: 'analytics_persistence_failed' } };
+  }
 }

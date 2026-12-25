@@ -213,3 +213,33 @@ test('api-key authority returns account email with session and user null', async
   assert.equal(body.session, null);
   assert.equal(body.email, 'info@inneranimals.com');
 });
+
+
+test('SDK context resolves an explicit selected account through the verified session membership and fails closed otherwise', async () => {
+  const env = dbFixture({ account: { id: 'acct_shared', status: 'active' } });
+  const session = { user: { id: 'auth_user_1' }, session: { id: 'session_1', account_id: 'acct_default' } };
+  const resolveAccountIdForUser = async (_db, userId, selected) => {
+    assert.equal(userId, 'auth_user_1');
+    return selected === 'acct_shared' ? selected : null;
+  };
+  const req = request('Bearer native-session');
+  req.headers.set('x-agentsam-account', 'acct_shared');
+  const selected = await handleSdkContextRequest(req, env, { resolveSessionContext: async () => session, resolveAccountIdForUser });
+  assert.equal(selected.status, 200);
+  assert.equal((await selected.json()).account_id, 'acct_shared');
+  req.headers.set('x-agentsam-account', 'acct_other');
+  const denied = await handleSdkContextRequest(req, env, { resolveSessionContext: async () => session, resolveAccountIdForUser });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).error, 'account_membership_unavailable');
+});
+
+test('SDK account selector cannot redirect an API key to another account', async () => {
+  const env = dbFixture({ credential: { id:'cred', account_id:'acct_main', prefix:'aak_fixture',
+    authority_type:'delegated', client_type:'cli', subject_type:'account', subject_id:'acct_main', scopes_json:'["terminal.read"]' },
+    account: { id:'acct_main', status:'active' } });
+  const req = request('Bearer aak_fixture');
+  req.headers.set('x-agentsam-account', 'acct_other');
+  const response = await handleSdkContextRequest(req, env);
+  assert.equal(response.status, 403);
+  assert.equal(env.updates.length, 0);
+});

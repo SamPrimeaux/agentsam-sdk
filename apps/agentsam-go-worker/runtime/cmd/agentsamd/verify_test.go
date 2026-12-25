@@ -30,13 +30,15 @@ func pairedConfig() (*machineConfig, error) {
 }
 
 func staticVerifier(state string) serverVerifier {
-	return func(context.Context, *machineConfig) string { return state }
+	return func(context.Context, *machineConfig) verifyStage {
+		return verifyStage{State: state, OK: state == "valid"}
+	}
 }
 
 func TestVerifyReportsEachStageSeparately(t *testing.T) {
 	got := runVerify(context.Background(), pairedConfig, staticVerifier("valid"), false)
 	exec := got["execution"].(verifyStage)
-	if !exec.OK || exec.Reason != "" {
+	if !exec.OK || exec.Reason != "" || exec.MS == nil || exec.ExitCode == nil || *exec.ExitCode != 0 || exec.ChallengeBytes == nil || *exec.ChallengeBytes != 16 || exec.OutputBytes == nil || *exec.OutputBytes != 16 {
 		t.Fatalf("execution should pass through the real exec path: %+v", exec)
 	}
 	if _, claimed := got["ready_remote"]; claimed || got["connectivity"].(verifyStage).State != "valid" || got["ready_local"] != true {
@@ -63,8 +65,11 @@ func TestVerifyUnpairedAndLocalOnly(t *testing.T) {
 		t.Fatalf("unpaired machine is locally ready, not remotely ready: %+v", got)
 	}
 	called := false
-	skip := runVerify(context.Background(), pairedConfig, func(context.Context, *machineConfig) string { called = true; return "valid" }, true)
-	if called || skip["connectivity"].(verifyStage).State != "skipped" || skip["ready_local"] != true {
+	skip := runVerify(context.Background(), pairedConfig, func(context.Context, *machineConfig) verifyStage {
+		called = true
+		return verifyStage{State: "valid", OK: true}
+	}, true)
+	if called || skip["connectivity"].(verifyStage).OK || skip["connectivity"].(verifyStage).State != "skipped" || skip["ready_local"] != true {
 		t.Fatalf("skip_connectivity must not contact the control plane: %+v", skip)
 	}
 }
@@ -79,17 +84,21 @@ func TestVerifyServerStatesMapFromHTTP(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			sawVerify = body["verify"] == true && r.URL.Path == "/api/machines/report"
 			w.WriteHeader(status)
-			_, _ = w.Write([]byte(`{"ok":false}`))
+			if status == 200 {
+				_, _ = w.Write([]byte(`{"ok":true,"verified":true,"connectionId":"conn_x"}`))
+			} else {
+				_, _ = w.Write([]byte(`{"ok":false}`))
+			}
 		}))
-		cfg := &machineConfig{Server: server.URL, Credential: "agsmc_secret_value"}
+		cfg := &machineConfig{Server: server.URL, Credential: "agsmc_secret_value", ConnectionID: "conn_x"}
 		got := httpServerVerifier(server.Client())(context.Background(), cfg)
 		server.Close()
-		if got != want || !sawAuth || !sawVerify {
-			t.Fatalf("status %d: got %q want %q (auth=%v verify=%v)", status, got, want, sawAuth, sawVerify)
+		if got.State != want || got.HTTPStatus == nil || *got.HTTPStatus != status || !sawAuth || !sawVerify {
+			t.Fatalf("status %d: got %+v want %q (auth=%v verify=%v)", status, got, want, sawAuth, sawVerify)
 		}
 	}
-	if got := httpServerVerifier(http.DefaultClient)(context.Background(), &machineConfig{Server: "http://127.0.0.1:1", Credential: "x"}); got != "unreachable" {
-		t.Fatalf("a refused connection is unreachable, got %q", got)
+	if got := httpServerVerifier(http.DefaultClient)(context.Background(), &machineConfig{Server: "http://127.0.0.1:1", Credential: "x"}); got.State != "unreachable" {
+		t.Fatalf("a refused connection is unreachable, got %+v", got)
 	}
 }
 
@@ -128,5 +137,16 @@ func TestVerifyExecutionTimesOutInsteadOfHanging(t *testing.T) {
 	time.Sleep(time.Millisecond)
 	if stage := verifyExecution(ctx); stage.OK {
 		t.Fatalf("an expired context cannot report execution as verified: %+v", stage)
+	}
+}
+
+func TestVerifyRejectsInvalidSuccessBodies(t *testing.T) {
+	for _, body := range []string{`{"ok":false}`, `{}`, `not json`, `{"ok":true,"verified":false,"connectionId":"conn_x"}`, `{"ok":true,"verified":true,"connectionId":"wrong"}`} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) }))
+		stage := httpServerVerifier(srv.Client())(context.Background(), &machineConfig{Server: srv.URL, ConnectionID: "conn_x", Credential: "test"})
+		srv.Close()
+		if stage.OK || stage.State == "valid" || stage.HTTPStatus == nil || *stage.HTTPStatus != 200 {
+			t.Fatalf("invalid success %q accepted: %+v", body, stage)
+		}
 	}
 }

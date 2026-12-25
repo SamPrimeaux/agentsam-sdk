@@ -67,7 +67,7 @@ export async function runTunnelSession({
           return;
         }
         try {
-          await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl });
+          await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl, home, env });
           if (!registered) {
             try { onRegistered?.(); }
             catch { line(write, '  Could not save the connection preference.'); }
@@ -142,7 +142,7 @@ export async function runTunnelSession({
 
   await registration;
   if (registered) {
-    try { await reportMachine(cfg, { tunnel: null, fetch: fetchImpl }); } catch { /* best effort */ }
+    try { await reportMachine(cfg, { tunnel: null, fetch: fetchImpl, home, env }); } catch { /* best effort */ }
   }
   if (!shuttingDown) line(write, address ? '  Tunnel stopped.' : `  ${provider.label} stopped before it gave an address (exit ${code}).`);
   return address && (!managedStatePath || !reportable(address) || (registered && !failures)) ? (code || 0) : (code || 2);

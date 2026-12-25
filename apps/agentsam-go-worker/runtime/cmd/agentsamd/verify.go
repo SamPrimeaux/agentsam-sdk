@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -36,15 +38,50 @@ const (
 )
 
 type verifyStage struct {
-	OK     bool   `json:"ok"`
-	State  string `json:"state,omitempty"`
-	Reason string `json:"reason,omitempty"`
-	MS     int64  `json:"duration_ms,omitempty"`
+	OK             bool   `json:"ok"`
+	State          string `json:"state,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	MS             *int64 `json:"duration_ms"`
+	ExitCode       *int   `json:"exit_code"`
+	OutputBytes    *int   `json:"output_bytes"`
+	ChallengeBytes *int   `json:"challenge_bytes"`
+	HTTPStatus     *int   `json:"http_status"`
+	ObservedAtMS   int64  `json:"observed_at_unix_ms"`
+}
+
+// MarshalJSON preserves absence without inventing a measurement. Each null
+// has an explicit cause; not_applicable is distinct from a failed probe.
+func (stage verifyStage) MarshalJSON() ([]byte, error) {
+	type wire verifyStage
+	unavailable := map[string]string{}
+	reason := stage.Reason
+	if reason == "" {
+		reason = "not_applicable"
+	}
+	if stage.MS == nil {
+		unavailable["duration_ms"] = reason
+	}
+	if stage.ExitCode == nil {
+		unavailable["exit_code"] = reason
+	}
+	if stage.OutputBytes == nil {
+		unavailable["output_bytes"] = reason
+	}
+	if stage.ChallengeBytes == nil {
+		unavailable["challenge_bytes"] = reason
+	}
+	if stage.HTTPStatus == nil {
+		unavailable["http_status"] = reason
+	}
+	return json.Marshal(struct {
+		wire
+		Unavailable map[string]string `json:"unavailable"`
+	}{wire(stage), unavailable})
 }
 
 // serverVerifier asks the control plane whether a credential is currently
 // accepted. It is read-only on the server: no heartbeat and no rotation.
-type serverVerifier func(ctx context.Context, cfg *machineConfig) (state string)
+type serverVerifier func(ctx context.Context, cfg *machineConfig) verifyStage
 
 func registerVerify(registry *runtimeops.Registry, loadConfig func() (*machineConfig, error), verifyServer serverVerifier) {
 	registry.Register(verifyOperation, func(ctx context.Context, input json.RawMessage) (any, error) {
@@ -52,21 +89,29 @@ func registerVerify(registry *runtimeops.Registry, loadConfig func() (*machineCo
 			// SkipConnectivity limits the check to this machine, for local-only use.
 			SkipConnectivity bool `json:"skip_connectivity"`
 		}
-		_ = json.Unmarshal(input, &opts)
+		if len(input) > 0 {
+			if err := json.Unmarshal(input, &opts); err != nil {
+				return nil, err
+			}
+		}
 		return runVerify(ctx, loadConfig, verifyServer, opts.SkipConnectivity), nil
 	})
 }
 
 func runVerify(ctx context.Context, loadConfig func() (*machineConfig, error), verifyServer serverVerifier, skipConnectivity bool) map[string]any {
 	execution := verifyExecution(ctx)
-	connectivity := verifyStage{State: "skipped", OK: true}
+	connectivity := verifyStage{State: "skipped", Reason: "connectivity_not_requested", ObservedAtMS: time.Now().UnixMilli()}
 	if !skipConnectivity {
 		connectivity = verifyConnectivity(ctx, loadConfig, verifyServer)
 	}
 	return map[string]any{
 		"schema":         "agentsam.runtime.v1",
-		"liveness":       verifyStage{OK: true},
-		"authentication": verifyStage{OK: true},
+		"result_schema":  "agentsam.runtime.verify.v1",
+		"unavailable":    map[string]string{},
+		"liveness":       verifyStage{OK: true, State: "responded", ObservedAtMS: time.Now().UnixMilli()},
+		"pid":            os.Getpid(),
+		"ppid":           os.Getppid(),
+		"authentication": verifyStage{OK: true, State: "accepted", ObservedAtMS: time.Now().UnixMilli()},
 		"execution":      execution,
 		"connectivity":   connectivity,
 		// ready_local: this machine can run work. The daemon deliberately does not
@@ -79,17 +124,23 @@ func runVerify(ctx context.Context, loadConfig func() (*machineConfig, error), v
 func verifyExecution(ctx context.Context) verifyStage {
 	exe, err := os.Executable()
 	if err != nil {
-		return verifyStage{Reason: "executable_unresolved"}
+		return verifyStage{State: "unverified", Reason: "executable_unresolved", ObservedAtMS: time.Now().UnixMilli()}
 	}
 	nonce := make([]byte, 8)
 	if _, err := rand.Read(nonce); err != nil {
-		return verifyStage{Reason: "nonce_unavailable"}
+		return verifyStage{State: "unverified", Reason: "nonce_unavailable", ObservedAtMS: time.Now().UnixMilli()}
 	}
 	want := hex.EncodeToString(nonce)
 	// The daemon runs itself: no shell, no Node, no PATH dependency, but the
 	// same fork/exec, environment and output-capture path as /v1/exec.
 	result := execapi.Run(ctx, exe, []string{"probe", want}, "", nil, verifyExecTimeout)
-	stage := verifyStage{MS: result.DurationMS}
+	outputBytes := len(result.Stdout)
+	challengeBytes := len(want)
+	stage := verifyStage{MS: &result.DurationMS, ExitCode: &result.ExitCode, OutputBytes: &outputBytes, ChallengeBytes: &challengeBytes, State: "failed", ObservedAtMS: time.Now().UnixMilli()}
+	// Exec uses -1 as a sentinel for timeout/spawn/signal, not an observed exit code.
+	if result.ExitCode < 0 {
+		stage.ExitCode = nil
+	}
 	switch {
 	case result.TimedOut:
 		stage.Reason = "exec_timeout"
@@ -99,6 +150,7 @@ func verifyExecution(ctx context.Context) verifyStage {
 		stage.Reason = "exec_output_mismatch"
 	default:
 		stage.OK = true
+		stage.State = "verified"
 	}
 	return stage
 }
@@ -106,35 +158,71 @@ func verifyExecution(ctx context.Context) verifyStage {
 func verifyConnectivity(ctx context.Context, loadConfig func() (*machineConfig, error), verifyServer serverVerifier) verifyStage {
 	cfg, err := loadConfig()
 	if err != nil || cfg == nil {
-		return verifyStage{State: "unpaired", Reason: "machine_not_paired"}
+		return verifyStage{State: "unpaired", Reason: "machine_not_paired", ObservedAtMS: time.Now().UnixMilli()}
 	}
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, verifyServerTimeout)
 	defer cancel()
-	state := verifyServer(ctx, cfg)
-	return verifyStage{OK: state == "valid", State: state, MS: time.Since(started).Milliseconds()}
+	stage := verifyServer(ctx, cfg)
+	elapsed := time.Since(started).Milliseconds()
+	stage.MS = &elapsed
+	stage.ObservedAtMS = time.Now().UnixMilli()
+	return stage
 }
 
 // httpServerVerifier uses the daemon's existing control-plane client. The
 // credential travels only in the Authorization header and is never returned.
 func httpServerVerifier(client *http.Client) serverVerifier {
-	return func(ctx context.Context, cfg *machineConfig) string {
+	return func(ctx context.Context, cfg *machineConfig) verifyStage {
+		stage := verifyStage{State: "unverified", Reason: "upstream_invalid_response"}
 		scoped := *client
 		scoped.Timeout = verifyServerTimeout
-		out, status, err := postJSON(&scoped, strings.TrimRight(cfg.Server, "/")+"/api/machines/report", cfg.Credential, map[string]any{"verify": true})
-		_ = out
+		// A redirect is not credential verification. Never follow it with a credential.
+		scoped.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(cfg.Server, "/")+"/api/machines/report", bytes.NewBufferString(`{"verify":true}`))
 		if err != nil {
-			return "unreachable"
+			return stage
 		}
-		switch {
-		case status == http.StatusOK:
-			return "valid"
-		case status == http.StatusUnauthorized || status == http.StatusForbidden:
-			return "rejected"
-		case status == http.StatusConflict:
-			return "superseded"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+cfg.Credential)
+		res, err := scoped.Do(req)
+		if err != nil {
+			stage.State = "unreachable"
+			stage.Reason = "transport_unreachable"
+			if ctx.Err() != nil {
+				stage.Reason = "transport_timeout"
+			}
+			return stage
+		}
+		defer res.Body.Close()
+		stage.HTTPStatus = &res.StatusCode
+		switch res.StatusCode {
+		case http.StatusOK:
+			// The control plane explicitly attests to the selected connection.
+			// Transport success, malformed data or another connection are not proof.
+			raw, err := io.ReadAll(io.LimitReader(res.Body, 65537))
+			var out struct {
+				OK           bool   `json:"ok"`
+				Verified     bool   `json:"verified"`
+				ConnectionID string `json:"connectionId"`
+			}
+			if err != nil || len(raw) > 65536 || json.Unmarshal(raw, &out) != nil || !out.OK || !out.Verified {
+				return stage
+			}
+			if cfg.ConnectionID == "" || out.ConnectionID != cfg.ConnectionID {
+				stage.Reason = "identity_mismatch"
+				return stage
+			}
+			stage.OK, stage.State, stage.Reason = true, "valid", ""
+		case http.StatusUnauthorized:
+			stage.State, stage.Reason = "rejected", "device_credential_invalid"
+		case http.StatusForbidden:
+			stage.State, stage.Reason = "rejected", "permission_denied"
+		case http.StatusConflict:
+			stage.State, stage.Reason = "superseded", "connection_revoked"
 		default:
-			return "unverified"
+			stage.Reason = "upstream_invalid_response"
 		}
+		return stage
 	}
 }

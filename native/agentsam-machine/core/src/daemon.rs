@@ -107,6 +107,7 @@ impl HostProvider {
 pub struct DaemonHealth {
     pub ok: bool,
     pub schema: &'static str,
+    pub result_schema: &'static str,
     pub implementation: &'static str,
     pub role: &'static str,
     pub language: &'static str,
@@ -157,6 +158,7 @@ pub fn daemon_health(target: DaemonTarget, host_provider: HostProvider) -> Daemo
     DaemonHealth {
         ok: true,
         schema: RUNTIME_SCHEMA,
+        result_schema: "agentsam.runtime.health.v1",
         implementation: "agentsamd",
         role: "machine",
         language: "rust",

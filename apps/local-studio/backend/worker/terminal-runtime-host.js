@@ -10,6 +10,8 @@ import { createLocalStudioPluginRuntime } from './plugin-registry.js';
 import { listMachines, mintMachineEnrollment, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel } from './machine-pairing.js';
 import { createTerminalSession, listTerminalSessions, closeTerminalSession, writeTerminalSessionInput, readTerminalSessionOutput, signalTerminalSession, recordTerminalSession } from './terminal-sessions.js';
 import { reconcileContainerInstances } from './container-instances.js';
+import { emitRuntimeProbeFact } from './analytics-service.js';
+import { canonicalCodeFromHttpStatus, grpcStatusForCode } from '@inneranimalmedia/agentsam-errors';
 
 import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
 import { daemonQualification, isProtocolDaemon } from '../../../../packages/runtime-protocol/src/daemon.js';
@@ -674,6 +676,8 @@ export function runtimeErrorEnvelope(error, { connectionId = null } = {}) {
         code: classification.code,
         reason: classification.reason,
         retryable: classification.retryable === true,
+        grpc_status: grpcStatusForCode(canonicalCodeFromHttpStatus(classification.status)),
+        ...(error?.analytics ? { analytics: error.analytics } : {}),
         remediation: classification.remediation,
         connection_id: clean(error?.connectionId || connectionId) || null,
         checked_at: Number(error?.checked_at) || Math.floor(Date.now() / 1000),
@@ -864,6 +868,9 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
     throw fail('container_confirmation_required');
   }
   const probe = Boolean(connectionId) && RUNTIME_PROBE_OPERATIONS.has(operation);
+  const started = Date.now();
+  const recordProbe = (report, errorCode) => operation === 'runtime.verify' && probe
+    ? emitRuntimeProbeFact(env, owner, {connectionId, lane, report, errorCode, elapsedMs: Date.now() - started}) : Promise.resolve(undefined);
   // The connection store lists only active rows, so an explicit probe first
   // distinguishes "gone" and "disabled" from "unreachable" against the
   // account-owned row itself. The same row grounds failure classification
@@ -900,7 +907,9 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
       // persisted so no surface keeps reporting the machine healthy.
       await classifyRuntimeFailure(env, owner, selected, error).catch(() => null);
     }
-    throw classifiedProbeError(classification, connectionId || clean(selected?.id) || null, error);
+    const classified = classifiedProbeError(classification, connectionId || clean(selected?.id) || null, error);
+    if (explicitRow) classified.analytics = await recordProbe(null, classification.code);
+    throw classified;
   }
 
   // runtime.verify is evidence, not a transport success: the daemon must
@@ -924,7 +933,9 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
     if (verifyFailure) {
       const classification = classifyRuntimeProbeFailure(verifyFailure, explicitRow);
       if (probe) await persistProbeFailure(env, owner, connectionId, classification);
-      throw classifiedProbeError(classification, connectionId, verifyFailure);
+      const classified = classifiedProbeError(classification, connectionId, verifyFailure);
+      classified.analytics = await recordProbe(report, classification.code);
+      throw classified;
     }
   }
 
@@ -995,7 +1006,8 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
       };
     }
   }
-  return { ...result, checked_at: checkedAt };
+  const analytics = await recordProbe(result?.result || result, null);
+  return { ...result, checked_at: checkedAt, ...(analytics ? { analytics } : {}) };
 }
 
 export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, sourceClient, remoteControl = false } = {}) {

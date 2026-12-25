@@ -3,6 +3,7 @@
  * Distinct from agentsam go (cloud service agentsam-go-worker).
  */
 import fs from 'node:fs';
+import { processError } from '@inneranimalmedia/agentsam-errors';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
@@ -18,7 +19,7 @@ import {
   RUNTIME_SETUP_SCHEMA,
 } from '../lib/setup/runtime.js';
 import {
-  DARWIN_LAUNCH_LABEL,
+  runtimeLaunchLabel,
   writeLaunchAgent,
   writeWindowsScheduledTask,
   startWindowsScheduledTask,
@@ -29,6 +30,7 @@ import {
   setDarwinLaunchAgentEnabled,
 } from '../lib/setup/runtime-persist.js';
 import { runConnect, runDisconnect, CONNECT_HELP } from './runtime-connect.js';
+import { linuxScopedProcessIdentity } from '../remote-control/process-identity.js';
 import { agentsamdBuildLdflags } from '../go/build-metadata.js';
 import { runContainer } from './container.js';
 import { RUNTIME_PROTOCOL_SCHEMA } from '../../packages/runtime-protocol/src/index.js';
@@ -79,13 +81,13 @@ export function listenAddr(env = process.env) {
   return String(env.AGENTSAMD_LISTEN || '127.0.0.1:18765').trim();
 }
 
-function darwinPlistPath(home) {
-  return path.join(home, 'Library', 'LaunchAgents', `${DARWIN_LAUNCH_LABEL}.plist`);
+function darwinPlistPath(home, env) {
+  return path.join(home, 'Library', 'LaunchAgents', `${runtimeLaunchLabel(env)}.plist`);
 }
 
 async function buildAgentsamd(write, home, env) {
   if (!fs.existsSync(path.join(AGENTSAMD_MAIN, 'main.go'))) {
-    throw new Error(`agentsamd source missing at ${AGENTSAMD_MAIN}`);
+    throw processError(`agentsamd source missing at ${AGENTSAMD_MAIN}`, { command: 'agentsam runtime' });
   }
   const out = preferredAgentsamdPath(home, env);
   fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -131,7 +133,7 @@ async function waitForAgentsamdDown({ attempts = 40, delayMs = 250, env = proces
 
 async function startAgentsamd(home, write, env = process.env) {
   let bin = installedAgentsamdPath(home, env);
-  if (!bin) throw new Error('agentsamd_not_installed');
+  if (!bin) throw processError('agentsamd_not_installed', { command: 'agentsam runtime' });
 
   const preferred = preferredAgentsamdPath(home, env);
   // Move the executable location only on a requested start, not during discovery.
@@ -141,9 +143,9 @@ async function startAgentsamd(home, write, env = process.env) {
     fs.copyFileSync(bin, preferred, fs.constants.COPYFILE_EXCL);
     fs.chmodSync(preferred, 0o755);
     bin = preferred;
-    if (process.platform === 'darwin') writeLaunchAgent(home, bin, listenAddr(env));
+    if (process.platform === 'darwin') writeLaunchAgent(home, bin, listenAddr(env), env);
   }
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' && !env.AGENTSAM_RC_PROFILE) {
     try {
       await startWindowsScheduledTask();
       writeLine(write, `  Started Scheduled Task · ${listenAddr(env)}`);
@@ -154,16 +156,19 @@ async function startAgentsamd(home, write, env = process.env) {
   }
 
   if (process.platform === 'darwin') {
-    const plist = darwinPlistPath(home);
+    const plist = darwinPlistPath(home, env);
+    if (env.AGENTSAM_RC_PROFILE && !fs.existsSync(plist)) writeLaunchAgent(home, bin, listenAddr(env), env);
     if (fs.existsSync(plist)) {
-      const boot = await bootstrapDarwinLaunchAgent(plist);
+      const boot = await bootstrapDarwinLaunchAgent(plist, runtimeLaunchLabel(env));
       if (boot.ok) {
-        writeLine(write, `  Loaded LaunchAgent ${DARWIN_LAUNCH_LABEL}`);
+        writeLine(write, `  Loaded LaunchAgent ${runtimeLaunchLabel(env)}`);
         return waitForAgentsamd({ env });
       }
+      if (env.AGENTSAM_RC_PROFILE) throw processError('The selected AgentSam LaunchAgent could not be started; no other process was touched.', { command: 'agentsam runtime' });
     }
   }
 
+  if (env.AGENTSAM_RC_PROFILE && (await probeAgentsamd({ env })).ok) throw processError('The pairing listener is already occupied; no unrelated process was stopped.', { command: 'agentsam runtime' });
   const child = spawn(bin, ['--listen', listenAddr(env)], {
     detached: true,
     stdio: 'ignore',
@@ -172,7 +177,17 @@ async function startAgentsamd(home, write, env = process.env) {
   });
   child.unref();
   ensureRuntimeStateDir(home, env);
-  fs.writeFileSync(pidPath(home, env), String(child.pid));
+  if (env.AGENTSAM_RC_PROFILE) {
+    let identity = '';
+    // Wait for exec to install the actual daemon identity, rather than saving
+    // the transient fork identity or a truncated terminal process listing.
+    for (let attempt = 0; attempt < 20 && !identity; attempt += 1) {
+      identity = await scopedProcessIdentity(child.pid, listenAddr(env));
+      if (!identity) await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    if (!identity) throw processError('Could not establish process identity for the selected pairing.', { command: 'agentsam runtime' });
+    fs.writeFileSync(pidPath(home, env), JSON.stringify({ pid: child.pid, identity, listener: listenAddr(env) }), { mode: 0o600 });
+  } else fs.writeFileSync(pidPath(home, env), String(child.pid));
   writeLine(write, `  Started agentsamd pid ${child.pid} · ${listenAddr(env)}`);
   return waitForAgentsamd({ env });
 }
@@ -187,9 +202,27 @@ async function processCommandForPid(pid) {
   }
 }
 
+// A scoped pid record must still refer to the same OS process (including
+// creation identity) and listener; never kill another agentsamd by name.
+async function scopedProcessIdentity(pid, listener) {
+  if (!Number.isInteger(pid) || pid <= 0 || !listener) return '';
+  try {
+    if (process.platform === 'linux') return linuxScopedProcessIdentity(pid, listener);
+    if (process.platform === 'win32') {
+      const command = '$p=Get-CimInstance Win32_Process -Filter "ProcessId=' + pid + '"; if($p){$p.CreationDate.ToFileTimeUtc(); $p.CommandLine}';
+      const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { timeout: 5000, windowsHide: true });
+      const identity = String(stdout || '').trim();
+      return identity.includes('--listen ' + listener) || identity.includes('--listen "' + listener + '"') ? identity : '';
+    }
+    const { stdout } = await execFileAsync('ps', ['-ww', '-p', String(pid), '-o', 'lstart=', '-o', 'args='], { timeout: 5000 });
+    const identity = String(stdout || '').trim();
+    return identity.includes('--listen ' + listener) ? identity : '';
+  } catch { return ''; }
+}
+
 export async function stopAgentsamd(home, write = () => {}, env = process.env) {
   let serviceStopped = false;
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' && !env.AGENTSAM_RC_PROFILE) {
     try {
       await stopWindowsScheduledTask();
       serviceStopped = true;
@@ -200,12 +233,12 @@ export async function stopAgentsamd(home, write = () => {}, env = process.env) {
   }
 
   if (process.platform === 'darwin') {
-    const plist = darwinPlistPath(home);
+    const plist = darwinPlistPath(home, env);
     if (fs.existsSync(plist)) {
-      const result = await unloadDarwinLaunchAgent(plist);
+      const result = await unloadDarwinLaunchAgent(plist, runtimeLaunchLabel(env));
       if (result.ok) {
         serviceStopped = true;
-        writeLine(write, `  Stopped LaunchAgent ${DARWIN_LAUNCH_LABEL} (plist remains; starts again at next login — use agentsam runtime disable to prevent that)`);
+        writeLine(write, `  Stopped LaunchAgent ${runtimeLaunchLabel(env)} (plist remains; starts again at next login — use agentsam runtime disable to prevent that)`);
       } else if (result.error) {
         writeLine(write, `  ○ LaunchAgent unload failed: ${result.error}`);
       }
@@ -219,11 +252,17 @@ export async function stopAgentsamd(home, write = () => {}, env = process.env) {
     return { ok: !probe.ok, stopped: serviceStopped, still_running: probe.ok };
   }
 
-  const pid = Number(fs.readFileSync(file, 'utf8').trim());
+  const raw = fs.readFileSync(file, 'utf8').trim();
+  let scopedRecord = null;
+  if (env.AGENTSAM_RC_PROFILE) { try { scopedRecord = JSON.parse(raw); } catch { /* not a scoped record */ } }
+  const pid = env.AGENTSAM_RC_PROFILE ? Number(scopedRecord?.pid) : Number(raw);
   const command = await processCommandForPid(pid);
   const processName = path.basename(command);
+  const sameScopedProcess = Boolean(env.AGENTSAM_RC_PROFILE && scopedRecord?.identity && scopedRecord.listener === listenAddr(env)
+    && scopedRecord.identity === await scopedProcessIdentity(pid, listenAddr(env)));
+  const mayStop = env.AGENTSAM_RC_PROFILE ? sameScopedProcess : ['agentsamd', 'agentsamd.exe'].includes(processName);
   let pidStopped = false;
-  if (processName === 'agentsamd' || processName === 'agentsamd.exe') {
+  if (mayStop) {
     try {
       process.kill(pid, 'SIGTERM');
       pidStopped = true;
@@ -232,10 +271,12 @@ export async function stopAgentsamd(home, write = () => {}, env = process.env) {
       /* already dead */
     }
   } else {
-    writeLine(write, `  Ignored stale pid file (${pid || 'invalid'}); process is not agentsamd`);
+    writeLine(write, `  Ignored stale or unverified pid file (${pid || 'invalid'}); process is not agentsamd`);
   }
-  try { fs.unlinkSync(file); } catch { /* ignore */ }
   const probe = await waitForAgentsamdDown({ env });
+  // Preserve the record on failed stop for safe repeat diagnostics; do not
+  // destroy evidence of a still-listening daemon.
+  if (!probe.ok) { try { fs.unlinkSync(file); } catch { /* ignore */ } }
   return { ok: !probe.ok, stopped: serviceStopped || pidStopped, still_running: probe.ok, pid: pidStopped ? pid : undefined };
 }
 
@@ -257,7 +298,7 @@ export async function runRuntime(argv = [], options = {}) {
   if (sub === 'status' || sub === 'doctor') {
     const facts = await discoverRuntimeFacts({ env, home });
     const probe = await probeAgentsamd({ env });
-    const service = process.platform === 'darwin' ? await darwinLaunchAgentStatus(home) : null;
+    const service = process.platform === 'darwin' ? await darwinLaunchAgentStatus(home, { label: runtimeLaunchLabel(env) }) : null;
     const out = {
       schema: RUNTIME_SETUP_SCHEMA,
       protocol: RUNTIME_PROTOCOL_SCHEMA,
@@ -325,10 +366,10 @@ export async function runRuntime(argv = [], options = {}) {
       writeLine(write, '  Start-at-login control is macOS LaunchAgent only in this command; Windows uses the Scheduled Task from agentsam runtime install.');
       return 1;
     }
-    const result = await setDarwinLaunchAgentEnabled(home, sub === 'enable');
+    const result = await setDarwinLaunchAgentEnabled(home, sub === 'enable', { label: runtimeLaunchLabel(env) });
     if (json) write(`${JSON.stringify(result, null, 2)}\n`);
-    else if (result.ok && sub === 'enable') writeLine(write, `  ✓ ${DARWIN_LAUNCH_LABEL} enabled; starts at login${result.status?.running ? ` · running pid ${result.status.pid}` : ''}`);
-    else if (result.ok) writeLine(write, `  ✓ ${DARWIN_LAUNCH_LABEL} disabled and stopped; will not start at login (same override as macOS Settings > General > Login Items)`);
+    else if (result.ok && sub === 'enable') writeLine(write, `  ✓ ${runtimeLaunchLabel(env)} enabled; starts at login${result.status?.running ? ` · running pid ${result.status.pid}` : ''}`);
+    else if (result.ok) writeLine(write, `  ✓ ${runtimeLaunchLabel(env)} disabled and stopped; will not start at login (same override as macOS Settings > General > Login Items)`);
     else writeLine(write, `  ✕ launchctl: ${result.error || 'failed'}`);
     return result.ok ? 0 : 2;
   }
@@ -367,18 +408,18 @@ export async function runRuntime(argv = [], options = {}) {
     }
 
     const listen = listenAddr(env);
-    let persistence = writeLaunchAgent(home, binary, listen);
+    let persistence = writeLaunchAgent(home, binary, listen, env);
     if (persistence) {
       writeLine(write, `  LaunchAgent  ${persistence.plist}`);
-      const boot = await bootstrapDarwinLaunchAgent(persistence.plist);
+      const boot = await bootstrapDarwinLaunchAgent(persistence.plist, persistence.label);
       if (!boot.ok && boot.error) writeLine(write, `  ○ launchctl: ${boot.error}`);
-    } else if (process.platform === 'win32') {
+    } else if (process.platform === 'win32' && !env.AGENTSAM_RC_PROFILE) {
       persistence = await writeWindowsScheduledTask(home, binary, listen);
       if (persistence?.xmlPath) writeLine(write, `  Task XML    ${persistence.xmlPath}`);
       if (persistence?.registered) writeLine(write, `  Scheduled   ${persistence.taskName}`);
       else if (persistence?.error) writeLine(write, `  ○ schtasks: ${persistence.error}`);
     } else {
-      writeLine(write, '  Persistence  spawn+pid (Linux — no systemd unit in this cut)');
+      writeLine(write, '  Persistence  spawn+pid (no login service configured)');
     }
 
     const probe = await startAgentsamd(home, write, env);
@@ -398,7 +439,7 @@ export async function runRuntime(argv = [], options = {}) {
         arch: process.arch,
         hostname: os.hostname(),
       },
-    }, home);
+    }, home, env);
     writeLine(write, `  Receipt     ${receiptPath}`);
     writeLine(write, probe.ok ? '  ✓ agentsamd installed and healthy' : '  ○ installed; start/probe manually');
     if (json) {
