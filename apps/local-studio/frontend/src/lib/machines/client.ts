@@ -245,3 +245,8 @@ export async function invokeContainerOperation(
   if (!value.ok || !value.result) throw new Error(machineErrorMessage("container_operation_failed"));
   return value.result;
 }
+
+export async function listMachineProbeHistory(connectionId: string) {
+  const result = await machineRequest<{ok:boolean;source:string;events:Array<{id:string;createdAt:number;outcome:string;durationMs:number|null;errorCode:string|null;dimensions?:{unavailable?:Record<string,string>}}>}>("/api/analytics/runtime-probes?connection="+encodeURIComponent(connectionId),"GET");
+  return result.events;
+}

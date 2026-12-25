@@ -220,11 +220,20 @@
       "summary": "Start, inspect, stop and diagnose the AgentSam Remote Control runtime on this machine",
       "topic": "runtime",
       "usage": [
+        "agentsam remote [--server <url>] [--debug]",
         "agentsam remote start [--via cloudflare|tailscale|ngrok|ssh|url] [--local-only]",
-        "agentsam remote status [--json]",
-        "agentsam remote doctor [--json]",
+        "agentsam remote setup [--server <url>] [--instance-id <id>] [--runtime-name <name>]",
+        "agentsam remote status [--connection <id>] [--json]",
+        "agentsam remote whoami [--connection <id>] [--json]",
+        "agentsam remote doctor [--connection <id>] [--json]",
+        "agentsam remote enroll-device [--code <code>] [--mode enroll|rotate|recover] [--allow-file-key]",
+        "agentsam remote refresh-credential [--connection <id>|--instance-id <id>] [--json]",
         "agentsam remote stop",
-        "agentsam remote disconnect"
+        "agentsam remote disconnect [--connection <id>]",
+        "agentsam remote --logout [--connection <id>] [--forget-device]",
+        "agentsam remote --report [--no-upload]",
+        "agentsam remote upgrade-runtime",
+        "agentsam remote help"
       ],
       "operation": null
     },

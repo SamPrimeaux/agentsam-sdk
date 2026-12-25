@@ -3,6 +3,7 @@
  * Distinct from agentsam go (cloud service agentsam-go-worker).
  */
 import fs from 'node:fs';
+import { processError } from '@inneranimalmedia/agentsam-errors';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
@@ -85,7 +86,7 @@ function darwinPlistPath(home, env) {
 
 async function buildAgentsamd(write, home, env) {
   if (!fs.existsSync(path.join(AGENTSAMD_MAIN, 'main.go'))) {
-    throw new Error(`agentsamd source missing at ${AGENTSAMD_MAIN}`);
+    throw processError(`agentsamd source missing at ${AGENTSAMD_MAIN}`, { command: 'agentsam runtime' });
   }
   const out = preferredAgentsamdPath(home, env);
   fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -136,7 +137,7 @@ async function startAgentsamd(home, write, env = process.env) {
     const baseEnv = { ...env, AGENTSAM_HOME: env.AGENTSAM_RC_BASE_HOME || '' };
     bin = installedAgentsamdPath(home, baseEnv);
   }
-  if (!bin) throw new Error('agentsamd_not_installed');
+  if (!bin) throw processError('agentsamd_not_installed', { command: 'agentsam runtime' });
 
   const preferred = preferredAgentsamdPath(home, env);
   // Move the executable location only on a requested start, not during discovery.
@@ -167,11 +168,11 @@ async function startAgentsamd(home, write, env = process.env) {
         writeLine(write, `  Loaded LaunchAgent ${runtimeLaunchLabel(env)}`);
         return waitForAgentsamd({ env });
       }
-      if (env.AGENTSAM_RC_PROFILE) throw new Error('The selected AgentSam LaunchAgent could not be started; no other process was touched.');
+      if (env.AGENTSAM_RC_PROFILE) throw processError('The selected AgentSam LaunchAgent could not be started; no other process was touched.', { command: 'agentsam runtime' });
     }
   }
 
-  if (env.AGENTSAM_RC_PROFILE && (await probeAgentsamd({ env })).ok) throw new Error('The pairing listener is already occupied; no unrelated process was stopped.');
+  if (env.AGENTSAM_RC_PROFILE && (await probeAgentsamd({ env })).ok) throw processError('The pairing listener is already occupied; no unrelated process was stopped.', { command: 'agentsam runtime' });
   const child = spawn(bin, ['--listen', listenAddr(env)], {
     detached: true,
     stdio: 'ignore',
@@ -182,7 +183,7 @@ async function startAgentsamd(home, write, env = process.env) {
   ensureRuntimeStateDir(home, env);
   if (env.AGENTSAM_RC_PROFILE) {
     const identity = await scopedProcessIdentity(child.pid);
-    if (!identity) throw new Error('Could not establish process identity for the selected pairing.');
+    if (!identity) throw processError('Could not establish process identity for the selected pairing.', { command: 'agentsam runtime' });
     fs.writeFileSync(pidPath(home, env), JSON.stringify({ pid: child.pid, identity, listener: listenAddr(env) }), { mode: 0o600 });
   } else fs.writeFileSync(pidPath(home, env), String(child.pid));
   writeLine(write, `  Started agentsamd pid ${child.pid} · ${listenAddr(env)}`);

@@ -4,8 +4,8 @@ import test from 'node:test';
 import {
   mintDeviceCredential, authenticateScopedCredential, compromiseDeviceKey,
   authorizeCredentialOperation, effectiveScopes, _resetReplayCacheForTests,
-} from './device-credential-mint.js';
-import { buildClientAssertion, refreshDeviceCredential } from '../../../../src/remote-control/credential-refresh.js';
+} from '../../apps/local-studio/backend/worker/device-credential-mint.js';
+import { buildClientAssertion, refreshDeviceCredential } from '../../src/remote-control/credential-refresh.js';
 
 const AUD = 'https://studio.example.test/api/machines/credential';
 const NOW = 1_800_000_000;

@@ -16,6 +16,7 @@
     "@inneranimalmedia/agentsam-communications": "file:../../../packages/agentsam-communications",
     "@inneranimalmedia/agentsam-connector-cloudflare": "file:../../../packages/connectors/cfoa",
     "@inneranimalmedia/agentsam-contracts": "file:../../../packages/agentsam-contracts",
+    "@inneranimalmedia/agentsam-errors": "file:../../../packages/agentsam-errors",
     "@inneranimalmedia/agentsam-database-editor": "file:../../../packages/agentsam-database-editor",
     "@inneranimalmedia/agentsam-goap": "file:../../../packages/agentsam-goap",
     "@inneranimalmedia/agentsam-hooks": "file:../../../packages/agentsam-hooks",

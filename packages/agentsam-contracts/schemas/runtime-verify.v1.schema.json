@@ -127,7 +127,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "minimum": 0
         },
         "output_bytes": {
           "type": [

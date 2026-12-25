@@ -279,6 +279,11 @@ export const RUNTIME_OPERATION_IDS = Object.freeze([
 
 export const RUNTIME_OPERATION_ID_SET = new Set(RUNTIME_OPERATION_IDS);
 
+export const RUNTIME_OPERATION_RESULT_SCHEMAS = Object.freeze({
+  "runtime.health": "runtime-health.v1.schema.json",
+  "runtime.verify": "runtime-verify.v1.schema.json"
+});
+
 export const RUNTIME_PROVIDER_OPERATION_ALIASES = Object.freeze([
   "runtime.exec",
   "terminal.exec",

@@ -614,7 +614,7 @@ class DaemonState:
         if operation == "runtime.verify":
             nonce = secrets.token_hex(8)
             receipt = run_exec({"command":sys.executable,"args":["-c","import sys; print(sys.argv[1])",nonce],"timeout_ms":8000})
-            execution = {"ok":receipt["ok"] and receipt["stdout"].strip()==nonce,"duration_ms":receipt["duration_ms"], "exit_code":receipt["exit_code"], "output_bytes":len(receipt["stdout"].encode()), "challenge_bytes":len(nonce.encode()), "observed_at_unix_ms":time.time_ns()//1_000_000}
+            execution = {"ok":receipt["ok"] and receipt["stdout"].strip()==nonce,"duration_ms":receipt["duration_ms"], "exit_code":receipt["exit_code"] if receipt["exit_code"] >= 0 else None, "output_bytes":len(receipt["stdout"].encode()), "challenge_bytes":len(nonce.encode()), "observed_at_unix_ms":time.time_ns()//1_000_000}
             execution["state"] = "verified" if execution["ok"] else "failed"
             if not execution["ok"]: execution["reason"]="exec_timeout" if receipt.get("timed_out") else ("exec_failed" if not receipt["ok"] else "exec_output_mismatch")
             connectivity = {"ok":False,"state":"skipped","reason":"connectivity_not_requested"} if request.get("skip_connectivity") is True else verify_control_plane(self.tokens.path.parent)

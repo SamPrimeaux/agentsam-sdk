@@ -235,3 +235,20 @@ test("security receipt import, deduplication, coverage validation and account-sc
     assert.equal((await handleAnalyticsQueryRequest(new Request(url),env,null)).status,401);
   } finally {sqlite.close();}
 });
+
+test("runtime probe history reads only the authorized connection and account", async () => {
+  const {sqlite,env} = fixture();
+  sqlite.exec("CREATE TABLE terminal_connections(account_id TEXT,id TEXT); INSERT INTO terminal_connections VALUES ('acct-a','conn_a'),('acct-b','conn_b');");
+  const insert=sqlite.prepare("INSERT INTO agentsam_analytics(id,account_id,source_table,source_id,domain,operation,outcome,duration_ms,created_at_unix,dimensions_json,metrics_json) VALUES (?,?,'terminal_connections',?,'runtime','runtime.verify','success',0,1,'{}','{}')");
+  insert.run("event-a","acct-a","conn_a");
+  insert.run("event-b","acct-b","conn_a");
+  const req = (id)=>new Request("https://studio.test/api/analytics/runtime-probes?connection="+id);
+  const result=await handleAnalyticsQueryRequest(req("conn_a"),env,"acct-a");
+  assert.equal(result.status,200);
+  assert.equal(result.body.source,"d1_analytics_mirror");
+  assert.equal(result.body.basin_read_verified,false);
+  assert.deepEqual(result.body.events.map(e=>e.id),["event-a"]);
+  assert.equal(result.body.events[0].durationMs,0);
+  assert.equal((await handleAnalyticsQueryRequest(req("conn_b"),env,"acct-a")).status,404);
+  sqlite.close();
+});

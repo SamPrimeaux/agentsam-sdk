@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { reportMachine, redeemMachineEnrollment } from '../../apps/local-studio/backend/worker/machine-pairing.js';
 import { handleMachineAccountRoute } from '../../apps/local-studio/backend/worker/machine-pairing-routes.js';
-import { invokeRuntimeOperation } from '../../apps/local-studio/backend/worker/terminal-runtime-host.js';
+import { invokeRuntimeOperation, runtimeErrorEnvelope } from '../../apps/local-studio/backend/worker/terminal-runtime-host.js';
 
 const migrations = new URL('../../apps/local-studio/backend/migrations/', import.meta.url);
 
@@ -62,6 +62,8 @@ export function createStudio({ accounts = { 'sess-a': 'acct-a', 'sess-b': 'acct-
   for (const file of ['1405_local_studio_terminal_schema_alignment.sql', '1487_terminal_enrollment_tokens_no_expiry.sql', '1457_agentsamd_vault_service.sql']) {
     sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'));
   }
+  // Match deployed D1 migration 0040 (credential scopes and key provenance).
+  sqlite.exec("ALTER TABLE terminal_connection_credentials ADD COLUMN scopes_json TEXT; ALTER TABLE terminal_connection_credentials ADD COLUMN issued_by_device_key_id TEXT;");
   sqlite.exec(`CREATE TABLE user_secrets (id TEXT PRIMARY KEY,account_id TEXT NOT NULL,secret_name TEXT NOT NULL,secret_value_encrypted TEXT NOT NULL,secret_type TEXT,kind TEXT,description TEXT,service_name TEXT REFERENCES agentsam_service_registry(service_name),is_active INTEGER,scopes_json TEXT,created_at INTEGER,updated_at INTEGER,metadata_json TEXT,expires_at INTEGER,UNIQUE(account_id,secret_name,service_name));`);
   for (const account of new Set(Object.values(accounts))) sqlite.prepare('INSERT INTO accounts(id) VALUES (?)').run(account);
 
@@ -116,8 +118,8 @@ export function createStudio({ accounts = { 'sess-a': 'acct-a', 'sess-b': 'acct-
       const body = await request.json().catch(() => null);
       try { return Response.json({ ok: true, result: await invokeRuntimeOperation(env, accountId, body || {}) }); } catch (error) {
         // Same status mapping as the deployed route in worker/index.js.
-        const code = String(error?.code || error?.message || 'runtime_operation_failed').slice(0, 160);
-        return Response.json({ ok: false, error: code }, { status: /not_found/.test(code) ? 404 : /required|invalid|not_allowed/.test(code) ? 400 : 403 });
+        const envelope = runtimeErrorEnvelope(error);
+        return Response.json(envelope.body, { status: envelope.status });
       }
     }
     const routed = await handleMachineAccountRoute(request, env, { sessionAccount: async () => accountForBearer(request) });

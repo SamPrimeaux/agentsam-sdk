@@ -108,7 +108,7 @@ export function invalidRuntimeProbe(operation, body) {
     for (const key of MEASUREMENTS) {
       if (stage[key] === null) {
         if (!nonempty(stage.unavailable[key])) return 'missing reason for ' + name + '.' + key;
-      } else if (!integer(stage[key], key === 'exit_code' ? Number.MIN_SAFE_INTEGER : key === 'http_status' ? 100 : 0)
+      } else if (!integer(stage[key], key === 'http_status' ? 100 : 0)
         || (key === 'http_status' && stage[key] > 599) || Object.hasOwn(stage.unavailable, key)) {
         return 'invalid ' + name + '.' + key;
       }

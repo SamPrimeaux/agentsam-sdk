@@ -5,6 +5,7 @@
  * code, then (optionally) make it reachable from outside through a tunnel.
  * Every step can be answered by prompt or by flag.
  */
+import { usageError } from '@inneranimalmedia/agentsam-errors';
 import { cancel, confirm, intro, isCancel, outro, select, text } from '@clack/prompts';
 import {
   DEFAULT_DAEMON_ADDRESS, normalizeServer, pairThisMachine, readMachineConfig, writeMachineConfig, reportMachine,
@@ -60,7 +61,7 @@ export async function runConnect(args = [], options = {}) {
   const flags = parseConnectFlags(args);
   const scopedPort = env.AGENTSAM_RC_PROFILE ? Number(String(env.AGENTSAMD_LISTEN || '').split(':').at(-1)) : null;
   const localPort = scopedPort || DEFAULT_LOCAL_PORT;
-  if (scopedPort && flags.port && Number(flags.port) !== scopedPort) throw new Error('The selected tunnel port does not match this pairing listener.');
+  if (scopedPort && flags.port && Number(flags.port) !== scopedPort) throw usageError('The selected tunnel port does not match this pairing listener.', { command: 'agentsam runtime connect' });
   const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const prompts = { text, select, confirm, ...(options.prompts || {}) };
   const ctx = { home: options.home, fetch: options.fetch, env };

@@ -62,15 +62,15 @@ test('ssh announces its address after the short wait and tailscale url is recogn
 
 test('session: public provider needs --yes when not interactive, and reports then clears the address', async () => {
   const home = tmpHome();
-  writeMachineConfig({ server: 'https://studio.test', connectionId: 'conn_a', instanceId: 'tinst_a', credential: 'agsc_x', endpointUrl: 'http://127.0.0.1:18765' }, home);
+  writeMachineConfig({ server: 'https://studio.test', connectionId: 'conn_a', instanceId: 'tinst_a', credential: 'agsc_x', endpointUrl: 'http://127.0.0.1:18765' }, home, {});
   const out = []; const log = [];
-  const refused = await runTunnelSession({ providerId: 'cloudflare', yes: false, interactive: false, write: (v) => out.push(v), home, spawn: fakeSpawn([]), onSignal: false });
+  const refused = await runTunnelSession({ providerId: 'cloudflare', yes: false, interactive: false, write: (v) => out.push(v), home, env: {}, spawn: fakeSpawn([]), onSignal: false });
   assert.equal(refused, 1);
   assert.match(out.join(''), /--yes/);
 
   out.length = 0;
   const code = await runTunnelSession({
-    providerId: 'cloudflare', yes: true, write: (v) => out.push(v), home, onSignal: false,
+    providerId: 'cloudflare', yes: true, write: (v) => out.push(v), home, env: {}, onSignal: false,
     fetch: async (url, init) => {
       if (JSON.parse(init.body).tunnel) await new Promise((resolve) => setTimeout(resolve, 25));
       return okFetch(log)(url, init);
@@ -87,34 +87,34 @@ test('session: public provider needs --yes when not interactive, and reports the
 
 test('pairThisMachine saves the credential file and explains a used code', async () => {
   const home = tmpHome(); const log = [];
-  const { cfg, file } = await pairThisMachine({ server: 'https://studio.test/some/path', code: 'agsm-AAAA-BBBB-CCCC', home, fetch: okFetch(log, { connectionId: 'conn_z', instanceId: 'tinst_z', credential: 'agsc_z', runtimeToken: 'a'.repeat(64) }, 201) });
+  const { cfg, file } = await pairThisMachine({ server: 'https://studio.test/some/path', code: 'agsm-AAAA-BBBB-CCCC', home, env: {}, fetch: okFetch(log, { connectionId: 'conn_z', instanceId: 'tinst_z', credential: 'agsc_z', runtimeToken: 'a'.repeat(64) }, 201) });
   assert.equal(cfg.server, 'https://studio.test');
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.equal(readMachineConfig(home).credential, 'agsc_z');
-  await assert.rejects(pairThisMachine({ server: 'https://studio.test', code: 'x', home: tmpHome(), fetch: okFetch([], { error: 'machine_code_invalid_or_used' }, 400) }), /wrong, already used, or expired/);
+  assert.equal(readMachineConfig(home, {}).credential, 'agsc_z');
+  await assert.rejects(pairThisMachine({ server: 'https://studio.test', code: 'x', home: tmpHome(), env: {}, fetch: okFetch([], { error: 'machine_code_invalid_or_used' }, 400) }), /wrong, already used, or expired/);
 });
 
 test('runtime connect: local-only end to end, then disconnect', async () => {
   const home = tmpHome(); const out = []; const log = [];
   const fetch = okFetch(log, { connectionId: 'conn_q', instanceId: 'tinst_q', credential: 'agsc_q', runtimeToken: 'b'.repeat(64) }, 201);
-  let code = await runRuntime(['connect', '--server', 'https://studio.test', '--code', 'agsm-AAAA-BBBB-CCCC', '--local'], { write: (v) => out.push(v), home, fetch, interactive: false });
+  let code = await runRuntime(['connect', '--server', 'https://studio.test', '--code', 'agsm-AAAA-BBBB-CCCC', '--local'], { write: (v) => out.push(v), home, env: {}, fetch, interactive: false });
   assert.equal(code, 0);
   assert.match(out.join(''), /Paired with https:\/\/studio.test/);
   assert.match(out.join(''), /Device paired\. Remote access is not enabled\./);
-  assert.ok(readMachineConfig(home));
+  assert.ok(readMachineConfig(home, {}));
 
   out.length = 0;
-  code = await runRuntime(['disconnect', '--yes'], { write: (v) => out.push(v), home, fetch: okFetch([]), interactive: false });
+  code = await runRuntime(['disconnect', '--yes'], { write: (v) => out.push(v), home, env: {}, fetch: okFetch([]), interactive: false });
   assert.equal(code, 0);
   // Disconnect stops presence only; pairing/credential remain for reconnect.
-  assert.equal(readMachineConfig(home).connectionId, 'conn_q');
+  assert.equal(readMachineConfig(home, {}).connectionId, 'conn_q');
   assert.match(out.join(''), /Disconnected conn_q/);
   assert.match(out.join(''), /Pairing and credential remain saved/);
 });
 
 test('runtime connect: missing pieces tell you the exact flag; help is grouped', async () => {
   const out = [];
-  const code = await runRuntime(['connect'], { write: (v) => out.push(v), home: tmpHome(), interactive: false });
+  const code = await runRuntime(['connect'], { write: (v) => out.push(v), home: tmpHome(), env: {}, interactive: false });
   assert.equal(code, 1);
   assert.match(out.join(''), /--server https:\/\//);
   out.length = 0;

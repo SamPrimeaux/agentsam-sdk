@@ -137,6 +137,10 @@ func verifyExecution(ctx context.Context) verifyStage {
 	outputBytes := len(result.Stdout)
 	challengeBytes := len(want)
 	stage := verifyStage{MS: &result.DurationMS, ExitCode: &result.ExitCode, OutputBytes: &outputBytes, ChallengeBytes: &challengeBytes, State: "failed", ObservedAtMS: time.Now().UnixMilli()}
+	// Exec uses -1 as a sentinel for timeout/spawn/signal, not an observed exit code.
+	if result.ExitCode < 0 {
+		stage.ExitCode = nil
+	}
 	switch {
 	case result.TimedOut:
 		stage.Reason = "exec_timeout"

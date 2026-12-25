@@ -1120,7 +1120,7 @@ impl DaemonServer {
                 let mut execution = json!({
                     "ok": execution_ok,
                     "state": if execution_ok { "verified" } else { "failed" },
-                    "exit_code": receipt["exit_code"].clone(),
+                    "exit_code": receipt["exit_code"].as_i64().filter(|n| *n >= 0),
                     "output_bytes": receipt["stdout"].as_str().unwrap_or_default().len(),
                     "challenge_bytes": nonce.len(),
                     "observed_at_unix_ms": observed_at,

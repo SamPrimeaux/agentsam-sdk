@@ -43,3 +43,17 @@ test('adapter rejects a tagged but malformed HTTP 200, and empty legacy proof', 
     assert.equal(response.error.code,'runtime_result_invalid');
   }
 });
+
+test('generated protobuf preserves absence separately from measured zero', async () => {
+  const { default: wire } = await import('../../../src/rpc/generated/runtime_pb.js');
+  const missing = new wire.ProbeStage();
+  missing.getUnavailableMap().set('duration_ms','not_applicable');
+  let decoded = wire.ProbeStage.deserializeBinary(missing.serializeBinary());
+  assert.equal(decoded.hasDurationMs(),false);
+  assert.equal(decoded.getUnavailableMap().get('duration_ms'),'not_applicable');
+  missing.setDurationMs(0);
+  missing.getUnavailableMap().del('duration_ms');
+  decoded = wire.ProbeStage.deserializeBinary(missing.serializeBinary());
+  assert.equal(decoded.hasDurationMs(),true);
+  assert.equal(decoded.getDurationMs(),0);
+});
