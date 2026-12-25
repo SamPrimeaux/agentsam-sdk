@@ -38,7 +38,7 @@ operation before using a lane. Native binaries do not run inside a Cloudflare Wo
   `FreeCADCmd`; do not launch the adapter with a bare system `python3`.
 - One adapter lives at `python/agentsam_sdk/cad/adapters/freecad.py` and is packaged for the Python
   wheel, npm package and Docker context. It reports B-Rep volume/area, face/edge/vertex counts and
-  bounds. `agentsam cad doctor --engine all` probes the native host; `agentsam cad build --request
+  bounds. `agentsam cad doctor --engine all` (Node) probes engine availability and `agentsam py cad doctor --engine all` runs the Python FreeCAD kernel proof; `agentsam py cad build --request
   req.json --out part.step` is the Python local lane and does not require Node.
 - Overrides: `AGENTSAM_FREECAD_PYTHON`, `AGENTSAM_FREECAD_CMD`, `AGENTSAM_FREECAD_HOME`, and
   `AGENTSAM_FREECAD_LIB`. The host must be probed before reporting ready.

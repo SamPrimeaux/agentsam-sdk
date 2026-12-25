@@ -35,10 +35,11 @@ exit is not proof that the geometry is correct.
 
 1. **Contract — what is authoritative?** A typed Blender recipe, a revisioned CAD project, an IFC
    source, an `.iamscene` document, or an `.iamgeometry` reference manifest. The canonical portable
-   project envelope is `cad.project.v2` (`protocol/cad/cad.project.v2.schema.json`). The local
-   `agentsam cad project` file-store workflow is still the legacy v1 runtime; do not send a v2
-   document through it. Use a host project adapter only when its live tool catalog confirms v2
-   support. See `references/projects-and-operations.md`.
+   project envelope is `cad.project.v2` (`protocol/cad/cad.project.v2.schema.json`) — the one
+   canonical format everywhere: local file store, hosted D1/R2 store, workflows and CLI all
+   write v2. A legacy v1 editable document is accepted as input and migrated losslessly on
+   write; stored v1 revisions migrate on read. Send v2 documents through
+   `agentsam cad project` directly. See `references/projects-and-operations.md`.
 2. **Operation — who may perform it?** Use the existing `design_*`, `cad.project.*`, `cad.model.*`,
    `cad.job.*`, `cad.bim.ifc.*`, or `iamscene.*` operation that matches the task. A skill or manifest
    is not an authorization grant. Host operations must enforce tenant, project, workspace and
@@ -56,10 +57,10 @@ exit is not proof that the geometry is correct.
 |---|---|
 | Build a mesh/scene from a typed recipe | Node CLI: `agentsam cad blender build <recipe.json> --out <model.blend> --json` |
 | Inspect, render or export a Blender model | `agentsam cad blender inspect`, `render-preview`, `export`; inspect topology as well as dimensions |
-| Create or edit a legacy local project | Node CLI: `agentsam cad project <get\|validate\|apply\|save\|restore\|build\|inspect\|render\|export>`; this local store is v1, not the v2 authoring runtime |
-| Run the existing local project workflows | `agentsam cad project workflow cad.house_baseline …` or `cad.edit_preview`; both are legacy v1 workflows |
+| Create or edit a CAD project | Node CLI: `agentsam cad project <get\|validate\|apply\|save\|restore\|build\|inspect\|render\|export>`; canonical `cad.project.v2` revisions under `.agentsam/cad/projects/` |
+| Run the local project workflows | `agentsam cad project workflow cad.house_baseline …` or `cad.edit_preview`; both operate on canonical v2 documents |
 | Build exact solids / STEP / BREP / GLB | Existing `design_model_*` tools with `engine:"occt"`, backed by the native `agentsam-occt` binary |
-| Run FreeCAD locally without Node | Python CLI: `agentsam cad build --request req.json --out part.step`; use `agentsam cad doctor --engine all` first |
+| Run FreeCAD locally without Node | Python SDK via the main CLI: `agentsam py cad build --request req.json --out part.step` (Python-only fallback: `python -m agentsam_sdk.cli cad build …`); probe engines first with `agentsam cad doctor --engine all` (Node discovery) or `agentsam py cad doctor --engine all` (Python kernel proof) |
 | Generate with FreeCAD, OpenSCAD or Blender as durable work | Existing host operation `cad.job.generate`; use `AgentSamClient.cad_jobs` with an injected trusted host invoker |
 | Inspect, validate, compare or edit IFC | Node CLI: `agentsam cad ifc status\|inspect\|validate\|diff\|edit`; edit writes a new IFC file, never overwrites the source |
 | Inventory native CAD source assets | `AgentSamClient(procedure_invoker=trusted_host).assets.inventory()`; reuses the authorized `repo.asset.inventory@0.1.0` PrimeTech procedure, not a local duplicate scanner |
@@ -68,22 +69,25 @@ exit is not proof that the geometry is correct.
 
 Both the Node SDK and the Python distribution install an executable named `agentsam`. The command
 on `PATH` decides which CLI answers. Check `which agentsam` and `agentsam --version` before assuming
-a subcommand exists: Node owns `cad blender`, `cad ifc`, and `cad project`; pip owns `cad doctor`
-and the local FreeCAD `cad build` lane.
+a subcommand exists: Node owns `cad doctor`, `cad blender`, `cad ifc`, and `cad project`; the
+Python local FreeCAD `cad build` lane runs through the main CLI as `agentsam py cad build`
+(Python-only fallback executable `agentsam-py`, or `python -m agentsam_sdk.cli cad build`)
+(its `cad doctor` is the FreeCAD kernel-proof probe; Node's reports discovery availability).
 
 ## Discover capabilities before selecting an engine
 
 Run only the discovery commands relevant to the selected installation:
 
 ```sh
-# Node SDK / SAM project and IFC tools
+# Node SDK: engine availability, project tools, IFC
+agentsam cad doctor --engine all
 agentsam cad blender status --json
 agentsam cad ifc status --json
 agentsam cad project tools
 agentsam cad project workflows
 
-# Python SDK / local native engines
-agentsam cad doctor --engine all
+# Python SDK: FreeCAD kernel-proof probe
+agentsam py cad doctor --engine all
 
 # IAMScene's actual adapter matrix; pass the discovered native OCCT binary when needed
 iamscene formats --binary ~/.agentsam/bin/agentsam-occt
@@ -124,7 +128,8 @@ operations separately. See `references/engines-and-lanes.md` and
 - A format identity is not an adapter capability. Never infer import/export from an extension.
 - A valid `cad.project.v2` schema is not proof that the selected host has a v2 authoring runtime.
   CAD artifact/evidence storage is not project-document persistence; the current Worker scaffold
-  reports `worker_routes_not_wired`, while the project-tools route is still local Node/v1.
+  reports `worker_routes_not_wired`, while the project-tools route is local Node writing canonical
+  v2 revisions.
 - IFC semantic projection into a CAD project is source-linked/read-only. The IFC edit operation edits
   an allowlisted set of source properties into a **new file**; it is not parametric geometry editing.
 - `CadBuildingClient` is a compatibility wrapper for the experimental rectangular-building proof,
@@ -137,7 +142,7 @@ operations separately. See `references/engines-and-lanes.md` and
 ## Load the relevant reference only when needed
 
 - Engine choice, binary discovery, provider lanes: `references/engines-and-lanes.md`.
-- Project revisions, v1/v2 boundaries, SAM operations and workflow contracts:
+- Project revisions, canonical v2 contract and v1 migration, SAM operations and workflow contracts:
   `references/projects-and-operations.md`.
 - IAMScene, IAMGeometry, format capability matrix and BIM/IFC: `references/scene-geometry-bim.md`.
 - Python clients, durable jobs, authenticated service transport and large files:

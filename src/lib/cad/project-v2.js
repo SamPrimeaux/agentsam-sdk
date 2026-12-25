@@ -3,7 +3,7 @@
  * Does not implement or impersonate a native CAD engine, professional seal,
  * identity, asset store, queue or GOAP machinery.
  */
-import { requireValidProject } from './project-contract.js';
+import { requireValidProject, applyProjectOperation } from './project-contract.js';
 import {
   isAgentSourceFormatReference as isSourceFormatReference,
   isAgentSourceKindReference as isSourceKindReference,
@@ -174,8 +174,10 @@ export function convertCadCoordinate(value, fromUnit, toUnit) {
   return value / unitsPerInch[fromUnit] * unitsPerInch[toUnit];
 }
 
+export const isCadProjectV2 = project => isRecord(project) && project.schema === CAD_PROJECT_V2;
+
 /** Lossless editable-source adapter; original arrays remain reversible. */
-export function normalizeCadV1(project) {
+export function normalizeCadV1(project, { revision } = {}) {
   requireValidProject(project);
   const entities = groupsV1.flatMap(group => project[group].map(item => ({
     id: item.id, kind: group === 'furniture' ? 'fixture' : group.slice(0, -1),
@@ -188,6 +190,7 @@ export function normalizeCadV1(project) {
   if (unit !== 'in') throw new Error('v1_geometry_must_be_in_inches');
   return createCadProjectV2({
     id: project.id, name: project.name, domain: 'architecture.building', unit: 'in',
+    revision: revision ?? (Number.isSafeInteger(project.version) && project.version >= 1 ? project.version : 1),
     geometry: { entities, relationships: [], constraints: [] },
     modules: { architecture: {
       site: {}, spaces: structuredClone(project.rooms), walls: structuredClone(project.walls),
@@ -211,6 +214,93 @@ export function restoreCadV1FromV2(project) {
   }
   requireValidProject(original);
   return original;
+}
+
+/**
+ * The one canonicalization boundary. cad.project.v2 is the only document
+ * format stores write; a legacy v1 editable document is accepted here and
+ * migrated losslessly (original preserved in compatibility.sourceDocument,
+ * every field either mapped into geometry/modules or carried there).
+ * `revision`, when given, is the store-assigned revision and wins.
+ */
+export function canonicalizeCadProject(project, { revision } = {}) {
+  if (!isRecord(project)) throw new Error('project_required');
+  if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1))
+    throw new Error('invalid_revision');
+  let next;
+  if (isCadProjectV2(project)) {
+    next = structuredClone(project);
+    if (revision !== undefined) next.revision = revision;
+  } else if (project.schema === undefined || project.schema === 'cad.project.v1') {
+    next = normalizeCadV1(project, { revision });
+  } else {
+    throw new Error('unsupported_cad_project_schema:' + project.schema);
+  }
+  if (next.compatibility?.sourceSchema === 'cad.project.v1'
+      && isRecord(next.compatibility.sourceDocument)) {
+    next.compatibility.sourceDocument.version = next.revision;
+  }
+  return requireCadProjectV2(next);
+}
+
+/** Validate any accepted input against the canonical v2 contract. */
+export function validateCadProject(project) {
+  try {
+    const canonical = canonicalizeCadProject(project);
+    return {
+      valid: true, errors: [], schema: CAD_PROJECT_V2,
+      ...(isCadProjectV2(project) ? {} : { migrated_from: 'cad.project.v1' }),
+      revision: canonical.revision,
+    };
+  } catch (error) {
+    return { valid: false, errors: String(error.message).split('; '), schema: CAD_PROJECT_V2 };
+  }
+}
+
+/**
+ * Editable architecture view of a canonical v2 document: the wall/room/
+ * opening/fixture groups the Blender recipe, OCCT lane and editor consume.
+ * Derived from the v2 document, never a second stored format.
+ */
+export function editableCadProjectView(project) {
+  const canonical = canonicalizeCadProject(project);
+  if (canonical.compatibility?.sourceSchema === 'cad.project.v1')
+    return restoreCadV1FromV2(canonical);
+  const groups = Object.fromEntries([...groupsV1, 'parametricObjects'].map(g => [g, []]));
+  let found = false;
+  for (const entity of canonical.geometry.entities) {
+    if (entity.sourceGroup in groups && isRecord(entity.data)) {
+      groups[entity.sourceGroup].push(structuredClone(entity.data));
+      found = true;
+    }
+  }
+  if (!found) throw new Error('cad_project_has_no_editable_architecture_geometry:' + canonical.domain);
+  return requireValidProject({
+    id: canonical.id, name: canonical.name, units: 'in', scale: 1,
+    ...groups, version: canonical.revision,
+  });
+}
+
+/**
+ * Apply a typed edit operation to a canonical v2 document. The operation
+ * vocabulary edits the architecture groups; geometry, modules and the
+ * compatibility source are rebuilt from the edited view, every other v2
+ * field (assets, outputs, receipts, …) is preserved, and dependent
+ * outputs are invalidated for the new revision.
+ */
+export function applyCadProjectOperation(project, operation) {
+  const canonical = canonicalizeCadProject(project);
+  const edited = applyProjectOperation(editableCadProjectView(canonical), operation);
+  const rebuilt = normalizeCadV1(edited, { revision: canonical.revision + 1 });
+  const next = {
+    ...structuredClone(canonical),
+    name: rebuilt.name,
+    revision: canonical.revision,
+    geometry: rebuilt.geometry,
+    modules: { ...structuredClone(canonical.modules), architecture: rebuilt.modules.architecture },
+    compatibility: rebuilt.compatibility,
+  };
+  return invalidateCadOutputs(next, ['*'], rebuilt.revision).project;
 }
 
 /** The locked DreamHouse source is an *architectural profile*, never the universal schema. */

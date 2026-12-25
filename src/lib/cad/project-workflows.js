@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 export const CAD_PROJECT_WORKFLOWS=[
- {key:'cad.house_baseline',description:'Validate, save, reopen, build, inspect, render and export an editable courtyard baseline.',requires:['project.valid_candidate','native.blender.available'],provides:['project.saved','model.inspected','preview.rendered','export.glb'],steps:['validate','save','reopen','build','inspect','render','export']},
- {key:'cad.edit_preview',description:'Read, atomically edit, reopen, build, inspect, render and export a saved project.',requires:['project.saved','project.expected_revision','native.blender.available'],provides:['project.revised','model.inspected','preview.rendered','export.glb'],steps:['read','edit','reopen','build','inspect','render','export']}
+ {key:'cad.house_baseline',description:'Validate, save, reopen, build, inspect, render and export a canonical cad.project.v2 courtyard baseline.',requires:['project.valid_candidate','native.blender.available'],provides:['project.saved','model.inspected','preview.rendered','export.glb'],steps:['validate','save','reopen','build','inspect','render','export']},
+ {key:'cad.edit_preview',description:'Read, atomically edit, reopen, build, inspect, render and export a saved cad.project.v2 project.',requires:['project.saved','project.expected_revision','native.blender.available'],provides:['project.revised','model.inspected','preview.rendered','export.glb'],steps:['read','edit','reopen','build','inspect','render','export']}
 ];
 const tools={validate:'design_project_validate',save:'design_project_save',read:'design_project_get',edit:'design_apply_operation',reopen:'design_project_get',build:'design_model_build',inspect:'design_model_inspect',render:'design_model_render',export:'design_model_export'};
 export async function runProjectWorkflow(runtime,key,input,{evidenceRoot}={}){

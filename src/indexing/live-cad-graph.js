@@ -1,6 +1,6 @@
 /**
- * Live CAD project graph. Consumes canonical, independently editable
- * cad.project.v1 and cad.project.v2 documents without changing them.
+ * Live CAD project graph. Consumes canonical cad.project.v2 documents
+ * (legacy v1 files are inspected as migration inputs) without changing them.
  * Syntax/data inspection only: not an OCCT/BRep/IFC geometry evaluator.
  */
 import fs from 'node:fs';
@@ -96,6 +96,7 @@ export function inspectLiveCadProject(root, file, options = {}) {
   return {
     ok: true, route: 'live_cad_project_graph', index_required: false,
     schema: isV2 ? CAD_PROJECT_V2 : 'cad.project.v1',
+    canonical_schema: CAD_PROJECT_V2,
     project_id: project?.id || null, project_name: project?.name || null,
     domain: project?.domain || 'architecture.building',
     units: isV2 ? project?.coordinateSystem?.unit : 'in',

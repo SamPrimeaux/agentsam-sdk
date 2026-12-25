@@ -16,12 +16,16 @@ process.on("warning", (warning) => {
 
 // A git checkout or worktree has sources but gitignored compiled output. Build
 // whatever the CLI imports before the first import instead of crashing on it.
-// An installed package (no .git) never runs this path.
+// An installed package (no .git) never runs this path. The skills command's
+// import chain needs no compiled workspace package (node builtins +
+// @clack/prompts), so it runs on a fresh worktree without a workspace build.
+const BUILD_FREE_COMMANDS = new Set(["skills", "skill"]);
 {
   const { existsSync } = await import("node:fs");
   const root = new URL("../", import.meta.url);
   const ensure = new URL("scripts/ensure-workspace-builds.mjs", root);
-  if (existsSync(new URL(".git", root)) && existsSync(ensure)) {
+  if (!BUILD_FREE_COMMANDS.has(process.argv[2])
+      && existsSync(new URL(".git", root)) && existsSync(ensure)) {
     try {
       const { ensureWorkspaceBuilds } = await import(ensure.href);
       ensureWorkspaceBuilds({ log: (line) => console.error(`agentsam: ${line}`) });

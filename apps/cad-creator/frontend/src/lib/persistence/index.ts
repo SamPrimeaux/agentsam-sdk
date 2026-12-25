@@ -1,6 +1,6 @@
 import { DesignProject, ProjectRevisionReceipt } from '@inneranimalmedia/agentsam-cad-shared';
 import { ProjectRepository, ProjectSummary } from './types';
-import { sanitizeDesignProject } from '@inneranimalmedia/agentsam-cad-shared';
+import { sanitizeDesignProject, canonicalizeCadProject, editableCadProjectView } from '@inneranimalmedia/agentsam-cad-shared';
 
 const STORAGE_PREFIX = 'agentsam_cad_project_';
 const REVISIONS_PREFIX = 'agentsam_cad_revisions_';
@@ -27,7 +27,9 @@ export class LocalProjectRepository implements ProjectRepository {
       const raw = localStorage.getItem(STORAGE_PREFIX + id);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      return sanitizeDesignProject(parsed);
+      // Stored document is canonical cad.project.v2; legacy v1 entries
+      // migrate on read. The editor consumes the editable view.
+      return sanitizeDesignProject(editableCadProjectView(parsed));
     } catch {
       return null;
     }
@@ -37,9 +39,11 @@ export class LocalProjectRepository implements ProjectRepository {
     const sanitized = sanitizeDesignProject(project);
     sanitized.updatedAt = Date.now();
     sanitized.version = (sanitized.version || 1) + 1;
+    // All writes are canonical cad.project.v2 documents.
+    const canonical = canonicalizeCadProject(sanitized as any, { revision: sanitized.version });
 
     try {
-      localStorage.setItem(STORAGE_PREFIX + sanitized.id, JSON.stringify(sanitized));
+      localStorage.setItem(STORAGE_PREFIX + sanitized.id, JSON.stringify(canonical));
 
       // Update index
       const index = this.getStoredIndex();

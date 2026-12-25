@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {FileProjectStore} from '../../src/lib/cad/project-store.js';
+import {editableCadProjectView} from '../../src/lib/cad/project-v2.js';
 import {createProjectRuntime} from '../../src/lib/cad/project-runtime.js';
 import {localProjectRuntime} from '../../src/lib/cad/project-cli.js';
 
@@ -42,7 +43,7 @@ test('CAD project binds native solid to revision, reopens and verifies STEP dige
  assert.equal(path.basename(built.artifact.path),'model.step');
  assert.deepEqual((await runtime.execute('design_model_build',{...request,engine:'occt',parametric_object_id:'native_box'})).artifact,built.artifact);
  const reopened=await runtime.execute('design_project_get',request);
- assert.equal(reopened.project.parametricObjects[0].parameters.width,10);
+ assert.equal(reopened.project.schema,'cad.project.v2');assert.equal(editableCadProjectView(reopened.project).parametricObjects[0].parameters.width,10);
  assert.equal((await runtime.execute('design_model_inspect',{...request,engine:'occt'})).volume_mm3,254**3);
  assert.equal((await runtime.execute('design_model_export',{...request,format:'step'})).artifact.sha256,built.artifact.sha256);
  fs.appendFileSync(built.artifact.path,'tampered');

@@ -19,26 +19,27 @@ V1 remains a compatibility/migration input. `normalizeCadV1` preserves original 
 IDs, arrays and unknown source fields in `compatibility.sourceDocument`; it does not rescale approved
 geometry. Keep the original v1 document recoverable.
 
-### Important current runtime boundary
+### One canonical format, everywhere
 
-The Node `agentsam cad project` local CLI still creates `createProjectRuntime()` with
-`FileProjectStore` and the legacy v1 editable-project contract. Its `cad.house_baseline` and
-`cad.edit_preview` workflows are v1 workflows. In `agentsam-cad-machinery`, the CAD Creator frontend
-still uses `LocalProjectRepository`/browser localStorage and its local backend project routes use
-the v1 file-store runtime; the Worker/schema release path stages the v2 contract but does not supply
-a v2 project persistence/authoring host. The SDK's v2 validator, normalizer, output invalidation and
-completion helpers do not by themselves make any of those paths a full v2 authoring runtime. The
-SAM CAD pack delegates project operations to an injected host `projectTools` adapter; use v2 there
-only when the live host advertises and validates it. Do not send a v2 document through the v1 local
-file-store path or claim that localStorage is durable project authority.
+`cad.project.v2` is the only document format any store writes: the local
+`agentsam cad project` file store (`.agentsam/cad/projects/`), the hosted
+D1/R2 store (blueprint `sketch_json` + R2 snapshots, no new tables), the
+`cad.house_baseline` / `cad.edit_preview` workflows, and CAD Creator
+localStorage. Validation is the single v2 contract
+(`validateCadProject` / `canonicalizeCadProject` in
+`src/lib/cad/project-v2.js`).
 
-This is a real integration gap, not a reason to add another project store or new parallel route.
-The completion path is to replace the localStorage/v1 authority with the existing CAD Creator host
-persistence, then wire the existing `cad.project.*` / `design_*` operation family to the canonical
-v2 contract and its revision/output receipts. Until that host is deployed, v2 is a contract/schema
-and validation capability, not an end-to-end CAD Creator project lifecycle.
+Legacy v1 is a migration input only. A v1 editable document sent to save,
+validate or a workflow is migrated losslessly and written as v2; a stored
+v1 revision (file-store JSON, blueprint row, R2 snapshot, localStorage
+entry) migrates on read, preserving revision numbering, history and
+identity. Hash semantics: `content_hash` is sha256 of the canonical v2
+document returned; a legacy revision's stored hash is verified against its
+stored v1 document first and returned as `legacy_content_hash`. The
+editable wall/room/opening view engines and the editor consume is derived
+from the v2 document (`editableCadProjectView`), never stored separately.
 
-## Local v1 project CLI (compatibility path)
+## Local project CLI
 
 ```sh
 agentsam cad project <get|validate|apply|save|restore|build|inspect|render|export|tools> <request.json> --root <dir>
@@ -47,9 +48,10 @@ agentsam cad project workflow cad.house_baseline <input.json> --root <dir>
 agentsam cad project workflow cad.edit_preview <edit.json> --root <dir>
 ```
 
-The local store writes immutable revisions and per-revision artifacts under
-`.agentsam/cad/projects/` and `.agentsam/cad/artifacts/`. Use a temporary or gitignored root. The
-live `agentsam cad project tools` output is authoritative for tool names and input schemas.
+The local store writes immutable canonical v2 revisions and per-revision
+artifacts under `.agentsam/cad/projects/` and `.agentsam/cad/artifacts/`.
+Use a temporary or gitignored root. The live `agentsam cad project tools`
+output is authoritative for tool names and input schemas.
 
 ## Existing SAM project and model operations
 
@@ -58,7 +60,7 @@ The canonical operation family is:
 - `cad.project.get`, `cad.project.validate`, `cad.project.apply`, `cad.project.save`,
   `cad.project.restore`.
 - `cad.model.build`, `cad.model.inspect`, `cad.model.render`, `cad.model.export`.
-- The local/legacy tool names include `design_project_get`, `design_project_validate`,
+- The local tool names include `design_project_get`, `design_project_validate`,
   `design_apply_operation`, `design_project_save`, `design_project_restore`,
   `design_model_build`, `design_model_inspect`, `design_model_render`, and
   `design_model_export`.

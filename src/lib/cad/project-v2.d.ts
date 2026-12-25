@@ -66,8 +66,13 @@ export declare function createCadProjectV2(input:{
   compatibility?:CadProjectV2['compatibility'];
 }):CadProjectV2;
 export declare function convertCadCoordinate(value:number,fromUnit:CadUnit,toUnit:CadUnit):number;
-export declare function normalizeCadV1(project:Record<string,unknown>):CadProjectV2;
+export declare function isCadProjectV2(project:unknown):boolean;
+export declare function normalizeCadV1(project:Record<string,unknown>,options?:{revision?:number}):CadProjectV2;
 export declare function restoreCadV1FromV2(project:CadProjectV2):Record<string,unknown>;
+export declare function canonicalizeCadProject(project:Record<string,unknown>,options?:{revision?:number}):CadProjectV2;
+export declare function validateCadProject(project:unknown):{valid:boolean;errors:string[];schema:'cad.project.v2';migrated_from?:string;revision?:number};
+export declare function editableCadProjectView(project:Record<string,unknown>):Record<string,unknown>;
+export declare function applyCadProjectOperation(project:Record<string,unknown>,operation:Record<string,unknown>):CadProjectV2;
 export declare function normalizeArchitecturalSource(source:Record<string,unknown>):CadProjectV2;
 export declare function invalidateCadOutputs(project:CadProjectV2,changedElementIds:string[],nextRevision:number):{project:CadProjectV2;affectedOutputIds:string[]};
 export declare function updateCadGeometryEntity(project:CadProjectV2,id:string,updatedData:Record<string,unknown>,nextRevision:number):{project:CadProjectV2;affectedOutputIds:string[]};
