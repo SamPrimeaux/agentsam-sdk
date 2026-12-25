@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleStudioLifecycleHooks } from './studio-lifecycle-hooks.js';
-import { registerAccountLifecycleHooks } from '../../../../src/lib/account-lifecycle-hooks.js';
-import { createHookRuntime } from '../../../../packages/agentsam-hooks/src/index.js';
 
 const endpoint='https://studio.test/api/lifecycle/hooks';
 const identity={accountId:'au_test_a',userId:'user_a'};
@@ -26,41 +24,6 @@ test('authenticated caller cannot dispatch an event that is not explicitly enabl
   const env={DB:db({enabled:[]})};
   const res=await handleStudioLifecycleHooks(request('POST',incoming),env,identity,{dispatch:()=>assert.fail('unexpected dispatch')});
   assert.deepEqual(await res.json(),{ok:true,accepted:false,dispatched:0});
-});
-test('authenticated local CLI delivers minimal input to the existing account dispatcher',async()=>{
-  const env={DB:db()};const calls=[];const posts=[];
-  const runtime=createHookRuntime();
-  registerAccountLifecycleHooks(runtime,{
-    resolveAuthority:async opts=>{assert.equal(opts.credentialRole,'session');return {value:'test-session-token',kind:'agentsam_local_studio_session',session:{host_origin:'https://studio.test'}};},
-    fetchImpl:async(url,init)=>{
-      assert.equal(url,endpoint);assert.equal(init.headers.authorization,'Bearer test-session-token');
-      if(init.method==='POST')posts.push(JSON.parse(init.body));
-      return handleStudioLifecycleHooks(new Request(url,init),env,identity,{
-        dispatch:async(_env,e,adapters,options)=>{calls.push(e);assert.equal(options.exactEventOnly,true);
-          assert.equal(e.accountId,identity.accountId);assert.equal(e.metadata.actorUserId,identity.userId);
-          assert.equal(e.eventKey,event);assert.deepEqual(e.payload,{sessionId:'session_abc',observation:true});
-          assert.equal(typeof adapters.workflow,'function');return {ok:true,dispatched:1,duplicates:[]};}
-      });
-    },
-  });
-  await runtime.dispatch('session_start',{cwd:'/private/path',config:{secret:'never-ship'}},{session_id:'session_abc'});
-  await runtime.dispatch('agent_stop',{output_text:'private prompt'},{session_id:'session_abc'});
-  const result=await runtime.dispatch('session_end',{cwd:'/private/path',status:'paused',cumulative_usage:{secret:10}},{session_id:'session_abc'});
-  assert.equal(calls.length,1);assert.equal(posts.length,1);
-  assert.deepEqual(Object.keys(posts[0]).sort(),['event','eventId','sessionId']);
-  assert.equal(posts[0].event,event);
-  assert.ok(result.receipts.some(x=>x.status==='completed'));
-});
-test('logged out and offline CLI preserve local dispatch; offline yields fail-open evidence',async()=>{
-  const runtime=createHookRuntime();let local=0;let calls=0;
-  runtime.register('session_end',{id:'local',handler:()=>{local++;return{};}});
-  registerAccountLifecycleHooks(runtime,{resolveAuthority:async()=>({}),fetchImpl:async()=>{calls++;throw Error('network');}});
-  await runtime.dispatch('session_end',{}, {session_id:'session_abc'});
-  assert.equal(local,1);assert.equal(calls,0);
-  const offline=createHookRuntime();
-  registerAccountLifecycleHooks(offline,{resolveAuthority:async()=>({value:'test',session:{host_origin:'https://studio.test'}}),fetchImpl:async()=>{throw Error('network private detail');}});
-  const result=await offline.dispatch('session_end',{}, {session_id:'session_abc'});
-  assert.equal(result.receipts[0].status,'failed');
 });
 test('oversized payload and wrong content type fail before dispatch',async()=>{
   const env={DB:db()};

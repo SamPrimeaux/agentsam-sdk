@@ -11,7 +11,7 @@ import {
 } from '../../packages/agentsam-hooks/src/index.js';
 import { findCliProjectRoot } from '../lib/cli-preferences.js';
 import { readAccountSession } from '../lib/account-session.js';
-import { registerAccountLifecycleHooks } from '../lib/account-lifecycle-hooks.js';
+import { registerAccountLifecycleHooks } from '../remote-control/account-lifecycle-hooks.js';
 import {
   listRuntimeHooks,
   listRuntimeHookExecutions,

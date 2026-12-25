@@ -1,7 +1,7 @@
 /** Best effort delivery of explicitly enabled lifecycle observations. */
 import { randomUUID } from 'node:crypto';
-import { resolveAccountAuthority } from './auth.js';
-import { resolveHostedOrigin } from '../remote-control/hosted-account.js';
+import { resolveAccountAuthority } from '../lib/auth.js';
+import { resolveHostedOrigin } from './hosted-account.js';
 
 const events=['session_start','session_end','agent_stop'];
 const validSession=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
