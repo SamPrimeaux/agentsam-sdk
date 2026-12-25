@@ -95,7 +95,6 @@ with zipfile.ZipFile(sys.argv[1]) as z:
         fs.renameSync(stage, destination);
       } finally { fs.rmSync(stage, { recursive: true, force: true }); }
       fs.writeFileSync(manifestPath, JSON.stringify(next, null, 2) + '\n');
-      execFileSync(process.execPath, [path.join(root, 'scripts/generate-documents.mjs')], { stdio: 'inherit' });
     }
     console.log(JSON.stringify({ status: dryRun ? 'dry-run' : 'imported', collection: family, boards: boards.length, files: files.length, pages: pages.size, destination }));
   }

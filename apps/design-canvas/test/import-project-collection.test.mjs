@@ -11,7 +11,7 @@ function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'collection-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const dir of ['scripts', 'public/sources/existing', 'src']) fs.mkdirSync(path.join(root, dir), { recursive: true });
-  for (const file of ['import-artboards.mjs', 'import-project-collection.mjs', 'generate-documents.mjs']) fs.copyFileSync(path.join(app, 'scripts', file), path.join(root, 'scripts', file));
+  for (const file of ['import-artboards.mjs', 'import-project-collection.mjs']) fs.copyFileSync(path.join(app, 'scripts', file), path.join(root, 'scripts', file));
   fs.writeFileSync(path.join(root, 'public/sources/existing/Original.html'), '<p>Keep me</p>');
   fs.writeFileSync(path.join(root, 'public/sources/manifest.json'), JSON.stringify({ sets: ['existing'], boards: [{ id: 'existing:Original.html', family: 'existing', filename: 'Original.html' }] }));
   const archive = path.join(root, 'project.zip');
@@ -26,7 +26,6 @@ test('project import preserves structure, dimensions, source bytes and existing 
   const board = f.manifest().boards[1]; assert.equal(board.category, 'Project / Mobile'); assert.equal(board.width, 375); assert.equal(board.x, 50);
   for (const [name, body] of Object.entries(f.entries)) assert.equal(fs.readFileSync(path.join(f.root, 'public/sources/test-project', name), 'utf8'), body);
   assert.equal(fs.readFileSync(path.join(f.root, 'public/sources/existing/Original.html'), 'utf8'), '<p>Keep me</p>');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(f.root, 'src/source-documents.generated.json')))['test-project/One.dc.html'], f.entries['One.dc.html']);
   const before = f.manifest(); const repeated = f.run(); assert.equal(repeated.status, 0, repeated.stderr); assert.match(repeated.stdout, /unchanged/); assert.deepEqual(f.manifest(), before);
 });
 test('dry run makes no changes; a changed collection cannot overwrite a prior import', t => {

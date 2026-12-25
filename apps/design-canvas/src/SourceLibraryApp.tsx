@@ -2,7 +2,7 @@ import {AgentSamMark} from './components/AgentSamMark';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowLeft, ArrowRight, Box, Hash, Scan, Type, StickyNote, Pencil, Circle, Undo2, Trash2, ChevronDown, Code2, Download, Grid2X2, Hand, LayoutGrid, Maximize2, MessageSquare, MoreHorizontal, MousePointer2, PanelRight, Play, Square, RotateCcw, Save, Search, Upload, X } from 'lucide-react';
 import manifest from '../public/sources/manifest.json';
-import sourceDocuments from './source-documents.generated.json';
+import { cachedSourceDocument, isPackagedSource, loadSourceDocument, packagedSourceKeys } from './source-documents';
 import './source-library.css';
 import type { DesignCanvasAgentContext } from './creative-model';
 import { mergeCanvasExport } from './annotation-transfer';
@@ -25,7 +25,6 @@ function sourceAdjustments(html:string):Adjustment[]{
  });
 }
 const boards = manifest.boards as Board[];
-const documents = sourceDocuments as Record<string,string>;
 const viewports = ((manifest as {viewports?:Viewport[]}).viewports||[]);
 const preferredGroups = ['Desktop GPT shell','Design canvas','Side Assistant','miniAgentSam','Apps & embeds','Canvas & library','Onboarding & offers','Design system','Light & responsive','Browser & control','Media & motion','Platform stock'];
 // Collections come from the manifest; the preferred order only sorts the ones it knows.
@@ -180,9 +179,30 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  useEffect(()=>{const key=JSON.stringify([group,family]);if(previousFilter.current===key)return;previousFilter.current=key;setFocus(false);setInteract(false);setSelected(visible[0]?.id||'');if(scrollRef.current)scrollRef.current.scrollTo({left:0,top:0});},[group,family]);
  useEffect(()=>{
   if(!active){setSource('');setEditing('');return;}
-  const content=templateRecord&&active.id===templateBoardId?templateRecord.html:documents[active.family+'/'+active.filename]||blankSource;
-  setSource(content);setEditing(pendingEdits.current.get(active.id)??drafts[active.id]?.content??content);setLayerIndex(-1);setLayerQuery('');setTokenQuery('');
- },[active?.id,templateRecord?.id,templateRecord?.html]);
+  let live=true;
+  const apply=(body:string|undefined)=>{
+   if(!live)return;
+   const content=templateRecord&&active.id===templateBoardId?templateRecord.html:body||blankSource;
+   setSource(content);setEditing(pendingEdits.current.get(active.id)??drafts[active.id]?.content??content);setLayerIndex(-1);setLayerQuery('');setTokenQuery('');
+  };
+  const key=active.family+'/'+active.filename;
+  if(templateRecord&&active.id===templateBoardId)apply(undefined);
+  else{const hit=cachedSourceDocument(key);if(hit!==undefined||!isPackagedSource(key))apply(hit);else void loadSourceDocument(base,key).then(apply);}
+  return()=>{live=false;};
+ },[active?.id,templateRecord?.id,templateRecord?.html,base]);
+ // Designs are fetched as they become visible, not bundled into app.js.
+ const [,setDocTick]=useState(0);
+ const failedDocs=useRef(new Set<string>());
+ useEffect(()=>{
+  let live=true,scheduled=false;
+  const bump=()=>{if(scheduled||!live)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;if(live)setDocTick(t=>t+1);});};
+  for(const b of visible){
+   const key=b.family+'/'+b.filename;
+   if(!isPackagedSource(key)||cachedSourceDocument(key)!==undefined)continue;
+   void loadSourceDocument(base,key).then(body=>{if(body===undefined)failedDocs.current.add(key);bump();});
+  }
+  return()=>{live=false;};
+ },[visible,base]);
  // Sandboxed frames can request only packaged design documents, never host APIs.
  useEffect(()=>{
   const handler=(event:MessageEvent)=>{
@@ -190,13 +210,16 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
    if(!data||data.__agentsam_canvas_need!==1||!Number.isInteger(data.id)||typeof data.path!=='string')return;
    const frames=document.querySelectorAll<HTMLIFrameElement>('.dca-app iframe');
    if(!Array.from(frames).some(frame=>frame.contentWindow===event.source))return;
-   const content=documents[data.path];
-   if(typeof content!=='string')return;
-   (event.source as Window).postMessage({__agentsam_canvas_document:1,id:data.id,body:content},'*');
+   if(!isPackagedSource(data.path))return;
+   const target=event.source as Window;
+   void loadSourceDocument(base,data.path).then(content=>{
+    if(typeof content!=='string')return;
+    target.postMessage({__agentsam_canvas_document:1,id:data.id,body:content},'*');
+   });
   };
   window.addEventListener('message',handler);
   return()=>window.removeEventListener('message',handler);
- },[]);
+ },[base]);
 
  function createArtboard(){
   const id='local:'+crypto.randomUUID(),name='Artboard '+(localBoards.length+1);
@@ -286,16 +309,17 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  }catch(err){setMessage('Import failed: '+(err instanceof Error?err.message:'Invalid design export'));}}
 
  function srcDoc(board:Board){
-  let content=drafts[board.id]?.content||documents[board.family+'/'+board.filename]||(board.id.startsWith('local:')?blankSource:'');
+  const docKey=board.family+'/'+board.filename;
+  let content=drafts[board.id]?.content||cachedSourceDocument(docKey)||(board.id.startsWith('local:')?blankSource:'');
   const selecting=focus&&!interact&&board.id===active?.id;
   if(content&&selecting){const nodes=getSourceLayers(content);for(let i=nodes.length-1;i>=0;i--){const n=nodes[i];const raw=content.slice(n.start,n.end);content=content.slice(0,n.start)+raw.replace(/(\/?>)$/,' data-pt-layer="'+i+'"$1')+content.slice(n.end);}}
-  if(!content)return '<p>This reference could not be opened.</p>';
+  if(!content)return isPackagedSource(docKey)&&!failedDocs.current.has(docKey)?'<p>Loading design…</p>':'<p>This reference could not be opened.</p>';
   const folder=board.filename.includes('/')?board.filename.slice(0,board.filename.lastIndexOf('/')+1):'';
   const root=new URL(base+'/'+board.family+'/'+folder,location.href).href;
   const own=JSON.stringify(board.family+'/'+board.filename);
   const bridge=[
     '<script>(function(){',
-    'var originalFetch=window.fetch.bind(window),counter=0,waiting=new Map(),own='+own+',packaged='+JSON.stringify(Object.keys(documents))+';',
+    'var originalFetch=window.fetch.bind(window),counter=0,waiting=new Map(),own='+own+',packaged='+JSON.stringify(packagedSourceKeys)+';',
     'window.addEventListener("message",function(e){var d=e.data;if(e.source!==window.parent||!d||d.__agentsam_canvas_document!==1)return;var r=waiting.get(d.id);if(!r)return;waiting.delete(d.id);r.resolve(new Response(d.body,{status:200,headers:{"content-type":"text/html"}}));});',
     'window.fetch=function(input,init){var raw=typeof input==="string"?input:(input&&input.url)||"",path="";',
     'if(raw==="about:srcdoc"||raw===location.href){path=own;}else{try{var u=new URL(raw,document.baseURI),p=u.pathname.split("/").filter(Boolean),i=p.lastIndexOf("sources"),q=p.slice(i+1).join("/");if(i>=0&&packaged.indexOf(q)>=0)path=q;}catch(e){}}',
@@ -304,7 +328,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
     '})();</scr'+'ipt>'
   ].join('');
   const selectionColor=rootRef.current?getComputedStyle(rootRef.current).getPropertyValue('--dca-accent').trim():'Highlight';
-  const imports=selecting?getSourceLayers(drafts[board.id]?.content||documents[board.family+'/'+board.filename]||'').map((node,index)=>node.component?index:-1).filter(index=>index>=0):[];
+  const imports=selecting?getSourceLayers(drafts[board.id]?.content||cachedSourceDocument(docKey)||'').map((node,index)=>node.component?index:-1).filter(index=>index>=0):[];
   const componentIndex=imports.length===1?imports[0]:-1;
   const selectionBridge=selecting?'<script>(function(){document.addEventListener("click",function(e){var n=e.target.closest&&e.target.closest("[data-pt-layer]");if(!n&&'+componentIndex+'<0)return;e.preventDefault();e.stopImmediatePropagation();document.querySelectorAll("[data-pt-selected]").forEach(function(x){x.removeAttribute("data-pt-selected")});(n||document.body).setAttribute("data-pt-selected","");parent.postMessage({__primetech_layer:1,board:'+JSON.stringify(board.id)+',index:n?Number(n.getAttribute("data-pt-layer")):'+componentIndex+'},"*")},true)})();</scr'+'ipt><style>[data-pt-selected]{outline:2px solid '+(selectionColor||'Highlight')+'!important;outline-offset:-2px!important}</style>':'';
   const injected='<base href="'+root.replace(/"/g,'%22')+'">'+bridge+selectionBridge;

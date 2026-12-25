@@ -10,7 +10,6 @@ const localStudioModules=resolve(root,'apps/local-studio/node_modules');
 const reactRuntime=existsSync(resolve(localStudioModules,'react'))?resolve(localStudioModules,'react'):resolve(root,'node_modules/react');
 const reactDomRuntime=existsSync(resolve(localStudioModules,'react-dom'))?resolve(localStudioModules,'react-dom'):resolve(root,'node_modules/react-dom');
 rmSync(out,{recursive:true,force:true});mkdirSync(out,{recursive:true});
-execFileSync(process.execPath,[resolve(here,'scripts/generate-documents.mjs')],{stdio:'inherit'});
 // Build the shared Workbench frame first so the standalone app never bundles stale JS or CSS.
 execFileSync(process.execPath,[resolve(root,'packages/agentsam-workbench/scripts/build.mjs')],{cwd:root,stdio:'inherit'});
 await build({

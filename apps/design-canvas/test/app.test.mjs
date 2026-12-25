@@ -8,8 +8,7 @@ test('all design sources are packaged and addressable',async()=>{
  assert.equal(m.schema,'agentsam.design-source.v1');
  assert.ok(m.boards.length>=79,'the original catalog must survive additive imports');
  assert.equal(new Set(m.boards.map(b=>b.id)).size,m.boards.length,'artboard ids must remain unique');
- const documents=await json('src/source-documents.generated.json');
- assert.equal(Object.keys(documents).length,m.boards.length);
+ assert.equal(new Set(m.boards.map(b=>b.family+'/'+b.filename)).size,m.boards.length,'every board is one packaged document');
  assert.equal(m.boards.filter(b=>b.family==='stock').length,16);
  assert.ok(m.boards.filter(b=>b.category==='Desktop GPT shell').length>=4);
  for(const b of m.boards){
@@ -17,7 +16,6 @@ test('all design sources are packaged and addressable',async()=>{
   const file=new URL('public/sources/'+b.family+'/'+b.filename,base);
   const content=await readFile(file,'utf8');
   assert.ok(m.sets.includes(b.family));
-  assert.equal(documents[b.family+'/'+b.filename],content);
   assert.match(content,/<body/);
   assert.ok(b.width>=320&&b.height>=320);
  }

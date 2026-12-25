@@ -111,13 +111,8 @@ try {
     if (fs.existsSync(readmePath)) fs.copyFileSync(readmePath, path.join(destination, 'README.md'));
     fs.writeFileSync(manifestPath, JSON.stringify(nextManifest, null, 2) + '\n');
 
-    execFileSync(process.execPath, [path.join(scriptDir, 'generate-documents.mjs')], {
-      cwd: repoRoot,
-      stdio: 'inherit',
-    });
-
     console.log(`Imported ${additions.length} editable source artboards into ${path.relative(repoRoot, destination)}.`);
-    console.log('Updated the source manifest and regenerated sourceDocuments.generated.json.');
+    console.log('Updated the source manifest; the designs load from public/sources when opened.');
   }
 } finally {
   fs.rmSync(tempRoot, { recursive: true, force: true });
