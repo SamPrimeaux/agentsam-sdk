@@ -57,6 +57,26 @@ only `allow-jit`). Consequences, reported not hidden:
 The launchctl path in `src-tauri/src/commands/agentsamd.rs` remains the
 fallback for unsigned/dev builds and is unchanged.
 
+## Shell commands
+
+The Tauri shell supervises the helper through `src-tauri/src/rc_helper.rs`,
+one short-lived process per operation, every wait bounded (5 s ready, 15 s
+per request), the child killed and reaped on every path. Commands:
+`rc_helper_status`, `rc_helper_service_register`,
+`rc_helper_service_unregister`, all resolving to one status object
+(service status, signing identity, key storage class and public thumbprint,
+and `launchAgentStaged`). The shell deliberately exposes no key or power
+command: the webview can never request a signature, and key creation stays
+with enrollment (`src/remote-control/device-enrollment.js`).
+
+`launchAgentStaged: false` means the LaunchAgent plist is missing from the
+bundle, which makes `SMAppService` report `not_found` regardless of
+signing. `npm run bundle:app:local` stages it (and skips the updater
+archive, which needs `TAURI_SIGNING_PRIVATE_KEY`). The release scripts
+(`bundle`, `bundle:app`) do not stage yet: staging changes the bundle after
+Tauri has signed the updater archive, so the release flow needs its own
+ordering.
+
 ## Bundle staging
 
 Tauri cannot place files in `Contents/Library/LaunchAgents`. After
@@ -68,8 +88,10 @@ node scripts/stage-rc-helper.mjs \
   --helper /path/to/agentsam-rc-helper
 ```
 
-Copies helper + plist, re-signs inside-out (helper, then app), verifies
-with `codesign --verify --deep --strict`. Identity from
+Copies the plist (and the helper, when `--helper` points elsewhere),
+re-signs inside-out (helper, then app) keeping the hardened runtime,
+identifier and entitlements, and verifies with
+`codesign --verify --deep --strict`. Identity from
 `APPLE_SIGNING_IDENTITY`, else a valid keychain identity (by hash), else ad-hoc `-`.
 
 ## Mac verification (required before claiming live)

@@ -19,15 +19,16 @@
 //
 // Usage:
 //   node scripts/stage-rc-helper.mjs --app /path/AgentSam.app \
-//     --helper /path/agentsam-rc-helper [--plist /path/agent.plist] \
+//     [--helper /path/agentsam-rc-helper] [--plist /path/agent.plist] \
 //     [--identity "Developer ID Application: ..."] [--dry-run]
+// --helper defaults to the copy Tauri already bundled into Contents/MacOS.
 //
 // Updater artifacts must be created after this step, not before: Tauri
 // signs its updater archive over the bundle as built, and staging changes
 // bundle contents. Wire this between `tauri build` (app only) and updater
 // artifact creation in the release pipeline.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveSigningIdentity } from './signing-identity.mjs';
@@ -73,8 +74,21 @@ function run(command, args) {
   }
 }
 
+// Re-signing must not strip what Tauri applied: a real identity keeps the
+// hardened runtime and the existing identifier and entitlements (allow-jit).
+// Ad-hoc has neither a runtime flag nor anything worth preserving.
+export function signArgs(identity, target) {
+  const real = identity && identity !== '-';
+  return [
+    '--force',
+    ...(real ? ['--options', 'runtime', '--preserve-metadata=identifier,entitlements'] : []),
+    '--sign', identity, target,
+  ];
+}
+
 export function stageRcHelper({ app, helper, plist, identity, dryRun = false }) {
-  if (!app || !helper) throw new Error('--app and --helper are required');
+  if (!app) throw new Error('--app is required');
+  helper = helper || path.join(app, 'Contents', 'MacOS', RC_HELPER_NAME);
   const plan = stagePlan({ app, helper, plist, identity });
   if (dryRun) return plan;
   if (process.platform !== 'darwin') {
@@ -85,13 +99,15 @@ export function stageRcHelper({ app, helper, plist, identity, dryRun = false }) 
   }
   mkdirSync(path.dirname(plan.helperDest), { recursive: true });
   mkdirSync(path.dirname(plan.plistDest), { recursive: true });
-  copyFileSync(helper, plan.helperDest);
+  // Tauri's externalBin already placed the helper here; copying a file onto
+  // itself throws, and an explicit --helper elsewhere still replaces it.
+  if (realpathSync(helper) !== realpathSync(plan.helperDest)) copyFileSync(helper, plan.helperDest);
   chmodSync(plan.helperDest, 0o755);
   copyFileSync(plan.plist, plan.plistDest);
   // Inside-out: helper, then app. --force replaces the ad-hoc signature
   // Tauri applied so both carry the same identity.
-  run('codesign', ['--force', '--sign', plan.identity, plan.helperDest]);
-  run('codesign', ['--force', '--sign', plan.identity, app]);
+  run('codesign', signArgs(plan.identity, plan.helperDest));
+  run('codesign', signArgs(plan.identity, app));
   run(plan.verify[0], plan.verify.slice(1));
   return plan;
 }

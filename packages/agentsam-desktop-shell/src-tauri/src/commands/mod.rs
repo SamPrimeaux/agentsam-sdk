@@ -1,6 +1,7 @@
 // Core Agent & Daemon Integration
 pub mod agentsamd;
 pub mod docker_bridge;
+pub mod rc_helper;
 pub mod autorag;
 pub mod chrome_browser;
 pub mod embedded_browser;
