@@ -43,6 +43,12 @@ test('package audit discovers explicit public package intent offline', async () 
   assert.equal(settings.state, 'public_candidate_unchecked');
   assert.deepEqual(settings.raw_typescript_entrypoints, []);
   assert.deepEqual(settings.structural_blockers, []);
+  // Key Manager deliberately ships React JSX/TSX source for the consumer bundler.
+  const keyManager = report.packages.find((pkg) => pkg.name === '@inneranimalmedia/agentsam-key-manager');
+  assert.ok(keyManager);
+  assert.equal(keyManager.state, 'public_candidate_unchecked');
+  assert.deepEqual(keyManager.raw_typescript_entrypoints, ['./src/pages/SettingsKeysPage.tsx']);
+  assert.deepEqual(keyManager.structural_blockers, []);
 });
 
 test('publish plan orders public internal dependencies before dependents', async () => {
