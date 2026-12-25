@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowDown, Code2, CircleDot, ShieldCheck, Image as ImageIcon, Layers3, Search, Sparkles, Pencil } from 'lucide-react';
-import sourceDocuments from '../source-documents.generated.json';
+import { cachedSourceDocument, loadSourceDocument } from '../source-documents';
 
 export type TemplateBrowserItem = {
   id: string;
@@ -124,12 +124,20 @@ function SourcePreview({template}:{template:TemplateBrowserItem}){
  const height=Math.max(240,Math.min(1800,Number(specs.height)||900));
  const family=String(specs.family||"");
  const filename=String(specs.filename||"");
- const body=(sourceDocuments as Record<string,string>)[family+"/"+filename];
+ const key=family+"/"+filename;
+ const [body,setBody]=useState<string|undefined>(()=>cachedSourceDocument(key));
  useEffect(()=>{
    const node=frame.current;if(!node)return;
    const resize=()=>setScale(Math.min(node.clientWidth/width,node.clientHeight/height));
    resize();const observer=new ResizeObserver(resize);observer.observe(node);const visibility=new IntersectionObserver(entries=>setInView(Boolean(entries[0]?.isIntersecting)),{rootMargin:"100px"});visibility.observe(node);return()=>{observer.disconnect();visibility.disconnect();};
  },[width,height]);
+ useEffect(()=>{
+   if(body!==undefined||!inView)return;
+   let live=true;
+   const hosted=location.pathname.startsWith("/primetech")?"/primetech/sources":"/design-canvas/sources";
+   void loadSourceDocument(hosted,key).then(found=>found??loadSourceDocument("./sources",key)).then(found=>{if(live&&found!==undefined)setBody(found);});
+   return()=>{live=false;};
+ },[key,inView,body]);
  const safePath=[family,...filename.split("/")].map(encodeURIComponent).join("/");
  const base=new URL((location.pathname.startsWith("/primetech")?"/primetech/sources/":"/design-canvas/sources/")+safePath,location.origin);
  const root=new URL("./",base).href;
