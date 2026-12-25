@@ -50,6 +50,19 @@ test('list, review and runs print human wording', async () => {
   assert.match(h.out.join(''), /Live one\s+FAILED/);
 });
 
+test('plain list shows active workflows and says how many retired ones it left out', async () => {
+  const h = harness([wf(), wf({ id: 'wf_cccccccc33', displayName: 'Live one', lifecycle: 'active' }), wf({ id: 'wf_dddddddd44', displayName: 'Old one', lifecycle: 'retired' })]);
+  assert.equal(await runWorkflows([], h.opts), 0);
+  const text = h.out.join('');
+  assert.match(h.calls[0].path, /lifecycle=all/);
+  assert.ok(text.indexOf('Live one') < text.indexOf('Nightly deploy'));
+  assert.doesNotMatch(text, /Old one/);
+  assert.match(text, /1 active · 1 draft\n\s+1 retired not shown/);
+  h.out.length = 0;
+  await runWorkflows(['--all'], h.opts);
+  assert.match(h.out.join(''), /Old one\s+retired/);
+});
+
 test('create sends a draft at revision 0; edit saves with the current revision; active workflows refuse editing', async () => {
   const h = harness([wf(), wf({ id: 'wf_cccccccc33', displayName: 'Live one', workflowKey: 'live', lifecycle: 'active' })]);
   assert.equal(await runWorkflows(['create', 'My New Flow', '--describe', 'for tests'], h.opts), 0);

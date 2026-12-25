@@ -44,13 +44,18 @@ test("label dry-run needs no network, secrets or GitHub CLI", () => {
 
 test("workflows operate on trusted base checkout; never apply guessed priority", () => {
   const flow = readFileSync(join(ROOT, ".github/workflows/github-governance.yml"), "utf8");
-  assert.match(flow, /pull_request_target:/);
+  assert.match(flow, /workflow_run:/);
+  assert.doesNotMatch(flow, /pull_request_target:/);
+  assert.match(flow, /github\.event\.workflow_run\.event == 'pull_request'/);
+  assert.match(flow, /workflows: \["AgentSam SDK CI"\]/);
   assert.match(flow, /default_branch/);
   assert.match(flow, /persist-credentials: false/);
   assert.doesNotMatch(flow, /github\.event\.pull_request\.head\.sha/);
   const triage = readFileSync(join(ROOT, "scripts/github/triage.mjs"), "utf8");
   assert.doesNotMatch(triage, /priority: p[0-3]/);
   assert.doesNotMatch(triage, /child_process|exec\(/);
+  assert.match(triage, /pr\.head\?\.sha !== run\.head_sha/);
+  assert.match(triage, /pr\.base\?\.repo\?\.full_name !== repo/);
 });
 
 test("distribution tasks have stable labels, safe status and an acyclic dependency graph", () => {

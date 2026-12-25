@@ -16,7 +16,7 @@ export const WORKFLOWS_HELP = `
   Agent Sam · workflows
 
   See them
-    agentsam workflows list [--all]       Your workflows (drafts; --all adds active ones)
+    agentsam workflows list [--all]       Your workflows (--all adds retired ones)
     agentsam workflows review <name>      What a workflow does, step by step, and anything wrong with it
     agentsam workflows runs [name]        Recent runs and whether they worked
 
@@ -123,12 +123,19 @@ export async function runWorkflows(argv = [], options = {}) {
 
   try {
     if (sub === 'list') {
-      const list = await request(f.all ? `${BASE}?lifecycle=all` : BASE);
+      const every = await request(`${BASE}?lifecycle=all`);
+      const rank = { active: 0, draft: 1, disabled: 2, retired: 3 };
+      const list = every.filter((w) => f.all || w.lifecycle !== 'retired').sort((x, y) => (rank[x.lifecycle] ?? 4) - (rank[y.lifecycle] ?? 4));
+      const hidden = every.length - list.length;
+      const hiddenNote = `${hidden} retired not shown. See everything: agentsam workflows list --all`;
       if (f.json) { write(`${JSON.stringify(list, null, 2)}\n`); return 0; }
-      if (!list.length) { line(write, f.all ? '  You have no workflows yet. Start one: agentsam workflows create "My workflow"' : '  No drafts. See active ones too with --all, or start one: agentsam workflows create "My workflow"'); return 0; }
+      if (!list.length) { line(write, hidden ? `  Nothing active or in draft. ${hiddenNote}` : '  You have no workflows yet. Start one: agentsam workflows create "My workflow"'); return 0; }
       line(write, '');
       for (const w of list) line(write, `  ${String(w.displayName).slice(0, 34).padEnd(34)} ${(STATE_WORDS[w.lifecycle] || w.lifecycle).padEnd(10)} ${String(w.nodes.length).padStart(2)} steps   changed ${ago(w.updatedAt)}  ${w.id}`);
-      line(write, '\n  Look closer: agentsam workflows review "<name>"');
+      const counts = list.reduce((all, w) => ({ ...all, [w.lifecycle]: (all[w.lifecycle] || 0) + 1 }), {});
+      line(write, `\n  ${Object.entries(counts).map(([state, n]) => `${n} ${STATE_WORDS[state] || state}`).join(' · ')}`);
+      if (hidden) line(write, `  ${hiddenNote}`);
+      line(write, '  Look closer: agentsam workflows review "<name>"');
       return 0;
     }
 

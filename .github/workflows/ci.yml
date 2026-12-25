@@ -517,6 +517,13 @@ jobs:
       - name: Production-equivalent Worker build, startup and route/auth smoke
         run: npm run cf:build:source:clean
 
+      - name: Install Chromium for hosted shell regression
+        if: github.event_name != 'pull_request'
+        run: npx playwright install --with-deps chromium
+      - name: Verify hosted shell with restored co-worker
+        if: github.event_name != 'pull_request'
+        run: node scripts/smoke-restored-admin-shell.mjs
+
   # Native Linux on both CPU architectures. No implementation skips; exercise
   # the real daemon/Worker/SQLite paths and the shipped non-root sandbox image.
   runtime-conformance:
@@ -597,8 +604,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Exercise the same release sequence operators use before deploying a Worker.
-  # Verify-only SDK checks cannot detect missing included-app bundles or host assets.
+  # Desktop distribution and Ecommerce verification. Hosted Worker compilation
+  # and route/browser smoke belong exclusively to studio-worker-gate.
   release-build:
     needs: plan
     runs-on: ubuntu-latest
@@ -673,10 +680,6 @@ jobs:
           test -f node_modules/react/package.json
           test -f node_modules/@types/react/index.d.ts
           test -f node_modules/@inneranimalmedia/analytics-ui/package.json
-      - name: Assemble hosted Local Studio Worker and assets
-        run: npm run build --prefix apps/local-studio
-      - name: Verify hosted Worker output
-        run: npm run cf:verify-output --prefix apps/local-studio
       - name: Assemble standalone desktop artifact
         run: npm run build:desktop --prefix apps/local-studio
       - name: Verify desktop npm pack boundary (no publish)
@@ -684,14 +687,3 @@ jobs:
         run: |
           npm pack --dry-run --ignore-scripts --json > "$RUNNER_TEMP/studio-pack.json"
           node --input-type=module -e 'import fs from "node:fs"; const [pack]=JSON.parse(fs.readFileSync(process.argv[1])); const files=pack.files.map(f=>f.path); if (!files.includes("desktop-dist/index.html") || !files.includes("desktop-dist/auth/login.html") || files.some(f=>/^desktop-dist\/(site|docs)\//.test(f))) throw Error("Desktop pack does not respect its asset boundary"); console.log(JSON.stringify({filename:pack.filename,size:pack.size,unpackedSize:pack.unpackedSize,files:files.length}))' "$RUNNER_TEMP/studio-pack.json"
-      - name: Verify hosted Studio backend tests
-        run: npm run test --workspace @inneranimalmedia/agentsam-local-studio-backend --prefix apps/local-studio
-      - name: Smoke-test hosted Worker routes
-        run: npm run cf:smoke:worker --prefix apps/local-studio
-      - name: Install Chromium for hosted shell regression
-        if: github.event_name != 'pull_request'
-        working-directory: apps/local-studio
-        run: npx playwright install --with-deps chromium
-      - name: Verify hosted shell with restored co-worker
-        if: github.event_name != 'pull_request'
-        run: node apps/local-studio/scripts/smoke-restored-admin-shell.mjs

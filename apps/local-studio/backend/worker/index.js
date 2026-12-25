@@ -1,3 +1,4 @@
+import { BASIN_TOKEN_NAME, testBasinSqlCredential } from "./basin-runtime-probes.js";
 import nitroWorker from "../../.output/server/index.mjs";
 import { validateTerminalRuntimeTarget } from "./terminal-connect-policy.js";
 import { serveCadChessAsset } from "./cad-chess-assets.js";
@@ -686,6 +687,17 @@ async function testCloudflareProviderSecret(env, accountId, row) {
   if (metadata.kind && metadata.kind !== "provider_key") {
     return json({ ok: false, error: "provider_test_not_supported", provider: "cloudflare" }, 400);
   }
+  if (row.secret_name === BASIN_TOKEN_NAME) {
+    const result = await testBasinSqlCredential(env, accountId, row.id);
+    metadata.validation_status = result.ok ? "connected" : result.reason === "basin_permission_required" ? "auth_error" : "degraded";
+    metadata.validated_at = Math.floor(Date.now() / 1000);
+    if (result.ok) delete metadata.last_validation_error; else metadata.last_validation_error = result.reason;
+    await env.DB.prepare("UPDATE user_secrets SET metadata_json = ?, updated_at = unixepoch() WHERE id = ? AND account_id = ?")
+      .bind(JSON.stringify(metadata), row.id, accountId).run();
+    return result.ok
+      ? json({ ok: true, provider: "cloudflare", kind: "basin_sql", status: "connected" })
+      : json({ ok: false, provider: "cloudflare", kind: "basin_sql", error: result.reason, action: result.action }, 502);
+  }
   let outcome;
   try {
     const credential = await resolveAccountProviderCredential(env, accountId, {
@@ -715,7 +727,7 @@ async function testCloudflareProviderSecret(env, accountId, row) {
 
 async function handleTestProviderSecret(env, accountId, secretId) {
   const row = await env.DB.prepare(
-    `SELECT id, service_name, metadata_json FROM user_secrets
+    `SELECT id, service_name, secret_name, metadata_json FROM user_secrets
       WHERE id = ? AND account_id = ? AND is_active = 1 LIMIT 1`,
   ).bind(secretId, accountId).first();
   if (!row) return json({ ok: false, error: "not_found" }, 404);
@@ -856,6 +868,7 @@ async function loadVaultCredentialsForAccount(env, accountId) {
   const credentials = [];
   for (const row of results || []) {
     const serviceName = String(row.service_name || '').trim().toLowerCase();
+    if (serviceName === 'cloudflare' && row.secret_name === BASIN_TOKEN_NAME) continue;
     let serviceMetadata = {};
     try {
       const parsed = typeof row.service_metadata_json === 'string'
