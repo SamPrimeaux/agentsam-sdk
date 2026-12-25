@@ -563,19 +563,34 @@ pub fn parse_launchctl_print(text: &str) -> (Option<String>, Option<u32>, Option
   let mut state = None;
   let mut pid = None;
   let mut program = None;
-  for line in text.lines() {
+  let mut lines = text.lines().filter(|line| !line.trim().is_empty()).peekable();
+  if lines.peek().is_some_and(|line| line.trim_end().ends_with("= {")) {
+    lines.next();
+  }
+  let fields: Vec<_> = lines.filter(|line| line.trim_start().contains(" = ")).collect();
+  let indent = |line: &str| line.len() - line.trim_start().len();
+  let top = fields.iter().map(|line| indent(line)).min();
+  for line in fields.into_iter().filter(|line| Some(indent(line)) == top) {
     let line = line.trim();
-    if let Some(v) = line.strip_prefix("state = ") { state = Some(v.trim().to_string()); }
-    if let Some(v) = line.strip_prefix("pid = ") { pid = v.trim().parse::<u32>().ok(); }
-    if let Some(v) = line.strip_prefix("program = ") { program = Some(v.trim().to_string()); }
+    if state.is_none() {
+      if let Some(v) = line.strip_prefix("state = ") { state = Some(v.trim().to_string()); }
+    }
+    if pid.is_none() {
+      if let Some(v) = line.strip_prefix("pid = ") { pid = v.trim().parse::<u32>().ok(); }
+    }
+    if program.is_none() {
+      if let Some(v) = line.strip_prefix("program = ") { program = Some(v.trim().to_string()); }
+    }
   }
   (state, pid, program)
 }
 
 pub fn parse_launchctl_disabled(text: &str, label: &str) -> bool {
+  let key = format!("\"{label}\"");
   text.lines().any(|line| {
-    let line = line.trim();
-    line.starts_with(&format!("\"{label}\"")) && line.ends_with("=> true")
+    line.split_once("=>").is_some_and(|(name, value)| {
+      name.trim() == key && matches!(value.trim(), "true" | "disabled")
+    })
   })
 }
 
@@ -718,6 +733,18 @@ mod tests {
     assert_eq!(state.as_deref(), Some("running"));
     assert_eq!(pid, Some(8481));
     assert_eq!(program.as_deref(), Some("/home/agentsam/.local/bin/agentsamd"));
+  }
+
+  #[test]
+  fn parses_modern_launchctl_nested_state_and_overrides() {
+    let (state, pid, _) = parse_launchctl_print(
+      "gui/501/example = {\n\tstate = spawn scheduled\n\tpid = 8481\n\tendpoints = {\n\t\tstate = active\n\t\tpid = 9\n\t}\n}",
+    );
+    assert_eq!(state.as_deref(), Some("spawn scheduled"));
+    assert_eq!(pid, Some(8481));
+    assert!(parse_launchctl_disabled("\"example\" => disabled", "example"));
+    assert!(!parse_launchctl_disabled("\"example\" => enabled", "example"));
+    assert!(!parse_launchctl_disabled("\"example.other\" => disabled", "example"));
   }
 
   #[test]
