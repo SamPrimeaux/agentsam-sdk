@@ -2,9 +2,12 @@ import { build } from 'esbuild';
 import { mkdirSync, copyFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
+// Wherever npm placed React for this package (nested or hoisted), not a fixed path.
+const resolvePackageDir = (name) => path.dirname(createRequire(`${cwd}package.json`).resolve(`${name}/package.json`));
 rmSync(`${cwd}/dist`, { recursive: true, force: true });
 mkdirSync(`${cwd}/dist`, { recursive: true });
 await build({
@@ -30,8 +33,8 @@ await build({
   target: 'es2022',
   jsx: 'automatic',
   alias: {
-    react: path.resolve(cwd, 'node_modules/react'),
-    'react-dom': path.resolve(cwd, 'node_modules/react-dom'),
+    react: resolvePackageDir('react'),
+    'react-dom': resolvePackageDir('react-dom'),
   },
   define: { 'process.env.NODE_ENV': '"production"' },
   minify: true,
