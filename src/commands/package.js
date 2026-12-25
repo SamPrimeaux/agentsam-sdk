@@ -266,6 +266,23 @@ export async function auditPackages({ root = SDK_ROOT, publicOnly = false, offli
   };
 }
 
+// Verification covers every public-intent package regardless of whether registry
+// provenance permits publication. Reuse the dependency sorter, not the release
+// candidate filter; a verification plan is never a publish plan.
+export function orderPublicPackageVerification(audit) {
+  if (!audit?.public_only || !Array.isArray(audit.packages) || !audit.packages.length ||
+      audit.total !== audit.packages.length ||
+      audit.packages.some(p => !p.public_intent || p.private || p.structural_blockers?.length) ||
+      new Set(audit.packages.map(p => p.name)).size !== audit.packages.length) {
+    throw new Error('public_package_verification_inventory_invalid');
+  }
+  const { ordered, cycle } = orderPackageReleaseCandidates(audit.packages);
+  if (cycle.length || ordered.length !== audit.packages.length) {
+    throw new Error('public_package_verification_order_incomplete:' + cycle.join(','));
+  }
+  return ordered;
+}
+
 export async function buildPublishPlan({ root = SDK_ROOT, offline = false, selectedNames = [] } = {}) {
   const explicitNames = new Set((Array.isArray(selectedNames) ? selectedNames : [selectedNames]).filter(Boolean));
   // An explicit, approved selection must not query every unrelated public package.

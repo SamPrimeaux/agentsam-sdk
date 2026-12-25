@@ -1,7 +1,8 @@
 import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
 import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js';
-import { discoverAgentsamdOperations } from '../../../../packages/runtime-protocol/src/adapters/agentsamd.js';
+import { discoverAgentsamdOperations, TOKEN_HEADER } from '../../../../packages/runtime-protocol/src/adapters/agentsamd.js';
 import { normalizeTerminalRuntime } from '../../../../packages/runtime-protocol/src/candidates.js';
+import { isActiveConnection, isReadyConnection } from '../../../../packages/runtime-protocol/src/eligibility.js';
 import { runtimeLane } from '../../../../packages/runtime-protocol/src/client.js';
 import { RUNTIME_OPERATION_IDS, RUNTIME_PROVIDER_OPERATION_ALIASES } from '../../../../packages/runtime-protocol/src/operations.js';
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
@@ -115,6 +116,58 @@ async function runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, in
   return runtimeToolsFromPluginMappings(result?.results || [], pluginRuntime);
 }
 
+// Enrollment metadata is an inventory hint, not the running daemon's
+// operation contract. Refresh only the container declarations, from the
+// exact account-owned endpoint and exact registered Vault credential.
+// Never make a failed or older daemon appear container-capable.
+export async function discoverLiveContainerOperations(env, accountId, row, {
+  resolve = (query, connection) => runtimeCredentialResolver(env, accountId).resolveById(query, connection),
+  fetchImpl = env?.RUNTIME_FETCH || fetch,
+} = {}) {
+  const capabilities = parseObject(row?.capabilities);
+  const operations = Array.isArray(capabilities.operations)
+    ? capabilities.operations.filter((name) => typeof name === 'string' && !name.startsWith('container.')) : [];
+  const withoutContainers = { ...row, capabilities: { ...capabilities, operations } };
+  if (!accountId || row?.account_id !== accountId || row.runtime_adapter !== 'agentsamd'
+    || !isActiveConnection(row) || !isReadyConnection(row) || row.auth_mode !== 'connection_token') return withoutContainers;
+  const reference = clean(row.credential_ref || row.access_credential_ref);
+  const base = clean(row.endpoint_url || row.base_url).replace(/\/+$/, '');
+  if (!reference || !base) return withoutContainers;
+  try {
+    const target = new URL(base + '/v1/capabilities');
+    if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) return withoutContainers;
+    const credential = await resolve({ accountId, credentialId: reference, purpose: 'terminal.runtime', actor: 'agentsamd:runtime' }, row);
+    if (!credential?.value) return withoutContainers;
+    const response = await fetchImpl(target.toString(), {
+      method: 'GET', headers: { [TOKEN_HEADER]: credential.value, accept: 'application/json' },
+      redirect: 'error', signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok || Number(response.headers.get('content-length') || 0) > 65536) return withoutContainers;
+    const reader = response.body?.getReader();
+    if (!reader) return withoutContainers;
+    let size = 0;
+    const decode = new TextDecoder();
+    let raw = '';
+    try {
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.byteLength;
+        if (size > 65536) return withoutContainers;
+        raw += decode.decode(part.value, { stream: true });
+      }
+      raw += decode.decode();
+    } finally { await reader.cancel().catch(() => {}); }
+    const report = JSON.parse(raw);
+    if (report?.schema !== 'agentsam.runtime.v1' || !Array.isArray(report?.capabilities?.operations)) return withoutContainers;
+    const declared = report.capabilities.operations.filter(name => typeof name === 'string'
+      && name.startsWith('container.') && RUNTIME_OPERATION_IDS.includes(name));
+    return { ...row, capabilities: { ...capabilities, operations: [...new Set([...operations, ...declared])] } };
+  } catch {
+    return withoutContainers;
+  }
+}
+
 function connectionStore(env, accountId, pluginRuntime) {
   return {
     async list(query = {}) {
@@ -142,7 +195,7 @@ function connectionStore(env, accountId, pluginRuntime) {
         const runtimeTools = await runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, pluginInstallationId);
         const runtimeAdapter = resolveRuntimeAdapterForConnection(row, pluginInstallationId);
         const retiredRelay = clean(row.transport).toLowerCase() === 'cloudflare_relay';
-        return {
+        const record = {
           ...row,
           // No fabricated endpoint or credential bypass. Stale relay-only
           // connections remain unselectable until the transport is configured.
@@ -158,6 +211,11 @@ function connectionStore(env, accountId, pluginRuntime) {
           runtime_tools: runtimeTools,
           capabilities: parseObject(metadata.capabilities ?? row.capabilities_json),
         };
+        const wantsContainers = query.discoverCapabilities === true || clean(query.operation).startsWith('container.');
+        const addressed = (!query.connectionId || clean(query.connectionId) === record.id)
+          && (!query.lane || runtimeLane(record) === query.lane);
+        return wantsContainers && addressed && runtimeAdapter === 'agentsamd'
+          ? discoverLiveContainerOperations(env, accountId, record) : record;
       }));
     },
   };
@@ -198,7 +256,7 @@ export function createRcRuntimeBindings(env) {
       list: (query = {}) => {
         const owner = clean(query.accountId);
         if (!owner) throw fail('authenticated_account_required');
-        return connectionStore(env, owner, null).list({ accountId: owner });
+        return connectionStore(env, owner, null).list({ ...query, accountId: owner });
       },
     }),
     credentialResolver: Object.freeze({
@@ -805,7 +863,7 @@ export async function listRuntimeConnections(env, accountId, lane = null) {
   const owner = clean(accountId);
   if (!owner) throw fail('authenticated_account_required');
   const client = await runtimeClient(env, owner);
-  const rows = await client.list({ accountId: owner, lane: clean(lane) || null });
+  const rows = await client.list({ accountId: owner, lane: clean(lane) || null, discoverCapabilities: true });
   const connections = await Promise.all(rows.map(async row => {
     const lane = clean(row.execution_lane || row.lane).toLowerCase();
     if (!["local", "remote", "sandbox"].includes(lane)) return null;

@@ -84,14 +84,14 @@ test('an unreachable substrate never marks its containers gone', async () => {
 
 test('stop, start and delete touch only the row on this host for this account', async () => {
   const { db, statements } = fakeDb({ hostByConnection: { conn_mine: mine } });
-  const base = { accountId: 'au_one', connection: { id: 'conn_mine' }, input: { id: 'agentsam-dev' } };
+  const base = { accountId: 'au_one', connection: { id: 'conn_mine' }, input: { id: 'agentsam-dev', provider: 'apple_container' } };
   await reconcileContainerInstances({ DB: db }, { ...base, operation: 'container.stop' });
   await reconcileContainerInstances({ DB: db }, { ...base, operation: 'container.delete' });
   await reconcileContainerInstances({ DB: db }, { ...base, operation: 'container.start', input: { scope: 'provider' } });
   const stop = statements.find((s) => s.sql.startsWith('UPDATE') && s.params[0] === 'stopped');
-  assert.deepEqual(stop.params.slice(3), ['au_one', 'agentsam-dev', 'tinst_host']);
+  assert.deepEqual(stop.params.slice(3), ['au_one', 'agentsam-dev', 'tinst_host', 'apple_container']);
   const del = statements.find((s) => s.sql.startsWith('DELETE'));
-  assert.deepEqual(del.params, ['au_one', 'agentsam-dev', 'tinst_host']);
+  assert.deepEqual(del.params, ['au_one', 'agentsam-dev', 'tinst_host', 'apple_container']);
   assert.equal(statements.filter((s) => s.sql.startsWith('UPDATE')).length, 1, 'provider-scope start writes nothing');
 });
 
@@ -134,4 +134,47 @@ test('daemon provider status array marks unreported containers offline only for 
   const offline = statements.filter((s) => s.sql.startsWith('UPDATE terminal_instances SET status'));
   assert.equal(offline.length, 1);
   assert.equal(offline[0].params[3], 'gone-docker');
+});
+
+test('daemon envelope and same-name containers retain separate provider identities', async () => {
+  const { db, statements } = fakeDb({
+    hostByConnection: { conn_mine: mine },
+    indexed: [
+      { provider_resource_id: running.id, provider_product: 'docker' },
+      { provider_resource_id: running.id, provider_product: 'apple_container' },
+    ],
+  });
+  await reconcileContainerInstances({ DB: db }, {
+    accountId: 'au_one', connection: { id: 'conn_mine' }, operation: 'container.list',
+    result: { ok: true, operation: 'container.list', result: {
+      containers: [running],
+      providers: [{ provider: 'docker', ready: true }, { provider: 'apple_container', ready: true }],
+    } },
+  });
+  const lookup = statements.find((s) => s.sql.startsWith('SELECT id FROM terminal_instances'));
+  assert.deepEqual(lookup.params, ['au_one', running.id, 'tinst_host', 'apple_container']);
+  const offline = statements.filter((s) => s.sql.startsWith('UPDATE terminal_instances SET status'));
+  assert.equal(offline.length, 1);
+  assert.equal(offline[0].params.at(-1), 'docker');
+});
+
+test('mutations use the returned provider, never a provider-ambiguous resource ID', async () => {
+  const { db, statements } = fakeDb({ hostByConnection: { conn_mine: mine } });
+  const base = { accountId: 'au_one', connection: { id: 'conn_mine' }, operation: 'container.delete', input: { id: running.id } };
+  await reconcileContainerInstances({ DB: db }, base);
+  assert.equal(statements.filter((s) => s.sql.startsWith('DELETE')).length, 0);
+  await reconcileContainerInstances({ DB: db }, { ...base, result: { deleted: true, id: running.id, provider: 'docker' } });
+  const deleted = statements.find((s) => s.sql.startsWith('DELETE'));
+  assert.deepEqual(deleted.params, ['au_one', running.id, 'tinst_host', 'docker']);
+});
+
+test('browser-reported inventory does not assert executable capability', async () => {
+  const { db, statements } = fakeDb({ hostByConnection: { conn_mine: mine } });
+  await reconcileContainerInstances({ DB: db }, {
+    accountId: 'au_one', connection: { id: 'conn_mine' }, operation: 'container.list',
+    evidenceOnly: true, result: { containers: [running] },
+  });
+  const insert = statements.find((s) => s.sql.startsWith('INSERT INTO terminal_instances'));
+  assert.equal(JSON.parse(insert.params[8]).exec, false);
+  assert.equal(JSON.parse(insert.params[10]).exec_available, false);
 });

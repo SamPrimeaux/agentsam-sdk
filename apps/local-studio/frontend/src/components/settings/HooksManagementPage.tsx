@@ -33,7 +33,7 @@ const EVENT_OPTIONS = [
   { value: "workflow.completed", label: "When a workflow completes", detail: "Runs after a workflow saves its successful output." },
   { value: "workflow.failed", label: "When a workflow fails", detail: "Runs after a workflow records a failed run." },
 ];
-const EVENT_LABELS: Record<string, string> = Object.fromEntries(EVENT_OPTIONS.map(item => [item.value, item.label.replace("When a ", "").replace("When ", "")]));
+// The server supplies the supported event catalog; keep workflow options for older servers.
 const EMPTY_DRAFT: Draft = {
   name: "", description: "", eventType: "workflow.completed",
   handlerType: "log_only", workflowId: "", priority: 100, enabled: true,
@@ -89,6 +89,8 @@ const buttonClass = "inline-flex h-9 items-center justify-center gap-2 rounded-l
 
 export function HooksManagementPage() {
   const [hooks, setHooks] = useState<HookRecord[]>([]);
+  const [eventOptions, setEventOptions] = useState(EVENT_OPTIONS);
+  const eventLabels = Object.fromEntries(eventOptions.map(item => [item.value, item.label.replace("When a ", "").replace("When ", "")]));
   const [workflows, setWorkflows] = useState<WorkflowOption[]>([]);
   const [executions, setExecutions] = useState<ExecutionRecord[]>([]);
   const [access, setAccess] = useState({ create: false, update: false, remove: false, toggle: false });
@@ -109,6 +111,7 @@ export function HooksManagementPage() {
       const [list, workflowList] = await Promise.all([studioHooksApi.list(), studioHooksApi.workflows()]);
       const next = (list.hooks || []) as HookRecord[];
       setHooks(next);
+      setEventOptions(list.events?.length ? list.events : EVENT_OPTIONS);
       setAccess(list.access || { create: false, update: false, remove: false, toggle: false });
       setWorkflows((workflowList.workflows || []) as WorkflowOption[]);
       setSelectedId(current => next.some(item => item.id === current) ? current : next[0]?.id || "");
@@ -262,7 +265,7 @@ export function HooksManagementPage() {
                 <span className="truncate text-[12px] font-semibold text-foreground">{hook.name}</span>
                 {hook.readOnly ? <span className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[9px] text-muted-foreground"><LockKeyhole className="size-2.5" /> Managed</span> : null}
               </span>
-              <span className="mt-1 block truncate text-[10px] text-muted-foreground">{EVENT_LABELS[hook.eventType || ""] || hook.eventType || hook.trigger} · {hook.handlerType === "workflow" ? "Run workflow" : hook.handlerType.replaceAll("_", " ")}</span>
+              <span className="mt-1 block truncate text-[10px] text-muted-foreground">{eventLabels[hook.eventType || ""] || hook.eventType || hook.trigger} · {hook.handlerType === "workflow" ? "Run workflow" : hook.handlerType.replaceAll("_", " ")}</span>
               <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[9px] text-muted-foreground">
                 <span>{hook.provider}</span><span>{hook.runCount} {hook.runCount === 1 ? "run" : "runs"}</span>
                 {hook.workflowName ? <span className="inline-flex items-center gap-1"><Workflow className="size-3" /> {hook.workflowName}</span> : null}
@@ -293,7 +296,7 @@ export function HooksManagementPage() {
             <div className="mt-4 grid grid-cols-2 gap-2">
               <div className="rounded-lg border border-border/70 bg-muted/15 p-3">
                 <p className="text-[9px] text-muted-foreground">Event</p>
-                <p className="mt-1 text-[11px] font-medium">{EVENT_LABELS[selected.eventType || ""] || selected.eventType || selected.trigger}</p>
+                <p className="mt-1 text-[11px] font-medium">{eventLabels[selected.eventType || ""] || selected.eventType || selected.trigger}</p>
               </div>
               <div className="rounded-lg border border-border/70 bg-muted/15 p-3">
                 <p className="text-[9px] text-muted-foreground">Action</p>
@@ -362,9 +365,9 @@ export function HooksManagementPage() {
           <Field label="Description" hint="Optional. Explain why this hook exists.">
             <textarea rows={2} maxLength={500} value={editor.description} onChange={event => setEditor(value => value ? { ...value, description: event.target.value } : value)} className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2.5 text-[12px] outline-none focus:border-foreground/40" placeholder="What should this automation help with?" />
           </Field>
-          <Field label="When should it run?" hint={`${EVENT_OPTIONS.find(item => item.value === editor.eventType)?.detail || "Choose a supported event."} Only events with live server-side dispatchers are listed here.`}>
+          <Field label="When should it run?" hint={`${eventOptions.find(item => item.value === editor.eventType)?.detail || "Choose a supported event."} Only events with live server-side dispatchers are listed here.`}>
             <select value={editor.eventType} onChange={event => setEditor(value => value ? { ...value, eventType: event.target.value } : value)} className={selectClass}>
-              {EVENT_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              {eventOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </Field>
           <Field label="What should happen?">

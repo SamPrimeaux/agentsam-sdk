@@ -14,7 +14,9 @@ export function printMerkleHelp() {
   verify <snapshot>           Check current files against a saved manifest
   diff <a> <b>                Compare two directories or snapshot files
   inspect [path]              Show every path and hash (also accepts a snapshot)
-  persist <snapshot>          Publish a saved snapshot through WEBSITE_ASSETS/DB bindings
+  checkpoint                  Snapshot locally; publish if your account has it on
+                              (--enable | --disable | --status)
+  persist <snapshot>          Publish via explicit operator-managed private storage
   explore [path]              Open the interactive tree explorer
 
   --out <file>                Snapshot destination
@@ -69,8 +71,9 @@ function parse(argv) {
   if (opts.paths.length > (count || 1) || (count && opts.paths.length !== count)) throw new Error(`Invalid arguments for ${command}; see agentsam merkle --help.`);
   if (!count && !opts.paths.length) opts.paths.push('.');
   if ((opts.out || opts.force) && command !== 'snapshot') throw new Error('--out and --force apply only to snapshot.');
-  if (opts.root && command !== 'verify') throw new Error('--root applies only to verify.');
   if (opts.persist && command !== 'snapshot') throw new Error('--persist applies only to snapshot.');
+  if (opts.persist && (!opts.wranglerConfig || !opts.storageAccount)) throw new Error('--persist requires --wrangler-config and --storage-account');
+  if (opts.root && command !== 'verify') throw new Error('--root applies only to verify.');
   if (command === 'snapshot' && opts.tui) throw new Error('Use inspect --interactive after saving a snapshot.');
   if (opts.semantic && !['root', 'snapshot', 'inspect'].includes(command)) throw new Error('--semantic applies only to root, snapshot, or inspect.');
   if (command === 'verify' && (opts.include.length || opts.exclude.length)) throw new Error('Verification uses the snapshot\'s saved ignore rules.');
@@ -91,6 +94,11 @@ async function comparison(opts, progress) {
 }
 
 export async function runMerkle(argv = []) {
+  if (argv[0] === 'checkpoint') {
+    const { runMerkleCheckpoint } = await import('./merkle-checkpoint.js');
+    try { return await runMerkleCheckpoint(argv.slice(1)); }
+    catch (error) { process.exitCode = 2; process.stderr.write(`Merkle checkpoint: ${safeText(error.message)}\n`); return null; }
+  }
   if (argv[0] === 'persist') {
     try { return await runMerklePersist(argv.slice(1)); }
     catch (error) {

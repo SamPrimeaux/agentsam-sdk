@@ -1,0 +1,39 @@
+{
+  "schema": "agentsam.distribution.workflow.v1",
+  "workflow_key": "distribution-pypi",
+  "display_name": "PyPI distribution",
+  "runtime": "local",
+  "revision": 1,
+  "steps": [
+    {
+      "id": "pypi-prepare",
+      "operation": "pypi-prepare",
+      "depends_on": [],
+      "timeout_seconds": 600
+    },
+    {
+      "id": "pypi-test",
+      "operation": "pypi-test",
+      "depends_on": [
+        "pypi-prepare"
+      ],
+      "timeout_seconds": 3600
+    },
+    {
+      "id": "pypi-build",
+      "operation": "pypi-build",
+      "depends_on": [
+        "pypi-test"
+      ],
+      "timeout_seconds": 600
+    },
+    {
+      "id": "pypi-smoke",
+      "operation": "pypi-smoke",
+      "depends_on": [
+        "pypi-build"
+      ],
+      "timeout_seconds": 600
+    }
+  ]
+}

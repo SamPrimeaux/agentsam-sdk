@@ -23,8 +23,8 @@ export const SQLITE_RUNTIME_CAPABILITIES = Object.freeze({
   distributed_actor_semantics: false,
 });
 
-export function runtimeDatabasePath(startDir = process.cwd()) {
-  const root = findCliProjectRoot(startDir);
+export function runtimeDatabasePath(startDir = process.cwd(), { exactRoot = false } = {}) {
+  const root = exactRoot ? path.resolve(startDir) : findCliProjectRoot(startDir);
   return path.resolve(root, getLocalDatabasePath(tryReadProjectConfig(root)));
 }
 

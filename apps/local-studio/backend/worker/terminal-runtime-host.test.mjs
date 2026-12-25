@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyRuntimeFailure, classifyRuntimeProbeFailure, createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeErrorEnvelope, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
+import { discoverLiveContainerOperations, classifyRuntimeFailure, classifyRuntimeProbeFailure, createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeErrorEnvelope, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
 import { mintVaultMasterKeyV1 } from '@inneranimalmedia/agentsam-vault';
 
 const ACCOUNT = 'acct_owner';
@@ -894,4 +894,47 @@ test('container create/delete require explicit confirmation before any dispatch'
       (error) => error.code === 'container_confirmation_required',
     );
   }
+});
+
+test('container operation discovery uses the exact active account-owned daemon contract', async () => {
+  const calls = [];
+  const row = { id: 'conn_live', account_id: ACCOUNT, runtime_adapter: 'agentsamd',
+    auth_mode: 'connection_token', credential_ref: 'vault_exact', endpoint_url: 'https://machine.example',
+    is_active: 1, status: 'ready', health_status: 'healthy',
+    capabilities: { exec: true, operations: ['container.delete', 'git.status'] } };
+  const updated = await discoverLiveContainerOperations({}, ACCOUNT, row, {
+    resolve: async (query) => {
+      assert.equal(query.accountId, ACCOUNT);
+      assert.equal(query.credentialId, 'vault_exact');
+      return { value: 'fixture-token' };
+    },
+    fetchImpl: async (url, init) => {
+      calls.push(url);
+      assert.equal(init.headers['X-Agentsamd-Token'], 'fixture-token');
+      assert.equal(init.redirect, 'error');
+      return Response.json({ schema: 'agentsam.runtime.v1', capabilities: {
+        operations: ['container.list', 'container.inspect', 'container.not_real', 'git.diff'],
+      } });
+    },
+  });
+  assert.deepEqual(calls, ['https://machine.example/v1/capabilities']);
+  assert.deepEqual(updated.capabilities.operations, ['git.status', 'container.list', 'container.inspect']);
+});
+
+test('container discovery never contacts cross-account or disabled records and clears stale declarations on failure', async () => {
+  const row = { account_id: ACCOUNT, runtime_adapter: 'agentsamd', auth_mode: 'connection_token',
+    credential_ref: 'vault_exact', endpoint_url: 'https://machine.example',
+    is_active: 1, status: 'ready', capabilities: { operations: ['container.list', 'git.status'] } };
+  for (const invalid of [{ ...row, account_id: 'other' }, { ...row, is_active: 0 }, { ...row, health_status: 'unreachable' }]) {
+    const result = await discoverLiveContainerOperations({}, ACCOUNT, invalid, {
+      resolve: async () => assert.fail('ineligible discovery resolved a credential'),
+      fetchImpl: async () => assert.fail('ineligible discovery reached an endpoint'),
+    });
+    assert.deepEqual(result.capabilities.operations, ['git.status']);
+  }
+  const result = await discoverLiveContainerOperations({}, ACCOUNT, row, {
+    resolve: async () => ({ value: 'fixture-token' }),
+    fetchImpl: async () => Response.json({ error: 'not_found' }, { status: 404 }),
+  });
+  assert.deepEqual(result.capabilities.operations, ['git.status']);
 });

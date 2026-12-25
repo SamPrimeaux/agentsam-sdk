@@ -109,12 +109,16 @@ export async function listChatSessions(db, accountId, {
   limit = 50,
   offset = 0,
   parentConversationId = null,
+  after = null,
+  until = null,
+  includeSyncMetadata = false,
 } = {}) {
   const account = required(accountId, "account_id");
-  const currentState = validateState(state);
+  const currentState = state === "all" && includeSyncMetadata ? null : validateState(state);
   const kind = validateKind(sessionKind);
-  const where = ["account_id = ?", "state = ?", "session_kind = ?"];
-  const binds = [account, currentState, kind];
+  const where = ["account_id = ?", "session_kind = ?"];
+  const binds = [account, kind];
+  if (currentState) { where.push("state = ?"); binds.push(currentState); }
   if (durableOnly) where.push("expires_at IS NULL");
   if (parentConversationId) {
     where.push("parent_conversation_id = ?");
@@ -131,12 +135,26 @@ export async function listChatSessions(db, accountId, {
     binds.push(Math.trunc(timestamp));
   }
   const order = sort === "oldest" ? "ASC" : "DESC";
+  if (until !== null) {
+    if (!Number.isSafeInteger(until) || until < 0) throw new TypeError("invalid_until");
+    where.push("updated_at <= ?"); binds.push(until);
+  }
+  if (after) {
+    if (!Number.isSafeInteger(after.updatedAt) || after.updatedAt < 0) throw new TypeError("invalid_cursor");
+    const id = required(after.id, "cursor_id");
+    const operator = order === "ASC" ? ">" : "<";
+    where.push(`(updated_at ${operator} ? OR (updated_at = ? AND conversation_id ${operator} ?))`);
+    binds.push(after.updatedAt, after.updatedAt, id);
+  }
+  const syncFields = includeSyncMetadata
+    ? ", total_tokens_in AS tokensIn, total_tokens_out AS tokensOut, last_turn_at AS lastTurnAt, state_changed_at AS stateChangedAt"
+    : "";
   const rows = await db.prepare(`SELECT conversation_id AS id, title,
       project_id AS projectId, is_starred AS pinned, updated_at AS updatedAt,
       created_at AS createdAt, message_count AS messageCount,
       artifact_count AS artifactCount, last_turn_status AS lastTurnStatus,
       last_model_key AS lastModelKey, state, session_kind AS kind,
-      parent_conversation_id AS parentConversationId, expires_at AS expiresAt
+      parent_conversation_id AS parentConversationId, expires_at AS expiresAt${syncFields}
     FROM agentsam_chat_sessions
     WHERE ${where.join(" AND ")}
     ORDER BY updated_at ${order}, conversation_id ${order}
@@ -147,7 +165,7 @@ export async function listChatSessions(db, accountId, {
 }
 
 /** Only canonical session metadata can be changed through Studio history. */
-export async function updateChatSession(db, accountId, conversationId, patch = {}) {
+export async function updateChatSession(db, accountId, conversationId, patch = {}, { expected = null } = {}) {
   const account = required(accountId, "account_id");
   const id = required(conversationId, "conversation_id");
   const fields = [];
@@ -179,10 +197,12 @@ export async function updateChatSession(db, accountId, conversationId, patch = {
     ? " AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND account_id = ?)"
     : "";
   const guardValues = projectGuard ? [projectAssociation, account] : [];
+  const versionGuard = expected ? " AND updated_at = ? AND title IS ? AND is_starred IS ? AND state IS ? AND project_id IS ?" : "";
+  const versionValues = expected ? [expected.updated_at, expected.title, expected.is_starred, expected.state, expected.project_id] : [];
   const result = await db.prepare(`UPDATE agentsam_chat_sessions
     SET ${fields.join(", ")}
-    WHERE conversation_id = ? AND account_id = ?${projectGuard}`)
-    .bind(...values, id, account, ...guardValues)
+    WHERE conversation_id = ? AND account_id = ?${projectGuard}${versionGuard}`)
+    .bind(...values, id, account, ...guardValues, ...versionValues)
     .run();
   if (!changed(result) && projectAssociation) {
     const project = await db.prepare(

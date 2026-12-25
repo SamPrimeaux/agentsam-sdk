@@ -1,46 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import os from 'node:os';
+import { createHash } from 'node:crypto';
+import { buildMerkleTree } from '../../packages/agentsam-repository/src/merkle/tree.js';
+import { recordLocal } from '../../src/commands/merkle-checkpoint.js';
+import { createLocalSqliteDatabase } from '../../src/local/sqlite.js';
 
-const repo = fileURLToPath(new URL('../../', import.meta.url));
-test('session end checkpoint is opt-in, private, bounded and never publishes', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agentsam-local-merkle-'));
-  t.after(() => fs.rm(root,{recursive:true,force:true}));
-  const hooks = path.join(root,'.agentsam/hooks');
-  await fs.mkdir(hooks,{recursive:true});
-  const script = path.join(hooks,'merkle-local-checkpoint.mjs');
-  await fs.copyFile(path.join(repo,'.agentsam/hooks/merkle-local-checkpoint.mjs'),script);
-  await fs.symlink(path.join(repo,'packages'),path.join(root,'packages'));
-  await fs.writeFile(path.join(root,'source.txt'),'fixture');
-  const run = () => JSON.parse(execFileSync(process.execPath,[script], { input: '{"hook":"session_end"}',encoding:'utf8' })).metadata;
-  assert.equal(run().merkle_checkpoint,'not_enabled');
-  const dir=path.join(root,'.agentsam/merkle');
-  await fs.mkdir(dir,{recursive:true});
-  const config = path.join(dir,'autonomous.json');
-  await fs.writeFile(config, JSON.stringify({schema:'agentsam.merkle.autonomous.v1',enabled:true,account_id:'acct_a',max_checkpoints:1}),{mode:0o600});
-  const captured=run();
-  assert.equal(captured.persistence,'local_only');
-  assert.equal(captured.merkle_checkpoint,'captured');
-  assert.equal(captured.full_ci_verified,false);
-  const manifest=path.join(dir,'checkpoints',captured.account_namespace,captured.manifest_name);
-  assert.equal(JSON.parse(await fs.readFile(manifest,'utf8')).rootHash,captured.root_hash);
-  assert.equal((await fs.stat(manifest)).mode & 0o077,0);
-  assert.equal(run().merkle_checkpoint,'capacity_reached');
-});
-
-test('CLI snapshot with connection or lease provenance does not attempt remote publication', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(),'agentsam-merkle-cli-'));
-  t.after(() => fs.rm(root,{recursive:true,force:true}));
-  await fs.writeFile(path.join(root,'source.txt'),'fixture');
-  const cli = new URL('../../src/commands/merkle.js',import.meta.url).href;
-  for (const option of ['--connection-id','--runtime-lease-id']) {
-    const code = `import { runMerkle } from ${JSON.stringify(cli)}; await runMerkle(['snapshot',${JSON.stringify(root)},'--force',${JSON.stringify(option)},'fixture','--json']);`;
-    const result = JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',code],{encoding:'utf8',env:{...process.env,AGENTSAM_WRANGLER_CONFIG:'/must-not-read'}}));
-    assert.equal(result.persisted,null);
-    assert.match(result.rootHash,/^sha256:/);
-  }
+test('local checkpoints retain immutable account-scoped manifests and ancestry', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'merkle-checkpoint-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'source.txt'), 'first');
+  const first = await buildMerkleTree(root, { exclude: ['.agentsam'] });
+  const a = await recordLocal(root, 'acct_a', 'local:repo', first, null);
+  const b = await recordLocal(root, 'acct_b', 'local:repo', first, null);
+  assert.notEqual(a, b);
+  assert.equal(await recordLocal(root, 'acct_a', 'local:repo', first, null), a);
+  await fs.writeFile(path.join(root, 'source.txt'), 'second');
+  const second = await buildMerkleTree(root, { exclude: ['.agentsam'] });
+  const next = await recordLocal(root, 'acct_a', 'local:repo', second, null);
+  const db = await createLocalSqliteDatabase(path.join(root,'.agentsam/data/agentsam.sqlite'));
+  try {
+    const old = await db.prepare('SELECT * FROM agentsam_fs_merkle_snapshots WHERE snapshot_id=?').bind(a).first();
+    assert.equal(old.manifest_hash, 'sha256:' + createHash('sha256').update(old.manifest_inline_json).digest('hex'));
+    assert.deepEqual(JSON.parse(old.manifest_inline_json), first);
+    const row = await db.prepare('SELECT * FROM agentsam_fs_merkle_snapshots WHERE snapshot_id=?').bind(next).first();
+    assert.equal(row.parent_snapshot_id, a);
+    assert.equal(row.graph_generation, 1);
+    assert.equal(row.storage_mode, 'inline');
+    assert.equal((await db.prepare('SELECT count(*) AS n FROM agentsam_fs_merkle_edges').first()).n, 1);
+  } finally { db.close(); }
 });

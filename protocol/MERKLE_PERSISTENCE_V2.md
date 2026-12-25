@@ -42,8 +42,8 @@ Version 1 used `owner_user_id` / `repo_id` and is superseded for current company
 
 ## Local checkpoint and remote authority
 
-Snapshot capture is local even with connection/lease provenance. Only an explicit
-`persist` command or `snapshot --persist` can publish. No inherited Wrangler
+Snapshot capture is local even with connection/lease provenance. The ordinary `snapshot` command never publishes from connection provenance alone. Only explicit
+`persist` or `snapshot --persist` selects operator-managed remote storage. No inherited Wrangler
 config is accepted. Pass `--storage-account <verified-account-id>` and
 `--wrangler-config <absolute-file>`. Live SDK account context must match the
 selected account. The explicit host/operator path also requires a machine-local,
@@ -57,21 +57,19 @@ A customer must use their own authorized Cloudflare credentials and storage.
 This is not a hosted ingestion API or proof of managed storage entitlement.
 An explicit Wrangler environment never falls back to the base bindings.
 
-For autonomous capture, an operator can create mode-0600
-`.agentsam/merkle/autonomous.json` in this checkout:
-```json
-{"schema":"agentsam.merkle.autonomous.v1","enabled":true,"account_id":"YOUR_ACCOUNT_ID"}
-```
-The existing session-end hooks then make bounded local filesystem checkpoints in
-the ignored `.agentsam/merkle/checkpoints/<account-namespace>/` directory. The
-configured account is only a local namespace, not a verified remote identity.
-No D1 or R2 write is made by this hook. The hook reports the content/policy roots,
-not a CI result. The default capacity is 20 manifests per local account namespace;
-set `max_checkpoints` between 1 and 1000 to change it. At capacity the hook stops
-capturing; it never automatically deletes existing evidence.
+AgentSam's `merkle checkpoint` command always captures locally first. The
+local SQLite store keeps immutable account/repository-scoped manifests and
+ancestry; the working `latest.json` is a convenience, not the only evidence.
+The repository's AgentSam stop/end hooks invoke this command. Hosted publication
+uses the authenticated `/api/merkle/snapshots` endpoint only when the account's
+storage setting is enabled. This is separate from the explicit operator-managed
+Wrangler route. A checkpoint is not a CI attestation; the hosted service
+recomputes the root from the manifest and derives statistics, but does not
+verify unuploaded file bytes or native Git objects. It records Git as a
+client-reported observation rather than claiming a verified Git commit.
 
-New remote snapshot IDs bind the account, repository, exact manifest, provenance,
-parent and destination. D1 retries do not mutate existing snapshots. Parent
+Operator-managed remote snapshot IDs bind the account, repository, exact manifest, provenance,
+parent and destination. Hosted IDs bind authenticated account, repository, exact canonical manifest and observed Git provenance. D1 retries do not mutate existing snapshots. Parent
 references must be ready and have matching account and repository reference.
 The bytes uploaded are the validated canonical manifest bytes and their SHA-256
 is the indexed manifest hash. A failed or uncertain index write leaves the object

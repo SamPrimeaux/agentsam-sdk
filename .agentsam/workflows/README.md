@@ -1,0 +1,69 @@
+# AgentSam distribution verification workflows
+
+These are executable, checked-in **project-local** workflows. They are not
+GitHub Actions, hosted Canvas drafts, or automatic publishers.
+
+```sh
+# From a trusted clean checkout with the shipped CLI:
+agentsam workflows local list
+agentsam workflows local review distribution-all
+agentsam workflows local run distribution-npm
+agentsam workflows local run distribution-pypi
+agentsam workflows local run distribution-crates
+agentsam workflows local run distribution-all
+agentsam workflows local verify /absolute/path/to/receipt.json
+
+# Before the updated CLI is installed, bypass the installed launcher:
+node scripts/ci/distribution.mjs run distribution-all
+```
+
+The exact current commit is the source. Optional `--source FULL_SHA` must
+agree with checked-out HEAD. Dirty source is refused. If a step changes tracked source or HEAD, further execution is stopped and the receipt fails. Runs execute in a new
+detached worktree, with the project's locked Node version, isolated temporary
+HOME and package caches, and without inheriting registry or cloud secrets.
+This is **not an OS security sandbox**; only run trusted reviewed source on
+an authorized machine. Untrusted PR code requires a separate restricted VM or
+container. The runner is local and intentionally does not auto-upload evidence.
+
+## Current required lanes
+
+| Workflow | Required gates |
+|---|---|
+| distribution-npm | Locked root/app dependencies, existing release train and public package verification, pack/security checks, actual npm tarballs for complete public inventory |
+| distribution-pypi | Python 3.12 venv, pinned direct build tooling, full SDK tests including the source-matched JS bridge, wheel + sdist, Twine strict metadata and existing dist checks, clean installed-wheel CLI/import smoke |
+| distribution-crates | Rust toolchain discovery, locked tests of the explicit distribution crates, verified Cargo packaging, exact .crate archives and lock hashes |
+| distribution-all | All required steps in the three lanes; independent lanes still execute after another fails |
+
+Crate candidates: agentsam-machine-core, agentsam-machine-cli, agentsam-hooks,
+agentsam-rapid-rust. The CAD kernel, Tauri desktop application and echo fixture
+are not selected as crates.io distribution products. The Rust hooks library now has a checked-in lockfile generated during the
+first real CI run; all selected crates test and package with locked dependencies. Python records the resolved dependency freeze;
+the direct build tools are pinned but transitive dependency resolution still
+depends on the registry. npm uses the checked-in lockfiles and exact packageManager pin. PyPI standalone verification installs locked JavaScript dependencies for the cross-runtime bridge tests; the aggregate workflow reuses the prepared bridge from its npm lane.
+
+The npm verification lane builds the canonical native OCCT executable from the exact
+checkout before running public-package tests, and uses that executable again for
+packing. A C++20 compiler, CMake, OCCT development libraries and Boost headers must
+already be installed. On macOS the runner discovers Homebrew prefixes; Linux
+supports standard system headers or explicit absolute paths via
+`AGENTSAM_OCCT_PREFIX`, `AGENTSAM_OCCT_LIBDIR`, and `AGENTSAM_BOOST_INCLUDE_DIR`.
+It never installs system libraries or trusts an existing user-home executable.
+The binary digest and doctor result are local evidence, not an installer artifact.
+
+The npm verification and packing order covers the complete public-intent inventory,
+independent of registry publication eligibility. The separate publish planner
+continues to require verified registry provenance.
+
+The workflow runner captures each log and artifact's SHA-256 and byte size
+using the existing AgentSam receipt envelope and local receipt sink. Logs,
+artifacts, and receipts are private per-run directories beneath
+`~/.agentsam/distribution-ci/`. Failed runs preserve their source workspace.
+Successful runs remove only their own detached checkout and ephemeral caches.
+Local receipt verification rehashes evidence and checks required step coverage;
+it does not authenticate the writer or qualify as signed attestation.
+
+**No publish command, registry token, GitHub status update, database write,
+deployment or merge permission is included.** Local receipts identify their
+unverified local authority explicitly and never claim merge authority. The
+separate managed account verifier and merge-gate integration must validate a
+trusted runner's authenticated receipt against the precise merge candidate.

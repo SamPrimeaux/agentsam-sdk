@@ -39,16 +39,17 @@ test('hosted sessions use agentsam_chat_sessions, no KV, no runtime DDL', async 
 test('local session syncs to hosted graph via outbox', async (t) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-sync-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
-  const session = createLocalSession({ cwd, account_id: 'au_1', title: 'CLI work' });
+  const home = path.join(cwd, 'home'); fs.mkdirSync(home);
+  const session = createLocalSession({ cwd, account_id: 'au_1', title: 'CLI work' }, {home,cwd});
   assert.equal(session.sync_state, 'pending');
-  assert.equal(listSessionOutbox({ cwd }).length, 1);
+  assert.equal(listSessionOutbox({ cwd, home }).length, 1);
   const DB = fakeD1();
-  const result = await syncLocalSession(session, { env: { DB }, cwd });
+  const result = await syncLocalSession(session, { env: { DB }, cwd, home });
   assert.equal(result.synced, true);
   assert.equal(result.session.sync_state, 'synced');
   assert.equal(result.session.conversation_id, session.id);
   assert.equal(DB.rows.get(session.id).account_id, 'au_1');
-  assert.equal(listSessionOutbox({ cwd }).length, 0);
+  assert.equal(listSessionOutbox({ cwd, home }).length, 0);
 });
 
 test('terminal identity normalization', () => {
@@ -69,7 +70,7 @@ test('any-repo fixtures: empty, non-git, git w/o agentsam, nested pkg, home', (t
   for (const name of ['empty', 'plain']) {
     const cwd = mk(name);
     const s = createLocalSession({ cwd, title: name }, { home, cwd });
-    assert.ok(s.project_root.startsWith(path.join(home, '.agentsam', 'workspaces')), s.project_root);
+    assert.ok(s.project_root.startsWith(path.join(fs.realpathSync(home), '.agentsam', 'workspaces')), s.project_root);
     assert.equal(fs.existsSync(path.join(cwd, '.agentsam')), false);
     assert.equal(s.sync_state, 'local_only'); // unauthenticated
   }
@@ -77,15 +78,15 @@ test('any-repo fixtures: empty, non-git, git w/o agentsam, nested pkg, home', (t
   const repo = mk('repo'); execFileSync('git', ['init', '-q', repo]);
   const nested = path.join(repo, 'packages', 'x'); fs.mkdirSync(nested, { recursive: true });
   fs.writeFileSync(path.join(nested, 'package.json'), '{"name":"x"}');
-  assert.equal(resolveSessionStorageRoot({ cwd: nested }, { home, cwd: nested }), repo);
+  assert.equal(resolveSessionStorageRoot({ cwd: nested }, { home, cwd: nested }), fs.realpathSync(repo));
   // nested package without git: no walk-up to parent package.json
   const mono = mk('mono'); fs.writeFileSync(path.join(mono, 'package.json'), '{"name":"mono"}');
   const inner = path.join(mono, 'a', 'b'); fs.mkdirSync(inner, { recursive: true });
   assert.ok(resolveSessionStorageRoot({ cwd: inner }, { home, cwd: inner })
-    .startsWith(path.join(home, '.agentsam', 'workspaces')));
+    .startsWith(path.join(fs.realpathSync(home), '.agentsam', 'workspaces')));
   // home/no-repo context
   assert.ok(resolveSessionStorageRoot({ cwd: home }, { home, cwd: home })
-    .startsWith(path.join(home, '.agentsam', 'workspaces')));
+    .startsWith(path.join(fs.realpathSync(home), '.agentsam', 'workspaces')));
 });
 
 test('offline sync stays pending; terminal linkage carried', async (t) => {
@@ -120,7 +121,7 @@ test('local SQLite mirrors remote spine tables, bespoke table retired', async (t
   assert.equal(tables.includes('agentsam_project_sessions'), false);
   const chat = db.prepare('SELECT * FROM agentsam_chat_sessions').get();
   assert.equal(chat.conversation_id, s.id); assert.equal(chat.account_id, 'au_1');
-  assert.equal(chat.sync_state, 'pending'); assert.equal(chat.session_kind, 'cli');
+  assert.equal(chat.sync_state, 'pending'); assert.equal(chat.session_kind, 'chat');
   const run = db.prepare('SELECT * FROM agentsam_agent_run WHERE id = ?').get('run_1');
   assert.equal(run.conversation_id, s.id); assert.equal(run.surface, 'cli');
   const term = db.prepare('SELECT * FROM terminal_sessions WHERE id = ?').get('term_1');

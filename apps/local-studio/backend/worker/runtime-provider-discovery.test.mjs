@@ -36,10 +36,11 @@ function fakeDb() {
             return row && row.account_id === accountId ? { instance_id: row.instance_id } : null;
           }
           if (sql.includes('FROM terminal_instances') && sql.includes('host_instance_id')) {
-            const [accountId, resourceId, hostId] = params;
+            const [accountId, resourceId, hostId, product] = params;
             return instances.find((row) => row.account_id === accountId
               && row.provider_resource_id === resourceId
-              && JSON.parse(row.metadata_json).host_instance_id === hostId) || null;
+              && JSON.parse(row.metadata_json).host_instance_id === hostId
+              && (!product || row.provider_product === product)) || null;
           }
           if (sql.includes('FROM agentsam_plugin_installations')) {
             const [id, accountId] = params;
@@ -399,6 +400,7 @@ test('local container report registers through reconcile with browser provenance
     },
   });
   assert.equal(calls[0].operation, 'container.list');
+  assert.equal(calls[0].evidenceOnly, true);
   assert.equal(calls[0].result.providers.docker.ready, true);
   assert.equal(result.registered, 1);
   assert.equal(result.pty_available, false);
@@ -497,4 +499,14 @@ test('discovery routes require a session and scope work to that account', async 
     { sessionAccount: async () => 'au_one' },
   );
   assert.equal(notOurs, null);
+});
+
+test('oversized local report cannot truncate inventory and mark omitted resources offline', async () => {
+  await assert.rejects(
+    reportLocalContainers({ DB: fakeDb() }, 'au_one', {
+      provider: 'docker', connection_id: 'conn_host', engine_verified: true,
+      containers: Array.from({ length: 201 }, (_, i) => ({ id: 'resource-' + i })),
+    }, { reconcileContainerInstances: async () => assert.fail('must not reconcile partial inventory') }),
+    (error) => error.code === 'local_container_report_invalid',
+  );
 });

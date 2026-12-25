@@ -34,15 +34,31 @@
       "timeout_ms": 15000,
       "inherit_environment": false
     },
-    "merkle-local-checkpoint": {
+    "merkle-checkpoint": {
       "type": "command",
       "command": "node",
       "args": [
-        "./hooks/merkle-local-checkpoint.mjs"
+        "../bin/agentsam",
+        "merkle",
+        "checkpoint",
+        "--hook"
       ],
       "cwd": ".",
-      "timeout_ms": 25000,
-      "inherit_environment": false
+      "timeout_ms": 120000
+    },
+    "shell-session": {
+      "type": "command",
+      "command": "node",
+      "args": [
+        "../bin/agentsam",
+        "terminal",
+        "shell",
+        "--hook",
+        "--shell",
+        "bash"
+      ],
+      "cwd": ".",
+      "timeout_ms": 15000
     }
   },
   "hooks": {
@@ -58,6 +74,13 @@
         "priority": 90,
         "failure_mode": "open",
         "timeout_ms": 15000
+      },
+      {
+        "id": "merkle-checkpoint-stop",
+        "adapter": "merkle-checkpoint",
+        "priority": 95,
+        "failure_mode": "open",
+        "timeout_ms": 120000
       }
     ],
     "session_start": [
@@ -70,6 +93,13 @@
         "id": "ci-source-start",
         "adapter": "ci-source-checkpoint",
         "priority": 90,
+        "failure_mode": "open",
+        "timeout_ms": 15000
+      },
+      {
+        "id": "bash-shell-start",
+        "adapter": "shell-session",
+        "priority": 80,
         "failure_mode": "open",
         "timeout_ms": 15000
       }
@@ -88,11 +118,11 @@
         "timeout_ms": 15000
       },
       {
-        "id": "merkle-local-checkpoint",
-        "adapter": "merkle-local-checkpoint",
+        "id": "merkle-checkpoint-end",
+        "adapter": "merkle-checkpoint",
         "priority": 95,
         "failure_mode": "open",
-        "timeout_ms": 25000
+        "timeout_ms": 120000
       }
     ]
   }

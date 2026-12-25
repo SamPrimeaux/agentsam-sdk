@@ -21,7 +21,7 @@ export function printMerklePersistHelp() {
   agentsam merkle persist <snapshot.json> — publish a saved Merkle snapshot through host bindings
 
   --storage-account <id>     Explicit account selecting operator-managed storage (must match verified identity)
-  --wrangler-config <file>    Worker config containing WEBSITE_ASSETS and optionally DB
+  --wrangler-config <file>    Worker config containing explicitly selected private R2 and optionally D1
   --capture-kind <kind>       deploy|manual|agent|index (default manual)
   --connection-id <id>        Execution provenance for non-deploy captures
   --runtime-lease-id <id>     Alternative execution provenance for non-deploy captures
@@ -31,7 +31,7 @@ export function printMerklePersistHelp() {
   --reference-label <label>   Optional human/audit label
   --source <source>           github|gitlab|bitbucket|local|upload (default local)
   --prefix <prefix>           Object prefix (default agentsam_fs_merkle_snapshots)
-  --r2-binding <name>         Logical R2 role (default WEBSITE_ASSETS)
+  --r2-binding <name>         Logical R2 role (explicit private destination required)
   --d1-binding <name>         Logical D1 role (default DB)
   --environment <name>        Wrangler environment
   --wrangler-bin <path>       Wrangler executable (default WRANGLER_BIN or wrangler)

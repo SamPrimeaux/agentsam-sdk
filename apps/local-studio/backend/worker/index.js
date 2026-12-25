@@ -19,6 +19,7 @@ import { resolveStudioSession, resolveStudioSessionUser, resolveStudioAccountIdF
 import { handleSdkContextRequest } from "./sdk-context.js";
 import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
+import { handleMerkle } from "./merkle-snapshots.js";
 import { resolveStudioGoalsCliAccount, resolveStudioAccountCredential, accountCredentialAllowsTool } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
 import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition } from "./agentsam-rc-mcp-server.js";
@@ -108,6 +109,7 @@ import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
+import { handleStudioLifecycleHooks } from "./studio-lifecycle-hooks.js";
 import { handleStudioRules } from "./studio-rules.js";
 import { handleStudioMemory } from "./studio-memory.js";
 import { drainMemoryProjections } from "./studio-memory-retrieval.js";
@@ -1478,6 +1480,17 @@ export default {
     // Nitro delegation below, which answers every other non-vault path
     // first — below it this route returned Nitro's HTML 404 (proven live
     // Dec 24, 2026). Same treatment /api/health/readiness already has.
+    if (url.pathname === "/api/lifecycle/hooks") {
+      const accountId = await sessionAccount();
+      const userId = await sessionUser();
+      return handleStudioLifecycleHooks(request, env, {accountId,userId});
+    }
+
+    if (url.pathname.startsWith("/api/merkle/")) {
+      const accountId = await sessionAccount() || await resolveStudioGoalsCliAccount(request, env).catch(() => null);
+      return handleMerkle(request, env, accountId);
+    }
+
     if (url.pathname === "/api/health/diagnostics") {
       return handleHealthDiagnostics(request, env, {
         requireStudioBridgeKey,
@@ -2764,12 +2777,16 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     // AgentSam SDK account context is served by Local Studio itself. The
     // shared Identity package validates native auth_sessions and aak_* account
     // credentials; this route does not proxy through the InnerAnimalMedia API.
-    if (url.pathname === "/api/sdk/sessions") {
+    if (url.pathname === "/api/sdk/sessions" || url.pathname.startsWith("/api/sdk/sessions/")) {
       const actor = await sessionUser();
       const requestedAccount = request.headers.get(WORKFLOW_ACCOUNT_HEADER);
+      // Existing API-key scope authorizes metadata submission, not account-wide
+      // history browsing or management. Those require an interactive account session.
       const account = actor
         ? await resolveStudioAccountIdForUser(env.DB,actor,requestedAccount || '')
-        : await resolveStudioGoalsCliAccount(request,env,{requiredScope:"models.invoke"});
+        : request.method === "POST" && url.pathname === "/api/sdk/sessions"
+          ? await resolveStudioGoalsCliAccount(request,env,{requiredScope:"models.invoke"})
+          : null;
       if (!account || (requestedAccount && requestedAccount !== account)) return json({ok:false,error:"Sign in to the account that owns this session."},403);
       return handleSdkSessionSync(request,env,account);
     }
