@@ -18,7 +18,7 @@ node scripts/ci/distribution.mjs run distribution-all
 ```
 
 The exact current commit is the source. Optional `--source FULL_SHA` must
-agree with checked-out HEAD. Dirty source is refused. Runs execute in a new
+agree with checked-out HEAD. Dirty source is refused. If a step changes tracked source or HEAD, further execution is stopped and the receipt fails. Runs execute in a new
 detached worktree, with the project's locked Node version, isolated temporary
 HOME and package caches, and without inheriting registry or cloud secrets.
 This is **not an OS security sandbox**; only run trusted reviewed source on

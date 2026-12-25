@@ -59,4 +59,13 @@ test('real isolated workflow subprocess, receipt, source protection and artifact
   await assert.rejects(verifyLocalDistributionReceipt(result.receipt_path),/evidence_mismatch/);
   await fsp.writeFile(path.join(root,'untracked'),'dirty');
   await assert.rejects(runDistributionWorkflow({root,key:'distribution-pypi',outputRoot:out,write:()=>{}}),/source_dirty/);
+  await fsp.unlink(path.join(root,'untracked'));
+  await fsp.writeFile(path.join(root,'scripts/ci/distribution-steps.mjs'),"import fs from 'node:fs'; fs.writeFileSync('.nvmrc','modified'); fs.writeFileSync(process.env.AGENTSAM_CI_ARTIFACTS+'/'+process.argv[2], 'fixture');");
+  git('add','.');git('commit','-qm','source drift fixture');
+  const drift=await runDistributionWorkflow({root,key:'distribution-pypi',outputRoot:out,write:()=>{}});
+  assert.equal(drift.ok,false);
+  assert.equal(drift.receipt.payload.failure,'distribution_source_changed');
+  assert.equal(drift.receipt.payload.steps[0].status,'failed');
+  assert.equal(drift.receipt.payload.steps[0].source_changed,true);
+  assert.equal(drift.receipt.payload.local_artifacts.length,1);
 });

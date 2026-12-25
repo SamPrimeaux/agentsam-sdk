@@ -151,14 +151,17 @@ export async function runDistributionWorkflow({root,key,source,write=console.log
     sourceBytes=git(checkout,['ls-tree','-rl','--full-tree',source]).split('\n').reduce((sum,line)=>sum+(Number(line.split('\t')[0].trim().split(/\s+/).at(-1))||0),0);
     const node=lockedNode(checkout); nodeVersion=execFileSync(node,['--version'],{encoding:'utf8'}).trim();
     const env=isolatedEnv(home,dir,node);
-    let cancelled=false;
+    let cancelled=false,sourceChanged=false;
     results=await executeSteps(flow,async step=>{
-      if(cancelled) return {exit_code:1,cancelled:true};
+      if(cancelled||sourceChanged) return {exit_code:1,cancelled,source_changed:sourceChanged};
       write('RUN '+step.id);
       const outcome=await executeCommand({step,cwd:checkout,env,node,log:path.join(dir,'logs',step.id+'.log')});
       cancelled ||= outcome.cancelled;
-      write((outcome.exit_code===0&&!outcome.cancelled?'PASS ':'FAIL ')+step.id);
-      return outcome;
+      sourceChanged=git(checkout,['rev-parse','HEAD'])!==source || Boolean(git(checkout,['status','--porcelain','--untracked-files=no']));
+      if(sourceChanged)failure='distribution_source_changed';
+      const effective=sourceChanged?{...outcome,exit_code:1,source_changed:true}:outcome;
+      write((effective.exit_code===0&&!effective.cancelled?'PASS ':'FAIL ')+step.id);
+      return effective;
     });
     if(git(checkout,['rev-parse','HEAD'])!==source || git(checkout,['status','--porcelain','--untracked-files=no'])) failure='distribution_source_changed';
   } catch(error){failure=error.message;}
