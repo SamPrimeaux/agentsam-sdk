@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { getCliCommand } from '../../src/cli/command-catalog.js';
 import {
   auditPackages,
+  collectPackageManifests,
   buildPublishPlan,
   resolvePackageRoot,
   verifyPackage,
@@ -67,4 +70,19 @@ test('package verify proves the graduated agentsam-ide package', async () => {
   assert.ok(report.gates.some((gate) => gate.gate === 'pack'));
   assert.equal(report.ok, true);
   assert.deepEqual(report.blockers, []);
+});
+
+test('package discovery excludes hidden and nested Git worktrees', () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-package-discovery-'));
+  try {
+    for (const dir of ['packages/live', '.muse/worktrees/copy/packages/live', 'nested/packages/live']) {
+      const target = path.join(fixture, dir);
+      fs.mkdirSync(target, { recursive: true });
+      fs.writeFileSync(path.join(target, 'package.json'), JSON.stringify({ name: '@inneranimalmedia/live', version: '1.0.0' }));
+    }
+    fs.writeFileSync(path.join(fixture, 'nested/.git'), 'gitdir: elsewhere');
+    assert.deepEqual(collectPackageManifests(fixture).map(row => row.relativeDir), ['packages/live']);
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
 });
