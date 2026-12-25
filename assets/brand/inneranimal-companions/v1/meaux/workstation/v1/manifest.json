@@ -1,6 +1,6 @@
 {
   "id": "meaux",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "French atelier",
   "avatar": "avatar.png",
   "format": "APNG",
@@ -55,6 +55,23 @@
         390,
         1150
       ]
+    },
+    "easel-signature": {
+      "src": "meaux-easel-signature.png",
+      "frames": 9,
+      "plays": 0,
+      "durationMs": [
+        700,
+        450,
+        800,
+        450,
+        450,
+        450,
+        600,
+        800,
+        1000
+      ],
+      "label": "Easel frustration and recovery"
     }
   }
 }

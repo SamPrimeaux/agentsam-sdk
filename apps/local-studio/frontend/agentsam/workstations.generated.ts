@@ -187,6 +187,23 @@ export const workstations: Record<string, { directory: string; avatar: string; s
         ],
         "plays": 0,
         "label": "Windmill"
+      },
+      "bridge-signature": {
+        "src": "bridge-signature.png",
+        "frames": 9,
+        "plays": 0,
+        "durationMs": [
+          800,
+          600,
+          450,
+          500,
+          500,
+          700,
+          600,
+          700,
+          1000
+        ],
+        "label": "Bridge signature"
       }
     }
   },
@@ -458,6 +475,23 @@ export const workstations: Record<string, { directory: string; avatar: string; s
           390,
           1150
         ]
+      },
+      "easel-signature": {
+        "src": "meaux-easel-signature.png",
+        "frames": 9,
+        "plays": 0,
+        "durationMs": [
+          700,
+          450,
+          800,
+          450,
+          450,
+          450,
+          600,
+          800,
+          1000
+        ],
+        "label": "Easel frustration and recovery"
       }
     }
   },

@@ -69,6 +69,23 @@
             390,
             1150
           ]
+        },
+        "easel-signature": {
+          "src": "assets/companion/meaux/meaux-easel-signature.png",
+          "frames": 9,
+          "plays": 0,
+          "durationMs": [
+            700,
+            450,
+            800,
+            450,
+            450,
+            450,
+            600,
+            800,
+            1000
+          ],
+          "label": "Easel frustration and recovery"
         }
       }
     },
@@ -271,6 +288,23 @@
             1050
           ],
           "label": "Windmill"
+        },
+        "bridge-signature": {
+          "src": "assets/companion/engineer/bridge-signature.png",
+          "frames": 9,
+          "plays": 0,
+          "durationMs": [
+            800,
+            600,
+            450,
+            500,
+            500,
+            700,
+            600,
+            700,
+            1000
+          ],
+          "label": "Bridge signature"
         }
       }
     }
