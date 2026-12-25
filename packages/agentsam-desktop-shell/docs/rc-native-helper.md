@@ -70,7 +70,7 @@ node scripts/stage-rc-helper.mjs \
 
 Copies helper + plist, re-signs inside-out (helper, then app), verifies
 with `codesign --verify --deep --strict`. Identity from
-`APPLE_SIGNING_IDENTITY`, default ad-hoc `-`.
+`APPLE_SIGNING_IDENTITY`, else a valid keychain identity (by hash), else ad-hoc `-`.
 
 ## Mac verification (required before claiming live)
 

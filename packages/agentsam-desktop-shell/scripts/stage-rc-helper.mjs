@@ -9,8 +9,9 @@
 //      SMAppService agent and its host share one signing identity
 //   4. verifies the result with codesign --verify --deep --strict
 //
-// Signing identity comes from APPLE_SIGNING_IDENTITY, defaulting to ad-hoc
-// ("-") to match build-brand.mjs. Ad-hoc is honest for development: the
+// Signing identity comes from signing-identity.mjs (APPLE_SIGNING_IDENTITY,
+// else a valid keychain identity, else ad-hoc "-") so it always matches
+// build-brand.mjs. Ad-hoc is honest for development: the
 // helper reports signingIdentity=ad_hoc and requires_approval churn is
 // expected. Developer ID signing is what makes Keychain ACLs, TCC grants,
 // and Login Items approval stable; this script changes nothing about
@@ -29,6 +30,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveSigningIdentity } from './signing-identity.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHELL = path.resolve(HERE, '..');
@@ -43,7 +45,7 @@ export function stagePlan({ app, helper, plist = DEFAULT_PLIST, identity }) {
   return {
     helperDest: path.join(contents, 'MacOS', RC_HELPER_NAME),
     plistDest: path.join(contents, 'Library', 'LaunchAgents', RC_SERVICE_LABEL + '.plist'),
-    identity: identity || process.env.APPLE_SIGNING_IDENTITY || '-',
+    identity: identity || resolveSigningIdentity().identity,
     // Inside-out signing order: nested code first, bundle last. Signing
     // the app before the helper invalidates the bundle seal.
     signOrder: ['helper', 'app'],

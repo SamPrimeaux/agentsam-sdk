@@ -19,6 +19,7 @@
     "build:desktop-assets": "npm --prefix ../../apps/local-studio run build:included:all && npm --prefix ../../apps/local-studio run build:desktop && node scripts/inject-desktop-api-fetch.mjs && node scripts/sync-local-studio-dist.mjs && npm --prefix ../../apps/local-studio run smoke:desktop && npm --prefix ../../apps/local-studio run smoke:desktop-cad",
     "bundle": "npm run prepare:sidecars && npm run build:desktop-assets && node scripts/build-brand.mjs local-studio && tauri build --bundles app,dmg --ci",
     "bundle:app": "npm run prepare:sidecars && npm run build:desktop-assets && node scripts/build-brand.mjs local-studio && tauri build --bundles app --ci",
+    "bundle:app:local": "npm run prepare:sidecars && npm run build:desktop-assets && node scripts/build-brand.mjs local-studio && tauri build --bundles app --ci --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'",
     "bundle:shell-only": "node scripts/deny-stale-desktop-bundle.mjs",
     "prepare:cad": "node scripts/prepare-cad-runtime.mjs",
     "build:swift-island": "swift build --package-path swift-island -c release",
