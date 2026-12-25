@@ -41,6 +41,15 @@ first real CI run; all selected crates test and package with locked dependencies
 the direct build tools are pinned but transitive dependency resolution still
 depends on the registry. npm uses the checked-in lockfiles and exact packageManager pin. PyPI standalone verification installs locked JavaScript dependencies for the cross-runtime bridge tests; the aggregate workflow reuses the prepared bridge from its npm lane.
 
+The npm verification lane builds the canonical native OCCT executable from the exact
+checkout before running public-package tests, and uses that executable again for
+packing. A C++20 compiler, CMake, OCCT development libraries and Boost headers must
+already be installed. On macOS the runner discovers Homebrew prefixes; Linux
+supports standard system headers or explicit absolute paths via
+`AGENTSAM_OCCT_PREFIX`, `AGENTSAM_OCCT_LIBDIR`, and `AGENTSAM_BOOST_INCLUDE_DIR`.
+It never installs system libraries or trusts an existing user-home executable.
+The binary digest and doctor result are local evidence, not an installer artifact.
+
 The npm verification and packing order covers the complete public-intent inventory,
 independent of registry publication eligibility. The separate publish planner
 continues to require verified registry provenance.

@@ -7,9 +7,17 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { validateDistributionWorkflow, executeSteps, runDistributionWorkflow, verifyLocalDistributionReceipt } from '../../src/workflows/distribution.js';
 import { runWorkflows } from '../../src/commands/workflows.js';
+import { nativeOcctToolchainEnv, distributionOcctBinary } from '../../src/workflows/distribution-native-occt.js';
 
 const repo=fileURLToPath(new URL('../../',import.meta.url));
 const readFlow=async name=>JSON.parse(await fsp.readFile(path.join(repo,'.agentsam/workflows/distribution-'+name+'.json'),'utf8'));
+test('native OCCT toolchain allows only explicit absolute prerequisite paths and owns the binary path',()=>{
+  const prefix=path.resolve('occt-prefix');
+  assert.deepEqual(nativeOcctToolchainEnv({AGENTSAM_OCCT_PREFIX:prefix,AGENTSAM_OCCT_BIN:'untrusted',TOKEN:'secret'}),{AGENTSAM_OCCT_PREFIX:prefix});
+  assert.throws(()=>nativeOcctToolchainEnv({AGENTSAM_OCCT_PREFIX:'relative'}),/invalid_native_toolchain_path/);
+  assert.equal(path.dirname(distributionOcctBinary(prefix)),path.join(prefix,'native-occt'));
+});
+
 test('all four checked-in native workflows require the complete exact inventory',async()=>{
   for(const name of ['npm','pypi','crates','all'])validateDistributionWorkflow(await readFlow(name));
   const flow=await readFlow('all');

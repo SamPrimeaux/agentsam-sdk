@@ -6,6 +6,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { LocalReceiptSink } from '../receipts/sinks.js';
 import { RECEIPT_SCHEMA_URL } from '../receipts/contract.js';
+import { nativeOcctToolchainEnv, distributionOcctBinary } from './distribution-native-occt.js';
 
 const SCHEMA = 'agentsam.distribution.workflow.v1';
 export const OPERATIONS = Object.freeze(['npm-install','npm-verify','npm-pack','pypi-prepare','pypi-test','pypi-build','pypi-smoke','crates-test','crates-package']);
@@ -91,6 +92,8 @@ function isolatedEnv(home, runDir, node) {
     CARGO_HOME:path.join(runDir,'cargo-home'), RUSTUP_HOME:process.env.RUSTUP_HOME || path.join(realHome,'.rustup'),
     CARGO_TARGET_DIR:path.join(runDir,'cargo-target'),
     AGENTSAM_CI_ARTIFACTS:path.join(runDir,'artifacts'), AGENTSAM_CI_STATE:path.join(runDir,'state'),
+    ...nativeOcctToolchainEnv(process.env,{validate:false}),
+    AGENTSAM_OCCT_BIN:distributionOcctBinary(path.join(runDir,'state')),
     ...(process.platform==='win32' ? { SYSTEMROOT:process.env.SYSTEMROOT, PATHEXT:process.env.PATHEXT } : {}),
   };
 }

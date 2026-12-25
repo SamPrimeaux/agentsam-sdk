@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { prepareDistributionOcct } from '../../src/workflows/distribution-native-occt.js';
 
 const root=process.cwd();
 const artifacts=process.env.AGENTSAM_CI_ARTIFACTS;
@@ -68,6 +69,7 @@ case 'npm-install':
   break;
 case 'npm-verify':
   prepareNpm();
+  prepareDistributionOcct({root,state,artifacts});
   run(npm,['run','release:train:check']);
   run(npm,['run','verify:packages:public']);
   run(npm,['run','pack:check']);
