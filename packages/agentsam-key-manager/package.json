@@ -24,6 +24,11 @@
   "engines": {
     "node": ">=22"
   },
+  "agentsam": {
+    "distribution": {
+      "source": true
+    }
+  },
   "publishConfig": {
     "access": "public"
   },

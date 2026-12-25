@@ -23,11 +23,15 @@ packaged build (hand-maintained `LIVE` map; "not verified" is the default and is
 | `install_update` | `src-tauri/src/commands/updater.rs` | `apps/local-studio/frontend/src/components/desktop/NativeCommandBridge.tsx` | none | not verified |
 | `enroll_as_local_node` | `src-tauri/src/commands/local_node.rs` | **none (unwired)** | none | not verified |
 | `ensure_agentsamd` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/desktop/DesktopStartupOverlay.tsx`<br>`apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command)<br>`apps/local-studio/frontend/src/lib/work/agentsamd-client.test.ts` | user-verified (terminal PTY) |
+| `agentsamd_daemon_preference` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command) | not verified |
+| `agentsamd_set_daemon_preference` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command) | not verified |
 | `docker_bridge` | `src-tauri/src/commands/docker_bridge.rs` | `apps/local-studio/frontend/src/lib/work/docker-ide-workspace.ts` | Rust tests in module (not per-command) | not verified |
 | `agentsamd_health` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/lib/content/localContentHost.ts` | Rust tests in module (not per-command) | user-verified (terminal PTY) |
 | `agentsamd_service_status` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command) | not verified |
 | `agentsamd_service_set_enabled` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command) | not verified |
 | `agentsamd_open_login_items` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/runtime/RuntimeManagerPage.tsx` | Rust tests in module (not per-command) | not verified |
+| `macos_permissions_status` | `?` | **none (unwired)** | none | not verified |
+| `macos_permissions_open` | `?` | **none (unwired)** | none | not verified |
 | `agentsamd_language_packs` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/workbench/LspLanguageSetup.tsx` | Rust tests in module (not per-command) | not verified |
 | `agentsamd_install_language_pack` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/components/workbench/LspLanguageSetup.tsx` | Rust tests in module (not per-command) | not verified |
 | `agentsamd_pairing_token` | `src-tauri/src/commands/agentsamd.rs` | `apps/local-studio/frontend/src/lib/work/agentsamd-client.ts` | Rust tests in module (not per-command) | user-verified (terminal PTY) |
