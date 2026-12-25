@@ -30,6 +30,7 @@ import {
   setDarwinLaunchAgentEnabled,
 } from '../lib/setup/runtime-persist.js';
 import { runConnect, runDisconnect, CONNECT_HELP } from './runtime-connect.js';
+import { linuxScopedProcessIdentity } from '../remote-control/process-identity.js';
 import { agentsamdBuildLdflags } from '../go/build-metadata.js';
 import { runContainer } from './container.js';
 import { RUNTIME_PROTOCOL_SCHEMA } from '../../packages/runtime-protocol/src/index.js';
@@ -182,7 +183,13 @@ async function startAgentsamd(home, write, env = process.env) {
   child.unref();
   ensureRuntimeStateDir(home, env);
   if (env.AGENTSAM_RC_PROFILE) {
-    const identity = await scopedProcessIdentity(child.pid);
+    let identity = '';
+    // Wait for exec to install the actual daemon identity, rather than saving
+    // the transient fork identity or a truncated terminal process listing.
+    for (let attempt = 0; attempt < 20 && !identity; attempt += 1) {
+      identity = await scopedProcessIdentity(child.pid, listenAddr(env));
+      if (!identity) await new Promise(resolve => setTimeout(resolve, 50));
+    }
     if (!identity) throw processError('Could not establish process identity for the selected pairing.', { command: 'agentsam runtime' });
     fs.writeFileSync(pidPath(home, env), JSON.stringify({ pid: child.pid, identity, listener: listenAddr(env) }), { mode: 0o600 });
   } else fs.writeFileSync(pidPath(home, env), String(child.pid));
@@ -202,16 +209,19 @@ async function processCommandForPid(pid) {
 
 // A scoped pid record must still refer to the same OS process (including
 // creation identity) and listener; never kill another agentsamd by name.
-async function scopedProcessIdentity(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return '';
+async function scopedProcessIdentity(pid, listener) {
+  if (!Number.isInteger(pid) || pid <= 0 || !listener) return '';
   try {
+    if (process.platform === 'linux') return linuxScopedProcessIdentity(pid, listener);
     if (process.platform === 'win32') {
       const command = '$p=Get-CimInstance Win32_Process -Filter "ProcessId=' + pid + '"; if($p){$p.CreationDate.ToFileTimeUtc(); $p.CommandLine}';
       const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { timeout: 5000, windowsHide: true });
-      return String(stdout || '').trim();
+      const identity = String(stdout || '').trim();
+      return identity.includes('--listen ' + listener) || identity.includes('--listen "' + listener + '"') ? identity : '';
     }
-    const { stdout } = await execFileAsync('ps', ['-p', String(pid), '-o', 'lstart=', '-o', 'args='], { timeout: 5000 });
-    return String(stdout || '').trim();
+    const { stdout } = await execFileAsync('ps', ['-ww', '-p', String(pid), '-o', 'lstart=', '-o', 'args='], { timeout: 5000 });
+    const identity = String(stdout || '').trim();
+    return identity.includes('--listen ' + listener) ? identity : '';
   } catch { return ''; }
 }
 
@@ -254,8 +264,7 @@ export async function stopAgentsamd(home, write = () => {}, env = process.env) {
   const command = await processCommandForPid(pid);
   const processName = path.basename(command);
   const sameScopedProcess = Boolean(env.AGENTSAM_RC_PROFILE && scopedRecord?.identity && scopedRecord.listener === listenAddr(env)
-    && scopedRecord.identity === await scopedProcessIdentity(pid)
-    && scopedRecord.identity.includes('--listen ' + listenAddr(env)));
+    && scopedRecord.identity === await scopedProcessIdentity(pid, listenAddr(env)));
   const mayStop = env.AGENTSAM_RC_PROFILE ? sameScopedProcess : ['agentsamd', 'agentsamd.exe'].includes(processName);
   let pidStopped = false;
   if (mayStop) {
@@ -269,8 +278,10 @@ export async function stopAgentsamd(home, write = () => {}, env = process.env) {
   } else {
     writeLine(write, `  Ignored stale or unverified pid file (${pid || 'invalid'}); process is not agentsamd`);
   }
-  try { fs.unlinkSync(file); } catch { /* ignore */ }
   const probe = await waitForAgentsamdDown({ env });
+  // Preserve the record on failed stop for safe repeat diagnostics; do not
+  // destroy evidence of a still-listening daemon.
+  if (!probe.ok) { try { fs.unlinkSync(file); } catch { /* ignore */ } }
   return { ok: !probe.ok, stopped: serviceStopped || pidStopped, still_running: probe.ok, pid: pidStopped ? pid : undefined };
 }
 
