@@ -18,8 +18,8 @@ test('native OCCT toolchain allows only explicit absolute prerequisite paths and
   assert.equal(path.dirname(distributionOcctBinary(prefix)),path.join(prefix,'native-occt'));
 });
 
-test('all four checked-in native workflows require the complete exact inventory',async()=>{
-  for(const name of ['npm','pypi','crates','all'])validateDistributionWorkflow(await readFlow(name));
+test('all five checked-in native workflows require the complete exact inventory',async()=>{
+  for(const name of ['npm','pypi','crates','desktop','all'])validateDistributionWorkflow(await readFlow(name));
   const flow=await readFlow('all');
   assert.throws(()=>validateDistributionWorkflow({...flow,steps:flow.steps.slice(0,-1)}),/missing/);
   assert.throws(()=>validateDistributionWorkflow({...flow,steps:flow.steps.map(s=>s.id==='npm-pack'?{...s,depends_on:[]}:s)}),/invalid_distribution_step/);
@@ -33,6 +33,16 @@ test('distribution-all is exactly the npm, pypi and crates lanes combined (no dr
   const all=(await readFlow('all')).steps.map(shape);
   const byId=list=>[...list].sort((a,b)=>a.id.localeCompare(b.id));
   assert.deepEqual(byId(all),byId(lanes));
+});
+
+test('the desktop lane is a Mac-only lane that is not part of distribution-all',async()=>{
+  const desktop=await readFlow('desktop'),all=await readFlow('all');
+  assert.deepEqual(desktop.steps.map(s=>s.id),['desktop-prepare','desktop-build','desktop-verify']);
+  assert.ok(!all.steps.some(s=>s.id.startsWith('desktop-')),'distribution-all must run on any host');
+  assert.throws(()=>validateDistributionWorkflow({...all,steps:[...all.steps,...desktop.steps]}),/invalid_distribution_step/);
+  assert.throws(()=>validateDistributionWorkflow({...desktop,steps:desktop.steps.map(s=>s.id==='desktop-verify'?{...s,depends_on:['desktop-prepare']}:s)}),/invalid_distribution_step/);
+  const publish=structuredClone(desktop);publish.steps[1].operation='desktop-publish';
+  assert.throws(()=>validateDistributionWorkflow(publish),/invalid_distribution_step/);
 });
 
 test('failed dependency blocks packaging but independent lanes still execute',async()=>{
@@ -50,6 +60,7 @@ test('CLI local listing avoids hosted requests',async()=>{
   const code=await runWorkflows(['local','list'],{cwd:repo,write:v=>output+=v,request:()=>{throw Error('must not call hosted API');}});
   assert.equal(code,0);
   assert.match(output,/distribution-all/);
+  assert.match(output,/distribution-desktop/);
 });
 
 test('real isolated workflow subprocess, receipt, source protection and artifact tamper detection',async t=>{

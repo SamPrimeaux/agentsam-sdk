@@ -44,6 +44,16 @@ function prepareJsBridge({fullInstall=false}={}){
   run(npm,['run','build:contracts']);
   fs.writeFileSync(marker,'ready\n',{mode:0o600});
 }
+// Locked root dependencies plus the apps the desktop and release lanes build.
+function installWorkspaces(){
+  prepareNpm();
+  run(npm,['--version']);
+  prepareJsBridge({fullInstall:true});
+  for(const app of ['cad-creator','local-studio','design-canvas'])run(npm,['ci','--prefix','apps/'+app,'--ignore-scripts','--no-audit','--no-fund']);
+  run(process.execPath,['apps/local-studio/scripts/link-local-sdk.mjs']);
+}
+const desktopShell=path.join(root,'packages','agentsam-desktop-shell');
+const desktopManifest=()=>JSON.parse(fs.readFileSync(path.join(desktopShell,'manifests','local-studio.json'),'utf8'));
 function artifactDir(name){const dir=path.join(artifacts,name);fs.mkdirSync(dir,{recursive:true,mode:0o700});return dir;}
 function exactly(dir,pattern,count){const found=fs.readdirSync(dir).filter(name=>pattern.test(name));if(found.length!==count)throw Error('distribution_artifact_count:'+dir+':'+found.length);return found.map(name=>path.join(dir,name));}
 const crates=[
@@ -61,11 +71,7 @@ function crateMetadata(crate){
 
 switch(process.argv[2]){
 case 'npm-install':
-  prepareNpm();
-  run(npm,['--version']);
-  prepareJsBridge({fullInstall:true});
-  for(const app of ['cad-creator','local-studio','design-canvas'])run(npm,['ci','--prefix','apps/'+app,'--ignore-scripts','--no-audit','--no-fund']);
-  run(process.execPath,['apps/local-studio/scripts/link-local-sdk.mjs']);
+  installWorkspaces();
   break;
 case 'npm-verify':
   prepareNpm();
@@ -147,6 +153,39 @@ case 'crates-package': {
     fs.copyFileSync(path.join(target,'package',filename),path.join(out,filename),fs.constants.COPYFILE_EXCL);
   }
   exactly(out,/\.crate$/,crates.length);
+  break;
+}
+case 'desktop-prepare': {
+  if(process.platform!=='darwin')throw Error('desktop_lane_requires_macos');
+  run('xcrun',['--find','swift']);run('xcrun',['--find','codesign']);run('cargo',['--version']);
+  installWorkspaces();
+  const out=artifactDir('desktop');
+  fs.writeFileSync(path.join(out,'build-environment.txt'),[
+    'macOS '+capture('sw_vers',['-productVersion']).trim(),
+    capture('xcrun',['swift','--version']).trim(),
+    capture('cargo',['--version']).trim(),
+    capture('rustc',['--version']).trim(),
+    'node '+process.version,
+  ].join('\n')+'\n');
+  break;
+}
+case 'desktop-build':
+  if(process.platform!=='darwin')throw Error('desktop_lane_requires_macos');
+  // No signing identity is passed in and HOME is isolated, so this is an
+  // ad-hoc build: it proves the app builds and is internally consistent.
+  // Developer-ID signing and notarization stay with the person who owns the
+  // credentials. The bundle script stages into src-tauri/target, so the
+  // runner's per-run CARGO_TARGET_DIR is dropped for this step.
+  run(npm,['run','bundle:app:local'],{cwd:desktopShell,env:{CARGO_TARGET_DIR:undefined}});
+  break;
+case 'desktop-verify': {
+  if(process.platform!=='darwin')throw Error('desktop_lane_requires_macos');
+  const {verifyAppBundle}=await import('../../packages/agentsam-desktop-shell/scripts/verify-app-bundle.mjs');
+  const manifest=desktopManifest();
+  const appPath=path.join(desktopShell,'src-tauri','target','release','bundle','macos',manifest.app_name+'.app');
+  const result=verifyAppBundle({appPath,manifest});
+  fs.writeFileSync(path.join(artifactDir('desktop'),'bundle-evidence.json'),JSON.stringify(result,null,2)+'\n');
+  if(!result.ok)throw Error('desktop_bundle_invalid:'+result.problems.join('; '));
   break;
 }
 default: throw Error('unknown_distribution_operation');

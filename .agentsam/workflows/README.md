@@ -10,6 +10,7 @@ agentsam workflows local review distribution-all
 agentsam workflows local run distribution-npm
 agentsam workflows local run distribution-pypi
 agentsam workflows local run distribution-crates
+agentsam workflows local run distribution-desktop   # macOS only
 agentsam workflows local run distribution-all
 agentsam workflows local verify /absolute/path/to/receipt.json
 
@@ -32,7 +33,10 @@ container. The runner is local and intentionally does not auto-upload evidence.
 | distribution-npm | Locked root/app dependencies, existing release train and public package verification, pack/security checks, actual npm tarballs for complete public inventory |
 | distribution-pypi | Python 3.12 venv, pinned direct build tooling, full SDK tests including the source-matched JS bridge, wheel + sdist, Twine strict metadata and existing dist checks, clean installed-wheel CLI/import smoke |
 | distribution-crates | Rust toolchain discovery, locked tests of the explicit distribution crates, verified Cargo packaging, exact .crate archives and lock hashes |
-| distribution-all | All required steps in the three lanes; independent lanes still execute after another fails |
+| distribution-desktop | macOS only, never part of `distribution-all`: toolchain check (Xcode Swift, codesign, Rust), locked installs, the real `bundle:app:local` build, then a bundle check driven by `manifests/local-studio.json` (`native` sidecars, background-service plist Label and BundleProgram, bundle identifier, version, `codesign --verify --deep --strict`) |
+| distribution-all | All required steps in the npm, PyPI and crates lanes; independent lanes still execute after another fails |
+
+The desktop lane builds with an isolated HOME and no signing identity, so it is signed ad hoc. It proves the app builds and is internally consistent; Developer ID signing and notarization stay with whoever holds the credentials. Its evidence records digests only, never a certificate name.
 
 Crate candidates: agentsam-machine-core, agentsam-machine-cli, agentsam-hooks,
 agentsam-rapid-rust. The CAD kernel, Tauri desktop application and echo fixture

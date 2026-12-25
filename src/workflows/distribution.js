@@ -9,20 +9,26 @@ import { RECEIPT_SCHEMA_URL } from '../receipts/contract.js';
 import { nativeOcctToolchainEnv, distributionOcctBinary } from './distribution-native-occt.js';
 
 const SCHEMA = 'agentsam.distribution.workflow.v1';
-export const OPERATIONS = Object.freeze(['npm-install','npm-verify','npm-pack','pypi-prepare','pypi-test','pypi-build','pypi-smoke','crates-test','crates-package']);
-const KEY = /^distribution-(npm|pypi|crates|all)$/;
+// Portable operations run on any host. `distribution-all` is exactly these.
+const PORTABLE_OPERATIONS = Object.freeze(['npm-install','npm-verify','npm-pack','pypi-prepare','pypi-test','pypi-build','pypi-smoke','crates-test','crates-package']);
+// Desktop operations need a Mac (Xcode, codesign), so they are their own lane and never part of `all`.
+const DESKTOP_OPERATIONS = Object.freeze(['desktop-prepare','desktop-build','desktop-verify']);
+export const OPERATIONS = Object.freeze([...PORTABLE_OPERATIONS, ...DESKTOP_OPERATIONS]);
+const KEY = /^distribution-(npm|pypi|crates|desktop|all)$/;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const git = (root, args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', timeout: 120000, maxBuffer: 32 * 1024 * 1024 }).trim();
 const expected = {
   npm: ['npm-install','npm-verify','npm-pack'],
   pypi: ['pypi-prepare','pypi-test','pypi-build','pypi-smoke'],
   crates: ['crates-test','crates-package'],
-  all: OPERATIONS,
+  desktop: DESKTOP_OPERATIONS,
+  all: PORTABLE_OPERATIONS,
 };
 const prerequisites = {
   'npm-verify':['npm-install'],'npm-pack':['npm-verify'],
   'pypi-test':['pypi-prepare'],'pypi-build':['pypi-test'],'pypi-smoke':['pypi-build'],
   'crates-package':['crates-test'],
+  'desktop-build':['desktop-prepare'],'desktop-verify':['desktop-build'],
 };
 
 export function validateDistributionWorkflow(flow) {
