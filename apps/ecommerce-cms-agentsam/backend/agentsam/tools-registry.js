@@ -379,37 +379,28 @@ export async function logToolCall(env, event, options = {}) {
 
     const id = event.id || `atcl_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
+    const status = ["success", "error", "blocked", "timeout", "cancelled"].includes(event.status)
+      ? event.status
+      : event.status ? "error" : "success";
     const write = env.DB.prepare(
       `INSERT INTO agentsam_tool_call_log (
-         id, account_id, session_id, conversation_id, message_id, run_id, user_id,
-         tool_name, tool_key, agentsam_tools_id, tool_category, mcp_server_key, handler_type,
-         status, duration_ms, error_message, cost_usd, input_tokens, output_tokens,
-         input_summary, output_summary, retry_count
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         id, account_id, agent_run_id, conversation_id, session_id, tool_key,
+         status, duration_ms, error_message, cost_usd, input_tokens, output_tokens
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         id,
         requireApplicationAccountId(),
-        options.session_id ?? null,
-        options.conversation_id ?? null,
-        options.message_id ?? null,
         options.run_id ?? null,
-        options.user_id ?? null,
-        event.tool_name || event.tool_key,
+        options.conversation_id ?? null,
+        options.session_id ?? null,
         event.tool_key,
-        event.agentsam_tools_id ?? null,
-        event.tool_category ?? null,
-        event.mcp_server_key ?? null,
-        event.handler_type ?? null,
-        event.status || "success",
-        event.duration_ms ?? null,
+        status,
+        event.duration_ms ?? 0,
         event.error_message ? sanitizeAnalyticsText(event.error_message, 500) : null,
         event.cost_usd ?? 0,
         event.input_tokens ?? 0,
-        event.output_tokens ?? 0,
-        event.input_summary ? sanitizeAnalyticsText(event.input_summary, 240) : null,
-        event.output_summary ? sanitizeAnalyticsText(event.output_summary, 240) : null,
-        event.retry_count ?? 0
+        event.output_tokens ?? 0
       )
       .run()
       .catch((err) => console.error("tool call log insert failed", err?.message || err));

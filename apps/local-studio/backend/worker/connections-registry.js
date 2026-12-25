@@ -99,7 +99,11 @@ export function safeGithubAppInstallations(plugin) {
 }
 
 export function safePluginSettingsRecord(plugin, tools = []) {
-  const pluginTools = tools.filter((tool) => tool.plugin_key === plugin.plugin_key);
+  // Container engines own no tools of their own: the container.* operations are
+  // registered once and shared by every engine.
+  const sharesContainerTools = ['apple-container', 'agentsam-docker-engine'].includes(plugin.plugin_key);
+  const pluginTools = tools.filter((tool) => tool.plugin_key === plugin.plugin_key
+    || (sharesContainerTools && String(tool.tool_key || '').startsWith('agentsam.container.')));
   const disconnectUrl =
     typeof plugin.config?.disconnect_url === "string" &&
     plugin.config.disconnect_url.startsWith("/")
