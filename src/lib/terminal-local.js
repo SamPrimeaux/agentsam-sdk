@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readDeviceIdentity } from '../remote-control/device-identity.js';
-import { readMachineConfig } from '../remote-control/machine-connection.js';
+import { readMachineConfig, listMachineConfigs } from '../remote-control/machine-connection.js';
 import { collectMachineIdentity, normalizeTerminalPlatform } from './terminal/machine-identity.js';
 
 function clean(value) {
@@ -96,7 +96,16 @@ export async function collectLocalTerminalContext(options = {}) {
   const identity = await (options.collectIdentity || collectMachineIdentity)();
   const profiles = listExecosProfiles(options);
   const device = readDeviceIdentity(homeDirectory(options), options.env || process.env);
+  const pairings = listMachineConfigs(homeDirectory(options), options.env || process.env);
   const pairing = readMachineConfig(homeDirectory(options), options.env || process.env);
+  // Every pairing on this computer is a selectable local instance/connection,
+  // not just the default mirrored to machine.json.
+  for (const record of pairings) {
+    if (!record.instanceId || profiles.some(row=>row.instance_id===record.instanceId && row.connection_id===record.connectionId)) continue;
+    profiles.push({id:record.instanceId,instance_id:record.instanceId,name:device?.name || identity.hostname,kind:'local_device',
+      provider:'agentsamd',status:'local_identity',source:'stable_machine_identity',connection_id:record.connectionId,
+      endpoint_url:record.endpointUrl || null});
+  }
   const instanceId = pairing?.instanceId || device?.instanceId || null;
   if (instanceId && !profiles.some(row=>row.instance_id===instanceId)) {
     profiles.push({id:instanceId,instance_id:instanceId,name:device?.name || identity.hostname,kind:'local_device',

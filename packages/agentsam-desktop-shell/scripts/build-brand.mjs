@@ -390,6 +390,19 @@ if (agentsamdSidecar) {
       : '[build-brand] Swift island not bundled (no binary for target); tray fallback',
   );
 }
+const rcHelperSidecar =
+  agentsamdSidecar &&
+  swiftIslandTriple !== null &&
+  swiftIslandTriple.endsWith('-apple-darwin') &&
+  existsSync(path.join(ROOT, 'src-tauri', 'binaries', 'agentsam-rc-helper-' + swiftIslandTriple));
+if (agentsamdSidecar) {
+  console.log(
+    rcHelperSidecar
+      ? '[build-brand] RC native helper bundled for ' + swiftIslandTriple
+        + ' (run scripts/stage-rc-helper.mjs post-bundle for LaunchAgents plist)'
+      : '[build-brand] RC native helper not bundled (no binary for target); device-key status unavailable',
+  );
+}
 
 const declaredAppManifest = String(manifest.app_manifest || '').trim();
 let appManifestRel = null;
@@ -450,6 +463,10 @@ const config = {
             // for this target (macOS + Swift toolchain); otherwise the
             // shell's Tauri tray is the menu bar presence.
             ...(swiftIslandSidecar ? ['binaries/agentsam-swift-island'] : []),
+            // RC native helper rides along only when prepare-sidecars
+            // built it; stage-rc-helper.mjs installs its LaunchAgents
+            // plist and re-signs inside-out after bundling.
+            ...(rcHelperSidecar ? ['binaries/agentsam-rc-helper'] : []),
           ],
         }
       : {}),

@@ -17,10 +17,13 @@ func runtimeTarget(value string) (string, error) {
 	switch strings.TrimSpace(value) {
 	case "":
 		return "unspecified", nil
-	case "local", "remote", "sandbox":
+	case "local", "localized":
+		// "localized" is the runtime-protocol ownership spelling.
+		return "local", nil
+	case "remote", "sandbox":
 		return strings.TrimSpace(value), nil
 	default:
-		return "", fmt.Errorf("invalid target %q: choose local, remote or sandbox", value)
+		return "", fmt.Errorf("invalid target %q: choose local (alias localized), remote or sandbox", value)
 	}
 }
 

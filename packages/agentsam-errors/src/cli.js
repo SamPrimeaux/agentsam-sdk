@@ -3,7 +3,7 @@ import { normalizeError } from './normalize.js';
 import { redactString, redactErrorValue } from './redaction.js';
 
 const HINTS = Object.freeze({
-  input_invalid: { why:'Command syntax or a required argument is invalid.', next:'Run the command with --help.', example:'agentsam machine --help' },
+  input_invalid: { why:'Command syntax or a required argument is invalid.', next:'Run the command with --help.', example:'agentsam --help' },
   target_not_found: { why:'The requested target was not found.', next:'Verify the path and current workspace.', example:'pwd' },
   process_spawn_failed: { why:'The executable could not be started.', next:'Install or configure the required tool.', example:'agentsam machine install' },
   process_output_limit: { why:'The result exceeded the safe output limit.', next:'Narrow the scan target or exclude generated data.', example:'agentsam machine inspect . --json' },

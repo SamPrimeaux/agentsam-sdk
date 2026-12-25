@@ -64,7 +64,10 @@ test('bridge protocol version and message types agree across languages', () => {
   for (const type of ['ready', 'status', 'command', 'host_action', 'notification_action', 'notification_result', 'error']) {
     assert.ok(swiftCore.includes(`type: "${type}"`), `Swift missing event ${type}`);
   }
-  assert.match(rustHost, /envelope\.v == 1/);
+  // Rust checks v on the raw JSON value before decoding the tagged enum
+  // (serde cannot flatten an internally tagged enum); Swift checks wire.v.
+  assert.match(rustHost, /value\.get\("v"\)\.and_then\(serde_json::Value::as_u64\) != Some\(1\)/);
+  assert.match(swiftCore, /wire\.v == Bridge\.version/);
 });
 
 test('island holds no auth, session, or tool state', () => {

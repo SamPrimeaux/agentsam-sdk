@@ -13,6 +13,7 @@ import { serveStudioNavigationAsset } from "./studio-navigation-asset.js";
 import { serveDesignCanvasAdminRoute } from "./design-canvas-admin-route.js";
 import { decideChatIdentity } from "./studio-chat-gate.js";
 import { requireStudioBridgeKey } from "./studio-bridge-auth.js";
+import { handleHealthDiagnostics } from "./studio-health-diagnostics.js";
 import { resolveStudioSession, resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
 import { handleSdkContextRequest } from "./sdk-context.js";
 import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
@@ -95,7 +96,8 @@ import { exportPluginPackage, applyPluginVersion, uninstallCustomMcp } from "./p
 import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } from "./plugin-discovery.js";
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { redeemMachineEnrollment, reportMachine } from "./machine-pairing.js";
-import { handleMachineAccountRoute, machineErrorCode, machineErrorResponse } from "./machine-pairing-routes.js";
+import { mintDeviceCredential } from "./device-credential-mint.js";
+import { handleMachineAccountRoute, handleDeviceEnrollmentRoute, machineErrorCode, machineErrorResponse } from "./machine-pairing-routes.js";
 import { handleRuntimeProviderDiscoveryRoute } from "./runtime-provider-discovery.js";
 import { handleCloudflareRuntimeRoute } from "./cloudflare-runtime.js";
 import { handleTerminalSessionRoute, recordHostedConnect } from "./terminal-session-routes.js";
@@ -1459,6 +1461,21 @@ export default {
       return sessionAccountId;
     }
 
+    // Authenticated diagnostics (bridge or session). Must stay above the
+    // Nitro delegation below, which answers every other non-vault path
+    // first — below it this route returned Nitro's HTML 404 (proven live
+    // Dec 24, 2026). Same treatment /api/health/readiness already has.
+    if (url.pathname === "/api/health/diagnostics") {
+      return handleHealthDiagnostics(request, env, {
+        requireStudioBridgeKey,
+        sessionUser,
+        appId: APP.id,
+        importVaultMasterKey,
+        resolveCloudflareOAuthClient,
+        json,
+      });
+    }
+
     if (url.pathname === '/api/studio/navigation') {
       // Navigation preferences are account-owned. Resolve the canonical
       // accounts.id through the validated session membership, not auth_users.id.
@@ -2270,6 +2287,21 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       }
     }
 
+    if (url.pathname === "/api/machines/credential") {
+      // private_key_jwt mint: device assertion is the credential, no session.
+      if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
+      const body=await request.json().catch(()=>({}));
+      try{return json({ok:true,...await mintDeviceCredential(env,{
+        assertion:body?.client_assertion,audience:url.origin+"/api/machines/credential",
+        connectionId:body?.connection_id||null,instanceId:body?.instance_id||null,requestedScopes:body?.scope?String(body.scope).split(/\s+/).filter(Boolean):(body?.scopes||[]),
+      })},201);}
+      catch(error){const code=machineErrorCode(error);console.warn('machine_request_failed',code||'internal_error');
+        if(!code)return machineErrorResponse(null);
+        return json({ok:false,error:code,
+          ...(error.instanceId?{instanceId:error.instanceId}:{}),
+          ...(Array.isArray(error.connectionIds)?{connectionIds:error.connectionIds}:{}),
+        },code==='scope_denied'||code==='machine_instance_mismatch'?403:code==='machine_connection_ambiguous'?409:code.endsWith('_not_found')?404:401);}
+    }
     const machinePairRoute = url.pathname === "/api/machines/pair";
     const machineReportRoute = url.pathname === "/api/machines/report";
     if (machineReportRoute) {
@@ -2288,7 +2320,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const code=machineErrorCode(error);
         console.warn('machine_request_failed',code||'internal_error');
         if(!code)return machineErrorResponse(null);
-        return json({ok:false,error:code},code.endsWith('_not_found')?404:code==='machine_code_invalid_or_used'?403:400);
+        return json({ok:false,error:code},code.endsWith('_not_found')?404:code.startsWith('machine_code_')?403:400);
       }
     }
     const terminalSessionResponse = await handleTerminalSessionRoute(request, env, {
@@ -2306,6 +2338,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     if (sandboxTerminalResponse) return sandboxTerminalResponse;
     const cloudflareRuntimeResponse = await handleCloudflareRuntimeRoute(request, env, { sessionAccount });
     if (cloudflareRuntimeResponse) return cloudflareRuntimeResponse;
+    const deviceEnrollmentResponse = await handleDeviceEnrollmentRoute(request, env, { sessionAccount });
+    if (deviceEnrollmentResponse) return deviceEnrollmentResponse;
     const machineAccountResponse = await handleMachineAccountRoute(request, env, {
       sessionAccount: async (requestedAccount) => {
         if (!requestedAccount) return sessionAccount();
@@ -2802,62 +2836,6 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         git_sha: versionMetadata.tag || null,
         deployment_id: versionMetadata.id || null,
       }, 200);
-    }
-
-    // Authenticated diagnostics (bridge or session).
-    if (url.pathname === "/api/health/diagnostics") {
-      const gate = await requireStudioBridgeKey(request, env, { requiredScope: "health.diagnostics.read" });
-      const sid = await sessionUser();
-      if (!gate.ok && !sid) {
-        return json({ ok: false, error: gate.error || "unauthorized" }, gate.status || 401);
-      }
-      let d1 = false;
-      try {
-        if (env.DB && typeof env.DB.prepare === "function") {
-          await env.DB.prepare("SELECT 1 AS ok").first();
-          d1 = true;
-        }
-      } catch {
-        d1 = false;
-      }
-      let vaultKey = false;
-      let vaultKeyError = null;
-      try {
-        await importVaultMasterKey(env.VAULT_MASTER_KEY);
-        vaultKey = true;
-      } catch (err) {
-        vaultKeyError = String(err?.message || err).slice(0, 120);
-      }
-      // Local Studio does not depend on or health-probe a separate IAM Worker.
-      const inneranimalmedia = {
-        configured: false,
-        healthy: false,
-        status: "not_required",
-        checked_at: Math.floor(Date.now() / 1000),
-      };
-      return json({
-        ok: true,
-        app: APP.id,
-        worker: "agentsam-sdk",
-        d1,
-        /** Binding name on this Worker — not a separate env var. */
-        d1_binding: "DB",
-        database: "inneranimalmedia-business",
-        vault_key: vaultKey,
-        vault_key_error: vaultKeyError,
-        service_auth: {
-          agentsam_bridge: Boolean(env.AGENTSAM_BRIDGE_KEY),
-        },
-        identity: {
-          inneranimalmedia: inneranimalmedia.healthy,
-          oauth: inneranimalmedia,
-        },
-        connections: {
-          cloudflare: {
-            configured: resolveCloudflareOAuthClient(env).productionReady,
-          },
-        },
-      });
     }
 
     // PATCH /api/llm/inventory: account-owned model visibility preference.

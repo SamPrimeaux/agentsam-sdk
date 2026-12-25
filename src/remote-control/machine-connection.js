@@ -1,13 +1,17 @@
 /**
- * This computer's pairing with an AgentSam Local Studio. `agentsamd pair` and
- * `agentsam runtime connect` write the same file, so either one can finish what
- * the other started.
+ * This computer's pairings with AgentSam installations. One hardware machine
+ * runs several instances/accounts at once, so pairing state is per connection:
+ * ~/.agentsam/connections/<connectionId>.json, one record each, same shape as
+ * the legacy machine.json. machine.json remains as a mirror of the DEFAULT
+ * connection only, because the Go daemon (expose/verify) and older CLIs still
+ * read it. A read with no selector returns the default connection, which is
+ * exactly what every pre-existing caller got from machine.json.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { findOnPath } from '../tunnel/providers.js';
-import { writeDeviceIdentity } from './device-identity.js';
+import { readDeviceIdentity, writeDeviceIdentity } from './device-identity.js';
 import { collectMachineIdentity } from '../lib/terminal/machine-identity.js';
 
 export function findMachineConnection(machines, connectionId) {
@@ -28,6 +32,9 @@ function stateDir(home = os.homedir(), env = process.env) {
 
 export const machineConfigPath = (home = os.homedir(), env = process.env) => path.join(stateDir(home, env), 'machine.json');
 export const runtimeTokenPath = (home = os.homedir(), env = process.env) => path.join(stateDir(home, env), 'agentsamd.token');
+export const connectionsDir = (home = os.homedir(), env = process.env) => path.join(stateDir(home, env), 'connections');
+export const connectionConfigPath = (connectionId, home = os.homedir(), env = process.env) =>
+  path.join(connectionsDir(home, env), `${encodeURIComponent(String(connectionId))}.json`);
 
 export function writeRuntimeToken(token, home = os.homedir(), env = process.env) {
   const value = String(token || '').trim();
@@ -41,15 +48,14 @@ export function writeRuntimeToken(token, home = os.homedir(), env = process.env)
   return file;
 }
 
-export function readMachineConfig(home = os.homedir(), env = process.env) {
+function readRecordFile(file) {
   try {
-    const cfg = JSON.parse(fs.readFileSync(machineConfigPath(home, env), 'utf8'));
+    const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
     return cfg && cfg.server && cfg.credential && cfg.connectionId ? cfg : null;
   } catch { return null; }
 }
 
-export function writeMachineConfig(cfg, home = os.homedir(), env = process.env) {
-  const file = machineConfigPath(home, env);
+function writeRecordFile(file, cfg) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = `${file}.tmp-${process.pid}`;
   fs.writeFileSync(temporary, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
@@ -58,10 +64,97 @@ export function writeMachineConfig(cfg, home = os.homedir(), env = process.env) 
   return file;
 }
 
-export function removeMachineConfig(home = os.homedir(), env = process.env) {
+/** Every saved pairing on this computer. The legacy machine.json record is
+ * included when no per-connection file carries its connection yet (state
+ * written by an older CLI or the Go daemon), so it is never invisible. */
+export function listMachineConfigs(home = os.homedir(), env = process.env) {
+  const records = [];
+  try {
+    for (const name of fs.readdirSync(connectionsDir(home, env)).sort()) {
+      if (!name.endsWith('.json')) continue;
+      const cfg = readRecordFile(path.join(connectionsDir(home, env), name));
+      if (cfg) records.push(cfg);
+    }
+  } catch { /* no connections directory yet */ }
+  const legacy = readRecordFile(machineConfigPath(home, env));
+  if (legacy && !records.some((cfg) => cfg.connectionId === legacy.connectionId)) records.unshift(legacy);
+  // Default (legacy-mirrored) connection first, so list[0] is the default.
+  if (legacy) records.sort((a, b) => (b.connectionId === legacy.connectionId) - (a.connectionId === legacy.connectionId));
+  return records;
+}
+
+/** The default connection is the one mirrored to legacy machine.json. */
+export function defaultMachineConfig(home = os.homedir(), env = process.env) {
+  const legacy = readRecordFile(machineConfigPath(home, env));
+  const records = listMachineConfigs(home, env);
+  if (legacy) return records.find((cfg) => cfg.connectionId === legacy.connectionId) || legacy;
+  return records[0] || null;
+}
+
+function matchesSelector(cfg, selector) {
+  if (!selector) return true;
+  if (selector.connectionId) return cfg.connectionId === selector.connectionId;
+  if (selector.instanceId) return cfg.instanceId === selector.instanceId;
+  if (selector.server) {
+    try { return new URL(cfg.server).origin === new URL(selector.server).origin; }
+    catch { return cfg.server === selector.server; }
+  }
+  return true;
+}
+
+/**
+ * Selector-aware read. With a selector ({connectionId}|{instanceId}|{server})
+ * returns the matching pairing or null. Without one, returns the default
+ * connection (the legacy machine.json mirror) — the least-breaking choice:
+ * every existing caller keeps seeing exactly the record it saw before
+ * per-connection state existed, even when several pairings coexist. Callers
+ * that must not guess pass a selector.
+ */
+export function readMachineConfig(home = os.homedir(), env = process.env, selector = null) {
+  if (selector && (selector.connectionId || selector.instanceId || selector.server)) {
+    return listMachineConfigs(home, env).find((cfg) => matchesSelector(cfg, selector)) || null;
+  }
+  return defaultMachineConfig(home, env);
+}
+
+export function writeMachineConfig(cfg, home = os.homedir(), env = process.env, options = {}) {
+  if (!cfg?.connectionId) throw new Error('A machine pairing record needs a connectionId to be saved.');
+  const file = connectionConfigPath(cfg.connectionId, home, env);
+  writeRecordFile(file, cfg);
+  // Dual-write the legacy mirror only for the default connection: the first
+  // pairing on this computer, the pairing machine.json already names, or an
+  // explicit request. Other connections never overwrite the mirror.
+  const legacy = readRecordFile(machineConfigPath(home, env));
+  const isDefault = options.default === true
+    || (legacy ? legacy.connectionId === cfg.connectionId : listMachineConfigs(home, env).length <= 1);
+  if (isDefault) return writeRecordFile(machineConfigPath(home, env), cfg);
+  return file;
+}
+
+/**
+ * Remove one pairing (selector {connectionId}|{instanceId}|{server}); with no
+ * selector, removes the default. Other connections are untouched. The legacy
+ * mirror and the shared runtime token are removed only when no connection
+ * remains; if the default goes but others stay, the next connection is
+ * promoted into the mirror so legacy readers never point at a dead pairing.
+ */
+export function removeMachineConfig(home = os.homedir(), env = process.env, selector = null) {
+  const target = readMachineConfig(home, env, selector);
   let removed = false;
-  for (const file of [machineConfigPath(home, env), runtimeTokenPath(home, env)]) {
-    try { fs.unlinkSync(file); removed = true; } catch { /* already absent */ }
+  if (target) {
+    try { fs.unlinkSync(connectionConfigPath(target.connectionId, home, env)); removed = true; } catch { /* already absent */ }
+  }
+  const remaining = listMachineConfigs(home, env)
+    .filter((cfg) => !target || cfg.connectionId !== target.connectionId);
+  if (remaining.length === 0) {
+    for (const file of [machineConfigPath(home, env), runtimeTokenPath(home, env)]) {
+      try { fs.unlinkSync(file); removed = true; } catch { /* already absent */ }
+    }
+  } else {
+    const legacy = readRecordFile(machineConfigPath(home, env));
+    if (!legacy || (target && legacy.connectionId === target.connectionId)) {
+      writeRecordFile(machineConfigPath(home, env), remaining[0]);
+    }
   }
   return removed;
 }
@@ -115,7 +208,7 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
     throw new Error(`Could not reach ${new URL(origin).host}. Check the address and your connection. (${error.message})`);
   }
   if (result.status !== 201) {
-    if (result.payload.error === 'machine_code_invalid_or_used') {
+    if (String(result.payload.error || '').startsWith('machine_code_')) {
       throw new Error('That code is wrong, already used, or expired. Create a new one in Machines & Runtimes → Add machine.');
     }
     throw new Error(`Pairing was refused (${result.status}${result.payload.error ? ': ' + result.payload.error : ''}).`);
@@ -130,19 +223,24 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
   const cfg = { server: origin, connectionId: result.payload.connectionId, instanceId: result.payload.instanceId, credential: result.payload.credential, endpointUrl: result.payload.endpointUrl || endpointUrl, ...(result.payload.accountId ? { accountId: result.payload.accountId } : {}) };
   // Renewing the credential of the same connection must not forget how the
   // customer chose to reach this computer (including an explicit "local only").
-  const previous = readMachineConfig(home, env);
+  const previous = readMachineConfig(home, env, { connectionId: cfg.connectionId });
   if (previous && previous.connectionId === cfg.connectionId && previous.server === cfg.server && previous.remoteAccess !== undefined) cfg.remoteAccess = previous.remoteAccess;
   const previousToken = (() => { try { return fs.readFileSync(runtimeTokenPath(home, env), 'utf8').trim(); } catch { return ''; } })();
   let file;
   try {
     file = writeMachineConfig(cfg, home, env);
     const tokenFile = writeRuntimeToken(result.payload.runtimeToken, home, env);
-    writeDeviceIdentity({ instanceId: result.payload.instanceId, hostOrigin: origin, name: os.hostname() }, home, env);
+    // device.json names this hardware's canonical instance. Pairing an
+    // additional instance/account must not silently re-point it.
+    const device = readDeviceIdentity(home, env);
+    if (!device || device.instanceId === result.payload.instanceId) {
+      writeDeviceIdentity({ instanceId: result.payload.instanceId, hostOrigin: origin, name: os.hostname() }, home, env);
+    }
     return { cfg, file, tokenFile };
   } catch (error) {
     // Best-effort restoration; never discard an earlier pairing on a local write failure.
     if (previous) { try { writeMachineConfig(previous, home, env); } catch { /* preserve original error */ } }
-    else { try { fs.unlinkSync(machineConfigPath(home, env)); } catch { /* absent */ } }
+    else { try { removeMachineConfig(home, env, { connectionId: cfg.connectionId }); } catch { /* absent */ } }
     if (previousToken) { try { writeRuntimeToken(previousToken, home, env); } catch { /* preserve original error */ } }
     else { try { fs.unlinkSync(runtimeTokenPath(home, env)); } catch { /* absent */ } }
     throw error;
@@ -158,8 +256,8 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
 export function healMachineInstanceId(cfg, instanceId, home = os.homedir(), env = process.env) {
   if (!cfg || !instanceId || cfg.instanceId === instanceId) return false;
   try {
-    const saved = readMachineConfig(home, env);
-    if (!saved || saved.connectionId !== cfg.connectionId || saved.server !== cfg.server) return false;
+    const saved = readMachineConfig(home, env, { connectionId: cfg.connectionId });
+    if (!saved || saved.server !== cfg.server) return false;
     writeMachineConfig({ ...saved, instanceId }, home, env);
     cfg.instanceId = instanceId;
     return true;
@@ -181,6 +279,10 @@ export async function reportMachine(cfg, { tunnel, fetch: fetchImpl = fetch, hom
  * `rejected`; an unreachable server is `unverified`, never evidence of drift.
  */
 export async function verifyMachineCredential(cfg, { fetch: fetchImpl = fetch, home = os.homedir(), env = process.env } = {}) {
+  // No saved credential means there is nothing to verify: never fire a
+  // network request bearing an empty credential (it hangs on unreachable
+  // hosts and can only ever answer unverified).
+  if (!cfg?.server || !cfg?.credential) return { state: 'unverified', reason: 'no_saved_credential' };
   let result;
   try {
     result = await post(fetchImpl, `${cfg.server}/api/machines/report`, { verify: true }, cfg.credential, AbortSignal.timeout(10_000));

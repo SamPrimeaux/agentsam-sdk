@@ -352,7 +352,7 @@ export async function recordLocalSessionTerminal(session, options={}) {
   const env=options.env || process.env;
   const daemonId=clean(env.AGENTSAM_PTY_SESSION_ID);
   if (!session?.account_id || session.terminal_session_id || !/^pty_[a-z0-9-]{16,80}$/i.test(daemonId)) return session;
-  const config=readMachineConfig(options.home,env);
+  const config=readMachineConfig(options.home,env,options.connectionId?{connectionId:options.connectionId}:clean(env.IAM_CONNECTION_ID)?{connectionId:clean(env.IAM_CONNECTION_ID)}:undefined);
   if (!config) return session;
   try {
     const token=fs.readFileSync(runtimeTokenPath(options.home,env),'utf8').trim();

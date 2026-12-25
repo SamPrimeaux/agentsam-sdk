@@ -25,6 +25,9 @@ function fixture() {
     );
   `);
   sqlite.exec(migration);
+  // migrations/d1/0040 credential scopes + provenance (live prod shape)
+  sqlite.exec(`ALTER TABLE terminal_connection_credentials ADD COLUMN scopes_json TEXT;
+    ALTER TABLE terminal_connection_credentials ADD COLUMN issued_by_device_key_id TEXT;`);
   sqlite.exec(readFileSync(new URL('../migrations/1487_terminal_enrollment_tokens_no_expiry.sql', import.meta.url), 'utf8'));
   sqlite.exec(readFileSync(new URL('../migrations/1457_agentsamd_vault_service.sql', import.meta.url), 'utf8'));
   sqlite.exec(`

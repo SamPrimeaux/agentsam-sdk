@@ -468,10 +468,29 @@ def imessage_state():
 
 # -------------------------------------------------------------------- server
 
+def normalize_target(value: str) -> str:
+    """Placement lane only (local/remote/sandbox), matching Go/Rust.
+
+    Transport (ssh, cloudflare_tunnel), host substrate (docker,
+    apple_container) and implementation language are separate axes.
+    "localized" is the runtime-protocol ownership spelling of "local".
+    """
+    lane = str(value or "").strip().lower().replace("-", "_")
+    if lane in ("", "unspecified"):
+        return "unspecified"
+    if lane in ("local", "localized"):
+        return "local"
+    if lane in ("remote", "sandbox"):
+        return lane
+    raise ValueError(
+        f'invalid target {value!r}: choose local (alias localized), remote or sandbox'
+    )
+
+
 class DaemonState:
     def __init__(self, tokens: TokenStore, target: str = "local"):
         self.tokens = tokens
-        self.target = target
+        self.target = normalize_target(target)
         self.started_at = _now_rfc3339()
         self.sessions: dict[str, PtySession] = {}
         self.supervised: dict[str, SupervisedProcess] = {}

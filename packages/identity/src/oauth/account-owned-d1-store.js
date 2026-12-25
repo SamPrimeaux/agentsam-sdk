@@ -28,14 +28,27 @@ export function createAccountOwnedD1OAuthStore(db, {
   if (!dcrClientIdPrefix) throw new Error('hosted_oauth_store_requires_dcrClientIdPrefix');
   const registry = createPortableOAuthStore(db); // resource + scope registry are the same canonical tables
 
-  const clientRow = (r) => r && ({
-    id: r.id, client_id: r.client_id, name: r.display_name || r.name,
-    redirect_uris_json: r.redirect_uris, grant_types_json: r.grant_types,
-    registered_scope: split((() => { try { return JSON.parse(r.allowed_scopes || '[]').join(' '); } catch { return ''; } })()).join(' ') || null,
-    registration_method: r.client_id.startsWith(dcrClientIdPrefix) ? 'dcr' : 'static',
-    metadata_expires_at: null, token_endpoint_auth_method: r.token_endpoint_auth_method,
-    client_secret_hash: r.client_secret_hash || null, owner_account_id: r.owner_account_id || null,
-  });
+  // Hosted oauth_clients has no registration_method/metadata_expires_at columns
+  // (no schema change in this slice). CIMD rows carry an explicit marker in
+  // description — the one free-text column no hosted flow reads — encoding the
+  // metadata expiry the registry computed from Cache-Control. A pre-existing
+  // static client whose id happens to be an https URL has no marker and stays
+  // static; only rows this adapter inserted as CIMD are ever refreshed.
+  const CIMD_MARKER = /^agentsam:cimd:v1:expires=(\d+)$/;
+  const cimdMarker = (expiresAt) => `agentsam:cimd:v1:expires=${Math.floor(Number(expiresAt) || 0)}`;
+  const clientRow = (r) => {
+    if (!r) return r;
+    const cimd = CIMD_MARKER.exec(String(r.description || ''));
+    return {
+      id: r.id, client_id: r.client_id, name: r.display_name || r.name,
+      redirect_uris_json: r.redirect_uris, grant_types_json: r.grant_types,
+      registered_scope: split((() => { try { return JSON.parse(r.allowed_scopes || '[]').join(' '); } catch { return ''; } })()).join(' ') || null,
+      registration_method: cimd ? 'cimd' : (r.client_id.startsWith(dcrClientIdPrefix) ? 'dcr' : 'static'),
+      metadata_expires_at: cimd ? Number(cimd[1]) : null,
+      token_endpoint_auth_method: r.token_endpoint_auth_method,
+      client_secret_hash: r.client_secret_hash || null, owner_account_id: r.owner_account_id || null,
+    };
+  };
 
   const refreshRowSql = `
     SELECT rt.id AS id, rt.token_hash, c.client_id AS client_id, a.user_id AS user_id, a.scope AS scope,
@@ -56,18 +69,37 @@ export function createAccountOwnedD1OAuthStore(db, {
       return clientRow(await q(db, 'SELECT * FROM oauth_clients WHERE client_id = ? AND is_active = 1', clientId).first());
     },
 
-    /** Dynamic registration: public, PKCE-only, owned by the configured system registrant. */
+    /**
+     * Dynamic registration (DCR) and first-sight CIMD persistence: public,
+     * PKCE-only, owned by the configured system registrant. CIMD inserts are
+     * idempotent under concurrent first sight (conflict updates only a row
+     * already marked CIMD, never a static/DCR client).
+     */
     insertClient: (c) => q(db,
       `INSERT INTO oauth_clients
-         (id, client_id, client_secret_hash, name, display_name, owner_account_id, redirect_uris,
+         (id, client_id, client_secret_hash, name, display_name, description, owner_account_id, redirect_uris,
           allowed_scopes, grant_types, token_endpoint_auth_method, client_type, is_active, is_first_party,
           requires_pkce, created_at, updated_at)
-       VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, 'none', 'public', 1, 0, 1, ?, ?)`,
-      c.id, c.client_id, c.name, c.name, dcrOwner.accountId, c.redirect_uris_json,
+       VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, 'none', 'public', 1, 0, 1, ?, ?)
+       ON CONFLICT(client_id) DO UPDATE SET
+         name = excluded.name, display_name = excluded.display_name,
+         description = excluded.description, redirect_uris = excluded.redirect_uris,
+         allowed_scopes = excluded.allowed_scopes, grant_types = excluded.grant_types,
+         updated_at = excluded.updated_at
+       WHERE oauth_clients.description LIKE 'agentsam:cimd:v1:%'`,
+      c.id, c.client_id, c.name, c.name,
+      c.registration_method === 'cimd' ? cimdMarker(c.metadata_expires_at) : null,
+      dcrOwner.accountId, c.redirect_uris_json,
       JSON.stringify(split(c.registered_scope)), c.grant_types_json, c.now, c.now).run(),
 
-    // CIMD documents are not persisted by the hosted adapter: it is not advertised there.
-    refreshCimdClient: async () => { throw new Error('hosted_oauth_store_cimd_unsupported'); },
+    /** Refresh a CIMD client in place. Never touches static or DCR clients. */
+    refreshCimdClient: (c) => q(db,
+      `UPDATE oauth_clients
+          SET name = ?, display_name = ?, description = ?, redirect_uris = ?,
+              allowed_scopes = ?, grant_types = ?, updated_at = ?
+        WHERE client_id = ? AND description LIKE 'agentsam:cimd:v1:%'`,
+      c.name, c.name, cimdMarker(c.metadata_expires_at), c.redirect_uris_json,
+      JSON.stringify(split(c.registered_scope)), c.grant_types_json, c.now, c.client_id).run(),
 
     async insertGrant(g) {
       await q(db,

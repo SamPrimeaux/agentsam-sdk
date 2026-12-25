@@ -21,7 +21,7 @@ import {
   RUNTIME_PROFILE_ALIASES,
   preferredAgentsamdPath, installedAgentsamdPath,
 } from '../lib/setup/runtime.js';
-import { readMachineConfig, pairThisMachine, findMachineConnection, verifyMachineCredential } from '../remote-control/machine-connection.js';
+import { readMachineConfig, listMachineConfigs, pairThisMachine, findMachineConnection, verifyMachineCredential } from '../remote-control/machine-connection.js';
 import { withRecoveryLock } from '../remote-control/recovery-lock.js';
 import { readAccountSession } from '../lib/account-session.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
@@ -230,10 +230,25 @@ export async function runSetupRuntime(argv = [], options = {}) {
   }
 
   const session = readAccountSession({ env, home });
-  const existingConfig = await readConfig(home, env);
-  const hostOrigin = String(parsed.host || existingConfig?.server || session?.host_origin || resolveLocalStudioHostOrigin({ root: options.root }) || '').trim().replace(/\/+$/, '');
+  // One computer runs several instances/accounts: select the pairing the
+  // caller named, or add a new one beside the existing pairings. Never block
+  // on "already paired" — that was the singleton machine.json assumption.
+  const listConfigs = options.listMachineConfigsImpl
+    || (options.readMachineConfigImpl
+      ? async () => { const cfg = await readConfig(home, env); return cfg ? [cfg] : []; }
+      : async () => listMachineConfigs(home, env));
+  const allConfigs = await listConfigs(home, env);
+  const byInstance = parsed.instanceId ? allConfigs.find((cfg) => cfg.instanceId === parsed.instanceId) : null;
+  const hostOrigin = String(parsed.host || byInstance?.server || allConfigs[0]?.server || session?.host_origin || resolveLocalStudioHostOrigin({ root: options.root }) || '').trim().replace(/\/+$/, '');
   if (!hostOrigin) throw usageError('local_studio_host_required: use --host', { command: 'agentsam setup', hint: 'Run agentsam setup runtime --host <https://your-installation>.' });
-  if (existingConfig?.server && new URL(existingConfig.server).origin !== new URL(hostOrigin).origin) throw processError('machine_already_paired_to_different_installation', { command: 'agentsam setup' });
+  if (byInstance?.server && new URL(byInstance.server).origin !== new URL(hostOrigin).origin) {
+    throw usageError(`Instance ${parsed.instanceId} is already paired with ${byInstance.server}, not ${hostOrigin}. Re-run without --instance-id to add a separate pairing for ${hostOrigin}, or drop --host to keep using ${byInstance.server}.`, { command: 'agentsam setup' });
+  }
+  const existingConfig = parsed.instanceId
+    ? (byInstance || null)
+    : (parsed.host
+      ? (allConfigs.find((cfg) => { try { return new URL(cfg.server).origin === new URL(hostOrigin).origin; } catch { return false; } }) || null)
+      : (allConfigs[0] || null));
   const request = (pathname, method = 'GET', body) => requestStudio(pathname, {
     method,
     ...(body !== undefined ? { body } : {}),
@@ -271,7 +286,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
       }
       stoppedExisting = true;
     }
-    await pairMachine({
+    const pairResult = await pairMachine({
       server: hostOrigin,
       code,
       endpointUrl: parsed.endpointUrl || (env.AGENTSAMD_LISTEN ? 'http://' + listenAddr(env).replace(/^https?:\/\//, '') : undefined),
@@ -283,7 +298,8 @@ export async function runSetupRuntime(argv = [], options = {}) {
       env,
     });
     paired = true;
-    machineConfig = await readConfig(home, env);
+    machineConfig = pairResult?.cfg
+      || await readConfig(home, env, cleanupConnectionId ? { connectionId: cleanupConnectionId } : undefined);
   };
   // Credential recovery for an existing connection uses the canonical,
   // account-authorized rotation: the device keeps its instance and connection
@@ -301,6 +317,14 @@ export async function runSetupRuntime(argv = [], options = {}) {
   let recovered = null;
 
   try {
+    // A named runtime that is not the selected pairing is an additional
+    // runtime on this same computer: add it beside the existing pairing
+    // instead of refusing. (Skipped when --instance-id named the pairing.)
+    if (!parsed.pairCode && machineConfig?.connectionId && parsed.runtimeName && !parsed.instanceId) {
+      const list = await request('/api/machines');
+      const record = findMachineConnection(list?.machines || [], machineConfig.connectionId);
+      if (record && record.runtimeName && record.runtimeName !== parsed.runtimeName) machineConfig = null;
+    }
     if (parsed.pairCode) {
       const list = await request('/api/machines');
       const target = findMachineConnection(list?.machines || [], parsed.connectionId);
@@ -328,7 +352,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
         if (options.consumerRemote && runtimeRejected) writeLine(write, '  ◇ Runtime credential out of sync — renewing it for this device');
         const stale = machineConfig.credential;
         await withRecoveryLock(home, env, async () => {
-          const current = readConfig(home, env);
+          const current = await readConfig(home, env, { connectionId });
           if (current?.credential && current.credential !== stale
             && (await verifyCredential(current, { fetch: options.fetchImpl || options.fetch || fetch, home, env })).state === 'valid') {
             machineConfig = current;
@@ -337,7 +361,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
           }
           await recoverConnection(connectionId);
           emit('credential.recovered', { connectionId });
-        });
+        }, { connectionId });
       }
       if (parsed.endpointUrl) {
         await request(`/api/machines/${encodeURIComponent(connectionId)}/tunnel`, 'PUT', {
@@ -350,7 +374,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
       // live one for this device, so recovery is the only way to reconnect.
       emit('credential.absent_locally', { connectionId: parsed.recoverConnectionId });
       await withRecoveryLock(home, env, async () => {
-        const current = readConfig(home, env);
+        const current = await readConfig(home, env, { connectionId: parsed.recoverConnectionId });
         if (current?.connectionId === parsed.recoverConnectionId
           && (await verifyCredential(current, { fetch: options.fetchImpl || options.fetch || fetch, home, env })).state === 'valid') {
           machineConfig = current;
@@ -359,7 +383,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
         }
         await recoverConnection(parsed.recoverConnectionId);
         emit('credential.recovered', { connectionId: parsed.recoverConnectionId });
-      });
+      }, { connectionId: parsed.recoverConnectionId });
     } else {
       // Create the durable account-owned instance + connection in one API
       // transaction. This replaces the old GOAP-only planned records.

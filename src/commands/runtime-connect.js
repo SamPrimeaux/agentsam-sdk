@@ -7,7 +7,7 @@
  */
 import { cancel, confirm, intro, isCancel, outro, select, text } from '@clack/prompts';
 import {
-  DEFAULT_DAEMON_ADDRESS, normalizeServer, pairThisMachine, readMachineConfig, writeMachineConfig, removeMachineConfig, reportMachine,
+  DEFAULT_DAEMON_ADDRESS, normalizeServer, pairThisMachine, readMachineConfig, writeMachineConfig, reportMachine,
 } from '../remote-control/machine-connection.js';
 import { DEFAULT_LOCAL_PORT, TUNNEL_PROVIDERS, detectProviders, providerById } from '../tunnel/providers.js';
 import { runTunnelSession } from '../tunnel/session.js';
@@ -43,7 +43,9 @@ export const CONNECT_HELP = `
       Add --yes to skip questions.
 
   agentsam runtime disconnect
-      Disconnect this machine from the selected AgentSam host and remove its local pairing secret.
+      Stop remote presence for the selected connection. The pairing and its
+      credential stay saved, so reconnecting resumes without re-pairing.
+      Use agentsam remote --logout to revoke and remove a pairing.
 `;
 
 async function ask(promptFn, options) {
@@ -64,8 +66,13 @@ export async function runConnect(args = [], options = {}) {
   const ctx = { home: options.home, fetch: options.fetch, env };
   if (interactive && !flags.json && !options.consumerRemote) intro('Connect this runtime to AgentSam');
 
-  // 1. Pair (skip when already paired and no new code given).
-  let cfg = readMachineConfig(ctx.home, env);
+  // 1. Pair (skip when already paired and no new code given). Selectors pick
+  // which of this computer's pairings this run acts on; a new --code for a
+  // different host adds a pairing beside the existing ones.
+  const selector = flags.connection ? { connectionId: flags.connection }
+    : flags['instance-id'] ? { instanceId: flags['instance-id'] }
+    : flags.server ? { server: flags.server } : null;
+  let cfg = readMachineConfig(ctx.home, env, selector || undefined);
   if (cfg && !flags.code) {
     if (!options.consumerRemote) line(write, `  Already connected to ${cfg.server}. (Use --code to connect to a different AgentSam host.)`);
   } else {
@@ -111,7 +118,7 @@ export async function runConnect(args = [], options = {}) {
   }
   const remember = (remoteAccess) => {
     if (!options.consumerRemote) return;
-    const current = readMachineConfig(ctx.home, env);
+    const current = readMachineConfig(ctx.home, env, { connectionId: cfg.connectionId });
     if (!current || current.connectionId !== cfg.connectionId || current.server !== cfg.server ||
         current.credential !== cfg.credential) return;
     writeMachineConfig({ ...current, remoteAccess }, ctx.home, env);
@@ -180,16 +187,20 @@ export async function runDisconnect(args = [], options = {}) {
   const write = options.write || ((v) => process.stdout.write(v));
   const flags = parseConnectFlags(args);
   const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  const cfg = readMachineConfig(options.home, options.env);
+  const cfg = readMachineConfig(options.home, options.env,
+    flags.connection ? { connectionId: flags.connection } : flags['instance-id'] ? { instanceId: flags['instance-id'] } : flags.server ? { server: flags.server } : undefined);
   if (!cfg) { line(write, '  This machine is not connected to an AgentSam host.'); return 0; }
   if (!flags.yes) {
     if (!interactive) { line(write, '  Run again with --yes to disconnect.'); return 1; }
-    const ok = await (options.prompts?.confirm || confirm)({ message: `Disconnect this machine from ${cfg.server}?`, initialValue: false });
+    const ok = await (options.prompts?.confirm || confirm)({ message: `Disconnect remote presence for ${cfg.connectionId} (${cfg.server})? The pairing stays saved.`, initialValue: false });
     if (isCancel(ok) || ok !== true) { line(write, '  Okay, nothing changed.'); return 0; }
   }
-  try { await reportMachine(cfg, { tunnel: null, fetch: options.fetch, home: options.home, env: options.env }); } catch { /* the studio may be offline; still forget locally */ }
-  removeMachineConfig(options.home, options.env);
-  line(write, '  ✓ Disconnected. This computer\'s secret was removed.');
-  line(write, `  It stays in the machine list at ${cfg.server} until you remove it with agentsam rc machines remove.`);
+  // Disconnect stops presence only: clear the registered endpoint, keep the
+  // pairing and credential so reconnect resumes without re-pairing. Logout
+  // (agentsam remote --logout) is the operation that revokes and removes.
+  try { await reportMachine(cfg, { tunnel: null, fetch: options.fetch, home: options.home, env: options.env }); } catch { /* the studio may be offline; presence stops locally regardless */ }
+  line(write, `  ✓ Disconnected ${cfg.connectionId} from ${cfg.server}. Remote presence is off.`);
+  line(write, '  Pairing and credential remain saved on this computer; reconnect resumes without re-pairing.');
+  line(write, '  To revoke and remove this pairing instead: agentsam remote --logout');
   return 0;
 }

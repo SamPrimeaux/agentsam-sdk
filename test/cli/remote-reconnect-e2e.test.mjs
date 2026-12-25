@@ -25,6 +25,7 @@ function store() {
   for (const file of ['1405_local_studio_terminal_schema_alignment.sql', '1487_terminal_enrollment_tokens_no_expiry.sql', '1457_agentsamd_vault_service.sql']) {
     sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'));
   }
+  sqlite.exec("ALTER TABLE terminal_connection_credentials ADD COLUMN scopes_json TEXT; ALTER TABLE terminal_connection_credentials ADD COLUMN issued_by_device_key_id TEXT;");
   sqlite.exec("CREATE TABLE user_secrets (id TEXT PRIMARY KEY,account_id TEXT NOT NULL,secret_name TEXT NOT NULL,secret_value_encrypted TEXT NOT NULL,secret_type TEXT,kind TEXT,description TEXT,service_name TEXT REFERENCES agentsam_service_registry(service_name),is_active INTEGER,scopes_json TEXT,created_at INTEGER,updated_at INTEGER,metadata_json TEXT,expires_at INTEGER,UNIQUE(account_id,secret_name,service_name)); INSERT INTO accounts(id) VALUES ('acct-a')");
   const DB = {
     prepare(sql) {
@@ -272,7 +273,9 @@ test('an unverifiable credential (server unreachable) is never treated as drift'
 test('missing local metadata alone is not a rejected credential: nothing is rotated without verification', async () => {
   const { sqlite, env } = store();
   const { minted, home } = await recoveredDevice(env, sqlite);
+  // All local pairing metadata gone (legacy mirror + per-connection records).
   fs.rmSync(path.join(home, '.agentsam', 'machine.json'));
+  fs.rmSync(path.join(home, '.agentsam', 'connections'), { recursive: true, force: true });
   const routes = hostedRoutes(env, 'acct-a');
   // Plain startup cannot enroll over a live credential and cannot silently rotate it either.
   await assert.rejects(runSetupRuntime([...HOST, '--instance-id', minted.instanceId], cliOptions(home, routes, [], verifier(env))), /machine_runtime_already_paired/);

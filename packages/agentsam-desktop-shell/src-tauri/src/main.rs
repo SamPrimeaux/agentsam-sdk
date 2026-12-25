@@ -6,6 +6,7 @@ mod commands;
 mod macos_permissions;
 mod menu;
 mod quick_capture;
+mod rc_helper;
 mod swift_island;
 mod selftest;
 mod tray;

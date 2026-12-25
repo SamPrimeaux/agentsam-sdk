@@ -14,17 +14,20 @@ import { confirm, isCancel, select, text } from '@clack/prompts';
 import { runSetupRuntime } from './setup.js';
 import { runRuntime, probeAgentsamd } from './runtime.js';
 import { runConnect, runDisconnect } from './runtime-connect.js';
-import { readMachineConfig, removeMachineConfig, reportMachine, normalizeServer, findMachineConnection } from '../remote-control/machine-connection.js';
-import { createPairingProfile, findPairingProfile, pairingAuthHome, hasPairingProfiles } from '../remote-control/pairing-profile.js';
+import { readMachineConfig, listMachineConfigs, removeMachineConfig, connectionConfigPath, machineConfigPath, reportMachine, normalizeServer, findMachineConnection } from '../remote-control/machine-connection.js';
 import { readAccountSession, saveAccountSession } from '../lib/account-session.js';
-import { readDeviceIdentity, writeDeviceIdentity, isDeviceInstanceId } from '../remote-control/device-identity.js';
+import { readDeviceIdentity, writeDeviceIdentity, deviceIdentityPath, isDeviceInstanceId } from '../remote-control/device-identity.js';
+import { createPairingProfile, findPairingProfile, pairingAuthHome, hasPairingProfiles } from '../remote-control/pairing-profile.js';
 import { renderRemoteBoot, remoteBootColor } from '../remote-control/remote-boot.js';
 import { renderRemoteIdentity, createRemoteStyle, createDedupedWriter, remoteColorEnabled } from '../remote-control/presentation.js';
 import { createRemoteShutdown } from '../remote-control/shutdown.js';
+import { writeRemoteReport } from '../remote-control/report.js';
 import { verifyExecutionReadiness, verifyInboundExecution, verifyPresence } from '../remote-control/readiness.js';
 import { authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
+import { enrollDevice } from '../remote-control/device-enrollment.js';
+import { refreshConnectionCredential, refreshCredentialForInstance, startCredentialRefresh, localCredentialRefreshStatus, knownLocalPairings } from '../remote-control/credential-refresh.js';
 import { TUNNEL_PROVIDERS } from '../tunnel/providers.js';
 import { usageError, processError } from '../errors/index.js';
 import { assertExecutionLane } from '../lib/setup/execution-lane.js';
@@ -124,8 +127,12 @@ export async function stopManagedTunnel(file, { platform = process.platform, kil
 function parseRemoteArgs(argv = []) {
   const helpRequested = argv.includes('--help') || argv.includes('-h');
   const args = helpRequested ? [] : [...argv];
-  const command = helpRequested ? 'help' : (args.shift() || 'status');
-  const resolvedCommand = command === '--logout' ? 'logout' : command;
+  // Bare `remote` (and flags-only, e.g. `remote --debug`) starts/connects.
+  // --logout/--report are command-level spellings, not start flags.
+  let command = helpRequested ? 'help' : (args[0] || 'start');
+  if (!helpRequested && command.startsWith('-') && command !== '--logout' && command !== '--report') command = 'start';
+  else if (!helpRequested) args.shift();
+  const resolvedCommand = command === '--logout' ? 'logout' : command === '--report' ? 'report' : command;
   const flags = {
     yes: false, json: false, dryRun: false, localOnly: false,
     server: '', name: '', instanceId: '', runtimeName: '', pairCode: '', lane: 'local', substrate: 'host',
@@ -141,6 +148,14 @@ function parseRemoteArgs(argv = []) {
     else if (arg === '--json') flags.json = true;
     else if (arg === '--dry-run') flags.dryRun = true;
     else if (arg === '--local-only') flags.localOnly = true;
+    else if (arg === '--forget-device') flags.forgetDevice = true;
+    else if (arg === '--report') flags.report = true;
+    else if (arg === '--no-upload') flags.noUpload = true;
+    else if (arg === '--no-persist-session') flags.noPersistSession = true;
+    else if (arg === '--disable-no-sleep') flags.disableNoSleep = true;
+    else if (arg === '--allow-file-key') flags.allowFileKey = true;
+    else if (arg === '--code') flags.code = String(args[++i] || '').trim();
+    else if (arg === '--mode') flags.mode = String(args[++i] || '').trim().toLowerCase();
     else if (arg === '--server' || arg === '--host') flags.server = String(args[++i] || '').trim();
     else if (arg === '--pair-code') flags.pairCode = String(args[++i] || '').trim();
     else if (arg === '--instance-id' || arg === '--runtime-name') {
@@ -169,12 +184,13 @@ function parseRemoteArgs(argv = []) {
     else if (arg === '--timeout') flags.timeout = String(args[++i] || '').trim();
     else throw usageError(`unknown remote option: ${arg}`, { command: 'agentsam remote' });
   }
-  if (!['start', 'setup', 'status', 'whoami', 'stop', 'doctor', 'disconnect', 'logout', 'upgrade-runtime', 'help'].includes(resolvedCommand)) {
+  if (!['start', 'setup', 'status', 'whoami', 'stop', 'doctor', 'disconnect', 'logout', 'report', 'upgrade-runtime', 'enroll-device', 'refresh-credential', 'help'].includes(resolvedCommand)) {
     throw usageError(`unknown remote command: ${command}`, { command: 'agentsam remote' });
   }
   if (flags.instanceId && !isDeviceInstanceId(flags.instanceId)) throw usageError('Invalid machine instance ID.', { command: 'agentsam remote' });
   if (flags.runtimeName && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(flags.runtimeName) || flags.runtimeName.length > 64)) throw usageError('Invalid runtime name.', { command: 'agentsam remote' });
   if (flags.pairCode && (!['start', 'setup'].includes(resolvedCommand) || !/^agsm-[A-Za-z0-9-]+$/.test(flags.pairCode) || !flags.account || !flags.instanceId || !flags.connection || !flags.server)) throw usageError('--pair-code requires the in-app one-time code, --server, --account, --instance-id, and --connection.', { command: 'agentsam remote' });
+  if ((flags.instanceId || flags.runtimeName) && !['start','setup','enroll-device','refresh-credential','status','whoami','doctor','logout','disconnect','stop'].includes(resolvedCommand)) throw usageError('--instance-id and --runtime-name are only available when starting, setting up, enrolling, or refreshing a credential.', { command: 'agentsam remote' });
   assertExecutionLane(flags, { command: 'agentsam remote', subject: 'remote' });
   if (flags.localOnly && flags.via) throw usageError('--local-only cannot be combined with --via', { command: 'agentsam remote' });
   if (flags.via && flags.via !== 'local' && flags.via !== 'url' && !TUNNEL_PROVIDERS.some((provider) => provider.id === flags.via)) {
@@ -183,8 +199,14 @@ function parseRemoteArgs(argv = []) {
   if (flags.via === 'url' && !/^https:\/\//i.test(flags.address)) throw usageError('--via url requires --address https://…', { command: 'agentsam remote' });
   if (flags.via === 'ssh' && !flags.target) throw usageError('--via ssh requires --target user@server', { command: 'agentsam remote' });
   if (flags.timeout && !/^\d+$/.test(flags.timeout)) throw usageError('--timeout requires milliseconds', { command: 'agentsam remote' });
-  if (flags.connection && !/^conn_[A-Za-z0-9_-]{4,80}$/.test(flags.connection)) throw usageError('--connection requires an exact connection ID.', { command: 'agentsam remote' });
+  if (flags.connection && !/^conn_[A-Za-z0-9_-]{1,80}$/.test(flags.connection)) throw usageError('--connection requires an exact connection ID.', { command: 'agentsam remote' });
   if (flags.connection && ['start','setup'].includes(resolvedCommand) && !flags.instanceId) throw usageError('--connection requires --instance-id when enrolling.', { command: 'agentsam remote' });
+  if (flags.forgetDevice && resolvedCommand !== 'logout') {
+    throw usageError('--forget-device is only available with remote --logout', { command: 'agentsam remote' });
+  }
+  if (flags.connection && !['start', 'setup', 'whoami', 'status', 'doctor', 'logout', 'disconnect', 'refresh-credential', 'enroll-device'].includes(resolvedCommand)) {
+    throw usageError('--connection selects a connection for whoami/status/doctor/logout/disconnect/refresh-credential/enroll-device', { command: 'agentsam remote' });
+  }
   return { command: resolvedCommand, flags };
 }
 
@@ -218,8 +240,8 @@ function connectArgs(flags) {
   return args;
 }
 
-async function remoteSnapshot({ home, env, fetchImpl, authorityLoader, root, readConfig, probeRuntime, requestStudio, processCommandImpl, platform }) {
-  const config = readConfig(home, env);
+async function remoteSnapshot({ home, env, fetchImpl, authorityLoader, root, readConfig, probeRuntime, requestStudio, processCommandImpl, platform, selector = null }) {
+  const config = readConfig(home, env, selector || undefined);
   const local = await probeRuntime({ env });
   const managedPath = managedTunnelStatePath(home, env);
   const tunnel = await inspectManagedTunnel(managedPath, { platform, processCommandImpl });
@@ -282,6 +304,10 @@ async function remoteSnapshot({ home, env, fetchImpl, authorityLoader, root, rea
       status: machine?.is_active && machine?.endpoint_url ? 'endpoint_registered' : config ? 'paired_only' : 'not_paired',
     },
     managed_tunnel: tunnel,
+    // Every local pairing + enrollment, and credential_refresh non-null
+    // whenever an enrollment exists — even for a non-default instance
+    // with no pairing config yet (enrolled_not_refreshed).
+    ...localCredentialRefreshStatus(home, env, config),
     server_error: serverError,
   };
 }
@@ -380,7 +406,7 @@ function accountLabelOf(authority) {
 }
 
 async function confirmReady({ options, write, env, home, readConfig, authority, deviceName, flags = {} }) {
-  const cfg = readConfig(home, env);
+  const cfg = readConfig(home, env, flags.instanceId ? { instanceId: flags.instanceId } : flags.connection ? { connectionId: flags.connection } : undefined);
   if (!cfg) { line(write, '  ◇ Pairing state was not found after connecting; run remote status.'); return 0; }
   const presence = await (options.verifyPresenceImpl || verifyPresence)(cfg, { fetchImpl: options.fetchImpl, home, env });
   line(write, presence.present ? '  ✓ Presence confirmed — AgentSam accepted this computer\'s report' : `  ✕ AgentSam did not accept this computer\'s presence (${presence.reason})`);
@@ -481,6 +507,15 @@ export async function runRemote(argv = [], options = {}) {
   const parsed = parseRemoteArgs(argv);
   const interactive = (options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY)) && !parsed.flags.nonInteractive;
   const { command, flags } = parsed;
+  // Session/power preferences travel as config for every downstream lane
+  // (setup, connect, daemon supervisor). The CLI holds no power assertion
+  // itself yet; --disable-no-sleep is recorded so the runtime lane that
+  // lands the assertion honors it from day one.
+  if (flags.noPersistSession) env.AGENTSAM_NO_PERSIST_SESSION = '1';
+  if (flags.disableNoSleep) env.AGENTSAM_DISABLE_NO_SLEEP = '1';
+  const debug = (...parts) => { if (flags.debug) line(write, `  [debug] ${parts.join(' ')}`); };
+  debug('command', command, 'consumerRemote', Boolean(options.consumerRemote),
+    'noPersistSession', Boolean(flags.noPersistSession), 'disableNoSleep', Boolean(flags.disableNoSleep));
   const runSetup = options.runSetupRuntimeImpl || runSetupRuntime;
   const runConnectImpl = options.runConnectImpl || runConnect;
   const runRuntimeImpl = options.runRuntimeImpl || runRuntime;
@@ -492,35 +527,176 @@ export async function runRemote(argv = [], options = {}) {
   let statePath = options.managedTunnelStatePath || managedTunnelStatePath(home, env);
 
   if (command === 'help') {
+    const cmd = options.consumerRemote ? 'npx @inneranimalmedia/agentsam-rc@latest remote' : 'agentsam remote';
+    const rows = [
+      ['', 'Connect this computer (pair if needed, then start remote access)'],
+      ['start', 'Same as bare remote: pair if needed, then start remote access'],
+      ['status', 'What is paired and running (state unknown until probed)'],
+      ['whoami', 'Account, device and session identity'],
+      ['doctor', 'Verify this computer can actually execute commands'],
+      ['setup', 'Pair or repair without connecting'],
+      ['enroll-device', 'Enroll this computer\'s device key (Secure Enclave/Keychain via helper)'],
+      ['refresh-credential', 'Mint a fresh scoped credential from the enrolled device key'],
+      ['stop', 'Stop remote access cleanly'],
+      ['disconnect', 'Stop presence for the selected connection; pairing stays saved'],
+      ['upgrade-runtime', 'Rebuild the local runtime from this package (needs Go)'],
+      ['--logout', 'Revoke and remove saved credentials for the selected connection'],
+      ['--report', 'Save a redacted diagnostics bundle for support and exit'],
+      ['help', 'Show this help'],
+    ];
     line(write, 'AgentSam Remote Control');
     line(write, '');
-    if (options.consumerRemote) {
-      line(write, '  npx @inneranimalmedia/agentsam-rc@latest remote            connect this computer');
-      line(write, '  agentsam-rc remote status                                  what is paired and running (state unknown until probed)');
-      line(write, '  agentsam-rc remote whoami                                  account, device and session identity');
-      line(write, '  agentsam-rc remote doctor                                  verify it can execute commands');
-      line(write, '  agentsam-rc remote setup                                   pair or repair without connecting');
-      line(write, '  agentsam-rc remote stop                                    stop remote access cleanly');
-      line(write, '  agentsam-rc remote upgrade-runtime                         rebuild the local runtime from this package (needs Go)');
-      line(write, '  agentsam-rc remote --logout                                revoke this computer and sign out');
-      line(write, '  agentsam-rc remote help');
-      line(write, '');
-      line(write, '  Select an exact device: --server <origin> --account <account-id> --instance-id <device-id> [--connection <connection-id>]');
-      line(write, '  Use --pair-code with the one-time enrollment command from Machines & Runtimes.');
-      line(write, '  Run it again any time: a returning computer is recognized, not re-enrolled.');
-      return 0;
-    }
-    line(write, '  agentsam remote start [--via cloudflare|tailscale|ngrok|ssh|url] [--local-only]');
-    line(write, '  agentsam remote status [--json]');
-    line(write, '  agentsam remote whoami [--json]');
-    line(write, '  agentsam remote doctor [--json]');
-    line(write, '  agentsam remote stop');
-    line(write, '  agentsam remote upgrade-runtime');
-    line(write, '  agentsam remote disconnect');
-    line(write, '  agentsam remote --logout');
+    line(write, 'Usage:');
+    for (const [name, desc] of rows) line(write, `  ${(cmd + (name ? ' ' + name : '')).padEnd(58)} ${desc}`);
+    line(write, '  Select an exact device: --server <origin> --account <account-id> --instance-id <device-id> [--connection <connection-id>]');
+    line(write, '  Use --pair-code with the one-time enrollment command from Machines & Runtimes.');
     line(write, '');
-    line(write, '  start installs/reuses agentsamd, pairs this machine to the signed-in AgentSam account,');
-    line(write, '  and optionally starts a user-selected tunnel. Ctrl+C stops a foreground tunnel.');
+    line(write, 'Options:');
+    const optionsRows = [
+      ['--server <url>', 'Your AgentSam installation address'],
+      ['--connection <id>', 'Select one pairing on this computer (whoami/status/doctor/logout/disconnect/refresh-credential)'],
+      ['--instance-id <id>', 'Select or add a specific instance (start/setup/enroll-device/refresh-credential)'],
+      ['--logout', 'Revoke the selected connection server-side, then remove its saved credentials'],
+      ['--forget-device', 'With --logout: also remove the device identity (next login is a new device)'],
+      ['--report', 'Save diagnostics bundle and exit without starting or signing in'],
+      ['--no-upload', 'With --report: save only, never upload'],
+      ['--no-persist-session', 'Do not reuse or save auth for this run'],
+      ['--disable-no-sleep', 'Do not hold a power assertion to keep this computer awake'],
+      ['--allow-file-key', 'With enroll-device: explicitly opt in to a 0600 file-backed key (headless lanes)'],
+      ['--code <code>', 'With enroll-device: authorize with a one-time enrollment code instead of session'],
+      ['--mode <mode>', 'With enroll-device: enroll | rotate | recover'],
+      ['--debug', 'Verbose logging'],
+      ['-h, --help', 'Show this help'],
+    ];
+    for (const [name, desc] of optionsRows) line(write, `  ${name.padEnd(24)} ${desc}`);
+    line(write, '');
+    line(write, 'Examples:');
+    line(write, `  ${cmd}`);
+    line(write, `  ${cmd} --debug`);
+    line(write, `  ${cmd} --logout`);
+    line(write, `  ${cmd} --report`);
+    line(write, '');
+    line(write, 'Notes:');
+    line(write, '  One computer can hold several pairings (instances/accounts) at once;');
+    line(write, '  --connection selects which one an operation acts on.');
+    line(write, '  Disconnect stops presence only. Logout revokes and removes credentials;');
+    line(write, '  if the server does not confirm revocation, credentials are kept for retry.');
+    line(write, '  Device identity survives logout by design, so logging in again reuses');
+    line(write, '  the same device with a new credential.');
+    line(write, '  Run it again any time: a returning computer is recognized, not re-enrolled.');
+    return 0;
+  }
+
+  if (command === 'enroll-device') {
+    const config = await Promise.resolve().then(() => readConfig(home, env,
+      flags.connection ? { connectionId: flags.connection }
+        : flags.instanceId ? { instanceId: flags.instanceId } : undefined)).catch(() => null);
+    const identity = readDeviceIdentity(home, env);
+    const instanceId = flags.instanceId || config?.instanceId || identity?.instanceId || null;
+    if (!instanceId && !flags.code) {
+      line(write, 'This computer is not paired yet. Run remote setup first, or pass --code <enrollment-code>.');
+      return 1;
+    }
+    const matchingConfig = config?.instanceId === instanceId ? config : null;
+    const record = await (options.enrollDeviceImpl || enrollDevice)({
+      home, env, instanceId, code: flags.code || null,
+      mode: flags.mode || 'enroll', allowFileKey: Boolean(flags.allowFileKey),
+      // Record where this enrollment lives so refresh-by-instance works
+      // even if this instance has no local pairing config.
+      server: flags.server || matchingConfig?.server
+        || readAccountSession({ env, home })?.host_origin || null,
+      connectionId: matchingConfig?.connectionId || null,
+      requestImpl: options.studioRequestImpl || studioRequest,
+      write: (message) => line(write, message),
+    });
+    line(write, record.alreadyEnrolled
+      ? `Device key already enrolled (${record.storageClass}, ${record.thumbprint}).`
+      : `Device key enrolled (${record.storageClass}, ${record.thumbprint}).`);
+    line(write, `  installation: ${record.installationId}`);
+    line(write, `  instance: ${record.instanceId || instanceId}`);
+    line(write, '  Existing pairing and credentials were preserved.');
+    return 0;
+  }
+
+
+  if (command === 'refresh-credential') {
+    const refreshArgs = {
+      home, env, fetchImpl: options.fetchImpl,
+      signerImpl: options.credentialSignerImpl, helperRequestImpl: options.helperRequestImpl,
+    };
+    let result;
+    if (flags.connection) {
+      // Explicit connection: direct, exactly as before.
+      const cfg = readConfig(home, env, { connectionId: flags.connection });
+      if (!cfg) {
+        const known = knownLocalPairings(home, env);
+        result = {
+          ok: false, state: 'unknown_connection', error: 'machine_connection_not_found_locally',
+          connectionId: flags.connection, knownPairings: known.pairings, knownEnrollments: known.enrollments,
+          message: `No local pairing for connection ${flags.connection}. Known pairings: `
+            + (known.pairings.map((pairing) => `${pairing.connectionId} (${pairing.instanceId || 'no instance'})`).join(', ') || 'none') + '.',
+        };
+      } else {
+        result = await (options.refreshConnectionCredentialImpl || refreshConnectionCredential)({ cfg, ...refreshArgs });
+      }
+    } else if (flags.instanceId) {
+      // Explicit instance: enrollment record first — an enrolled instance
+      // with no local pairing config mints by instance and materializes
+      // its pairing; it is never reported as "not paired".
+      result = await (options.refreshCredentialForInstanceImpl || refreshCredentialForInstance)({
+        instanceId: flags.instanceId, server: flags.server || null, ...refreshArgs,
+        refreshConnectionCredentialImpl: options.refreshConnectionCredentialImpl || refreshConnectionCredential,
+      });
+    } else {
+      // Neither selector: the default pairing, and only the default.
+      const cfg = readConfig(home, env);
+      if (!cfg) {
+        const known = knownLocalPairings(home, env);
+        const enrolled = known.enrollments.map((enrollment) => enrollment.instanceId).filter(Boolean);
+        result = {
+          ok: false, state: 'not_paired', error: 'machine_not_paired_locally',
+          knownPairings: known.pairings, knownEnrollments: known.enrollments,
+          message: enrolled.length
+            ? `This computer has no default pairing, but device enrollment exists for: ${enrolled.join(', ')}. `
+              + 'Select one with remote refresh-credential --instance-id <id>.'
+            : 'This computer is not paired and no device key is enrolled. Run remote setup first.',
+        };
+      } else {
+        result = await (options.refreshConnectionCredentialImpl || refreshConnectionCredential)({ cfg, ...refreshArgs });
+      }
+    }
+    if (flags.json) { write(`${JSON.stringify(result, null, 2)}\n`); return result.ok ? 0 : 2; }
+    if (result.state === 'not_enrolled') {
+      line(write, `No device key is enrolled for instance ${result.instanceId || 'unknown'}`
+        + `${result.connectionId ? ` (connection ${result.connectionId})` : ''}. `
+        + 'Run remote enroll-device first; the existing pairing credential is unchanged.');
+      return 2;
+    }
+    if (!result.ok) {
+      line(write, result.message
+        || `Device credential refresh failed (${result.error}). The current credential was kept unchanged.`);
+      if (result.state === 'failed') line(write, 'The current credential was kept unchanged.');
+      return 2;
+    }
+    line(write, result.materializedPairing
+      ? 'Device credential minted; created the local pairing for this instance.'
+      : 'Device credential minted and saved for this connection.');
+    line(write, `  connection: ${result.connectionId}`);
+    line(write, `  instance: ${result.instanceId}`);
+    if (result.server) line(write, `  server: ${result.server}`);
+    line(write, `  scopes: ${result.scopes.join(', ')}`);
+    line(write, `  expires: ${new Date(result.expiresAt * 1000).toISOString()}`);
+    line(write, `  issued by device key: ${result.issuedByDeviceKeyId || 'unknown'} (thumbprint ${result.thumbprintPrefix}…)`);
+    return 0;
+  }
+
+  if (command === 'report' || flags.report) {
+    const { file } = writeRemoteReport({ home, env, version: options.version || '' });
+    line(write, `Diagnostics report saved: ${file}`);
+    line(write, 'Secrets, credentials and tokens are redacted from the bundle.');
+    line(write, flags.noUpload
+      ? 'Not uploaded (--no-upload). Share the file with support when ready.'
+      : 'Upload is not configured for this installation; the report was saved locally only. Share the file with support when ready.');
     return 0;
   }
 
@@ -529,7 +705,7 @@ export async function runRemote(argv = [], options = {}) {
       && readConfig(home, baseEnv) && hasPairingProfiles(home, baseEnv)) {
     throw processError('Multiple local pairings exist. Select the exact account and device with --account and --instance-id.', { command: 'agentsam remote' });
   }
-  if (!options.selectedPairing && !['start', 'setup'].includes(command) && (flags.account || flags.instanceId || flags.connection || flags.runtimeName || (options.consumerRemote && !readConfig(home, env)))) {
+  if (!options.selectedPairing && !['start', 'setup'].includes(command) && (flags.account || flags.instanceId || flags.runtimeName || (options.consumerRemote && (flags.connection || !readConfig(home, env))))) {
     const baseConfig = readConfig(home, baseEnv);
     const hostOrigin = normalizeServer(flags.server || baseConfig?.server || readAccountSession({ env: baseEnv, home })?.host_origin || resolveLocalStudioHostOrigin({ root: options.root }));
     const authority = await ensureRemoteAccountAuthority({ options, env: baseEnv, home, hostOrigin, interactive, write, requestedAccount: flags.account });
@@ -550,7 +726,7 @@ export async function runRemote(argv = [], options = {}) {
   }
 
   if (command === 'logout') {
-    const config = await readConfig(home, env);
+    const config = await readConfig(home, env, flags.connection ? { connectionId: flags.connection } : undefined);
     if (!config?.connectionId) { line(write, 'This machine is not paired.'); return 0; }
     const hostOrigin = config.server;
     const authority = await ensureRemoteAccountAuthority({ options, env: baseEnv, home, hostOrigin, interactive, write, requestedAccount: flags.account || options.accountId });
@@ -561,13 +737,29 @@ export async function runRemote(argv = [], options = {}) {
         method: 'POST', body: {}, env, home, hostOrigin, authorityMode: 'account', accountId: authority.accountId,
         authorityLoader: options.consumerRemote ? async () => authority : options.authorityLoader, fetchImpl: options.fetchImpl, root: options.root,
       });
-    } catch (error) { line(write, `Could not revoke this machine: ${error.message}. Local credentials retained.`); return 2; }
+    } catch (error) { line(write, `Could not revoke this machine: ${error.message}. Local credentials were kept so you can retry: run remote --logout again.`); return 2; }
     if (config.instanceId) writeDeviceIdentity({ instanceId: config.instanceId, hostOrigin }, home, env);
-    const tunnel = await stopManagedTunnel(statePath, { platform: options.platform, kill: options.killProcess, processCommandImpl: options.processCommandImpl });
-    const stopped = await runRuntimeImpl(['stop'], { ...options, write, env, home });
-    (options.removeMachineConfigImpl || removeMachineConfig)(home, env);
-    if (tunnel.error || (typeof stopped === 'number' && stopped !== 0) || stopped?.ok === false) { line(write, 'Device revoked and local credentials removed; tunnel/runtime cleanup needs attention.'); return 2; }
-    line(write, 'Machine revoked and local credentials removed. Your account session remains signed in.');
+    (options.removeMachineConfigImpl || removeMachineConfig)(home, env, { connectionId: config.connectionId });
+    // Other pairings on this computer keep the runtime and tunnel alive;
+    // only the last logout stops them.
+    const remaining = options.readMachineConfigImpl ? [] : listMachineConfigs(home, env);
+    const tunnel = remaining.length ? {} : await stopManagedTunnel(statePath, { platform: options.platform, kill: options.killProcess, processCommandImpl: options.processCommandImpl });
+    const stopped = remaining.length ? 0 : await runRuntimeImpl(['stop'], { ...options, write, env, home });
+    const removedPath = connectionConfigPath(config.connectionId, home, env);
+    line(write, `Logged out. Saved credentials for ${config.connectionId} (${hostOrigin}) were removed.`);
+    line(write, `  Removed: ${removedPath}`);
+    if (!remaining.length) line(write, `  Removed: ${machineConfigPath(home, env)} (legacy mirror; no pairings remain)`);
+    else line(write, `  ${remaining.length} other pairing(s) on this computer were left untouched.`);
+    if (flags.forgetDevice) {
+      const devicePath = deviceIdentityPath(home, env);
+      try { fs.unlinkSync(devicePath); line(write, `  Removed: ${devicePath} (device identity forgotten; next login enrolls as a new device)`); }
+      catch { line(write, `  Device identity file was already absent: ${devicePath}`); }
+    } else {
+      line(write, '  Device identity kept by design: logging in again reuses this same device with a new credential.');
+      line(write, '  To forget the device identity too: agentsam remote --logout --forget-device');
+    }
+    line(write, '  Start remote again to pair this computer from scratch. Your account session remains signed in.');
+    if (tunnel.error || (typeof stopped === 'number' && stopped !== 0) || stopped?.ok === false) { line(write, 'Tunnel/runtime cleanup needs attention.'); return 2; }
     return 0;
   }
 
@@ -605,8 +797,13 @@ export async function runRemote(argv = [], options = {}) {
       }
     }
 
-    let config = await readConfig(home, env);
-    let selectedHost = flags.server || config?.server || readAccountSession({ env, home })?.host_origin || env.AGENTSAM_SERVER || resolveLocalStudioHostOrigin({ root: options.root });
+    const defaultConfig = await readConfig(home, env);
+    let config = flags.instanceId
+      ? await readConfig(home, env, { instanceId: flags.instanceId })
+      : flags.server
+        ? await readConfig(home, env, { server: flags.server })
+        : defaultConfig;
+    let selectedHost = flags.server || config?.server || defaultConfig?.server || readAccountSession({ env, home })?.host_origin || env.AGENTSAM_SERVER || resolveLocalStudioHostOrigin({ root: options.root });
     if (!selectedHost && interactive) {
       selectedHost = await (options.hostPromptImpl || text)({ message: 'AgentSam installation URL', placeholder: 'https://your-agentsam.example.com', validate: (value) => { try { normalizeServer(value); } catch (error) { return error.message; } } });
       if (isCancel(selectedHost)) return 0;
@@ -709,7 +906,20 @@ export async function runRemote(argv = [], options = {}) {
     };
     const setupCode = await runSetup(setupArgs({ ...flags, server: hostOrigin }, true, instanceId, recoverConnectionId), { ...sessionOptions, onState, write, env, home });
     if (setupCode !== 0) return setupCode;
+    // Enrolled device key -> mint a scoped short-lived credential now and
+    // refresh it at 80% TTL for as long as this process runs the tunnel.
+    // No enrollment = pairing flow unchanged. Failure keeps the current
+    // credential and says so; it never blocks connecting.
+    const cfgForRefresh = readConfig(home, env, instanceId ? { instanceId } : { server: hostOrigin });
+    const refreshLane = cfgForRefresh
+      ? await (options.startCredentialRefreshImpl || startCredentialRefresh)({
+        configs: [cfgForRefresh], home, env, fetchImpl: options.fetchImpl,
+        signerImpl: options.credentialSignerImpl, helperRequestImpl: options.helperRequestImpl,
+        write: narrate ? write : () => {},
+      }).catch(() => ({ results: [], stop: () => {} }))
+      : { results: [], stop: () => {} };
     if (setupOnly) {
+      refreshLane.stop();
       if (narrate) { line(write, '  ✓ This computer is paired. Run remote to connect it.'); }
       return 0;
     }
@@ -726,14 +936,19 @@ export async function runRemote(argv = [], options = {}) {
         .catch(() => 2);
       return confirmOnce;
     };
-    const cfgAfterSetup = readConfig(home, env);
+    const cfgAfterSetup = readConfig(home, env, instanceId ? { instanceId } : { server: hostOrigin });
     const shutdown = createRemoteShutdown({
       cfg: cfgAfterSetup, home, env, fetchImpl: options.fetchImpl, reportImpl: report, write,
     });
-    const connectCode = await runConnectImpl(args, {
-      ...sessionOptions, write, env, home, interactive,
-      managedTunnelStatePath: statePath, onTunnelRegistered, onRemoteShutdown: shutdown,
-    });
+    let connectCode;
+    try {
+      connectCode = await runConnectImpl(args, {
+        ...sessionOptions, write, env, home, interactive,
+        managedTunnelStatePath: statePath, onTunnelRegistered, onRemoteShutdown: shutdown,
+      });
+    } finally {
+      refreshLane.stop();
+    }
     if (connectCode) return connectCode;
     const foregroundTunnel = Boolean(flags.via && flags.via !== 'local' && flags.via !== 'url');
     if (foregroundTunnel || flags.json) return 0;
@@ -741,7 +956,7 @@ export async function runRemote(argv = [], options = {}) {
   }
 
   if (command === 'whoami') {
-    const cfg = readConfig(home, env);
+    const cfg = readConfig(home, env, flags.connection ? { connectionId: flags.connection } : undefined);
     let authority = null;
     try {
       authority = await (options.authorityLoader || resolveAccountAuthority)({ env, home, fetchImpl: options.fetchImpl });
@@ -766,6 +981,7 @@ export async function runRemote(argv = [], options = {}) {
       auth_session_id: authority?.session?.session_id || null,
       server: cfg?.server || null,
       paired: Boolean(cfg),
+      ...localCredentialRefreshStatus(home, env, cfg),
       verified: false,
       status: 'unknown',
     };
@@ -794,6 +1010,7 @@ export async function runRemote(argv = [], options = {}) {
       requestStudio,
       processCommandImpl: options.processCommandImpl,
       platform: options.platform,
+      selector: flags.connection ? { connectionId: flags.connection } : null,
     });
     if (flags.json) { if (command === 'status') write(`${JSON.stringify(status, null, 2)}\n`); }
     else {
@@ -805,13 +1022,23 @@ export async function runRemote(argv = [], options = {}) {
       line(write, `  Remote access  ${status.remote_access.status}`);
       if (status.remote_access.endpoint_url) line(write, `  Endpoint       ${status.remote_access.endpoint_url}`);
       if (status.managed_tunnel.running) line(write, `  Tunnel         ${status.managed_tunnel.provider} · pid ${status.managed_tunnel.pid}`);
+      for (const pairing of status.pairings || []) {
+        line(write, `  Pairing        ${pairing.connection_id} · ${pairing.instance_id || 'no instance'} · ${pairing.server}${pairing.is_default ? ' · default' : ''}`);
+      }
+      for (const cr of status.credential_refreshes || []) {
+        line(write, cr.state === 'refreshed'
+          ? `  Device credential  ${cr.instanceId || cr.connectionId} · minted · scopes ${cr.scopes.join(', ')} · expires ${new Date(cr.expiresAt * 1000).toISOString()}`
+          : cr.state === 'enrolled_not_refreshed'
+            ? `  Device credential  ${cr.instanceId || cr.connectionId} · enrolled, not refreshed yet`
+            : `  Device credential  ${cr.instanceId || cr.connectionId} · refresh failed (${cr.lastError}); current credential kept`);
+      }
       if (status.server_error) line(write, `  Server check   unavailable · ${status.server_error}`);
       line(write, '');
     }
     if (command === 'doctor') {
       let verified = false;
       let jsonDoc = { ...status, verified: false };
-      const cfg = status.local_runtime.ok && status.pairing.paired ? readConfig(home, env) : null;
+      const cfg = status.local_runtime.ok && status.pairing.paired ? readConfig(home, env, flags.connection ? { connectionId: flags.connection } : undefined) : null;
       if (cfg) {
         const ready = await (options.verifyExecutionReadinessImpl || verifyExecutionReadiness)({ home, env, fetchImpl: options.runtimeFetchImpl });
         const checks = [];
@@ -871,7 +1098,7 @@ export async function runRemote(argv = [], options = {}) {
   if (command === 'disconnect') {
     const stopCode = await runRemote(['stop'], { ...options, env, home, selectedPairing: true });
     if (stopCode !== 0) return stopCode;
-    return runDisconnectImpl(['--yes'], { ...options, write, env, home });
+    return runDisconnectImpl(flags.connection ? ['--yes', '--connection', flags.connection] : ['--yes'], { ...options, write, env, home });
   }
 
   return 0;

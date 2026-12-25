@@ -15,7 +15,7 @@ test('registry honors every real daemon type without fake parity', () => {
   assert.equal(byId['agentsam-machine-rust'].maturity, 'partial');
   assert.deepEqual(
     [...byId['agentsam-machine-rust'].capabilities],
-    ['exec', 'process', 'pty', 'pty.sessions', 'pty.io'],
+    ['exec', 'process', 'pty', 'pty.sessions', 'pty.io', 'filesystem', 'git', 'container', 'imessage'],
   );
   assert.equal(byId['execos'].kind, 'platform_service');
   assert.equal(byId['agentsam-mcp-python'].language, 'python');
@@ -27,6 +27,7 @@ test('registry honors every real daemon type without fake parity', () => {
 test('implementation is normalized from health self-description, not name alone', () => {
   assert.equal(normalizeDaemonImplementation({ implementation: 'agentsamd', language: 'go' }).id, 'agentsamd-go');
   assert.equal(normalizeDaemonImplementation({ implementation: 'agentsamd', language: 'rust' }).id, 'agentsam-machine-rust');
+  assert.equal(normalizeDaemonImplementation({ implementation: 'agentsamd', language: 'python' }).id, 'agentsamd-python');
   const custom = normalizeDaemonImplementation({ implementation: 'my-daemon', language: 'python' });
   assert.equal(custom.id, 'my-daemon');
   assert.equal(custom.dispatchable, false);
