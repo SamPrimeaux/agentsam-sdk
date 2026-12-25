@@ -779,6 +779,7 @@ async function ensureShellHookExperience(state) {
     sessionId: state.session?.id,
     conversationId: state.session?.conversation_id,
     hooks: state.codeHooks,
+    publishLifecycle: true,
   });
   state.hookExperience = experience;
   if (!state.hookSessionStarted) {
