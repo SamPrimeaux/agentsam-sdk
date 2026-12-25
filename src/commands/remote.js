@@ -17,7 +17,7 @@ import { runConnect, runDisconnect } from './runtime-connect.js';
 import { readMachineConfig, listMachineConfigs, removeMachineConfig, connectionConfigPath, machineConfigPath, reportMachine, normalizeServer, findMachineConnection } from '../remote-control/machine-connection.js';
 import { readAccountSession, saveAccountSession } from '../lib/account-session.js';
 import { readDeviceIdentity, writeDeviceIdentity, deviceIdentityPath, isDeviceInstanceId } from '../remote-control/device-identity.js';
-import { createPairingProfile, findPairingProfile, pairingAuthHome, hasPairingProfiles } from '../remote-control/pairing-profile.js';
+import { createPairingProfile, findPairingProfile, pairingAuthHome, hasPairingProfiles, findUnambiguousLocalStatusProfile } from '../remote-control/pairing-profile.js';
 import { renderRemoteBoot, remoteBootColor } from '../remote-control/remote-boot.js';
 import { renderRemoteIdentity, createRemoteStyle, createDedupedWriter, remoteColorEnabled } from '../remote-control/presentation.js';
 import { createRemoteShutdown } from '../remote-control/shutdown.js';
@@ -708,21 +708,33 @@ export async function runRemote(argv = [], options = {}) {
   if (!options.selectedPairing && !['start', 'setup'].includes(command) && (flags.account || flags.instanceId || flags.runtimeName || (options.consumerRemote && (flags.connection || !readConfig(home, env))))) {
     const baseConfig = readConfig(home, baseEnv);
     const hostOrigin = normalizeServer(flags.server || baseConfig?.server || readAccountSession({ env: baseEnv, home })?.host_origin || resolveLocalStudioHostOrigin({ root: options.root }));
-    const authority = await ensureRemoteAccountAuthority({ options, env: baseEnv, home, hostOrigin, interactive, write, requestedAccount: flags.account });
-    if (!authority) return 0;
-    const accountId = authority.accountId;
-    if (!accountId) throw processError('AgentSam did not confirm the selected account.', { command: 'agentsam remote' });
-    const baseRequest = requestStudio;
-    requestStudio = (pathname, args = {}) => baseRequest(pathname, { ...args, accountId, authorityLoader: async () => authority });
-    options = { ...options, studioRequestImpl: requestStudio, authorityLoader: async () => authority, accountId };
-    const query = { home, env: baseEnv, hostOrigin, accountId, instanceId: flags.instanceId, runtimeName: flags.runtimeName, connectionId: flags.connection };
-    const profile = findPairingProfile(query);
-    if (profile?.config) { env = profile.env; statePath = managedTunnelStatePath(home, env); }
-    else {
-      const list = await requestStudio('/api/machines', { env: baseEnv, home, hostOrigin, authorityMode: 'account', fetchImpl: options.fetchImpl });
-      const record = baseConfig?.server === hostOrigin ? findMachineConnection(list?.machines || [], baseConfig.connectionId) : null;
-      if (!record || (flags.instanceId && flags.instanceId !== (record.instanceId || record.instance_id)) || (flags.connection && flags.connection !== baseConfig.connectionId) || (flags.runtimeName && (record.runtimeName || record.runtime_name || '') !== flags.runtimeName)) throw processError('No local pairing matches the selected account/device/connection.', { command: 'agentsam remote' });
+    let authority;
+    try {
+      authority = await ensureRemoteAccountAuthority({ options, env: baseEnv, home, hostOrigin, interactive, write, requestedAccount: flags.account });
+    } catch (error) {
+      const localOnly = command === 'status' && !flags.account && !flags.instanceId && !flags.connection && !flags.runtimeName
+        && (!error.status || error.status >= 500) && findUnambiguousLocalStatusProfile({ home, env: baseEnv, hostOrigin });
+      if (!localOnly) throw error;
+      env = localOnly.env;
+      statePath = managedTunnelStatePath(home, env);
+      // Do not use an unverified local identity to authorize hosted requests.
+      requestStudio = async () => { throw error; };
     }
+    if (authority) {
+      const accountId = authority.accountId;
+      if (!accountId) throw processError('AgentSam did not confirm the selected account.', { command: 'agentsam remote' });
+      const baseRequest = requestStudio;
+      requestStudio = (pathname, args = {}) => baseRequest(pathname, { ...args, accountId, authorityLoader: async () => authority });
+      options = { ...options, studioRequestImpl: requestStudio, authorityLoader: async () => authority, accountId };
+      const query = { home, env: baseEnv, hostOrigin, accountId, instanceId: flags.instanceId, runtimeName: flags.runtimeName, connectionId: flags.connection };
+      const profile = findPairingProfile(query);
+      if (profile?.config) { env = profile.env; statePath = managedTunnelStatePath(home, env); }
+      else {
+        const list = await requestStudio('/api/machines', { env: baseEnv, home, hostOrigin, authorityMode: 'account', fetchImpl: options.fetchImpl });
+        const record = baseConfig?.server === hostOrigin ? findMachineConnection(list?.machines || [], baseConfig.connectionId) : null;
+        if (!record || (flags.instanceId && flags.instanceId !== (record.instanceId || record.instance_id)) || (flags.connection && flags.connection !== baseConfig.connectionId) || (flags.runtimeName && (record.runtimeName || record.runtime_name || '') !== flags.runtimeName)) throw processError('No local pairing matches the selected account/device/connection.', { command: 'agentsam remote' });
+      }
+    } else if (env === baseEnv) return 0;
   }
 
   if (command === 'logout') {
@@ -746,7 +758,7 @@ export async function runRemote(argv = [], options = {}) {
     const tunnel = remaining.length ? {} : await stopManagedTunnel(statePath, { platform: options.platform, kill: options.killProcess, processCommandImpl: options.processCommandImpl });
     const stopped = remaining.length ? 0 : await runRuntimeImpl(['stop'], { ...options, write, env, home });
     const removedPath = connectionConfigPath(config.connectionId, home, env);
-    line(write, `Logged out. Saved credentials for ${config.connectionId} (${hostOrigin}) were removed.`);
+    line(write, `Logged out. The connection was revoked and saved credentials for ${config.connectionId} (${hostOrigin}) were removed.`);
     line(write, `  Removed: ${removedPath}`);
     if (!remaining.length) line(write, `  Removed: ${machineConfigPath(home, env)} (legacy mirror; no pairings remain)`);
     else line(write, `  ${remaining.length} other pairing(s) on this computer were left untouched.`);
@@ -755,10 +767,10 @@ export async function runRemote(argv = [], options = {}) {
       try { fs.unlinkSync(devicePath); line(write, `  Removed: ${devicePath} (device identity forgotten; next login enrolls as a new device)`); }
       catch { line(write, `  Device identity file was already absent: ${devicePath}`); }
     } else {
-      line(write, '  Device identity kept by design: logging in again reuses this same device with a new credential.');
+      line(write, '  Device identity kept by design: generate a new pairing code in Machines & Runtimes to reconnect this device.');
       line(write, '  To forget the device identity too: agentsam remote --logout --forget-device');
     }
-    line(write, '  Start remote again to pair this computer from scratch. Your account session remains signed in.');
+    line(write, '  Your account session remains signed in. Use the new pairing command to reconnect.');
     if (tunnel.error || (typeof stopped === 'number' && stopped !== 0) || stopped?.ok === false) { line(write, 'Tunnel/runtime cleanup needs attention.'); return 2; }
     return 0;
   }
@@ -873,6 +885,8 @@ export async function runRemote(argv = [], options = {}) {
       const exact = flags.connection ? findMachineConnection(rows || [], flags.connection) : null;
       if (flags.connection && Number(exact?.activeCredentials ?? exact?.active_credentials ?? 0) <= 0) throw processError('The selected connection needs a new pairing code from Machines & Runtimes.', { command: 'agentsam remote' });
       const existing = exact || pairedRuntimeConnection(rows, instanceId, flags.runtimeName);
+      const registered = (rows || []).filter(m => (m.instanceId || m.instance_id) === instanceId).flatMap(m => m.connections || [m]).find(c => (c.runtimeAdapter || c.runtime_adapter) === 'agentsamd' && (c.runtimeName || c.runtime_name || '') === flags.runtimeName);
+      if (!existing && registered) throw processError('This registered connection has no live credential. Generate a new pairing code in Machines & Runtimes, then run the supplied command.', { command: 'agentsam remote' });
       recoverConnectionId = existing ? (existing.connectionId || existing.connection_id || '') : '';
       if (recoverConnectionId && (!interactive || flags.yes)) throw processError('A replacement credential requires explicit interactive confirmation or the one-time pairing code from Machines & Runtimes.', { command: 'agentsam remote' });
     }

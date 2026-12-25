@@ -51,6 +51,22 @@ export function findPairingProfile({ home = os.homedir(), env = process.env, ...
   return candidates[0] || null;
 }
 
+// Read-only local status when the authority is unreachable. Never use this
+// to authorize an operation, refresh, revoke, or choose between accounts.
+export function findUnambiguousLocalStatusProfile({ home = os.homedir(), env = process.env, hostOrigin }) {
+  let entries;
+  try { entries = fs.readdirSync(root(home, env), { withFileTypes: true }); } catch { return null; }
+  const matches = entries.filter(e => e.isDirectory() && /^[a-f0-9]{24}$/.test(e.name)).map(e => {
+    const dir = path.join(root(home, env), e.name);
+    try {
+      const scope = JSON.parse(fs.readFileSync(descriptor(dir), 'utf8'));
+      if (scope.hostOrigin !== hostOrigin || !scope.accountId) return null;
+      return profileAt(dir, home, env, scope);
+    } catch { return null; }
+  }).filter(p => p?.config);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 async function freePort() {
   const server = net.createServer();
   return await new Promise((resolve, reject) => {

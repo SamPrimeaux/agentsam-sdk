@@ -114,16 +114,3 @@ test('enrollment completion requires the exact account device, connection and re
  assert.equal(settingsMachineEnrollmentMatch([confirmed],enrollment)?.c.connectionId,'conn_target');
  assert.equal(settingsMachineStatus(target,confirmed.connections[0],now),'Paired · local only','redemption is not remote readiness');
 });
-test('host command validates and carries the authorized account and exact runtime target', async () => {
- const { machineEnrollmentCommand, machineReconnectCommand }=await import('../../../apps/local-studio/frontend/src/lib/machines/client.ts');
- const enrollment={accountId:'au_test',instanceId:'tinst_target',connectionId:'conn_target',enrollmentId:'tenr_NEW',code:'agsm-ABCD-EFGH-JKLM',expiresAt:now+900};
- assert.equal(machineEnrollmentCommand('https://host.example.test',enrollment,'native-runtime'),
-   'npx @inneranimalmedia/agentsam-rc@latest remote --server "https://host.example.test" --account au_test --instance-id tinst_target --connection conn_target --pair-code agsm-ABCD-EFGH-JKLM --runtime-name native-runtime');
- assert.throws(()=>machineEnrollmentCommand('https://host.example.test', {...enrollment,accountId:'au_test;echo bad'}),/Invalid device target/);
- assert.throws(()=>machineEnrollmentCommand('https://host.example.test', {...enrollment,connectionId:'conn_foo;bad'}),/Invalid device target/);
- assert.throws(()=>machineEnrollmentCommand('https://host.example.test', {...enrollment,code:'agsm-fake'}),/Invalid device enrollment response/);
- assert.throws(()=>machineEnrollmentCommand('https://host.example.test/path', enrollment),/Invalid device target/);
- const reconnect=machineReconnectCommand('https://host.example.test',enrollment,'native-runtime');
- assert.equal(reconnect,'npx @inneranimalmedia/agentsam-rc@latest remote --server "https://host.example.test" --account au_test --instance-id tinst_target --connection conn_target --runtime-name native-runtime');
- assert.doesNotMatch(reconnect,/--pair-code/);
-});

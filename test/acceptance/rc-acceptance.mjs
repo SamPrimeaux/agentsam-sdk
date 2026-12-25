@@ -109,7 +109,7 @@ async function newComputer(name, { daemonBin, studioOrigin, session }) {
     PATH: process.env.PATH, HOME: home, AGENTSAM_HOME: state, AGENTSAMD_LISTEN: `127.0.0.1:${port}`,
     TERM: 'xterm-256color', LANG: 'C.UTF-8',
   };
-  return { name, home, state, port, env, daemon: `http://127.0.0.1:${port}`, studioOrigin, session };
+  return { name, home, state, port, env, get daemon() { return `http://127.0.0.1:${profileFor(this)?.port || port}`; }, studioOrigin, session };
 }
 
 async function seedSession(computer, candidate) {
@@ -117,8 +117,23 @@ async function seedSession(computer, candidate) {
   mod.saveAccountSession({ session_id: computer.session, host_origin: computer.studioOrigin }, { home: computer.home, env: {} });
 }
 
-const machineJson = (c) => { try { return JSON.parse(fs.readFileSync(path.join(c.state, 'machine.json'), 'utf8')); } catch { return null; } };
-const runtimeToken = (c) => { try { return fs.readFileSync(path.join(c.state, 'agentsamd.token'), 'utf8').trim(); } catch { return ''; } };
+// The packed RC now allocates an account/device-scoped daemon and token.
+// Resolve that profile dynamically, including before the first hosted call.
+function profileFor(c) {
+  const root = path.join(c.state, 'remote-controller', 'profiles');
+  try {
+    const profiles = fs.readdirSync(root).filter(name => /^[a-f0-9]{24}$/.test(name)).map(name => {
+      const dir = path.join(root, name);
+      try { return { ...JSON.parse(fs.readFileSync(path.join(dir, 'profile.json'), 'utf8')), dir }; } catch { return null; }
+    }).filter(Boolean);
+    const paired = profiles.filter(p => fs.existsSync(path.join(p.dir, 'machine.json')));
+    if (paired.length > 1) throw new Error('fixture expected one active pairing');
+    return paired[0] || (profiles.length === 1 ? profiles[0] : null);
+  } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+}
+const profileState = c => profileFor(c)?.dir || c.state;
+const machineJson = (c) => { try { return JSON.parse(fs.readFileSync(path.join(profileState(c), 'machine.json'), 'utf8')); } catch { return null; } };
+const runtimeToken = (c) => { try { return fs.readFileSync(path.join(profileState(c), 'agentsamd.token'), 'utf8').trim(); } catch { return ''; } };
 function rememberSecrets(c) {
   const cfg = machineJson(c); if (cfg?.credential) secrets.add(cfg.credential);
   const token = runtimeToken(c); if (token) secrets.add(token);
@@ -138,7 +153,7 @@ async function cli(label, computer, candidate, args, { answers = [], timeout = 1
   const raw = result.stdout || '';
   const text = strip(raw);
   rememberSecrets(computer);
-  const header = `$ HOME=<isolated> agentsam-rc remote ${args.join(' ')}   # packed candidate installed from the branch tarball`.trimEnd();
+  const header = `$ HOME=<isolated> agentsam-rc remote ${args.map((arg, i) => args[i-1] === '--pair-code' ? '[redacted]' : arg).join(' ')}   # packed candidate installed from the branch tarball`.trimEnd();
   transcripts.push({ label, title, header, text, exit: result.status, seconds: ((Date.now() - started) / 1000).toFixed(1), raw });
   return { text, exit: result.status, raw };
 }
@@ -199,7 +214,7 @@ async function main() {
   // Each computer registers its own public address (--via url). The address is the external tunnel;
   // the harness maps it to that computer's real daemon, and the hosted Worker code does the rest.
   const publicAddress = (c) => `https://${c.name}.accept.example.test`;
-  const serverFor = (c) => { studio.tunnels.set(`${c.name}.accept.example.test`, c.daemon); return ['--server', studio.origin, '--via', 'url', '--address', publicAddress(c)]; };
+  const serverFor = (c) => { studio.tunnels.set(`${c.name}.accept.example.test`, () => c.daemon); return ['--server', studio.origin, '--via', 'url', '--address', publicAddress(c)]; };
   const server = serverFor(A);
 
   // ---- 1. new enrollment -------------------------------------------------------
@@ -217,7 +232,7 @@ async function main() {
   check('local execution, credential acceptance and HOSTED remote execution are each verified', /Local execution verified — a real command ran on this computer/.test(t1.text) && /AgentSam accepts this computer/.test(t1.text) && /Remote execution verified — AgentSam ran a command on this computer through the hosted path/.test(t1.text));
   check('summary shows device id, name, account, version and next steps', /Device\s+\S+/.test(t1.text) && /Device ID\s+tinst_/.test(t1.text) && /Account\s+Acceptance A/.test(t1.text) && new RegExp(`Version\\s+agentsam-rc ${version.replace(/\./g, '\\.')}`).test(t1.text) && /Next/.test(t1.text) && /Ctrl\+C to disconnect/.test(t1.text));
   check('server holds exactly one device, one connection, one live credential', c1.instances === 1 && c1.connections === 1 && c1.liveCredentials === 1, JSON.stringify(c1));
-  check('local pairing state exists with private file modes', Boolean(cfg1?.credential) && (fs.statSync(path.join(A.state, 'machine.json')).mode & 0o077) === 0 && (fs.statSync(path.join(A.state, 'agentsamd.token')).mode & 0o077) === 0);
+  check('local pairing state exists with private file modes', Boolean(cfg1?.credential) && (fs.statSync(path.join(profileState(A), 'machine.json')).mode & 0o077) === 0 && (fs.statSync(path.join(profileState(A), 'agentsamd.token')).mode & 0o077) === 0);
   check('daemon is running and rejects a wrong token', (await health(A)) && (await api(A, '/v1/exec', { method: 'POST', body: { command: 'true' }, token: 'f'.repeat(64) })).status === 401);
   writeTranscript('01-new-enrollment.md', 'Transcript 1 — new enrollment', ['Candidate: packed tarball installed outside the repository', 'Computer: isolated HOME and AGENTSAM_HOME; real agentsamd; account session seeded with the package\'s own session writer', `Studio requests: ${studio.requests.slice(mark).join(' | ')}`, `Server state after: ${JSON.stringify(c1)}`], transcripts.filter((t) => t.label === 'first run'));
   const connectionId = cfg1?.connectionId; const instanceId = cfg1?.instanceId; const firstCredential = cfg1?.credential;
@@ -364,15 +379,22 @@ async function main() {
   check('account A\'s device list does not include account B\'s computer', (await (await fetch(`${studio.origin}/api/machines`, { headers: { authorization: 'Bearer sess-a' } })).json()).machines.every((m) => m.instanceId !== machineJson(bDevice)?.instanceId));
   const staleCredential = machineJson(A).credential;
   const logout = await cli('logout (revoke)', A, candidate, ['--logout'], { timeout: 120 });
-  check('logout revokes the device server-side and removes local credentials', logout.exit === 0 && /revoked/.test(logout.text) && !machineJson(A) && counts(studio).liveCredentials === 1 /* only B's */, logout.text);
+  check('logout revokes the device server-side and removes local credentials', logout.exit === 0 && /Logged out.*credentials.*removed/i.test(logout.text) && !machineJson(A) && counts(studio).liveCredentials === 1 /* only B's */, logout.text);
   check('the revoked credential is dead', (await authenticateMachine(studio.env, staleCredential)) === null);
   const autoRecover = await fetch(`${studio.origin}/api/machines/${connectionId}/rotate`, { method: 'POST', headers: { authorization: 'Bearer sess-a', 'content-type': 'application/json' }, body: JSON.stringify({ recover: true }) });
   check('automatic recovery cannot rotate a revoked device back to life (409/400 machine_connection_revoked)', autoRecover.status >= 400 && (await autoRecover.json()).error === 'machine_connection_revoked', `status ${autoRecover.status}`);
   check('account B\'s computer is unaffected by A\'s revocation', (await health(bDevice)) && (await authenticateMachine(studio.env, machineJson(bDevice).credential)) !== null);
   mark = studio.requests.length;
-  const re = await cli('re-enroll after revocation', A, candidate, server, { answers: [['Allow AgentSam to connect to|Reconnect', 'y'], ['Where will you use this machine from', '\r']], timeout: 180 });
-  check('after revocation the customer re-enrolls through a normal approval (a prompt was shown)', re.exit === 0 && /Allow AgentSam to connect to|Reconnect/.test(re.text), re.text.slice(-500));
-  check('the previously revoked credential stays dead after re-enrollment', (await authenticateMachine(studio.env, staleCredential)) === null && machineJson(A)?.credential !== staleCredential);
+  // A revoked credential must not auto-recover. Account owner explicitly
+  // issues a new one-time code for the same connection in Machines & Runtimes.
+  const renewed = await fetch(`${studio.origin}/api/machines/${connectionId}/rotate`, { method: 'POST', headers: { authorization: 'Bearer sess-a', 'content-type': 'application/json' }, body: '{}' });
+  const enrollment = await renewed.json();
+  check('explicit account-authorized enrollment code can reconnect the revoked device', renewed.ok && Boolean(enrollment.code));
+  if (!renewed.ok || !enrollment.code) throw new Error('fixture could not issue explicit enrollment');
+  secrets.add(enrollment.code);
+  const re = await cli('re-enroll after revocation', A, candidate, [...server, '--instance-id', instanceId, '--connection', connectionId, '--pair-code', enrollment.code], { answers: [['Reconnect', 'y'], ['Where will you use this machine from', '\r']], timeout: 180 });
+  check('after revocation the customer re-enrolls through a normal approval (a prompt was shown)', re.exit === 0 && /Reconnect/.test(re.text) && machineJson(A)?.connectionId === connectionId, re.text.slice(-500));
+  check('the previously revoked credential stays dead after re-enrollment', (await authenticateMachine(studio.env, staleCredential)) === null && Boolean(machineJson(A)?.credential) && machineJson(A).credential !== staleCredential);
   writeTranscript('07-revocation-and-account-isolation.md', 'Transcript 7 — credential revocation and account isolation', ['Account B uses its own session on its own isolated computer', `Isolation probes from account B against account A's connection: list → ${listB.status} (${listB.json.machines?.length} machines), rotate → ${rotB.status}, revoke → ${revB.status}`], transcripts.filter((t) => ['account B enrolls', 'logout (revoke)', 're-enroll after revocation'].includes(t.label)));
 
   // ---- 7b. everything the computer can see is fine, but AgentSam cannot reach it ---------
@@ -382,7 +404,7 @@ async function main() {
   const broken = await cli('doctor while AgentSam cannot reach the computer', A, candidate, ['doctor'], { timeout: 120 });
   check('local execution and outbound credential acceptance still pass', /✓ Local execution verified/.test(broken.text) && /✓ AgentSam accepts this computer's credential/.test(broken.text), broken.text.slice(-500));
   check('remote execution is reported NOT verified, never ready, and the exit is non-zero', /✕ Remote execution NOT verified/.test(broken.text) && !/✓ Remote execution verified/.test(broken.text) && broken.exit !== 0, `exit ${broken.exit}\n${broken.text.slice(-500)}`);
-  studio.tunnels.set(host, A.daemon);
+  studio.tunnels.set(host, () => A.daemon);
   const mended = await cli('doctor after the address is reachable again', A, candidate, ['doctor'], { timeout: 120 });
   check('once AgentSam can reach the computer the same command verifies remote execution and exits 0', mended.exit === 0 && /✓ Remote execution verified — AgentSam ran a command on this computer through the hosted path/.test(mended.text), `exit ${mended.exit}\n${mended.text.slice(-500)}`);
   writeTranscript('09-inbound-broken-outbound-fine.md', 'Transcript 9 — outbound fine, inbound broken', ['The registered public address stops reaching the computer while the daemon, local execution and the outbound credential all stay healthy', 'The hosted path is the real Worker code (connection selection, vault credential retrieval, Runtime Protocol adapter); only the external tunnel is emulated', 'remote doctor must refuse to call this "ready", then pass when reachability returns'], transcripts.filter((t) => /doctor/.test(t.label)));
@@ -428,12 +450,12 @@ async function main() {
     check('the upgrade did not re-enroll or rotate: same credential, one device, no prompt', machineJson(U)?.credential === credentialOld && !/Allow AgentSam to connect to/.test(up2.text) && counts(studio).liveCredentials >= 2);
     // Rollback: put the previous binary back. State on disk is compatible with it; nothing is rotated.
     await cli('stop before rollback', U, candidate, ['stop'], { timeout: 60 });
-    fs.copyFileSync(prior.bin, path.join(U.state, 'bin', 'agentsamd'));
+    fs.copyFileSync(prior.bin, path.join(profileState(U), 'bin', 'agentsamd'));
     const back = await cli('start with the previous runtime restored', U, candidate, uServer, { timeout: 180 });
     check('rollback: the previous runtime starts against the upgraded state and keeps the same credential', machineJson(U)?.credential === credentialOld && (await health(U)), back.text.slice(-500));
     check('rollback reports the outdated runtime honestly rather than claiming readiness', back.exit !== 0 && /remote upgrade-runtime/.test(back.text) && !/✓ Remote execution verified/.test(back.text), back.text.slice(-500));
     writeTranscript('10-runtime-upgrade-and-rollback.md', 'Transcript 10 — upgrade and rollback of an installed runtime', [`The computer starts with a runtime built from ${prior.base.slice(0, 12)} (the parent of the commit that introduced runtime.verify)`, 'The packed candidate is used for every command; the runtime is rebuilt from the Go source shipped inside the package', 'Rollback restores the previous binary over the upgraded state'], transcripts.filter((t) => /older runtime|upgrade-runtime|after the upgrade|before rollback|previous runtime/.test(t.label)));
-    try { process.kill(Number(fs.readFileSync(path.join(U.state, 'runtime', 'agentsamd.pid'), 'utf8'))); } catch { /* not running */ }
+    await cli('cleanup upgrade fixture', U, candidate, ['stop'], { timeout: 30 });
   }
 
   // ---- leak check across every transcript ----------------------------------------
@@ -444,7 +466,7 @@ async function main() {
   for (const c of [A, bDevice]) try { await api(c, '/health'); } catch { /* ignore */ }
   try { process.kill(unrelated.pid); } catch { /* ignore */ }
   try { process.kill(bystander.pid); } catch { /* ignore */ }
-  for (const c of [A, bDevice]) { try { const pid = Number(fs.readFileSync(path.join(c.state, 'runtime', 'agentsamd.pid'), 'utf8')); process.kill(pid); } catch { /* not running */ } }
+  for (const c of [A, bDevice]) await cli('cleanup fixture', c, candidate, ['stop'], { timeout: 30 });
   await studio.close();
 
   const failed = results.filter((r) => !r.ok);

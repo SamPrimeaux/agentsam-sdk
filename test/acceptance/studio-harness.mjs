@@ -74,7 +74,8 @@ export function createStudio({ accounts = { 'sess-a': 'acct-a', 'sess-b': 'acct-
   const tunnels = new Map();
   const tunnelFetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
-    const target = tunnels.get(url.hostname);
+    const mapped = tunnels.get(url.hostname);
+    const target = typeof mapped === 'function' ? mapped() : mapped;
     if (!target) throw new TypeError('fetch failed');
     return fetch(`${target}${url.pathname}${url.search}`, init);
   };
