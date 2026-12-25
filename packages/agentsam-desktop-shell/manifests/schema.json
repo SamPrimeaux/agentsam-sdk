@@ -373,6 +373,41 @@
         },
         "additionalProperties": false
       }
+    },
+    "native": {
+      "type": "object",
+      "description": "What must be physically inside the built app. build-brand fails when a required sidecar is missing instead of silently shipping without it.",
+      "additionalProperties": false,
+      "properties": {
+        "sidecars": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+              "required_on": {
+                "type": "array",
+                "description": "Operating systems where a missing sidecar fails the build.",
+                "items": { "enum": ["macos", "windows", "linux"] }
+              },
+              "fallback": { "type": "string", "description": "What the app does instead when this optional sidecar is absent." }
+            }
+          }
+        },
+        "background_service": {
+          "type": "object",
+          "required": ["label", "plist", "helper", "platforms"],
+          "additionalProperties": false,
+          "properties": {
+            "label": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
+            "plist": { "type": "string", "description": "Must be <label>.plist." },
+            "helper": { "type": "string", "description": "Id of a declared sidecar that must be required_on every platform of the service." },
+            "platforms": { "type": "array", "minItems": 1, "items": { "enum": ["macos", "windows", "linux"] } }
+          }
+        }
+      }
     }
   }
 }

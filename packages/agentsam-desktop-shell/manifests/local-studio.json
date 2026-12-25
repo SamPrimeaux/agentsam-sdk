@@ -143,6 +143,53 @@
       "notes": "Mobile must not depend on executable sidecars; it consumes the same identity/service and local-state contracts through native mobile adapters."
     }
   },
+  "native": {
+    "sidecars": [
+      {
+        "id": "agentsamd",
+        "required_on": [
+          "macos",
+          "windows",
+          "linux"
+        ]
+      },
+      {
+        "id": "agentsamd-rust",
+        "required_on": [
+          "macos",
+          "windows",
+          "linux"
+        ]
+      },
+      {
+        "id": "node",
+        "required_on": [
+          "macos",
+          "windows",
+          "linux"
+        ]
+      },
+      {
+        "id": "agentsam-swift-island",
+        "required_on": [],
+        "fallback": "tray"
+      },
+      {
+        "id": "agentsam-rc-helper",
+        "required_on": [
+          "macos"
+        ]
+      }
+    ],
+    "background_service": {
+      "label": "com.inneranimalmedia.agentsam-rc",
+      "plist": "com.inneranimalmedia.agentsam-rc.plist",
+      "helper": "agentsam-rc-helper",
+      "platforms": [
+        "macos"
+      ]
+    }
+  },
   "included_modules": [
     {
       "id": "samspeaks",

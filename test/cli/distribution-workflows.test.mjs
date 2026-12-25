@@ -27,6 +27,14 @@ test('all four checked-in native workflows require the complete exact inventory'
   assert.throws(()=>validateDistributionWorkflow(injected),/invalid_distribution_step/);
 });
 
+test('distribution-all is exactly the npm, pypi and crates lanes combined (no drift)',async()=>{
+  const shape=s=>({id:s.id,operation:s.operation,depends_on:s.depends_on,timeout_seconds:s.timeout_seconds});
+  const lanes=[];for(const name of ['npm','pypi','crates'])lanes.push(...(await readFlow(name)).steps.map(shape));
+  const all=(await readFlow('all')).steps.map(shape);
+  const byId=list=>[...list].sort((a,b)=>a.id.localeCompare(b.id));
+  assert.deepEqual(byId(all),byId(lanes));
+});
+
 test('failed dependency blocks packaging but independent lanes still execute',async()=>{
   const flow=await readFlow('all');
   const actual=[];
