@@ -2,6 +2,7 @@
 // Reads one manifests/<brand>.json and writes src-tauri/tauri.conf.json.
 // Usage:
 //   node scripts/build-brand.mjs <brand> [--icon-url <url>]
+//   node scripts/build-brand.mjs <brand> --config-only   (config only: no icons, no sidecar builds)
 //   build-brand <brand> --icon-url https://asr…/icon.png
 
 import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync } from 'node:fs';
@@ -47,10 +48,15 @@ const { values: flags, positionals } = parseArgs({
     'icon-url': { type: 'string' },
     target: { type: 'string' },
     'node-sidecar': { type: 'string' },
+    'config-only': { type: 'boolean' },
   },
   allowPositionals: true,
   strict: false,
 });
+
+// tauri.conf.json is generated and untracked. --config-only writes just that
+// file from the manifest so tests and fresh clones never need a native build.
+const configOnly = flags['config-only'] === true;
 
 const arg = positionals[0];
 if (!arg) fail('usage: build-brand <brand-name-or-path> [--icon-url <url>]');
@@ -240,7 +246,7 @@ async function resolveIcon() {
 
 const signing = resolveSigningIdentity();
 if (process.platform === 'darwin') console.log('[build-brand] ' + describeSigning(signing));
-const iconResolve = await resolveIcon();
+const iconResolve = configOnly ? { forceRegen: false } : await resolveIcon();
 const forceIconRegen = Boolean(iconResolve.forceRegen);
 const trayIconPath = existsSync(path.join(iconsDir, 'tray-32.png'))
   ? 'icons/tray-32.png'
@@ -296,7 +302,7 @@ function generateIconSet({ force = false } = {}) {
   console.log('[build-brand] icon set ready:', BUNDLE_ICONS.join(', '));
 }
 
-generateIconSet({ force: forceIconRegen });
+if (!configOnly) generateIconSet({ force: forceIconRegen });
 
 // --- 5. build the updater endpoint ---
 // {{target}}/{{arch}}/{{current_version}} are Tauri's own runtime
@@ -367,7 +373,7 @@ if (desktopSpa && targetFamily === 'desktop') {
   });
 }
 
-if (agentsamdSidecar) {
+if (agentsamdSidecar && !configOnly) {
   const sidecarArgs = [path.join(__dirname, 'prepare-sidecars.mjs')];
   if (flags.target) sidecarArgs.push('--target', flags.target);
   if (flags['node-sidecar']) sidecarArgs.push('--node-sidecar', flags['node-sidecar']);
@@ -399,11 +405,17 @@ if (agentsamdSidecar) {
       : '[build-brand] Swift island not bundled (no binary for target); tray fallback',
   );
 }
+// With --config-only nothing was built, so a sidecar the manifest requires on
+// this OS is declared from the manifest instead of from what exists on disk.
+const manifestRequiresHelper = (manifest.native?.sidecars || []).some(
+  (sidecar) => sidecar.id === 'agentsam-rc-helper' && sidecar.required_on.includes(targetOs(swiftIslandTriple)),
+);
 const rcHelperSidecar =
   agentsamdSidecar &&
   swiftIslandTriple !== null &&
   swiftIslandTriple.endsWith('-apple-darwin') &&
-  existsSync(path.join(ROOT, 'src-tauri', 'binaries', 'agentsam-rc-helper-' + swiftIslandTriple));
+  (existsSync(path.join(ROOT, 'src-tauri', 'binaries', 'agentsam-rc-helper-' + swiftIslandTriple))
+    || (configOnly && manifestRequiresHelper));
 if (agentsamdSidecar) {
   console.log(
     rcHelperSidecar
@@ -527,7 +539,7 @@ const config = {
 
 // The manifest declares what must be inside the app; a build that is missing
 // any of it fails here rather than shipping without it.
-if (manifest.native && agentsamdSidecar) {
+if (manifest.native && agentsamdSidecar && !configOnly) {
   const bundledSidecars = (config.bundle.externalBin || []).map((bin) => bin.replace(/^binaries\//, ''));
   const os = targetOs(swiftIslandTriple);
   const missing = missingRequiredSidecars(manifest.native, bundledSidecars, os);

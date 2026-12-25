@@ -4,6 +4,7 @@ import { mkdtempSync, copyFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { ensureTauriConf } from "./ensure-tauri-conf.mjs";
 
 const repo = resolve(import.meta.dirname, "../../..");
 const script = resolve(import.meta.dirname, "native-lsp-bridge.mjs");
@@ -40,6 +41,7 @@ test("bundled native LSP bridge loads real host and refuses unknown language/act
 });
 
 test("tauri bundle carries both LSP native entrypoint and IDE runtime", () => {
+  ensureTauriConf();
   const config = JSON.parse(readFileSync(join(repo, "packages/agentsam-desktop-shell/src-tauri/tauri.conf.json"), "utf8"));
   const entries = Object.values(config.bundle.resources);
   assert.ok(entries.includes("runtime/lsp/native-lsp-bridge.mjs"));

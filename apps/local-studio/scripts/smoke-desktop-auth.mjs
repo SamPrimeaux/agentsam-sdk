@@ -1,8 +1,11 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
 
 const appRoot = resolve(import.meta.dirname, "..");
 const repoRoot = resolve(appRoot, "..", "..");
+// tauri.conf.json is generated, not tracked: make sure it exists before reading it.
+spawnSync(process.execPath, [join(repoRoot, "packages/agentsam-desktop-shell/scripts/ensure-tauri-conf.mjs")], { cwd: repoRoot });
 const desktopDist = join(appRoot, "desktop-dist");
 
 function read(path) {
