@@ -65,6 +65,13 @@ jobs:
         with:
           node-version-file: apps/local-studio/.nvmrc
 
+      - name: Resolve the checked-out SDK public export without an install
+        working-directory: ${{ github.workspace }}
+        run: |
+          mkdir -p node_modules/@inneranimalmedia
+          ln -s "$GITHUB_WORKSPACE" node_modules/@inneranimalmedia/agentsam-sdk
+          node -e 'import("./apps/local-studio/scripts/request-cloudflare-deployment.mjs")'
+
       # Workers Builds owns the clean source build and deploy command. Do not
       # build twice or require an account API token on the GitHub runner.
       - name: Trigger the configured Cloudflare main deploy hook and verify production

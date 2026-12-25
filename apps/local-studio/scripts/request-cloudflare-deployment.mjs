@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { assertCurrentMainDeployment, parseRemoteMainRef } from './deploy-main-guard.mjs';
-import { resolveLocalStudioHostOrigin } from '../../../src/lib/app-authority.js';
+import { resolveLocalStudioHostOrigin } from '@inneranimalmedia/agentsam-sdk/app-authority';
 
 const HOOK_PATH = /^\/client\/v4\/workers\/builds\/deploy_hooks\/[A-Za-z0-9-]+$/;
 const SHA = /^[a-f0-9]{40}$/i;
