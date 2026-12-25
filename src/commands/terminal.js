@@ -9,6 +9,7 @@
  */
 import { collectMachineIdentity } from '../lib/terminal/machine-identity.js';
 import { deleteJson, getJson, postJson } from '../lib/core-client.js';
+import { ensureShellSession, runInShellSession, closeShellSession, listShellSessions } from '../lib/terminal/shell-session.js';
 
 const SESSIONS_PATH = '/api/agent/terminal/sessions';
 
@@ -28,6 +29,10 @@ function terminalUsage() {
     '  agentsam terminal sessions [--status active|closed] [--json]',
     '  agentsam terminal sessions close <term_id> [--json]',
     '  agentsam terminal sessions record <pty_id> [--connection conn_id] [--cwd path] [--shell sh] [--json]',
+    '  agentsam terminal shell [--shell bash|zsh|fish|<path>] [--cwd dir] [--new] [--json]',
+    '  agentsam terminal shell --run "<command>" [--timeout seconds]   run in the same shell, starting it if needed',
+    '  agentsam terminal shell --list | --close <session_id>',
+    '  agentsam terminal shell --hook   (as a hook command: start or reuse the shell, print hook metadata)',
     '  agentsam terminal --help',
     '',
     'Pair and connect the managed AgentSam daemon with:',
@@ -59,6 +64,8 @@ export async function runTerminal(argv = [], options = {}) {
     }
     return result;
   }
+
+  if (sub === 'shell') return runShell(argv.slice(1), { ...options, write, json });
 
   if (sub === 'sessions') {
     return runTerminalSessions(argv.slice(1), options, write, json);
@@ -143,5 +150,73 @@ async function runTerminalSessions(argv, options, write, json) {
     if (json) write(JSON.stringify(result));
     else write(`Terminal sessions failed: ${result.error}`);
     return result;
+  }
+}
+
+function flag(args, name) {
+  const index = args.indexOf(name);
+  return index >= 0 && args[index + 1] && !args[index + 1].startsWith('--') ? args[index + 1] : null;
+}
+
+// The hook runtime writes one JSON envelope to stdin and closes it. Never wait on a
+// stdin that stays open (a hook run by hand, a test): give it a moment, then move on.
+async function hookCwd(stdin = process.stdin, waitMs = 1000) {
+  if (stdin.isTTY) return null;
+  const read = (async () => {
+    const chunks = [];
+    for await (const chunk of stdin) chunks.push(Buffer.from(chunk));
+    const envelope = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    return typeof envelope.cwd === 'string' && envelope.cwd ? envelope.cwd : null;
+  })().catch(() => null);
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(null), waitMs); });
+  try { return await Promise.race([read, timeout]); } finally { clearTimeout(timer); }
+}
+
+/**
+ * agentsam terminal shell: start, use and reuse one persistent shell.
+ * As a hook (--hook) it never blocks the session: a missing runtime is reported
+ * in the hook metadata and the exit code stays 0.
+ */
+export async function runShell(args, options = {}) {
+  const write = options.write || ((line) => console.log(line));
+  const hook = args.includes('--hook');
+  const json = options.json || args.includes('--json');
+  const common = { home: options.home, env: options.env || process.env, fetchImpl: options.fetchImpl };
+  const emit = (value, text) => { if (hook) write(JSON.stringify({ metadata: value })); else if (json) write(JSON.stringify(value)); else write(text); };
+  try {
+    if (args.includes('--list')) {
+      const sessions = await listShellSessions(common);
+      emit({ sessions }, sessions.length ? sessions.map((s) => `${s.id}  ${s.shell_name}  ${s.state}  ${s.cwd}`).join('\n') : 'No shell sessions are running.');
+      return { ok: true, sessions };
+    }
+    const closeId = flag(args, '--close');
+    if (closeId) {
+      const result = await closeShellSession({ sessionId: closeId, ...common });
+      emit(result, `Closed ${closeId}.`);
+      return { ok: true, ...result };
+    }
+    const session = await ensureShellSession({
+      shell: flag(args, '--shell') || 'bash',
+      cwd: flag(args, '--cwd') || (hook ? await hookCwd(options.stdin) : null) || process.cwd(),
+      reuse: !args.includes('--new'),
+      ...common,
+    });
+    const command = flag(args, '--run');
+    if (!command) {
+      emit({ shell_session: session }, `${session.reused ? 'Reusing' : 'Started'} ${session.shell_name} session ${session.id} in ${session.cwd}`);
+      return { ok: true, session };
+    }
+    const seconds = Number(flag(args, '--timeout')) || 60;
+    const result = await runInShellSession({ sessionId: session.id, command, timeoutMs: seconds * 1000, ...common });
+    const payload = { shell_session: session, ...result };
+    if (json || hook) emit(payload); else { if (result.output) write(result.output); }
+    return { ok: !result.timed_out && result.exit_code === 0, ...payload };
+  } catch (error) {
+    const code = String(error?.code || error?.message || 'shell_session_failed');
+    // A hook must never take a session down because a shell could not be had.
+    if (hook) { write(JSON.stringify({ metadata: { shell_session: null, error: code } })); return { ok: true, hook: true, error: code }; }
+    if (json) write(JSON.stringify({ ok: false, error: code })); else write(error?.message || code);
+    return { ok: false, error: code };
   }
 }
