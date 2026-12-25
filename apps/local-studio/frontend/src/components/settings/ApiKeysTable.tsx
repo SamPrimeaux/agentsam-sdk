@@ -43,6 +43,12 @@ function providerStatus(
   selected: boolean,
 ): string {
   const provider = canonicalProvider(secret.service);
+  if (provider === "cloudflare" && secret.name === "CLOUDFLARE_BASIN_SQL_TOKEN") {
+    if (secret.validation_status === "connected") return "Basin SQL verified";
+    if (secret.validation_status === "auth_error") return "Basin SQL permission denied";
+    if (secret.validation_status === "degraded") return "Basin SQL check failed";
+    return "Basin SQL · Not checked";
+  }
   if (provider === "completeful" || provider === "cloudflare") {
     if (secret.validation_status === "connected") return "Connected";
     if (secret.validation_status === "auth_error") return "Authentication failed";
@@ -212,11 +218,11 @@ export function ApiKeysTable({
     setTestingId(id);
     setError(null);
     try {
-      const response = await vaultRequest<{ error?: string; status?: string }>(
+      const response = await vaultRequest<{ error?: string; status?: string; action?: string }>(
         `/api/vault/secrets/${encodeURIComponent(id)}/test`,
         { method: "POST" },
       );
-      if (!response.ok) throw new Error(response.data.error || "Provider connection check failed");
+      if (!response.ok) throw new Error(response.data.action || response.data.error || "Provider connection check failed");
       await load();
       onChanged?.();
     } catch (caught) {
@@ -268,9 +274,10 @@ export function ApiKeysTable({
           <ul className="divide-y divide-border">
             {secrets.map((secret) => {
               const providerId = canonicalProvider(secret.service);
-              const selected = MODEL_PROVIDER_IDS.has(providerId)
+              const basin = providerId === "cloudflare" && secret.name === "CLOUDFLARE_BASIN_SQL_TOKEN";
+              const selected = !basin && (MODEL_PROVIDER_IDS.has(providerId)
                 ? !selectedProviders.has(providerId)
-                : secret.is_default_connection === true;
+                : secret.is_default_connection === true);
               if (MODEL_PROVIDER_IDS.has(providerId) && selected) selectedProviders.add(providerId);
               const service = SERVICE_LABELS[String(secret.service || "").toLowerCase()]
                 || SERVICE_LABELS[providerId]
@@ -314,7 +321,9 @@ export function ApiKeysTable({
                           {testingId === secret.id ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
                           Test
                         </Button>
-                        {secret.is_default_connection ? (
+                        {basin ? (
+                          <span className="inline-flex h-8 items-center px-2 text-xs text-muted-foreground">Analytics</span>
+                        ) : secret.is_default_connection ? (
                           <span className="inline-flex h-8 items-center rounded-md px-2 text-xs font-medium text-muted-foreground">Default</span>
                         ) : (
                           <Button type="button" variant="ghost" size="sm" onClick={() => void setDefaultConnection(providerId, secret.id)}>

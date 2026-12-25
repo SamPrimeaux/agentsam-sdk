@@ -1,7 +1,7 @@
 name: Local Studio Cloudflare Build
 
-# A complete multi-product distributable is an explicitly approved release,
-# not an automatic consequence of a CAD/composer/UI source change.
+# The canonical CI workflow builds main. This workflow verifies its verdict
+# and optionally requests the existing Cloudflare production deployment.
 on:
   workflow_dispatch:
     inputs:
@@ -9,91 +9,30 @@ on:
         description: Request a Cloudflare Workers Builds deployment of current main and verify the served SHA
         type: boolean
         default: false
-  push:
-    branches:
-      - 'release/studio-production/**'
-
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  cloudflare-build:
-    if: github.event_name == 'workflow_dispatch' && !inputs.deploy_production
+  verified-main:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: apps/local-studio
     steps:
-      - name: Checkout SDK monorepo
-        uses: actions/checkout@v4
-
-      - name: Use Cloudflare Node/npm versions
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
         with:
-          node-version-file: 'apps/local-studio/.nvmrc'
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/local-studio/package-lock.json
-            apps/ecommerce-cms-agentsam/package-lock.json
-            apps/ecommerce-cms-agentsam/frontend/package-lock.json
-
-      - name: Prepare independently built app asset cache
-        run: mkdir -p .cache frontend/public/cad-creator frontend/public/ecommerce-cms-agentsam frontend/public/moviemode frontend/public/samsketch frontend/public/samspeaks frontend/public/design-canvas
-
-      # This cache contains only build outputs for the fixed Local Studio
-      # bootstrap manifest. Account-installed apps and plugins are never added here.
-      - name: Restore unchanged bootstrap app bundles
-        uses: actions/cache@v4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
-          path: |
-            apps/local-studio/.cache/included-apps.json
-            apps/local-studio/frontend/public/cad-creator
-            apps/local-studio/frontend/public/ecommerce-cms-agentsam
-            apps/local-studio/frontend/public/moviemode
-            apps/local-studio/frontend/public/samsketch
-            apps/local-studio/frontend/public/samspeaks
-            apps/local-studio/frontend/public/design-canvas
-          key: agentsam-studio-app-assets-${{ runner.os }}-${{ github.sha }}
-          restore-keys: |
-            agentsam-studio-app-assets-${{ runner.os }}-
-
-      # The registry check runs before any install; give it only its one
-      # dependency (root-pinned semver), outside the workspace reifier.
-      - name: Provide the registry check's dependency
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: |
-          semver_range="$(node -p 'require("./package.json").devDependencies?.semver || require("./package.json").dependencies?.semver')"
-          deps="$RUNNER_TEMP/registry-check-deps"
-          npm install --prefix "$deps" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund "semver@$semver_range"
-          mkdir -p node_modules
-          [ -e node_modules/semver/package.json ] || ln -s "$deps/node_modules/semver" node_modules/semver
-
-      # A published SDK is insufficient: Studio independently pins public
-      # packages (Campaign, IDE, Nav, etc). Respect npm integrity and never
-      # downgrade or invent lockfile records to make an unready build green.
-      - name: Check complete published Studio prerequisites
-        id: sdk_registry
-        run: node scripts/check-first-party-registry.mjs --github-output
-
-      - name: Refuse unready registry prerequisites
-        if: steps.sdk_registry.outputs.ready != 'true'
-        run: |
-          echo "::error::Local Studio registry prerequisites are not ready. No build was verified."
-          exit 1
-
-      # The source build compiles monorepo packages, so app-only npm ci is
-      # insufficient. Reuse the same clean source pipeline as Workers Builds.
-      - name: Compile Local Studio and verify Worker assets
-        if: steps.sdk_registry.outputs.ready == 'true'
-        run: npm run cf:build:source:clean
+          node-version-file: '.nvmrc'
+      - name: Reuse exact main CI verdict (no compilation)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/require-main-ci.mjs
 
   production-deploy:
-    # A release request is explicit: a SHA-named release ref or the manual
-    # production input. Ordinary source changes on main never auto-deploy.
-    if: github.event_name == 'push' || inputs.deploy_production
+    # Deploy only explicitly approved, already verified main.
+    needs: verified-main
+    if: inputs.deploy_production
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
@@ -113,17 +52,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            [[ "$GITHUB_REF" == "refs/heads/release/studio-production/$GITHUB_SHA" ]] || {
-              echo "Release ref must identify its exact SHA"
-              exit 1
-            }
-          else
-            [[ "$GITHUB_REF" == "refs/heads/main" ]] || {
-              echo "Manual production deployment must select main"
-              exit 1
-            }
-          fi
+          [[ "$GITHUB_REF" == "refs/heads/main" ]] || exit 1
           node --input-type=module <<'NODE'
           import { execFileSync } from 'node:child_process';
           import { assertCurrentMainDeployment, parseRemoteMainRef } from './scripts/deploy-main-guard.mjs';
@@ -135,6 +64,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: apps/local-studio/.nvmrc
+
+      - name: Resolve the checked-out SDK public export without an install
+        working-directory: ${{ github.workspace }}
+        run: |
+          mkdir -p node_modules/@inneranimalmedia
+          ln -s "$GITHUB_WORKSPACE" node_modules/@inneranimalmedia/agentsam-sdk
+          node -e 'import("./apps/local-studio/scripts/request-cloudflare-deployment.mjs")'
 
       # Workers Builds owns the clean source build and deploy command. Do not
       # build twice or require an account API token on the GitHub runner.

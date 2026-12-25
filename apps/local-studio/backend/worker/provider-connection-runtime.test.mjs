@@ -7,7 +7,7 @@ function makeEnv({ installation = null } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
     CREATE TABLE user_secrets (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, service_name TEXT NOT NULL,
-      is_active INTEGER NOT NULL DEFAULT 1, expires_at INTEGER, updated_at INTEGER DEFAULT (unixepoch()));
+      secret_name TEXT, is_active INTEGER NOT NULL DEFAULT 1, expires_at INTEGER, updated_at INTEGER DEFAULT (unixepoch()));
     CREATE TABLE agentsam_plugins (id TEXT PRIMARY KEY, plugin_key TEXT NOT NULL);
     CREATE TABLE agentsam_plugin_installations (
       id TEXT PRIMARY KEY, account_id TEXT NOT NULL, plugin_id TEXT NOT NULL, instance_key TEXT NOT NULL,
@@ -100,4 +100,13 @@ test("Resend connection stores inbound and outbound webhook secrets in Vault and
   assert.equal(stored[0].purpose, "webhook_signing_secret");
   assert.equal(stored[1].purpose, "webhook_signing_secret");
   assert.equal(sqlite.prepare("SELECT is_active FROM user_secrets WHERE id='old-inbound'").get().is_active, 0);
+});
+
+test("Basin credential cannot become the general Cloudflare connection", async () => {
+  const {env, sqlite} = makeEnv();
+  sqlite.prepare("INSERT INTO user_secrets (id,account_id,service_name,secret_name) VALUES ('basin','acct-1','cloudflare','CLOUDFLARE_BASIN_SQL_TOKEN')").run();
+  const response = await selectProviderConnection(env,"acct-1","cloudflare",{credential_id:"basin"});
+  assert.equal(response.statusCode,400);
+  assert.equal(response.body.error,"basin_credential_is_purpose_scoped");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_plugin_installations").get().n,0);
 });

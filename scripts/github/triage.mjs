@@ -12,11 +12,18 @@ if (!eventName || !eventPath || !token || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.
   throw new Error("github_triage_context_required");
 }
 const event = JSON.parse(fs.readFileSync(eventPath, "utf8"));
-const { issue, pull_request: pr } = event;
-if (!["issues", "pull_request_target"].includes(eventName)) process.exit(0);
-const number = eventName === "issues" ? issue?.number : pr?.number;
+const { issue, workflow_run: run } = event;
+if (!["issues", "workflow_run"].includes(eventName)) process.exit(0);
+if (eventName === "issues" && event.action !== "opened") process.exit(0);
+if (eventName === "workflow_run" && (event.action !== "completed" || run?.event !== "pull_request" || run?.name !== "AgentSam SDK CI" || run?.conclusion === "cancelled")) process.exit(0);
+const candidates = run?.pull_requests || [];
+// Fork runs may omit associated PRs; don't guess ownership or execute PR code.
+if (eventName === "workflow_run" && candidates.length !== 1) {
+  console.log("GitHub triage: no unique associated pull request; skipped safely");
+  process.exit(0);
+}
+const number = eventName === "issues" ? issue?.number : candidates[0]?.number;
 if (!Number.isInteger(number) || number <= 0) throw new Error("github_triage_issue_number_invalid");
-if (!["opened", "reopened", "synchronize", "ready_for_review"].includes(event.action)) process.exit(0);
 const root = `https://api.github.com/repos/${repo}`;
 async function request(method, url, body) {
   const response = await fetch(url, {
@@ -31,6 +38,12 @@ async function request(method, url, body) {
   });
   if (!response.ok) throw new Error(`github_triage_http_${response.status}:${method}`);
   return response.json();
+}
+const pr = eventName === "workflow_run" ? await request("GET", root+"/pulls/"+number) : null;
+// Never label a different or superseded head based on an old completed run.
+if (pr && (pr.state !== "open" || pr.head?.sha !== run.head_sha || pr.base?.repo?.full_name !== repo)) {
+  console.log("GitHub triage: associated pull request closed, changed or foreign; skipped safely");
+  process.exit(0);
 }
 const existing = (eventName === "issues" ? issue?.labels : pr?.labels) ?? [];
 const labels = existing.map((item) => typeof item === "string" ? item : item.name);

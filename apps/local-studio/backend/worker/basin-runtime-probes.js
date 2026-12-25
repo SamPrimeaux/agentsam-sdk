@@ -5,7 +5,7 @@ import { resolveAccountProviderCredential } from './provider-credential-runtime.
 // This host uses the existing installation's AGENTSAM_ACTIVITY destination.
 // The portable connector does not know this bucket or the installation account.
 const TARGET = Object.freeze({ bucket: 'agentsam-analytics', namespace: 'agentsam_runtime', table: 'events_v1' });
-const TOKEN_NAME = 'CLOUDFLARE_BASIN_SQL_TOKEN';
+export const BASIN_TOKEN_NAME = 'CLOUDFLARE_BASIN_SQL_TOKEN';
 const ACTIONS = {
   basin_credential_required: 'Add your existing Basin SQL token in account Vault (Cloudflare, CLOUDFLARE_BASIN_SQL_TOKEN), then refresh.',
   basin_destination_invalid: 'Ask the installation administrator to verify the Basin destination.',
@@ -34,7 +34,7 @@ export async function readBasinRuntimeProbeEvidence(env, accountId, connectionId
   let credential;
   try {
     credential = await resolveCredential(env, accountId, {
-      provider: 'cloudflare', secretName: TOKEN_NAME, actor: 'agentsam:basin-runtime-probes',
+      provider: 'cloudflare', secretName: BASIN_TOKEN_NAME, actor: 'agentsam:basin-runtime-probes',
     });
   } catch {
     return unavailable('basin_vault_unavailable');
@@ -57,5 +57,29 @@ export async function readBasinRuntimeProbeEvidence(env, accountId, connectionId
   } catch (error) {
     const code = Object.hasOwn(ACTIONS, error?.code) ? error.code : 'basin_query_failed';
     return unavailable(code);
+  }
+}
+
+/** Validate the exact named account credential against the actual catalog,
+ * without reading any tenant records or making any configuration changes. */
+export async function testBasinSqlCredential(env, accountId, credentialId, {
+  resolveCredential = resolveAccountProviderCredential,
+  createExecutor = createBasinSqlExecutor,
+} = {}) {
+  try {
+    const credential = await resolveCredential(env, accountId, {
+      provider: 'cloudflare', kind: 'provider_api_key', credentialId, secretName: BASIN_TOKEN_NAME,
+      actor: 'agentsam:basin-vault-test',
+    });
+    if (!credential?.value || credential.accountId !== accountId || credential.provider !== 'cloudflare') {
+      return { ok: false, reason: 'basin_credential_required', action: ACTIONS.basin_credential_required };
+    }
+    const execute = createExecutor({ accountId: env.CLOUDFLARE_ACCOUNT_ID, bucket: TARGET.bucket, token: credential.value });
+    const rows = await execute('SELECT event_id FROM '+TARGET.namespace+'.'+TARGET.table+' WHERE 1 = 0 LIMIT 1');
+    if (!Array.isArray(rows) || rows.length !== 0) throw Object.assign(new Error('scope'), { code: 'basin_scope_mismatch' });
+    return { ok: true, kind: 'basin_sql' };
+  } catch(error) {
+    const reason = Object.hasOwn(ACTIONS, error?.code) ? error.code : 'basin_vault_unavailable';
+    return { ok: false, reason, action: ACTIONS[reason] };
   }
 }
