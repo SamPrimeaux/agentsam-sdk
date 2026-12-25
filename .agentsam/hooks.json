@@ -4,27 +4,79 @@
     "delivery-closure": {
       "type": "command",
       "command": "node",
-      "args": ["../scripts/git/delivery-closure.mjs", "--hook"],
+      "args": [
+        "../scripts/git/delivery-closure.mjs",
+        "--hook"
+      ],
       "cwd": ".",
       "timeout_ms": 120000
     },
     "rules": {
       "type": "command",
       "command": "node",
-      "args": ["../packages/agentsam-hooks/bin/agentsam-hooks.mjs", "rules", "./rules.json", "--optional", "./rules.local.json"],
+      "args": [
+        "../packages/agentsam-hooks/bin/agentsam-hooks.mjs",
+        "rules",
+        "./rules.json",
+        "--optional",
+        "./rules.local.json"
+      ],
       "cwd": ".",
       "timeout_ms": 20000
+    },
+    "ci-source-checkpoint": {
+      "type": "command",
+      "command": "node",
+      "args": [
+        "./hooks/ci-source-checkpoint.mjs"
+      ],
+      "cwd": ".",
+      "timeout_ms": 15000,
+      "inherit_environment": false
     }
   },
   "hooks": {
     "agent_stop": [
-      { "id": "unfinished-work-notice", "adapter": "rules", "failure_mode": "open" }
+      {
+        "id": "unfinished-work-notice",
+        "adapter": "rules",
+        "failure_mode": "open"
+      },
+      {
+        "id": "ci-diff-check",
+        "adapter": "ci-source-checkpoint",
+        "priority": 90,
+        "failure_mode": "open",
+        "timeout_ms": 15000
+      }
     ],
     "session_start": [
-      { "id": "delivery-closure-start", "adapter": "delivery-closure", "failure_mode": "open" }
+      {
+        "id": "delivery-closure-start",
+        "adapter": "delivery-closure",
+        "failure_mode": "open"
+      },
+      {
+        "id": "ci-source-start",
+        "adapter": "ci-source-checkpoint",
+        "priority": 90,
+        "failure_mode": "open",
+        "timeout_ms": 15000
+      }
     ],
     "session_end": [
-      { "id": "delivery-closure-end", "adapter": "delivery-closure", "failure_mode": "open" }
+      {
+        "id": "delivery-closure-end",
+        "adapter": "delivery-closure",
+        "failure_mode": "open"
+      },
+      {
+        "id": "ci-source-end",
+        "adapter": "ci-source-checkpoint",
+        "priority": 90,
+        "failure_mode": "open",
+        "timeout_ms": 15000
+      }
     ]
   }
 }
