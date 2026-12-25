@@ -130,7 +130,8 @@ export async function verifyInboundExecution({ requestStudio, studioOptions = {}
     });
   } catch (error) {
     const status = Number(error?.status || 0);
-    const code = String(error?.payload?.error || error?.code || '').slice(0, 80);
+    const remoteError = error?.payload?.error;
+    const code = String((typeof remoteError === 'object' ? remoteError?.code : remoteError) || error?.code || '').slice(0, 80);
     if (status === 401) return { verified: false, stage: 'inbound', reason: 'account_session_rejected' };
     if (INBOUND_REASON[code]) return { verified: false, stage: 'inbound', reason: INBOUND_REASON[code] };
     if (status) return { verified: false, stage: 'inbound', reason: `hosted_${/^[a-z0-9_]+$/.test(code) ? code : status}` };

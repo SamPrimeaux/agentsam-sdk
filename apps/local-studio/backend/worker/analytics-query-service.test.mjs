@@ -187,7 +187,7 @@ test("Local Studio analytics routes are login-first and account-scoped across D1
     assert.equal(finance.status, 200);
     assert.equal(finance.body.metrics.find((row) => row.id === "revenue").value, 100);
     assert.equal(finance.body.metrics.find((row) => row.id === "income").value, 50);
-    assert.equal(finance.body.metrics.find((row) => row.id === "tracked_usage_cost").value, 0.25);
+    assert.equal(finance.body.metrics.find((row) => row.id === "tracked_usage_cost").value, 0.255); // tool ledger + model usage ledger
 
     const anonymous = await handleAnalyticsQueryRequest(new Request("https://localhost/api/analytics/financial"), env, null);
     assert.equal(anonymous.status, 401);
@@ -240,14 +240,14 @@ test("runtime probe history reads only the authorized connection and account", a
   const {sqlite,env} = fixture();
   sqlite.exec("CREATE TABLE terminal_connections(account_id TEXT,id TEXT); INSERT INTO terminal_connections VALUES ('acct-a','conn_a'),('acct-b','conn_b');");
   const insert=sqlite.prepare("INSERT INTO agentsam_analytics(id,account_id,source_table,source_id,domain,operation,outcome,duration_ms,created_at_unix,dimensions_json,metrics_json) VALUES (?,?,'terminal_connections',?,'runtime','runtime.verify','success',0,1,'{}','{}')");
-  insert.run("event-a","acct-a","conn_a");
-  insert.run("event-b","acct-b","conn_a");
+  insert.run("probe-event-a","acct-a","conn_a");
+  insert.run("probe-event-b","acct-b","conn_a");
   const req = (id)=>new Request("https://studio.test/api/analytics/runtime-probes?connection="+id);
   const result=await handleAnalyticsQueryRequest(req("conn_a"),env,"acct-a");
   assert.equal(result.status,200);
   assert.equal(result.body.source,"d1_analytics_mirror");
   assert.equal(result.body.basin_read_verified,false);
-  assert.deepEqual(result.body.events.map(e=>e.id),["event-a"]);
+  assert.deepEqual(result.body.events.map(e=>e.id),["probe-event-a"]);
   assert.equal(result.body.events[0].durationMs,0);
   assert.equal((await handleAnalyticsQueryRequest(req("conn_b"),env,"acct-a")).status,404);
   sqlite.close();
