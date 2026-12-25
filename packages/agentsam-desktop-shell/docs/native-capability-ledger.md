@@ -59,6 +59,9 @@ packaged build (hand-maintained `LIVE` map; "not verified" is the default and is
 | `desktop_open_workspace` | `src-tauri/src/commands/system.rs` | `apps/local-studio/frontend/src/lib/desktop/tauri.ts` | Rust tests in module (not per-command) | not verified |
 | `autorag_workflow_bridge` | `src-tauri/src/commands/autorag.rs` | `apps/local-studio/frontend/src/lib/knowledge/autorag-host.ts` | Rust tests in module (not per-command) | not verified |
 | `autorag_choose_repository` | `src-tauri/src/commands/autorag.rs` | `apps/local-studio/frontend/src/lib/knowledge/autorag-host.ts` | Rust tests in module (not per-command) | not verified |
+| `rc_helper_status` | `src-tauri/src/commands/rc_helper.rs` | **none (unwired)** | Rust tests in module (not per-command) | not verified |
+| `rc_helper_service_register` | `src-tauri/src/commands/rc_helper.rs` | **none (unwired)** | Rust tests in module (not per-command) | not verified |
+| `rc_helper_service_unregister` | `src-tauri/src/commands/rc_helper.rs` | **none (unwired)** | Rust tests in module (not per-command) | not verified |
 | `google_desktop_identity_login` | `src-tauri/src/commands/google_desktop_identity.rs` | `apps/local-studio/frontend/src/lib/desktop/native-auth.ts` | Rust tests in module (not per-command)<br>`apps/local-studio/scripts/smoke-desktop-auth.mjs` | not verified |
 | `start_cloudflare_oauth` | `src-tauri/src/commands/cloudflare_desktop_identity.rs` | **none (unwired)** | none | not verified |
 | `handle_oauth_deep_link` | `src-tauri/src/commands/cloudflare_desktop_identity.rs` | **none (unwired)** | none | not verified |

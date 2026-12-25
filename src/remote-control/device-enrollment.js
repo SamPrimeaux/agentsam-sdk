@@ -125,6 +125,8 @@ export function defaultHelperPath(env = process.env) {
   return null;
 }
 
+const HELPER_REQUEST_ID = 'enroll';
+
 /**
  * One JSON-lines request to the native helper. Resolves null when the
  * helper binary is absent/unrunnable (caller decides fallback policy);
@@ -152,19 +154,29 @@ export function helperRequest(command, fields = {}, { helperPath, env = process.
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
     child.on('error', () => finish(null));
+    // The helper prints an id-less `ready` line before it reads anything, and
+    // a chunk may end mid-line: buffer, then settle on the line answering this
+    // request. Anything else (ready, other ids) is skipped, never trusted.
     child.stdout.on('data', (chunk) => {
       stdout += chunk;
-      const line = stdout.split('\n').find((entry) => entry.trim());
-      if (!line) return;
-      let parsed;
-      try { parsed = JSON.parse(line); } catch { finish(null); return; }
-      if (parsed?.ok) finish(parsed);
-      else finish(null, Object.assign(
-        new Error(`agentsam-rc-helper ${command} failed: ${parsed?.error || 'unknown'}`),
-        { code: 'device_helper_failed', storageClass: parsed?.storageClass || 'unavailable' },
-      ));
+      let newline;
+      while ((newline = stdout.indexOf('\n')) !== -1) {
+        const line = stdout.slice(0, newline).trim();
+        stdout = stdout.slice(newline + 1);
+        if (!line) continue;
+        let parsed;
+        try { parsed = JSON.parse(line); } catch { finish(null); return; }
+        // An id-less ok:false is the helper's protocol error for our one request.
+        if (parsed?.id !== HELPER_REQUEST_ID && !(parsed?.id === undefined && parsed?.ok === false)) continue;
+        if (parsed.ok) finish(parsed);
+        else finish(null, Object.assign(
+          new Error(`agentsam-rc-helper ${command} failed: ${parsed?.error || 'unknown'}`),
+          { code: 'device_helper_failed', storageClass: parsed?.storageClass || 'unavailable' },
+        ));
+        return;
+      }
     });
-    child.stdin.end(`${JSON.stringify({ v: 1, id: 'enroll', command, ...fields })}\n`);
+    child.stdin.end(`${JSON.stringify({ v: 1, id: HELPER_REQUEST_ID, command, ...fields })}\n`);
   });
 }
 

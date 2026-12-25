@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { stagePlan, RC_SERVICE_LABEL } from './stage-rc-helper.mjs';
+import { stagePlan, signArgs, stageRcHelper, RC_SERVICE_LABEL } from './stage-rc-helper.mjs';
 import { resolveSigningIdentity } from './signing-identity.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -89,4 +89,26 @@ test('stage plan signs inside-out and targets LaunchAgents', () => {
   );
   assert.deepEqual(plan.signOrder, ['helper', 'app']);
   assert.equal(plan.identity, resolveSigningIdentity().identity);
+});
+
+test('re-signing keeps the hardened runtime and entitlements for real identities only', () => {
+  assert.deepEqual(signArgs('ABCDEF', '/x.app'), [
+    '--force', '--options', 'runtime', '--preserve-metadata=identifier,entitlements', '--sign', 'ABCDEF', '/x.app',
+  ]);
+  assert.deepEqual(signArgs('-', '/x.app'), ['--force', '--sign', '-', '/x.app']);
+});
+
+test('helper defaults to the copy already bundled, and the plist is the one Rust looks for', () => {
+  const plan = stageRcHelper({ app: '/tmp/AgentSam.app', dryRun: true, identity: '-' });
+  assert.equal(plan.helper, '/tmp/AgentSam.app/Contents/MacOS/agentsam-rc-helper');
+  assert.equal(plan.helperDest, plan.helper);
+  assert.ok(rustContract.includes('"' + path.basename(plan.plistDest) + '"'));
+  assert.throws(() => stageRcHelper({ dryRun: true }), /--app is required/);
+});
+
+test('local bundle stages the LaunchAgent; release scripts are untouched', () => {
+  const scripts = JSON.parse(read(SHELL, 'package.json')).scripts;
+  assert.match(scripts['bundle:app:local'], /stage-rc-helper\.mjs --app src-tauri\/target\/release\/bundle\/macos\/AgentSam\.app$/);
+  assert.ok(!scripts['bundle:app'].includes('stage-rc-helper'));
+  assert.ok(!scripts.bundle.includes('stage-rc-helper'));
 });

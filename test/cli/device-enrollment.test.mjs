@@ -201,3 +201,36 @@ test('enrollment record stores server + connectionId, explicit or from matching 
   assert.equal(derived.server, 'https://studio.example.test');
   assert.equal(derived.connectionId, 'conn_derived');
 });
+
+
+// Real child-process round trip against a fake helper that, like the Swift
+// one, announces itself with an id-less `ready` line before reading input.
+test('helperRequest skips the ready line, handles split chunks, and surfaces helper errors', { skip: process.platform === 'win32' }, async () => {
+  const { helperRequest } = await import('../../src/remote-control/device-enrollment.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-helper-node-'));
+  const script = (name, body) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return file;
+  };
+  const ready = `echo '{"v":1,"type":"ready","serviceLabel":"com.inneranimalmedia.agentsam-rc"}'`;
+  const ok = script('ok.sh', `${ready}\nread line\nprintf '{"v":1,"id":"enroll","ok":true,'\nsleep 0.1\necho '"command":"key.status","storageClass":"keychain"}'`);
+  const result = await helperRequest('key.status', {}, { helperPath: ok });
+  assert.equal(result.ok, true);
+  assert.equal(result.storageClass, 'keychain');
+
+  const failing = script('fail.sh', `${ready}\nread line\necho '{"v":1,"id":"enroll","ok":false,"command":"key.ensure","error":"boom","storageClass":"unavailable"}'`);
+  await assert.rejects(helperRequest('key.ensure', {}, { helperPath: failing }), (error) => {
+    assert.equal(error.code, 'device_helper_failed');
+    assert.match(error.message, /boom/);
+    assert.equal(error.storageClass, 'unavailable');
+    return true;
+  });
+
+  const protocol = script('proto.sh', `${ready}\nread line\necho '{"v":1,"ok":false,"error":"invalid_request"}'`);
+  await assert.rejects(helperRequest('key.status', {}, { helperPath: protocol }), /invalid_request/);
+
+  const silent = script('silent.sh', `${ready}\nsleep 5`);
+  assert.equal(await helperRequest('key.status', {}, { helperPath: silent, timeoutMs: 300 }), null);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
