@@ -1,0 +1,109 @@
+// Checks a built <App>.app against its brand manifest: everything the manifest
+// says must be inside (manifest.native) is there, the background-service files
+// say what the manifest says, the identity matches, and the signature is
+// valid. One source of truth: nothing is listed here that the manifest does
+// not declare.
+//
+// Evidence holds digests only. It never records a signing certificate name,
+// which embeds the signer's Apple ID email.
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import nodeFs from 'node:fs';
+import path from 'node:path';
+
+const sha256 = (fs, file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+/** Paths (inside the .app) the manifest requires on macOS. */
+export function requiredBundleEntries(manifest) {
+  const native = manifest.native ?? {};
+  const executables = (native.sidecars ?? [])
+    .filter((sidecar) => (sidecar.required_on ?? []).includes('macos'))
+    .map((sidecar) => ({ id: sidecar.id, path: 'Contents/MacOS/' + sidecar.id }));
+  const launchAgents = (native.background_services ?? [])
+    .filter((service) => service.mechanism === 'smappservice' && service.platforms.includes('macos'))
+    .map((service) => ({
+      id: service.id,
+      label: service.label,
+      program: 'Contents/MacOS/' + service.sidecar,
+      path: 'Contents/Library/LaunchAgents/' + service.plist,
+    }));
+  return { executables, launchAgents };
+}
+
+function plistJson(run, file) {
+  const result = run('plutil', ['-convert', 'json', '-o', '-', file], { encoding: 'utf8', timeout: 15000 });
+  if (result.status !== 0) throw new Error('plutil_failed:' + path.basename(file));
+  return JSON.parse(result.stdout);
+}
+
+/**
+ * @returns {{ ok: boolean, problems: string[], evidence: object }}
+ */
+export function verifyAppBundle({ appPath, manifest, fs = nodeFs, run = spawnSync }) {
+  const problems = [];
+  const evidence = { app: path.basename(appPath), executables: {}, launch_agents: {} };
+  const { executables, launchAgents } = requiredBundleEntries(manifest);
+
+  const infoPath = path.join(appPath, 'Contents/Info.plist');
+  if (!fs.existsSync(infoPath)) {
+    problems.push('Info.plist is missing');
+  } else {
+    try {
+      const info = plistJson(run, infoPath);
+      if (info.CFBundleIdentifier !== manifest.bundle_identifier) {
+        problems.push('bundle identifier is ' + info.CFBundleIdentifier + ', manifest says ' + manifest.bundle_identifier);
+      }
+      if (manifest.version && info.CFBundleShortVersionString !== manifest.version) {
+        problems.push('app version is ' + info.CFBundleShortVersionString + ', manifest says ' + manifest.version);
+      }
+      evidence.bundle_identifier = info.CFBundleIdentifier;
+      evidence.version = info.CFBundleShortVersionString;
+    } catch (error) {
+      problems.push('Info.plist unreadable: ' + error.message);
+    }
+  }
+
+  for (const entry of executables) {
+    const file = path.join(appPath, entry.path);
+    if (!fs.existsSync(file)) {
+      problems.push('required sidecar missing from the app: ' + entry.id);
+    } else if ((fs.statSync(file).mode & 0o111) === 0) {
+      problems.push('sidecar is not executable: ' + entry.id);
+    } else {
+      evidence.executables[entry.id] = sha256(fs, file);
+    }
+  }
+
+  for (const agent of launchAgents) {
+    const file = path.join(appPath, agent.path);
+    if (!fs.existsSync(file)) {
+      problems.push('background-service file missing for ' + agent.id + ' (macOS cannot register it)');
+      continue;
+    }
+    try {
+      const plist = plistJson(run, file);
+      if (plist.Label !== agent.label) problems.push(agent.id + ' plist Label is ' + plist.Label + ', manifest says ' + agent.label);
+      if (plist.BundleProgram !== agent.program) problems.push(agent.id + ' plist BundleProgram is ' + plist.BundleProgram + ', manifest says ' + agent.program);
+      evidence.launch_agents[agent.id] = sha256(fs, file);
+    } catch (error) {
+      problems.push(agent.id + ' plist unreadable: ' + error.message);
+    }
+  }
+
+  const signature = run('codesign', ['--verify', '--deep', '--strict', appPath], { encoding: 'utf8', timeout: 120000 });
+  if (signature.status !== 0) problems.push('codesign --verify --deep --strict failed');
+  evidence.signature_valid = signature.status === 0;
+
+  return { ok: problems.length === 0, problems, evidence };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+  const [appPath, manifestPath] = process.argv.slice(2);
+  if (!appPath || !manifestPath) {
+    console.error('usage: verify-app-bundle.mjs <App.app> <manifest.json>');
+    process.exit(2);
+  }
+  const result = verifyAppBundle({ appPath: path.resolve(appPath), manifest: JSON.parse(nodeFs.readFileSync(manifestPath, 'utf8')) });
+  console.log(JSON.stringify(result, null, 2));
+  process.exit(result.ok ? 0 : 1);
+}
