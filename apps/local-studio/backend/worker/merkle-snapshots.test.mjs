@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createLocalSqliteDatabase } from '../../../../src/local/sqlite.js';
+import { createLocalSqliteDatabase } from '@inneranimalmedia/agentsam-sdk/local/sqlite';
 import { handleMerkle } from './merkle-snapshots.js';
 
 const req = (p, method = 'GET', body) => new Request(`https://studio.test${p}`, { method, body: body && JSON.stringify(body) });
