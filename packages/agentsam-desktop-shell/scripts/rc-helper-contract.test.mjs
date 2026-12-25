@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { stagePlan, RC_SERVICE_LABEL } from './stage-rc-helper.mjs';
+import { resolveSigningIdentity } from './signing-identity.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHELL = path.resolve(HERE, '..');
@@ -87,5 +88,5 @@ test('stage plan signs inside-out and targets LaunchAgents', () => {
     '/tmp/AgentSam.app/Contents/Library/LaunchAgents/com.inneranimalmedia.agentsam-rc.plist',
   );
   assert.deepEqual(plan.signOrder, ['helper', 'app']);
-  assert.equal(plan.identity, process.env.APPLE_SIGNING_IDENTITY || '-');
+  assert.equal(plan.identity, resolveSigningIdentity().identity);
 });

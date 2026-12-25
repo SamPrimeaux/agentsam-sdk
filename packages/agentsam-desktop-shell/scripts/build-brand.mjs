@@ -10,6 +10,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { composePlatformAppIcons } from './compose-app-icon.mjs';
+import { resolveSigningIdentity, describeSigning } from './signing-identity.mjs';
 import { buildSync as esbuildSync } from 'esbuild';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -231,6 +232,8 @@ async function resolveIcon() {
   return { forceRegen: false, source: 'none' };
 }
 
+const signing = resolveSigningIdentity();
+if (process.platform === 'darwin') console.log('[build-brand] ' + describeSigning(signing));
 const iconResolve = await resolveIcon();
 const forceIconRegen = Boolean(iconResolve.forceRegen);
 const trayIconPath = existsSync(path.join(iconsDir, 'tray-32.png'))
@@ -449,7 +452,7 @@ const config = {
     ...(targetFamily === 'desktop' && manifest.feature_flags?.auto_update !== false
       ? { createUpdaterArtifacts: true }
       : {}),
-    ...(targetFamily === 'desktop' ? { macOS: { signingIdentity: process.env.APPLE_SIGNING_IDENTITY || '-', entitlements: 'entitlements.plist' } } : {}),
+    ...(targetFamily === 'desktop' ? { macOS: { signingIdentity: signing.identity, entitlements: 'entitlements.plist' } } : {}),
     ...(agentsamdSidecar
       ? {
           externalBin: [
