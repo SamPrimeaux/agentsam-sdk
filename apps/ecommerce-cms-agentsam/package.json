@@ -8,6 +8,7 @@
   "bin": {
     "ecommerce": "bin/ecommerce.mjs",
     "assets": "bin/assets.mjs",
+    "section": "bin/section.mjs",
     "agentsam-ecommerce": "bin/ecommerce.mjs"
   },
   "scripts": {

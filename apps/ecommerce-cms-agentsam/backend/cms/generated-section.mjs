@@ -7,7 +7,7 @@
  * rejected rather than executed in the merchant storefront.
  */
 import { acceptGeneratedBlock, nsForms, resolveUidToken } from "../../frontend/static/js/generation-namespace.mjs";
-import { normalizeSettingFields, settingCssValue } from "../../frontend/static/js/generated-settings-schema.mjs";
+import { normalizeSettingFields, settingCssValue, SETTING_TYPES } from "../../frontend/static/js/generated-settings-schema.mjs";
 import { readR2Json, writeR2Json } from "./r2-store.js";
 
 const KEY = /^[a-z][a-z0-9-]{1,39}$/;
@@ -16,6 +16,26 @@ const TAG = /<\/?([a-z][a-z0-9-]*)\b([^>]*)>/gi;
 const SAFE_TAGS = new Set(["section","div","article","header","h1","h2","h3","h4","h5","h6","p","span","small","strong","em","ul","ol","li","a","img","figure","figcaption","br"]);
 const SAFE_ATTRS = new Set(["class","id","href","src","alt","title","loading","role","data-agentsam-block","data-cms","data-cms-attr"]);
 const sha256 = async (text) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+
+/** The acceptance contract as data, so authoring tools read it from here instead of keeping a copy. */
+export const GENERATED_SECTION_CONTRACT = Object.freeze({
+  schema: "cms.generated-section-contract.v1",
+  sectionTypePattern: KEY.source,
+  settingKeyPattern: FIELD.source,
+  tags: Object.freeze([...SAFE_TAGS]),
+  attributes: Object.freeze([...SAFE_ATTRS, "aria-*"]),
+  settingTypes: SETTING_TYPES,
+  limits: Object.freeze({ htmlChars: 50000, cssChars: 30000 }),
+  rules: Object.freeze([
+    'The root element carries data-agentsam-block="__UID__"; every CSS selector starts with [data-agentsam-block="__UID__"].',
+    'Every class and id starts with the __UID__ token: class="__UID__-card", selector .__UID__-card.',
+    "No scripts, comments, inline style attributes, event handlers, or data:/javascript: URLs.",
+    "href and src must be site-relative (/path) or #anchors; no external URLs.",
+    "No @-rules (so no @media, @import, @font-face), url(), !important, :has(), or position:fixed in CSS.",
+    "Every declared setting needs a binding: content settings use data-cms=\"key\" in the markup; style settings (range, color, spacing, alignment, select, font-role, typography-preset) are read in CSS as var(--__UID__-setting-key).",
+    "At least one editable setting is required, and every instance value must satisfy its declared type.",
+  ]),
+});
 
 export function inspectGeneratedSection(record, sectionKey = "preview-section") {
   const definition = record?.definition || {};

@@ -1,0 +1,161 @@
+{
+ "definition": {
+  "kind": "section",
+  "type": "pricing-plans",
+  "label": "Pricing plans",
+  "implementation_class": "artifact_static",
+  "settings": {
+   "heading": {
+    "type": "text",
+    "label": "Heading",
+    "default": "Choose your plan",
+    "maxLength": 80
+   },
+   "subheading": {
+    "type": "text",
+    "label": "Subheading",
+    "default": "Start free for 14 days. Change or cancel anytime.",
+    "maxLength": 160
+   },
+   "background": {
+    "type": "color",
+    "label": "Background",
+    "default": "#ffffff"
+   },
+   "textColor": {
+    "type": "color",
+    "label": "Text",
+    "default": "#0a0a0a"
+   },
+   "mutedColor": {
+    "type": "color",
+    "label": "Muted text",
+    "default": "#52525b"
+   },
+   "cardColor": {
+    "type": "color",
+    "label": "Card",
+    "default": "#f4f4f5"
+   },
+   "accent": {
+    "type": "color",
+    "label": "Button",
+    "default": "#0a0a0a"
+   },
+   "accentText": {
+    "type": "color",
+    "label": "Button text",
+    "default": "#ffffff"
+   },
+   "ctaLink": {
+    "type": "link",
+    "label": "Plan button link",
+    "default": "/signup"
+   },
+   "soloName": {
+    "type": "text",
+    "label": "Solo name",
+    "default": "Solo",
+    "maxLength": 40
+   },
+   "soloPrice": {
+    "type": "text",
+    "label": "Solo price",
+    "default": "$29",
+    "maxLength": 20
+   },
+   "soloTagline": {
+    "type": "text",
+    "label": "Solo tagline",
+    "default": "For one builder",
+    "maxLength": 80
+   },
+   "soloCta": {
+    "type": "text",
+    "label": "Solo button",
+    "default": "Try Solo",
+    "maxLength": 40
+   },
+   "teamName": {
+    "type": "text",
+    "label": "Team name",
+    "default": "Team",
+    "maxLength": 40
+   },
+   "teamPrice": {
+    "type": "text",
+    "label": "Team price",
+    "default": "$79",
+    "maxLength": 20
+   },
+   "teamTagline": {
+    "type": "text",
+    "label": "Team tagline",
+    "default": "For small teams",
+    "maxLength": 80
+   },
+   "teamCta": {
+    "type": "text",
+    "label": "Team button",
+    "default": "Try Team",
+    "maxLength": 40
+   },
+   "studioName": {
+    "type": "text",
+    "label": "Studio name",
+    "default": "Studio",
+    "maxLength": 40
+   },
+   "studioPrice": {
+    "type": "text",
+    "label": "Studio price",
+    "default": "$249",
+    "maxLength": 20
+   },
+   "studioTagline": {
+    "type": "text",
+    "label": "Studio tagline",
+    "default": "For agencies and client work",
+    "maxLength": 80
+   },
+   "studioCta": {
+    "type": "text",
+    "label": "Studio button",
+    "default": "Try Studio",
+    "maxLength": 40
+   }
+  }
+ },
+ "settings": {
+  "heading": "Choose your plan",
+  "subheading": "Start free for 14 days. Change or cancel anytime.",
+  "background": "#ffffff",
+  "textColor": "#0a0a0a",
+  "mutedColor": "#52525b",
+  "cardColor": "#f4f4f5",
+  "accent": "#0a0a0a",
+  "accentText": "#ffffff",
+  "ctaLink": "/signup",
+  "soloName": "Solo",
+  "soloPrice": "$29",
+  "soloTagline": "For one builder",
+  "soloCta": "Try Solo",
+  "teamName": "Team",
+  "teamPrice": "$79",
+  "teamTagline": "For small teams",
+  "teamCta": "Try Team",
+  "studioName": "Studio",
+  "studioPrice": "$249",
+  "studioTagline": "For agencies and client work",
+  "studioCta": "Try Studio"
+ },
+ "canonical": {
+  "html": "<section data-agentsam-block=\"__UID__\"><header class=\"__UID__-head\"><h2 data-cms=\"heading\">Choose your plan</h2><p data-cms=\"subheading\">Start free for 14 days. Change or cancel anytime.</p></header><div class=\"__UID__-plans\"><article class=\"__UID__-plan\"><h3 data-cms=\"soloName\">Solo</h3><p class=\"__UID__-price\"><span data-cms=\"soloPrice\">$29</span><small>/mo</small></p><p class=\"__UID__-tag\" data-cms=\"soloTagline\">For one builder</p><a class=\"__UID__-btn\" href=\"/signup\" data-cms=\"ctaLink\" data-cms-attr=\"href\"><span data-cms=\"soloCta\">Try Solo</span></a></article><article class=\"__UID__-plan\"><h3 data-cms=\"teamName\">Team</h3><p class=\"__UID__-price\"><span data-cms=\"teamPrice\">$79</span><small>/mo</small></p><p class=\"__UID__-tag\" data-cms=\"teamTagline\">For small teams</p><a class=\"__UID__-btn\" href=\"/signup\" data-cms=\"ctaLink\" data-cms-attr=\"href\"><span data-cms=\"teamCta\">Try Team</span></a></article><article class=\"__UID__-plan\"><h3 data-cms=\"studioName\">Studio</h3><p class=\"__UID__-price\"><span data-cms=\"studioPrice\">$249</span><small>/mo</small></p><p class=\"__UID__-tag\" data-cms=\"studioTagline\">For agencies and client work</p><a class=\"__UID__-btn\" href=\"/signup\" data-cms=\"ctaLink\" data-cms-attr=\"href\"><span data-cms=\"studioCta\">Try Studio</span></a></article></div></section>",
+  "css": "[data-agentsam-block=\"__UID__\"]{background:var(--__UID__-setting-background);color:var(--__UID__-setting-textColor);padding:64px 24px;font-family:Inter,system-ui,sans-serif}[data-agentsam-block=\"__UID__\"] .__UID__-head{max-width:720px;margin:0 auto 40px;text-align:center}[data-agentsam-block=\"__UID__\"] .__UID__-head h2{margin:0 0 8px;font-size:40px;line-height:48px;font-weight:500}[data-agentsam-block=\"__UID__\"] .__UID__-head p{margin:0;color:var(--__UID__-setting-mutedColor);font-size:18px}[data-agentsam-block=\"__UID__\"] .__UID__-plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;max-width:1040px;margin:0 auto}[data-agentsam-block=\"__UID__\"] .__UID__-plan{background:var(--__UID__-setting-cardColor);border-radius:24px;padding:28px;display:flex;flex-direction:column;gap:12px}[data-agentsam-block=\"__UID__\"] .__UID__-plan h3{margin:0;font-size:20px}[data-agentsam-block=\"__UID__\"] .__UID__-price{margin:0;font-size:44px;font-weight:600}[data-agentsam-block=\"__UID__\"] .__UID__-price small{font-size:16px;color:var(--__UID__-setting-mutedColor)}[data-agentsam-block=\"__UID__\"] .__UID__-tag{margin:0;color:var(--__UID__-setting-mutedColor)}[data-agentsam-block=\"__UID__\"] .__UID__-btn{margin-top:auto;display:flex;align-items:center;justify-content:center;height:44px;border-radius:999px;background:var(--__UID__-setting-accent);color:var(--__UID__-setting-accentText);text-decoration:none;font-weight:500}",
+  "js": ""
+ },
+ "provenance": {
+  "source_ref": "design-canvas:onboarding/Main.dc.html",
+  "normalized_by": "agentsam"
+ }
+}
