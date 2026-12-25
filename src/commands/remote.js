@@ -22,7 +22,7 @@ import { renderRemoteBoot, remoteBootColor } from '../remote-control/remote-boot
 import { renderRemoteIdentity, createRemoteStyle, createDedupedWriter, remoteColorEnabled } from '../remote-control/presentation.js';
 import { createRemoteShutdown } from '../remote-control/shutdown.js';
 import { writeRemoteReport } from '../remote-control/report.js';
-import { verifyExecutionReadiness, verifyInboundExecution, verifyPresence } from '../remote-control/readiness.js';
+import { verifyExecutionReadiness, verifyInboundExecution, readinessDiagnostic, verifyPresence } from '../remote-control/readiness.js';
 import { authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
@@ -443,7 +443,7 @@ async function confirmReady({ options, write, env, home, readConfig, authority, 
  */
 async function reportChain({ ready, presence, options, env, home, cfg, requestStudio, authorityLoader, write }) {
   const execution = ready.stages?.execution;
-  if (execution?.ok) line(write, `  ✓ Local execution verified — a real command ran on this computer (${execution.duration_ms ?? ready.durationMs ?? '?'} ms)`);
+  if (execution?.ok) line(write, `  ✓ Local execution verified — a real command ran on this computer (${typeof (execution.duration_ms ?? ready.durationMs) === 'number' ? (execution.duration_ms ?? ready.durationMs) + ' ms' : execution.unavailable?.duration_ms || ready.durationUnavailableReason || 'measurement_contract_unavailable'})`);
   else line(write, `  ✕ Local execution not verified: ${READINESS_HINT[ready.reason] || ready.reason}`);
   if (execution?.ok) {
     line(write, ready.ready ? '  ✓ AgentSam accepts this computer\'s credential' : `  ✕ AgentSam credential not confirmed: ${READINESS_HINT[ready.reason] || ready.reason}`);
@@ -1048,7 +1048,7 @@ export async function runRemote(argv = [], options = {}) {
           authorityLoader: options.authorityLoader || (async () => resolveAccountAuthority({ env, home })), write: out,
         });
         verified = chain.verified;
-        jsonDoc = { ...status, chain: { local: Boolean(ready.stages?.execution?.ok), credential: Boolean(ready.ready), inbound: chain.inbound }, verified };
+        jsonDoc = { ...status, chain: { local: Boolean(ready.stages?.execution?.ok), credential: Boolean(ready.ready), inbound: chain.inbound, stages: ready.stages || null, ...(ready.stages ? {} : { stagesUnavailableReason: ready.reason || "measurement_contract_unavailable" }), ...(verified ? {} : { diagnostic: readinessDiagnostic(ready.reason || chain.inbound.reason) }) }, verified };
       }
       if (flags.json) write(`${JSON.stringify(jsonDoc, null, 2)}\n`);
       return verified && status.local_runtime.ok && status.pairing.paired && status.remote_access.configured ? 0 : 2;

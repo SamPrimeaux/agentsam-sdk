@@ -14,7 +14,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from agentsam_sdk.runtime.pty_daemon import TokenStore, serve
+from agentsam_sdk.runtime.pty_daemon import TokenStore, serve, verify_control_plane
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
 def call(base, method, path, token=None, body=None):
@@ -30,6 +31,38 @@ def call(base, method, path, token=None, body=None):
             return response.status, json.loads(response.read())
     except urllib.error.HTTPError as err:
         return err.code, json.loads(err.read())
+
+
+class ControlPlaneVerifyTest(unittest.TestCase):
+    def test_exact_attestation(self):
+        for status, body, state in [
+            (200, {"ok":True,"verified":True,"connectionId":"conn_test"}, "valid"),
+            (200, {"ok":True,"verified":True,"connectionId":"conn_other"}, "unverified"),
+            (200, {"ok":True}, "unverified"),
+            (401, {}, "rejected"),
+            (302, {}, "unverified"),
+        ]:
+            with self.subTest(status=status, body=body), tempfile.TemporaryDirectory() as tmp:
+                seen=[]
+                class Handler(BaseHTTPRequestHandler):
+                    def do_POST(self):
+                        seen.append((self.path,self.headers.get("Authorization"),json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                        self.send_response(status)
+                        self.end_headers()
+                        self.wfile.write(json.dumps(body).encode())
+                    def log_message(self,*args):
+                        pass
+                with HTTPServer(("127.0.0.1",0),Handler) as server:
+                    thread=threading.Thread(target=server.handle_request)
+                    thread.start()
+                    path=Path(tmp)
+                    (path/"machine.json").write_text(json.dumps({"server":f"http://127.0.0.1:{server.server_port}","connectionId":"conn_test","credential":"fixture-token"}))
+                    actual=verify_control_plane(path)
+                    thread.join(3)
+                self.assertEqual(seen,[("/api/machines/report","Bearer fixture-token",{"verify":True})])
+                self.assertEqual(actual["state"],state)
+                self.assertEqual(actual["ok"],state=="valid")
+                self.assertEqual(actual["http_status"],status)
 
 
 @unittest.skipUnless(os.name == "posix", "PTY sessions are Unix-only")

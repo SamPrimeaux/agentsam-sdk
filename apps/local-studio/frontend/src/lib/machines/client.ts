@@ -81,19 +81,20 @@ export type MachineProbeErrorFields = {
   connectionId: string | null;
   checkedAt: number | null;
   upstreamStatus: number | null;
+  grpcStatus?: number;
   status: number;
 };
 
 /** Typed probe/operation failure: the server classifies, the UI explains. */
 export class MachineProbeError extends Error implements MachineProbeErrorFields {
   code: string; reason: string; retryable: boolean; remediation: string;
-  connectionId: string | null; checkedAt: number | null; upstreamStatus: number | null; status: number;
+  connectionId: string | null; checkedAt: number | null; upstreamStatus: number | null; grpcStatus?: number; status: number;
   constructor(fields: MachineProbeErrorFields) {
     super(machineProbeMessage(fields.reason, fields.code));
     this.name = "MachineProbeError";
     this.code = fields.code; this.reason = fields.reason; this.retryable = fields.retryable;
     this.remediation = fields.remediation; this.connectionId = fields.connectionId;
-    this.checkedAt = fields.checkedAt; this.upstreamStatus = fields.upstreamStatus; this.status = fields.status;
+    this.checkedAt = fields.checkedAt; this.upstreamStatus = fields.upstreamStatus; this.grpcStatus = fields.grpcStatus; this.status = fields.status;
   }
 }
 
@@ -123,7 +124,7 @@ async function machineRequest<T>(path: string, method: "GET" | "POST" | "PATCH" 
   });
   const payload = (await response.json().catch(() => ({}))) as {
     ok?: boolean;
-    error?: string | { code?: string; reason?: string; retryable?: boolean; remediation?: string; connection_id?: string | null; checked_at?: number; upstream_status?: number };
+    error?: string | { code?: string; reason?: string; retryable?: boolean; remediation?: string; connection_id?: string | null; checked_at?: number; upstream_status?: number; grpc_status?: number };
   } & Record<string, unknown>;
   if (!response.ok || payload.ok === false) {
     if (payload.error && typeof payload.error === "object") {
@@ -135,6 +136,7 @@ async function machineRequest<T>(path: string, method: "GET" | "POST" | "PATCH" 
         connectionId: payload.error.connection_id || null,
         checkedAt: typeof payload.error.checked_at === "number" ? payload.error.checked_at : null,
         upstreamStatus: typeof payload.error.upstream_status === "number" ? payload.error.upstream_status : null,
+        grpcStatus: payload.error.grpc_status,
         status: response.status,
       });
     }
@@ -196,16 +198,19 @@ export async function verifyMachineRuntime(connectionId: string, lane: string | 
     result?: {
       connection_id?: string; runtime_adapter?: string; checked_at?: number;
       execution?: { ok?: boolean }; connectivity?: { ok?: boolean; state?: string };
+      result?: { result_schema?: string; execution?: { ok?: boolean }; [key: string]: unknown };
+      analytics?: { event_id: string | null; basin: { ok: boolean; skipped?: string; error?: string } };
     };
   }>("/api/work/ide/runtime/operation", "POST", { lane, connection_id: connectionId, operation: "runtime.verify", input: {} });
-  if (!value.ok || value.result?.connection_id !== connectionId || value.result?.execution?.ok !== true) {
+  const report = value.result?.result || value.result;
+  if (!value.ok || value.result?.connection_id !== connectionId || report?.execution?.ok !== true) {
     throw new MachineProbeError({
       code: "runtime_verify_execution_failed", reason: "daemon_error", retryable: true,
       remediation: "retry", connectionId, checkedAt: value.result?.checked_at ?? null,
       upstreamStatus: null, status: 502,
     });
   }
-  return { connectionId, checkedAt: value.result.checked_at ?? null };
+  return { connectionId, checkedAt: value.result.checked_at ?? null, report, analytics: value.result.analytics };
 }
 
 export type ContainerOperationResult = {

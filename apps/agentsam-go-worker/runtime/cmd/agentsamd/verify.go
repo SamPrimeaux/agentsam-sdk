@@ -41,12 +41,42 @@ type verifyStage struct {
 	OK             bool   `json:"ok"`
 	State          string `json:"state,omitempty"`
 	Reason         string `json:"reason,omitempty"`
-	MS             *int64 `json:"duration_ms,omitempty"`
-	ExitCode       *int   `json:"exit_code,omitempty"`
-	OutputBytes    *int   `json:"output_bytes,omitempty"`
-	ChallengeBytes *int   `json:"challenge_bytes,omitempty"`
-	HTTPStatus     *int   `json:"http_status,omitempty"`
+	MS             *int64 `json:"duration_ms"`
+	ExitCode       *int   `json:"exit_code"`
+	OutputBytes    *int   `json:"output_bytes"`
+	ChallengeBytes *int   `json:"challenge_bytes"`
+	HTTPStatus     *int   `json:"http_status"`
 	ObservedAtMS   int64  `json:"observed_at_unix_ms"`
+}
+
+// MarshalJSON preserves absence without inventing a measurement. Each null
+// has an explicit cause; not_applicable is distinct from a failed probe.
+func (stage verifyStage) MarshalJSON() ([]byte, error) {
+	type wire verifyStage
+	unavailable := map[string]string{}
+	reason := stage.Reason
+	if reason == "" {
+		reason = "not_applicable"
+	}
+	if stage.MS == nil {
+		unavailable["duration_ms"] = reason
+	}
+	if stage.ExitCode == nil {
+		unavailable["exit_code"] = reason
+	}
+	if stage.OutputBytes == nil {
+		unavailable["output_bytes"] = reason
+	}
+	if stage.ChallengeBytes == nil {
+		unavailable["challenge_bytes"] = reason
+	}
+	if stage.HTTPStatus == nil {
+		unavailable["http_status"] = reason
+	}
+	return json.Marshal(struct {
+		wire
+		Unavailable map[string]string `json:"unavailable"`
+	}{wire(stage), unavailable})
 }
 
 // serverVerifier asks the control plane whether a credential is currently
@@ -76,6 +106,8 @@ func runVerify(ctx context.Context, loadConfig func() (*machineConfig, error), v
 	}
 	return map[string]any{
 		"schema":         "agentsam.runtime.v1",
+		"result_schema":  "agentsam.runtime.verify.v1",
+		"unavailable":    map[string]string{},
 		"liveness":       verifyStage{OK: true, State: "responded", ObservedAtMS: time.Now().UnixMilli()},
 		"pid":            os.Getpid(),
 		"ppid":           os.Getppid(),

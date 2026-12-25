@@ -15,9 +15,35 @@
  * running an operation through the hosted path (verifyInboundExecution).
  */
 import fs from 'node:fs';
+import { grpcStatusForCode } from '@inneranimalmedia/agentsam-errors';
 import { invoke } from '../../packages/runtime-protocol/src/adapters/agentsamd.js';
 import { runtimeTokenPath, reportMachine } from './machine-connection.js';
 import { listenAddr } from '../commands/runtime.js';
+
+// Canonical numeric status + a safe suggested command. The CLI never runs
+// remediation automatically from a diagnostic; user approval stays separate.
+export function readinessDiagnostic(reason) {
+  const table = {
+    runtime_token_missing: ['UNAUTHENTICATED','setup'],
+    runtime_token_rejected: ['UNAUTHENTICATED','doctor'],
+    daemon_unreachable: ['UNAVAILABLE','setup'],
+    daemon_outdated: ['FAILED_PRECONDITION','upgrade-runtime'],
+    verify_runtime_timeout: ['DEADLINE_EXCEEDED','doctor'],
+    exec_timeout: ['DEADLINE_EXCEEDED','doctor'],
+    exec_failed: ['INTERNAL','doctor'],
+    exec_output_mismatch: ['DATA_LOSS','doctor'],
+    credential_rejected: ['UNAUTHENTICATED','doctor'],
+    credential_superseded: ['FAILED_PRECONDITION','doctor'],
+    control_plane_unreachable: ['UNAVAILABLE','doctor'],
+    machine_not_paired: ['FAILED_PRECONDITION','setup'],
+    account_session_rejected: ['UNAUTHENTICATED','doctor'],
+    inbound_wrong_connection: ['FAILED_PRECONDITION','doctor'],
+    inbound_unreachable: ['UNAVAILABLE','doctor'],
+  };
+  const [code, action] = table[reason] || ['UNKNOWN','doctor'];
+  return { code, grpc_status: grpcStatusForCode(code), reason: reason || 'unknown',
+    remediation: { automatic: false, command: ['agentsam-rc','remote',action,...(action==='doctor'?['--json']:[])] } };
+}
 
 const CONNECTIVITY_REASON = {
   rejected: 'credential_rejected',
@@ -60,7 +86,7 @@ export async function verifyExecutionReadiness({
   const report = outcome.result?.result || {};
   const execution = report.execution || {};
   if (!execution.ok) return { ready: false, stage: 'execution', reason: execution.reason || 'exec_failed', stages: report };
-  if (scope === 'local') return { ready: true, stage: 'execution', durationMs: execution.duration_ms ?? null, stages: report };
+  if (scope === 'local') return { ready: true, stage: 'execution', durationMs: execution.duration_ms ?? null, ...(execution.duration_ms == null ? { durationUnavailableReason: execution.unavailable?.duration_ms || 'measurement_contract_unavailable' } : {}), stages: report };
   const connectivity = report.connectivity || {};
   // "valid" means AgentSam accepted this machine's credential on an OUTBOUND
   // request. It does not show that AgentSam can reach the machine; only
@@ -68,7 +94,7 @@ export async function verifyExecutionReadiness({
   if (connectivity.state !== 'valid') {
     return { ready: false, stage: 'connectivity', reason: CONNECTIVITY_REASON[connectivity.state] || 'control_plane_unverified', stages: report };
   }
-  return { ready: true, stage: 'connectivity', durationMs: execution.duration_ms ?? null, stages: report };
+  return { ready: true, stage: 'connectivity', durationMs: execution.duration_ms ?? null, ...(execution.duration_ms == null ? { durationUnavailableReason: execution.unavailable?.duration_ms || 'measurement_contract_unavailable' } : {}), stages: report };
 }
 
 const INBOUND_REASON = {

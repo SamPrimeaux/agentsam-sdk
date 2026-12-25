@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const protoDir = path.join(root, 'protocol/rpc/v1');
-const protoFiles = ['common.proto', 'errors.proto', 'knowledge.proto'];
+const protoFiles = ['common.proto', 'errors.proto', 'knowledge.proto', 'runtime.proto'];
 // grpc-tools is a manual codegen tool, not a runtime or CI dependency: its
 // installer downloads a native protoc binary through node-pre-gyp/tar, which
 // must not ride along in every root install. Fetch the pinned release on
@@ -17,21 +17,27 @@ function grpcToolsPaths(prefix) {
     include: path.join(prefix, 'node_modules/grpc-tools/bin'),
     protoc: path.join(prefix, 'node_modules/.bin/grpc_tools_node_protoc'),
     plugin: path.join(prefix, 'node_modules/.bin/grpc_tools_node_protoc_plugin'),
+    nativeProtoc: path.join(prefix, 'node_modules/grpc-tools/bin', process.platform === 'win32' ? 'protoc.exe' : 'protoc'),
+    nativePlugin: path.join(prefix, 'node_modules/grpc-tools/bin', process.platform === 'win32' ? 'grpc_node_plugin.exe' : 'grpc_node_plugin'),
   };
+}
+
+function usableGrpcTools(paths) {
+  return [paths.protoc, paths.plugin, paths.nativeProtoc, paths.nativePlugin].every(file => fs.existsSync(file));
 }
 
 function resolveGrpcTools() {
   const local = grpcToolsPaths(root);
-  if (fs.existsSync(local.protoc) && fs.existsSync(local.plugin)) return local;
+  if (usableGrpcTools(local)) return local;
   const cachePrefix = path.join(root, 'node_modules/.cache/agentsam-proto');
   const cached = grpcToolsPaths(cachePrefix);
-  if (fs.existsSync(cached.protoc) && fs.existsSync(cached.plugin)) return cached;
+  if (usableGrpcTools(cached)) return cached;
   fs.mkdirSync(cachePrefix, { recursive: true });
   const install = spawnSync('npm', [
     'install', '--prefix', cachePrefix, '--no-save', '--package-lock=false',
     '--no-audit', '--no-fund', `grpc-tools@${GRPC_TOOLS_VERSION}`,
   ], { cwd: root, encoding: 'utf8', stdio: 'inherit' });
-  if (install.status !== 0 || !fs.existsSync(cached.protoc) || !fs.existsSync(cached.plugin)) {
+  if (install.status !== 0 || !usableGrpcTools(cached)) {
     throw new Error(`grpc-tools@${GRPC_TOOLS_VERSION} is required to generate RPC bindings; on-demand install failed.`);
   }
   return cached;
@@ -39,22 +45,25 @@ function resolveGrpcTools() {
 
 export function generateProto(outDir = path.join(root, 'src/rpc/generated')) {
   const { include: grpcInclude, protoc, plugin } = resolveGrpcTools();
-  fs.rmSync(outDir, { recursive: true, force: true });
-  fs.mkdirSync(outDir, { recursive: true });
+  fs.mkdirSync(path.dirname(outDir), { recursive: true });
+  const staging = fs.mkdtempSync(path.join(path.dirname(outDir), ".proto-stage-"));
   const result = spawnSync(protoc, [
     `--proto_path=${protoDir}`,
     `--proto_path=${grpcInclude}`,
-    `--js_out=import_style=commonjs,binary:${outDir}`,
-    `--grpc_out=grpc_js:${outDir}`,
+    `--js_out=import_style=commonjs,binary:${staging}`,
+    `--grpc_out=grpc_js:${staging}`,
     `--plugin=protoc-gen-grpc=${plugin}`,
     ...protoFiles,
   ], { cwd: root, encoding: 'utf8' });
   if (result.status !== 0) {
     process.stderr.write(result.stdout || '');
     process.stderr.write(result.stderr || '');
+    fs.rmSync(staging, { recursive: true, force: true });
     throw new Error(`protobuf generation failed with exit code ${result.status}`);
   }
-  fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify({ type: 'commonjs' }, null, 2) + '\n');
+  fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ type: 'commonjs' }, null, 2) + '\n');
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.renameSync(staging, outDir);
   return outDir;
 }
 

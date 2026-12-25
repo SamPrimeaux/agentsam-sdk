@@ -44,6 +44,11 @@ export function buildSamResult({
   warnings,
   status,
 }) {
+  const receiptStatus = status || (ok ? 'completed' : 'failed');
+  if (typeof operation !== 'string' || !operation.trim()) throw new TypeError('sam_result_operation_required');
+  if (typeof ok !== 'boolean' || (ok ? receiptStatus !== 'completed' : !['failed','cancelled'].includes(receiptStatus))) throw new TypeError('sam_result_status_mismatch');
+  if (ok && error !== undefined) throw new TypeError('sam_result_success_has_error');
+  if (!ok && (!error || typeof error.code !== 'string' || !error.code.trim() || typeof error.message !== 'string' || !error.message.trim())) throw new TypeError('sam_result_failure_requires_error');
   const completedAt = new Date().toISOString();
   /** @type {import('./types.js').SamResult} */
   const result = {
@@ -65,7 +70,7 @@ export function buildSamResult({
       side_effects: sideEffects,
       input_hash: input === undefined ? null : hashJson(input),
       output_hash: ok ? hashJson(data) : null,
-      status: status || (ok ? 'completed' : 'failed'),
+      status: receiptStatus,
     },
   };
   if (warnings?.length) result.warnings = warnings;

@@ -4,7 +4,7 @@
  * remote HTTPS; paths retain ordinary OS semantics on the selected machine.
  */
 import { RUNTIME_HEALTH_OPERATIONS, RUNTIME_OPERATION_ID_SET } from "../operations.js";
-import { invalidExecResult, invalidOperationResult, runtimeResponseError } from "../result.js";
+import { invalidExecResult, invalidOperationResult, invalidRuntimeProbe, runtimeResponseError } from "../result.js";
 import { EXECUTION_TIMEOUTS } from "../timeouts.js";
 
 export const ADAPTER_ID = "agentsamd";
@@ -235,7 +235,7 @@ export async function invoke({ connection, operation, input, fetch: fetchImpl = 
   if (!response.ok || data?.ok === false) {
     return runtimeResponseError(response, data, "agentsamd");
   }
-  const invalid = invalidOperationResult(data);
+  const invalid = invalidOperationResult(data) || invalidRuntimeProbe(operation, data);
   if (invalid) {
     return {
       ok: false,

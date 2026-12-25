@@ -43,6 +43,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
+from urllib.error import HTTPError, URLError
 
 TOKEN_HEADER = "X-Agentsamd-Token"
 RUNTIME_SCHEMA = "agentsam.runtime.v1"
@@ -487,6 +489,55 @@ def normalize_target(value: str) -> str:
     )
 
 
+class _NoProbeRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def verify_control_plane(state_dir: Path) -> dict:
+    """Read-only exact-connection credential verification, no heartbeat."""
+    connection = os.environ.get("AGENTSAMD_CONNECTION_ID", "").strip()
+    try:
+        if connection and not re.fullmatch(r"conn_[A-Za-z0-9_-]{1,80}", connection):
+            raise ValueError("invalid connection")
+        config = state_dir / "connections" / (connection + ".json") if connection else state_dir / "machine.json"
+        cfg = json.loads(config.read_text(encoding="utf-8"))
+        expected, credential, server = cfg["connectionId"], cfg["credential"], cfg["server"]
+        origin = urlsplit(server)
+        if not expected or not credential or (connection and connection != expected) or origin.username or origin.password or origin.query or origin.fragment or origin.path not in ("", "/") or not origin.hostname or (origin.scheme != "https" and not (origin.scheme == "http" and origin.hostname in ("localhost","127.0.0.1","::1"))):
+            raise ValueError("invalid config")
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"ok":False,"state":"unpaired","reason":"machine_not_paired"}
+    started = time.monotonic_ns()
+    stage = {"ok":False,"state":"unverified","reason":"upstream_invalid_response"}
+    try:
+        request = Request(server.rstrip("/")+"/api/machines/report", data=b'{"verify":true}', headers={"Content-Type":"application/json","Authorization":"Bearer "+credential}, method="POST")
+        opener = build_opener(ProxyHandler({}), _NoProbeRedirect())
+        try:
+            with opener.open(request, timeout=6) as response:
+                stage["http_status"] = response.status
+                raw = response.read(65537)
+                if response.status == 200 and len(raw) <= 65536:
+                    body = json.loads(raw)
+                    if isinstance(body, dict) and body.get("ok") is True and body.get("verified") is True:
+                        if body.get("connectionId") == expected:
+                            stage.update(ok=True, state="valid")
+                            stage.pop("reason", None)
+                        else:
+                            stage["reason"] = "identity_mismatch"
+        except HTTPError as error:
+            stage["http_status"] = error.code
+            if error.code in (401,403,409):
+                stage.update(state="superseded" if error.code==409 else "rejected", reason={401:"device_credential_invalid",403:"permission_denied",409:"connection_revoked"}[error.code])
+            error.close()
+    except (TimeoutError, URLError, OSError) as error:
+        stage.update(state="unreachable",reason="transport_timeout" if isinstance(error, TimeoutError) or isinstance(getattr(error,"reason",None), TimeoutError) else "transport_unreachable")
+    except (ValueError, TypeError):
+        pass
+    stage["duration_ms"] = (time.monotonic_ns()-started)//1_000_000
+    return stage
+
+
 class DaemonState:
     def __init__(self, tokens: TokenStore, target: str = "local"):
         self.tokens = tokens
@@ -566,9 +617,16 @@ class DaemonState:
             execution = {"ok":receipt["ok"] and receipt["stdout"].strip()==nonce,"duration_ms":receipt["duration_ms"], "exit_code":receipt["exit_code"], "output_bytes":len(receipt["stdout"].encode()), "challenge_bytes":len(nonce.encode()), "observed_at_unix_ms":time.time_ns()//1_000_000}
             execution["state"] = "verified" if execution["ok"] else "failed"
             if not execution["ok"]: execution["reason"]="exec_timeout" if receipt.get("timed_out") else ("exec_failed" if not receipt["ok"] else "exec_output_mismatch")
-            connectivity = {"ok":False,"state":"skipped","reason":"connectivity_not_requested"} if request.get("skip_connectivity") is True else {"ok":False,"state":"unverified","reason":"runtime_capability_missing"}
+            connectivity = {"ok":False,"state":"skipped","reason":"connectivity_not_requested"} if request.get("skip_connectivity") is True else verify_control_plane(self.tokens.path.parent)
             connectivity["observed_at_unix_ms"] = time.time_ns()//1_000_000
-            return {"schema":RUNTIME_SCHEMA,"pid":os.getpid(),"ppid":os.getppid(),"liveness":{"ok":True,"state":"responded","observed_at_unix_ms":time.time_ns()//1_000_000},"authentication":{"ok":True,"state":"accepted","observed_at_unix_ms":time.time_ns()//1_000_000},"execution":execution,"connectivity":connectivity,"ready_local":execution["ok"]}
+            report = {"schema":RUNTIME_SCHEMA,"result_schema":"agentsam.runtime.verify.v1","unavailable":{},"pid":os.getpid(),"ppid":os.getppid(),"liveness":{"ok":True,"state":"responded","observed_at_unix_ms":time.time_ns()//1_000_000},"authentication":{"ok":True,"state":"accepted","observed_at_unix_ms":time.time_ns()//1_000_000},"execution":execution,"connectivity":connectivity,"ready_local":execution["ok"]}
+            for name in ("liveness", "authentication", "execution", "connectivity"):
+                stage = report[name]
+                stage["unavailable"] = {}
+                for field in ("duration_ms", "exit_code", "output_bytes", "challenge_bytes", "http_status"):
+                    if stage.setdefault(field, None) is None:
+                        stage["unavailable"][field] = stage.get("reason", "not_applicable")
+            return report
         if operation in FS_OPERATIONS:
             return filesystem_invoke(operation, request)
         if operation == "process.list":
@@ -687,7 +745,7 @@ class _Handler(BaseHTTPRequestHandler):
         state = self.state
         if method == "GET" and path == "/health":
             self._send(200, {
-                "ok": True, "schema": RUNTIME_SCHEMA, "implementation": "agentsamd",
+                "ok": True, "schema": RUNTIME_SCHEMA, "result_schema": "agentsam.runtime.health.v1", "implementation": "agentsamd",
                 "role": "machine", "language": "python", "service": "agentsamd",
                 "runtime": "python", "target": state.target, "pid": os.getpid(),
                 "capabilities": state.capability_names(),

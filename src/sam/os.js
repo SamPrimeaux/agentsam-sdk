@@ -491,6 +491,7 @@ export function createSamOS({
           input,
           ...(failed ? {
             error: {
+              ...(domainError && typeof domainError === 'object' ? domainError : {}),
               code: domainError?.code || (typeof domainError === 'string' ? domainError : 'sam_operation_failed'),
               message: domainError?.message || String(domainError || 'Operation reported failure'),
             },
@@ -603,6 +604,7 @@ export function createSamOS({
           startedAt, lane, deterministic: spec.deterministic === true, modelUsed: false,
           sideEffects: effects === 'none' ? [] : [effects], input,
           ...(failed ? { status: 'failed', error: {
+            ...(domainError && typeof domainError === 'object' ? domainError : {}),
             code: domainError?.code || (typeof domainError === 'string' ? domainError : 'sam_host_operation_failed'),
             message: domainError?.message || String(domainError || 'Host operation reported failure'),
           }} : {}),
@@ -682,6 +684,7 @@ export function createSamOS({
           startedAt, lane: raw?.execution_lane || raw?.lane || requestedLane || 'local',
           deterministic: true, modelUsed: false, sideEffects, input,
           ...(failed ? { status: 'failed', error: {
+            ...(domainError && typeof domainError === 'object' ? domainError : {}),
             code: domainError?.code || (typeof domainError === 'string' ? domainError : 'sam_runtime_operation_failed'),
             message: domainError?.message || String(domainError || 'Runtime operation reported failure'),
           } } : {}),

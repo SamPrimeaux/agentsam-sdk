@@ -98,6 +98,126 @@ fn write_token_file(path: &PathBuf, token: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+// Account credential proof is read-only and comes from the selected pairing
+// file, never from an invoke request or a caller-supplied URL/token.
+fn verify_control_plane(state_dir: &std::path::Path) -> Value {
+    let selection = std::env::var("AGENTSAMD_CONNECTION_ID").unwrap_or_default();
+    let not_paired = || json!({"ok":false,"state":"unpaired","reason":"machine_not_paired"});
+    let path = if selection.is_empty() {
+        state_dir.join("machine.json")
+    } else {
+        if !selection.starts_with("conn_")
+            || selection.len() > 85
+            || !selection
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        {
+            return not_paired();
+        }
+        state_dir
+            .join("connections")
+            .join(format!("{selection}.json"))
+    };
+    let Ok(raw) = std::fs::read(path) else {
+        return not_paired();
+    };
+    let Ok(cfg) = serde_json::from_slice::<Value>(&raw) else {
+        return not_paired();
+    };
+    let (Some(expected), Some(credential), Some(server)) = (
+        cfg["connectionId"].as_str(),
+        cfg["credential"].as_str(),
+        cfg["server"].as_str(),
+    ) else {
+        return not_paired();
+    };
+    let Ok(mut url) = reqwest::Url::parse(server) else {
+        return not_paired();
+    };
+    if expected.is_empty()
+        || credential.is_empty()
+        || (!selection.is_empty() && selection != expected)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.path() != "/"
+        || !(url.scheme() == "https"
+            || (url.scheme() == "http"
+                && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+    {
+        return not_paired();
+    }
+    url.set_path("/api/machines/report");
+    let started = std::time::Instant::now();
+    let mut stage = json!({"ok":false,"state":"unverified","reason":"upstream_invalid_response"});
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(6))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build();
+    if let Ok(client) = client {
+        match client
+            .post(url)
+            .bearer_auth(credential)
+            .json(&json!({"verify":true}))
+            .send()
+        {
+            Ok(response) => {
+                let status = response.status().as_u16();
+                stage["http_status"] = json!(status);
+                match status {
+                    200 => {
+                        let mut raw = Vec::new();
+                        if std::io::Read::read_to_end(
+                            &mut std::io::Read::take(response, 65537),
+                            &mut raw,
+                        )
+                        .is_ok()
+                            && raw.len() <= 65536
+                        {
+                            if let Ok(body) = serde_json::from_slice::<Value>(&raw) {
+                                if body["ok"] == json!(true) && body["verified"] == json!(true) {
+                                    if body["connectionId"].as_str() == Some(expected) {
+                                        stage["ok"] = json!(true);
+                                        stage["state"] = json!("valid");
+                                        stage.as_object_mut().unwrap().remove("reason");
+                                    } else {
+                                        stage["reason"] = json!("identity_mismatch");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    401 | 403 | 409 => {
+                        stage["state"] = json!(if status == 409 {
+                            "superseded"
+                        } else {
+                            "rejected"
+                        });
+                        stage["reason"] = json!(match status {
+                            401 => "device_credential_invalid",
+                            403 => "permission_denied",
+                            _ => "connection_revoked",
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            Err(error) => {
+                stage["state"] = json!("unreachable");
+                stage["reason"] = json!(if error.is_timeout() {
+                    "transport_timeout"
+                } else {
+                    "transport_unreachable"
+                });
+            }
+        }
+    }
+    stage["duration_ms"] = json!(started.elapsed().as_millis() as u64);
+    stage
+}
+
 impl TokenStore {
     pub fn default_path() -> PathBuf {
         if let Ok(home) = std::env::var("AGENTSAM_HOME") {
@@ -1018,21 +1138,56 @@ impl DaemonServer {
                 let connectivity = if input["skip_connectivity"] == json!(true) {
                     json!({"ok": false, "state": "skipped", "reason": "connectivity_not_requested", "observed_at_unix_ms": observed_at})
                 } else {
-                    json!({
-                        "ok": false, "state": "unverified",
-                        "reason": "runtime_capability_missing",
-                        "observed_at_unix_ms": observed_at,
-                    })
+                    let mut stage = verify_control_plane(
+                        self.tokens
+                            .path
+                            .parent()
+                            .unwrap_or(std::path::Path::new(".")),
+                    );
+                    stage["observed_at_unix_ms"] = json!(std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|v| v.as_millis() as u64)
+                        .unwrap_or(observed_at));
+                    stage
                 };
-                Ok(json!({
+                #[cfg(unix)]
+                let ppid = Some(unsafe { libc::getppid() });
+                #[cfg(not(unix))]
+                let ppid: Option<i32> = None;
+                let mut report = json!({
                     "schema": RUNTIME_SCHEMA,
+                    "result_schema": "agentsam.runtime.verify.v1",
+                    "ppid": ppid,
+                    "unavailable": if ppid.is_some() { json!({}) } else { json!({"ppid": "runtime_capability_missing"}) },
                     "pid": std::process::id(),
                     "liveness": {"ok": true, "state": "responded", "observed_at_unix_ms": observed_at},
                     "authentication": {"ok": true, "state": "accepted", "observed_at_unix_ms": observed_at},
                     "execution": execution,
                     "connectivity": connectivity,
                     "ready_local": execution_ok,
-                }))
+                });
+                for name in ["liveness", "authentication", "execution", "connectivity"] {
+                    let stage = &mut report[name];
+                    let reason = stage["reason"]
+                        .as_str()
+                        .unwrap_or("not_applicable")
+                        .to_owned();
+                    let mut missing = serde_json::Map::new();
+                    for field in [
+                        "duration_ms",
+                        "exit_code",
+                        "output_bytes",
+                        "challenge_bytes",
+                        "http_status",
+                    ] {
+                        if stage[field].is_null() {
+                            stage[field] = serde_json::Value::Null;
+                            missing.insert(field.to_owned(), json!(reason));
+                        }
+                    }
+                    stage["unavailable"] = json!(missing);
+                }
+                Ok(report)
             }
             "runtime.inspect" | "inspect" => ops::inspect_invoke(input),
             "hash.sha256" | "hash" => ops::hash_invoke(input),
@@ -1781,6 +1936,53 @@ mod tests {
             .unwrap_or(0);
         let payload = response.split("\r\n\r\n").nth(1).unwrap_or("{}");
         (status, serde_json::from_str(payload).unwrap_or(json!({})))
+    }
+
+    #[test]
+    fn control_plane_probe_requires_exact_attestation() {
+        use std::io::{Read, Write};
+        for (status, body, expected_state) in [
+            (
+                200,
+                r#"{"ok":true,"verified":true,"connectionId":"conn_test"}"#,
+                "valid",
+            ),
+            (
+                200,
+                r#"{"ok":true,"verified":true,"connectionId":"conn_other"}"#,
+                "unverified",
+            ),
+            (200, r#"{"ok":true}"#, "unverified"),
+            (401, r#"{}"#, "rejected"),
+            (302, r#"{}"#, "unverified"),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut conn, _) = listener.accept().unwrap();
+                conn.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                let mut raw = Vec::new();
+                while !raw.windows(4).any(|v| v == b"\r\n\r\n") {
+                    let mut bytes = [0u8; 1024];
+                    let n = conn.read(&mut bytes).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    raw.extend_from_slice(&bytes[..n]);
+                }
+                let request = String::from_utf8_lossy(&raw).to_lowercase();
+                assert!(request.starts_with("post /api/machines/report"));
+                assert!(request.contains("authorization: bearer fixture-token"));
+                write!(conn,"HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+            });
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("machine.json"),json!({"server":format!("http://{addr}"),"credential":"fixture-token","connectionId":"conn_test"}).to_string()).unwrap();
+            let stage = verify_control_plane(dir.path());
+            server.join().unwrap();
+            assert_eq!(stage["state"], expected_state, "{stage}");
+            assert_eq!(stage["ok"], expected_state == "valid");
+            assert_eq!(stage["http_status"], status);
+        }
     }
 
     #[test]

@@ -39,6 +39,8 @@ func daemonHealthHandler(target, version string, build health.BuildInfo) http.Ha
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":             true,
 			"schema":         "agentsam.runtime.v1",
+			"result_schema":  "agentsam.runtime.health.v1",
+			"pid":            os.Getpid(),
 			"implementation": "agentsamd",
 			"role":           "machine",
 			"language":       "go",
