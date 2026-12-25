@@ -883,10 +883,10 @@ export async function runRemote(argv = [], options = {}) {
     if (options.consumerRemote && instanceId && !config?.connectionId && !flags.pairCode) {
       const rows = (await listMachines())?.machines;
       const exact = flags.connection ? findMachineConnection(rows || [], flags.connection) : null;
-      if (flags.connection && Number(exact?.activeCredentials ?? exact?.active_credentials ?? 0) <= 0) throw processError('The selected connection needs a new pairing code from Machines & Runtimes.', { command: 'agentsam remote' });
+      if (flags.connection && Number(exact?.activeCredentials ?? exact?.active_credentials ?? 0) <= 0) throw processError('The selected connection needs a new pairing code from Machines & Runtimes.', { command: 'agentsam remote', domain: 'device', reason: 'device_credential_missing', stage: 'authorize', hints: { next: 'Generate a new pairing code in Machines & Runtimes.' } });
       const existing = exact || pairedRuntimeConnection(rows, instanceId, flags.runtimeName);
       const registered = (rows || []).filter(m => (m.instanceId || m.instance_id) === instanceId).flatMap(m => m.connections || [m]).find(c => (c.runtimeAdapter || c.runtime_adapter) === 'agentsamd' && (c.runtimeName || c.runtime_name || '') === flags.runtimeName);
-      if (!existing && registered) throw processError('This registered connection has no live credential. Generate a new pairing code in Machines & Runtimes, then run the supplied command.', { command: 'agentsam remote' });
+      if (!existing && registered) throw processError('This registered connection has no live credential. Generate a new pairing code in Machines & Runtimes, then run the supplied command.', { command: 'agentsam remote', domain: 'device', reason: 'device_credential_missing', stage: 'authorize', hints: { next: 'Generate a new pairing code in Machines & Runtimes.' } });
       recoverConnectionId = existing ? (existing.connectionId || existing.connection_id || '') : '';
       if (recoverConnectionId && (!interactive || flags.yes)) throw processError('A replacement credential requires explicit interactive confirmation or the one-time pairing code from Machines & Runtimes.', { command: 'agentsam remote' });
     }

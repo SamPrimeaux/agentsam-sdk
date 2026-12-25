@@ -283,11 +283,14 @@ test('declining credential recovery changes nothing', async () => {
   assert.equal(calls.some(([kind]) => kind === 'setup'), false);
 });
 
-test('a revoked device re-enrolls through the normal approval and never auto-recovers', async () => {
+test('a revoked device requires a newly issued pairing code and never auto-recovers', async () => {
   const prompts = [];
   const { calls, options } = founderSequence({ activeCredentials: 0, prompts });
-  assert.equal(await runRemote(['start', '--server', 'https://studio.example.test'], options), 0);
-  const setup = calls.find(([kind]) => kind === 'setup')[1];
-  assert.equal(setup.includes('--recover-connection'), false);
-  assert.match(prompts.at(-1), /Allow AgentSam to connect to example-mac/);
+  await assert.rejects(runRemote(['start', '--server', 'https://studio.example.test'], options), error => {
+    assert.equal(error.reason, 'device_credential_missing');
+    assert.match(error.message, /new pairing code in Machines & Runtimes/);
+    return true;
+  });
+  assert.equal(calls.some(([kind]) => kind === 'setup' || kind === 'connect'), false);
+  assert.equal(prompts.some(message => /Reconnect|Allow AgentSam/.test(message)), false);
 });
