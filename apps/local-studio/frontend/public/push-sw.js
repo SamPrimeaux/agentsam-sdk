@@ -183,15 +183,49 @@ self.addEventListener("sync", (event) => {
   })());
 });
 
+const NOTIFICATION_ICON = "/__agentsam/pwa/icon-192.png";
+
+// The app-icon badge mirrors what is actually waiting: the number of
+// notifications still on screen. Counting them here (not trusting a server
+// number) means dismissing one anywhere can never leave a stale badge.
+async function syncAppBadge() {
+  try {
+    const open = await self.registration.getNotifications();
+    if (open.length > 0) await self.navigator?.setAppBadge?.(open.length);
+    else await self.navigator?.clearAppBadge?.();
+  } catch { /* badges are best effort */ }
+}
+
 self.addEventListener("push", (event) => {
   let message = {};
   try { message = event.data ? event.data.json() : {}; } catch { message = { body: event.data ? event.data.text() : "" }; }
   const title = String(message.title || "Agent Sam").slice(0, 120);
-  event.waitUntil(self.registration.showNotification(title, {
-    body: String(message.body || "").slice(0, 400),
-    data: { url: typeof message.url === "string" ? message.url : "/" },
-    tag: message.tag || undefined,
-  }));
+  const tag = typeof message.tag === "string" && message.tag ? message.tag.slice(0, 100) : undefined;
+  const resolved = message.resolved === true;
+  event.waitUntil((async () => {
+    // Every push must show a notification (browsers revoke subscriptions that
+    // push silently), so "resolved" replaces the pending one in place, quietly,
+    // then lets it go instead of using an invisible push.
+    await self.registration.showNotification(title, {
+      body: String(message.body || "").slice(0, 400),
+      data: { url: typeof message.url === "string" ? message.url : "/", tag },
+      tag,
+      renotify: Boolean(tag) && !resolved,
+      silent: resolved,
+      requireInteraction: message.sticky === true && !resolved,
+      icon: NOTIFICATION_ICON,
+      badge: NOTIFICATION_ICON,
+    });
+    if (resolved && tag) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      for (const n of await self.registration.getNotifications({ tag })) n.close();
+    }
+    await syncAppBadge();
+  })());
+});
+
+self.addEventListener("notificationclose", (event) => {
+  event.waitUntil(syncAppBadge());
 });
 
 // Subscription rotated/expired by the push service: tell open clients to
@@ -205,6 +239,7 @@ self.addEventListener("pushsubscriptionchange", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  event.waitUntil(syncAppBadge());
   // Same-origin only: a push payload can never send the user to another site.
   let target = new URL("/", self.location.origin);
   try {

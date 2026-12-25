@@ -111,3 +111,95 @@ test('no devices and missing VAPID are recorded as failures, not thrown', async 
   const rows = sqlite.prepare("SELECT status, last_error FROM notification_outbox ORDER BY created_at, rowid").all().map(r => ({ ...r }));
   assert.deepEqual(rows, [{ status: 'failed', last_error: 'no_devices' }, { status: 'failed', last_error: 'vapid_not_configured' }]);
 });
+
+const vapidFor = async () => ({ privateJwk: (await generateVapidKeys()).privateJwk, subject: 'https://x.test' });
+
+test('Topic, Urgency and TTL reach the push service; a tag becomes a stable 32-char topic', async () => {
+  const { pushTopic } = await import('../src/push.js');
+  const dev = await makeDevice();
+  const seen = [];
+  const send = (extra) => sendWebPush({ subscription: dev.subscription, payload: 'x', vapid: undefined, ...extra });
+  const vapid = await vapidFor();
+  const fetchImpl = async (_url, init) => { seen.push(init.headers); return new Response(null, { status: 201 }); };
+  await send({ vapid, fetchImpl, urgency: 'high', ttl: 600, topic: await pushTopic('acct:approval_needed:r1') });
+  assert.equal(seen[0].Urgency, 'high');
+  assert.equal(seen[0].TTL, '600');
+  assert.match(seen[0].Topic, /^[A-Za-z0-9_-]{32}$/);
+  assert.equal(seen[0].Topic, await pushTopic('acct:approval_needed:r1'), 'deterministic');
+  assert.notEqual(seen[0].Topic, await pushTopic('acct:approval_needed:r2'));
+  await send({ vapid, fetchImpl });
+  assert.equal(seen[1].Topic, undefined, 'no tag, no topic');
+  await send({ vapid, fetchImpl, ttl: 99_999_999 });
+  assert.equal(seen[2].TTL, '2419200', 'TTL is capped at the 28-day RFC 8030 ceiling');
+  await assert.rejects(send({ vapid, fetchImpl, urgency: 'urgent' }), /invalid_urgency/);
+  await assert.rejects(send({ vapid, fetchImpl, topic: 'has spaces!' }), /invalid_topic/);
+});
+
+test('one retry on a transient failure, none on a permanent one, and Retry-After is reported', async () => {
+  const dev = await makeDevice();
+  const vapid = await vapidFor();
+  const run = async (statuses, headers = {}) => {
+    let calls = 0;
+    const out = await sendWebPush({
+      subscription: dev.subscription, payload: 'x', vapid, sleep: async () => {},
+      fetchImpl: async () => new Response(null, { status: statuses[Math.min(calls++, statuses.length - 1)], headers }),
+    });
+    return { out, calls };
+  };
+  assert.deepEqual(await run([503, 201]), { out: { ok: true, status: 201, gone: false }, calls: 2 });
+  assert.equal((await run([503, 503])).calls, 2, 'retries once, not forever');
+  assert.deepEqual(await run([410]), { out: { ok: false, status: 410, gone: true }, calls: 1 });
+  assert.equal((await run([400])).calls, 1, 'a bad request is not retried');
+  assert.equal((await run([429, 429], { 'retry-after': '30' })).out.retryAfter, 30);
+});
+
+test('a hung push service times out instead of stalling delivery', async () => {
+  const dev = await makeDevice();
+  const out = await sendWebPush({
+    subscription: dev.subscription, payload: 'x', vapid: await vapidFor(), timeoutMs: 20, sleep: async () => {},
+    fetchImpl: (_url, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))),
+  });
+  assert.deepEqual(out, { ok: false, status: 0, gone: false });
+});
+
+test('fan-out is parallel: a slow device does not delay the others, and receipts are per device', async () => {
+  const { outbox } = harness();
+  const [fast1, slow, fast2] = [await makeDevice('https://push.example.test/f1'), await makeDevice('https://push.example.test/slow'), await makeDevice('https://push.example.test/f2')];
+  const vapid = await vapidFor();
+  const order = [];
+  const channel = createPushChannel({
+    outbox,
+    subscriptions: { list: async () => [fast1.subscription, slow.subscription, fast2.subscription], remove: async () => {} },
+    getVapid: () => vapid, authorize: () => true,
+    fetchImpl: async (url, init) => {
+      if (url.endsWith('/slow')) await new Promise((r) => setTimeout(r, 120));
+      order.push(url.split('/').pop());
+      assert.equal(init.headers.Urgency, 'high');
+      assert.equal(init.headers.TTL, '3600');
+      return new Response(null, { status: url.endsWith('/f2') ? 500 : 201 });
+    },
+  });
+  const started = Date.now();
+  const out = await channel.send({ context: { accountId: 'a' }, title: 'T', body: 'B', urgency: 'high', ttl: 3600, tag: 'approval_needed:r1', sticky: true });
+  assert.equal(order[0] !== 'slow', true, 'fast devices finish before the slow one');
+  assert.equal(out.delivered, 2);
+  assert.equal(out.failed, 1);
+  assert.deepEqual(out.receipts.map((r) => r.status), [201, 201, 500]);
+  assert.ok(Date.now() - started < 1500);
+});
+
+test('the pushed message carries tag/sticky/resolved and rejects a bad urgency before anything is queued', async () => {
+  const { sqlite, outbox } = harness();
+  const dev = await makeDevice();
+  const vapid = await vapidFor();
+  let body;
+  const channel = createPushChannel({
+    outbox, subscriptions: { list: async () => [dev.subscription], remove: async () => {} },
+    getVapid: () => vapid, authorize: () => true,
+    fetchImpl: async (_u, init) => { body = new Uint8Array(init.body); return new Response(null, { status: 201 }); },
+  });
+  await channel.send({ context: { accountId: 'a' }, title: 'Approved', body: 'Deploy approved', tag: 'approval_needed:r1', resolved: true });
+  assert.deepEqual(JSON.parse(await dev.decrypt(body)), { title: 'Approved', body: 'Deploy approved', url: '/', tag: 'approval_needed:r1', resolved: true });
+  await assert.rejects(channel.send({ context: { accountId: 'a' }, body: 'x', urgency: 'nope' }), /invalid_urgency/);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM notification_outbox').get().n, 1, 'nothing queued for the rejected call');
+});
