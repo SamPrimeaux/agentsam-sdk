@@ -1,4 +1,5 @@
 import { confirm, intro, isCancel, multiselect, note, outro, select } from '@clack/prompts';
+import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 import { getSkill, listSkills, loadSkill } from '../skills/catalog.js';
 import { detectAgents, executeSetup, planSetup } from '../skills/setup.js';
 import { resolveNpmSkillPackage } from './skill.js';
@@ -101,7 +102,7 @@ function parseListArgs(argv) {
     else if (arg === '--verbose' || arg === '--full') out.verbose = true;
     else if (arg === '--references') out.references = true;
     else if (arg === '--search') out.query = argv[++i] || '';
-    else if (arg.startsWith('-')) throw new Error(`Unknown skills option: ${arg}`);
+    else if (arg.startsWith('-')) throw usageError(`Unknown skills option: ${arg}`, { command: 'agentsam skills' });
     else if (!out.id) out.id = arg;
     else out.query = `${out.query} ${arg}`.trim();
   }
@@ -122,7 +123,7 @@ function parseSetupArgs(argv) {
     else if (arg === '--json') out.json = true;
     else if (arg === '--copy') out.method = 'copy';
     else if (arg === '--symlink') out.method = 'symlink';
-    else throw new Error(`Unknown skills setup option: ${arg}`);
+    else throw usageError(`Unknown skills setup option: ${arg}`, { command: 'agentsam skills' });
   }
   return out;
 }
@@ -157,7 +158,7 @@ async function runSetup(argv, options) {
   else if (opts.skills.length) {
     selected = opts.skills.map((id) => {
       const skill = getSkill(id, options);
-      if (!skill) throw new Error(`Unknown skill: ${id}. Run agentsam skills to see every offered skill.`);
+      if (!skill) throw usageError(`Unknown skill: ${id}. Run agentsam skills to see every offered skill.`, { command: 'agentsam skills' });
       return skill;
     });
   }
@@ -225,7 +226,7 @@ async function runSetup(argv, options) {
   }
 
   if (!selected) {
-    throw new Error('Choose skills with --all or --skill <id>, or run agentsam skills setup in a terminal for the guided flow.');
+    throw usageError('Choose skills with --all or --skill <id>, or run agentsam skills setup in a terminal for the guided flow.', { command: 'agentsam skills' });
   }
   scope = scope || 'global';
   method = method || 'symlink';
@@ -289,7 +290,7 @@ export async function runSkills(argv = [], options = {}) {
   if (first === 'info') {
     const parsed = parseListArgs(rest);
     const skill = parsed.id ? getSkill(parsed.id, opts) : null;
-    if (!skill) throw new Error(`Unknown skill: ${parsed.id || '(none)'}. Run agentsam skills to see every offered skill.`);
+    if (!skill) throw usageError(`Unknown skill: ${parsed.id || '(none)'}. Run agentsam skills to see every offered skill.`, { command: 'agentsam skills' });
     write(parsed.json ? `${JSON.stringify(skill, null, 2)}\n` : renderSkillInfo(skill));
     return skill;
   }
