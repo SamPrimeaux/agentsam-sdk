@@ -30,6 +30,18 @@ The same app component is mounted as the first view in packages/agentsam-nav/dev
 
 The agentsam.app.v1 manifest is compatible with the Local Studio included-app build contract (embed.stage=design-canvas). Publishing the npm package distributes the built app; it does NOT automatically deploy the hosted route, register the app in the canonical apps catalog, or install it for existing accounts. Hosted web availability still requires the generated dist on an HTTPS route, canonical app registration, and explicit account installation. Side Stage's existing renderer accepts only a catalog-validated same-origin HTTPS embed or a builtin host-rendered stage. The external plugin catalog additionally requires a real OAuth MCP endpoint, which this static app does not pretend to provide. Prefer a first-party native app registry contribution and account-scoped install. Do not create a fake connection or hardcode a localhost URL into the hosted catalog.
 
+## Building from the designs
+
+AgentSam (or you) can read every packaged design and turn it into a CMS section without opening the app:
+
+    agentsam-design-canvas sources list --query "choose a plan"
+    agentsam-design-canvas sources brief onboarding:Main.dc.html   # copy, colours, fonts, tokens, provenance
+    agentsam-design-canvas sources read  onboarding:Main.dc.html   # the original HTML, untouched
+    section contract                                               # what a CMS section may contain (ecommerce-cms-agentsam)
+    section check pricing.json                                     # the CMS's own acceptance check
+
+A brief is the starting point; the section is written fresh (flowing layout, editable settings, no scripts) and only counts once `section check` passes. Pass `source.ref` from the brief as `provenance.source_ref` when the record is accepted through `/api/admin/cms/pages/<slug>/generated-accept`. The ecommerce-cms-agentsam test fixture `pricing-plans-from-design.section.json` is a worked example built from `onboarding:Main.dc.html`.
+
 ## Source boundaries
 
 - All 78 HTML documents (62 existing artboards plus 16 versioned platform stock sources) are packaged as app-owned data and rendered inside sandboxed iframes without allow-same-origin. A narrowly allowlisted postMessage document bridge resolves only filenames in the packaged source manifest, so imported dc-import compositions work when the Side Stage host itself runs the app in an opaque origin. The bridge grants no host API, authentication, or network access.
