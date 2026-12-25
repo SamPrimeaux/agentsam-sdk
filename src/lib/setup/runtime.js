@@ -58,7 +58,16 @@ export function legacyAgentsamdPath(home = os.homedir(), env = process.env, plat
 }
 
 export function installedAgentsamdPath(home = os.homedir(), env = process.env) {
-  return [preferredAgentsamdPath(home, env), legacyAgentsamdPath(home, env)].find(file => fs.existsSync(file)) || null;
+  const candidates = [preferredAgentsamdPath(home, env), legacyAgentsamdPath(home, env)];
+  // A new pairing can reuse an installed daemon executable. Discovery and
+  // startup must agree about it; otherwise setup silently upgrades a runtime
+  // instead of reporting its actual capabilities. No credentials, service
+  // records, or listeners are borrowed from the base home.
+  if (env.AGENTSAM_RC_PROFILE) {
+    const baseEnv = { ...env, AGENTSAM_HOME: env.AGENTSAM_RC_BASE_HOME || '' };
+    candidates.push(preferredAgentsamdPath(home, baseEnv), legacyAgentsamdPath(home, baseEnv));
+  }
+  return candidates.find(file => fs.existsSync(file)) || null;
 }
 
 export function runtimeStateDir(home = os.homedir(), env = process.env) {

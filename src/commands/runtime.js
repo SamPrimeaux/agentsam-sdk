@@ -133,11 +133,6 @@ async function waitForAgentsamdDown({ attempts = 40, delayMs = 250, env = proces
 
 async function startAgentsamd(home, write, env = process.env) {
   let bin = installedAgentsamdPath(home, env);
-  // The binary may be shared; scoped credentials, listener, and process state are not.
-  if (!bin && env.AGENTSAM_RC_PROFILE) {
-    const baseEnv = { ...env, AGENTSAM_HOME: env.AGENTSAM_RC_BASE_HOME || '' };
-    bin = installedAgentsamdPath(home, baseEnv);
-  }
   if (!bin) throw processError('agentsamd_not_installed', { command: 'agentsam runtime' });
 
   const preferred = preferredAgentsamdPath(home, env);
