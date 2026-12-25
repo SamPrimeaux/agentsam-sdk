@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { assertCurrentMainDeployment, parseRemoteMainRef } from './deploy-main-guard.mjs';
-import { resolveLocalStudioHostOrigin } from '@inneranimalmedia/agentsam-sdk/app-authority';
+import { resolveLocalStudioHostOrigin } from '../../../src/lib/app-authority.js';
 
 const HOOK_PATH = /^\/client\/v4\/workers\/builds\/deploy_hooks\/[A-Za-z0-9-]+$/;
 const SHA = /^[a-f0-9]{40}$/i;
@@ -77,6 +77,10 @@ async function main() {
   // The hook builds current branch HEAD, not an arbitrary SHA. Recheck
   // immediately before POST, and require exact SHA on health afterward.
   const sha = assertCurrentMainDeployment(checkout, parseRemoteMainRef(git(['ls-remote', '--exit-code', 'origin', 'refs/heads/main'])));
+  if (previous?.git_sha === sha && previous.deployment_id) {
+    console.log(JSON.stringify({ event: 'production_revision_already_verified', ...previous }));
+    return;
+  }
   const receipt = await triggerCloudflareDeployHook({ hookUrl, expectedWorker });
   console.log(JSON.stringify({ event: 'cloudflare_build_requested', ...receipt, git_sha: sha }));
   const health = await waitForProduction({ origin, sha, previousDeploymentId: previous?.deployment_id });
