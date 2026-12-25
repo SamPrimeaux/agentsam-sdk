@@ -18,7 +18,7 @@ no collateral changes within the compared snapshot. Truncated comparisons fail c
 placement.move, solid.extrusion_depth, element.remove.
 
 IfcOpenShell is found automatically (PATH Python, a venv, or FreeCAD's bundled Python).
-Use --python <path> to choose one. Install with: pip install ifcopenshell`;
+Use --python <path> to choose one. Install CI-tested engine: pip install ifcopenshell==0.8.4.post1`;
 }
 
 function parse(argv) {

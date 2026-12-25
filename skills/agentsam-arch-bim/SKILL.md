@@ -59,7 +59,7 @@ model-operation proof. The SDK CI currently exercises IfcOpenShell 0.8.4.post1; 
 version for recovery when a newer engine fails, not an unverified upgrade. The CAD service capability probe reports
 an `ifc` entry:
 
-- `installed: true` means IfcOpenShell imports and `inspect` will run.
+- `installed: true` means the runtime probe can import IfcOpenShell; a real inspection still needs proof.
 - `ready: true` additionally means the DXF and PDF libraries are present, which drawing and
   export work needs. `installed` without `ready` is fine for read-only inspection.
 - If it is not installed, the error names the interpreters searched and the install command.
