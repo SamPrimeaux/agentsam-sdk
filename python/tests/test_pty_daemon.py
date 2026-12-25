@@ -88,6 +88,13 @@ class PtyDaemonTest(unittest.TestCase):
         status,verified=call(self.base,"POST","/v1/runtime/invoke",self.token,{"operation":"runtime.verify","input":{"skip_connectivity":True}})
         self.assertEqual(status,200)
         self.assertTrue(verified["result"]["ready_local"])
+        report = verified["result"]
+        self.assertFalse(report["connectivity"]["ok"])
+        self.assertEqual(report["connectivity"]["state"], "skipped")
+        self.assertEqual(report["execution"]["exit_code"], 0)
+        self.assertEqual(report["execution"]["challenge_bytes"], 16)
+        self.assertGreaterEqual(report["execution"]["duration_ms"], 0)
+        self.assertGreater(report["execution"]["observed_at_unix_ms"], 0)
         self.assertEqual(call(self.base,"GET","/v1/imessage/config")[0],401)
         self.assertEqual(call(self.base,"PUT","/v1/imessage/config",self.token,{"allowed_handles":["fixture@example.com"]})[0],200)
         self.assertEqual(call(self.base,"GET","/v1/imessage/config",self.token)[1]["allowed_handles"],["fixture@example.com"])

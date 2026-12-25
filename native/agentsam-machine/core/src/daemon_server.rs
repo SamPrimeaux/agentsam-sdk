@@ -987,25 +987,48 @@ impl DaemonServer {
                 });
                 let execution_ok = receipt["ok"] == json!(true)
                     && receipt["stdout"].as_str().unwrap_or_default().trim() == nonce;
+                let observed_at = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|v| v.as_millis() as u64)
+                    .map_err(|_| {
+                        ops::op_err(
+                            500,
+                            "system_clock_invalid",
+                            "System clock precedes Unix epoch",
+                        )
+                    })?;
                 let mut execution = json!({
                     "ok": execution_ok,
+                    "state": if execution_ok { "verified" } else { "failed" },
+                    "exit_code": receipt["exit_code"].clone(),
+                    "output_bytes": receipt["stdout"].as_str().unwrap_or_default().len(),
+                    "challenge_bytes": nonce.len(),
+                    "observed_at_unix_ms": observed_at,
                     "duration_ms": receipt["duration_ms"].clone(),
                 });
                 if !execution_ok {
-                    execution["reason"] = json!("exec_failed");
+                    execution["reason"] = if receipt["timed_out"] == json!(true) {
+                        json!("exec_timeout")
+                    } else if receipt["ok"] != json!(true) {
+                        json!("exec_failed")
+                    } else {
+                        json!("exec_output_mismatch")
+                    };
                 }
                 let connectivity = if input["skip_connectivity"] == json!(true) {
-                    json!({"ok": true, "state": "skipped"})
+                    json!({"ok": false, "state": "skipped", "reason": "connectivity_not_requested", "observed_at_unix_ms": observed_at})
                 } else {
                     json!({
                         "ok": false, "state": "unverified",
-                        "reason": "Machine control-plane credential not verified by this daemon",
+                        "reason": "runtime_capability_missing",
+                        "observed_at_unix_ms": observed_at,
                     })
                 };
                 Ok(json!({
                     "schema": RUNTIME_SCHEMA,
-                    "liveness": {"ok": true},
-                    "authentication": {"ok": true},
+                    "pid": std::process::id(),
+                    "liveness": {"ok": true, "state": "responded", "observed_at_unix_ms": observed_at},
+                    "authentication": {"ok": true, "state": "accepted", "observed_at_unix_ms": observed_at},
                     "execution": execution,
                     "connectivity": connectivity,
                     "ready_local": execution_ok,
@@ -2120,6 +2143,19 @@ mod tests {
         assert_eq!(status, 200, "{body}");
         assert_eq!(body["result"]["ready_local"], true);
         assert_eq!(body["result"]["execution"]["ok"], true);
+        assert_eq!(body["result"]["connectivity"]["ok"], false);
+        assert_eq!(body["result"]["connectivity"]["state"], "skipped");
+        assert_eq!(body["result"]["execution"]["exit_code"], 0);
+        assert_eq!(body["result"]["execution"]["challenge_bytes"], 16);
+        assert!(body["result"]["execution"]["duration_ms"]
+            .as_u64()
+            .is_some());
+        assert!(
+            body["result"]["execution"]["observed_at_unix_ms"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
         let (status, body) = invoke_op(&addr, &token, "runtime.inspect", json!({}));
         assert_eq!(status, 200);
         assert_eq!(body["result"]["pid"], std::process::id());

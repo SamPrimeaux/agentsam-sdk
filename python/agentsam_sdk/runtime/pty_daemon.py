@@ -544,10 +544,12 @@ class DaemonState:
         if operation == "runtime.verify":
             nonce = secrets.token_hex(8)
             receipt = run_exec({"command":sys.executable,"args":["-c","import sys; print(sys.argv[1])",nonce],"timeout_ms":8000})
-            execution = {"ok":receipt["ok"] and receipt["stdout"].strip()==nonce,"duration_ms":receipt["duration_ms"]}
-            if not execution["ok"]: execution["reason"]="exec_failed"
-            connectivity = {"ok":True,"state":"skipped"} if request.get("skip_connectivity") is True else {"ok":False,"state":"unverified","reason":"Machine control-plane credential not verified by this daemon"}
-            return {"schema":RUNTIME_SCHEMA,"liveness":{"ok":True},"authentication":{"ok":True},"execution":execution,"connectivity":connectivity,"ready_local":execution["ok"]}
+            execution = {"ok":receipt["ok"] and receipt["stdout"].strip()==nonce,"duration_ms":receipt["duration_ms"], "exit_code":receipt["exit_code"], "output_bytes":len(receipt["stdout"].encode()), "challenge_bytes":len(nonce.encode()), "observed_at_unix_ms":time.time_ns()//1_000_000}
+            execution["state"] = "verified" if execution["ok"] else "failed"
+            if not execution["ok"]: execution["reason"]="exec_timeout" if receipt.get("timed_out") else ("exec_failed" if not receipt["ok"] else "exec_output_mismatch")
+            connectivity = {"ok":False,"state":"skipped","reason":"connectivity_not_requested"} if request.get("skip_connectivity") is True else {"ok":False,"state":"unverified","reason":"runtime_capability_missing"}
+            connectivity["observed_at_unix_ms"] = time.time_ns()//1_000_000
+            return {"schema":RUNTIME_SCHEMA,"pid":os.getpid(),"ppid":os.getppid(),"liveness":{"ok":True,"state":"responded","observed_at_unix_ms":time.time_ns()//1_000_000},"authentication":{"ok":True,"state":"accepted","observed_at_unix_ms":time.time_ns()//1_000_000},"execution":execution,"connectivity":connectivity,"ready_local":execution["ok"]}
         if operation in FS_OPERATIONS:
             return filesystem_invoke(operation, request)
         if operation == "process.list":
