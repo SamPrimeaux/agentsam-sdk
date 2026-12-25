@@ -150,6 +150,7 @@ test('the hosted verification is addressed to this connection and lane', async (
   assert.equal(await runRemote(['start', '--server', SERVER], opts), 0);
   assert.equal(seen.connectionId, 'conn_example');
   assert.equal(seen.lane, 'remote');
+  assert.equal(seen.studioOptions.authorityMode, 'session');
 });
 
 test('presence the server refuses is reported as failure', async () => {
@@ -363,4 +364,27 @@ test('an outdated runtime is told to upgrade with a command the consumer package
   const help = [];
   await runRemote(['help'], { consumerRemote: true, write: (v) => help.push(v) });
   assert.match(help.join(''), /upgrade-runtime/);
+});
+
+test('doctor resolves hosted verification with session authority rather than the default API key', async () => {
+  const state = pairedHome();
+  const calls = [];
+  const { options: opts } = options(state, {
+    consumerRemote: false,
+    probeAgentsamdImpl: async () => ({ ok: true, url: 'http://127.0.0.1:18765/health' }),
+    authorityLoader: async (args) => {
+      calls.push(args.browserSessionOnly === true);
+      return args.browserSessionOnly ? { value: 'session', kind: 'agentsam_local_studio_session' }
+        : { value: 'api-key', kind: 'agentsam_api_key' };
+    },
+    studioRequestImpl: async () => ({ machines: [{ connectionId: 'conn_example', instanceId: INSTANCE, isActive: true, endpointUrl: 'https://device.example.test', status: 'online' }] }),
+    verifyInboundExecutionImpl: async ({ studioOptions }) => {
+      assert.equal(studioOptions.authorityMode, 'session');
+      const auth = await studioOptions.authorityLoader({ browserSessionOnly: true });
+      assert.equal(auth.value, 'session');
+      return { verified: true, durationMs: 3 };
+    },
+  });
+  assert.equal(await runRemote(['doctor'], opts), 0);
+  assert.ok(calls.includes(true));
 });

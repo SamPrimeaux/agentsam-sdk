@@ -315,12 +315,12 @@ async function remoteSnapshot({ home, env, fetchImpl, authorityLoader, root, rea
 async function ensureRemoteAccountAuthority({ options, env, home, hostOrigin, interactive, write, requestedAccount = '' }) {
   if (!hostOrigin) throw usageError('local_studio_host_required: use --server to select your AgentSam installation', { command: 'agentsam remote', hint: 'Run agentsam remote --server <https://your-installation>.' });
   const load = options.authorityLoader || resolveAccountAuthority;
-  const sessionOnly = Boolean(options.consumerRemote);
+  const sessionOnly = Boolean(options.consumerRemote || options.requireSession);
   const args = { env, home, fetchImpl: options.fetchImpl, browserSessionOnly: sessionOnly };
   const valid = (auth) => auth?.value && (!sessionOnly || auth.kind === 'agentsam_local_studio_session') && (!auth.session?.host_origin || new URL(auth.session.host_origin).origin === new URL(hostOrigin).origin);
   async function verify(auth) {
     if (!valid(auth)) return null;
-    if (!options.consumerRemote && !requestedAccount) return auth;
+    if (!options.consumerRemote && !options.requireSession && !requestedAccount) return auth;
     try {
       const request = options.studioRequestImpl || studioRequest;
       const result = await request('/api/sdk/context', { env, home, hostOrigin, authorityMode: 'account', authorityLoader: async () => auth, fetchImpl: options.fetchImpl, accountId: requestedAccount || undefined });
@@ -411,7 +411,8 @@ async function confirmReady({ options, write, env, home, readConfig, authority, 
   const presence = await (options.verifyPresenceImpl || verifyPresence)(cfg, { fetchImpl: options.fetchImpl, home, env });
   line(write, presence.present ? '  ✓ Presence confirmed — AgentSam accepted this computer\'s report' : `  ✕ AgentSam did not accept this computer\'s presence (${presence.reason})`);
   const ready = await (options.verifyExecutionReadinessImpl || verifyExecutionReadiness)({ home, env, fetchImpl: options.runtimeFetchImpl });
-  const chain = await reportChain({ ready, presence, options, env, home, cfg, requestStudio: options.studioRequestImpl || studioRequest, authorityLoader: async () => authority, write });
+  const chain = await reportChain({ ready, presence, options, env, home, cfg, requestStudio: options.studioRequestImpl || studioRequest, authorityLoader: authority?.kind === 'agentsam_local_studio_session' || authority?.kind === 'agentsam_browser_oauth'
+    ? async () => authority : (options.authorityLoader || resolveAccountAuthority), write });
   const verified = Boolean(presence.present && chain.verified);
   line(write, '');
   write(renderRemoteIdentity({
@@ -461,7 +462,11 @@ async function reportChain({ ready, presence, options, env, home, cfg, requestSt
 }
 
 async function checkInbound({ options, env, home, cfg, requestStudio, authorityLoader }) {
-  const common = { env, home, hostOrigin: cfg.server, authorityMode: 'account', authorityLoader, fetchImpl: options.fetchImpl };
+  // The hosted IDE runtime route requires an interactive Studio session.
+  // Account-mode resolution prefers an API key, even when a valid session
+  // is present. Never let that key shadow the actual session for a probe.
+  const common = { env, home, hostOrigin: cfg.server, authorityMode: 'session', authorityLoader,
+    accountId: cfg.accountId || options.accountId || undefined, fetchImpl: options.fetchImpl };
   let lane = 'local';
   try {
     const list = await requestStudio('/api/machines', common);
@@ -490,7 +495,7 @@ const READINESS_HINT = {
   machine_not_paired: 'this computer is not paired; run remote setup',
   no_endpoint_registered: 'AgentSam has no address for this computer, so it cannot reach it; run remote to start the tunnel',
   hosted_unreachable: 'AgentSam could not be reached to run the check; check your connection and run remote doctor',
-  account_session_rejected: 'your AgentSam sign-in expired; run remote again to sign in',
+  account_session_rejected: 'AgentSam did not accept the Studio session; run agentsam login, then remote doctor',
   connection_not_registered: 'AgentSam does not list this computer as a connection; run remote setup',
   inbound_operation_unsupported: 'AgentSam does not offer the verification operation for this computer; update the runtime (remote upgrade-runtime)',
   inbound_credential_missing: 'AgentSam holds no credential for reaching this computer; run remote setup',
@@ -710,7 +715,7 @@ export async function runRemote(argv = [], options = {}) {
     const hostOrigin = normalizeServer(flags.server || baseConfig?.server || readAccountSession({ env: baseEnv, home })?.host_origin || resolveLocalStudioHostOrigin({ root: options.root }));
     let authority;
     try {
-      authority = await ensureRemoteAccountAuthority({ options, env: baseEnv, home, hostOrigin, interactive, write, requestedAccount: flags.account });
+      authority = await ensureRemoteAccountAuthority({ options: { ...options, requireSession: command === 'doctor' }, env: baseEnv, home, hostOrigin, interactive, write, requestedAccount: flags.account });
     } catch (error) {
       const localOnly = command === 'status' && !flags.account && !flags.instanceId && !flags.connection && !flags.runtimeName
         && (!error.status || error.status >= 500) && findUnambiguousLocalStatusProfile({ home, env: baseEnv, hostOrigin });
@@ -834,7 +839,8 @@ export async function runRemote(argv = [], options = {}) {
     const scopedAuthority = Boolean(accountId && (options.consumerRemote || flags.account));
     if (scopedAuthority) {
       const baseRequest = requestStudio;
-      requestStudio = (pathname, args = {}) => baseRequest(pathname, { ...args, accountId, authorityLoader: async () => authority });
+      requestStudio = (pathname, args = {}) => baseRequest(pathname, { ...args, accountId,
+        authorityLoader: args.authorityMode === 'session' ? args.authorityLoader : async () => authority });
       options = { ...options, studioRequestImpl: requestStudio, accountId };
     }
     const sessionOptions = scopedAuthority || options.consumerRemote ? { ...options, authorityLoader: async () => authority } : options;
@@ -1059,7 +1065,7 @@ export async function runRemote(argv = [], options = {}) {
         const out = flags.json ? (value) => checks.push(String(value).trim()) : write;
         const chain = await reportChain({
           ready, presence: { present: true }, options, env, home, cfg, requestStudio,
-          authorityLoader: options.authorityLoader || (async () => resolveAccountAuthority({ env, home })), write: out,
+          authorityLoader: options.authorityLoader || resolveAccountAuthority, write: out,
         });
         verified = chain.verified;
         jsonDoc = { ...status, chain: { local: Boolean(ready.stages?.execution?.ok), credential: Boolean(ready.ready), inbound: chain.inbound, stages: ready.stages || null, ...(ready.stages ? {} : { stagesUnavailableReason: ready.reason || "measurement_contract_unavailable" }), ...(verified ? {} : { diagnostic: readinessDiagnostic(ready.reason || chain.inbound.reason) }) }, verified };

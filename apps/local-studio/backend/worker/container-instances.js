@@ -14,17 +14,20 @@ const STATUS_BY_STATE = Object.freeze({
 });
 export const containerInstanceStatus = (state) => STATUS_BY_STATE[clean(state).toLowerCase()] || 'offline';
 
-const HOST_MATCH = "account_id = ? AND substrate = 'container' AND provider_resource_id = ? "
-  + "AND json_extract(metadata_json, '$.host_instance_id') = ?";
+const HOST_MATCH = "account_id = ? AND provider = 'local' AND substrate = 'container' AND provider_resource_id = ? "
+  + "AND json_extract(metadata_json, '$.host_instance_id') = ? AND provider_product = ?";
+const providerOf = (value) => ['docker', 'apple_container'].includes(clean(value)) ? clean(value) : '';
+const identity = (provider, resourceId) => JSON.stringify([provider, resourceId]);
 
 function newInstanceId() {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return 'tinst_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function upsertContainer(db, { accountId, hostInstanceId, connectionId, at }, container, lifecycle) {
+async function upsertContainer(db, { accountId, hostInstanceId, connectionId, at, evidenceOnly }, container, lifecycle) {
   const resourceId = clean(container?.id);
-  if (!resourceId) return null;
+  const provider = providerOf(container?.provider);
+  if (!resourceId || !provider) return null;
   const [os, arch] = clean(container.platform).split('/');
   const metadata = JSON.stringify({
     host_instance_id: hostInstanceId,
@@ -35,15 +38,16 @@ async function upsertContainer(db, { accountId, hostInstanceId, connectionId, at
     ip_address: container.ipAddress || null,
     managed: container.managed === true,
     created_at: container.createdAt || null,
+    ...(evidenceOnly ? { exec_available: false, attachable: false } : {}),
   });
   const status = containerInstanceStatus(container.state);
   const existing = await db.prepare('SELECT id FROM terminal_instances WHERE ' + HOST_MATCH + ' LIMIT 1')
-    .bind(accountId, resourceId, hostInstanceId).first();
+    .bind(accountId, resourceId, hostInstanceId, provider).first();
   if (existing?.id) {
     await db.prepare(
       'UPDATE terminal_instances SET name = ?, provider_product = ?, platform = ?, arch = ?, status = ?, '
       + 'metadata_json = ?, last_seen_at = ?, updated_at = ? WHERE id = ? AND account_id = ?'
-    ).bind(resourceId, clean(container.provider) || null, os || null, arch || null, status, metadata, at, at, existing.id, accountId).run();
+    ).bind(resourceId, provider, os || null, arch || null, status, metadata, at, at, existing.id, accountId).run();
     return existing.id;
   }
   const id = newInstanceId();
@@ -52,13 +56,13 @@ async function upsertContainer(db, { accountId, hostInstanceId, connectionId, at
     + "provider_resource_id, platform, arch, capabilities_json, status, metadata_json, created_at, updated_at, last_seen_at) "
     + "VALUES (?, ?, ?, 'local', 'container', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ).bind(
-    id, accountId, resourceId, clean(container.provider) || null, lifecycle || 'persistent',
-    resourceId, os || null, arch || null, JSON.stringify({ exec: true }), status, metadata, at, at, at,
+    id, accountId, resourceId, provider, lifecycle || 'persistent',
+    resourceId, os || null, arch || null, JSON.stringify({ exec: !evidenceOnly }), status, metadata, at, at, at,
   ).run();
   return id;
 }
 
-export async function reconcileContainerInstances(env, { accountId, connection, operation, input = {}, result } = {}) {
+export async function reconcileContainerInstances(env, { accountId, connection, operation, input = {}, result, evidenceOnly = false } = {}) {
   try {
     const db = env?.DB;
     const owner = clean(accountId);
@@ -69,8 +73,14 @@ export async function reconcileContainerInstances(env, { accountId, connection, 
       .bind(connectionId, owner).first();
     const hostInstanceId = clean(host?.instance_id);
     if (!hostInstanceId) return;
-    const scope = { accountId: owner, hostInstanceId, connectionId, at: nowSeconds() };
-    const resourceId = clean(input?.id || result?.id);
+    const scope = { accountId: owner, hostInstanceId, connectionId, at: nowSeconds(), evidenceOnly };
+    // agentsamd wraps the operation payload in {ok, operation, result}
+    // while other adapters and browser reports pass it directly.
+    if (result?.ok === true && result?.operation === operation && result?.result && typeof result.result === 'object') {
+      result = result.result;
+    }
+    const resourceId = clean(result?.container?.id || result?.id || input?.id);
+    const provider = providerOf(result?.container?.provider || result?.provider || input?.provider);
 
     switch (operation) {
       case 'container.list': {
@@ -78,7 +88,7 @@ export async function reconcileContainerInstances(env, { accountId, connection, 
         if (!containers) return;
         const seen = new Set();
         for (const container of containers) {
-          if (await upsertContainer(db, scope, container)) seen.add(clean(container.id));
+          if (await upsertContainer(db, scope, container)) seen.add(identity(providerOf(container.provider), clean(container.id)));
         }
         // A container the machine no longer reports is not running anywhere. Only substrates that
         // answered (ready) are judged, so an unreachable one never marks its containers gone.
@@ -87,16 +97,16 @@ export async function reconcileContainerInstances(env, { accountId, connection, 
         const providerReady = (provider) => Array.isArray(result?.providers)
           ? result.providers.some((entry) => clean(entry?.provider) === provider && entry?.ready === true)
           : result?.providers?.[provider]?.ready === true;
-        const answered = (provider) => providerReady(provider)
+        const answered = (provider) => Boolean(providerOf(provider)) && providerReady(provider)
           && (!clean(input?.provider) || clean(input.provider) === provider);
         const indexed = await db.prepare(
           "SELECT provider_resource_id, provider_product FROM terminal_instances WHERE account_id = ? "
-          + "AND substrate = 'container' AND json_extract(metadata_json, '$.host_instance_id') = ? AND status != 'offline'"
+          + "AND provider = 'local' AND substrate = 'container' AND json_extract(metadata_json, '$.host_instance_id') = ? AND status != 'offline'"
         ).bind(owner, hostInstanceId).all();
         for (const row of indexed?.results || []) {
-          if (seen.has(clean(row.provider_resource_id)) || !answered(clean(row.provider_product))) continue;
+          if (seen.has(identity(clean(row.provider_product), clean(row.provider_resource_id))) || !answered(clean(row.provider_product))) continue;
           await db.prepare('UPDATE terminal_instances SET status = ?, updated_at = ? WHERE ' + HOST_MATCH)
-            .bind('offline', scope.at, owner, clean(row.provider_resource_id), hostInstanceId).run();
+            .bind('offline', scope.at, owner, clean(row.provider_resource_id), hostInstanceId, clean(row.provider_product)).run();
         }
         return;
       }
@@ -113,13 +123,13 @@ export async function reconcileContainerInstances(env, { accountId, connection, 
       case 'container.start':
       case 'container.stop':
         // scope "provider" starts the substrate service, which is not a container row.
-        if (!resourceId || clean(input?.scope) === 'provider') return;
+        if (!resourceId || !provider || clean(input?.scope) === 'provider') return;
         await db.prepare('UPDATE terminal_instances SET status = ?, last_seen_at = ?, updated_at = ? WHERE ' + HOST_MATCH)
-          .bind(operation === 'container.start' ? 'ready' : 'stopped', scope.at, scope.at, owner, resourceId, hostInstanceId).run();
+          .bind(operation === 'container.start' ? 'ready' : 'stopped', scope.at, scope.at, owner, resourceId, hostInstanceId, provider).run();
         return;
       case 'container.delete':
-        if (!resourceId) return;
-        await db.prepare('DELETE FROM terminal_instances WHERE ' + HOST_MATCH).bind(owner, resourceId, hostInstanceId).run();
+        if (!resourceId || !provider) return;
+        await db.prepare('DELETE FROM terminal_instances WHERE ' + HOST_MATCH).bind(owner, resourceId, hostInstanceId, provider).run();
         return;
       default:
     }
