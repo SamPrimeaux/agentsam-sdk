@@ -15,6 +15,11 @@ const FIELD = /^[a-z][a-zA-Z0-9_]{0,39}$/;
 const TAG = /<\/?([a-z][a-z0-9-]*)\b([^>]*)>/gi;
 const SAFE_TAGS = new Set(["section","div","article","header","h1","h2","h3","h4","h5","h6","p","span","small","strong","em","ul","ol","li","a","img","figure","figcaption","br"]);
 const SAFE_ATTRS = new Set(["class","id","href","src","alt","title","loading","role","data-agentsam-block","data-cms","data-cms-attr"]);
+// The one at-rule a generated section may use: width conditions only. Every selector inside it is still
+// checked against the section's own scope by the shared lint, so a media block cannot reach the rest of the page.
+const WIDTH = "\\(\\s*(?:min|max)-width\\s*:\\s*\\d+(?:\\.\\d+)?(?:px|em|rem)\\s*\\)";
+const WIDTH_MEDIA = new RegExp("@media\\s+" + WIDTH + "(?:\\s+and\\s+" + WIDTH + ")?\\s*\\{", "gi");
+const MAX_MEDIA_BLOCKS = 8;
 const sha256 = async (text) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** The acceptance contract as data, so authoring tools read it from here instead of keeping a copy. */
@@ -25,13 +30,14 @@ export const GENERATED_SECTION_CONTRACT = Object.freeze({
   tags: Object.freeze([...SAFE_TAGS]),
   attributes: Object.freeze([...SAFE_ATTRS, "aria-*"]),
   settingTypes: SETTING_TYPES,
-  limits: Object.freeze({ htmlChars: 50000, cssChars: 30000 }),
+  limits: Object.freeze({ htmlChars: 50000, cssChars: 30000, mediaBlocks: MAX_MEDIA_BLOCKS }),
   rules: Object.freeze([
     'The root element carries data-agentsam-block="__UID__"; every CSS selector starts with [data-agentsam-block="__UID__"].',
     'Every class and id starts with the __UID__ token: class="__UID__-card", selector .__UID__-card.',
     "No scripts, comments, inline style attributes, event handlers, or data:/javascript: URLs.",
     "href and src must be site-relative (/path) or #anchors; no external URLs.",
-    "No @-rules (so no @media, @import, @font-face), url(), !important, :has(), or position:fixed in CSS.",
+    "The only at-rule allowed is @media with width conditions: (min-width: 600px), (max-width: 40em), or two of them joined by and. Use px, em or rem. Selectors inside it must be scoped like any other.",
+    "No other at-rules (@import, @font-face, @supports, @container, @media print or prefers-color-scheme), url(), !important, :has(), or position:fixed in CSS.",
     "Every declared setting needs a binding: content settings use data-cms=\"key\" in the markup; style settings (range, color, spacing, alignment, select, font-role, typography-preset) are read in CSS as var(--__UID__-setting-key).",
     "At least one editable setting is required, and every instance value must satisfy its declared type.",
   ]),
@@ -97,7 +103,10 @@ export function inspectGeneratedSection(record, sectionKey = "preview-section") 
       return { error:'Generated setting has no editable markup binding: ' + key, status:422 };
     }
   }
-  if (/@|url\s*\(|expression\s*\(|:has\s*\(|!important|position\s*:\s*fixed/i.test(css)) {
+  const widthBlocks = css.match(WIDTH_MEDIA)?.length || 0;
+  if (widthBlocks > MAX_MEDIA_BLOCKS) return { error:"At most " + MAX_MEDIA_BLOCKS + " @media blocks are allowed", status:422 };
+  const withoutWidthMedia = css.replace(WIDTH_MEDIA, "{");
+  if (/@|url\s*\(|expression\s*\(|:has\s*\(|!important|position\s*:\s*fixed/i.test(withoutWidthMedia)) {
     return { error:"Unsupported or unsafe generated CSS", status:422 };
   }
   const forms = nsForms(sectionKey);
