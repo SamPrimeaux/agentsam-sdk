@@ -2777,12 +2777,16 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     // AgentSam SDK account context is served by Local Studio itself. The
     // shared Identity package validates native auth_sessions and aak_* account
     // credentials; this route does not proxy through the InnerAnimalMedia API.
-    if (url.pathname === "/api/sdk/sessions") {
+    if (url.pathname === "/api/sdk/sessions" || url.pathname.startsWith("/api/sdk/sessions/")) {
       const actor = await sessionUser();
       const requestedAccount = request.headers.get(WORKFLOW_ACCOUNT_HEADER);
+      // Existing API-key scope authorizes metadata submission, not account-wide
+      // history browsing or management. Those require an interactive account session.
       const account = actor
         ? await resolveStudioAccountIdForUser(env.DB,actor,requestedAccount || '')
-        : await resolveStudioGoalsCliAccount(request,env,{requiredScope:"models.invoke"});
+        : request.method === "POST" && url.pathname === "/api/sdk/sessions"
+          ? await resolveStudioGoalsCliAccount(request,env,{requiredScope:"models.invoke"})
+          : null;
       if (!account || (requestedAccount && requestedAccount !== account)) return json({ok:false,error:"Sign in to the account that owns this session."},403);
       return handleSdkSessionSync(request,env,account);
     }

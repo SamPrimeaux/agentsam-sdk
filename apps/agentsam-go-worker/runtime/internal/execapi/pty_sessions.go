@@ -86,6 +86,9 @@ type managedPTYSession struct {
 }
 
 type PTYSessionManager struct {
+	// ensureMu serializes EnsureShell so two callers asking for the same shell
+	// in the same directory get one session, not two.
+	ensureMu sync.Mutex
 	mu       sync.RWMutex
 	sessions map[string]*managedPTYSession
 	stop     chan struct{}
@@ -110,7 +113,82 @@ func newPTYSessionID() (string, error) {
 }
 
 func (m *PTYSessionManager) Create(cwd string, cols, rows int) (*managedPTYSession, error) {
-	return m.create(cwd, cols, rows, nil)
+	return m.create(cwd, cols, rows, nil, "")
+}
+
+// resolveShell turns a shell name (bash, zsh, fish, ...) or absolute path into
+// the executable that will run. An empty name keeps the daemon's default: the
+// $SHELL of the account that runs it.
+func resolveShell(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		shell := strings.TrimSpace(os.Getenv("SHELL"))
+		if shell == "" {
+			shell = "/bin/zsh"
+		}
+		if _, err := os.Stat(shell); err == nil {
+			return shell, nil
+		}
+		if resolved, err := exec.LookPath(shell); err == nil {
+			return resolved, nil
+		}
+		if bash, err := exec.LookPath("bash"); err == nil {
+			return bash, nil
+		}
+		return "", errors.New("terminal_shell_unavailable")
+	}
+	resolved, err := exec.LookPath(name)
+	if err != nil {
+		return "", errors.New("terminal_shell_unavailable")
+	}
+	return resolved, nil
+}
+
+func normalizePTYCwd(cwd string) (string, error) {
+	cwd = resolvePTYCwd(strings.TrimSpace(cwd))
+	if cwd == "" {
+		return "", errors.New("terminal_cwd_unavailable")
+	}
+	return filepath.Abs(cwd)
+}
+
+// EnsureShell is the start-or-reuse entry point: it returns the running
+// session that already holds this shell in this directory, and starts one only
+// when there is none. reused tells the caller which happened. With reuse false
+// it always starts a new session. A session whose shell has exited is never
+// reused.
+func (m *PTYSessionManager) EnsureShell(cwd string, cols, rows int, shell string, reuse bool) (PTYSessionSnapshot, bool, error) {
+	m.ensureMu.Lock()
+	defer m.ensureMu.Unlock()
+	path, err := resolveShell(shell)
+	if err != nil {
+		return PTYSessionSnapshot{}, false, err
+	}
+	absolute, err := normalizePTYCwd(cwd)
+	if err != nil {
+		return PTYSessionSnapshot{}, false, err
+	}
+	if reuse {
+		var found *managedPTYSession
+		m.mu.RLock()
+		for _, candidate := range m.sessions {
+			snap := candidate.snapshot()
+			if snap.State == "running" && snap.Shell == path && snap.CWD == absolute {
+				if found == nil || snap.CreatedAt.Before(found.createdAt) {
+					found = candidate
+				}
+			}
+		}
+		m.mu.RUnlock()
+		if found != nil {
+			return found.snapshot(), true, nil
+		}
+	}
+	session, err := m.create(absolute, cols, rows, nil, path)
+	if err != nil {
+		return PTYSessionSnapshot{}, false, err
+	}
+	return session.snapshot(), false, nil
 }
 
 // CreateCommand starts a persistent PTY session that runs argv instead of the
@@ -120,14 +198,14 @@ func (m *PTYSessionManager) CreateCommand(cwd string, cols, rows int, argv []str
 	if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
 		return PTYSessionSnapshot{}, errors.New("terminal_command_required")
 	}
-	session, err := m.create(cwd, cols, rows, argv)
+	session, err := m.create(cwd, cols, rows, argv, "")
 	if err != nil {
 		return PTYSessionSnapshot{}, err
 	}
 	return session.snapshot(), nil
 }
 
-func (m *PTYSessionManager) create(cwd string, cols, rows int, argv []string) (*managedPTYSession, error) {
+func (m *PTYSessionManager) create(cwd string, cols, rows int, argv []string, shellName string) (*managedPTYSession, error) {
 	if runtime.GOOS == "windows" {
 		return nil, errors.New("native_conpty_unavailable")
 	}
@@ -147,18 +225,9 @@ func (m *PTYSessionManager) create(cwd string, cols, rows int, argv []string) (*
 		return nil, errors.New("terminal_cwd_not_directory")
 	}
 
-	shell := strings.TrimSpace(os.Getenv("SHELL"))
-	if shell == "" {
-		shell = "/bin/zsh"
-	}
-	if _, err := os.Stat(shell); err != nil {
-		if resolved, lookErr := exec.LookPath(shell); lookErr == nil {
-			shell = resolved
-		} else if bash, bashErr := exec.LookPath("bash"); bashErr == nil {
-			shell = bash
-		} else {
-			return nil, errors.New("terminal_shell_unavailable")
-		}
+	shell, err := resolveShell(shellName)
+	if err != nil {
+		return nil, err
 	}
 	id, err := newPTYSessionID()
 	if err != nil {
@@ -561,17 +630,25 @@ func PTYSessionsHandler(checkAuth RequestAuthChecker, manager *PTYSessionManager
 					CWD  string `json:"cwd"`
 					Cols int    `json:"cols"`
 					Rows int    `json:"rows"`
+					// Shell picks bash, zsh, fish, ... (name or absolute path); empty keeps the default.
+					Shell string `json:"shell"`
+					// Reuse returns the running session that already holds this shell in this directory.
+					Reuse bool `json:"reuse"`
 				}
 				if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&input); err != nil {
 					writeJSON(w, 400, map[string]any{"ok": false, "error": "input_invalid"})
 					return
 				}
-				session, err := manager.Create(input.CWD, input.Cols, input.Rows)
+				session, reused, err := manager.EnsureShell(input.CWD, input.Cols, input.Rows, input.Shell, input.Reuse)
 				if err != nil {
 					writeJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 					return
 				}
-				writeJSON(w, 201, map[string]any{"ok": true, "session": session.snapshot()})
+				status := 201
+				if reused {
+					status = 200
+				}
+				writeJSON(w, status, map[string]any{"ok": true, "session": session, "reused": reused})
 			default:
 				w.Header().Set("Allow", "GET, POST")
 				writeJSON(w, 405, map[string]any{"ok": false, "error": "method_not_allowed"})

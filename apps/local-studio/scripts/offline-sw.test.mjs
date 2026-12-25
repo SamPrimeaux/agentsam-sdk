@@ -15,10 +15,12 @@ const swPath = join(dirname(fileURLToPath(import.meta.url)), "../frontend/public
 const source = readFileSync(swPath, "utf8");
 const ORIGIN = "https://studio.example";
 
-function loadWorker({ online = true } = {}) {
+function loadWorker({ online = true, instantTimers = false } = {}) {
   const listeners = new Map();
   const stores = new Map();
   const notifications = [];
+  const shown = [];
+  const badge = { value: 0, calls: [] };
   const state = { online };
 
   const cacheFor = (name) => {
@@ -46,7 +48,7 @@ function loadWorker({ online = true } = {}) {
     Headers,
     Response,
     Request,
-    setTimeout,
+    setTimeout: instantTimers ? (fn) => { fn(); return 0; } : setTimeout,
     caches: {
       async open(name) { return cacheFor(name); },
       async keys() { return [...stores.keys()]; },
@@ -65,7 +67,18 @@ function loadWorker({ online = true } = {}) {
   sandbox.self = {
     location: { origin: ORIGIN },
     registration: {
-      async showNotification(title, options) { notifications.push({ title, options }); },
+      async showNotification(title, options) {
+        notifications.push({ title, options });
+        // A tag replaces the notification already on screen, like a real device.
+        const at = options.tag ? shown.findIndex((n) => n.options.tag === options.tag) : -1;
+        if (at >= 0) shown[at] = { title, options, close() { shown.splice(shown.indexOf(this), 1); } };
+        else shown.push({ title, options, close() { shown.splice(shown.indexOf(this), 1); } });
+      },
+      async getNotifications({ tag } = {}) { return shown.filter((n) => !tag || n.options.tag === tag); },
+    },
+    navigator: {
+      async setAppBadge(n) { badge.value = n; badge.calls.push(n); },
+      async clearAppBadge() { badge.value = 0; badge.calls.push(0); },
     },
     clients: {
       async claim() {},
@@ -100,7 +113,7 @@ function loadWorker({ online = true } = {}) {
     destination: init.destination ?? "",
   });
 
-  return { dispatch, request, notifications, state, stores };
+  return { dispatch, request, notifications, shown, badge, state, stores };
 }
 
 test("offline navigation serves the cached shell, not a dead end", async () => {
@@ -165,4 +178,54 @@ test("push still delivers a notification with same-origin routing data", async (
   assert.equal(worker.notifications.length, 1);
   assert.equal(worker.notifications[0].title, "Agent run finished");
   assert.equal(worker.notifications[0].options.data.url, "/admin/chats");
+});
+
+test("a tagged push replaces in place, stays until acted on when sticky, and carries icon + badge", async () => {
+  const worker = loadWorker();
+  const push = (m) => worker.dispatch("push", { data: { json: () => m } });
+  await push({ title: "Approval needed", body: "Deploy?", url: "/a", tag: "approval_needed:r1", sticky: true });
+  await push({ title: "Approval needed", body: "Deploy? (reminder)", url: "/a", tag: "approval_needed:r1", sticky: true });
+  assert.equal(worker.shown.length, 1, "same tag never stacks");
+  const o = worker.notifications[0].options;
+  assert.equal(o.tag, "approval_needed:r1");
+  assert.equal(o.renotify, true);
+  assert.equal(o.requireInteraction, true);
+  assert.equal(o.silent, false);
+  assert.match(o.icon, /icon-192\.png$/);
+  assert.match(o.badge, /icon-192\.png$/);
+});
+
+test("app badge equals the notifications still on screen and clears at zero", async () => {
+  const worker = loadWorker();
+  const push = (m) => worker.dispatch("push", { data: { json: () => m } });
+  await push({ title: "A", body: "a", tag: "t1" });
+  await push({ title: "B", body: "b", tag: "t2" });
+  assert.equal(worker.badge.value, 2);
+  const first = worker.shown[0];
+  await worker.dispatch("notificationclick", { notification: { data: { url: "/" }, close: () => first.close() } });
+  assert.equal(worker.badge.value, 1, "click closes one, badge follows");
+  worker.shown[0].close();
+  await worker.dispatch("notificationclose", {});
+  assert.equal(worker.badge.value, 0);
+});
+
+test("resolved replaces the pending notification quietly, then clears it (never an invisible push)", async () => {
+  const worker = loadWorker({ instantTimers: true });
+  const push = (m) => worker.dispatch("push", { data: { json: () => m } });
+  await push({ title: "Approval needed", body: "Deploy?", tag: "approval_needed:r2", sticky: true });
+  await push({ title: "Approved", body: "Deploy approved", tag: "approval_needed:r2", resolved: true });
+  const last = worker.notifications.at(-1).options;
+  assert.equal(last.silent, true);
+  assert.equal(last.renotify, false);
+  assert.equal(last.requireInteraction, false, "a resolved item must not demand interaction");
+  assert.equal(worker.shown.length, 0, "the replaced notification is gone");
+  assert.equal(worker.badge.value, 0);
+});
+
+test("an untagged push is unchanged: no tag, no renotify", async () => {
+  const worker = loadWorker();
+  await worker.dispatch("push", { data: { json: () => ({ title: "Hi", body: "x" }) } });
+  const o = worker.notifications[0].options;
+  assert.equal(o.tag, undefined);
+  assert.equal(o.renotify, false);
 });

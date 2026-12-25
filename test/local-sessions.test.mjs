@@ -39,7 +39,7 @@ test('local sessions persist safe continuation, usage, cost, and an explicit tit
   assert.equal(loaded.provider_state.previous_response_id, 'resp_123');
   assert.equal(loaded.cumulative_usage.cached_input_tokens, 60_544);
   assert.equal(listLocalSessions({ home, cwd })[0].id, session.id);
-  assert.ok(loaded.project_root.startsWith(path.join(home, '.agentsam', 'workspaces'))); // non-git cwd: home-scoped storage, user dir untouched
+  assert.ok(loaded.project_root.startsWith(path.join(fs.realpathSync(home), '.agentsam', 'workspaces'))); // non-git cwd: home-scoped storage, user dir untouched
   assert.equal(loaded.cwd, cwd);
   assert.equal(loaded.storage.runtime, 'sqlite');
   assert.equal(loaded.storage.path, '.agentsam/data/agentsam.sqlite');
