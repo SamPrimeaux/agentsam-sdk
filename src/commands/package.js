@@ -61,8 +61,11 @@ export function collectPackageManifests(root = SDK_ROOT) {
 
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
-      if (SKIP_DIRS.has(entry.name)) continue;
-      visit(path.join(dir, entry.name));
+      if (SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
+      const child = path.join(dir, entry.name);
+      // Nested checkouts/worktrees are separate release roots, not SDK packages.
+      if (fs.existsSync(path.join(child, '.git'))) continue;
+      visit(child);
     }
 
     const manifestPath = path.join(dir, 'package.json');
@@ -174,6 +177,7 @@ async function registryLookup(pkg, offline = false, root = SDK_ROOT) {
     localPublished: false,
     exact: null,
     latest: null,
+    exactGitHead: null,
     latestGitHead: null,
   };
 
@@ -210,6 +214,7 @@ async function registryLookup(pkg, offline = false, root = SDK_ROOT) {
     localPublished: exactVersion === pkg.version,
     exact: exactVersion,
     latest: latestVersion,
+    exactGitHead: exact.value?.gitHead || null,
     latestGitHead: latest.value?.gitHead || null,
   };
 }

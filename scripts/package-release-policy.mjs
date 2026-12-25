@@ -74,7 +74,13 @@ export function inspectPackageSource({ root, packagePath, manifest, registry, sn
     return { state: 'new_package', baseline: null, changedFiles: [], dirtyFiles };
   }
 
-  const baseline = registry.latestGitHead || null;
+  // Compare an already-published manifest against that exact publication, never
+  // against a newer dist-tag. The same-version latest response is a valid fallback.
+  const exactPublished = registry.localPublished === true;
+  const baselineVersion = exactPublished ? manifest.version : registry.latest;
+  const baseline = exactPublished
+    ? registry.exactGitHead || (registry.latest === manifest.version ? registry.latestGitHead : null) || null
+    : registry.latestGitHead || null;
   if (!baseline) return { state: 'baseline_unknown', baseline: null, changedFiles: [], dirtyFiles };
   if (!snapshot?.available || !snapshot.head) {
     return { state: 'git_unavailable', baseline, changedFiles: [], dirtyFiles };
@@ -82,7 +88,18 @@ export function inspectPackageSource({ root, packagePath, manifest, registry, sn
 
   const ancestor = git(root, ['merge-base', '--is-ancestor', baseline, snapshot.head]);
   if (!ancestor.ok) {
-    return { state: 'baseline_not_ancestor', baseline, changedFiles: [], dirtyFiles };
+    // A release branch may be squash-merged. A registry-attributed commit is
+    // still a valid tree comparison if its exact package identity is verified.
+    const manifestPath = packagePath && packagePath !== '.' ? `${normalizePath(packagePath)}/package.json` : 'package.json';
+    const published = git(root, ['show', `${baseline}:${manifestPath}`]);
+    try {
+      const previous = JSON.parse(published.stdout);
+      if (!published.ok || previous.name !== manifest.name || previous.version !== baselineVersion) {
+        return { state: 'baseline_not_ancestor', baseline, changedFiles: [], dirtyFiles };
+      }
+    } catch {
+      return { state: 'baseline_not_ancestor', baseline, changedFiles: [], dirtyFiles };
+    }
   }
 
   const scope = packagePath && packagePath !== '.' ? packagePath : '.';

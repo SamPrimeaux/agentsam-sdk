@@ -159,3 +159,37 @@ test('Git source inspection ignores a manifest version-only bump and detects pac
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('exact published baseline and verified non-ancestor publication are compared safely', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-publication-baseline-'));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  try {
+    git('init', '-q');
+    git('config', 'user.email', 'release-test@example.invalid');
+    git('config', 'user.name', 'Release Test');
+    const manifest = { name: '@inneranimalmedia/example', version: '1.0.0' };
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(manifest));
+    fs.writeFileSync(path.join(root, 'index.js'), 'initial');
+    git('add', '.'); git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    git('checkout', '-qb', 'publication');
+    fs.writeFileSync(path.join(root, 'index.js'), 'published');
+    git('add', '.'); git('commit', '-qm', 'publication');
+    const exact = git('rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ ...manifest, version: '2.0.0' }));
+    git('add', '.'); git('commit', '-qm', 'new latest');
+    const latest = git('rev-parse', 'HEAD');
+    git('checkout', '-qb', 'mainline', base);
+    fs.writeFileSync(path.join(root, 'index.js'), 'published');
+    git('add', '.'); git('commit', '-qm', 'squashed content');
+    const snapshot = readGitReleaseSnapshot(root);
+    const registry = { checked: true, localPublished: true, latest: '2.0.0', latestGitHead: latest, exactGitHead: exact };
+    const evidence = inspectPackageSource({ root, packagePath: '.', manifest, registry, snapshot });
+    assert.equal(evidence.baseline, exact);
+    assert.equal(evidence.state, 'unchanged');
+    assert.equal(inspectPackageSource({ root, packagePath: '.', manifest, registry: { ...registry, exactGitHead: latest }, snapshot }).state, 'baseline_not_ancestor');
+    assert.equal(inspectPackageSource({ root, packagePath: '.', manifest, registry: { ...registry, exactGitHead: null }, snapshot }).state, 'baseline_unknown');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
