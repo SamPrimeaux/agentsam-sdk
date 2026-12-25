@@ -568,7 +568,9 @@ export async function runApp(argv = [], options = {}) {
     const packArgs = ['pack', ...(dryRun ? ['--dry-run', '--ignore-scripts'] : []), '--json'];
     const result = spawnSync('npm', packArgs, { cwd: app.dir, encoding: 'utf8', env: process.env });
     if (result.status !== 0) throw appFailure('app_pack_failed', String(result.stderr || result.stdout || `npm pack failed for ${app.id}`).trim());
-    const metadata = JSON.parse(result.stdout)[0];
+    const parsed = JSON.parse(result.stdout);
+    // npm <=11 prints an array; npm 12+ prints an object keyed by package name.
+    const metadata = Array.isArray(parsed) ? parsed[0] : ('filename' in parsed ? parsed : Object.values(parsed)[0]);
     write(`${JSON.stringify({ app_id: app.id, package: metadata.name, version: metadata.version, filename: metadata.filename, size: metadata.size, dry_run: dryRun }, null, 2)}\n`);
     return metadata;
   }

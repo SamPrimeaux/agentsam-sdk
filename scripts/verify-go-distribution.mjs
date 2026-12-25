@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentSamError } from '../packages/agentsam-errors/src/index.js';
+import { firstPack } from './lib/npm-pack-json.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SERVICE = path.join(ROOT, 'apps', 'agentsam-go-worker');
@@ -91,7 +92,7 @@ function pack(cwd) {
     '--pack-destination',
     artifacts,
   ], { cwd });
-  return JSON.parse(result.stdout)[0];
+  return firstPack(JSON.parse(result.stdout));
 }
 
 const sdkPack = pack(ROOT);
