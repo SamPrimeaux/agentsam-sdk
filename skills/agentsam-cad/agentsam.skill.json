@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "id": "agentsam-cad",
   "name": "AgentSam CAD",
-  "description": "Route CAD/BIM work across portable project contracts, native engines, IAMScene, IFC and Python host jobs; verify outputs by receipts and hashes.",
+  "description": "Author, inspect and deliver CAD projects through native engines and verified artifacts; coordinate BIM, architecture and residential development through the existing project and host operations.",
   "package": "@inneranimalmedia/agentsam-sdk",
   "slash": {
     "suggested": "/cad"
@@ -23,8 +23,6 @@
     "freecad",
     "openscad",
     "occt",
-    "bim",
-    "ifc",
     "iamscene",
     "iamgeometry"
   ]

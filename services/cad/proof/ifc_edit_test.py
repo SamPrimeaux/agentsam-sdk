@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from typing import Any
 
@@ -220,6 +221,38 @@ class IfcAuthoringTests(unittest.TestCase):
         code, result = run_adapter("edit", {**stale, "output": str(self.source), "base_sha256": self.base},
                                    self.dir)
         self.assertIn("output_exists", result["error"])
+
+    def test_truncated_edit_diff_fails_closed(self) -> None:
+        spec = importlib.util.spec_from_file_location("ifc_adapter_truncated", ADAPTER)
+        adapter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(adapter)
+        target = self.dir / "truncated.ifc"
+        with patch.object(adapter, "MAX_DIFF_ELEMENTS", 0):
+            with self.assertRaisesRegex(ValueError, "ifc_edit_diff_truncated"):
+                adapter.edit({"input": str(self.source), "output": str(target),
+                              "base_sha256": self.base, "edits": [
+                                  {"op": "attribute.set", "globalId": self.ids["wall"],
+                                   "attribute": "Name", "value": "Changed"}]})
+        self.assertFalse(target.exists())
+        self.assertEqual(sha256(self.source), self.base)
+
+    def test_concurrent_output_is_not_overwritten(self) -> None:
+        spec = importlib.util.spec_from_file_location("ifc_adapter_race", ADAPTER)
+        adapter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(adapter)
+        target = self.dir / "raced.ifc"
+        real_link = adapter.os.link
+        def compete(source, output):
+            Path(output).write_bytes(b"concurrent output")
+            real_link(source, output)
+        with patch.object(adapter.os, "link", side_effect=compete):
+            with self.assertRaisesRegex(ValueError, "output_exists_edit_never_overwrites"):
+                adapter.edit({"input": str(self.source), "output": str(target),
+                              "base_sha256": self.base, "edits": [
+                                  {"op": "attribute.set", "globalId": self.ids["wall"],
+                                   "attribute": "Name", "value": "Changed"}]})
+        self.assertEqual(target.read_bytes(), b"concurrent output")
+        self.assertEqual(sha256(self.source), self.base)
 
     def test_diff_of_identical_files_is_empty_and_preserves_identity(self) -> None:
         copy = self.dir / "copy.ifc"

@@ -2,7 +2,8 @@
 name: agentsam-cad
 description: >
   Plan, open, import, inspect, edit, compare, validate, render, convert, and export CAD, BIM,
-  engineering, and 3D assets through AgentSam's existing contracts and engines. Use when someone
+  engineering, and 3D assets through AgentSam's existing contracts and engines. Coordinate
+  architectural and residential design from project brief to model, drawings and review packages. Use when someone
   asks to work with a CAD file or project, make or repair geometry, check dimensions or units,
   build a model, generate drawings, render a preview, prepare fabrication outputs, or debug an
   engine. Covers Blender, FreeCAD, OpenSCAD, native OCCT, CAD project contracts, SAM CAD jobs,
@@ -18,8 +19,6 @@ metadata:
     - freecad
     - openscad
     - occt
-    - bim
-    - ifc
     - iamscene
     - iamgeometry
 user-invocable: true
@@ -36,10 +35,10 @@ exit is not proof that the geometry is correct.
 1. **Contract — what is authoritative?** A typed Blender recipe, a revisioned CAD project, an IFC
    source, an `.iamscene` document, or an `.iamgeometry` reference manifest. The canonical portable
    project envelope is `cad.project.v2` (`protocol/cad/cad.project.v2.schema.json`) — the one
-   canonical format everywhere: local file store, hosted D1/R2 store, workflows and CLI all
-   write v2. A legacy v1 editable document is accepted as input and migrated losslessly on
+   canonical format implemented by the local file store, D1/R2 store and workflows in this SDK.
+   Confirm the installed SDK and connected host expose that implementation before sending v2. A legacy v1 editable document is accepted as input and migrated losslessly on
    write; stored v1 revisions migrate on read. Send v2 documents through
-   `agentsam cad project` directly. See `references/projects-and-operations.md`.
+   `agentsam cad project` directly on the canonical runtime. See `references/projects-and-operations.md`.
 2. **Operation — who may perform it?** Use the existing `design_*`, `cad.project.*`, `cad.model.*`,
    `cad.job.*`, `cad.bim.ifc.*`, or `iamscene.*` operation that matches the task. A skill or manifest
    is not an authorization grant. Host operations must enforce tenant, project, workspace and
@@ -116,12 +115,23 @@ operations separately. See `references/engines-and-lanes.md` and
 6. **Inspect the produced artifact.** Check dimensions and units, but also topology/volume for
    solids, manifold state for meshes, and GlobalIds/relationships/properties for IFC. Open the
    preview when one is produced.
-7. **Verify and report.** Match the inspected input SHA-256 to the built artifact SHA-256. For a
+7. **Verify and report.** Match the inspected input SHA-256 to the recorded source hash, and
+   independently hash the built artifact against its output receipt. Different source/output
+   formats normally have different hashes. For a
    v2 output, require its file URI, SHA-256, source project revision, executor/version and correlated
    receipt before calling it `generated`; require validation evidence before calling it `validated`.
 8. **State limitations explicitly.** Separate verified facts, calculations, declared source values,
    proposals and professional-review requirements. `professionalReview.permitReady` and `sealed`
    remain false; SAM never issues professional seals.
+
+## Architectural and residential work
+
+Use this skill for project authoring, geometry, deliverable coordination and engine execution.
+Use `agentsam-arch-bim` for semantic IFC inventory, GlobalId edits/diffs, exchange verification and
+information requirements. The `bim` and `ifc` shortcuts belong to that skill; CAD remains the
+general geometry and project entry point. Load [residential-development.md](references/residential-development.md)
+for a whole-house request; do not build another project store or claim design-to-permit automation
+from a single architectural shell.
 
 ## Hard boundaries
 
@@ -147,4 +157,5 @@ operations separately. See `references/engines-and-lanes.md` and
 - IAMScene, IAMGeometry, format capability matrix and BIM/IFC: `references/scene-geometry-bim.md`.
 - Python clients, durable jobs, authenticated service transport and large files:
   `references/python-service-and-jobs.md`.
+- Residential stages, deliverable gates and tooling gaps: `references/residential-development.md`.
 - Hash chains, geometric/semantic proof, errors and triage: `references/proof-and-triage.md`.

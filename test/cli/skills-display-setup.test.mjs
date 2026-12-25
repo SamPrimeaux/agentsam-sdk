@@ -32,9 +32,10 @@ test('generator: full offer catalog aligns with skill folders and package files'
     assert.ok(skill.file_count >= 2, skill.id);
     assert.ok(skill.short_description, skill.id);
   }
-  // Alias collisions are recorded, resolution deterministic (catalog order).
-  assert.deepEqual(catalog.alias_collisions.map((c) => c.alias).sort(), ['bim', 'ifc']);
-  assert.equal(getSkill('bim', { home: fakeHome() }).id, 'agentsam-cad');
+  // BIM/IFC have a single semantic owner; CAD owns general geometry.
+  assert.deepEqual(catalog.alias_collisions.map((c) => c.alias).sort(), []);
+  assert.equal(getSkill('bim', { home: fakeHome() }).id, 'agentsam-arch-bim');
+  assert.equal(getSkill('ifc', { home: fakeHome() }).id, 'agentsam-arch-bim');
   assert.equal(getSkill('ingest', { home: fakeHome() }).id, 'agentsam-codebaseindex');
 });
 

@@ -13,8 +13,8 @@ Usage:
   agentsam cad ifc edit <model.ifc> --edits <edits.json> --out <new.ifc> [--base <sha256>] [--json]
 
 edit never overwrites the source. It writes a new .ifc only when the copy adds no validation
-errors, keeps every GlobalId (except explicit removals) and changes nothing outside the edited
-objects. --edits is a JSON array; supported ops: attribute.set, property.set, property.remove,
+errors, preserves compared object-definition GlobalIds (except explicit removals), and detects
+no collateral changes within the compared snapshot. Truncated comparisons fail closed. --edits is a JSON array; supported ops: attribute.set, property.set, property.remove,
 placement.move, solid.extrusion_depth, element.remove.
 
 IfcOpenShell is found automatically (PATH Python, a venv, or FreeCAD's bundled Python).

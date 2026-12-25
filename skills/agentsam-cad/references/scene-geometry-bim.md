@@ -94,10 +94,11 @@ The IfcOpenShell adapter is exposed through `agentsam cad ifc` and SAM operation
 - `cad.bim.ifc.inspect` — semantic inventory and source evidence.
 - `cad.bim.ifc.validate` — schema/model validation.
 - `cad.bim.ifc.diff` — compare two IFC files by GlobalId and semantic properties.
-- `cad.bim.ifc.edit` — allowlisted attribute/property edits into a **new output file**.
+- `cad.bim.ifc.edit` — allowlisted attributes/properties, placements, simple extrusion depths and explicit removals into a **new output file**.
 
 The edit path never overwrites the source. It validates the result, requires no new validation errors,
-preserves every GlobalId and proves changes stayed within the edited objects. It is not arbitrary
+checks the compared object-definition GlobalIds and snapshot fields for unintended changes.
+Check `diff.truncated`, `diff.compared` and `diff.not_compared`; this is not an exhaustive IFC graph or B-Rep proof. It is not arbitrary
 Python, general geometry editing, or full `cad.project.v2` import/edit/export parity. The latter and
 independent IFC round-trip proof remain separate work.
 

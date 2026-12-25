@@ -795,12 +795,25 @@ def edit(request: dict[str, Any]) -> dict[str, Any]:
         model.write(str(temp_path))
         reopened = ifcopenshell.open(str(temp_path))
         result = diff_snapshots(before_snapshot, _snapshot(reopened))
+        # A bounded public diff cannot prove absence of collateral changes beyond its cap.
+        if result["truncated"]:
+            raise ValueError("ifc_edit_diff_truncated")
+        reopened_errors = [i for i in _introduced_issues(before_issues, _validation_issues(reopened))
+                           if i["level"] in ("ERROR", "CRITICAL")]
+        if reopened_errors:
+            raise ValueError("edit_introduced_validation_errors_after_reopen:" + json.dumps(reopened_errors[:5]))
         collateral = [c["globalId"] for c in result["changed"] if c["globalId"] not in touched]
         gone = [r["globalId"] for r in result["removed"] if r["globalId"] not in removed | cascaded]
         if collateral or gone or result["counts"]["added"]:
             raise ValueError("edit_changed_objects_outside_the_request:" + json.dumps({
                 "changed": collateral[:10], "removed": gone[:10], "added": result["counts"]["added"]}))
-        os.replace(temp_path, output_path)
+        # Re-check source identity and atomically publish without replacing a concurrent output.
+        if _sha256_file(source_path) != digest:
+            raise ValueError("ifc_edit_base_conflict")
+        try:
+            os.link(temp_path, output_path)
+        except FileExistsError as err:
+            raise ValueError("output_exists_edit_never_overwrites") from err
     finally:
         if temp_path.exists():
             temp_path.unlink()
@@ -813,8 +826,8 @@ def edit(request: dict[str, Any]) -> dict[str, Any]:
         "applied": applied,
         "diff": result,
         "validation": {"before": _issue_counts(before_issues), "introduced_errors": 0},
-        "guarantees": ["source untouched", "every GlobalId preserved except explicit removals",
-                       "no change outside the edited objects", "no new validation errors"],
+        "guarantees": ["source untouched", "compared object-definition GlobalIds preserved except explicit removals",
+                       "no detected change outside the edited objects in compared fields", "no new validation errors"],
     }
 
 

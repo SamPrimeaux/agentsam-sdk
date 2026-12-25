@@ -381,13 +381,15 @@
     {
       "id": "skills",
       "aliases": [],
-      "summary": "List or load portable skill instructions",
+      "summary": "Every offered skill with state; guided setup into ~/.agentsam/skills",
       "topic": "create",
       "usage": [
         "agentsam skills",
-        "agentsam skills <id-or-alias>",
-        "agentsam skills <id-or-alias> --references",
-        "agentsam skills <id-or-alias> --json"
+        "agentsam skills <search>",
+        "agentsam skills info <id>",
+        "agentsam skills setup",
+        "agentsam skills setup --all -y",
+        "agentsam skills <id-or-alias> --references"
       ],
       "operation": null
     },

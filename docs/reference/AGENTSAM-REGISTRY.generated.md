@@ -102,7 +102,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam shell` | inside | Interactive slash-command shell |
 | `agentsam site` | work | Project-scoped site.scrape crawl and evidence |
 | `agentsam skill` | start | Create, inspect, install, and invoke a specific skill |
-| `agentsam skills` | create | List or load portable skill instructions |
+| `agentsam skills` | create | Every offered skill with state; guided setup into ~/.agentsam/skills |
 | `agentsam status` | runtime | Account, models, terminal, and deploy status |
 | `agentsam terminal` | runtime | Local device identity and account terminal sessions (same spine as desktop/web) |
 | `agentsam tunnel` | runtime | Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address |

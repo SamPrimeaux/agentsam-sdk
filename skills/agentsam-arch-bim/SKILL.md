@@ -5,7 +5,7 @@ description: >
   sets, GlobalIds), know exactly what the SDK can and cannot do with an IFC today, change a model
   without losing object identity, and prove the result by reopening it. Use for .ifc files, "BIM",
   IfcOpenShell, GlobalId, property sets, IDS checks, IFC import or export, "is this actually BIM",
-  and any request to edit a building model. Triggers on "ifc", "bim", "ifcopenshell", "globalid",
+  and any request to edit a building model or coordinate semantic building information across architectural disciplines. Triggers on "ifc", "bim", "ifcopenshell", "globalid",
   "pset", "ids", "semantic model", "import ifc", "export ifc", "round trip".
 metadata:
   short-description: "Real BIM/IFC: read semantics, know what is supported, edit by GlobalId, prove by reopening"
@@ -24,6 +24,13 @@ Skill v0.3.0 (2026-11-23).
 relationships and its data. IFC is the open file format that carries all of it. A file with
 geometry but no types, relationships or properties is CAD in an `.ifc` wrapper. Say so; do not
 call it BIM.
+
+## Responsibility and routing
+
+Own `bim`, `ifc` and `arch-bim` shortcuts. For whole-building authoring, floor plans,
+engine selection, parametric geometry and deliverable generation, use `agentsam-cad` and its
+residential-development reference. Preserve the IFC source as semantic authority until a verified
+authoring/exchange workflow establishes a new revision. A visualization is not a BIM model.
 
 ## What the SDK does today (re-check before relying)
 
@@ -45,8 +52,11 @@ before calling it BIM.
 
 ## Check the runtime first
 
-Locally, `agentsam cad ifc status` finds a Python that really imports IfcOpenShell (PATH, a venv,
-or FreeCAD's bundled Python), or says what it searched. The CAD service capability probe reports
+Locally, `agentsam cad ifc status` finds a Python that really imports IfcOpenShell (PATH,
+configured interpreter, container venv or FreeCAD's bundled Python), or says what it searched.
+Confirm adapter presence and execute a known model before relying on it. Import success is not
+model-operation proof. The SDK CI currently exercises IfcOpenShell 0.8.4.post1; use that tested
+version for recovery when a newer engine fails, not an unverified upgrade. The CAD service capability probe reports
 an `ifc` entry:
 
 - `installed: true` means IfcOpenShell imports and `inspect` will run.
@@ -55,8 +65,10 @@ an `ifc` entry:
 - If it is not installed, the error names the interpreters searched and the install command.
   Relay that; do not substitute a different parser.
 
-Inputs to `inspect` must be a file reference `{kind:"file", mount, path}`, never a URL or inline
-text. `max_elements` caps the output: **always check `truncated`** and refuse to treat a truncated
+The Node SAM operation accepts a path string `input` resolved relative to the authorized working
+directory, and `maxElements`; the CLI accepts a positional .ifc path and `--max-elements`. Use a
+file reference only on a provider whose actual input schema requires it. Neither lane accepts
+arbitrary URLs or inline IFC text. The inspection cap limits the output: **always check `truncated`** and refuse to treat a truncated
 model as complete (the bridge itself throws on one).
 
 ## Reading the result (`agentsam.bim.model.v1`)
@@ -68,7 +80,7 @@ every IFC class present. Read in this order:
 
 1. `source.ifcSchema` and `project.lengthUnit`. Everything else depends on them.
 2. Class counts. This is the model's real inventory; compare it to what the user thinks they have.
-3. The spatial tree. Elements with no container, or no type, are a modeling defect worth reporting.
+3. The spatial tree. Report missing spatial containment or typing when required for that entity and exchange; not every IFC class requires both.
 4. `spaces[].hasGeometry`. False means a label, not a measurable room.
 5. Declared property sets and quantities are what the author wrote, not what you measured.
 
@@ -78,7 +90,7 @@ every IFC class present. Read in this order:
    one, never key on names, and never key on `#123` step numbers (they renumber on every write).
    Where a charset is restricted, encode losslessly; the bridge turns a GlobalId into `ifc:<hex>`.
 2. **Units.** Read the project length unit and convert explicitly. IFC is usually metric; the
-   current CAD project runtime is inch-based. State units on every number you report.
+   legacy architectural editable view uses inches; canonical v2 carries explicit units. State units on every number you report.
 3. **Pin the schema.** IFC2X3, IFC4 and IFC4X3 differ in classes and property sets. Record the
    schema and never mix class names across versions.
 4. **Relationships are data, not drawing.** A door is "in" a wall only if an opening voids the
@@ -115,13 +127,17 @@ Operations: `attribute.set` (Name, Description, ObjectType, LongName, Tag), `pro
 guessed), `element.remove` (refuses hosted doors and windows unless `cascade:true`; project,
 site, building and storey are protected).
 
-What it guarantees, because it checks before writing:
+Always supply the inspected source hash as `base` (CLI `--base`); omission defaults to the
+current bytes and loses the previously inspected revision precondition. The CLI edits file is
+a JSON array, not the full SAM operation object.
+
+What the adapter checks within its documented comparison scope:
 
 - the source file is never modified, and an existing output is never overwritten;
 - `base` is a revision precondition: a mismatch is a conflict, so re-read and re-apply;
 - the copy adds **no new validation errors**;
-- every GlobalId survives except explicit removals (and the openings they cascade);
-- **nothing changes outside the edited objects**; a collateral change fails the whole edit;
+- compared object-definition GlobalIds survive except explicit removals and cascades;
+- collateral changes in compared snapshot fields fail the edit; a truncated diff is not proof;
 - one bad edit anywhere writes nothing.
 
 Find the GlobalIds with `inspect` first; never guess one. Anything the allowlist does not cover
@@ -141,8 +157,11 @@ output, and `cad.bim.ifc.validate` on the output. A change is proven when you ca
 - **Reopened output:** inspect the written file; do not trust the writer's exit code.
 - **Counts by class** before and after, with every difference explained.
 
-Round trip means: out, back in, same GlobalIds, same relationships, same property values. Do not
-say "round-trips" unless you reopened it and compared. Receipt ids are not durable evidence;
+Round trip means: out, back in, preserved required GlobalIds, relationships, properties and
+geometry under an explicit exchange specification. Inspect both sides; report `compared`,
+`not_compared`, and `truncated` from the diff. The SDK snapshot compares selected attributes,
+properties, quantities, types, containment, aggregation, placement and supported geometry summaries,
+not all relationships or arbitrary B-Rep topology. A zero diff alone cannot establish full fidelity. Receipt ids are not durable evidence;
 cite command output, paths and hashes (see `agentsam-sam-operations`).
 
 ## IDS (Information Delivery Specification)
@@ -150,7 +169,7 @@ cite command output, paths and hashes (see `agentsam-sam-operations`).
 buildingSMART IDS is an XML requirements format that checks whether model *data* meets a
 specification: entity, attribute, property, classification, material and part-of facets, each with
 cardinality. It checks data presence and shape, not geometry and not building-code compliance.
-Record the IDS version (1.0 at time of writing) and the checker used. A passing IDS is not
+Record the IDS version (for example 1.0 if that is the actual input) and the checker used. A passing IDS is not
 certification.
 
 ## Evidence statuses

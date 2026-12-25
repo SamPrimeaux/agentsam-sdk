@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "id": "agentsam-arch-orchestrate",
   "name": "Architecture work orchestration",
-  "description": "Coordinate intent, facts, models, operations, validation and delivery",
+  "description": "Coordinate whole-house and building development across existing architectural, CAD/BIM, verification and delivery skills; preserve source authority and professional review.",
   "version": "0.1.0",
   "slash": {
     "suggested": "/arch-orchestrate"

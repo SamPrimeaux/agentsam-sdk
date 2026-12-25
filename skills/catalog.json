@@ -8,18 +8,7 @@
     "bundled": 40,
     "package": 10
   },
-  "alias_collisions": [
-    {
-      "alias": "bim",
-      "resolves_to": "agentsam-cad",
-      "also_claimed_by": "agentsam-arch-bim"
-    },
-    {
-      "alias": "ifc",
-      "resolves_to": "agentsam-cad",
-      "also_claimed_by": "agentsam-arch-bim"
-    }
-  ],
+  "alias_collisions": [],
   "skills": [
     {
       "id": "agentsam-app-fundamentals",
@@ -55,18 +44,16 @@
     {
       "id": "agentsam-cad",
       "aliases": [
-        "bim",
         "blender",
         "cad",
         "freecad",
         "iamgeometry",
         "iamscene",
-        "ifc",
         "occt",
         "openscad"
       ],
       "title": "AgentSam CAD",
-      "description": "Route CAD/BIM work across portable project contracts, native engines, IAMScene, IFC and Python host jobs; verify outputs by receipts and hashes.",
+      "description": "Author, inspect and deliver CAD projects through native engines and verified artifacts; coordinate BIM, architecture and residential development through the existing project and host operations.",
       "short_description": "Route CAD/BIM work through real contracts, engines and verified outputs",
       "group": "Core",
       "entry": "agentsam-cad/SKILL.md",
@@ -74,6 +61,7 @@
         "agentsam-cad/references/projects-and-operations.md",
         "agentsam-cad/references/engines-and-lanes.md",
         "agentsam-cad/references/scene-geometry-bim.md",
+        "agentsam-cad/references/residential-development.md",
         "agentsam-cad/references/python-service-and-jobs.md",
         "agentsam-cad/references/proof-and-triage.md"
       ],
@@ -89,8 +77,8 @@
         "kind": "bundled",
         "path": "skills/agentsam-cad"
       },
-      "content_hash": "sha256:fac6f488504aecb433e6ec092cce87668552abbc0adeb5ce42288949f287e033",
-      "file_count": 8
+      "content_hash": "sha256:dab7d5fecb0f5e29d6ae13f1f6dd091468a7be9bc27d36ef1bbe31980634858a",
+      "file_count": 9
     },
     {
       "id": "agentsam-canvas-creation",
@@ -571,7 +559,7 @@
         "ifc"
       ],
       "title": "Semantic BIM and IFC",
-      "description": "Read, validate, diff and edit real BIM/IFC by GlobalId, and prove every change by reopening it",
+      "description": "Own BIM and IFC semantic inspection, identity-preserving edits, exchange validation, model requirements and evidence; coordinate project authoring with AgentSam CAD.",
       "short_description": "Real BIM/IFC: read semantics, know what is supported, edit by GlobalId, prove by reopening",
       "group": "Architecture",
       "entry": "agentsam-arch-bim/SKILL.md",
@@ -588,7 +576,7 @@
         "kind": "bundled",
         "path": "skills/agentsam-arch-bim"
       },
-      "content_hash": "sha256:432e2ad86ad7b539a9f5a3d42d8aea1a6ded2d1055f43cdef14c4555689f08d0",
+      "content_hash": "sha256:5b94afc06b133e816ca3de4abd934c728b1a29f1466cd930a04265642a95833c",
       "file_count": 2
     },
     {
@@ -753,8 +741,8 @@
         "arch-orchestrate"
       ],
       "title": "Architecture work orchestration",
-      "description": "Coordinate intent, facts, models, operations, validation and delivery",
-      "short_description": "Coordinate intent, facts, models, operations, validation and delivery",
+      "description": "Coordinate whole-house and building development across existing architectural, CAD/BIM, verification and delivery skills; preserve source authority and professional review.",
+      "short_description": "Coordinate whole-house and building development across existing architectural, CAD/BIM, verification and delivery skills; preserve source authority and professional review.",
       "group": "Architecture",
       "entry": "agentsam-arch-orchestrate/SKILL.md",
       "references": [],
@@ -770,7 +758,7 @@
         "kind": "bundled",
         "path": "skills/agentsam-arch-orchestrate"
       },
-      "content_hash": "sha256:a03a1d8ed1f5a730bd58676ac2de4dc243b601a6b552d9144c6aa59f23f26057",
+      "content_hash": "sha256:a11a1cda55d017ff68d9cd37abbe5e78a4099166a4a98c95cc977ff22d4e9233",
       "file_count": 2
     },
     {

@@ -165,11 +165,12 @@ Once the feature''s boundaries are coherent, use `agentsam-progression-guard` to
 **when and where those invariants must be re-proven** during commit, CI, deploy, and
 runtime promotion.
 ','skills/agentsam-app-fundamentals/SKILL.md','f6854193ca713b05241e8f10d075961df743fb844eeef7110330233ade5aa87a','read_only','{"origin":"sdk_source","source_id":"agentsam-app-fundamentals","packaged_candidate":true}') ON CONFLICT(id) DO UPDATE SET scope_type=excluded.scope_type,name=excluded.name,slash_trigger=excluded.slash_trigger,npm_package_name=excluded.npm_package_name,npm_version=excluded.npm_version,description=excluded.description,content_markdown=excluded.content_markdown,file_path=excluded.file_path,content_checksum=excluded.content_checksum,access_mode=excluded.access_mode,metadata_json=excluded.metadata_json,is_published=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_published ELSE 0 END,is_active=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_active ELSE 0 END,updated_at=datetime('now');
-INSERT INTO agentsam_skill_next (id,scope_type,name,slash_trigger,npm_package_name,npm_version,is_published,is_active,description,content_markdown,file_path,content_checksum,access_mode,metadata_json) VALUES ('sdk_skill_38c96007d332d062d6a7e2de','platform','AgentSam CAD','/cad','@inneranimalmedia/agentsam-sdk','2.6.23',0,0,'Route CAD/BIM work across portable project contracts, native engines, IAMScene, IFC and Python host jobs; verify outputs by receipts and hashes.','---
+INSERT INTO agentsam_skill_next (id,scope_type,name,slash_trigger,npm_package_name,npm_version,is_published,is_active,description,content_markdown,file_path,content_checksum,access_mode,metadata_json) VALUES ('sdk_skill_38c96007d332d062d6a7e2de','platform','AgentSam CAD','/cad','@inneranimalmedia/agentsam-sdk','2.6.23',0,0,'Author, inspect and deliver CAD projects through native engines and verified artifacts; coordinate BIM, architecture and residential development through the existing project and host operations.','---
 name: agentsam-cad
 description: >
   Plan, open, import, inspect, edit, compare, validate, render, convert, and export CAD, BIM,
-  engineering, and 3D assets through AgentSam''s existing contracts and engines. Use when someone
+  engineering, and 3D assets through AgentSam''s existing contracts and engines. Coordinate
+  architectural and residential design from project brief to model, drawings and review packages. Use when someone
   asks to work with a CAD file or project, make or repair geometry, check dimensions or units,
   build a model, generate drawings, render a preview, prepare fabrication outputs, or debug an
   engine. Covers Blender, FreeCAD, OpenSCAD, native OCCT, CAD project contracts, SAM CAD jobs,
@@ -185,8 +186,6 @@ metadata:
     - freecad
     - openscad
     - occt
-    - bim
-    - ifc
     - iamscene
     - iamgeometry
 user-invocable: true
@@ -202,10 +201,11 @@ exit is not proof that the geometry is correct.
 
 1. **Contract — what is authoritative?** A typed Blender recipe, a revisioned CAD project, an IFC
    source, an `.iamscene` document, or an `.iamgeometry` reference manifest. The canonical portable
-   project envelope is `cad.project.v2` (`protocol/cad/cad.project.v2.schema.json`). The local
-   `agentsam cad project` file-store workflow is still the legacy v1 runtime; do not send a v2
-   document through it. Use a host project adapter only when its live tool catalog confirms v2
-   support. See `references/projects-and-operations.md`.
+   project envelope is `cad.project.v2` (`protocol/cad/cad.project.v2.schema.json`) — the one
+   canonical format implemented by the local file store, D1/R2 store and workflows in this SDK.
+   Confirm the installed SDK and connected host expose that implementation before sending v2. A legacy v1 editable document is accepted as input and migrated losslessly on
+   write; stored v1 revisions migrate on read. Send v2 documents through
+   `agentsam cad project` directly on the canonical runtime. See `references/projects-and-operations.md`.
 2. **Operation — who may perform it?** Use the existing `design_*`, `cad.project.*`, `cad.model.*`,
    `cad.job.*`, `cad.bim.ifc.*`, or `iamscene.*` operation that matches the task. A skill or manifest
    is not an authorization grant. Host operations must enforce tenant, project, workspace and
@@ -223,10 +223,10 @@ exit is not proof that the geometry is correct.
 |---|---|
 | Build a mesh/scene from a typed recipe | Node CLI: `agentsam cad blender build <recipe.json> --out <model.blend> --json` |
 | Inspect, render or export a Blender model | `agentsam cad blender inspect`, `render-preview`, `export`; inspect topology as well as dimensions |
-| Create or edit a legacy local project | Node CLI: `agentsam cad project <get\|validate\|apply\|save\|restore\|build\|inspect\|render\|export>`; this local store is v1, not the v2 authoring runtime |
-| Run the existing local project workflows | `agentsam cad project workflow cad.house_baseline …` or `cad.edit_preview`; both are legacy v1 workflows |
+| Create or edit a CAD project | Node CLI: `agentsam cad project <get\|validate\|apply\|save\|restore\|build\|inspect\|render\|export>`; canonical `cad.project.v2` revisions under `.agentsam/cad/projects/` |
+| Run the local project workflows | `agentsam cad project workflow cad.house_baseline …` or `cad.edit_preview`; both operate on canonical v2 documents |
 | Build exact solids / STEP / BREP / GLB | Existing `design_model_*` tools with `engine:"occt"`, backed by the native `agentsam-occt` binary |
-| Run FreeCAD locally without Node | Python CLI: `agentsam cad build --request req.json --out part.step`; use `agentsam cad doctor --engine all` first |
+| Run FreeCAD locally without Node | Python SDK via the main CLI: `agentsam py cad build --request req.json --out part.step` (Python-only fallback: `python -m agentsam_sdk.cli cad build …`); probe engines first with `agentsam cad doctor --engine all` (Node discovery) or `agentsam py cad doctor --engine all` (Python kernel proof) |
 | Generate with FreeCAD, OpenSCAD or Blender as durable work | Existing host operation `cad.job.generate`; use `AgentSamClient.cad_jobs` with an injected trusted host invoker |
 | Inspect, validate, compare or edit IFC | Node CLI: `agentsam cad ifc status\|inspect\|validate\|diff\|edit`; edit writes a new IFC file, never overwrites the source |
 | Inventory native CAD source assets | `AgentSamClient(procedure_invoker=trusted_host).assets.inventory()`; reuses the authorized `repo.asset.inventory@0.1.0` PrimeTech procedure, not a local duplicate scanner |
@@ -235,22 +235,25 @@ exit is not proof that the geometry is correct.
 
 Both the Node SDK and the Python distribution install an executable named `agentsam`. The command
 on `PATH` decides which CLI answers. Check `which agentsam` and `agentsam --version` before assuming
-a subcommand exists: Node owns `cad blender`, `cad ifc`, and `cad project`; pip owns `cad doctor`
-and the local FreeCAD `cad build` lane.
+a subcommand exists: Node owns `cad doctor`, `cad blender`, `cad ifc`, and `cad project`; the
+Python local FreeCAD `cad build` lane runs through the main CLI as `agentsam py cad build`
+(Python-only fallback executable `agentsam-py`, or `python -m agentsam_sdk.cli cad build`)
+(its `cad doctor` is the FreeCAD kernel-proof probe; Node''s reports discovery availability).
 
 ## Discover capabilities before selecting an engine
 
 Run only the discovery commands relevant to the selected installation:
 
 ```sh
-# Node SDK / SAM project and IFC tools
+# Node SDK: engine availability, project tools, IFC
+agentsam cad doctor --engine all
 agentsam cad blender status --json
 agentsam cad ifc status --json
 agentsam cad project tools
 agentsam cad project workflows
 
-# Python SDK / local native engines
-agentsam cad doctor --engine all
+# Python SDK: FreeCAD kernel-proof probe
+agentsam py cad doctor --engine all
 
 # IAMScene''s actual adapter matrix; pass the discovered native OCCT binary when needed
 iamscene formats --binary ~/.agentsam/bin/agentsam-occt
@@ -279,19 +282,31 @@ operations separately. See `references/engines-and-lanes.md` and
 6. **Inspect the produced artifact.** Check dimensions and units, but also topology/volume for
    solids, manifold state for meshes, and GlobalIds/relationships/properties for IFC. Open the
    preview when one is produced.
-7. **Verify and report.** Match the inspected input SHA-256 to the built artifact SHA-256. For a
+7. **Verify and report.** Match the inspected input SHA-256 to the recorded source hash, and
+   independently hash the built artifact against its output receipt. Different source/output
+   formats normally have different hashes. For a
    v2 output, require its file URI, SHA-256, source project revision, executor/version and correlated
    receipt before calling it `generated`; require validation evidence before calling it `validated`.
 8. **State limitations explicitly.** Separate verified facts, calculations, declared source values,
    proposals and professional-review requirements. `professionalReview.permitReady` and `sealed`
    remain false; SAM never issues professional seals.
 
+## Architectural and residential work
+
+Use this skill for project authoring, geometry, deliverable coordination and engine execution.
+Use `agentsam-arch-bim` for semantic IFC inventory, GlobalId edits/diffs, exchange verification and
+information requirements. The `bim` and `ifc` shortcuts belong to that skill; CAD remains the
+general geometry and project entry point. Load [residential-development.md](references/residential-development.md)
+for a whole-house request; do not build another project store or claim design-to-permit automation
+from a single architectural shell.
+
 ## Hard boundaries
 
 - A format identity is not an adapter capability. Never infer import/export from an extension.
 - A valid `cad.project.v2` schema is not proof that the selected host has a v2 authoring runtime.
   CAD artifact/evidence storage is not project-document persistence; the current Worker scaffold
-  reports `worker_routes_not_wired`, while the project-tools route is still local Node/v1.
+  reports `worker_routes_not_wired`, while the project-tools route is local Node writing canonical
+  v2 revisions.
 - IFC semantic projection into a CAD project is source-linked/read-only. The IFC edit operation edits
   an allowlisted set of source properties into a **new file**; it is not parametric geometry editing.
 - `CadBuildingClient` is a compatibility wrapper for the experimental rectangular-building proof,
@@ -304,13 +319,14 @@ operations separately. See `references/engines-and-lanes.md` and
 ## Load the relevant reference only when needed
 
 - Engine choice, binary discovery, provider lanes: `references/engines-and-lanes.md`.
-- Project revisions, v1/v2 boundaries, SAM operations and workflow contracts:
+- Project revisions, canonical v2 contract and v1 migration, SAM operations and workflow contracts:
   `references/projects-and-operations.md`.
 - IAMScene, IAMGeometry, format capability matrix and BIM/IFC: `references/scene-geometry-bim.md`.
 - Python clients, durable jobs, authenticated service transport and large files:
   `references/python-service-and-jobs.md`.
+- Residential stages, deliverable gates and tooling gaps: `references/residential-development.md`.
 - Hash chains, geometric/semantic proof, errors and triage: `references/proof-and-triage.md`.
-','skills/agentsam-cad/SKILL.md','61d2c2079a50ac4a78221374d596f79b53c315d6713721bd68f28ef7d06ed458','read_only','{"origin":"sdk_source","source_id":"agentsam-cad","packaged_candidate":true}') ON CONFLICT(id) DO UPDATE SET scope_type=excluded.scope_type,name=excluded.name,slash_trigger=excluded.slash_trigger,npm_package_name=excluded.npm_package_name,npm_version=excluded.npm_version,description=excluded.description,content_markdown=excluded.content_markdown,file_path=excluded.file_path,content_checksum=excluded.content_checksum,access_mode=excluded.access_mode,metadata_json=excluded.metadata_json,is_published=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_published ELSE 0 END,is_active=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_active ELSE 0 END,updated_at=datetime('now');
+','skills/agentsam-cad/SKILL.md','5a7886e0e58dfd3b8502952d40c027ded5314fa3dcfd99ad122a2b54ba2809b0','read_only','{"origin":"sdk_source","source_id":"agentsam-cad","packaged_candidate":true}') ON CONFLICT(id) DO UPDATE SET scope_type=excluded.scope_type,name=excluded.name,slash_trigger=excluded.slash_trigger,npm_package_name=excluded.npm_package_name,npm_version=excluded.npm_version,description=excluded.description,content_markdown=excluded.content_markdown,file_path=excluded.file_path,content_checksum=excluded.content_checksum,access_mode=excluded.access_mode,metadata_json=excluded.metadata_json,is_published=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_published ELSE 0 END,is_active=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_active ELSE 0 END,updated_at=datetime('now');
 INSERT INTO agentsam_skill_next (id,scope_type,name,slash_trigger,npm_package_name,npm_version,is_published,is_active,description,content_markdown,file_path,content_checksum,access_mode,metadata_json) VALUES ('sdk_skill_a1ab6a77c6d633dcde682e18','platform','AgentSam Canvas Creation','/canvas-creation','@inneranimalmedia/agentsam-sdk','2.6.23',0,0,'Open a clean Canvas, choose one of four contextual creative directions, read real skills and create incrementally with consistent editing UX.','---
 name: agentsam-canvas-creation
 description: >
@@ -1703,14 +1719,14 @@ Prefer deterministic measurement and source documents over model recollection. D
 - https://awc.org/resources/2024-nds/
 - https://standards.buildingsmart.org/IFC/RELEASE/IFC4_3/index.html
 ','skills/agentsam-arch-assemblies/SKILL.md','d9f71cc3e75db435567eee99bf812e9e77a8d5379b6e35c73d40758b0935d2d1','read_only','{"origin":"sdk_source","source_id":"agentsam-arch-assemblies","packaged_candidate":true}') ON CONFLICT(id) DO UPDATE SET scope_type=excluded.scope_type,name=excluded.name,slash_trigger=excluded.slash_trigger,npm_package_name=excluded.npm_package_name,npm_version=excluded.npm_version,description=excluded.description,content_markdown=excluded.content_markdown,file_path=excluded.file_path,content_checksum=excluded.content_checksum,access_mode=excluded.access_mode,metadata_json=excluded.metadata_json,is_published=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_published ELSE 0 END,is_active=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_active ELSE 0 END,updated_at=datetime('now');
-INSERT INTO agentsam_skill_next (id,scope_type,name,slash_trigger,npm_package_name,npm_version,is_published,is_active,description,content_markdown,file_path,content_checksum,access_mode,metadata_json) VALUES ('sdk_skill_0062b2bf1fa0de10b9a96f11','platform','Semantic BIM and IFC','/arch-bim','@inneranimalmedia/agentsam-sdk','2.6.23',0,0,'Read, validate, diff and edit real BIM/IFC by GlobalId, and prove every change by reopening it','---
+INSERT INTO agentsam_skill_next (id,scope_type,name,slash_trigger,npm_package_name,npm_version,is_published,is_active,description,content_markdown,file_path,content_checksum,access_mode,metadata_json) VALUES ('sdk_skill_0062b2bf1fa0de10b9a96f11','platform','Semantic BIM and IFC','/arch-bim','@inneranimalmedia/agentsam-sdk','2.6.23',0,0,'Own BIM and IFC semantic inspection, identity-preserving edits, exchange validation, model requirements and evidence; coordinate project authoring with AgentSam CAD.','---
 name: agentsam-arch-bim
 description: >
   Work with real BIM and IFC: read a model''s semantics (spatial tree, typed elements, property
   sets, GlobalIds), know exactly what the SDK can and cannot do with an IFC today, change a model
   without losing object identity, and prove the result by reopening it. Use for .ifc files, "BIM",
   IfcOpenShell, GlobalId, property sets, IDS checks, IFC import or export, "is this actually BIM",
-  and any request to edit a building model. Triggers on "ifc", "bim", "ifcopenshell", "globalid",
+  and any request to edit a building model or coordinate semantic building information across architectural disciplines. Triggers on "ifc", "bim", "ifcopenshell", "globalid",
   "pset", "ids", "semantic model", "import ifc", "export ifc", "round trip".
 metadata:
   short-description: "Real BIM/IFC: read semantics, know what is supported, edit by GlobalId, prove by reopening"
@@ -1729,6 +1745,13 @@ Skill v0.3.0 (2026-11-23).
 relationships and its data. IFC is the open file format that carries all of it. A file with
 geometry but no types, relationships or properties is CAD in an `.ifc` wrapper. Say so; do not
 call it BIM.
+
+## Responsibility and routing
+
+Own `bim`, `ifc` and `arch-bim` shortcuts. For whole-building authoring, floor plans,
+engine selection, parametric geometry and deliverable generation, use `agentsam-cad` and its
+residential-development reference. Preserve the IFC source as semantic authority until a verified
+authoring/exchange workflow establishes a new revision. A visualization is not a BIM model.
 
 ## What the SDK does today (re-check before relying)
 
@@ -1750,8 +1773,11 @@ before calling it BIM.
 
 ## Check the runtime first
 
-Locally, `agentsam cad ifc status` finds a Python that really imports IfcOpenShell (PATH, a venv,
-or FreeCAD''s bundled Python), or says what it searched. The CAD service capability probe reports
+Locally, `agentsam cad ifc status` finds a Python that really imports IfcOpenShell (PATH,
+configured interpreter, container venv or FreeCAD''s bundled Python), or says what it searched.
+Confirm adapter presence and execute a known model before relying on it. Import success is not
+model-operation proof. The SDK CI currently exercises IfcOpenShell 0.8.4.post1; use that tested
+version for recovery when a newer engine fails, not an unverified upgrade. The CAD service capability probe reports
 an `ifc` entry:
 
 - `installed: true` means IfcOpenShell imports and `inspect` will run.
@@ -1760,8 +1786,10 @@ an `ifc` entry:
 - If it is not installed, the error names the interpreters searched and the install command.
   Relay that; do not substitute a different parser.
 
-Inputs to `inspect` must be a file reference `{kind:"file", mount, path}`, never a URL or inline
-text. `max_elements` caps the output: **always check `truncated`** and refuse to treat a truncated
+The Node SAM operation accepts a path string `input` resolved relative to the authorized working
+directory, and `maxElements`; the CLI accepts a positional .ifc path and `--max-elements`. Use a
+file reference only on a provider whose actual input schema requires it. Neither lane accepts
+arbitrary URLs or inline IFC text. The inspection cap limits the output: **always check `truncated`** and refuse to treat a truncated
 model as complete (the bridge itself throws on one).
 
 ## Reading the result (`agentsam.bim.model.v1`)
@@ -1773,7 +1801,7 @@ every IFC class present. Read in this order:
 
 1. `source.ifcSchema` and `project.lengthUnit`. Everything else depends on them.
 2. Class counts. This is the model''s real inventory; compare it to what the user thinks they have.
-3. The spatial tree. Elements with no container, or no type, are a modeling defect worth reporting.
+3. The spatial tree. Report missing spatial containment or typing when required for that entity and exchange; not every IFC class requires both.
 4. `spaces[].hasGeometry`. False means a label, not a measurable room.
 5. Declared property sets and quantities are what the author wrote, not what you measured.
 
@@ -1783,7 +1811,7 @@ every IFC class present. Read in this order:
    one, never key on names, and never key on `#123` step numbers (they renumber on every write).
    Where a charset is restricted, encode losslessly; the bridge turns a GlobalId into `ifc:<hex>`.
 2. **Units.** Read the project length unit and convert explicitly. IFC is usually metric; the
-   current CAD project runtime is inch-based. State units on every number you report.
+   legacy architectural editable view uses inches; canonical v2 carries explicit units. State units on every number you report.
 3. **Pin the schema.** IFC2X3, IFC4 and IFC4X3 differ in classes and property sets. Record the
    schema and never mix class names across versions.
 4. **Relationships are data, not drawing.** A door is "in" a wall only if an opening voids the
@@ -1820,13 +1848,17 @@ Operations: `attribute.set` (Name, Description, ObjectType, LongName, Tag), `pro
 guessed), `element.remove` (refuses hosted doors and windows unless `cascade:true`; project,
 site, building and storey are protected).
 
-What it guarantees, because it checks before writing:
+Always supply the inspected source hash as `base` (CLI `--base`); omission defaults to the
+current bytes and loses the previously inspected revision precondition. The CLI edits file is
+a JSON array, not the full SAM operation object.
+
+What the adapter checks within its documented comparison scope:
 
 - the source file is never modified, and an existing output is never overwritten;
 - `base` is a revision precondition: a mismatch is a conflict, so re-read and re-apply;
 - the copy adds **no new validation errors**;
-- every GlobalId survives except explicit removals (and the openings they cascade);
-- **nothing changes outside the edited objects**; a collateral change fails the whole edit;
+- compared object-definition GlobalIds survive except explicit removals and cascades;
+- collateral changes in compared snapshot fields fail the edit; a truncated diff is not proof;
 - one bad edit anywhere writes nothing.
 
 Find the GlobalIds with `inspect` first; never guess one. Anything the allowlist does not cover
@@ -1846,8 +1878,11 @@ output, and `cad.bim.ifc.validate` on the output. A change is proven when you ca
 - **Reopened output:** inspect the written file; do not trust the writer''s exit code.
 - **Counts by class** before and after, with every difference explained.
 
-Round trip means: out, back in, same GlobalIds, same relationships, same property values. Do not
-say "round-trips" unless you reopened it and compared. Receipt ids are not durable evidence;
+Round trip means: out, back in, preserved required GlobalIds, relationships, properties and
+geometry under an explicit exchange specification. Inspect both sides; report `compared`,
+`not_compared`, and `truncated` from the diff. The SDK snapshot compares selected attributes,
+properties, quantities, types, containment, aggregation, placement and supported geometry summaries,
+not all relationships or arbitrary B-Rep topology. A zero diff alone cannot establish full fidelity. Receipt ids are not durable evidence;
 cite command output, paths and hashes (see `agentsam-sam-operations`).
 
 ## IDS (Information Delivery Specification)
@@ -1855,7 +1890,7 @@ cite command output, paths and hashes (see `agentsam-sam-operations`).
 buildingSMART IDS is an XML requirements format that checks whether model *data* meets a
 specification: entity, attribute, property, classification, material and part-of facets, each with
 cardinality. It checks data presence and shape, not geometry and not building-code compliance.
-Record the IDS version (1.0 at time of writing) and the checker used. A passing IDS is not
+Record the IDS version (for example 1.0 if that is the actual input) and the checker used. A passing IDS is not
 certification.
 
 ## Evidence statuses
@@ -1883,7 +1918,7 @@ Unsupported: <what the SDK cannot do here and what would unlock it>
 - https://standards.buildingsmart.org/IFC/RELEASE/IFC4_3/index.html
 - https://github.com/buildingSMART/IDS/releases/tag/v1.0.0
 - https://docs.ifcopenshell.org/ifcopenshell-python.html
-','skills/agentsam-arch-bim/SKILL.md','00ceae6a3950f668257539193cd9bfdb33e0f81ebad68ceb99a715d15def37a7','read_only','{"origin":"sdk_source","source_id":"agentsam-arch-bim","packaged_candidate":true}') ON CONFLICT(id) DO UPDATE SET scope_type=excluded.scope_type,name=excluded.name,slash_trigger=excluded.slash_trigger,npm_package_name=excluded.npm_package_name,npm_version=excluded.npm_version,description=excluded.description,content_markdown=excluded.content_markdown,file_path=excluded.file_path,content_checksum=excluded.content_checksum,access_mode=excluded.access_mode,metadata_json=excluded.metadata_json,is_published=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_published ELSE 0 END,is_active=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_active ELSE 0 END,updated_at=datetime('now');
+','skills/agentsam-arch-bim/SKILL.md','276471a6ba71448e820565fa04a1f6f11ef584f9fbf55fa130d879f06a5b031f','read_only','{"origin":"sdk_source","source_id":"agentsam-arch-bim","packaged_candidate":true}') ON CONFLICT(id) DO UPDATE SET scope_type=excluded.scope_type,name=excluded.name,slash_trigger=excluded.slash_trigger,npm_package_name=excluded.npm_package_name,npm_version=excluded.npm_version,description=excluded.description,content_markdown=excluded.content_markdown,file_path=excluded.file_path,content_checksum=excluded.content_checksum,access_mode=excluded.access_mode,metadata_json=excluded.metadata_json,is_published=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_published ELSE 0 END,is_active=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_active ELSE 0 END,updated_at=datetime('now');
 INSERT INTO agentsam_skill_next (id,scope_type,name,slash_trigger,npm_package_name,npm_version,is_published,is_active,description,content_markdown,file_path,content_checksum,access_mode,metadata_json) VALUES ('sdk_skill_b6d6fa4d4010034006800d10','platform','Precision CAD drawings','/arch-cad','@inneranimalmedia/agentsam-sdk','2.6.23',0,0,'Apply model space, dimension style and DXF drafting conventions','---
 name: agentsam-arch-cad
 description: Apply model space, dimension style and DXF drafting conventions
@@ -2004,9 +2039,9 @@ Prefer deterministic measurement and source documents over model recollection. D
 - https://awc.org/faq/how-do-i-convert-to-metric-lumber-sizes/
 - https://awc.org/resources/2024-nds/
 ','skills/agentsam-arch-materials/SKILL.md','998aa7484a6c2fc585324b1172eeee21e56b9a5f7e09911764b3abc873fa047d','read_only','{"origin":"sdk_source","source_id":"agentsam-arch-materials","packaged_candidate":true}') ON CONFLICT(id) DO UPDATE SET scope_type=excluded.scope_type,name=excluded.name,slash_trigger=excluded.slash_trigger,npm_package_name=excluded.npm_package_name,npm_version=excluded.npm_version,description=excluded.description,content_markdown=excluded.content_markdown,file_path=excluded.file_path,content_checksum=excluded.content_checksum,access_mode=excluded.access_mode,metadata_json=excluded.metadata_json,is_published=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_published ELSE 0 END,is_active=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_active ELSE 0 END,updated_at=datetime('now');
-INSERT INTO agentsam_skill_next (id,scope_type,name,slash_trigger,npm_package_name,npm_version,is_published,is_active,description,content_markdown,file_path,content_checksum,access_mode,metadata_json) VALUES ('sdk_skill_89a12f78c0edba167a5cf513','platform','Architecture work orchestration','/arch-orchestrate','@inneranimalmedia/agentsam-sdk','2.6.23',0,0,'Coordinate intent, facts, models, operations, validation and delivery','---
+INSERT INTO agentsam_skill_next (id,scope_type,name,slash_trigger,npm_package_name,npm_version,is_published,is_active,description,content_markdown,file_path,content_checksum,access_mode,metadata_json) VALUES ('sdk_skill_89a12f78c0edba167a5cf513','platform','Architecture work orchestration','/arch-orchestrate','@inneranimalmedia/agentsam-sdk','2.6.23',0,0,'Coordinate whole-house and building development across existing architectural, CAD/BIM, verification and delivery skills; preserve source authority and professional review.','---
 name: agentsam-arch-orchestrate
-description: Coordinate intent, facts, models, operations, validation and delivery
+description: Coordinate whole-house and building development from site feasibility, architecture and BIM through engineering review, drawings, estimates, verification and delivery.
 user-invocable: true
 ---
 
@@ -2017,6 +2052,27 @@ user-invocable: true
 ## Operating protocol
 Resolve authority of each fact and project datum first. Discover real SAM operations and MCP capabilities, then construct typed project model. Execute available kernels; never simulate host tool output. Generate linked deliverables, reopen them, verify actual geometry, preserve input and output revisions and capture receipts. Code/structural/permit decisions require appropriate professional/AHJ review.
 
+## Whole-building development
+
+Use this skill as the architectural coordinator, not a new runtime or project authority. Open
+`agentsam-cad` with its residential-development reference for the execution stages, canonical v2
+project lifecycle and production capability gaps. Dispatch only the relevant skills:
+
+- Site, datum, survey and discipline reference coordination: `agentsam-arch-coordination`.
+- Applicable jurisdiction and adopted codes: `agentsam-arch-codes`.
+- Spatial clearance and accessibility: `agentsam-arch-accessibility`.
+- CAD operations and exact geometry: `agentsam-cad`, `agentsam-arch-geometry` and `agentsam-arch-cad`.
+- Semantic information and IFC exchange: `agentsam-arch-bim`.
+- Actual materials, assemblies and product specifications: `agentsam-arch-materials`,
+  `agentsam-arch-assemblies`, `agentsam-arch-specifications`.
+- Coordinated sheets and independent artifact acceptance: `agentsam-arch-documents`,
+  `agentsam-arch-verify`.
+
+Capture owner program and source authority first, then generate concepts without inventing site facts.
+Approve scope before authoring and reconsider dependent outputs after every revision. Collect
+engineering input and authority review independently of model validation. No construction release is
+inferred from a successful render, schema check or house-baseline workflow.
+
 ## Evidence and safety
 Prefer deterministic measurement and source documents over model recollection. Distinguish verified_reference, calculated_from_inputs, measured_in_artifact, proposed, unresolved and requires_professional_review. Confirm editions, applicability, units, dimensional conditions, source rights and professional review. Only use advertised and actually verified tools. Scope-specific authority precedes general web sources.
 
@@ -2025,7 +2081,7 @@ Prefer deterministic measurement and source documents over model recollection. D
 - https://www.nationalcadstandard.org/resources/standards/ncs7/
 - https://awc.org/faq/how-do-i-convert-to-metric-lumber-sizes/
 - https://www.iccsafe.org/about/overview/international-code-adoptions/
-','skills/agentsam-arch-orchestrate/SKILL.md','94d5cf13dfe78194d6f9cba6cbb1bfd8da4f8b5ff18b6120f7c0c70dd283d784','read_only','{"origin":"sdk_source","source_id":"agentsam-arch-orchestrate","packaged_candidate":true}') ON CONFLICT(id) DO UPDATE SET scope_type=excluded.scope_type,name=excluded.name,slash_trigger=excluded.slash_trigger,npm_package_name=excluded.npm_package_name,npm_version=excluded.npm_version,description=excluded.description,content_markdown=excluded.content_markdown,file_path=excluded.file_path,content_checksum=excluded.content_checksum,access_mode=excluded.access_mode,metadata_json=excluded.metadata_json,is_published=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_published ELSE 0 END,is_active=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_active ELSE 0 END,updated_at=datetime('now');
+','skills/agentsam-arch-orchestrate/SKILL.md','d3860be2c2bfcdf30861596563f8cbfe7a2c3021d21c8aa3cfef50411cfa9f5a','read_only','{"origin":"sdk_source","source_id":"agentsam-arch-orchestrate","packaged_candidate":true}') ON CONFLICT(id) DO UPDATE SET scope_type=excluded.scope_type,name=excluded.name,slash_trigger=excluded.slash_trigger,npm_package_name=excluded.npm_package_name,npm_version=excluded.npm_version,description=excluded.description,content_markdown=excluded.content_markdown,file_path=excluded.file_path,content_checksum=excluded.content_checksum,access_mode=excluded.access_mode,metadata_json=excluded.metadata_json,is_published=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_published ELSE 0 END,is_active=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_active ELSE 0 END,updated_at=datetime('now');
 INSERT INTO agentsam_skill_next (id,scope_type,name,slash_trigger,npm_package_name,npm_version,is_published,is_active,description,content_markdown,file_path,content_checksum,access_mode,metadata_json) VALUES ('sdk_skill_b0fc9552880660b4571040df','platform','Construction specifications','/arch-specifications','@inneranimalmedia/agentsam-sdk','2.6.23',0,0,'Use classification and verified manufacturer source data instead of model guesses','---
 name: agentsam-arch-specifications
 description: Use classification and verified manufacturer source data instead of model guesses

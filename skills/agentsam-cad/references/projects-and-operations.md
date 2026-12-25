@@ -19,9 +19,9 @@ V1 remains a compatibility/migration input. `normalizeCadV1` preserves original 
 IDs, arrays and unknown source fields in `compatibility.sourceDocument`; it does not rescale approved
 geometry. Keep the original v1 document recoverable.
 
-### One canonical format, everywhere
+### Canonical storage in the implementing SDK
 
-`cad.project.v2` is the only document format any store writes: the local
+`cad.project.v2` is the canonical document format the implementing stores write: the local
 `agentsam cad project` file store (`.agentsam/cad/projects/`), the hosted
 D1/R2 store (blueprint `sketch_json` + R2 snapshots, no new tables), the
 `cad.house_baseline` / `cad.edit_preview` workflows, and CAD Creator
@@ -66,8 +66,9 @@ The canonical operation family is:
   `design_model_export`.
 
 The SAM pack delegates to the host's project adapter. Apply/save/restore/build/render/export require
-the relevant host capability and approval. The local v1 tool table is not proof that a connected
-host implements the v2 project contract.
+the relevant host capability and approval. The local v2 tool table is not proof that a connected host implements the v2 project contract.
+The Worker scaffold may still return `worker_routes_not_wired`; check deployed routes and
+execute/reopen a scoped revision before claiming hosted readiness.
 
 ## Durable host-owned CAD jobs
 
