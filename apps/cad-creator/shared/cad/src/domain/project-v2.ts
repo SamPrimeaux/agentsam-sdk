@@ -2,4 +2,4 @@
 export {
   CAD_PROJECT_V2, isCadProjectV2, canonicalizeCadProject, validateCadProject,
   editableCadProjectView, applyCadProjectOperation, normalizeCadV1, restoreCadV1FromV2,
-} from '../../../../../../src/lib/cad/project-v2.js';
+} from '@inneranimalmedia/agentsam-sdk/cad-project-v2';
