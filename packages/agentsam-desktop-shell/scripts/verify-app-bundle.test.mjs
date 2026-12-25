@@ -11,7 +11,7 @@ const manifest = JSON.parse(readFileSync(path.join(SHELL, 'manifests/local-studi
 const RC = manifest.native.background_services.find((service) => service.mechanism === 'smappservice');
 
 // A fake bundle on disk, and a `run` that plays plutil and codesign.
-function fakeApp({ omit = [], plist = {}, info = {}, signed = true } = {}) {
+function fakeApp({ omit = [], plist = {}, info = {}, signed = true, entitled = ['app', 'agentsamd'] } = {}) {
   const app = path.join(mkdtempSync(path.join(tmpdir(), 'bundle-')), 'AgentSam.app');
   const { executables, launchAgents } = requiredBundleEntries(manifest);
   for (const entry of executables.filter((e) => !omit.includes(e.id))) {
@@ -27,12 +27,18 @@ function fakeApp({ omit = [], plist = {}, info = {}, signed = true } = {}) {
     writeFileSync(file, 'plist');
     plists.set(file, { Label: agent.label, BundleProgram: agent.program, ...plist });
   }
+  mkdirSync(path.join(app, 'Contents/MacOS'), { recursive: true });
+  writeFileSync(path.join(app, 'Contents/MacOS/AgentSam'), 'app');
   const infoFile = path.join(app, 'Contents/Info.plist');
   mkdirSync(path.dirname(infoFile), { recursive: true });
   writeFileSync(infoFile, 'plist');
-  plists.set(infoFile, { CFBundleIdentifier: manifest.bundle_identifier, CFBundleShortVersionString: manifest.version, ...info });
+  plists.set(infoFile, { CFBundleIdentifier: manifest.bundle_identifier, CFBundleShortVersionString: manifest.version, CFBundleExecutable: 'AgentSam', NSAppleEventsUsageDescription: 'sends iMessages', ...info });
   const run = (command, args) => {
     if (command === 'plutil') return { status: 0, stdout: JSON.stringify(plists.get(args.at(-1))) };
+    if (command === 'codesign' && args[0] === '-d') {
+      const id = args.at(-1).endsWith('/agentsamd') ? 'agentsamd' : 'app';
+      return { status: 0, stdout: entitled.includes(id) ? '<key>com.apple.security.automation.apple-events</key>' : '' };
+    }
     if (command === 'codesign') return { status: signed ? 0 : 1, stdout: '' };
     throw new Error('unexpected ' + command);
   };
@@ -87,4 +93,20 @@ test('plist, identity, version and signature mismatches are all reported', () =>
   assert.match(text, /app version is 0\.0\.1/);
   assert.match(text, /codesign --verify --deep --strict failed/);
   assert.equal(result.evidence.signature_valid, false);
+});
+
+test('the daemon sends iMessages, so the app needs the Apple-events entitlement and usage string', () => {
+  const ok = fakeApp();
+  const good = verifyAppBundle({ appPath: ok.app, manifest, run: ok.run });
+  rmSync(path.dirname(ok.app), { recursive: true, force: true });
+  assert.deepEqual(good.problems, []);
+  assert.deepEqual(good.evidence.apple_events_entitlement, { app: true, agentsamd: true });
+
+  const bad = fakeApp({ entitled: ['app'], info: { NSAppleEventsUsageDescription: '' } });
+  const result = verifyAppBundle({ appPath: bad.app, manifest, run: bad.run });
+  rmSync(path.dirname(bad.app), { recursive: true, force: true });
+  const text = result.problems.join(';');
+  assert.match(text, /no NSAppleEventsUsageDescription/);
+  assert.match(text, /agentsamd is signed without com\.apple\.security\.automation\.apple-events/);
+  assert.doesNotMatch(text, /app is signed without/);
 });

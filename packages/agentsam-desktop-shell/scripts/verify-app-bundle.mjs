@@ -90,6 +90,35 @@ export function verifyAppBundle({ appPath, manifest, fs = nodeFs, run = spawnSyn
     }
   }
 
+  // The daemon sends iMessages through osascript, which is an Apple event. A
+  // hardened-runtime app is refused (no prompt at all) unless it carries the
+  // Apple-events entitlement, and the prompt needs the usage string.
+  if (executables.some((entry) => entry.id === 'agentsamd')) {
+    const infoFile = path.join(appPath, 'Contents/Info.plist');
+    const signed = [];
+    if (fs.existsSync(infoFile)) {
+      try {
+        const info = plistJson(run, infoFile);
+        if (!info.NSAppleEventsUsageDescription) {
+          problems.push('Info.plist has no NSAppleEventsUsageDescription (macOS cannot ask for Messages automation)');
+        }
+        if (info.CFBundleExecutable) signed.push({ id: 'app', file: path.join(appPath, 'Contents/MacOS', info.CFBundleExecutable) });
+      } catch { /* already reported above */ }
+    }
+    for (const entry of executables.filter((e) => e.id === 'agentsamd')) signed.push({ id: entry.id, file: path.join(appPath, entry.path) });
+    evidence.apple_events_entitlement = {};
+    for (const entry of signed) {
+      if (!fs.existsSync(entry.file)) {
+        if (entry.id === 'app') problems.push('the app executable named by Info.plist is missing');
+        continue;
+      }
+      const result = run('codesign', ['-d', '--entitlements', ':-', entry.file], { encoding: 'utf8', timeout: 30000 });
+      const has = /com\.apple\.security\.automation\.apple-events/.test((result.stdout ?? '') + (result.stderr ?? ''));
+      evidence.apple_events_entitlement[entry.id] = has;
+      if (!has) problems.push(entry.id + ' is signed without com.apple.security.automation.apple-events (iMessage sending would be refused)');
+    }
+  }
+
   const signature = run('codesign', ['--verify', '--deep', '--strict', appPath], { encoding: 'utf8', timeout: 120000 });
   if (signature.status !== 0) problems.push('codesign --verify --deep --strict failed');
   evidence.signature_valid = signature.status === 0;

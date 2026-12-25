@@ -14,7 +14,11 @@
 //!   identity and needs its own grant. Ad-hoc signing means the grant
 //!   is tied to the binary hash and can reset on rebuild/update.
 //! - Automation (Messages): cannot be probed without sending an Apple
-//!   Event, which would prompt. Reported `unknown`, never guessed.
+//!   Event, which would prompt. Reported `unknown`, never guessed. The daemon
+//!   sends through osascript, so the app is signed with
+//!   `com.apple.security.automation.apple-events` (entitlements.plist) and
+//!   carries `NSAppleEventsUsageDescription` (src-tauri/Info.plist); without
+//!   them the hardened runtime refuses the event with no prompt at all.
 //! - Notifications: authorization lives in the Swift island
 //!   (UNUserNotificationCenter); Rust reports `unknown` here and the
 //!   island menu shows its own probed state.
