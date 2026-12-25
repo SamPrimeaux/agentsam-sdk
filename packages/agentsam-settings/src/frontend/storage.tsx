@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, ChevronDown, ExternalLink, RefreshCw, Settings2, ShieldCheck } from "lucide-react";
 import type {
   SettingsHost, SettingsSnapshot, SettingsStoragePreferenceInput,
@@ -140,6 +140,33 @@ function StorageTile({ target, host, onChanged }: {
   </article>;
 }
 
+/** Account-level Merkle publishing switch. Renders only when the host can read it. */
+function MerklePublishRow() {
+  const [publish, setPublish] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    fetch('/api/merkle/settings', { credentials: 'include' }).then(r => r.ok ? r.json() : null)
+      .then(d => { if (live && d?.ok) setPublish(d.publish === true); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  if (publish === null) return null;
+  const toggle = async () => {
+    setBusy(true); setError('');
+    try {
+      const r = await fetch('/api/merkle/settings', { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ publish: !publish }) });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error();
+      setPublish(d.publish === true);
+    } catch { setError('Could not save. Try again.'); } finally { setBusy(false); }
+  };
+  return <section aria-label="Merkle snapshots" className="flex items-center justify-between gap-4 rounded-xl border border-border/80 bg-card/40 p-4">
+    <div><h3 className="text-sm font-medium">Merkle snapshots</h3><p className="mt-1 text-xs text-muted-foreground">{error || 'Save your code checkpoints to your account. When off, they stay on your computer.'}</p></div>
+    <button type="button" role="switch" aria-checked={publish} aria-label="Save Merkle snapshots to your account" disabled={busy} onClick={toggle} className={'h-6 w-11 shrink-0 rounded-full border border-border p-0.5 ' + (publish ? 'bg-primary' : 'bg-muted')}><span className={'block size-4 rounded-full bg-background transition-transform ' + (publish ? 'translate-x-5' : '')}/></button>
+  </section>;
+}
+
 export function SettingsStoragePanel({ snapshot, host, onChanged }: {
   snapshot:SettingsSnapshot;host:SettingsHost;onChanged:()=>Promise<void>;
 }) {
@@ -147,6 +174,7 @@ export function SettingsStoragePanel({ snapshot, host, onChanged }: {
   const verified=storage.filter(t=>t.access==="verified").length;
   const attention=storage.filter(t=>t.status==="attention"||t.access==="needs_scope").length;
   return <div className="space-y-6">
+    <MerklePublishRow />
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
         <h2 className="text-[15px] font-semibold tracking-tight">Storage & providers</h2>

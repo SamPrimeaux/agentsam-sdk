@@ -33,6 +33,18 @@
       "cwd": ".",
       "timeout_ms": 15000,
       "inherit_environment": false
+    },
+    "merkle-checkpoint": {
+      "type": "command",
+      "command": "node",
+      "args": [
+        "../bin/agentsam",
+        "merkle",
+        "checkpoint",
+        "--hook"
+      ],
+      "cwd": ".",
+      "timeout_ms": 120000
     }
   },
   "hooks": {
@@ -48,6 +60,13 @@
         "priority": 90,
         "failure_mode": "open",
         "timeout_ms": 15000
+      },
+      {
+        "id": "merkle-checkpoint-stop",
+        "adapter": "merkle-checkpoint",
+        "priority": 95,
+        "failure_mode": "open",
+        "timeout_ms": 120000
       }
     ],
     "session_start": [
@@ -76,6 +95,13 @@
         "priority": 90,
         "failure_mode": "open",
         "timeout_ms": 15000
+      },
+      {
+        "id": "merkle-checkpoint-end",
+        "adapter": "merkle-checkpoint",
+        "priority": 95,
+        "failure_mode": "open",
+        "timeout_ms": 120000
       }
     ]
   }

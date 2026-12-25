@@ -19,6 +19,7 @@ import { resolveStudioSession, resolveStudioSessionUser, resolveStudioAccountIdF
 import { handleSdkContextRequest } from "./sdk-context.js";
 import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
+import { handleMerkle } from "./merkle-snapshots.js";
 import { resolveStudioGoalsCliAccount, resolveStudioAccountCredential, accountCredentialAllowsTool } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
 import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition } from "./agentsam-rc-mcp-server.js";
@@ -1478,6 +1479,11 @@ export default {
     // Nitro delegation below, which answers every other non-vault path
     // first — below it this route returned Nitro's HTML 404 (proven live
     // Dec 24, 2026). Same treatment /api/health/readiness already has.
+    if (url.pathname.startsWith("/api/merkle/")) {
+      const accountId = await sessionAccount() || await resolveStudioGoalsCliAccount(request, env).catch(() => null);
+      return handleMerkle(request, env, accountId);
+    }
+
     if (url.pathname === "/api/health/diagnostics") {
       return handleHealthDiagnostics(request, env, {
         requireStudioBridgeKey,
