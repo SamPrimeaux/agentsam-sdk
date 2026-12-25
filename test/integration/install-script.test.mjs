@@ -7,6 +7,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+// tauri.conf.json is generated, not tracked: make sure it exists before reading it.
+spawnSync(process.execPath, [path.join(root, 'packages/agentsam-desktop-shell/scripts/ensure-tauri-conf.mjs')], { cwd: root });
 const installScript = path.join(root, 'scripts/install.sh');
 
 test('install.sh is a bash npm bootstrap with platform detection', () => {

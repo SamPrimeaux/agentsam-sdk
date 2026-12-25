@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { ensureTauriConf } from './ensure-tauri-conf.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHELL = path.resolve(HERE, '..');
@@ -11,6 +12,7 @@ const read = (...parts) => readFileSync(path.join(...parts), 'utf8');
 
 const prepare = read(HERE, 'prepare-sidecars.mjs');
 const buildBrand = read(HERE, 'build-brand.mjs');
+ensureTauriConf();
 const tauriConf = JSON.parse(read(SHELL, 'src-tauri/tauri.conf.json'));
 const agentsamdRs = read(SHELL, 'src-tauri/src/commands/agentsamd.rs');
 const mainRs = read(SHELL, 'src-tauri/src/main.rs');

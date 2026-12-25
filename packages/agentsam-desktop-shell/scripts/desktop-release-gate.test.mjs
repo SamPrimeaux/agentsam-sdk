@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensureTauriConf } from './ensure-tauri-conf.mjs';
 
 const shellRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const scripts = JSON.parse(readFileSync(path.join(shellRoot, 'package.json'), 'utf8')).scripts;
@@ -54,6 +55,7 @@ test('the native app, desktop manifest, lockfiles and updater share the desktop 
   const app = json('../../apps/local-studio/agentsam.app.json');
   const studioPackage = json('../../apps/local-studio/package.json');
   const studioLock = json('../../apps/local-studio/package-lock.json');
+  ensureTauriConf();
   const tauri = json('src-tauri/tauri.conf.json');
   const shellLock = json('package-lock.json');
   const rootLock = json('../../package-lock.json');
@@ -93,6 +95,7 @@ test('connected desktop uses authenticated host authority, never a second Apps d
 });
 
 test('Local Studio integrated chrome is generated and additional windows inherit it', () => {
+  ensureTauriConf();
   const config = JSON.parse(readFileSync(path.join(shellRoot, 'src-tauri/tauri.conf.json'), 'utf8'));
   const generator = readFileSync(path.join(shellRoot, 'scripts/build-brand.mjs'), 'utf8');
   const menu = readFileSync(path.join(shellRoot, 'src-tauri/src/menu.rs'), 'utf8');
