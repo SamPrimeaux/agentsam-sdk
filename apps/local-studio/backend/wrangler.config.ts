@@ -5,6 +5,7 @@ export default defineWranglerConfig({
 		"@inneranimalmedia/agentsam-sdk/models/inventory": "../../../src/models/inventory-core.js",
 		"@inneranimalmedia/agentsam-sdk/plugins": "../../../src/plugins/index.js",
 		"@inneranimalmedia/agentsam-analytics/server": "../../../packages/agentsam-analytics/src/server/index.ts",
+		"@inneranimalmedia/agentsam-connector-cloudflare/families/basin": "../../../packages/connectors/cfoa/src/families/basin.js",
 		"@inneranimalmedia/financial-analytics/server": "../../../packages/financial-analytics/src/server/index.ts",
 	},
 	rules: [

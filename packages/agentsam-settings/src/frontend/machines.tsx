@@ -41,7 +41,7 @@ export type SettingsMachineHost = {
   /** Start a saved, exact account-owned pairing without minting a new code. */
   reconnectCommand?: (machine: SettingsMachine, connection: SettingsMachineConnection) => string | null;
   verifyDevice?: (machine: SettingsMachine, connection: SettingsMachineConnection) => Promise<unknown>;
-  listProbeHistory?: (connectionId:string)=>Promise<ProbeHistoryEvent[]>;
+  listProbeHistory?: (connectionId:string)=>Promise<ProbeHistoryEvent[] | ProbeHistoryResult>;
   /** Owner-confirmed same-device merge: duplicate record folds into survivor. */
   merge?: (survivorInstanceId: string, duplicateInstanceId: string) => Promise<unknown>;
 };
@@ -209,18 +209,21 @@ function SetupDialog({host, machine, connection, records, refresh, onClose}: {ho
   </dialog>;
 }
 type ProbeHistoryEvent = { id:string; createdAt:number; outcome:string; durationMs:number|null; errorCode:string|null; dimensions?:{unavailable?:Record<string,string>} };
+export type ProbeHistoryResult = { events: ProbeHistoryEvent[]; basin?: {status:"queried"|"unavailable"; reason:string|null; action:string|null; eventCount:number|null; eventIds:string[]} };
 function ProbeHistory({host,connectionId}:{host:SettingsMachineHost;connectionId:string}) {
   const [events,setEvents]=useState<ProbeHistoryEvent[]|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const [basin,setBasin]=useState<ProbeHistoryResult['basin']>(undefined);
   if(!host.listProbeHistory) return null;
-  const load=async()=>{setBusy(true);setError('');try{setEvents(await host.listProbeHistory!(connectionId));}catch(e){setError(e instanceof Error?e.message:'Probe history unavailable');}finally{setBusy(false);}};
+  const load=async()=>{setBusy(true);setError('');setBasin(undefined);setEvents(null);try{const result=await host.listProbeHistory!(connectionId);setEvents(Array.isArray(result)?result:result.events);setBasin(Array.isArray(result)?undefined:result.basin);}catch(e){setError(e instanceof Error?e.message:'Probe history unavailable');}finally{setBusy(false);}};
   return <div className="grid gap-2 rounded-lg border border-border p-3 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2"><strong>Probe history</strong><button className={button} disabled={busy} onClick={()=>void load()}>{busy?'Loading…':events?'Refresh history':'Load history'}</button></div>
-    <p className="text-muted-foreground">Account-scoped analytics mirror. Basin ingestion is a separate pipeline; this list does not assert delivery.</p>
+    <p className="text-muted-foreground">Immediate account-scoped probe history. Basin results may lag the live mirror.</p>
+    {basin?.status==="queried"?<div className="rounded-md bg-muted p-2"><strong>Basin queried</strong><p>{basin.eventCount} matching event IDs in the latest 100 results (last 30 days). {events?.filter(e=>basin.eventIds.includes(e.id)).length ?? 0} match this history.</p></div>:basin?.status==="unavailable"?<div role="status" className="rounded-md border border-border p-2"><strong>Basin unavailable</strong><p className="font-mono">{basin.reason}</p><p>{basin.action}</p></div>:null}
     {error?<p role="alert" className="text-destructive">{error}</p>:null}
     {events?.length===0?<p>No recorded verification events for this connection.</p>:null}
-    {events?.length?<div className="grid divide-y divide-border">{events.map(e=><div className="grid gap-1 py-2" key={e.id}><div className="flex justify-between gap-2"><span>{when(e.createdAt)}</span><strong>{e.outcome}</strong></div><span className="font-mono break-all">{e.durationMs===null?e.dimensions?.unavailable?.hosted_roundtrip_ms||'measurement_unavailable':e.durationMs+' ms'}{e.errorCode?' · '+e.errorCode:''}</span><span className="font-mono text-muted-foreground break-all">{e.id}</span></div>)}</div>:null}
+    {events?.length?<div className="grid divide-y divide-border">{events.map(e=><div className="grid gap-1 py-2" key={e.id}><div className="flex justify-between gap-2"><span>{when(e.createdAt)}</span><strong>{e.outcome}</strong></div><span className="font-mono break-all">{e.durationMs===null?e.dimensions?.unavailable?.hosted_roundtrip_ms||'measurement_unavailable':e.durationMs+' ms'}{e.errorCode?' · '+e.errorCode:''}</span><span className="font-mono text-muted-foreground break-all">{e.id}</span>{basin?.status==="queried"?<span className="text-muted-foreground">{basin.eventIds.includes(e.id)?"Matching warehouse row":"Not in the queried warehouse window"}</span>:null}</div>)}</div>:null}
   </div>;
 }
 function ConnectionDetails({machine,c,host,refresh,onSetup,onError}: {machine:SettingsMachine;c:SettingsMachineConnection;host:SettingsMachineHost;refresh:()=>Promise<void>;onSetup:()=>void;onError:(error:string)=>void}) {

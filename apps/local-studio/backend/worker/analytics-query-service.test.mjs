@@ -252,3 +252,46 @@ test("runtime probe history reads only the authorized connection and account", a
   assert.equal((await handleAnalyticsQueryRequest(req("conn_b"),env,"acct-a")).status,404);
   sqlite.close();
 });
+
+test("authenticated route queries Basin with the actual encrypted account Vault credential and retains immediate D1 evidence", async () => {
+  const {sqlite,env}=fixture();
+  const {mintVaultMasterKeyV1,importVaultMasterKey,encryptVaultSecret}=await import("@inneranimalmedia/agentsam-vault");
+  const originalFetch=globalThis.fetch;
+  try {
+    env.CLOUDFLARE_ACCOUNT_ID="a".repeat(32);
+    env.CLOUDFLARE_API_TOKEN="not-the-basin-token";
+    env.VAULT_MASTER_KEY=mintVaultMasterKeyV1();
+    sqlite.exec(`CREATE TABLE terminal_connections(account_id TEXT,id TEXT);
+      INSERT INTO terminal_connections VALUES ('acct-a','conn_a'),('acct-b','conn_b');
+      CREATE TABLE user_secrets(id TEXT PRIMARY KEY,account_id TEXT,secret_name TEXT,service_name TEXT,secret_value_encrypted TEXT,secret_type TEXT,kind TEXT,scopes_json TEXT,expires_at INTEGER,metadata_json TEXT,is_active INTEGER,updated_at INTEGER,last_used_at INTEGER,usage_count INTEGER);`);
+    const name="CLOUDFLARE_BASIN_SQL_TOKEN";
+    const key=await importVaultMasterKey(env.VAULT_MASTER_KEY);
+    const value="dedicated-test-basin-token";
+    const ciphertext=await encryptVaultSecret(key,value,"acct-a:cloudflare:"+name);
+    sqlite.prepare("INSERT INTO user_secrets VALUES (?,?,?,?,?,'api_key','provider_key','[]',NULL,?,1,1,NULL,0)").run("usec_a","acct-a",name,"cloudflare",ciphertext,JSON.stringify({key_version:1,aad_bound:true}));
+    sqlite.prepare("INSERT INTO agentsam_analytics(id,account_id,source_table,source_id,domain,operation,outcome,duration_ms,created_at_unix,dimensions_json,metrics_json) VALUES ('probe-a','acct-a','terminal_connections','conn_a','runtime','runtime.verify','success',0,1,'{}','{}')").run();
+    let calls=0;
+    globalThis.fetch=async(url,options)=>{
+      calls++;
+      assert.equal(options.headers.Authorization,"Bearer "+value);
+      assert.match(url,/\/basin-sql\/query\/agentsam-analytics$/);
+      const {query}=JSON.parse(options.body);
+      assert.match(query,/account_id = 'acct-a'/);
+      assert.match(query,/source_id = 'conn_a'/);
+      return Response.json({success:true,result:{rows:[{event_id:"probe-a",account_id:"acct-a",source_id:"conn_a"}]}});
+    };
+    const request=(id)=>new Request("https://studio.test/api/analytics/runtime-probes?connection="+id);
+    const own=await handleAnalyticsQueryRequest(request("conn_a"),env,"acct-a");
+    assert.equal(own.status,200);
+    assert.equal(own.body.basin_read_verified,true);
+    assert.equal(own.body.basin.eventCount,1);
+    assert.deepEqual(own.body.basin.eventIds,["probe-a"]);
+    assert.equal(own.body.events[0].durationMs,0);
+    assert.ok(!JSON.stringify(own.body).includes(value));
+    assert.equal((await handleAnalyticsQueryRequest(request("conn_a"),env,"acct-b")).status,404);
+    const other=await handleAnalyticsQueryRequest(request("conn_b"),env,"acct-b");
+    assert.equal(other.body.basin.reason,"basin_credential_required");
+    assert.equal(other.body.basin.eventCount,null);
+    assert.equal(calls,1);
+  } finally {globalThis.fetch=originalFetch;sqlite.close();}
+});
