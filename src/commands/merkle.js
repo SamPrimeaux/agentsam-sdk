@@ -14,6 +14,8 @@ export function printMerkleHelp() {
   verify <snapshot>           Check current files against a saved manifest
   diff <a> <b>                Compare two directories or snapshot files
   inspect [path]              Show every path and hash (also accepts a snapshot)
+  checkpoint                  Snapshot locally; publish if your account has it on
+                              (--enable | --disable | --status)
   persist <snapshot>          Publish a saved snapshot through WEBSITE_ASSETS/DB bindings
   explore [path]              Open the interactive tree explorer
 
@@ -88,6 +90,11 @@ async function comparison(opts, progress) {
 }
 
 export async function runMerkle(argv = []) {
+  if (argv[0] === 'checkpoint') {
+    const { runMerkleCheckpoint } = await import('./merkle-checkpoint.js');
+    try { return await runMerkleCheckpoint(argv.slice(1)); }
+    catch (error) { process.exitCode = 2; process.stderr.write(`Merkle checkpoint: ${safeText(error.message)}\n`); return null; }
+  }
   if (argv[0] === 'persist') {
     try { return await runMerklePersist(argv.slice(1)); }
     catch (error) {

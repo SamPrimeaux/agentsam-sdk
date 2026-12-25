@@ -135,11 +135,11 @@ function safeId(value) {
   return clean(value).replace(/[^A-Za-z0-9._-]+/g, '').slice(0, 96);
 }
 
-function snapshotIdFor({ snapshot, repositoryId, captureKind, deploymentId }) {
+function snapshotIdFor({ snapshot, accountId, repositoryId, captureKind, deploymentId }) {
   const deployment = safeId(deploymentId);
   if (captureKind === 'deploy' && deployment) return `mrs_dep_${deployment.toLowerCase()}`;
   const digest = createHash('sha256')
-    .update([repositoryId, snapshot.rootHash, snapshot.semantic?.rootHash || '', captureKind].join('\0'))
+    .update([accountId, repositoryId, snapshot.rootHash, snapshot.semantic?.rootHash || '', captureKind].join('\0'))
     .digest('hex');
   return `mrs_${digest.slice(0, 24)}`;
 }
@@ -182,7 +182,7 @@ export function buildMerklePersistencePlan({
   if (captureKind !== 'deploy' && !clean(connectionId) && !clean(runtimeLeaseId)) throw new Error('execution_provenance_required');
   let git = null;
   try { git = resolveGitContext({ cwd: root }); } catch { git = null; }
-  const snapshotId = snapshotIdFor({ snapshot, repositoryId: repository, captureKind, deploymentId });
+  const snapshotId = snapshotIdFor({ snapshot, accountId: account, repositoryId: repository, captureKind, deploymentId });
   const prefix = normalizeMerkleStoragePrefix(storagePrefix);
   const storageKey = merkleSnapshotStorageKey({ accountId: account, repositoryId: repository, snapshotId, prefix });
   const createdAt = Math.floor(Date.now() / 1000);
@@ -284,7 +284,8 @@ ON CONFLICT(snapshot_id) DO UPDATE SET
   classifier_format=excluded.classifier_format,
   classifier_version=excluded.classifier_version,
   classifier_source=excluded.classifier_source,
-  revision=revision + 1;`;
+  revision=revision + 1
+WHERE ${MERKLE_SNAPSHOT_TABLE}.account_id = excluded.account_id;`;
   if (!row.parent_snapshot_id) return insert;
   return `${insert}
 INSERT OR IGNORE INTO ${MERKLE_EDGE_TABLE} (account_id, child_snapshot_id, parent_snapshot_id, edge_kind)
