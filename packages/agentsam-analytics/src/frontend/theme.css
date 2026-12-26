@@ -278,7 +278,7 @@
 .aa-table tbody tr:last-child td { border-bottom: 0; }
 .aa-empty,
 .aa-loading { padding: 26px !important; text-align: center !important; color: var(--aa-muted) !important; font-family: inherit !important; }
-.aa-loading { border: 1px dashed #d7dfe8; border-radius: 12px; background: rgba(255,255,255,.7); }
+.aa-loading { border: 1px dashed var(--aa-line); border-radius: 12px; background: var(--aa-card); }
 
 .aa-alert { padding: 11px 13px; margin-bottom: 12px; border-radius: 9px; font-size: 11px; line-height: 1.45; }
 .aa-alert-error { border: 1px solid #efc9c6; background: var(--aa-danger-soft); color: var(--aa-danger); }

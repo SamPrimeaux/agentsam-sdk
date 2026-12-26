@@ -387,14 +387,16 @@ export function AgentSamAnalyticsPage({ baseUrl = "" }: { baseUrl?: string }) {
       signal: controller.signal,
     })
       .then((data) => {
-        setLoaded((previous) => ({ ...previous, [section]: data }));
+        if (!controller.signal.aborted) setLoaded((previous) => ({ ...previous, [section]: data }));
       })
       .catch((cause) => {
         if (!controller.signal.aborted) {
           const message = String(cause?.message || cause);
           setError(message.includes("authenticated_account_required")
             ? "Sign in to the same AgentSam account to view platform analytics."
-            : message);
+            : message.includes("analytics_payload_invalid")
+              ? "Analytics returned an incomplete response. Refresh to try again."
+              : "Analytics could not be loaded. Refresh to try again.");
         }
       })
       .finally(() => {
@@ -405,9 +407,10 @@ export function AgentSamAnalyticsPage({ baseUrl = "" }: { baseUrl?: string }) {
   }, [baseUrl, range, section, refresh]);
 
   const body = useMemo(() => {
-    const data = loaded[section];
+    const candidate = loaded[section];
+    const data = candidate?.range === range ? candidate : undefined;
     if (!data && loading) return <div className="aa-loading" role="status">Loading measured analytics…</div>;
-    if (!data) return <div className="aa-empty-state" role="status">{error ? "Analytics is waiting for an authenticated account session. Sign in, then refresh this view." : "No analytics data was returned for this period. Try another range or refresh."}</div>;
+    if (!data) return <div className="aa-empty-state" role="status">{error ? "No verified data is available for this period." : "No analytics data was returned for this period. Try another range or refresh."}</div>;
 
     if (section === "overview") {
       return <Overview data={data as AgentSamAnalyticsReadModels["overview"]} />;
@@ -425,10 +428,10 @@ export function AgentSamAnalyticsPage({ baseUrl = "" }: { baseUrl?: string }) {
       return <Health data={data as AgentSamAnalyticsReadModels["health"]} />;
     }
     return <Scores data={data as AgentSamAnalyticsReadModels["scores"]} />;
-  }, [error, loaded, loading, section]);
+  }, [error, loaded, loading, section, range]);
 
   const activeSection = SECTIONS.find((item) => item.key === section);
-  const activeData = loaded[section];
+  const activeData = loaded[section]?.range === range ? loaded[section] : undefined;
   const updatedAt = activeData?.generated_at
     ? new Date(activeData.generated_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
     : null;
