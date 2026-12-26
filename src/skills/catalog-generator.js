@@ -90,6 +90,11 @@ function nearestPackage(root, dir) {
 }
 
 /** Every convention location that can hold skill folders, relative to root. */
+function isStagedOutput(packageDir) {
+  const ignore = path.join(packageDir, '.gitignore');
+  return fs.existsSync(ignore) && fs.readFileSync(ignore, 'utf8').split(/\r?\n/).some(line => line.trim() === '/skills/');
+}
+
 export function skillCollectionRoots(root) {
   const roots = [{ dir: path.join(root, 'skills'), bundled: true }];
   for (const parent of ['packages', 'apps']) {
@@ -98,7 +103,8 @@ export function skillCollectionRoots(root) {
     for (const entry of fs.readdirSync(parentDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       if (!entry.isDirectory()) continue;
       const skillsDir = path.join(parentDir, entry.name, 'skills');
-      if (fs.existsSync(skillsDir)) roots.push({ dir: skillsDir, bundled: false });
+      // A gitignored skills/ is a build projection of canonical skills (packages/geaux), not a second source.
+      if (fs.existsSync(skillsDir) && !isStagedOutput(path.join(parentDir, entry.name))) roots.push({ dir: skillsDir, bundled: false });
     }
   }
   return roots;

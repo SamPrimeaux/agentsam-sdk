@@ -328,7 +328,8 @@
     "apps/agentsam-go-worker/runtime/go.sum",
     "apps/agentsam-go-worker/runtime/**/*.go",
     "docs/agentsam-remote-control",
-    "docs/agentsam-remote-control/**"
+    "docs/agentsam-remote-control/**",
+    "!**/target/**"
   ],
   "workspaces": [
     "packages/primetech-procedures",

@@ -1,0 +1,17 @@
+{
+  "schema": "agentsam.local.diagnostic.workflow.v1",
+  "workflow_key": "desktop-process-footprint",
+  "display_name": "Installed desktop process footprint (macOS)",
+  "runtime": "local",
+  "platform": "darwin",
+  "revision": 1,
+  "default_app": "/Applications/AgentSam.app",
+  "duration_seconds": 60,
+  "interval_seconds": 1,
+  "steps": [
+    {"id": "identify", "operation": "identify-installed-app"},
+    {"id": "sample", "operation": "sample-attributed-processes", "depends_on": ["identify"]},
+    {"id": "summarize", "operation": "summarize-observed-footprint", "depends_on": ["sample"]},
+    {"id": "evidence", "operation": "hash-local-evidence", "depends_on": ["summarize"]}
+  ]
+}

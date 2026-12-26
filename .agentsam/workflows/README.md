@@ -71,3 +71,54 @@ deployment or merge permission is included.** Local receipts identify their
 unverified local authority explicitly and never claim merge authority. The
 separate managed account verifier and merge-gate integration must validate a
 trusted runner's authenticated receipt against the precise merge candidate.
+
+## Installed desktop process footprint (macOS, live diagnostic)
+
+This is **not** a distribution lane. It intentionally samples the live user
+session and installed application, rather than creating a detached checkout or
+an isolated HOME. No installation, restart, privilege escalation, publishing,
+deployment, credential read, or remote upload is performed.
+
+Quit any other AgentSam builds, launch the installed application, then run:
+
+~~~sh
+agentsam workflows local review desktop-process-footprint
+agentsam workflows local run desktop-process-footprint --duration 60 --phase idle
+agentsam workflows local run desktop-process-footprint --duration 90 --phase interactive
+~~~
+
+For a source checkout before installing the updated CLI:
+
+~~~sh
+node bin/agentsam workflows local run desktop-process-footprint --duration 60 --phase interactive
+# Direct diagnostic entry point, also works independently of the CLI build:
+python3 -B scripts/performance/desktop_process_footprint.py run --duration 60 --phase interactive
+~~~
+
+Evidence is private in a new directory under ~/.agentsam/performance/.
+Inspect summary.json, then samples.jsonl for individual process measurements.
+Verify artifact integrity with:
+
+~~~sh
+agentsam workflows local verify /absolute/path/to/desktop-footprint-run
+~~~
+
+The default target is /Applications/AgentSam.app; an explicit --app override
+supports other installations. An exact executable match and stable process
+start identity are required. Competing desktop builds cause refusal or a
+partial run, not a silent blended measurement. The runner uses the current
+user's process table, descendant relationships, exact bundle paths, manifest-
+declared launchd service PIDs, and optional macOS responsible-process
+attribution for detached WebKit/XPC workers. Missing attribution never causes
+unrelated WebKit processes to be included. The diagnostic reports unassigned
+WebKit candidates separately; its optional responsibility API is non-public
+and may be absent on another macOS release.
+
+CPU is measured from own-process counter deltas (100% = one logical core).
+Memory uses Darwin physical footprint counters and separately reports summed
+RSS, neither a proof of unique physical pages. Read/write counters are sampled
+deltas, not an exhaustive I/O trace. Newly started or exited processes can be
+missed between samples. Shared daemon use can include unrelated AgentSam work;
+GPU, network, energy, and cold launch require additional instrumented tests.
+Evidence includes sample/counter coverage and SHA-256 digests, but does not
+constitute signed attestation or claim release authority.
