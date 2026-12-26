@@ -1,3 +1,4 @@
+import { processError, usageError } from '../errors/index.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +13,7 @@ import {
 
 function value(args, index, flag) {
   const next = args[index + 1];
-  if (!next || next.startsWith('--')) throw new Error(`Missing value for ${flag}`);
+  if (!next || next.startsWith('--')) throw usageError(`Missing value for ${flag}`, { command: 'agentsam merkle persist', stage: 'validate' });
   return next;
 }
 
@@ -70,11 +71,11 @@ function parse(args) {
       '--environment': 'environment', '--wrangler-bin': 'wranglerBin', '--root': 'root',
     };
     if (map[arg]) { opts[map[arg]] = value(args, i, arg); i += 1; continue; }
-    throw new Error(`Unknown merkle persist option: ${arg}`);
+    throw usageError(`Unknown merkle persist option: ${arg}`, { command: 'agentsam merkle persist', stage: 'validate' });
   }
-  if (!opts.snapshotPath) throw new Error('snapshot_file_required');
-  if (!opts.wranglerConfig) throw new Error('explicit_wrangler_config_required');
-  if (!opts.storageAccount) throw new Error('explicit_storage_account_required');
+  if (!opts.snapshotPath) throw usageError('snapshot_file_required', { command: 'agentsam merkle persist', stage: 'validate' });
+  if (!opts.wranglerConfig) throw usageError('explicit_wrangler_config_required', { command: 'agentsam merkle persist', stage: 'validate' });
+  if (!opts.storageAccount) throw usageError('explicit_storage_account_required', { command: 'agentsam merkle persist', stage: 'validate' });
   opts.connectionId ||= process.env.AGENTSAM_CONNECTION_ID || '';
   opts.runtimeLeaseId ||= process.env.AGENTSAM_RUNTIME_LEASE_ID || '';
   return opts;
@@ -83,12 +84,12 @@ function parse(args) {
 export function resolveMerklePersistenceIdentity(root, options = {}) {
   const session = options.session;
   const accountId = String(session?.account_id || '').trim();
-  if (!accountId) throw new Error('agentsam_login_required_for_merkle_persistence');
+  if (!accountId) throw processError('agentsam_login_required_for_merkle_persistence', { command: 'agentsam merkle persist', reason: 'auth_missing', hints: { next: 'Run agentsam login.' } });
 
   const projectConfig = options.projectConfig ?? tryReadProjectConfig(root);
   const gitRepositoryId = portableRepositoryIdFromGit(root);
   const repositoryId = gitRepositoryId || getRepositoryId(projectConfig);
-  if (!repositoryId) throw new Error('repository_identity_unresolved');
+  if (!repositoryId) throw processError('repository_identity_unresolved', { command: 'agentsam merkle persist', reason: 'precondition_failed' });
 
   return {
     accountId,
@@ -99,9 +100,9 @@ export function resolveMerklePersistenceIdentity(root, options = {}) {
 
 export async function verifyMerkleStorageAccount(storageAccount, root, { contextLoader = () => studioRequest('/api/sdk/context?include=capabilities', { root, authorityMode: 'account' }) } = {}) {
   const context = await contextLoader();
-  if (context?.authenticated !== true || context?.ok === false) throw new Error('merkle_account_context_unverified');
+  if (context?.authenticated !== true || context?.ok === false) throw processError('merkle_account_context_unverified', { command: 'agentsam merkle persist', reason: 'auth_invalid' });
   const accountId = String(context.account_id || context.account?.id || context.owner_account_id || '').trim();
-  if (!accountId || accountId !== storageAccount) throw new Error('merkle_storage_account_mismatch');
+  if (!accountId || accountId !== storageAccount) throw processError('merkle_storage_account_mismatch', { command: 'agentsam merkle persist', reason: 'permission_denied' });
   return { account_id: accountId };
 }
 
@@ -112,14 +113,14 @@ export function authorizeMerkleStorage(accountId, wrangler, { policyPath = path.
   let policy;
   try {
     const stat = fs.lstatSync(policyPath);
-    if (!stat.isFile() || (process.platform !== 'win32' && (stat.mode & 0o077))) throw new Error('not_private');
+    if (!stat.isFile() || (process.platform !== 'win32' && (stat.mode & 0o077))) throw processError('not_private', { command: 'agentsam merkle persist', reason: 'permission_denied' });
     policy = JSON.parse(fs.readFileSync(policyPath, 'utf8'));
-  } catch { throw new Error('merkle_private_storage_policy_required'); }
+  } catch { throw processError('merkle_private_storage_policy_required', { command: 'agentsam merkle persist', reason: 'precondition_failed' }); }
   const allowed = policy?.schema === 'agentsam.merkle.storage.v1' && Array.isArray(policy.destinations) && policy.destinations.some(row =>
     row.account_id === accountId && row.config_path === wrangler.config_path &&
     (row.environment || null) === wrangler.environment && row.storage_bucket === wrangler.storage_bucket &&
     (row.database_name || null) === wrangler.database_name);
-  if (!allowed) throw new Error('merkle_storage_destination_not_authorized');
+  if (!allowed) throw processError('merkle_storage_destination_not_authorized', { command: 'agentsam merkle persist', reason: 'permission_denied' });
 }
 
 export async function runMerklePersist(args = [], options = {}) {

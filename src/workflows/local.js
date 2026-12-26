@@ -3,7 +3,8 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { runLocalDistribution } from './distribution.js';
 
-const KEY = 'desktop-process-footprint';
+export const LOCAL_DIAGNOSTIC_WORKFLOW_KEY = 'desktop-process-footprint';
+const KEY = LOCAL_DIAGNOSTIC_WORKFLOW_KEY;
 const FLOW = '.agentsam/workflows/' + KEY + '.json';
 const SCRIPT = 'scripts/performance/desktop_process_footprint.py';
 

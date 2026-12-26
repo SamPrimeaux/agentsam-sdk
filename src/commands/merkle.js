@@ -1,3 +1,4 @@
+import { usageError } from '../errors/index.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildMerkleTree, saveSnapshot, readSnapshot, diffTrees, normalizePolicy } from '../../packages/agentsam-repository/src/merkle/index.js';
@@ -45,7 +46,7 @@ export function printMerkleHelp() {
 
 function parse(argv) {
   const [command, ...args] = argv;
-  if (!['root', 'snapshot', 'verify', 'diff', 'inspect', 'explore', 'tui'].includes(command)) throw new Error(`Unknown Merkle command: ${command}`);
+  if (!['root', 'snapshot', 'verify', 'diff', 'inspect', 'explore', 'tui'].includes(command)) throw usageError(`Unknown Merkle command: ${command}`, { command: 'agentsam merkle', stage: 'validate' });
   const publicCommand = command === 'tui' ? 'explore' : command;
   const opts = { command: publicCommand, paths: [], include: [], exclude: [], tui: publicCommand === 'explore', json: false, force: false, semantic: false };
   let positionalOnly = false;
@@ -57,7 +58,7 @@ function parse(argv) {
     else if (['--json', '--force', '--semantic', '--persist'].includes(arg)) opts[arg.slice(2)] = true;
     else if (['--out', '--root', '--include', '--exclude', '--connection-id', '--runtime-lease-id', '--capture-kind', '--wrangler-config', '--storage-account'].includes(arg)) {
       const value = args[++i];
-      if (!value || value.startsWith('--')) throw new Error(`Missing value for ${arg}`);
+      if (!value || value.startsWith('--')) throw usageError(`Missing value for ${arg}`, { command: 'agentsam merkle', stage: 'validate' });
       if (['--include', '--exclude'].includes(arg)) opts[arg.slice(2)].push(value);
       else if (arg === '--connection-id') opts.connectionId = value;
       else if (arg === '--runtime-lease-id') opts.runtimeLeaseId = value;
@@ -65,18 +66,18 @@ function parse(argv) {
       else if (arg === '--wrangler-config') opts.wranglerConfig = value;
       else if (arg === '--storage-account') opts.storageAccount = value;
       else opts[arg.slice(2)] = value;
-    } else throw new Error(`Unknown option: ${arg}`);
+    } else throw usageError(`Unknown option: ${arg}`, { command: 'agentsam merkle', stage: 'validate' });
   }
   const count = command === 'diff' ? 2 : command === 'verify' ? 1 : 0;
-  if (opts.paths.length > (count || 1) || (count && opts.paths.length !== count)) throw new Error(`Invalid arguments for ${command}; see agentsam merkle --help.`);
+  if (opts.paths.length > (count || 1) || (count && opts.paths.length !== count)) throw usageError(`Invalid arguments for ${command}; see agentsam merkle --help.`, { command: 'agentsam merkle', stage: 'validate' });
   if (!count && !opts.paths.length) opts.paths.push('.');
-  if ((opts.out || opts.force) && command !== 'snapshot') throw new Error('--out and --force apply only to snapshot.');
-  if (opts.persist && command !== 'snapshot') throw new Error('--persist applies only to snapshot.');
-  if (opts.persist && (!opts.wranglerConfig || !opts.storageAccount)) throw new Error('--persist requires --wrangler-config and --storage-account');
-  if (opts.root && command !== 'verify') throw new Error('--root applies only to verify.');
-  if (command === 'snapshot' && opts.tui) throw new Error('Use inspect --interactive after saving a snapshot.');
-  if (opts.semantic && !['root', 'snapshot', 'inspect'].includes(command)) throw new Error('--semantic applies only to root, snapshot, or inspect.');
-  if (command === 'verify' && (opts.include.length || opts.exclude.length)) throw new Error('Verification uses the snapshot\'s saved ignore rules.');
+  if ((opts.out || opts.force) && command !== 'snapshot') throw usageError('--out and --force apply only to snapshot.', { command: 'agentsam merkle', stage: 'validate' });
+  if (opts.persist && command !== 'snapshot') throw usageError('--persist applies only to snapshot.', { command: 'agentsam merkle', stage: 'validate' });
+  if (opts.persist && (!opts.wranglerConfig || !opts.storageAccount)) throw usageError('--persist requires --wrangler-config and --storage-account', { command: 'agentsam merkle', stage: 'validate' });
+  if (opts.root && command !== 'verify') throw usageError('--root applies only to verify.', { command: 'agentsam merkle', stage: 'validate' });
+  if (command === 'snapshot' && opts.tui) throw usageError('Use inspect --interactive after saving a snapshot.', { command: 'agentsam merkle', stage: 'validate' });
+  if (opts.semantic && !['root', 'snapshot', 'inspect'].includes(command)) throw usageError('--semantic applies only to root, snapshot, or inspect.', { command: 'agentsam merkle', stage: 'validate' });
+  if (command === 'verify' && (opts.include.length || opts.exclude.length)) throw usageError('Verification uses the snapshot\'s saved ignore rules.', { command: 'agentsam merkle', stage: 'validate' });
   opts.policy = normalizePolicy(opts);
   return opts;
 }
@@ -86,7 +87,7 @@ async function comparison(opts, progress) {
     target, snapshot: (await fs.stat(target)).isDirectory() ? null : await readSnapshot(target),
   })));
   const baseline = inputs.find((input) => input.snapshot)?.snapshot;
-  if (baseline && (opts.include.length || opts.exclude.length)) throw new Error('Snapshot comparisons use saved ignore rules; omit --include/--exclude.');
+  if (baseline && (opts.include.length || opts.exclude.length)) throw usageError('Snapshot comparisons use saved ignore rules; omit --include/--exclude.', { command: 'agentsam merkle', stage: 'validate' });
   const policy = baseline?.policy || opts.policy;
   const trees = [];
   for (const input of inputs) trees.push(input.snapshot || await buildMerkleTree(input.target, { ...progress, policy }));
@@ -135,7 +136,7 @@ export async function runMerkle(argv = []) {
         return { title: 'Merkle snapshot', tree, output, persisted };
       }
       const isSnapshot = ['inspect', 'explore'].includes(opts.command) && !(await fs.stat(target)).isDirectory();
-      if (isSnapshot && (opts.include.length || opts.exclude.length)) throw new Error('Snapshot inspection uses saved ignore rules.');
+      if (isSnapshot && (opts.include.length || opts.exclude.length)) throw usageError('Snapshot inspection uses saved ignore rules.', { command: 'agentsam merkle', stage: 'validate' });
       const tree = isSnapshot ? await readSnapshot(target) : await buildMerkleTree(target, { ...progress, policy: opts.policy, semantic: opts.semantic });
       return { title: isSnapshot ? 'Saved Merkle tree' : 'Merkle root', tree };
     };
