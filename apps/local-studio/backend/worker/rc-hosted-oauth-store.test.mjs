@@ -81,8 +81,8 @@ async function build({ now, cimd } = {}) {
 const call = (rc, path, init) => rc.fetch(new Request(ORIGIN + path, init));
 const form = (o) => new URLSearchParams(o);
 
-async function flow(rc, { cookie = 'sid=sess_a', scope = 'openid terminal.read' } = {}) {
-  const reg = await (await call(rc, '/oauth/mcp/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'ChatGPT', redirect_uris: [CB], grant_types: ['authorization_code', 'refresh_token'] }) })).json();
+async function flow(rc, { cookie = 'sid=sess_a', scope = 'openid terminal.read', clientId } = {}) {
+  const reg = clientId ? { client_id: clientId } : await (await call(rc, '/oauth/mcp/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'ChatGPT', redirect_uris: [CB], grant_types: ['authorization_code', 'refresh_token'] }) })).json();
   const verifier = 'v'.repeat(43) + 'A';
   const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))).toString('base64url');
   const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: CB, state: 's', scope, resource: RES, code_challenge: challenge, code_challenge_method: 'S256', nonce: 'n' });
@@ -251,5 +251,33 @@ test('hosted CIMD: advertised, persisted with expiry, cached, refreshed, stale n
   assert.equal(calls, 2, 'refreshed after expiry');
   current += 121; status = 500;
   await assert.rejects(rc.authorizationServer.resolveClient(id), (e) => e.code === 'invalid_client', 'stale never served');
+  sqlite.close();
+});
+
+test('hosted CIMD accepts the negotiated public method and completes consent, token, refresh, revoke and MCP discovery', async () => {
+  const id = 'https://client.example.test/meta.json';
+  const fetch = async () => Response.json({
+    client_id: id, redirect_uris: [CB], client_name: 'Interoperability client',
+    token_endpoint_auth_method: 'private_key_jwt',
+    token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+    grant_types: ['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:jwt-bearer'],
+    response_types: ['code'], jwks_uri: 'https://client.example.test/jwks.json',
+    token_endpoint_auth_signing_alg: 'RS256',
+  });
+  const { rc, sqlite } = await build({ cimd: { fetch } });
+  const { reg, verifier, done } = await flow(rc, { clientId: id, scope: 'terminal.read' });
+  assert.equal(done.status, 302);
+  const response = await exchange(rc, reg, new URL(done.headers.get('location')).searchParams.get('code'), verifier);
+  assert.equal(response.status, 200);
+  const tokens = await response.json();
+  assert.equal((await mcp(rc, tokens.access_token)).status, 200);
+  const rotated = await call(rc, '/oauth/mcp/token', { method: 'POST', body: form({ grant_type: 'refresh_token', client_id: id, refresh_token: tokens.refresh_token, resource: RES }) });
+  assert.equal(rotated.status, 200);
+  const next = await rotated.json();
+  assert.equal((await mcp(rc, next.access_token)).status, 200);
+  const revoke = await call(rc, '/oauth/mcp/revoke', { method: 'POST', body: form({ token: next.refresh_token, client_id: id }) });
+  assert.equal(revoke.status, 200);
+  assert.equal((await mcp(rc, next.access_token)).status, 401);
+  assert.equal(sqlite.prepare('SELECT token_endpoint_auth_method FROM oauth_clients WHERE client_id=?').get(id).token_endpoint_auth_method, 'none');
   sqlite.close();
 });

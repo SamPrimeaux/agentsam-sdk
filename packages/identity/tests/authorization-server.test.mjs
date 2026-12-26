@@ -111,6 +111,38 @@ test('CIMD: validated fetch, URL/client_id match, SSRF guards, cache and fail-cl
   await rejects(off.server.resolveClient(id), 'invalid_client');
 });
 
+test('CIMD negotiates mutually supported methods and grants without weakening DCR', async () => {
+  const id = 'https://client.example.test/meta.json';
+  let document = {
+    client_id: id, client_name: 'Interoperability client', redirect_uris: [CB],
+    token_endpoint_auth_method: 'private_key_jwt',
+    token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+    grant_types: ['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:jwt-bearer'],
+    response_types: ['code'], jwks_uri: 'https://client.example.test/jwks.json',
+    token_endpoint_auth_signing_alg: 'RS256',
+  };
+  const fetch = async () => new Response(JSON.stringify(document), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=60' } });
+  const { server, clock, sqlite } = await fixture({ extra: { registration: { cimd: true, cimdOptions: { fetch } } } });
+  const c = await server.resolveClient(id);
+  assert.equal(c.tokenEndpointAuthMethod, 'none');
+  assert.deepEqual(c.grantTypes, ['authorization_code', 'refresh_token']);
+  assert.deepEqual((await server.metadata()).token_endpoint_auth_methods_supported, ['none']);
+  const a = await authorize(server, { client_id: id });
+  await rejects(exchange(server, { client_id: id }, a, { client_assertion: 'not-a-jwt', client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer' }), 'invalid_client');
+  const tokens = await exchange(server, { client_id: id }, a);
+  assert.equal((await server.verifyAccessToken(tokens.access_token, { resource: RES })).accountId, 'acct_a');
+  const rotated = await server.token({ grant_type: 'refresh_token', client_id: id, refresh_token: tokens.refresh_token });
+  await server.revoke({ client_id: id, token: rotated.refresh_token });
+  assert.equal(await server.verifyAccessToken(rotated.access_token), null);
+  await rejects(server.token({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', client_id: id }), 'unsupported_grant_type');
+  await rejects(server.registerClient(document), 'invalid_client_metadata');
+  clock.t += 61;
+  document = { ...document, token_endpoint_auth_methods_supported: ['private_key_jwt'] };
+  await rejects(server.resolveClient(id), 'invalid_client');
+  document = { ...document, token_endpoint_auth_methods_supported: 'none' };
+  await rejects(server.resolveClient(id), 'invalid_client');
+});
+
 test('full lifecycle: PKCE code -> resource-bound tokens -> verify; code is single use', async () => {
   const { server, sqlite } = await fixture();
   const client = await register(server);

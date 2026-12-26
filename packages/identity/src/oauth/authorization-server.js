@@ -82,14 +82,15 @@ export function createAuthorizationServer({
    */
   async function authenticateClient(p, ctx = {}) {
     const basic = parseBasic(ctx.authorization);
-    const attempted = !!basic || p.client_secret !== undefined;
+    const assertionAttempted = p.client_assertion !== undefined || p.client_assertion_type !== undefined;
+    const attempted = !!ctx.authorization || p.client_secret !== undefined || assertionAttempted;
     if (basic && p.client_id && p.client_id !== basic.id) throw new OAuthError('invalid_request', 'client_id does not match the Authorization header', 400);
     if (basic && p.client_secret !== undefined) throw new OAuthError('invalid_request', 'only one client authentication method may be used', 400);
     const reject = () => Object.assign(new OAuthError('invalid_client', 'client authentication failed', 401), { basicChallenge: !!basic });
     const client = await registry.resolve(basic ? basic.id : p.client_id);
     const method = client.tokenEndpointAuthMethod;
     if (method === 'none') { if (attempted) throw reject(); return client; }
-    if (!confidentialClients || !client.secretHash) throw reject();
+    if (assertionAttempted || !confidentialClients || !client.secretHash) throw reject();
     let presented = null;
     if (method === 'client_secret_basic' && basic) presented = basic.secret;
     else if (method === 'client_secret_post' && !basic && typeof p.client_secret === 'string') presented = p.client_secret;

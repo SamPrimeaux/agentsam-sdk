@@ -48,3 +48,13 @@ Use `--lane local` for a workstation, `--lane remote` for a remote machine, or `
 ## Returning to a paired device
 
 Interactive `remote` reuses a successfully reported HTTPS address or managed Cloudflare, ngrok or Tailscale provider. Public tunnels still require confirmation. Keep the process running for periodic reporting and retry after transient report failures. A new Cloudflare quick tunnel reports its new address automatically. Use `remote stop` before switching, then `remote --via cloudflare`, `remote --via url --address https://machine.example.org` or `remote --local-only` to clear the preference. SSH targets are not saved. Noninteractive starts require explicit transport and consent.
+
+## Connecting third-party MCP clients
+
+The machine CLI uses the selected installation's account sign-in and machine credentials.
+Third-party MCP OAuth is handled separately by the installation's shared Identity
+authorization server. For CIMD, the server negotiates the intersection of the
+client's advertised methods and supported grants; public clients use authorization
+code + PKCE (and refresh where offered). The CLI never contains a third-party
+client's signing key. Signed client assertions are not currently supported by
+this hosted issuer; do not configure a private-key-only client.
