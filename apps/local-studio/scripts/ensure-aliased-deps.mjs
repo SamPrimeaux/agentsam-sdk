@@ -253,7 +253,7 @@ for (const name of ALIASED) {
   if (!missing.length) {
     console.log('[ensure-aliased-deps] ' + name + ': node_modules ok');
   } else {
-    console.log('[ensure-aliased-deps] ' + name + ': missing ' + missing.join(', '));
+    console.log('[ensure-aliased-deps] ' + name + ': linking ' + missing.join(', ') + ' into package node_modules');
     const linkedFromStudio = [];
     const linkedFromWorkspace = [];
     for (const dep of missing) {

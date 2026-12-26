@@ -597,6 +597,7 @@
     "wrangler": "^4.173.1"
   },
   "overrides": {
+    "node-domexception": "npm:@nolyfill/domexception@^1.0.28",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.3",
     "esbuild": "0.28.1",

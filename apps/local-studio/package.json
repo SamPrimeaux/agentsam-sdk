@@ -10,6 +10,7 @@
   ],
   "overrides": {
     "nf3": "0.3.17",
+    "node-domexception": "npm:@nolyfill/domexception@^1.0.28",
     "lru-cache": "11.5.2",
     "dompurify": "3.5.2",
     "@hono/node-server": "2.1.6",

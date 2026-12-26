@@ -82,5 +82,16 @@
   "license": "FSL-1.1-MIT",
   "sideEffects": [
     "**/*.css"
-  ]
+  ],
+  "dependencies": {
+    "lucide-react": "^0.510.0"
+  },
+  "peerDependenciesMeta": {
+    "@xterm/xterm": {
+      "optional": true
+    },
+    "@xterm/addon-fit": {
+      "optional": true
+    }
+  }
 }
