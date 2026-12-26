@@ -38,6 +38,17 @@ export function isLocalBashAvailable(hostEnv = process.env) {
   });
 }
 
+// caffeinate is a macOS-only sleep-assertion utility (prevents idle/display/
+// system sleep during a long local run). Not available on non-darwin hosts.
+export function isLocalCaffeinateAvailable(hostEnv = process.env) {
+  if (process.platform !== 'darwin') return false;
+  return String(hostEnv.PATH || '').split(path.delimiter).some(folder => {
+    if (!folder || !path.isAbsolute(folder)) return false;
+    try { accessSync(path.join(folder, 'caffeinate'), constants.X_OK); return true; }
+    catch { return false; }
+  });
+}
+
 export function createLocalScriptRuntime({
   root,
   env = process.env,
@@ -45,6 +56,7 @@ export function createLocalScriptRuntime({
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxOutputBytes = OUTPUT_BYTES,
   maxConcurrent = 2,
+  wrapper = 'none', // 'none' | 'caffeinate' — default command wrapper for executeScript
 } = {}) {
   if (!path.isAbsolute(root || '')) throw new Error('script_workspace_root_required');
   const hostRoot = path.resolve(root);
@@ -55,9 +67,12 @@ export function createLocalScriptRuntime({
   async function executeScript({
     accountId, actorId, installationId, script,
     relativeCwd = '.', laneRef = null, signal, onEvent, idempotencyKey,
+    wrapper: callWrapper = wrapper,
   } = {}) {
     if (!accountId || !actorId || !installationId) throw new Error('trusted_identity_required');
     if (laneRef != null && laneRef !== 'local' && laneRef !== 'owned-device') throw new Error('local_script_lane_denied');
+    if (callWrapper !== 'none' && callWrapper !== 'caffeinate') throw new Error('script_wrapper_invalid');
+    if (callWrapper === 'caffeinate' && !isLocalCaffeinateAvailable(env)) throw new Error('script_wrapper_unavailable');
     if (typeof script !== 'string' || !script.trim() || Buffer.byteLength(script, 'utf8') > MAX_SCRIPT_BYTES || script.includes('\0')) {
       throw new Error('script_source_invalid');
     }
@@ -81,7 +96,7 @@ export function createLocalScriptRuntime({
     const receiptBase = {
       executionId, lane: 'local', runtime: 'node-bash-process',
       scriptHash, scriptBytes: Buffer.byteLength(script, 'utf8'),
-      cwd, startedAt, timeoutMs: limitMs,
+      cwd, startedAt, timeoutMs: limitMs, wrapper: callWrapper,
       idempotencyKeyHash: idempotencyKey ? sha(String(idempotencyKey)) : null,
     };
     const emit = (phase) => { try { onEvent?.({ schema: 'agentsam.script.event.v1', executionId, phase }); } catch { /* listeners are advisory */ } };
@@ -89,7 +104,14 @@ export function createLocalScriptRuntime({
     try {
       emit('started');
       // Bash -c is intentional here; no profile files or cloud fallback.
-      const result = await run('bash', ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', script], {
+      // When wrapper === 'caffeinate', the whole bash invocation runs under a
+      // sleep assertion so a long local job doesn't get suspended by the host
+      // going idle -- still bounded by the same timeout/output/approval model.
+      const bashCommand = ['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', script];
+      const [runCommand, ...runArgs] = callWrapper === 'caffeinate'
+        ? ['caffeinate', '-ims', ...bashCommand]
+        : bashCommand;
+      const result = await run(runCommand, runArgs, {
         cwd, env: localScriptEnvironment(env), timeoutMs: limitMs,
         maxBytes: limitBytes, signal, shell: false,
       });
