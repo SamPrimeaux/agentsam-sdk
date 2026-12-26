@@ -9,6 +9,7 @@ import {
   savePluginOAuthGrant,
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
+  withPluginOAuthRefreshLease,
 } from './plugin-oauth-store.js';
 import { fetchPluginResource } from './plugin-discovery.js';
 import { entryFromDefinition, genericToolPermission } from './plugin-entry.js';
@@ -542,11 +543,11 @@ async function readFreshPluginGrant(env,accountId,installationId,previousCiphert
   return {token:credentials.access_token,resource:latest.resource_url,scopes:Array.isArray(scopes)?scopes:[]};
 }
 
-export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch){
+export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch,held=null){
   const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
   const entry=catalogEntry(installed);
   if(entry.authType==='none')return {token:null,resource:entry.oauthResource,scopes:[]};
-  const grant=await getPluginOAuthGrant(env,accountId,installed.installation_id);
+  const grant=held||await getPluginOAuthGrant(env,accountId,installed.installation_id);
   if(!grant||grant.grant_kind!=='remote_plugin')fail('plugin_oauth_not_connected');
   const pluginFetch=boundFetch(env,fetcher);
   const server=await oauthServer(grant.resource_url,pluginFetch,{
@@ -562,6 +563,7 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch)
   if(Number(grant.expires_at||0)>now()+90 && tokens.access_token)return {
     token:tokens.access_token,resource:grant.resource_url,scopes:Array.isArray(grantedScopes)?grantedScopes:[],
   };
+  if(!held)return withPluginOAuthRefreshLease(env,grant,(current)=>getRemotePluginToken(env,accountId,pluginId,fetcher,current));
   if(!tokens.refresh_token)fail('plugin_oauth_refresh_required');
   const body=new URLSearchParams({
     grant_type:'refresh_token',client_id:grant.client_id,

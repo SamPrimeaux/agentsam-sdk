@@ -21,6 +21,7 @@ import {
   savePluginOAuthGrant,
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
+  withPluginOAuthRefreshLease,
 } from "./plugin-oauth-store.js";
 import { listGitHubAppRepositories, syncGitHubAppInstallations } from "./github-app-service.js";
 
@@ -581,13 +582,14 @@ export function connectorScopeGate(grantedScopes, { requiredScopes = [], anyOfSc
   };
 }
 
-async function refreshProviderGrant(env,userId,def,row,options={}) {
+async function refreshProviderGrant(env,userId,def,row,options={},leased=false) {
   const credentials = await getPluginOAuthCredentials(env,row);
   const now = Math.floor(Date.now()/1000);
   const expires = Number(credentials.expires_at || row.expires_at || 0);
   if ((!expires || expires > now+90) && clean(credentials.access_token)) {
     return {ok:true,accessToken:clean(credentials.access_token),grantedScopes:grantScopes(row)};
   }
+  if (!leased) return withPluginOAuthRefreshLease(env,row,(current)=>refreshProviderGrant(env,userId,def,current,options,true));
   const refresh = clean(credentials.refresh_token);
   if (!refresh) {
     await markPluginOAuthGrantRefreshFailure(env,row,def.kind==="github"?"GITHUB_REFRESH_TOKEN_MISSING":"GOOGLE_REFRESH_TOKEN_MISSING",{authError:true});
@@ -601,6 +603,7 @@ async function refreshProviderGrant(env,userId,def,row,options={}) {
       method:"POST",
       headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
       redirect:"error",
+      signal:AbortSignal.timeout(15000),
       body:new URLSearchParams({
         grant_type:"refresh_token",refresh_token:refresh,client_id:creds.id,client_secret:creds.secret,
       }),

@@ -12,6 +12,7 @@ import {
   savePluginOAuthGrant,
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
+  withPluginOAuthRefreshLease,
 } from "./plugin-oauth-store.js";
 
 export const PROVIDER = "google_gmail";
@@ -386,6 +387,10 @@ async function accessToken(env, userId, accountIdentifier = "") {
       : Number(legacy.installation_enabled ?? 1)!==1 || legacy.setup_status==="disabled"
         ? "gmail_connection_disabled" : "gmail_reconnect_required"};
   }
+  return grantAccessToken(env,row);
+}
+
+async function grantAccessToken(env, row, leased = false) {
   let credentials;
   try { credentials = await getPluginOAuthCredentials(env,row); }
   catch { return {row,token:"",code:"gmail_credential_unavailable"}; }
@@ -394,13 +399,14 @@ async function accessToken(env, userId, accountIdentifier = "") {
   if ((!expiresAt || expiresAt > now+90) && clean(credentials.access_token)) {
     return {row,token:clean(credentials.access_token)};
   }
+  if (!leased) return withPluginOAuthRefreshLease(env,row,(current)=>grantAccessToken(env,current,true));
   const refresh = clean(credentials.refresh_token);
   if (!refresh) {
     await markPluginOAuthGrantRefreshFailure(env,row,"GOOGLE_REFRESH_TOKEN_MISSING",{authError:true});
     return {row,token:"",code:"gmail_reconnect_required"};
   }
   const response = await fetch(GOOGLE_TOKEN_URL,{
-    method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},
+    method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},signal:AbortSignal.timeout(15000),
     body:new URLSearchParams({grant_type:"refresh_token",refresh_token:refresh,
       client_id:clean(env.GOOGLE_CLIENT_ID),client_secret:clean(env.GOOGLE_CLIENT_SECRET)}),
   });

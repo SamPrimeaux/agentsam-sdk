@@ -13,6 +13,8 @@ import {
   savePluginOAuthGrant,
   savePluginOAuthState,
   consumePluginOAuthState,
+  updatePluginOAuthGrantCredentials,
+  withPluginOAuthRefreshLease,
 } from './plugin-oauth-store.js';
 
 class D1Statement {
@@ -179,6 +181,29 @@ test('plugin OAuth store owns provider connections, encrypted credentials and on
   ).get(installation.id);
   assert.deepEqual([installAfterDisconnect.setup_status,installAfterDisconnect.secret_ref],['unconfigured',null]);
   sqlite.close();
+});
+
+test('refresh lease serializes callers and a superseded failure does not flag the connection', async () => {
+  const { sqlite, env } = fixture();
+  sqlite.prepare(`INSERT INTO agentsam_plugin_installations (id,account_id,plugin_id,setup_status,health_status) VALUES ('pinst_1','acct_1','plg_gmail','connected','healthy')`).run();
+  sqlite.prepare(`INSERT INTO agentsam_plugin_oauth_grants (id,account_id,plugin_id,installation_id,grant_kind,provider_key,credentials_ciphertext,credential_format,scopes_json,connected_at,updated_at)
+    VALUES ('pgrant_1','acct_1','plg_gmail','pinst_1','provider','google_gmail','old','plugin_v1','[]',1,1)`).run();
+  const stale = { ...sqlite.prepare('SELECT * FROM agentsam_plugin_oauth_grants').get() };
+
+  let spent = 0;
+  const refresh = () => withPluginOAuthRefreshLease(env, stale, async (current) => {
+    if (current.credentials_ciphertext !== 'old') return 'reused';
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    spent += 1;
+    sqlite.prepare("UPDATE agentsam_plugin_oauth_grants SET credentials_ciphertext='new'").run();
+    return 'refreshed';
+  }, { pollMs: 5 });
+  assert.deepEqual((await Promise.all([refresh(), refresh(), refresh()])).sort(), ['refreshed', 'reused', 'reused']);
+  assert.equal(spent, 1);
+  assert.equal(sqlite.prepare('SELECT metadata_json AS m FROM agentsam_plugin_oauth_grants').get().m, '{}', 'lease released');
+
+  await markPluginOAuthGrantRefreshFailure(env, stale, 'invalid_grant', { authError: true });
+  assert.equal(sqlite.prepare('SELECT health_status AS h FROM agentsam_plugin_installations').get().h, 'healthy');
 });
 
 test('plugin OAuth store rewraps legacy user-token ciphertext into the plugin grant envelope', async () => {
