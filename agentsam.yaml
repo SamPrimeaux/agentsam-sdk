@@ -280,7 +280,7 @@ packages:
   # END AGENTSAM GENERATED INVENTORY
   root_sdk:
     name: "@inneranimalmedia/agentsam-sdk"
-    version: "2.6.23"
+    version: "2.6.24"
     path: .
     private: false
     registry: npm
@@ -537,8 +537,8 @@ security_contract:
 
 release:
   root_sdk:
-    target_version: "2.6.23"
-    state: published
+    target_version: "2.6.24"
+    state: candidate
     registry: npm
     current_latest: "2.6.23"
     current_alpha: "2.0.0-alpha.identity.12"
