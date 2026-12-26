@@ -47,7 +47,7 @@ Use `--lane local` for a workstation, `--lane remote` for a remote machine, or `
 
 ## Returning to a paired device
 
-Interactive `remote` reuses a successfully reported HTTPS address or managed Cloudflare, ngrok or Tailscale provider. Public tunnels still require confirmation. Keep the process running for periodic reporting and retry after transient report failures. A new Cloudflare quick tunnel reports its new address automatically. Use `remote stop` before switching, then `remote --via cloudflare`, `remote --via url --address https://machine.example.org` or `remote --local-only` to clear the preference. SSH targets are not saved. Noninteractive starts require explicit transport and consent.
+Interactive `remote` reuses a successfully reported HTTPS address or managed Cloudflare, ngrok or Tailscale provider. Public tunnels still require confirmation. Keep the process running for periodic reporting and retry after transient report failures. A new Cloudflare quick tunnel uses isolated configuration and reports its new address only after public daemon health succeeds; an unverified candidate leaves the prior registration unchanged. Use `remote stop` before switching, then `remote --via cloudflare`, `remote --via url --address https://machine.example.org` or `remote --local-only` to clear the preference. SSH targets are not saved. Noninteractive starts require explicit transport and consent.
 
 ## Connecting third-party MCP clients
 
