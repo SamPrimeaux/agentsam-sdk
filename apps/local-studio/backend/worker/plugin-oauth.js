@@ -35,7 +35,11 @@ async function httpJson(url,options={},fetcher=fetch){
   const body=await response.text();
   if(body.length>MAX_JSON)fail('plugin_oauth_response_too_large');
   let parsed;try{parsed=JSON.parse(body)}catch{fail('plugin_oauth_invalid_json')}
-  if(!response.ok)fail('plugin_oauth_upstream_'+response.status);
+  if(!response.ok){
+    const code='plugin_oauth_upstream_'+response.status;
+    const oauthError=['invalid_grant','bad_refresh_token','expired_token'].includes(parsed?.error)?parsed.error:undefined;
+    throw Object.assign(new Error(code),{code,oauthError});
+  }
   return parsed;
 }
 /** Trust the first-party plugin resource's own advertised OAuth issuer. */
@@ -582,7 +586,7 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch,
     const winner=await readFreshPluginGrant(env,accountId,installed.installation_id,grant.credentials_ciphertext,grant.resource_url).catch(()=>null);
     if(winner)return winner;
     await markPluginOAuthGrantRefreshFailure(env,grant,error?.code||'plugin_oauth_refresh_failed',{
-      authError:/invalid_grant|unauthorized|forbidden|token/i.test(String(error?.message||'')),
+      authError:Boolean(error?.oauthError),
       message:error?.message||error,
     }).catch(()=>null);
     throw error;
