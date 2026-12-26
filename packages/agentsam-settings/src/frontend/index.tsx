@@ -676,14 +676,15 @@ function SegmentNav({
     ? activeView
     : unit.views[0]?.id;
   return (
-    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 py-5">
+    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 py-3" role="group" aria-label={unit.label + " views"}>
       {unit.views.map((view) => (
         <button
           key={view.id}
           type="button"
           onClick={() => onViewChange?.(view.id)}
+          aria-pressed={view.id === selected}
           className={cx(
-            "min-h-11 shrink-0 rounded-full px-3.5 py-2 text-[12px] font-medium transition-colors md:min-h-9",
+            "min-h-11 shrink-0 rounded-md px-3.5 py-2 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:min-h-9",
             view.id === selected
               ? "bg-muted text-foreground"
               : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -3878,7 +3879,7 @@ export function SettingsProductPage({
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1180px] px-4 py-4 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:py-5">
+      <div className={cx("w-full px-4 py-4 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:py-5", ["keys", "operations", "runtime", "storage", "codebase", "customize"].includes(unit.id) ? "max-w-none" : "mx-auto max-w-[1180px]")}>
         <PageHeader unit={unit} />
         <SegmentNav unit={unit} activeView={validView} onViewChange={changeView} />
         <div className={unit.views?.length && unit.id !== "general" ? "" : "pt-0"}>
