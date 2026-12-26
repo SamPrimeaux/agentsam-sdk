@@ -42,7 +42,9 @@ test('dispatch handles help, menu fallback, pwd, cd, and exit without falling th
   let result = await dispatchShellLine('/help', state);
   assert.equal(result.handled, true);
   assert.match(output, /SAM = Systematic Autonomous Machinery/);
+  assert.match(output, /Command groups/);
   assert.match(output, /agentsam help --group <group>/);
+  assert.match(output, /agentsam help --search <query>/);
   output = '';
   await dispatchShellLine('/', state);
   assert.match(output, /command picker/);
@@ -95,7 +97,7 @@ test('/logout signs out locally and emits the same resumable usage receipt', asy
   };
   const result = await dispatchShellLine('/logout', state);
   assert.equal(result.exit, false);
-  assert.match(output, /No local Agent Sam IAM session was stored/);
+  assert.match(output, /No local AgentSam session was stored/);
   assert.match(output, /Token usage: total=125 input=100 \(\+ 50 cached\) output=25/);
   assert.match(output, /Spent: \$0\.0125/);
   assert.match(output, /agentsam resume asess_00000000-0000-4000-8000-000000000002/);
@@ -178,7 +180,9 @@ test('CLI supports a deterministic one-shot slash command for regression tests',
   const result = spawnSync(process.execPath, ['src/cli.js', 'shell', '--command', '/help'], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /SAM = Systematic Autonomous Machinery/);
+  assert.match(result.stdout, /Command groups/);
   assert.match(result.stdout, /agentsam help --group <group>/);
+  assert.match(result.stdout, /agentsam help --search <query>/);
   assert.match(result.stdout, /command picker/);
 });
 

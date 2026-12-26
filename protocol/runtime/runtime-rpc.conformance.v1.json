@@ -1,0 +1,21 @@
+{
+  "schema": "agentsam.runtime.rpc.conformance.v1",
+  "wire": "agentsam.runtime.rpc.v1",
+  "runtime": "agentsam.runtime.v1",
+  "schema_ref": "packages/agentsam-contracts/schemas/runtime-rpc.v1.schema.json",
+  "limits": {"max_frame_bytes":1048576,"max_response_bytes":8388608,"queue_depth":16,"workers":4,"connections":8},
+  "modes": {
+    "stdio": {"listen":"stdio://","framing":"newline_delimited_json","authority":"inherited_process"},
+    "websocket": {"listen":"ws://127.0.0.1:PORT","framing":"websocket_text","authority":"bearer_handshake","network":"loopback_only"},
+    "unix": {"listen":"unix://PATH","framing":"websocket_text_over_unix_socket","authority":"bearer_handshake_and_owner_only_socket"},
+    "off": {"listen":"off","framing":null,"authority":null}
+  },
+  "messages": {
+    "initialize":{"id":1,"method":"initialize","params":{"events":true}},
+    "health":{"id":2,"method":"runtime.health","params":{}},
+    "invoke":{"id":3,"method":"runtime.invoke","params":{"operation":"terminal.execute","input":{"command":"@binary","args":["probe","runtime-rpc-proof"],"timeout_ms":5000}}},
+    "cancel":{"method":"runtime.cancel","params":{"id":3}}
+  },
+  "errors":{"parse":-32700,"invalid_request":-32600,"method_not_found":-32601,"invalid_params":-32602,"internal":-32603,"initialize_required":-32000,"overloaded":-32001,"authorization_expired":-32002,"response_limit":-32003,"cancelled":-32800},
+  "notes":["Existing bare host:port HTTP invocation remains backward compatible.","Initialize advertises only operations wired on this RPC transport; the HTTP capability set is broader.","Go is the reference implementation; Rust and Python transport parity is not claimed until conformance proves it.","No unsolicited execution or competing account authority."]
+}

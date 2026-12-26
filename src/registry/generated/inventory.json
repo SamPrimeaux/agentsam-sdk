@@ -6,7 +6,7 @@
     "packages/catalog/generated/packages.json"
   ],
   "counts": {
-    "commands": 89,
+    "commands": 93,
     "capabilities": 93,
     "packages": 55
   },
@@ -204,11 +204,14 @@
     {
       "id": "terminal",
       "aliases": [],
-      "summary": "Local device identity and account terminal sessions (same spine as desktop/web)",
+      "summary": "Device identity, persistent shells and recorded terminal sessions (not conversations)",
       "topic": "runtime",
       "usage": [
         "agentsam terminal identity",
-        "agentsam terminal sessions",
+        "agentsam terminal list [--hosted] [--json]",
+        "agentsam terminal attach <pty_id>",
+        "agentsam terminal sessions [list] [--status active|closed] [--json]",
+        "agentsam terminal shell [--list|--run <command>]",
         "agentsam terminal sessions close <term_id>",
         "agentsam runtime connect"
       ],
@@ -242,9 +245,10 @@
       "aliases": [
         "remote-control"
       ],
-      "summary": "Create, inspect, update, pair, rotate, revoke, remove and tunnel account-owned AgentSam machines",
+      "summary": "Remote Control menu and account-owned machine management",
       "topic": "runtime",
       "usage": [
+        "agentsam rc  # interactive Connect/start, Inspect this machine, List account machines",
         "agentsam rc machines list [--service] [--json]",
         "agentsam rc machines create [--name <label>] [--lane local|remote|sandbox] [--substrate host|vm|container|sandbox] [--instance-id <id>] [--runtime-name <name>]",
         "agentsam rc machines update --connection <conn_id> [--name <label>] [--active|--inactive] [--default|--not-default] [--priority N] [--endpoint-url <https-url>]",
@@ -597,13 +601,72 @@
       "operation": null
     },
     {
+      "id": "session",
+      "aliases": [
+        "sessions"
+      ],
+      "summary": "List and resume local conversations; inspect account-owned hosted metadata",
+      "topic": "start",
+      "usage": [
+        "agentsam session list [--cwd <path>] [--json]",
+        "agentsam session list --hosted [--since <unix-seconds>] [--json]",
+        "agentsam session resume [session-id] [--cwd <path>]"
+      ],
+      "operation": null
+    },
+    {
+      "id": "agent",
+      "aliases": [],
+      "summary": "Discover and execute local or interoperable agents",
+      "topic": "work",
+      "usage": [
+        "agentsam agent list [--registry] [--json]",
+        "agentsam agent discover <origin-or-card-url> [--json]",
+        "agentsam agent run --prompt <text> [--model <id>] [--json]",
+        "agentsam agent run --protocol acp --trust-agent --prompt <text> [--json] -- <program> [args...]",
+        "agentsam agent run --protocol a2a <endpoint> --prompt <text> [--stream|--async]"
+      ],
+      "operation": null
+    },
+    {
+      "id": "acp",
+      "aliases": [],
+      "summary": "Agent Client Protocol editor integration and agent registry",
+      "topic": "runtime",
+      "usage": [
+        "agentsam acp serve",
+        "agentsam --cwd <dir> acp serve",
+        "agentsam acp serve --login",
+        "agentsam acp registry [id] [--json]",
+        "agentsam acp manifest [--json]",
+        "agentsam acp launch <id> --trust-agent --install --prompt <text> [--json]",
+        "agentsam acp connect --trust-agent --prompt <text> [--json] -- <program> [args...]"
+      ],
+      "operation": null
+    },
+    {
+      "id": "a2a",
+      "aliases": [],
+      "summary": "Agent-to-Agent protocol discovery, delegation and task lifecycle",
+      "topic": "runtime",
+      "usage": [
+        "agentsam a2a discover <origin-or-card-url> [--json]",
+        "agentsam a2a send <endpoint> --prompt <text> [--stream|--async]",
+        "agentsam a2a task get|cancel|watch <endpoint> <task-id>",
+        "agentsam a2a task list <endpoint>",
+        "agentsam a2a serve [--port <number>]"
+      ],
+      "operation": null
+    },
+    {
       "id": "resume",
       "aliases": [],
-      "summary": "Resume a saved AgentSam session",
+      "summary": "Resume local sessions or list account-owned hosted metadata",
       "topic": "start",
       "usage": [
         "agentsam resume [session-id]",
         "agentsam resume --list [--cwd <path>]",
+        "agentsam resume --list --hosted [--since <unix-seconds>] [--json]",
         "agentsam resume [session-id] --cwd <path> [--json]"
       ],
       "operation": null
@@ -615,7 +678,7 @@
       "topic": "work",
       "usage": [
         "agentsam exec --prompt-file <file> --cwd <directory> --model <provider:model> --approval-mode <pending|prompt> --json",
-        "agentsam exec --prompt <text> --cwd <directory> --json"
+        "agentsam exec --prompt <text> --cwd <directory> [--session-id <id>] --json"
       ],
       "operation": null
     },
@@ -628,7 +691,7 @@
       "summary": "Open AgentSam Local Studio (desktop app) here or at a directory",
       "topic": "start",
       "usage": [
-        "agentsam open [directory]",
+        "agentsam open [directory] [--app <bundle-path>]",
         "agentsam desktop [directory]"
       ],
       "operation": null
@@ -787,6 +850,13 @@
       "summary": "Create MCP servers, connect remote servers, and inspect tools",
       "topic": "runtime",
       "usage": [
+        "agentsam mcp connection list|add|register|connect|remove|status",
+        "agentsam mcp discover catalog|bundles|templates",
+        "agentsam mcp tools list <server>|call <server> ...",
+        "agentsam mcp factory create|validate|inspect|install|test|build|dev|deploy",
+        "agentsam mcp client list|install <server>|remove <server>",
+        "agentsam mcp permissions scopes <bundle>",
+        "agentsam mcp diagnostics doctor|status [server]",
         "agentsam mcp create <name> [--preset <preset>] [--runtime <runtime>] [--python-sdk-source <dir>] [--transport <transport>] [--output <dir>] [--issuer <url>] [--audience <url>] [--oauth|--public]",
         "agentsam mcp validate|inspect|install|test|build|dev|deploy [<project-dir>]",
         "agentsam mcp project-tools <dir> --trust-project",

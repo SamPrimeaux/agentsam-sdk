@@ -108,7 +108,7 @@ export async function runLogin(argv = [], options = {}) {
     root: options.root,
   });
   if (!String(session?.session_id || session?.access_token || '').trim()) {
-    throw new Error('AgentSam login did not return a valid account session');
+    throw processError('AgentSam login did not return a valid account session', { command: 'agentsam login' });
   }
   saveAccountSession({
     ...session,
@@ -217,7 +217,7 @@ export async function runLogout(argv = [], options = {}) {
   // Do not delete a replacement login that completed while revocation was in flight.
   const current = readAccountSession(storage);
   if (current && (current.session_id !== session?.session_id || current.access_token !== session?.access_token || current.refresh_token !== session?.refresh_token)) {
-    throw new Error('Session changed during sign-out. The newer session was retained.');
+    throw processError('Session changed during sign-out. The newer session was retained.', { command: 'agentsam logout' });
   }
   const removed = clearAccountSession(storage);
   const result = {

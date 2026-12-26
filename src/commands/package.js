@@ -1,3 +1,4 @@
+import { processError, usageError } from '../errors/index.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
@@ -274,11 +275,11 @@ export function orderPublicPackageVerification(audit) {
       audit.total !== audit.packages.length ||
       audit.packages.some(p => !p.public_intent || p.private || p.structural_blockers?.length) ||
       new Set(audit.packages.map(p => p.name)).size !== audit.packages.length) {
-    throw new Error('public_package_verification_inventory_invalid');
+    throw processError('public_package_verification_inventory_invalid', { command: 'agentsam package', reason: 'precondition_failed' });
   }
   const { ordered, cycle } = orderPackageReleaseCandidates(audit.packages);
   if (cycle.length || ordered.length !== audit.packages.length) {
-    throw new Error('public_package_verification_order_incomplete:' + cycle.join(','));
+    throw processError('public_package_verification_order_incomplete:' + cycle.join(',', { command: 'agentsam package', reason: 'precondition_failed' }));
   }
   return ordered;
 }
@@ -457,7 +458,7 @@ function runPackDryRun(pkg) {
 
 export async function verifyPackage(name, { root = SDK_ROOT, offline = false } = {}) {
   const pkg = collectPackageManifests(root).find((item) => item.name === name);
-  if (!pkg) throw new Error(`Unknown @inneranimalmedia package: ${name}`);
+  if (!pkg) throw usageError(`Unknown @inneranimalmedia package: ${name}`, { command: 'agentsam package', stage: 'validate' });
 
   const registry = await registryLookup(pkg, offline, root);
   const gates = [];
@@ -591,10 +592,10 @@ export async function runPackage(argv = []) {
 
   if (sub === 'status') {
     const name = positional[1];
-    if (!name) throw new Error('package status requires a package name');
+    if (!name) throw usageError('package status requires a package name', { command: 'agentsam package', stage: 'validate' });
 
     const pkg = collectPackageManifests(root).find((item) => item.name === name);
-    if (!pkg) throw new Error(`Unknown @inneranimalmedia package: ${name}`);
+    if (!pkg) throw usageError(`Unknown @inneranimalmedia package: ${name}`, { command: 'agentsam package', stage: 'validate' });
 
     const status = classifyPackage(pkg, await registryLookup(pkg, offline, root));
 
@@ -605,7 +606,7 @@ export async function runPackage(argv = []) {
 
   if (sub === 'verify') {
     const name = positional[1];
-    if (!name) throw new Error('package verify requires a package name');
+    if (!name) throw usageError('package verify requires a package name', { command: 'agentsam package', stage: 'validate' });
 
     const report = await verifyPackage(name, { root, offline });
 
@@ -625,5 +626,5 @@ export async function runPackage(argv = []) {
     return;
   }
 
-  throw new Error(`Unknown package subcommand: ${sub}`);
+  throw usageError(`Unknown package subcommand: ${sub}`, { command: 'agentsam package', stage: 'validate' });
 }

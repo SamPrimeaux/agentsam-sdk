@@ -1,4 +1,5 @@
 /** Local-first Merkle checkpoint. Publishes only when the signed-in account has it turned on. */
+import { processError } from '../errors/index.js';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { saveSnapshot } from '../../packages/agentsam-repository/src/merkle/index.js';
@@ -31,7 +32,7 @@ async function call(account, pathname, { method = 'GET', body } = {}) {
     signal: AbortSignal.timeout(60000),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `http_${response.status}`);
+  if (!response.ok) throw processError(data.error || `http_${response.status}`, { command: 'agentsam merkle checkpoint', reason: 'transport_unreachable' });
   return data;
 }
 
@@ -76,7 +77,7 @@ export async function runMerkleCheckpoint(args = []) {
   const toggle = args.includes('--enable') ? true : args.includes('--disable') ? false : null;
   const account = hostedAccount();
   if (toggle !== null || args.includes('--status')) {
-    if (!account) throw new Error('agentsam_login_required');
+    if (!account) throw processError('agentsam_login_required', { command: 'agentsam merkle checkpoint', reason: 'auth_missing', hints: { next: 'Run agentsam login.' } });
     const result = await call(account, '/api/merkle/settings', toggle === null ? {} : { method: 'PUT', body: { publish: toggle } });
     console.log(`Merkle publishing: ${result.publish ? 'on' : 'off'} (${account.origin})`);
     return result;

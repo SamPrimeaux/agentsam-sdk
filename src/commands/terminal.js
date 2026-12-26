@@ -7,6 +7,7 @@
  * daemon through `agentsam runtime connect`; the legacy terminal
  * enrollment path is retired.
  */
+import { usageError } from '../errors/index.js';
 import { collectMachineIdentity } from '../lib/terminal/machine-identity.js';
 import { deleteJson, getJson, postJson } from '../lib/core-client.js';
 import { ensureShellSession, runInShellSession, closeShellSession, listShellSessions, attachShellSession } from '../lib/terminal/shell-session.js';
@@ -75,11 +76,11 @@ export async function runTerminal(argv = [], options = {}) {
   }
   if (sub === 'attach') {
     try {
-      if (json || argv.length !== 2 || !argv[1] || argv[1].startsWith('-')) throw new Error('agentsam terminal attach <pty_id> requires an interactive terminal');
+      if (json || argv.length !== 2 || !argv[1] || argv[1].startsWith('-')) throw usageError('agentsam terminal attach <pty_id> requires an interactive terminal', { command: 'agentsam terminal attach', stage: 'validate' });
       const result = await attachShellSession({ sessionId: argv[1], home: options.home, env: options.env || process.env, fetchImpl: options.fetchImpl, input: options.stdin, output: options.stdout });
       return { ok: true, ...result };
     } catch (error) {
-      const result = { ok: false, error: error?.code || error?.message || 'terminal_attach_failed' };
+      const result = { ok: false, error: error?.cliContext?.command === 'agentsam terminal attach' ? error.message : error?.code || error?.message || 'terminal_attach_failed' };
       if (json) write(JSON.stringify(result)); else write(error?.message || result.error);
       return result;
     }
