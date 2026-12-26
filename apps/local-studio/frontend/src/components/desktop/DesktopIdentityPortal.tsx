@@ -119,9 +119,8 @@ export function DesktopIdentityPortal({
       setStatus({ ok: true, authenticated: false, user: null });
       setMessage("Signed out and removed the desktop session from the secure credential store.");
     } catch (error) {
-      setStatus({ ok: true, authenticated: false, user: null });
       setMessage(
-        `Local credentials were cleared, but session revocation reported: ${
+        `Sign-out was not confirmed. Retry when the account service is available: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );

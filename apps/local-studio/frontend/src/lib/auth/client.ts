@@ -2,7 +2,7 @@ import { genericOAuthClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { runPreSignInSignOut, runSignOut } from "../../../../scripts/sign-out-plan.mjs";
 import { GROK_PROVIDERS } from "./providers";
-import { browserIdentity } from "./use-current-user";
+import { announceBrowserIdentityUpdate, browserIdentity } from "./use-current-user";
 import { authEnabled, getBearerToken, isHostedBrowserAuthSurface, setBearerToken } from "./browser-auth-state";
 export { authEnabled, getBearerToken } from "./browser-auth-state";
 
@@ -141,6 +141,7 @@ export async function signIn(
     // reload was the slow "still loading after the popup closed" feeling.
     try {
         await browserIdentity.refresh(true);
+      announceBrowserIdentityUpdate("getSession");
     } catch {
       /* session store will recover on next useSession fetch */
     }
@@ -239,6 +240,7 @@ export async function signOut(redirectTo = "/"): Promise<void> {
       // Browser identity negotiates the existing host authority: IAM's logout
       // endpoint on the Worker, Better Auth's sign-out on the local/preview host.
         await browserIdentity.signOut();
+        announceBrowserIdentityUpdate("signout");
     },
     clearToken: () => setBearerToken(null),
     redirect: () => {

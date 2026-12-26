@@ -1,7 +1,6 @@
-import { authenticateViaBrowser, authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
+import { authenticateViaLocalStudio, resolveAccountAuthority, revokeAccountOAuthSession } from '../lib/auth.js';
 import { processError } from '../errors/index.js';
-import { resolveLocalStudioApiAudience } from '../lib/app-authority.js';
-import { clearAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
+import { clearAccountSession, readAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
 import { collectWhoami, renderLoginResult, renderWhoami } from './whoami.js';
 import readline from 'node:readline';
 
@@ -11,8 +10,7 @@ export const LOGIN_PROVIDERS = Object.freeze([
   { id: 'google', label: 'Google', aliases: ['1', 'google'] },
   { id: 'github', label: 'GitHub', aliases: ['2', 'github', 'gh'] },
   { id: 'cloudflare', label: 'Cloudflare', aliases: ['3', 'cloudflare', 'cf'] },
-  // Explicit service-identity login (platform OAuth issuer). 'iam' / 'inneranimalmedia' stay as aliases so old flags and scripts keep working.
-  { id: 'agentsam', label: 'AgentSam service identity (optional)', aliases: ['4', 'service', 'agentsam', 'iam', 'inneranimalmedia'] },
+  { id: 'inneranimalmedia', label: 'Inner Animal Media', aliases: ['4', 'inneranimalmedia', 'iam'] },
 ]);
 
 export function resolveLoginProvider(value) {
@@ -22,7 +20,8 @@ export function resolveLoginProvider(value) {
 
 /**
  * Interactive provider picker for `agentsam login`. Provider-first: the user
- * signs in with an account they already have; Inner Animal Media is one option.
+ * signs in with an account they already have. Every choice ends in a session
+ * issued by the selected AgentSam installation.
  * @returns {Promise<'google'|'github'|'cloudflare'|'inneranimalmedia'>}
  */
 export async function promptLoginProvider(options = {}) {
@@ -56,7 +55,7 @@ export async function promptLoginProvider(options = {}) {
 }
 
 export async function runLogin(argv = [], options = {}) {
-  const allowed = new Set(['--json', '--provider', '--iam', '--service', '--google', '--github', '--cloudflare', '--host']);
+  const allowed = new Set(['--json', '--provider', '--iam', '--google', '--github', '--cloudflare', '--host']);
   const unknown = argv.filter((arg) => {
     if (allowed.has(arg)) return false;
     if (arg.startsWith('--provider=') || arg.startsWith('--host=')) return false;
@@ -68,12 +67,16 @@ export async function runLogin(argv = [], options = {}) {
   let providerFlag = null;
   let hostFlag = '';
   for (const arg of argv) {
-    if (arg === '--iam' || arg === '--service') providerFlag = 'agentsam';
+    if (arg === '--iam') providerFlag = 'inneranimalmedia';
     if (arg === '--google') providerFlag = 'google';
     if (arg === '--github') providerFlag = 'github';
     if (arg === '--cloudflare') providerFlag = 'cloudflare';
     if (arg.startsWith('--provider=')) providerFlag = arg.slice('--provider='.length);
     if (arg.startsWith('--host=')) hostFlag = arg.slice('--host='.length);
+  }
+
+  if (providerFlag && !resolveLoginProvider(providerFlag)) {
+    throw processError(`unknown login provider: ${providerFlag}`, { command: 'agentsam login' });
   }
 
   const provider = await promptLoginProvider({
@@ -91,12 +94,9 @@ export async function runLogin(argv = [], options = {}) {
     return runCloudflareBrowserOAuthLogin([], { ...options, write });
   }
 
-  // Google/GitHub sign in through the Local Studio identity portal and its
-  // PKCE-bound identity_native_handoffs flow. The optional IAM account choice
-  // uses the shared OAuth issuer and the API resource declared by the app.
-  const authenticate = options.authenticateImpl || (
-    provider === 'agentsam' ? authenticateViaBrowser : authenticateViaLocalStudio
-  );
+  // Providers only prove who you are. The selected AgentSam installation issues
+  // the session through its PKCE-bound identity_native_handoffs flow.
+  const authenticate = options.authenticateImpl || authenticateViaLocalStudio;
   const session = await authenticate({
     ...options,
     home: options.home,
@@ -106,13 +106,6 @@ export async function runLogin(argv = [], options = {}) {
     loginProvider: provider,
     studioHost: hostFlag || options.studioHost,
     root: options.root,
-    ...(provider === 'agentsam'
-      ? {
-          clientPurpose: 'platform',
-          resource: resolveLocalStudioApiAudience({ root: options.root }),
-          scope: 'openid iam:profile',
-        }
-      : {}),
   });
   if (!String(session?.session_id || session?.access_token || '').trim()) {
     throw new Error('AgentSam login did not return a valid account session');
@@ -187,24 +180,59 @@ export async function runLogin(argv = [], options = {}) {
   return status;
 }
 
-export function runLogout(argv = [], options = {}) {
-  const allowed = new Set(['--json']);
+export async function runLogout(argv = [], options = {}) {
+  const allowed = new Set(['--json', '--local-only']);
   const unknown = argv.filter((arg) => !allowed.has(arg));
   if (unknown.length) throw processError(`unknown logout option: ${unknown[0]}`, { command: 'agentsam logout' });
   const write = options.write || ((text) => process.stdout.write(text));
-  const removed = clearAccountSession({ home: options.home });
+  const storage = { home: options.home, env: options.env || process.env };
+  const session = readAccountSession(storage);
+  const localOnly = argv.includes('--local-only');
+  let revocation = 'not_applicable';
+  if (session?.session_id && !localOnly) {
+    const url = new URL('/api/auth/logout', session.host_origin);
+    const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) {
+      throw new Error('Identity origin requires HTTPS. Session retained; use --local-only to explicitly discard it.');
+    }
+    // Same endpoint as web and desktop, never an API key, never redirect a
+    // bearer credential to another origin. Retain the credential on failure.
+    const response = await (options.fetchImpl || fetch)(url, {
+      method: 'POST', redirect: 'error',
+      headers: { authorization: `Bearer ${session.session_id}`, accept: 'application/json' },
+      signal: options.signal || AbortSignal.timeout(15_000),
+    });
+    const body = await response.json().catch(() => null);
+    if (response.status !== 401 && (!response.ok || body?.ok !== true)) {
+      throw new Error(`Session revocation not confirmed (HTTP ${response.status}). Local session retained; retry or explicitly use --local-only.`);
+    }
+    revocation = response.status === 401 ? 'already_invalid' : 'confirmed';
+  } else if (session && !localOnly) {
+    // Platform OAuth token families belong to the issuer, not Studio.
+    const revoked = await revokeAccountOAuthSession({ ...options, session });
+    revocation = revoked.server_revocation;
+  } else if (session) {
+    revocation = 'local_only_requested';
+  }
+  // Do not delete a replacement login that completed while revocation was in flight.
+  const current = readAccountSession(storage);
+  if (current && (current.session_id !== session?.session_id || current.access_token !== session?.access_token || current.refresh_token !== session?.refresh_token)) {
+    throw new Error('Session changed during sign-out. The newer session was retained.');
+  }
+  const removed = clearAccountSession(storage);
   const result = {
     schema_version: 1,
     local_session_removed: removed,
+    server_revocation: revocation,
     provider_credentials_unchanged: true,
-    note: 'Local IAM session removed. Provider credentials were not deleted or revoked.',
+    note: 'Provider credentials were not deleted or revoked.',
   };
   if (argv.includes('--json')) writeLine(write, JSON.stringify(result, null, 2));
   else {
     writeLine(write, '');
-    writeLine(write, removed ? '  Signed out of the local Agent Sam IAM session.' : '  No local Agent Sam IAM session was stored.');
-    writeLine(write, '  Provider credentials were not deleted or revoked.');
-    writeLine(write, '');
+    writeLine(write, removed ? ' Signed out of the local AgentSam session.' : ' No local AgentSam session was stored.');
+    if (session) writeLine(write, ` Server revocation: ${revocation}.`);
+    writeLine(write, ' Provider credentials were not deleted or revoked.');
   }
   return result;
 }
