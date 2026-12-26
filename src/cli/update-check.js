@@ -31,7 +31,7 @@ export function writeState(patch, home) {
 }
 
 export function parseVersion(v) {
-  const m = String(v || '').trim().replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/);
+  const m = String(v || '').trim().replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
   return m ? { nums: [+m[1], +m[2], +m[3]], pre: m[4] || '' } : null;
 }
 
@@ -43,7 +43,19 @@ export function compareVersions(a, b) {
   if (pa.pre === pb.pre) return 0;
   if (!pa.pre) return 1;
   if (!pb.pre) return -1;
-  return pa.pre > pb.pre ? 1 : -1;
+  // SemVer prerelease identifiers compare individually; numeric preview.10
+  // must sort above preview.2, not by the string's lexicographic order.
+  const aa = pa.pre.split('.'); const bb = pb.pre.split('.');
+  for (let i = 0; i < Math.max(aa.length, bb.length); i += 1) {
+    if (aa[i] === bb[i]) continue;
+    if (aa[i] === undefined) return -1;
+    if (bb[i] === undefined) return 1;
+    const an = /^\d+$/.test(aa[i]); const bn = /^\d+$/.test(bb[i]);
+    if (an && bn) return +aa[i] > +bb[i] ? 1 : -1;
+    if (an !== bn) return an ? -1 : 1;
+    return aa[i] > bb[i] ? 1 : -1;
+  }
+  return 0;
 }
 
 /** 'npm-global' when running from an installed package; 'source' for a git checkout/worktree. */
@@ -103,7 +115,7 @@ export async function checkForUpdate({ home, env = process.env, now = Date.now()
 export function renderUpdateHeader({ current, latest }) {
   return [
     '',
-    `  💎 Update available ${current} → ${latest}`,
+    `  ◆ Update available · ${current} → ${latest}`,
     `  Release notes: ${releaseNotesUrl(latest)}`,
     '',
   ].join('\n');
@@ -125,7 +137,7 @@ export async function promptForUpdate(info, { home, write = (s) => process.stder
   if (info.install === 'npm-global') options.push({ value: 'now', label: '1. Update now', hint: `runs ${updateCommand(info.latest)}` });
   else options.push({ value: 'now', label: '1. Show update command', hint: 'this copy runs from source; update with git pull' });
   options.push({ value: 'skip', label: '2. Skip' }, { value: 'version', label: '3. Skip until next version' });
-  const choice = await select({ message: 'Update AgentSam?  (enter continue · esc skip)', options });
+  const choice = await select({ message: 'Update AgentSam?  (↑↓ navigate · enter select · esc skip)', options });
   if (isCancel(choice) || choice === 'skip') return 'skipped';
   if (choice === 'version') { writeState({ skipped_version: info.latest }, home); return 'skipped-version'; }
   if (info.install !== 'npm-global') {

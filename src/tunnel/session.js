@@ -68,13 +68,17 @@ export async function runTunnelSession({
         }
         try {
           await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl, home, env });
-          if (!registered) {
-            try { onRegistered?.(); }
-            catch { line(write, '  Could not save the connection preference.'); }
-            line(write, '  ✓ Address reported. Check the connection in Settings → Machines & Runtimes.');
-          } else if (failures) line(write, '  ✓ Machine reporting restored.');
+          const firstReport = !registered;
+          const recovering = failures > 0;
           registered = true;
           failures = 0;
+          if (firstReport) {
+            line(write, '  ✓ Address registered · remote reachability not yet verified.');
+            if (!stopped) {
+              try { await onRegistered?.(); }
+              catch { line(write, '  Could not finish connection verification. Run remote doctor.'); }
+            }
+          } else if (recovering) line(write, '  ✓ Machine reporting restored.');
         } catch (error) {
           if (!managedStatePath || [401, 403, 404, 410].includes(error.status)) {
             line(write, '  Could not register the tunnel: ' + error.message);
@@ -96,9 +100,10 @@ export async function runTunnelSession({
     } else {
       line(write, '  This computer is not connected to a Local Studio yet. Run: agentsam runtime connect');
     }
-    if (!announceOnly) line(write, '  Press Ctrl+C to stop.');
+    if (!announceOnly && !stopped) line(write, '  Press Ctrl+C to stop.');
   };
 
+  line(write, '  Starting ' + provider.label + '…');
   try {
     session = startTunnel(provider, { port, target, remotePort }, { spawn, env, onUp: (url) => { registration = up(url); } });
     if (managedStatePath && session.pid) {
@@ -113,18 +118,18 @@ export async function runTunnelSession({
     line(write, '  ' + error.message);
     return 1;
   }
-  line(write, '  Starting ' + provider.label + '…');
-
-  // Graceful Ctrl+C: stop heartbeat, mark the device offline exactly once
-  // (createRemoteShutdown dedupes repeat signals), then stop the tunnel.
-  // A second SIGINT during shutdown is absorbed by the same promise.
+  // Stop the child and heartbeat immediately; settle in-flight registration
+  // before clearing the hosted endpoint, so a late report cannot restore it.
+  // The offline report is owned by onRemoteShutdown when supplied, otherwise
+  // by this session. Never call both for the same shutdown.
   let shuttingDown = false;
   const onSig = () => {
     if (shuttingDown) return;
     shuttingDown = true;
     stopped = true;
     clearTimeout(heartbeat);
-    Promise.resolve(onRemoteShutdown?.('sigint')).catch(() => {}).finally(() => session.stop());
+    line(write, '  Stopping foreground transport…');
+    session.stop();
   };
   if (onSignal) { process.on('SIGINT', onSig); process.on('SIGTERM', onSig); }
   let code;
@@ -141,9 +146,22 @@ export async function runTunnelSession({
   }
 
   await registration;
+  let offlineFailed = false;
   if (registered) {
-    try { await reportMachine(cfg, { tunnel: null, fetch: fetchImpl, home, env }); } catch { /* best effort */ }
+    try {
+      if (onRemoteShutdown) {
+        const result = await onRemoteShutdown(shuttingDown ? 'sigint' : 'transport_exit');
+        offlineFailed = result?.markedOffline === false;
+      } else {
+        await reportMachine(cfg, { tunnel: null, fetch: fetchImpl, home, env });
+      }
+    } catch {
+      offlineFailed = true;
+      line(write, '  ○ Transport stopped locally; hosted endpoint could not be cleared.');
+    }
   }
   if (!shuttingDown) line(write, address ? '  Tunnel stopped.' : `  ${provider.label} stopped before it gave an address (exit ${code}).`);
+  if (offlineFailed) return 2;
+  if (shuttingDown) return 0;
   return address && (!managedStatePath || !reportable(address) || (registered && !failures)) ? (code || 0) : (code || 2);
 }

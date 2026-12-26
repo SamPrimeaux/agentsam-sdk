@@ -8,7 +8,7 @@
 
 | Source authority | Count | Meaning |
 | --- | ---: | --- |
-| `src/cli/command-catalog.js` | 89 | Registered top-level CLI command entries |
+| `src/cli/command-catalog.js` | 93 | Registered top-level CLI command entries |
 | `protocol/capabilities/manifest.json` | 93 | Capability and agent-primitive declarations |
 | `src/lib/setup/recipes.js` | 4 | Native prerequisite install recipes |
 | `apps/*/agentsam.app.json and packages/*/agentsam.app.json` | 7 | APP manifests discoverable from this checkout |
@@ -20,7 +20,10 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 
 | CLI root | Topic | Catalog summary |
 | --- | --- | --- |
+| `agentsam a2a` | runtime | Agent-to-Agent protocol discovery, delegation and task lifecycle |
+| `agentsam acp` | runtime | Agent Client Protocol editor integration and agent registry |
 | `agentsam add` | create | Add an explicit feature/capability selection |
+| `agentsam agent` | work | Discover and execute local or interoperable agents |
 | `agentsam api-key` | start | Provision and manage account-delegated and resource-scoped AgentSam credentials |
 | `agentsam app` | create | Bundled AgentSam apps launcher |
 | `agentsam assist` | start | Choose software architecture using deterministic questions |
@@ -83,12 +86,12 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam plugins` | create | Browse, install and authorize AgentSam plugins |
 | `agentsam providers` | start | Configure machine-local provider credentials using secure OS-backed storage; account vault credentials remain Worker-owned |
 | `agentsam py` | runtime | Manage and use the native Python SDK through the main AgentSam CLI |
-| `agentsam rc` | runtime | Create, inspect, update, pair, rotate, revoke, remove and tunnel account-owned AgentSam machines |
+| `agentsam rc` | runtime | Remote Control menu and account-owned machine management |
 | `agentsam receipts` | runtime | Inspect receipt proofs and prune ephemeral AgentSam workdirs |
 | `agentsam recon` | work | Bounded-worker packets + finding reports |
 | `agentsam remote` | runtime | Start, inspect, stop and diagnose the AgentSam Remote Control runtime on this machine |
 | `agentsam repo` | work | Repository snapshot / observations |
-| `agentsam resume` | start | Resume a saved AgentSam session |
+| `agentsam resume` | start | Resume local sessions or list account-owned hosted metadata |
 | `agentsam robotics` | work | SAM Robotics: robotics.scene.inspect/object.locate/grasp.plan/motion.plan/validate/simulate/execute/verify, robot.home, execution.cancel (model: never) |
 | `agentsam run` | work | Inspect and control AgentSam runs across local or hosted control planes |
 | `agentsam runtime` | runtime | Manage an AgentSam runtime instance and connect it to an account-owned machine record |
@@ -97,6 +100,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam scaffold` | create | Generate CMS or worker-api starter |
 | `agentsam search` | work | Retrieve indexed code/text |
 | `agentsam security` | work | Dependency + trust-boundary scan |
+| `agentsam session` | start | List and resume local conversations; inspect account-owned hosted metadata |
 | `agentsam settings` | start | Your full account settings: notifications, preferences, rules, skills, hooks, agents, memory, MCPs, storage, browser, policy, GitHub App |
 | `agentsam setup` | start | Discover → plan → approve → install capabilities (Homebrew-style) |
 | `agentsam shell` | inside | Interactive slash-command shell |
@@ -104,7 +108,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam skill` | start | Create, inspect, install, and invoke a specific skill |
 | `agentsam skills` | create | Every offered skill with state; guided setup into ~/.agentsam/skills |
 | `agentsam status` | runtime | Account, models, terminal, and deploy status |
-| `agentsam terminal` | runtime | Local device identity and account terminal sessions (same spine as desktop/web) |
+| `agentsam terminal` | runtime | Device identity, persistent shells and recorded terminal sessions (not conversations) |
 | `agentsam tunnel` | runtime | Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address |
 | `agentsam update` | runtime | Component update preview (gcloud-like) |
 | `agentsam whoami` | start | Verified account identity, credential scopes and observed capabilities |

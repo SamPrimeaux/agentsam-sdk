@@ -1,5 +1,5 @@
 /**
- * Desktop-first launcher: `agentsam` opens AgentSam (Tauri app).
+ * Explicit desktop launcher: `agentsam open` opens AgentSam (Tauri app).
  *
  * Contract (macOS):
  *  - Discover the installed app by bundle identifier (never a hardcoded path
@@ -54,6 +54,53 @@ export function resolveProjectDir(arg, { cwd = process.cwd(), home = os.homedir(
   catch { throw new DesktopLaunchError('path_not_found', `Directory not found: ${absolute}`); }
   if (!fsImpl.statSync(real).isDirectory()) {
     throw new DesktopLaunchError('path_not_directory', `Not a directory: ${real}`);
+  }
+  return real;
+}
+
+/** Parse only desktop-open arguments; never interpret an app path as a command. */
+export function parseDesktopOpenArgs(argv = [], options = {}) {
+  let projectArg = null;
+  let appPath = null;
+  let literal = false;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (!literal && arg === '--') { literal = true; continue; }
+    if (!literal && arg === '--app') {
+      if (appPath !== null || !argv[i + 1] || argv[i + 1].startsWith('-')) {
+        throw new DesktopLaunchError('invalid_app_path', '--app requires exactly one AgentSam .app bundle path.');
+      }
+      appPath = argv[++i];
+    } else if (!literal && arg.startsWith('-')) {
+      throw new DesktopLaunchError('invalid_open_option', `Unknown open option: ${arg}`);
+    } else {
+      if (projectArg !== null) throw new DesktopLaunchError('invalid_open_option', 'Specify at most one workspace directory.');
+      projectArg = arg;
+    }
+  }
+  return {
+    projectDir: resolveProjectDir(projectArg, options),
+    appPath: appPath === null ? null : resolveProjectDir(appPath, options),
+  };
+}
+
+/** Explicit dev bundle selection: resolve and verify the owning plist before launch. */
+export function validateDesktopApp(appPath, { fsImpl = fs, exec = execFileSync, home = os.homedir() } = {}) {
+  const real = resolveProjectDir(appPath, { fsImpl, home });
+  if (!real || path.extname(real).toLowerCase() !== '.app') {
+    throw new DesktopLaunchError('invalid_app_path', 'Select an AgentSam .app bundle.');
+  }
+  const plist = path.join(real, 'Contents', 'Info.plist');
+  let id;
+  try {
+    id = String(exec('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', plist], {
+      encoding: 'utf8', timeout: 3000,
+    })).trim();
+  } catch {
+    throw new DesktopLaunchError('invalid_app_bundle', 'Could not validate the selected app bundle. Select a built AgentSam .app.');
+  }
+  if (id !== DESKTOP_BUNDLE_ID) {
+    throw new DesktopLaunchError('invalid_app_bundle', 'The selected bundle is not an AgentSam desktop app.');
   }
   return real;
 }
@@ -125,8 +172,10 @@ export function findDesktopApp({
 
 export function launchDesktop({
   projectDir = null,
+  appPath = null,
   platform = process.platform,
   find = findDesktopApp,
+  validateApp = validateDesktopApp,
   run = execFileSync,
   home = os.homedir(),
   fsImpl = fs,
@@ -137,11 +186,11 @@ export function launchDesktop({
     throw new DesktopLaunchError('unsupported_platform',
       `Desktop launch is currently supported on macOS only (this is ${platform}). Use: agentsam`);
   }
-  const app = find({ platform });
+  const app = appPath ? validateApp(appPath, { fsImpl, home }) : find({ platform, home });
   if (!app) {
     throw new DesktopLaunchError('app_not_installed',
-      'AgentSam is not installed.\n' +
-      '  Install the desktop app, then run agentsam again.\n' +
+      'No installed AgentSam desktop app could be located.\n' +
+      '  Install the desktop app or locate an existing AgentSam bundle with: agentsam open --app <path.app>\n' +
       '  Terminal agent (no desktop app needed): agentsam');
   }
   const args = ['-a', app];

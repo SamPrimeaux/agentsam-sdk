@@ -56,6 +56,19 @@ async function ask(promptFn, options) {
 }
 
 export async function runConnect(args = [], options = {}) {
+  const flags = parseConnectFlags(args);
+  if (!flags.json) return runConnectCommand(args, options);
+  let transport = null;
+  const code = await runConnectCommand(args, { ...options, interactive: false, write: () => {},
+    onTransportSelected(via) { transport = via; options.onTransportSelected?.(via); } });
+  (options.write || ((v) => process.stdout.write(v)))(JSON.stringify({
+    schema: 'agentsam.runtime.connect.v1', ok: code === 0, exit_code: code, transport,
+    verification: 'Connection setup is not remote execution proof. Run remote doctor.',
+  }, null, 2) + '\n');
+  return code;
+}
+
+async function runConnectCommand(args = [], options = {}) {
   const write = options.write || ((v) => process.stdout.write(v));
   const env = options.env || process.env;
   const flags = parseConnectFlags(args);
@@ -75,7 +88,7 @@ export async function runConnect(args = [], options = {}) {
     : flags.server ? { server: flags.server } : null;
   let cfg = readMachineConfig(ctx.home, env, selector || undefined);
   if (cfg && !flags.code) {
-    if (!options.consumerRemote) line(write, `  Already connected to ${cfg.server}. (Use --code to connect to a different AgentSam host.)`);
+    if (!options.consumerRemote) line(write, `  Pairing saved for ${cfg.server}. (Use --code to pair with a different AgentSam host.)`);
   } else {
     if (options.consumerRemote && !flags.code) { line(write, '  Pairing was not saved. Run AgentSam Remote again.'); return 2; }
     let server = flags.server || cfg?.server || env.AGENTSAM_SERVER;
@@ -137,6 +150,7 @@ export async function runConnect(args = [], options = {}) {
     if (via === undefined) return 1;
   }
   via = via || 'local';
+  options.onTransportSelected?.(via);
 
   let outcome = 'Device paired. Remote access is not enabled.';
   if (via === 'url') {
@@ -165,26 +179,45 @@ export async function runConnect(args = [], options = {}) {
     }
     line(write, '');
     const code = await runTunnelSession({
-      onRegistered: () => { remember({ via, port: Number(flags.port || saved?.port || localPort) }); options.onTunnelRegistered?.(); },
+      onRegistered: () => { remember({ via, port: Number(flags.port || saved?.port || localPort) }); return options.onTunnelRegistered?.(); },
       onRemoteShutdown: options.onRemoteShutdown,
+      connectionId: cfg.connectionId,
       providerId: provider.id, port: Number(flags.port || saved?.port || localPort), target, remotePort: flags['remote-port'],
       yes: Boolean(flags.yes), interactive, write, env, home: ctx.home, fetch: ctx.fetch, spawn: options.spawn, onSignal: options.onSignal ?? true, managedStatePath: options.managedTunnelStatePath, confirmFn: prompts.confirm,
     });
-    if (interactive && !flags.json) outro(code === 0 ? 'Done.' : 'Stopped.');
+    if (interactive && !flags.json) outro(code === 0 ? 'Remote transport stopped.' : 'Remote transport stopped · see diagnostics above.');
     return code;
   }
 
-  if (via === 'local' && options.consumerRemote) {
-    remember(null);
-    await reportMachine(cfg, { tunnel: null, fetch: ctx.fetch, home: ctx.home, env });
+  if (via === 'local') {
+    // A local-only selection also clears any previously advertised address.
+    // Do not claim local-only remote state if the server could not confirm it.
+    try {
+      await reportMachine(cfg, { tunnel: null, fetch: ctx.fetch, home: ctx.home, env });
+      remember(null);
+    } catch {
+      line(write, '  ○ Local runtime remains available, but AgentSam could not confirm the endpoint was cleared. Run remote doctor.');
+      return 2;
+    }
   }
   line(write, `  ✓ ${outcome}`);
+  if (via === 'local') line(write, '  Stop any separately running tunnel to disable its network exposure.');
   line(write, '  Manage it in AgentSam: Settings → Machines & Runtimes.');
   if (interactive && !flags.json) outro(via === 'local' ? 'Paired · local access only' : 'Device endpoint registered');
   return 0;
 }
 
 export async function runDisconnect(args = [], options = {}) {
+  const flags = parseConnectFlags(args);
+  if (!flags.json) return runDisconnectCommand(args, options);
+  const code = await runDisconnectCommand(args, { ...options, interactive: false, write: () => {} });
+  (options.write || ((v) => process.stdout.write(v)))(JSON.stringify({
+    schema: 'agentsam.runtime.disconnect.v1', ok: code === 0, exit_code: code,
+  }, null, 2) + '\n');
+  return code;
+}
+
+async function runDisconnectCommand(args = [], options = {}) {
   const write = options.write || ((v) => process.stdout.write(v));
   const flags = parseConnectFlags(args);
   const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
@@ -199,7 +232,13 @@ export async function runDisconnect(args = [], options = {}) {
   // Disconnect stops presence only: clear the registered endpoint, keep the
   // pairing and credential so reconnect resumes without re-pairing. Logout
   // (agentsam remote --logout) is the operation that revokes and removes.
-  try { await reportMachine(cfg, { tunnel: null, fetch: options.fetch, home: options.home, env: options.env }); } catch { /* the studio may be offline; presence stops locally regardless */ }
+  if (!options.presenceAlreadyStopped) {
+    try { await reportMachine(cfg, { tunnel: null, fetch: options.fetch, home: options.home, env: options.env }); }
+    catch {
+      line(write, '  ○ AgentSam could not confirm the registered endpoint was cleared. Retry disconnect or inspect remote doctor.');
+      return 2;
+    }
+  }
   line(write, `  ✓ Disconnected ${cfg.connectionId} from ${cfg.server}. Remote presence is off.`);
   line(write, '  Pairing and credential remain saved on this computer; reconnect resumes without re-pairing.');
   line(write, '  To revoke and remove this pairing instead: agentsam remote --logout');

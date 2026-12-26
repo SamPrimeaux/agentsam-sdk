@@ -1,4 +1,5 @@
-/** Canonical, implemented slash-command surface for Agent Sam SDK CLI. */
+/** Shell-only shortcuts plus the canonical CLI catalog search surface. */
+import { CLI_COMMAND_CATALOG } from '../cli/command-catalog.js';
 
 export const SHELL_THEMES = ['NIGHT', 'DAY', 'LAVA', 'VOID'];
 
@@ -42,6 +43,10 @@ export const SLASH_COMMANDS = [
   { cmd: '/skills', description: 'List skills and their slash triggers', lane: 'agent' },
   { cmd: '/help', description: 'Show the command catalog' },
   { cmd: '/exit', description: 'Exit Agent Sam shell and return to the host terminal' },
+  ...['mcp', 'acp', 'a2a', 'terminal', 'runtime', 'run'].map((id) => {
+    const entry = CLI_COMMAND_CATALOG.find((row) => row.id === id);
+    return { cmd: '/' + entry.id, description: entry.summary, lane: entry.group === 'integrations' ? 'skills' : entry.group };
+  }),
 ];
 
 /** Display order and labels for `lane`. A command without a lane is listed under General. */
@@ -86,7 +91,13 @@ export function groupSlashCommands(commands) {
 }
 
 /** Skill triggers become slash commands. Built-in commands win name collisions. */
-export function skillSlashCommands(skills, builtins = SLASH_COMMANDS) {
+const catalogLanes = { agent: 'agent', workspace: 'context', runtime: 'runtime', integrations: 'skills', engineering: 'product', account: 'identity', products: 'data', system: 'local' };
+export const CATALOG_SLASH_COMMANDS = Object.freeze(CLI_COMMAND_CATALOG.map((row) => ({
+  cmd: '/' + row.id, description: row.summary, lane: catalogLanes[row.group] || GENERAL,
+  aliases: (row.aliases || []).filter((alias) => !alias.startsWith('-')).map((alias) => '/' + alias),
+})));
+
+export function skillSlashCommands(skills, builtins = [...SLASH_COMMANDS, ...CATALOG_SLASH_COMMANDS]) {
   const taken = new Set(builtins.map((c) => c.cmd));
   const rows = [];
   for (const skill of skills || []) {

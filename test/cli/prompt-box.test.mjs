@@ -26,7 +26,7 @@ test('menu shows exactly 8 rows and scrolls to keep the selection visible', () =
 
 test('status line: model and cwd left, hints right, fits the width', () => {
   const line = stripAnsi(renderStatusLine({ model: 'anthropic Claude Sonnet 5.5', cwd: '~/proj', cols: 100, color: false }));
-  assert.match(line, /^  anthropic Claude Sonnet 5\.5 · ~\/proj\s+← for agents · \? for shortcuts\s*$/);
+  assert.match(line, /^  anthropic Claude Sonnet 5\.5 · ~\/proj\s+← agent prompt · \? for shortcuts\s*$/);
   assert.equal(line.length, 100);
   assert.match(renderStatusLine({ model: 'm', color: true }), /\x1b\[38;2;/);
 });

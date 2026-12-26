@@ -7,7 +7,7 @@
 import { AGENTSAM_MARK } from './brand/agentsam-mark.generated.js';
 import { resolveCliBrandProfile } from './cli/brand-profile.js';
 import { PALETTE } from './theme.js';
-import { centerLine, identityLine, visibleWidth } from './cli/terminal.js';
+import { centerLine, fitVisible, identityLine, visibleWidth } from './cli/terminal.js';
 
 /** Rows the shell prints below the home screen: status line, hints, blank, prompt. */
 export const HOME_RESERVED_ROWS = 4;
@@ -46,12 +46,13 @@ export function renderHomeScreen(options = {}) {
   const color = options.color !== false;
   const brand = resolveCliBrandProfile(options.brand || null);
   const paint = (text, code) => (color ? code + text + RESET : text);
-  const where = branch ? cwd + ' · ' + branch : cwd;
+  const where = [cwd, branch, options.status].filter(Boolean).join(' · ');
   const identity = identityLine({ preferences: options.preferences || null, color, name: brand.name });
+  const heading = identity + ' ' + paint('(v' + version + ')', fg(PALETTE.dim));
   const header = [
     '',
-    centerLine(identity + ' ' + paint('(v' + version + ')', fg(PALETTE.dim)), cols),
-    centerLine(paint(where, fg(PALETTE.dim)), cols),
+    centerLine(visibleWidth(heading) <= cols ? heading : fitVisible(brand.name + ' (v' + version + ')', cols), cols),
+    centerLine(paint(fitVisible(where, Math.max(1, cols - 2)), fg(PALETTE.dim)), cols),
   ];
   const mark = pickMark(cols, rows, brand.mark, brand.compactWidth || 26);
   if (!mark) return header.join('\n') + '\n';
@@ -62,7 +63,7 @@ export function renderHomeScreen(options = {}) {
   const markWidth = Math.max(...mark.map((row) => visibleWidth(row)));
   const left = ' '.repeat(Math.max(0, Math.floor((cols - markWidth) / 2)));
   // Use the terminal's foreground, not a fixed gray that vanishes on custom themes.
-  for (const row of mark) lines.push(left + paint(row, '\x1b[39m'));
+  for (const row of mark) lines.push(left + paint(row, '\x1b[2;39m'));
   while (lines.length < rows - HOME_RESERVED_ROWS) lines.push('');
   return lines.join('\n') + '\n';
 }

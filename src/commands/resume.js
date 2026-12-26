@@ -109,3 +109,25 @@ export async function runResume(argv = [], options = {}) {
   await runner([], { cwd: session.cwd, intro: 'quiet', session, home: options.home });
   return session;
 }
+
+/** Conversation session namespace; terminal sessions are a separate resource. */
+export async function runSession(argv = [], options = {}) {
+  const write = options.write || ((text) => process.stdout.write(text));
+  const sub = argv[0] && !argv[0].startsWith('-') ? argv[0] : 'list';
+  if (argv.includes('--help') || argv.includes('-h') || sub === 'help') {
+    writeLine(write, [
+      'agentsam session list [--cwd <path>] [--json]',
+      'agentsam session list --hosted [--since <unix-seconds>] [--json]',
+      'agentsam session resume [session-id] [--cwd <path>]',
+      '',
+      'Conversation history (not terminal/PTy sessions or runtime executions).',
+      'Hosted metadata is not a transcript; resume requires the local provider state.',
+      'See agentsam terminal sessions for recorded PTYs.',
+    ].join('\n'));
+    return null;
+  }
+  const rest = sub === argv[0] ? argv.slice(1) : argv;
+  if (sub === 'list') return runResume(['--list', ...rest], options);
+  if (sub === 'resume') return runResume(rest, options);
+  throw new Error('Unknown session command: ' + sub + '. Use agentsam session --help.');
+}

@@ -388,3 +388,19 @@ test('doctor resolves hosted verification with session authority rather than the
   assert.equal(await runRemote(['doctor'], opts), 0);
   assert.ok(calls.includes(true));
 });
+
+test('selected foreground transport verifies once and does not verify again after stopping', async () => {
+  const state = pairedHome();
+  let probes=0;
+  const { options:opts, output } = options(state,{
+    runConnectImpl:async (_args, o)=>{
+      o.onTransportSelected('cloudflare');
+      await o.onTunnelRegistered();
+      return 0;
+    },
+    verifyExecutionReadinessImpl:async()=>{ probes++; return { ready:true, stages:{ execution:{ok:true,duration_ms:1} } }; },
+  });
+  assert.equal(await runRemote(['start','--server',SERVER],opts),0);
+  assert.equal(probes,1);
+  assert.equal((output.join('').match(/Remote execution verified — AgentSam ran/g)||[]).length,1);
+});

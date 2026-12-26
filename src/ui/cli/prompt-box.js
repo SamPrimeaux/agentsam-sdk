@@ -1,14 +1,14 @@
 /**
  * Codex-style prompt chrome for the interactive shell:
  *   › Ask AgentSam to do anything
- *   model · ~/cwd                          ← for agents · ? for shortcuts
+ *   model · ~/cwd                          ← agent prompt · ? for shortcuts
  * plus a live, scrollable `/` command menu (8 rows at a time) and a `?`
  * keyboard-shortcuts panel. Pure render functions + one readline installer.
  */
 import { PALETTE } from '../theme.js';
-import { SLASH_COMMANDS, orderByGroup, groupSlashCommands, commandGroupLabel } from '../../lib/slash-commands.js';
+import { SLASH_COMMANDS, CATALOG_SLASH_COMMANDS, orderByGroup, groupSlashCommands, commandGroupLabel } from '../../lib/slash-commands.js';
 import { resolveCliBrandProfile } from './brand-profile.js';
-import { MARKERS, paint as semanticPaint } from './terminal.js';
+import { colorEnabled, fitVisible, MARKERS, visibleWidth } from './terminal.js';
 
 export const MENU_ROWS = 8;
 export const PLACEHOLDER = 'Ask AgentSam to do anything';
@@ -37,9 +37,10 @@ export function windowFor(total, selected, rows = MENU_ROWS, offset = 0) {
 
 export function renderStatusLine({ model = 'auto', cwd = '', cols = 80, color = true, brand: brandInput = null } = {}) {
   const brand = resolveCliBrandProfile(brandInput);
-  const left = '  ' + model + (cwd ? ' · ' + cwd : '');
-  const right = '← for agents · ? for shortcuts  ';
-  const gap = Math.max(2, cols - left.length - right.length);
+  const origin = '  ' + model + (cwd ? ' · ' + cwd : '');
+  const right = cols >= 55 ? '← agent prompt · ? for shortcuts  ' : cols >= 24 ? '/ · ?  ' : '';
+  const left = fitVisible(origin, Math.max(0, cols - visibleWidth(right) - (right ? 2 : 0)));
+  const gap = Math.max(0, cols - visibleWidth(left) - visibleWidth(right));
   return paint(left, hex(brand.accent || PALETTE.teal300), color) + ' '.repeat(gap) + paint(right, hex(PALETTE.dim), color);
 }
 
@@ -48,22 +49,28 @@ export function renderSlashMenu({ items, selected = 0, offset = 0, cols = 80, ro
   const brand = resolveCliBrandProfile(brandInput);
   const accent = brand.accent || PALETTE.teal300;
   const start = windowFor(items.length, selected, rows, offset);
-  const width = Math.max(...items.map((c) => c.cmd.length)) + 2;
+  const width = Math.min(Math.max(1, cols - 4), Math.max(...items.map((c) => visibleWidth(c.cmd))) + 2);
   const out = items.slice(start, start + rows).map((c, i) => {
     const active = start + i === selected;
     const label = i === 0 || commandGroupLabel(items[start + i - 1]) !== commandGroupLabel(c) ? commandGroupLabel(c) : '';
-    const room = Math.max(10, cols - width - 6 - (label ? label.length + 2 : 0));
-    const desc = String(c.description).slice(0, room);
-    const body = (active ? ' ' + MARKERS.active + ' ' : '   ') + c.cmd.padEnd(width) + desc;
-    const line = label && cols - body.length > label.length + 2 ? body + ' '.repeat(cols - body.length - label.length - 2) + label : body;
-    return active ? paint(line, hex(accent) + '\x1b[1m', color) : paint(line, TERMINAL_FOREGROUND, color);
+    const showLabel = Boolean(label && cols - width - visibleWidth(label) >= 16);
+    const room = Math.max(0, cols - width - 4 - (showLabel ? visibleWidth(label) + 2 : 0));
+    const desc = fitVisible(c.description, room);
+    const cmd = fitVisible(c.cmd, width);
+    const body = (active ? ' ' + MARKERS.active + ' ' : '   ') + cmd + ' '.repeat(Math.max(0, width - visibleWidth(cmd))) + desc;
+    let line = showLabel ? body + ' '.repeat(Math.max(0, cols - visibleWidth(body) - visibleWidth(label) - 2)) + label : body;
+    line = fitVisible(line, Math.max(1, cols - 1));
+    if (!active || !color) return paint(line, TERMINAL_FOREGROUND, color);
+    // Inverse allows the terminal theme to keep text/background legible while
+    // filling the complete highlighted row. Retain the marker in plain mode.
+    return paint(line + ' '.repeat(Math.max(0, cols - 1 - visibleWidth(line))), hex(accent) + '\x1b[1;7m', true);
   });
-  if (items.length > rows) out.push(paint('  ' + (selected + 1) + '/' + items.length + ' · ↑↓ scroll · tab complete · esc close', TERMINAL_FOREGROUND, color));
+  if (items.length > rows) out.push(paint(fitVisible('  ' + (selected + 1) + '/' + items.length + ' · ↑↓ scroll · tab complete · esc close', cols), TERMINAL_FOREGROUND, color));
   return out;
 }
 
 export const SHORTCUT_COLUMNS = Object.freeze([
-  { title: 'Compose', rows: [['/', 'slash commands'], ['!', 'run a shell command'], ['@', 'mention a file'], ['← (empty)', 'agents'], ['↑ / ↓', 'input history']] },
+  { title: 'Compose', rows: [['/', 'slash commands'], ['?', 'keyboard shortcuts'], ['← (empty)', 'compose a local agent goal'], ['↑ / ↓', 'input history']] },
   { title: 'Edit', rows: [['ctrl+a / ctrl+e', 'start / end of line'], ['ctrl+u / ctrl+k', 'delete to start / end'], ['ctrl+w', 'delete previous word'], ['ctrl+l', 'clear screen']] },
   { title: 'Session', rows: [['enter', 'send'], ['esc', 'close menu / panel'], ['ctrl+c', 'cancel line · twice to exit'], ['/exit', 'leave AgentSam']] },
 ]);
@@ -106,13 +113,18 @@ export function renderShortcutsPanel({ color = true, brand: brandInput = null, c
   const groups = groupSlashCommands(commands);
   const labelW = Math.max(14, ...groups.map((g) => g.label.length)) + 4;
   for (const group of groups) {
+    if (cols < labelW + 24) {
+      lines.push('  ' + paint(group.label, hex(accent), color));
+      for (const row of wrapNames(group.commands.map((c) => c.cmd), Math.max(1, cols - 4))) lines.push('    ' + paint(row, dim, color));
+      continue;
+    }
     const rows = wrapNames(group.commands.map((c) => c.cmd), Math.max(20, cols - labelW - 2));
     rows.forEach((row, n) => lines.push('  ' + paint((n ? '' : group.label).padEnd(labelW - 2), hex(accent), color) + paint(row, dim, color)));
   }
-  if (!groups.some((g) => g.lane === 'skills')) {
+  if (!commands.some((c) => c.lane === 'skills' && !SLASH_COMMANDS.some((builtin) => builtin.cmd === c.cmd))) {
     lines.push('  ' + paint('Skills'.padEnd(labelW - 2), hex(accent), color) + paint('none yet · add one with: agentsam skill create <id>', dim, color));
   }
-  return lines;
+  return lines.map((line) => visibleWidth(line) <= cols ? line : fitVisible(strip(line), cols));
 }
 
 /** Prompt string: product-accent chevron; placeholder text is drawn separately. */
@@ -125,7 +137,7 @@ export function renderInputPrompt({ color = true, brand: brandInput = null } = {
  * Wraps rl._ttyWrite (same pattern as installPasteCollapse). Returns an uninstall fn.
  * getStatus() -> { model, cwd }.
  */
-export function installPromptBox(rl, { output = process.stdout, getStatus = () => ({}), commands = SLASH_COMMANDS, color = !process.env.NO_COLOR, brand: brandInput = null } = {}) {
+export function installPromptBox(rl, { output = process.stdout, getStatus = () => ({}), commands = SLASH_COMMANDS, color = colorEnabled({ tty: output.isTTY !== false }), brand: brandInput = null } = {}) {
   if (!rl || rl.terminal === false || typeof rl._ttyWrite !== 'function') return { uninstall() {}, redraw() {}, suspend() {}, resume() {} };
   const brand = resolveCliBrandProfile(brandInput);
   const placeholder = brand.prompt || PLACEHOLDER;
@@ -153,8 +165,9 @@ export function installPromptBox(rl, { output = process.stdout, getStatus = () =
       output.write(`${text}\x1b[${placeholder.length}D`);
     } else output.write('\x1b[0K');
   }
+  const searchable = [...commands, ...CATALOG_SLASH_COMMANDS.filter((entry) => !commands.some((existing) => existing.cmd === entry.cmd))];
   function refreshMenu() {
-    state.items = rl.line.startsWith('/') ? matchSlash(rl.line, commands) : [];
+    state.items = rl.line.startsWith('/') ? matchSlash(rl.line, rl.line === '/' ? commands : searchable) : [];
     state.selected = Math.min(state.selected, Math.max(0, state.items.length - 1));
     state.offset = windowFor(state.items.length, state.selected, MENU_ROWS, state.offset);
   }
@@ -190,14 +203,16 @@ export function installPromptBox(rl, { output = process.stdout, getStatus = () =
       return original(s, key);
     }
     if (!rl.line && s === '?') { state.panel = true; redraw(); return undefined; }
-    if (!rl.line && name === 'left') { setLine('/agent'); return original('\n', { name: 'return' }); }
+    if (!rl.line && name === 'left') { setLine('/agent '); closeMenu(); redraw(); return undefined; }
     const result = original(s, key);
     refreshMenu();
     redraw();
     return result;
   };
+  const onResize = () => { refreshMenu(); redraw(); };
+  output.on?.('resize', onResize);
   return {
-    uninstall() { rl._ttyWrite = original; try { output.write('\n\r\x1b[0J\x1b[1A'); } catch { /* ignore */ } },
+    uninstall() { output.off?.('resize', onResize); rl._ttyWrite = original; try { output.write('\n\r\x1b[0J\x1b[1A'); } catch { /* ignore */ } },
     redraw: () => { refreshMenu(); redraw(); },
     suspend() {
       if (state.suspended) return;

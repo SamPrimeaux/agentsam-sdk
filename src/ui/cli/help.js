@@ -3,10 +3,10 @@ import { isCancel, select } from '@clack/prompts';
 import pkg from '../../../package.json' with { type: 'json' };
 import {
   CLI_COMMAND_CATALOG,
+  CLI_COMMAND_GROUPS,
   CLI_HELP_TOPICS,
   getCliCommand,
   listCliCommands,
-  printAssistTip,
 } from '../../cli/command-catalog.js';
 import { SLASH_COMMANDS } from '../../lib/slash-commands.js';
 
@@ -87,12 +87,10 @@ export const CLI_GLOBAL_FLAGS = Object.freeze([
 
 export function renderHelpOverview(version, options = {}) {
   const columns = Math.max(60, Math.min(options.columns || process.stdout.columns || 100, 140));
-  const rows = globalCommandRows();
-  const nameWidth = Math.min(40, Math.max(...rows.map(([name]) => name.length), 0));
-  const descWidth = Math.max(20, columns - nameWidth - 6);
+  const nameWidth = 31;
   const lines = [
     '',
-    cliMark(options.stream) + pc.bold('agentsam') + pc.dim(' · v' + version),
+    cliMark(options.stream) + pc.bold('Agent Sam') + pc.dim(' · v' + version),
     pc.dim('─'.repeat(17)),
     pc.bold('agentsam <command> [options]'),
     '',
@@ -103,15 +101,28 @@ export function renderHelpOverview(version, options = {}) {
     '  ' + pc.cyan('agentsam').padEnd(30) + pc.dim('Enter the interactive experience'),
     '  ' + pc.cyan('agentsam login').padEnd(30) + pc.dim('Authenticate with your AgentSam account'),
     '  ' + pc.cyan('agentsam settings').padEnd(30) + pc.dim('Notifications, runtime, terminal and model preferences'),
-    '  ' + pc.cyan('agentsam help <topic>').padEnd(30) + pc.dim('Grouped help: ' + CLI_HELP_TOPICS.map((topic) => topic.id).join(' · ')),
+    '  ' + pc.cyan('agentsam help --group <group>').padEnd(30) + pc.dim('Browse commands by purpose'),
     '',
-    pc.bold('Commands'),
-    ...rows.map(([name, description]) => '  ' + pc.cyan(name.padEnd(nameWidth)) + '  ' + pc.dim(truncate(description, descWidth))),
+    pc.bold('Command groups'),
+    ...CLI_COMMAND_GROUPS.flatMap((group) => {
+      const commands = listCliCommands({ group: group.id }).map((r) => r.id);
+      const wrapped = []; let current = '    ';
+      for (const word of commands) {
+        const next = current.trim() ? ' · ' + word : word;
+        if (current.length + next.length > columns - 2) { wrapped.push(current); current = '    ' + word; }
+        else current += next;
+      }
+      if (current.trim()) wrapped.push(current);
+      return ['  ' + pc.bold(group.label) + '  ' + pc.dim('agentsam help --group ' + group.id), ...wrapped.map((row) => pc.dim(row))];
+    }),
+    '',
+    '  ' + pc.cyan('agentsam help --search <query>') + '  ' + pc.dim('Find commands, aliases and capabilities'),
+    '  ' + pc.cyan('agentsam help --all') + '  ' + pc.dim('Complete command reference'),
     '',
     pc.bold('Global flags'),
     ...CLI_GLOBAL_FLAGS.map(([flag, description]) => '  ' + flag.padEnd(nameWidth) + '  ' + pc.dim(description)),
     '',
-    pc.dim('Every command prints: tip: use skill <id>  \u2014 machine baseline for in-CLI guidance.'),
+    pc.dim('Skill guidance: agentsam skills'),
     pc.dim('Inside Agent Sam, press / for the command picker.'),
     '',
   ];
@@ -190,12 +201,32 @@ export function renderAllHelp(version) {
   return lines.join('');
 }
 
+export function renderCommandSelection(commands, version, title) {
+  const rows = [...commands].sort((a, b) => a.id.localeCompare(b.id))
+    .map((entry) => ['agentsam ' + entry.id, entry.summary]);
+  return ['', '  Agent Sam · v' + version + ' · ' + title, '',
+    ...(rows.length ? padRows(rows) : ['    No matching commands.']),
+    '', '  agentsam <command> --help for usage', ''].join('\n');
+}
+
 export async function runHelp(argv = [], options = {}) {
   const version = String(options.version || pkg.version || 'unknown');
   const write = options.write || ((value) => process.stdout.write(value));
   const args = argv.filter((arg) => arg !== '--interactive');
 
-  printAssistTip('help', { write: (s) => process.stderr.write(s) });
+  const searchIndex = args.indexOf('--search');
+  const groupIndex = args.indexOf('--group');
+  if (searchIndex !== -1 && groupIndex !== -1) throw new Error('Choose --search or --group, not both.');
+  const group = groupIndex === -1 ? null : CLI_COMMAND_GROUPS.find((item) => item.id === args[groupIndex + 1]);
+  if (groupIndex !== -1 && !group) throw new Error('Unknown command group. Run agentsam help for available groups.');
+  const search = searchIndex === -1 ? null : args.slice(searchIndex + 1).filter((arg) => arg !== '--json').join(' ').trim();
+  if (searchIndex !== -1 && !search) throw new Error('--search requires a query.');
+  if (group || search || args.includes('--json')) {
+    const commands = listCliCommands({ group: group?.id, search });
+    if (args.includes('--json')) write(JSON.stringify({ version, groups: CLI_COMMAND_GROUPS, commands }, null, 2) + '\n');
+    else write(renderCommandSelection(commands, version, group?.label || ('Search: ' + search)));
+    return;
+  }
 
   if (args.includes('--all') || args.some((arg) => clean(arg) === 'all')) {
     write(renderAllHelp(version));
@@ -210,7 +241,7 @@ export async function runHelp(argv = [], options = {}) {
       '    ' + pc.cyan('agentsam skills <id>') + '               ' + pc.dim('print skill instructions'),
       '    ' + pc.cyan('agentsam skills <id> --references') + '  ' + pc.dim('include reference docs'),
       '',
-      '  ' + pc.dim('Every CLI command tip points at a skill id — that is the machine baseline.'),
+      '  ' + pc.dim('Command-specific help lists how-to skills where available.'),
       '',
     ].join('\n'));
     return;
@@ -248,7 +279,7 @@ export async function runHelp(argv = [], options = {}) {
   const choice = await select({
     message: 'Agent Sam help (catalog-driven)',
     options: [
-      ...CLI_HELP_TOPICS.map((topic) => ({ value: topic.id, label: topic.label, hint: topic.summary })),
+      ...CLI_COMMAND_GROUPS.map((group) => ({ value: group.id, label: group.label, hint: group.summary })),
       { value: 'skills', label: 'Skills', hint: 'How-to instructions loaded via agentsam skills' },
       { value: 'all', label: 'All commands', hint: 'Print the complete catalog map' },
       { value: 'exit', label: 'Back', hint: 'Return without printing more help' },

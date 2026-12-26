@@ -589,6 +589,7 @@
     "workerd@1.20261208.1": true
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "2.16.0",
     "@changesets/changelog-github": "^1.0.1",
     "@changesets/cli": "^3.0.3",
     "@electric-sql/pglite": "0.5.8",

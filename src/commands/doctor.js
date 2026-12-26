@@ -95,29 +95,31 @@ export async function runDoctor(argv = [], options = {}) {
   } catch (e) { machineDetail = `pairing cache unreadable: ${e?.message || String(e)}`; }
   sections.push({ id: 'machine', label: 'Machine pairing', ok: machineOk, detail: machineDetail, next: machineNext });
 
-  // Remote / tunnel hint (presence only; full checks live in remote doctor)
-  const tunnelHint = clean(env.CLOUDFLARE_TUNNEL_TOKEN || env.TUNNEL_URL);
-  sections.push({ id: 'remote', label: 'Remote access', ok: Boolean(tunnelHint) || probe.ok, detail: tunnelHint ? 'tunnel env present (see agentsam remote status)' : (probe.ok ? 'local daemon reachable; remote endpoint not verified' : 'daemon unreachable; remote not verifiable'), next: probe.ok ? 'Run: agentsam remote status' : null });
-
-  // MCP: never claim connected without a real check — report config presence only
-  let mcpDetail = 'no MCP doctor run'; let mcpOk = true;
-  try {
-    const { readFileSync } = await import('node:fs');
-    void readFileSync;
-    mcpDetail = 'see agentsam mcp doctor for live checks';
-  } catch { /* ignore */ }
-  sections.push({ id: 'mcp', label: 'MCP', ok: mcpOk, detail: mcpDetail, next: 'Run: agentsam mcp doctor' });
+  // These are separate authorities with their own explicit live checks.
+  // Config presence or local daemon health is never remote execution proof.
+  const tunnelHint = Boolean(clean(env.CLOUDFLARE_TUNNEL_TOKEN || env.TUNNEL_URL));
+  sections.push({
+    id: 'remote', label: 'Remote access', ok: false, state: 'unverified',
+    detail: tunnelHint ? 'tunnel configuration present; endpoint not verified' :
+      probe.ok ? 'local daemon reachable; remote endpoint not verified' : 'daemon unreachable; remote not verified',
+    next: 'Run: agentsam remote doctor',
+  });
+  sections.push({ id: 'mcp', label: 'MCP', ok: false, state: 'unverified',
+    detail: 'not checked by this command', next: 'Run: agentsam mcp doctor' });
 
   const blocking = sections.filter((s) => ['auth', 'runtime-running'].includes(s.id) && !s.ok);
   const overallOk = blocking.length === 0;
-  const failed = sections.filter((s) => !s.ok);
-  const recommended = failed.length ? (failed[0].next || `Repair ${failed[0].label}`) : 'All blocking checks pass.';
+  const failed = sections.filter((s) => !s.ok && s.state !== 'unverified');
+  const unverified = sections.filter((s) => s.state === 'unverified');
+  const recommended = failed.length ? (failed[0].next || `Repair ${failed[0].label}`) :
+    unverified.length ? `Local checks passed. ${unverified[0].next} for live verification.` : 'All blocking checks pass.';
 
   const report = {
     schema: 'agentsam.doctor.v1',
     ok: overallOk,
-    sections: sections.map((s) => ({ id: s.id, label: s.label, ok: s.ok, detail: s.detail, ...(s.source ? { source: s.source } : {}), ...(s.next ? { next: s.next } : {}) })),
+    sections: sections.map((s) => ({ id: s.id, label: s.label, ok: s.ok, state: s.state || (s.ok ? 'passed' : 'failed'), detail: s.detail, ...(s.source ? { source: s.source } : {}), ...(s.next ? { next: s.next } : {}) })),
     failed: failed.map((s) => s.id),
+    unverified: unverified.map((s) => s.id),
     recommended_action: recommended,
   };
 
@@ -132,7 +134,7 @@ export async function runDoctor(argv = [], options = {}) {
       writeLine(write, `  ${group}`);
       for (const id of ids) {
         const s = sections.find((x) => x.id === id);
-        if (s) writeLine(write, `    ${s.ok ? '✓' : '✗'} ${s.label} — ${s.detail}`);
+        if (s) writeLine(write, `    ${s.state === 'unverified' ? '○' : s.ok ? '✓' : '✗'} ${s.label} — ${s.detail}`);
       }
       writeLine(write, '');
     }

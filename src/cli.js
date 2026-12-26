@@ -23,7 +23,7 @@ const runDb = lazyCommand('./commands/db.js', 'runDb');
 const runStatus = lazyCommand('./commands/status.js', 'runStatus');
 const runInteractive = lazyCommand('./commands/interactive.js', 'runInteractive');
 const runShell = lazyCommand('./commands/shell.js', 'runShell');
-import { DesktopLaunchError, isDirectoryArg, launchDesktop, resolveProjectDir } from './cli/desktop-launch.js';
+import { DesktopLaunchError, isDirectoryArg, launchDesktop, parseDesktopOpenArgs } from './cli/desktop-launch.js';
 const runGoap = lazyCommand('./commands/goap.js', 'runGoap');
 const runGoals = lazyCommand('./commands/goals.js', 'runGoals');
 const runBrand = lazyCommand('./commands/brand.js', 'runBrand');
@@ -44,6 +44,10 @@ const runSkills = lazyCommand('./commands/skills.js', 'runSkills');
 const runSkill = lazyCommand('./commands/skill.js', 'runSkill');
 const runEval = lazyCommand('./commands/eval.js', 'runEval');
 const runMcp = lazyCommand('./commands/mcp.js', 'runMcp');
+const runAgent = lazyCommand('./commands/agent.js', 'runAgent');
+const runAcp = lazyCommand('./commands/acp.js', 'runAcp');
+const runA2a = lazyCommand('./commands/a2a.js', 'runA2a');
+const runSession = lazyCommand('./commands/resume.js', 'runSession');
 const runCloudflare = lazyCommand('./commands/cloudflare.js', 'runCloudflare');
 const runGo = lazyCommand('./commands/go.js', 'runGo');
 const runRust = lazyCommand('./commands/rust.js', 'runRust');
@@ -86,11 +90,11 @@ const RUN_TARGET_OPTIONS_LAZY = () => import('./lib/init-options.js').then((m) =
 const resolveAccountAuth = lazyCommand('./lib/account-session.js', 'resolveAccountAuth');
 import fs from 'node:fs';
 const repositoryRoot = lazyCommand('./knowledge/config.js', 'repositoryRoot');
-import { renderHelpOverview, runHelp } from './ui/cli/help.js';
+import { renderCommandHelp, renderHelpOverview, runHelp } from './ui/cli/help.js';
 const hydrateSecureCredentials = lazyCommand('./security/local-vault.js', 'hydrateSecureCredentials');
 import { getCliCommand, printAssistTip, suggestCliCommands } from './cli/command-catalog.js';
 import { renderCliError } from '../packages/agentsam-errors/src/cli.js';
-import { applyGlobalFlags, parseGlobalFlags } from './cli/global-flags.js';
+import { applyGlobalFlags, parseGlobalFlags, forwardCommandArgs } from './cli/global-flags.js';
 
 const VERSION = pkg.version;
 
@@ -127,7 +131,7 @@ let pendingReauth = null;
 function reportCliError(error) {
   if (error?.reauth) pendingReauth = error;
   if (error?.reported) return;
-  const json = process.argv.includes('--json');
+  const json = optionArgs.includes('--json');
   const rendered = renderCliError(error, { json }) + (json ? '' : causeDetail(error));
   console.error('\n' + rendered.split('\n').map(line => '  ' + line).join('\n') + '\n');
 }
@@ -360,10 +364,9 @@ async function runTuiCommand() {
 }
 
 /** Desktop-first: open/focus AgentSam Local Studio, optionally at a project directory. */
-function runDesktopCommand(dirArg) {
+function runDesktopCommand(args) {
   try {
-    const projectDir = resolveProjectDir(dirArg);
-    launchDesktop({ projectDir });
+    launchDesktop(parseDesktopOpenArgs(args, { cwd: process.cwd() }));
   } catch (e) {
     if (!(e instanceof DesktopLaunchError)) throw e;
     console.error(e.message);
@@ -379,15 +382,18 @@ if (parsedGlobals.flags.cwd) {
   try { process.chdir(parsedGlobals.flags.cwd); }
   catch { console.error('✗ --cwd directory not found: ' + parsedGlobals.flags.cwd); process.exit(2); }
 }
-const command = parsedGlobals.flags.version ? '--version'
+const requestedCommand = parsedGlobals.flags.version ? '--version'
   : parsedGlobals.flags.help && !parsedGlobals.command ? '--help'
   : parsedGlobals.command;
-const rest = [...parsedGlobals.args, ...parsedGlobals.consumed.filter((a) => ['--json','--yes','-y','--dry-run','--no-color','--quiet','-q','--verbose','--debug','--non-interactive'].includes(a))];
-const lightweight = ['--version', '-v', '--help', '-h', 'help'].includes(command);
+const command = requestedCommand && !requestedCommand.startsWith('-') ? (getCliCommand(requestedCommand)?.id || requestedCommand) : requestedCommand;
+const rest = forwardCommandArgs(parsedGlobals);
+const optionArgs = rest.includes('--') ? rest.slice(0, rest.indexOf('--')) : rest;
+const helpRequested = optionArgs.includes('--help') || optionArgs.includes('-h');
+const lightweight = ['--version', '-v', '--help', '-h', 'help'].includes(command) || helpRequested;
 if (!lightweight) await hydrateSecureCredentials(process.env);
 
 const catalogEntry = command && !command.startsWith('-') ? getCliCommand(command) : null;
-if (catalogEntry && command !== 'help' && !rest.includes('--help') &&
+if (catalogEntry && process.stderr.isTTY && (parsedGlobals.flags.verbose || rest.includes('--verbose')) && command !== 'help' && !rest.includes('--help') &&
     !rest.includes('-h') && catalogEntry.skill &&
     catalogEntry.skill !== 'agentsam-app-fundamentals') {
   printAssistTip(catalogEntry);
@@ -411,26 +417,32 @@ if (command === 'ast') {
     reportCliError(e);
     process.exitCode = 1;
   }
-} else if (command && !command.startsWith('-') && (rest.includes('--help') || rest.includes('-h'))) {
+} else if (['mcp', 'agent', 'acp', 'a2a', 'terminal', 'session'].includes(command) && helpRequested) {
+  const handler = { mcp: runMcp, agent: runAgent, acp: runAcp, a2a: runA2a, terminal: runTerminal, session: runSession }[command];
+  const result = await handler(rest);
+  if (typeof result === 'number' && result !== 0) process.exitCode = result;
+} else if (command && !command.startsWith('-') && helpRequested) {
   const entry = getCliCommand(command);
   if (!entry) { console.error('Unknown command: ' + command); process.exitCode = 2; }
-  else { console.log('agentsam '+entry.id+' — '+entry.summary); for (const u of entry.usage?.length ? entry.usage : ['agentsam '+entry.id+' [--help]']) console.log('  '+u); }
+  else console.log(renderCommandHelp(entry, VERSION));
 } else if (command === '--version' || command === '-v') {
   console.log(VERSION);
 } else if (command === 'help') {
   await runHelp(rest, { version: VERSION });
 } else if (command === '--help' || command === '-h') {
-  printHelp();
+  if (rest.includes('--json')) await runHelp(['--json'], { version: VERSION });
+  else printHelp();
 } else if (!command) {
-  if (process.stdin.isTTY && process.stdout.isTTY) {
+  if (parsedGlobals.flags.json) await runHelp(['--json'], { version: VERSION });
+  else if (!parsedGlobals.flags.nonInteractive && process.stdin.isTTY && process.stdout.isTTY) {
     await runTuiCommand();
   } else {
     printHelp();
   }
 } else if (command === 'open' || command === 'desktop' || command === 'studio') {
-  runDesktopCommand(rest.find((a) => !a.startsWith('-')) ?? null);
+  runDesktopCommand(rest);
 } else if (isDirectoryArg(command)) {
-  runDesktopCommand(command);
+  runDesktopCommand([command]);
 } else if (command === 'explain' || command === 'assist' || (command === 'choose' && rest[0] === 'runtime')) {
   const code = await runCatalog(command === 'choose' ? 'choose' : command, command === 'choose' ? rest.slice(1) : rest);
   if (code) process.exitCode = code;
@@ -633,6 +645,16 @@ if (command === 'ast') {
     reportCliError(e);
     process.exit(1);
   }
+} else if (['agent', 'acp', 'a2a'].includes(command)) {
+  try {
+    const handler = { agent: runAgent, acp: runAcp, a2a: runA2a }[command];
+    const result = await handler(rest);
+    if (typeof result === 'number' && result !== 0) process.exitCode = result;
+    else if (result?.ok === false) process.exitCode = 1;
+  } catch (e) {
+    reportCliError(e);
+    process.exitCode = 1;
+  }
 } else if (command === 'mcp') {
   try {
     await runMcp(rest);
@@ -732,6 +754,13 @@ if (command === 'ast') {
     reportCliError(e);
     process.exitCode = 1;
   }
+} else if (command === 'session') {
+  try {
+    await runSession(rest);
+  } catch (e) {
+    reportCliError(e);
+    process.exitCode = 1;
+  }
 } else if (command === 'resume') {
   try {
     await runResume(rest);
@@ -751,7 +780,8 @@ if (command === 'ast') {
   }
 } else if (command === 'shell') {
   try {
-    await runShell(rest);
+    const result = await runShell(rest);
+    if (Number.isInteger(result?.exitCode) && result.exitCode !== 0) process.exitCode = result.exitCode;
   } catch (e) {
     reportCliError(e);
     process.exit(1);
@@ -996,11 +1026,10 @@ if (command === 'ast') {
     console.error('  Did you mean:');
     for (const row of suggestions) {
       console.error(`    agentsam ${row.id}  — ${row.summary}`);
-      if (row.skill) console.error(`      tip: use skill ${row.skill}`);
     }
     console.error('');
   }
-  printHelp();
+  console.error('  See agentsam help or agentsam help --search <query>.');
   process.exitCode = 2;
 }
 
@@ -1012,7 +1041,7 @@ if (command === 'ast') {
 // Credentials were rejected everywhere: in an interactive terminal, run the normal
 // `agentsam login` (link + press ENTER, loopback handoff) instead of leaving the user
 // with a dead end. Non-interactive/--json callers keep the structured error.
-if (pendingReauth && process.stdin.isTTY && process.stdout.isTTY && !process.argv.includes('--json') && command !== 'login') {
+if (pendingReauth && process.stdin.isTTY && process.stdout.isTTY && !optionArgs.includes('--json') && command !== 'login') {
   try {
     console.error('  Your credentials were rejected. Signing in again:\n');
     await (await import('./commands/account-auth.js')).runLogin([]);

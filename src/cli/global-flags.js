@@ -78,3 +78,18 @@ export function applyGlobalFlags(flags = {}, env = process.env) {
   if (flags.quiet) env.AGENTSAM_QUIET = '1';
   return flags;
 }
+
+/** Forward only applicable CLI globals before a passthrough delimiter. Child
+ * argv after -- belongs byte-for-byte to the external program. */
+export function forwardCommandArgs(parsed = {}) {
+  const args = [...(parsed.args || [])];
+  const separator = args.indexOf('--');
+  const before = separator < 0 ? args : args.slice(0, separator);
+  const after = separator < 0 ? [] : args.slice(separator);
+  const forwarded = new Set(['--json','--yes','-y','--dry-run','--no-color','--quiet','-q','--verbose','--debug','--non-interactive']);
+  for (const token of parsed.consumed || []) {
+    if (forwarded.has(token) && !before.includes(token)) before.push(token);
+  }
+  if (parsed.flags?.help && parsed.command && !parsed.command.startsWith('-') && !before.includes('--help') && !before.includes('-h')) before.push('--help');
+  return [...before, ...after];
+}
