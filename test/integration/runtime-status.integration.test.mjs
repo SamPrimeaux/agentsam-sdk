@@ -40,7 +40,7 @@ test('checked-in Cloudflare deployment contract resolves the real Worker and por
   assert.equal(contract.worker_name, 'agentsam-sdk');
   assert.equal(contract.config, 'apps/local-studio/backend/wrangler.jsonc');
   assert.deepEqual(contract.bindings.map((row) => row.name), [
-    'AGENTSAM_MEMORY_VECTORIZE', 'AGENTSAM_NODE_API_URL', 'AGENTSAM_WAI', 'ARTIFACTS', 'ASSETS', 'CAD_PROJECT_ASSETS', 'CLOUDFLARE_ACCOUNT_ID', 'CMS_CONTENT',
+    'AGENTSAM_MEMORY_VECTORIZE', 'AGENTSAM_NODE_API_URL', 'AGENTSAM_WAI', 'ARTIFACTS', 'ASRUST', 'ASSETS', 'CAD_PROJECT_ASSETS', 'CLOUDFLARE_ACCOUNT_ID', 'CMS_CONTENT',
     'COMMUNICATIONS', 'DB', 'EXECOS',
     'GITHUB_APP_ID', 'GITHUB_CLIENT_ID', 'GOOGLE_AGENT_DESKTOP_CLIENT_ID', 'GOOGLE_CLIENT_ID', 'GOOGLE_DESKTOP_CLIENT_ID',
     'HYPERDRIVE', 'PLUGIN_CATALOG', 'PTY_SERVICE',
