@@ -12,7 +12,7 @@ class FootprintTests(unittest.TestCase):
             11: dict(ppid=10, exe=bundle + "/Contents/MacOS/agentsam-swift-island"),
             12: dict(ppid=1, exe="/System/Library/Frameworks/WebKit.framework/XPCServices/com.apple.WebKit.WebContent"),
             13: dict(ppid=1, exe="/System/Library/Frameworks/WebKit.framework/XPCServices/com.apple.WebKit.WebContent"),
-            14: dict(ppid=1, exe="/home/example/.local/bin/agentsamd"),
+            14: dict(ppid=1, exe="/opt/agentsam/bin/agentsamd"),
             15: dict(ppid=14, exe="/usr/bin/node"),
             16: dict(ppid=1, exe="/usr/bin/node"),
             17: dict(ppid=10, exe="/usr/bin/python3"),
