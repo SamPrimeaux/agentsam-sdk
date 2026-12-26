@@ -1,6 +1,8 @@
 import { defineHandler } from "nitro/h3";
 import { cloudflareEnv, hasSdkBearer } from "../../../lib/cloudflare-runtime";
-import { createLocalScriptRuntime, isLocalBashAvailable, isLocalCaffeinateAvailable } from "@inneranimalmedia/agentsam-sdk/sam/local-execution";
+// The narrow entry point: the sam/local-execution barrel pulls all of SAM (and
+// the TypeScript compiler) into the Worker bundle.
+import { createLocalScriptRuntime, isLocalBashAvailable, isLocalCaffeinateAvailable } from "@inneranimalmedia/agentsam-sdk/sam/local-script-runtime";
 
 // Local Studio's dev/desktop server runs as real Node (unlike the deployed
 // Cloudflare worker), so this is the one place in Local Studio that is
