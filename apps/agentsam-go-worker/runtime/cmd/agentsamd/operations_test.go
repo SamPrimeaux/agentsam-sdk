@@ -32,3 +32,17 @@ func TestContainerOperationsAdvertisedOnlyWithASubstrate(t *testing.T) {
 		t.Fatalf("a machine without a substrate must not advertise container operations: %v", none)
 	}
 }
+
+func TestMachineCapabilityDiscoveryPreservesPTYIO(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux", "windows"} {
+		caps := baseMachineCapabilities(goos)
+		for _, key := range []string{"pty", "pty.sessions", "pty.io", "process.control"} {
+			if caps[key] != (goos != "windows") {
+				t.Errorf("%s: %s = %v", goos, key, caps[key])
+			}
+		}
+		if caps["exec"] != true || caps["filesystem"] != true || caps["ports"] != false {
+			t.Errorf("%s: incorrect base capabilities: %v", goos, caps)
+		}
+	}
+}

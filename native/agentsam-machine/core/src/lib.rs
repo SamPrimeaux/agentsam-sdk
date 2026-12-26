@@ -336,7 +336,20 @@ fn walk_directory(
 ) -> io::Result<()> {
     receipt.stats.directories += 1;
     let mut entries = match fs::read_dir(current) {
-        Ok(entries) => entries.filter_map(Result::ok).collect::<Vec<_>>(),
+        Ok(entries) => {
+            let mut collected = Vec::new();
+            for entry in entries {
+                match entry {
+                    Ok(entry) => collected.push(entry),
+                    Err(error) => receipt.errors.push(MachineError {
+                        path: relative_path(root, current),
+                        operation: "read_dir_entry".to_string(),
+                        message: error.to_string(),
+                    }),
+                }
+            }
+            collected
+        },
         Err(error) => {
             receipt.errors.push(MachineError {
                 path: relative_path(root, current),
@@ -381,22 +394,21 @@ fn walk_directory(
                 });
                 continue;
             }
-            // Never recurse into our own machine artifact store even with --include-generated,
-            // unless the user pointed inspect directly at it (handled by root walk start).
-            if file_name == ".agentsam" && current == root && include_generated {
-                // allow if explicitly including generated — still skip machine runs flood
-                let machine_runs = path.join("machine").join("runs");
-                if machine_runs.exists() {
-                    receipt.stats.ignored_directories += 1;
-                    let (files, bytes) = summarize_tree(&machine_runs);
-                    receipt.stats.excluded_subtrees.push(ExcludedSubtree {
-                        path: relative_path(root, &machine_runs),
-                        reason: "ignored_directory:machine_runs".to_string(),
-                        files,
-                        bytes,
-                        default_disposition: "exclude".to_string(),
-                    });
-                }
+            // Exclude generated receipts when walking an ancestor, even in
+            // generated-inclusive mode. Reporting an exclusion without actually
+            // skipping it makes scans grow whenever a previous scan writes receipts.
+            // A directly selected runs directory remains inspectable.
+            if path.ends_with(Path::new(".agentsam/machine/runs")) {
+                receipt.stats.ignored_directories += 1;
+                let (files, bytes) = summarize_tree(&path);
+                receipt.stats.excluded_subtrees.push(ExcludedSubtree {
+                    path: relative_path(root, &path),
+                    reason: "ignored_directory:machine_runs".to_string(),
+                    files,
+                    bytes,
+                    default_disposition: "exclude".to_string(),
+                });
+                continue;
             }
             walk_directory(root, &path, receipt, include_generated)?;
             continue;
@@ -864,6 +876,37 @@ mod tests {
         opts.externalize = false;
         let receipt = inspect_path_with_options(temp.path(), opts).unwrap();
         assert!(receipt.facts.iter().any(|f| f.path == "dist/out.js"));
+    }
+
+    #[test]
+    fn generated_inspection_excludes_its_own_receipts_but_keeps_source_workflows() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        for subtree in [".agentsam/machine/runs/old", "nested/.agentsam/machine/runs/old", ".agentsam/workflows"] {
+            fs::create_dir_all(root.join(subtree)).unwrap();
+            fs::write(root.join(subtree).join("data.json"), b"{}").unwrap();
+        }
+        let mut opts = InspectOptions::new();
+        opts.include_generated = true;
+        opts.externalize = false;
+        let receipt = inspect_path_with_options(root, opts).unwrap();
+        assert!(receipt.facts.iter().any(|f| f.path == ".agentsam/workflows/data.json"));
+        assert!(!receipt.facts.iter().any(|f| f.path.contains("/machine/runs/")));
+        for expected in [".agentsam/machine/runs", "nested/.agentsam/machine/runs"] {
+            assert!(receipt.stats.excluded_subtrees.iter().any(|e| {
+                e.path == expected && e.reason == "ignored_directory:machine_runs"
+            }));
+        }
+        let mut ancestor = InspectOptions::new();
+        ancestor.include_generated = true;
+        ancestor.externalize = false;
+        let receipt = inspect_path_with_options(&root.join(".agentsam"), ancestor).unwrap();
+        assert!(!receipt.facts.iter().any(|f| f.path.starts_with("machine/runs/")));
+        let mut direct = InspectOptions::new();
+        direct.include_generated = true;
+        direct.externalize = false;
+        let receipt = inspect_path_with_options(&root.join(".agentsam/machine/runs"), direct).unwrap();
+        assert!(receipt.facts.iter().any(|f| f.path == "old/data.json"));
     }
 
     #[test]

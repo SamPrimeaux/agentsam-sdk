@@ -16,7 +16,7 @@ const DEFINITIONS = [
   { id: 'go', label: 'Go', kind: 'code', extensions: ['.go'], knowledge: true },
   { id: 'java', label: 'Java', kind: 'code', extensions: ['.java'] },
   { id: 'kotlin', label: 'Kotlin', kind: 'code', extensions: ['.kt'] },
-  { id: 'swift', label: 'Swift', kind: 'code', extensions: ['.swift'] },
+  { id: 'swift', label: 'Swift', kind: 'code', extensions: ['.swift'], knowledge: true },
   { id: 'c', label: 'C', kind: 'code', extensions: ['.c', '.h'] },
   { id: 'cpp', label: 'C++', kind: 'code', extensions: ['.cc', '.cpp', '.cxx', '.hpp'] },
   { id: 'csharp', label: 'C#', kind: 'code', extensions: ['.cs'] },

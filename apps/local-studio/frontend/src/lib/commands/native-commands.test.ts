@@ -91,12 +91,16 @@ test("New Chat is a real command, never a synthetic keyboard event", () => {
   assert.ok(!/dispatchEvent\(new KeyboardEvent/.test(bridgeTsx));
 });
 
-test("tray check-update request reaches one window and the bridge answers it", () => {
-  assert.ok(trayRs.includes('"agentsam://check-update-requested"'));
-  // Broadcast carries the target window label; every other window's bridge drops it.
-  assert.ok(/CHECK_UPDATE_EVENT,\s*CheckUpdatePayload/.test(trayRs));
+test("tray update, Swift actions and quick capture use the readiness-aware command bridge", () => {
+  assert.ok(trayRs.includes('emit_command(app, window.label(), "app.check_updates")'));
+  assert.ok(menuRs.includes("native_menu_ready"));
+  assert.ok(mainRs.includes("menu::native_menu_ready"));
   assert.ok(bridgeTsx.includes("isAddressedToThisWindow(e.payload)"));
-  assert.ok(bridgeTsx.includes("CHECK_UPDATE_EVENT") && bridgeTsx.includes('runCommand("app.check_updates")'));
+  assert.ok(bridgeTsx.includes('invoke?.("native_menu_ready", {})'));
+  assert.ok(!quickCaptureRs.includes("from_millis(3000)"));
+  assert.ok(!trayRs.includes("from_millis(3000)"));
+  // Compatibility listener remains for an already-installed older host.
+  assert.ok(bridgeTsx.includes("CHECK_UPDATE_EVENT"));
 });
 
 test("Studio windows hold the event capability; without it every native event is silently denied", () => {

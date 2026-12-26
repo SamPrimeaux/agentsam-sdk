@@ -102,7 +102,10 @@ import { Route as appsSettingsThemesRouteImport } from './routes/(apps)/settings
 import { Route as ApiContentOptimizeRouteImport } from './routes/api/content.optimize'
 import { Route as ApiLlmInventoryRouteImport } from './routes/api/llm.inventory'
 import { Route as appsAdminAnalyticsIndexRouteImport } from './routes/(apps)/admin/analytics/index'
+import { Route as appsAdminAnalyticsFinanceRouteImport } from './routes/(apps)/admin/analytics/finance'
 import { Route as appsAdminAnalyticsHealthRouteImport } from './routes/(apps)/admin/analytics/health'
+import { Route as appsAdminAnalyticsOverviewRouteImport } from './routes/(apps)/admin/analytics/overview'
+import { Route as appsAdminAnalyticsSecurityRouteImport } from './routes/(apps)/admin/analytics/security'
 import { Route as appsAdminAppsEcommerceCmsAgentsamRouteImport } from './routes/(apps)/admin/apps/ecommerce-cms-agentsam'
 import { Route as appsAdminArtifactsIndexRouteImport } from './routes/(apps)/admin/artifacts/index'
 import { Route as appsAdminArtifactsTicketsRouteImport } from './routes/(apps)/admin/artifacts/tickets'
@@ -599,10 +602,28 @@ const appsAdminAnalyticsIndexRoute = appsAdminAnalyticsIndexRouteImport.update({
   path: '/',
   getParentRoute: () => appsAdminAnalyticsRoute,
 } as any)
+const appsAdminAnalyticsFinanceRoute =
+  appsAdminAnalyticsFinanceRouteImport.update({
+    id: '/finance',
+    path: '/finance',
+    getParentRoute: () => appsAdminAnalyticsRoute,
+  } as any)
 const appsAdminAnalyticsHealthRoute =
   appsAdminAnalyticsHealthRouteImport.update({
     id: '/health',
     path: '/health',
+    getParentRoute: () => appsAdminAnalyticsRoute,
+  } as any)
+const appsAdminAnalyticsOverviewRoute =
+  appsAdminAnalyticsOverviewRouteImport.update({
+    id: '/overview',
+    path: '/overview',
+    getParentRoute: () => appsAdminAnalyticsRoute,
+  } as any)
+const appsAdminAnalyticsSecurityRoute =
+  appsAdminAnalyticsSecurityRouteImport.update({
+    id: '/security',
+    path: '/security',
     getParentRoute: () => appsAdminAnalyticsRoute,
   } as any)
 const appsAdminAppsEcommerceCmsAgentsamRoute =
@@ -843,7 +864,10 @@ export interface FileRoutesByFullPath {
   '/chats/': typeof appsChatsIndexRoute
   '/projects/': typeof appsProjectsIndexRoute
   '/settings/': typeof appsSettingsIndexRoute
+  '/admin/analytics/finance': typeof appsAdminAnalyticsFinanceRoute
   '/admin/analytics/health': typeof appsAdminAnalyticsHealthRoute
+  '/admin/analytics/overview': typeof appsAdminAnalyticsOverviewRoute
+  '/admin/analytics/security': typeof appsAdminAnalyticsSecurityRoute
   '/admin/apps/ecommerce-cms-agentsam': typeof appsAdminAppsEcommerceCmsAgentsamRoute
   '/admin/artifacts/tickets': typeof appsAdminArtifactsTicketsRouteWithChildren
   '/admin/chats/$chatId': typeof appsAdminChatsChatIdRoute
@@ -957,7 +981,10 @@ export interface FileRoutesByTo {
   '/chats': typeof appsChatsIndexRoute
   '/projects': typeof appsProjectsIndexRoute
   '/settings': typeof appsSettingsIndexRoute
+  '/admin/analytics/finance': typeof appsAdminAnalyticsFinanceRoute
   '/admin/analytics/health': typeof appsAdminAnalyticsHealthRoute
+  '/admin/analytics/overview': typeof appsAdminAnalyticsOverviewRoute
+  '/admin/analytics/security': typeof appsAdminAnalyticsSecurityRoute
   '/admin/apps/ecommerce-cms-agentsam': typeof appsAdminAppsEcommerceCmsAgentsamRoute
   '/admin/chats/$chatId': typeof appsAdminChatsChatIdRoute
   '/admin/help/cms': typeof appsAdminHelpCmsRoute
@@ -1080,7 +1107,10 @@ export interface FileRoutesById {
   '/(apps)/chats/': typeof appsChatsIndexRoute
   '/(apps)/projects/': typeof appsProjectsIndexRoute
   '/(apps)/settings/': typeof appsSettingsIndexRoute
+  '/(apps)/admin/analytics/finance': typeof appsAdminAnalyticsFinanceRoute
   '/(apps)/admin/analytics/health': typeof appsAdminAnalyticsHealthRoute
+  '/(apps)/admin/analytics/overview': typeof appsAdminAnalyticsOverviewRoute
+  '/(apps)/admin/analytics/security': typeof appsAdminAnalyticsSecurityRoute
   '/(apps)/admin/apps/ecommerce-cms-agentsam': typeof appsAdminAppsEcommerceCmsAgentsamRoute
   '/(apps)/admin/artifacts/tickets': typeof appsAdminArtifactsTicketsRouteWithChildren
   '/(apps)/admin/chats/$chatId': typeof appsAdminChatsChatIdRoute
@@ -1205,7 +1235,10 @@ export interface FileRouteTypes {
     | '/chats/'
     | '/projects/'
     | '/settings/'
+    | '/admin/analytics/finance'
     | '/admin/analytics/health'
+    | '/admin/analytics/overview'
+    | '/admin/analytics/security'
     | '/admin/apps/ecommerce-cms-agentsam'
     | '/admin/artifacts/tickets'
     | '/admin/chats/$chatId'
@@ -1319,7 +1352,10 @@ export interface FileRouteTypes {
     | '/chats'
     | '/projects'
     | '/settings'
+    | '/admin/analytics/finance'
     | '/admin/analytics/health'
+    | '/admin/analytics/overview'
+    | '/admin/analytics/security'
     | '/admin/apps/ecommerce-cms-agentsam'
     | '/admin/chats/$chatId'
     | '/admin/help/cms'
@@ -1441,7 +1477,10 @@ export interface FileRouteTypes {
     | '/(apps)/chats/'
     | '/(apps)/projects/'
     | '/(apps)/settings/'
+    | '/(apps)/admin/analytics/finance'
     | '/(apps)/admin/analytics/health'
+    | '/(apps)/admin/analytics/overview'
+    | '/(apps)/admin/analytics/security'
     | '/(apps)/admin/apps/ecommerce-cms-agentsam'
     | '/(apps)/admin/artifacts/tickets'
     | '/(apps)/admin/chats/$chatId'
@@ -2171,11 +2210,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof appsAdminAnalyticsIndexRouteImport
       parentRoute: typeof appsAdminAnalyticsRoute
     }
+    '/(apps)/admin/analytics/finance': {
+      id: '/(apps)/admin/analytics/finance'
+      path: '/finance'
+      fullPath: '/admin/analytics/finance'
+      preLoaderRoute: typeof appsAdminAnalyticsFinanceRouteImport
+      parentRoute: typeof appsAdminAnalyticsRoute
+    }
     '/(apps)/admin/analytics/health': {
       id: '/(apps)/admin/analytics/health'
       path: '/health'
       fullPath: '/admin/analytics/health'
       preLoaderRoute: typeof appsAdminAnalyticsHealthRouteImport
+      parentRoute: typeof appsAdminAnalyticsRoute
+    }
+    '/(apps)/admin/analytics/overview': {
+      id: '/(apps)/admin/analytics/overview'
+      path: '/overview'
+      fullPath: '/admin/analytics/overview'
+      preLoaderRoute: typeof appsAdminAnalyticsOverviewRouteImport
+      parentRoute: typeof appsAdminAnalyticsRoute
+    }
+    '/(apps)/admin/analytics/security': {
+      id: '/(apps)/admin/analytics/security'
+      path: '/security'
+      fullPath: '/admin/analytics/security'
+      preLoaderRoute: typeof appsAdminAnalyticsSecurityRouteImport
       parentRoute: typeof appsAdminAnalyticsRoute
     }
     '/(apps)/admin/apps/ecommerce-cms-agentsam': {
@@ -2371,12 +2431,18 @@ declare module '@tanstack/react-router' {
 }
 
 interface appsAdminAnalyticsRouteChildren {
+  appsAdminAnalyticsFinanceRoute: typeof appsAdminAnalyticsFinanceRoute
   appsAdminAnalyticsHealthRoute: typeof appsAdminAnalyticsHealthRoute
+  appsAdminAnalyticsOverviewRoute: typeof appsAdminAnalyticsOverviewRoute
+  appsAdminAnalyticsSecurityRoute: typeof appsAdminAnalyticsSecurityRoute
   appsAdminAnalyticsIndexRoute: typeof appsAdminAnalyticsIndexRoute
 }
 
 const appsAdminAnalyticsRouteChildren: appsAdminAnalyticsRouteChildren = {
+  appsAdminAnalyticsFinanceRoute: appsAdminAnalyticsFinanceRoute,
   appsAdminAnalyticsHealthRoute: appsAdminAnalyticsHealthRoute,
+  appsAdminAnalyticsOverviewRoute: appsAdminAnalyticsOverviewRoute,
+  appsAdminAnalyticsSecurityRoute: appsAdminAnalyticsSecurityRoute,
   appsAdminAnalyticsIndexRoute: appsAdminAnalyticsIndexRoute,
 }
 

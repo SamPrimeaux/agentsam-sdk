@@ -10,42 +10,16 @@ use crate::menu::{focus_or_open_window, target_window};
 use tauri::{
     menu::{Menu, MenuItem, SubmenuBuilder},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, State,
+    AppHandle, State,
 };
 
-pub const CHECK_UPDATE_EVENT: &str = "agentsam://check-update-requested";
-
-#[derive(serde::Serialize, Clone)]
-struct CheckUpdatePayload {
-    window: String,
-}
-
-fn emit_check_update(app: &AppHandle, label: &str) {
-    // Broadcast with the target label: see menu.rs for why this is not `emit_to`.
-    let _ = app.emit(
-        CHECK_UPDATE_EVENT,
-        CheckUpdatePayload {
-            window: label.to_owned(),
-        },
-    );
-}
-
+// The fallback tray uses the same ready-aware command delivery as Swift
+// and the application menu. No separate timer or frontend command path.
 fn request_update_check(app: &AppHandle) {
-    let already_open = target_window(app).is_some();
     let Some(window) = focus_or_open_window(app) else {
         return;
     };
-    let label = window.label().to_owned();
-    let app = app.clone();
-    if already_open {
-        emit_check_update(&app, &label);
-        return;
-    }
-    // A reopened window needs time to mount its listener before the request lands.
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(3000));
-        emit_check_update(&app, &label);
-    });
+    crate::menu::emit_command(app, window.label(), "app.check_updates");
 }
 
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {

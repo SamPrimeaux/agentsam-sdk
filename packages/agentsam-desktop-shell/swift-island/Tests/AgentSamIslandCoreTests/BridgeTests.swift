@@ -27,6 +27,34 @@ final class BridgeTests: XCTestCase {
         XCTAssertNil(HostMessage.parse(line: #"{"v":1,"type":"notify","id":"","title":"Hi","body":""}"#))
     }
 
+    func testIncrementalFramingHandlesSplitUnicodeAndRejectsUnboundedInput() throws {
+        var decoder = BridgeFrameDecoder()
+        let bytes = Array("é\nsecond\n".utf8)
+        XCTAssertEqual(try decoder.ingest(Data(bytes.prefix(1))), [])
+        XCTAssertEqual(try decoder.ingest(Data(bytes.dropFirst())), ["é", "second"])
+        try decoder.finish()
+        XCTAssertThrowsError(try decoder.ingest(Data(repeating: 120, count: Bridge.maxFrameBytes + 1)))
+
+        var partial = BridgeFrameDecoder()
+        _ = try partial.ingest(Data("unfinished".utf8))
+        XCTAssertThrowsError(try partial.finish())
+        var malformed = BridgeFrameDecoder()
+        XCTAssertThrowsError(try malformed.ingest(Data([255, 10])))
+    }
+
+    func testNativeStatusDoesNotMistakePendingSnapshotForSignedOut() {
+        let pending = IslandMenu.entries(unreadCount: 0, signedIn: false, snapshotReceived: false)
+        XCTAssertEqual(pending.first, .header("AgentSam — connecting"))
+        XCTAssertTrue(pending.contains(.nativeStatus(title: "AgentSam Status…")))
+    }
+
+    func testFrameSizeIsBoundedOnBothSides() {
+        let padding = String(repeating: " ", count: Bridge.maxFrameBytes)
+        XCTAssertNil(HostMessage.parse(line: #"{"v":1,"type":"shutdown"}"# + padding))
+        XCTAssertNil(IslandEvent.error(String(repeating: "x", count: Bridge.maxFrameBytes)).line())
+        XCTAssertEqual(HostMessage.parse(line: #"{"v":1,"type":"shutdown"}"#), .shutdown)
+    }
+
     func testCommandEventSerializesOnlyAllowlistedCommands() {
         XCTAssertEqual(
             IslandEvent.command("chat.quick_capture").line(),

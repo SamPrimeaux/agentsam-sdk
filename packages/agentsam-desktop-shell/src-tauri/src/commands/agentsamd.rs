@@ -13,7 +13,8 @@ const DEFAULT_LISTEN: &str = "127.0.0.1:18765";
 /// services for the same daemon.
 pub const LAUNCH_LABEL: &str = "com.inneranimalmedia.agentsamd";
 const UI_PROTOCOL: &str = "workspace.v1";
-const DAEMON_PROTOCOL: &str = "workspace.v1";
+const DAEMON_PROTOCOL: &str = "agentsam.runtime.v1";
+const HEALTH_RESULT_SCHEMA: &str = "agentsam.runtime.health.v1";
 
 #[derive(Default)]
 pub struct AgentsamdState {
@@ -121,12 +122,12 @@ fn save_daemon_preference(daemon: DaemonImplementation) -> Result<(), String> {
 
 /// Implementation a health receipt proves is running, from its `language`
 /// field (both daemons report it). Unknown stays unknown — never assumed Go.
-fn implementation_from_health(body: &serde_json::Value) -> Option<DaemonImplementation> {
-  body
-    .get("language")
-    .or_else(|| body.get("runtime"))
-    .and_then(|v| v.as_str())
-    .and_then(DaemonImplementation::parse)
+fn implementation_from_health(body: &serde_json::Value) -> Option<String> {
+  // Observed implementations are not the same thing as bundled choices.
+  // Python can be a real daemon even though the desktop only launches Go/Rust.
+  body.get("language").and_then(|v| v.as_str())
+    .filter(|language| matches!(*language, "go" | "rust" | "python"))
+    .map(str::to_owned)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -135,7 +136,7 @@ pub struct DaemonHandshake {
   pub ui_protocol: String,
   pub daemon_protocol: String,
   pub daemon_version: String,
-  /// Implementation proven by the health probe ("go" | "rust"), or null when
+  /// Implementation proven by the health probe ("go" | "rust" | "python"), or null when
   /// nothing answered / the receipt did not name one.
   pub daemon_implementation: Option<String>,
   /// Persisted advanced choice this handshake was measured against.
@@ -151,7 +152,7 @@ fn handshake(
   ok: bool,
   listen: String,
   version: String,
-  running: Option<DaemonImplementation>,
+  running: Option<String>,
   capabilities: serde_json::Value,
   message: String,
 ) -> DaemonHandshake {
@@ -159,11 +160,11 @@ fn handshake(
   DaemonHandshake {
     ok,
     ui_protocol: UI_PROTOCOL.into(),
-    daemon_protocol: DAEMON_PROTOCOL.into(),
+    daemon_protocol: if ok { DAEMON_PROTOCOL.into() } else { String::new() },
     daemon_version: version,
-    daemon_implementation: running.map(|d| d.as_str().to_string()),
+    daemon_implementation: running.clone(),
     daemon_preference: preference.as_str().into(),
-    preference_matches_running: running == Some(preference),
+    preference_matches_running: running.as_deref() == Some(preference.as_str()),
     listen,
     capabilities,
     message,
@@ -197,18 +198,46 @@ fn runtime_url(listen: &str) -> String {
   format!("http://{host}/v1/runtime")
 }
 
-async fn probe_health(listen: &str) -> Option<serde_json::Value> {
-  let client = reqwest::Client::new();
-  let res = client
+/// Validate the existing versioned runtime-health contract, not merely HTTP 200.
+fn valid_health_receipt(body: &serde_json::Value) -> bool {
+  let language = body.get("language").and_then(|v| v.as_str());
+  let runtime = body.get("runtime").and_then(|v| v.as_str());
+  let supported_language = |value| matches!(value, Some("go" | "rust" | "python"));
+  body.get("schema").and_then(|v| v.as_str()) == Some(DAEMON_PROTOCOL)
+    && body.get("result_schema").and_then(|v| v.as_str()) == Some(HEALTH_RESULT_SCHEMA)
+    && body.get("ok").and_then(|v| v.as_bool()) == Some(true)
+    && body.get("implementation").and_then(|v| v.as_str()) == Some("agentsamd")
+    && body.get("role").and_then(|v| v.as_str()) == Some("machine")
+    && body.get("service").and_then(|v| v.as_str()) == Some("agentsamd")
+    && supported_language(language)
+    && supported_language(runtime)
+    && language == runtime
+    && body.get("target").and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty())
+    && body.get("pid").and_then(|v| v.as_u64()).is_some_and(|pid| pid > 0)
+}
+
+/// Distinguish an absent listener from an incompatible/unverified service.
+/// An HTTP response from the wrong service must not trigger another daemon.
+async fn probe_health(listen: &str) -> Result<Option<serde_json::Value>, String> {
+  let res = match reqwest::Client::new()
     .get(health_url(listen))
     .timeout(Duration::from_secs(2))
     .send()
     .await
-    .ok()?;
+  {
+    Ok(res) => res,
+    Err(err) if err.is_connect() && !err.is_timeout() => return Ok(None),
+    Err(_) => return Err("agentsamd_health_probe_failed".into()),
+  };
   if !res.status().is_success() {
-    return None;
+    return Err("agentsamd_health_http_error".into());
   }
-  res.json().await.ok()
+  let body = res.json::<serde_json::Value>().await
+    .map_err(|_| "agentsamd_health_invalid_response".to_string())?;
+  if !valid_health_receipt(&body) {
+    return Err("agentsamd_health_contract_mismatch".into());
+  }
+  Ok(Some(body))
 }
 
 fn bundled_agentsamd_candidates(daemon: DaemonImplementation) -> Vec<PathBuf> {
@@ -253,9 +282,13 @@ async fn probe_capabilities(listen: &str, health: &serde_json::Value) -> serde_j
     .send()
     .await
   {
-    if let Ok(runtime) = response.json::<serde_json::Value>().await {
-      if let Some(capabilities) = runtime.get("capabilities").cloned() {
-        return capabilities;
+    if response.status().is_success() {
+      if let Ok(runtime) = response.json::<serde_json::Value>().await {
+        if runtime.get("schema").and_then(|v| v.as_str()) == Some(DAEMON_PROTOCOL) {
+          if let Some(capabilities) = runtime.get("capabilities").cloned() {
+            return capabilities;
+          }
+        }
       }
     }
   }
@@ -263,7 +296,7 @@ async fn probe_capabilities(listen: &str, health: &serde_json::Value) -> serde_j
 }
 
 fn health_version(body: &serde_json::Value) -> String {
-  body.get("version").and_then(|v| v.as_str()).unwrap_or("0.1.0").to_string()
+  body.get("version").and_then(|v| v.as_str()).unwrap_or("").to_string()
 }
 
 /// Probe agentsamd; if down, spawn the selected implementation (Go unless
@@ -282,10 +315,10 @@ pub async fn ensure_agentsamd(
     .unwrap_or_else(|| DEFAULT_LISTEN.to_string());
   let preference = daemon_preference();
 
-  if let Some(body) = probe_health(&listen).await {
+  if let Some(body) = probe_health(&listen).await? {
     let running = implementation_from_health(&body);
     let capabilities = probe_capabilities(&listen, &body).await;
-    let message = if running == Some(preference) {
+    let message = if running.as_deref() == Some(preference.as_str()) {
       "agentsamd_already_running"
     } else {
       "agentsamd_running_other_implementation"
@@ -293,44 +326,34 @@ pub async fn ensure_agentsamd(
     return Ok(handshake(true, listen, health_version(&body), running, capabilities, message.into()));
   }
 
-  // Prefer launchd supervision when the LaunchAgent is installed and the
-  // user has not disabled it in macOS Login Items: a desktop-spawned child
-  // competes with KeepAlive and dies with the app, which is exactly the
-  // "works only while the app is open" friction launchd exists to remove.
-  // A disabled override is the user's Settings choice; opening the app may
-  // still spawn a session-only daemon, but status reports it truthfully.
-  // The installed plist names one binary; only use it when that binary is
-  // the selected implementation, else spawn the selection directly.
+  // An enabled installed or loaded LaunchAgent owns the lifecycle, even
+  // during startup or when the UI preference differs. Never shadow it
+  // with an app-owned child after a transient failed health observation.
   #[cfg(target_os = "macos")]
   {
     let status = launchd_status();
-    let plist_matches = status
-      .program
-      .as_deref()
-      .map(|program| {
-        let base = program.rsplit('/').next().unwrap_or(program);
-        base == preference.sidecar_name()
-          || (preference == DaemonImplementation::Rust && base == "agentsam-machine")
-          || (preference == DaemonImplementation::Go && base == "agentsamd")
-      })
-      .unwrap_or(false);
-    if status.plist_installed && !status.disabled && plist_matches {
-      let _ = launchctl(&["enable", &launch_target()]);
+    if (status.plist_installed || status.loaded) && !status.disabled {
       if !status.loaded {
         if let Some(plist) = launch_plist_path() {
           let _ = launchctl(&["bootstrap", &format!("gui/{}", current_uid()), &plist.to_string_lossy()]);
         }
       }
-      let _ = launchctl(&["kickstart", &launch_target()]);
+      if !status.running {
+        let _ = launchctl(&["kickstart", &launch_target()]);
+      }
       std::thread::sleep(Duration::from_millis(500));
-      if let Some(body) = probe_health(&listen).await {
+      if let Some(body) = probe_health(&listen).await? {
         let running = implementation_from_health(&body);
         let capabilities = probe_capabilities(&listen, &body).await;
         return Ok(handshake(
           true, listen, health_version(&body), running, capabilities,
-          "agentsamd_started_by_launchd".into(),
+          "agentsamd_managed_by_launchd".into(),
         ));
       }
+      return Ok(handshake(
+        false, listen, String::new(), None, serde_json::json!({}),
+        "agentsamd_launchd_unverified".into(),
+      ));
     }
   }
 
@@ -338,12 +361,17 @@ pub async fn ensure_agentsamd(
 
   {
     let mut guard = state.child.lock().map_err(|e| e.to_string())?;
-    // Reap/replace a previous child of ours that already exited; a live one
-    // would have answered the probe above, so anything left is stale.
-    if let Some((mut old, _)) = guard.take() {
-      let _ = old.kill();
-      let _ = old.wait();
+    // A live child can be starting, busy or temporarily unreachable.
+    // Preserve its process and PTY sessions; only replace an exited child.
+    if let Some((old, _)) = guard.as_mut() {
+      if old.try_wait().map_err(|e| format!("agentsamd_child_status_failed: {e}"))?.is_none() {
+        return Ok(handshake(
+          false, listen, String::new(), None, serde_json::json!({}),
+          "agentsamd_child_unverified".into(),
+        ));
+      }
     }
+    *guard = None;
     let child = Command::new(&bin)
       .args(preference.spawn_args(&listen))
       .env("AGENTSAMD_ROLE", "machine")
@@ -358,7 +386,7 @@ pub async fn ensure_agentsamd(
   // Give the daemon a moment before health probe (no extra tokio dep).
   std::thread::sleep(Duration::from_millis(500));
 
-  if let Some(body) = probe_health(&listen).await {
+  if let Some(body) = probe_health(&listen).await? {
     let running = implementation_from_health(&body);
     let capabilities = probe_capabilities(&listen, &body).await;
     return Ok(handshake(
@@ -379,17 +407,17 @@ pub async fn ensure_agentsamd(
 pub async fn agentsamd_daemon_preference() -> Result<DaemonPreferenceStatus, String> {
   let preference = daemon_preference();
   let running = probe_health(DEFAULT_LISTEN)
-    .await
+    .await?
     .and_then(|body| implementation_from_health(&body));
   Ok(DaemonPreferenceStatus {
     preference: preference.as_str().into(),
-    running_implementation: running.map(|d| d.as_str().to_string()),
-    preference_matches_running: running == Some(preference),
+    running_implementation: running.clone(),
+    preference_matches_running: running.as_deref() == Some(preference.as_str()),
     bundled_go: bundled_sidecar_present(DaemonImplementation::Go),
     bundled_rust: bundled_sidecar_present(DaemonImplementation::Rust),
     message: if running.is_none() {
       "daemon_not_running".into()
-    } else if running == Some(preference) {
+    } else if running.as_deref() == Some(preference.as_str()) {
       "selected_daemon_running".into()
     } else {
       "other_daemon_running".into()
@@ -456,7 +484,7 @@ pub async fn agentsamd_health(listen: Option<String>) -> Result<DaemonHandshake,
   let listen = listen
     .filter(|s| !s.trim().is_empty())
     .unwrap_or_else(|| DEFAULT_LISTEN.to_string());
-  if let Some(body) = probe_health(&listen).await {
+  if let Some(body) = probe_health(&listen).await? {
     let running = implementation_from_health(&body);
     let capabilities = probe_capabilities(&listen, &body).await;
     return Ok(handshake(true, listen, health_version(&body), running, capabilities, "ok".into()));
@@ -782,6 +810,59 @@ mod tests {
   }
 
   #[test]
+  fn health_probe_rejects_unrelated_http_service() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let server = std::thread::spawn(move || {
+      let (mut stream, _) = listener.accept().unwrap();
+      stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+      let mut buffer = [0_u8; 4096];
+      let _ = stream.read(&mut buffer);
+      let body = r#"{"ok":true}"#;
+      write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+    });
+    let result = tauri::async_runtime::block_on(probe_health(&address));
+    server.join().unwrap();
+    assert_eq!(result.unwrap_err(), "agentsamd_health_contract_mismatch");
+  }
+
+  #[test]
+  fn health_receipt_requires_versioned_machine_evidence() {
+    let mut health = serde_json::json!({
+      "schema": DAEMON_PROTOCOL, "result_schema": HEALTH_RESULT_SCHEMA,
+      "ok": true, "implementation": "agentsamd", "role": "machine",
+      "service": "agentsamd", "language": "go", "runtime": "go",
+      "target": "local", "pid": 42, "version": "2.6.23"
+    });
+    assert!(valid_health_receipt(&health));
+    assert_eq!(health_version(&health), "2.6.23");
+    health["language"] = serde_json::json!("rust");
+    health["runtime"] = serde_json::json!("rust");
+    assert!(valid_health_receipt(&health));
+    health["language"] = serde_json::json!("python");
+    health["runtime"] = serde_json::json!("python");
+    assert!(valid_health_receipt(&health));
+    for (key, value) in [
+      ("schema", serde_json::json!("workspace.v1")),
+      ("result_schema", serde_json::json!("other")),
+      ("ok", serde_json::json!(false)),
+      ("role", serde_json::json!("worker")),
+      ("pid", serde_json::json!(0)),
+      ("runtime", serde_json::json!("go")),
+    ] {
+      let mut invalid = health.clone();
+      invalid[key] = value;
+      assert!(!valid_health_receipt(&invalid), "accepted invalid {key}");
+    }
+    assert!(!valid_health_receipt(&serde_json::json!({"ok":true})));
+    health.as_object_mut().unwrap().remove("version");
+    assert_eq!(health_version(&health), "");
+  }
+
+  #[test]
   fn preference_defaults_to_go_and_parses_only_bundled_daemons() {
     assert_eq!(DaemonImplementation::default(), DaemonImplementation::Go);
     assert_eq!(DaemonImplementation::parse("rust"), Some(DaemonImplementation::Rust));
@@ -789,8 +870,9 @@ mod tests {
     assert_eq!(DaemonImplementation::parse("python"), None);
     assert_eq!(
       implementation_from_health(&serde_json::json!({ "language": "rust" })),
-      Some(DaemonImplementation::Rust),
+      Some("rust".into()),
     );
+    assert_eq!(implementation_from_health(&serde_json::json!({ "language": "python" })), Some("python".into()));
     assert_eq!(implementation_from_health(&serde_json::json!({ "ok": true })), None);
   }
 }

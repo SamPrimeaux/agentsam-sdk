@@ -19,9 +19,13 @@
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
+
+const MAX_FRAME_BYTES: usize = 16 * 1024;
+const OUTBOUND_QUEUE_LIMIT: usize = 64;
 
 pub const HELPER_NAME: &str = "agentsam-swift-island";
 pub const ENV_HELPER_PATH: &str = "AGENTSAM_SWIFT_ISLAND_PATH";
@@ -65,8 +69,8 @@ impl Default for SwiftIslandStatus {
 #[derive(Default)]
 pub struct SwiftIslandState {
     status: Mutex<SwiftIslandStatus>,
-    stdin: Mutex<Option<ChildStdin>>,
-    child: Mutex<Option<Child>>,
+    sender: Mutex<Option<SyncSender<String>>>,
+    latest_snapshot: Mutex<Option<(i64, bool)>>,
 }
 
 impl SwiftIslandState {
@@ -84,13 +88,18 @@ impl SwiftIslandState {
     }
 
     fn send(&self, line: &str) -> bool {
-        let Ok(mut slot) = self.stdin.lock() else {
+        if line.len() > MAX_FRAME_BYTES {
+            return false;
+        }
+        let Ok(slot) = self.sender.lock() else {
             return false;
         };
-        let Some(stdin) = slot.as_mut() else {
+        let Some(sender) = slot.as_ref() else {
             return false;
         };
-        writeln!(stdin, "{line}").is_ok() && stdin.flush().is_ok()
+        // Pipe backpressure must never block native menu/window callbacks.
+        // A full or disconnected queue lets notification callers use fallback.
+        sender.try_send(line.to_owned()).is_ok()
     }
 }
 
@@ -163,6 +172,9 @@ pub enum IslandEvent {
 /// dropped, never guessed at. (Two-step parse: serde cannot flatten an
 /// internally tagged enum, so check `v` on the raw value first.)
 pub fn parse_event(line: &str) -> Option<IslandEvent> {
+    if line.len() > MAX_FRAME_BYTES {
+        return None;
+    }
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
     if value.get("v").and_then(serde_json::Value::as_u64) != Some(1) {
         return None;
@@ -199,9 +211,15 @@ fn notify_line(id: &str, title: &str, body: &str) -> String {
 /// island is not running; the tray tooltip/badge path is unaffected.
 pub fn push_state(app: &AppHandle, unread_count: i64, signed_in: bool) {
     let state = app.state::<SwiftIslandState>();
-    if state.status().running {
-        state.send(&state_line(unread_count, signed_in));
-    }
+    if let Ok(mut snapshot) = state.latest_snapshot.lock() {
+        let next = (unread_count, signed_in);
+        // Retry on a later sync if the queue is full; keep the latest state
+        // regardless of whether the helper has completed its ready handshake.
+        *snapshot = Some(next);
+        if state.status().running {
+            state.send(&state_line(unread_count, signed_in));
+        }
+    };
 }
 
 /// Ask the island to present a notification with actions. Returns true only
@@ -228,22 +246,11 @@ fn dispatch_command(app: &AppHandle, command: &str) {
     }
     // Same delivery as menu/tray: focus or reopen, then emit the registry
     // command to exactly that window.
-    let already_open = crate::menu::target_window(app).is_some();
     let Some(window) = crate::menu::focus_or_open_window(app) else {
         eprintln!("Swift island command {command}: no Studio window could be opened");
         return;
     };
-    let label = window.label().to_owned();
-    if already_open {
-        crate::menu::emit_command(app, &label, command);
-        return;
-    }
-    let app = app.clone();
-    let command = command.to_owned();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(3000));
-        crate::menu::emit_command(&app, &label, &command);
-    });
+    crate::menu::emit_command(app, window.label(), command);
 }
 
 fn handle_event(app: &AppHandle, event: IslandEvent) {
@@ -259,6 +266,12 @@ fn handle_event(app: &AppHandle, event: IslandEvent) {
             status.notifications = notifications;
             status.reason = reason;
             state.set_status(status);
+            // A notification sync can arrive before the helper's ready event.
+            if let Ok(snapshot) = state.latest_snapshot.lock() {
+                if let Some((unread, signed_in)) = *snapshot {
+                    state.send(&state_line(unread, signed_in));
+                }
+            }
             eprintln!(
                 "Swift island ready (bundle: {})",
                 bundle_identifier.as_deref().unwrap_or("none")
@@ -317,6 +330,32 @@ fn handle_event(app: &AppHandle, event: IslandEvent) {
     }
 }
 
+/// Read one bounded, newline-terminated frame. A broken/oversized frame
+/// closes this helper transport; never grow memory without a protocol bound.
+fn read_frame(reader: &mut impl BufRead, frame: &mut Vec<u8>) -> std::io::Result<bool> {
+    frame.clear();
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            return if frame.is_empty() {
+                Ok(false)
+            } else {
+                Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "partial frame"))
+            };
+        }
+        let newline = chunk.iter().position(|byte| *byte == b'\n');
+        let length = newline.unwrap_or(chunk.len());
+        if frame.len() + length > MAX_FRAME_BYTES {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "frame too large"));
+        }
+        frame.extend_from_slice(&chunk[..length]);
+        reader.consume(length + usize::from(newline.is_some()));
+        if newline.is_some() {
+            return Ok(true);
+        }
+    }
+}
+
 /// Spawn the island when a helper is present (macOS). Every failure leaves
 /// status truthful and the tray/plugin fallback untouched; startup never
 /// depends on the island.
@@ -359,14 +398,29 @@ pub fn start(app: &AppHandle) {
         }
     };
 
-    let stdin = child.stdin.take();
-    let stdout = child.stdout.take();
-    if let Ok(mut slot) = state.stdin.lock() {
-        *slot = stdin;
+    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill();
+        // Reaping is never a responsibility of the UI thread.
+        std::thread::spawn(move || { let _ = child.wait(); });
+        state.set_status(SwiftIslandStatus {
+            available: true,
+            reason: Some("helper pipes unavailable; tray fallback active".into()),
+            path: Some(path.to_string_lossy().into_owned()),
+            ..SwiftIslandStatus::default()
+        });
+        return;
+    };
+    let (sender, receiver) = sync_channel::<String>(OUTBOUND_QUEUE_LIMIT);
+    if let Ok(mut slot) = state.sender.lock() {
+        *slot = Some(sender);
     }
-    if let Ok(mut slot) = state.child.lock() {
-        *slot = Some(child);
-    }
+    std::thread::spawn(move || {
+        for line in receiver {
+            if writeln!(stdin, "{line}").and_then(|_| stdin.flush()).is_err() {
+                break;
+            }
+        }
+    });
     state.set_status(SwiftIslandStatus {
         available: true,
         running: false,
@@ -375,13 +429,20 @@ pub fn start(app: &AppHandle) {
         path: Some(path.to_string_lossy().into_owned()),
     });
 
-    let Some(stdout) = stdout else {
-        return;
-    };
     let app = app.clone();
     std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else { break };
+        let mut reader = BufReader::new(stdout);
+        let mut frame = Vec::new();
+        loop {
+            match read_frame(&mut reader, &mut frame) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) => {
+                    eprintln!("Swift island transport closed: {error}");
+                    break;
+                }
+            }
+            let Ok(line) = std::str::from_utf8(&frame) else { continue };
             let line = line.trim();
             if line.is_empty() {
                 continue;
@@ -395,8 +456,15 @@ pub fn start(app: &AppHandle) {
                 None => eprintln!("Swift island sent unparseable event; dropped"),
             }
         }
-        // Helper exited (crash, quit, EOF): truthful status + tray restored
-        // so the user is never left without a menu bar presence.
+        // EOF can happen before the child actually exits (e.g. a broken pipe).
+        // Terminate/reap off the main thread, never wait in a UI callback.
+        let state = app.state::<SwiftIslandState>();
+        if let Ok(mut slot) = state.sender.lock() {
+            *slot = None;
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        // Helper exited: truthful status + tray restored.
         let app_for_status = app.clone();
         let _ = app.run_on_main_thread(move || {
             let state = app_for_status.state::<SwiftIslandState>();
@@ -406,14 +474,6 @@ pub fn start(app: &AppHandle) {
             status.notifications = "unknown".into();
             status.reason = Some("helper exited; tray fallback restored".into());
             state.set_status(status);
-            if let Ok(mut slot) = state.stdin.lock() {
-                *slot = None;
-            }
-            if let Ok(mut slot) = state.child.lock() {
-                if let Some(mut child) = slot.take() {
-                    let _ = child.wait();
-                }
-            }
             if was_running {
                 if let Err(error) = crate::tray::setup_tray(&app_for_status) {
                     eprintln!("Could not restore Tauri tray after Swift island exit: {error}");
@@ -470,6 +530,22 @@ mod tests {
         assert_eq!(parse_event(r#"{"v":2,"type":"command","command":"chat.new"}"#), None);
         assert_eq!(parse_event("not json"), None);
         assert_eq!(parse_event(r#"{"v":1,"type":"teleport"}"#), None);
+    }
+
+    #[test]
+    fn bounded_frame_reader_preserves_lines_and_rejects_unterminated_input() {
+        let mut reader = std::io::Cursor::new(b"one\ntwo\n");
+        let mut frame = Vec::new();
+        assert!(read_frame(&mut reader, &mut frame).unwrap());
+        assert_eq!(frame, b"one");
+        assert!(read_frame(&mut reader, &mut frame).unwrap());
+        assert_eq!(frame, b"two");
+        assert!(!read_frame(&mut reader, &mut frame).unwrap());
+
+        let too_large = vec![b'x'; MAX_FRAME_BYTES + 1];
+        assert!(read_frame(&mut std::io::Cursor::new(too_large), &mut frame).is_err());
+        assert!(read_frame(&mut std::io::Cursor::new(b"partial"), &mut frame).is_err());
+        assert!(parse_event(&" ".repeat(MAX_FRAME_BYTES + 1)).is_none());
     }
 
     #[test]
