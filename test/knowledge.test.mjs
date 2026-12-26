@@ -34,15 +34,16 @@ test('AST parser observes real syntax, spans and unresolved edges; text is label
   assert.throws(() => parseSource('bad.ts', 'export function {'), /bad.ts/);
 });
 
-test('Rust sources survive knowledge inventory and persist in the active SQLite generation', async t => {
+test('Rust and Swift sources survive knowledge inventory and persist in the active SQLite generation', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-knowledge-rust-'));
   execFileSync('git', ['init', '-q'], { cwd: root });
   write(root, 'core/src/lib.rs', 'pub fn core_value() -> u32 { 7 }\n');
   write(root, 'worker/src/lib.rs', 'pub fn worker_value() -> u32 { 8 }\n');
+  write(root, 'apple/Sources/App.swift', 'struct App { let value = 7 }\n');
   write(root, 'docs/MACHINE-PIPELINE.md', '# Machine pipeline\n');
   write(root, 'target/generated.rs', 'pub fn generated() {}\n');
 
-  const config = defaultConfig({ include: ['core', 'worker', 'docs'], exclude: ['target'] });
+  const config = defaultConfig({ include: ['.'], exclude: ['target'] });
   const store = await openSqliteStore(path.join(root, '.agentsam/knowledge/index.sqlite'));
   t.after(async () => {
     await store.close();
@@ -52,6 +53,7 @@ test('Rust sources survive knowledge inventory and persist in the active SQLite 
   const files = inventory(root, config.scope);
   assert.ok(files.includes('core/src/lib.rs'));
   assert.ok(files.includes('worker/src/lib.rs'));
+  assert.ok(files.includes('apple/Sources/App.swift'));
   assert.ok(files.includes('docs/MACHINE-PIPELINE.md'));
   assert.equal(files.includes('target/generated.rs'), false);
 
@@ -59,11 +61,14 @@ test('Rust sources survive knowledge inventory and persist in the active SQLite 
   assert.equal(result.published, true);
   assert.ok(result.changes.added.includes('core/src/lib.rs'));
   assert.ok(result.changes.added.includes('worker/src/lib.rs'));
+  assert.ok(result.changes.added.includes('apple/Sources/App.swift'));
 
   const generation = await store.getGeneration(scopeKey(config), result.generation_id);
   const persisted = generation.files.map(file => file.path);
   assert.ok(persisted.includes('core/src/lib.rs'));
   assert.ok(persisted.includes('worker/src/lib.rs'));
+  assert.ok(persisted.includes('apple/Sources/App.swift'));
+  assert.equal(generation.files.find(file => file.path === 'apple/Sources/App.swift')?.parser, 'text:1');
   assert.ok(persisted.includes('docs/MACHINE-PIPELINE.md'));
   assert.equal(generation.files.find(file => file.path === 'core/src/lib.rs')?.parser, 'text:1');
 });

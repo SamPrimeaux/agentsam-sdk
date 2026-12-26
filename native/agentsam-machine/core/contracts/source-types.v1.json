@@ -64,6 +64,16 @@
       "ast": false
     },
     {
+      "id": "swift",
+      "label": "Swift",
+      "kind": "code",
+      "extensions": [
+        ".swift"
+      ],
+      "knowledge": true,
+      "ast": false
+    },
+    {
       "id": "java",
       "label": "Java",
       "kind": "code",

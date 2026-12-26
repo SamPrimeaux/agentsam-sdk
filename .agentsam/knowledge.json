@@ -5,7 +5,7 @@
   "scope": {
     "name": "ingest",
     "include": [
-      "src/sam"
+      "."
     ],
     "exclude": [
       ".git",
