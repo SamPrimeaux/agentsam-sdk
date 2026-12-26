@@ -99,6 +99,7 @@
     "./schemas/sam-result.v1.schema.json": "./schemas/sam-result.v1.schema.json",
     "./schemas/runtime-health.v1.schema.json": "./schemas/runtime-health.v1.schema.json",
     "./schemas/runtime-verify.v1.schema.json": "./schemas/runtime-verify.v1.schema.json",
+    "./schemas/runtime-rpc.v1.schema.json": "./schemas/runtime-rpc.v1.schema.json",
     "./source-types": {
       "types": "./dist/source-types.d.ts",
       "import": "./dist/source-types.js"

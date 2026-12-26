@@ -391,6 +391,9 @@ jobs:
       - name: Verify Go runtime
         run: npm --prefix apps/agentsam-go-worker run verify:go
 
+      - name: Verify native runtime RPC binary and SDK transport
+        run: npm run test:conformance:rpc
+
       - name: Verify Go linux/amd64 container
         run: npm --prefix apps/agentsam-go-worker run verify:container
 

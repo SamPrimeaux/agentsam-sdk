@@ -135,6 +135,8 @@
     "./runtime-protocol": "./packages/runtime-protocol/src/index.js",
     "./runtime-protocol/dispatch": "./packages/runtime-protocol/src/dispatch.js",
     "./runtime-protocol/client": "./packages/runtime-protocol/src/client.js",
+    "./runtime-protocol/rpc": "./packages/runtime-protocol/src/rpc.js",
+    "./runtime-protocol/rpc-node": "./packages/runtime-protocol/src/rpc-node.js",
     "./runtime-protocol/adapters/agentsamd": "./packages/runtime-protocol/src/adapters/agentsamd.js",
     "./runtime-protocol/adapters/execos-legacy": "./packages/runtime-protocol/src/adapters/execos-legacy.js",
     "./mcp/server/workspace": "./src/mcp/server/workspace.js",
@@ -526,6 +528,7 @@
     "app:inventory": "node bin/agentsam app inventory",
     "test:conformance:pty": "node --test test/conformance/pty-spine.test.mjs",
     "test:conformance:git": "node --test test/conformance/git-runtime.test.mjs",
+    "test:conformance:rpc": "node --test test/conformance/runtime-rpc.test.mjs",
     "skills:catalog": "node scripts/skills/generate-catalog.mjs --write",
     "skills:catalog:check": "node scripts/skills/generate-catalog.mjs --check"
   },
