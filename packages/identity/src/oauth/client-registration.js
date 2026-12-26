@@ -1,6 +1,7 @@
 /**
  * Dynamic Client Registration (RFC 7591) and Client ID Metadata Documents (CIMD).
- * Public clients only (token_endpoint_auth_method "none"); PKCE is enforced by the
+ * Public clients only (token_endpoint_auth_method "none"); CIMD negotiates from
+ * the methods and grants offered by the document. PKCE is enforced by the
  * authorization server. Persistence, fetching and host policy are injected.
  */
 import { OAuthError } from './oauth-error.js';
@@ -28,17 +29,28 @@ export function validateRedirectUri(value) {
 }
 
 /** Validate and normalize client metadata shared by DCR and CIMD. */
-export function normalizeClientMetadata(meta, { supportedScopes = null } = {}) {
+export function normalizeClientMetadata(meta, { supportedScopes = null, isCimd = false } = {}) {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw bad('metadata must be a JSON object');
   const uris = meta.redirect_uris;
   if (!Array.isArray(uris) || uris.length === 0 || uris.length > 10) throw bad('redirect_uris must list 1-10 URIs');
   const redirectUris = [...new Set(uris.map(validateRedirectUri))];
+  // DCR declares a single binding method. CIMD's plural field instead
+  // describes offered methods; the singular field is a legacy preference.
   const method = meta.token_endpoint_auth_method ?? 'none';
-  if (method !== 'none') throw bad('only public clients (token_endpoint_auth_method "none") are supported');
+  const offeredMethods = isCimd && meta.token_endpoint_auth_methods_supported !== undefined
+    ? meta.token_endpoint_auth_methods_supported : [method];
+  if (!Array.isArray(offeredMethods) || !offeredMethods.length || offeredMethods.length > 16
+      || offeredMethods.some((m) => typeof m !== 'string' || !m)
+      || !offeredMethods.includes('none')) {
+    throw bad('no supported token endpoint authentication method');
+  }
   const grants = meta.grant_types ?? ['authorization_code'];
-  if (!Array.isArray(grants) || grants.length === 0 || !grants.includes('authorization_code') || grants.some((g) => !GRANTS.has(g))) {
+  if (!Array.isArray(grants) || !grants.length || grants.length > 16
+      || grants.some((g) => typeof g !== 'string' || !g)
+      || !grants.includes('authorization_code') || (!isCimd && grants.some((g) => !GRANTS.has(g)))) {
     throw bad('grant_types must include authorization_code and may add refresh_token');
   }
+  const grantTypes = grants.filter((g) => GRANTS.has(g));
   const responses = meta.response_types ?? ['code'];
   if (!Array.isArray(responses) || responses.length !== 1 || responses[0] !== 'code') throw bad('response_types must be ["code"]');
   let scope = null;
@@ -50,7 +62,7 @@ export function normalizeClientMetadata(meta, { supportedScopes = null } = {}) {
   }
   const rawName = typeof meta.client_name === 'string' ? meta.client_name : '';
   const name = rawName.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200) || 'Unnamed client';
-  return { name, redirectUris, grantTypes: [...new Set(grants)], scope };
+  return { name, redirectUris, grantTypes: [...new Set(grantTypes)], scope };
 }
 
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -132,7 +144,7 @@ export function createClientRegistry({
     try { doc = JSON.parse(text); } catch { throw new OAuthError('invalid_client', 'client metadata is not valid JSON', 401); }
     if (doc?.client_id !== url.toString()) throw new OAuthError('invalid_client', 'client_id in the document does not match its URL', 401);
     let normalized;
-    try { normalized = normalizeClientMetadata(doc, { supportedScopes: await scopesOf() }); }
+    try { normalized = normalizeClientMetadata(doc, { supportedScopes: await scopesOf(), isCimd: true }); }
     catch (e) { throw new OAuthError('invalid_client', e.description || 'invalid client metadata', 401); }
     const maxAge = /max-age=(\d+)/i.exec(res.headers.get('cache-control') || '')?.[1];
     const ttl = Math.min(cimdOpts.maxTtl, Math.max(cimdOpts.minTtl, maxAge ? Number(maxAge) : cimdOpts.defaultTtl));
