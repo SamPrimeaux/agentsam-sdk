@@ -10,7 +10,8 @@ import {
   manageD1Resource,
   readPostgresMetrics,
 } from '@inneranimalmedia/agentsam-database-editor/backend';
-import { lookupAccountApiKey, sha256Hex } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
+import { lookupAccountApiKey } from './credential-authority.js';
+import { sha256Hex } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 import { resolveCloudflareCredential as resolveCloudflareConnectorCredential } from '@inneranimalmedia/agentsam-connector-cloudflare/credential';
 import { scheduleStudioErrorLog } from './studio-error-log.js';
 import { listCloudflareConnectionRecords } from '@inneranimalmedia/agentsam-connector-cloudflare/credential';
@@ -130,7 +131,7 @@ async function resolveDeploymentOwnerAccount(env) {
   const token = clean(env?.AGENTSAM_API_KEY);
   if (!token || !env?.DB?.prepare) return null;
   try {
-    return (await lookupAccountApiKey(env.DB, token))?.accountId || null;
+    return (await lookupAccountApiKey(env, token))?.accountId || null;
   } catch {
     return null;
   }

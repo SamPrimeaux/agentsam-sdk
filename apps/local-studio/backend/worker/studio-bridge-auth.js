@@ -1,5 +1,5 @@
 import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
-import { lookupServiceApiKey } from '@inneranimalmedia/agentsam-identity/core/service-api-key';
+import { lookupServiceApiKey } from './credential-authority.js';
 
 async function equalSecret(left, right) {
   const encoder = new TextEncoder();
@@ -44,7 +44,7 @@ export async function requireStudioBridgeKey(
 
     let credential;
     try {
-      credential = await lookupServiceApiKey(env.DB, token);
+      credential = await lookupServiceApiKey(env, token);
     } catch {
       return { ok: false, error: 'bridge_credential_store_unavailable', status: 503 };
     }

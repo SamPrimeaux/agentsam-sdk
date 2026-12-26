@@ -1,5 +1,5 @@
 import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
-import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
+import { lookupAccountApiKey } from './credential-authority.js';
 
 // Browser and desktop sessions are resolved by Local Studio Identity before
 // this fallback is called. CLI API keys are verified against this Worker's own
@@ -11,7 +11,7 @@ export async function resolveStudioAccountCredential(request, env) {
   const bearer = authorization.replace(/^Bearer\s+/i, '').trim();
   if (!bearer.startsWith('aak_')) return null;
 
-  const credential = await lookupAccountApiKey(env.DB, bearer);
+  const credential = await lookupAccountApiKey(env, bearer);
   if (!credential) return null;
 
   const account = await env.DB.prepare("SELECT id FROM accounts WHERE id=? AND status='active'")

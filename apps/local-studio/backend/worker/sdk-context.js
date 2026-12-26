@@ -1,4 +1,4 @@
-import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
+import { lookupAccountApiKey } from './credential-authority.js';
 import { listPlugins } from '@inneranimalmedia/agentsam-sdk/plugins';
 
 function bearerFrom(request) {
@@ -79,7 +79,7 @@ export async function handleSdkContextRequest(request, env, options = {}) {
 
     let resolved;
     try {
-      resolved = await lookupAccountApiKey(env.DB, bearer);
+      resolved = await lookupAccountApiKey(env, bearer);
     } catch {
       return json({ ok: false, error: 'identity_store_unavailable' }, 503);
     }

@@ -1,5 +1,5 @@
 import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
-import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
+import { lookupAccountApiKey } from './credential-authority.js';
 import { requireStudioBridgeKey } from './studio-bridge-auth.js';
 import {
   listMachines,
@@ -107,7 +107,7 @@ async function resolveMachinePrincipal(request, env, { sessionAccount } = {}, re
 
   if (bearer.startsWith('aak_')) {
     let credential;
-    try { credential = await lookupAccountApiKey(env.DB, bearer); }
+    try { credential = await lookupAccountApiKey(env, bearer); }
     catch { return { error: 'credential_store_unavailable', status: 503, retryable: true }; }
     if (!credential) return { error: 'unauthorized', status: 401 };
     if (accountMismatch(credential.accountId)) return { error: 'account_membership_unavailable', status: 403 };
