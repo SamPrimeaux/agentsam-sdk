@@ -1,4 +1,5 @@
 import os from 'node:os';
+import readline from 'node:readline/promises';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { setProviderCredential, ensureAgentEnvLoader, resolveProviderCredential, removeProviderCredential } from '../lib/provider-credentials.js';
 import { usageError, processError } from '../errors/index.js';
@@ -112,6 +113,13 @@ function storageLabel(storage, platform = process.platform) {
   return 'not stored';
 }
 
+async function askYesNo(question, options) {
+  if (options.confirmImpl) return options.confirmImpl(question);
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try { return /^y(es)?$/i.test((await rl.question(`  ${question} [y/N] `)).trim()); }
+  finally { rl.close(); }
+}
+
 function renderCreate(result) {
   const credential = result.credential || {};
   const isService = credential.kind === 'service';
@@ -202,6 +210,19 @@ export async function runApiKey(argv = [], options = {}) {
   }
 
   if (parsed.command === 'create') {
+    // A person at a terminal gets asked before a second service key is minted or
+    // the stored one replaced. Scripts, --json and explicit --store are unchanged.
+    const ask = parsed.kind === 'service' && !parsed.storeExplicit && !parsed.activate && !parsed.json
+      && (options.confirmImpl ? true : Boolean(process.stdin.isTTY && process.stdout.isTTY));
+    let loaded = false;
+    if (ask) {
+      const current = resolveProviderCredential('agentsam:service', { ...options, home: options.home, env: options.env || process.env });
+      loaded = Boolean(current?.configured && current.value);
+      if (loaded && !(await askYesNo(`A service key is already set up here (${current.value.slice(0, 10)}…). Create another one?`, options))) {
+        writeLine(write, '  Nothing created. Your current key is unchanged.');
+        return { ok: true, cancelled: true };
+      }
+    }
     const permissions = parsed.permissions || (parsed.scopes.length ? 'custom' : parsed.kind === 'service' ? 'read-only' : 'all');
     const response = await requestStudio('/api/vault/credentials', 'POST', {
       kind: parsed.kind,
@@ -216,7 +237,9 @@ export async function runApiKey(argv = [], options = {}) {
     const secret = response?.secret_once;
     if (!secret) throw processError('host_did_not_return_secret_once', { command: 'agentsam api-key' });
 
-    const storage = storeSecretLocally(secret, { ...options, store: parsed.store || 'keychain' });
+    let store = parsed.store || 'keychain';
+    if (ask && await askYesNo(loaded ? 'Replace the key stored on this machine with the new one?' : 'Store the new key on this machine?', options)) store = 'keychain';
+    const storage = storeSecretLocally(secret, { ...options, store });
     const activated = storage.storage !== 'none';
     const result = {
       ok: true,

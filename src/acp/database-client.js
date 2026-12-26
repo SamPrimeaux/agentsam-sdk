@@ -106,6 +106,15 @@ export class DatabaseAgentControlClient {
    * Bounded, read-only history for a specific source, surface and id namespace.
    * The account comes from the authenticated adapter, never the query string.
    */
+  /** Newest runs for this account, for people who do not yet know a run id. */
+  async recentRuns({ limit = 20 } = {}) {
+    if (this.requireAccount && !this.accountId) throw Object.assign(new Error('authenticated_account_required'), {code:'authenticated_account_required',status:401});
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw Object.assign(new Error('run_listing_input_invalid'), { code: 'run_listing_input_invalid', status: 400 });
+    const page = await this.database.prepare(RUN_JOIN + (this.accountId ? ' WHERE r.account_id = ?' : '') + ' ORDER BY COALESCE(r.created_at_unix, r.started_at_unix) DESC, r.id DESC LIMIT ?')
+      .bind(...(this.accountId ? [this.accountId] : []), limit).all();
+    return { runs: (page.results || []).map(mapRun) };
+  }
+
   async listRuns({ sourceClient, surface, idPrefix, contextId = null, status = null, statusTimestampAfter = null, limit = 50, cursor = null } = {}) {
     const invalid = () => Object.assign(new Error('run_listing_input_invalid'), { code: 'run_listing_input_invalid', status: 400 });
     const tag = v => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(v);

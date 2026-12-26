@@ -157,6 +157,9 @@ export function createAgentControlHttpHandler({
         if (request.method === 'POST') return json(await adapter.start(await readJson(request)), 202);
         if (typeof adapter.listRuns !== 'function') return json(errorBody(Object.assign(new Error('run_listing_not_supported'), { code: 'run_listing_not_supported' })), 501);
         const q = url.searchParams;
+        if (q.get('view') === 'recent' && typeof adapter.recentRuns === 'function') {
+          return json(await adapter.recentRuns({ limit: q.has('limit') ? Number(q.get('limit')) : 20 }));
+        }
         return json(await adapter.listRuns({
           sourceClient: q.get('sourceClient'), surface: q.get('surface'), idPrefix: q.get('idPrefix'),
           contextId: q.get('contextId'), status: q.get('status'),
