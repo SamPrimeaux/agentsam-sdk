@@ -465,7 +465,7 @@ export async function createLoopbackCallbackListener(options = {}) {
   };
 }
 
-const LOCAL_STUDIO_LOGIN_PROVIDERS = Object.freeze(['google', 'github']);
+const LOCAL_STUDIO_LOGIN_PROVIDERS = Object.freeze(['google', 'github', 'inneranimalmedia']);
 
 function toIsoExpiry(value) {
   if (value == null || value === '') return null;
@@ -548,7 +548,7 @@ export async function authenticateViaLocalStudio(options = {}) {
     }
     start.searchParams.set('auth_method', 'oauth');
 
-    const label = provider === 'github' ? 'GitHub' : 'Google';
+    const label = { google: 'Google', github: 'GitHub', inneranimalmedia: 'Inner Animal Media' }[provider];
     const promptImpl = options.promptToOpenUrlImpl || promptToOpenUrl;
     await promptImpl(start.toString(), {
       heading: `Sign in with ${label} at:`,
@@ -595,9 +595,9 @@ export async function authenticateViaLocalStudio(options = {}) {
 }
 
 export async function authenticateViaBrowser(options = {}) {
-  // Account login belongs to the selected installation; IAM is opt-in.
-  // 'inneranimalmedia' is the legacy name for the same service-identity login.
-  if (!options.resource && options.loginProvider !== 'agentsam' && options.loginProvider !== 'inneranimalmedia') {
+  // Account login belongs to the selected installation, whichever provider is
+  // used. A direct issuer grant is only for an external resource (e.g. MCP).
+  if (!options.resource) {
     return authenticateViaLocalStudio(options);
   }
   const env = options.env || process.env;

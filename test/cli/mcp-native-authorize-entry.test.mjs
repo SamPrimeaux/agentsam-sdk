@@ -59,66 +59,31 @@ test('ordinary Google CLI login enters the configured installation, not IAM', as
   assert.ok(received.searchParams.get('native_redirect'));
 });
 
-test('an explicit inneranimalmedia login preserves the platform issuer entry route', async () => {
-  let received;
-  await assert.rejects(authenticateViaBrowser({
-    loginProvider: 'inneranimalmedia',
-    promptToOpenUrlImpl: async url => {
-      received = new URL(url);
-      throw new Error('test_url_captured');
-    },
-  }), /test_url_captured/);
-  assert.equal(received.pathname, '/auth/login');
-  const nested = new URL(received.searchParams.get('next'), received.origin);
-  assert.equal(nested.pathname, '/api/oauth/authorize');
-  assert.equal(nested.searchParams.has('resource'), false);
-});
-
-
-test('Explicit IAM account OAuth login exchanges PKCE code for a resource-independent identity bearer', async t => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-account-oauth-'));
+test('inneranimalmedia account login goes through the installation and yields its session', async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-provider-login-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  let tokenRequest = null;
+  let exchangeUrl = null;
   const session = await authenticateViaBrowser({
     home,
     env: {},
     loginProvider: 'inneranimalmedia',
+    studioHost: 'https://studio.example.test',
     promptToOpenUrlImpl: async url => {
-      const login = new URL(url);
-      assert.equal(login.pathname, '/auth/login');
-      assert.equal(login.searchParams.has('provider'), false);
-      const authorize = new URL(login.searchParams.get('next'), login.origin);
-      assert.equal(authorize.searchParams.get('client_id'), 'iam_cli_agentsam');
-      assert.equal(authorize.searchParams.get('scope'), 'openid iam:profile');
-      const redirect = new URL(authorize.searchParams.get('redirect_uri'));
-      redirect.searchParams.set('code', 'google-auth-code');
-      redirect.searchParams.set('state', authorize.searchParams.get('state'));
+      const start = new URL(url);
+      assert.equal(start.origin, 'https://studio.example.test');
+      assert.equal(start.pathname, '/api/oauth/inneranimalmedia/start');
+      assert.equal(start.searchParams.get('client'), 'native');
+      const redirect = new URL(start.searchParams.get('native_redirect'));
+      redirect.searchParams.set('handoff', 'handoff-fixture');
       const callback = await fetch(redirect.href);
       assert.equal(callback.status, 200);
     },
-    fetchImpl: async (url, options) => {
-      tokenRequest = { url, body: new URLSearchParams(options.body) };
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          access_token: 'iam_at_account_fixture',
-          refresh_token: 'iam_rt_account_fixture',
-          token_type: 'Bearer',
-          scope: 'openid iam:profile',
-          expires_in: 3600,
-        }),
-      };
+    fetchImpl: async url => {
+      exchangeUrl = url;
+      return { ok: true, status: 200, json: async () => ({ ok: true, session_id: 'sess_fixture', account_id: 'au_fixture' }) };
     },
   });
-
-  assert.equal(tokenRequest.url, 'https://inneranimalmedia.com/api/oauth/token');
-  assert.equal(tokenRequest.body.get('grant_type'), 'authorization_code');
-  assert.equal(tokenRequest.body.get('client_id'), 'iam_cli_agentsam');
-  assert.ok(tokenRequest.body.get('code_verifier'));
-  assert.equal(session.access_token, 'iam_at_account_fixture');
-  assert.equal(session.refresh_token, 'iam_rt_account_fixture');
-  assert.equal(session.client_id, 'iam_cli_agentsam');
-  assert.equal(readAccountSession({ home }).access_token, 'iam_at_account_fixture');
-  assert.notEqual(session.access_token, 'sess_fixture');
+  assert.equal(exchangeUrl, 'https://studio.example.test/api/oauth/native/exchange');
+  assert.equal(session.session_id, 'sess_fixture');
+  assert.equal(readAccountSession({ home }).host_origin, 'https://studio.example.test');
 });

@@ -8,6 +8,11 @@ AgentSam has one account authority and two existing credential registries. The S
 - The authenticated human/agent user is the actor. `minted_by` records who issued a credential; it is not the resource owner.
 - Workspace, repository, hostname, machine label, and provider connection names are not substitutes for `accounts.id`.
 
+## Sign-in providers
+
+- The selected AgentSam installation issues every account session. Google, GitHub and Inner Animal Media are providers that prove identity to it; CLI login with any of them uses the same PKCE native handoff.
+- A direct grant from an external issuer is only for that issuer's own resources (for example `agentsam mcp connect`). CLI platform OAuth sessions stored by earlier releases still refresh and revoke at their issuer.
+
 ## Application session lifecycle
 
 - Better Auth's client refresh manager schedules focus/reconnect, periodic checks and cross-window invalidation for Studio web and the desktop webview. It schedules reads only: the existing IAM `/api/auth/me` and native identity bridge remain authoritative. No new account or session registry is created. Standalone preview compatibility retains its own explicitly selected host; an IAM 401 or outage never selects it.
