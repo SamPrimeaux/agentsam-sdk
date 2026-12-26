@@ -22,11 +22,22 @@ const post = (path, body = {}) => new Request(ORIGIN + path, {
   body: JSON.stringify(body),
 });
 
+// Console events emitted while a callback runs. A successful connect may only report that the best-effort
+// Gmail MCP tool sync was skipped (this fixture has no tool registry); any other event fails the test.
+let capturedEvents = [];
+
 async function withFetch(fetcher, callback) {
   const previous = globalThis.fetch;
+  const previousWarn = console.warn;
+  capturedEvents = [];
   globalThis.fetch = fetcher;
+  console.warn = (...args) => { capturedEvents.push(args); };
   try { return await callback(); }
-  finally { globalThis.fetch = previous; }
+  finally {
+    globalThis.fetch = previous;
+    console.warn = previousWarn;
+    for (const event of capturedEvents) assert.equal(event[0], 'google_gmail_mcp_sync_skipped', 'unexpected console event: ' + event[0]);
+  }
 }
 
 async function start(fixture) {
@@ -84,6 +95,7 @@ test('Gmail callback stores encrypted credentials in the google-gmail plugin gra
   try {
     const { authorize, state } = await start(fixture);
     const response = await withFetch(gmailFetch(authorize.searchParams.get('scope')), () => completeGmailOAuth(callback(state), fixture.env));
+    assert.deepEqual(capturedEvents.map((event) => event[0]), ['google_gmail_mcp_sync_skipped']);
     assert.equal(response.status, 302);
     assert.match(response.headers.get('location'), /gmail=connected/);
 

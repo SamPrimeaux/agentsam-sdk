@@ -47,7 +47,9 @@ function isReadTool(name, annotations = {}) {
 }
 
 function capabilityFor(name, accessClass, available) {
-  const candidate = accessClass === "read"
+  const candidate = /_filters?$/.test(name)
+    ? "email.settings"
+    : accessClass === "read"
     ? "email.read"
     : /draft/i.test(name)
       ? "email.draft"
@@ -97,6 +99,27 @@ function approvalDetails(result) {
     question: clean(choiceSchema.title),
     choices,
   };
+}
+
+function parsedConfig(value) {
+  if (value && typeof value === "object") return value;
+  try { return object(JSON.parse(value || "{}")); } catch { return {}; }
+}
+
+/**
+ * Per-connection endpoint. The installation config names an endpoint ("mcp.endpoint"); the plugin
+ * registry row owns the catalog ("mcp.endpoints"), so no host is hardcoded here. No selection means
+ * the plugin's default endpoint. Google's /v1self variant exposes only tools that need no approval
+ * form, so it is meant for unattended runs; the registry itself is always synced from the default.
+ */
+export function resolveGoogleGmailMcpEndpoint(owner, tool) {
+  const fallback = clean(owner?.endpoint_url || tool?.mcp_service_url);
+  const selected = clean(parsedConfig(owner?.install_config ?? owner?.install_config_json).mcp?.endpoint);
+  if (!selected) return fallback;
+  const catalog = object(parsedConfig(owner?.config ?? owner?.config_json).mcp?.endpoints);
+  const endpoint = clean(catalog[selected]);
+  if (!endpoint) throw new Error("google_gmail_mcp_endpoint_unknown:" + selected.slice(0, 40));
+  return endpoint;
 }
 
 async function upsertProviderTool(db, plugin, endpoint, remoteTool, availableCapabilities) {
@@ -296,7 +319,7 @@ async function createProviderApproval(env, accountId, tool, context, owner, remo
     },
     metadata: {
       provider_action: "google_gmail_mcp",
-      endpoint: clean(owner?.endpoint_url || tool.mcp_service_url),
+      endpoint: resolveGoogleGmailMcpEndpoint(owner, tool),
       account_email: email,
       remote_tool: remoteTool,
       arguments: providerArgs,
@@ -323,7 +346,7 @@ async function createProviderApproval(env, accountId, tool, context, owner, remo
 
 /** Execute one of Google's provider-managed Gmail MCP tools. */
 export async function executeGoogleGmailMcpTool(env, accountId, tool, args, context, owner, fetcher = fetch) {
-  const endpoint = clean(owner?.endpoint_url || tool?.mcp_service_url);
+  const endpoint = resolveGoogleGmailMcpEndpoint(owner, tool);
   if (!endpoint) throw new Error("google_gmail_mcp_endpoint_unconfigured");
   const accountEmail = clean(object(args).account_email || owner?.installation_key).toLowerCase();
   if (!accountEmail) throw new Error("gmail_account_selection_required");
