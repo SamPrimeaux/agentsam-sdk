@@ -42,6 +42,13 @@ export async function verifyClientAssertion({ parsed, client, issuer, now, fetch
     if (!await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, input)) throw reject();
     const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(JSON.stringify([issuer, client.clientId, c.jti]))))].map(b => b.toString(16).padStart(2,'0')).join('');
     const verifiedAt = now();
-    if (c.exp <= verifiedAt || !await consume({ digest, issuer, clientId:client.clientId, expiresAt:c.exp, now:verifiedAt })) throw reject();
-  } catch { throw reject(); }
+    if (c.exp <= verifiedAt) throw reject();
+    let fresh;
+    try { fresh = await consume({ digest, issuer, clientId:client.clientId, expiresAt:c.exp, now:verifiedAt }); }
+    catch { throw new OAuthError('temporarily_unavailable', 'client authentication could not be recorded', 503); }
+    if (!fresh) throw reject();
+  } catch (e) {
+    if (e?.status === 503) throw e;
+    throw reject();
+  }
 }

@@ -55,7 +55,10 @@ export function createAuthorizationServer({
   assertOAuthStoreContract(store);
   if (typeof authorizeAccount !== 'function') throw new Error('authorization_server_requires_authorizeAccount');
   for (const k of ['authorization', 'token']) if (!/^https:\/\//.test(endpoints?.[k] || '')) throw new Error(`authorization_server_endpoint_required:${k}`);
-  const life = { code: 60, access: 3600, refresh: 2592000, ...ttl };
+  // refreshReuseGrace: a client that never received the rotation response (timeout, deploy, two
+  // parallel refreshes) retries with the token it still holds. Inside this window that is a retry,
+  // not theft. 0 restores strict rotation.
+  const life = { code: 60, access: 3600, refresh: 2592000, refreshReuseGrace: 30, ...ttl };
   const served = new Set(resources);
 
   async function supportedScopes() {
@@ -235,25 +238,36 @@ export function createAuthorizationServer({
     const originalScopes = JSON.parse(current.scopes_json || '[]');
     const asked = split(p.scope);
     if (asked.some((s) => !originalScopes.includes(s))) throw new OAuthError('invalid_scope', 'scope exceeds the original grant');
-    if (p.resource) {
-      const bound0 = await store.getResourceById(current.resource_id);
-      if (!bound0 || p.resource !== bound0.audience) throw new OAuthError('invalid_target', 'resource does not match the authorization');
-    }
-    const rotated = await store.rotateRefreshToken(hash, now());
-    if (!rotated) {
-      // Already rotated = replay of a superseded token: kill the entire family.
-      const latest = await store.getRefreshToken(hash);
-      if (latest?.rotated_at != null) await store.revokeFamily(current.family_id, now());
-      throw new OAuthError('invalid_grant', 'refresh token is invalid, expired or already used');
-    }
-    const res = await store.getResourceById(rotated.resource_id);
+    // Everything that can fail runs BEFORE rotating, so a transient fault never burns the token.
+    const res = await store.getResourceById(current.resource_id);
+    if (p.resource && (!res || p.resource !== res.audience)) throw new OAuthError('invalid_target', 'resource does not match the authorization');
     const ok = res?.is_active && served.has(res.audience)
-      && await authorizeAccount({ actorId: rotated.user_id, accountId: rotated.account_id, clientId: client.clientId, resource: res.audience });
-    if (!ok) { await store.revokeFamily(rotated.family_id, now()); throw new OAuthError('invalid_grant', 'authorization is no longer valid'); }
-    if (await store.isFamilyRevoked(rotated.family_id)) throw new OAuthError('invalid_grant', 'refresh token family revoked');
-    const out = await mintTokens({ client, row: rotated, scopes: asked.length ? asked : originalScopes, familyId: rotated.family_id, resource: res, withRefresh: true });
-    if (await store.isFamilyRevoked(rotated.family_id)) {
-      await store.revokeFamily(rotated.family_id, now());
+      && await authorizeAccount({ actorId: current.user_id, accountId: current.account_id, clientId: client.clientId, resource: res.audience });
+    if (!ok) { await store.revokeFamily(current.family_id, now()); throw new OAuthError('invalid_grant', 'authorization is no longer valid'); }
+    const t = now();
+    const rotated = await store.rotateRefreshToken(hash, t);
+    let row = rotated;
+    if (!rotated) {
+      const latest = await store.getRefreshToken(hash);
+      const spent = latest?.rotated_at != null;
+      const retry = spent && life.refreshReuseGrace > 0 && latest.revoked_at == null
+        && Number(latest.expires_at) > t && t - Number(latest.rotated_at) <= life.refreshReuseGrace;
+      // Reuse of a superseded token outside the retry window is replay: kill the entire family.
+      if (spent && !retry) await store.revokeFamily(current.family_id, now());
+      if (!retry) throw new OAuthError('invalid_grant', 'refresh token is invalid, expired or already used');
+      row = latest;
+    }
+    if (await store.isFamilyRevoked(row.family_id)) throw new OAuthError('invalid_grant', 'refresh token family revoked');
+    let out;
+    try {
+      out = await mintTokens({ client, row, scopes: asked.length ? asked : originalScopes, familyId: row.family_id, resource: res, withRefresh: true });
+    } catch (error) {
+      // Nothing reached the client, so hand the token back. Best effort: keep the original error.
+      if (rotated) await store.releaseRefreshToken?.(hash, t)?.catch(() => {});
+      throw error;
+    }
+    if (await store.isFamilyRevoked(row.family_id)) {
+      await store.revokeFamily(row.family_id, now());
       throw new OAuthError('invalid_grant', 'refresh token family revoked');
     }
     return out;

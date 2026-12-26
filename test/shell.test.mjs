@@ -42,7 +42,7 @@ test('dispatch handles help, menu fallback, pwd, cd, and exit without falling th
   let result = await dispatchShellLine('/help', state);
   assert.equal(result.handled, true);
   assert.match(output, /SAM = Systematic Autonomous Machinery/);
-  assert.match(output, /agentsam help <topic>/);
+  assert.match(output, /agentsam help --group <group>/);
   output = '';
   await dispatchShellLine('/', state);
   assert.match(output, /command picker/);
@@ -178,7 +178,7 @@ test('CLI supports a deterministic one-shot slash command for regression tests',
   const result = spawnSync(process.execPath, ['src/cli.js', 'shell', '--command', '/help'], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /SAM = Systematic Autonomous Machinery/);
-  assert.match(result.stdout, /agentsam help <topic>/);
+  assert.match(result.stdout, /agentsam help --group <group>/);
   assert.match(result.stdout, /command picker/);
 });
 
