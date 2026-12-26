@@ -20,11 +20,13 @@ export const WORKFLOWS_HELP = `
     agentsam workflows review <name>      What a workflow does, step by step, and anything wrong with it
     agentsam workflows runs [name]        Recent runs and whether they worked
 
-  Project-local distribution CI
+  Project-local workflows
     agentsam workflows local list
     agentsam workflows local review <distribution-name>
     agentsam workflows local run <distribution-name>
     agentsam workflows local verify <receipt.json>
+    agentsam workflows local run desktop-process-footprint [--duration 60] [--phase idle|interactive]
+    agentsam workflows local verify <footprint-evidence-directory>
 
   Change them
     agentsam workflows create <name>      Start a new draft  (--from steps.json to start with steps)
@@ -123,8 +125,8 @@ export async function runWorkflows(argv = [], options = {}) {
   const write = options.write || ((v) => process.stdout.write(v));
   const env = options.env || process.env;
   if (argv[0] === 'local') {
-    const { runLocalDistribution } = await import('../workflows/distribution.js');
-    return runLocalDistribution(argv.slice(1), { root: options.cwd || process.cwd(), write: v => write(v + '\n') });
+    const { runLocalWorkflow } = await import('../workflows/local.js');
+    return runLocalWorkflow(argv.slice(1), { root: options.cwd || process.cwd(), write: v => write(v + '\n') });
   }
   const f = flags(argv);
   const sub = f._[0] || 'list';
