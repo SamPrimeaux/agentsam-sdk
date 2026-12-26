@@ -196,6 +196,11 @@ export function createAccountOwnedD1OAuthStore(db, {
       return withScopes(await q(db, `${refreshRowSql} WHERE rt.id = ?`, hit.id).first());
     },
 
+    /** Undo a rotation whose replacement could not be issued. */
+    releaseRefreshToken: (hash, rotatedAt) => q(db,
+      `UPDATE oauth_refresh_tokens SET used_at_unix = NULL
+        WHERE token_hash = ? AND used_at_unix = ? AND revoked_at_unix IS NULL`, hash, rotatedAt).run(),
+
     async isFamilyRevoked(familyId) {
       const row = await q(db,
         `SELECT 1 AS revoked FROM oauth_refresh_tokens WHERE family_id = ? AND revoked_at_unix IS NOT NULL

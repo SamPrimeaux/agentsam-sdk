@@ -430,12 +430,14 @@ test('an explicit connection never falls back: unknown, foreign, non-native and 
 });
 
 test('refresh rotation and revocation work through the product endpoints', async () => {
-  const { rc } = await build();
+  let skew = 0;
+  const { rc } = await build({ now: () => Math.floor(Date.now() / 1000) + skew });
   const t = await tokens(rc, 'openid terminal.read');
   const post = (path, body) => req(rc, path, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
   const r = await post('/oauth/mcp/token', { grant_type: 'refresh_token', client_id: t.client_id, refresh_token: t.refresh_token, resource: RES });
   assert.equal(r.status, 200);
   const next = await r.json();
+  skew = 31; // past the retry window
   assert.equal((await post('/oauth/mcp/token', { grant_type: 'refresh_token', client_id: t.client_id, refresh_token: t.refresh_token, resource: RES })).status, 400, 'replay refused');
   assert.equal((await rpc(rc, next.access_token, 'tools/list', {})).status, 401, 'replay revoked the family');
 });

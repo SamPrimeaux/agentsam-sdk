@@ -63,11 +63,6 @@ packaged build (hand-maintained `LIVE` map; "not verified" is the default and is
 | `autorag_workflow_bridge` | `src-tauri/src/commands/autorag.rs` | `apps/local-studio/frontend/src/lib/knowledge/autorag-host.ts` | Rust tests in module (not per-command) | not verified |
 | `autorag_choose_repository` | `src-tauri/src/commands/autorag.rs` | `apps/local-studio/frontend/src/lib/knowledge/autorag-host.ts` | Rust tests in module (not per-command) | not verified |
 | `google_desktop_identity_login` | `src-tauri/src/commands/google_desktop_identity.rs` | `apps/local-studio/frontend/src/lib/desktop/native-auth.ts` | Rust tests in module (not per-command)<br>`apps/local-studio/scripts/smoke-desktop-auth.mjs` | not verified |
-| `start_cloudflare_oauth` | `src-tauri/src/commands/cloudflare_desktop_identity.rs` | **none (unwired)** | none | not verified |
-| `handle_oauth_deep_link` | `src-tauri/src/commands/cloudflare_desktop_identity.rs` | **none (unwired)** | none | not verified |
-| `get_cloudflare_session` | `src-tauri/src/commands/cloudflare_desktop_identity.rs` | **none (unwired)** | none | not verified |
-| `logout_cloudflare` | `src-tauri/src/commands/cloudflare_desktop_identity.rs` | **none (unwired)** | none | not verified |
-| `silent_session_restore` | `src-tauri/src/commands/cloudflare_desktop_identity.rs` | **none (unwired)** | none | not verified |
 | `cad_engine_request` | `src-tauri/src/commands/cad_engine.rs` | `apps/local-studio/frontend/src/lib/cad-host-bridge.ts`<br>`apps/cad-creator/frontend/src/lib/native-engine.ts` | Rust tests in module (not per-command) | not verified |
 | `generate_cad_mesh` | `src-tauri/src/commands/cad.rs` | **none (unwired)** | Rust tests in module (not per-command) | not verified |
 | `export_step_file` | `src-tauri/src/commands/cad.rs` | **none (unwired)** | Rust tests in module (not per-command) | not verified |

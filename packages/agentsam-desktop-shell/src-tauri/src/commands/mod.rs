@@ -13,7 +13,6 @@ pub mod cad;
 pub mod color_panel;
 
 // Authentication, Security & Identity
-pub mod cloudflare_desktop_identity;
 pub mod google_desktop_identity;
 pub mod keychain;
 pub mod local_identity;

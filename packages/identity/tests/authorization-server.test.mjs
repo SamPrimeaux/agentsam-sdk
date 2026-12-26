@@ -34,14 +34,15 @@ async function fixture({ clock = { t: 1_700_000_000 }, extra = {} } = {}) {
   sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required) VALUES ('res_other','openid',1)`).run();
   const members = new Set(['user_a:acct_a', 'user_b:acct_b']); // account authority is NOT user_id === account_id
   const store = createPortableOAuthStore(d1(sqlite));
-  const server = createAuthorizationServer({
-    issuer: ISS, store, resources: [RES, OTHER], now: () => clock.t,
+  const build = (over) => createAuthorizationServer({
+    issuer: ISS, store: over, resources: [RES, OTHER], now: () => clock.t,
     endpoints: { authorization: ISS + '/authorize', token: ISS + '/token', registration: ISS + '/register', revocation: ISS + '/revoke' },
     authorizeAccount: async ({ actorId, accountId }) => members.has(`${actorId}:${accountId}`),
     registration: { cimd: true, cimdOptions: { fetch: async () => { throw new Error('unexpected network'); } }, ...extra.registration },
     ...extra.server,
   });
-  return { sqlite, store, server, clock, members };
+  const server = build(store);
+  return { sqlite, store, server, clock, members, build };
 }
 const pkce = async () => {
   const verifier = 'v'.repeat(43) + 'A';
@@ -100,7 +101,7 @@ test('CIMD: validated fetch, URL/client_id match, SSRF guards, cache and fail-cl
   await server.resolveClient(id); assert.equal(calls.length, 1, 'cached');
   clock.t += 121; body = doc({ redirect_uris: ['https://client.example.test/new'] });
   assert.deepEqual((await server.resolveClient(id)).redirectUris, ['https://client.example.test/new']); assert.equal(calls.length, 2);
-  clock.t += 121; status = 500; await rejects(server.resolveClient(id), 'invalid_client'); // stale never served
+  clock.t += 121; status = 500; await rejects(server.resolveClient(id), 'temporarily_unavailable'); // stale never served, client told to retry
   status = 200; body = doc({ client_id: 'https://evil.example.test/x' }); clock.t += 1; await rejects(server.resolveClient(id), 'invalid_client');
   ctype = 'text/html'; body = doc(); await rejects(server.resolveClient(id), 'invalid_client'); ctype = 'application/json';
   for (const bad of ['http://client.example.test/m', 'https://localhost/m', 'https://127.0.0.1/m', 'https://10.0.0.5/m', 'https://x.internal/m', 'https://client.example.test/', 'https://client.example.test/a/../b', 'https://client.example.test/m#f']) {
@@ -202,19 +203,44 @@ test('authorization request validation: redirect, PKCE, resource and scope rules
 });
 
 test('refresh: rotation issues a new pair; replay of a rotated token revokes the whole family', async () => {
-  const { server } = await fixture();
+  const { server, clock } = await fixture();
   const client = await register(server);
   const t1 = await exchange(server, client, await authorize(server, client));
   const t2 = await server.token({ grant_type: 'refresh_token', client_id: client.client_id, refresh_token: t1.refresh_token });
   assert.notEqual(t2.refresh_token, t1.refresh_token);
   assert.ok(await server.verifyAccessToken(t2.access_token, { issuer: ISS, resource: RES }));
+  clock.t += 31; // past the retry window
   await rejects(server.token({ grant_type: 'refresh_token', client_id: client.client_id, refresh_token: t1.refresh_token }), 'invalid_grant'); // replay
   assert.equal(await server.verifyAccessToken(t2.access_token, { issuer: ISS, resource: RES }), null, 'family access token revoked');
   await rejects(server.token({ grant_type: 'refresh_token', client_id: client.client_id, refresh_token: t2.refresh_token }), 'invalid_grant', 'family refresh token revoked');
 });
 
-test('refresh: concurrent use rotates once; scope can narrow but never widen; other clients refused', async () => {
-  const { server } = await fixture();
+test('refresh: a lost response or a parallel refresh is retried, not treated as theft', async () => {
+  const { server, clock } = await fixture();
+  const c = await register(server);
+  const t1 = await exchange(server, c, await authorize(server, c));
+  const refresh = (token) => server.token({ grant_type: 'refresh_token', client_id: c.client_id, refresh_token: token });
+  await refresh(t1.refresh_token); // the client never receives this response
+  clock.t += 20;
+  const retried = await refresh(t1.refresh_token);
+  assert.ok(await server.verifyAccessToken(retried.access_token, { issuer: ISS, resource: RES }));
+  const parallel = await Promise.all([1, 2].map(() => refresh(retried.refresh_token)));
+  for (const pair of parallel) assert.ok(await server.verifyAccessToken(pair.access_token, { issuer: ISS, resource: RES }));
+});
+
+test('refresh: a failure while issuing the replacement leaves the old token usable', async () => {
+  const { server, store, clock, build } = await fixture();
+  const c = await register(server);
+  const t1 = await exchange(server, c, await authorize(server, c));
+  const grant = { grant_type: 'refresh_token', client_id: c.client_id, refresh_token: t1.refresh_token };
+  const broken = build({ ...store, insertAccessToken: async () => { throw new Error('d1 unavailable'); } });
+  await assert.rejects(broken.token(grant), /d1 unavailable/);
+  clock.t += 3600; // long after the retry window
+  assert.ok((await server.token(grant)).refresh_token);
+});
+
+test('refresh: strict mode rotates once; scope can narrow but never widen; other clients refused', async () => {
+  const { server } = await fixture({ extra: { server: { ttl: { refreshReuseGrace: 0 } } } });
   const c = await register(server); const other = await register(server);
   const t1 = await exchange(server, c, await authorize(server, c, { scope: 'openid terminal.read' }));
   const r = await Promise.allSettled([1, 2].map(() => server.token({ grant_type: 'refresh_token', client_id: c.client_id, refresh_token: t1.refresh_token })));

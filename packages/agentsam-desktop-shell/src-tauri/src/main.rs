@@ -13,7 +13,7 @@ mod selftest;
 mod tray;
 
 use commands::{
-    agent_sam_pet, agentsamd, docker_bridge, cad, cad_engine, chrome_browser, embedded_browser, cloudflare_desktop_identity,
+    agent_sam_pet, agentsamd, docker_bridge, cad, cad_engine, chrome_browser, embedded_browser,
     deep_link, google_desktop_identity, keychain, local_content, local_identity, local_lsp,
     local_node, local_provider, local_sqlite, native_capabilities, system, updater,
 };
@@ -26,7 +26,6 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(quick_capture::plugin())
-        .manage(cloudflare_desktop_identity::PkceState::default())
         .manage(agentsamd::AgentsamdState::default())
         .manage(cad_engine::CadEngineState::default())
         .manage(local_lsp::LocalLspState::default())
@@ -130,12 +129,6 @@ fn main() {
             commands::autorag::autorag_workflow_bridge,
             commands::autorag::autorag_choose_repository,
             google_desktop_identity::google_desktop_identity_login,
-            // Cloudflare Desktop Identity Commands
-            cloudflare_desktop_identity::start_cloudflare_oauth,
-            cloudflare_desktop_identity::handle_oauth_deep_link,
-            cloudflare_desktop_identity::get_cloudflare_session,
-            cloudflare_desktop_identity::logout_cloudflare,
-            cloudflare_desktop_identity::silent_session_restore,
             // CAD Engine Commands
             cad_engine::cad_engine_request,
             cad::generate_cad_mesh,
