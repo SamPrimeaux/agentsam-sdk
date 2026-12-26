@@ -183,6 +183,36 @@ export async function refreshNativeOAuthToken(options = {}) {
   };
 }
 
+/** Revoke the first-party CLI OAuth token family at the issuing IAM host.
+ * Never submit platform grants to Studio or send an API key to this endpoint. */
+export async function revokeAccountOAuthSession(options = {}) {
+  const session = options.session || readAccountSession(options);
+  if (!session?.access_token || session.session_id) throw new Error('browser_oauth_session_required');
+  const issuer = resolveIamIssuer(options.env || process.env, session.issuer || options.issuer || '');
+  const origin = new URL(issuer);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname);
+  if (origin.username || origin.password || origin.search || origin.hash
+      || (origin.protocol !== 'https:' && !(loopback && origin.protocol === 'http:'))) {
+    throw new Error('oauth_issuer_invalid');
+  }
+  const client = resolveIamClientId({ ...options, clientId: session.client_id });
+  if (client.error) throw new Error(client.error);
+  const response = await (options.fetchImpl || fetch)(new URL('/api/oauth/revoke', origin), {
+    method: 'POST', redirect: 'error',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+    body: new URLSearchParams({
+      client_id: client.clientId,
+      token: session.refresh_token || session.access_token,
+      token_type_hint: session.refresh_token ? 'refresh_token' : 'access_token',
+    }),
+    signal: options.signal || AbortSignal.timeout(15_000),
+  });
+  // RFC 7009: successful revocation is HTTP 200 even for an already-invalid
+  // token. Do not treat a 404, 401, redirect, or server failure as sign-out.
+  if (response.status !== 200) throw new Error(`oauth_revocation_not_confirmed: HTTP ${response.status}`);
+  return { server_revocation: 'confirmed' };
+}
+
 export async function refreshAccountSession(options = {}) {
   const session = options.session || readAccountSession(options);
   if (!session?.refresh_token) throw new Error('browser_oauth_refresh_unavailable');
@@ -199,10 +229,11 @@ export async function refreshAccountSession(options = {}) {
     grant_type: 'refresh_token',
     client_id: resolved.clientId,
     refresh_token: session.refresh_token,
-  }, options);
+  }, { ...options, issuer: session.issuer || options.issuer });
 
   return saveAccountSession({
     ...refreshed,
+    issuer: resolveIamIssuer(options.env || process.env, session.issuer || options.issuer || ''),
     refresh_token: clean(refreshed.refresh_token) || session.refresh_token,
     client_id: resolved.clientId,
     user_id: session.user_id,
@@ -653,6 +684,7 @@ export async function authenticateViaBrowser(options = {}) {
     return saveAccountSession({
       ...tokenSet,
       client_id: clientId,
+      issuer,
     }, {
       home: options.home,
       env,

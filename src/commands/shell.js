@@ -1334,7 +1334,7 @@ export async function dispatchShellLine(line, state = {}) {
         await runLogin(args, { write, home: state.home });
         break;
       case '/logout':
-        runLogout(args, { write, home: state.home });
+        await runLogout(args, { write, home: state.home });
         if (state.session) write(renderSessionReceipt(state.session));
         break;
       case '/whoami':

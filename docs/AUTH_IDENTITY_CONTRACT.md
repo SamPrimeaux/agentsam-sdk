@@ -8,6 +8,13 @@ AgentSam has one account authority and two existing credential registries. The S
 - The authenticated human/agent user is the actor. `minted_by` records who issued a credential; it is not the resource owner.
 - Workspace, repository, hostname, machine label, and provider connection names are not substitutes for `accounts.id`.
 
+## Application session lifecycle
+
+- Better Auth's client refresh manager schedules focus/reconnect, periodic checks and cross-window invalidation for Studio web and the desktop webview. It schedules reads only: the existing IAM `/api/auth/me` and native identity bridge remain authoritative. No new account or session registry is created. Standalone preview compatibility retains its own explicitly selected host; an IAM 401 or outage never selects it.
+- A successful web, desktop or CLI Studio logout revokes the presented `auth_sessions` session through `POST /api/auth/logout`. Native storage is cleared only after the authority confirms logout; failed revocation remains retriable.
+- First-party CLI platform OAuth logout uses the originally stored issuer and client with `POST /api/oauth/revoke` to revoke the presented refresh/access token family. The IAM issuer owns that endpoint. Failed revocation leaves the local credential intact; `--local-only` is an explicit local discard, not server revocation.
+- None of these session operations revoke provider integrations, API keys, remote device pairings or unrelated login sessions.
+
 ## Existing credential registries
 
 | Existing registry | Credential | Authority |

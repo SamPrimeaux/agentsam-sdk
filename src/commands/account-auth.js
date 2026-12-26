@@ -1,7 +1,7 @@
-import { authenticateViaBrowser, authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
+import { authenticateViaBrowser, authenticateViaLocalStudio, resolveAccountAuthority, revokeAccountOAuthSession } from '../lib/auth.js';
 import { processError } from '../errors/index.js';
 import { resolveLocalStudioApiAudience } from '../lib/app-authority.js';
-import { clearAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
+import { clearAccountSession, readAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
 import { collectWhoami, renderLoginResult, renderWhoami } from './whoami.js';
 import readline from 'node:readline';
 
@@ -187,24 +187,59 @@ export async function runLogin(argv = [], options = {}) {
   return status;
 }
 
-export function runLogout(argv = [], options = {}) {
-  const allowed = new Set(['--json']);
+export async function runLogout(argv = [], options = {}) {
+  const allowed = new Set(['--json', '--local-only']);
   const unknown = argv.filter((arg) => !allowed.has(arg));
   if (unknown.length) throw processError(`unknown logout option: ${unknown[0]}`, { command: 'agentsam logout' });
   const write = options.write || ((text) => process.stdout.write(text));
-  const removed = clearAccountSession({ home: options.home });
+  const storage = { home: options.home, env: options.env || process.env };
+  const session = readAccountSession(storage);
+  const localOnly = argv.includes('--local-only');
+  let revocation = 'not_applicable';
+  if (session?.session_id && !localOnly) {
+    const url = new URL('/api/auth/logout', session.host_origin);
+    const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) {
+      throw new Error('Identity origin requires HTTPS. Session retained; use --local-only to explicitly discard it.');
+    }
+    // Same endpoint as web and desktop, never an API key, never redirect a
+    // bearer credential to another origin. Retain the credential on failure.
+    const response = await (options.fetchImpl || fetch)(url, {
+      method: 'POST', redirect: 'error',
+      headers: { authorization: `Bearer ${session.session_id}`, accept: 'application/json' },
+      signal: options.signal || AbortSignal.timeout(15_000),
+    });
+    const body = await response.json().catch(() => null);
+    if (response.status !== 401 && (!response.ok || body?.ok !== true)) {
+      throw new Error(`Session revocation not confirmed (HTTP ${response.status}). Local session retained; retry or explicitly use --local-only.`);
+    }
+    revocation = response.status === 401 ? 'already_invalid' : 'confirmed';
+  } else if (session && !localOnly) {
+    // Platform OAuth token families belong to the issuer, not Studio.
+    const revoked = await revokeAccountOAuthSession({ ...options, session });
+    revocation = revoked.server_revocation;
+  } else if (session) {
+    revocation = 'local_only_requested';
+  }
+  // Do not delete a replacement login that completed while revocation was in flight.
+  const current = readAccountSession(storage);
+  if (current && (current.session_id !== session?.session_id || current.access_token !== session?.access_token || current.refresh_token !== session?.refresh_token)) {
+    throw new Error('Session changed during sign-out. The newer session was retained.');
+  }
+  const removed = clearAccountSession(storage);
   const result = {
     schema_version: 1,
     local_session_removed: removed,
+    server_revocation: revocation,
     provider_credentials_unchanged: true,
-    note: 'Local IAM session removed. Provider credentials were not deleted or revoked.',
+    note: 'Provider credentials were not deleted or revoked.',
   };
   if (argv.includes('--json')) writeLine(write, JSON.stringify(result, null, 2));
   else {
     writeLine(write, '');
-    writeLine(write, removed ? '  Signed out of the local Agent Sam IAM session.' : '  No local Agent Sam IAM session was stored.');
-    writeLine(write, '  Provider credentials were not deleted or revoked.');
-    writeLine(write, '');
+    writeLine(write, removed ? ' Signed out of the local AgentSam session.' : ' No local AgentSam session was stored.');
+    if (session) writeLine(write, ` Server revocation: ${revocation}.`);
+    writeLine(write, ' Provider credentials were not deleted or revoked.');
   }
   return result;
 }
