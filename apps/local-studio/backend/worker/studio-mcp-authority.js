@@ -1,6 +1,6 @@
 import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
-import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
-import { lookupServiceApiKey } from '@inneranimalmedia/agentsam-identity/core/service-api-key';
+import { lookupAccountApiKey } from './credential-authority.js';
+import { lookupServiceApiKey } from './credential-authority.js';
 import { createAccountWorkspacePolicy } from '@inneranimalmedia/agentsam-identity/server/mcp-workspace-policy';
 
 import { mcpWorkspaceGrantFor } from '../../../../packages/runtime-protocol/src/filesystem-grants.js';
@@ -18,7 +18,7 @@ async function capabilityIsActive(db, capability) {
 
 async function localApiKeyContext(env, bearer) {
   if (bearer.startsWith('aak_')) {
-    const key = await lookupAccountApiKey(env.DB, bearer);
+    const key = await lookupAccountApiKey(env, bearer);
     return key ? {
       auth_type: 'agentsam_api_key',
       owner_account_id: key.accountId,
@@ -26,7 +26,7 @@ async function localApiKeyContext(env, bearer) {
     } : null;
   }
   if (bearer.startsWith('brk_')) {
-    const key = await lookupServiceApiKey(env.DB, bearer);
+    const key = await lookupServiceApiKey(env, bearer);
     if (!key) return null;
     return {
       auth_type: 'agentsam_bridge_key',

@@ -51,6 +51,16 @@ agentsam init . --yes --include src,docs
 # New application
 agentsam create my-agent --preset fullstack
 Local package links can support contributor iteration. Release acceptance must install the actual intended npm tarballs and verify their exported contracts, executable, assets and launch behavior without relying on the monorepo checkout.
+
+For a one-off global install from a reviewed, clean SDK checkout using npm 12, approve the exact local source and the locked protobufjs version, not the SDK's registry name. npm matches local sources by their resolved file identity. From the repository root:
+
+```sh
+npm ci
+node scripts/ensure-workspace-builds.mjs --check
+npm install -g --install-links --allow-scripts="file:$PWD,protobufjs@7.6.6" .
+```
+
+The protobufjs pin above matches the current root lockfile; review the installed version and lifecycle script before changing it. Do not use a user-wide script allowlist or disable script protections to silence install warnings. Verify the installed CLI from outside the checkout. For Local Studio, use the exact reviewed version approvals in its own package.json and run `npm --prefix apps/local-studio ci`.
 Private-first distribution and licensing
 InnerAnimalMedia intends to keep original commercial application code and internal packages private by default. Private GitHub, npm package accessibility and intellectual-property licenses are different controls: none automatically grants or revokes the others.
 - An internal workspace that must never be published uses "private": true.

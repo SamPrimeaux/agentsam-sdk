@@ -2,7 +2,7 @@
 // credential its owner authorized to delegate) exchanges itself for short-lived,
 // narrower credentials. Authority is decided by the credential registry, never
 // by this route: account, root and subject come from the verified bearer.
-import { lookupServiceApiKey } from '@inneranimalmedia/agentsam-identity/core/service-api-key';
+import { lookupServiceApiKey } from './credential-authority.js';
 import {
   DelegationError,
   isMissingDelegationSchema,
@@ -47,7 +47,7 @@ export async function handleDelegatedCredentialRoute(request, env) {
   if (!env?.DB?.prepare) return reply({ ok: false, error: 'credential_store_unavailable', retryable: true }, 503);
 
   let root;
-  try { root = await lookupServiceApiKey(env.DB, bearer); }
+  try { root = await lookupServiceApiKey(env, bearer); }
   catch { return reply({ ok: false, error: 'credential_store_unavailable', retryable: true }, 503); }
   if (!root) return reply({ ok: false, error: 'unauthorized' }, 401);
 

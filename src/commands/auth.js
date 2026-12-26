@@ -149,11 +149,11 @@ export async function runAuth(argv = [], options = {}) {
   if (sub === 'login' || sub === 'logout') {
     const { runLogin, runLogout } = await import('./account-auth.js');
     if (sub === 'login') { await runLogin(rest, options); return 0; }
-    runLogout(rest, options); return 0;
+    await runLogout(rest, options); return 0;
   }
 
   if (sub === '--help' || sub === '-h' || sub === 'help') {
-    writeLine(write, '  AgentSam · auth\n\n    agentsam auth status [--authority api-key|session|account] [--json]  verify selected role\n    agentsam auth inspect [--json]      verbose source diagnostics (never prints secrets)\n    agentsam auth login [--provider google|github]   sign in\n    agentsam auth logout               sign out locally\n');
+    writeLine(write, '  AgentSam · auth\n\n    agentsam auth status [--authority api-key|session|account] [--json]  verify selected role\n    agentsam auth inspect [--json]      verbose source diagnostics (never prints secrets)\n    agentsam auth login [--provider google|github]   sign in\n    agentsam auth logout [--local-only]  sign out and revoke the Studio session\n');
     return 0;
   }
 

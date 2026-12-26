@@ -263,17 +263,10 @@ export async function restoreNativeSession(): Promise<NativeIdentityStatus> {
 }
 
 export async function logoutNativeSession(): Promise<void> {
-  let revokeError: unknown = null;
-  try {
-    const response = (await invokeIdentity({ op: "logout" })) as NativeIdentityStatus;
-    if (response.ok === false) revokeError = new Error(response.error || "identity_logout_failed");
-  } catch (error) {
-    revokeError = error;
-  }
-
+  const response = (await invokeIdentity({ op: "logout" })) as NativeIdentityStatus;
+  if (response.ok !== true) throw new Error(response.error || "identity_logout_failed");
   await identityPendingDelete();
   notifyDesktopIdentity(false, null);
-  if (revokeError) throw revokeError;
 }
 
 export async function listenForNativeIdentityCallbacks(

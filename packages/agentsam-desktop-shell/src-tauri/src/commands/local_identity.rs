@@ -703,7 +703,19 @@ async fn service_identity_bridge(
     }
 
     if op == "logout" {
+        // A failed/malformed response is not proof that the server revoked
+        // this session. Keep the credential so the user can retry.
+        let confirmed = status.as_u16() == 401
+            || (status.is_success()
+                && serde_json::from_str::<Value>(&body)
+                    .ok()
+                    .and_then(|value| value.get("ok").and_then(Value::as_bool))
+                    == Some(true));
+        if !confirmed {
+            return Err(format!("identity_logout_not_confirmed:{}", status.as_u16()));
+        }
         super::keychain::identity_session_delete_internal(session_state)?;
+        return Ok(json!({"ok": true, "authenticated": false}).to_string());
     } else if op == "status" && status.as_u16() == 401 {
         let _ = super::keychain::identity_session_delete_internal(session_state);
     }

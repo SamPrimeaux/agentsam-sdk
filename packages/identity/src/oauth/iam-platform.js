@@ -28,6 +28,13 @@ function loginUrl(request, identity, error) {
   return target.toString();
 }
 
+// The app manifest declares /api/oauth/:provider/callback; the registered
+// redirect URI needs the provider filled in.
+function providerCallbackPath(identity) {
+  return identity?.routeRegistry.resolvePath(identity.app.id, IDENTITY_ROUTE_IDS.OAUTH_CALLBACK, { provider: 'inneranimalmedia' })
+    || IAM_PLATFORM_CALLBACK_PATH;
+}
+
 async function logFailure(adapter, request, { saved, authContext, reasonCode, stage = 'oauth_callback' } = {}) {
   const context = authContext || authContextFromOAuthTransaction(saved);
   await adapter.logAuthEvent({
@@ -100,7 +107,7 @@ export async function iamPlatformOAuthStart(request, env, adapter, identity) {
     eventType: 'auth.started', status: 'ok', provider: 'iam',
     ...authContext, stage: 'authorization_start', request,
   });
-  const callbackPath = identity?.routeRegistry.resolve(identity.app.id, IDENTITY_ROUTE_IDS.OAUTH_CALLBACK) || IAM_PLATFORM_CALLBACK_PATH;
+  const callbackPath = providerCallbackPath(identity);
   const redirectUri = `${url.origin}${callbackPath}`;
   const authUrl = getIamAuthUrl({
     origin: creds.origin,
@@ -151,7 +158,7 @@ export async function iamPlatformOAuthCallback(request, env, adapter, identity) 
     durationMs: authFlowDurationMs(saved.created_at), request,
   });
 
-  const callbackPath = identity.routeRegistry.resolve(identity.app.id, IDENTITY_ROUTE_IDS.OAUTH_CALLBACK) || IAM_PLATFORM_CALLBACK_PATH;
+  const callbackPath = providerCallbackPath(identity);
   const redirectUri = `${url.origin}${callbackPath}`;
   let token;
   try {

@@ -133,9 +133,12 @@
 
     if (url.pathname === '/api/auth/logout') {
       try {
-        await callIdentity({ op: 'logout' });
-      } catch {}
-      return jsonResponse({ ok: true });
+        var result = await callIdentity({ op: 'logout' });
+        if (result?.ok !== true) return jsonResponse({ ok: false, error: result?.error || 'identity_logout_not_confirmed' }, 503);
+        return jsonResponse({ ok: true });
+      } catch (error) {
+        return jsonResponse({ ok: false, error: error?.message || 'identity_logout_not_confirmed' }, 503);
+      }
     }
 
     return originalFetch(input, init);

@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { authEnabled, getBearerToken } from "./browser-auth-state";
 import { createBrowserSessionStore, PENDING_BROWSER_SESSION } from "./browser-session";
-import { getDesktopIdentityStatus, getTauriInvoke, isPackagedDesktop } from "@/lib/desktop/tauri";
+import { createIdentitySessionLifecycle } from "./identity-session-lifecycle";
+import { getDesktopIdentityStatus, isPackagedDesktop } from "@/lib/desktop/tauri";
 
 /** Normalized user shape used across the app, auth on or off. */
 export type AppUser = {
@@ -67,10 +68,40 @@ let desktopReadyListenerRegistered = false;
 // auth_sessions status is still restoring or temporarily unreachable.
 let desktopSnapshot: CurrentUserState = { user: null, isPending: true };
 
+let desktopRevision = 0;
+let desktopRefresh: Promise<void> | undefined;
 function publishDesktopUser(user: AppUser | null, error: string | null = null) {
-  desktopSnapshot = { user, isPending: false, error };
+  desktopSnapshot = { user, isPending: user === null && error !== null, error };
   for (const listener of desktopListeners) listener();
 }
+
+function refreshDesktopIdentity(): Promise<void> {
+  if (!desktopRestorationStarted) return Promise.resolve();
+  if (desktopRefresh) return desktopRefresh;
+  const revision = desktopRevision;
+  const pending = getDesktopIdentityStatus(true).then((raw) => {
+    if (revision !== desktopRevision) return;
+    const status = raw as DesktopIdentityMessage & { error?: string };
+    if (status.authenticated) {
+      const user = normalizeDesktopUser(status.user);
+      if (user) publishDesktopUser(user);
+      else publishDesktopUser(desktopSnapshot.user, "identity_response_invalid");
+    } else if (status.error === 'session_required' || status.error === 'unauthorized') {
+      publishDesktopUser(null);
+    } else {
+      // Never confuse a temporary service outage with a revoked session.
+      publishDesktopUser(desktopSnapshot.user, status.error || 'identity_unavailable');
+    }
+  }).catch(() => {
+    if (revision === desktopRevision) publishDesktopUser(desktopSnapshot.user, 'identity_unavailable');
+  }).finally(() => {
+    if (desktopRefresh === pending) desktopRefresh = undefined;
+  });
+  desktopRefresh = pending;
+  return pending;
+}
+
+const desktopLifecycle = createIdentitySessionLifecycle(refreshDesktopIdentity);
 
 function startDesktopIdentityRestore() {
   if (desktopRestorationStarted || typeof window === 'undefined') return;
@@ -79,22 +110,19 @@ function startDesktopIdentityRestore() {
     if (event.source !== window) return;
     const message = event.data as DesktopIdentityMessage | undefined;
     if (message?.type !== 'agentsam:desktop-identity') return;
-    publishDesktopUser(message.authenticated ? normalizeDesktopUser(message.user) : null);
+    desktopRevision += 1; // Ignore a status response begun before login/logout.
+    const user = message.authenticated ? normalizeDesktopUser(message.user) : null;
+    if (message.authenticated && !user) return;
+    publishDesktopUser(user);
+    desktopLifecycle.announce(user ? "getSession" : "signout");
   });
-  // Restore the session only after the packaged shell is visible. On ad-hoc
-  // signed macOS builds this can request Keychain consent, so it must not race
-  // the initial window paint or interrupt a blank/partial startup surface.
-  void getDesktopIdentityStatus(true).then((raw) => {
-    const status = raw as DesktopIdentityMessage & { error?: string };
-    if (status.authenticated) {
-      publishDesktopUser(normalizeDesktopUser(status.user));
-    } else if (status.error === 'session_required' || status.error === 'unauthorized') {
-      publishDesktopUser(null);
-    } else {
-      // Transient identity failure is recoverable, not a sign-out.
-      publishDesktopUser(null, status.error || 'identity_unavailable');
-    }
-  }).catch(() => publishDesktopUser(null, 'identity_unavailable'));
+  // Start after the native shell is visible; never initialize a browser cookie
+  // client on a custom scheme. Better Auth schedules checks of the native IAM
+  // bridge; the credential remains in Keychain.
+  if (desktopListeners.size) {
+    desktopLifecycle.start();
+    void refreshDesktopIdentity();
+  }
 }
 
 function subscribeDesktopIdentity(listener: () => void): () => void {
@@ -107,8 +135,14 @@ function subscribeDesktopIdentity(listener: () => void): () => void {
     } else {
       window.addEventListener('agentsam:desktop-shell-ready', () => startDesktopIdentityRestore(), { once: true });
     }
+  } else if (desktopRestorationStarted && desktopListeners.size === 1) {
+    desktopLifecycle.start();
+    void refreshDesktopIdentity();
   }
-  return () => { desktopListeners.delete(listener); };
+  return () => {
+    desktopListeners.delete(listener);
+    if (desktopListeners.size === 0) desktopLifecycle.stop();
+  };
 }
 
 function desktopCurrentUser(): CurrentUserState { return desktopSnapshot; }
@@ -133,20 +167,19 @@ export const browserIdentity = createBrowserSessionStore({
   fetch: (...args) => fetch(...args), bearer: getBearerToken,
 });
 let browserSubscriptions = 0;
-const refreshBrowserIdentity = () => { void browserIdentity.refresh(); };
+const browserLifecycle = createIdentitySessionLifecycle(() => browserIdentity.refresh());
+export function announceBrowserIdentityUpdate(trigger: "signout" | "getSession" | "updateUser") {
+  browserLifecycle.announce(trigger);
+}
 function subscribeBrowserIdentity(listener: () => void) {
   const unsubscribe = browserIdentity.subscribe(listener);
   if (browserSubscriptions++ === 0) {
-    window.addEventListener('focus', refreshBrowserIdentity);
-    window.addEventListener('online', refreshBrowserIdentity);
-    refreshBrowserIdentity();
+    browserLifecycle.start();
+    void browserIdentity.refresh();
   }
   return () => {
     unsubscribe();
-    if (--browserSubscriptions === 0) {
-      window.removeEventListener('focus', refreshBrowserIdentity);
-      window.removeEventListener('online', refreshBrowserIdentity);
-    }
+    if (--browserSubscriptions === 0) browserLifecycle.stop();
   };
 }
 

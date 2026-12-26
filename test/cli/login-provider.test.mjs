@@ -3,19 +3,16 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { promptLoginProvider, resolveLoginProvider, LOGIN_PROVIDERS } from '../../src/commands/account-auth.js';
 
-test('provider aliases resolve; agentsam service identity is last and not the default', () => {
+test('provider aliases resolve; inneranimalmedia is an optional provider, not the default', () => {
   assert.equal(resolveLoginProvider('gh'), 'github');
   assert.equal(resolveLoginProvider('cf'), 'cloudflare');
-  assert.equal(resolveLoginProvider('service'), 'agentsam');
-  // legacy names keep resolving to the same login
-  assert.equal(resolveLoginProvider('iam'), 'agentsam');
-  assert.equal(resolveLoginProvider('inneranimalmedia'), 'agentsam');
-  assert.equal(LOGIN_PROVIDERS.at(-1).id, 'agentsam');
-  assert.match(LOGIN_PROVIDERS.at(-1).label, /AgentSam service identity/);
+  assert.equal(resolveLoginProvider('iam'), 'inneranimalmedia');
+  assert.equal(resolveLoginProvider('inneranimalmedia'), 'inneranimalmedia');
+  assert.equal(LOGIN_PROVIDERS.at(-1).id, 'inneranimalmedia');
 });
 
 test('picker text exposes no env var names and honors the choice', async () => {
-  for (const [typed, expected] of [['2\n', 'github'], ['3\n', 'cloudflare'], ['4\n', 'agentsam'], ['\n', 'google']]) {
+  for (const [typed, expected] of [['2\n', 'github'], ['3\n', 'cloudflare'], ['4\n', 'inneranimalmedia'], ['\n', 'google']]) {
     const input = new PassThrough(); input.isTTY = true;
     const output = new PassThrough(); output.isTTY = true;
     let text = '';

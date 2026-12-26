@@ -6,7 +6,7 @@
  * This module owns only MCP discovery, OAuth, JSON-RPC projection and transport.
  */
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
-import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
+import { lookupAccountApiKey } from './credential-authority.js';
 import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
 import { mintStudioCredential } from './agentsam-credentials-mint.js';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
@@ -604,7 +604,7 @@ async function handleMcp(request, env, urls, ctx) {
   const unauthorized = () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401,
     headers: { 'content-type': 'application/json', ...NO_STORE, 'www-authenticate': `Bearer resource_metadata="${urls.resourceMetadata}"` } });
   const bearer = (request.headers.get('authorization') || '').match(/^Bearer\s+(aak_\S+)$/i)?.[1];
-  const key = bearer ? await lookupAccountApiKey(env.DB, bearer) : null;
+  const key = bearer ? await lookupAccountApiKey(env, bearer) : null;
   if (!key) return unauthorized();
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { allow: 'POST' });
 
