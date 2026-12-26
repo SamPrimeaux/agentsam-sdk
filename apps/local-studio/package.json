@@ -10,6 +10,7 @@
   ],
   "overrides": {
     "nf3": "0.3.17",
+    "node-domexception": "npm:@nolyfill/domexception@^1.0.28",
     "lru-cache": "11.5.2",
     "dompurify": "3.4.17",
     "@hono/node-server": "2.1.6",
@@ -79,17 +80,17 @@
     "pg": "^8.16.3"
   },
   "devDependencies": {
-    "@eslint/js": "^9.20.0",
+    "@eslint/js": "^10.0.0",
     "@tanstack/router-generator": "1.167.34",
     "@types/node": "^22.16.5",
     "@types/pg": "^8.11.10",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.2.0",
-    "eslint": "^9.20.0",
+    "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.1.1",
     "eslint-plugin-prettier": "^5.2.6",
-    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.4.20",
     "globals": "^15.15.0",
     "lightningcss": "^1.28.0",
