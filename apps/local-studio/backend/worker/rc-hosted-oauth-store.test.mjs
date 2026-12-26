@@ -41,7 +41,7 @@ CREATE TABLE oauth_access_tokens (id TEXT PRIMARY KEY, account_id TEXT NOT NULL 
 `;
 
 function d1(sqlite) {
-  return { prepare(sql) { const st = sqlite.prepare(sql); let p = []; const o = { bind(...a) { p = a; return o; }, async first() { return st.get(...p) ?? null; }, async all() { return { results: st.all(...p) }; }, async run() { const r = st.run(...p); return { success: true, meta: { changes: r.changes } }; } }; return o; }, exec: async (s) => sqlite.exec(s), batch: async () => [] };
+  return { prepare(sql) { const st = sqlite.prepare(sql); let p = []; const o = { bind(...a) { p = a; return o; }, async first() { return st.get(...p) ?? null; }, async all() { return { results: st.all(...p) }; }, async run() { const r = st.run(...p); return { success: true, meta: { changes: r.changes } }; } }; return o; }, exec: async (s) => sqlite.exec(s), batch: async statements => { sqlite.exec("BEGIN"); try { const out = []; for (const stmt of statements) out.push(await stmt.run()); sqlite.exec("COMMIT"); return out; } catch (error) { sqlite.exec("ROLLBACK"); throw error; } } };
 }
 
 async function build({ now, cimd } = {}) {
@@ -290,7 +290,7 @@ test('hosted issuer accepts private-key-only CIMD, verifies signed assertions an
   const id = 'https://client.example.test/metadata.json';
   const key = await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
   const pub = {...await crypto.subtle.exportKey('jwk',key.publicKey),kid:'k',alg:'RS256'};
-  const now = 1_800_000_000;
+  let now = 1_800_000_000;
   const fetch = async url => Response.json(url.endsWith('/jwks.json') ? {keys:[pub]} : {
     client_id:id,redirect_uris:[CB],token_endpoint_auth_method:'private_key_jwt',
     token_endpoint_auth_methods_supported:['private_key_jwt'],token_endpoint_auth_signing_alg:'RS256',
@@ -302,6 +302,8 @@ test('hosted issuer accepts private-key-only CIMD, verifies signed assertions an
   const {reg,verifier,done} = await flow(rc,{clientId:id,scope:'terminal.read'});
   const code = new URL(done.headers.get('location')).searchParams.get('code');
   assert.equal((await exchange(rc,reg,code,verifier)).status,401);
+  const lastUsed = () => sqlite.prepare('SELECT last_used_at FROM oauth_clients WHERE client_id=?').get(id).last_used_at;
+  assert.equal(lastUsed(), null);
   let seq=0;
   const assertion = async () => {
     const encode = v => Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -315,11 +317,15 @@ test('hosted issuer accepts private-key-only CIMD, verifies signed assertions an
   const response=await post('/oauth/mcp/token',{grant_type:'authorization_code',code,code_verifier:verifier,redirect_uri:CB,resource:RES},first);
   assert.equal(response.status,200);
   const tokens=await response.json();
+  assert.equal(lastUsed(), now);
   assert.equal((await mcp(rc,tokens.access_token)).status,200);
   const refresh={grant_type:'refresh_token',refresh_token:tokens.refresh_token};
+  now += 10;
   assert.equal((await post('/oauth/mcp/token',refresh,first)).status,401);
+  assert.equal(lastUsed(), now - 10);
   const next=await (await post('/oauth/mcp/token',refresh,await assertion())).json();
   assert.ok(next.refresh_token);
+  assert.equal(lastUsed(), now);
   assert.equal((await post('/oauth/mcp/revoke',{token:next.refresh_token},await assertion())).status,200);
   assert.equal((await mcp(rc,next.access_token)).status,401);
   assert.equal(sqlite.prepare('SELECT token_endpoint_auth_method FROM oauth_clients WHERE client_id=?').get(id).token_endpoint_auth_method,'private_key_jwt');

@@ -35,7 +35,7 @@ npx -y @inneranimalmedia/agentsam-rc remote start --yes --local-only
 npx -y @inneranimalmedia/agentsam-rc remote start --yes --via cloudflare
 ```
 
-Cloudflare quick tunnels create a public HTTPS endpoint. Every request still requires the machine credential, but use the public tunnel only when needed. Tailscale and SSH are available as private alternatives; `--via url --address https://…` registers a customer-managed endpoint without starting a tunnel process.
+Cloudflare quick tunnels use an isolated temporary configuration, leaving existing named-tunnel ingress unchanged. AgentSam verifies the public daemon health endpoint before registering the address; a failed candidate does not replace or clear the existing registration. Prefer a customer-managed stable HTTPS endpoint when available. Cloudflare quick tunnels create a public HTTPS endpoint. Every request still requires the machine credential, but use the public tunnel only when needed. Tailscale and SSH are available as private alternatives; `--via url --address https://…` registers a customer-managed endpoint without starting a tunnel process.
 
 Check, diagnose and stop the controller:
 
