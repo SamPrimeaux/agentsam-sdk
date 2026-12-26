@@ -93,3 +93,18 @@ test("a wildcard hook sees openai events and hooks never cross accounts", async 
   assert.equal(other.metadata.dispatch.dispatched, 0);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM agentsam_hook_execution").get().n, 1);
 });
+
+
+test("distinct transport deliveries for one exact workflow attempt wake the hook only once", async () => {
+  const { db, env } = fixture([{ id: "hook_ci", eventType: "github.workflow_run.completed", key: "ci-watch" }]);
+  const payload = { action: "completed", repository: { id: 1, full_name: "o/r" },
+    workflow_run: { id: 23, workflow_id: 45, run_attempt: 1, status: "completed", conclusion: "failure", head_sha: "a".repeat(40) } };
+  const first = await consumeProviderWebhookEvent(env, args({ payload }));
+  assert.equal(first.metadata.dispatch.dispatched, 1);
+  assert.equal(first.metadata.analytics.completionIdentityVerified, true);
+  const same = await consumeProviderWebhookEvent(env, args({ payload, deliveryId: "d-2", ledgerId: "whe_2" }));
+  assert.equal(same.metadata.dispatch.duplicates, 1);
+  const retry = await consumeProviderWebhookEvent(env, args({ payload: { ...payload, workflow_run: { ...payload.workflow_run, run_attempt: 2 } }, deliveryId: "d-3", ledgerId: "whe_3" }));
+  assert.equal(retry.metadata.dispatch.dispatched, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM agentsam_hook_execution").get().n, 2);
+});
