@@ -40,7 +40,7 @@ Monaco has built-in TypeScript/JavaScript language workers; this is **not equiva
 
 ### Bundling offline / desktop
 
-The React package has `react`, `react-dom`, `@monaco-editor/react` and `monaco-editor` as peer dependencies. Consumer hosts configure Monaco assets/workers using their own bundler or static-asset service. No provider-specific daemon, Cloudflare binding, Docker container or CDN is required.
+The React package has `react`, `react-dom`, `@monaco-editor/react` and `monaco-editor` as peer dependencies (npm 7+ installs them automatically; Monaco stays a host-shared singleton). `@xterm/xterm` and `@xterm/addon-fit` are optional peers: install them only if your host renders the terminal surface with xterm. Consumer hosts configure Monaco assets/workers using their own bundler or static-asset service. No provider-specific daemon, Cloudflare binding, Docker container or CDN is required.
 
 Local Studio's Vite host explicitly bundles editor, TypeScript, HTML, CSS and JSON workers in `frontend/src/components/workbench/monaco-runtime.ts`, loaded **only in the browser**. The native desktop app reuses the same package and workers; its Tauri bridge retains all privileged filesystem/terminal authority.
 
