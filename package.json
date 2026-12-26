@@ -518,6 +518,7 @@
     "registry:universal:preview": "node scripts/registry/generate-universal.mjs",
     "registry:universal:write": "node scripts/registry/generate-universal.mjs --write",
     "registry:universal:check": "node scripts/registry/generate-universal.mjs --check",
+    "registry:universal:live": "node scripts/registry/inspect-live.mjs",
     "test:registry:universal": "node --test test/integration/universal-source-registry.test.mjs test/integration/universal-registry-reconcile.test.mjs",
     "prepare": "node scripts/ensure-workspace-builds.mjs",
     "prepack": "node scripts/skills/generate-catalog.mjs --write && node scripts/registry/generate-universal.mjs --write",

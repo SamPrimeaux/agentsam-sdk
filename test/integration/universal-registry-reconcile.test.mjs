@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectUniversalRegistry } from '../../src/registry/universal-reconcile.js';
+import { inspectUniversalRegistry, summarizeLiveRegistry } from '../../src/registry/universal-reconcile.js';
 const catalog={
   schema:'agentsam.universal-source-registry.v1',
   commands:[{id:'cli_1',package_name:'@inneranimalmedia/agentsam-sdk',package_version:'2.6.18',source_sha256:'sha'}],
@@ -76,4 +76,44 @@ test('hook registry and receipts are account-scoped without legacy tenant/worksp
   assert.ok(calls.every(x=>!x.sql.includes('FROM agentsam_hook_execution WHERE tenant_id=?')));
   assert.ok(calls.some(x=>x.sql.includes('FROM agentsam_workflow_runs WHERE account_id=?')&&x.values[0]==='acc_1'));
   assert.ok(calls.some(x=>x.sql.includes('FROM agentsam_hook_execution WHERE account_id=?')&&x.values[0]==='acc_1'));
+});
+
+test('source operations, RC keys and local workflows do not imply deployed registrations',async()=>{
+  const source={...catalog,tools:[
+    {id:'local.operation',kind:'sam_operation',database_key:null},
+    {id:'agentsam.rc.fs.read',kind:'mcp_tool',database_key:'agentsam.rc.fs.read'},
+    {id:'mcp:agentsam-rc:rc.terminal.run',kind:'mcp_tool',database_key:null}
+  ],workflows:[{workflow_key:'distribution-npm',revision:1,source:'.agentsam/workflows/distribution-npm.json',step_count:3,scope_type:'workspace_source'}]};
+  const {db}=fixture(sql=>sql.includes('FROM agentsam_tools')?[
+    {tool_key:'local.operation',is_active:1},{tool_key:'agentsam.rc.fs.read',is_active:1},{tool_key:'account-only.tool',is_active:0}
+  ]:[]);
+  const report=await inspectUniversalRegistry(db,source);
+  assert.equal(report.tools.source_catalog_count,3);
+  assert.equal(report.tools.d1_expected_count,1);
+  assert.deepEqual(report.tools.source_missing_in_d1,[]);
+  assert.deepEqual(report.tools.observed_declared_operation_matches,['local.operation']);
+  assert.deepEqual(report.tools.database_not_in_source,['account-only.tool']);
+  assert.equal(report.workflows.source_count,1);
+  assert.equal(report.workflows.database_count,0);
+  assert.equal(report.workflows.local_definitions[0].key,'distribution-npm');
+});
+
+test('live platform summary separates exact D1 MCP mappings from declared and local workflow counts',()=>{
+  const source={...catalog,counts:{tools:2,workflows:1},tools:[
+    {id:'local.operation',kind:'sam_operation',database_key:null},
+    {id:'agentsam.rc.fs.read',kind:'mcp_tool',database_key:'agentsam.rc.fs.read'}
+  ],workflows:[{workflow_key:'distribution-npm',revision:1}]};
+  const rows=[{family:'tool',key:'agentsam.rc.fs.read',active:1,revision:null},
+    {family:'tool',key:'remote-only',active:0,revision:null},
+    {family:'workflow',key:'hosted.graph',active:1,revision:2}];
+  const report=summarizeLiveRegistry(source,rows);
+  assert.equal(report.tools.database_count,2);
+  assert.equal(report.tools.active_database_count,1);
+  assert.equal(report.tools.observed_mcp_keys,1);
+  assert.deepEqual(report.tools.database_keys_not_in_source,['remote-only']);
+  assert.equal(report.workflows.source_local_definition_count,1);
+  assert.equal(report.workflows.active_revision_count,1);
+  assert.deepEqual(report.workflows.key_revision_overlaps,[]);
+  assert.equal(report.records,undefined);
+  assert.throws(()=>summarizeLiveRegistry(source,[{family:'account',key:'private',active:1}]),/live_registry_row_invalid/);
 });

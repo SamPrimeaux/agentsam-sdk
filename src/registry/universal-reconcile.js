@@ -79,6 +79,16 @@ export async function inspectUniversalRegistry(db,catalog,{
       dangling_edges:localEdges.filter(e=>!nodeKeys.has(e.from_node_key)||!nodeKeys.has(e.to_node_key)).length,
     };
   });
+  // Local SAM declarations are not necessarily D1 registrations. Only
+  // descriptors with a canonical D1 key (or legacy catalog rows) are expected
+  // in agentsam_tools. Other exact id matches are observations, not requirements.
+  const toolKey=t=>Object.hasOwn(t,'database_key')?t.database_key:t.id;
+  const expectedTools=catalog.tools.filter(t=>toolKey(t));
+  const expectedKeys=new Set(expectedTools.map(toolKey));
+  const optionalKeys=new Set(catalog.tools.filter(t=>!toolKey(t)&&t.kind==='sam_operation').map(t=>t.id));
+  const toolParity=compare(tools,expectedTools,r=>r.tool_key,toolKey);
+  const observedKeys=new Set(tools.map(r=>r.tool_key));
+  const localWorkflows=catalog.workflows||[];
   const commandById=new Map(commands.map(x=>[x.id,x]));
   const cmdMismatches=catalog.commands.filter(c=>{
     const x=commandById.get(c.id);
@@ -98,7 +108,12 @@ export async function inspectUniversalRegistry(db,catalog,{
       legacy_count:Number(legacy?.n||0),legacy_snapshot_count:Number(backup?.n||0),
       source_hash_mismatches:cmdMismatches,
       registered_verified:commands.filter(c=>c.release_state==='verified'&&Number(c.is_active)===1).length},
-    tools:compare(tools,catalog.tools,r=>r.tool_key,s=>s.id),
+    tools:{...toolParity, source_catalog_count:catalog.tools.length,
+      d1_expected_count:expectedTools.length,
+      source_without_d1_requirement:catalog.tools.length-expectedTools.length,
+      observed_declared_operation_matches:[...optionalKeys].filter(key=>observedKeys.has(key)),
+      database_not_in_source:tools.filter(t=>!expectedKeys.has(t.tool_key)&&!optionalKeys.has(t.tool_key)).map(t=>t.tool_key),
+      active_database_count:tools.filter(t=>Number(t.is_active)===1).length},
     skills:{...compare(platformSkills,catalog.skills,r=>r.file_path,s=>s.source),
       source_hash_mismatches:skillMismatches,
       sdk_published:platformSkills.filter(s=>Number(s.is_published)===1).length,
@@ -107,7 +122,10 @@ export async function inspectUniversalRegistry(db,catalog,{
     hooks:hooks?compare(hooks,catalog.hooks,r=>r.hook_key,s=>s.id):missingScope('account'),
     rules:rules?compare(rules,catalog.rules,r=>r.source_stored,s=>s.source):missingScope('workspace_user'),
     workflows:{definitions:graphs,trigger_types:triggers,
-      note:'D1 versioned graph definitions; scripts never become runnable workflows automatically'},
+      source_count:localWorkflows.length,database_count:graphs.length,
+      local_definitions:localWorkflows.map(w=>({key:w.workflow_key,revision:w.revision,source:w.source,
+        steps:w.step_count,scope_type:w.scope_type})),
+      note:'Local workflow definitions and D1 account/platform graphs are independent authorities; no automatic installation or activation'},
     execution_history:{
       workflow_runs:accountId?Number(runCount?.n||0):null,
       hook_executions:accountId?Number(hookCount?.n||0):null,
@@ -119,4 +137,34 @@ export async function inspectUniversalRegistry(db,catalog,{
       'workflow active definitions and run history must remain immutable',
     ],
   };
+}
+
+/** Read-only platform inventory summary; never writes to the source catalog.
+ * Exact key overlap is evidence of naming parity, not handler verification. */
+export function summarizeLiveRegistry(catalog, rows, {details=false}={}) {
+  if(catalog?.schema!=='agentsam.universal-source-registry.v1'||!Array.isArray(rows)) throw Error('live_registry_invalid_input');
+  if(rows.some(r=>!['tool','workflow'].includes(r.family)||
+    ![0,1].includes(Number(r.active))||r.active===null||
+    (r.key!==null&&typeof r.key!=='string')||
+    (r.family==='workflow'&&(!r.key||!Number.isInteger(r.revision))))) throw Error('live_registry_row_invalid');
+  const tools=rows.filter(r=>r.family==='tool'),workflows=rows.filter(r=>r.family==='workflow');
+  const keys=new Set(tools.map(r=>r.key).filter(Boolean));
+  const expected=catalog.tools.filter(t=>t.database_key);
+  const operations=catalog.tools.filter(t=>t.kind==='sam_operation');
+  const mapped=new Set([...expected.map(t=>t.database_key),...operations.map(t=>t.id)]);
+  const sourceWorkflows=new Set(catalog.workflows.map(w=>w.workflow_key+'@'+w.revision));
+  const result={schema:'agentsam.universal-registry-live.v1',scope:'platform_only',mode:'read_only',
+    source_counts:catalog.counts,
+    tools:{database_count:tools.length,active_database_count:tools.filter(t=>Number(t.active)===1).length,
+      unkeyed_database_count:tools.filter(t=>!t.key).length,
+      expected_mcp_keys:expected.length,observed_mcp_keys:expected.filter(t=>keys.has(t.database_key)).length,
+      missing_mcp_keys:expected.filter(t=>!keys.has(t.database_key)).map(t=>t.database_key),
+      observed_sam_operation_keys:operations.filter(t=>keys.has(t.id)).length,
+      database_keys_not_in_source:[...keys].filter(k=>!mapped.has(k)).sort()},
+    workflows:{database_revision_count:workflows.length,active_revision_count:workflows.filter(w=>Number(w.active)===1).length,
+      source_local_definition_count:sourceWorkflows.size,
+      key_revision_overlaps:workflows.filter(w=>sourceWorkflows.has(w.key+'@'+w.revision)).map(w=>w.key+'@'+w.revision)},
+    note:'Platform D1 metadata only. No account-owned records, execution proof, installation, or authorization inferred.'};
+  if(details)result.records={tools,workflows};
+  return result;
 }

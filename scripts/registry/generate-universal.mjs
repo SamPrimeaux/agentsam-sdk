@@ -40,8 +40,13 @@ if(write) {
   }
 }
 const report=JSON.stringify({schema:data.schema,counts:data.counts,mode:write?'write':check?'check':'preview',
-  non_publishable:data.commands.filter(c=>c.release_state!=='verified').length,
-  note:'no records were marked published, activated or executed'},null,2);
+  evidence:{command_artifact_verification:'not_evaluated_by_source_projection',
+    source_commands:data.commands.length,
+    sam_operations:data.tools.filter(t=>t.kind==='sam_operation').length,
+    source_registered_sam_handlers:data.tools.filter(t=>t.source_handler_registered===true).length,
+    rc_mcp_tools:data.tools.filter(t=>t.kind==='mcp_tool').length,
+    local_workflows:data.workflows.length,live_account_state:'not_queried'},
+  note:'Source declarations catalogued. Publication, installation, account activation and execution are verified independently.'},null,2);
 // npm pack --json uses stdout as a machine-readable tarball list.
 // Lifecycle hooks must never contaminate it with our own JSON or progress.
 if (write || check) console.error('[universal-registry] ' + report);

@@ -438,6 +438,10 @@ cli:
     - login
     - logout
     - whoami
+    - session
+    - agent
+    - acp
+    - a2a
     - resume
     - exec
     - open

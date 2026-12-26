@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CLI_COMMAND_CATALOG } from '../cli/command-catalog.js';
 import { resolveNpmPackageRoot } from '../skills/package-source.js';
+import { projectSourceTools, projectSourceWorkflows, TOOL_AUTHORITIES, WORKFLOW_AUTHORITIES } from './universal-authorities.js';
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (root, relative) => JSON.parse(fs.readFileSync(path.join(root, relative), 'utf8'));
@@ -121,15 +122,8 @@ export function buildUniversalSource({
     return left<right?-1:left>right?1:0;
   });
 
-  const ops=read(root,'protocol/sam/registry.seed.json');
-  if (!Array.isArray(ops.operations)) throw new Error('sam_operation_registry_invalid');
-  const tools=ops.operations.map(op=>({
-    id:op.id, source:'protocol/sam/registry.seed.json', description:op.summary||'',
-    handler_module:op.module||null, handler_action:op.action||null,
-    capabilities:op.capabilities||[], risk:op.risk||'unknown',
-    state:'source_declared_only', activation:false,
-    reason:'SDK operation declarations do not prove deployed handler authorization',
-  }));
+  const tools=projectSourceTools();
+  const workflows=projectSourceWorkflows(root);
   const skillCatalog=read(root,'skills/catalog.json');
   if (!Array.isArray(skillCatalog.skills)) throw new Error('skills_catalog_invalid');
   const skills=skillCatalog.skills.map(row=>{
@@ -182,31 +176,39 @@ export function buildUniversalSource({
     source:'.agentsam/hooks.json',state:'workspace_local_only',is_active:false,
     reason:'Project hook configuration must never become a global production hook implicitly',
   })));
-  // Only packaged binary entrypoints, never all repo maintenance scripts.
-  const scripts=Object.entries(pkg.bin).map(([executable,target])=>({
-    id:executable,package_name:pkg.name,source:target,
-    state:'executable_entrypoint',safe_to_run:false,approval_required:true,
-    reason:'A packaged executable is not an approved background script',
+  // Index named npm scripts separately from console binaries. Neither is an
+  // approved background execution; do not copy command strings into the catalog.
+  const scripts=[
+    ...Object.entries(pkg.bin).map(([executable,target])=>({
+      id:executable,kind:'console_entrypoint',package_name:pkg.name,source:target,
+      source_sha256:sourceDigest(target),state:'executable_entrypoint',
+      safe_to_run:false,approval_required:true,
+    })),
+    ...Object.entries(pkg.scripts||{}).map(([name,command])=>({
+      id:'npm:script:'+name,kind:'npm_script',name,package_name:pkg.name,
+      source:'package.json#scripts.'+name,source_sha256:hex(command),
+      state:'source_declared_only',safe_to_run:false,approval_required:true,
+    })),
+  ].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  const rules=['AGENTSAM.md','AGENTS.md','.agentsamrules'].filter(relative=>fs.existsSync(path.join(root,relative))).map(relative=>({
+    id:relative==='AGENTSAM.md'?'sdk-root-guidance':'sdk-rule:'+relative,source:relative,
+    source_sha256:sourceDigest(relative),state:'repo_local_only',is_active:false,
+    reason:'Repository instructions are not a platform-global rule grant',
   }));
-  // The current root rules describe this repository, not user123's workspace.
-  const rules=fs.existsSync(path.join(root,'AGENTSAM.md')) ? [{
-    id:'sdk-root-guidance',source:'AGENTSAM.md',state:'repo_local_only',
-    is_active:false,reason:'Project instructions are not a platform-global rule grant',
-  }] : [];
   return {
     schema:'agentsam.universal-source-registry.v1',
     authority:{
       commands:['package.json','src/cli/command-catalog.js','python/pyproject.toml',py.source],
-      tools:['protocol/sam/registry.seed.json'],skills:['skills/catalog.json','@inneranimalmedia/primetech-procedures/skills/*/agentsam.skill.json'],
-      scripts:['package.json#bin'],hooks:['.agentsam/hooks.json'],
-      rules:['AGENTSAM.md'],workflows:['agentsam_workflows','agentsam_workflow_nodes','agentsam_workflow_edges'],
+      tools:TOOL_AUTHORITIES,skills:['skills/catalog.json','@inneranimalmedia/primetech-procedures/skills/*/agentsam.skill.json'],
+      scripts:['package.json#bin','package.json#scripts'],hooks:['.agentsam/hooks.json'],
+      rules:rules.map(r=>r.source),workflows:WORKFLOW_AUTHORITIES,
     },
     counts:{commands:commands.length,tools:tools.length,skills:skills.length,
-      scripts:scripts.length,hooks:hooks.length,rules:rules.length,workflows:0},
+      scripts:scripts.length,hooks:hooks.length,rules:rules.length,workflows:workflows.length},
     commands,tools,skills,scripts,hooks,rules,
-    workflows:[],workflow_policy:{
-      authority:'D1',registration:'versioned_graph_only',
-      note:'Live workflows are scoped versioned graphs. Never generate a runnable workflow from a script name or overwrite active revisions.',
+    workflows,workflow_policy:{
+      authority:'D1',source_authority:'.agentsam/workflows/*.json',live_authority:'D1',registration:'versioned_graph_only',
+      note:'Local definitions are real project workflows, not deployed account graphs. Never publish, activate, overwrite revisions or promote scripts automatically.',
     },
     preservation:{
       agentsam_commands:'snapshot legacy, stage commands_next; runtime cutover separately',
