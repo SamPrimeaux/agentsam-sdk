@@ -1,3 +1,4 @@
+import { firstPack } from '../../../scripts/lib/npm-pack-json.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -67,7 +68,7 @@ test('the companion ships with Geaux: manifest, avatar and every animated state'
 test('the packed tarball carries all three host manifests, skills and the companion', () => {
   const pack = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8' });
   assert.equal(pack.status, 0, pack.stderr);
-  const files = new Set(JSON.parse(pack.stdout)[0].files.map(f => f.path));
+  const files = new Set(firstPack(JSON.parse(pack.stdout)).files.map(f => f.path));
   for (const required of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.agentsam-plugin/plugin.json', 'plugin.json', 'companion.json', 'bin/geaux.mjs', 'assets/companion/manifest.json', 'assets/companion/avatar.png', 'skills/agentsam-geaux/SKILL.md']) {
     assert.ok(files.has(required), required);
   }
