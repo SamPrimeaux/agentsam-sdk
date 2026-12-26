@@ -70,10 +70,12 @@ test('settings flags update channels and events and reject unknown ids', () => {
   assert.throws(() => applyNotificationFlags(base, ['--channel', 'sms=on']), /Unknown channel/);
 });
 
-test('help lists every command alphabetically with tagline and global flags', () => {
+test('help uses task-oriented groups without losing advertised commands', async () => {
+  const { CLI_COMMAND_CATALOG, CLI_COMMAND_GROUPS } = await import('../../src/cli/command-catalog.js');
   const text = renderHelpOverview('1.0.0', { columns: 120 }).replace(/\u001b\[[0-9;]*m/g, '');
   assert.ok(text.includes(CLI_TAGLINE));
-  assert.ok(text.includes('Global flags') && text.includes('agentsam imessage') && text.includes('agentsam settings'));
-  const names = [...text.matchAll(/^ {2}(agentsam [a-z0-9-]+)\s{2,}/gm)].map((m) => m[1]).filter((n) => !['agentsam login','agentsam settings','agentsam help'].includes(n) || true);
-  assert.ok(names.length > 40);
+  assert.ok(text.includes('Global flags') && text.includes('imessage') && text.includes('agentsam settings'));
+  for (const group of CLI_COMMAND_GROUPS) assert.ok(text.includes('agentsam help --group ' + group.id));
+  for (const command of CLI_COMMAND_CATALOG) assert.ok(text.includes(command.id), command.id);
+  assert.ok(text.split('\n').length < 60);
 });

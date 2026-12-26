@@ -96,11 +96,14 @@ test('pairThisMachine saves the credential file and explains a used code', async
 
 test('runtime connect: local-only end to end, then disconnect', async () => {
   const home = tmpHome(); const out = []; const log = [];
-  const fetch = okFetch(log, { connectionId: 'conn_q', instanceId: 'tinst_q', credential: 'agsc_q', runtimeToken: 'b'.repeat(64) }, 201);
+  const fetch = (url, init) => String(url).endsWith('/api/machines/report')
+    ? okFetch(log, {}, 200)(url,init)
+    : okFetch(log, { connectionId: 'conn_q', instanceId: 'tinst_q', credential: 'agsc_q', runtimeToken: 'b'.repeat(64) }, 201)(url,init);
   let code = await runRuntime(['connect', '--server', 'https://studio.test', '--code', 'agsm-AAAA-BBBB-CCCC', '--local'], { write: (v) => out.push(v), home, env: {}, fetch, interactive: false });
   assert.equal(code, 0);
   assert.match(out.join(''), /Paired with https:\/\/studio.test/);
   assert.match(out.join(''), /Device paired\. Remote access is not enabled\./);
+  assert.equal(JSON.parse(log.at(-1).init.body).tunnel, null, 'existing advertised endpoint must be cleared for local-only');
   assert.ok(readMachineConfig(home, {}));
 
   out.length = 0;
@@ -177,4 +180,24 @@ test('managed tunnel retries temporary report failure and stops on revoked pairi
   log.length = 0;
   assert.equal(await run(okFetch(log, {}, 401)), 2);
   assert.equal(log.length, 1);
+});
+
+// The provider has exited; the remote controller owns the canonical offline
+// report. A second clear from the lower layer would duplicate it.
+test('foreground tunnel delegates offline report exactly once on signal', async () => {
+  const home = tmpHome();
+  writeMachineConfig({ server:'https://studio.test', connectionId:'conn_once', instanceId:'tinst_once', credential:'agsc_x', endpointUrl:'http://127.0.0.1:18765' }, home, {});
+  const bodies=[]; let cleared=0; let registered=0;
+  const output=[];
+  const code=await runTunnelSession({providerId:'cloudflare',yes:true,home,env:{},write:v=>output.push(v),
+    spawn:fakeSpawn(['https://one.trycloudflare.com'],{exitAfter:50}),
+    fetch:async (_url,init)=>{ bodies.push(JSON.parse(init.body)); return {status:200,json:async()=>({ok:true})}; },
+    onRegistered:async()=>{ registered++; process.emit('SIGINT'); process.emit('SIGINT'); },
+    onRemoteShutdown:async()=>{ cleared++; return {markedOffline:true}; },
+  });
+  assert.equal(code,0);
+  assert.equal(registered,1);
+  assert.equal(cleared,1);
+  assert.equal(bodies.filter(body=>body.tunnel===null).length,0,'offline report is owned by onRemoteShutdown');
+  assert.match(output.join(''),/Stopping foreground transport/);
 });

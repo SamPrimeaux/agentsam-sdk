@@ -3,8 +3,7 @@ import pc from 'picocolors';
 import pkg from '../../package.json' with { type: 'json' };
 import { renderHomeScreen } from './home-screen.js';
 import { resolveCliBrandProfile } from './cli/brand-profile.js';
-import { renderRuntimeStatus } from './ansi.js';
-import { identityLine, paint } from './cli/terminal.js';
+import { colorEnabled, identityLine, paint } from './cli/terminal.js';
 
 
 function compactHome(value) {
@@ -39,34 +38,38 @@ export function renderBootSummary({ identity, preferences, brand: brandInput = n
 
 export async function runBootScene({
   identity,
+  preferences = {},
   systemStatus = null,
   observationError = null,
   brand: brandInput = null,
-  write = process.stderr.write.bind(process.stderr),
+  stream = process.stderr,
+  env = process.env,
+  write = stream.write.bind(stream),
 }) {
   // Presentation belongs on stderr and never pollutes data-oriented stdout.
-  if (!process.stderr.isTTY || process.env.CI) return;
+  if (!stream.isTTY || env.CI) return;
   const brand = resolveCliBrandProfile(brandInput);
-  const color = !process.env.NO_COLOR && process.env.TERM !== 'dumb';
-  if (systemStatus) {
-    // The repository status is the home context, not a hidden scrollback screen.
-    write('\n  ' + identityLine({}) + ' ' + pc.dim('v' + pkg.version) + '\n' +
-      renderRuntimeStatus(systemStatus, { includeNext: false }) + '\n\n');
+  const color = colorEnabled({ env, tty: stream.isTTY });
+  const rows = stream.rows || 24;
+  const cols = stream.columns || 80;
+  const status = observationError ? 'Status unavailable · /status to diagnose'
+    : systemStatus ? (systemStatus.ready ? 'Runtime ready' : systemStatus.local_ready ? 'Local runtime ready' : 'Setup may be required · /status') : '';
+  // Reset the visible viewport without deleting scrollback. The prompt sits
+  // below the mark; status never replaces the entire home screen.
+  if (env.TERM === 'dumb') {
+    write('\n' + renderHomeScreen({ version: pkg.version, cwd: compactHome(identity.root),
+      branch: identity.branch || '', cols, rows: 4, color: false, preferences, brand, status }));
     return;
   }
-  if (observationError) {
-    write('\n  ' + pc.yellow(observationError) + '\n\n');
-    return;
-  }
-  const rows = process.stderr.rows || 24;
-  // Scroll earlier output into scrollback instead of erasing it, then draw from the top.
   write('\n'.repeat(rows) + '\x1b[H' + renderHomeScreen({
     version: pkg.version,
     cwd: compactHome(identity.root),
     branch: identity.branch || '',
-    cols: process.stderr.columns || 80,
+    cols,
     rows,
     color,
+    preferences,
     brand,
+    status,
   }));
 }

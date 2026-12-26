@@ -211,9 +211,10 @@ describe('catalog-driven help', () => {
     assert.ok(topic.rows.some(([cmd]) => cmd.includes('codebaseindex')));
   });
 
-  it('overview mentions skill baseline', () => {
+  it('overview points to skill guidance without promising unconditional command tips', () => {
     const text = renderHelpOverview('2.6.3');
-    assert.match(text, /tip: use skill/);
+    assert.match(text, /Skill guidance: agentsam skills/);
+    assert.doesNotMatch(text, /Every command prints|tip: use skill/);
     assert.match(text, /command catalog/i);
   });
 });

@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 import { invoke } from '../../../packages/runtime-protocol/src/adapters/agentsamd.js';
 import { runtimeTokenPath } from '../../remote-control/machine-connection.js';
 import { listenAddr } from '../../commands/runtime.js';
@@ -116,4 +117,65 @@ export async function runInShellSession({ sessionId, command, timeoutMs = 60_000
     await sleep(pollMs);
   }
   return { session_id: sessionId, exit_code: null, output: commandOutput(text, command, marker), timed_out: true };
+}
+
+/** Foreground attach to an existing local daemon PTY, independent of conversation
+ * state. Ctrl+] detaches without closing the PTY; Ctrl+C is sent to the child. */
+export async function attachShellSession({ sessionId, input = process.stdin, output = process.stdout, pollMs = 60, ...options }) {
+  if (!sessionId) throw new ShellSessionError('session_id_required');
+  if (!input.isTTY || !output.isTTY || typeof input.setRawMode !== 'function') {
+    throw new ShellSessionError('terminal_attach_requires_tty', 'Attach requires an interactive terminal. Use terminal shell --run for automation.');
+  }
+  const initial = (await call(options, 'terminal.sessions.get', { session_id: sessionId })).session;
+  if (!initial || initial.state !== 'running') throw new ShellSessionError('terminal_session_not_running');
+  const decoder = new StringDecoder('utf8');
+  const originalRaw = Boolean(input.isRaw);
+  const originalFlowing = input.readableFlowing === true;
+  let detached = false;
+  let inputError = null;
+  let pending = Promise.resolve();
+  let offset = 0;
+  const detach = () => { detached = true; };
+  const onData = (chunk) => {
+    if (detached) return;
+    const text = decoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+    const end = text.indexOf('\x1d');
+    const data = end === -1 ? text : text.slice(0, end);
+    if (data) {
+      input.pause?.();
+      pending = pending.then(() => call(options, 'terminal.sessions.input', { session_id: sessionId, data }))
+        .catch((err) => { inputError = err; detached = true; })
+        .finally(() => { if (!detached) input.resume?.(); });
+    }
+    if (end !== -1) detach();
+  };
+  output.write('Attaching to ' + sessionId + ' · Ctrl+] detaches without closing.\r\n');
+  try {
+    input.setRawMode(true);
+    input.on('data', onData);
+    input.on('end', detach);
+    input.resume?.();
+    while (!detached) {
+      const snapshot = await call(options, 'terminal.sessions.output', { session_id: sessionId, offset, limit: 65536 });
+      if (snapshot.truncated && offset !== snapshot.offset) output.write('\r\n[Earlier terminal output unavailable]\r\n');
+      if (snapshot.data) output.write(snapshot.data);
+      const next = snapshot.next_offset ?? offset;
+      if (snapshot.state === 'exited' && next >= (snapshot.total ?? next)) {
+        return { session_id: sessionId, state: 'exited', exit_code: snapshot.exit_code ?? null };
+      }
+      offset = next;
+      if (!detached) await sleep(pollMs);
+    }
+    await pending;
+    if (inputError) throw inputError;
+    return { session_id: sessionId, state: 'detached' };
+  } finally {
+    detached = true;
+    input.off('data', onData);
+    input.off('end', detach);
+    input.setRawMode(originalRaw);
+    if (originalFlowing) input.resume?.();
+    else input.pause?.();
+    await pending;
+  }
 }

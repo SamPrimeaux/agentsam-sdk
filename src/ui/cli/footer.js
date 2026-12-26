@@ -27,7 +27,7 @@ function money(value) {
   return `$${n.toFixed(n >= 1 ? 2 : 3)}`;
 }
 
-export const FOOTER_HINTS = '/ commands · @ files · ! shell · ctrl-c to cancel';
+export const FOOTER_HINTS = '/ commands · ? shortcuts · ctrl-c to cancel';
 
 export function renderCliFooter(value = {}) {
   const usage = value.usage || value.usageSnapshot || {};

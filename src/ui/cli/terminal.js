@@ -83,6 +83,20 @@ export function visibleWidth(text) {
   return width;
 }
 
+/** Fit untrusted/plain labels to their terminal cell budget, not JS string length. */
+export function fitVisible(text, max) {
+  const clean = String(text ?? '').replace(/[\u0000-\u001f\u007f]/g, '');
+  if (max <= 0) return '';
+  if (visibleWidth(clean) <= max) return clean;
+  if (max === 1) return '…';
+  let result = '';
+  for (const ch of clean) {
+    if (visibleWidth(result + ch) > max - 1) break;
+    result += ch;
+  }
+  return result + '…';
+}
+
 export function centerLine(text, cols = 80) {
   const pad = Math.max(0, Math.floor((cols - visibleWidth(text)) / 2));
   return ' '.repeat(pad) + text;

@@ -278,6 +278,7 @@ export function loadLocalSession(sessionId, options = {}) {
     ).get(validateSessionId(sessionId), '$.id', validateSessionId(sessionId), root));
     if (row) return row.state === 'active' && row.state_json && (!Object.hasOwn(options,'accountId') || row.account_id===(clean(options.accountId)||null)) ? normalizeLocalSession(JSON.parse(row.state_json), options) : null;
   }
+  if (options.strictLocal === true) return null;
   // Read-only compatibility with older ~/.agentsam/sessions/*.json state.
   // Import only when the saved cwd belongs to the selected project; never
   // create new home-level session files or resume a different project's row.
@@ -287,6 +288,19 @@ export function loadLocalSession(sessionId, options = {}) {
   if (parsed?.schema_version !== LOCAL_SESSION_SCHEMA) throw new Error(`unsupported_local_session_schema:${parsed?.schema_version || 'missing'}`);
   if (projectRoot(parsed, options) !== root || (Object.hasOwn(options,'accountId') && (clean(parsed.account_id)||null)!==(clean(options.accountId)||null))) return null;
   return saveLocalSession(parsed, { projectRoot: root });
+}
+
+/** Protocol-safe lookup: exact target workspace and explicit account scope.
+ * Unlike legacy CLI resume this never imports a home-level JSON record. */
+export function loadScopedLocalSession(sessionId, options = {}) {
+  if (!options.cwd || !Object.hasOwn(options, 'accountId')) throw new TypeError('workspace and explicit account scope required');
+  const cwd = fs.realpathSync(path.resolve(options.cwd));
+  if (!fs.statSync(cwd).isDirectory()) throw new TypeError('session workspace directory required');
+  const root = resolveSessionStorageRoot({ cwd }, { home: options.home, projectRoot: findCliProjectRoot(cwd) });
+  if (options.projectRoot && path.resolve(options.projectRoot) !== root) return null;
+  const accountId = clean(options.accountId) || null;
+  const session = loadLocalSession(sessionId, { home: options.home, projectRoot: root, accountId, strictLocal: true });
+  return session?.project_root === root && session.account_id === accountId ? session : null;
 }
 
 export function updateLocalSession(sessionId, patch = {}, options = {}) {

@@ -2,13 +2,13 @@ import {
   deleteMcpServer,
   detectInstalledClients,
   getCloudflareMcpBundle,
+  getClientConfigPath,
   inspectClientAdapter,
   listCloudflareMcpBundles,
   listKnownServers,
   listMcpServers,
   listMcpTools,
   callMcpTool,
-  listOfferableMcpServerConnections,
   listRegisteredClients,
   pingMcpServer,
   readMcpServer,
@@ -27,6 +27,8 @@ import { createMcpServerProject } from '../lib/scaffold/mcp-server.js';
 import { runMcpProject, runLocalMcpProject } from '../lib/scaffold/mcp-project.js';
 import { requestCustomMcpRegistration, serveNativeWorkspace } from '../mcp/server/studio-host.js';
 import { listMcpServerPresets } from '../lib/scaffold/templates/mcp-server/presets.js';
+import { isCancel, select } from '@clack/prompts';
+import { MCP_GROUPS, resolveMcpRoute, mcpHelpData, renderMcpHelp } from '../cli/mcp-command-grammar.js';
 
 async function probeMcpServer(server, name, options) {
   if (name !== IAM_MCP_SERVER) return { server, error: null };
@@ -55,7 +57,7 @@ function clean(value) {
   return value == null ? '' : String(value).trim();
 }
 
-export function parseMcpArgs(argv = []) {
+function parseMcpLegacyArgs(argv = []) {
   let subcommand = clean(argv[0]);
   let help = false;
   if (subcommand === '--help' || subcommand === '-h') {
@@ -90,6 +92,9 @@ export function parseMcpArgs(argv = []) {
   let trustProject = false;
   let writeAccess = false;
   let force = false;
+  let verbose = false;
+  let nonInteractive = false;
+  let dryRun = false;
 
   for (let i = 1; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -119,6 +124,9 @@ export function parseMcpArgs(argv = []) {
     else if (arg === '--trust-project') trustProject = true;
     else if (arg === '--write') writeAccess = true;
     else if (arg === '--force') force = true;
+    else if (arg === '--verbose') verbose = true;
+    else if (arg === '--non-interactive') nonInteractive = true;
+    else if (arg === '--dry-run') dryRun = true;
     else if (arg === '--json') json = true;
     else if (arg === '--catalog' || arg === '--all') catalog = true;
     else if (arg === '--bundles' || arg === '--cloudflare') bundles = true;
@@ -127,7 +135,7 @@ export function parseMcpArgs(argv = []) {
 
   return {
     subcommand,
-    target: target.startsWith('--') ? '' : target,
+    target: target.startsWith('-') ? '' : target,
     client: client.toLowerCase(),
     url,
     token,
@@ -152,6 +160,9 @@ export function parseMcpArgs(argv = []) {
     trustProject,
     writeAccess,
     force,
+    verbose,
+    nonInteractive,
+    dryRun,
     json,
     catalog,
     bundles,
@@ -159,81 +170,186 @@ export function parseMcpArgs(argv = []) {
   };
 }
 
-function renderHelp(options = {}) {
-  const clients = listRegisteredClients(options);
-  const cfBundles = listCloudflareMcpBundles();
-  const offerable = listOfferableMcpServerConnections();
-  const templateRows = listMcpServerPresets().map((preset) =>
-    `    ${preset.key.padEnd(18)} ${preset.display_name}`
-  ).join('\n');
-
-  const presetRows = offerable.map((s) => {
-    const key = (s.connection_key || '').padEnd(28);
-    return `    ${key} ${s.url}`;
-  }).join('\n');
-
-  const clientRows = clients.map((c) => {
-    const key = c.client_key.padEnd(24);
-    return `    ${key} ${c.display_name}`;
-  }).join('\n');
-
-  const bundleRows = cfBundles.map((b) => {
-    const key = b.name.padEnd(28);
-    const packs = (b.feature_packs || []).join(',') || '—';
-    return `    ${key} packs=[${packs}]  manage=${(b.portal_manage_scopes || []).join(',')}`;
-  }).join('\n');
-
-  return `
-  AgentSam · MCP Factory + Client Management
-
-  Usage:
-    agentsam mcp create <name> [--preset <preset>] [--runtime cloudflare-worker|node|python] [--python-sdk-source <dir>] [--transport streamable_http|stdio] [--output <dir>] [--issuer <url>] [--audience <url>] [--oauth|--public] [--force]
-    agentsam mcp validate|inspect|install|test|build|dev|deploy [<project-dir>]
-    agentsam mcp project-tools <dir> --trust-project
-    agentsam mcp project-call <dir> --trust-project --tool <name> [--input <json>] [--write]
-    agentsam mcp register <name> --url <https-url> --trust-server [--oauth|--no-auth|--optional-auth] [--tunnel] [--description <text>]
-    agentsam mcp serve-workspace <root> --workspace-id <id> --connection-id <id>
-    agentsam mcp add <name> [--client <client>|all] [--url <url>] [--token <token>]
-    agentsam mcp add browsermcp --client agentsam  Local Chrome extension MCP (Node 20+)
-    agentsam mcp connect inneranimalmedia [--write]     Built-in IAM compatibility connection (not required for other MCP integrations)
-    agentsam mcp list [--catalog|--bundles] [--json]
-    agentsam mcp status [<name>] [--json]
-    agentsam mcp tools <name> [--json]
-    agentsam mcp call <name> --tool <tool> --input '{\"commands\":\"tab list\"}' [--json]
-    agentsam mcp doctor [<name>] [--json]
-    agentsam mcp remove <name> [--client <client>|all]
-    agentsam mcp scopes <cloudflare-bundle> [--json]
-
-  Notes:
-    • Client adapters = IDE hosts (cursor, claude, chatgpt, agentsam).
-    • Offerable MCP server connections include every CF portal hostname (see below).
-    • CF OAuth: pick packs (agentsam, developer_platform, zero_trust, …) or pack \`all\` (~315 scopes).
-    • mcp-portals.read/write come with the agentsam pack for CF-connected portal management.
-
-  MCP server templates:
-${templateRows}
-
-  Offerable MCP server connections:
-${presetRows}
-
-  Cloudflare MCP bundles (granular packs):
-${bundleRows}
-
-  Recognized client adapters:
-${clientRows}
-`;
+export function parseMcpArgs(argv = []) {
+  const route = resolveMcpRoute(argv);
+  return {
+    ...parseMcpLegacyArgs(route.argv),
+    json: argv.includes('--json'),
+    nonInteractive: argv.includes('--non-interactive'),
+    help: route.help,
+  };
 }
 
+function writeMcpHelp(route, args, write) {
+  if (args.json) write(JSON.stringify(mcpHelpData(route), null, 2) + '\n');
+  else write(renderMcpHelp(route));
+}
+
+function interactiveMcp(args, options) {
+  const env = options.env || process.env;
+  if (args.json || args.help || args.nonInteractive || env.AGENTSAM_NON_INTERACTIVE || env.CI || env.TERM === 'dumb') return false;
+  return options.interactive ?? (!options.write && Boolean(process.stdin.isTTY && process.stdout.isTTY));
+}
+
+async function chooseMcpAction(route, options, write) {
+  const choose = options.selectImpl || select;
+  const initial = route.group || null;
+  // Menus never authorize mutations or invent missing credentials. Operations
+  // with mandatory input show their exact invocation; safe reads can execute.
+  while (true) {
+    const groupId = initial?.id || await choose({
+      message: 'AgentSam · MCP',
+      options: [...MCP_GROUPS.map(group => ({ value: group.id, label: group.label, hint: group.summary })),
+        { value: 'exit', label: 'Exit' }],
+    });
+    if (isCancel(groupId) || groupId === 'exit') return null;
+    const group = MCP_GROUPS.find(item => item.id === groupId);
+    if (!group) return null;
+    const action = await choose({
+      message: 'MCP / ' + group.label,
+      options: [...group.commands.map(command => ({ value: command.id, label: command.id, hint: command.summary })),
+        { value: 'back', label: 'Back' }],
+    });
+    if (isCancel(action)) return null;
+    if (action === 'back') {
+      if (initial) return null;
+      continue;
+    }
+    const command = group.commands.find(row => row.id === action);
+    if (!command) return null;
+    if (command.immediate) return runMcp([group.id, command.id], { ...options, interactive: false });
+    if (command.serverPicker) {
+      const servers = listMcpServers(options);
+      if (servers.length) {
+        const name = await choose({
+          message: 'Select a configured server',
+          options: [...servers.map(server => ({ value: server.name, label: server.name, hint: server.protocol })), { value: null, label: 'Back' }],
+        });
+        if (isCancel(name) || name == null) return null;
+        return runMcp([group.id, command.id, name], { ...options, interactive: false });
+      }
+      write('  No configured servers. Start with: agentsam mcp connection add <name>\n');
+      return null;
+    }
+    write(renderMcpHelp({ group, command, help: true }));
+    return null;
+  }
+}
+
+function safeClientStatus(client, name, options) {
+  const status = inspectClientAdapter(client, name, options);
+  const details = status.serverDetails;
+  if (status.client === 'chatgpt' && details?.name && details.name !== name) {
+    return { ...status, configured: false, serverDetails: null };
+  }
+  if (!details) return status;
+  const safe = {};
+  // Never emit raw adapter headers, auth, process env or arbitrary metadata.
+  for (const key of ['schema', 'name', 'url', 'server_url', 'protocol', 'type', 'command', 'updated_at']) {
+    if (typeof details[key] === 'string') safe[key] = details[key];
+  }
+  if (details.type === 'stdio' && Array.isArray(details.args) && name === 'browsermcp' && status.configured) safe.args = details.args;
+  if (details.auth) safe.auth = publicMcpServer({ auth: details.auth }).auth;
+  if (details.headers) safe.headers = { configured: Object.keys(details.headers).length > 0 };
+  return { ...status, serverDetails: safe };
+}
+
+function mcpPingLabel(ping, isStdio) {
+  if (!ping.ok) return '✗ Unavailable (' + (ping.error || ping.status || 'unknown') + ')';
+  if (isStdio) return '✓ MCP initialized; browser approval unverified';
+  if (ping.transport === 'http_jsonrpc_ping') return '○ HTTP reachable; MCP session unverified';
+  return '✓ Connected';
+}
+
+const NON_READ_ONLY_MCP_COMMANDS = new Set([
+  'register', 'serve-workspace', 'project-tools', 'project-call', 'install', 'test', 'build',
+  'dev', 'deploy', 'create', 'connect', 'add', 'call', 'remove', 'client-install', 'client-remove',
+]);
+
 export async function runMcp(argv = [], options = {}) {
+  const route = resolveMcpRoute(argv);
   const args = parseMcpArgs(argv);
   const write = options.write || ((text) => process.stdout.write(text));
 
-  if (args.help || !args.subcommand) {
-    write(renderHelp(options));
+  if (route.kind === 'root' || route.kind === 'group') {
+    if (interactiveMcp(args, options)) return chooseMcpAction(route, options, write);
+    writeMcpHelp(route, args, write);
+    return null;
+  }
+  if (route.kind === 'unknown') {
+    throw new McpResourceError('unknown_mcp_command', 'agentsam mcp ' + (route.group ? route.group.id + ' ' : '') + '--help');
+  }
+  if (args.help) {
+    writeMcpHelp(route, args, write);
     return null;
   }
 
   const { subcommand, target } = args;
+  if (args.dryRun && NON_READ_ONLY_MCP_COMMANDS.has(subcommand)) {
+    throw new McpResourceError('mcp_dry_run_not_supported', 'No changes were made. Review the command options before executing without --dry-run.');
+  }
+
+  if (subcommand === 'templates') {
+    const templates = listMcpServerPresets();
+    if (args.json) write(JSON.stringify({ templates }, null, 2) + '\n');
+    else {
+      write('\n  MCP server factory templates\n\n');
+      for (const template of templates) write('  ' + template.key + '  ' + template.display_name + '\n');
+      write('\n  Create: agentsam mcp factory create <name> --preset <preset>\n');
+    }
+    return templates;
+  }
+
+  if (subcommand === 'clients') {
+    const detected = new Set(detectInstalledClients(options));
+    const clients = listRegisteredClients(options).map(client => ({
+      client_key: client.client_key, display_name: client.display_name, detected: detected.has(client.client_key),
+    }));
+    if (args.json) write(JSON.stringify({ clients }, null, 2) + '\n');
+    else {
+      write('\n  MCP client adapters\n\n');
+      for (const client of clients) write('  ' + client.client_key.padEnd(12) + ' ' + client.display_name + ' · ' + (client.detected ? 'configuration detected' : 'not detected') + '\n');
+      write('\n  Sync: agentsam mcp client install <name> --client <client>\n');
+    }
+    return clients;
+  }
+
+  if (subcommand === 'client-install' || subcommand === 'client-remove') {
+    if (!target || !args.client) throw new McpResourceError('mcp_server_and_client_required', 'agentsam mcp client ' + (subcommand === 'client-install' ? 'install' : 'remove') + ' <name> --client <client>|all');
+    if (args.token || args.url) throw new McpResourceError('mcp_client_changes_require_configured_server', 'Use agentsam mcp connection add to configure a server URL or token.');
+    const server = readMcpServer(target, options);
+    if (!server) throw new McpResourceError('mcp_server_not_configured:' + target, 'agentsam mcp connection add ' + target);
+    const install = subcommand === 'client-install';
+    const clients = args.client === 'all'
+      ? (install ? detectInstalledClients(options).filter(client => server.protocol !== 'stdio' || client !== 'chatgpt') : server.clients || [])
+      : [args.client];
+    if (!clients.length && install) throw new McpResourceError('mcp_no_client_adapters_detected', 'Run agentsam mcp client list and pass --client explicitly.');
+    for (const client of clients) {
+      getClientConfigPath(client, options);
+      if (install && server.protocol === 'stdio' && client === 'chatgpt') throw new McpResourceError('stdio_mcp_requires_local_host', 'Select a local client adapter.');
+    }
+    const results = [];
+    for (const client of clients) {
+      if (install) results.push(syncServerToClient(client, server.name, server, options));
+      else {
+        const current = safeClientStatus(client, server.name, options);
+        results.push(current.configured ? removeServerFromClient(client, server.name, options) : { client, configPath: current.path, removed: false });
+      }
+      // Preserve URL, OAuth grant, metadata and every unrelated adapter.
+      const enrolled = new Set(server.clients || []);
+      if (install) enrolled.add(client);
+      else enrolled.delete(client);
+      server.clients = [...enrolled];
+      writeMcpServer(server.name, server, options);
+    }
+    const result = install ? { ok: true, name: server.name, syncedAdapters: results } : { name: server.name, removedAdapters: results, deletedAuthority: false };
+    if (args.json) write(JSON.stringify(result, null, 2) + '\n');
+    else {
+      for (const entry of results) write('  ' + entry.client + ': ' + (install ? 'synced' : entry.removed ? 'removed' : 'not configured') + '\n');
+      write('  Server authority preserved: ' + server.name + '\n');
+    }
+    return result;
+  }
 
   if (subcommand === 'register') {
     if (!target || !args.url) throw new McpResourceError('mcp_register_name_and_url_required', 'agentsam mcp register <name> --url <https-url> --trust-server');
@@ -392,7 +508,7 @@ export async function runMcp(argv = [], options = {}) {
       write('\n  Known MCP Server Catalog\n\n');
       for (const s of catalog) {
         write(`  • ${s.name || s.server_key} (${s.display_name || s.name})\n`);
-        write(`      url:       ${s.url}\n`);
+        write(`      url:       ${s.url || 'local stdio'}\n`);
         write(`      auth_type: ${s.auth_type || 'none'}\n`);
         write(`      protocol:  ${s.protocol || 'streamable_http'}\n\n`);
       }
@@ -405,18 +521,19 @@ export async function runMcp(argv = [], options = {}) {
       return servers.map(publicMcpServer);
     }
     if (servers.length === 0) {
-      write('  No MCP servers configured yet. Add one with: agentsam mcp add inneranimalmedia\n');
-      write('  Cloudflare portals: agentsam mcp list --bundles\n');
+      write('  No MCP servers configured yet. Add one with: agentsam mcp connection add <name>\n');
+      write('  Browse available servers: agentsam mcp discover catalog\n');
       return servers;
     }
-    write('\n  Configured MCP Servers (Authority: ~/.agentsam/mcp/)\n\n');
-    for (const s of servers) {
-      write(`  • ${s.name}\n`);
-      write(`      url:     ${s.url}\n`);
-      write(`      clients: ${(s.clients || []).join(', ') || 'none'}\n`);
-      write(`      auth:    ${s.auth?.token ? 'bearer token configured' : 'none'}\n`);
-      write(`      updated: ${s.updated_at || s.created_at || 'unknown'}\n\n`);
+    write('\n  Configured MCP servers · ' + servers.length + '\n\n');
+    for (const server of servers) {
+      const auth = server.auth?.token ? 'credential configured' : 'no credential';
+      const target = server.protocol === 'stdio' ? 'local stdio' : server.url;
+      write('  ' + server.name + ' · ' + target + ' · ' + auth + '\n');
+      write('    Clients: ' + ((server.clients || []).join(', ') || 'none') + '\n');
+      if (args.verbose) write('    Updated: ' + (server.updated_at || server.created_at || 'unknown') + '\n');
     }
+    write('\n  Inspect: agentsam mcp diagnostics doctor <name>\n');
     return servers;
   }
 
@@ -550,7 +667,7 @@ export async function runMcp(argv = [], options = {}) {
       write(`      Adapter:     ${a.client} -> ${a.configPath}\n`);
     }
     if (ping.ok) {
-      write(`      Ping:        ${isStdio ? '✓ MCP initialized; browser approval unverified' : '✓ Connected'} (${ping.latencyMs}ms${ping.transport ? `, ${ping.transport}` : ''})\n`);
+      write(`      Ping:        ${mcpPingLabel(ping, isStdio)} (${ping.latencyMs}ms${ping.transport ? `, ${ping.transport}` : ''})\n`);
     } else {
       write(`      Ping:        ⚠ Warning (${ping.error || 'unreachable'})\n`);
     }
@@ -573,7 +690,7 @@ export async function runMcp(argv = [], options = {}) {
         write(JSON.stringify({ ok: false, error: 'server_not_configured', name }) + '\n');
         return null;
       }
-      write(`  MCP server "${name}" is not configured. Run: agentsam mcp connect ${name}\n`);
+      write(`  MCP server "${name}" is not configured. Run: agentsam mcp connection ${name === IAM_MCP_SERVER ? 'connect' : 'add'} ${name}\n`);
       return null;
     }
 
@@ -582,7 +699,7 @@ export async function runMcp(argv = [], options = {}) {
       ? { ok:false, error:resource.error, next:resource.next }
       : await (options.pingMcpServerImpl || pingMcpServer)(resource.server, options);
     const clientStatuses = (server.clients || ['cursor']).map((c) =>
-      inspectClientAdapter(c, name, options),
+      safeClientStatus(c, name, options),
     );
 
     const report = {
@@ -608,7 +725,7 @@ export async function runMcp(argv = [], options = {}) {
       write('      Pairing:   Confirm the code in the Browser MCP extension.\n');
     } else {
       write(`      URL:       ${server.url}\n`);
-      write(`      Ping:      ${ping.ok ? `✓ Active (${ping.latencyMs}ms)` : `✗ Error: ${ping.error}`}\n`);
+      write(`      Ping:      ${mcpPingLabel(ping, false)}${ping.latencyMs == null ? '' : ` (${ping.latencyMs}ms)`}\n`);
       write(`      Auth:      ${report.hasAuth ? '✓ Bearer token present' : '○ No auth token'}\n`);
     }
     for (const c of clientStatuses) {
@@ -635,7 +752,7 @@ export async function runMcp(argv = [], options = {}) {
       ? { ok:false, error:resource.error, next:resource.next }
       : await (options.pingMcpServerImpl || pingMcpServer)(resource.server, options);
     const clientStatuses = (server.clients || ['cursor']).map((c) =>
-      inspectClientAdapter(c, name, options),
+      safeClientStatus(c, name, options),
     );
     const toolsProbe = ping.ok ? await (options.listMcpToolsImpl || listMcpTools)(resource.server, options) : { count: 0, tools: [] };
 
@@ -645,12 +762,13 @@ export async function runMcp(argv = [], options = {}) {
       name,
       authorityPath: `~/.agentsam/mcp/${name}.json`,
       url: server.url || null,
-      connectivity: ping.ok ? (server.protocol === 'stdio' ? 'server_initialized_pairing_unverified' : 'pass') : 'fail',
+      connectivity: ping.ok ? (server.protocol === 'stdio' ? 'server_initialized_pairing_unverified' : ping.transport === 'http_jsonrpc_ping' ? 'endpoint_reachable_mcp_unverified' : 'pass') : 'fail',
       ...(server.protocol === 'stdio' ? { command: server.command, args: server.args, pairingStatus: 'unverified', pairingHint: 'Compare the six-digit code in the Browser MCP extension and click Allow.' } : {}),
       latencyMs: ping.latencyMs,
       transport: ping.transport || null,
       authConfigured: Boolean(server.auth?.token),
       discoveredTools: toolsProbe.count,
+      toolDiscovery: !ping.ok ? 'not_attempted' : toolsProbe.error ? 'failed' : 'verified',
       clients: clientStatuses,
       detectedHostClients: detectedClients,
       catalog: preset
@@ -678,10 +796,10 @@ export async function runMcp(argv = [], options = {}) {
 
     write(`\n  AgentSam MCP Doctor · ${name}\n\n`);
     write(`  [1] Authority state:   ✓ Valid (~/.agentsam/mcp/${name}.json)\n`);
-    write(`  [2] ${server.protocol === 'stdio' ? 'Local process' : 'Endpoint ping'}:     ${ping.ok ? (server.protocol === 'stdio' ? '✓ MCP initialized; browser pairing not verified' : `✓ Reachable (${ping.latencyMs}ms)`) : `✗ Unavailable (${ping.error})`}\n`);
+    write(`  [2] ${server.protocol === 'stdio' ? 'Local process' : 'Endpoint ping'}:     ${mcpPingLabel(ping, server.protocol === 'stdio')}${ping.latencyMs == null ? '' : ` (${ping.latencyMs}ms)`}\n`);
     write(`  [3] Catalog:           ${preset ? `${preset.auth_type} / ${preset.protocol}` : 'custom'}\n`);
     write(`  [4] Auth credential:   ${server.protocol === 'stdio' ? 'Extension pairing (user approves locally)' : diagnostics.authConfigured ? '✓ Token configured' : '○ Unauthenticated / public'}\n`);
-    write(`  [5] Tool discovery:    ${toolsProbe.count > 0 ? `✓ Found ${toolsProbe.count} tools` : '○ 0 tools discovered'}\n`);
+    write(`  [5] Tool discovery:    ${diagnostics.toolDiscovery === 'not_attempted' ? '○ Not attempted' : diagnostics.toolDiscovery === 'failed' ? '✗ Discovery failed' : `✓ Found ${toolsProbe.count} tools`}\n`);
     write(`  [6] Client adapters:\n`);
     for (const c of clientStatuses) {
       write(`        • ${c.client}: ${c.configured ? '✓ Synced' : '✗ Desynced'} (${c.path})\n`);

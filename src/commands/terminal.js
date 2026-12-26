@@ -9,7 +9,7 @@
  */
 import { collectMachineIdentity } from '../lib/terminal/machine-identity.js';
 import { deleteJson, getJson, postJson } from '../lib/core-client.js';
-import { ensureShellSession, runInShellSession, closeShellSession, listShellSessions } from '../lib/terminal/shell-session.js';
+import { ensureShellSession, runInShellSession, closeShellSession, listShellSessions, attachShellSession } from '../lib/terminal/shell-session.js';
 
 const SESSIONS_PATH = '/api/agent/terminal/sessions';
 
@@ -22,10 +22,13 @@ function printIdentity(identity, write) {
 
 function terminalUsage() {
   return [
-    'agentsam terminal — inspect local device identity',
+    'agentsam terminal — local PTYs and account terminal records (conversation history: agentsam session)',
     '',
     'Usage:',
     '  agentsam terminal identity [--json]',
+    '  agentsam terminal list [--json]                  local attachable PTYs',
+    '  agentsam terminal list --hosted [--json]         account terminal records',
+    '  agentsam terminal attach <pty_id>               foreground local PTY',
     '  agentsam terminal sessions [--status active|closed] [--json]',
     '  agentsam terminal sessions close <term_id> [--json]',
     '  agentsam terminal sessions record <pty_id> [--connection conn_id] [--cwd path] [--shell sh] [--json]',
@@ -66,6 +69,21 @@ export async function runTerminal(argv = [], options = {}) {
   }
 
   if (sub === 'shell') return runShell(argv.slice(1), { ...options, write, json });
+  if (sub === 'list') {
+    if (argv.includes('--hosted')) return runTerminalSessions(argv.slice(1).filter((arg) => arg !== '--hosted'), options, write, json);
+    return runShell(['--list', ...argv.slice(1)], { ...options, write, json });
+  }
+  if (sub === 'attach') {
+    try {
+      if (json || argv.length !== 2 || !argv[1] || argv[1].startsWith('-')) throw new Error('agentsam terminal attach <pty_id> requires an interactive terminal');
+      const result = await attachShellSession({ sessionId: argv[1], home: options.home, env: options.env || process.env, fetchImpl: options.fetchImpl, input: options.stdin, output: options.stdout });
+      return { ok: true, ...result };
+    } catch (error) {
+      const result = { ok: false, error: error?.code || error?.message || 'terminal_attach_failed' };
+      if (json) write(JSON.stringify(result)); else write(error?.message || result.error);
+      return result;
+    }
+  }
 
   if (sub === 'sessions') {
     return runTerminalSessions(argv.slice(1), options, write, json);

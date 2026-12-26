@@ -3,8 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { getCliCommand } from '../cli/command-catalog.js';
 import { confirm, isCancel, select } from '@clack/prompts';
-import { SLASH_COMMANDS, SHELL_PHASES, skillSlashCommands } from '../lib/slash-commands.js';
+import { SLASH_COMMANDS, SHELL_PHASES, groupSlashCommands, skillSlashCommands } from '../lib/slash-commands.js';
 import { installPromptBox, renderInputPrompt } from '../ui/cli/prompt-box.js';
 import { runContext } from './context.js';
 import { runDb } from './db.js';
@@ -38,7 +40,7 @@ import { createShellSamAdapter, resolveShellSamIdentity } from '../sam/shell-hos
 import { preparedTurnOne, saveTurnOneLocally } from '../registry/turn-one.js';
 import { resolveProviderCredential } from '../lib/provider-credentials.js';
 import { getAccountProviderCredential } from './account-model-inventory.js';
-import { createLocalSession, saveLocalSession, localSessionElapsedMs, loadSessionContinuation, flushLocalSessionOutbox, recordLocalSessionTerminal } from '../lib/local-sessions.js';
+import { createLocalSession, loadScopedLocalSession, resolveSessionStorageRoot, saveLocalSession, localSessionElapsedMs, loadSessionContinuation, flushLocalSessionOutbox, recordLocalSessionTerminal } from '../lib/local-sessions.js';
 import { runtimeDatabasePath } from '../local/runtime-store.js';
 import { grantExecutionApproval, isExecutionApproved, toolApprovalKey } from '../lib/execution-approvals.js';
 import { runWhoami } from './whoami.js';
@@ -517,10 +519,13 @@ async function showCommandPicker(state) {
     state.write(renderShellCatalog());
     return;
   }
-  const choice = await select({
-    message: 'Commands',
-    maxItems: 8,
-    options: SLASH_COMMANDS.map((row) => ({ value: row.cmd, label: row.cmd, hint: row.description })),
+  const groups = groupSlashCommands(SLASH_COMMANDS);
+  const group = await select({ message: 'Command group', maxItems: 8,
+    options: groups.map((item) => ({ value: item.lane, label: item.label, hint: item.commands.length + ' commands' })),
+  });
+  if (isCancel(group)) return;
+  const choice = await select({ message: groups.find((item) => item.lane === group).label, maxItems: 8,
+    options: groups.find((item) => item.lane === group).commands.map((row) => ({ value: row.cmd, label: row.cmd, hint: row.description })),
   });
   if (isCancel(choice)) return;
   await dispatchShellLine(choice, state);
@@ -1175,6 +1180,8 @@ export function normalizeShellCommandTokens(inputTokens = []) {
   if (tokens[0]?.toLowerCase() === 'agentsam') {
     tokens = tokens.slice(1);
     if (!tokens.length) tokens = ['help'];
+    const entry = getCliCommand(tokens[0]);
+    if (entry) tokens[0] = '/' + entry.id;
   }
 
   if (!tokens[0]?.startsWith('/')) {
@@ -1194,18 +1201,50 @@ export function normalizeShellCommandTokens(inputTokens = []) {
   return tokens;
 }
 
+/** Invoke the existing process entry point, preserving flag/exit semantics and
+ * the workspace without interpreting shell syntax or sending text to a model. */
+export async function dispatchCatalogCommand(command, args, state) {
+  const entry = getCliCommand(command);
+  if (!entry) return false;
+  const invoke = state.runCliCommand || ((argv, options) => spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL('../cli.js', import.meta.url)), ...argv],
+    options,
+  ));
+  const result = await withSelectorInput(state, () => invoke([entry.id, ...args], {
+    cwd: state.cwd,
+    env: state.home ? { ...process.env, HOME: state.home } : process.env,
+    shell: false,
+    ...(state.interactive && process.stdin.isTTY && process.stdout.isTTY
+      ? { stdio: 'inherit' }
+      : { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }),
+  }));
+  if (result?.stdout) state.write(String(result.stdout));
+  if (result?.stderr) (state.errorWrite || process.stderr.write.bind(process.stderr))(String(result.stderr));
+  if (result?.error) throw result.error;
+  state.commandExitCode = Number.isInteger(result?.status) ? result.status : 1;
+  if (state.commandExitCode !== 0 && state.interactive && !args.includes('--json')) writeLine(state.write, '  Command exited ' + (result?.status ?? result?.signal ?? 'with an error'));
+  return true;
+}
+
 export async function dispatchShellLine(line, state = {}) {
   let tokens = tokenizeShellLine(line);
   const write = state.write || ((text) => process.stdout.write(text));
   state.write = write;
+  state.commandExitCode = 0;
   state.cwd = path.resolve(state.cwd || process.cwd());
   state.projectRoot ||= findCliProjectRoot(state.cwd);
   if (!tokens.length) return { handled: true, exit: false, cwd: state.cwd };
 
+  const prefixed = tokens[0]?.toLowerCase() === 'agentsam';
   tokens = normalizeShellCommandTokens(tokens);
 
   const [command, ...args] = tokens;
   try {
+    if (prefixed && command.startsWith('/') && !['/help','/login','/logout'].includes(command) &&
+        await dispatchCatalogCommand(command.slice(1), args, state)) {
+      return { handled: true, exit: false, cwd: state.cwd, exitCode: state.commandExitCode };
+    }
     switch (command.toLowerCase()) {
       case '/':
       case '/menu':
@@ -1302,6 +1341,7 @@ export async function dispatchShellLine(line, state = {}) {
         await runWhoami(args, { write, home: state.home });
         break;
       case '/session':
+        if (args.length) { await dispatchCatalogCommand('session', args, state); break; }
         if (state.session) write(renderSessionReceipt(state.session));
         else writeLine(write, '  No persistent session is active in this shell invocation.');
         break;
@@ -1410,6 +1450,7 @@ export async function dispatchShellLine(line, state = {}) {
           await runInteractiveModelTurn(line, state);
           break;
         }
+        if (await dispatchCatalogCommand(command.slice(1), args, state)) break;
         {
           // Explicit slash → portable skill registry (no D1 / R2 / subagents).
           const skillRuntime = new SkillRuntime({
@@ -1448,9 +1489,10 @@ export async function dispatchShellLine(line, state = {}) {
         }
         writeLine(write, `  Unknown Agent Sam command: ${command}`);
         writeLine(write, '  Type / or /help for available commands. Use /skills for installable slash skills.');
-        return { handled: false, exit: false, cwd: state.cwd };
+        return { handled: false, exit: false, cwd: state.cwd, exitCode: 2 };
     }
   } catch (error) {
+    state.commandExitCode = error?.exitCode || 1;
     if (state.session) {
       persistSession(state, { last_error: diagnosticFromError(error, { source: 'shell', kind: 'interactive_error' }) });
     }
@@ -1464,7 +1506,7 @@ export async function dispatchShellLine(line, state = {}) {
     writeLine(write, renderShellSessionFooter(state));
     writeLine(write, '');
   }
-  return { handled: true, exit: false, cwd: state.cwd };
+  return { handled: true, exit: false, cwd: state.cwd, ...(state.commandExitCode ? {exitCode: state.commandExitCode} : {}) };
 }
 
 export async function runShell(argv = [], options = {}) {
@@ -1495,6 +1537,7 @@ export async function runShell(argv = [], options = {}) {
     const approvalMode = value('--approval-mode') || 'pending';
     const expectedAccount = value('--expected-account');
     const acpRunId = value('--acp-run-id');
+    const requestedSessionId = value('--session-id');
     if (expectedAccount || acpRunId) {
       if (!expectedAccount || !/^[A-Za-z0-9_-]{1,128}$/.test(expectedAccount) || !acpRunId || !/^arun_[A-Za-z0-9_-]+$/.test(acpRunId)) throw processError('acp_runtime_account_mismatch', { command: 'agentsam shell' });
       if (approvalMode !== 'pending') throw processError('acp_runtime_requires_pending_approval', { command: 'agentsam shell' });
@@ -1512,12 +1555,25 @@ export async function runShell(argv = [], options = {}) {
     const prompt = promptFile ? fs.readFileSync(path.resolve(state.cwd, promptFile), 'utf8') : directPrompt;
     if (!prompt.trim()) throw new TypeError('exec prompt is empty');
     if (prompt.length > 200000) throw new TypeError('exec prompt exceeds 200000 characters');
-    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--expected-account', '--acp-run-id', '--skill', '--json']);
+    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--expected-account', '--acp-run-id', '--session-id', '--skill', '--json']);
     for (let i = 1; i < argv.length; i++) {
       if (argv[i] === '--json' || argv[i] === '--require-spend-control') continue;
       if (!allowedFlags.has(argv[i]) || argv[i] === '--exec') throw new TypeError(`unknown exec argument: ${argv[i]}`);
       if (i + 1 >= argv.length || argv[i + 1].startsWith('--')) throw new TypeError(`exec option requires value: ${argv[i]}`);
       i++;
+    }
+    if (requestedSessionId) {
+      const accountId = readAccountSession({ home: state.home })?.account_id || null;
+      if (expectedAccount && accountId !== expectedAccount) throw processError('acp_runtime_account_mismatch', { command: 'agentsam exec' });
+      // Use the same project storage root and account as the canonical local
+      // session database. Never import a legacy file into a different workspace.
+      state.projectRoot = resolveSessionStorageRoot({ cwd: state.cwd }, { home: state.home, projectRoot: state.projectRoot });
+      const session = loadScopedLocalSession(requestedSessionId, { home: state.home, cwd: state.cwd, projectRoot: state.projectRoot, accountId });
+      if (!session || session.project_root !== state.projectRoot || session.account_id !== accountId) {
+        throw processError('session_not_found_or_scope_mismatch', { command: 'agentsam exec' });
+      }
+      state.session = session;
+      state.usageSnapshot = session.usage_snapshot || null;
     }
     state.requireSpendControl = argv.includes('--require-spend-control');
     if (state.requireSpendControl && !state.acpRunId) throw new Error('spend_control_run_required');
@@ -1537,6 +1593,7 @@ export async function runShell(argv = [], options = {}) {
     if (state.acpRunId && (!result || !result.model || typeof result.output_text !== 'string')) throw processError('acp_agent_result_missing', { command: 'agentsam shell' });
     const payload = {
       schema: 'agentsam.exec.v1',
+      ...(state.session ? { session_id: state.session.id } : {}),
       ...(state.acpRunId ? { run_id: state.acpRunId, account_id: expectedAccount } : {}),
       ok: result?.ok !== false && result?.status !== 'failed',
       status: result?.status || 'turn_completed',
@@ -1557,8 +1614,8 @@ export async function runShell(argv = [], options = {}) {
   if (sub === '--command' || sub === '--once') {
     const line = argv.slice(1).join(' ');
     if (!line) throw usageError(`${sub} requires a slash command`, { command: 'agentsam shell' });
-    await dispatchShellLine(line, state);
-    return;
+    const result = await dispatchShellLine(line, state);
+    return { exitCode: result.exitCode || (result.handled ? 0 : 2) };
   }
   if (sub) throw usageError(`unknown shell option: ${sub}`, { command: 'agentsam shell' });
 

@@ -9,13 +9,26 @@ function run(...args) {
   return spawnSync(process.execPath, ['src/cli.js', ...args], { cwd: repoRoot, encoding: 'utf8' });
 }
 
-test('agentsam help is concise, topic-aware, and deterministic outside a TTY', () => {
+test('agentsam help is concise, grouped, topic-compatible and deterministic outside a TTY', () => {
   const help = run('help');
   assert.equal(help.status, 0, help.stderr);
   assert.doesNotMatch(help.stderr, /Unknown command/);
   assert.match(help.stdout, /Agent Sam/);
   assert.match(help.stdout, /SAM = Systematic Autonomous Machinery/);
-  assert.match(help.stdout, /agentsam help <topic>/);
+  assert.match(help.stdout, /agentsam help --group <group>/);
+  assert.match(help.stdout, /agentsam help --search <query>/);
+  assert.match(help.stdout, /Command groups/);
+  assert.match(help.stdout, /Agent & sessions/);
+  assert.match(help.stdout, /Runtime & machines/);
+  assert.doesNotMatch(help.stdout, /Every command prints/);
+  assert.doesNotMatch(help.stdout, /^\s+agentsam codebaseindex\s+/m); // no flat full command list
+
+  const grouped = run('help', '--group', 'runtime');
+  assert.equal(grouped.status, 0, grouped.stderr);
+  assert.match(grouped.stdout, /Runtime & machines/);
+  assert.match(grouped.stdout, /agentsam connections/);
+  assert.match(grouped.stdout, /agentsam terminal/);
+  assert.doesNotMatch(grouped.stdout, /agentsam deploy/);
   assert.match(help.stdout, /press \/ for the command picker/i);
   assert.doesNotMatch(help.stdout, /Inspect options:/);
 
@@ -36,7 +49,7 @@ test('agentsam help is concise, topic-aware, and deterministic outside a TTY', (
 
   const flag = run('--help');
   assert.equal(flag.status, 0, flag.stderr);
-  assert.match(flag.stdout, /agentsam help <topic>/);
+  assert.equal(flag.stdout.trimEnd(), help.stdout.trimEnd());
   assert.doesNotMatch(flag.stdout, /Inspect options:/);
 });
 

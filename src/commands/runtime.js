@@ -288,6 +288,7 @@ export async function runRuntime(argv = [], options = {}) {
   const env = options.env || process.env;
   const home = options.home || os.homedir();
   const json = argv.includes('--json');
+  const progress = json ? () => {} : write;
   const yes = argv.includes('--yes') || argv.includes('-y');
   const args = argv.filter((a) => !['--json', '--yes', '-y', 'help', '--help', '-h'].includes(a));
   const sub = args[0] || 'status';
@@ -366,7 +367,8 @@ export async function runRuntime(argv = [], options = {}) {
 
   if (sub === 'enable' || sub === 'disable') {
     if (process.platform !== 'darwin') {
-      writeLine(write, '  Start-at-login control is macOS LaunchAgent only in this command; Windows uses the Scheduled Task from agentsam runtime install.');
+      if (json) write(JSON.stringify({ ok: false, error: 'unsupported_platform' }) + '\n');
+      else writeLine(write, '  Start-at-login control is macOS LaunchAgent only in this command; Windows uses the Scheduled Task from agentsam runtime install.');
       return 1;
     }
     const result = await setDarwinLaunchAgentEnabled(home, sub === 'enable', { label: runtimeLaunchLabel(env) });
@@ -378,54 +380,49 @@ export async function runRuntime(argv = [], options = {}) {
   }
 
   if (sub === 'stop') {
-    const result = await stopAgentsamd(home, write, env);
+    const result = await stopAgentsamd(home, progress, env);
     if (json) write(`${JSON.stringify(result, null, 2)}\n`);
     return result.ok ? 0 : 2;
   }
 
   if (sub === 'start') {
-    const probe = await startAgentsamd(home, write, env);
+    const probe = await startAgentsamd(home, progress, env);
     if (json) write(`${JSON.stringify(probe, null, 2)}\n`);
     else writeLine(write, probe.ok ? '  ✓ agentsamd healthy' : `  ✕ probe failed: ${probe.error || probe.status}`);
     return probe.ok ? 0 : 2;
   }
 
   if (sub === 'install') {
-    if (!yes && process.stdin.isTTY) {
-      writeLine(write, '  Pass --yes to build and install agentsamd into the user executable directory');
-    }
-    if (!yes && !process.stdin.isTTY) {
-      writeLine(write, '  Non-interactive: pass --yes');
-      return 1;
-    }
     if (!yes) {
-      writeLine(write, '  Re-run: agentsam runtime install --yes');
+      if (json) write(JSON.stringify({ok:false, error:'confirmation_required', action:'agentsam runtime install --yes'}) + '\n');
+      else writeLine(write, '  Pass --yes to build and install agentsamd into the user executable directory.');
       return 1;
     }
     let binary;
     try {
-      binary = await buildAgentsamd(write, home, env);
+      binary = await buildAgentsamd(progress, home, env);
     } catch (err) {
-      writeLine(write, `  ✕ build failed: ${err.message || err}`);
+      if (json) write(JSON.stringify({ok:false, error:'build_failed'}) + '\n');
+      else writeLine(write, `  ✕ build failed: ${err.message || err}`);
       return 2;
     }
 
     const listen = listenAddr(env);
     let persistence = writeLaunchAgent(home, binary, listen, env);
     if (persistence) {
-      writeLine(write, `  LaunchAgent  ${persistence.plist}`);
+      writeLine(progress, `  LaunchAgent  ${persistence.plist}`);
       const boot = await bootstrapDarwinLaunchAgent(persistence.plist, persistence.label);
-      if (!boot.ok && boot.error) writeLine(write, `  ○ launchctl: ${boot.error}`);
+      if (!boot.ok && boot.error) writeLine(progress, `  ○ launchctl: ${boot.error}`);
     } else if (process.platform === 'win32' && !env.AGENTSAM_RC_PROFILE) {
       persistence = await writeWindowsScheduledTask(home, binary, listen);
-      if (persistence?.xmlPath) writeLine(write, `  Task XML    ${persistence.xmlPath}`);
-      if (persistence?.registered) writeLine(write, `  Scheduled   ${persistence.taskName}`);
-      else if (persistence?.error) writeLine(write, `  ○ schtasks: ${persistence.error}`);
+      if (persistence?.xmlPath) writeLine(progress, `  Task XML    ${persistence.xmlPath}`);
+      if (persistence?.registered) writeLine(progress, `  Scheduled   ${persistence.taskName}`);
+      else if (persistence?.error) writeLine(progress, `  ○ schtasks: ${persistence.error}`);
     } else {
-      writeLine(write, '  Persistence  spawn+pid (no login service configured)');
+      writeLine(progress, '  Persistence  spawn+pid (no login service configured)');
     }
 
-    const probe = await startAgentsamd(home, write, env);
+    const probe = await startAgentsamd(home, progress, env);
     const receiptPath = writeRuntimeInstallReceipt({
       profile_id: 'native_host',
       product: 'agentsamd',
@@ -443,8 +440,8 @@ export async function runRuntime(argv = [], options = {}) {
         hostname: os.hostname(),
       },
     }, home, env);
-    writeLine(write, `  Receipt     ${receiptPath}`);
-    writeLine(write, probe.ok ? '  ✓ agentsamd installed and healthy' : '  ○ installed; start/probe manually');
+    writeLine(progress, `  Receipt     ${receiptPath}`);
+    writeLine(progress, probe.ok ? '  ✓ agentsamd installed and healthy' : '  ○ installed; start/probe manually');
     if (json) {
       write(`${JSON.stringify({ binary, persistence, probe, receiptPath }, null, 2)}\n`);
     }

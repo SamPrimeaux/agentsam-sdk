@@ -102,6 +102,36 @@ export class DatabaseAgentControlClient {
     return mapRun(await readRunRow(this.database, this.accountId, id));
   }
 
+  /**
+   * Bounded, read-only history for a specific source, surface and id namespace.
+   * The account comes from the authenticated adapter, never the query string.
+   */
+  async listRuns({ sourceClient, surface, idPrefix, contextId = null, status = null, statusTimestampAfter = null, limit = 50, cursor = null } = {}) {
+    const invalid = () => Object.assign(new Error('run_listing_input_invalid'), { code: 'run_listing_input_invalid', status: 400 });
+    const tag = v => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(v);
+    if (!tag(sourceClient) || !tag(surface) || !tag(idPrefix) || !Number.isInteger(limit) || limit < 1 || limit > 100) throw invalid();
+    if (cursor !== null && (!tag(cursor) || !cursor.startsWith(idPrefix))) throw invalid();
+    if (contextId !== null && !tag(contextId)) throw invalid();
+    const statuses = status === null ? [] : typeof status === 'string' ? status.split(',') : ['invalid'];
+    if (statuses.some(s => !['queued','running','waiting_child','awaiting_approval','completed','failed','cancelled','timed_out','partial'].includes(s))) throw invalid();
+    if (statusTimestampAfter !== null && (!Number.isSafeInteger(statusTimestampAfter) || statusTimestampAfter < 0)) throw invalid();
+    if (this.requireAccount && !this.accountId) throw Object.assign(new Error('authenticated_account_required'), {code:'authenticated_account_required',status:401});
+    const conditions = ['r.account_id = ?', 'r.source_client = ?', 'r.surface = ?', 'substr(r.id, 1, length(?)) = ?'];
+    const params = [this.accountId || 'local', sourceClient, surface, idPrefix, idPrefix];
+    if (contextId !== null) { conditions.push('COALESCE(r.conversation_id, r.id) = ?'); params.push(contextId); }
+    if (statusTimestampAfter !== null) { conditions.push('COALESCE(r.updated_at_unix, r.completed_at_unix, r.created_at_unix) * 1000 > ?'); params.push(statusTimestampAfter); }
+    const sqlStatus = "CASE WHEN terminal_event_type = 'run.timed_out' THEN 'timed_out' WHEN status IN ('completed','failed','cancelled','timed_out') THEN status WHEN pending_approval_count > 0 THEN 'awaiting_approval' WHEN active_child_count > 0 THEN 'waiting_child' ELSE status END";
+    const cte = 'WITH scoped_runs AS (' + RUN_JOIN + ' WHERE ' + conditions.join(' AND ') + ')';
+    const filters = [], filterParams = [];
+    if (statuses.length) { filters.push('(' + sqlStatus + ') IN (' + statuses.map(() => '?').join(',') + ')'); filterParams.push(...statuses); }
+    const count = await this.database.prepare(cte + ' SELECT COUNT(*) AS count FROM scoped_runs' + (filters.length ? ' WHERE ' + filters.join(' AND ') : '')).bind(...params, ...filterParams).first();
+    if (cursor !== null) { filters.push('id > ?'); filterParams.push(cursor); }
+    const page = await this.database.prepare(cte + ' SELECT * FROM scoped_runs' + (filters.length ? ' WHERE ' + filters.join(' AND ') : '') + ' ORDER BY id ASC LIMIT ?').bind(...params, ...filterParams, limit + 1).all();
+    const rows = page.results || [];
+    const runs = rows.slice(0, limit).map(mapRun);
+    return { runs, totalSize: Number(count?.count || 0), nextCursor: rows.length > limit ? runs.at(-1).id : '' };
+  }
+
   async start(input = {}) {
     const accountId = this.accountId || clean(input.account_id ?? input.accountId) || null;
     if (this.requireAccount && !accountId) {

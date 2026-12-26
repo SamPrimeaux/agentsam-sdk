@@ -1,4 +1,7 @@
 /** AgentSam Remote Control CLI: account-owned machine and connection management. */
+import { isCancel, select } from '@clack/prompts';
+import { renderRemoteBanner } from '../ui/cli/remote-banner.js';
+import { colorEnabled } from '../ui/cli/terminal.js';
 import { readAccountSession } from '../lib/account-session.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../remote-control/studio-client.js';
@@ -92,9 +95,39 @@ function renderPairing(result, host) {
   return lines.join('\n');
 }
 
+async function runRcMenu(options, write) {
+  write(renderRemoteBanner({
+    columns: options.columns || process.stdout.columns || 80,
+    // Reserve vertical space for the menu and keyboard guidance.
+    rows: Math.max(8, (options.rows || process.stdout.rows || 24) - 9),
+    color: colorEnabled({ env: options.env || process.env, tty: true }),
+  }));
+  const choose = options.selectFn || select;
+  const selection = await choose({
+    message: 'Remote Control',
+    initialValue: 'back',
+    options: [
+      { value: 'start', label: 'Connect or start remote access', hint: 'Review setup and choose a transport' },
+      { value: 'status', label: 'Inspect this machine', hint: 'View remote runtime status' },
+      { value: 'machines', label: 'List account machines', hint: 'View registered machines and connections' },
+      { value: 'back', label: 'Back', hint: 'Exit without changes' },
+    ],
+  });
+  if (isCancel(selection) || selection === 'back') return 0;
+  if (selection === 'machines') return runRc(['machines', 'list'], options);
+  if (selection === 'start' || selection === 'status') {
+    const runRemote = options.runRemoteImpl || (await import('./remote.js')).runRemote;
+    const code = await runRemote([selection], { ...options, remoteBannerRendered: true });
+    // The RC dispatcher checks object results, unlike the remote dispatcher.
+    return { ok: code === 0, exit_code: code };
+  }
+  return 0;
+}
+
 export async function runRc(argv = [], options = {}) {
   const write = options.write || ((value) => process.stdout.write(value));
   if (argv.includes('--help') || argv.includes('-h') || argv[0] === 'help') {
+    line(write, 'agentsam rc    # interactive remote control menu; lists machines when piped');
     line(write, 'agentsam rc machines list [--service] [--json]');
     line(write, 'agentsam rc machines create [--name <label>] [--lane local|remote|sandbox] [--substrate host|vm|container|sandbox] [--instance-id <id>] [--runtime-name <name>]');
     line(write, 'agentsam rc machines update --connection <conn_id> [--name <label>] [--active|--inactive] [--default|--not-default] [--priority N]');
@@ -103,6 +136,10 @@ export async function runRc(argv = [], options = {}) {
     line(write, 'agentsam rc machines tunnel --connection <conn_id>   # clear the tunnel');
     line(write, 'Add --service to use a resource-scoped brk_* credential from AGENTSAM_BRIDGE_KEY.');
     return 0;
+  }
+
+  if (!argv.length && (options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY))) {
+    return runRcMenu(options, write);
   }
 
   const parsed = parse(argv);

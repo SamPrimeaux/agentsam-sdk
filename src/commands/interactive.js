@@ -48,14 +48,16 @@ export async function runInteractive(options = {}) {
   }
   let systemStatus = null;
   let observationError = null;
-  if (preferences?.trustedDirectory === true) {
+  // Startup is a local presentation operation, not an implicit inventory of
+  // every provider, deployment and account service. Explicit status requests
+  // retain the live collector; embedders may opt in with observeOnStartup.
+  if (preferences?.trustedDirectory === true && (options.observeOnStartup || options.collectRuntime)) {
     try {
-      if (process.stderr.isTTY) process.stderr.write('  Inspecting project and connected services…\n');
       systemStatus = await (options.collectRuntime || collectRuntimeStatus)({
-        cwd: identity.root, offline: options.offline === true,
+        cwd: identity.root, offline: options.offline === true, discoverModels: false,
       });
     } catch {
-      observationError = 'System observation unavailable. Run agentsam status to diagnose.';
+      observationError = 'Status unavailable · run /status to diagnose';
     }
   }
   await (options.renderBoot || runBootScene)({ identity, preferences, systemStatus, observationError, animate: options.animate !== false });

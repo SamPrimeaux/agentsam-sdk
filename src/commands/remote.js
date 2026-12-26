@@ -18,8 +18,9 @@ import { readMachineConfig, listMachineConfigs, removeMachineConfig, connectionC
 import { readAccountSession, saveAccountSession } from '../lib/account-session.js';
 import { readDeviceIdentity, writeDeviceIdentity, deviceIdentityPath, isDeviceInstanceId } from '../remote-control/device-identity.js';
 import { createPairingProfile, findPairingProfile, pairingAuthHome, hasPairingProfiles, findUnambiguousLocalStatusProfile } from '../remote-control/pairing-profile.js';
-import { renderRemoteBoot, remoteBootColor } from '../remote-control/remote-boot.js';
-import { renderRemoteIdentity, createRemoteStyle, createDedupedWriter, remoteColorEnabled } from '../remote-control/presentation.js';
+import { renderRemoteBanner } from '../ui/cli/remote-banner.js';
+import { colorEnabled } from '../ui/cli/terminal.js';
+import { renderRemoteIdentity, createRemoteStyle, createDedupedWriter } from '../remote-control/presentation.js';
 import { createRemoteShutdown } from '../remote-control/shutdown.js';
 import { writeRemoteReport } from '../remote-control/report.js';
 import { verifyExecutionReadiness, verifyInboundExecution, readinessDiagnostic, verifyPresence } from '../remote-control/readiness.js';
@@ -425,7 +426,7 @@ async function confirmReady({ options, write, env, home, readConfig, authority, 
     verified,
     status: verified ? 'Online' : 'Unknown',
     columns: options.columns || process.stdout.columns || 80,
-    color: remoteColorEnabled(env, { json: flags.json, noColor: flags.noColor }),
+    color: colorEnabled({ env, json: flags.json, tty: true }) && !flags.noColor,
     companionEmoji: env.AGENTSAM_COMPANION_EMOJI || '',
   }));
   line(write, `  Version  agentsam-rc ${options.version || 'unknown'}`);
@@ -505,6 +506,30 @@ const READINESS_HINT = {
 };
 
 export async function runRemote(argv = [], options = {}) {
+  const { command, flags } = parseRemoteArgs(argv);
+  if (!flags.json || command === 'help') return runRemoteCommand(argv, options);
+  // Machine mode is noninteractive and yields exactly one JSON document.
+  // Lifecycle narrations and nested setup/transport messages are not data.
+  // Preserve existing structured read/plan documents instead of wrapping them.
+  const ownsDocument = ['status', 'whoami', 'doctor', 'refresh-credential'].includes(command) || flags.dryRun;
+  let document = null;
+  const code = await runRemoteCommand(argv, {
+    ...options, interactive: false,
+    write(value) {
+      if (!ownsDocument) return;
+      try {
+        const parsed = JSON.parse(String(value));
+        if (parsed && typeof parsed === 'object') document = parsed;
+      } catch { /* progress, not a structured receipt */ }
+    },
+  });
+  const report = document || { schema: 'agentsam.remote.lifecycle.v1', command, ok: code === 0, exit_code: code,
+    verification: 'See remote doctor for live execution evidence.' };
+  (options.write || ((value) => process.stdout.write(value)))(JSON.stringify(report, null, 2) + '\n');
+  return code;
+}
+
+async function runRemoteCommand(argv = [], options = {}) {
   const write = createDedupedWriter(options.write || ((value) => process.stdout.write(value)));
   let env = options.env || process.env;
   const baseEnv = env;
@@ -796,9 +821,11 @@ export async function runRemote(argv = [], options = {}) {
     }
 
     if (flags.dryRun) return runSetup(setupArgs(flags, false), { ...options, write, env, home });
-    const showBoot = interactive && !flags.json;
-    const narrate = !flags.json;
-    if (showBoot) write(renderRemoteBoot({ columns: options.columns || process.stdout.columns || 80, color: remoteBootColor(env), version: options.version ? `v${options.version}` : '' }));
+    const showBoot = interactive && !flags.json && !flags.quiet && !options.remoteBannerRendered;
+    const narrate = !flags.json && !flags.quiet;
+    if (showBoot) write(renderRemoteBanner({ columns: options.columns || process.stdout.columns || 80,
+      rows: options.rows || process.stdout.rows || 24,
+      color: colorEnabled({ env, tty: true }) && !flags.noColor, version: options.version ? `v${options.version}` : '' }));
 
     if (!flags.yes && !options.consumerRemote) {
       const planCode = await runSetup([...setupArgs(flags, false), '--dry-run'], { ...options, write, env, home });
@@ -950,10 +977,11 @@ export async function runRemote(argv = [], options = {}) {
     // Foreground tunnel: verify + show identity once the tunnel registers,
     // and shut down gracefully (offline marked exactly once) on Ctrl+C.
     let confirmOnce = null;
+    let selectedVia = flags.localOnly ? 'local' : flags.via;
     const onTunnelRegistered = () => {
-      if (flags.json || confirmOnce) return confirmOnce;
+      if (confirmOnce) return confirmOnce;
       confirmOnce = confirmReady({ options, write, env, home, readConfig, authority, deviceName, flags })
-        .catch(() => 2);
+        .catch(() => { line(write, '  ○ Remote verification unavailable · run remote doctor.'); return 2; });
       return confirmOnce;
     };
     const cfgAfterSetup = readConfig(home, env, instanceId ? { instanceId } : { server: hostOrigin });
@@ -965,13 +993,20 @@ export async function runRemote(argv = [], options = {}) {
       connectCode = await runConnectImpl(args, {
         ...sessionOptions, write, env, home, interactive,
         managedTunnelStatePath: statePath, onTunnelRegistered, onRemoteShutdown: shutdown,
+        onTransportSelected: (via) => { selectedVia = via; },
       });
     } finally {
       refreshLane.stop();
     }
     if (connectCode) return connectCode;
-    const foregroundTunnel = Boolean(flags.via && flags.via !== 'local' && flags.via !== 'url');
-    if (foregroundTunnel || flags.json) return 0;
+    // The transport may have been selected interactively or restored from a
+    // previous run. Never probe a foreground tunnel that just shut down.
+    const foregroundTunnel = Boolean(selectedVia && selectedVia !== 'local' && selectedVia !== 'url') || Boolean(confirmOnce);
+    if (foregroundTunnel) return confirmOnce ? await confirmOnce : 0;
+    if (selectedVia === 'local') {
+      if (narrate) line(write, '  ○ Local-only access selected; remote execution was not checked.');
+      return 0;
+    }
     return confirmReady({ options, write, env, home, readConfig, authority, deviceName, flags });
   }
 
@@ -1012,7 +1047,7 @@ export async function runRemote(argv = [], options = {}) {
       authSessionId: identity.auth_session_id || '',
       verified: false, status: 'Unknown',
       columns: options.columns || process.stdout.columns || 80,
-      color: remoteColorEnabled(env, { json: flags.json, noColor: flags.noColor }),
+      color: colorEnabled({ env, json: flags.json, tty: true }) && !flags.noColor,
       companionEmoji: env.AGENTSAM_COMPANION_EMOJI || '',
     }));
     line(write, '  Run remote doctor to verify remote execution.');
@@ -1118,7 +1153,7 @@ export async function runRemote(argv = [], options = {}) {
   if (command === 'disconnect') {
     const stopCode = await runRemote(['stop'], { ...options, env, home, selectedPairing: true });
     if (stopCode !== 0) return stopCode;
-    return runDisconnectImpl(flags.connection ? ['--yes', '--connection', flags.connection] : ['--yes'], { ...options, write, env, home });
+    return runDisconnectImpl(flags.connection ? ['--yes', '--connection', flags.connection] : ['--yes'], { ...options, write, env, home, presenceAlreadyStopped: true });
   }
 
   return 0;

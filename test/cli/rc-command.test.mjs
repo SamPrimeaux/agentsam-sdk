@@ -85,3 +85,52 @@ test('RC creates a named sandbox runtime on an existing machine without changing
   await assert.rejects(runRc(['machines','create','--lane','sandbox','--substrate','host'], h.options), /isolated|container/);
   assert.equal(h.calls.length, 1);
 });
+
+test('bare interactive RC opens the branded menu without contacting the account or runtime', async () => {
+  const h = harness();
+  const result = await runRc([], {
+    ...h.options, interactive: true, columns: 100, rows: 36,
+    selectFn: async ({ initialValue, options }) => {
+      assert.equal(initialValue, 'back');
+      assert.deepEqual(options.map(({ value }) => value), ['start', 'status', 'machines', 'back']);
+      return 'back';
+    },
+    runRemoteImpl: async () => assert.fail('must not start runtime'),
+  });
+  assert.equal(result, 0);
+  assert.equal(h.calls.length, 0);
+  assert.match(h.output.join(''), /AgentSam Remote Control/);
+  assert.match(h.output.join(''), /\x1b\[38;2;/);
+});
+
+test('RC menu delegates affirmed actions to existing owners with exit status preserved', async () => {
+  for (const selection of ['start', 'status']) {
+    const h = harness();
+    const routed = [];
+    const result = await runRc([], {
+      ...h.options, interactive: true, selectFn: async () => selection,
+      runRemoteImpl: async (argv, options) => {
+        routed.push(argv);
+        assert.equal(options.remoteBannerRendered, true);
+        return 1;
+      },
+    });
+    assert.deepEqual(routed, [[selection]]);
+    assert.deepEqual(result, { ok: false, exit_code: 1 });
+    assert.equal(h.calls.length, 0);
+  }
+
+  const h = harness({ machines: [] });
+  await runRc([], { ...h.options, interactive: true, selectFn: async () => 'machines' });
+  assert.deepEqual(h.calls.map(({ path, method }) => [path, method]), [['/api/machines', 'GET']]);
+});
+
+test('bare noninteractive RC and explicit JSON remain machine-list compatible', async () => {
+  const h = harness({ machines: [] });
+  await runRc([], { ...h.options, interactive: false, selectFn: async () => assert.fail('unexpected menu') });
+  assert.equal(h.calls.length, 1);
+  const json = harness({ machines: [] });
+  await runRc(['--json'], { ...json.options, interactive: true, selectFn: async () => assert.fail('unexpected menu') });
+  assert.equal(json.calls.length, 1);
+  assert.deepEqual(JSON.parse(json.output.join('')), { ok: true, machines: [] });
+});
