@@ -20,6 +20,12 @@ import { localWorkflowCanvasPlugin } from "./scripts/workflow-canvas-dev.mjs";
 import { isMigrationFile } from "./scripts/migration-plan.mjs";
 import { normalizeNitroOutput } from "./scripts/normalize-nitro-output.mjs";
 
+// The linked SDK brings the MCP SDK's pkce-challenge, which exports only
+// `browser` and `node`; a Worker matches neither. Its browser build is Web Crypto.
+const pkceChallengeWeb = ["./node_modules", "../../node_modules"]
+  .map((dir) => fileURLToPath(new URL(`${dir}/pkce-challenge/dist/index.browser.js`, import.meta.url)))
+  .find((file) => existsSync(file));
+
 // The CMS frontend is linked from a sibling application. With
 // `preserveSymlinks`, imports inside that linked source resolve from its real
 // path, not Local Studio's node_modules. Keep its public Workbench dependency
@@ -304,6 +310,7 @@ export default defineConfig(({ command, isPreview }) => ({
     tsconfigPaths: true,
     preserveSymlinks: true,
     alias: [
+      ...(pkceChallengeWeb ? [{ find: /^pkce-challenge$/, replacement: pkceChallengeWeb }] : []),
       {
         find: /^@inneranimalmedia\/agentsam-ide\/surface\/workspace-editor\.css$/,
         replacement: resolvePath(idePackageRoot, "dist/surface/workspace-editor.css"),

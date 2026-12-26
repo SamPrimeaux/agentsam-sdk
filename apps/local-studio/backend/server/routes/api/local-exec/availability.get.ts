@@ -1,6 +1,6 @@
 import { defineHandler } from "nitro/h3";
 import { cloudflareEnv, hasSdkBearer } from "../../../lib/cloudflare-runtime";
-import { isLocalBashAvailable, isLocalCaffeinateAvailable } from "@inneranimalmedia/agentsam-sdk/sam/local-execution";
+import { isLocalBashAvailable, isLocalCaffeinateAvailable } from "@inneranimalmedia/agentsam-sdk/sam/local-script-runtime";
 
 export default defineHandler(async (event) => {
   const env = cloudflareEnv(event);
