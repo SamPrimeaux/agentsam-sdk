@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createSqliteD1 } from './work-sqlite-d1.js';
 import { handleWorkflowCanvasRequest, loadAccountWorkflow } from './work-workflows.js';
-import { executeCanvasWorkflow } from './work-workflow-runtime.js';
+import { analyzeWorkflow, executeCanvasWorkflow } from './work-workflow-runtime.js';
 
 function fixture(t) {
   const DB = createSqliteD1();
@@ -506,4 +506,83 @@ test('a published action node executes after its exact approval and returns a re
   const approvalRow = await DB.prepare('SELECT status,execution_step_id FROM agentsam_approval_queue WHERE id=?').bind(detail.run.approvalHistory[0].approvalId).first();
   assert.equal(approvalRow.status, 'approved');
   assert.equal(approvalRow.execution_step_id, detail.run.steps[0].id);
+});
+
+const link = (fromNodeKey, toNodeKey, priority = 0) => ({ fromNodeKey, toNodeKey, conditionType: 'always', priority });
+const agent = key => ({ nodeKey: key, kind: 'agent', title: key, config: { system_prompt: 'agent ' + key } });
+
+function swarmGraph(graph, maxConcurrency) {
+  return { ...graph, entryNodeKey: 'split', outputSchema: { type: 'object' },
+    nodes: [{ nodeKey: 'split', kind: 'parallel', title: 'Split', config: maxConcurrency ? { max_concurrency: maxConcurrency } : {} },
+      agent('a'), agent('b'), agent('c'),
+      { nodeKey: 'gather', kind: 'join', title: 'Gather' }, { nodeKey: 'done', kind: 'output', title: 'Return' }],
+    edges: [link('split', 'a'), link('split', 'b', 1), link('split', 'c', 2), link('a', 'gather'), link('b', 'gather'), link('c', 'gather'), link('gather', 'done')] };
+}
+
+async function startSwarm(f, graph) {
+  assert.equal((await f.invoke('', 'PUT', graph)).status, 200);
+  const published = await f.invoke('/' + f.id + '/publish', 'POST', { revision: 1 });
+  assert.equal(published.status, 200, JSON.stringify(await published.clone().json()));
+  const { run } = await (await f.invoke('/' + f.id + '/start', 'POST', { input: { evidence: [] } }, { key: 'swarm-request' })).json();
+  return { run, params: f.instances.get(run.id).params };
+}
+
+// Like the Workflows engine, a step name must identify exactly one piece of work.
+const uniqueSteps = () => {
+  const names = new Set();
+  return { do: async (name, ...args) => { assert(!names.has(name), 'duplicate step ' + name); names.add(name); return args.at(-1)(); } };
+};
+
+const promptKey = request => request.messages[0].content.split('\n').at(-1).replace('agent ', '');
+
+for (const [limit, expected] of [[undefined, 3], [2, 2]]) {
+  test(`parallel paths run together (limit ${limit ?? 'none'}) and the join keys their results`, async t => {
+    const f = fixture(t);
+    let running = 0;
+    let peak = 0;
+    f.env.AGENTSAM_WAI.run = async (_model, request) => {
+      peak = Math.max(peak, ++running);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      running -= 1;
+      return { response: { from: promptKey(request) } };
+    };
+    const { run, params } = await startSwarm(f, swarmGraph(f.graph, limit));
+    await executeCanvasWorkflow(f.env, params, uniqueSteps(), loadAccountWorkflow);
+    const { run: result } = await (await f.invoke('/' + f.id + '/runs/' + run.id, 'GET')).json();
+    assert.equal(result.status, 'completed');
+    assert.deepEqual(result.output, { a: { from: 'a' }, b: { from: 'b' }, c: { from: 'c' } });
+    assert.equal(peak, expected);
+    assert.equal(result.steps.length, 6);
+    assert(result.steps.every(step => step.status === 'completed'));
+    assert.deepEqual([result.steps[0].nodeKey, result.steps.at(-1).nodeKey], ['split', 'done']);
+  });
+}
+
+test('a failed parallel path lets its siblings finish, then fails the run', async t => {
+  const f = fixture(t);
+  f.env.AGENTSAM_WAI.run = async (_model, request) => {
+    if (promptKey(request) === 'a') return { response: 'not-json' };
+    await new Promise(resolve => setTimeout(resolve, 20));
+    return { response: { ok: true } };
+  };
+  const { run, params } = await startSwarm(f, swarmGraph(f.graph));
+  await assert.rejects(executeCanvasWorkflow(f.env, params, uniqueSteps(), loadAccountWorkflow));
+  const { run: result } = await (await f.invoke('/' + f.id + '/runs/' + run.id, 'GET')).json();
+  assert.equal(result.status, 'failed');
+  const status = Object.fromEntries(result.steps.map(step => [step.nodeKey, step.status]));
+  assert.deepEqual(status, { split: 'failed', a: 'failed', b: 'completed', c: 'completed' });
+});
+
+test('analyze rejects parallel shapes the runner cannot execute safely', async t => {
+  const f = fixture(t);
+  const base = swarmGraph(f.graph);
+  const check = async (graph, pattern) => {
+    const report = analyzeWorkflow({ ...graph, nodes: graph.nodes.map(node => ({ config: {}, ...node })) }, f.env);
+    assert.equal(report.runnable, false);
+    assert.match(report.errors.join(' '), pattern);
+  };
+  await check({ ...base, edges: base.edges.filter(edge => edge.toNodeKey !== 'b' && edge.toNodeKey !== 'c' && edge.fromNodeKey !== 'b' && edge.fromNodeKey !== 'c') }, /at least two paths/);
+  await check({ ...base, edges: [...base.edges.filter(edge => edge.fromNodeKey !== 'c'), link('c', 'done')] }, /cannot contain an output/);
+  await check({ ...base, nodes: base.nodes.map(node => node.nodeKey === 'b' ? { nodeKey: 'b', kind: 'approval', title: 'Review', config: { action_summary: 'x' } } : node) }, /cannot contain an approval/);
+  await check({ ...base, edges: [...base.edges.filter(edge => edge.fromNodeKey !== 'b'), link('b', 'a')] }, /cannot share a step|cannot enter/);
 });

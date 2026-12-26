@@ -61,15 +61,15 @@ const NODE_META: Record<WorkflowNodeKind, { label: string; description: string; 
   agent: { label: "Agent", description: "Run a bounded prompt and return structured JSON", Icon: Bot },
   branch: { label: "Branch", description: "Choose the next path based on a result", Icon: GitBranch },
   approval: { label: "Approval", description: "Pause so an account owner or admin can review", Icon: ShieldCheck },
-  parallel: { label: "Parallel", description: "Start independent branches", Icon: Layers3 },
-  join: { label: "Join", description: "Wait for incoming branches", Icon: Merge },
+  parallel: { label: "Parallel", description: "Run two or more paths at the same time", Icon: Layers3 },
+  join: { label: "Join", description: "Continue once every path has finished", Icon: Merge },
   output: { label: "Result", description: "Return the result of this workflow", Icon: CircleDot },
 };
 
-const NODE_KINDS: WorkflowNodeKind[] = ["action", "agent", "branch", "approval", "output"];
+const NODE_KINDS: WorkflowNodeKind[] = ["action", "agent", "branch", "approval", "parallel", "join", "output"];
 const STEP_GROUPS: Array<{ label: string; kinds: WorkflowNodeKind[] }> = [
   { label: "Do the work", kinds: ["agent", "action"] },
-  { label: "Control the flow", kinds: ["branch", "approval"] },
+  { label: "Control the flow", kinds: ["branch", "approval", "parallel", "join"] },
   { label: "Finish", kinds: ["output"] },
 ];
 const STATUS_LABEL: Record<WorkflowNodeStatus, string> = {
@@ -159,9 +159,10 @@ function newNode(kind: WorkflowNodeKind, graph: WorkflowGraph, anchorNodeKey?: s
     b[1].x - a[1].x || a[1].y - b[1].y,
   )[0]?.[1];
   const origin = anchor || rightmost;
+  const siblings = anchor ? graph.edges.filter((edge) => edge.fromNodeKey === anchorNodeKey).length : 0;
   node.ui = {
     position: origin
-      ? { x: origin.x + WORKFLOW_NODE_SIZE.width + 84, y: origin.y }
+      ? { x: origin.x + WORKFLOW_NODE_SIZE.width + 84, y: origin.y + siblings * (WORKFLOW_NODE_SIZE.height + 32) }
       : { x: 72, y: 72 },
   };
   return node;
