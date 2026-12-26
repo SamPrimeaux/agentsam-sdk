@@ -1,6 +1,7 @@
 import AppKit
 import AgentSamIslandCore
 import Foundation
+import SwiftUI
 import UserNotifications
 
 // AgentSam Swift island: menu bar extra + native notifications with actions.
@@ -17,15 +18,30 @@ import UserNotifications
 // Run loose (`swift run`, no bundle) the menu bar extra still works but
 // notifications report `unavailable` instead of crashing or pretending.
 
+// UserNotifications callbacks and AppKit actions may arrive concurrently.
+// A single writer preserves JSON-line framing and never blocks AppKit on pipe I/O.
+private let bridgeOutput = DispatchQueue(label: "agentsam.island.bridge-output")
+
 func emit(_ event: IslandEvent) {
     guard let line = event.line() else { return }
-    FileHandle.standardOutput.write(Data((line + "\n").utf8))
+    let bytes = Data((line + "\n").utf8)
+    bridgeOutput.async {
+        do {
+            try FileHandle.standardOutput.write(contentsOf: bytes)
+        } catch {
+            // The host disappeared: the helper has no authority to run alone.
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+    }
 }
 
 final class IslandDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem?
+    private var statusWindow: NSWindow?
+    private let presentation = NativeStatusModel()
     private var unreadCount = 0
     private var signedIn = false
+    private var snapshotReceived = false
     private var notifications: NotificationAuthorization = .unavailable
     private var notificationsReason: String? = "not initialized"
 
@@ -61,12 +77,21 @@ final class IslandDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
         guard let statusItem else { return }
         if let button = statusItem.button {
             button.title = unreadCount > 0 ? " \(unreadCount)" : ""
-            button.toolTip = signedIn
-                ? (unreadCount > 0 ? "AgentSam — \(unreadCount) unread" : "AgentSam — no unread notifications")
-                : "AgentSam — not signed in"
+            button.toolTip = !snapshotReceived
+                ? "AgentSam — connecting"
+                : signedIn
+                    ? (unreadCount > 0 ? "AgentSam — \(unreadCount) unread" : "AgentSam — no unread notifications")
+                    : "AgentSam — not signed in"
         }
+        presentation.update(
+            snapshotReceived: snapshotReceived,
+            signedIn: signedIn,
+            unreadCount: unreadCount,
+            notifications: notifications
+        )
         let menu = NSMenu()
-        for entry in IslandMenu.entries(unreadCount: unreadCount, signedIn: signedIn, notifications: notifications) {
+        for entry in IslandMenu.entries(unreadCount: unreadCount, signedIn: signedIn,
+                                        notifications: notifications, snapshotReceived: snapshotReceived) {
             switch entry {
             case .header(let title):
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -74,6 +99,10 @@ final class IslandDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
                 menu.addItem(item)
             case .separator:
                 menu.addItem(.separator())
+            case .nativeStatus(let title):
+                let item = NSMenuItem(title: title, action: #selector(openNativeStatus), keyEquivalent: "")
+                item.target = self
+                menu.addItem(item)
             case .command(let title, let command, _):
                 let item = NSMenuItem(title: title, action: #selector(menuCommand(_:)), keyEquivalent: "")
                 item.target = self
@@ -87,6 +116,24 @@ final class IslandDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
             }
         }
         statusItem.menu = menu
+    }
+
+    @objc private func openNativeStatus() {
+        if statusWindow == nil {
+            let controller = NSHostingController(rootView: NativeStatusView(
+                model: presentation,
+                command: { emit(.command($0)) },
+                hostAction: { emit(.hostAction($0)) }
+            ))
+            let window = NSWindow(contentViewController: controller)
+            window.title = "AgentSam Status"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            statusWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        statusWindow?.makeKeyAndOrderFront(nil)
     }
 
     @objc private func menuCommand(_ sender: NSMenuItem) {
@@ -239,14 +286,22 @@ final class IslandDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
         // EOF means the host went away: exit rather than orphan a menu
         // bar extra with nobody behind it.
         Thread.detachNewThread { [weak self] in
-            while let line = readLine() {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.isEmpty { continue }
-                guard let message = HostMessage.parse(line: trimmed) else {
-                    emit(.error("unparseable host message dropped"))
-                    continue
+            var decoder = BridgeFrameDecoder()
+            do {
+                while let bytes = try FileHandle.standardInput.read(upToCount: 4096), !bytes.isEmpty {
+                    for line in try decoder.ingest(bytes) {
+                        let trimmed = line.trimmingCharacters(in: .whitespaces)
+                        if trimmed.isEmpty { continue }
+                        guard let message = HostMessage.parse(line: trimmed) else {
+                            emit(.error("unparseable host message dropped"))
+                            continue
+                        }
+                        DispatchQueue.main.async { self?.handle(message) }
+                    }
                 }
-                DispatchQueue.main.async { self?.handle(message) }
+                try decoder.finish()
+            } catch {
+                emit(.error("invalid host frame; closing native helper"))
             }
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }
@@ -255,6 +310,9 @@ final class IslandDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
     private func handle(_ message: HostMessage) {
         switch message {
         case .state(let unread, let signedIn):
+            // Snapshot polling must not rebuild an identical native menu.
+            guard !snapshotReceived || unreadCount != unread || self.signedIn != signedIn else { return }
+            snapshotReceived = true
             unreadCount = unread
             self.signedIn = signedIn
             rebuildMenu()

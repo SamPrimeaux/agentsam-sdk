@@ -12,6 +12,8 @@ import Foundation
 /// re-validates against the same list before dispatching.
 public enum Bridge {
     public static let version = 1
+    /// Maximum encoded JSON frame size (bytes, excluding newline).
+    public static let maxFrameBytes = 16 * 1024
     /// Notification category registered with UserNotifications. Actions are
     /// fixed until the registry grows an approval command; the island never
     /// invents approve/deny semantics the product does not have.
@@ -52,6 +54,37 @@ public enum HostAction: String, Codable {
     case permissionLoginItems = "permission.login_items"
 }
 
+/// Incremental JSON-lines decoding for a byte stream. Unlike readLine(),
+/// the decoder caps the buffer before allocating a potentially huge frame.
+/// A partial/invalid frame is a protocol error, never a valid host message.
+public struct BridgeFrameDecoder {
+    public enum FrameError: Error { case oversized, invalidUTF8, incomplete }
+    private var pending = Data()
+
+    public init() {}
+
+    public mutating func ingest(_ data: Data) throws -> [String] {
+        var lines: [String] = []
+        for byte in data {
+            if byte == 10 {
+                guard let line = String(data: pending, encoding: .utf8) else {
+                    throw FrameError.invalidUTF8
+                }
+                lines.append(line)
+                pending.removeAll(keepingCapacity: true)
+            } else {
+                guard pending.count < Bridge.maxFrameBytes else { throw FrameError.oversized }
+                pending.append(byte)
+            }
+        }
+        return lines
+    }
+
+    public func finish() throws {
+        if !pending.isEmpty { throw FrameError.incomplete }
+    }
+}
+
 // MARK: - Host -> island
 
 public enum HostMessage: Equatable {
@@ -76,7 +109,8 @@ public enum HostMessage: Equatable {
     /// newer protocol version, or missing required fields: the island logs
     /// and keeps running rather than guessing.
     public static func parse(line: String) -> HostMessage? {
-        guard let data = line.data(using: .utf8),
+        guard line.utf8.count <= Bridge.maxFrameBytes,
+              let data = line.data(using: .utf8),
               let wire = try? JSONDecoder().decode(Wire.self, from: data),
               wire.v == Bridge.version
         else { return nil }
@@ -164,7 +198,7 @@ public enum IslandEvent: Equatable {
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        guard let data = try? encoder.encode(wire) else { return nil }
+        guard let data = try? encoder.encode(wire), data.count <= Bridge.maxFrameBytes else { return nil }
         return String(data: data, encoding: .utf8)
     }
 }
@@ -177,6 +211,8 @@ public enum MenuEntry: Equatable {
     /// Disabled status line (unread count / sign-in truth).
     case header(String)
     case separator
+    /// Presentation owned by the Swift island, not a host RPC command.
+    case nativeStatus(title: String)
     case command(title: String, command: String, keyEquivalent: String?)
     case hostAction(title: String, action: HostAction, keyEquivalent: String?)
 }
@@ -185,10 +221,13 @@ public enum IslandMenu {
     public static func entries(
         unreadCount: Int,
         signedIn: Bool,
-        notifications: NotificationAuthorization = .unavailable
+        notifications: NotificationAuthorization = .unavailable,
+        snapshotReceived: Bool = true
     ) -> [MenuEntry] {
         let header: String
-        if !signedIn {
+        if !snapshotReceived {
+            header = "AgentSam — connecting"
+        } else if !signedIn {
             header = "AgentSam — not signed in"
         } else if unreadCount > 0 {
             header = "AgentSam — \(unreadCount) unread"
@@ -197,6 +236,7 @@ public enum IslandMenu {
         }
         return [
             .header(header),
+            .nativeStatus(title: "AgentSam Status…"),
             .separator,
             .hostAction(title: "Open Dashboard", action: .open, keyEquivalent: nil),
             .command(title: "Quick Capture", command: "chat.quick_capture", keyEquivalent: nil),

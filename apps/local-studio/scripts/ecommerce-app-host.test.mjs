@@ -203,6 +203,10 @@ test('desktop host validates product destinations before navigation and leaves t
     const valid = '/apps/ecommerce-cms-agentsam?page=' + encodeURIComponent('/admin/products/create');
 
     assert.equal(consoleDestination('/admin/products/create'), valid);
+    for (const section of ['', '/overview', '/finance', '/health', '/security']) {
+      assert.equal(consoleDestination('/admin/analytics' + section), '/admin/analytics' + section);
+    }
+
     const themeEditor = '/admin/sites/site_a/themes/theme_plain-jane/editor/home';
     assert.equal(consoleDestination(themeEditor),
       '/apps/ecommerce-cms-agentsam?page=' + encodeURIComponent(themeEditor));

@@ -54,23 +54,11 @@ pub fn register(app: &AppHandle) {
 /// Bring Studio forward (main, else any studio-N, else reopen) and deliver
 /// `chat.quick_capture` to exactly that window.
 pub fn trigger(app: &AppHandle) {
-    let already_open = crate::menu::target_window(app).is_some();
     let Some(window) = crate::menu::focus_or_open_window(app) else {
         eprintln!("Quick Capture: no Studio window could be opened");
         return;
     };
-    let label = window.label().to_owned();
-    if already_open {
-        crate::menu::emit_command(app, &label, COMMAND);
-        return;
-    }
-    // A reopened window needs time to mount its bridge listener before the
-    // command lands (same delay the tray check-update request uses).
-    let app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(3000));
-        crate::menu::emit_command(&app, &label, COMMAND);
-    });
+    crate::menu::emit_command(app, window.label(), COMMAND);
 }
 
 #[cfg(test)]

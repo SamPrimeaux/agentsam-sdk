@@ -35,6 +35,7 @@ fn main() {
         .manage(system::WorkspaceOpenState::default())
         .manage(tray::NotificationState::default())
         .manage(swift_island::SwiftIslandState::default())
+        .manage(menu::NativeMenuDelivery::default())
         .manage(keychain::IdentityPendingState::default())
         .manage(keychain::IdentitySessionState::default())
         .setup(|app| {
@@ -58,6 +59,18 @@ fn main() {
             deep_link::register_scheme(app)?;
             selftest::maybe_run(app.handle());
             Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            use tauri::Manager;
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                menu::reset_delivery(webview.app_handle(), webview.label(), false);
+            }
+        })
+        .on_window_event(|window, event| {
+            use tauri::Manager;
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                menu::reset_delivery(window.app_handle(), window.label(), true);
+            }
         })
         .on_menu_event(|app, event| menu::handle_menu_event(app, event.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
@@ -130,6 +143,7 @@ fn main() {
             agent_sam_pet::toggle_agent_sam_pet,
             agent_sam_pet::close_agent_sam_pet,
             tray::sync_native_notifications,
+            menu::native_menu_ready,
             selftest::native_selftest_ack,
             color_panel::native_color_panel_supported,
             color_panel::native_color_panel_open,

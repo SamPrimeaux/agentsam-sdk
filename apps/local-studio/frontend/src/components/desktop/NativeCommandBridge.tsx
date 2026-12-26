@@ -196,9 +196,13 @@ export function NativeCommandBridge() {
           if (!isAddressedToThisWindow(e.payload)) return;
           handler(e.payload);
         });
-        if (!stop) return;
-        if (cancelled) stop();
-        else stops.push(stop);
+        if (!stop) return false;
+        if (cancelled) {
+          stop();
+          return false;
+        }
+        stops.push(stop);
+        return true;
       };
       const ack = (note: string) => {
         const invoke = getTauriInvoke();
@@ -212,8 +216,18 @@ export function NativeCommandBridge() {
             (error) => ack(`${command} threw ${String(error)}`),
           );
         } else console.warn("[native-menu] ignored malformed payload", payload);
+      }).then(async (listening) => {
+        if (!listening || cancelled) return;
+        const invoke = getTauriInvoke();
+        try {
+          // Only announce readiness after the event listener is installed.
+          await invoke?.("native_menu_ready", {});
+        } catch (error) {
+          // A hosted frontend can still run in a pre-handshake desktop build.
+          console.warn("[native-menu] readiness handshake unavailable", String(error));
+        }
+        if (!cancelled) ack(`bridge listening in window ${getTauriWindowLabel() ?? "?"}`);
       });
-      ack(`bridge listening in window ${getTauriWindowLabel() ?? "?"}`);
       void attach<unknown>(CHECK_UPDATE_EVENT, () => void runCommand("app.check_updates"));
       void attach<{ sessionId?: string; hex?: string }>(NATIVE_COLOR_EVENT, (payload) => {
         if (payload?.sessionId && payload.hex) applySessionBackground(payload.sessionId, payload.hex);

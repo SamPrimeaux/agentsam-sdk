@@ -7,6 +7,11 @@ export function consoleDestination(path: string): string | null {
   if (!path.startsWith('/') || path.startsWith('//') || /[\\#]/.test(path)) return null;
   const url = new URL(path, 'https://console.invalid');
   if (url.origin !== 'https://console.invalid') return null;
+  // These exact, registered Studio analytics routes render the existing
+  // shared analytics package directly; the web Worker retains document routing.
+  if (/^\/admin\/analytics(?:\/(?:overview|finance|health|security))?\/?$/.test(url.pathname) && !url.search) {
+    return url.pathname.replace(/\/$/, '');
+  }
   // Ecommerce routes must win before the broad /admin shell route matcher:
   // Theme Studio and Product Studio are hosted under /admin but render from
   // the installed Ecommerce package, not the Local Studio shell fallback.
@@ -31,8 +36,8 @@ export function createDesktopConsoleHost(navigate: (path: string) => void) {
         const url = new URL(path, 'https://console.invalid');
         const page = url.searchParams.get('page');
         const resolved = page && resolveEcommerceAdminPath(page);
-        if (resolved && (!isPackagedDesktop() || resolveEcommerceAssetPath(resolved))) {
-          destination = '/apps/ecommerce-cms-agentsam?page=' + encodeURIComponent(resolved);
+        if (resolved) {
+          destination = consoleDestination(resolved);
         }
       } else {
         destination = consoleDestination(path);
@@ -48,11 +53,15 @@ export function createDesktopConsoleHost(navigate: (path: string) => void) {
     activateAssistant() { navigate('/admin/agentsam'); },
     async request(request: Request): Promise<Response> {
       const url = new URL(request.url);
-      if (url.origin !== window.location.origin) throw new Error('Console request outside installed application');
+      if (url.protocol !== window.location.protocol || url.host !== window.location.host) {
+        throw new Error('Console request outside installed application');
+      }
       if (!url.pathname.startsWith('/api/')) throw new Error('Console request route is not an application API');
       // The shared desktop fetch adapter transports the authenticated request.
       // The Worker remains authoritative for route handling and authorization.
-      return fetch(request);
+      // Reconstruct in the host realm; preserves method, body, headers,
+      // credentials and AbortSignal instead of stringifying a foreign Request.
+      return fetch(new Request(request));
     },
   };
 }

@@ -59,9 +59,12 @@
   }
 
   target.fetch = async function agentsamDesktopServiceFetch(input, init) {
-    const requestInput = input instanceof Request
-      ? input
-      : new URL(String(input), target.location.href).href;
+    // Requests created by a same-origin iframe have another JS realm's
+    // Request prototype. Stringifying them turns /api/... into
+    // "[object Request]" and the static desktop asset server returns HTML.
+    const requestInput = typeof input === "string"
+      ? new URL(input, target.location.href).href
+      : input;
     const request = new Request(requestInput, init);
     const url = new URL(request.url, target.location.href);
     const sameOrigin = url.protocol === target.location.protocol && url.host === target.location.host;

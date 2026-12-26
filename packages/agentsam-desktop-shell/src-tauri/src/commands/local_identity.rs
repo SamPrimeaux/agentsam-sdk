@@ -3,6 +3,8 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -16,6 +18,23 @@ struct IdentityRuntimeConfig {
     authority: String,
     #[serde(default)]
     service_origin: Option<String>,
+}
+
+// Reuse transport and TLS connections across Studio/identity requests.
+// Credentials remain request-scoped: the pool has no default auth or cookies.
+fn service_http_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .pool_max_idle_per_host(4)
+                .pool_idle_timeout(Duration::from_secs(60))
+                .connect_timeout(Duration::from_secs(15))
+                .build()
+                .map_err(|error| format!("studio_service_transport_unavailable:{error}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 fn default_authority() -> String {
@@ -226,7 +245,7 @@ async fn native_vault_session_request(
     }
 
     let url = format!("{origin}{path}");
-    let mut builder = reqwest::Client::new()
+    let mut builder = service_http_client()?
         .request(method.clone(), url)
         .header("accept", "application/json")
         .header("X-AgentSam-Native-Client", "1")
@@ -479,7 +498,7 @@ async fn service_studio_bridge(
     let has_accept = api_headers
         .iter()
         .any(|(name, _)| name == reqwest::header::ACCEPT);
-    let mut builder = reqwest::Client::new()
+    let mut builder = service_http_client()?
         .request(method.clone(), url)
         .header("X-AgentSam-Native-Client", "1");
     if request.operation.trim() != "api" {
@@ -647,7 +666,7 @@ async fn service_identity_bridge(
     }
 
     let url = format!("{origin}{path}");
-    let client = reqwest::Client::new();
+    let client = service_http_client()?;
     let mut builder = client.request(method.clone(), url);
     if native_session {
         builder = builder.header("X-AgentSam-Native-Client", "1");
@@ -878,6 +897,17 @@ pub async fn local_identity_bridge(app: AppHandle, request_json: String) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn service_transport_is_reused_without_default_authorization() {
+        let first = service_http_client().unwrap();
+        let second = service_http_client().unwrap();
+        assert!(std::ptr::eq(first, second));
+        let request = second.get("https://example.invalid/api/status").build().unwrap();
+        assert!(!request.headers().contains_key(reqwest::header::AUTHORIZATION));
+        assert!(!request.headers().contains_key(reqwest::header::COOKIE));
+    }
+
 
     #[test]
     fn generic_api_transport_preserves_safe_headers_and_credential_mode() {

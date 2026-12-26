@@ -8,7 +8,7 @@ const bootstrap = await readFile(
   "utf8",
 );
 
-function makeWindow({ invoke, exposeTauri = true, exposeOnTop = false } = {}) {
+function makeWindow({ invoke, exposeTauri = true, exposeOnTop = false, requestConstructor = Request } = {}) {
   const calls = [];
   const originalCalls = [];
   const win = {
@@ -46,7 +46,7 @@ function makeWindow({ invoke, exposeTauri = true, exposeOnTop = false } = {}) {
   }
   vm.runInNewContext(bootstrap, {
     window: win,
-    Request,
+    Request: requestConstructor,
     Response,
     Headers,
     URL,
@@ -79,6 +79,21 @@ test("desktop fetch forwards same-origin API requests through the authenticated 
     path: "/api/work/canvases?limit=10",
     method: "GET",
   });
+});
+
+test("desktop fetch accepts a Request from another realm without converting it to a static URL", async () => {
+  class OtherRealmRequest extends Request {}
+  const { win, calls, originalCalls } = makeWindow({ requestConstructor: OtherRealmRequest });
+  const request = new Request("http://tauri.localhost/api/analytics/financial?range=30d", {
+    method: "POST", headers: { "content-type": "application/json" }, body: '{"test":true}',
+  });
+  assert.equal(request instanceof OtherRealmRequest, false);
+  assert.equal((await win.fetch(request)).status, 200);
+  assert.equal(originalCalls.length, 0);
+  const payload = JSON.parse(calls[0].args.requestJson);
+  assert.equal(payload.path, "/api/analytics/financial?range=30d");
+  assert.equal(payload.method, "POST");
+  assert.equal(Buffer.from(payload.body_base64, "base64").toString(), '{"test":true}');
 });
 
 test("desktop fetch preserves request bodies and binary response bytes", async () => {

@@ -16,7 +16,7 @@
 //! as either an implemented command or a disabled placeholder (see the matrix in
 //! `docs/native-capability-ledger.md`).
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::{
@@ -27,6 +27,69 @@ use tauri::{
 pub const EVENT: &str = "agentsam://native-menu";
 static NEXT_WINDOW: AtomicUsize = AtomicUsize::new(1);
 static WINDOW_ZOOMS: OnceLock<Mutex<HashMap<String, f64>>> = OnceLock::new();
+const MAX_PENDING_COMMANDS: usize = 64;
+
+#[derive(Default)]
+struct WindowDelivery {
+    ready: bool,
+    pending: VecDeque<String>,
+}
+
+impl WindowDelivery {
+    fn enqueue(&mut self, command: &str) -> bool {
+        if self.pending.len() >= MAX_PENDING_COMMANDS {
+            return false;
+        }
+        self.pending.push_back(command.to_owned());
+        true
+    }
+}
+
+/// A window declares readiness only after the frontend has installed its
+/// native-command listener. OS actions are retained while it is loading,
+/// rather than relying on a fixed timer and silently dropping slow launches.
+#[derive(Default)]
+pub struct NativeMenuDelivery(Mutex<HashMap<String, WindowDelivery>>);
+
+pub fn reset_delivery(app: &AppHandle, label: &str, destroyed: bool) {
+    let state = app.state::<NativeMenuDelivery>();
+    if let Ok(mut windows) = state.0.lock() {
+        if destroyed {
+            windows.remove(label);
+        } else if let Some(window) = windows.get_mut(label) {
+            window.ready = false;
+        }
+    };
+}
+
+fn flush_commands(app: &AppHandle, label: &str, window: &mut WindowDelivery) {
+    if !window.ready {
+        return;
+    }
+    while let Some(command) = window.pending.front() {
+        if let Err(error) = app.emit(EVENT, menu_payload(command, label)) {
+            eprintln!("Studio menu dispatch failed ({command}): {error}");
+            break;
+        }
+        window.pending.pop_front();
+    }
+}
+
+#[tauri::command]
+pub fn native_menu_ready(window: WebviewWindow) -> Result<(), String> {
+    let label = window.label();
+    if label != "main" && !label.starts_with("studio-") {
+        return Err("native_menu_window_not_supported".into());
+    }
+    let app = window.app_handle();
+    let state = app.state::<NativeMenuDelivery>();
+    let mut windows = state.0.lock().map_err(|_| "native_menu_delivery_locked")?;
+    let delivery = windows.entry(label.to_owned()).or_default();
+    delivery.ready = true;
+    flush_commands(app, label, delivery);
+    Ok(())
+}
+
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct MenuPayload {
@@ -386,9 +449,22 @@ pub fn focus_or_open_window(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 pub(crate) fn emit_command(app: &AppHandle, label: &str, command: &str) {
-    if let Err(err) = app.emit(EVENT, menu_payload(command, label)) {
-        eprintln!("Studio menu dispatch failed ({command}): {err}");
+    let state = app.state::<NativeMenuDelivery>();
+    let Ok(mut windows) = state.0.lock() else {
+        eprintln!("Studio menu delivery state unavailable");
+        return;
+    };
+    if app.get_webview_window(label).is_none() {
+        return;
     }
+    let delivery = windows.entry(label.to_owned()).or_default();
+    // First retry pending delivery before consuming queue capacity.
+    flush_commands(app, label, delivery);
+    if !delivery.enqueue(command) {
+        eprintln!("Studio menu queue full for {label}; command not queued ({command})");
+        return;
+    }
+    flush_commands(app, label, delivery);
 }
 
 pub fn handle_menu_event(app: &AppHandle, id: &str) {
@@ -526,6 +602,20 @@ const SHORTCUTS_HELP: &str = "⇧⌘Space — Quick Capture (works from any app)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_commands_are_ordered_and_bounded() {
+        let mut window = WindowDelivery::default();
+        assert!(!window.ready);
+        assert!(window.enqueue("chat.new"));
+        assert!(window.enqueue("settings.open"));
+        for _ in 2..MAX_PENDING_COMMANDS {
+            assert!(window.enqueue("view.open_terminal"));
+        }
+        assert!(!window.enqueue("chat.quick_capture"));
+        assert_eq!(window.pending.pop_front().as_deref(), Some("chat.new"));
+        assert_eq!(window.pending.pop_front().as_deref(), Some("settings.open"));
+    }
 
     #[test]
     fn event_id_is_stable() {

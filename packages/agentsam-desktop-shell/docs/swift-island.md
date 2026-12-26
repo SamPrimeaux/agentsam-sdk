@@ -1,9 +1,10 @@
 # Swift island — menu bar extra + native notifications
 
-Alliance, not rewrite. The Rust/Tauri shell stays host; a small Swift helper
+Swift/SwiftUI owns native Apple presentation; Rust owns the portable host and
+validated operations. The existing Rust/Tauri shell stays host; a Swift helper
 (`swift-island/`, product `agentsam-swift-island`) owns only the macOS
 presentation AppKit/UserNotifications do better than a webview: the menu bar
-extra and notifications with actions. It is failure-isolated as its own
+extra, native SwiftUI status window, and notifications with actions. It is failure-isolated as its own
 process — if it is absent or exits, the shell's Tauri tray and notification
 plugin carry the product exactly as before.
 
@@ -14,7 +15,7 @@ plugin carry the product exactly as before.
 | Windows, app menu structure/behavior | `src-tauri/src/menu.rs` (+ `docs/native-menu-matrix.md`) |
 | Command ids and what they do | frontend registry `apps/local-studio/frontend/src/lib/commands/native-commands.ts` |
 | Global hotkey quick capture | `src-tauri/src/quick_capture.rs` (`CmdOrCtrl+Shift+Space` → `chat.quick_capture`) |
-| Menu bar extra rendering, notification presentation/actions | Swift island (`swift-island/Sources/AgentSamIsland/main.swift`) |
+| Menu bar extra, native status window, notification presentation/actions | Swift island (`swift-island/Sources/AgentSamIsland/main.swift`) |
 | Bridge protocol, allowlist, menu model | `swift-island/Sources/AgentSamIslandCore/Bridge.swift` |
 | Spawning, validation, dispatch, fallback | `src-tauri/src/swift_island.rs` |
 | Account/session/auth, daemon, tools | existing shell/product layers — the island holds none of it |
@@ -43,6 +44,8 @@ Rules:
 - Notification actions are Open and Quick Capture. Approve/deny/reply land
   only when the registry grows a real approval command; the island never
   invents semantics the product does not have.
+- Frames are bounded to 16 KiB (UTF-8 JSON, excluding newline). Both sides reject malformed or oversized frames. Host writes use a bounded off-main queue; Swift stdout is serialized off the UI thread. State is replayed on helper readiness. The status window distinguishes connecting from signed-out and only projects the existing account snapshot.
+- Native commands are queued per window until its frontend listener acknowledges readiness; no timing-based command delivery.
 - One menu bar presence: when the island's `ready` arrives the host removes
   the Tauri tray; if the helper exits, the host restores it.
 
@@ -82,7 +85,7 @@ shell sources change.
 1. Build/bundle as usual on the Mac (`prepare-sidecars` logs
    `bundled Swift island: …`; `build-brand` logs it bundled for the target).
 2. Launch: one menu bar extra (sparkles + unread count), no duplicate tray.
-   Header shows signed-in/unread truth; Open Dashboard, Quick Capture, New
+   Header shows connecting until a snapshot arrives, then signed-in/unread truth; Native Status opens the SwiftUI status window. Open Dashboard, Quick Capture, New
    Chat, terminals, Settings, Check for Updates, Quit all act.
 3. First launch may prompt for notification permission (the app's prompt).
    Allow: a high/urgent inbox alert banners with Open / Quick Capture
@@ -92,6 +95,6 @@ shell sources change.
 5. Kill the helper (`pkill agentsam-swift-island`): Tauri tray reappears,
    app keeps running.
 
-Not in this slice: Touch ID/Keychain, companion AppKit window, Services
+Not in this slice: Touch ID/Keychain, full native workspace window, Services
 menu, App Intents/Shortcuts, Spotlight — later tiers of the native plan,
 each its own island on this bridge.
