@@ -14,11 +14,10 @@ rmSync(out,{recursive:true,force:true});mkdirSync(out,{recursive:true});
 execFileSync(process.execPath,[resolve(root,'packages/agentsam-workbench/scripts/build.mjs')],{cwd:root,stdio:'inherit'});
 await build({
  entryPoints:[resolve(here,'src/main.tsx')],
- bundle:true,platform:'browser',format:'iife',target:'es2022',jsx:'automatic',
- define:{'import.meta.env.DEV':'false'},
+ bundle:true,platform:'browser',format:'esm',splitting:true,target:'es2022',jsx:'automatic',
  loader:{'.svg':'dataurl'},
  define:{'import.meta.env.DEV':'false'},
- outdir:out,entryNames:'app',minify:true,logLevel:'info',
+ outdir:out,entryNames:'app',chunkNames:'chunks/[name]-[hash]',minify:true,logLevel:'info',
  alias:{
   '@inneranimalmedia/agentsam-workbench/creative-covers':resolve(root,'packages/agentsam-workbench/dist/widgets/creative-covers.js'),
   '@inneranimalmedia/agentsam-workbench/workflows':resolve(root,'packages/agentsam-workbench/dist/workflows/index.js'),
