@@ -40,6 +40,7 @@ export async function runTunnelSession({
   let address = null;
   let registration;
   let registered = false;
+  let keptEndpoint = null;
   let stopped = false;
   let heartbeat;
   let failures = 0;
@@ -67,7 +68,14 @@ export async function runTunnelSession({
           return;
         }
         try {
-          await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl, home, env });
+          const reply = await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl, home, env });
+          if (reply?.keptEndpoint) {
+            keptEndpoint = reply.keptEndpoint;
+            line(write, `  This computer already has a permanent address: ${keptEndpoint}`);
+            line(write, '  Keeping it. The temporary tunnel is not needed, so it is being stopped.');
+            session.stop();
+            return;
+          }
           const firstReport = !registered;
           const recovering = failures > 0;
           registered = true;
@@ -95,6 +103,7 @@ export async function runTunnelSession({
         }
       };
       await publish();
+      if (keptEndpoint) return;
     } else if (cfg) {
       line(write, '  This address is only for the machine at the other end, so Local Studio was not told about it.');
     } else {
@@ -146,6 +155,7 @@ export async function runTunnelSession({
   }
 
   await registration;
+  if (keptEndpoint) return 0;
   let offlineFailed = false;
   if (registered) {
     try {

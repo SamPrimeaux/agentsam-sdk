@@ -389,3 +389,11 @@ test('ACP client never swaps a rejected env API key for the stored login', async
   await assert.rejects(client.getRun('r1'), (error) => error.status === 401);
   assert.deepEqual(seen, ['Bearer aak_bad']);
 });
+
+test('agentsam run list shows ids without needing one first', async (t) => {
+  const root = await fixture(t);
+  const output = [];
+  const listing = await runRun(['list', '--local-db', '--limit', '5'], { cwd: root, write: (value) => output.push(String(value)) });
+  assert.deepEqual(listing.runs.map((run) => run.id).sort(), ['arun_child', 'arun_parent']);
+  assert.match(output.join(''), /arun_parent {2}\S+/);
+});

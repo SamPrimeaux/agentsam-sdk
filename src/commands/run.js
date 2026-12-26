@@ -17,7 +17,7 @@ function parse(argv = []) {
     url: '',
     once: false,
     after: -1,
-    limit: 200,
+    limit: null,
     intervalMs: 1000,
     objective: '',
     role: '',
@@ -29,7 +29,7 @@ function parse(argv = []) {
     children: null,
   };
   let i = 1;
-  if (!['help', 'start'].includes(out.command) && argv[i] && !String(argv[i]).startsWith('-')) out.id = String(argv[i++]);
+  if (!['help', 'start', 'list'].includes(out.command) && argv[i] && !String(argv[i]).startsWith('-')) out.id = String(argv[i++]);
   for (; i < argv.length; i += 1) {
     const arg = String(argv[i]);
     if (arg === '--json') out.json = true;
@@ -39,8 +39,8 @@ function parse(argv = []) {
     else if (arg.startsWith('--url=')) out.url = arg.slice(6);
     else if (arg === '--after') out.after = number(argv[++i], -1);
     else if (arg.startsWith('--after=')) out.after = number(arg.slice(8), -1);
-    else if (arg === '--limit') out.limit = number(argv[++i], 200);
-    else if (arg.startsWith('--limit=')) out.limit = number(arg.slice(8), 200);
+    else if (arg === '--limit') out.limit = number(argv[++i], null);
+    else if (arg.startsWith('--limit=')) out.limit = number(arg.slice(8), null);
     else if (arg === '--interval-ms') out.intervalMs = number(argv[++i], 1000);
     else if (arg.startsWith('--interval-ms=')) out.intervalMs = number(arg.slice(14), 1000);
     else if (arg === '--children-json' || arg.startsWith('--children-json=')) {
@@ -101,11 +101,12 @@ function help() {
     '',
     'Usage:',
     '  agentsam run start --objective <text> [--role <slug>] [--model <key>] [--runtime-connection <id>] [--runtime-json <json>] [--json]',
+    '  agentsam run list [--limit <n>] [--json]                  # newest runs and their ids',
     '  agentsam run get <run_id> [--json] [--local-db | --url <base-url>]',
     '  agentsam run tree <run_id> [--json]',
     '  agentsam run events <run_id> [--after <seq>] [--limit <n>] [--json]',
     '  agentsam run watch <run_id> [--after <seq>] [--interval-ms <ms>] [--once] [--json]',
-    '  agentsam run spawn <parent_run_id> --objective <text> [--role <slug>] [--runtime-connection <id>] [--runtime-json <json>] [--json]',
+    '  agentsam run spawn <parent_run_id> --objective <text> [--role <slug>] [--work-item <id>] [--step <id>] [--runtime-connection <id>] [--runtime-json <json>] [--json]',
     '  agentsam run spawn <parent_run_id> --children-json <array> [--objective <summary>] [--runtime-connection <id>] [--json]',
     '  agentsam run cancel <run_id> [--json]',
     '  agentsam run receipt <run_id> [--json]',
@@ -159,10 +160,10 @@ export async function runRun(argv = [], options = {}) {
     write(help() + '\n');
     return { ok: true, command: 'help' };
   }
-  if (!['start', 'get', 'tree', 'events', 'watch', 'spawn', 'cancel', 'receipt'].includes(args.command)) {
+  if (!['list', 'start', 'get', 'tree', 'events', 'watch', 'spawn', 'cancel', 'receipt'].includes(args.command)) {
     throw usageError(`unknown_run_command:${args.command}`, { command: 'agentsam run' });
   }
-  if (args.command !== 'start') requireId(args);
+  if (!['start', 'list'].includes(args.command)) requireId(args);
 
   const client = options.client || (args.localDb
     ? createAgentControlClient({ cwd: options.cwd || process.cwd(), local: true })
@@ -172,6 +173,13 @@ export async function runRun(argv = [], options = {}) {
       token: options.token,
       fetchImpl: options.fetchImpl,
     }));
+
+  if (args.command === 'list') {
+    const listing = await client.recentRuns({ limit: args.limit ?? 20 });
+    if (args.json) write(JSON.stringify(listing, null, 2) + '\n');
+    else write((listing.runs.map((run) => `${run.id}  ${run.status}  ${run.mode || 'agent'}  ${run.modelKey || '—'}`).join('\n') || 'no runs yet · start one: agentsam run start --objective "<text>"') + '\n');
+    return listing;
+  }
 
   if (args.command === 'start') {
     if (!clean(args.objective)) {
@@ -212,7 +220,7 @@ export async function runRun(argv = [], options = {}) {
   }
 
   if (args.command === 'events') {
-    const events = await client.events(args.id, { after: args.after, limit: args.limit });
+    const events = await client.events(args.id, { after: args.after, limit: args.limit ?? 200 });
     write(args.json ? JSON.stringify(events, null, 2) + '\n' : (events.map(eventLine).join('\n') || 'no events') + '\n');
     return events;
   }
@@ -275,7 +283,7 @@ export async function runRun(argv = [], options = {}) {
   const seen = [];
   const wait = options.sleep || sleep;
   do {
-    const events = await client.events(args.id, { after, limit: args.limit });
+    const events = await client.events(args.id, { after, limit: args.limit ?? 200 });
     for (const event of events) {
       seen.push(event);
       after = Math.max(after, Number(event.seq));

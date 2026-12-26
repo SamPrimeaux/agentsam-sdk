@@ -33,6 +33,7 @@ export class LocalAgentControlClient {
 
   getRun(id) { return this.#withClient((client) => client.getRun(id)); }
   listRuns(options = {}) { return this.#withClient((client) => client.listRuns(options)); }
+  recentRuns(options = {}) { return this.#withClient((client) => client.recentRuns(options)); }
   start(input = {}) { return this.#withClient((client) => client.start(input)); }
   events(id, options = {}) { return this.#withClient((client) => client.events(id, options)); }
   timeout(id, input = {}) { return this.#withClient((client) => client.timeout(id, input)); }
@@ -93,6 +94,7 @@ export class HttpAgentControlClient {
     for (const [key, value] of Object.entries(options)) if (value != null) query.set(key, String(value));
     return this.request('/v1/runs?' + query.toString());
   }
+  recentRuns({ limit = 20 } = {}) { return this.request(`/v1/runs?view=recent&limit=${encodeURIComponent(limit)}`); }
   getRun(id) { return this.request(`/v1/runs/${encodeURIComponent(id)}`); }
   events(id, { after = -1, limit = 200 } = {}) {
     return this.request(`/v1/runs/${encodeURIComponent(id)}/events?after=${encodeURIComponent(after)}&limit=${encodeURIComponent(limit)}`);

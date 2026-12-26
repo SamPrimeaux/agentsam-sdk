@@ -1060,6 +1060,10 @@ export async function setMachineTunnel(env, accountId, connectionId, tunnel) {
   return applyMachineTunnel(env, accountId, connection, tunnel);
 }
 
+function isQuickTunnelUrl(value) {
+  try { return new URL(value).hostname.endsWith('.trycloudflare.com'); } catch { return false; }
+}
+
 async function applyMachineTunnel(env, accountId, connection, tunnel) {
   const connectionId = connection.id;
   const metadata = parseJson(connection.provider_metadata_json, {});
@@ -1096,6 +1100,11 @@ async function applyMachineTunnel(env, accountId, connection, tunnel) {
           || (connection.endpoint_url === publicUrl && connection.is_active === 1
             && connection.transport === 'direct_https'))) {
       return { connectionId, tunnel: existingTunnel };
+    }
+    // A temporary address never replaces a permanent one. Quick tunnels change
+    // on every restart, so saving one over a named route strands the machine.
+    if (isQuickTunnelUrl(publicUrl) && connection.endpoint_url && !isQuickTunnelUrl(connection.endpoint_url)) {
+      return { connectionId, tunnel: existingTunnel || null, keptEndpoint: connection.endpoint_url };
     }
     metadata.tunnel = { provider, publicUrl, status: 'running', updatedAt: now };
     if (connection.runtime_adapter === 'agentsamd') {
@@ -1165,9 +1174,10 @@ export async function reportMachine(env, credential, report = {}) {
   // Legacy NULL-scope credentials are restricted to heartbeat/report,
   // self-verify and self-logout: tunnel changes are denied until rotated.
   if (row.scopes_json == null && report.tunnel !== undefined && !offline) fail('scope_denied');
+  let applied = null;
   if (report.tunnel !== undefined || offline) {
     if (!row.instance_id && !row.runtime_adapter) fail('machine_not_found');
-    await applyMachineTunnel(env, identity.accountId, {
+    applied = await applyMachineTunnel(env, identity.accountId, {
       id: identity.connectionId,
       instance_id: row.instance_id,
       runtime_adapter: row.runtime_adapter,
@@ -1181,5 +1191,5 @@ export async function reportMachine(env, credential, report = {}) {
   // A heartbeat is a liveness hint only. It refreshes last_seen_at (above);
   // it never writes health_status. 'healthy' is written only by a real
   // execution probe (terminal-runtime-host invokeRuntimeOperation).
-  return { connectionId: identity.connectionId, instanceId: row.instance_id || null, reportedAt: now, ...(offline ? { offline: true } : {}) };
+  return { connectionId: identity.connectionId, instanceId: row.instance_id || null, reportedAt: now, ...(offline ? { offline: true } : {}), ...(applied?.keptEndpoint ? { keptEndpoint: applied.keptEndpoint } : {}) };
 }

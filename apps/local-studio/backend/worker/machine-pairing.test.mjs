@@ -719,3 +719,32 @@ test('superseding a provisional rotation preserves the already-active credential
   assert.equal((await listMachines(env, 'acct-a'))[0].activeEnrollmentId, newer.enrollmentId);
   assert.equal(await authenticateMachine(env, paired.credential), null);
 });
+
+test('a temporary quick tunnel never replaces a permanent machine address', async () => {
+  const { env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
+  const paired = await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'https://mac.example.com' });
+  const reply = await reportMachine(env, paired.credential, { tunnel: { provider: 'cloudflared', publicUrl: 'https://quiet-river.trycloudflare.com' } });
+  assert.equal(reply.keptEndpoint, 'https://mac.example.com');
+  await reportMachine(env, paired.credential, { tunnel: null });
+  const [machine] = await listMachines(env, 'acct-a');
+  assert.equal(machine.endpointUrl, 'https://mac.example.com');
+  assert.equal(machine.isActive, true);
+});
+
+test('two computers on one account pair and report independently', async () => {
+  const { env } = fixture();
+  const pair = async (name, host) => {
+    const minted = await mintMachineEnrollment(env, 'acct-a', { name });
+    return redeemMachineEnrollment(env, { code: minted.code, endpointUrl: `https://${host}` });
+  };
+  const imac = await pair('iMac', 'imac.example.com');
+  const laptop = await pair('Laptop', 'laptop.example.com');
+  assert.notEqual(imac.connectionId, laptop.connectionId);
+  assert.notEqual(imac.credential, laptop.credential);
+  await reportMachine(env, laptop.credential, { tunnel: { provider: 'url', publicUrl: 'https://laptop-new.example.com' } });
+  await reportMachine(env, imac.credential, {});
+  const byName = Object.fromEntries((await listMachines(env, 'acct-a')).map((row) => [row.name, row.endpointUrl]));
+  assert.equal(byName.iMac, 'https://imac.example.com');
+  assert.equal(byName.Laptop, 'https://laptop-new.example.com');
+});

@@ -159,8 +159,9 @@ export async function projectWhoamiCapabilities(options = {}) {
       providers: 'agentsam providers', models: 'agentsam models',
       cloudflare_packs: 'agentsam cloudflare login --list-packs',
       capabilities: 'agentsam capabilities --account', runtime: 'agentsam runtime doctor',
-      api_keys: 'agentsam api-key create --store keychain --activate',
-      bridge: 'agentsam api-key bridge --scope health.diagnostics.read --store keychain --activate',
+      health_check: 'agentsam doctor',
+      create_new_api_key: 'agentsam api-key create --store keychain --activate',
+      create_new_service_key: 'agentsam api-key bridge --scope health.diagnostics.read --store keychain --activate',
     },
   };
 }
