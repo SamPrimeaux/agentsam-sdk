@@ -84,7 +84,7 @@ export async function createAgentSamRcServer(c = {}) {
   const authorizationServer = createAuthorizationServer({
     issuer: c.issuer, store, resources: [c.resource], endpoints, authorizeAccount: c.authorizeAccount,
     oidc: { service: oidcService, resource: c.resource },
-    registration: { dcr: true, ...(c.dcrClientIdPrefix ? { clientIdPrefix: c.dcrClientIdPrefix } : {}), cimd: Boolean(c.cimd?.fetch), ...(c.cimd?.fetch ? { cimdOptions: { ...c.cimd } } : {}) },
+    registration: { dcr: true, ...(c.dcrClientIdPrefix ? { clientIdPrefix: c.dcrClientIdPrefix } : {}), cimd: Boolean(c.cimd?.fetch), ...(c.cimd?.fetch ? { cimdOptions: { ...c.cimd }, privateKeyJwt: c.cimd.privateKeyJwt === true } : {}) },
     // External MCP clients may hand the authorization code across browser/app surfaces.
     // Keep it single-use and PKCE-bound while allowing the full ten-minute OAuth handoff window.
     ttl: { code: 600, ...(c.ttl || {}) },

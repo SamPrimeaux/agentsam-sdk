@@ -78,6 +78,8 @@ export async function isAccountOwnedOAuthSchemaReady(db) {
   const authorizations = ddl.get('oauth_authorizations') || '';
   return Boolean(registrant)
     && has(clients, 'owner_account_id')
+    && has(clients, 'cimd_auth_metadata_json')
+    && has(clients, 'private_key_jwt')
     && !has(clients, 'tenant_id')
     && has(authorizations, 'account_id')
     && has(authorizations, 'client_pk')
@@ -131,7 +133,7 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
     },
     // CIMD advertised with the SSRF/DNS-rebinding-safe metadata transport:
     // https only, every DNS answer public, no redirects, bounded time/size.
-    cimd: { fetch: createCimdSafeFetch() },
+    cimd: { fetch: createCimdSafeFetch(), privateKeyJwt: true },
   });
 }
 

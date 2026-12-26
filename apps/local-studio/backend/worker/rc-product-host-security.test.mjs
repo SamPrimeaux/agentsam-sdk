@@ -39,11 +39,11 @@ test('RC issuer requires account-owned OAuth tables and refuses the legacy tenan
     ['id', 'client_id', 'user_id', 'tenant_id', 'account_id', 'client_pk', 'resource_id'],
   );
   const ready = schemaDb(
-    ['id', 'client_id', 'owner_account_id'],
+    ['id', 'client_id', 'owner_account_id', 'cimd_auth_metadata_json', 'private_key_jwt'],
     ['id', 'client_id', 'user_id', 'account_id', 'client_pk', 'resource_id'],
   );
   const missingRegistrant = schemaDb(
-    ['id', 'client_id', 'owner_account_id'],
+    ['id', 'client_id', 'owner_account_id', 'cimd_auth_metadata_json', 'private_key_jwt'],
     ['id', 'client_id', 'user_id', 'account_id', 'client_pk', 'resource_id'],
     false,
   );

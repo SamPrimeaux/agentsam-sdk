@@ -49,20 +49,30 @@ export function createPortableOAuthStore(db) {
     insertClient: (c) => q(db,
       `INSERT INTO identity_oauth_clients
          (id, client_id, name, redirect_uris_json, grant_types_json, token_endpoint_auth_method, client_secret_hash,
-          registration_method, registered_scope, metadata_expires_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          registration_method, registered_scope, metadata_expires_at, created_at, updated_at, cimd_auth_metadata_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       c.id, c.client_id, c.name, c.redirect_uris_json, c.grant_types_json,
       c.token_endpoint_auth_method || 'none', c.client_secret_hash ?? null,
-      c.registration_method, c.registered_scope ?? null, c.metadata_expires_at ?? null, c.now, c.now).run(),
+      c.registration_method, c.registered_scope ?? null, c.metadata_expires_at ?? null, c.now, c.now, c.cimd_auth_metadata_json ?? null).run(),
 
     /** Refresh a CIMD client in place. Never touches static or DCR clients. */
     refreshCimdClient: (c) => q(db,
       `UPDATE identity_oauth_clients
           SET name = ?, redirect_uris_json = ?, grant_types_json = ?, registered_scope = ?,
-              metadata_expires_at = ?, updated_at = ?
+              metadata_expires_at = ?, updated_at = ?, token_endpoint_auth_method = ?, cimd_auth_metadata_json = ?
         WHERE client_id = ? AND registration_method = 'cimd'`,
       c.name, c.redirect_uris_json, c.grant_types_json, c.registered_scope ?? null,
-      c.metadata_expires_at, c.now, c.client_id).run(),
+      c.metadata_expires_at, c.now, c.token_endpoint_auth_method, c.cimd_auth_metadata_json, c.client_id).run(),
+
+    /** Atomic across instances; reuse existing expiring Identity transaction store. */
+    async consumeClientAssertion({ digest, issuer, expiresAt, now }) {
+      const kind = 'identity.client-assertion.v1';
+      await q(db, 'DELETE FROM identity_oauth_transactions WHERE provider=? AND expires_at<=?', kind, now).run();
+      return Boolean(await q(db,
+        `INSERT INTO identity_oauth_transactions (state,provider,code_verifier,app_id,expires_at,created_at,consumed_at)
+         VALUES (?,?,'',?,?,?,?) ON CONFLICT(state) DO NOTHING RETURNING state`,
+        digest, kind, issuer, expiresAt, now, now).first());
+    },
 
     getResourceByAudience: (audience) => q(db, 'SELECT id, audience, is_active FROM identity_oauth_resources WHERE audience = ?', audience).first(),
     getResourceById: (id) => q(db, 'SELECT id, audience, is_active FROM identity_oauth_resources WHERE id = ?', id).first(),

@@ -1,7 +1,7 @@
 /**
  * Dynamic Client Registration (RFC 7591) and Client ID Metadata Documents (CIMD).
- * Public clients only (token_endpoint_auth_method "none"); CIMD negotiates from
- * the methods and grants offered by the document. PKCE is enforced by the
+ * CIMD negotiates from the methods and grants offered by the document; DCR
+ * remains public-client only. PKCE is enforced by the
  * authorization server. Persistence, fetching and host policy are injected.
  */
 import { OAuthError } from './oauth-error.js';
@@ -29,7 +29,7 @@ export function validateRedirectUri(value) {
 }
 
 /** Validate and normalize client metadata shared by DCR and CIMD. */
-export function normalizeClientMetadata(meta, { supportedScopes = null, isCimd = false } = {}) {
+export function normalizeClientMetadata(meta, { supportedScopes = null, isCimd = false, privateKeyJwt = false } = {}) {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw bad('metadata must be a JSON object');
   const uris = meta.redirect_uris;
   if (!Array.isArray(uris) || uris.length === 0 || uris.length > 10) throw bad('redirect_uris must list 1-10 URIs');
@@ -40,10 +40,24 @@ export function normalizeClientMetadata(meta, { supportedScopes = null, isCimd =
   const offeredMethods = isCimd && meta.token_endpoint_auth_methods_supported !== undefined
     ? meta.token_endpoint_auth_methods_supported : [method];
   if (!Array.isArray(offeredMethods) || !offeredMethods.length || offeredMethods.length > 16
-      || offeredMethods.some((m) => typeof m !== 'string' || !m)
-      || !offeredMethods.includes('none')) {
+      || offeredMethods.some((m) => typeof m !== 'string' || !m)) {
     throw bad('no supported token endpoint authentication method');
   }
+  const authMethods = [...new Set(offeredMethods.filter((m) =>
+    m === 'none' || (isCimd && privateKeyJwt && m === 'private_key_jwt')))];
+  if (!authMethods.length) throw bad('no supported token endpoint authentication method');
+  let jwksUri = null;
+  if (authMethods.includes('private_key_jwt')) {
+    let url;
+    try { url = new URL(meta.jwks_uri); } catch { throw bad('private_key_jwt requires jwks_uri'); }
+    if (url.protocol !== 'https:' || url.port || url.username || url.password || url.hash
+        || url.hostname.startsWith('[') || isPrivateHostname(url.hostname)
+        || meta.token_endpoint_auth_signing_alg !== 'RS256') {
+      throw bad('private_key_jwt requires a public HTTPS JWKS and RS256');
+    }
+    jwksUri = url.toString();
+  }
+  const authMethod = authMethods.includes(method) ? method : authMethods[0];
   const grants = meta.grant_types ?? ['authorization_code'];
   if (!Array.isArray(grants) || !grants.length || grants.length > 16
       || grants.some((g) => typeof g !== 'string' || !g)
@@ -62,14 +76,14 @@ export function normalizeClientMetadata(meta, { supportedScopes = null, isCimd =
   }
   const rawName = typeof meta.client_name === 'string' ? meta.client_name : '';
   const name = rawName.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200) || 'Unnamed client';
-  return { name, redirectUris, grantTypes: [...new Set(grantTypes)], scope };
+  return { name, redirectUris, grantTypes: [...new Set(grantTypes)], scope, authMethod, authMethods, jwksUri };
 }
 
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const randomToken = (n = 24) => b64url(crypto.getRandomValues(new Uint8Array(n)));
 
 export function createClientRegistry({
-  store, now = () => Math.floor(Date.now() / 1000), supportedScopes = async () => null,
+  store, now = () => Math.floor(Date.now() / 1000), supportedScopes = async () => null, privateKeyJwt = false,
   dcr = { enabled: true, clientIdPrefix: 'client_' },
   cimd = { enabled: false, isHostAllowed: null, maxBytes: 65536, timeoutMs: 5000, minTtl: 60, maxTtl: 86400, defaultTtl: 3600 },
 } = {}) {
@@ -83,6 +97,7 @@ export function createClientRegistry({
     grantTypes: JSON.parse(r.grant_types_json || '[]'),
     scope: r.registered_scope || null, registrationMethod: r.registration_method,
     tokenEndpointAuthMethod: r.token_endpoint_auth_method || 'none',
+    authMetadata: r.cimd_auth_metadata_json ? JSON.parse(r.cimd_auth_metadata_json) : null,
     secretHash: r.client_secret_hash || null, ownerAccountId: r.owner_account_id || null,
   });
 
@@ -99,7 +114,7 @@ export function createClientRegistry({
   // Shared SSRF host policy; IPv6 literals are not accepted as CIMD client hosts.
   const privateHost = (h) => h.startsWith('[') || isPrivateHostname(h);
 
-  async function fetchCimd(url) {
+  async function fetchJson(url) {
     if (privateHost(url.hostname) || (cimdOpts.isHostAllowed && !(await cimdOpts.isHostAllowed(url.hostname)))) {
       throw new OAuthError('invalid_client', 'client metadata host is not allowed', 401);
     }
@@ -142,9 +157,14 @@ export function createClientRegistry({
     } finally { reader.releaseLock(); }
     let doc;
     try { doc = JSON.parse(text); } catch { throw new OAuthError('invalid_client', 'client metadata is not valid JSON', 401); }
+    return { doc, res };
+  }
+
+  async function fetchCimd(url) {
+    const { doc, res } = await fetchJson(url);
     if (doc?.client_id !== url.toString()) throw new OAuthError('invalid_client', 'client_id in the document does not match its URL', 401);
     let normalized;
-    try { normalized = normalizeClientMetadata(doc, { supportedScopes: await scopesOf(), isCimd: true }); }
+    try { normalized = normalizeClientMetadata(doc, { supportedScopes: await scopesOf(), isCimd: true, privateKeyJwt }); }
     catch (e) { throw new OAuthError('invalid_client', e.description || 'invalid client metadata', 401); }
     const maxAge = /max-age=(\d+)/i.exec(res.headers.get('cache-control') || '')?.[1];
     const ttl = Math.min(cimdOpts.maxTtl, Math.max(cimdOpts.minTtl, maxAge ? Number(maxAge) : cimdOpts.defaultTtl));
@@ -170,7 +190,15 @@ export function createClientRegistry({
       };
     },
 
-    /** Resolve a public client_id (static, DCR or CIMD). Unknown or unverifiable clients fail closed. */
+    async fetchClientJwks(client) {
+      if (!privateKeyJwt || client.registrationMethod !== 'cimd' || !client.authMetadata?.jwksUri) {
+        throw new OAuthError('invalid_client', 'client authentication failed', 401);
+      }
+      const { doc } = await fetchJson(new URL(client.authMetadata.jwksUri));
+      return doc;
+    },
+
+    /** Resolve a client_id (static, DCR or CIMD). Unknown or unverifiable clients fail closed. */
     async resolve(clientId) {
       if (typeof clientId !== 'string' || !clientId || clientId.length > 2048) throw new OAuthError('invalid_client', 'unknown client', 401);
       const existing = await store.getClient(clientId);
@@ -181,12 +209,14 @@ export function createClientRegistry({
         throw new OAuthError('invalid_client', 'unknown client', 401);
       }
       const t = now();
-      if (existing && Number(existing.metadata_expires_at) > t) return row(existing);
+      if (existing && Number(existing.metadata_expires_at) > t && (!privateKeyJwt || existing.cimd_auth_metadata_json)) return row(existing);
       // Expired or first sight: refetch. A failed refetch never serves the stale document.
       const { normalized: n, ttl } = await fetchCimd(url);
       const rec = {
         client_id: clientId, name: n.name, redirect_uris_json: JSON.stringify(n.redirectUris),
         grant_types_json: JSON.stringify(n.grantTypes), registered_scope: n.scope, metadata_expires_at: t + ttl, now: t,
+        token_endpoint_auth_method: n.authMethod,
+        cimd_auth_metadata_json: JSON.stringify({ methods: n.authMethods, jwksUri: n.jwksUri }),
       };
       if (existing) await store.refreshCimdClient(rec);
       else await store.insertClient({ ...rec, id: `oac_${randomToken(12)}`, registration_method: 'cimd' });

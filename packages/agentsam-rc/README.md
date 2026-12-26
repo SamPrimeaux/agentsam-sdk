@@ -56,5 +56,7 @@ Third-party MCP OAuth is handled separately by the installation's shared Identit
 authorization server. For CIMD, the server negotiates the intersection of the
 client's advertised methods and supported grants; public clients use authorization
 code + PKCE (and refresh where offered). The CLI never contains a third-party
-client's signing key. Signed client assertions are not currently supported by
-this hosted issuer; do not configure a private-key-only client.
+client's signing key. An installation that enables CIMD signed client assertions
+can additionally verify RS256 `private_key_jwt` using the client's published JWKS
+and its existing durable OAuth nonce store. Consult the issuer discovery
+metadata to determine the methods actually enabled on your installation.
