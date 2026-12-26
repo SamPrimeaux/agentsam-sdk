@@ -9360,6 +9360,9 @@
   "compatibility": {
     "previousSchema": "agentsam.source-types.v1",
     "legacyIdMappings": {
+      "swift": [
+        "code.swift"
+      ],
       "javascript": [
         "code.javascript"
       ],

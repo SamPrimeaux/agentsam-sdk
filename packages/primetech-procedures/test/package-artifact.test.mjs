@@ -1,3 +1,4 @@
+import { firstPack } from '../../../scripts/lib/npm-pack-json.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -18,7 +19,7 @@ test('npm tarball includes AgentSam and OpenAI manifests, skills, and TypeScript
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  const [packed] = JSON.parse(result.stdout);
+  const packed = firstPack(JSON.parse(result.stdout));
   const files = new Set(packed.files.map(file => file.path));
   for (const required of [
     'agentsam.package.json',

@@ -234,6 +234,9 @@ test('/compact is discoverable, invokes native compaction, persists exact contin
   writeCliPreferences(root, { modelPreference: 'openai:gpt-6-astra', reasoningEffort: 'low', serviceTier: 'default' });
   const session = createLocalSession({ cwd: root, project_root: root, model_key: 'openai:gpt-6-astra', reasoning_effort: 'low', requested_service_tier: 'default', provider_state: { provider: 'openai', previous_response_id: 'resp_prior' }, cumulative_usage: { input_tokens: 10 } });
   const output = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Keep the selected architecture' }] }, { type: 'compaction', id: 'cmp_item', encrypted_content: 'opaque+/==exact' }];
+  // The developer's own spend policy must not leak into this fixture.
+  const oldHome = process.env.HOME;
+  process.env.HOME = root;
   const oldKey = process.env.OPENAI_API_KEY;
   process.env.OPENAI_API_KEY = 'fixture-key';
   let rendered = '', calls = 0;
@@ -244,7 +247,7 @@ test('/compact is discoverable, invokes native compaction, persists exact contin
     return { ok: true, status: 200, json: async () => ({ id: 'cmp_test', output, usage: { input_tokens: 1000, output_tokens: 100, input_tokens_details: { cached_tokens: 100 } } }) };
   } };
   try { await dispatchShellLine('/compact', state); }
-  finally { if (oldKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = oldKey; }
+  finally { process.env.HOME = oldHome; if (oldKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = oldKey; }
   assert.equal(calls, 1);
   assert.match(rendered, /continuation saved/);
   const resumed = loadLocalSession(session.id, { projectRoot: root });

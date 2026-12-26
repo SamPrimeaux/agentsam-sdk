@@ -538,14 +538,14 @@ security_contract:
 release:
   root_sdk:
     target_version: "2.6.23"
-    state: candidate
+    state: published
     registry: npm
-    current_latest: "2.6.22"
+    current_latest: "2.6.23"
     current_alpha: "2.0.0-alpha.identity.12"
     candidate_base_head: dcf0e64a2955ef846d17c342c1430f830659926b
-    published_at_utc: "2026-12-20T21:19:35.639Z"
-    published_git_head: dc267bc3244d4ba09d58766ff56a3fa35ad9184f
-    dist_integrity: "sha512-IPDZNllfSBoZJy+WMB4ESu08sIVTwsus+Vu2D2lVSdIT4+WPoJeSNvrKTS5shHYrASOIEDhbe8TITFiiFcA9og=="
+    published_at_utc: ""
+    published_git_head: b7c68cb951587a50d8cc61b2b8c3add1c860399c
+    dist_integrity: "sha512-Kq3+Tvv9JwTaiwNgJvz3e4xFg3j1Ouxcfo9UOi/TH/qTbtVhaWDv66OcyXbNzjVRLHIpVrWnq6w5W6HoFL15XA=="
     git_tag: null
     verification_command: npm run verify:release
     publish_mode: manual
