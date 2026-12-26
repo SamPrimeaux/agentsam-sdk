@@ -38,7 +38,7 @@
     "commands": 107,
     "tools": 442,
     "skills": 50,
-    "scripts": 140,
+    "scripts": 141,
     "hooks": 9,
     "rules": 3,
     "workflows": 6
@@ -20953,6 +20953,17 @@
       "package_name": "@inneranimalmedia/agentsam-sdk",
       "source": "package.json#scripts.test:conformance:pty",
       "source_sha256": "991f2e308ca59c4d78f10a18f2e847b8cc3566042ac13f7c92ba7c711ccd7c5b",
+      "state": "source_declared_only",
+      "safe_to_run": false,
+      "approval_required": true
+    },
+    {
+      "id": "npm:script:test:conformance:rpc",
+      "kind": "npm_script",
+      "name": "test:conformance:rpc",
+      "package_name": "@inneranimalmedia/agentsam-sdk",
+      "source": "package.json#scripts.test:conformance:rpc",
+      "source_sha256": "2870332259bf253761daafda29e6da13ffe1a5fac35f8e6fafba9e3a144b061e",
       "state": "source_declared_only",
       "safe_to_run": false,
       "approval_required": true
