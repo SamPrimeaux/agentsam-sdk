@@ -167,7 +167,7 @@ test("lane5: usage ledger matches recorded provider activity, finance matches ow
     assert.equal(finance.status, 200);
     assert.equal(finance.body.metrics.find((row) => row.id === "revenue").value, 100);
     assert.equal(finance.body.metrics.find((row) => row.id === "income").value, 50);
-    assert.equal(finance.body.metrics.find((row) => row.id === "tracked_usage_cost").value, 0.25);
+    assert.equal(finance.body.metrics.find((row) => row.id === "tracked_usage_cost").value, 0.255); // model spend 0.005 + tool spend 0.25
   } finally {
     sqlite.close();
   }
