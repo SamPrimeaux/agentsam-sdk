@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, Loader2, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Info, KeyRound, Loader2, RefreshCw, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { toast } from "sonner";
 import { vaultRequest } from "@/lib/vault/client";
 
 export type StudioMintedCredential = {
@@ -36,6 +40,18 @@ export function CredentialsTable({ refreshToken = 0 }: { refreshToken?: number }
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const [newestFirst, setNewestFirst] = useState(true);
+  const detail = rows.find(row => row.id === detailId);
+  const confirming = rows.find(row => row.id === confirmId);
+  const search = query.trim().toLowerCase();
+  const statuses = [...new Set(rows.map(row => row.status))].sort();
+  const visible = rows.filter(row =>
+    (status === "all" || row.status === status) &&
+    (!search || [row.name, row.id, row.kind, row.env, row.prefix].some(value => String(value ?? "").toLowerCase().includes(search)))
+  ).sort((a,b) => newestFirst ? b.created_at_unix - a.created_at_unix : a.created_at_unix - b.created_at_unix);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -45,7 +61,8 @@ export function CredentialsTable({ refreshToken = 0 }: { refreshToken?: number }
         "/api/vault/credentials",
       );
       if (!response.ok) throw new Error(response.data.error || `Could not load credentials (${response.status})`);
-      setRows(Array.isArray(response.data.credentials) ? response.data.credentials : []);
+      if (!Array.isArray(response.data.credentials)) throw new Error("The credential inventory returned an incomplete response.");
+      setRows(response.data.credentials);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not load credentials");
     } finally {
@@ -75,99 +92,119 @@ export function CredentialsTable({ refreshToken = 0 }: { refreshToken?: number }
     }
   }
 
-  if (loading) {
-    return (
-      <div className="flex min-h-40 items-center justify-center rounded-2xl bg-card shadow-hairline">
-        <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Loading credentials" />
-      </div>
-    );
-  }
-
+  const copyId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      toast.success("Tracking ID copied");
+    } catch {
+      toast.error("Couldn't copy the tracking ID");
+    }
+  };
+  const heading = "whitespace-nowrap px-3 py-3 text-left text-xs font-medium text-muted-foreground";
+  const cell = "whitespace-nowrap px-3 py-3 text-sm text-muted-foreground";
+  const info = (label: string, description: string) => (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" aria-label={label} className="inline-flex rounded p-0.5 align-middle text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-ring">
+          <Info aria-hidden="true" className="size-3.5" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64">{description}</TooltipContent>
+    </Tooltip>
+  );
   return (
-    <div>
-      {error ? (
-        <div role="alert" className="mb-4 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
+    <TooltipProvider>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-48 flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input className="h-9 pl-9" aria-label="Search credentials" placeholder="Search credentials" value={query} onChange={event => setQuery(event.target.value)} />
+          </label>
+          <select aria-label="Filter credentials by status" value={status} onChange={event => setStatus(event.target.value)} className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground focus-visible:outline focus-visible:outline-ring">
+            <option value="all">All statuses</option>
+            {statuses.map(value => <option key={value} value={value}>{value.charAt(0).toUpperCase() + value.slice(1)}</option>)}
+          </select>
+          <span className="text-xs tabular-nums text-muted-foreground" role="status">{loading ? "Refreshing…" : `${visible.length} of ${rows.length} credentials`}</span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button type="button" size="icon" variant="ghost" className="ml-auto" disabled={loading} onClick={() => void load()} aria-label="Refresh credentials">
+                <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Refresh credentials</TooltipContent>
+          </Tooltip>
         </div>
-      ) : null}
-
-      {rows.length === 0 ? (
-        <div className="rounded-2xl bg-card p-8 text-center shadow-hairline">
-          <span className="mx-auto flex size-11 items-center justify-center rounded-xl bg-muted text-accent shadow-hairline">
-            <KeyRound className="size-5" aria-hidden="true" />
-          </span>
-          <h2 className="mt-4 text-base font-medium text-foreground">No AgentSam keys yet</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Mint an account API key (aak_*) or service bridge key (brk_*). Hash stored; plaintext once.
-          </p>
+        {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}<Button type="button" variant="ghost" size="sm" onClick={() => void load()}>Retry</Button></div>}
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          {loading && rows.length === 0 ? (
+            <div role="status" className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading credentials…</div>
+          ) : visible.length === 0 ? (
+            <div className="flex min-h-40 flex-col items-center justify-center gap-2 px-5 py-6 text-center">
+              <KeyRound className="size-5 text-muted-foreground" aria-hidden="true" />
+              <p className="text-sm font-medium text-foreground">{error ? "Credential inventory unavailable" : rows.length ? "No matching credentials" : "No credentials yet"}</p>
+              {!error && rows.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}
+              {!error && rows.length === 0 && <p className="text-sm text-muted-foreground">Create an account API key or service bridge key to get started.</p>}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[960px] border-collapse text-left">
+                <thead className="border-b border-border bg-muted/30"><tr>
+                  <th scope="col" className={heading}>Name</th>
+                  <th scope="col" className={heading}>Status</th>
+                  <th scope="col" className={heading}>Type</th>
+                  <th scope="col" className={heading}>Environment</th>
+                  <th scope="col" className={heading}>Secret preview {info("About secret previews", "Only the masked preview is available after creation.")}</th>
+                  <th scope="col" className={heading} aria-sort={newestFirst ? "descending" : "ascending"}><button type="button" className="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:outline focus-visible:outline-ring" onClick={() => setNewestFirst(value => !value)}>Created {newestFirst ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}</button></th>
+                  <th scope="col" className={heading}>Expires</th>
+                  <th scope="col" className={heading}>Last used {info("About last use", "The latest recorded use of this credential. Never indicates no recorded use.")}</th>
+                  <th scope="col" className={heading}><span className="sr-only">Actions</span></th>
+                </tr></thead>
+                <tbody className="divide-y divide-border">
+                  {visible.map(row => (
+                    <tr key={row.id} className="transition-colors hover:bg-muted/30 focus-within:bg-muted/30">
+                      <td className="px-3 py-3 text-sm font-medium text-foreground">
+                        <button type="button" className="max-w-64 truncate rounded text-left hover:underline focus-visible:outline focus-visible:outline-ring" onClick={() => setDetailId(row.id)} title={row.name}>{row.name}</button>
+                      </td>
+                      <td className={cell}><span className={`inline-flex rounded-md px-2 py-1 text-xs font-medium capitalize ${row.status === "active" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>{row.status}</span></td>
+                      <td className={cell}>{row.kind === "service" ? "Bridge" : "Account"}</td>
+                      <td className={cell}>{row.env}</td>
+                      <td className={cell}><code className="text-xs">{row.secret_preview || row.prefix}</code></td>
+                      <td className={cell}>{formatUnixDate(row.created_at_unix)}</td>
+                      <td className={cell}>{row.expires_at_unix ? formatUnixDate(row.expires_at_unix) : "Never"}</td>
+                      <td className={cell}>{row.last_used_at_unix ? formatUnixDate(row.last_used_at_unix) : "Never"}</td>
+                      <td className={cell}><div className="flex justify-end gap-1">
+                        <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label={`Copy tracking ID for ${row.name}`} onClick={() => void copyId(row.id)}><Copy className="size-4" /></Button></TooltipTrigger><TooltipContent>Copy tracking ID</TooltipContent></Tooltip>
+                        <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label={`Revoke ${row.name}`} disabled={row.status === "revoked"} className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setConfirmId(row.id)}><Trash2 className="size-4" /></Button></TooltipTrigger><TooltipContent>Revoke credential</TooltipContent></Tooltip>
+                      </div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
-      ) : (
-        <div className="overflow-hidden rounded-2xl bg-card shadow-hairline">
-          <div className="hidden grid-cols-[minmax(0,1.4fr)_7rem_minmax(0,1fr)_minmax(0,1fr)_9rem_8rem] gap-4 border-b border-border px-5 py-3 text-xs font-medium uppercase tracking-wider text-muted-foreground md:grid">
-            <span>Name</span>
-            <span>Type</span>
-            <span>Env</span>
-            <span>Secret</span>
-            <span>Created</span>
-            <span className="text-right">Action</span>
-          </div>
-          <ul className="divide-y divide-border">
-            {rows.map((row) => {
-              const confirming = confirmId === row.id;
-              return (
-                <li
-                  key={row.id}
-                  className="grid gap-4 px-5 py-4 md:grid-cols-[minmax(0,1.4fr)_7rem_minmax(0,1fr)_minmax(0,1fr)_9rem_8rem] md:items-center"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-accent">
-                      <ShieldCheck className="size-4" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-foreground">{row.name}</p>
-                      <p className="mt-0.5 text-xs capitalize text-muted-foreground">{row.status}</p>
-                    </div>
-                  </div>
-                  <p className="text-sm capitalize text-muted-foreground">{row.kind}</p>
-                  <p className="min-w-0 truncate text-xs text-muted-foreground" title={row.env}>{row.env}</p>
-                  <p className="min-w-0 truncate text-sm text-muted-foreground" title={row.secret_preview || row.prefix}>{row.secret_preview || row.prefix}</p>
-                  <p className="text-sm text-muted-foreground">{formatUnixDate(row.created_at_unix)}</p>
-                  <div className="flex flex-wrap justify-start gap-1 md:justify-end">
-                    {confirming ? (
-                      <>
-                        <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmId(null)}>
-                          Cancel
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="sm"
-                          disabled={revoking === row.id}
-                          onClick={() => void revoke(row.id)}
-                        >
-                          {revoking === row.id ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                          Confirm
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={row.status === "revoked"}
-                        onClick={() => setConfirmId(row.id)}
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                        Revoke
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-    </div>
+      </div>
+      <Dialog open={Boolean(detail)} onOpenChange={open => { if (!open) setDetailId(null); }}>
+        {detail && <DialogContent className="gap-4">
+          <div><DialogTitle>{detail.name}</DialogTitle><DialogDescription>Credential details</DialogDescription></div>
+          <dl className="grid grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">
+            {[
+              ["Tracking ID", detail.id], ["Status", detail.status], ["Type", detail.kind], ["Environment", detail.env],
+              ["Secret preview", detail.secret_preview || detail.prefix], ["Created", formatUnixDate(detail.created_at_unix)],
+              ["Expires", detail.expires_at_unix ? formatUnixDate(detail.expires_at_unix) : "Never"],
+              ["Last used", detail.last_used_at_unix ? formatUnixDate(detail.last_used_at_unix) : "Never"],
+            ].map(([label, value]) => <div key={label} className="contents"><dt className="text-muted-foreground">{label}</dt><dd className="break-all text-foreground">{value}</dd></div>)}
+          </dl>
+          <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => void copyId(detail.id)}><Copy className="size-4" /> Copy ID</Button><Button type="button" onClick={() => setDetailId(null)}>Close</Button></div>
+        </DialogContent>}
+      </Dialog>
+      <Dialog open={Boolean(confirming)} onOpenChange={open => { if (!open && !revoking) setConfirmId(null); }}>
+        {confirming && <DialogContent className="gap-4">
+          <div><DialogTitle>Revoke credential?</DialogTitle><DialogDescription>Applications using {confirming.name} will lose access. This cannot be undone.</DialogDescription></div>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <div className="flex justify-end gap-2"><Button type="button" variant="secondary" disabled={Boolean(revoking)} onClick={() => setConfirmId(null)}>Cancel</Button><Button type="button" variant="destructive" disabled={Boolean(revoking)} onClick={() => void revoke(confirming.id)}>{revoking && <Loader2 className="size-4 animate-spin" />} Revoke key</Button></div>
+        </DialogContent>}
+      </Dialog>
+    </TooltipProvider>
   );
 }
