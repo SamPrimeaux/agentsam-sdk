@@ -10,6 +10,7 @@
  */
 import { OAuthError, oauthErrorBody } from './oauth-error.js';
 import { createClientRegistry, isLoopbackRedirect } from './client-registration.js';
+import { CLIENT_ASSERTION_TYPE, readClientAssertion, verifyClientAssertion } from './client-assertion.js';
 import { assertOAuthStoreContract } from './oauth-store.js';
 
 const enc = new TextEncoder();
@@ -69,8 +70,10 @@ export function createAuthorizationServer({
   // deployment must explicitly supply a hardened metadata transport.
   const cimdEnabled = registration.cimd === true && typeof registration.cimdOptions?.fetch === 'function';
   if (registration.cimd === true && !cimdEnabled) throw new Error('authorization_server_cimd_requires_safe_fetch');
+  const privateKeyJwt = cimdEnabled && registration.privateKeyJwt === true;
+  if (privateKeyJwt && typeof store.consumeClientAssertion !== 'function') throw new Error('authorization_server_requires_assertion_replay_store');
   const registry = createClientRegistry({
-    store, now, supportedScopes,
+    store, now, supportedScopes, privateKeyJwt,
     dcr: { enabled: registration.dcr !== false, clientIdPrefix: registration.clientIdPrefix || 'client_' },
     cimd: { ...(registration.cimdOptions || {}), enabled: cimdEnabled },
   });
@@ -87,15 +90,24 @@ export function createAuthorizationServer({
     if (basic && p.client_id && p.client_id !== basic.id) throw new OAuthError('invalid_request', 'client_id does not match the Authorization header', 400);
     if (basic && p.client_secret !== undefined) throw new OAuthError('invalid_request', 'only one client authentication method may be used', 400);
     const reject = () => Object.assign(new OAuthError('invalid_client', 'client authentication failed', 401), { basicChallenge: !!basic });
-    const client = await registry.resolve(basic ? basic.id : p.client_id);
+    if (assertionAttempted && (ctx.authorization || p.client_secret !== undefined || p.client_assertion_type !== CLIENT_ASSERTION_TYPE)) throw reject();
+    const parsed = assertionAttempted ? readClientAssertion(p.client_assertion) : null;
+    const client = await registry.resolve(basic ? basic.id : p.client_id || parsed?.claims?.sub);
     const method = client.tokenEndpointAuthMethod;
-    if (method === 'none') { if (attempted) throw reject(); return client; }
-    if (assertionAttempted || !confidentialClients || !client.secretHash) throw reject();
+    const methods = client.registrationMethod === 'cimd' && client.authMetadata?.methods
+      ? client.authMetadata.methods : [method];
+    if (assertionAttempted) {
+      if (!privateKeyJwt || !methods.includes('private_key_jwt')) throw reject();
+      await verifyClientAssertion({ parsed, client, issuer, now, fetchJwks: registry.fetchClientJwks, consume: store.consumeClientAssertion });
+      return { ...client, authenticatedMethod: 'private_key_jwt' };
+    }
+    if (!attempted && methods.includes('none')) return { ...client, authenticatedMethod: 'none' };
+    if (method === 'none' || client.registrationMethod === 'cimd' || !confidentialClients || !client.secretHash) throw reject();
     let presented = null;
     if (method === 'client_secret_basic' && basic) presented = basic.secret;
-    else if (method === 'client_secret_post' && !basic && typeof p.client_secret === 'string') presented = p.client_secret;
+    else if (method === 'client_secret_post' && !ctx.authorization && typeof p.client_secret === 'string') presented = p.client_secret;
     if (!presented || !safeEqual(await sha256hex(presented), client.secretHash)) throw reject();
-    return client;
+    return { ...client, authenticatedMethod: method };
   }
 
   async function activeResource(audience) {
@@ -287,7 +299,7 @@ export function createAuthorizationServer({
    */
   async function introspect(params = {}, ctx = {}) {
     const caller = await authenticateClient(params, ctx);
-    if (caller.tokenEndpointAuthMethod === 'none') throw Object.assign(new OAuthError('invalid_client', 'client authentication failed', 401), { basicChallenge: !!ctx.authorization });
+    if (caller.authenticatedMethod === 'none') throw Object.assign(new OAuthError('invalid_client', 'client authentication failed', 401), { basicChallenge: !!ctx.authorization });
     const inactive = { active: false };
     const value = params.token;
     if (!value || typeof value !== 'string') return inactive;
@@ -318,7 +330,8 @@ export function createAuthorizationServer({
       issuer, authorization_endpoint: endpoints.authorization, token_endpoint: endpoints.token,
       response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
       code_challenge_methods_supported: ['S256'],
-      token_endpoint_auth_methods_supported: confidentialClients ? ['none', 'client_secret_basic', 'client_secret_post'] : ['none'],
+      token_endpoint_auth_methods_supported: ['none', ...(confidentialClients ? ['client_secret_basic', 'client_secret_post'] : []), ...(privateKeyJwt ? ['private_key_jwt'] : [])],
+      ...(privateKeyJwt ? { token_endpoint_auth_signing_alg_values_supported: ['RS256'] } : {}),
       ...(confidentialClients && endpoints.introspection ? {
         introspection_endpoint: endpoints.introspection,
         introspection_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post'],

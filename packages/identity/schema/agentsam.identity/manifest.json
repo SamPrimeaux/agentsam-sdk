@@ -16,7 +16,8 @@
       "identity.core"
     ],
     "identity.oauth-server": [
-      "identity.core"
+      "identity.core",
+      "identity.oauth-client"
     ],
     "identity.account-security": [
       "identity.core"
@@ -45,7 +46,8 @@
         "003_identity_oauth_server.sql",
         "004_identity_oauth_consent_catalog.sql",
         "010_identity_oauth_authorization_binding.sql",
-        "011_identity_oauth_token_families.sql"
+        "011_identity_oauth_token_families.sql",
+        "013_identity_cimd_client_auth.sql"
       ],
       "identity.account-security": [
         "006_identity_account_security.sql"
@@ -68,7 +70,8 @@
       "003_identity_oauth_server.sql",
       "004_identity_oauth_consent_catalog.sql",
       "010_identity_oauth_authorization_binding.sql",
-      "011_identity_oauth_token_families.sql"
+      "011_identity_oauth_token_families.sql",
+      "013_identity_cimd_client_auth.sql"
     ],
     "apply_order_upgrade_v2_account_security": [
       "006_identity_account_security.sql"
@@ -87,6 +90,9 @@
     ],
     "apply_order_upgrade_oauth_token_families": [
       "011_identity_oauth_token_families.sql"
+    ],
+    "apply_order_upgrade_cimd_client_auth": [
+      "013_identity_cimd_client_auth.sql"
     ],
     "apply_order_upgrade_v3_to_v4": [
       "012_identity_auth_observability.sql"

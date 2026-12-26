@@ -50,6 +50,7 @@ async function build({ now, cimd } = {}) {
   const t = now ? now() : Math.floor(Date.now() / 1000);
   sqlite.exec(fs.readFileSync(new URL('../migrations/1458_oauth_authorizations_expand.sql', import.meta.url), 'utf8'));
   sqlite.exec(fs.readFileSync(new URL('../migrations/1460_agentsam_rc_oauth_tenant_retirement.sql', import.meta.url), 'utf8'));
+  sqlite.exec(fs.readFileSync(new URL('../migrations/1500_rc_cimd_client_auth.sql', import.meta.url), 'utf8'));
   sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('acct_a','account-a@x.test',NULL)`).run();
   sqlite.prepare(`INSERT INTO accounts (id,display_name,email) VALUES ('acct_a','A','a@x.test')`).run();
   sqlite.prepare(`UPDATE auth_users SET default_account_id='acct_a' WHERE id='acct_a'`).run();
@@ -279,5 +280,46 @@ test('hosted CIMD accepts the negotiated public method and completes consent, to
   assert.equal(revoke.status, 200);
   assert.equal((await mcp(rc, next.access_token)).status, 401);
   assert.equal(sqlite.prepare('SELECT token_endpoint_auth_method FROM oauth_clients WHERE client_id=?').get(id).token_endpoint_auth_method, 'none');
+  sqlite.close();
+});
+
+test('hosted issuer accepts private-key-only CIMD, verifies signed assertions and prevents durable replay', async () => {
+  const id = 'https://client.example.test/metadata.json';
+  const key = await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+  const pub = {...await crypto.subtle.exportKey('jwk',key.publicKey),kid:'k',alg:'RS256'};
+  const now = 1_800_000_000;
+  const fetch = async url => Response.json(url.endsWith('/jwks.json') ? {keys:[pub]} : {
+    client_id:id,redirect_uris:[CB],token_endpoint_auth_method:'private_key_jwt',
+    token_endpoint_auth_methods_supported:['private_key_jwt'],token_endpoint_auth_signing_alg:'RS256',
+    jwks_uri:'https://client.example.test/jwks.json',grant_types:['authorization_code','refresh_token'],
+  });
+  const {rc,sqlite} = await build({now:()=>now,cimd:{fetch,privateKeyJwt:true}});
+  const metadata = await (await call(rc,'/.well-known/openid-configuration')).json();
+  assert.ok(metadata.token_endpoint_auth_methods_supported.includes('private_key_jwt'));
+  const {reg,verifier,done} = await flow(rc,{clientId:id,scope:'terminal.read'});
+  const code = new URL(done.headers.get('location')).searchParams.get('code');
+  assert.equal((await exchange(rc,reg,code,verifier)).status,401);
+  let seq=0;
+  const assertion = async () => {
+    const encode = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+    const input=encode({alg:'RS256',kid:'k'})+'.'+encode({iss:id,sub:id,aud:ORIGIN,iat:now,exp:now+120,jti:'hosted-'+(++seq)});
+    return input+'.'+Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key.privateKey,new TextEncoder().encode(input))).toString('base64url');
+  };
+  const post = async (path,params,clientAssertion) => call(rc,path,{method:'POST',body:form({
+    ...params,client_id:id,client_assertion_type:'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',client_assertion:clientAssertion,
+  })});
+  const first=await assertion();
+  const response=await post('/oauth/mcp/token',{grant_type:'authorization_code',code,code_verifier:verifier,redirect_uri:CB,resource:RES},first);
+  assert.equal(response.status,200);
+  const tokens=await response.json();
+  assert.equal((await mcp(rc,tokens.access_token)).status,200);
+  const refresh={grant_type:'refresh_token',refresh_token:tokens.refresh_token};
+  assert.equal((await post('/oauth/mcp/token',refresh,first)).status,401);
+  const next=await (await post('/oauth/mcp/token',refresh,await assertion())).json();
+  assert.ok(next.refresh_token);
+  assert.equal((await post('/oauth/mcp/revoke',{token:next.refresh_token},await assertion())).status,200);
+  assert.equal((await mcp(rc,next.access_token)).status,401);
+  assert.equal(sqlite.prepare('SELECT token_endpoint_auth_method FROM oauth_clients WHERE client_id=?').get(id).token_endpoint_auth_method,'private_key_jwt');
+  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM oauth_state_nonces WHERE provider='identity.client-assertion.v1'").get().n,3);
   sqlite.close();
 });

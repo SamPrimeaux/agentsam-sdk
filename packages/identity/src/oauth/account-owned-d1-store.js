@@ -46,6 +46,7 @@ export function createAccountOwnedD1OAuthStore(db, {
       registration_method: cimd ? 'cimd' : (r.client_id.startsWith(dcrClientIdPrefix) ? 'dcr' : 'static'),
       metadata_expires_at: cimd ? Number(cimd[1]) : null,
       token_endpoint_auth_method: r.token_endpoint_auth_method,
+      cimd_auth_metadata_json: r.cimd_auth_metadata_json,
       client_secret_hash: r.client_secret_hash || null, owner_account_id: r.owner_account_id || null,
     };
   };
@@ -79,27 +80,42 @@ export function createAccountOwnedD1OAuthStore(db, {
       `INSERT INTO oauth_clients
          (id, client_id, client_secret_hash, name, display_name, description, owner_account_id, redirect_uris,
           allowed_scopes, grant_types, token_endpoint_auth_method, client_type, is_active, is_first_party,
-          requires_pkce, created_at, updated_at)
-       VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, 'none', 'public', 1, 0, 1, ?, ?)
+          requires_pkce, created_at, updated_at, cimd_auth_metadata_json)
+       VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 1, ?, ?, ?)
        ON CONFLICT(client_id) DO UPDATE SET
          name = excluded.name, display_name = excluded.display_name,
          description = excluded.description, redirect_uris = excluded.redirect_uris,
          allowed_scopes = excluded.allowed_scopes, grant_types = excluded.grant_types,
-         updated_at = excluded.updated_at
+         updated_at = excluded.updated_at, token_endpoint_auth_method = excluded.token_endpoint_auth_method,
+         client_type = excluded.client_type, cimd_auth_metadata_json = excluded.cimd_auth_metadata_json
        WHERE oauth_clients.description LIKE 'agentsam:cimd:v1:%'`,
       c.id, c.client_id, c.name, c.name,
       c.registration_method === 'cimd' ? cimdMarker(c.metadata_expires_at) : null,
       dcrOwner.accountId, c.redirect_uris_json,
-      JSON.stringify(split(c.registered_scope)), c.grant_types_json, c.now, c.now).run(),
+      JSON.stringify(split(c.registered_scope)), c.grant_types_json, c.token_endpoint_auth_method || 'none',
+      c.token_endpoint_auth_method === 'private_key_jwt' && !JSON.parse(c.cimd_auth_metadata_json || '{}').methods?.includes('none') ? 'confidential' : 'public',
+      c.now, c.now, c.cimd_auth_metadata_json ?? null).run(),
 
     /** Refresh a CIMD client in place. Never touches static or DCR clients. */
     refreshCimdClient: (c) => q(db,
       `UPDATE oauth_clients
           SET name = ?, display_name = ?, description = ?, redirect_uris = ?,
-              allowed_scopes = ?, grant_types = ?, updated_at = ?
+              allowed_scopes = ?, grant_types = ?, updated_at = ?, token_endpoint_auth_method = ?, client_type = ?, cimd_auth_metadata_json = ?
         WHERE client_id = ? AND description LIKE 'agentsam:cimd:v1:%'`,
       c.name, c.name, cimdMarker(c.metadata_expires_at), c.redirect_uris_json,
-      JSON.stringify(split(c.registered_scope)), c.grant_types_json, c.now, c.client_id).run(),
+      JSON.stringify(split(c.registered_scope)), c.grant_types_json, c.now, c.token_endpoint_auth_method,
+      c.token_endpoint_auth_method === 'private_key_jwt' && !JSON.parse(c.cimd_auth_metadata_json || '{}').methods?.includes('none') ? 'confidential' : 'public',
+      c.cimd_auth_metadata_json, c.client_id).run(),
+
+    /** Atomic assertion replay protection in the existing hosted OAuth nonce authority. */
+    async consumeClientAssertion({ digest, issuer, expiresAt, now }) {
+      const provider = 'identity.client-assertion.v1';
+      await q(db, 'DELETE FROM oauth_state_nonces WHERE provider=? AND expires_at<=?', provider, now).run();
+      return Boolean(await q(db,
+        `INSERT INTO oauth_state_nonces (id,provider,state_hash,metadata_json,expires_at,created_at,consumed_at)
+         VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING RETURNING id`,
+        'assertion_' + digest, provider, digest, JSON.stringify({ issuer }), expiresAt, now, now).first());
+    },
 
     async insertGrant(g) {
       await q(db,

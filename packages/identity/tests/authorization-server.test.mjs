@@ -351,3 +351,75 @@ test('explicit RC scopes include required consent without exceeding client regis
   const limited = await register(server, { scope });
   await rejects(authorize(server, limited, {scope}), 'invalid_scope');
 });
+
+test('private_key_jwt CIMD: actual RSA verification, negotiated methods, durable replay, grant lifecycle and hostile assertions', async () => {
+  const id = 'https://client.example.test/meta.json';
+  const jwksUri = 'https://client.example.test/jwks.json';
+  const pair = await crypto.subtle.generateKey({ name:'RSASSA-PKCS1-v1_5', modulusLength:2048, publicExponent:new Uint8Array([1,0,1]), hash:'SHA-256' }, true, ['sign','verify']);
+  let jwk = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), kid:'test-key', alg:'RS256', use:'sig' };
+  let document = { client_id:id, redirect_uris:[CB], token_endpoint_auth_method:'private_key_jwt',
+    token_endpoint_auth_methods_supported:['none','private_key_jwt'], token_endpoint_auth_signing_alg:'RS256',
+    jwks_uri:jwksUri, grant_types:['authorization_code','refresh_token','urn:ietf:params:oauth:grant-type:jwt-bearer'] };
+  const fetch = async url => Response.json(url === id ? document : { keys:[jwk] }, { headers:{'cache-control':'max-age=60'} });
+  const { server, clock, sqlite, store, members } = await fixture({ extra:{registration:{cimd:true,privateKeyJwt:true,cimdOptions:{ fetch }}} });
+  const type = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
+  let jti = 0;
+  const sign = async (over = {}, header = {}, signingKey = pair.privateKey) => {
+    const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const input = encode({ alg:'RS256',kid:'test-key', ...header }) + '.' + encode({
+      iss:id, sub:id, aud:ISS, iat:clock.t, exp:clock.t+120, jti:'nonce-'+(++jti), ...over,
+    });
+    return input + '.' + Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', signingKey, new TextEncoder().encode(input))).toString('base64url');
+  };
+  const withAssertion = assertion => ({client_assertion_type:type,client_assertion:assertion});
+  assert.deepEqual((await server.metadata()).token_endpoint_auth_methods_supported, ['none','private_key_jwt']);
+  assert.equal((await server.resolveClient(id)).tokenEndpointAuthMethod,'private_key_jwt');
+  const client = {client_id:id};
+  const a = await authorize(server,client);
+  const invalid = [
+    await sign({iss:'https://evil.example.test'}),
+    await sign({sub:'another-client'}),
+    await sign({aud:ISS+'/token'}),
+    await sign({aud:[ISS,'https://foreign.example.test']}),
+    await sign({exp:clock.t-1}),
+    await sign({exp:clock.t+1000}),
+    await sign({nbf:clock.t+60}),
+    await sign({jti:''}),
+    await sign({}, {alg:'HS256'}),
+    await sign({}, {kid:'unknown'}),
+    await sign({}, {jku:'https://evil.example.test/jwks.json'}),
+  ];
+  const otherPair = await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+  invalid.push(await sign({}, {}, otherPair.privateKey));
+  for (const assertion of invalid) await rejects(exchange(server,client,a,withAssertion(assertion)),'invalid_client');
+  await rejects(exchange(server,client,a,{...withAssertion(await sign()),client_secret:'mixed'}),'invalid_client');
+  const assertion = await sign();
+  const tokens = await exchange(server,client,a,withAssertion(assertion));
+  assert.equal((await server.verifyAccessToken(tokens.access_token)).accountId,'acct_a');
+  const restart = createAuthorizationServer({
+    issuer:ISS, store, resources:[RES,OTHER], now:()=>clock.t,
+    endpoints:{authorization:ISS+'/authorize',token:ISS+'/token',revocation:ISS+'/revoke'},
+    authorizeAccount:async({actorId,accountId})=>members.has(actorId+':'+accountId),
+    registration:{cimd:true,privateKeyJwt:true,cimdOptions:{fetch}}
+  });
+  const refresh = (target,rt,assertion) => target.token({grant_type:'refresh_token',client_id:id,refresh_token:rt,...withAssertion(assertion)});
+  await rejects(refresh(restart,tokens.refresh_token,assertion),'invalid_client');
+  // Rotation: fetch the current JWKS, never a key referenced by the JWT header.
+  jwk = {...await crypto.subtle.exportKey('jwk',otherPair.publicKey),kid:'test-key',alg:'RS256',use:'sig'};
+  await rejects(refresh(restart,tokens.refresh_token,await sign()),'invalid_client');
+  const next = await refresh(restart,tokens.refresh_token,await sign({}, {}, otherPair.privateKey));
+  assert.ok(next.refresh_token);
+  await restart.revoke({client_id:id,token:next.refresh_token,...withAssertion(await sign({}, {}, otherPair.privateKey))});
+  assert.equal(await restart.verifyAccessToken(next.access_token),null);
+  // The plural offer authorizes the public method too, but it is not a confidential
+  // authentication event and cannot pass confidential-only introspection.
+  const publicCode = await authorize(restart,client);
+  assert.ok((await exchange(restart,client,publicCode)).access_token);
+  await rejects(restart.introspect({client_id:id,token:tokens.access_token}),'invalid_client');
+  clock.t += 61;
+  document = {...document,token_endpoint_auth_methods_supported:['private_key_jwt']};
+  const privateCode = await authorize(restart,client);
+  await rejects(exchange(restart,client,privateCode),'invalid_client');
+  assert.ok((await exchange(restart,client,privateCode,withAssertion(await sign({}, {}, otherPair.privateKey)))).access_token);
+  assert.ok(sqlite.prepare("SELECT COUNT(*) n FROM identity_oauth_transactions WHERE provider='identity.client-assertion.v1'").get().n > 0);
+});
