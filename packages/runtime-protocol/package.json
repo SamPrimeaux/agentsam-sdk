@@ -15,7 +15,9 @@
     "./normalize": "./src/normalize.js",
     "./candidates": "./src/candidates.js",
     "./selection": "./src/selection.js",
-    "./daemon": "./src/daemon.js"
+    "./daemon": "./src/daemon.js",
+    "./rpc": "./src/rpc.js",
+    "./rpc-node": "./src/rpc-node.js"
   },
   "files": [
     "src"
@@ -24,5 +26,8 @@
     "test": "node --test tests/*.test.mjs"
   },
   "license": "MIT",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "ws": "8.23.1"
+  }
 }

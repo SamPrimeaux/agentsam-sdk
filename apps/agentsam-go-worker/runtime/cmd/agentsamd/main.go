@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -25,6 +26,7 @@ import (
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/pairing"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/runtimeinfo"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/runtimeops"
+	"github.com/inneranimalmedia/agentsam-go-worker/internal/runtimewire"
 )
 
 // agentsamd — AgentSam portable machine/runtime daemon.
@@ -42,7 +44,21 @@ import (
 const tokenHeader = "X-Agentsamd-Token"
 
 func main() {
-	listen := flag.String("listen", envOr("AGENTSAMD_LISTEN", "127.0.0.1:18765"), "HTTP listen address")
+	defaultListen := envOr("AGENTSAMD_LISTEN", "127.0.0.1:18765")
+	// The same binary supports an opt-in RPC entry; ordinary installed daemon
+	// invocations retain their HTTP listener and compatibility.
+	if len(os.Args) > 1 && os.Args[1] == "rpc" {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+		defaultListen = "stdio://"
+	}
+	listen := flag.String("listen", defaultListen, "HTTP host:port, stdio://, ws://loopback:port, unix://[absolute path], or off")
+	wsAuth := flag.String("ws-auth", "", "pairing-token (default), capability-token or signed-bearer-token")
+	wsFile := flag.String("ws-token-file", "", "absolute private capability-token file")
+	wsHash := flag.String("ws-token-sha256", "", "SHA-256 hex capability-token verifier")
+	wsSecret := flag.String("ws-shared-secret-file", "", "absolute private HS256 bearer signing secret file")
+	wsIssuer := flag.String("ws-issuer", "", "required signed-bearer issuer")
+	wsAudience := flag.String("ws-audience", "", "required signed-bearer audience")
+	wsSkew := flag.Int("ws-max-clock-skew-seconds", 30, "signed-bearer clock skew, 0..300 seconds")
 	targetFlag := flag.String("target", os.Getenv("AGENTSAMD_TARGET"), "deployment placement: local, remote, or sandbox (unset means unspecified)")
 	relayURL := flag.String("relay-url", envOr("AGENTSAMD_RELAY_URL", ""), "optional explicit wss:// relay endpoint (requires relay-token-file)")
 	relayTokenFile := flag.String("relay-token-file", envOr("AGENTSAMD_RELAY_TOKEN_FILE", ""), "explicit file holding the independent relay credential")
@@ -191,6 +207,24 @@ func main() {
 
 	mux.Handle("/v1/imessage/", imessage.Handler(messages, checkHeaderAuth))
 
+	endpoint, err := runtimewire.ParseEndpoint(*listen, filepath.Join(filepath.Dir(tokenStore.Path()), "agentsamd.sock"))
+	if err != nil {
+		log.Fatalf("agentsamd: %v", err)
+	}
+	if endpoint.Mode != "http" {
+		if *relayURL != "" || *relayTokenFile != "" {
+			log.Fatal("agentsamd: HTTP relay requires the existing HTTP listener; use SSH or the established TLS tunnel for RPC")
+		}
+		auth := runtimewire.AuthConfig{Mode: *wsAuth, TokenFile: *wsFile, TokenSHA256: *wsHash, SharedSecretFile: *wsSecret, Issuer: *wsIssuer, Audience: *wsAudience, ClockSkewSeconds: *wsSkew, PairingVerifier: tokenStore.Verify}
+		if err := runRPCTransport(ctx, endpoint, auth, rpcSession(mux, operations, machineCapabilities, tokenStore.Token)); err != nil {
+			log.Fatalf("agentsamd RPC: %v", err)
+		}
+		ptySessions.CloseAll()
+		return
+	}
+	if *wsAuth != "" || *wsFile != "" || *wsHash != "" || *wsSecret != "" || *wsIssuer != "" || *wsAudience != "" {
+		log.Fatal("agentsamd: WebSocket auth flags require a WebSocket or Unix RPC listener")
+	}
 	relaySupervisor := startRelaySupervisor(ctx, *listen, tokenStore.Token, *relayURL, *relayTokenFile)
 	mux.HandleFunc("/v1/relay/status", relayStatusHandler(relaySupervisor, checkHeaderAuth))
 

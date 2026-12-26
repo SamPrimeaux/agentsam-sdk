@@ -171,3 +171,41 @@ system.inspect
 - D1 spine stays `terminal_*`; vocabulary remains instance + adapter + transport + auth.
 - The historical string `execos_legacy` is treated as compatibility vocabulary only. **Do not infer support lifecycle from the identifier.**
 - Duplication between ExecOS and agentsamd is resolved by shared contracts/tests and explicit routing, not by deleting proven machinery without parity.
+
+
+## Native RPC transport (agentsam.runtime.rpc.v1)
+
+The native Go `agentsamd rpc` entry defaults to JSONL stdio. The ordinary
+`agentsamd` entry continues to default to the installed HTTP listener.
+No new process authority, credential store, or operation vocabulary is introduced.
+
+| Listener | Contract |
+| --- | --- |
+| `agentsamd rpc` / `--listen stdio://` | JSON object per line; stdout is exclusively protocol; inherited local OS process authority |
+| `--listen ws://127.0.0.1:PORT` | One text message per WebSocket frame; Authorization Bearer handshake; GET /readyz and /healthz |
+| `--listen unix://` or `unix:///absolute/path` | HTTP Upgrade WebSocket on owner-only socket; default path beside agentsamd.token; bearer handshake |
+| `--listen off` | No local HTTP, socket, or stdio RPC listener |
+
+The loopback restriction is deliberate: use existing encrypted SSH
+forwarding or an authenticated TLS tunnel for remote access. Browser Origin
+headers are rejected on RPC/health endpoints. The default socket credential
+is the existing machine pairing token. Explicit capability-token file or
+SHA-256 verifier, or signed HS256 bearer with private secret file, issuer,
+audience and bounded clock skew, are supported. No raw secrets on argv or
+in JSON messages. Revocation, rotation and expiry are checked per invocation.
+
+The versioned wire contract is
+`packages/agentsam-contracts/schemas/runtime-rpc.v1.schema.json`; the native
+conformance fixture is `protocol/runtime/runtime-rpc.conformance.v1.json`.
+A connection must initialize before invocation, and operations are dispatched
+through the actual registry or the existing native exec handler. The client
+uses the operations returned by initialize, not the broader HTTP capability
+set. Optional server operation lifecycle notifications and client cancellation
+share the connection. Requests may complete out of order. A full ingress queue
+rejects with -32001 before admission; only that error is safe to retry
+automatically. Timeouts and disconnects do not imply that an admitted mutation
+did not happen. The SDK's portable `createRuntimeRpcClient` and opt-in Node
+bindings `spawnRuntimeRpc` / `connectRuntimeRpc` implement this contract.
+
+This is the Go reference transport, not a claim of Rust or Python RPC wire
+parity. The pre-existing HTTP runtime adapter remains supported for all three.
