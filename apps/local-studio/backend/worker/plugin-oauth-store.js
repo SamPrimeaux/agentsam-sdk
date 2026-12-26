@@ -5,6 +5,50 @@ const GRANT_FORMAT = 'oauth-envelope-v1';
 const STATE_FORMAT = 'oauth-envelope-v1';
 const LEGACY_OAUTH_CLIENT_ID = 'legacy-inneranimalmedia';
 const now = () => Math.floor(Date.now() / 1000);
+const REFRESH_LEASE = Symbol('pluginOAuthRefreshLease');
+const REFRESH_LEASE_SECONDS = 60;
+const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+const refreshError = code => Object.assign(new Error(code),{code});
+const changes = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
+
+/** A bounded, cross-isolate refresh lease in the existing grant metadata.
+ * No new credential store, no tokens in metadata. A replacement login or
+ * disconnect invalidates the old ciphertext and its lease. */
+export async function withPluginOAuthGrantRefresh(env, observed, operation, {skewSeconds=90,waitMs=5000,refreshWithoutExpiry=false}={}) {
+  if (!observed?.id || !observed.account_id || !observed.installation_id) throw refreshError('plugin_oauth_not_connected');
+  const deadline=Date.now()+waitMs;
+  const owner=crypto.randomUUID();
+  while (true) {
+    const grant=await getPluginOAuthGrant(env,observed.account_id,observed.installation_id);
+    if (!grant || grant.id!==observed.id || grant.provider_key!==observed.provider_key ||
+        grant.client_id!==observed.client_id || grant.resource_url!==observed.resource_url ||
+        grant.provider_account_id!==observed.provider_account_id) throw refreshError('plugin_oauth_grant_changed');
+    if (Number(grant.installation_enabled ?? 1)!==1 || grant.setup_status==='disabled') throw refreshError('plugin_oauth_connection_disabled');
+    const credentials=await getPluginOAuthCredentials(env,grant);
+    const expiry=Number(credentials.expires_at||grant.expires_at||0);
+    if (credentials.access_token && (expiry>now()+skewSeconds+2 || (!expiry&&!refreshWithoutExpiry))) return operation(grant,credentials);
+    const timestamp=now();
+    const acquired=await env.DB.prepare(
+      "UPDATE agentsam_plugin_oauth_grants SET metadata_json=json_set(metadata_json,'$.__refresh_lease',json_object('owner',?,'expires_at',?)) "+
+      "WHERE id=? AND account_id=? AND installation_id=? AND credentials_ciphertext=? AND revoked_at IS NULL "+
+      "AND COALESCE(CAST(json_extract(metadata_json,'$.__refresh_lease.expires_at') AS INTEGER),0)<=? "+
+      "AND EXISTS (SELECT 1 FROM agentsam_plugin_installations i WHERE i.id=agentsam_plugin_oauth_grants.installation_id AND i.account_id=agentsam_plugin_oauth_grants.account_id AND i.enabled=1 AND i.setup_status<>'disabled')"
+    ).bind(owner,timestamp+REFRESH_LEASE_SECONDS,grant.id,grant.account_id,grant.installation_id,grant.credentials_ciphertext,timestamp).run();
+    if(changes(acquired)===1){
+      grant[REFRESH_LEASE]=owner;
+      try { return await operation(grant,credentials); }
+      finally {
+        // A failed release only leaves a bounded lease; never hide the real result.
+        try { await env.DB.prepare(
+          "UPDATE agentsam_plugin_oauth_grants SET metadata_json=json_remove(metadata_json,'$.__refresh_lease') WHERE id=? AND account_id=? AND json_extract(metadata_json,'$.__refresh_lease.owner')=?"
+        ).bind(grant.id,grant.account_id,owner).run(); } catch { /* expires automatically */ }
+      }
+    }
+    if(Date.now()>=deadline)throw refreshError('plugin_oauth_refresh_in_progress');
+    await wait(Math.min(150,Math.max(1,deadline-Date.now())));
+  }
+}
+
 
 export function clean(value) {
   return value == null ? '' : String(value).trim();
@@ -426,11 +470,16 @@ export async function getPluginOAuthCredentials(env, grant) {
   const updated = await env.DB.prepare(
     `UPDATE agentsam_plugin_oauth_grants
      SET credentials_ciphertext=?,credential_format=?,updated_at=?
-     WHERE id=? AND credentials_ciphertext=? AND revoked_at IS NULL`,
-  ).bind(sealed,GRANT_FORMAT,now(),grant.id,grant.credentials_ciphertext).run();
+     WHERE id=? AND account_id=? AND credentials_ciphertext=? AND revoked_at IS NULL`,
+  ).bind(sealed,GRANT_FORMAT,now(),grant.id,grant.account_id,grant.credentials_ciphertext).run();
   if (Number(updated?.meta?.changes ?? updated?.changes ?? 0) === 1) {
     grant.credentials_ciphertext = sealed;
     grant.credential_format = GRANT_FORMAT;
+  } else {
+    const current=await getPluginOAuthGrant(env,grant.account_id,grant.installation_id);
+    if(!current||current.credentials_ciphertext===grant.credentials_ciphertext)throw refreshError('plugin_oauth_grant_changed');
+    Object.assign(grant,current);
+    return getPluginOAuthCredentials(env,grant);
   }
   return credentials;
 }
@@ -462,6 +511,7 @@ export async function savePluginOAuthGrant(env, input = {}, options = {}) {
     ...(input.metadata && typeof input.metadata === 'object' ? input.metadata : {}),
     ...(input.providerAccountId ? { provider_account_id: clean(input.providerAccountId) } : {}),
   };
+  delete metadata.__refresh_lease; // explicit consent invalidates any older refresh lease
   const expiresAt = input.expiresAt == null
     ? (credentials.expires_at == null ? null : Number(credentials.expires_at))
     : Number(input.expiresAt);
@@ -544,63 +594,62 @@ export async function savePluginOAuthGrant(env, input = {}, options = {}) {
 }
 
 export async function updatePluginOAuthGrantCredentials(env, grant, credentials, options = {}) {
-  if (!grant) throw new Error('plugin_oauth_not_connected');
+  if (!grant) throw refreshError('plugin_oauth_not_connected');
   const sealed = await sealPluginOAuthPayload(env,grant.account_id,grant.installation_id,credentials);
   const scopes = normalizePluginOAuthScopes(options.scopes ?? grant.scopes_json);
   const rawExpiry = options.expiresAt ?? credentials.expires_at ?? grant.expires_at ?? null;
   const expiresAt = rawExpiry == null ? null : Number(rawExpiry);
   const timestamp = now();
+  const lease=grant[REFRESH_LEASE];
   const result = await env.DB.prepare(
-    `UPDATE agentsam_plugin_oauth_grants
-     SET credentials_ciphertext=?,credential_format=?,scopes_json=?,expires_at=?,updated_at=?,
-         last_refresh_error_code=NULL,refresh_failure_count=0
-     WHERE id=? AND account_id=? AND credentials_ciphertext=? AND revoked_at IS NULL`,
-  ).bind(
-    sealed,GRANT_FORMAT,JSON.stringify(scopes),Number.isFinite(expiresAt) ? expiresAt : null,
-    timestamp,grant.id,grant.account_id,grant.credentials_ciphertext,
-  ).run();
-  if (Number(result?.meta?.changes ?? result?.changes ?? 0) === 1) {
-    grant.credentials_ciphertext = sealed;
-    grant.credential_format = GRANT_FORMAT;
-    grant.scopes_json = JSON.stringify(scopes);
-    grant.expires_at = Number.isFinite(expiresAt) ? expiresAt : null;
+    "UPDATE agentsam_plugin_oauth_grants SET credentials_ciphertext=?,credential_format=?,scopes_json=?,expires_at=?,updated_at=?,last_refresh_error_code=NULL,refresh_failure_count=0 "+
+    "WHERE id=? AND account_id=? AND credentials_ciphertext=? AND revoked_at IS NULL "+
+    "AND EXISTS (SELECT 1 FROM agentsam_plugin_installations i WHERE i.id=agentsam_plugin_oauth_grants.installation_id AND i.account_id=agentsam_plugin_oauth_grants.account_id AND i.enabled=1 AND i.setup_status<>'disabled') "+
+    (lease?"AND json_extract(metadata_json,'$.__refresh_lease.owner')=?":""),
+  ).bind(sealed,GRANT_FORMAT,JSON.stringify(scopes),Number.isFinite(expiresAt) ? expiresAt : null,
+    timestamp,grant.id,grant.account_id,grant.credentials_ciphertext,...(lease?[lease]:[])).run();
+  if(changes(result)===1){
+    grant.credentials_ciphertext=sealed;
+    grant.credential_format=GRANT_FORMAT;
+    grant.scopes_json=JSON.stringify(scopes);
+    grant.expires_at=Number.isFinite(expiresAt)?expiresAt:null;
   }
-  return getPluginOAuthGrant(env,grant.account_id,grant.installation_id);
+  const current=await getPluginOAuthGrant(env,grant.account_id,grant.installation_id);
+  if(!current||Number(current.installation_enabled??1)!==1||current.setup_status==='disabled')throw refreshError('plugin_oauth_connection_disabled');
+  if(changes(result)!==1&&current.credentials_ciphertext===grant.credentials_ciphertext)throw refreshError('plugin_oauth_refresh_in_progress');
+  return current;
 }
 
-export async function markPluginOAuthGrantRefreshSuccess(env, grant) {
-  if (!grant?.id) return;
-  const timestamp = now();
-  await env.DB.prepare(
-    'UPDATE agentsam_plugin_oauth_grants SET last_refresh_at=?,last_refresh_error_code=NULL,refresh_failure_count=0,updated_at=? WHERE id=? AND account_id=?',
-  ).bind(timestamp,timestamp,grant.id,grant.account_id).run();
-  await env.DB.prepare(
-    `UPDATE agentsam_plugin_installations
-     SET health_status='unknown',last_error_code=NULL,last_error_message=NULL,
-         consecutive_failures=0,updated_at=?
-     WHERE id=? AND account_id=? AND setup_status<>'disabled'`,
-  ).bind(timestamp,grant.installation_id,grant.account_id).run();
+async function markRefresh(env,grant,{errorCode=null,authError=false}={}) {
+  if(!grant?.id||!grant.credentials_ciphertext)return false;
+  const timestamp=now();
+  const lease=grant[REFRESH_LEASE];
+  const condition="WHERE id=? AND account_id=? AND credentials_ciphertext=? AND revoked_at IS NULL "+
+    (lease?"AND json_extract(metadata_json,'$.__refresh_lease.owner')=?":"");
+  const args=[grant.id,grant.account_id,grant.credentials_ciphertext,...(lease?[lease]:[])];
+  const changed=await env.DB.prepare(errorCode
+    ? "UPDATE agentsam_plugin_oauth_grants SET last_refresh_at=?,last_refresh_error_code=?,refresh_failure_count=COALESCE(refresh_failure_count,0)+1,updated_at=? "+condition
+    : "UPDATE agentsam_plugin_oauth_grants SET last_refresh_at=?,last_refresh_error_code=NULL,refresh_failure_count=0,updated_at=? "+condition
+  ).bind(...(errorCode?[timestamp,errorCode,timestamp]:[timestamp,timestamp]),...args).run();
+  if(changes(changed)!==1)return false;
+  // Ciphertext guard prevents a stale in-flight failure from poisoning a newer
+  // explicit reconnect or successful refresh between these two writes.
+  const guard="WHERE id=? AND account_id=? AND enabled=1 AND setup_status<>'disabled' "+
+    "AND EXISTS (SELECT 1 FROM agentsam_plugin_oauth_grants g WHERE g.id=? AND g.account_id=? AND g.credentials_ciphertext=? AND g.revoked_at IS NULL)";
+  await env.DB.prepare(errorCode?
+    "UPDATE agentsam_plugin_installations SET health_status=?,last_error_code=?,last_error_message=?,consecutive_failures=COALESCE(consecutive_failures,0)+1,updated_at=? "+guard:
+    "UPDATE agentsam_plugin_installations SET health_status='unknown',last_error_code=NULL,last_error_message=NULL,consecutive_failures=0,updated_at=? "+guard
+  ).bind(...(errorCode?[authError?'auth_error':'degraded',errorCode,errorCode,timestamp]:[timestamp]),
+    grant.installation_id,grant.account_id,grant.id,grant.account_id,grant.credentials_ciphertext).run();
+  return true;
 }
-
-export async function markPluginOAuthGrantRefreshFailure(env, grant, code, options = {}) {
-  if (!grant?.id) return;
-  const timestamp = now();
-  const errorCode = clean(code) || 'oauth_refresh_failed';
-  await env.DB.prepare(
-    `UPDATE agentsam_plugin_oauth_grants
-     SET last_refresh_at=?,last_refresh_error_code=?,refresh_failure_count=COALESCE(refresh_failure_count,0)+1,updated_at=?
-     WHERE id=? AND account_id=?`,
-  ).bind(timestamp,errorCode,timestamp,grant.id,grant.account_id).run();
-  await env.DB.prepare(
-    `UPDATE agentsam_plugin_installations
-     SET health_status=?,last_error_code=?,last_error_message=?,consecutive_failures=COALESCE(consecutive_failures,0)+1,updated_at=?
-     WHERE id=? AND account_id=? AND setup_status<>'disabled'`,
-  ).bind(
-    options.authError === false ? 'degraded' : 'auth_error',
-    errorCode,
-    clean(options.message).slice(0,240) || errorCode,
-    timestamp,grant.installation_id,grant.account_id,
-  ).run();
+export async function markPluginOAuthGrantRefreshSuccess(env,grant){
+  return markRefresh(env,grant);
+}
+export async function markPluginOAuthGrantRefreshFailure(env,grant,code,options={}){
+  // Do not persist upstream bodies or token-bearing error descriptions.
+  const errorCode=clean(code).replace(/[^a-zA-Z0-9_.-]/g,'_').slice(0,120)||'oauth_refresh_failed';
+  return markRefresh(env,grant,{errorCode,authError:options.authError!==false});
 }
 
 export async function revokePluginOAuthGrant(env, accountId, installationId) {

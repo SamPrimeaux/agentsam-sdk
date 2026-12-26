@@ -21,6 +21,7 @@ import {
   savePluginOAuthGrant,
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
+  withPluginOAuthGrantRefresh,
 } from "./plugin-oauth-store.js";
 import { listGitHubAppRepositories, syncGitHubAppInstallations } from "./github-app-service.js";
 
@@ -582,7 +583,10 @@ export function connectorScopeGate(grantedScopes, { requiredScopes = [], anyOfSc
 }
 
 async function refreshProviderGrant(env,userId,def,row,options={}) {
-  const credentials = await getPluginOAuthCredentials(env,row);
+  return withPluginOAuthGrantRefresh(env,row,(current,credentials)=>
+    refreshProviderGrantUnlocked(env,userId,def,current,options,credentials));
+}
+async function refreshProviderGrantUnlocked(env,userId,def,row,options,credentials) {
   const now = Math.floor(Date.now()/1000);
   const expires = Number(credentials.expires_at || row.expires_at || 0);
   if ((!expires || expires > now+90) && clean(credentials.access_token)) {
@@ -600,14 +604,14 @@ async function refreshProviderGrant(env,userId,def,row,options={}) {
     const response = await (options.fetchImpl || fetch)(def.kind==="github"?GITHUB_TOKEN_URL:GOOGLE_TOKEN_URL,{
       method:"POST",
       headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
-      redirect:"error",
+      redirect:"error",signal:AbortSignal.timeout(15000),
       body:new URLSearchParams({
         grant_type:"refresh_token",refresh_token:refresh,client_id:creds.id,client_secret:creds.secret,
       }),
     });
     payload = await response.json().catch(() => ({}));
     if (!response.ok || !clean(payload.access_token)) {
-      const invalid = ["invalid_grant","unauthorized_client","bad_refresh_token","expired_token"].includes(payload.error);
+      const invalid = ["invalid_grant","bad_refresh_token","expired_token"].includes(payload.error);
       await markPluginOAuthGrantRefreshFailure(env,row,invalid?"OAUTH_REFRESH_REVOKED":"OAUTH_REFRESH_UNAVAILABLE",{
         authError:invalid,message:payload.error_description||payload.error,
       });
@@ -627,8 +631,9 @@ async function refreshProviderGrant(env,userId,def,row,options={}) {
   const updated = await updatePluginOAuthGrantCredentials(env,row,nextCredentials,{
     scopes:grantScopes(row),expiresAt,
   });
-  await markPluginOAuthGrantRefreshSuccess(env,updated || row);
-  return {ok:true,accessToken:clean(payload.access_token),grantedScopes:grantScopes(updated || row)};
+  const winning=await getPluginOAuthCredentials(env,updated);
+  await markPluginOAuthGrantRefreshSuccess(env,updated);
+  return {ok:true,accessToken:clean(winning.access_token),grantedScopes:grantScopes(updated)};
 }
 
 /**
@@ -674,7 +679,14 @@ export async function resolveConnectorAccess(env,userId,provider,accountIdentifi
   }
   try {
     const result = await refreshProviderGrant(env,userId,def,row,options);
-    return result.ok ? {...result,grantedScopes:result.grantedScopes || granted} : result;
+    if(!result.ok)return result;
+    const actual=result.grantedScopes||granted;
+    const finalGate=connectorScopeGate(actual,{
+      requiredScopes:explicitRequired.length||explicitAnyOf.length?explicitRequired:catalog.required,
+      anyOfScopes:explicitAnyOf,
+    });
+    if(!finalGate.ok)return {ok:false,code:"oauth_insufficient_scope",grantedScopes:actual,missingScopes:finalGate.missingScopes};
+    return {...result,grantedScopes:actual};
   } catch {
     return {ok:false,code:"oauth_credential_unavailable"};
   }

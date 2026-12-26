@@ -10,6 +10,7 @@ import {
   normalizePluginOAuthScopes,
   resolvePluginOAuthGrant,
   updatePluginOAuthGrantCredentials,
+  withPluginOAuthGrantRefresh,
 } from "./plugin-oauth-store.js";
 
 /**
@@ -72,16 +73,17 @@ export function createAccountProviderCredentialResolver(env, accountId, options 
       if (query.oauthClientId && String(grant.client_id || '') !== String(query.oauthClientId)) {
         throw new Error('plugin_oauth_client_mismatch');
       }
+      return withPluginOAuthGrantRefresh(env,grant,async (grant,credentials)=>{
       let scopes = normalizePluginOAuthScopes(grant.scopes_json || []);
       if (query.scope && !scopes.includes(String(query.scope).trim())) {
         throw new Error('plugin_oauth_scope_not_granted');
       }
-      let credentials = await getPluginOAuthCredentials(env,grant);
       const now = Math.floor(Date.now()/1000);
       const expiresAt = Number(credentials.expires_at || grant.expires_at || 0);
       if (expiresAt && expiresAt <= now + 90) {
         const refresh = options.oauthRefreshers?.[provider];
-        if (typeof refresh !== 'function' || !credentials.refresh_token) {
+        if(typeof refresh!=='function')throw new Error('plugin_oauth_refresh_unavailable');
+        if (!credentials.refresh_token) {
           await markPluginOAuthGrantRefreshFailure(env,grant,'OAUTH_RECONNECT_REQUIRED',{authError:true});
           throw new Error('plugin_oauth_reconnect_required');
         }
@@ -92,7 +94,7 @@ export function createAccountProviderCredentialResolver(env, accountId, options 
             accountIdentifier:grant.provider_account_id,
             refreshToken:credentials.refresh_token,
             grantedScopes:scopes,
-            metadata:credentials.metadata || {},
+            metadata:credentials.metadata || {},signal:AbortSignal.timeout(15000),
           });
         } catch {
           await markPluginOAuthGrantRefreshFailure(env,grant,'OAUTH_REFRESH_UNAVAILABLE',{authError:false});
@@ -104,7 +106,7 @@ export function createAccountProviderCredentialResolver(env, accountId, options 
           await markPluginOAuthGrantRefreshFailure(env,grant,'OAUTH_REFRESH_INVALID',{authError:false});
           throw new Error('plugin_oauth_refresh_invalid');
         }
-        const nextScopes = normalizePluginOAuthScopes(next.scope || scopes);
+        const nextScopes = normalizePluginOAuthScopes(next.scope || scopes).filter(scope=>scopes.includes(scope));
         if (query.scope && !nextScopes.includes(String(query.scope).trim())) {
           throw new Error('plugin_oauth_scope_not_granted');
         }
@@ -119,8 +121,10 @@ export function createAccountProviderCredentialResolver(env, accountId, options 
         const updated = await updatePluginOAuthGrantCredentials(env,grant,credentials,{
           scopes:nextScopes,expiresAt:nextExpiry,
         });
-        await markPluginOAuthGrantRefreshSuccess(env,updated || grant);
-        scopes = nextScopes;
+        credentials=await getPluginOAuthCredentials(env,updated);
+        await markPluginOAuthGrantRefreshSuccess(env,updated);
+        scopes=normalizePluginOAuthScopes(updated.scopes_json);
+        if(query.scope&&!scopes.includes(String(query.scope).trim()))throw new Error('plugin_oauth_scope_not_granted');
       }
       return Object.freeze({
         source:'oauth',
@@ -132,6 +136,7 @@ export function createAccountProviderCredentialResolver(env, accountId, options 
         scopes,
         expiresAt:credentials.expires_at == null ? null : Number(credentials.expires_at),
         actor:options.actor || query.actor || 'agentsam:provider-runtime',
+      });
       });
     },
   });

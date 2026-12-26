@@ -9,6 +9,7 @@ import {
   savePluginOAuthGrant,
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
+  withPluginOAuthGrantRefresh,
 } from './plugin-oauth-store.js';
 import { fetchPluginResource } from './plugin-discovery.js';
 import { entryFromDefinition, genericToolPermission } from './plugin-entry.js';
@@ -34,7 +35,11 @@ async function httpJson(url,options={},fetcher=fetch){
   const body=await response.text();
   if(body.length>MAX_JSON)fail('plugin_oauth_response_too_large');
   let parsed;try{parsed=JSON.parse(body)}catch{fail('plugin_oauth_invalid_json')}
-  if(!response.ok)fail('plugin_oauth_upstream_'+response.status);
+  if(!response.ok){
+    const error=Object.assign(new Error('plugin_oauth_upstream_'+response.status),{code:'plugin_oauth_upstream_'+response.status});
+    if(['invalid_grant','bad_refresh_token','expired_token','invalid_client','unauthorized_client','temporarily_unavailable'].includes(parsed?.error))error.oauthError=parsed.error;
+    throw error;
+  }
   return parsed;
 }
 /** Trust the first-party plugin resource's own advertised OAuth issuer. */
@@ -548,6 +553,10 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch)
   if(entry.authType==='none')return {token:null,resource:entry.oauthResource,scopes:[]};
   const grant=await getPluginOAuthGrant(env,accountId,installed.installation_id);
   if(!grant||grant.grant_kind!=='remote_plugin')fail('plugin_oauth_not_connected');
+  return withPluginOAuthGrantRefresh(env,grant,(current,tokens)=>
+    remotePluginTokenUnlocked(env,accountId,installed,entry,current,tokens,fetcher),{refreshWithoutExpiry:true});
+}
+async function remotePluginTokenUnlocked(env,accountId,installed,entry,grant,tokens,fetcher){
   const pluginFetch=boundFetch(env,fetcher);
   const server=await oauthServer(grant.resource_url,pluginFetch,{
     allowMissingUserinfo:entry.identityMode==='oauth_state_bound',standard:entry.standard,
@@ -556,7 +565,6 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch)
     expectedIssuer:entry.oauthIssuer,
   });
   if(grant.issuer_url!==server.issuer)fail('plugin_oauth_issuer_mismatch');
-  const tokens=await getPluginOAuthCredentials(env,grant);
   let grantedScopes=[];
   try{grantedScopes=JSON.parse(grant.scopes_json||'[]')}catch{grantedScopes=[]}
   if(Number(grant.expires_at||0)>now()+90 && tokens.access_token)return {
@@ -580,14 +588,14 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch)
     const winner=await readFreshPluginGrant(env,accountId,installed.installation_id,grant.credentials_ciphertext,grant.resource_url).catch(()=>null);
     if(winner)return winner;
     await markPluginOAuthGrantRefreshFailure(env,grant,error?.code||'plugin_oauth_refresh_failed',{
-      authError:/invalid_grant|unauthorized|forbidden|token/i.test(String(error?.message||'')),
+      authError:['invalid_grant','bad_refresh_token','expired_token'].includes(error?.oauthError),
       message:error?.message||error,
     }).catch(()=>null);
     throw error;
   }
   if(typeof refreshed.access_token!=='string')fail('plugin_oauth_refresh_invalid');
   const owner={account_id:accountId,client_id:grant.client_id,resource_url:grant.resource_url,scopes_json:grant.scopes_json};
-  const scopes=await identityFor(refreshed,owner,entry,pluginFetch,env);
+  const scopes=(await identityFor(refreshed,owner,entry,pluginFetch,env)).filter(scope=>grantedScopes.includes(scope));
   const expiresAt=now()+Math.min(86400,Math.max(60,Number(refreshed.expires_in||3600)));
   const nextCredentials={
     ...tokens,

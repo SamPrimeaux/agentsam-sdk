@@ -11,6 +11,7 @@ import {
   savePluginOAuthGrant,
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
+  withPluginOAuthGrantRefresh,
 } from "./plugin-oauth-store.js";
 
 const PROVIDER = "cloudflare";
@@ -175,6 +176,10 @@ async function saveGrant(env,input,account) {
 }
 
 async function refreshGrant(env,ownerId,grant,options={}) {
+  return withPluginOAuthGrantRefresh(env,grant,(current,credentials)=>
+    refreshGrantUnlocked(env,ownerId,current,options,credentials),{skewSeconds:120});
+}
+async function refreshGrantUnlocked(env,ownerId,grant,options,credentials) {
   const clientId=clean(env.CLOUDFLARE_OAUTH_CLIENT_ID);
   if (!clientId || clean(grant.client_id)!==clientId) return {ok:false,error:"cloudflare_oauth_client_mismatch"};
   if (Number(grant.installation_enabled ?? 1)!==1 || grant.setup_status==="disabled") {
@@ -182,23 +187,28 @@ async function refreshGrant(env,ownerId,grant,options={}) {
     error.code="cloudflare_connection_disabled";
     throw error;
   }
-  let credentials;
-  try { credentials=await getPluginOAuthCredentials(env,grant); }
-  catch { return {ok:false,error:"cloudflare_credential_unavailable"}; }
+  const expiry=Number(credentials.expires_at||grant.expires_at||0);
+  if(credentials.access_token&&(!expiry||expiry>Math.floor(Date.now()/1000)+120))
+    return {ok:true,credentials,expiresAt:expiry||null};
   const refreshToken=clean(credentials.refresh_token);
   if (!refreshToken) {
     await markPluginOAuthGrantRefreshFailure(env,grant,"CLOUDFLARE_REFRESH_TOKEN_MISSING",{authError:true});
     return {ok:false,error:"cloudflare_reconnect_required"};
   }
-  const response=await (options.fetchImpl||fetch)(TOKEN_URL,{
-    method:"POST",
-    headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
-    redirect:"error",
-    body:new URLSearchParams({grant_type:"refresh_token",refresh_token:refreshToken,client_id:clientId}),
-  });
-  const tokens=await response.json().catch(()=>({}));
+  let response,tokens;
+  try {
+    response=await (options.fetchImpl||fetch)(TOKEN_URL,{
+      method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
+      redirect:"error",signal:AbortSignal.timeout(15000),
+      body:new URLSearchParams({grant_type:"refresh_token",refresh_token:refreshToken,client_id:clientId}),
+    });
+    tokens=await response.json().catch(()=>({}));
+  } catch {
+    await markPluginOAuthGrantRefreshFailure(env,grant,"CLOUDFLARE_REFRESH_UNAVAILABLE",{authError:false});
+    return {ok:false,error:"cloudflare_token_refresh_failed"};
+  }
   if (!response.ok || !clean(tokens.access_token)) {
-    const invalid=response.status===401||response.status===403||tokens.error==="invalid_grant";
+    const invalid=["invalid_grant","bad_refresh_token","expired_token"].includes(tokens.error);
     await markPluginOAuthGrantRefreshFailure(env,grant,invalid?"CLOUDFLARE_REFRESH_REVOKED":"CLOUDFLARE_REFRESH_UNAVAILABLE",{
       authError:invalid,message:tokens.error_description||tokens.error||("http_"+response.status),
     });
@@ -213,7 +223,7 @@ async function refreshGrant(env,ownerId,grant,options={}) {
   // so preserve the union instead of failing the refresh or disconnecting
   // a permission pack. A truly revoked scope fails at the provider and
   // health probes surface it; refresh does not silently narrow the grant.
-  const nextScopes=normalizePluginOAuthScopes([...oldScopes,...refreshedScopes]);
+  const nextScopes=oldScopes; // Refresh is not consent; never expand the stored grant.
   if (omitted.length) {
     console.warn("cloudflare_refresh_omitted_existing_scopes_preserved",{count:omitted.length,scopes:omitted});
   }
@@ -226,8 +236,9 @@ async function refreshGrant(env,ownerId,grant,options={}) {
     expires_at:expiresAt,
     scopes:nextScopes,
   },{scopes:nextScopes,expiresAt});
-  await markPluginOAuthGrantRefreshSuccess(env,updated||grant);
-  return {ok:true,credentials:{...credentials,access_token:clean(tokens.access_token),refresh_token:clean(tokens.refresh_token)||refreshToken,expires_at:expiresAt,scopes:nextScopes},expiresAt};
+  const winningCredentials=await getPluginOAuthCredentials(env,updated);
+  await markPluginOAuthGrantRefreshSuccess(env,updated);
+  return {ok:true,credentials:{...winningCredentials,scopes:parseScopes(updated)},expiresAt:winningCredentials.expires_at};
 }
 
 async function resolveAccessToken(env,ownerId,options={}) {
@@ -272,7 +283,7 @@ async function resolveAccessToken(env,ownerId,options={}) {
     accountId:accountId(grant.provider_account_id),
     source:"oauth_connection",
     connectionId:accountId(grant.provider_account_id),
-    grantedScopes:parseScopes(grant),
+    grantedScopes:normalizePluginOAuthScopes(credentials.scopes||parseScopes(grant)),
     expiresAt:credentials.expires_at==null?null:Number(credentials.expires_at),
     accountLabel:clean(credentials.metadata?.display||metadata(grant).display||grant.provider_account_id),
     provider:PROVIDER,
@@ -323,12 +334,10 @@ async function setPreferred(env,ownerId,requestedAccountId) {
   if (!selected) return {ok:false,error:"cloudflare_account_not_found"};
   const timestamp=Math.floor(Date.now()/1000);
   for (const row of rows) {
-    const meta=metadata(row);
-    meta.is_preferred=accountId(row.provider_account_id)===id;
-    meta.preferred_at=meta.is_preferred?timestamp:null;
+    const preferred=accountId(row.provider_account_id)===id;
     await env.DB.prepare(
-      "UPDATE agentsam_plugin_oauth_grants SET metadata_json=?,updated_at=? WHERE id=? AND account_id=?",
-    ).bind(JSON.stringify(meta),timestamp,row.id,ownerId).run();
+      "UPDATE agentsam_plugin_oauth_grants SET metadata_json=json_set(metadata_json,'$.is_preferred',json(?),'$.preferred_at',?),updated_at=? WHERE id=? AND account_id=?",
+    ).bind(preferred?'true':'false',preferred?timestamp:null,timestamp,row.id,ownerId).run();
   }
   return {ok:true,connectionId:id};
 }

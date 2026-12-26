@@ -12,6 +12,7 @@ import {
   savePluginOAuthGrant,
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
+  withPluginOAuthGrantRefresh,
 } from "./plugin-oauth-store.js";
 
 export const PROVIDER = "google_gmail";
@@ -386,9 +387,10 @@ async function accessToken(env, userId, accountIdentifier = "") {
       : Number(legacy.installation_enabled ?? 1)!==1 || legacy.setup_status==="disabled"
         ? "gmail_connection_disabled" : "gmail_reconnect_required"};
   }
-  let credentials;
-  try { credentials = await getPluginOAuthCredentials(env,row); }
-  catch { return {row,token:"",code:"gmail_credential_unavailable"}; }
+  try { return await withPluginOAuthGrantRefresh(env,row,(current,credentials)=>refreshGmailGrant(env,current,credentials)); }
+  catch(error) { return {row,token:"",code:error?.code==='plugin_oauth_refresh_in_progress'?'gmail_refresh_unavailable':'gmail_credential_unavailable'}; }
+}
+async function refreshGmailGrant(env,row,credentials) {
   const now = Math.floor(Date.now()/1000);
   const expiresAt = Number(credentials.expires_at || row.expires_at || 0);
   if ((!expiresAt || expiresAt > now+90) && clean(credentials.access_token)) {
@@ -399,14 +401,21 @@ async function accessToken(env, userId, accountIdentifier = "") {
     await markPluginOAuthGrantRefreshFailure(env,row,"GOOGLE_REFRESH_TOKEN_MISSING",{authError:true});
     return {row,token:"",code:"gmail_reconnect_required"};
   }
-  const response = await fetch(GOOGLE_TOKEN_URL,{
-    method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},
-    body:new URLSearchParams({grant_type:"refresh_token",refresh_token:refresh,
-      client_id:clean(env.GOOGLE_CLIENT_ID),client_secret:clean(env.GOOGLE_CLIENT_SECRET)}),
-  });
-  const payload = await response.json().catch(() => ({}));
+  let response,payload;
+  try {
+    response=await fetch(GOOGLE_TOKEN_URL,{
+      method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},
+      redirect:"error",signal:AbortSignal.timeout(15000),
+      body:new URLSearchParams({grant_type:"refresh_token",refresh_token:refresh,
+        client_id:clean(env.GOOGLE_CLIENT_ID),client_secret:clean(env.GOOGLE_CLIENT_SECRET)}),
+    });
+    payload=await response.json().catch(()=>({}));
+  } catch {
+    await markPluginOAuthGrantRefreshFailure(env,row,"GOOGLE_REFRESH_UNAVAILABLE",{authError:false});
+    return {row,token:"",code:"gmail_refresh_unavailable"};
+  }
   if (!response.ok || !payload.access_token) {
-    const revoked = payload.error === "invalid_grant" || payload.error === "unauthorized_client";
+    const revoked = payload.error === "invalid_grant";
     await markPluginOAuthGrantRefreshFailure(env,row,revoked?"GOOGLE_REFRESH_TOKEN_REVOKED":"GOOGLE_REFRESH_UNAVAILABLE",{authError:revoked,message:payload.error_description||payload.error});
     return {row,token:"",code:revoked?"gmail_reconnect_required":"gmail_refresh_unavailable"};
   }
@@ -418,8 +427,9 @@ async function accessToken(env, userId, accountIdentifier = "") {
     expires_at:nextExpiry,
   };
   const updated = await updatePluginOAuthGrantCredentials(env,row,nextCredentials,{scopes:row.scopes_json,expiresAt:nextExpiry});
-  await markPluginOAuthGrantRefreshSuccess(env,updated || row);
-  return {row:updated || row,token:clean(payload.access_token)};
+  const winning=await getPluginOAuthCredentials(env,updated);
+  await markPluginOAuthGrantRefreshSuccess(env,updated);
+  return {row:updated,token:clean(winning.access_token)};
 }
 
 export async function getGmailAccessToken(env, userId, accountIdentifier = "") {
