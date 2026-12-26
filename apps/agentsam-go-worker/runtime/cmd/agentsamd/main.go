@@ -96,6 +96,29 @@ func main() {
 	containers.Register(operations)
 	registerVerify(operations, loadMachineConfig, httpServerVerifier(http.DefaultClient))
 
+	// Runtime discovery and the capabilities endpoint must describe the same
+	// machine operations. Do not maintain a second static capability map.
+	machineCapabilities := func(ctx context.Context) map[string]any {
+		caps := baseMachineCapabilities(runtime.GOOS)
+		refreshLangPackStatus()
+		langMu.Lock()
+		for key, value := range langState {
+			caps[key] = value.Status
+		}
+		langMu.Unlock()
+		dockerReady := localDockerAvailable(ctx)
+		caps["docker"] = dockerReady
+		caps["docker.filesystem"] = dockerReady
+		for key, value := range gitapi.Capabilities() {
+			caps[key] = value
+		}
+		for key, value := range containers.Capabilities(ctx) {
+			caps[key] = value
+		}
+		caps["operations"] = advertisedOperations(operations, caps)
+		return caps
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/auth/revoke", tokenRevokeHandler(tokenStore))
 	mux.HandleFunc("/health", daemonHealthHandler(target, version, build))
@@ -105,35 +128,7 @@ func main() {
 			return
 		}
 		snap := runtimeinfo.Snapshot()
-		dockerReady := localDockerAvailable(r.Context())
-		caps := map[string]any{
-			"exec":         true,
-			"pty":          runtime.GOOS != "windows",
-			"pty.sessions": runtime.GOOS != "windows",
-			"filesystem":   true, // native machine filesystem API; ordinary OS paths and OS-user permissions
-			"process":      true, // authenticated /v1/exec
-
-			"ports":               false, // port forwarding belongs to the terminal control plane
-			"hash":                true,  // /v1/fs/hash and content hashes from /v1/fs/read
-			"inspect":             true,
-			"docker":              dockerReady,
-			"docker.filesystem":   dockerReady,
-			"language.typescript": "ready",
-			"language.javascript": "ready",
-			"language.json":       "ready",
-			"language.html":       "ready",
-			"language.css":        "ready",
-			"language.go":         "missing",
-			"language.rust":       "missing",
-			"language.python":     "missing",
-		}
-		for key, value := range gitapi.Capabilities() {
-			caps[key] = value
-		}
-		for key, value := range containers.Capabilities(r.Context()) {
-			caps[key] = value
-		}
-		caps["operations"] = advertisedOperations(operations, caps)
+		caps := machineCapabilities(r.Context())
 		response := map[string]any{
 			"schema": "agentsam.runtime.v1",
 			"runtime": map[string]any{
@@ -164,35 +159,9 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		refreshLangPackStatus()
-		langMu.Lock()
-		caps := map[string]any{
-			"exec":            true,
-			"pty":             runtime.GOOS != "windows",
-			"pty.sessions":    runtime.GOOS != "windows",
-			"pty.io":          runtime.GOOS != "windows", // HTTP input, offset output and signal on PTY sessions
-			"process.control": runtime.GOOS != "windows", // /v1/proc list and signal
-			"filesystem":      true,                      // native machine filesystem API; no workspace registration required
-
-			"process": true,
-			"hash":    true,
-			"inspect": true,
-		}
-		for k, v := range langState {
-			caps[k] = v.Status
-		}
-		langMu.Unlock()
-		dockerReady := localDockerAvailable(r.Context())
-		caps["docker"] = dockerReady
-		caps["docker.filesystem"] = dockerReady
-		for key, value := range gitapi.Capabilities() {
-			caps[key] = value
-		}
+		caps := machineCapabilities(r.Context())
+		// Preserve the dedicated iMessage permission probe on this endpoint.
 		caps["imessage"] = messages.CapabilityState(r.Context())
-		for key, value := range containers.Capabilities(r.Context()) {
-			caps[key] = value
-		}
-		caps["operations"] = advertisedOperations(operations, caps)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"schema":       "agentsam.runtime.v1",
 			"capabilities": caps,
@@ -296,6 +265,24 @@ func localDockerAvailable(ctx context.Context) bool {
 	defer client.CloseIdleConnections()
 	version, err := client.Version(ctx)
 	return err == nil && version != ""
+}
+
+// baseMachineCapabilities describes the native handlers mounted below and is
+// shared by both discovery endpoints. PTY support must not imply Windows I/O.
+func baseMachineCapabilities(goos string) map[string]any {
+	unix := goos != "windows"
+	return map[string]any{
+		"exec":            true,
+		"pty":             unix,
+		"pty.sessions":    unix,
+		"pty.io":          unix, // HTTP input, offset output and signal on PTY sessions
+		"process.control": unix,
+		"filesystem":      true,
+		"process":         true,
+		"ports":           false, // forwarding belongs to the terminal control plane
+		"hash":            true,
+		"inspect":         true,
+	}
 }
 
 // advertisedOperations lists the canonical operations this machine can actually
