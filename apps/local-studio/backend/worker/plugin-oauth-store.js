@@ -462,6 +462,9 @@ export async function savePluginOAuthGrant(env, input = {}, options = {}) {
     ...(input.metadata && typeof input.metadata === 'object' ? input.metadata : {}),
     ...(input.providerAccountId ? { provider_account_id: clean(input.providerAccountId) } : {}),
   };
+  // A fresh consent never inherits a lease held for the credentials it replaces.
+  delete metadata.refresh_lease;
+  delete metadata.refresh_lease_until;
   const expiresAt = input.expiresAt == null
     ? (credentials.expires_at == null ? null : Number(credentials.expires_at))
     : Number(input.expiresAt);

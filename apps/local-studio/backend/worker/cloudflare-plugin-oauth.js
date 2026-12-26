@@ -201,16 +201,22 @@ async function spendRefreshToken(env,grant,clientId,options,replaced) {
     await markPluginOAuthGrantRefreshFailure(env,grant,"CLOUDFLARE_REFRESH_TOKEN_MISSING",{authError:true});
     return {ok:false,error:"cloudflare_reconnect_required"};
   }
-  const response=await (options.fetchImpl||fetch)(TOKEN_URL,{
-    method:"POST",
-    headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
-    redirect:"error",
-    signal:AbortSignal.timeout(15000),
-    body:new URLSearchParams({grant_type:"refresh_token",refresh_token:refreshToken,client_id:clientId}),
-  });
+  let response;
+  try {
+    response=await (options.fetchImpl||fetch)(TOKEN_URL,{
+      method:"POST",
+      headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
+      redirect:"error",
+      signal:AbortSignal.timeout(15000),
+      body:new URLSearchParams({grant_type:"refresh_token",refresh_token:refreshToken,client_id:clientId}),
+    });
+  } catch {
+    await markPluginOAuthGrantRefreshFailure(env,grant,"CLOUDFLARE_REFRESH_UNAVAILABLE",{authError:false});
+    return {ok:false,error:"cloudflare_token_refresh_failed"};
+  }
   const tokens=await response.json().catch(()=>({}));
   if (!response.ok || !clean(tokens.access_token)) {
-    const invalid=response.status===401||response.status===403||tokens.error==="invalid_grant";
+    const invalid=["invalid_grant","bad_refresh_token","expired_token"].includes(tokens.error);
     await markPluginOAuthGrantRefreshFailure(env,grant,invalid?"CLOUDFLARE_REFRESH_REVOKED":"CLOUDFLARE_REFRESH_UNAVAILABLE",{
       authError:invalid,message:tokens.error_description||tokens.error||("http_"+response.status),
     });
@@ -220,12 +226,10 @@ async function spendRefreshToken(env,grant,clientId,options,replaced) {
   const refreshedScopes=normalizePluginOAuthScopes(tokens.scope || oldScopes);
   const refreshedSet=new Set(refreshedScopes);
   const omitted=oldScopes.filter(scope=>scope!=="offline_access"&&!refreshedSet.has(scope));
-  // Refresh is not a consent operation: it must never change the granted
-  // permission set. Cloudflare may omit scopes from the refresh response,
-  // so preserve the union instead of failing the refresh or disconnecting
-  // a permission pack. A truly revoked scope fails at the provider and
-  // health probes surface it; refresh does not silently narrow the grant.
-  const nextScopes=normalizePluginOAuthScopes([...oldScopes,...refreshedScopes]);
+  // Refresh is not consent: the stored grant neither grows nor narrows.
+  // Cloudflare may omit scopes from a refresh response; a truly revoked scope
+  // fails at the provider and health probes surface it.
+  const nextScopes=oldScopes;
   if (omitted.length) {
     console.warn("cloudflare_refresh_omitted_existing_scopes_preserved",{count:omitted.length,scopes:omitted});
   }
@@ -335,12 +339,11 @@ async function setPreferred(env,ownerId,requestedAccountId) {
   if (!selected) return {ok:false,error:"cloudflare_account_not_found"};
   const timestamp=Math.floor(Date.now()/1000);
   for (const row of rows) {
-    const meta=metadata(row);
-    meta.is_preferred=accountId(row.provider_account_id)===id;
-    meta.preferred_at=meta.is_preferred?timestamp:null;
+    const preferred=accountId(row.provider_account_id)===id;
+    // Set only these keys: rewriting the whole column would drop a live refresh lease.
     await env.DB.prepare(
-      "UPDATE agentsam_plugin_oauth_grants SET metadata_json=?,updated_at=? WHERE id=? AND account_id=?",
-    ).bind(JSON.stringify(meta),timestamp,row.id,ownerId).run();
+      "UPDATE agentsam_plugin_oauth_grants SET metadata_json=json_set(COALESCE(metadata_json,'{}'),'$.is_preferred',json(?),'$.preferred_at',?),updated_at=? WHERE id=? AND account_id=?",
+    ).bind(preferred?"true":"false",preferred?timestamp:null,timestamp,row.id,ownerId).run();
   }
   return {ok:true,connectionId:id};
 }

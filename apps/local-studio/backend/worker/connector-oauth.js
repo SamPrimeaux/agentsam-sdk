@@ -610,7 +610,7 @@ async function refreshProviderGrant(env,userId,def,row,options={},leased=false) 
     });
     payload = await response.json().catch(() => ({}));
     if (!response.ok || !clean(payload.access_token)) {
-      const invalid = ["invalid_grant","unauthorized_client","bad_refresh_token","expired_token"].includes(payload.error);
+      const invalid = ["invalid_grant","bad_refresh_token","expired_token"].includes(payload.error);
       await markPluginOAuthGrantRefreshFailure(env,row,invalid?"OAUTH_REFRESH_REVOKED":"OAUTH_REFRESH_UNAVAILABLE",{
         authError:invalid,message:payload.error_description||payload.error,
       });

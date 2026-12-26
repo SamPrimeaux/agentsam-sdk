@@ -117,3 +117,47 @@ test('Cloudflare upgrades one existing grant and reconciles the selected permiss
   assert.equal(child.enabled, 1);
   assert.equal(sqlite.prepare('SELECT count(*) AS n FROM agentsam_plugin_oauth_grants').get().n, 1);
 });
+
+async function expiredCloudflareGrant(t) {
+  const fixture = createPluginOAuthTestFixture({ providers: [
+    { id: 'plg_cloudflare', pluginKey: 'cloudflare', provider: 'cloudflare', connectUrl: '/api/oauth/cloudflare/start',
+      defaults: ['offline_access'], available: ['offline_access'], required: [] },
+  ] });
+  t.after(() => fixture.sqlite.close());
+  const { sqlite, env } = fixture;
+  const providerAccountId = '0123456789abcdef0123456789abcdef';
+  const { plugin, installation } = await ensurePluginOAuthInstallation(env, {
+    accountId: 'au_test', pluginKey: 'cloudflare', providerKey: 'cloudflare', instanceKey: providerAccountId, providerAccountId,
+  });
+  const past = Math.floor(Date.now() / 1000) - 60;
+  const grant = await savePluginOAuthGrant(env, {
+    accountId: 'au_test', pluginId: plugin.id, installationId: installation.id, grantKind: 'provider',
+    providerKey: 'cloudflare', providerAccountId, clientId: env.CLOUDFLARE_OAUTH_CLIENT_ID,
+    resourceUrl: 'https://api.cloudflare.com/client/v4/', issuerUrl: 'https://dash.cloudflare.com',
+    credentials: { access_token: 'stale', refresh_token: 'keep-me', expires_at: past, scopes: ['offline_access'] },
+    scopes: ['offline_access'], expiresAt: past, metadata: { oauth_client_id: env.CLOUDFLARE_OAUTH_CLIENT_ID },
+  });
+  const row = () => sqlite.prepare('SELECT g.last_refresh_error_code AS code, g.scopes_json, i.health_status FROM agentsam_plugin_oauth_grants g JOIN agentsam_plugin_installations i ON i.id=g.installation_id WHERE g.id=?').get(grant.id);
+  return { env, row };
+}
+
+test('a Cloudflare refresh revokes a connection only on an OAuth grant error', async t => {
+  for (const [reply, health] of [
+    [() => new Response('blocked', { status: 403 }), 'degraded'],
+    [() => { throw new Error('network down'); }, 'degraded'],
+    [() => Response.json({ error: 'invalid_grant' }, { status: 400 }), 'auth_error'],
+  ]) {
+    const { env, row } = await expiredCloudflareGrant(t);
+    await createCloudflarePluginOAuthStore(env)
+      .resolveAccessToken('au_test', { fetchImpl: async () => reply() }).catch(() => null);
+    assert.equal(row().health_status, health);
+  }
+});
+
+test('a Cloudflare refresh never widens the stored grant', async t => {
+  const { env, row } = await expiredCloudflareGrant(t);
+  await createCloudflarePluginOAuthStore(env).resolveAccessToken('au_test', {
+    fetchImpl: async () => Response.json({ access_token: 'fresh', expires_in: 3600, scope: 'offline_access zone.write' }),
+  });
+  assert.deepEqual(JSON.parse(row().scopes_json), ['offline_access']);
+});

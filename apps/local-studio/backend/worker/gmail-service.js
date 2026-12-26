@@ -405,14 +405,21 @@ async function grantAccessToken(env, row, leased = false) {
     await markPluginOAuthGrantRefreshFailure(env,row,"GOOGLE_REFRESH_TOKEN_MISSING",{authError:true});
     return {row,token:"",code:"gmail_reconnect_required"};
   }
-  const response = await fetch(GOOGLE_TOKEN_URL,{
-    method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},signal:AbortSignal.timeout(15000),
-    body:new URLSearchParams({grant_type:"refresh_token",refresh_token:refresh,
-      client_id:clean(env.GOOGLE_CLIENT_ID),client_secret:clean(env.GOOGLE_CLIENT_SECRET)}),
-  });
+  let response;
+  try {
+    response = await fetch(GOOGLE_TOKEN_URL,{
+      method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},
+      redirect:"error",signal:AbortSignal.timeout(15000),
+      body:new URLSearchParams({grant_type:"refresh_token",refresh_token:refresh,
+        client_id:clean(env.GOOGLE_CLIENT_ID),client_secret:clean(env.GOOGLE_CLIENT_SECRET)}),
+    });
+  } catch {
+    await markPluginOAuthGrantRefreshFailure(env,row,"GOOGLE_REFRESH_UNAVAILABLE",{authError:false});
+    return {row,token:"",code:"gmail_refresh_unavailable"};
+  }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || !payload.access_token) {
-    const revoked = payload.error === "invalid_grant" || payload.error === "unauthorized_client";
+    const revoked = payload.error === "invalid_grant";
     await markPluginOAuthGrantRefreshFailure(env,row,revoked?"GOOGLE_REFRESH_TOKEN_REVOKED":"GOOGLE_REFRESH_UNAVAILABLE",{authError:revoked,message:payload.error_description||payload.error});
     return {row,token:"",code:revoked?"gmail_reconnect_required":"gmail_refresh_unavailable"};
   }
