@@ -25,6 +25,7 @@ function fakeSpawn(lines, { exitAfter = 5 } = {}) {
   return spawn;
 }
 
+const healthy = async () => ({ status: 200, json: async () => ({ ok: true, service: 'agentsamd' }) });
 const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'agsm-home-'));
 const okFetch = (log, body = {}, status = 200) => async (url, init) => {
   log.push({ url, init });
@@ -46,9 +47,12 @@ test('startTunnel finds each provider address in program output once', async () 
   const seen = [];
   const spawn = fakeSpawn(['INF |  https://quiet-river-1234.trycloudflare.com  |', 'again https://quiet-river-1234.trycloudflare.com']);
   const t = startTunnel(providerById('cloudflare'), { port: 18765 }, { spawn, onUp: (u) => seen.push(u) });
+  const config = spawn.calls[0].args[2];
+  assert.equal(fs.readFileSync(config, 'utf8'), '{}\n');
   await t.done;
+  assert.equal(fs.existsSync(config), false);
   assert.deepEqual(seen, ['https://quiet-river-1234.trycloudflare.com']);
-  assert.deepEqual(spawn.calls[0].args, ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:18765']);
+  assert.deepEqual(spawn.calls[0].args, ['tunnel', '--config', config, '--no-autoupdate', '--url', 'http://127.0.0.1:18765']);
 });
 
 test('ssh announces its address after the short wait and tailscale url is recognised', async () => {
@@ -75,7 +79,7 @@ test('session: public provider needs --yes when not interactive, and reports the
       if (JSON.parse(init.body).tunnel) await new Promise((resolve) => setTimeout(resolve, 25));
       return okFetch(log)(url, init);
     },
-    spawn: fakeSpawn(['https://abc-def.trycloudflare.com']),
+    healthFetch: healthy, spawn: fakeSpawn(['https://abc-def.trycloudflare.com']),
   });
   assert.equal(code, 0);
   const bodies = log.map((l) => JSON.parse(l.init.body));
@@ -136,7 +140,7 @@ function remoteFixture(t) {
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const log = [];
   writeMachineConfig({ server: 'https://studio.test', connectionId: 'conn_a', credential: 'test' }, home, {});
-  const opts = { home, env: {}, write() {}, interactive: true, consumerRemote: true, fetch: okFetch(log),
+  const opts = { home, env: {}, write() {}, interactive: true, consumerRemote: true, fetch: okFetch(log), healthFetch: healthy,
     prompts: { select: () => assert.fail('unexpected setup'), text: () => assert.fail('unexpected URL prompt'), confirm: () => true },
     onSignal: false, managedTunnelStatePath: path.join(home, 'managed.json') };
   return { opts, log, saved: () => readMachineConfig(home, {}).remoteAccess };
@@ -190,7 +194,7 @@ test('foreground tunnel delegates offline report exactly once on signal', async 
   const bodies=[]; let cleared=0; let registered=0;
   const output=[];
   const code=await runTunnelSession({providerId:'cloudflare',yes:true,home,env:{},write:v=>output.push(v),
-    spawn:fakeSpawn(['https://one.trycloudflare.com'],{exitAfter:50}),
+    healthFetch: healthy, spawn:fakeSpawn(['https://one.trycloudflare.com'],{exitAfter:50}),
     fetch:async (_url,init)=>{ bodies.push(JSON.parse(init.body)); return {status:200,json:async()=>({ok:true})}; },
     onRegistered:async()=>{ registered++; process.emit('SIGINT'); process.emit('SIGINT'); },
     onRemoteShutdown:async()=>{ cleared++; return {markedOffline:true}; },
@@ -200,4 +204,35 @@ test('foreground tunnel delegates offline report exactly once on signal', async 
   assert.equal(cleared,1);
   assert.equal(bodies.filter(body=>body.tunnel===null).length,0,'offline report is owned by onRemoteShutdown');
   assert.match(output.join(''),/Stopping foreground transport/);
+});
+
+test('unhealthy quick tunnel never replaces or clears a registered address', async t => {
+  const { opts, log } = remoteFixture(t);
+  const output = [];
+  const code = await runTunnelSession({ ...opts, providerId: 'cloudflare', yes: true,
+    managedStatePath: opts.managedTunnelStatePath, healthTimeoutMs: 20, healthRetryMs: 2,
+    healthFetch: async () => ({ status: 404 }), write: v => output.push(v),
+    spawn: fakeSpawn(['https://broken.trycloudflare.com'], { exitAfter: 100 }) });
+  assert.equal(code, 2);
+  assert.equal(log.length, 0, 'no report or clear for unverified candidate');
+  assert.match(output.join(''), /Existing registered endpoint unchanged/);
+});
+
+test('quick tunnel retries public health before publishing, with no credential sent to candidate', async t => {
+  const { opts, log } = remoteFixture(t);
+  let attempts = 0;
+  const code = await runTunnelSession({ ...opts, providerId: 'cloudflare', yes: true,
+    healthRetryMs: 2, healthTimeoutMs: 100, healthFetch: async (url, init) => {
+      assert.equal(url, 'https://ready.trycloudflare.com/health');
+      assert.equal(init.redirect, 'error');
+      assert.equal(init.headers, undefined);
+      assert.equal(log.length, 0);
+      attempts++;
+      return attempts === 1 ? { status: 404 } : healthy();
+    },
+    spawn: fakeSpawn(['https://ready.trycloudflare.com'], { exitAfter: 60 }) });
+  assert.equal(code, 0);
+  assert.equal(attempts, 2);
+  assert.equal(JSON.parse(log[0].init.body).tunnel.publicUrl, 'https://ready.trycloudflare.com');
+  assert.equal(JSON.parse(log[1].init.body).tunnel, null);
 });

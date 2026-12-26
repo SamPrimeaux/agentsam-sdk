@@ -14,6 +14,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 
 export const DEFAULT_LOCAL_PORT = 18765;
 
@@ -25,7 +26,9 @@ export const TUNNEL_PROVIDERS = Object.freeze([
     visibility: 'public',
     bin: 'cloudflared',
     install: 'brew install cloudflared  (other systems: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)',
-    args: ({ localUrl }) => ['tunnel', '--no-autoupdate', '--url', localUrl],
+    isolatedConfig: true,
+    verifyHealth: true,
+    args: ({ localUrl, configPath }) => ['tunnel', ...(configPath ? ['--config', configPath] : []), '--no-autoupdate', '--url', localUrl],
     urlPattern: /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i,
   },
   {
@@ -99,7 +102,7 @@ export function buildTunnelCommand(provider, options = {}) {
     }
   }
   const remotePort = Number(options.remotePort || port);
-  const ctx = { port, localUrl: `http://127.0.0.1:${port}`, target: String(options.target || '').trim(), remotePort };
+  const ctx = { port, localUrl: `http://127.0.0.1:${port}`, target: String(options.target || '').trim(), remotePort, configPath: options.configPath };
   if (/\s/.test(ctx.target) || ctx.target.startsWith('-')) throw new Error('That SSH target does not look right. Use user@host or a name from your ssh config.');
   return { bin: provider.bin, args: provider.args(ctx), ctx };
 }
@@ -109,8 +112,19 @@ export function buildTunnelCommand(provider, options = {}) {
  * Returns { stop(), done } where done resolves with the exit code.
  */
 export function startTunnel(provider, options = {}, { spawn = nodeSpawn, onUp = () => {}, onLine = () => {}, env = process.env } = {}) {
-  const { bin, args, ctx } = buildTunnelCommand(provider, options);
-  const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], env });
+  let configDir;
+  const cleanup = () => { if (configDir) { fs.rmSync(configDir, { recursive: true, force: true }); configDir = undefined; } };
+  let bin, args, ctx, child;
+  try {
+    if (provider.isolatedConfig) {
+      configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-quick-tunnel-'));
+      const configPath = path.join(configDir, 'config.yaml');
+      fs.writeFileSync(configPath, '{}\n', { mode: 0o600 });
+      options = { ...options, configPath };
+    }
+    ({ bin, args, ctx } = buildTunnelCommand(provider, options));
+    child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], env });
+  } catch (error) { cleanup(); throw error; }
   let announced = false;
   const announce = (url) => { if (!announced) { announced = true; onUp(url); } };
   const scan = (chunk) => {
@@ -126,8 +140,8 @@ export function startTunnel(provider, options = {}, { spawn = nodeSpawn, onUp = 
   let timer = null;
   if (provider.readyAfterMs && provider.address) timer = setTimeout(() => announce(provider.address(ctx)), provider.readyAfterMs);
   const done = new Promise((resolve, reject) => {
-    child.once('error', (error) => { clearTimeout(timer); reject(error.code === 'ENOENT' ? new Error(`${provider.label} could not start because "${bin}" is not installed. Install it: ${provider.install}`) : error); });
-    child.once('exit', (code) => { clearTimeout(timer); resolve(code ?? 0); });
+    child.once('error', (error) => { cleanup(); clearTimeout(timer); reject(error.code === 'ENOENT' ? new Error(`${provider.label} could not start because "${bin}" is not installed. Install it: ${provider.install}`) : error); });
+    child.once('exit', (code) => { cleanup(); clearTimeout(timer); resolve(code ?? 0); });
   });
   return { stop: () => { clearTimeout(timer); try { child.kill('SIGTERM'); } catch { /* already gone */ } }, done, command: { bin, args }, pid: child.pid };
 }

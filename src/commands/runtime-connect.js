@@ -183,7 +183,7 @@ async function runConnectCommand(args = [], options = {}) {
       onRemoteShutdown: options.onRemoteShutdown,
       connectionId: cfg.connectionId,
       providerId: provider.id, port: Number(flags.port || saved?.port || localPort), target, remotePort: flags['remote-port'],
-      yes: Boolean(flags.yes), interactive, write, env, home: ctx.home, fetch: ctx.fetch, spawn: options.spawn, onSignal: options.onSignal ?? true, managedStatePath: options.managedTunnelStatePath, confirmFn: prompts.confirm,
+      yes: Boolean(flags.yes), interactive, write, env, home: ctx.home, fetch: ctx.fetch, healthFetch: options.healthFetch, spawn: options.spawn, onSignal: options.onSignal ?? true, managedStatePath: options.managedTunnelStatePath, confirmFn: prompts.confirm,
     });
     if (interactive && !flags.json) outro(code === 0 ? 'Remote transport stopped.' : 'Remote transport stopped · see diagnostics above.');
     return code;
