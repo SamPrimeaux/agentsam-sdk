@@ -1,8 +1,8 @@
 /**
- * Batch 1 universal source registry. Source trees describe capabilities; they
+ * Universal source registry. Source trees describe capabilities; they
  * NEVER authorize execution, account installation, or publication by themselves.
  *
- * SDK/package source is primary. D1 is a searchable, versioned projection.
+ * SDK/package source describes portable offers. Existing D1 registries own account records.
  * Live workflow graphs and hook execution records remain D1-owned histories.
  */
 import fs from 'node:fs';
@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CLI_COMMAND_CATALOG } from '../cli/command-catalog.js';
 import { resolveNpmPackageRoot } from '../skills/package-source.js';
+import { projectSourceTools, projectSourceWorkflows, TOOL_AUTHORITIES, WORKFLOW_AUTHORITIES } from './universal-authorities.js';
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (root, relative) => JSON.parse(fs.readFileSync(path.join(root, relative), 'utf8'));
@@ -121,15 +122,8 @@ export function buildUniversalSource({
     return left<right?-1:left>right?1:0;
   });
 
-  const ops=read(root,'protocol/sam/registry.seed.json');
-  if (!Array.isArray(ops.operations)) throw new Error('sam_operation_registry_invalid');
-  const tools=ops.operations.map(op=>({
-    id:op.id, source:'protocol/sam/registry.seed.json', description:op.summary||'',
-    handler_module:op.module||null, handler_action:op.action||null,
-    capabilities:op.capabilities||[], risk:op.risk||'unknown',
-    state:'source_declared_only', activation:false,
-    reason:'SDK operation declarations do not prove deployed handler authorization',
-  }));
+  const tools=projectSourceTools();
+  const workflows=projectSourceWorkflows(root);
   const skillCatalog=read(root,'skills/catalog.json');
   if (!Array.isArray(skillCatalog.skills)) throw new Error('skills_catalog_invalid');
   const skills=skillCatalog.skills.map(row=>{
@@ -182,101 +176,46 @@ export function buildUniversalSource({
     source:'.agentsam/hooks.json',state:'workspace_local_only',is_active:false,
     reason:'Project hook configuration must never become a global production hook implicitly',
   })));
-  // Only packaged binary entrypoints, never all repo maintenance scripts.
-  const scripts=Object.entries(pkg.bin).map(([executable,target])=>({
-    id:executable,package_name:pkg.name,source:target,
-    state:'executable_entrypoint',safe_to_run:false,approval_required:true,
-    reason:'A packaged executable is not an approved background script',
+  // Index named npm scripts separately from console binaries. Neither is an
+  // approved background execution; do not copy command strings into the catalog.
+  const scripts=[
+    ...Object.entries(pkg.bin).map(([executable,target])=>({
+      id:executable,kind:'console_entrypoint',package_name:pkg.name,source:target,
+      source_sha256:sourceDigest(target),state:'executable_entrypoint',
+      safe_to_run:false,approval_required:true,
+    })),
+    ...Object.entries(pkg.scripts||{}).map(([name,command])=>({
+      id:'npm:script:'+name,kind:'npm_script',name,package_name:pkg.name,
+      source:'package.json#scripts.'+name,source_sha256:hex(command),
+      state:'source_declared_only',safe_to_run:false,approval_required:true,
+    })),
+  ].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  const rules=['AGENTSAM.md','AGENTS.md','.agentsamrules'].filter(relative=>fs.existsSync(path.join(root,relative))).map(relative=>({
+    id:relative==='AGENTSAM.md'?'sdk-root-guidance':'sdk-rule:'+relative,source:relative,
+    source_sha256:sourceDigest(relative),state:'repo_local_only',is_active:false,
+    reason:'Repository instructions are not a platform-global rule grant',
   }));
-  // The current root rules describe this repository, not user123's workspace.
-  const rules=fs.existsSync(path.join(root,'AGENTSAM.md')) ? [{
-    id:'sdk-root-guidance',source:'AGENTSAM.md',state:'repo_local_only',
-    is_active:false,reason:'Project instructions are not a platform-global rule grant',
-  }] : [];
   return {
     schema:'agentsam.universal-source-registry.v1',
     authority:{
       commands:['package.json','src/cli/command-catalog.js','python/pyproject.toml',py.source],
-      tools:['protocol/sam/registry.seed.json'],skills:['skills/catalog.json','@inneranimalmedia/primetech-procedures/skills/*/agentsam.skill.json'],
-      scripts:['package.json#bin'],hooks:['.agentsam/hooks.json'],
-      rules:['AGENTSAM.md'],workflows:['agentsam_workflows','agentsam_workflow_nodes','agentsam_workflow_edges'],
+      tools:TOOL_AUTHORITIES,skills:['skills/catalog.json','@inneranimalmedia/primetech-procedures/skills/*/agentsam.skill.json'],
+      scripts:['package.json#bin','package.json#scripts'],hooks:['.agentsam/hooks.json'],
+      rules:rules.map(r=>r.source),workflows:WORKFLOW_AUTHORITIES,
     },
     counts:{commands:commands.length,tools:tools.length,skills:skills.length,
-      scripts:scripts.length,hooks:hooks.length,rules:rules.length,workflows:0},
+      scripts:scripts.length,hooks:hooks.length,rules:rules.length,workflows:workflows.length},
     commands,tools,skills,scripts,hooks,rules,
-    workflows:[],workflow_policy:{
-      authority:'D1',registration:'versioned_graph_only',
-      note:'Live workflows are scoped versioned graphs. Never generate a runnable workflow from a script name or overwrite active revisions.',
+    workflows,workflow_policy:{
+      authority:'D1',source_authority:'.agentsam/workflows/*.json',live_authority:'D1',registration:'versioned_graph_only',
+      note:'Local definitions are real project workflows, not deployed account graphs. Never publish, activate, overwrite revisions or promote scripts automatically.',
     },
     preservation:{
-      agentsam_commands:'snapshot legacy, stage commands_next; runtime cutover separately',
+      agentsam_commands:'existing workspace action authority; CLI source catalog is independent',
+      agentsam_skill:'existing account skill authority; shared offers live in packaged skills/catalog.json',
       agentsam_hook_execution:'immutable execution evidence',
       agentsam_workflow_runs:'preserve executions',
       agentsam_scripts:'legacy records retained until source and runner proof',
     },
   };
-}
-
-const sqlString = value => "'" + String(value).replaceAll("'","''") + "'";
-/**
- * Generate deterministic, idempotent D1 seed SQL. Never writes or activates.
- * Existing verified state survives only if the precise source fingerprint matches.
- * A new version or changed source goes back to source_only.
- */
-export function commandSeedSql(commands) {
-  const keys=new Set();
-  const parts=['-- Generated from source; safe staging ONLY (agentsam_commands_next).',
-    '-- Apply 20261123_universal_registry_stage.sql first.',
-    '-- Publication activation requires separately verified npm/PyPI distribution receipts.',
-  ];
-  for(const c of commands) {
-    if(keys.has(c.id))throw new Error('duplicate_cli_id:'+c.id);
-    keys.add(c.id);
-    const cols=['id','package_manager','package_name','package_version','executable',
-      'command_key','command_words_json','aliases_json','display_name','description',
-      'topic','source_path','source_sha256'];
-    const values=[c.id,c.package_manager,c.package_name,c.package_version,c.executable,
-      c.command_key,JSON.stringify(c.command_words),JSON.stringify(c.aliases),
-      c.display_name,c.description,c.topic,c.source_path,c.source_sha256];
-    parts.push('INSERT INTO agentsam_commands_next ('+cols.join(',')+') VALUES ('+
-      values.map(sqlString).join(',')+') ON CONFLICT(id) DO UPDATE SET '+
-      cols.slice(1).map(col=>col+'=excluded.'+col).join(',')+','+
-      "release_state=CASE WHEN agentsam_commands_next.source_sha256=excluded.source_sha256 THEN agentsam_commands_next.release_state ELSE 'source_only' END,"+
-      "is_active=CASE WHEN agentsam_commands_next.source_sha256=excluded.source_sha256 THEN agentsam_commands_next.is_active ELSE 0 END,"+
-      "verified_at=CASE WHEN agentsam_commands_next.source_sha256=excluded.source_sha256 THEN agentsam_commands_next.verified_at ELSE NULL END,"+
-      "verification_json=CASE WHEN agentsam_commands_next.source_sha256=excluded.source_sha256 THEN agentsam_commands_next.verification_json ELSE '{}' END,"+
-      "updated_at=unixepoch();");
-  }
-  return parts.join('\n')+'\n';
-}
-
-/** Stage all source skills as disabled evidence; publish only after tarball proof.
- * Scope is platform with NULL account, so user123 can discover verified releases
- * later without sharing the author's private account or copying user records.
- */
-export function skillSeedSql(skills) {
-  const ids=new Set();
-  const statements=['-- Generated staging for agentsam_skill_next; none auto-published or activated.'];
-  for (const s of skills) {
-    if(ids.has(s.id))throw new Error('duplicate_skill_id:'+s.id);
-    ids.add(s.id);
-    if(!s.slash_trigger || !/^\/[a-z0-9][a-z0-9-]*$/.test(s.slash_trigger))
-      throw new Error('invalid_skill_trigger:'+s.id);
-    const id='sdk_skill_'+hex(s.id).slice(0,24);
-    const cols=['id','scope_type','name','slash_trigger','npm_package_name','npm_version',
-      'is_published','is_active','description','content_markdown','file_path','content_checksum',
-      'access_mode','metadata_json'];
-    const vals=[id,'platform',s.name,s.slash_trigger,s.npm_package_name,s.npm_source_version,
-      0,0,s.description,s.content_markdown,s.source,s.content_checksum,'read_only',
-      JSON.stringify({origin:'sdk_source',source_id:s.id,packaged_candidate:s.packaged_in_source_manifest})];
-    statements.push('INSERT INTO agentsam_skill_next ('+cols.join(',')+') VALUES ('+
-      vals.map(v=>typeof v==='number'?String(v):sqlString(v)).join(',')+
-      ') ON CONFLICT(id) DO UPDATE SET '+
-      cols.filter(k=>!['id','is_published','is_active'].includes(k))
-        .map(k=>k+'=excluded.'+k).join(',')+','+
-      "is_published=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_published ELSE 0 END,"+
-      "is_active=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_active ELSE 0 END,"+
-      "updated_at=datetime('now');");
-  }
-  return statements.join('\n')+'\n';
 }

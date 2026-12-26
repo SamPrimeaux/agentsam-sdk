@@ -1,4 +1,5 @@
 /** Agent2Agent 1.0 JSON-RPC adapter over the existing authenticated AgentSam run authority. */
+import { processError } from '../errors/index.js';
 import http from 'node:http';
 import { randomUUID, createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -9,7 +10,7 @@ const VERSION='1.0';
 const MAX=1024*1024;
 const SOURCE='agentsam-a2a';
 const clean=v=>typeof v==='string'?v.trim():'';
-const error=(rpcCode,message)=>Object.assign(new Error(message),{rpcCode});
+const error=(rpcCode,message)=>Object.assign(processError(message, { command: 'agentsam a2a', reason: [-32700, -32600, -32601, -32602].includes(rpcCode) ? 'input_invalid' : 'execution_failed' }),{rpcCode});
 const invalid=message=>{throw error(-32602,message);};
 const unknown=()=>error(-32001,'Task not found');
 const hash=s=>createHash('sha256').update(s).digest('hex');
@@ -38,9 +39,9 @@ export async function discoverA2a(input,{fetchImpl=fetch}={}){
   const source=safeA2aUrl(input);
   const cardUrl=source.pathname.endsWith('.json')?source:new URL(CARD,source.origin);
   const res=await fetchImpl(cardUrl,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{accept:'application/json'}});
-  if(!res.ok)throw new Error('Agent Card request failed: '+res.status);
+  if(!res.ok)throw processError('Agent Card request failed: '+res.status, { command: 'agentsam a2a', reason: 'transport_unreachable' });
   const card=await res.json();
-  if(!clean(card.name)||!Array.isArray(card.supportedInterfaces)||!card.supportedInterfaces.some(i=>i.protocolBinding==='JSONRPC'&&i.protocolVersion===VERSION))throw new Error('Agent Card does not advertise A2A 1.0 JSON-RPC');
+  if(!clean(card.name)||!Array.isArray(card.supportedInterfaces)||!card.supportedInterfaces.some(i=>i.protocolBinding==='JSONRPC'&&i.protocolVersion===VERSION))throw processError('Agent Card does not advertise A2A 1.0 JSON-RPC', { command: 'agentsam a2a', reason: 'upstream_invalid_response' });
   for(const iface of card.supportedInterfaces)safeA2aUrl(iface.url);
   return card;
 }
@@ -50,19 +51,19 @@ export async function callA2a(url,method,params,{token=process.env.AGENTSAM_A2A_
   const headers={'content-type':'application/json','accept':stream?'text/event-stream':'application/json','A2A-Version':VERSION};
   if(token)headers.authorization='Bearer '+token;
   const res=await fetchImpl(endpoint,{method:'POST',redirect:'error',signal,headers,body:JSON.stringify({jsonrpc:'2.0',id,method,params})});
-  if(!res.ok)throw new Error('A2A endpoint returned HTTP '+res.status);
+  if(!res.ok)throw processError('A2A endpoint returned HTTP '+res.status, { command: 'agentsam a2a', reason: 'transport_unreachable' });
   const unwrap=value=>{
-    if(value?.jsonrpc!=='2.0'||value.id!==id)throw new Error('Invalid A2A response');
+    if(value?.jsonrpc!=='2.0'||value.id!==id)throw processError('Invalid A2A response', { command: 'agentsam a2a', reason: 'upstream_invalid_response' });
     if(value.error)throw error(value.error.code,String(value.error.message||'A2A request failed'));
-    if(!Object.hasOwn(value,'result'))throw new Error('Missing A2A result');
+    if(!Object.hasOwn(value,'result'))throw processError('Missing A2A result', { command: 'agentsam a2a', reason: 'upstream_invalid_response' });
     return value.result;
   };
   if(!stream)return unwrap(await res.json());
-  if(!res.body||!res.headers.get('content-type')?.includes('text/event-stream'))throw new Error('Expected A2A event stream');
+  if(!res.body||!res.headers.get('content-type')?.includes('text/event-stream'))throw processError('Expected A2A event stream', { command: 'agentsam a2a', reason: 'upstream_invalid_response' });
   const decoder=new TextDecoder();let buffer='',last;
   for await(const chunk of res.body){
     buffer+=decoder.decode(chunk,{stream:true});
-    if(buffer.length>MAX*8)throw new Error('A2A event too large');
+    if(buffer.length>MAX*8)throw processError('A2A event too large', { command: 'agentsam a2a', reason: 'process_output_limit' });
     let match;
     while((match=/\r?\n\r?\n/.exec(buffer))){
       const raw=buffer.slice(0,match.index);buffer=buffer.slice(match.index+match[0].length);
@@ -71,7 +72,7 @@ export async function callA2a(url,method,params,{token=process.env.AGENTSAM_A2A_
       last=unwrap(JSON.parse(data));onEvent(last);
     }
   }
-  if(buffer.trim()||last===undefined)throw new Error('Incomplete A2A event stream');
+  if(buffer.trim()||last===undefined)throw processError('Incomplete A2A event stream', { command: 'agentsam a2a', reason: 'upstream_invalid_response' });
   return last;
 }
 
@@ -108,7 +109,7 @@ const failure=(id,e)=>({jsonrpc:'2.0',id:id??null,error:{code:e.rpcCode??-32603,
 
 export function createA2aServer({client,token,endpoint,pollMs=500,runListLimit=1000,waitTimeoutMs=60000}={}){
   if(!client||typeof client.start!=='function'||typeof client.getRun!=='function')throw new TypeError('Authorized AgentSam run client required');
-  if(typeof token!=='string'||token.length<32)throw new Error('Set AGENTSAM_A2A_TOKEN to a dedicated service bearer credential of at least 32 characters');
+  if(typeof token!=='string'||token.length<32)throw processError('Set AGENTSAM_A2A_TOKEN to a dedicated service credential of at least 32 characters', { command: 'agentsam a2a', reason: 'auth_missing', hints: { next: 'Set AGENTSAM_A2A_TOKEN to a dedicated service credential.' } });
   if(!Number.isInteger(runListLimit)||runListLimit<1||runListLimit>10000)throw new RangeError('runListLimit must be 1–10000');
   const scope=createHmac('sha256',token).update('agentsam-a2a-service-v1').digest('hex').slice(0,24);
   const prefix='arun_a2a_'+scope+'_';
@@ -171,7 +172,7 @@ export function createA2aServer({client,token,endpoint,pollMs=500,runListLimit=1
       }catch(e){if(e.rpcCode!==-32001)throw e;}
       try{
         const started=await client.start({run_id:runId,conversation_id:context,objective,source_client:SOURCE,surface:'a2a'});
-        if(started.run_id!==runId)throw new Error('Unexpected run identity');
+        if(started.run_id!==runId)throw processError('Unexpected run identity', { command: 'agentsam a2a', reason: 'upstream_invalid_response' });
       }catch(e){
         // Concurrent servers may race to insert the same durable id.
         let existing;
@@ -188,7 +189,7 @@ export function createA2aServer({client,token,endpoint,pollMs=500,runListLimit=1
     for(;;){
       const task=await get(id);
       if(settled(task.status.state))return task;
-      if(res.destroyed)throw new Error('Client disconnected');
+      if(res.destroyed)throw processError('Client disconnected', { command: 'agentsam a2a', reason: 'cancelled' });
       if(Date.now()>=deadline)throw error(-32603,'Task still running; use task list or task get to check its state');
       await sleep(pollMs);
     }
@@ -266,10 +267,10 @@ export function createA2aServer({client,token,endpoint,pollMs=500,runListLimit=1
           let listing;
           try{listing=await client.listRuns({sourceClient:SOURCE,surface:'a2a',idPrefix:prefix,contextId:p.contextId??null,status:storageStates[p.status]||null,statusTimestampAfter:p.statusTimestampAfter?Date.parse(p.statusTimestampAfter):null,limit:size,cursor:p.pageToken||null});}
           catch(e){if([404,405,501].includes(e?.status))throw error(-32004,'Historical ListTasks requires an updated AgentSam control plane');if(e?.status===400)invalid('Invalid list parameters');throw e;}
-          if(!Array.isArray(listing?.runs)||!Number.isSafeInteger(listing.totalSize)||typeof listing.nextCursor!=='string')throw new Error('Invalid control plane run listing');
+          if(!Array.isArray(listing?.runs)||!Number.isSafeInteger(listing.totalSize)||typeof listing.nextCursor!=='string')throw processError('Invalid control plane run listing', { command: 'agentsam a2a', reason: 'upstream_invalid_response' });
           const tasks=[];
           for(const run of listing.runs){
-            if(!run?.id?.startsWith(prefix)||run.sourceClient!==SOURCE||run.surface!=='a2a')throw new Error('Unexpected run scope');
+            if(!run?.id?.startsWith(prefix)||run.sourceClient!==SOURCE||run.surface!=='a2a')throw processError('Unexpected run scope', { command: 'agentsam a2a', reason: 'permission_denied' });
             const task=p.includeArtifacts?await get(run.id):taskFromRun(run,null);
             if(!p.includeArtifacts)delete task.artifacts;
             tasks.push(task);
@@ -328,7 +329,7 @@ export async function runA2a(argv=[],options={}){
     }
     if(!Number.isInteger(port)||port<1||port>65535)invalid('Port must be 1–65535');
     const token=options.token||process.env.AGENTSAM_A2A_TOKEN;
-    if(!token||token.length<32)throw new Error('Provide a dedicated AGENTSAM_A2A_TOKEN (minimum 32 characters)');
+    if(!token||token.length<32)throw processError('Provide a dedicated AGENTSAM_A2A_TOKEN (minimum 32 characters)', { command: 'agentsam a2a', reason: 'auth_missing', hints: { next: 'Set AGENTSAM_A2A_TOKEN to a dedicated service credential.' } });
     const client=options.client||await (await import('../acp/client.js')).createAuthorizedAgentControlClient({cwd:options.cwd});
     const server=createA2aServer({client,token,endpoint:'http://127.0.0.1:'+port+'/a2a'});
     await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});

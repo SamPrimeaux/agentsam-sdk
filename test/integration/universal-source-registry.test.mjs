@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildUniversalSource, commandSeedSql } from '../../src/registry/universal-source.js';
+import { buildUniversalSource } from '../../src/registry/universal-source.js';
+import { projectSourceWorkflows } from '../../src/registry/universal-authorities.js';
+import { createSamOS } from '../../src/sam/os.js';
+import { RC_TOOLS } from '../../src/mcp/server/rc/manifest.js';
 
 const root=path.resolve(import.meta.dirname,'../..');
 const python={
@@ -30,21 +33,33 @@ test('one source projection keeps Python subcommands under the Node-owned agents
   assert.ok(snapshot.commands.every(c=>c.release_state==='source_only'&&!c.is_active));
   const skillCatalog=JSON.parse(fs.readFileSync(path.join(root,'skills/catalog.json'),'utf8'));
   assert.equal(snapshot.skills.length,skillCatalog.skills.length);
-  assert.equal(snapshot.workflows.length,0,'a workflow must originate from a verified scoped graph');
-  assert.ok(snapshot.tools.length>0);
+  const workflows=fs.readdirSync(path.join(root,'.agentsam/workflows')).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).sort();
+  assert.deepEqual(snapshot.workflows.map(w=>w.workflow_key).sort(),workflows);
+  assert.ok(snapshot.workflows.every(w=>w.scope_type==='workspace_source'&&!w.is_active&&w.steps.length===w.step_count));
+  const sam=createSamOS().catalog();
+  assert.deepEqual(snapshot.tools.filter(t=>t.kind==='sam_operation').map(t=>t.id).sort(),sam.map(t=>t.id).sort());
+  assert.deepEqual(snapshot.tools.filter(t=>t.kind==='mcp_tool').map(t=>t.mcp_name).sort(),RC_TOOLS.map(t=>t.name).sort());
+  assert.equal(new Set(snapshot.tools.map(t=>t.id)).size,snapshot.tools.length);
+  assert.ok(snapshot.tools.every(t=>t.activation===false&&t.authorization_state==='not_evaluated'));
+  assert.ok(snapshot.tools.some(t=>t.id==='agentsam.rc.fs.read'&&t.database_key===t.id));
+  assert.ok(snapshot.tools.some(t=>t.mcp_name==='rc.terminal.run'&&t.database_key===null));
+  const packageJson=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
+  assert.equal(snapshot.scripts.filter(s=>s.kind==='npm_script').length,Object.keys(packageJson.scripts).length);
+  assert.equal(snapshot.scripts.filter(s=>s.kind==='console_entrypoint').length,Object.keys(packageJson.bin).length);
   assert.ok(snapshot.hooks.every(h=>h.state==='workspace_local_only'&&!h.is_active));
   assert.ok(snapshot.scripts.every(s=>s.approval_required&&!s.safe_to_run));
 });
 
-test('portable command SQL stages source only and preserves verified receipts only for identical fingerprints',()=>{
-  const rows=buildUniversalSource({root,pythonInventory:python}).commands;
-  const sql=commandSeedSql(rows);
-  assert.match(sql,/INSERT INTO agentsam_commands_next/);
-  assert.match(sql,/ON CONFLICT\(id\) DO UPDATE SET/);
-  assert.match(sql,/source_sha256=excluded.source_sha256/);
-  assert.doesNotMatch(sql,/INSERT INTO agentsam_commands \(/);
-  assert.doesNotMatch(sql,/is_active=1|release_state='verified'[^ ]*VALUES/);
-  assert.throws(()=>commandSeedSql([rows[0],rows[0]]),/duplicate_cli_id/);
+test('portable catalog no longer emits executable shadow-table seed SQL',()=>{
+  const snapshot=buildUniversalSource({root,pythonInventory:python});
+  assert.equal(snapshot.counts.skills,50);
+  assert.ok(snapshot.skills.every(s=>!s.is_published&&!s.is_active));
+  assert.match(snapshot.preservation.agentsam_skill,/existing account skill authority/);
+  for(const name of ['20261123_portable_cli_seed.sql','20261123_source_skill_seed.sql']){
+    const sql=fs.readFileSync(path.join(root,'migrations/d1/generated',name),'utf8');
+    assert.ok(sql.split('\\n').filter(Boolean).every(line=>line.startsWith('--')));
+    assert.match(sql,/Retired source staging artifact/);
+  }
 });
 
 test('Python parser inventory is derived from argparse source and has all expected existing leaves',async()=>{
@@ -58,4 +73,23 @@ test('Python parser inventory is derived from argparse source and has all expect
     'cad build','cad doctor','data agentsam-walk','data d1-bloat','doctor',
     'repository inspect','repository inventory','repository scan-bloat',
   ]);
+});
+
+test('workflow source rejects missing dependencies, filename mismatch and unsupported schema rather than reporting zero',()=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'agentsam-workflow-source-'));
+  try {
+    const dir=path.join(temp,'.agentsam','workflows'); fs.mkdirSync(dir,{recursive:true});
+    const file=path.join(dir,'example.json');
+    const flow={schema:'agentsam.local.diagnostic.workflow.v1',workflow_key:'example',
+      display_name:'Example',runtime:'local',platform:'darwin',revision:1,
+      steps:[{id:'sample',operation:'sample',depends_on:['missing']}]};
+    fs.writeFileSync(file,JSON.stringify(flow));
+    assert.throws(()=>projectSourceWorkflows(temp),/invalid_local_workflow_step/);
+    flow.steps[0].depends_on=[]; flow.workflow_key='other';
+    fs.writeFileSync(file,JSON.stringify(flow));
+    assert.throws(()=>projectSourceWorkflows(temp),/local_workflow_filename_mismatch/);
+    flow.workflow_key='example'; flow.schema='unknown';
+    fs.writeFileSync(file,JSON.stringify(flow));
+    assert.throws(()=>projectSourceWorkflows(temp),/unknown_local_workflow_schema/);
+  } finally { fs.rmSync(temp,{recursive:true,force:true}); }
 });

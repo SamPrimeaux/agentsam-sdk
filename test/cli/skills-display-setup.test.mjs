@@ -189,3 +189,44 @@ test('bare status summary: identity, ready, blockers, next — no bindings dump'
   assert.match(full, /• DB · d1/);
   assert.doesNotMatch(full, /actor\s+none/);
 });
+
+test('browse is the TTY default and offers all 50 entries without installing anything', async()=>{
+  const home=fakeHome();
+  const selections=['__all__','agentsam-geaux','__exit__'];
+  let output='', menuCount=0;
+  const result=await runSkills([], {home,env:{},interactive:true,write:x=>output+=x,prompts:{
+    intro:()=>{},outro:()=>{},isCancel:()=>false,
+    select:opts=>{
+      if(menuCount++===1)assert.equal(opts.options.filter(o=>!o.value.startsWith('__')).length,50);
+      const selection=selections.shift();
+      assert.ok(opts.options.some(o=>o.value===selection),selection);
+      return selection;
+    },
+  }});
+  assert.equal(result.cancelled,true);
+  assert.match(output,/agentsam-geaux/);
+  assert.ok(!fs.existsSync(path.join(home,'.agentsam/skills/registry.json')));
+});
+
+test('browse delegates confirmed installation to the existing guided setup', async()=>{
+  const home=fakeHome();
+  const selections=['__all__','agentsam-geaux','install','global','symlink'];
+  const result=await runSkills(['browse'],{home,env:{},interactive:true,write:()=>{},prompts:{
+    intro:()=>{},outro:()=>{},note:()=>{},isCancel:()=>false,
+    select:opts=>{const v=selections.shift();assert.ok(opts.options.some(o=>o.value===v),v);return v;},
+    multiselect:()=>[],confirm:()=>true,
+  }});
+  assert.equal(result.installed.length,1);
+  assert.equal(result.installed[0].id,'agentsam-geaux');
+  assert.equal(getSkill('agentsam-geaux',{home,env:{}}).state,'installed');
+});
+
+test('browse JSON and explicit list work without TTY prompts',async()=>{
+  const home=fakeHome(); let output='';
+  const rows=await runSkills(['browse','--json'],{home,env:{},interactive:true,write:x=>output+=x});
+  assert.equal(rows.length,50);
+  assert.equal(JSON.parse(output).length,50);
+  output='';
+  await runSkills(['list','--search','bim'],{home,env:{},interactive:true,write:x=>output+=x});
+  assert.match(output,/agentsam-arch-bim/);
+});

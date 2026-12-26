@@ -63,6 +63,7 @@ export function renderSkillsList(skills, { width = 100, verbose = false, query =
   lines.push(
     '',
     'Next:',
+    truncate('  agentsam skills browse             interactive catalog', width),
     truncate('  agentsam skills setup              choose skills to install into ~/.agentsam/skills', width),
     truncate('  agentsam skills info <id>          details for one skill', width),
     truncate('  agentsam skills <search>           filter the list', width),
@@ -131,7 +132,9 @@ function parseSetupArgs(argv) {
 function help() {
   return [
     'AgentSam · skills',
-    '  agentsam skills                         every offered skill, grouped, with state',
+    '  agentsam skills                         browse all offers in an interactive terminal',
+    '  agentsam skills list                    grouped, non-interactive catalog',
+    '  agentsam skills browse [--search <q>]   choose a group, inspect, install or update',
     '  agentsam skills <search>                filter by name, alias, or topic',
     '  agentsam skills info <id>               details for one skill',
     '  agentsam skills <id> [--references]     print skill instructions',
@@ -277,6 +280,66 @@ async function runSetup(argv, options) {
   return result;
 }
 
+/** Browse the same shipped offer catalog as list/setup. No network, database,
+ * account mutation or installation occurs before the existing setup flow. */
+async function runBrowse(argv, options) {
+  const parsed = parseListArgs(argv);
+  if (parsed.id) throw usageError('Use --search <query> to filter the skill browser.', { command: 'agentsam skills browse' });
+  const offered = filterSkills(listSkills(options), parsed.query);
+  const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  if (!interactive || parsed.json) {
+    options.write(parsed.json ? JSON.stringify(offered, null, 2)+'\n'
+      : renderSkillsList(offered, { width: options.width || process.stdout.columns || 100, query: parsed.query, verbose: parsed.verbose }));
+    return offered;
+  }
+  const prompts = options.prompts || { intro, outro, select, isCancel };
+  const done = value => prompts.isCancel(value) || value === '__exit__';
+  prompts.intro('AgentSam · Browse skills');
+  if (!offered.length) { prompts.outro('No matching skills'); return offered; }
+  const groups = [...new Set(offered.map(s => s.group))];
+  while (true) {
+    const group = await prompts.select({
+      message: parsed.query ? 'Matching '+parsed.query : 'Choose a skill group',
+      options: [
+        { value: '__all__', label: 'All skills', hint: String(offered.length)+' offered' },
+        ...groups.map(g=>({value:g,label:g,hint:String(offered.filter(s=>s.group===g).length)+' skills'})),
+        {value:'__exit__',label:'Exit'},
+      ],
+      maxItems:12,
+    });
+    if (done(group)) { prompts.outro('Skills browser closed'); return {cancelled:true}; }
+    const choices = group==='__all__'?offered:offered.filter(s=>s.group===group);
+    const id = await prompts.select({
+      message: group==='__all__'?'All skills':group,
+      options: [
+        ...choices.map(s=>({value:s.id,label:STATE_MARK[s.state]+' '+s.id,
+          hint:STATE_LABEL[s.state]+' · '+truncate(s.short_description||s.description,72)})),
+        {value:'__back__',label:'Back to groups'},
+        {value:'__exit__',label:'Exit'},
+      ],
+      maxItems:12,
+    });
+    if (done(id)) { prompts.outro('Skills browser closed'); return {cancelled:true}; }
+    if (id==='__back__') continue;
+    const skill=getSkill(id, options);
+    options.write(renderSkillInfo(skill));
+    const action=await prompts.select({
+      message: 'What would you like to do?',
+      options:[
+        ...(skill.state!=='available'?[{value:'open',label:'Read instructions'}]:[]),
+        {value:'install',label:skill.state==='update-available'?'Update skill':
+          skill.state==='installed'?'Reinstall / link to other agents':'Install skill',hint:'Review scope and links before confirming'},
+        {value:'__back__',label:'Back to groups'},
+        {value:'__exit__',label:'Exit'},
+      ],
+    });
+    if (done(action)) { prompts.outro('Skills browser closed'); return {cancelled:true}; }
+    if(action==='__back__') continue;
+    if(action==='install') return runSetup(['--skill',id],options);
+    if(action==='open') return runSkills([id],options);
+  }
+}
+
 export async function runSkills(argv = [], options = {}) {
   const write = options.write || ((t) => process.stdout.write(t));
   const opts = { ...options, write };
@@ -286,6 +349,8 @@ export async function runSkills(argv = [], options = {}) {
     write(help());
     return null;
   }
+  if (first === 'browse' || (!first && (options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY)))) return runBrowse(rest, opts);
+  if (first === 'list') return runBrowse(rest, { ...opts, interactive:false });
   if (first === 'setup' || first === 'add') return runSetup(rest, opts);
   if (first === 'info') {
     const parsed = parseListArgs(rest);

@@ -1,3 +1,4 @@
+import { processError, usageError } from '../errors/index.js';
 import path from 'node:path';
 import { isCancel, select } from '@clack/prompts';
 import { listLocalSessions, loadLocalSession, pullHostedSessionMetadata, listCachedHostedSessions } from '../lib/local-sessions.js';
@@ -43,24 +44,24 @@ export async function runResume(argv = [], options = {}) {
   const json = argv.includes('--json');
   const listOnly = argv.includes('--list');
   const cwdIndex = argv.indexOf('--cwd');
-  if (cwdIndex >= 0 && !argv[cwdIndex + 1]) throw new Error('--cwd requires a project path');
+  if (cwdIndex >= 0 && !argv[cwdIndex + 1]) throw usageError('--cwd requires a project path', { command: 'agentsam resume', stage: 'validate' });
   const cwd = cwdIndex >= 0 ? path.resolve(argv[cwdIndex + 1]) : path.resolve(options.cwd || process.cwd());
   const signedInAccount=readAccountSession({home:options.home})?.account_id || null;
   const hosted=argv.includes('--hosted');
   const sinceIndex=argv.indexOf('--since');
-  if(sinceIndex>=0&&(!hosted||!/^\d+$/.test(argv[sinceIndex+1]||''))) throw new Error('--since requires --hosted and Unix seconds');
+  if(sinceIndex>=0&&(!hosted||!/^\d+$/.test(argv[sinceIndex+1]||''))) throw usageError('--since requires --hosted and Unix seconds', { command: 'agentsam resume', stage: 'validate' });
   const since=sinceIndex<0?0:Number(argv[sinceIndex+1]);
   const args = argv.filter((_, index) => (cwdIndex < 0 || (index !== cwdIndex && index !== cwdIndex + 1)) &&
     (sinceIndex<0 || (index!==sinceIndex && index!==sinceIndex+1)));
   const positional = args.filter((arg) => !arg.startsWith('-'));
   const unknown = args.filter((arg) => arg.startsWith('-') && !['--json', '--list', '--hosted'].includes(arg));
-  if (unknown.length) throw new Error(`unknown resume option: ${unknown[0]}`);
-  if (positional.length > 1) throw new Error('agentsam resume accepts at most one session id');
+  if (unknown.length) throw usageError(`unknown resume option: ${unknown[0]}`, { command: 'agentsam resume', stage: 'validate' });
+  if (positional.length > 1) throw usageError('agentsam resume accepts at most one session id', { command: 'agentsam resume', stage: 'validate' });
 
   if (hosted) {
-    if (!listOnly || positional.length) throw new Error('--hosted requires --list; hosted metadata is not a resumable transcript');
+    if (!listOnly || positional.length) throw usageError('--hosted requires --list; hosted metadata is not a resumable transcript', { command: 'agentsam resume', stage: 'validate' });
     const accountId=signedInAccount;
-    if(!accountId) throw new Error('Run agentsam login to list hosted sessions.');
+    if(!accountId) throw processError('Run agentsam login to list hosted sessions.', { command: 'agentsam resume', reason: 'auth_missing', hints: { next: 'Run agentsam login.' } });
     const opts={home:options.home,cwd,accountId,since};
     let pull;
     try { pull=await pullHostedSessionMetadata(opts); } catch(error) { pull={complete:false,offline:Boolean(error?.transport),reason:error?.status===401||error?.status===403?'Sign in to the owning account.':'Hosted session pull failed; cached metadata is unchanged or partially refreshed.',nextSince:since}; }
@@ -99,7 +100,7 @@ export async function runResume(argv = [], options = {}) {
   }
 
   const session = loadLocalSession(sessionId, { home: options.home, cwd, accountId:signedInAccount });
-  if (!session) throw new Error(`session_not_found:${sessionId}`);
+  if (!session) throw processError(`session_not_found:${sessionId}`, { command: 'agentsam resume', reason: 'target_not_found' });
   if (json) { writeLine(write, JSON.stringify(session, null, 2)); return session; }
 
   writeLine(write, `\n  Resuming ${session.id}`);
@@ -129,5 +130,5 @@ export async function runSession(argv = [], options = {}) {
   const rest = sub === argv[0] ? argv.slice(1) : argv;
   if (sub === 'list') return runResume(['--list', ...rest], options);
   if (sub === 'resume') return runResume(rest, options);
-  throw new Error('Unknown session command: ' + sub + '. Use agentsam session --help.');
+  throw usageError('Unknown session command: ' + sub + '. Use agentsam session --help.', { command: 'agentsam session', stage: 'validate' });
 }
