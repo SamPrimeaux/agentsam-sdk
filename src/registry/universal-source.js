@@ -1,8 +1,8 @@
 /**
- * Batch 1 universal source registry. Source trees describe capabilities; they
+ * Universal source registry. Source trees describe capabilities; they
  * NEVER authorize execution, account installation, or publication by themselves.
  *
- * SDK/package source is primary. D1 is a searchable, versioned projection.
+ * SDK/package source describes portable offers. Existing D1 registries own account records.
  * Live workflow graphs and hook execution records remain D1-owned histories.
  */
 import fs from 'node:fs';
@@ -211,74 +211,11 @@ export function buildUniversalSource({
       note:'Local definitions are real project workflows, not deployed account graphs. Never publish, activate, overwrite revisions or promote scripts automatically.',
     },
     preservation:{
-      agentsam_commands:'snapshot legacy, stage commands_next; runtime cutover separately',
+      agentsam_commands:'existing workspace action authority; CLI source catalog is independent',
+      agentsam_skill:'existing account skill authority; shared offers live in packaged skills/catalog.json',
       agentsam_hook_execution:'immutable execution evidence',
       agentsam_workflow_runs:'preserve executions',
       agentsam_scripts:'legacy records retained until source and runner proof',
     },
   };
-}
-
-const sqlString = value => "'" + String(value).replaceAll("'","''") + "'";
-/**
- * Generate deterministic, idempotent D1 seed SQL. Never writes or activates.
- * Existing verified state survives only if the precise source fingerprint matches.
- * A new version or changed source goes back to source_only.
- */
-export function commandSeedSql(commands) {
-  const keys=new Set();
-  const parts=['-- Generated from source; safe staging ONLY (agentsam_commands_next).',
-    '-- Apply 20261123_universal_registry_stage.sql first.',
-    '-- Publication activation requires separately verified npm/PyPI distribution receipts.',
-  ];
-  for(const c of commands) {
-    if(keys.has(c.id))throw new Error('duplicate_cli_id:'+c.id);
-    keys.add(c.id);
-    const cols=['id','package_manager','package_name','package_version','executable',
-      'command_key','command_words_json','aliases_json','display_name','description',
-      'topic','source_path','source_sha256'];
-    const values=[c.id,c.package_manager,c.package_name,c.package_version,c.executable,
-      c.command_key,JSON.stringify(c.command_words),JSON.stringify(c.aliases),
-      c.display_name,c.description,c.topic,c.source_path,c.source_sha256];
-    parts.push('INSERT INTO agentsam_commands_next ('+cols.join(',')+') VALUES ('+
-      values.map(sqlString).join(',')+') ON CONFLICT(id) DO UPDATE SET '+
-      cols.slice(1).map(col=>col+'=excluded.'+col).join(',')+','+
-      "release_state=CASE WHEN agentsam_commands_next.source_sha256=excluded.source_sha256 THEN agentsam_commands_next.release_state ELSE 'source_only' END,"+
-      "is_active=CASE WHEN agentsam_commands_next.source_sha256=excluded.source_sha256 THEN agentsam_commands_next.is_active ELSE 0 END,"+
-      "verified_at=CASE WHEN agentsam_commands_next.source_sha256=excluded.source_sha256 THEN agentsam_commands_next.verified_at ELSE NULL END,"+
-      "verification_json=CASE WHEN agentsam_commands_next.source_sha256=excluded.source_sha256 THEN agentsam_commands_next.verification_json ELSE '{}' END,"+
-      "updated_at=unixepoch();");
-  }
-  return parts.join('\n')+'\n';
-}
-
-/** Stage all source skills as disabled evidence; publish only after tarball proof.
- * Scope is platform with NULL account, so user123 can discover verified releases
- * later without sharing the author's private account or copying user records.
- */
-export function skillSeedSql(skills) {
-  const ids=new Set();
-  const statements=['-- Generated staging for agentsam_skill_next; none auto-published or activated.'];
-  for (const s of skills) {
-    if(ids.has(s.id))throw new Error('duplicate_skill_id:'+s.id);
-    ids.add(s.id);
-    if(!s.slash_trigger || !/^\/[a-z0-9][a-z0-9-]*$/.test(s.slash_trigger))
-      throw new Error('invalid_skill_trigger:'+s.id);
-    const id='sdk_skill_'+hex(s.id).slice(0,24);
-    const cols=['id','scope_type','name','slash_trigger','npm_package_name','npm_version',
-      'is_published','is_active','description','content_markdown','file_path','content_checksum',
-      'access_mode','metadata_json'];
-    const vals=[id,'platform',s.name,s.slash_trigger,s.npm_package_name,s.npm_source_version,
-      0,0,s.description,s.content_markdown,s.source,s.content_checksum,'read_only',
-      JSON.stringify({origin:'sdk_source',source_id:s.id,packaged_candidate:s.packaged_in_source_manifest})];
-    statements.push('INSERT INTO agentsam_skill_next ('+cols.join(',')+') VALUES ('+
-      vals.map(v=>typeof v==='number'?String(v):sqlString(v)).join(',')+
-      ') ON CONFLICT(id) DO UPDATE SET '+
-      cols.filter(k=>!['id','is_published','is_active'].includes(k))
-        .map(k=>k+'=excluded.'+k).join(',')+','+
-      "is_published=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_published ELSE 0 END,"+
-      "is_active=CASE WHEN agentsam_skill_next.content_checksum=excluded.content_checksum AND agentsam_skill_next.npm_version=excluded.npm_version AND agentsam_skill_next.npm_package_name=excluded.npm_package_name THEN agentsam_skill_next.is_active ELSE 0 END,"+
-      "updated_at=datetime('now');");
-  }
-  return statements.join('\n')+'\n';
 }

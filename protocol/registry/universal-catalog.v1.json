@@ -22078,7 +22078,8 @@
     "note": "Local definitions are real project workflows, not deployed account graphs. Never publish, activate, overwrite revisions or promote scripts automatically."
   },
   "preservation": {
-    "agentsam_commands": "snapshot legacy, stage commands_next; runtime cutover separately",
+    "agentsam_commands": "existing workspace action authority; CLI source catalog is independent",
+    "agentsam_skill": "existing account skill authority; shared offers live in packaged skills/catalog.json",
     "agentsam_hook_execution": "immutable execution evidence",
     "agentsam_workflow_runs": "preserve executions",
     "agentsam_scripts": "legacy records retained until source and runner proof"

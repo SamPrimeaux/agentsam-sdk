@@ -42,3 +42,26 @@ handler implementation or authorization.
 The existing `inspectUniversalRegistry` API supports account-scoped reconciliation
 when its trusted host supplies verified scope. It is not invoked by package
 generation. Account data and deployment-specific names never enter the tarball.
+
+## Canonical authorities and operator audit
+
+The source projection no longer generates executable staging inserts. The historical
+20261123 staging migrations and existing records are preserved for audit only;
+neither discovery nor package publication depends on them. Do not apply them to
+create new shadow registries.
+
+* Portable CLI commands are package entrypoints; saved workspace actions use
+  existing agentsam_commands scoped by verified tenant/workspace.
+* Shared skills are offered via the shipped skills/catalog.json (including
+  exact owning package/version and payload hashes). Account-owned skills use
+  agentsam_skill scoped by verified account_id. These are independent:
+  no account insert, global owner, publication claim or activation is implied
+  by being offered. CLI commands: agentsam skills browse, skills list,
+  skills info <id> and the existing explicit skills setup installer.
+* Existing tools, scripts, hooks, rules and versioned workflow graphs remain
+  the respective runtime authorities. No table is created or retired.
+
+The operator-only flag --inventory adds database-wide aggregate counts for
+the seven existing registry tables, using the explicitly selected Wrangler
+database. It returns no account identifiers, content or execution history.
+This is not exposed through the platform-only or account-scoped API.

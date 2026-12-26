@@ -1,4 +1,6 @@
-# Universal SDK registry — Batch 1 recovery
+# Universal SDK registry — Batch 1 recovery (historical)
+
+> Superseded by [canonical source and live registry](../reference/AGENTSAM-UNIVERSAL-REGISTRY.md). Do not apply the historical staging migrations or generated seed files. Current discovery uses the existing registry tables and packaged source catalogs; existing historical rows are retained.
 
 **Status:** source-backed staging in production D1; NOT a new execution authority.  
 **Primary sources:** the shipped npm and Python CLI code, SAM operation registry, skill manifests, installed package bin definitions, portable hooks, and the existing versioned D1 workflows.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildUniversalSource, commandSeedSql } from '../../src/registry/universal-source.js';
+import { buildUniversalSource } from '../../src/registry/universal-source.js';
 import { projectSourceWorkflows } from '../../src/registry/universal-authorities.js';
 import { createSamOS } from '../../src/sam/os.js';
 import { RC_TOOLS } from '../../src/mcp/server/rc/manifest.js';
@@ -50,15 +50,16 @@ test('one source projection keeps Python subcommands under the Node-owned agents
   assert.ok(snapshot.scripts.every(s=>s.approval_required&&!s.safe_to_run));
 });
 
-test('portable command SQL stages source only and preserves verified receipts only for identical fingerprints',()=>{
-  const rows=buildUniversalSource({root,pythonInventory:python}).commands;
-  const sql=commandSeedSql(rows);
-  assert.match(sql,/INSERT INTO agentsam_commands_next/);
-  assert.match(sql,/ON CONFLICT\(id\) DO UPDATE SET/);
-  assert.match(sql,/source_sha256=excluded.source_sha256/);
-  assert.doesNotMatch(sql,/INSERT INTO agentsam_commands \(/);
-  assert.doesNotMatch(sql,/is_active=1|release_state='verified'[^ ]*VALUES/);
-  assert.throws(()=>commandSeedSql([rows[0],rows[0]]),/duplicate_cli_id/);
+test('portable catalog no longer emits executable shadow-table seed SQL',()=>{
+  const snapshot=buildUniversalSource({root,pythonInventory:python});
+  assert.equal(snapshot.counts.skills,50);
+  assert.ok(snapshot.skills.every(s=>!s.is_published&&!s.is_active));
+  assert.match(snapshot.preservation.agentsam_skill,/existing account skill authority/);
+  for(const name of ['20261123_portable_cli_seed.sql','20261123_source_skill_seed.sql']){
+    const sql=fs.readFileSync(path.join(root,'migrations/d1/generated',name),'utf8');
+    assert.ok(sql.split('\\n').filter(Boolean).every(line=>line.startsWith('--')));
+    assert.match(sql,/Retired source staging artifact/);
+  }
 });
 
 test('Python parser inventory is derived from argparse source and has all expected existing leaves',async()=>{

@@ -27,18 +27,20 @@ export async function inspectUniversalRegistry(db,catalog,{
   if(catalog?.schema!=='agentsam.universal-source-registry.v1')
     throw Error('universal_registry_source_invalid');
 
-  const commands=await rows(db,
-    'SELECT id,package_manager,package_name,package_version,executable,command_key,source_sha256,release_state,is_active FROM agentsam_commands_next');
-  const [legacy]=await rows(db,'SELECT COUNT(*) AS n FROM agentsam_commands');
-  const [backup]=await rows(db,'SELECT COUNT(*) AS n FROM agentsam_commands_legacy_snapshot_20261123');
+  // Portable package commands and workspace actions are independent identities.
+  // No shadow/staging table is required for discovery or execution.
+  const commands=tenantId&&workspaceId?await rows(db,
+    'SELECT slug,handler_kind,is_active FROM agentsam_commands WHERE tenant_id=? AND workspace_id=?',
+    [tenantId,workspaceId]):null;
   const tools=await rows(db,
     'SELECT tool_key,handler_key,handler_type,is_active,account_id FROM agentsam_tools WHERE account_id IS NULL'+
     (accountId?' OR account_id=?':''),
     accountId?[accountId]:[]);
-  const platformSkills=await rows(db,
-    "SELECT id,name,file_path,npm_package_name,npm_version,content_checksum,is_published,is_active FROM agentsam_skill_next WHERE scope_type='platform'");
-  const accountSkillCount=accountId ? await rows(db,
-    'SELECT COUNT(*) AS n FROM agentsam_skill WHERE account_id=?',[accountId]):null;
+  // SDK offers are in the shipped source catalog. Stored skills are owned
+  // by the authenticated account; never invent a platform account or stage table.
+  const accountSkills=accountId?await rows(db,
+    'SELECT id,name,slash_trigger,file_path,npm_package_name,npm_version,content_checksum,is_published,is_active FROM agentsam_skill WHERE account_id=?',
+    [accountId]):null;
 
   // Never treat a workspace name as globally unique across tenants.
   const scripts=tenantId&&workspaceId?await rows(db,
@@ -89,35 +91,36 @@ export async function inspectUniversalRegistry(db,catalog,{
   const toolParity=compare(tools,expectedTools,r=>r.tool_key,toolKey);
   const observedKeys=new Set(tools.map(r=>r.tool_key));
   const localWorkflows=catalog.workflows||[];
-  const commandById=new Map(commands.map(x=>[x.id,x]));
-  const cmdMismatches=catalog.commands.filter(c=>{
-    const x=commandById.get(c.id);
-    return x&&(x.source_sha256!==c.source_sha256||x.package_name!==c.package_name||
-      x.package_version!==c.package_version);
-  }).map(x=>x.id);
-  const skillByPath=new Map(platformSkills.map(x=>[x.file_path,x]));
-  const skillMismatches=catalog.skills.filter(s=>{
-    const x=skillByPath.get(s.source);
-    return x&&(x.content_checksum!==s.content_checksum||
-      x.npm_package_name!==s.npm_package_name||x.npm_version!==s.npm_source_version);
-  }).map(x=>x.id);
+  const sourceCommandKeys=new Set(catalog.commands.map(c=>c.command_key).filter(Boolean));
+  const sourceSkillPaths=new Set(catalog.skills.map(s=>s.source).filter(Boolean));
+  const sourceSkillTriggers=new Set(catalog.skills.map(s=>s.slash_trigger).filter(Boolean));
+  const skillMatches=accountSkills?.filter(s=>s.file_path&&sourceSkillPaths.has(s.file_path))||[];
+  const skillMismatches=skillMatches.filter(x=>!catalog.skills.some(s=>s.source===x.file_path&&
+    x.content_checksum===s.content_checksum&&x.npm_package_name===s.npm_package_name&&x.npm_version===s.npm_source_version))
+    .map(x=>x.id);
   return{
     schema:'agentsam.universal-registry-reconciliation.v1',mode:'read_only',
     authority:accountId?'account_scoped':'platform_only',
-    commands:{...compare(commands,catalog.commands,r=>r.id,c=>c.id),
-      legacy_count:Number(legacy?.n||0),legacy_snapshot_count:Number(backup?.n||0),
-      source_hash_mismatches:cmdMismatches,
-      registered_verified:commands.filter(c=>c.release_state==='verified'&&Number(c.is_active)===1).length},
+    commands:{authority:'agentsam_commands',source_count:catalog.commands.length,
+      ...(commands?{scope:'tenant_workspace',database_count:commands.length,
+        active_database_count:commands.filter(c=>Number(c.is_active)===1).length,
+        observed_slug_overlaps:[...new Set(commands.map(c=>c.slug).filter(k=>sourceCommandKeys.has(k)))]}
+        :{...missingScope('tenant_workspace'),database_count:null}),
+      note:'Workspace actions and portable CLI commands have distinct identities; slug overlap is not publication or execution proof.'},
     tools:{...toolParity, source_catalog_count:catalog.tools.length,
       d1_expected_count:expectedTools.length,
       source_without_d1_requirement:catalog.tools.length-expectedTools.length,
       observed_declared_operation_matches:[...optionalKeys].filter(key=>observedKeys.has(key)),
       database_not_in_source:tools.filter(t=>!expectedKeys.has(t.tool_key)&&!optionalKeys.has(t.tool_key)).map(t=>t.tool_key),
       active_database_count:tools.filter(t=>Number(t.is_active)===1).length},
-    skills:{...compare(platformSkills,catalog.skills,r=>r.file_path,s=>s.source),
-      source_hash_mismatches:skillMismatches,
-      sdk_published:platformSkills.filter(s=>Number(s.is_published)===1).length,
-      account_legacy_count:accountSkillCount?Number(accountSkillCount[0]?.n||0):null},
+    skills:{authority:'agentsam_skill',source_authority:'skills/catalog.json',source_count:catalog.skills.length,
+      ...(accountSkills?{scope:'account',database_count:accountSkills.length,
+        active_database_count:accountSkills.filter(x=>Number(x.is_active)===1).length,
+        published_database_count:accountSkills.filter(x=>Number(x.is_published)===1).length,
+        observed_source_path_matches:skillMatches.length,source_hash_mismatches:skillMismatches,
+        observed_trigger_overlaps:[...new Set(accountSkills.map(x=>x.slash_trigger).filter(k=>sourceSkillTriggers.has(k)))]}
+        :{...missingScope('account'),database_count:null}),
+      note:'SDK offers are shared package metadata; account skills are personal stored records. No bulk insertion or activation.'},
     scripts:scripts?compare(scripts,catalog.scripts,r=>r.path,s=>s.source):missingScope('tenant_workspace'),
     hooks:hooks?compare(hooks,catalog.hooks,r=>r.hook_key,s=>s.id):missingScope('account'),
     rules:rules?compare(rules,catalog.rules,r=>r.source_stored,s=>s.source):missingScope('workspace_user'),
@@ -167,4 +170,32 @@ export function summarizeLiveRegistry(catalog, rows, {details=false}={}) {
     note:'Platform D1 metadata only. No account-owned records, execution proof, installation, or authorization inferred.'};
   if(details)result.records={tools,workflows};
   return result;
+}
+
+/** Explicit operator-only aggregates over canonical tables; no row identities,
+ * account IDs, instructions, history or execution data are returned. */
+export const REGISTRY_INVENTORY_QUERIES=Object.freeze([
+  ['commands','agentsam_commands','is_active=1'],
+  ['skills','agentsam_skill','is_active=1'],
+  ['tools','agentsam_tools','is_active=1'],
+  ['scripts','agentsam_scripts','is_active=1'],
+  ['hooks','agentsam_hook','is_active=1'],
+  ['rules','agentsam_rules_document','is_active=1'],
+  ['workflows','agentsam_workflows',"lifecycle='active'"],
+].map(([family,table,active])=>Object.freeze({family,table,sql:
+  "SELECT '"+family+"' AS family, COUNT(*) AS total, COALESCE(SUM("+active+"),0) AS active FROM "+table})));
+
+export function summarizeRegistryInventory(results) {
+  if(!Array.isArray(results)||results.length!==REGISTRY_INVENTORY_QUERIES.length)
+    throw Error('live_registry_inventory_invalid');
+  const families={};
+  for(const [i,query] of REGISTRY_INVENTORY_QUERIES.entries()){
+    const r=results[i];
+    const row=r?.results?.[0];
+    if(r?.success!==true||r.results?.length!==1||row?.family!==query.family||
+       !Number.isSafeInteger(row.total)||!Number.isSafeInteger(row.active)||row.active<0||row.active>row.total)
+      throw Error('live_registry_inventory_invalid:'+query.family);
+    families[query.family]={table:query.table,total:row.total,active:row.active};
+  }
+  return {scope:'operator_database_aggregate',families,note:'Counts span existing account/workspace/platform records. No row identities or permissions inferred.'};
 }

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildUniversalSource, commandSeedSql, skillSeedSql } from '../../src/registry/universal-source.js';
+import { buildUniversalSource } from '../../src/registry/universal-source.js';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const files={
@@ -13,8 +13,8 @@ const files={
 };
 const data=buildUniversalSource({root});
 files['protocol/registry/universal-catalog.v1.json']=JSON.stringify(data,null,2)+'\n';
-files['migrations/d1/generated/20261123_portable_cli_seed.sql']=commandSeedSql(data.commands);
-files['migrations/d1/generated/20261123_source_skill_seed.sql']=skillSeedSql(data.skills);
+files['migrations/d1/generated/20261123_portable_cli_seed.sql']='-- Retired source staging artifact. No executable SQL. Portable CLI offers live in protocol/registry/universal-catalog.v1.json; workspace actions remain in agentsam_commands.\n';
+files['migrations/d1/generated/20261123_source_skill_seed.sql']='-- Retired source staging artifact. No executable SQL. Shared skill offers live in skills/catalog.json; account skills remain in agentsam_skill.\n';
 const check=process.argv.includes('--check');
 const write=process.argv.includes('--write');
 if(check&&write)throw new Error('choose --check OR --write');
