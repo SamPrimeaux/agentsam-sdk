@@ -1,4 +1,5 @@
 /** External Agent Client Protocol v1 over stdio. Internal src/acp remains the run control plane. */
+import { processError } from '../errors/index.js';
 import { createInterface } from 'node:readline';
 import { spawn } from 'node:child_process';
 import { realpath, stat, mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -11,14 +12,14 @@ const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.ur
 const CLI = fileURLToPath(new URL('../../bin/agentsam', import.meta.url));
 const REGISTRY = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
 const MAX = 1024 * 1024;
-const err = (code, message) => Object.assign(new Error(message), { rpcCode: code });
+const err = (code, message) => Object.assign(processError(message, { command: 'agentsam acp', reason: [-32700, -32600, -32601, -32602].includes(code) ? 'input_invalid' : 'execution_failed' }), { rpcCode: code });
 const fail = (message) => { throw err(-32602, message); };
 const clean = (value) => typeof value === 'string' ? value.trim() : '';
 const result = (id, value) => ({ jsonrpc:'2.0', id, result:value });
 const failure = (id, error) => ({ jsonrpc:'2.0', id, error:{ code:error.rpcCode ?? -32603, message:error.rpcCode ? error.message : 'Agent operation failed. Inspect AgentSam diagnostics.' } });
 
 export function acpRegistryManifest() {
-  if (!/^\d+\.\d+\.\d+$/.test(pkg.version)) throw new Error('A stable registry entry requires a stable package version');
+  if (!/^\d+\.\d+\.\d+$/.test(pkg.version)) throw processError('A stable registry entry requires a stable package version', { command: 'agentsam acp', reason: 'precondition_failed' });
   return {
     $schema:'https://cdn.agentclientprotocol.com/registry/v1/latest/agent.schema.json',
     id:'agentsam', name:'AgentSam', version:pkg.version,
@@ -32,10 +33,10 @@ export function acpRegistryManifest() {
 
 export async function fetchAcpRegistry(fetchImpl=fetch) {
   const res=await fetchImpl(REGISTRY,{redirect:'error',signal:AbortSignal.timeout(15000)});
-  if (!res.ok) throw new Error('ACP registry unavailable: '+res.status);
+  if (!res.ok) throw processError('ACP registry unavailable: '+res.status, { command: 'agentsam acp', reason: 'transport_unreachable' });
   const data=await res.json();
   const agents=Array.isArray(data)?data:data.agents;
-  if (!Array.isArray(agents)) throw new Error('Invalid ACP registry response');
+  if (!Array.isArray(agents)) throw processError('Invalid ACP registry response', { command: 'agentsam acp', reason: 'upstream_invalid_response' });
   return agents;
 }
 
@@ -85,7 +86,7 @@ async function defaultPrompt({session,prompt,signal}) {
     await writeFile(file,prompt,{mode:0o600});
     const turn=await cliProcess(['exec','--cwd',session.cwd,'--session-id',session.id,'--prompt-file',file,'--approval-mode','pending','--json'],{cwd:session.cwd,signal});
     let payload;
-    try { payload=JSON.parse(turn.stdout.trim()); } catch { throw new Error('Invalid execution result'); }
+    try { payload=JSON.parse(turn.stdout.trim()); } catch { throw processError('Invalid execution result', { command: 'agentsam acp', reason: 'upstream_invalid_response' }); }
     if (payload.ok!==true) {
       if (payload.approval || payload.status==='pending') throw err(-32001,'Execution awaits approval in AgentSam. No unapproved action was run.');
       throw err(-32603,'AgentSam execution failed; inspect session and run receipts.');
@@ -132,7 +133,7 @@ export async function serveAcp({input=process.stdin,output=process.stdout,cwd=pr
         const resuming=method==='session/resume';
         if(resuming&&(!clean(params.sessionId)||active.has(params.sessionId)))fail('Session ID missing or active');
         const session=resuming?await resumeSession(params.sessionId,directory):await createSession(directory);
-        if(!session?.id)throw new Error('Session was not created');
+        if(!session?.id)throw processError('Session was not created', { command: 'agentsam acp', reason: 'execution_failed' });
         sessions.set(session.id,{...session,cwd:directory});
         if(hasId)emit(result(id,resuming?{}:{sessionId:session.id}));return;
       }
@@ -192,16 +193,16 @@ export async function promptExternalAcp({command,args=[],cwd=process.cwd(),promp
   const pending=new Map();
   const send=value=>child.stdin.write(JSON.stringify(value)+'\n');
   const close=error=>{closed=true;for(const p of pending.values()){clearTimeout(p.timer);p.reject(error);}pending.clear();};
-  child.on('error',close);child.on('close',()=>close(new Error('External ACP agent disconnected')));
+  child.on('error',close);child.on('close',()=>close(processError('External ACP agent disconnected', { command: 'agentsam acp', reason: 'transport_unreachable' })));
   child.stdin.on('error',close);
   // Drain stderr without leaking external-agent credentials into the user's terminal.
   child.stderr.resume();
   const lines=createInterface({input:child.stdout,crlfDelay:Infinity});
   lines.on('line',line=>{
     try{
-      if(line.length>MAX)throw new Error('ACP message too large');
+      if(line.length>MAX)throw processError('ACP message too large', { command: 'agentsam acp', reason: 'process_output_limit' });
       const msg=JSON.parse(line);
-      if(msg.jsonrpc!=='2.0')throw new Error('Invalid ACP frame');
+      if(msg.jsonrpc!=='2.0')throw processError('Invalid ACP frame', { command: 'agentsam acp', reason: 'upstream_invalid_response' });
       if(msg.method){
         if(msg.method==='session/update'&&!Object.hasOwn(msg,'id'))onUpdate(msg.params);
         else if(Object.hasOwn(msg,'id')){
@@ -219,19 +220,19 @@ export async function promptExternalAcp({command,args=[],cwd=process.cwd(),promp
     }catch(error){close(error);child.kill();}
   });
   function call(method,params,timeout=120000){
-    if(closed)return Promise.reject(new Error('External ACP agent disconnected'));
+    if(closed)return Promise.reject(processError('External ACP agent disconnected', { command: 'agentsam acp', reason: 'transport_unreachable' }));
     const id=++seq;
     return new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>{pending.delete(id);reject(new Error('ACP '+method+' timeout'));child.kill();},timeout);
+      const timer=setTimeout(()=>{pending.delete(id);reject(processError('ACP '+method+' timeout', { command: 'agentsam acp', reason: 'execution_timeout' }));child.kill();},timeout);
       pending.set(id,{resolve,reject,timer});
       send({jsonrpc:'2.0',id,method,params});
     });
   }
   try{
     const init=await call('initialize',{protocolVersion:1,clientCapabilities:{fs:{readTextFile:false,writeTextFile:false},terminal:false},clientInfo:{name:'agentsam',version:pkg.version}},15000);
-    if(init?.protocolVersion!==1)throw new Error('External agent does not support ACP v1');
+    if(init?.protocolVersion!==1)throw processError('External agent does not support ACP v1', { command: 'agentsam acp', reason: 'unsupported_operation' });
     const session=await call('session/new',{cwd:await realpath(cwd),mcpServers:[]});
-    if(!clean(session?.sessionId))throw new Error('External agent did not create a session');
+    if(!clean(session?.sessionId))throw processError('External agent did not create a session', { command: 'agentsam acp', reason: 'upstream_invalid_response' });
     const turn=await call('session/prompt',{sessionId:session.sessionId,prompt:[{type:'text',text:prompt}]},2147483647);
     return {agent: init.agentInfo,sessionId:session.sessionId,stopReason:turn.stopReason};
   }finally{lines.close();child.stdin.end();child.kill();}
