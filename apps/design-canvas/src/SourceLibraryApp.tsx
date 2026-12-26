@@ -2,7 +2,6 @@ import {AgentSamMark} from './components/AgentSamMark';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowLeft, ArrowRight, Box, Hash, Scan, Type, StickyNote, Pencil, Circle, Undo2, Trash2, ChevronDown, Code2, Download, Grid2X2, Hand, LayoutGrid, Maximize2, MessageSquare, MoreHorizontal, MousePointer2, PanelRight, Play, Square, RotateCcw, Save, Search, Upload, X } from 'lucide-react';
 import manifest from '../public/sources/manifest.json';
-import sourceDocuments from './source-documents.generated.json';
 import './source-library.css';
 import type { DesignCanvasAgentContext } from './creative-model';
 import { mergeCanvasExport } from './annotation-transfer';
@@ -25,7 +24,6 @@ function sourceAdjustments(html:string):Adjustment[]{
  });
 }
 const boards = manifest.boards as Board[];
-const documents = sourceDocuments as Record<string,string>;
 const viewports = ((manifest as {viewports?:Viewport[]}).viewports||[]);
 const preferredGroups = ['Desktop GPT shell','Design canvas','Side Assistant','miniAgentSam','Apps & embeds','Canvas & library','Onboarding & offers','Design system','Light & responsive','Browser & control','Media & motion','Platform stock'];
 // Collections come from the manifest; the preferred order only sorts the ones it knows.
@@ -63,7 +61,17 @@ function changeStyle(html:string,layer:SourceLayer,property:string,value:string)
  const tag=re.test(raw)?raw.replace(re,()=>attr):raw.replace(/(\/?>)$/,()=>attr+(raw.endsWith('/>')?'/>':'>'));
  return html.slice(0,layer.start)+tag+html.slice(layer.end);
 }
-export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,initialBoardId,initialTemplate,onSaveTemplate,onCreateTemplate,onAsk}:Props){
+// The 200+ packaged design documents are ~3 MB; load them as their own chunk the first time the
+// reference library opens instead of shipping them inside the editor's entry bundle.
+let sourceDocumentsPromise:Promise<Record<string,string>>|undefined;
+function loadSourceDocuments(){return sourceDocumentsPromise??=import('./source-documents.generated.json').then(module=>module.default as Record<string,string>);}
+export function SourceLibraryApp(props:Props){
+ const [documents,setDocuments]=useState<Record<string,string>|null>(null);
+ useEffect(()=>{let live=true;loadSourceDocuments().then(docs=>{if(live)setDocuments(docs);});return()=>{live=false;};},[]);
+ if(!documents)return <div className="dca-app" aria-busy="true"/>;
+ return <SourceLibraryWorkspace {...props} documents={documents}/>;
+}
+function SourceLibraryWorkspace({documents,assetsBase='./sources',onNativeCanvas,onExit,initialBoardId,initialTemplate,onSaveTemplate,onCreateTemplate,onAsk}:Props&{documents:Record<string,string>}){
  const [templateRecord,setTemplateRecord]=useState<SourceTemplateRecord|null>(initialTemplate||null);
  const templateBoardId=templateRecord?(templateRecord.sourceBoardId||'studio-template:'+templateRecord.id):null;
  const templateBoard:Board|null=templateRecord?{id:templateBoardId!,filename:'index.html',family:'studio-templates',title:templateRecord.title,category:'Design canvas',page:'',width:1440,height:900,x:0,y:0,interactive:true}:null;

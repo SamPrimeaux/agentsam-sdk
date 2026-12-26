@@ -8,7 +8,29 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss()],
     // CAD/robotics embeds modern WASM and authored destructuring. Avoid Vite's
     // legacy ES2020 downlevel transform of complex generated robotics chunks.
-    build: { target: 'es2022' },
+    build: {
+      target: 'es2022',
+      // Only the lazily loaded MuJoCo robotics runtime exceeds this: mujoco-js is
+      // emscripten glue with the ~10 MB WASM inlined as base64, so it cannot be split
+      // further and is fetched only when a robotics simulation starts. Every other
+      // chunk stays far below 500 kB through the vendor splits below.
+      chunkSizeWarningLimit: 11000,
+      rollupOptions: {
+        output: {
+          // Split stable vendor families out of the app entry so app edits do not
+          // invalidate the three.js/React bytes and each file stays cache-friendly.
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (/node_modules\/three\/build\/three\.core/.test(id)) return 'vendor-three-core';
+            if (/node_modules\/three\/build\//.test(id)) return 'vendor-three-render';
+            if (/node_modules\/(three|three-stdlib|three-mesh-bvh|@react-three)\//.test(id)) return 'vendor-three-addons';
+            if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react';
+            if (/node_modules\/(lucide-react|@radix-ui|@floating-ui|react-remove-scroll|aria-hidden)\//.test(id)) return 'vendor-ui';
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: [
