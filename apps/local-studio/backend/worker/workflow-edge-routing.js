@@ -118,6 +118,7 @@ export function selectWorkflowEdge(graph, node, context, status = 'success') {
 
 export function validateWorkflowOutgoingEdges(graph, node) {
   const outgoing = graph.edges.filter(edge => edge.fromNodeKey === node.nodeKey);
+  if (node.kind === 'parallel') return null; // fan-out rules live in workflow-parallel.js
   if (node.kind === 'output') return outgoing.length ? 'An output step cannot have outgoing connections.' : null;
   if (!outgoing.length) return 'Connect every non-output step to another step.';
   const fallback = outgoing.filter(edge => edge.isFallback === true || edge.conditionType === 'always');

@@ -153,6 +153,6 @@ test('workflow editor is exported as a host-mounted UI package surface', () => {
   assert.match(source, /Advanced action settings/);
   assert.match(source, /onOpenTriggers/);
   const choices = readFileSync(new URL('../src/workflows/step-choices.ts', import.meta.url), 'utf8');
-  assert.match(choices, /parallel.*disabled: true/);
-  assert.match(choices, /join.*disabled: true/);
+  assert.doesNotMatch(choices, /kind: 'parallel'.*disabled: true/);
+  assert.doesNotMatch(choices, /kind: 'join'.*disabled: true/);
 });

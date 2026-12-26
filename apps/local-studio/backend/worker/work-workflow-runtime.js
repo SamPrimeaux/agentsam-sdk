@@ -7,6 +7,7 @@ import { emitStudioNotifyEvent } from './notify-host.js';
 import { authorizeWorkflowProject, collectWorkflowProjectEvidence, getAccountProject, isProjectCatchUp, WorkflowProjectError } from './workflow-project-access.js';
 import { selectWorkflowEdge, validateWorkflowEdge, validateWorkflowOutgoingEdges } from './workflow-edge-routing.js';
 import { resolveWorkflowAction, validateWorkflowActionGraph, executeWorkflowAction, workflowActionApprovalBinding, approvalMatchesWorkflowAction } from './workflow-action-runtime.js';
+import { planParallel, runBranches } from './workflow-parallel.js';
 // Local Studio adapter. D1 owns the published graph and run receipt;
 // Cloudflare owns execution, timing and pause/resume/terminate.
 const BASE = '/api/work/workflows';
@@ -63,10 +64,11 @@ export function analyzeWorkflow(graph, env) {
       if (node.resolutionMode === 'routed' && !node.capabilityKey) errors.push(node.title + ': choose a registered capability.');
       else if (node.resolutionMode === 'pinned' && !node.pinnedToolId) errors.push(node.title + ': choose a registered tool.');
       else if (!['routed', 'pinned'].includes(node.resolutionMode)) errors.push(node.title + ': choose routed capability or pinned tool resolution.');
-    } else if (!['branch', 'output'].includes(node.kind)) {
+    } else if (!['branch', 'output', 'parallel', 'join'].includes(node.kind)) {
       errors.push(node.title + ': ' + node.kind + ' steps are not supported by this runner yet.');
     }
   }
+  errors.push(...planParallel(graph).errors);
   if (agentCount > 5) errors.push('A workflow can use at most five agent steps.');
   const visited = new Set();
   const active = new Set();
@@ -787,7 +789,6 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
   const resolveAction = actionRuntime.resolve || resolveWorkflowAction;
   const executeAction = actionRuntime.execute || executeWorkflowAction;
   let context = null;
-  let activeExecutionStep = null;
   if (scheduledAt) await step.sleepUntil('Wait for scheduled time', new Date(scheduledAt));
   try {
     const row = await step.do('Verify run and revision', async () => {
@@ -819,13 +820,18 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
     if (!bounded(initial) || !matchesSchema(initial,row.graph.inputSchema)) throw new Error('Evidence failed validation.');
 
     const nodes = new Map(row.graph.nodes.map(node => [node.nodeKey, node]));
-    const priorOutputs = {};
-    let result = initial;
-    let status = 'success';
-    let cursor = row.graph.entryNodeKey;
-    let reachedOutput = false;
+    const plan = planParallel(row.graph);
     const visited = new Set();
-    for (let index = 0; cursor && index <= row.graph.nodes.length; index += 1) {
+    const walk = async ({ startKey, input, priorOutputs, inBranch }) => {
+    let result = input;
+    let status = 'success';
+    let cursor = startKey;
+    let reachedOutput = false;
+    let activeExecutionStep = null;
+    try {
+    for (let hop = 0; cursor && hop <= row.graph.nodes.length; hop += 1) {
+      if (inBranch && nodes.get(cursor)?.kind === 'join') return { result };
+      const index = plan.order.get(cursor);
       if (visited.has(cursor)) throw new Error('Workflow routing encountered a cycle.');
       visited.add(cursor);
       const node = nodes.get(cursor);
@@ -853,7 +859,30 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
         reachedOutput = true;
         break;
       }
-      if (node.kind === 'branch') {
+      if (node.kind === 'parallel') {
+        const block = plan.blocks.get(node.nodeKey);
+        const paths = await runBranches(block.branches, block.maxConcurrency, async branch => {
+          const outputs = { ...priorOutputs };
+          const path = await walk({ startKey: branch.startKey, input: result, priorOutputs: outputs, inBranch: true });
+          return { startKey: branch.startKey, result: path.result, outputs };
+        });
+        for (const path of paths) Object.assign(priorOutputs, path.outputs);
+        result = Object.fromEntries(paths.map(path => [path.startKey, path.result]));
+        priorOutputs[node.nodeKey] = result;
+        await step.do('Save parallel receipt ' + node.nodeKey, () =>
+          updateWorkflowExecutionStep(db, accountId, id, executionStep.id, {
+            status: 'completed', output: result, edgeTaken: block.joinKey,
+          }));
+        activeExecutionStep = null;
+        status = 'success';
+        cursor = block.joinKey;
+        continue;
+      }
+      if (node.kind === 'join') {
+        priorOutputs[node.nodeKey] = result;
+        await step.do('Save join receipt ' + node.nodeKey, () =>
+          updateWorkflowExecutionStep(db, accountId, id, executionStep.id, { status: 'completed', output: result }));
+      } else if (node.kind === 'branch') {
         await step.do('Evaluate branch ' + node.nodeKey, async () => ({ evaluated: true }));
         priorOutputs[node.nodeKey] = { evaluated: true };
         await step.do('Save branch receipt ' + node.nodeKey, () =>
@@ -974,6 +1003,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
               metadata: { riskLevel: action.effectiveTool.risk_level || null, dispatchTarget: action.plugin?.transport || null },
             }));
           if (action.requiresApproval && !approval) {
+            if (inBranch) throw new Error('Steps that need approval cannot run inside a parallel path.');
             const ttlSec = Math.min(86400, Math.max(60, Math.floor(Number(node.config?.approval_ttl_sec) || 86400)));
             const pending = await step.do('Prepare action approval ' + node.nodeKey, async () => {
               const createdAt = Date.now();
@@ -1062,7 +1092,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
               const failureEdge = selectWorkflowEdge(row.graph, node, {
                 initial_input: initial, prior_output: result, prior_outputs: priorOutputs,
               }, status);
-              if (!failureEdge) { activeExecutionStep = null; throw error; }
+              if (!failureEdge || (inBranch && failureEdge.conditionType !== 'status')) throw error;
               await step.do('Record failed route ' + node.nodeKey, () =>
                 updateWorkflowExecutionStep(db, accountId, id, executionStep.id, { edgeTaken: failureEdge.toNodeKey }));
               activeExecutionStep = null;
@@ -1126,7 +1156,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
           const failureEdge = selectWorkflowEdge(row.graph, node, {
             initial_input: initial, prior_output: result, prior_outputs: priorOutputs,
           }, status);
-          if (!failureEdge) { activeExecutionStep = null; throw error; }
+          if (!failureEdge || (inBranch && failureEdge.conditionType !== 'status')) throw error;
           await step.do('Record agent failure route ' + node.nodeKey, () =>
             updateWorkflowExecutionStep(db, accountId, id, executionStep.id, { edgeTaken: failureEdge.toNodeKey }));
           activeExecutionStep = null;
@@ -1146,7 +1176,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
           activeExecutionStep = null;
           await step.do('Save rejected workflow', () => db.prepare("UPDATE agentsam_workflow_runs SET status='cancelled',output_json=?,error_json=?,completed_at=unixepoch(),updated_at=unixepoch() WHERE id=? AND account_id=? AND status='running'")
             .bind(workflowReceiptJson(rejected), JSON.stringify({ message: 'Approval was rejected.' }), id, accountId).run().then(() => true));
-          return { runId: id, status: 'cancelled' };
+          return { cancelled: true };
         }
         throw new Error('No connection matched the result from step ' + node.nodeKey + '.');
       }
@@ -1157,6 +1187,22 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
       activeExecutionStep = null;
       cursor = next.toNodeKey;
     }
+    if (inBranch) throw new Error('A parallel path ended without reaching its join.');
+    return { result, reachedOutput };
+    } catch (error) {
+      if (activeExecutionStep?.id) {
+        const stepId = activeExecutionStep.id;
+        const message = error instanceof WorkflowProjectError ? error.message : 'A workflow step failed or did not return valid output.';
+        await step.do('Finalize active execution receipt ' + stepId, () => updateWorkflowExecutionStep(db, accountId, id, stepId, {
+          status: 'failed', error: { code: String(error?.code || error?.name || 'workflow_step_failed').slice(0, 120), message },
+        }));
+      }
+      throw error;
+    }
+    };
+    const finished = await walk({ startKey: row.graph.entryNodeKey, input: initial, priorOutputs: {}, inBranch: false });
+    if (finished.cancelled) return { runId: id, status: 'cancelled' };
+    const { result, reachedOutput } = finished;
     if (!reachedOutput) throw new Error('Workflow ended without reaching an output step.');
     if (!matchesSchema(result, row.graph.outputSchema)) throw new Error('Workflow output did not match its schema.');
     if (catchUp && !validProjectBrief(initial, result)) throw new Error('Project brief contains an unsupported citation.');
@@ -1183,12 +1229,6 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
     return { runId: id };
   } catch (error) {
     const message = error instanceof WorkflowProjectError ? error.message : 'A workflow step failed or did not return valid output.';
-    if (activeExecutionStep?.id) {
-      await step.do('Finalize active execution receipt', () => updateWorkflowExecutionStep(db, accountId, id, activeExecutionStep.id, {
-        status: 'failed', error: { code: String(error?.code || error?.name || 'workflow_step_failed').slice(0, 120), message },
-      }));
-      activeExecutionStep = null;
-    }
     await step.do('Finalize incomplete execution receipts', () => db.prepare(`UPDATE agentsam_execution_steps
       SET status='failed',error_json=?,completed_at=unixepoch(),latency_ms=MAX(0,(unixepoch()-started_at)*1000),updated_at=unixepoch()
       WHERE account_id=? AND workflow_run_id=? AND status IN ('running','approval_pending','retrying')`)
