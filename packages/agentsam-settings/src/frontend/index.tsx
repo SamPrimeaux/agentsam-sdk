@@ -3707,6 +3707,21 @@ export function SettingsProductPage({
   const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
+    setActiveView(requestedView || defaultView);
+  }, [requestedView, defaultView, unitId]);
+
+  const validView = useMemo(() => {
+    if (!unit?.views?.length) return "";
+    return unit.views.some((candidate) => candidate.id === activeView)
+      ? activeView
+      : defaultView;
+  }, [activeView, defaultView, unit]);
+
+  const customView = unit ? renderCustomView?.(unit.id, validView) ?? null : null;
+  const hasCustomView = customView !== null;
+
+  useEffect(() => {
+    if (hasCustomView) return;
     let cancelled = false;
     const refresh = () => {
       void snapshotSettingsWithTimeout(host).then((next) => {
@@ -3724,44 +3739,17 @@ export function SettingsProductPage({
       cancelled = true;
       unsubscribe?.();
     };
-  }, [host, unitId, retryKey]);
-
-  useEffect(() => {
-    setActiveView(requestedView || defaultView);
-  }, [requestedView, defaultView, unitId]);
-
-  const validView = useMemo(() => {
-    if (!unit?.views?.length) return "";
-    return unit.views.some((candidate) => candidate.id === activeView)
-      ? activeView
-      : defaultView;
-  }, [activeView, defaultView, unit]);
+  }, [host, unitId, retryKey, hasCustomView]);
 
   if (!unit) return null;
+
 
   const changeView = (view: string) => {
     setActiveView(view);
     onViewChange?.(view);
   };
-  const customView = renderCustomView?.(unit.id, validView) ?? null;
-  if (!snapshot && customView !== null) {
-    // Host-owned first-party views can render independently of the settings
-    // snapshot, so a plugin registry outage cannot blank Companion Studio.
-    return (
-      <div className="h-full overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1180px] px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
-          <SegmentNav
-            unit={unit}
-            activeView={validView}
-            onViewChange={changeView}
-          />
-          {customView}
-        </div>
-      </div>
-    );
-  }
 
-  if (!snapshot) {
+  if (!snapshot && !hasCustomView) {
     return (
       <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3 px-5 text-center">
         <h1 className="text-base font-semibold text-foreground">Settings</h1>
@@ -3779,9 +3767,9 @@ export function SettingsProductPage({
         <PageHeader unit={unit} />
         <SegmentNav unit={unit} activeView={validView} onViewChange={changeView} />
         <div className={unit.views?.length && unit.id !== "general" ? "" : "pt-0"}>
-          {customView ?? renderUnit(unit.id, snapshot, validView, host, async () => {
+          {customView ?? (snapshot && renderUnit(unit.id, snapshot, validView, host, async () => {
             setSnapshot(await host.snapshot());
-          }, changeView)}
+          }, changeView))}
         </div>
       </div>
     </div>
