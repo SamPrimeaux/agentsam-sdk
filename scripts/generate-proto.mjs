@@ -33,6 +33,9 @@ function resolveGrpcTools() {
   const cached = grpcToolsPaths(cachePrefix);
   if (usableGrpcTools(cached)) return cached;
   fs.mkdirSync(cachePrefix, { recursive: true });
+  // npm 12 blocks dependency install scripts unless the installing project allows them.
+  fs.writeFileSync(path.join(cachePrefix, 'package.json'),
+    JSON.stringify({ private: true, allowScripts: { [`grpc-tools@${GRPC_TOOLS_VERSION}`]: true } }));
   const install = spawnSync('npm', [
     'install', '--prefix', cachePrefix, '--no-save', '--package-lock=false',
     '--no-audit', '--no-fund', `grpc-tools@${GRPC_TOOLS_VERSION}`,
