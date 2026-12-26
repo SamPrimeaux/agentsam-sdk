@@ -1,5 +1,5 @@
 import {AgentSamMark} from './components/AgentSamMark';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { lazy, Suspense, type ComponentProps, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
   ArrowLeft, BarChart3, Bold, Check, ChevronDown, Circle, Code2, Copy, Download, FileText,
   FolderOpen, Grid3X3, Hand, Image, Layers, LayoutGrid, Library, MessageSquare,
@@ -15,11 +15,16 @@ import { CREATIVE_KIND_REGISTRY, getCreativeKind } from './creative-registry';
 import { sanitizeInlineSvg } from './svg';
 export type { DesignCanvasAgentContext } from './creative-model';
 import { WorkflowWorkspace, createWorkflowFromTemplate, workflowTemplates } from './WorkflowWorkspace';
-import { SourceLibraryApp, type SourceTemplateDraft, type SourceTemplateRecord } from './SourceLibraryApp';
+import type { SourceTemplateDraft, SourceTemplateRecord } from './SourceLibraryApp';
 import sourceManifest from '../public/sources/manifest.json';
-import { BrandCanvasApp } from './BrandCanvasApp';
 import { systemFromTokens } from './system-token-import';
-import { PortfolioCatalog } from './components/PortfolioCatalog';
+// Reference library, brand drafts and portfolio catalog are whole-screen routes opened on demand.
+const LazySourceLibraryApp = lazy(() => import('./SourceLibraryApp').then(module => ({ default: module.SourceLibraryApp })));
+const LazyBrandCanvasApp = lazy(() => import('./BrandCanvasApp').then(module => ({ default: module.BrandCanvasApp })));
+const LazyPortfolioCatalog = lazy(() => import('./components/PortfolioCatalog').then(module => ({ default: module.PortfolioCatalog })));
+const SourceLibraryApp = (props: ComponentProps<typeof LazySourceLibraryApp>) => <Suspense fallback={null}><LazySourceLibraryApp {...props}/></Suspense>;
+const BrandCanvasApp = (props: ComponentProps<typeof LazyBrandCanvasApp>) => <Suspense fallback={null}><LazyBrandCanvasApp {...props}/></Suspense>;
+const PortfolioCatalog = (props: ComponentProps<typeof LazyPortfolioCatalog>) => <Suspense fallback={null}><LazyPortfolioCatalog {...props}/></Suspense>;
 import {
   Artboard, AssetToken, CodeDocument, ColorToken, CreativeArtifact, CreativeObject, CreativeType, CreativeComment, ChartType,
   DesignDocument, DesignSystemDocument, PageDocument, TextDocument, SpreadsheetDocument, ScaleToken, ShadowToken, Slide, SlidesDocument,
