@@ -161,13 +161,19 @@ export function createAccountOwnedD1OAuthStore(db, {
        SELECT ?, ?, c.id, ?, ?, ?, ?, ? FROM oauth_clients c WHERE c.client_id = ?`,
       t.id, t.account_id, t.authorization_id, t.family_id, t.token_hash, t.now, t.expires_at, t.client_id).run(),
 
-    insertAccessToken: (t) => q(db,
+    insertAccessToken: (t) => db.batch([q(db,
       `INSERT INTO oauth_access_tokens
          (id, account_id, client_id, authorization_id, audience, token_hash, prefix, scopes_json, refresh_token_id, issued_at_unix, expires_at_unix)
        SELECT ?, ?, c.id, ?, r.audience, ?, ?, ?, ?, ?, ? FROM oauth_clients c, identity_oauth_resources r
         WHERE c.client_id = ? AND r.id = ?`,
       t.id, t.account_id, t.authorization_id, t.token_hash, t.token_hash.slice(0, 8), t.scopes_json, t.refresh_token_id ?? null,
-      t.now, t.expires_at, t.client_id, t.resource_id).run(),
+      t.now, t.expires_at, t.client_id, t.resource_id),
+      // Only a persisted token advances the client usage receipt, never a
+      // failed authentication or code exchange. Avoid timestamp regression.
+      q(db, `UPDATE oauth_clients SET last_used_at = MAX(COALESCE(last_used_at, 0), ?)
+        WHERE client_id = ? AND EXISTS (SELECT 1 FROM oauth_access_tokens t WHERE t.id = ? AND t.client_id = oauth_clients.id)`,
+        t.now, t.client_id, t.id),
+    ]),
 
     async getAccessToken(hash) {
       return q(db,

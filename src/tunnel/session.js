@@ -5,15 +5,35 @@
 import { confirm, isCancel } from '@clack/prompts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { findOnPath, providerById, startTunnel } from './providers.js';
 import { readMachineConfig, reportMachine } from '../remote-control/machine-connection.js';
 
 const line = (write, text = '') => write(`${text}\n`);
 
+// A printed quick-tunnel URL is not proof of daemon reachability.
+async function verifyHealth(url, { fetchImpl, signal, timeoutMs, retryMs }) {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+  while (!deadline.aborted) {
+    try {
+      const res = await fetchImpl(new URL('/health', url).href, {
+        method: 'GET', redirect: 'error', signal: AbortSignal.any([deadline, AbortSignal.timeout(4000)]),
+      });
+      if (res.status === 200) {
+        const body = await res.json();
+        if (!deadline.aborted && body?.ok === true && body.service === 'agentsamd') return true;
+      } else await res.body?.cancel?.();
+    } catch { /* transient DNS, readiness, or HTTP failure */ }
+    try { await sleep(retryMs, undefined, { signal: deadline }); } catch { break; }
+  }
+  return false;
+}
+
 /** Returns an exit code: 0 stopped normally, 1 bad input, 2 could not run. */
 export async function runTunnelSession({
   providerId, port, target, remotePort, yes = false, interactive = false,
   write = (v) => process.stdout.write(v), env = process.env, home, fetch: fetchImpl,
+  healthFetch = globalThis.fetch, healthTimeoutMs = 45000, healthRetryMs = 1000,
   spawn, announceOnly = false, onSignal = true, confirmFn = confirm, managedStatePath, onRegistered, onRemoteShutdown, heartbeatMs = 30000, connectionId, instanceId, server,
 } = {}) {
   const provider = providerById(providerId);
@@ -41,6 +61,7 @@ export async function runTunnelSession({
   let registration;
   let registered = false;
   let stopped = false;
+  const healthAbort = new AbortController();
   let heartbeat;
   let failures = 0;
   const reportable = (url) => cfg && /^https:\/\//i.test(url || '');
@@ -54,6 +75,17 @@ export async function runTunnelSession({
     try { fs.chmodSync(managedStatePath, 0o600); } catch { /* platform may not support chmod */ }
   };
   const up = async (url) => {
+    if (provider.verifyHealth) {
+      line(write, '  Checking public daemon reachability…');
+      const healthy = await verifyHealth(url, { fetchImpl: healthFetch, signal: healthAbort.signal, timeoutMs: healthTimeoutMs, retryMs: healthRetryMs });
+      if (!healthy || stopped) {
+        if (!stopped) {
+          line(write, '  Public daemon health failed. Existing registered endpoint unchanged.');
+          session.stop();
+        }
+        return;
+      }
+    }
     address = url;
     if (managedState) writeManagedState({ ...managedState, address });
     line(write, `  Tunnel address: ${url}`);
@@ -127,6 +159,7 @@ export async function runTunnelSession({
     if (shuttingDown) return;
     shuttingDown = true;
     stopped = true;
+    healthAbort.abort();
     clearTimeout(heartbeat);
     line(write, '  Stopping foreground transport…');
     session.stop();
@@ -137,6 +170,7 @@ export async function runTunnelSession({
   catch (error) { line(write, `  ${error.message}`); code = 2; }
   finally {
     stopped = true;
+    healthAbort.abort();
     clearTimeout(heartbeat);
     if (onSignal) { process.off('SIGINT', onSig); process.off('SIGTERM', onSig); }
     if (managedStatePath && managedState) {

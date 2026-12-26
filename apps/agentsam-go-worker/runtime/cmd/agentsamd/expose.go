@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -72,6 +73,53 @@ func reportToServer(client *http.Client, cfg *machineConfig, tunnelURL string, c
 	return nil
 }
 
+// quickTunnelConfig creates a dedicated config instead of inheriting the user's
+// named-tunnel ingress rules. An explicit, valid empty YAML map works on all OSes.
+func quickTunnelConfig() (string, error) {
+	f, err := os.CreateTemp("", "agentsamd-quick-tunnel-*.yaml")
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	_, writeErr := f.WriteString("{}\n")
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(name)
+		return "", errors.Join(writeErr, closeErr)
+	}
+	return name, nil
+}
+
+// waitTunnelHealthy requires actual daemon liveness, not merely an emitted URL.
+// Never follow redirects or send credentials to this public endpoint.
+func waitTunnelHealthy(ctx context.Context, client *http.Client, url string, retry time.Duration) error {
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(url, "/")+"/health", nil)
+		if err != nil {
+			return err
+		}
+		res, err := client.Do(req)
+		if err == nil {
+			var health struct {
+				OK      bool   `json:"ok"`
+				Service string `json:"service"`
+			}
+			decoded := json.NewDecoder(io.LimitReader(res.Body, 16384)).Decode(&health)
+			res.Body.Close()
+			if res.StatusCode == http.StatusOK && decoded == nil && health.OK && health.Service == "agentsamd" {
+				return nil
+			}
+		}
+		timer := time.NewTimer(retry)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("public daemon health was not verified: %w", ctx.Err())
+		case <-timer.C:
+		}
+	}
+}
+
 // runExpose implements `agentsamd expose`: start a tunnel to this machine's
 // daemon with the user's own cloudflared and tell the server where it is.
 // No Cloudflare account is needed for quick tunnels; the address changes on restart.
@@ -96,7 +144,14 @@ func runExpose(args []string) int {
 	defer stop()
 	client := &http.Client{Timeout: 15 * time.Second}
 
-	cmd := exec.CommandContext(ctx, bin, "tunnel", "--no-autoupdate", "--url", "http://"+*listen)
+	configPath, err := quickTunnelConfig()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "agentsamd expose: isolated tunnel config:", err)
+		return 1
+	}
+	defer os.Remove(configPath)
+	healthClient := &http.Client{Timeout: 4 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	cmd := exec.CommandContext(ctx, bin, "tunnel", "--config", configPath, "--no-autoupdate", "--url", "http://"+*listen)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agentsamd expose:", err)
@@ -118,13 +173,33 @@ func runExpose(args []string) int {
 		}
 	}()
 	current := ""
+	registered := false
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	probeBase, cancelProbe := context.WithCancel(ctx)
+	defer cancelProbe()
+	go func() {
+		err := cmd.Wait()
+		cancelProbe() // A dead tunnel cannot become ready.
+		done <- err
+	}()
 	for {
 		select {
 		case u := <-urls:
+			probeCtx, cancel := context.WithTimeout(probeBase, 45*time.Second)
+			err := waitTunnelHealthy(probeCtx, healthClient, u, time.Second)
+			cancel()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "agentsamd expose:", err, "— existing endpoint unchanged")
+				interrupted := ctx.Err() != nil
+				stop()
+				<-done
+				if interrupted {
+					return 0
+				}
+				return 1
+			}
 			current = u
 			fmt.Println("tunnel up:", u)
 			if err := reportToServer(client, cfg, current, false); err != nil {
@@ -134,6 +209,8 @@ func runExpose(args []string) int {
 					<-done
 					return 1
 				}
+			} else {
+				registered = true
 			}
 		case <-ticker.C:
 			if err := reportToServer(client, cfg, current, false); err != nil {
@@ -143,13 +220,19 @@ func runExpose(args []string) int {
 					<-done
 					return 1
 				}
+			} else if current != "" {
+				registered = true
 			}
 		case <-ctx.Done():
 			<-done
-			_ = reportToServer(client, cfg, "", true)
+			if registered {
+				_ = reportToServer(client, cfg, "", true)
+			}
 			return 0
 		case err := <-done:
-			_ = reportToServer(client, cfg, "", true)
+			if registered {
+				_ = reportToServer(client, cfg, "", true)
+			}
 			fmt.Fprintln(os.Stderr, "agentsamd expose: cloudflared exited:", err)
 			return 1
 		}
