@@ -568,6 +568,45 @@ export async function updatePluginOAuthGrantCredentials(env, grant, credentials,
   return getPluginOAuthGrant(env,grant.account_id,grant.installation_id);
 }
 
+/**
+ * One refresh at a time per grant, across Worker isolates. Rotating providers treat a second use of
+ * a refresh token as theft, so callers queue here and `run` receives the row as it now stands: the
+ * caller must re-check expiry before spending the token. The lease lives in metadata_json, needs no
+ * migration, and lapses by itself if a Worker dies.
+ */
+export async function withPluginOAuthRefreshLease(env, grant, run, { leaseSeconds = 30, waitMs = 20000, pollMs = 200 } = {}) {
+  const holder = crypto.randomUUID();
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const timestamp = now();
+    const claim = await env.DB.prepare(
+      `UPDATE agentsam_plugin_oauth_grants
+       SET metadata_json=json_set(COALESCE(metadata_json,'{}'),'$.refresh_lease',?,'$.refresh_lease_until',?)
+       WHERE id=? AND account_id=? AND revoked_at IS NULL
+         AND COALESCE(json_extract(metadata_json,'$.refresh_lease_until'),0)<=?`,
+    ).bind(holder,timestamp+leaseSeconds,grant.id,grant.account_id,timestamp).run();
+    if (Number(claim?.meta?.changes ?? claim?.changes ?? 0) === 1) break;
+    if (Date.now() >= deadline) {
+      throw Object.assign(new Error('plugin_oauth_refresh_busy'),{code:'plugin_oauth_refresh_busy'});
+    }
+    await new Promise((resolve) => setTimeout(resolve,pollMs));
+  }
+  try {
+    const current = await env.DB.prepare(
+      'SELECT * FROM agentsam_plugin_oauth_grants WHERE id=? AND account_id=?',
+    ).bind(grant.id,grant.account_id).first();
+    return await run({ ...grant, ...current });
+  } finally {
+    try {
+      await env.DB.prepare(
+        `UPDATE agentsam_plugin_oauth_grants
+         SET metadata_json=json_remove(metadata_json,'$.refresh_lease','$.refresh_lease_until')
+         WHERE id=? AND account_id=? AND json_extract(metadata_json,'$.refresh_lease')=?`,
+      ).bind(grant.id,grant.account_id,holder).run();
+    } catch { /* the lease lapses by itself; keep the refresh result */ }
+  }
+}
+
 export async function markPluginOAuthGrantRefreshSuccess(env, grant) {
   if (!grant?.id) return;
   const timestamp = now();
@@ -586,11 +625,13 @@ export async function markPluginOAuthGrantRefreshFailure(env, grant, code, optio
   if (!grant?.id) return;
   const timestamp = now();
   const errorCode = clean(code) || 'oauth_refresh_failed';
-  await env.DB.prepare(
+  const recorded = await env.DB.prepare(
     `UPDATE agentsam_plugin_oauth_grants
      SET last_refresh_at=?,last_refresh_error_code=?,refresh_failure_count=COALESCE(refresh_failure_count,0)+1,updated_at=?
-     WHERE id=? AND account_id=?`,
-  ).bind(timestamp,errorCode,timestamp,grant.id,grant.account_id).run();
+     WHERE id=? AND account_id=? AND credentials_ciphertext IS COALESCE(?,credentials_ciphertext)`,
+  ).bind(timestamp,errorCode,timestamp,grant.id,grant.account_id,grant.credentials_ciphertext ?? null).run();
+  // A failure from a superseded token says nothing about the connection as it is now.
+  if (Number(recorded?.meta?.changes ?? recorded?.changes ?? 1) === 0) return;
   await env.DB.prepare(
     `UPDATE agentsam_plugin_installations
      SET health_status=?,last_error_code=?,last_error_message=?,consecutive_failures=COALESCE(consecutive_failures,0)+1,updated_at=?

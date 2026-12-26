@@ -11,6 +11,7 @@ import {
   savePluginOAuthGrant,
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
+  withPluginOAuthRefreshLease,
 } from "./plugin-oauth-store.js";
 
 const PROVIDER = "cloudflare";
@@ -182,9 +183,19 @@ async function refreshGrant(env,ownerId,grant,options={}) {
     error.code="cloudflare_connection_disabled";
     throw error;
   }
+  return withPluginOAuthRefreshLease(env,grant,(current)=>
+    spendRefreshToken(env,current,clientId,options,current.credentials_ciphertext!==grant.credentials_ciphertext));
+}
+
+/** Runs only while holding the grant's refresh lease. */
+async function spendRefreshToken(env,grant,clientId,options,replaced) {
   let credentials;
   try { credentials=await getPluginOAuthCredentials(env,grant); }
   catch { return {ok:false,error:"cloudflare_credential_unavailable"}; }
+  const usableUntil=Number(credentials.expires_at||grant.expires_at||0);
+  if (replaced && clean(credentials.access_token) && usableUntil>Math.floor(Date.now()/1000)+120) {
+    return {ok:true,credentials,expiresAt:usableUntil};
+  }
   const refreshToken=clean(credentials.refresh_token);
   if (!refreshToken) {
     await markPluginOAuthGrantRefreshFailure(env,grant,"CLOUDFLARE_REFRESH_TOKEN_MISSING",{authError:true});
@@ -194,6 +205,7 @@ async function refreshGrant(env,ownerId,grant,options={}) {
     method:"POST",
     headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
     redirect:"error",
+    signal:AbortSignal.timeout(15000),
     body:new URLSearchParams({grant_type:"refresh_token",refresh_token:refreshToken,client_id:clientId}),
   });
   const tokens=await response.json().catch(()=>({}));
