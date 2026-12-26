@@ -1,3 +1,4 @@
+import { planParallel } from './workflow-parallel.js';
 import { createLocalStudioPluginRuntime, loadPluginRegistry } from './plugin-registry.js';
 import { accountPolicyFor, evaluateAccountToolPolicy } from './account-policy.js';
 import { workflowMembership, canRunWorkflow } from './workflow-account.js';
@@ -334,10 +335,14 @@ export function approvalMatchesWorkflowAction(approval, node, resolved, args, re
 export async function validateWorkflowActionGraph(env, accountId, graph, options = {}) {
   const errors = [];
   const resolve = options.resolveWorkflowAction || resolveWorkflowAction;
+  const { branchNodeKeys } = planParallel(graph);
   for (const node of graph.nodes || []) {
     if (node.kind !== 'action') continue;
     try {
       const action = await resolve(env, accountId, node, options);
+      if (action.requiresApproval && branchNodeKeys.has(node.nodeKey)) {
+        errors.push(node.title + ': steps that need approval cannot run inside a parallel path.');
+      }
       if (action.inputSchema && options.supportedSchema && !options.supportedSchema(action.inputSchema)) {
         errors.push(node.title + ': the registered tool input schema uses unsupported constraints.');
       }

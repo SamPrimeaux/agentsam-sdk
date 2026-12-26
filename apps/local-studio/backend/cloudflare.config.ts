@@ -125,6 +125,9 @@ export default defineConfig({
 			PLUGIN_CATALOG: bindings.worker({
 				worker: "agentsam-plugin-mcp",
 			}),
+			ASRUST: bindings.worker({
+				worker: "asrust",
+			}),
 			// No SANDBOX service binding: Sam declined a new sandbox Worker.
 			// Hosted sandbox terminals use the existing EXECOS binding;
 			// discovered Cloudflare container apps stay registered/visible.
