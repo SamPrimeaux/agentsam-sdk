@@ -114,6 +114,10 @@ export function createClientRegistry({
   // Shared SSRF host policy; IPv6 literals are not accepted as CIMD client hosts.
   const privateHost = (h) => h.startsWith('[') || isPrivateHostname(h);
 
+  // An unreachable host is not a rejected client: 503 tells it to retry instead of reconnecting.
+  // Still fails closed; a stale document is never served.
+  const unavailable = (d) => new OAuthError('temporarily_unavailable', d, 503);
+
   async function fetchJson(url) {
     if (privateHost(url.hostname) || (cimdOpts.isHostAllowed && !(await cimdOpts.isHostAllowed(url.hostname)))) {
       throw new OAuthError('invalid_client', 'client metadata host is not allowed', 401);
@@ -124,7 +128,8 @@ export function createClientRegistry({
         method: 'GET', redirect: 'error', headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(cimdOpts.timeoutMs),
       });
-    } catch { throw new OAuthError('invalid_client', 'client metadata document could not be fetched', 401); }
+    } catch { throw unavailable('client metadata document could not be fetched'); }
+    if (res.status === 429 || res.status >= 500) throw unavailable('client metadata document could not be fetched');
     if (!res.ok) throw new OAuthError('invalid_client', 'client metadata document could not be fetched', 401);
     if (!/application\/(.+\+)?json/i.test(res.headers.get('content-type') || '')) throw new OAuthError('invalid_client', 'client metadata must be JSON', 401);
     // Bound actual streamed bytes before allocation; Content-Length alone
@@ -153,7 +158,7 @@ export function createClientRegistry({
     } catch (e) {
       await reader.cancel().catch(() => {});
       if (e instanceof OAuthError) throw e;
-      throw new OAuthError('invalid_client', 'client metadata document could not be read', 401);
+      throw unavailable('client metadata document could not be read');
     } finally { reader.releaseLock(); }
     let doc;
     try { doc = JSON.parse(text); } catch { throw new OAuthError('invalid_client', 'client metadata is not valid JSON', 401); }

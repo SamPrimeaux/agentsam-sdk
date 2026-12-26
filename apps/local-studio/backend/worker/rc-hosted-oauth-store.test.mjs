@@ -117,7 +117,8 @@ test('hosted adapter: ten-minute authorization codes survive a delayed client ha
 });
 
 test('hosted adapter: full lifecycle over account-owned oauth_* tables with no portable identity tables', async () => {
-  const { rc, sqlite } = await build();
+  let skew = 0;
+  const { rc, sqlite } = await build({ now: () => Math.floor(Date.now() / 1000) + skew });
   const { reg, verifier, done } = await flow(rc);
   assert.match(reg.client_id, /^agentsam_dcr_/);
   assert.equal(done.status, 302);
@@ -172,6 +173,8 @@ test('hosted adapter: full lifecycle over account-owned oauth_* tables with no p
   assert.equal(r1.status, 200);
   const next = await r1.json();
   assert.deepEqual(new Set(next.scope.split(' ')), expected);
+  assert.equal((await refresh(tok.refresh_token)).status, 200, 'lost response: retry inside the window succeeds');
+  skew = 31;
   assert.equal((await refresh(tok.refresh_token)).status, 400, 'rotated token replay refused');
   assert.equal((await mcp(rc, next.access_token)).status, 401, 'replay revoked the whole family, including access tokens');
   assert.equal((await mcp(rc, tok.access_token)).status, 401);
@@ -251,7 +254,7 @@ test('hosted CIMD: advertised, persisted with expiry, cached, refreshed, stale n
   assert.deepEqual((await rc.authorizationServer.resolveClient(id)).redirectUris, [redirect]);
   assert.equal(calls, 2, 'refreshed after expiry');
   current += 121; status = 500;
-  await assert.rejects(rc.authorizationServer.resolveClient(id), (e) => e.code === 'invalid_client', 'stale never served');
+  await assert.rejects(rc.authorizationServer.resolveClient(id), (e) => e.code === 'temporarily_unavailable', 'stale never served; client told to retry');
   sqlite.close();
 });
 

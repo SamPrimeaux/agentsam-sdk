@@ -126,6 +126,10 @@ export function createPortableOAuthStore(db) {
         WHERE token_hash = ? AND rotated_at IS NULL AND revoked_at IS NULL AND expires_at > ?
         RETURNING *`, now, hash, now).first(),
 
+    releaseRefreshToken: (hash, rotatedAt) => q(db,
+      `UPDATE identity_oauth_refresh_tokens SET rotated_at = NULL
+        WHERE token_hash = ? AND rotated_at = ? AND revoked_at IS NULL`, hash, rotatedAt).run(),
+
     // A revoked ancestor is a durable family tombstone, including tokens
     // minted concurrently with revocation. Do not rely on updating only the
     // rows that existed when the revocation request ran.
