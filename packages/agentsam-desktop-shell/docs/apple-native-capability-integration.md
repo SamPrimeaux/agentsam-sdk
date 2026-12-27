@@ -17,4 +17,3 @@ The existing Apple consolidation, environment, RC and Vault lanes remain the own
 ## Required next gates
 
 Native packaged test on clean Mac: verify helper identity, absence of surprise prompts, real app-process TCC permission boundaries and revocation; then per-feature functional proof. iOS simulator plus device tests for biometric and widget paths. The existing .agentsam distribution-desktop desktop-verify operation now runs the native capability and expiring power smoke test against the final bundled helper and saves its receipt; the remaining per-feature gates belong in the same runner. Test Intel and supported older macOS fallbacks. Do not enable production KMS grants or migrate existing ciphertext as part of this Apple diagnostic slice.
-
