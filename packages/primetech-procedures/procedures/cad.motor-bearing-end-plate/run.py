@@ -6,6 +6,16 @@ from pathlib import Path
 
 RESULT_SCHEMA = "inneranimalmedia.cam.pipeline-result.v1"
 DEFAULT_OUTPUT = ".agentsam/artifacts/cam/motor-bearing-end-plate/candidate-150mm"
+PART = "motor-bearing-end-plate-candidate-150mm"
+# Everything a run writes. Cleared first so a rerun never ships, or reports, a previous run's files.
+GENERATED = (
+    "README.md", "build-result.json", "cam-plan.json", "delivery-manifest.json", "delivery-result.json",
+    "drawing.html", "drawing.svg", "gcode-verification.json", "parameters-used.json", "part-preview.png",
+    "presentation.html", "spec-feasibility.json", "toolpath-preview.html", "toolpath-preview.svg",
+    "toolpath-result.json", "toolpath-unverified.nc", "toolpath.json", "verification.json",
+    "motor-bearing-end-plate-cam-candidate-150mm.zip", PART + ".FCStd", PART + ".step", PART + ".stl",
+)
+MAC_APP_ROOTS = (Path("/Applications"), Path.home() / "Applications")
 OUTPUT_PATTERN = re.compile(r"^\.agentsam/artifacts/cam/[a-z0-9-]+/[a-z0-9-]+$")
 
 class PipelineError(Exception):
@@ -58,6 +68,10 @@ def discover_freecad():
             py = resources / "bin" / "python"
             if py.is_file():
                 return py, resources
+    for root in MAC_APP_ROOTS:
+        resources = root / "FreeCAD.app" / "Contents" / "Resources"
+        if (resources / "bin" / "python").is_file():
+            return resources / "bin" / "python", resources
     raise PipelineError(
         "freecad_runtime_unavailable",
         "Native FreeCAD Python was not discovered. Configure AGENTSAM_FREECAD_PYTHON or FREECAD_BIN; the pipeline will not substitute a mesh-only model.",
@@ -82,6 +96,7 @@ def discover_blender():
         os.environ.get("AGENTSAM_BLENDER_BIN"),
         os.environ.get("BLENDER_BIN"),
         shutil.which("blender"),
+        *(str(root / "Blender.app" / "Contents" / "MacOS" / "Blender") for root in MAC_APP_ROOTS),
     ):
         if candidate and Path(candidate).expanduser().is_file():
             return str(Path(candidate).expanduser().resolve())
@@ -121,6 +136,8 @@ def main():
         if not parameters.is_file():
             raise PipelineError("procedure_parameters_missing", "The packaged parameter source is missing.")
         out.mkdir(parents=True, exist_ok=True)
+        for stale in [out / name for name in GENERATED] + list(out.glob(PART + ".*.FCBak")):
+            stale.unlink(missing_ok=True)
 
         freecad_python, resources = discover_freecad()
         env = os.environ.copy()
@@ -129,7 +146,7 @@ def main():
             if env.get("PYTHONPATH"):
                 paths.append(env["PYTHONPATH"])
             env["PYTHONPATH"] = os.pathsep.join(paths)
-        python_bin = shutil.which("python3.12") or shutil.which("python3") or sys.executable
+        python_bin = sys.executable
 
         run_checked([
             str(freecad_python), str(proc_dir / "build_freecad.py"),
@@ -205,10 +222,10 @@ def main():
         return 0
     except PipelineError as exc:
         result_error(exc)
-        return 0
+        return 1
     except Exception as exc:
         result_error(PipelineError("cad_pipeline_failed", str(exc)[:500]))
-        return 0
+        return 1
 
 if __name__ == "__main__":
     raise SystemExit(main())
