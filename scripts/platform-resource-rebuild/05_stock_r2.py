@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from common import ARTIFACT_DIR, PLATFORM_ACCOUNT_ID, ensure_artifact_dir, r2_get, r2_put
+from common import ARTIFACT_DIR, platform_account_id, ensure_artifact_dir, r2_get, r2_put
 
 STUDIO_ROOT = Path(os.environ.get("AGENTSAM_3D_STUDIO", str(Path.home() / "agentsam-3d-studio"))).resolve()
 SHOWCASE_ROOT = STUDIO_ROOT / "experiences/showcase-studio-v1"
@@ -96,7 +96,7 @@ def build_package(app_id: str, bucket: str, version: str, source_root: Path) -> 
         "schema": "agentsam.stock-library-manifest.v1",
         "app_id": app_id,
         "bucket": bucket,
-        "cloudflare_account_id": PLATFORM_ACCOUNT_ID,
+        "cloudflare_account_id": platform_account_id(),
         "version": version,
         "prefix": prefix,
         "manifest_key": manifest_key,

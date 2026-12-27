@@ -6,7 +6,7 @@ identity/repo/workspace/tenant values anywhere in this package — see
 runtime.contract.HARD_LAW_NOTE.
 """
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"
 
 # Public local SAM client. Remote ACP, MCP and app-specific authorities remain
 # separately scoped; their mere existence does not grant this client access.
