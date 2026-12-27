@@ -310,7 +310,6 @@
     "native/agentsam-machine",
     "scripts/build_rapid_rust_cli.py",
     "scripts/package-release-policy.mjs",
-    "registry/cms-rust-machine-20260928",
     "packages/agentsam-workbench/package.json",
     "packages/agentsam-workbench/README.md",
     "packages/agentsam-workbench/src",
@@ -338,7 +337,8 @@
     "apps/agentsam-go-worker/runtime/**/*.go",
     "docs/agentsam-remote-control",
     "docs/agentsam-remote-control/**",
-    "!**/target/**"
+    "!**/target/**",
+    "!packages/identity/tests/**"
   ],
   "workspaces": [
     "packages/primetech-procedures",

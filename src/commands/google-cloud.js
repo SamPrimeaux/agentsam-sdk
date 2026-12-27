@@ -145,7 +145,7 @@ export async function runGoogleCloud(argv = [], options = {}) {
       const billing = parseFlag(args, 'billing') || parseFlag(args, 'billing-account');
       if (!identity && !project) {
         writeLine(write, '  ✕ Pass --identity and/or --project');
-        writeLine(write, '    agentsam google-cloud connection set --identity meauxbility@gmail.com --project gen-lang-client-0684066529');
+        writeLine(write, '    agentsam google-cloud connection set --identity you@example.com --project PROJECT_ID');
         return 1;
       }
       const saved = writeGoogleCloudConnection(

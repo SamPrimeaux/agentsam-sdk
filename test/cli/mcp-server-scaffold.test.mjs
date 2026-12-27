@@ -65,7 +65,7 @@ test('MCP scaffold emits a complete runnable project instead of a manifest-only 
   assert.equal(packageJson.scripts.test, 'node --test');
   assert.equal(packageJson.dependencies['@modelcontextprotocol/sdk'], '1.32.1');
   assert.equal(packageJson.dependencies.zod, '4.6.7');
-  assert.equal(packageJson.devDependencies.wrangler, '4.157.0');
+  assert.equal(packageJson.devDependencies.wrangler, '4.177.0');
 });
 
 test('MCP scaffold validates auth configuration and scope declarations', () => {

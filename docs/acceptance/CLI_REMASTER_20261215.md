@@ -29,7 +29,7 @@
 ## Evidence this slice
 
 - `agentsam auth status --json`: authenticated via
-  `agentsam_local_studio_session`, `info@inneranimals.com`.
+  `agentsam_local_studio_session`, `you@example.com`.
 - `agentsam doctor --json`: flags only real faults (daemon down at the time,
   no pairing cache), recommends `runtime start`.
 - `agentsam rc machines list --json`: 2 account machines; Sam iMac

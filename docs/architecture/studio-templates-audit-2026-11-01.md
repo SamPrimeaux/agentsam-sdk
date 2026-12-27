@@ -2,7 +2,7 @@
 
 # Audit — `studio_templates` vs code-owned inventories (2026-11-01)
 
-**Source:** live D1 `inneranimalmedia-business` (`cf87b717-d4e2-4cf8-bab0-a81268e32d49`) + remote R2 `cad` object fetch.  
+**Source:** live D1 `inneranimalmedia-business` (`<d1-database-id>`) + remote R2 `cad` object fetch.  
 **Rule:** Code defines how to work with templates. D1 + R2 define which templates exist and what they contain.
 
 ## Eight verification answers

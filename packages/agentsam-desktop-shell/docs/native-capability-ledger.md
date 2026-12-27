@@ -60,6 +60,8 @@ packaged build (hand-maintained `LIVE` map; "not verified" is the default and is
 | `rc_helper_status` | `src-tauri/src/commands/rc_helper.rs` | `apps/local-studio/frontend/src/components/runtime/MacBackgroundPanel.tsx` | none | not verified |
 | `rc_helper_service_register` | `src-tauri/src/commands/rc_helper.rs` | `apps/local-studio/frontend/src/components/runtime/MacBackgroundPanel.tsx` | none | not verified |
 | `rc_helper_service_unregister` | `src-tauri/src/commands/rc_helper.rs` | `apps/local-studio/frontend/src/components/runtime/MacBackgroundPanel.tsx` | none | not verified |
+| `approval_key_ensure` | `src-tauri/src/commands/rc_helper.rs` | `apps/local-studio/frontend/src/lib/security/passkeys.ts` | none | not verified |
+| `approval_key_sign` | `src-tauri/src/commands/rc_helper.rs` | `apps/local-studio/frontend/src/lib/security/passkeys.ts` | none | not verified |
 | `autorag_workflow_bridge` | `src-tauri/src/commands/autorag.rs` | `apps/local-studio/frontend/src/lib/knowledge/autorag-host.ts` | Rust tests in module (not per-command) | not verified |
 | `autorag_choose_repository` | `src-tauri/src/commands/autorag.rs` | `apps/local-studio/frontend/src/lib/knowledge/autorag-host.ts` | Rust tests in module (not per-command) | not verified |
 | `google_desktop_identity_login` | `src-tauri/src/commands/google_desktop_identity.rs` | `apps/local-studio/frontend/src/lib/desktop/native-auth.ts` | Rust tests in module (not per-command)<br>`apps/local-studio/scripts/smoke-desktop-auth.mjs` | not verified |
@@ -69,6 +71,7 @@ packaged build (hand-maintained `LIVE` map; "not verified" is the default and is
 | `toggle_agent_sam_pet` | `src-tauri/src/commands/agent_sam_pet.rs` | `apps/local-studio/frontend/src/lib/desktop/tauri.ts` | none | not verified |
 | `close_agent_sam_pet` | `src-tauri/src/commands/agent_sam_pet.rs` | `apps/local-studio/frontend/src/components/desktop/AgentSamPetWindow.tsx` | none | not verified |
 | `sync_native_notifications` | `src-tauri/src/tray.rs` | `apps/local-studio/frontend/src/lib/notifications/inbox-sync.ts`<br>`apps/local-studio/frontend/agentsam/NotificationsMenu.tsx` | none | not verified |
+| `native_menu_ready` | `src-tauri/src/menu.rs` | `apps/local-studio/frontend/src/components/desktop/NativeCommandBridge.tsx` | Rust tests in module (not per-command)<br>`apps/local-studio/frontend/src/lib/commands/native-commands.test.ts` | not verified |
 | `native_selftest_ack` | `src-tauri/src/selftest.rs` | `apps/local-studio/frontend/src/components/desktop/NativeCommandBridge.tsx` | Rust tests in module (not per-command) | self-test, packaged build |
 | `native_color_panel_supported` | `src-tauri/src/commands/color_panel.rs` | `apps/local-studio/frontend/src/lib/work/terminal-commands.ts` | Rust tests in module (not per-command) | self-test, packaged build |
 | `native_color_panel_open` | `src-tauri/src/commands/color_panel.rs` | `apps/local-studio/frontend/src/lib/work/terminal-commands.ts` | Rust tests in module (not per-command) | self-test, packaged build |
