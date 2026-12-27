@@ -112,6 +112,7 @@ function parseScopes(value) {
  * Scopes come exclusively from the active agentsam_capabilities registry.
  * Account credentials may use the account-wide wildcard; service credentials
  * must enumerate explicit capabilities. Read-only is derived from is_mutating.
+ * KMS is a separate exact-scope authority; presets may not opt into it.
  */
 export async function resolveCredentialScopes(db, kind, input = {}) {
   const requested = Array.isArray(input.scopes) ? input.scopes.map(trim).filter(Boolean) : [];
@@ -124,6 +125,12 @@ export async function resolveCredentialScopes(db, kind, input = {}) {
     if (preset === 'all' || !preset) return ['*'];
     throw new Error('scopes_required');
   }
+  // Do not imply KMS access through a domain wildcard or silently discard
+  // exact cryptographic scopes when normalizing account-wide grants.
+  if (requested.some(scope => scope.startsWith('kms.') && scope.includes('*'))
+      || (requested.includes('*') && requested.some(scope => scope.startsWith('kms.')))) {
+    throw new Error('kms_exact_scopes_required');
+  }
   if (kind === 'account' && requested.includes('*')) return ['*'];
 
   const { results } = await db
@@ -131,7 +138,7 @@ export async function resolveCredentialScopes(db, kind, input = {}) {
     .all();
   const rows = results || [];
   if (!requested.length) {
-    const readOnly = rows.filter((row) => !row.is_mutating).map((row) => row.capability_key).sort();
+    const readOnly = rows.filter((row) => !row.is_mutating && !String(row.capability_key).startsWith('kms.')).map((row) => row.capability_key).sort();
     if (!readOnly.length) throw new Error('no_read_only_capabilities');
     return readOnly;
   }
@@ -221,6 +228,9 @@ export async function mintStudioCredential(env, input = {}) {
   await assertCredentialSubject(db, accountId, subjectType, subjectId);
 
   const scopes = await resolveCredentialScopes(db, kind, input);
+  if (subjectType !== 'account' && scopes.some(scope => scope.startsWith('kms.'))) {
+    throw new Error('kms_account_subject_required');
+  }
   const rotatedFrom = trim(input.rotatedFrom) || null;
 
   const secret = randomToken(tokenPrefix, 24);
@@ -447,6 +457,7 @@ export function scopeCovers(grants, scope) {
   const need = trim(scope);
   if (!need || !Array.isArray(grants)) return false;
   const held = new Set(grants.map(trim));
+  if (need.startsWith('kms.')) return !need.includes('*') && held.has(need);
   if (held.has('*') || held.has(need)) return true;
   const base = (need.endsWith('.*') ? need.slice(0, -2) : need).split('.');
   for (let length = base.length - 1; length > 0; length -= 1) {
@@ -555,6 +566,9 @@ export async function issueDelegatedCredential(env, input = {}) {
     }
     try { await assertCredentialSubject(db, accountId, subjectType, subjectId); }
     catch (error) { throw new DelegationError(String(error.message), 403); }
+    if (subjectType !== 'account' && scopes.some(scope => scope.startsWith('kms.'))) {
+      throw new DelegationError('kms_account_subject_required', 403);
+    }
     audit.subject = { type: subjectType, id: subjectId };
 
     const ttl = resolveTtl(parent, input.ttlSeconds);
