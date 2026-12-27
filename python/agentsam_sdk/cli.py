@@ -1,4 +1,4 @@
-"""AgentSam CLI -- stdlib argparse and native operations; Rich UI via [tui] extra.
+"""AgentSam CLI -- stdlib argparse and native operations; Rich UI included.
 
   agentsam data d1-bloat --quick --format markdown --output-dir /tmp/d1-bloat
   agentsam data agentsam-walk --prefix agentsam_ --output-dir /tmp/walk

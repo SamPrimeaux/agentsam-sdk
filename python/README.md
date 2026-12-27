@@ -9,7 +9,7 @@ fallback executable is `agentsam-py`, never a second `agentsam` command.
 
 ```bash
 npm install -g @inneranimalmedia/agentsam-sdk
-agentsam py install             # managed ~/.venvs/agentsam-sdk; installs MCP support
+agentsam py install             # managed ~/.venvs/agentsam-sdk
 agentsam py doctor              # SDK, dependencies, and native runtime overview
 agentsam py doctor --verify-cad # real OCCT solid/export/reopen proof, if installed
 agentsam py repository inventory --repo-root . --format json
@@ -19,11 +19,13 @@ agentsam py repository inventory --repo-root . --format json
 
 ```bash
 python3 -m venv ~/.venvs/agentsam-sdk
-~/.venvs/agentsam-sdk/bin/python -m pip install --upgrade 'agentsam-sdk[mcp]'
+~/.venvs/agentsam-sdk/bin/python -m pip install --upgrade agentsam-sdk
 ~/.venvs/agentsam-sdk/bin/agentsam-py doctor
 ```
 
-Requires Python 3.10+. Data-only commands never open an interactive prompt.
+Requires Python 3.10+. A plain install includes the terminal UI, MCP server and
+OpenCV media support; no extras are needed. FreeCAD and the native OCCT engine
+are separate system programs that pip does not install. Data-only commands never open an interactive prompt.
 Human-facing terminal chrome goes to stderr; JSON goes to stdout, including when
 piped. Set `NO_COLOR=1` or use `agentsam py --plain <command>` for plain text.
 
@@ -43,7 +45,7 @@ receipt = client.assets.inventory()
 Without a bound procedure host, inventory refuses with the existing
 `sam_procedure_host_not_configured` error instead of guessing.
 
-For local development: `cd python && pip install -e ".[mcp]"` then use `agentsam py` (or `agentsam-py` without the Node CLI).
+For local development: `cd python && pip install -e .` then use `agentsam py` (or `agentsam-py` without the Node CLI).
 `python -m unittest discover -s tests -v`.
 
 ### `AgentSamClient.invoke()`
@@ -104,7 +106,7 @@ Protocol: [`../protocol/README.md`](https://github.com/SamPrimeaux/agentsam-sdk/
 
 ## Optional OpenCV video inspection
 
-The model-independent SAM media engine supports optional OpenCV for change-aware video frame sampling, decoder timestamps and visual-change scores. Install it in an isolated Python environment with `pip install -e '.[opencv]'` from `python/`. The regular Python SDK remains usable without NumPy or OpenCV. Use `agentsam_sdk.media.inspect_video()` for trusted local scripts; the authenticated SAM host exposes `media.video.inspect`, `media.video.sample_frames` and `media.video.analyze` against existing owned media assets when the optional engine is installed.
+The model-independent SAM media engine uses OpenCV for change-aware video frame sampling, decoder timestamps and visual-change scores. It is installed with the SDK. Use `agentsam_sdk.media.inspect_video()` for trusted local scripts; the authenticated SAM host exposes `media.video.inspect`, `media.video.sample_frames` and `media.video.analyze` against existing owned media assets against that engine.
 
 Image OCR uses the optional Tesseract executable (`brew install tesseract` on macOS, `sudo apt-get install tesseract-ocr` on Debian/Ubuntu). The host exposes `media.image.ocr` and `media.image.analyze` only when their actual engines are available. Audio transcription uses the exact selected model when its provider inventory declares audio input; the current provider adapter is Gemini GenerateContent.
 
@@ -237,4 +239,4 @@ local queue. See the
 
 ## MCP servers (optional)
 
-Install `agentsam-sdk[mcp]` and use `agentsam_sdk.mcp.create_stdio_server` with an AgentSam MCP manifest. `agentsam py mcp --manifest agentsam.mcp.json --allow-workspace-read` runs a declared local Python/stdio manifest. Filesystem tools are absent by default; the built-in server only registers the supported read-only workspace operations after explicit opt-in. It does not expose remote account execution, terminal commands, or filesystem mutations implicitly.
+Use `agentsam_sdk.mcp.create_stdio_server` with an AgentSam MCP manifest. `agentsam py mcp --manifest agentsam.mcp.json --allow-workspace-read` runs a declared local Python/stdio manifest. Filesystem tools are absent by default; the built-in server only registers the supported read-only workspace operations after explicit opt-in. It does not expose remote account execution, terminal commands, or filesystem mutations implicitly.

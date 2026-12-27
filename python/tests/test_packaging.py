@@ -47,6 +47,18 @@ class PackagingTests(unittest.TestCase):
         # Daemon imports must not require Rich at import time.
         import agentsam_sdk.runtime.pty_daemon  # noqa: F401
 
+    def test_plain_install_ships_every_pip_feature(self):
+        deps = self.meta["project"]["dependencies"]
+        for name in ("rich>=", "mcp>=", "opencv-python-headless>="):
+            self.assertTrue(any(dep.startswith(name) for dep in deps), name)
+        for extra in ("tui", "mcp", "opencv"):
+            self.assertIn(extra, self.meta["project"]["optional-dependencies"])
+
+    def test_freecad_never_writes_bytecode_into_the_package(self):
+        from agentsam_sdk.cad.native import FreeCADHost
+        host = FreeCADHost("python", "python", "linux", "test")
+        self.assertEqual(host.environment({"HOME": "/tmp"})["PYTHONDONTWRITEBYTECODE"], "1")
+
 
 if __name__ == "__main__":
     unittest.main()
