@@ -47,7 +47,8 @@ function fixture() {
     INSERT INTO accounts(id) VALUES ('acct-a'),('acct-b');
     INSERT INTO agentsam_capabilities(capability_key,domain,verb,is_mutating) VALUES
       ('models.list','models','list',0),('models.invoke','models','invoke',1),
-      ('mcp.servers.read','mcp.servers','read',0),('terminal.manage','terminal','manage',1);
+      ('mcp.servers.read','mcp.servers','read',0),('terminal.manage','terminal','manage',1),
+      ('kms.keys.read','kms.keys','read',0),('kms.encrypt','kms','encrypt',1);
     INSERT INTO terminal_instances(id,account_id) VALUES ('inst-a','acct-a'),('inst-b','acct-b');
     INSERT INTO code_repositories(id,account_id) VALUES ('repo-a','acct-a'),('repo-b','acct-b');
   `);
@@ -362,4 +363,24 @@ test('a run-bound credential stops working the moment its run ends or is cancell
 
   sqlite.prepare('UPDATE agentsam_agent_run SET cancel_requested=0, status=? WHERE id=?').run('completed', 'run-1');
   assert.equal((await gate(env, second.secret_once, 'models.list')).ok, false, 'a finished run also ends them');
+});
+
+test('KMS delegation requires an exact ceiling and keeps account subject', async () => {
+  const { sqlite, env } = fixture();
+  assert.equal(scopeCovers(['*'], 'kms.encrypt'), false);
+  assert.equal(scopeCovers(['kms.*'], 'kms.encrypt'), false);
+  assert.equal(scopeCovers(['kms.encrypt'], 'kms.encrypt'), true);
+  const root = await authorizeAgentTeam(env, 'acct-a', { scopes: ['kms.encrypt'] });
+  await assert.rejects(mintStudioCredential(env, { accountId:'acct-a', kind:'service',
+    scopes:['kms.encrypt'],subjectType:'repo',subjectId:'repo-a' }), /kms_account_subject_required/);
+  const narrowed = await issue(env, root, { scopes:['kms.encrypt'], subject_type:'repo',subject_id:'repo-a' });
+  assert.equal(narrowed.status,403);
+  assert.equal((await narrowed.json()).error,'kms_account_subject_required');
+  const child = await issue(env,root,{scopes:['kms.encrypt']});
+  assert.equal(child.status,201);
+  // Model a legacy credential that existed before the exact-scope mint guard.
+  sqlite.prepare('UPDATE agentsam_api_credentials SET scopes_json=? WHERE id=?').run(JSON.stringify(['kms.*']),root.id);
+  const widened = await issue(env,root,{scopes:['kms.keys.read']});
+  assert.equal(widened.status,403);
+  assert.equal((await widened.json()).error,'delegation_scope_exceeds_ceiling');
 });

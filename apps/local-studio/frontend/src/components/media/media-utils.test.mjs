@@ -45,3 +45,11 @@ test("asset menu only exposes provider-backed mutations", () => {
   }
   assert.equal(canDeleteMediaAsset({ id: "test", filename: "file.png", source: "local" }), false);
 });
+
+test("Drive application API configuration and storage outages do not trigger account reconnect", () => {
+  for (const error of ["google_drive_api_disabled","google_drive_connection_status_unavailable","google_drive_permission_denied","google_drive_connection_disabled"]) {
+    const state=toLibraryError(403,{error});
+    assert.equal(state.kind,"generic");
+    assert.equal(state.connectUrl,undefined);
+  }
+});

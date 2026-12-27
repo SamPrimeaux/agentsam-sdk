@@ -679,3 +679,23 @@ test('automatic background removal refuses to call Cloudflare Images as an image
   assert.equal(response.status, 501);
   assert.equal(data.error, 'subject_segmentation_provider_required');
 });
+
+test('Google authorization and actual Drive API availability remain distinct', async () => {
+  for (const [providerBody, code, reconnect] of [
+    [{error:{details:[{reason:'SERVICE_DISABLED',metadata:{secret:'not-for-frontend'}}]}},'google_drive_api_disabled',false],
+    [{error:{errors:[{reason:'insufficientPermissions'}]}},'google_drive_scope_missing',true],
+    [{error:{errors:[{reason:'forbidden',message:'private file details'}]}},'google_drive_permission_denied',false],
+  ]) {
+    const env={__agentsamTestGoogleDrive:{
+      connections:[{id:'google_drive:owner@example.com',accountIdentifier:'owner@example.com',accountLabel:'Owner'}],
+      grantedScopes:['https://www.googleapis.com/auth/drive.readonly'],
+      fetch:async()=>new Response(JSON.stringify(providerBody),{status:403}),
+    }};
+    const response=await handleStudioContentMediaApi(mediaRequest('/api/admin/media?source=drive'),env,principal);
+    const data=await parseJson(response);
+    assert.equal(response.status,403);
+    assert.equal(data.error,code);
+    assert.equal(Boolean(data.connect_url),reconnect);
+    assert.doesNotMatch(JSON.stringify(data),/not-for-frontend|private file details/);
+  }
+});

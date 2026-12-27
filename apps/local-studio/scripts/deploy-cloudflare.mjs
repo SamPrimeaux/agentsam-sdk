@@ -14,6 +14,8 @@ const gitSha = git(["rev-parse", "HEAD"]);
 const remoteMainSha = parseRemoteMainRef(git(["ls-remote", "--exit-code", "origin", "refs/heads/main"]));
 assertCurrentMainDeployment(gitSha, remoteMainSha);
 
+// Reject a stale or alias-stripped artifact before the upload.
+execFileSync(process.execPath, [fileURLToPath(new URL('./verify-asrust-vault-bundle.mjs', import.meta.url))], {stdio:'inherit'});
 execFileSync(
   process.platform === "win32" ? "npx.cmd" : "npx",
   [

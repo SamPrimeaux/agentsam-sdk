@@ -1,5 +1,5 @@
 export const VAULT_ROW_STATUS: Readonly<Record<
-  "canonical_verified" | "legacy_verified" | "provenance_unknown" | "key_unavailable" | "decrypt_failed" | "metadata_invalid",
+  "canonical_verified" | "legacy_verified" | "provenance_unknown" | "key_unavailable" | "decrypt_failed" | "metadata_invalid" | "custody_probe_required",
   string
 >>;
 export interface VaultRowClassification {

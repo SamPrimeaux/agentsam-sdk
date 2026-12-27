@@ -1,4 +1,5 @@
 import { sha256Hex } from './account-api-key.js';
+import { scopeCovers } from './scope-coverage.js';
 export { sha256Hex };
 
 /**
@@ -87,13 +88,22 @@ export async function lookupServiceApiKey(db, bearer, options = {}) {
   // or expiring the root ends every credential issued from it immediately.
   if (row.parent_credential_id) {
     const root = await db.prepare(
-      `SELECT account_id, authority_type, parent_credential_id, delegation_max_ttl_seconds, expires_at_unix, revoked_at_unix
+      `SELECT account_id, authority_type, parent_credential_id, delegation_max_ttl_seconds, expires_at_unix, revoked_at_unix, scopes_json
          FROM agentsam_api_credentials WHERE id = ? LIMIT 1`,
     ).bind(row.parent_credential_id).first();
     const rootExpires = Number(root?.expires_at_unix || 0);
     if (!root || root.revoked_at_unix || root.account_id !== accountId || root.authority_type !== 'service'
       || root.parent_credential_id || root.delegation_max_ttl_seconds == null
       || (rootExpires > 0 && rootExpires <= now)) return null;
+    // Match ASRust's exact KMS ceiling at use time, including existing rows.
+    // A previously stored domain wildcard must never authorize a KMS child.
+    const kmsScopes = scopes.filter(scope => scope.startsWith('kms.'));
+    if (kmsScopes.length) {
+      let rootScopes;
+      try { rootScopes = JSON.parse(root.scopes_json || '[]'); } catch { return null; }
+      if (!Array.isArray(rootScopes) || !rootScopes.every(scope => typeof scope === 'string')
+        || kmsScopes.some(scope => !scopeCovers(rootScopes, scope))) return null;
+    }
   }
 
   // A credential issued for an ACP run lives only as long as that run: once the

@@ -19,6 +19,8 @@ export type RcHelperStatus = {
   signingIdentity?: "developer_id" | "ad_hoc" | "unsigned" | "unknown" | null;
   serviceStatus?: RcServiceStatus | null;
   launchAgentStaged?: boolean | null;
+  platformStatus?: Record<string, string> | null;
+  keyStorageClass?: "secure_enclave" | "keychain" | "unavailable" | null;
 };
 
 export type HelperAction = "register" | "unregister" | "open_login_items";
@@ -58,7 +60,7 @@ export function helperServiceView(status: RcHelperStatus | null): HelperServiceV
     : null;
   switch (status.serviceStatus) {
     case "enabled":
-      return { summary: "Running in the background and allowed in Login Items.", action: "unregister", actionLabel: "Turn off", note };
+      return { summary: "Allowed in Login Items. Runtime connectivity is checked separately.", action: "unregister", actionLabel: "Turn off", note };
     case "requires_approval":
       return {
         summary: "Set up, waiting for you to switch it on in System Settings > Login Items.",
@@ -76,4 +78,38 @@ export function helperServiceView(status: RcHelperStatus | null): HelperServiceV
     default:
       return { summary: "macOS could not report the helper's background-service state.", action: null, actionLabel: null, note };
   }
+}
+
+// Diagnostic capabilities are deliberately not actionable permission switches.
+const PLATFORM_ROWS = [
+  ["localAuthentication", "Biometric authentication"],
+  ["secureEnclave", "Secure Enclave hardware"],
+  ["screenCapturePreflight", "Screen capture (helper process)"],
+  ["accessibilityPreflight", "Accessibility (helper process)"],
+  ["coreMLCompute", "Core ML compute devices"],
+  ["metal", "Metal graphics device"],
+  ["virtualizationHardware", "Virtualization hardware"],
+  ["powerAssertions", "Power assertion API"],
+  ["widgetExtension", "Widget extension"],
+] as const;
+
+export function applePlatformRows(status: RcHelperStatus | null) {
+  const report = status?.available ? status.platformStatus : undefined;
+  if (!report || report.permissionScope !== "rc_helper_process") return [];
+  const labels: Record<string, string> = {
+    available: "Available", unavailable: "Unavailable", granted: "Allowed for helper",
+    not_granted: "Not allowed for helper", supported: "Supported",
+    unknown: "Not verified", not_verified: "Not verified",
+  };
+  const rows = PLATFORM_ROWS.map(([id, title]) => ({
+    id: String(id), title: String(title),
+    label: Object.hasOwn(labels, report[id]) ? labels[report[id]] : "Not verified",
+  }));
+  const custody = status?.keyStorageClass;
+  return [
+    { id: "keyStorageClass", title: "Enrolled device key (default scope)", label:
+      custody === "secure_enclave" ? "Secure Enclave" : custody === "keychain" ? "Keychain" :
+      custody === "unavailable" ? "Unavailable" : "Not verified" },
+    ...rows,
+  ];
 }

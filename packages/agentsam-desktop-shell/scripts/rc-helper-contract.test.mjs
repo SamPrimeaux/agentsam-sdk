@@ -27,7 +27,7 @@ test('Swift and Rust command allowlists match exactly', () => {
   assert.deepEqual(swift, rust);
   assert.deepEqual(swift, [
     'key.ensure', 'key.sign', 'key.status',
-    'power.hold', 'power.release',
+    'platform.status', 'power.hold', 'power.release',
     'service.register', 'service.status', 'service.unregister',
   ]);
 });
@@ -84,6 +84,8 @@ test('the manifest, plist, Swift and Rust all describe the same background servi
 test('key store never falls back to plaintext file storage', () => {
   assert.match(swiftKeyStore, /SecureEnclave\.P256\.Signing\.PrivateKey/);
   assert.match(swiftKeyStore, /SecKeyCreateRandomKey/);
+  assert.match(swiftKeyStore, /kSecAttrIsExtractable as String: false/);
+  assert.doesNotMatch(swiftKeyStore, /SecItemDelete\(attributes/);
   assert.doesNotMatch(swiftKeyStore, /FileManager|write\(to:|rawRepresentation.*Data\(\)/);
   // Private material members never appear in public JWK encoding.
   assert.doesNotMatch(swiftCore, /"d":/);
@@ -93,8 +95,9 @@ test('service lifecycle reports requiresApproval and ad-hoc truth', () => {
   assert.match(swiftService, /SMAppService\.agent\(plistName:/);
   assert.match(swiftService, /case \.requiresApproval: return \.requiresApproval/);
   assert.match(swiftService, /kSecCodeInfoTeamIdentifier/);
-  assert.match(swiftService, /IOPMAssertionCreateWithName/);
+  assert.match(swiftService, /IOPMAssertionCreateWithDescription/);
   assert.match(swiftService, /kIOPMAssertionTypePreventUserIdleSystemSleep/);
+  assert.match(swiftService, /kIOPMAssertionTimeoutActionRelease/);
 });
 
 test('island stays presentation-only; helper is the auth owner', () => {

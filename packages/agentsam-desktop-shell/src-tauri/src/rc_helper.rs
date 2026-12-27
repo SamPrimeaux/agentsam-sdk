@@ -43,6 +43,7 @@ pub const ALLOWED_COMMANDS: &[&str] = &[
     "service.unregister",
     "power.hold",
     "power.release",
+    "platform.status",
 ];
 
 pub fn is_allowed(command: &str) -> bool {
@@ -95,6 +96,8 @@ pub struct HelperRequest {
     pub hold_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(rename = "ttlSeconds", skip_serializing_if = "Option::is_none")]
+    pub ttl_seconds: Option<u32>,
 }
 
 impl HelperRequest {
@@ -109,6 +112,7 @@ impl HelperRequest {
             payload: None,
             hold_id: None,
             reason: None,
+            ttl_seconds: None,
         })
     }
 
@@ -139,6 +143,8 @@ pub struct HelperResponse {
     pub signing_identity: Option<SigningIdentity>,
     #[serde(rename = "bundleIdentifier", default)]
     pub bundle_identifier: Option<String>,
+    #[serde(rename = "platformStatus", default)]
+    pub platform_status: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// Parse one helper response line. Rejects newer protocol versions and
@@ -318,6 +324,8 @@ pub struct RcHelperStatus {
     /// it `SMAppService` reports `not_found` however the helper is signed, so
     /// the Settings surface names that cause instead of a bare status.
     pub launch_agent_staged: Option<bool>,
+    /// Process-scoped read-only Apple SDK diagnostics; absent for older helpers.
+    pub platform_status: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// `<app>/Contents/Library/LaunchAgents/<plist>` for a helper that lives in
@@ -385,6 +393,12 @@ fn read_status(session: &mut Session, action: Option<&str>) -> RcHelperStatus {
             status.reason.get_or_insert(error);
         }
     }
+    // Optional additive command: old installed helpers can reject it.
+    if let Ok(response) = session.call("platform.status") {
+        if response.ok {
+            status.platform_status = response.platform_status;
+        }
+    }
     status
 }
 
@@ -423,7 +437,7 @@ mod tests {
 
     #[test]
     fn allowlist_is_exact() {
-        assert_eq!(ALLOWED_COMMANDS.len(), 8);
+        assert_eq!(ALLOWED_COMMANDS.len(), 9);
         assert!(is_allowed("key.sign"));
         assert!(!is_allowed("key.export"));
     }
@@ -449,6 +463,14 @@ mod tests {
         );
         assert_eq!(response.signing_identity, Some(SigningIdentity::AdHoc));
         assert_eq!(response.storage_class, Some(StorageClass::SecureEnclave));
+    }
+
+    #[test]
+    fn platform_response_keeps_scope_and_unknown_for_old_helpers() {
+        let report = parse_response(r#"{"v":1,"id":"r1","ok":true,"command":"platform.status","platformStatus":{"permissionScope":"rc_helper_process","metal":"available"}}"#).unwrap();
+        assert_eq!(report.platform_status.unwrap().get("permissionScope").map(String::as_str), Some("rc_helper_process"));
+        let old = parse_response(r#"{"v":1,"id":"r1","ok":true,"command":"key.status"}"#).unwrap();
+        assert!(old.platform_status.is_none());
     }
 
     #[test]

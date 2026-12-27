@@ -5,7 +5,7 @@ import { blankGarmentImageSources } from "./studio-blank-image";
 import { updateSellingVariants, toggleSellingGroup } from "./studio-selling-variants";
 import { adminFetch, adminFormFetch } from "../../lib/api";
 import { rememberStudioDraft, navigateHostedStudioRoute } from "../../lib/studio-host-navigation";
-import { evaluateManufacturingCompatibility } from "../../../../packages/agentsam-merch/src/index.js";
+import { evaluateManufacturingCompatibility } from "@inneranimalmedia/agentsam-merch";
 import { studioArtworkQuality, type ArtworkCrop } from "./studio-artwork-quality";
 import { suggestPrintScale } from "./studio-print-fit";
 import { alphaBounds } from "./studio-alpha-bounds";

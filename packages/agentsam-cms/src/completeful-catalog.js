@@ -1,5 +1,6 @@
 import { completefulRequest } from "./completeful-client.js";
-import { requireApplicationAccountId } from "./account-context.js";
+import { normalizeCompletefulShops, normalizeCompletefulCatalogPage } from "@inneranimalmedia/agentsam-provider-completeful";
+import { requireApplicationAccountId, resolveApplicationAccountId } from "./account-context.js";
 
 const DEFAULT_INCLUDE = "variants,print_locations,images,mockups,shipping";
 const DEFAULT_PAGE_LIMIT = 3;
@@ -47,28 +48,6 @@ async function runBatches(env, statements, size = BATCH_SIZE) {
   }
 }
 
-function normalizeShops(data) {
-  if (Array.isArray(data)) return data;
-  if (Array.isArray(data?.shops)) return data.shops;
-  if (Array.isArray(data?.items)) return data.items;
-  return [];
-}
-
-function normalizeCatalogPage(data) {
-  const items = Array.isArray(data?.items)
-    ? data.items
-    : Array.isArray(data?.products)
-      ? data.products
-      : [];
-
-  const pagination = data?.pagination || {};
-  return {
-    items,
-    nextCursor: pagination.next_cursor ?? data?.next_cursor ?? null,
-    hasMore: pagination.has_more ?? data?.has_more ?? Boolean(pagination.next_cursor ?? data?.next_cursor),
-  };
-}
-
 export async function getCompletefulSyncState(env) {
   return env.DB.prepare(
     `SELECT id, status, api_version, include_set, next_cursor, page_count,
@@ -80,7 +59,9 @@ export async function getCompletefulSyncState(env) {
 }
 
 export async function getCompletefulCounts(env, accountId = null) {
-  const owner = String(accountId || requireApplicationAccountId()).trim();
+  const owner = accountId == null
+    ? requireApplicationAccountId()
+    : await resolveApplicationAccountId(env, accountId);
   if (!owner) throw new Error("completeful_account_required");
   const counts = await env.DB.prepare(
     `SELECT
@@ -95,16 +76,29 @@ export async function getCompletefulCounts(env, accountId = null) {
        (SELECT COUNT(*) FROM completeful_order_links) AS order_links,
        (SELECT COUNT(*) FROM completeful_operations) AS operations,
        (SELECT COUNT(*) FROM agentsam_webhook_events
-         WHERE provider = 'completeful' AND account_id = ?) AS webhook_events,
-       (SELECT COUNT(*) FROM agentsam_webhooks
-         WHERE provider = 'completeful' AND account_id = ? AND status != 'retired') AS webhook_subscriptions`,
-  ).bind(owner, owner).first();
-  return counts || {};
+         WHERE provider = 'completeful' AND account_id = ?) AS webhook_events`,
+  ).bind(owner).first();
+  // The subscription capability is optional on older/standalone installations.
+  // Do not hide failures of catalog queries or authorization. Only an explicitly
+  // missing subscription table can mean that no subscriptions are installed.
+  let webhookSubscriptions = 0;
+  try {
+    const row = await env.DB.prepare(
+      `SELECT COUNT(*) AS webhook_subscriptions FROM agentsam_webhooks
+        WHERE provider = 'completeful' AND account_id = ? AND status != 'retired'`,
+    ).bind(owner).first();
+    webhookSubscriptions = Number(row?.webhook_subscriptions || 0);
+  } catch (error) {
+    if (!/no such table:\s*agentsam_webhooks(?:\b|$)/i.test(String(error?.message || error))) {
+      throw error;
+    }
+  }
+  return { ...(counts || {}), webhook_subscriptions: webhookSubscriptions };
 }
 
 export async function refreshCompletefulShops(env) {
   const { data, meta } = await completefulRequest(env, "GET", "/shops");
-  const shops = normalizeShops(data);
+  const shops = normalizeCompletefulShops(data);
   const statements = shops.map((shop) =>
     env.DB.prepare(
       `INSERT INTO completeful_shops (
@@ -499,7 +493,7 @@ export async function syncCompletefulCatalog(env, options = {}) {
       });
 
       lastRequestId = meta.request_id;
-      const page = normalizeCatalogPage(data);
+      const page = normalizeCompletefulCatalogPage(data);
 
 
       for (const product of page.items) {

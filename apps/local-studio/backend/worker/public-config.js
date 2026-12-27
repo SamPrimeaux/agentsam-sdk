@@ -24,6 +24,13 @@ export function buildPublicConfig(env = {}, opts = {}) {
     google_desktop_exchange_path: '/api/oauth/google/desktop-exchange',
     cloudflare_oauth_client_id: clean(env.CLOUDFLARE_OAUTH_CLIENT_ID) || null,
     cloudflare_oauth_start_path: '/api/oauth/cloudflare/start',
+    // Presence of an eligible native sign-in lane, not provider health.
+    // The host supplies only the Identity projection (no client secrets).
+    ...(Array.isArray(opts.nativeOAuthProviders) ? {
+      native_oauth_providers: opts.nativeOAuthProviders.map(({id,label,available}) => ({
+        id, label, available: available === true,
+      })),
+    } : {}),
     runtime_protocol: 'agentsam.runtime.v1',
     // Declared means present in this Worker's env, probed from the actual
     // bindings -- never hardcoded true. Presence is not health.
@@ -39,7 +46,7 @@ export function buildPublicConfig(env = {}, opts = {}) {
   };
 }
 
-export function handlePublicConfigRequest(request, env) {
+export function handlePublicConfigRequest(request, env, opts = {}) {
   if (request.method !== 'GET') {
     return new Response(JSON.stringify({ ok: false, error: 'method_not_allowed' }), {
       status: 405,
@@ -47,7 +54,7 @@ export function handlePublicConfigRequest(request, env) {
     });
   }
   const url = new URL(request.url);
-  const body = buildPublicConfig(env, { origin: url.origin });
+  const body = buildPublicConfig(env, { origin: url.origin, nativeOAuthProviders: opts.nativeOAuthProviders });
   return new Response(JSON.stringify({ ok: true, ...body }), {
     status: 200,
     headers: {

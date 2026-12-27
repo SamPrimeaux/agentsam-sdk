@@ -1,4 +1,5 @@
 import { BASIN_TOKEN_NAME, testBasinSqlCredential } from "./basin-runtime-probes.js";
+import { handleAccessExternalEvaluation } from './access-external-evaluation.js';
 import nitroWorker from "../../.output/server/index.mjs";
 import { validateTerminalRuntimeTarget } from "./terminal-connect-policy.js";
 import { serveCadChessAsset } from "./cad-chess-assets.js";
@@ -28,6 +29,9 @@ import { resolveManifestRouteNamespace } from "./manifest-route-namespace.js";
 import { serveIncludedWasmAsset } from "./included-wasm-assets.js";
 import installScript from "../../../../scripts/install.sh";
 import { handleCloudflareConnectionRequest, isCloudflareConnectionPath } from "@inneranimalmedia/agentsam-connector-cloudflare/routes";
+import { withAsrustVaultCustody, provisionCanaryCustody } from "./asrust-vault-host.js";
+// Direct generated import: cf build normalizes away Wrangler aliases.
+import asrustVaultCodec from "../generated/asrust-vault-codec.mjs";
 import { withCloudflarePluginOAuthStore } from "./cloudflare-plugin-oauth.js";
 import { resolveCloudflareOAuthClient } from "@inneranimalmedia/agentsam-connector-cloudflare";
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
@@ -43,7 +47,7 @@ import {
 import { mountRequiresAuth } from "@inneranimalmedia/agentsam-identity/server/mount-policy";
 import {
   importVaultMasterKey,
-  sealVaultSecret,
+  sealVaultRow,
   openVaultRow,
   classifyVaultRow,
   summarizeVaultReport,
@@ -65,6 +69,7 @@ import { withLocalStudioCmsContext } from "@inneranimalmedia/agentsam-cms/accoun
 import { serveCanonicalHomepage } from "./canonical-homepage.js";
 import { isPublicSitePath, publicSitePathForRequest, servePublicSitePage } from "./public-site.js";
 import { handlePublicConfigRequest } from "./public-config.js";
+import { listNativeOAuthAvailability } from "@inneranimalmedia/agentsam-identity/contracts/sign-in-options";
 import { handleGoogleDesktopExchangeRequest } from "./goaude.js";
 import {
   handleGoogleCliCloudRequest,
@@ -338,10 +343,6 @@ function last4(value) {
   return vaultLast4(value);
 }
 
-async function encryptSecret(env, plaintext, aad) {
-  return sealVaultSecret(env.VAULT_MASTER_KEY, plaintext, aad);
-}
-
 async function decryptSecret(env, row, accountId) {
   const aad = accountId + ":" + row.service_name + ":" + row.secret_name;
   return (await openVaultRow(env, row, aad, { db: env.DB, accountId })).value;
@@ -486,6 +487,7 @@ async function handleList(env, accountId) {
         created_at: r.created_at,
         updated_at: r.updated_at,
         last4: typeof metadata.last4 === "string" ? metadata.last4 : null,
+        crypto_format: typeof metadata.crypto_format === "string" ? metadata.crypto_format : null,
         is_default_connection: selectedConnectionByProvider.get(String(r.service_name || '').toLowerCase()) === String(r.id),
         validation_status: typeof metadata.validation_status === "string" ? metadata.validation_status : null,
         validated_at: Number.isFinite(Number(metadata.validated_at)) ? Number(metadata.validated_at) : null,
@@ -534,12 +536,12 @@ async function handleCreate(env, accountId, body) {
   }
 
   // AAD must match decrypt sites exactly: `${accountId}:${service_name}:${secret_name}`.
-  const aad = `${accountId}:${service}:${name}`;
-  const ciphertext = await encryptSecret(env, value, aad);
+  const sealed = await sealVaultRow(env, {accountId, service, name, value});
+  const ciphertext = sealed.ciphertext;
   const id = `usec_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
   const now = Math.floor(Date.now() / 1000);
 
-  await env.DB.prepare(
+  const stored = await env.DB.prepare(
     `INSERT INTO user_secrets (
        id, account_id, secret_name, secret_value_encrypted, secret_type, kind,
        description, service_name, is_active, created_at, updated_at, metadata_json
@@ -551,7 +553,9 @@ async function handleCreate(env, accountId, body) {
        description = excluded.description,
        is_active = 1,
        updated_at = excluded.updated_at,
-       metadata_json = excluded.metadata_json`,
+       metadata_json = excluded.metadata_json
+       WHERE user_secrets.secret_value_encrypted NOT LIKE 'asrust:%'
+          OR excluded.secret_value_encrypted LIKE 'asrust:v1:%' `,
   )
     .bind(
       id,
@@ -565,8 +569,8 @@ async function handleCreate(env, accountId, body) {
       now,
       now,
       JSON.stringify({
-        key_version: 2,
-        crypto_format: "v2-aad",
+        key_version: sealed.keyVersion,
+        crypto_format: sealed.format,
         aad_bound: true,
         source: STUDIO_VAULT_ACTOR,
         kind,
@@ -574,6 +578,8 @@ async function handleCreate(env, accountId, body) {
       }),
     )
     .run();
+  if (stored?.meta?.changes === 0) throw Object.assign(new Error('vault_kms_downgrade_refused'), {code:'vault_kms_downgrade_refused'});
+
 
   const row = await env.DB.prepare(
     `SELECT id FROM user_secrets WHERE account_id = ? AND secret_name = ? AND service_name = ?`,
@@ -595,6 +601,7 @@ async function handleCreate(env, accountId, body) {
     vault_item_id: row?.id || id,
     service,
     name,
+    crypto_format: sealed.format,
     last4: last4(value),
   });
 }
@@ -1061,7 +1068,7 @@ async function handleLlmInventory(env, userId, request) {
 export default {
   ...nitroWorker,
   async email(message, env, context) {
-    const hostedEnv = withCloudflarePluginOAuthStore(env);
+    const hostedEnv = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env), asrustVaultCodec);
     try { return await handleCloudflareInboundEmail(message, hostedEnv, context); }
     catch (error) {
       console.error("AgentSam inbound email processing failed", error?.code || error?.message || error);
@@ -1069,12 +1076,12 @@ export default {
     }
   },
   async queue(batch,env,context) {
-    return consumeCloudflareEmailEvents(batch,withCloudflarePluginOAuthStore(env));
+    return consumeCloudflareEmailEvents(batch,withAsrustVaultCustody(withCloudflarePluginOAuthStore(env), asrustVaultCodec));
   },
   async scheduled(controller, env, context) {
     // Wake the existing D1-backed queue, not a provider-specific queue or binding.
     if (typeof nitroWorker.scheduled === 'function') await nitroWorker.scheduled(controller,env,context);
-    const hostedEnv = withCloudflarePluginOAuthStore(env);
+    const hostedEnv = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env), asrustVaultCodec);
     await drainHostedAcpQueue(hostedEnv);
     try { await drainWebhookDeliveries(hostedEnv); }
     catch (error) { console.error('AgentSam webhook delivery drain failed', error?.code || error?.message || error); }
@@ -1086,8 +1093,12 @@ export default {
     catch (error) { console.error('AgentSam communications drain failed', error?.code || error?.message || error); }
   },
   async fetch(request, env, context) {
-    env = withCloudflarePluginOAuthStore(env);
+    env = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env), asrustVaultCodec);
     const url = new URL(request.url);
+
+    // Cloudflare Access calls these server-to-server, before any session handling.
+    const accessEvaluation = await handleAccessExternalEvaluation(request, env);
+    if (accessEvaluation) return accessEvaluation;
 
     // Public composer-action icons are served from the private WEBSITE_ASSETS R2
     // bucket through an explicit allowlist; source masters remain private.
@@ -1705,7 +1716,7 @@ export default {
 
     // Stock public OAuth / issuer config (no secrets) — CLI resolves desktop client from here.
     if (url.pathname === "/api/public-config") {
-      return handlePublicConfigRequest(request, env);
+      return handlePublicConfigRequest(request, env, { nativeOAuthProviders: listNativeOAuthAvailability(env) });
     }
 
     // IAM can request an owner-side refresh without receiving Studio secrets.
@@ -2988,6 +2999,17 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         return json({ ok: true, services, can_manage: false }, 200, headers);
       }
 
+      // Explicit provisioning; no auto-mint or user-selected account/key.
+      if (url.pathname === "/api/vault/kms/provision" && request.method === "POST") {
+        try {
+          const result = await provisionCanaryCustody(env, userId);
+          return json({ok:true, receipt_id:result.receiptId}, 200, {...headers,"cache-control":"no-store"});
+        } catch (error) {
+          const code = error?.code || 'vault_kms_unavailable';
+          return json({ok:false,error:code}, code === 'vault_kms_profile_unavailable' ? 404 : code === 'vault_kms_authority_denied' ? 403 : 503, {...headers,"cache-control":"no-store"});
+        }
+      }
+
       if (url.pathname === "/api/vault/secrets" && request.method === "GET") {
         const res = await handleList(env, userId);
         Object.entries(headers).forEach(([k, v]) => res.headers.set(k, v));
@@ -3042,7 +3064,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           });
         } catch (error) {
           const message = String(error && error.message ? error.message : error);
-          if (/^(scopes_required|unknown_scopes:|no_read_only_capabilities|service_wildcard_forbidden|credential_kind_invalid|credential_client_type_invalid|credential_subject_type_invalid|credential_subject_id_required|credential_subject_account_mismatch|credential_subject_not_found|account_credential_subject_must_be_account|delegation_requires_service_credential|delegation_ttl_invalid)/.test(message)) {
+          if (/^(scopes_required|kms_exact_scopes_required|kms_account_subject_required|unknown_scopes:|no_read_only_capabilities|service_wildcard_forbidden|credential_kind_invalid|credential_client_type_invalid|credential_subject_type_invalid|credential_subject_id_required|credential_subject_account_mismatch|credential_subject_not_found|account_credential_subject_must_be_account|delegation_requires_service_credential|delegation_ttl_invalid)/.test(message)) {
             return json({ ok: false, error: message.split(":")[0], detail: message }, 400, headers);
           }
           throw error;

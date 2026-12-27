@@ -44,7 +44,11 @@
       "types": "./src/node/index.d.ts",
       "import": "./src/node/index.js"
     },
-    "./adapters/printify": "./src/adapters-printify.js"
+    "./adapters/printify": "./src/adapters-printify.js",
+    "./product-spine": {
+      "types": "./src/product-spine.d.ts",
+      "import": "./src/product-spine.js"
+    }
   },
   "bin": {
     "agentsam-merch": "./bin/agentsam-merch.mjs"

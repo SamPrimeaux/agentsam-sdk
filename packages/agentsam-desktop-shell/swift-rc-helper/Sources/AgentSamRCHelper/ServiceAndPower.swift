@@ -104,35 +104,53 @@ struct HelperFailure: Error, CustomStringConvertible {
 /// disable no-sleep behavior entirely at the daemon layer
 /// (`--disable-no-sleep`); the helper only holds what it is asked to hold.
 final class PowerAssertions {
-    private var holds: [String: IOPMAssertionID] = [:]
+    private struct Hold {
+        let assertionID: IOPMAssertionID
+        let deadline: UInt64
+    }
+    private var holds: [String: Hold] = [:]
 
-    var activeHolds: Int { holds.count }
+    // The OS owns the timeout. Forget expired references so a stale hold
+    // cannot be reported as active or prevent a caller from acquiring anew.
+    private func prune() {
+        let now = DispatchTime.now().uptimeNanoseconds
+        holds = holds.filter { $0.value.deadline > now }
+    }
 
-    func hold(id: String, reason: String?) throws -> Int {
+    var activeHolds: Int { prune(); return holds.count }
+
+    func hold(id: String, reason: String?, ttlSeconds: Int) throws -> Int {
+        guard !id.isEmpty, (1...3600).contains(ttlSeconds) else {
+            throw HelperFailure("invalid_power_lease")
+        }
+        prune()
+        // Same id is idempotent, not an implicit indefinite renewal.
         if holds[id] != nil { return holds.count }
         var assertionID: IOPMAssertionID = 0
         let name = "AgentSam Remote Control: \(reason ?? id)" as CFString
-        let result = IOPMAssertionCreateWithName(
+        let result = IOPMAssertionCreateWithDescription(
             kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
-            IOPMAssertionLevel(kIOPMAssertionLevelOn),
-            name,
-            &assertionID)
+            name, nil, nil, nil, Double(ttlSeconds),
+            kIOPMAssertionTimeoutActionRelease as CFString, &assertionID)
         guard result == kIOReturnSuccess else {
             throw HelperFailure("power_assertion_failed:\(result)")
         }
-        holds[id] = assertionID
+        holds[id] = Hold(assertionID: assertionID,
+                         deadline: DispatchTime.now().uptimeNanoseconds + UInt64(ttlSeconds) * 1_000_000_000)
         return holds.count
     }
 
     func release(id: String) -> Int {
-        if let assertionID = holds.removeValue(forKey: id) {
-            IOPMAssertionRelease(assertionID)
+        prune()
+        if let hold = holds.removeValue(forKey: id) {
+            IOPMAssertionRelease(hold.assertionID)
         }
         return holds.count
     }
 
     func releaseAll() {
-        for assertionID in holds.values { IOPMAssertionRelease(assertionID) }
+        prune()
+        for hold in holds.values { IOPMAssertionRelease(hold.assertionID) }
         holds.removeAll()
     }
 }

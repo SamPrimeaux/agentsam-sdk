@@ -91,3 +91,5 @@ export function resolveAccountOAuthCredential(input: {
   now?: number;
   actor?: string;
 }): Promise<ResolvedAccountOAuthCredential | null>;
+
+export function createAsrustVaultCustody(options: {binding: {fetch(input: string, init?: RequestInit): Promise<Response>}; protobuf: {create: Function; toBinary: Function; fromBinary: Function}; schemas: Record<string, unknown>; profileForAccount(accountId: string): Promise<{accountId: string; keyId: string; credential: string; writeEnabled: boolean} | null> | {accountId: string; keyId: string; credential: string; writeEnabled: boolean} | null}): import('./crypto/aes-gcm.js').VaultCustody;
