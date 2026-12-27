@@ -15,6 +15,7 @@ test('desktop stages app assets without hosted website, docs or overwriting gene
       writeFileSync(join(source, dir, 'index.html'), dir);
     }
     writeFileSync(join(source, '.gitignore'), '*');
+    writeFileSync(join(source, 'cad-creator', '.gitignore'), '*');
     mkdirSync(join(output, 'theme-editor'), { recursive: true });
     writeFileSync(join(output, 'theme-editor/index.html'), 'generated');
     stageDesktopPublicAssets(source, output);
@@ -22,6 +23,8 @@ test('desktop stages app assets without hosted website, docs or overwriting gene
     for (const dir of ['brand', 'cad-creator']) assert.equal(readFileSync(join(output, dir, 'index.html'), 'utf8'), dir);
     assert.equal(readFileSync(join(output, 'theme-editor/index.html'), 'utf8'), 'generated');
     assert.equal(existsSync(join(source, 'site/index.html')), true);
+    assert.equal(existsSync(join(output, 'cad-creator/.gitignore')), false);
+    assert.equal(existsSync(join(source, 'cad-creator/.gitignore')), true);
     // Static desktop artifact carries the PWA manifest the hosted Worker
     // serves dynamically; the service worker cache.addAll() requires it.
     const manifest = JSON.parse(readFileSync(join(output, '__agentsam/pwa/manifest.webmanifest'), 'utf8'));

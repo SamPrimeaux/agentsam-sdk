@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import nodeFs from 'node:fs';
 import path from 'node:path';
+import { inspectArtifactBoundary } from '../../../src/lib/deploy/artifact-boundary.js';
 
 const sha256 = (fs, file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
@@ -117,6 +118,14 @@ export function verifyAppBundle({ appPath, manifest, fs = nodeFs, run = spawnSyn
       evidence.apple_events_entitlement[entry.id] = has;
       if (!has) problems.push(entry.id + ' is signed without com.apple.security.automation.apple-events (iMessage sending would be refused)');
     }
+  }
+
+  // The real bundle contains more than its signed executable: scan the
+  // packaged resources before reporting distribution acceptance.
+  if (fs === nodeFs && fs.existsSync(appPath)) {
+    const boundary = inspectArtifactBoundary(appPath, { surface: 'distribution' });
+    evidence.artifact_boundary = { checked: boundary.checked, ok: boundary.ok };
+    for (const item of boundary.findings) problems.push('artifact exposure: ' + item.rule + ': ' + item.path);
   }
 
   const signature = run('codesign', ['--verify', '--deep', '--strict', appPath], { encoding: 'utf8', timeout: 120000 });

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scanProjectSecurity, reportExitCode } from '../src/security/index.js';
+import { assertDistributionArchive } from './lib/distribution-artifact-boundary.mjs';
 import { firstPack } from './lib/npm-pack-json.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -55,6 +56,7 @@ try {
     .map((name) => path.join(ROOT, 'packages', name.split('/')[1]))
     .map((dir) => path.join(artifacts, firstPack(JSON.parse(
       run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', artifacts], { cwd: dir }).stdout)).filename));
+  for (const file of [...siblingTarballs, path.join(artifacts, packed.filename)]) assertDistributionArchive(file);
   run('npm', ['install', '--no-audit', '--no-fund', ...siblingTarballs, path.join(artifacts, packed.filename)], { cwd: consumer });
 
   const installed = JSON.parse(fs.readFileSync(path.join(consumer, 'node_modules', '@inneranimalmedia', 'agentsam-sdk', 'package.json'), 'utf8'));

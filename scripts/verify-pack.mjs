@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { assertArtifactBoundary } from '../src/lib/deploy/artifact-boundary.js';
 import { firstPack } from './lib/npm-pack-json.mjs';
 
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -70,6 +71,8 @@ if (missingPortableRuntimeFiles.length) {
   for (const path of missingPortableRuntimeFiles) console.error(`- ${path}`);
   process.exit(1);
 }
+
+assertArtifactBoundary(process.cwd(), { surface: "distribution", files: (pack.files || []).map((entry) => entry.path) });
 
 console.log(
   `pack-check OK ${pack.name}@${pack.version} · ${pack.files.length} files · no nested node_modules · no build junk`

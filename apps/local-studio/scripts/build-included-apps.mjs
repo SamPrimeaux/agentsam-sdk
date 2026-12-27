@@ -381,7 +381,7 @@ function build(plan, cache, cacheFile = BUILD_CACHE_FILE) {
   if (!existsSync(plan.output)) throw new Error(`build produced no output at ${plan.output}`);
   rmSync(plan.publicDir, { recursive: true, force: true });
   mkdirSync(plan.publicDir, { recursive: true });
-  cpSync(plan.output, plan.publicDir, { recursive: true, mode: constants.COPYFILE_FICLONE });
+  cpSync(plan.output, plan.publicDir, { recursive: true, mode: constants.COPYFILE_FICLONE, filter: (source) => path.basename(source) !== ".gitignore" });
   if (plan.index) {
     if (!existsSync(plan.index)) throw new Error(`app "${plan.id}" declared missing built index ${plan.index}`);
     let html = readFileSync(plan.index, 'utf8');
@@ -405,14 +405,14 @@ function stage(plan) {
   // A stage is an owned app release, not an overlay; removed assets must not survive.
   rmSync(plan.stagedDir, { recursive: true, force: true });
   mkdirSync(path.dirname(plan.stagedDir), { recursive: true });
-  cpSync(plan.publicDir, plan.stagedDir, { recursive: true, mode: constants.COPYFILE_FICLONE });
+  cpSync(plan.publicDir, plan.stagedDir, { recursive: true, mode: constants.COPYFILE_FICLONE, filter: (source) => path.basename(source) !== ".gitignore" });
   for (const mount of plan.publicMounts ?? []) {
     if (!existsSync(mount.from) || !statSync(mount.from).isDirectory()) {
       throw new Error(`${plan.id} public experience missing: ${mount.from}`);
     }
     rmSync(mount.to, { recursive: true, force: true });
     mkdirSync(path.dirname(mount.to), { recursive: true });
-    cpSync(mount.from, mount.to, { recursive: true, mode: constants.COPYFILE_FICLONE });
+    cpSync(mount.from, mount.to, { recursive: true, mode: constants.COPYFILE_FICLONE, filter: (source) => path.basename(source) !== ".gitignore" });
     console.log(`[included-apps] ${plan.id}: public experience -> ${mount.url}`);
   }
   if (plan.gzipOversizedWasm) {

@@ -221,7 +221,8 @@ test('production host builds rebuild changed app bundles and stage the complete 
   const scripts=JSON.parse(fs.readFileSync(path.join(LOCAL_STUDIO,'package.json'),'utf8')).scripts;
   assert.match(scripts.build,/node scripts\/build-included-apps\.mjs --changed && node scripts\/build-included-apps\.mjs --stage/);
   assert.doesNotMatch(scripts['build:dev'],/node scripts\/build-included-apps\.mjs/);
-  assert.doesNotMatch(scripts['build:desktop'],/node scripts\/build-included-apps\.mjs/);
+  assert.match(scripts['build:desktop'],/node scripts\/build-included-apps\.mjs --changed/);
+  assert.doesNotMatch(scripts['build:desktop'],/node scripts\/build-included-apps\.mjs --all/);
   assert.match(scripts['build:included:all'],/node scripts\/build-included-apps\.mjs --all/);
 });
 
@@ -249,7 +250,7 @@ test('production host builds do not trigger unrelated website sync or broad them
 test('Cloudflare release reuses unchanged app bundles, stages all bootstrap assets and verifies the shipped bundle',()=>{
   const scripts=JSON.parse(fs.readFileSync(path.join(LOCAL_STUDIO,'package.json'),'utf8')).scripts;
   assert.match(scripts.build,/node scripts\/build-included-apps\.mjs --changed && node scripts\/build-included-apps\.mjs --stage/);
-  assert.match(scripts['cf:build'],/^npm run build && npm run cf:verify-output && npm run test --workspace @inneranimalmedia\/agentsam-local-studio-backend && npm run cf:smoke:worker$/);
+  assert.match(scripts['cf:build'],/^node scripts\/stage-asrust-vault-codec\.mjs && npm run build && npm run cf:verify-output && npm run test --workspace @inneranimalmedia\/agentsam-local-studio-backend && npm run cf:smoke:worker && cd backend && cf build && node \.\.\/scripts\/verify-asrust-vault-bundle\.mjs$/);
   assert.doesNotMatch(scripts['cf:build'],/build:included:all|build-included-apps\.mjs/,'avoid rebuilding every included app twice');
   assert.match(scripts['cf:dry-run'],/npm run cf:build/);
   assert.match(scripts['cf:deploy'],/npm run cf:build/);
