@@ -119,7 +119,7 @@ Hosted HTTPS redirects are for browser apps and Local Studio.
 
 ## Setup checklist (Path B — your Google Cloud Console)
 
-Project: prefer `gen-lang-client-0684066529` (InnerAnimalMedia) once billing ownership is clear.
+Project: use your own project (`PROJECT_ID`) once billing ownership is clear.
 
 ### 1. Enable APIs
 

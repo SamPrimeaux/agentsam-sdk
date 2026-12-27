@@ -92,7 +92,7 @@ export function prepareLocalChatMessages(rows, provider, modelRecord = null) {
     .map((row) => {
       const images = Array.isArray(row.images) ? row.images : [];
       if (!images.length) return { role: String(row.role), content: row.content };
-      if (row.role !== 'user' || images.length > 4 || !supportsImageInput(modelRecord)) {
+      if (row.role !== 'user' || images.length > 4 || !modelRecord || !supportsImageInput({ provider, ...modelRecord })) {
         throw new Error('provider_image_input_not_supported_for_selected_model');
       }
       const validated = images.map((image) => {

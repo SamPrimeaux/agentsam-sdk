@@ -136,7 +136,7 @@ After (static render):
 ```
   🦍💎 AgentSam · Account
 
-  Account     info@inneranimals.com
+  Account     you@example.com
   Authority   AgentSam API Key
   Credential  authenticated session
   Status      Online

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { getProjectName, tryReadProjectConfig } from './project-config.js';
 import { mergeModelReference } from '../models/index.js';
+import { AGENTSAM_DIR_IGNORE, ignoreGeneratedState } from '../../packages/agentsam-repository/src/generated-state.js';
 
 export const CLI_PREFERENCES_SCHEMA = 'agentsam-cli-preferences-v3';
 export const LEGACY_CLI_PREFERENCES_SCHEMAS = new Set(['agentsam-cli-preferences-v1', 'agentsam-cli-preferences-v2']);
@@ -111,6 +112,7 @@ export function readCliPreferences(root) {
 export function writeCliPreferences(root, value = {}) {
   const filename = cliPreferencesPath(root);
   fs.mkdirSync(path.dirname(filename), { recursive: true });
+  ignoreGeneratedState(path.dirname(filename), AGENTSAM_DIR_IGNORE);
   const previous = readCliPreferences(root) || {};
   const next = normalizePreferences({ ...previous, ...value, updatedAt: new Date().toISOString() });
   fs.writeFileSync(filename, `${JSON.stringify(next, null, 2)}\n`);

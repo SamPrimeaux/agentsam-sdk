@@ -37,7 +37,7 @@
     "check:auth": "node scripts/check-auth-invariant.mjs",
     "cf:whoami": "cd backend && cf auth whoami",
     "cf:d1:list": "cd backend && cf d1 list",
-    "cf:d1:tables": "wrangler d1 execute inneranimalmedia-business --remote --command=\"SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%secret%' OR name LIKE '%oauth%' OR name='agentsam_user_ui_preferences') ORDER BY name;\"",
+    "cf:d1:tables": "wrangler d1 execute DB -c backend/wrangler.jsonc --remote --command=\"SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%secret%' OR name LIKE '%oauth%' OR name='agentsam_user_ui_preferences') ORDER BY name;\"",
     "cf:verify-output": "node scripts/verify-cloudflare-output.mjs",
     "cf:dry-run": "npm run cf:build && cd backend && cf deploy --dry-run --provision=false",
     "cf:ensure-vault": "bash scripts/with-cloudflare-env.sh node scripts/ensure-vault-secret.mjs",

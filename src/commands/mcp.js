@@ -742,7 +742,7 @@ export async function runMcp(argv = [], options = {}) {
     if (!server) {
       const errPayload = { ok: false, error: 'server_not_configured', name };
       if (args.json) write(JSON.stringify(errPayload, null, 2) + '\n');
-      else write(`  MCP server "${name}" is not configured.\n`);
+      else write(`  MCP server "${name}" is not configured. Run: agentsam mcp connection ${name === IAM_MCP_SERVER ? 'connect' : 'add'} ${name}\n`);
       return errPayload;
     }
 

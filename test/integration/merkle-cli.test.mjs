@@ -83,3 +83,16 @@ test('default snapshot and checkpoint state stay out of git status', async (t) =
   await write(root, '.agentsam/app.json', '{}');
   assert.equal(git('status', '--porcelain', '-uall').stdout, '?? .agentsam/app.json\n');
 });
+
+test('session preferences and the runtime database stay out of git status', async (t) => {
+  const root = await fixture(t);
+  const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+  git('init', '-q');
+  const { writeCliPreferences } = await import('../../src/lib/cli-preferences.js');
+  const { createLocalSqliteDatabaseSync } = await import('../../src/local/sqlite.js');
+  writeCliPreferences(root, { trustedDirectory: true });
+  createLocalSqliteDatabaseSync(path.join(root, '.agentsam/data/agentsam.sqlite')).close();
+  assert.equal(git('status', '--porcelain', '-uall').stdout, '');
+  assert.equal(run(['snapshot', '.'], root).status, 0);
+  assert.equal(git('status', '--porcelain', '-uall').stdout, '');
+});

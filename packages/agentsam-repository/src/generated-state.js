@@ -10,3 +10,6 @@ import path from 'node:path';
 export function ignoreGeneratedState(directory, rules = '*\n') {
   try { fs.writeFileSync(path.join(directory, '.gitignore'), rules, { flag: 'wx' }); } catch {}
 }
+
+// `.agentsam/` can also hold files a project commits, so only machine-local output is listed.
+export const AGENTSAM_DIR_IGNORE = '# AgentSam generated state\n/.gitignore\n/cli.json\n/merkle.json\n/merkle/\n';

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { applyRuntimeMigrations } from './migrations.js';
 import { findCliProjectRoot } from '../lib/cli-preferences.js';
+import { ignoreGeneratedState } from '../../packages/agentsam-repository/src/generated-state.js';
 
 const require = createRequire(import.meta.url);
 
@@ -25,6 +26,8 @@ function resolveFile(filePath) {
 function prepareDatabaseFile(resolved) {
   const dir = path.dirname(resolved);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // The project-owned runtime database must not be committed by `git add -A`.
+  if (path.basename(dir) === 'data' && path.basename(path.dirname(dir)) === '.agentsam') ignoreGeneratedState(dir);
   if (process.platform !== 'win32') {
     try { fs.chmodSync(dir, 0o700); } catch { /* platform policy may own directory mode */ }
   }
