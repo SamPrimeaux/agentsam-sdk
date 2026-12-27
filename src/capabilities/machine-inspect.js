@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveMachineBinary, spawnMachine } from '../commands/machine-binary.js';
+import { ignoreMachineState } from '../commands/machine-state.js';
 
 export function machineAvailable() {
  return resolveMachineBinary().kind !== 'missing';
@@ -21,6 +22,7 @@ export function machineInspect(input={},projectRoot){
   argv.push('--run-id',input.run_id);
  }
  const result=spawnMachine(resolved,argv,{stdio:['ignore','pipe','pipe'],maxBuffer:16*1024*1024,timeoutMs:90000});
+ ignoreMachineState(real);
  if(result.error)return {ok:false,error:result.error.code==='ETIMEDOUT'?'process_timeout':'process_spawn_failed',message:result.error.message};
  if(result.status!==0)return {ok:false,error:'execution_failed',exit_code:result.status,stderr:String(result.stderr||'').slice(-1200)};
  try {return {ok:true,result:JSON.parse(String(result.stdout||'')),source:'agentsam-machine'};}

@@ -14,6 +14,7 @@ import {
   machineRuntimeStatus,
   updateManagedMachine,
 } from './machine-runtime.js';
+import { ignoreMachineState } from './machine-state.js';
 
 function usage() {
   return [
@@ -39,7 +40,7 @@ function usage() {
     '',
     pc.bold('Runtime authority'),
     '  AgentSam manages one user-level Machine runtime under ~/.agentsam/runtimes/machine/.',
-    '  Resolution order: managed runtime → explicit override → PATH → SDK source.',
+    '  Resolution order: managed runtime → explicit override → PATH → SDK source checkout.',
     '  Install and update are explicit; entering a repository never changes the host.',
     '',
     pc.bold('Behavior'),
@@ -98,6 +99,12 @@ function parseArgs(argv = []) {
   out.subcommand = out.positionals[0] || null;
   out.target = out.positionals[1] || null;
   return out;
+}
+
+function installedResolution() {
+  const resolution = resolveMachineBinary();
+  if (resolution.kind === 'missing') throw processError('agentsam-machine is not installed.',{command:'agentsam machine',reason:'precondition_failed',hints:{next:'Run agentsam machine install (builds with Cargo; takes a few minutes).'}});
+  return resolution;
 }
 
 function statusPayload() {
@@ -220,7 +227,7 @@ export async function runMachine(argv = []) {
 
   if (args.subcommand === 'crawl' || args.subcommand === 'mine') {
     const { createRepositoryCrawl, findRefineryCandidates } = await import('../../packages/agentsam-repository/src/index.js');
-    const resolution = resolveMachineBinary();
+    const resolution = installedResolution();
     const targets = [args.target || process.cwd(), ...(args.subcommand === 'mine' ? args.against : [])];
     if (args.subcommand === 'mine' && targets.length < 2) throw usageError('machine mine finds cross-repository code reuse; supply --against <second-repository>',{command:'agentsam machine',hints:{example:'agentsam machine mine . --against ../other-repo'}});
     const graphs = targets.map(target => {
@@ -234,6 +241,7 @@ export async function runMachine(argv = []) {
       reason:['ENOBUFS','ERR_CHILD_PROCESS_STDIO_MAXBUFFER'].includes(result.error.code) ? 'process_output_limit' : 'process_spawn_failed',
       cause:result.error,hints:{example:'agentsam machine install'},
     });
+      ignoreMachineState(abs);
       if (result.status !== 0) throw processError(String(result.stderr || `Machine inspection failed: ${abs}`).trim());
       let inspection;
       try { inspection = JSON.parse(String(result.stdout)); }
@@ -251,7 +259,7 @@ export async function runMachine(argv = []) {
   }
 
   if (args.subcommand === 'inspect') {
-    const resolution = resolveMachineBinary();
+    const resolution = installedResolution();
     const target = args.target || process.cwd();
     const abs = path.resolve(target);
     if (!fs.existsSync(abs)) throw usageError('Machine target not found: '+abs,{command:'agentsam machine',reason:'target_not_found'});
@@ -270,6 +278,7 @@ export async function runMachine(argv = []) {
       reason:['ENOBUFS','ERR_CHILD_PROCESS_STDIO_MAXBUFFER'].includes(result.error.code) ? 'process_output_limit' : 'process_spawn_failed',
       cause:result.error,hints:{example:'agentsam machine install'},
     });
+    ignoreMachineState(abs);
     if (args.json) {
       const stdout = String(result.stdout || '');
       const stderr = String(result.stderr || '');

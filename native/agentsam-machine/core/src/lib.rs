@@ -783,6 +783,7 @@ fn apply_fact_cache(root: &Path, receipt: &mut MachineReceipt) {
 fn persist_fact_cache(root: &Path, receipt: &MachineReceipt) {
     let dir = cache_dir(root);
     let _ = fs::create_dir_all(&dir);
+    bound::ignore_generated_state(&root.join(".agentsam").join("machine"));
     for fact in &receipt.facts {
         let cached = CachedFact {
             parser_version: PARSER_VERSION.to_string(),
@@ -1056,6 +1057,8 @@ mod tests {
             "must not nest .agentsam under the file path: {artifact_dir}"
         );
         assert!(Path::new(artifact_dir).is_dir());
+        let ignore = Path::new(artifact_dir).join("../../.gitignore");
+        assert_eq!(fs::read_to_string(ignore).expect("ignore marker"), "*\n");
     }
 
     #[test]
