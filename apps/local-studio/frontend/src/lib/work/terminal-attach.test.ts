@@ -144,3 +144,16 @@ test("native record body names surface and daemon id; runtime-auto resolves serv
   assert.equal(explicit.connection_id, "conn_live");
   assert.equal(hostedTerminalConnectBody({ lane: "remote", surface: "desktop", clientId: "c", ptySlot: 0, cols: 80, rows: 24 }).surface, "desktop");
 });
+
+test("agentsamd frames with sorted keys are consumed, shell JSON is kept", () => {
+  // Go marshals maps with sorted keys, so `type` is last.
+  const frame = '{"created_at":"2026-12-27T00:16:03Z","cwd":"/home/sam","exit_code":null,"pid":42,"session_id":"pty_1","shell":"/bin/zsh","state":"running","type":"session_attached"}';
+  const attached = new TerminalFrameDecoder().push(frame + "$ ");
+  assert.deepEqual(attached.controls.map((c) => c.type), ["session_attached"]);
+  assert.equal(attached.output, "$ ");
+  for (const other of ['{"exit_code":0,"session_id":"pty_1","type":"exit"}', '{"code":"pty_session_closed","message":"closed","type":"error"}']) {
+    assert.equal(new TerminalFrameDecoder().push(other).controls.length, 1);
+  }
+  const printed = '{"name":"x","type":"error"}';
+  assert.equal(new TerminalFrameDecoder().push(printed).output, printed);
+});

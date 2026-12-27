@@ -289,22 +289,30 @@ export class TerminalFrameDecoder {
     const controls: TerminalControlMessage[] = [];
 
     for (;;) {
-      const match = CONTROL_PREFIX.exec(text);
-      if (!match || !TERMINAL_CONTROL_TYPES.has(match[1]!)) break;
-      const end = firstJsonObjectEnd(text.slice(match[0].indexOf("{")));
+      // Key order is not part of the protocol: agentsamd (Go) sorts keys, so
+      // `type` arrives last. Recognize the object, not its first key.
+      const lead = /^\s*\{/.exec(text);
+      if (!lead) break;
+      const jsonStart = lead[0].length - 1;
+      const typeFirst = TERMINAL_CONTROL_TYPES.has(CONTROL_PREFIX.exec(text)?.[1] ?? "");
+      const end = firstJsonObjectEnd(text.slice(jsonStart));
       if (end < 0) {
         // Known control frame split across socket frames: hold it instead
         // of printing half a JSON object; the next frame completes it.
+        if (!typeFirst) break;
         this.buffered = text;
         return { controls, output: null };
       }
-      const jsonStart = text.indexOf("{");
       let message: TerminalControlMessage;
       try {
         message = JSON.parse(text.slice(jsonStart, jsonStart + end)) as TerminalControlMessage;
       } catch {
         break; // Looked like control, is not valid JSON: preserve as output.
       }
+      // Without `type` first, also require a control-frame field so JSON
+      // printed by a shell command stays ordinary output.
+      if (!TERMINAL_CONTROL_TYPES.has(message.type)
+        || !(typeFirst || typeof message.session_id === "string" || typeof message.code === "string")) break;
       controls.push(message);
       text = text.slice(jsonStart + end);
       // One frame separator glued on by a relay is not shell output.
