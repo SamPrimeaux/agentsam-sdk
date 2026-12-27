@@ -31,6 +31,14 @@ export function makeCredentialRef(input: {
 
 export function sealVaultSecret(material: string, plaintext: string, aad: string): Promise<string>;
 export function vaultFormatForRow(row: { secret_value_encrypted: string; metadata_json?: unknown }): string;
+export const VAULT_FORMAT_ASRUST: "asrust-v1";
+export interface VaultCustody {
+  shouldWrite(accountId: string): Promise<boolean>;
+  seal(row: {accountId: string; service: string; name: string}, plaintext: string): Promise<string>;
+  open(row: {accountId: string; service: string; name: string}, envelope: string): Promise<string>;
+  provision(accountId: string): Promise<{keyId: string; receiptId: string}>;
+}
+export function sealVaultRow(env: { VAULT_MASTER_KEY?: unknown; ASRUST_VAULT_CUSTODY?: VaultCustody }, row: {accountId: string; service: string; name: string; value: string}): Promise<{ciphertext: string; format: string; keyVersion: number}>;
 export const VAULT_FORMAT_V2: "v2-aad";
 export const VAULT_FORMAT_CANONICAL: "v1-aad";
 export const VAULT_FORMAT_LEGACY_IAM: "hkdf-noaad";
@@ -41,7 +49,7 @@ export function vaultKeyMaterials(
   format: string,
 ): string[];
 export function openVaultRow(
-  env: { VAULT_MASTER_KEY?: unknown; VAULT_KEY?: unknown },
+  env: { VAULT_MASTER_KEY?: unknown; VAULT_KEY?: unknown; ASRUST_VAULT_CUSTODY?: VaultCustody },
   row: { secret_value_encrypted: string; metadata_json?: unknown; id?: string; account_id?: string; service_name?: string; secret_name?: string },
   aad: string,
   options?: { db?: { prepare(sql: string): { bind(...args: any[]): { run(): Promise<unknown> } } }; accountId?: string },
