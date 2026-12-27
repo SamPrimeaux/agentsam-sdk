@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { helperServiceView, permissionStateLabel } from "./mac-background-view.ts";
+import { applePlatformRows, helperServiceView, permissionStateLabel } from "./mac-background-view.ts";
 
 test("permission states use plain words and never claim more than the OS said", () => {
   assert.equal(permissionStateLabel("granted"), "Allowed");
@@ -34,4 +34,18 @@ test("ad-hoc signing is called out once, in plain words", () => {
   const view = helperServiceView({ available: true, signingIdentity: "ad_hoc", serviceStatus: "enabled" });
   assert.match(view.note ?? "", /approve it again/);
   assert.equal(helperServiceView({ available: true, signingIdentity: "developer_id", serviceStatus: "enabled" }).note, null);
+});
+
+test("platform diagnostics keep helper permission and hardware readiness distinct", () => {
+  assert.deepEqual(applePlatformRows({ available: true }), []);
+  assert.deepEqual(applePlatformRows({ available: true, platformStatus: { metal: "available" } }), []);
+  const rows = applePlatformRows({ available: true, platformStatus: {
+    permissionScope: "rc_helper_process", screenCapturePreflight: "not_granted",
+    metal: "available", widgetExtension: "not_verified",
+  }});
+  assert.equal(rows.find(row => row.id === "screenCapturePreflight")?.label, "Not allowed for helper");
+  assert.equal(rows.find(row => row.id === "metal")?.label, "Available");
+  assert.equal(rows.find(row => row.id === "widgetExtension")?.label, "Not verified");
+  assert.equal(rows.find(row => row.id === "accessibilityPreflight")?.label, "Not verified");
+  assert.doesNotMatch(helperServiceView({ available: true, serviceStatus: "enabled" }).summary, /Running/);
 });

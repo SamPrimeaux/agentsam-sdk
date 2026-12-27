@@ -55,6 +55,7 @@ export type VaultSecret = {
   created_at: number;
   updated_at: number;
   last4: string | null;
+  crypto_format?: string | null;
   is_default_connection?: boolean;
   validation_status?: "connected" | "auth_error" | "degraded" | null;
   validated_at?: number | null;

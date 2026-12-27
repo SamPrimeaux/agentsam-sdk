@@ -2,7 +2,7 @@
   "name": "@inneranimalmedia/agentsam-vault",
   "version": "2.6.19",
   "type": "module",
-  "description": "AgentSam credential vault core — contracts, AES-GCM crypto, provider registry, resolver. UI lives in agentsam-key-manager.",
+  "description": "AgentSam credential vault core \u2014 contracts, AES-GCM crypto, provider registry, resolver. UI lives in agentsam-key-manager.",
   "main": "./src/index.js",
   "types": "./src/index.d.ts",
   "exports": {
@@ -28,7 +28,8 @@
       "types": "./src/crypto/oauth-envelope.d.ts",
       "default": "./src/crypto/oauth-envelope.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./asrust-host-codec": "./src/crypto/asrust-host-codec.js"
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs"

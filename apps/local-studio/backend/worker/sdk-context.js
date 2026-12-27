@@ -1,6 +1,30 @@
 import { lookupAccountApiKey } from './credential-authority.js';
 import { listPlugins } from '@inneranimalmedia/agentsam-sdk/plugins';
 
+// Explicit, bounded private service-binding probe. Report only the documented
+// readiness state, never the root key, key records, external configuration or
+// an operation authorization. Older ASRust deployments may omit KMS entirely.
+async function readCryptographicAuthority(env, authType, tokenPermissions) {
+  const result = {
+    source: authType === 'api_key' ? (env.ASRUST ? 'asrust' : 'identity_registry') : 'auth_sessions',
+    binding_state: env.ASRUST ? 'bound_unverified' : 'not_bound',
+    kms_state: 'unknown',
+    explicit_kms_scopes: authType === 'api_key'
+      ? tokenPermissions.filter(scope => typeof scope === 'string' && /^kms\.[a-z0-9_.]+$/.test(scope))
+      : [],
+    operations_verified: false,
+  };
+  if (!env.ASRUST) return result;
+  try {
+    const response = await env.ASRUST.fetch('https://auth.internal/health', { signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return { ...result, binding_state: 'unavailable' };
+    const data = await response.json();
+    if (data?.project !== 'asrust' || data?.status !== 'ok') return { ...result, binding_state: 'unavailable' };
+    return { ...result, binding_state: 'responded',
+      kms_state: ['configured', 'not_configured'].includes(data.kms?.status) ? data.kms.status : 'unknown' };
+  } catch { return { ...result, binding_state: 'unavailable' }; }
+}
+
 function bearerFrom(request) {
   const value = String(request?.headers?.get?.('authorization') || '');
   const match = value.match(/^Bearer\s+(\S+)$/i);
@@ -220,6 +244,8 @@ export async function handleSdkContextRequest(request, env, options = {}) {
     }
   }
 
+  const cryptographicAuthority = new URL(request.url).searchParams.get('probe') === 'asrust'
+    ? await readCryptographicAuthority(env, authType, tokenPermissions) : undefined;
   return json({
     ok: true,
     authenticated: true,
@@ -245,6 +271,7 @@ export async function handleSdkContextRequest(request, env, options = {}) {
     session_id: authSession?.id || null,
     tokenPermissions,
     token_permissions: tokenPermissions,
+    ...(cryptographicAuthority ? { cryptographic_authority: cryptographicAuthority } : {}),
     ...(capabilityCatalog ? { capability_catalog: capabilityCatalog } : {}),
     ...(providerInventory ? { provider_inventory: providerInventory } : {}),
     ...(toolCatalog ? { tool_catalog: toolCatalog } : {}),
