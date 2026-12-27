@@ -2,11 +2,13 @@
 /** Publish only explicitly selected packages or packages with proven source changes. */
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { buildPublishPlan, collectPackageManifests, verifyPackage } from '../src/commands/package.js';
 import { assertRequestedCandidates, queryRegistryVersions } from './ci/release-input.mjs';
+import { packReleaseArtifact, compareReleaseArtifact, queryRegistryArtifact, verifyPublishedArtifact } from './ci/release-artifact.mjs';
 
 const require = createRequire(import.meta.url);
 const semver = require('semver');
@@ -20,6 +22,7 @@ if (!['--plan', '--preflight', '--publish', '--publish-local'].includes(mode)) {
 const selectedNames = [];
 const requiredNames = [];
 let confirmation = null;
+let resumePublished = false;
 for (let index = 0; index < argv.length; index += 1) {
   const arg = argv[index];
   if (arg === '--package') {
@@ -36,6 +39,8 @@ for (let index = 0; index < argv.length; index += 1) {
     index += 1;
   } else if (arg.startsWith('--require-package=')) {
     requiredNames.push(arg.slice('--require-package='.length));
+  } else if (arg === '--resume-cohort') {
+    resumePublished = true;
   } else if (arg.startsWith('--confirm=')) {
     confirmation = arg.slice('--confirm='.length);
   } else {
@@ -46,6 +51,7 @@ if (new Set(selectedNames).size !== selectedNames.length) throw new Error('dupli
 if (new Set(requiredNames).size !== requiredNames.length) throw new Error('duplicate_required_package');
 
 const localPublish = mode === '--publish-local';
+if (resumePublished && (!selectedNames.length || !['--preflight','--publish'].includes(mode))) throw new Error('release_resume_requires_explicit_cohort');
 if (localPublish && (process.env.CI === 'true' || !process.stdin.isTTY)) {
   throw new Error('local_publish_requires_interactive_terminal');
 }
@@ -53,7 +59,7 @@ if (mode === '--publish' && (process.env.CI !== 'true' || process.env.GITHUB_REF
   throw new Error('publish_requires_approved_main_and_github_oidc');
 }
 
-const plan = await buildPublishPlan({ root, selectedNames });
+const plan = await buildPublishPlan({ root, selectedNames, resumePublished });
 const packages = collectPackageManifests(root);
 const packageByNameAndPath = new Map(packages.map((pkg) => [`${pkg.name}\0${pkg.relativeDir}`, pkg]));
 
@@ -146,7 +152,7 @@ for (const item of plan.publish_order) {
   validateInternalDependencies(item, plan.publish_order);
   const exact = registryQuery(`${item.name}@${item.version}`);
   if (!exact.ok) throw new Error(`registry_state_unverified:${item.name}@${item.version}`);
-  if (exact.versions.includes(item.version)) throw new Error(`version_already_published:${item.name}@${item.version}`);
+  if (exact.versions.includes(item.version) && !resumePublished) throw new Error(`version_already_published:${item.name}@${item.version}`);
 }
 
 if (mode === '--preflight') {
@@ -160,30 +166,47 @@ for (const item of plan.publish_order) {
   if (!report.ok) throw new Error(`package_verification_failed:${item.name}:${report.blockers.join('; ')}`);
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-for (const item of plan.publish_order) {
-  const pkg = packageByNameAndPath.get(`${item.name}\0${item.path}`);
-  if (!pkg) throw new Error(`package_source_missing:${item.name}`);
-  const confirmationLabel = `${item.name}@${item.version}`;
-  const exact = registryQuery(confirmationLabel);
-  if (!exact.ok) throw new Error(`registry_state_unverified:${confirmationLabel}`);
-  if (exact.versions.includes(item.version)) throw new Error(`version_already_published:${confirmationLabel}`);
-  console.log(`PUBLISH ${confirmationLabel}`);
-  const result = npm(['publish', '--access', 'public', ...(localPublish ? [] : ['--provenance'])], pkg.dir);
-  if (result.status !== 0) throw new Error(`npm_publish_failed:${confirmationLabel}`);
-
-  let confirmed = false;
-  for (let attempt = 0; attempt < 36; attempt += 1) {
-    const published = registryQuery(`${item.name}@${item.version}`);
-    if (published.ok && published.versions.includes(item.version)) {
-      confirmed = true;
-      break;
-    }
-    console.log(`WAIT_REGISTRY_VISIBILITY ${confirmationLabel} attempt ${attempt + 1}/36`);
-    await sleep(5000);
+const artifactDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-release-'));
+try {
+  const artifacts = new Map();
+  // Pack and verify every exact cohort member before any irreversible mutation.
+  for (const item of plan.publish_order) {
+    const pkg = packageByNameAndPath.get(item.name + '\0' + item.path);
+    if (!pkg) throw new Error('package_source_missing:' + item.name);
+    const artifact = packReleaseArtifact(pkg, artifactDir);
+    const state = compareReleaseArtifact(artifact.spec, artifact.integrity, queryRegistryArtifact(artifact.spec, { cwd: root }));
+    if (state === 'matches' && !resumePublished) throw new Error('version_already_published:' + artifact.spec);
+    artifacts.set(item.name, artifact);
   }
-  if (!confirmed) throw new Error(`version_not_visible_after_publish:${confirmationLabel}`);
-  console.log(`PUBLISHED_VERIFIED ${confirmationLabel}`);
-}
 
-console.log(`AGENTSAM_PACKAGE_RELEASES_VERIFIED ${plan.publish_order.length}`);
+  for (const item of plan.publish_order) {
+    const pkg = packageByNameAndPath.get(item.name + '\0' + item.path);
+    const artifact = artifacts.get(item.name);
+    const { spec, integrity, file } = artifact;
+    const state = compareReleaseArtifact(spec, integrity, queryRegistryArtifact(spec, { cwd: root }));
+    if (state === 'matches') {
+      if (!resumePublished) throw new Error('version_already_published:' + spec);
+      console.log('RESUMED_ARTIFACT_VERIFIED ' + spec + ' ' + integrity);
+      continue;
+    }
+    // Publishing a tarball rather than a directory bypasses its lifecycle.
+    // Preserve the existing prepublishOnly gate, after predecessors are visible.
+    if (pkg.manifest.scripts?.prepublishOnly && npm(['run', 'prepublishOnly'], pkg.dir).status !== 0) {
+      throw new Error('package_prepublish_gate_failed:' + spec);
+    }
+    console.log('PUBLISH ' + spec + ' ' + integrity);
+    const result = npm(['publish', file, '--ignore-scripts', '--access', 'public', ...(localPublish ? [] : ['--provenance'])], pkg.dir);
+    // Even a failed CLI exit may mean registry admission succeeded before a
+    // network interruption. Resolve ambiguity by checking the immutable bytes,
+    // never by attempting to overwrite the version.
+    const confirmed = await verifyPublishedArtifact(artifact, {
+      query: name => queryRegistryArtifact(name, { cwd: root }),
+      onWait: (attempt, attempts) => console.log('WAIT_REGISTRY_VISIBILITY ' + spec + ' attempt ' + attempt + '/' + attempts),
+    });
+    if (!confirmed) throw new Error((result.status === 0 ? 'version_not_visible_after_publish:' : 'npm_publish_unconfirmed:') + spec);
+    console.log('PUBLISHED_VERIFIED ' + spec + ' ' + integrity);
+  }
+  console.log('AGENTSAM_PACKAGE_RELEASES_VERIFIED ' + plan.publish_order.length);
+} finally {
+  fs.rmSync(artifactDir, { recursive: true, force: true });
+}

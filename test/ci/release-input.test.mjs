@@ -50,3 +50,10 @@ test('scene dependency verification is driven by manifests not stale version con
  assert.doesNotThrow(()=>assertSceneDependencies(scene,siblings,spec=>{assert.equal(spec,`${sibling}@^2.6.19`); return {ok:true,versions:['2.6.19']};}));
  assert.throws(()=>assertSceneDependencies(scene,siblings,()=>({ok:true,versions:['2.6.15']})),/dependency_version_unverified/);
 });
+
+test('stable release resume is restricted to an explicit approved cohort', () => {
+  const common = { mode: 'stable', ref: 'refs/heads/main', actualVersion: '2.6.24', approvedVersion: '2.6.24', resumeCohort: true };
+  assert.throws(() => validateReleaseInputs(common), /release_resume_requires_explicit_cohort/);
+  assert.deepEqual(validateReleaseInputs({ ...common, packages: '@inneranimalmedia/agentsam-sdk,@inneranimalmedia/agentsam-rc' }),
+    ['@inneranimalmedia/agentsam-sdk','@inneranimalmedia/agentsam-rc']);
+});
