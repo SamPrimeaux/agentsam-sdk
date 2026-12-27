@@ -337,6 +337,7 @@ function mapSettingsSecret(row: any): SettingsSecret {
     lastUsedAt: row.last_used_at == null ? null : Number(row.last_used_at),
     usageCount: Number(row.usage_count || 0), createdAt: Number(row.created_at || 0),
     updatedAt: Number(row.updated_at || 0), last4: row.last4 || null,
+    cryptoFormat: row.crypto_format || null,
   };
 }
 function mapSettingsService(row: any): SettingsService {

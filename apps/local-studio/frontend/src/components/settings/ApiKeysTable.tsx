@@ -306,6 +306,7 @@ export function ApiKeysTable({
                   </div>
                   <p className=" text-sm text-muted-foreground">
                     {secret.last4 ? `•••• ${secret.last4}` : "Encrypted"}
+                    {secret.crypto_format === "asrust-v1" && <span className="mt-1 block text-xs text-muted-foreground">ASRust custody</span>}
                   </p>
                   <p className="text-sm text-muted-foreground">{formatUnixDate(secret.updated_at)}</p>
                   <div className="flex flex-wrap justify-start gap-1 md:justify-end">

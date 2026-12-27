@@ -90,8 +90,10 @@ export function createAsrustVaultCustody({ binding, protobuf, schemas, profileFo
         !cipher.key.keyVersion || cipher.purpose !== 1 || !cipher.format || !cipher.ciphertext?.length)
       throw fail('vault_kms_response_invalid');
   }
+  const allowedWrite = (p, row) => p?.writeEnabled === true &&
+    (!p.writeTarget || (p.writeTarget.service === row?.service && p.writeTarget.name === row?.name));
   return Object.freeze({
-    async shouldWrite(accountId) { return (await profile(accountId))?.writeEnabled === true; },
+    async shouldWrite(accountId, row) { return allowedWrite(await profile(accountId), row); },
     // Explicit provisioning only. Normal write/read never creates or rotates keys.
     async provision(accountId) {
       const p = await checked(accountId, 'kms.keys.create');
@@ -102,7 +104,7 @@ export function createAsrustVaultCustody({ binding, protobuf, schemas, profileFo
     async seal(row, plaintext) {
       const aad = context(row);
       const p = await checked(row.accountId, 'kms.encrypt');
-      if (p.writeEnabled !== true) throw fail('vault_kms_write_not_enabled');
+      if (!allowedWrite(p, row)) throw fail('vault_kms_write_not_enabled');
       const bytes = enc.encode(plaintext);
       if (!bytes.length || bytes.length > 65536) throw fail('vault_kms_payload_invalid');
       try {

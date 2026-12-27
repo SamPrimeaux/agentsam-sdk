@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createAsrustVaultCustody, sealVaultRow, openVaultRow, mintVaultMasterKeyV1 } from '../src/index.js';
+import { withAsrustVaultCustody, provisionCanaryCustody } from '../../../apps/local-studio/backend/worker/asrust-vault-host.js';
 const checkout=process.env.ASRUST_CHECKOUT;
 if (!checkout) throw Error('ASRUST_CHECKOUT required (build locally first)');
 const root=resolve(checkout);
@@ -68,5 +69,20 @@ try {
  assert.equal((await openVaultRow(env,row,aad,{accountId:'acct_fixture'})).value,'kms fixture');
  const count=await db.prepare("SELECT COUNT(*) n FROM secret_audit_log WHERE secret_source='asrust_kms'").first();
  assert.ok(count.n>=3);
+ const target={service:'openai',name:'agentsam-kms-canary-fixture'};
+ const host=withAsrustVaultCustody({
+   ASRUST:{fetch:(url,init)=>mf.dispatchFetch(url,init)},VAULT_MASTER_KEY:env.VAULT_MASTER_KEY,
+   ASRUST_VAULT_PROFILE:JSON.stringify({version:1,accountId:'acct_fixture',keyId:'vault_canary',
+     credential:token,writeEnabled:true,writeTarget:target}),
+ },{protobuf,schemas});
+ assert.ok((await provisionCanaryCustody(host,'acct_fixture')).receiptId);
+ const canary=await sealVaultRow(host,{accountId:'acct_fixture',...target,value:'canary fixture'});
+ assert.equal(canary.format,'asrust-v1');
+ assert.equal((await sealVaultRow(host,{accountId:'acct_fixture',...target,name:'ordinary',value:'legacy fixture'})).format,'v2-aad');
+ assert.equal((await sealVaultRow(host,{accountId:'acct_other',...target,value:'other fixture'})).format,'v2-aad');
+ assert.equal((await openVaultRow(host,{account_id:'acct_fixture',service_name:target.service,
+   secret_name:target.name,secret_value_encrypted:canary.ciphertext,metadata_json:'{"crypto_format":"asrust-v1"}'},
+   'acct_fixture:'+target.service+':'+target.name,{accountId:'acct_fixture'})).value,'canary fixture');
+ await assert.rejects(provisionCanaryCustody(host,'acct_other'),/vault_kms_profile_unavailable/);
  console.log('PASS actual private ASRust binding: scoped provisioning, encrypt/decrypt, legacy coexistence, AAD, cross-account and wildcard rejection, read after write opt-out.');
 } finally { await mf.dispose(); await rm(dir,{recursive:true,force:true}); }

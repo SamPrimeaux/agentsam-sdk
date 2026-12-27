@@ -29,6 +29,7 @@ import { resolveManifestRouteNamespace } from "./manifest-route-namespace.js";
 import { serveIncludedWasmAsset } from "./included-wasm-assets.js";
 import installScript from "../../../../scripts/install.sh";
 import { handleCloudflareConnectionRequest, isCloudflareConnectionPath } from "@inneranimalmedia/agentsam-connector-cloudflare/routes";
+import { withAsrustVaultCustody, provisionCanaryCustody } from "./asrust-vault-host.js";
 import { withCloudflarePluginOAuthStore } from "./cloudflare-plugin-oauth.js";
 import { resolveCloudflareOAuthClient } from "@inneranimalmedia/agentsam-connector-cloudflare";
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
@@ -66,6 +67,7 @@ import { withLocalStudioCmsContext } from "@inneranimalmedia/agentsam-cms/accoun
 import { serveCanonicalHomepage } from "./canonical-homepage.js";
 import { isPublicSitePath, publicSitePathForRequest, servePublicSitePage } from "./public-site.js";
 import { handlePublicConfigRequest } from "./public-config.js";
+import { listNativeOAuthAvailability } from "@inneranimalmedia/agentsam-identity/contracts/sign-in-options";
 import { handleGoogleDesktopExchangeRequest } from "./goaude.js";
 import {
   handleGoogleCliCloudRequest,
@@ -483,6 +485,7 @@ async function handleList(env, accountId) {
         created_at: r.created_at,
         updated_at: r.updated_at,
         last4: typeof metadata.last4 === "string" ? metadata.last4 : null,
+        crypto_format: typeof metadata.crypto_format === "string" ? metadata.crypto_format : null,
         is_default_connection: selectedConnectionByProvider.get(String(r.service_name || '').toLowerCase()) === String(r.id),
         validation_status: typeof metadata.validation_status === "string" ? metadata.validation_status : null,
         validated_at: Number.isFinite(Number(metadata.validated_at)) ? Number(metadata.validated_at) : null,
@@ -596,6 +599,7 @@ async function handleCreate(env, accountId, body) {
     vault_item_id: row?.id || id,
     service,
     name,
+    crypto_format: sealed.format,
     last4: last4(value),
   });
 }
@@ -1062,7 +1066,7 @@ async function handleLlmInventory(env, userId, request) {
 export default {
   ...nitroWorker,
   async email(message, env, context) {
-    const hostedEnv = withCloudflarePluginOAuthStore(env);
+    const hostedEnv = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env));
     try { return await handleCloudflareInboundEmail(message, hostedEnv, context); }
     catch (error) {
       console.error("AgentSam inbound email processing failed", error?.code || error?.message || error);
@@ -1070,12 +1074,12 @@ export default {
     }
   },
   async queue(batch,env,context) {
-    return consumeCloudflareEmailEvents(batch,withCloudflarePluginOAuthStore(env));
+    return consumeCloudflareEmailEvents(batch,withAsrustVaultCustody(withCloudflarePluginOAuthStore(env)));
   },
   async scheduled(controller, env, context) {
     // Wake the existing D1-backed queue, not a provider-specific queue or binding.
     if (typeof nitroWorker.scheduled === 'function') await nitroWorker.scheduled(controller,env,context);
-    const hostedEnv = withCloudflarePluginOAuthStore(env);
+    const hostedEnv = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env));
     await drainHostedAcpQueue(hostedEnv);
     try { await drainWebhookDeliveries(hostedEnv); }
     catch (error) { console.error('AgentSam webhook delivery drain failed', error?.code || error?.message || error); }
@@ -1087,7 +1091,7 @@ export default {
     catch (error) { console.error('AgentSam communications drain failed', error?.code || error?.message || error); }
   },
   async fetch(request, env, context) {
-    env = withCloudflarePluginOAuthStore(env);
+    env = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env));
     const url = new URL(request.url);
 
     // Cloudflare Access calls these server-to-server, before any session handling.
@@ -1710,7 +1714,7 @@ export default {
 
     // Stock public OAuth / issuer config (no secrets) — CLI resolves desktop client from here.
     if (url.pathname === "/api/public-config") {
-      return handlePublicConfigRequest(request, env);
+      return handlePublicConfigRequest(request, env, { nativeOAuthProviders: listNativeOAuthAvailability(env) });
     }
 
     // IAM can request an owner-side refresh without receiving Studio secrets.
@@ -2991,6 +2995,17 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           return metadata.internal !== true && metadata.credential_storage !== "none";
         });
         return json({ ok: true, services, can_manage: false }, 200, headers);
+      }
+
+      // Explicit provisioning; no auto-mint or user-selected account/key.
+      if (url.pathname === "/api/vault/kms/provision" && request.method === "POST") {
+        try {
+          const result = await provisionCanaryCustody(env, userId);
+          return json({ok:true, receipt_id:result.receiptId}, 200, {...headers,"cache-control":"no-store"});
+        } catch (error) {
+          const code = error?.code || 'vault_kms_unavailable';
+          return json({ok:false,error:code}, code === 'vault_kms_profile_unavailable' ? 404 : code === 'vault_kms_authority_denied' ? 403 : 503, {...headers,"cache-control":"no-store"});
+        }
       }
 
       if (url.pathname === "/api/vault/secrets" && request.method === "GET") {

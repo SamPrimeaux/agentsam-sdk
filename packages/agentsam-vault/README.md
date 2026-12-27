@@ -142,3 +142,17 @@ ASRUST_CHECKOUT=/path/to/local/asrust node scripts/test-asrust-binding.mjs
 
 The test uses temporary D1, disposable credentials and a randomly generated
 test root only; it never reads or changes production secrets.
+
+
+### Local Studio production canary
+
+The Worker composes custody from the deployment-only ASRUST_VAULT_PROFILE secret
+(version 1, accountId, keyId, credential, writeEnabled and writeTarget with service
+and an agentsam-kms-canary-* name). Only that exact row can receive a new KMS
+envelope. Existing ordinary writes and reads are unchanged. Provision through
+the authenticated account's explicit POST /api/vault/kms/provision route; the
+host chooses the account and key and returns a receipt, not credential material.
+The public build contains a null codec; the trusted deploy host stages the
+canonical generated protobuf from a clean ASRust checkout via ASRUST_CHECKOUT.
+Do not distribute this generated private codec or its source in npm/Git.
+A build without the codec fails closed for the named encrypted row.

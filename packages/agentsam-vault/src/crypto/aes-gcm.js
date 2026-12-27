@@ -179,7 +179,7 @@ export function vaultFormatForRow(row) {
 export async function sealVaultRow(env, { accountId, service, name, value }) {
   if (!accountId || !service || !name || typeof value !== 'string' || !value) throw new Error('vault_secret_fields_required');
   const custody = env?.ASRUST_VAULT_CUSTODY;
-  if (custody && await custody.shouldWrite(accountId)) {
+  if (custody && await custody.shouldWrite(accountId, { service, name })) {
     const ciphertext = await custody.seal({accountId, service, name}, value);
     if (!isAsrustVaultEnvelope(ciphertext)) throw new Error('vault_kms_response_invalid');
     return { ciphertext, format: VAULT_FORMAT_ASRUST, keyVersion: 3 };
