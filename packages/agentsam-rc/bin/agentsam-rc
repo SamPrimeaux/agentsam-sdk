@@ -1,36 +1,40 @@
 #!/usr/bin/env node
-import { runRemote } from '../dist/src/commands/remote.js';
-import { renderCliError } from '../dist/src/errors/index.js';
+import { readFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
 
-const args = process.argv.slice(2);
-const command = args.shift();
-
-if (command === '--version' || command === '-v') {
-  const { default: { version } } = await import('../package.json', { with: { type: 'json' } });
-  process.stdout.write(`${version}\n`);
-} else if (command === 'remote') {
-  try {
-    const { default: { version } } = await import('../package.json', { with: { type: 'json' } });
-    const code = await runRemote(args, { consumerRemote: true, version });
-    process.exitCode = Number.isInteger(code) ? code : 0;
-  } catch (error) {
-    process.stderr.write(`${renderCliError(error, { json: args.includes('--json') })}\n`);
-    process.exitCode = Number.isInteger(error?.exitCode) ? error.exitCode : 1;
+const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+const help = () => process.stdout.write([
+  'AgentSam Remote Control — MCP plugin',
+  '',
+  '  agentsam-rc                        Local MCP server (stdio, no sign-in)',
+  '  agentsam-rc mcp [--cwd DIRECTORY]  Local MCP server (stdio)',
+  '  agentsam-rc remote --resource HTTPS_MCP_URL --token-file PRIVATE_FILE',
+  '                                     Authenticated remote MCP proxy (stdio)',
+  '  agentsam-rc --version',
+  '',
+  'Manage machines, enrollment, tunnels and runtimes with the AgentSam SDK/Studio, not RC.',
+  'An MCP client with OAuth support can connect directly to the remote MCP resource.',
+  '',
+].join('\n'));
+try {
+  const args = process.argv.slice(2);
+  const first = args[0];
+  if (first === '--version' || first === '-v') process.stdout.write(version + '\n');
+  else if (args.includes('--help') || args.includes('-h')) help();
+  else if (first === 'remote') {
+    const { values } = parseArgs({ args: args.slice(1), options: { resource: { type: 'string' }, 'token-file': { type: 'string' } }, strict: true });
+    if (!values.resource || !values['token-file']) {
+      throw new Error('Remote MCP requires --resource and --token-file. Machine pairing/setup belongs to AgentSam SDK/Studio (agentsam remote).');
+    }
+    const { serveRemote, readTokenFile } = await import('../src/remote.js');
+    await serveRemote({ resource: values.resource, token: await readTokenFile(values['token-file']), version });
+  } else {
+    const { values } = parseArgs({ args: first === 'mcp' || first === 'local' ? args.slice(1) : args,
+      options: { cwd: { type: 'string' } }, strict: true });
+    const { serveLocal } = await import('../src/local.js');
+    await serveLocal({ version, cwd: values.cwd });
   }
-} else if (command === '--help' || command === '-h' || !command) {
-  process.stdout.write([
-    '',
-    'AgentSam Remote Control',
-    '',
-    '  npx @inneranimalmedia/agentsam-rc@latest remote',
-    '  npx @inneranimalmedia/agentsam-rc@latest remote status',
-    '  npx @inneranimalmedia/agentsam-rc@latest remote whoami',
-    '  npx @inneranimalmedia/agentsam-rc@latest remote --logout',
-    '  npx @inneranimalmedia/agentsam-rc@latest remote --report',
-    '  npx @inneranimalmedia/agentsam-rc@latest remote --help',
-    '',
-  ].join('\n'));
-} else {
-  process.stderr.write(`Unknown command: ${command}. Run with --help.\n`);
-  process.exitCode = 2;
+} catch (error) {
+  process.stderr.write('agentsam-rc: ' + (error?.message || 'startup_failed') + '\n');
+  process.exitCode = 1;
 }

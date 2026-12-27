@@ -253,19 +253,13 @@ test('discovery is served and CIMD is not advertised without a secure fetch tran
   assert.equal((await (await req(withCimd.rc, '/.well-known/oauth-authorization-server')).json()).client_id_metadata_document_supported, true);
 });
 
-test('the authenticated RC catalog exposes canonical tools and the legacy terminal alias with separate management scopes', async () => {
+test('the authenticated RC catalog exposes only control tools, not machine or container administration', async () => {
   const { rc } = await build();
-  const t = await tokens(rc, 'openid terminal.read terminal.execute terminal.manage file.read file.write');
+  const t = await tokens(rc, 'openid terminal.read terminal.execute file.read file.write');
   const listed = await rpcResult(rc, t.access_token, 'tools/list', {});
   const names = listed.result.tools.map(tool => tool.name).sort();
   const expected = [
     'rc.machines.list',
-    'rc.machine.pair',
-    'rc.machine.update',
-    'rc.machine.rotate',
-    'rc.machine.revoke',
-    'rc.machine.remove',
-    'rc.machine.tunnel',
     'rc.fs.list',
     'rc.fs.read',
     'rc.fs.write',
@@ -290,13 +284,14 @@ test('the authenticated RC catalog exposes canonical tools and the legacy termin
     'rc.terminal.run',
   ].sort();
   assert.deepEqual(names, expected);
-  assert.equal(names.length, 29);
+  assert.equal(names.length, 23);
   const health = await (await req(rc, '/health')).json();
-  assert.equal(health.tool_count, 36);
+  assert.equal(health.tool_count, 23);
+  assert.ok(!names.some(name => name.startsWith('rc.machine.') || name.startsWith('container.')));
 
   const readOnly = await tokens(rc, 'openid terminal.read');
-  const denied = await tool(rc, readOnly.access_token, 'rc.machine.pair', {
-    name: 'test-machine', execution_lane: 'local', substrate: 'host',
+  const denied = await tool(rc, readOnly.access_token, 'rc.fs.write', {
+    connection_id: 'conn_native', path: '/tmp/test-file', content: 'denied',
   });
   assert.equal(denied.structuredContent.error, 'insufficient_scope');
 });
@@ -311,7 +306,7 @@ test('default RC authorization requests read-only filesystem access while keepin
   assert.equal(granted.has('file.write'), false);
   assert.ok(granted.has('terminal.read'));
   assert.equal(granted.has('terminal.execute'), false);
-  assert.equal(granted.has('terminal.manage'), false, 'machine management remains separately consented');
+  assert.equal(granted.has('terminal.manage'), false, 'machine management remains outside RC');
 });
 
 test('authorize requires a real session; consent is explicit, signed and bound to that session', async () => {

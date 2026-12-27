@@ -1,105 +1,152 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { runRemote, matchingRemoteMachines } from '../dist/src/commands/remote.js';
-import { resolveLocalStudioHostOrigin } from '../dist/src/lib/app-authority.js';
-import { studioRequest } from '../dist/src/remote-control/studio-client.js';
-import { readDeviceIdentity } from '../dist/src/remote-control/device-identity.js';
-import { saveAccountSession, readAccountSession } from '../dist/src/lib/account-session.js';
-const pkg = new URL('../', import.meta.url);
-const canonical = new URL('../../', pkg);
-test('RC packages the canonical source, not an SDK npm dependency', () => {
-  const manifest = JSON.parse(readFileSync(new URL('package.json', pkg)));
-  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(manifest.dependencies['@inneranimalmedia/agentsam-sdk'], undefined);
-  for (const rel of ['src/lib/auth.js', 'src/commands/remote.js', 'src/lib/account-session.js', 'src/remote-control/studio-client.js', 'apps/agentsam-go-worker/runtime/go.mod']) assert.deepEqual(readFileSync(new URL('dist/' + rel, pkg)), readFileSync(new URL(rel, canonical)));
-  assert.equal(execFileSync(process.execPath, ['bin/agentsam-rc', '--version'], { cwd: pkg, encoding: 'utf8' }).trim(), manifest.version);
-});
-test('standalone RC inherits the canonical hosted installation configuration', () => {
-  const app = JSON.parse(readFileSync(new URL('apps/local-studio/agentsam.app.json', canonical)));
-  assert.equal(resolveLocalStudioHostOrigin(), app.hosts.find(host => host.role === 'production').origin);
-});
-test('native sessions cannot be transmitted to another installation', async () => {
-  let called = false;
-  await assert.rejects(studioRequest('/api/sdk/context', { hostOrigin: 'https://other.example.test', authorityLoader: async () => ({ value: 'native-session', kind: 'agentsam_local_studio_session', session: { host_origin: 'https://owner.example.test' } }), fetchImpl: async () => { called = true; } }), /different installation/);
-  assert.equal(called, false);
-});
-test('RC explicitly selects its installation and reuses the canonical account authority', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'agentsam-rc-test-'));
-  try {
-    const host = 'https://studio.example.test';
-    let auth = false;
-    let setup;
-    const code = await runRemote(['start','--server',host,'--yes','--local-only'], { home, env: {}, interactive: true, write: () => {}, authorityLoader: async () => auth ? { value: 'native-session', kind: 'agentsam_local_studio_session', session: { host_origin: host } } : { value: '' }, authenticateViaLocalStudioImpl: async ({ studioHost }) => { assert.equal(studioHost, host); auth = true; }, runSetupRuntimeImpl: async (args) => { setup = args; return 0; }, runConnectImpl: async () => 0 });
-    assert.equal(code, 0);
-    assert.ok(setup.includes(host));
-  } finally { rmSync(home, { recursive: true, force: true }); }
-});
-test('RC logout revokes only its current connection before local cleanup', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'agentsam-rc-test-'));
-  try {
-    const host = 'https://studio.example.test';
-    const calls = [];
-    const code = await runRemote(['--logout'], { home, env: {}, interactive: false, write: () => {}, readMachineConfigImpl: () => ({ server: host, connectionId: 'conn_123', instanceId: 'tinst_123' }), authorityLoader: async () => ({ value: 'native-session', session: { host_origin: host } }), studioRequestImpl: async (path, opts) => { calls.push([path, opts.hostOrigin, opts.method]); return {}; }, runRuntimeImpl: async () => 0, removeMachineConfigImpl: () => calls.push('remove') });
-    assert.equal(code, 0);
-    assert.deepEqual(calls, [['/api/machines/conn_123/revoke', host, 'POST'], 'remove']);
-    assert.equal(readDeviceIdentity(home, {}).hostOrigin, host);
-  } finally { rmSync(home, { recursive: true, force: true }); }
-});
-test('local account session stores the host and native credential separately', () => {
-  const home = mkdtempSync(join(tmpdir(), 'agentsam-rc-test-'));
-  try {
-    saveAccountSession({ session_id: 'native-session', host_origin: 'https://studio.example.test' }, { home, env: {} });
-    const session = readAccountSession({ home, env: {} });
-    assert.equal(session.access_token, null);
-    assert.equal(session.session_id, 'native-session');
-    assert.equal(session.credential_kind, 'agentsam_local_studio_session');
-  } finally { rmSync(home, { recursive: true, force: true }); }
-});
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { z } from 'zod';
 
-import { renderRemoteBoot, remoteBootColor } from '../dist/src/remote-control/remote-boot.js';
-test('ANSI boot wordmark fits the terminal and honors NO_COLOR', () => {
-  const colored = renderRemoteBoot({ columns: 80, color: true });
-  const plain = renderRemoteBoot({ columns: 80, color: false });
-  assert.match(colored, /\x1b\[38;2;/);
-  assert.match(colored, /\x1b\[38;2;56;189;248m/);
-  assert.match(plain, /AgentSam Remote Control/);
-  assert.doesNotMatch(plain, /\x1b/);
-  for (const columns of [78,98,134,178]) {
-    const result = renderRemoteBoot({ columns });
-    assert.ok(result.replace(/\x1b\[[0-9;]*m/g, '').split('\n').every(row => [...row].length <= columns));
+const bin = process.env.RC_TEST_BIN || fileURLToPath(new URL('../bin/agentsam-rc', import.meta.url));
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function connect(args, home) {
+  const transport = new StdioClientTransport({
+    command: process.execPath, args: [bin, ...args],
+    env: { ...process.env, HOME: home, AGENTSAM_HOME: path.join(home, '.agentsam'), PATH: '/usr/bin:/bin', NO_COLOR: '1' },
+    stderr: 'pipe',
+  });
+  const client = new Client({ name: 'rc-test', version: '1.0.0' }, {});
+  await client.connect(transport);
+  return client;
+}
+function result(response) {
+  assert.notEqual(response.isError, true, JSON.stringify(response));
+  return response.structuredContent;
+}
+async function eventually(fn, predicate) {
+  for (let n = 0; n < 60; n++) {
+    const value = await fn();
+    if (predicate(value)) return value;
+    await sleep(50);
   }
-  assert.ok(plain.split('\n').every(row => [...row].length <= 80));
-  assert.equal(remoteBootColor({ NO_COLOR: '' }), false);
-  assert.equal(remoteBootColor({ TERM: 'dumb' }), false);
-  assert.match(renderRemoteBoot({ columns: 30 }), /AgentSam/);
+  throw new Error('operation did not reach expected state');
+}
+
+test('packed/local stdio works without account, SDK, daemon or Go and executes real OS operations', { timeout: 30000 }, async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'rc-local-test-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const client = await connect(['mcp', '--cwd', home], home);
+  t.after(() => client.close());
+  const names = (await client.listTools()).tools.map(tool => tool.name);
+  assert.equal(names.length, 21);
+  assert.ok(names.includes('rc.session.start'));
+  assert.ok(!names.some(name => name.startsWith('rc.machine.') || name.startsWith('container.') || name === 'agentsam_terminal_remote' || name === 'agentsam_terminal_sandbox'));
+  const call = (name, args) => client.callTool({ name, arguments: args });
+  const m = result(await call('rc.machines.list', {}));
+  assert.equal(m.machines[0].connections[0].connectionId, 'local');
+  const c = { connection_id: 'local' };
+  const directory = path.join(home, 'project');
+  const file = path.join(directory, 'hello.txt');
+  assert.equal(result(await call('rc.fs.mkdir', { ...c, path: directory })).path, directory);
+  let r = result(await call('rc.fs.write', { ...c, path: file, content: 'hello\nfind me\n' }));
+  const sha = r.sha256;
+  assert.match(sha, /^[a-f0-9]{64}$/);
+  assert.equal(result(await call('rc.fs.read', { ...c, path: file })).content, 'hello\nfind me\n');
+  assert.equal((await call('rc.fs.write', { ...c, path: file, content: 'not allowed' })).isError, true);
+  assert.equal((await call('rc.fs.write', { ...c, path: file, content: 'not allowed', expected_sha256: 'f'.repeat(64) })).isError, true);
+  assert.equal((await call('rc.fs.read', { connection_id: 'another-machine', path: file })).isError, true);
+  assert.equal(result(await call('rc.fs.write', { ...c, path: file, content: 'hello\nfind me\n', expected_sha256: sha })).sha256, sha);
+  assert.equal((await call('rc.fs.edit', { ...c, path: file, old_text: 'missing', new_text: 'world' })).isError, true);
+  await call('rc.fs.edit', { ...c, path: file, old_text: 'hello', new_text: 'world' });
+  assert.equal((await readFile(file, 'utf8')), 'world\nfind me\n');
+  r = result(await call('rc.fs.search', { ...c, path: directory, q: 'find me', mode: 'content' }));
+  assert.equal(r.matches[0].line, 2);
+  assert.ok(result(await call('rc.fs.list', { ...c, path: directory })).entries.some(e => e.name === 'hello.txt'));
+  assert.equal(result(await call('rc.fs.stat', { ...c, path: file })).type, 'file');
+  const moved = path.join(directory, 'moved.txt');
+  assert.equal(result(await call('rc.fs.move', { ...c, path: file, new_path: moved })).new_path, moved);
+  assert.equal(result(await call('rc.fs.remove', { ...c, path: moved })).removed, true);
+
+  r = result(await call('agentsam_terminal_local', { command: "printf 'terminal-ok'; printf 'stderr-ok' >&2" }));
+  assert.equal(r.exit_code, 0);
+  assert.equal(r.stdout, 'terminal-ok');
+  assert.equal(r.stderr, 'stderr-ok');
+  assert.equal(result(await call('agentsam_terminal_output_get', { job_id: r.job_id })).text, 'terminal-ok');
+  r = result(await call('rc.terminal.run', { ...c, command: "printf 'alias-ok'" }));
+  assert.equal(r.stdout, 'alias-ok');
+  assert.ok(result(await call('rc.process.list', { ...c, limit: 25 })).processes.length);
+  const disposable = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
+  const exited = once(disposable, 'exit');
+  t.after(() => disposable.kill());
+  const signal = result(await call('rc.process.kill', { ...c, pid: disposable.pid, signal: 'term' }));
+  assert.equal(signal.pid, disposable.pid);
+  assert.equal((await exited)[1], 'SIGTERM');
+  r = result(await call('agentsam_terminal_local', { command: 'sleep 60', timeout_ms: 50 }));
+  assert.equal(r.timed_out, true);
+  assert.equal((await call('rc.process.kill', { ...c, pid: 1 })).isError, true, 'PID 1 must not be signaled');
+
+  const session = result(await call('rc.session.start', { ...c, cwd: home }));
+  const sid = { session_id: session.session_id };
+  assert.ok(session.pid > 1);
+  await call('rc.session.input', { ...sid, data: "printf 'rc-%s-ok\\n' session; test -t 0 && printf 'actual-%s\\n' pty", enter: true });
+  await eventually(async () => result(await call('rc.session.output', sid)), v => v.text.includes('actual-pty') && v.text.includes('rc-session-ok'));
+  await call('rc.session.input', { ...sid, data: 'exit 0', enter: true });
+  await eventually(async () => result(await call('rc.session.list', { status: 'closed' })), v => v.sessions.some(s => s.session_id === sid.session_id));
+  assert.ok(!(await result(await call('rc.session.list', { status: 'active' }))).sessions.some(s => s.session_id === sid.session_id));
+  const closable = result(await call('rc.session.start', { ...c, cwd: home }));
+  await call('rc.session.close', { session_id: closable.session_id });
+  await eventually(async () => result(await call('rc.session.list', { status: 'closed' })), v => v.sessions.some(s => s.session_id === closable.session_id));
+  const active = result(await call('rc.session.start', { ...c, cwd: home }));
+  await client.close();
+  await eventually(async () => { try { process.kill(active.pid, 0); return false; } catch (error) { return error.code === 'ESRCH'; } }, Boolean);
 });
 
-import { preferredAgentsamdPath, legacyAgentsamdPath, installedAgentsamdPath } from '../dist/src/lib/setup/runtime.js';
-test('consumer starts with a verified native browser session and reuses the known physical machine', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'agentsam-rc-consumer-'));
-  const host = resolveLocalStudioHostOrigin();
-  const calls = [], output = [];
-  try {
-    const auth = {value:'fixture-native',kind:'agentsam_local_studio_session',session:{host_origin:host}};
-    const machines = [{instanceId:'tinst_existing',name:'My Mac',hostname:'mac',substrate:'host'},{instanceId:'tinst_pending',name:'mac.local',hostname:null,substrate:'host'}];
-    const result = await runRemote(['start'], {home,env:{NO_COLOR:''},interactive:true,consumerRemote:true,hostname:'mac.local',write: v => output.push(v),authorityLoader:async opts => {assert.equal(opts.browserSessionOnly,true);return auth;},studioRequestImpl:async (route,opts)=>{assert.equal(opts.hostOrigin,host);assert.equal((await opts.authorityLoader()).value,auth.value);calls.push(route);return route.endsWith('/context')?{authenticated:true,account_id:'acct_test',account:{display_name:'Sam'}}:{machines};},selectFn:async prompt=>{assert.deepEqual(prompt.options.map(x=>x.value),['tinst_existing','new']);return 'tinst_existing';},confirmFn:async()=>true,runSetupRuntimeImpl:async (args,opts)=>{assert.ok(args.includes('tinst_existing'));assert.ok(args.includes('--yes'));assert.equal(opts.consumerRemote,true);assert.equal((await opts.authorityLoader()).value,auth.value);calls.push('setup');return 0;},runConnectImpl:async (args,opts)=>{assert.equal(opts.consumerRemote,true);calls.push('connect');return 0;}});
-    assert.equal(result,0);assert.deepEqual(calls,['/api/sdk/context','/api/machines','setup','connect']);assert.doesNotMatch(output.join(''),/terminal.manage|setup runtime|GOAP|fixture-native/);assert.match(output.join(''),/Signed in/);
-    assert.equal(matchingRemoteMachines(machines,'mac.local').length,1);
-  } finally { rmSync(home,{recursive:true,force:true}); }
-});
-test('consumer asks for consent before pairing and never invokes setup when declined', async () => {
-  const home=mkdtempSync(join(tmpdir(),'agentsam-rc-consent-'));
-  try {const host=resolveLocalStudioHostOrigin(); const result=await runRemote(['start'],{home,env:{NO_COLOR:''},consumerRemote:true,interactive:true,write:()=>{},authorityLoader:async()=>({value:'fixture-native',kind:'agentsam_local_studio_session',session:{host_origin:host}}),studioRequestImpl:async route=>route.endsWith('/context')?{authenticated:true,account_id:'acct_test'}:{machines:[]},confirmFn:async()=>false,runSetupRuntimeImpl:async()=>{throw Error('setup must not run');}});assert.equal(result,0);} finally {rmSync(home,{recursive:true,force:true});}
-});
-test('consumer does not treat an expired native session as a successful sign-in',async()=>{
- const home=mkdtempSync(join(tmpdir(),'agentsam-rc-login-'));
- try {const host=resolveLocalStudioHostOrigin();let renewed=false,checks=0;const result=await runRemote(['start','--local-only'],{home,env:{NO_COLOR:''},consumerRemote:true,interactive:true,write:()=>{},authorityLoader:async()=>({value:renewed?'new-session':'old-session',kind:'agentsam_local_studio_session',session:{host_origin:host}}),studioRequestImpl:async route=>{if(route.endsWith('/context')){checks++;if(!renewed)throw Object.assign(new Error('expired'),{status:401});return {authenticated:true,account_id:'acct_test'};}return {machines:[]};},selectFn:async()=> 'github',authenticateViaLocalStudioImpl:async opts=>{assert.equal(opts.loginProvider,'github');renewed=true;},confirmFn:async()=>true,runSetupRuntimeImpl:async()=>0,runConnectImpl:async()=>0});assert.equal(result,0);assert.equal(checks,2);} finally {rmSync(home,{recursive:true,force:true});}
-});
-test('runtime executable uses the conventional user bin and still discovers legacy installations',()=>{
- const home=mkdtempSync(join(tmpdir(),'agentsamd-path-'));
- try {const preferred=preferredAgentsamdPath(home,{},'darwin');const legacy=legacyAgentsamdPath(home,{},'darwin');assert.equal(preferred,join(home,'.local','bin','agentsamd'));assert.equal(legacy,join(home,'.agentsam','bin','agentsamd'));mkdirSync(join(home,'.agentsam','bin'),{recursive:true});writeFileSync(legacy,'fixture');if(process.platform!=='win32')assert.equal(installedAgentsamdPath(home,{}),legacy);mkdirSync(join(home,'.local','bin'),{recursive:true});writeFileSync(preferred,'fixture');if(process.platform!=='win32')assert.equal(installedAgentsamdPath(home,{}),preferred);assert.equal(preferredAgentsamdPath(home,{AGENTSAM_HOME:join(home,'isolated')},'darwin'),join(home,'isolated','bin','agentsamd'));} finally {rmSync(home,{recursive:true,force:true});}
+test('remote stdio proxy requires authenticated MCP, filters administration, and reconnects with renewed authority', { timeout: 30000 }, async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'rc-remote-test-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const tokenFile = path.join(home, 'token');
+  let valid = 'fixture-access-a';
+  let reached = 0;
+  const hosted = createServer(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer ' + valid) {
+      res.writeHead(401); res.end('unauthorized'); return;
+    }
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    const mcp = new McpServer({ name: 'fixture-host', version: '1.0.0' });
+    mcp.registerTool('rc.fs.stat', { inputSchema: { path: z.string() } }, ({ path }) => {
+      reached++;
+      return { content: [{ type: 'text', text: path }], structuredContent: { path } };
+    });
+    mcp.registerTool('container.list', {}, () => ({ content: [{ type: 'text', text: 'not a RC tool' }] }));
+    await mcp.connect(transport);
+    res.on('close', () => { void mcp.close(); });
+    await transport.handleRequest(req, res);
+  });
+  await new Promise(resolve => hosted.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => hosted.close(resolve)));
+  const resource = 'http://127.0.0.1:' + hosted.address().port + '/mcp';
+  await writeFile(tokenFile, valid, { mode: 0o600 });
+  const args = ['remote', '--resource', resource, '--token-file', tokenFile];
+  const client = await connect(args, home);
+  t.after(() => client.close());
+  assert.deepEqual((await client.listTools()).tools.map(v => v.name), ['rc.fs.stat']);
+  assert.equal(result(await client.callTool({ name: 'rc.fs.stat', arguments: { path: 'server-path' } })).path, 'server-path');
+  assert.equal(reached, 1);
+  assert.equal((await client.callTool({ name: 'container.list', arguments: {} })).isError, true);
+  valid = 'fixture-access-b'; // The issuer has revoked the old access grant.
+  await assert.rejects(client.callTool({ name: 'rc.fs.stat', arguments: { path: 'denied' } }));
+  assert.equal(reached, 1);
+  await client.close();
+  await writeFile(tokenFile, valid, { mode: 0o600 });
+  const next = await connect(args, home);
+  t.after(() => next.close());
+  assert.equal(result(await next.callTool({ name: 'rc.fs.stat', arguments: { path: 'renewed' } })).path, 'renewed');
+  assert.equal(reached, 2);
+  await next.close();
 });
