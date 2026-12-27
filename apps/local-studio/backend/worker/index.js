@@ -1,4 +1,5 @@
 import { BASIN_TOKEN_NAME, testBasinSqlCredential } from "./basin-runtime-probes.js";
+import { handleAccessExternalEvaluation } from './access-external-evaluation.js';
 import nitroWorker from "../../.output/server/index.mjs";
 import { validateTerminalRuntimeTarget } from "./terminal-connect-policy.js";
 import { serveCadChessAsset } from "./cad-chess-assets.js";
@@ -1088,6 +1089,10 @@ export default {
   async fetch(request, env, context) {
     env = withCloudflarePluginOAuthStore(env);
     const url = new URL(request.url);
+
+    // Cloudflare Access calls these server-to-server, before any session handling.
+    const accessEvaluation = await handleAccessExternalEvaluation(request, env);
+    if (accessEvaluation) return accessEvaluation;
 
     // Public composer-action icons are served from the private WEBSITE_ASSETS R2
     // bucket through an explicit allowlist; source masters remain private.
