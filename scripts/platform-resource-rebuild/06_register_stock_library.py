@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from common import ARTIFACT_DIR, PLATFORM_ACCOUNT_ID, d1_file, d1_query, ensure_artifact_dir, json_sql, sql_quote
+from common import ARTIFACT_DIR, platform_account_id, d1_file, d1_query, ensure_artifact_dir, json_sql, sql_quote
 
 
 def object_id(bucket: str, key: str) -> str:
@@ -151,7 +151,7 @@ def main() -> int:
     manifest = json.loads(manifest_path.read_text())
     if manifest.get("schema") != "agentsam.stock-library-manifest.v1":
         raise SystemExit("Unsupported stock library manifest schema")
-    if manifest.get("bucket") != "cad" or manifest.get("cloudflare_account_id") != PLATFORM_ACCOUNT_ID:
+    if manifest.get("bucket") != "cad" or manifest.get("cloudflare_account_id") != platform_account_id():
         raise SystemExit("This registrar only accepts the first-party cad bucket/account manifest")
 
     receipt_path = manifest_path.parent / "verification.json"
@@ -175,7 +175,7 @@ def main() -> int:
 
     bucket_rows = d1_query(
         "SELECT id FROM r2_buckets WHERE bucket_name='cad' "
-        f"AND provider_account_id={sql_quote(PLATFORM_ACCOUNT_ID)} AND ownership_type='platform' LIMIT 1"
+        f"AND provider_account_id={sql_quote(platform_account_id())} AND ownership_type='platform' LIMIT 1"
     )
     if not bucket_rows:
         raise SystemExit("Platform cad bucket is not registered in r2_buckets")
