@@ -7,7 +7,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from common import ARTIFACT_DIR, d1_query, ensure_artifact_dir
+from common import ARTIFACT_DIR, DATABASE_NAME, d1_query, ensure_artifact_dir
 
 TABLES = [
     "r2_buckets", "r2_objects", "media_assets", "studio_templates",
@@ -85,7 +85,7 @@ def main() -> int:
     report = {
         "schema": "agentsam.resource-rebuild.preflight.v1",
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "database": "inneranimalmedia-business",
+        "database": DATABASE_NAME,
         "read_only": True,
         "counts": counts,
         "schemas": schemas,

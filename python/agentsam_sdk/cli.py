@@ -321,7 +321,25 @@ def build_parser() -> argparse.ArgumentParser:
     insp.add_argument("--out", default=None)
     insp.set_defaults(func=_cmd_repository_inspect)
 
+    for name, text in _REPOSITORY_PASSTHROUGH.items():
+        repo_sub.add_parser(name, help=text, add_help=False)
+
     return ap
+
+
+_REPOSITORY_PASSTHROUGH = {
+    "intelligence": "architecture and churn snapshot of a repository (--json, --out)",
+    "recon": "bounded task packets and finding-report validation (pack | validate)",
+}
+
+
+def _run_repository_passthrough(name: str, argv: list[str]) -> int:
+    """These tools own their arguments; hand them the rest of the command line."""
+    if name == "intelligence":
+        from .repository.intelligence.cli import main_cli
+    else:
+        from .repository.recon.cli import main_cli
+    return main_cli(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -330,6 +348,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args_list:
         from .terminal_art import run_home
         return run_home(parser)
+    words = [a for a in args_list if a not in ("--plain", "--no-color")]
+    if len(words) > 1 and words[0] == "repository" and words[1] in _REPOSITORY_PASSTHROUGH:
+        return _run_repository_passthrough(words[1], words[2:])
     args = parser.parse_args(args_list)
     if args.plain:
         import os

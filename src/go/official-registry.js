@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { SDK_ROOT } from './discover.js';
 import { buildProductRow, writeProductRegistryLocal } from './receipts.js';
+import { resolveD1Target } from '../../packages/agentsam-repository/src/d1-target.js';
 
-const DEFAULT_DB = 'inneranimalmedia-business';
 const DEFAULT_WRANGLER = 'apps/local-studio/backend/wrangler.jsonc';
 const DEFAULT_REPOSITORY_ID = 'github:samprimeaux/agentsam-sdk';
 
@@ -232,11 +232,12 @@ export function applyInnerAnimalMediaOfficialGoProductRegistry({
   }
 
   const wranglerConfig = path.resolve(cwd, DEFAULT_WRANGLER);
+  const { databaseName } = resolveD1Target({ cwd, wranglerConfig: DEFAULT_WRANGLER });
   const tmpFile = path.join(os.tmpdir(), `agentsam-go-registry-${Date.now()}-${randomBytes(3).toString('hex')}.sql`);
   fs.writeFileSync(tmpFile, `${sql}\n`, 'utf8');
 
   try {
-    const args = ['d1', 'execute', DEFAULT_DB, '--remote', '--yes', `--file=${tmpFile}`];
+    const args = ['d1', 'execute', databaseName, '--remote', '--yes', `--file=${tmpFile}`];
     if (fs.existsSync(wranglerConfig)) args.push('--config', wranglerConfig);
 
     const wranglerJs = path.join(cwd, 'apps/agentsam-go-worker/node_modules/wrangler/bin/wrangler.js');
@@ -266,7 +267,7 @@ export function applyInnerAnimalMediaOfficialGoProductRegistry({
     return {
       ok: true,
       remote: true,
-      database: DEFAULT_DB,
+      database: databaseName,
       localPath,
       sql_sha256: createHash('sha256').update(sql).digest('hex'),
       stdout: (res.stdout || '').trim().slice(0, 500),
