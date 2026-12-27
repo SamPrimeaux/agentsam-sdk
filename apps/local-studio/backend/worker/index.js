@@ -65,6 +65,7 @@ import { withLocalStudioCmsContext } from "@inneranimalmedia/agentsam-cms/accoun
 import { serveCanonicalHomepage } from "./canonical-homepage.js";
 import { isPublicSitePath, publicSitePathForRequest, servePublicSitePage } from "./public-site.js";
 import { handlePublicConfigRequest } from "./public-config.js";
+import { listNativeOAuthAvailability } from "@inneranimalmedia/agentsam-identity/contracts/sign-in-options";
 import { handleGoogleDesktopExchangeRequest } from "./goaude.js";
 import {
   handleGoogleCliCloudRequest,
@@ -1705,7 +1706,7 @@ export default {
 
     // Stock public OAuth / issuer config (no secrets) — CLI resolves desktop client from here.
     if (url.pathname === "/api/public-config") {
-      return handlePublicConfigRequest(request, env);
+      return handlePublicConfigRequest(request, env, { nativeOAuthProviders: listNativeOAuthAvailability(env) });
     }
 
     // IAM can request an owner-side refresh without receiving Studio secrets.
@@ -2275,7 +2276,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const accountId = await sessionAccount();
       if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
       try {
-        return json({ ok: true, ...(await loadConnectionsRegistry(env, accountId)) });
+        return json({ ok: true, ...(await loadConnectionsRegistry(env, accountId)), account_id: accountId });
       } catch (err) {
         if (err?.code === "load_shed") {
           return json({ ok: false, error: "load_shed", retryable: true }, 503,
@@ -2579,7 +2580,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         try { await ensureAgentSamRcMcpDefinition(env,accountId,url.origin,resolveMcpRoutes()); }
         catch (error) { console.error("studio_mcp_definition_error",String(error?.message||error)); }
         const catalog = await listCatalogForAccount(env,accountId);
-        return json({ok:true,...catalog});
+        return json({ok:true,...catalog,account_id:accountId});
       } catch (error) {
         console.error("plugin_catalog_error",String(error?.message||error));
         return json({ok:false,error:"plugin_catalog_unavailable"},503);

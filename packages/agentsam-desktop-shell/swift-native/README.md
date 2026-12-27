@@ -69,3 +69,28 @@ status. The Mac app is not sandboxed in this preview (desktop interaction and
 explicit selected files are user-controlled); distribution policy and signed
 device acceptance require review. No automatic permission changes or production
 deployment are part of these builds.
+
+## OAuth and Connections
+
+Account sign-in uses the existing Identity PKCE native handoff for Google,
+GitHub, Cloudflare and Inner Animal Media. The selected installation's
+`/api/public-config` now advertises only the non-secret, canonical OAuth
+credential readiness of those four lanes; an older host without this field
+shows unverified availability. ChatGPT hosted headers, CLI Google Cloud
+PKCE and the existing Tauri Google desktop identity exchange are separate
+protocols, not substitute sign-in providers. The Swift companion's Google
+button uses Identity's browser handoff, not those other desktop credentials.
+
+The Connections tab reads `/api/connections` and `/api/plugins/catalog` as the
+verified account session. The catalog is dynamic, including future supported
+OAuth providers and MCP definitions; installation, recorded grant and live
+provider health are distinct. Provider authorization opens a system
+authentication session using only the HTTPS URL returned by the canonical
+Worker broker. No session bearer, client secret, token exchange credential,
+provider API key or OAuth refresh token is copied into an external redirect.
+Cloudflare permission packs, account selection, Google/GitHub registered
+integrations, and installed MCP OAuth use their existing server routes;
+MCP requests read-only consent by default. Disconnects target an explicit
+account or grant after confirmation. Provider callbacks are navigation hints
+only: the app refreshes both account views and does not treat a callback as
+authorization proof. No production grant is created during testing.

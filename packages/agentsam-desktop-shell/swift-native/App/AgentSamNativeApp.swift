@@ -28,7 +28,7 @@ struct AgentSamNativeApp: App {
 }
 
 private enum WorkspaceSection: String, CaseIterable, Identifiable {
-    case sessions = "Chats", devices = "Devices", terminals = "Terminals", native = "On This Device", approvals = "Approvals"
+    case sessions = "Chats", devices = "Devices", terminals = "Terminals", native = "On This Device", approvals = "Approvals", connections = "Connections"
     var id: Self { self }
     var icon: String {
         switch self {
@@ -37,6 +37,7 @@ private enum WorkspaceSection: String, CaseIterable, Identifiable {
         case .terminals: return "terminal"
         case .native: return "shield.lefthalf.filled"
         case .approvals: return "checkmark.shield"
+        case .connections: return "link"
         }
     }
     var shortcut: KeyEquivalent {
@@ -46,6 +47,7 @@ private enum WorkspaceSection: String, CaseIterable, Identifiable {
         case .terminals: return "3"
         case .native: return "4"
         case .approvals: return "5"
+        case .connections: return "6"
         }
     }
 }
@@ -64,6 +66,8 @@ struct RootView: View {
     @AppStorage("agentsam.installation.origin") private var installation = ""
     @Environment(\.scenePhase) private var scenePhase
     @State private var host = ""
+    @State private var loginAvailability: [String: Bool]?
+    @State private var checkingLogin = false
     @State private var selection: WorkspaceSection? = .sessions
 
     var body: some View {
@@ -97,6 +101,22 @@ struct RootView: View {
         return trimmed.isEmpty || trimmed.contains("://") ? trimmed : "https://" + trimmed
     }
 
+    private func loadLoginAvailability() async {
+        loginAvailability = nil
+        guard let origin = try? StudioOrigin(address), !address.isEmpty else { checkingLogin = false; return }
+        checkingLogin = true
+        defer { if !Task.isCancelled { checkingLogin = false } }
+        do {
+            try await Task.sleep(for: .milliseconds(450))
+            let config = try await StudioClient(origin: origin).publicConfig()
+            guard !Task.isCancelled, (try? StudioOrigin(address)) == origin else { return }
+            if let providers = config.native_oauth_providers {
+                let advertised = Dictionary(uniqueKeysWithValues: providers.map { ($0.id, $0.available) })
+                loginAvailability = Dictionary(uniqueKeysWithValues: StudioLoginProvider.allCases.map { ($0.rawValue, advertised[$0.rawValue] == true) })
+            }
+        } catch { /* Older or offline host: keep explicit sign-in choices, readiness unknown. */ }
+    }
+
     private var signIn: some View {
         ScrollView {
             VStack(spacing: 28) {
@@ -127,13 +147,25 @@ struct RootView: View {
                                 await model.signIn(address: address, provider: provider)
                             }
                         } label: {
-                            Text("Continue with \(provider.title)").frame(maxWidth: .infinity)
+                            HStack {
+                                Text("Continue with \(provider.title)")
+                                Spacer()
+                                if loginAvailability?[provider.rawValue] == false {
+                                    Text("Unavailable").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.large)
+                        .disabled(loginAvailability?[provider.rawValue] == false)
                     }
                 }
-                .disabled(address.isEmpty || model.signingIn)
+                .disabled(address.isEmpty || model.signingIn || checkingLogin)
+                if checkingLogin { ProgressView("Checking sign-in options").font(.caption) }
+                else if !address.isEmpty && loginAvailability == nil {
+                    Text("Sign-in availability not verified. The selected server will check configuration.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if model.signingIn { ProgressView() }
                 if let notice = model.notice {
                     Label(notice, systemImage: "exclamationmark.circle")
@@ -149,6 +181,7 @@ struct RootView: View {
             .frame(maxWidth: .infinity)
             .containerRelativeFrame(.vertical, alignment: .center)
         }
+        .task(id: address) { await loadLoginAvailability() }
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 520)
         #else
@@ -225,10 +258,13 @@ struct RootView: View {
             case .terminals: TerminalList(model: model)
             case .native: NativeCapabilitiesView(model: model)
             case .approvals: PendingApprovalsView(model: model)
+            case .connections: NativeConnectionsView(model: model)
             }
         }
         .navigationTitle(section.rawValue)
-        .refreshable { await model.refresh() }
+        .refreshable {
+            if section == .connections { await model.loadConnections() } else { await model.refresh() }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let notice = model.notice {
                 Label(notice, systemImage: "exclamationmark.circle")
@@ -239,9 +275,10 @@ struct RootView: View {
         }
         #if os(macOS)
         .toolbar {
-            if model.refreshing { ProgressView().controlSize(.small) }
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
-                .disabled(model.refreshing)
+            if model.refreshing || model.loadingConnections { ProgressView().controlSize(.small) }
+            Button("Refresh", systemImage: "arrow.clockwise") {
+                Task { if section == .connections { await model.loadConnections() } else { await model.refresh() } }
+            }.disabled(model.refreshing || model.loadingConnections)
         }
         #endif
     }

@@ -1,3 +1,5 @@
+import { resolveOAuthCredentialLane } from '../oauth/credentials.js';
+
 /**
  * Stock sign-in options for OAuth / CMS editor first-run setup.
  * user123 picks from these prepackaged providers when wiring auth.
@@ -113,4 +115,14 @@ export function getStockSignInOption(id) {
 /** @returns {StockSignInOption[]} */
 export function listStockSignInOptions() {
   return [...STOCK_SIGN_IN_OPTIONS];
+}
+
+// Keep desktop account login tied to the same credential resolution as the
+// start routes. Hosted ChatGPT identity is not a system-browser OAuth flow.
+export function listNativeOAuthAvailability(env = {}) {
+  return STOCK_SIGN_IN_OPTIONS.filter(row =>
+    row.status === 'ready' && (row.kind === 'oauth' || row.kind === 'oidc')
+  ).map(row => ({
+    id: row.id, label: row.label, available: Boolean(resolveOAuthCredentialLane(env, row.id)),
+  }));
 }

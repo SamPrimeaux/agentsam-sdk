@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildPublicConfig } from '../backend/worker/public-config.js';
+import { listNativeOAuthAvailability } from '../../../packages/identity/src/contracts/sign-in-options.js';
 
 describe('public-config', () => {
   it('exposes public Google client ids from Worker vars without secrets', () => {
@@ -32,4 +33,26 @@ describe('public-config', () => {
     assert.equal(blob.includes('GOOGLE_AGENT_DESKTOP_CLIENT_SECRET'), false);
     assert.equal(blob.includes('GOOGLE_DESKTOP_CLIENT_SECRET'), false);
   });
+});
+
+it('projects only native browser OAuth lanes using canonical credential readiness', () => {
+  const env = {
+    GOOGLE_CLIENT_ID:'fixture-web', GOOGLE_CLIENT_SECRET:'secret-google',
+    GOOGLE_AGENT_DESKTOP_CLIENT_ID:'fixture-native', GOOGLE_DESKTOP_CLIENT_ID:'fixture-cli',
+    GITHUB_CLIENT_ID:'legacy-gh', GITHUB_CLIENT_SECRET:'secret-legacy',
+    GITHUB_OAUTH_CLIENT_ID:'incomplete-standalone',
+    IAM_CLIENT_ID:'fixture-iam', IAM_CLIENT_SECRET:'secret-iam',
+    CLOUDFLARE_OAUTH_CLIENT_ID:'cf-pkce',
+    OPENAI_API_KEY:'secret-openai',
+  };
+  const providers = listNativeOAuthAvailability(env);
+  const availability = Object.fromEntries(providers.map(row => [row.id,row.available]));
+  assert.deepEqual(availability,{cloudflare:true,google:true,github:false,inneranimalmedia:true});
+  assert.equal(listNativeOAuthAvailability({GOOGLE_AGENT_DESKTOP_CLIENT_ID:'not-web'}).find(p=>p.id==='google').available,false);
+  const cfg = buildPublicConfig(env,{nativeOAuthProviders:providers});
+  assert.deepEqual(cfg.native_oauth_providers,providers);
+  assert.equal(JSON.stringify(cfg).includes('secret-'),false);
+  assert.equal(cfg.native_oauth_providers.some(p=>p.id==='chatgpt'),false);
+  const complete = {...env,GITHUB_OAUTH_CLIENT_SECRET:'secret-gh',GITHUB_OAUTH_REDIRECT_URI:'https://studio.example.test/api/auth/github/oauth/callback'};
+  assert.equal(listNativeOAuthAvailability(complete).find(p=>p.id==='github').available,true);
 });

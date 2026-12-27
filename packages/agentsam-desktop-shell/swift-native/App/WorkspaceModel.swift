@@ -14,9 +14,13 @@ final class BrowserLogin: NSObject, ASWebAuthenticationPresentationContextProvid
     private var authentication: ASWebAuthenticationSession?
 
     func authenticate(_ request: NativeLoginRequest) async throws -> URL {
+        try await authenticate(url: request.url)
+    }
+
+    func authenticate(url: URL) async throws -> URL {
         guard authentication == nil else { throw StudioError.cancelled }
         return try await withCheckedThrowingContinuation { continuation in
-            let session = ASWebAuthenticationSession(url: request.url, callbackURLScheme: NativeLoginRequest.callbackScheme) { [weak self] callback, error in
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: NativeLoginRequest.callbackScheme) { [weak self] callback, error in
                 Task { @MainActor in
                     self?.authentication = nil
                     if let callback { continuation.resume(returning: callback) }
@@ -32,6 +36,8 @@ final class BrowserLogin: NSObject, ASWebAuthenticationPresentationContextProvid
             }
         }
     }
+
+    func cancel() { authentication?.cancel() }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         #if os(macOS)
@@ -51,6 +57,13 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var terminals: [StudioTerminalSession] = []
     @Published private(set) var approvals: [StudioPendingApproval] = []
     @Published private(set) var approvalError: String?
+    @Published private(set) var connectionRegistry: StudioConnections?
+    @Published private(set) var platformPlugins: [StudioPlatformPlugin] = []
+    @Published private(set) var connectionsError: String?
+    @Published private(set) var catalogError: String?
+    @Published private(set) var loadingConnections = false
+    @Published private(set) var connecting = false
+    @Published private(set) var connectionMessage: String?
     @Published private(set) var refreshing = false
     @Published private(set) var signingIn = false
     @Published private(set) var loadingMore = false
@@ -75,6 +88,10 @@ final class WorkspaceModel: ObservableObject {
 
     private func clear() {
         epoch += 1
+        browser.cancel()
+        connectionRegistry = nil; platformPlugins = []
+        connectionsError = nil; catalogError = nil; connectionMessage = nil
+        loadingConnections = false; connecting = false
         context = nil
         session = nil
         client = nil
@@ -216,6 +233,119 @@ final class WorkspaceModel: ObservableObject {
             widgetStatus = status
             WidgetCenter.shared.reloadTimelines(ofKind: "AgentSamStatus")
         } catch { store.clear(); widgetStatus = nil }
+    }
+
+    func loadConnections() async {
+        guard let session, let client, !loadingConnections else { return }
+        let current = epoch
+        loadingConnections = true
+        defer { if current == epoch { loadingConnections = false } }
+        do {
+            _ = try await client.context(session)
+            guard current == epoch, !Task.isCancelled else { return }
+            async let registry = Self.capture { try await client.connections(session) }
+            async let catalog = Self.capture { try await client.pluginCatalog(session) }
+            let (r, c) = await (registry, catalog)
+            guard current == epoch, !Task.isCancelled else { return }
+            if let error = [r.failure, c.failure].compactMap({ $0 }).first(where: authenticationFailure) {
+                clear(); notice = error.localizedDescription; return
+            }
+            switch r {
+            case .success(let value): connectionRegistry = value; connectionsError = nil
+            case .failure(let error): connectionRegistry = nil; connectionsError = error.localizedDescription
+            }
+            switch c {
+            case .success(let value): platformPlugins = value.platformPlugins; catalogError = nil
+            case .failure(let error): platformPlugins = []; catalogError = error.localizedDescription
+            }
+        } catch {
+            guard current == epoch, !Task.isCancelled else { return }
+            if authenticationFailure(error) || error as? StudioError == .accessDenied { clear(); notice = error.localizedDescription }
+            else { connectionRegistry = nil; platformPlugins = []; connectionsError = error.localizedDescription; catalogError = error.localizedDescription }
+        }
+    }
+
+    func oauthTarget(for installed: StudioInstalledPlugin) -> StudioPlatformPlugin? {
+        guard connectionRegistry?.plugins.contains(installed) == true else { return nil }
+        if let declared = platformPlugins.first(where: {
+            $0.pluginKey == installed.plugin_key && $0.provider == installed.provider_key && $0.connectable == true
+        }) { return declared }
+        if connectionRegistry?.connections.contains(where: { $0.provider == "cloudflare" && $0.available == true }) == true {
+            return StudioPlatformPlugin.cloudflarePermissionPack(installed)
+        }
+        return nil
+    }
+
+    func connect(_ plugin: StudioPlatformPlugin, existing: StudioInstalledPlugin? = nil) async {
+        guard let session, let client, !connecting, !loadingConnections, plugin.connectable == true else { return }
+        if let existing {
+            guard oauthTarget(for: existing) == plugin else { return }
+        } else { guard platformPlugins.contains(plugin) else { return } }
+        let current = epoch
+        connecting = true; connectionMessage = nil
+        defer { if current == epoch { connecting = false } }
+        do {
+            _ = try await client.context(session)
+            guard current == epoch else { return }
+            let start = try await client.beginConnection(session, plugin: plugin, existing: existing)
+            guard current == epoch else { return }
+            let callback = try await browser.authenticate(url: start.authorizeURL)
+            guard current == epoch else { return }
+            let result = try start.validateReturn(callback)
+            // The callback is only a navigation hint; never trust it as a grant.
+            await loadConnections()
+            guard current == epoch else { return }
+            switch result {
+            case "verification_required": connectionMessage = "Authorization returned. Provider installation verification is still required."
+            case "account_selection_required": connectionMessage = "Authorization returned. Select a provider account in Studio."
+            case "error": connectionMessage = "Authorization was not completed. Review the current connection status."
+            default: connectionMessage = connectionsError == nil && catalogError == nil
+                ? "Authorization returned. The account registry has been refreshed."
+                : "Authorization returned, but connection status could not be verified."
+            }
+        } catch {
+            guard current == epoch else { return }
+            if authenticationFailure(error) { clear(); notice = error.localizedDescription }
+            else {
+                connectionMessage = error.localizedDescription
+                // An installation may already have been created before cancel.
+                await loadConnections()
+            }
+        }
+    }
+
+    func changeCloudflareAccount(_ account: StudioConnectionRecord.Account, disconnect: Bool) async {
+        guard let id = account.providerAccountID,
+              connectionRegistry?.connections.contains(where: { $0.provider == "cloudflare" && $0.accountChoices.contains(account) }) == true
+        else { return }
+        await mutateConnection { client, session in
+            try await client.changeCloudflareAccount(session, accountID: id, disconnect: disconnect)
+        }
+    }
+
+    func disconnectPlugin(_ plugin: StudioInstalledPlugin) async {
+        guard connectionRegistry?.plugins.contains(plugin) == true, plugin.supportsTargetedDisconnect else { return }
+        await mutateConnection { client, session in try await client.disconnectPlugin(session, plugin: plugin) }
+    }
+
+    private func mutateConnection(_ operation: (StudioClient, NativeSession) async throws -> Void) async {
+        guard let session, let client, !connecting, !loadingConnections else { return }
+        let current = epoch
+        connecting = true; connectionMessage = nil
+        defer { if current == epoch { connecting = false } }
+        do {
+            _ = try await client.context(session)
+            guard current == epoch else { return }
+            try await operation(client, session)
+            guard current == epoch else { return }
+            await loadConnections()
+            guard current == epoch else { return }
+            connectionMessage = connectionsError == nil ? "Connection registry refreshed." : "Operation returned; connection status is unavailable."
+        } catch {
+            guard current == epoch else { return }
+            if authenticationFailure(error) { clear(); notice = error.localizedDescription }
+            else { connectionMessage = error.localizedDescription; await loadConnections() }
+        }
     }
 
     func loadMoreSessions() async {

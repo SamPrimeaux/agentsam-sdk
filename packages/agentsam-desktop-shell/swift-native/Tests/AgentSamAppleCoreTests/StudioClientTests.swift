@@ -198,3 +198,156 @@ extension StudioClientTests {
         }
     }
 }
+
+extension StudioClientTests {
+    private func platform(id: String = "plg_aabbccdd", key: String, provider: String, kind: String = "oauth", connectable: Bool = true) throws -> StudioPlatformPlugin {
+        let obj: [String: Any] = ["id":id,"pluginKey":key,"name":key,"kind":kind,"provider":provider,
+                                  "connectable":connectable,"installed":false,"enabled":false,"setupStatus":"not_installed","surface":"integration"]
+        return try JSONDecoder().decode(StudioPlatformPlugin.self, from: JSONSerialization.data(withJSONObject: obj))
+    }
+    func testAllNativeSignInProvidersUseSeparateServerHandoffs() throws {
+        XCTAssertEqual(Set(StudioLoginProvider.allCases.map(\.rawValue)), Set(["google","github","cloudflare","inneranimalmedia"]))
+        for provider in StudioLoginProvider.allCases {
+            let login = try NativeLoginRequest(origin: origin, provider: provider, verifier: verifier, state: state)
+            XCTAssertEqual(login.url.path, "/api/oauth/" + provider.rawValue + "/start")
+            XCTAssertFalse(login.url.absoluteString.contains(verifier))
+            XCTAssertFalse(login.url.absoluteString.contains("client_secret"))
+        }
+    }
+    func testPublicConfigUsesSelectedOriginWithoutBearer() async throws {
+        let transport = FixtureTransport([
+            json(#"{"ok":true,"schema":"agentsam.public-config.v1","app_id":"local-studio","origin":"https://studio.example.test","native_oauth_providers":[{"id":"google","label":"Google","available":true},{"id":"github","label":"GitHub","available":false}]}"#),
+            json(#"{"ok":true,"schema":"agentsam.public-config.v1","app_id":"local-studio","origin":"https://other.example.test"}"#),
+        ])
+        let client = StudioClient(origin: origin, transport: transport)
+        let config = try await client.publicConfig()
+        XCTAssertEqual(config.native_oauth_providers?.map(\.available), [true,false])
+        do { _ = try await client.publicConfig(); XCTFail("Different installation accepted") }
+        catch { XCTAssertEqual(error as? StudioError, .authorityMismatch) }
+        let requests = await transport.captured()
+        XCTAssertTrue(requests.allSatisfy { $0.url?.path == "/api/public-config" && $0.value(forHTTPHeaderField:"Authorization") == nil })
+    }
+    func testConnectionsCatalogUsesScopedSessionAndDynamicProviders() async throws {
+        let transport = FixtureTransport([
+            json(#"{"ok":true,"connections":[{"provider":"cloudflare","kind":"oauth","status":"connected","display_name":"Cloudflare"},{"provider":"openai","kind":"byok","status":"configured","label":"OpenAI"}],"plugins":[],"oauth_status":{"available":true,"providers":[{"provider":"google_drive","activeCount":1,"status":"recorded"}]}}"#),
+            json(#"{"ok":true,"platformPlugins":[{"id":"plg_aabbccdd","pluginKey":"future-connector","name":"Future Connector","kind":"mcp","provider":"provider_future","connectable":true,"installed":false,"enabled":false,"setupStatus":"not_installed","surface":"integration"}]}"#),
+        ])
+        let client = StudioClient(origin: origin, transport: transport)
+        let registry = try await client.connections(nativeSession)
+        let catalog = try await client.pluginCatalog(nativeSession)
+        XCTAssertEqual(registry.connections.map(\.kind), ["oauth","byok"])
+        XCTAssertEqual(registry.oauth_status.providers.first?.provider, "google_drive")
+        XCTAssertEqual(catalog.platformPlugins.first?.pluginKey, "future-connector")
+        let requests = await transport.captured()
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/api/connections", "/api/plugins/catalog"])
+        XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField:"x-agentsam-account") == "acct_one" && $0.value(forHTTPHeaderField:"Authorization") == "Bearer fixture-session" })
+    }
+    func testCloudflareAndRegisteredOAuthUseCanonicalRoutes() async throws {
+        let transport = FixtureTransport([
+            json(#"{"ok":true,"authorize_url":"https://provider.example.test/auth?state=fixture"}"#),
+            json(#"{"ok":true,"authorize_url":"https://accounts.google.com/oauth/authorize?state=fixture"}"#),
+        ])
+        let client = StudioClient(origin: origin, transport: transport)
+        let cloudflare = try await client.beginConnection(nativeSession, plugin: platform(key:"cloudflare-r2",provider:"cloudflare"))
+        XCTAssertEqual(cloudflare.callbackProvider, "cloudflare")
+        let drive = try await client.beginConnection(nativeSession, plugin: platform(key:"google-drive",provider:"google_drive"))
+        XCTAssertEqual(drive.callbackProvider, "google_drive")
+        let requests = await transport.captured()
+        XCTAssertEqual(requests[0].httpMethod, "GET")
+        XCTAssertEqual(requests[0].url?.path, "/api/connections/cloudflare/start")
+        XCTAssertEqual(requests[0].value(forHTTPHeaderField:"X-Agentsam-Oauth"), "json")
+        let query = URLComponents(url: requests[0].url!, resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertTrue(query?.contains(.init(name:"packs",value:"cloudflare-r2")) == true)
+        XCTAssertFalse(requests[0].url!.absoluteString.contains("fixture-session"))
+        XCTAssertEqual(requests[1].url?.path, "/api/work/connect/plugins/plg_aabbccdd/start")
+        XCTAssertEqual(requests[1].httpMethod, "POST")
+        let body = try JSONDecoder().decode([String:String].self, from: XCTUnwrap(requests[1].httpBody))
+        XCTAssertEqual(Set(body.keys), ["return_to"])
+        XCTAssertTrue(body["return_to"]!.hasPrefix("agentsamstudio://connection/callback?"))
+        XCTAssertEqual(try cloudflare.validateReturn(URL(string:"agentsamstudio://connection/callback?provider=cloudflare&connection=cloudflare&result=account_selection_required")!), "account_selection_required")
+        XCTAssertThrowsError(try drive.validateReturn(URL(string:"agentsamstudio://connection/callback?provider=cloudflare&result=connected")!))
+    }
+    func testMCPAuthorizationIsReadOnlyAndRejectsUnsafeURLs() async throws {
+        let transport = FixtureTransport([
+            json(#"{"ok":true,"pluginId":"plg_f00dcafe","status":"installed"}"#),
+            json(#"{"ok":true,"authorize_url":"https://mcp.example.test/authorize?state=fixture"}"#),
+        ])
+        let client = StudioClient(origin: origin, transport: transport)
+        let grant = try await client.beginConnection(nativeSession, plugin: platform(key:"future-mcp",provider:"future",kind:"mcp"))
+        XCTAssertEqual(grant.callbackProvider,"mcp")
+        let requests = await transport.captured()
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/api/plugins/install","/api/plugins/plg_f00dcafe/oauth/start"])
+        let consent = try JSONDecoder().decode([String:Bool].self, from: XCTUnwrap(requests[1].httpBody))
+        XCTAssertEqual(consent, ["allow_writes":false,"desktop":true])
+        XCTAssertEqual(try grant.validateReturn(URL(string:"agentsamstudio://connection/callback?provider=mcp&result=connected")!), "connected")
+        XCTAssertThrowsError(try grant.validateReturn(URL(string:"agentsamstudio://connection/callback?provider=mcp&result=connected&access_token=fixture")!))
+        for raw in ["http://provider.example.test/auth","https://name:secret@provider.example.test/auth","https://provider.example.test/auth#secret","file:///tmp/a"] {
+            XCTAssertThrowsError(try StudioOAuthStart.validateAuthorizeURL(raw))
+        }
+        let disabled = try platform(key:"disabled",provider:"future",connectable:false)
+        do { _ = try await client.beginConnection(nativeSession,plugin:disabled); XCTFail("Disabled plugin started") }
+        catch { XCTAssertEqual(error as? StudioError,.invalidRoute) }
+        let count = await transport.captured().count
+        XCTAssertEqual(count,2)
+    }
+    func testGmailAndGitHubCallbackVariantsAreNavigationOnly() throws {
+        let auth = URL(string:"https://provider.example.test/authorize")!
+        let gmail = StudioOAuthStart(authorizeURL:auth,callbackProvider:"google_gmail",name:"Gmail")
+        let github = StudioOAuthStart(authorizeURL:auth,callbackProvider:"github",name:"GitHub")
+        XCTAssertEqual(try gmail.validateReturn(URL(string:"agentsamstudio://connection/callback?provider=google_gmail&gmail=connected")!),"connected")
+        XCTAssertEqual(try github.validateReturn(URL(string:"agentsamstudio://connection/callback?provider=github&result=verification_required")!),"verification_required")
+        XCTAssertThrowsError(try github.validateReturn(URL(string:"agentsamstudio://connection/callback?provider=github&gmail=connected")!))
+        XCTAssertThrowsError(try gmail.validateReturn(URL(string:"agentsamstudio://connection/callback?provider=google_gmail&provider=github&gmail=connected")!))
+    }
+}
+
+extension StudioClientTests {
+    func testCloudflareAccountSelectionAndDisconnectAreTargeted() async throws {
+        let transport = FixtureTransport([json(#"{"ok":true}"#),json(#"{"ok":true}"#)])
+        let client = StudioClient(origin: origin, transport: transport)
+        let accountID = String(repeating:"a",count:32)
+        try await client.changeCloudflareAccount(nativeSession,accountID:accountID,disconnect:false)
+        try await client.changeCloudflareAccount(nativeSession,accountID:accountID,disconnect:true)
+        do { try await client.changeCloudflareAccount(nativeSession,accountID:"",disconnect:true); XCTFail("Untargeted disconnect") }
+        catch { XCTAssertEqual(error as? StudioError,.invalidRoute) }
+        let requests = await transport.captured()
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/api/connections/cloudflare/select","/api/connections/cloudflare/disconnect"])
+        for request in requests {
+            XCTAssertEqual(try JSONDecoder().decode([String:String].self,from:XCTUnwrap(request.httpBody)),
+                           ["account_id":accountID,"connection_id":accountID])
+        }
+    }
+
+    func testDisconnectUsesExactProviderGrantAndNeverAnUnscopedCloudflareGrant() async throws {
+        let transport = FixtureTransport([json(#"{"ok":true}"#),json(#"{"ok":true}"#)])
+        let client = StudioClient(origin: origin, transport: transport)
+        func record(_ provider: String, kind: String = "oauth", ref: String?) throws -> StudioInstalledPlugin {
+            var obj:[String:Any] = ["id":"plg_aabbccdd","plugin_key":"fixture","provider_key":provider,
+                "installation_key":"catalog-v1","plugin_kind":kind,"auth_type":"oauth","display_name":"Fixture",
+                "setup_status":"connected","health_status":"unknown"]
+            if let ref { obj["connection_ref"] = ref }
+            return try JSONDecoder().decode(StudioInstalledPlugin.self,from:JSONSerialization.data(withJSONObject:obj))
+        }
+        try await client.disconnectPlugin(nativeSession,plugin:record("google_gmail",ref:"google_gmail:abc"))
+        try await client.disconnectPlugin(nativeSession,plugin:record("custom",kind:"mcp",ref:nil))
+        do { try await client.disconnectPlugin(nativeSession,plugin:record("cloudflare",ref:nil)); XCTFail("Untargeted Cloudflare disconnect") }
+        catch { XCTAssertEqual(error as? StudioError,.invalidRoute) }
+        let requests = await transport.captured()
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/api/work/gmail/disconnect","/api/plugins/plg_aabbccdd/oauth/disconnect"])
+        XCTAssertEqual(try JSONDecoder().decode([String:String].self,from:XCTUnwrap(requests[0].httpBody)),["connection_id":"google_gmail:abc"])
+    }
+}
+
+extension StudioClientTests {
+    func testConnectionRegistryRejectsMismatchedAccountEcho() async throws {
+        let transport = FixtureTransport([
+            json(#"{"ok":true,"account_id":"acct_other","connections":[],"plugins":[],"oauth_status":{"available":true,"providers":[]}}"#),
+            json(#"{"ok":true,"account_id":"acct_other","platformPlugins":[]}"#),
+        ])
+        let client = StudioClient(origin: origin, transport: transport)
+        do { _ = try await client.connections(nativeSession); XCTFail("Wrong account inventory accepted") }
+        catch { XCTAssertEqual(error as? StudioError,.authorityMismatch) }
+        do { _ = try await client.pluginCatalog(nativeSession); XCTFail("Wrong account catalog accepted") }
+        catch { XCTAssertEqual(error as? StudioError,.authorityMismatch) }
+    }
+}
