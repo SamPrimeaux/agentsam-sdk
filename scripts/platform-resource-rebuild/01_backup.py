@@ -8,7 +8,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from common import ARTIFACT_DIR, BACKUP_R2_BUCKET, d1_export, ensure_artifact_dir, r2_put
+from common import ARTIFACT_DIR, DATABASE_NAME, BACKUP_R2_BUCKET, d1_export, ensure_artifact_dir, r2_put
 
 TABLES = [
     "r2_buckets", "r2_objects", "media_assets", "studio_templates",
@@ -43,7 +43,7 @@ def main() -> int:
     d1_export(sql_path, TABLES)
     manifest = {
         "schema": "agentsam.d1-resource-backup.v1",
-        "database": "inneranimalmedia-business",
+        "database": DATABASE_NAME,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "tables": TABLES,
         "excluded": ["user_oauth_tokens", "secrets", "vault material"],
@@ -57,7 +57,7 @@ def main() -> int:
     print(f"Bytes: {manifest['bytes']:,}  SHA-256: {manifest['sha256']}")
 
     if args.upload_to_r2:
-        prefix = f"backups/d1/inneranimalmedia-business/resource-rebuild/{stamp}"
+        prefix = f"backups/d1/{DATABASE_NAME}/resource-rebuild/{stamp}"
         r2_put(args.bucket, f"{prefix}/{sql_path.name}", sql_path, "application/sql")
         r2_put(args.bucket, f"{prefix}/{manifest_path.name}", manifest_path, "application/json")
         print(f"Private R2 backup: {args.bucket}/{prefix}/")

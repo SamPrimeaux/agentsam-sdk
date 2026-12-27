@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +17,8 @@ from agentsam_sdk.data.d1_adapter import run_wrangler  # noqa: E402
 WRANGLER_CONFIG = ROOT / "apps/local-studio/backend/wrangler.jsonc"
 R2_WRANGLER_CONFIG = WRANGLER_CONFIG
 BACKUP_R2_BUCKET = "agentsam-os-blueprint-content"
-DATABASE_NAME = "inneranimalmedia-business"
+# The project's own Wrangler config names the database.
+DATABASE_NAME = re.search(r'"database_name"\s*:\s*"([^"]+)"', WRANGLER_CONFIG.read_text()).group(1)
 ARTIFACT_DIR = Path.home() / ".cache/agentsam/resource-rebuild"
 
 

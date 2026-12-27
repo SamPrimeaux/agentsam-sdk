@@ -13,7 +13,7 @@ import {mkdtemp,mkdir,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-const DB='inneranimalmedia-business',BUCKET='theme-store',ROOT='cms/ui-themes/v1';
+const DB=(await readFile(new URL('../backend/wrangler.jsonc',import.meta.url),'utf8')).match(/"database_name"\s*:\s*"([^"]+)"/)[1],BUCKET='theme-store',ROOT='cms/ui-themes/v1';
 const argv=new Set(process.argv.slice(2));
 const all=argv.has('--all'),execute=argv.has('--execute'),patch=argv.has('--update-db'),verify=argv.has('--verify');
 const limitArg=[...argv].find(x=>x.startsWith('--limit='));

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tryResolveGitContext } from './git-context.js';
+import { resolveD1Target } from './d1-target.js';
 
 function clean(value) {
   return value == null ? '' : String(value).trim();
@@ -85,20 +86,21 @@ ON CONFLICT(repository_id) DO UPDATE SET
 export async function readWorkspaceStateFromD1({
   cwd = process.cwd(),
   repositoryId = null,
-  wranglerConfig = 'apps/local-studio/backend/wrangler.jsonc',
-  databaseName = 'inneranimalmedia-business',
+  wranglerConfig = null,
+  databaseName = null,
 } = {}) {
   const git = tryResolveGitContext({ cwd });
   const repoId = repositoryId || (git?.repoFullName ? `github:${git.repoFullName.toLowerCase()}` : null);
   if (!repoId) return null;
 
   try {
-    const configPath = path.resolve(wranglerConfig);
+    const target = resolveD1Target({ cwd, databaseName, wranglerConfig });
+    const configPath = target.configPath;
     const args = [
-      'd1', 'execute', databaseName, '--remote', '--json',
+      'd1', 'execute', target.databaseName, '--remote', '--json',
       `--command=SELECT * FROM agentsam_workspace_state WHERE repository_id = '${sqlEsc(repoId)}' LIMIT 1;`,
     ];
-    if (fs.existsSync(configPath)) {
+    if (configPath) {
       args.push('--config', configPath);
     }
     const out = execFileSync('npx', ['wrangler', ...args], {
@@ -128,8 +130,8 @@ export async function syncWorkspaceStateToD1({
   activeFile = null,
   lastAgentAction = null,
   stateJson = '{}',
-  wranglerConfig = 'apps/local-studio/backend/wrangler.jsonc',
-  databaseName = 'inneranimalmedia-business',
+  wranglerConfig = null,
+  databaseName = null,
 } = {}) {
   const git = tryResolveGitContext({ cwd });
   const repoId = repositoryId || (git?.repoFullName ? `github:${git.repoFullName.toLowerCase()}` : null);
@@ -152,9 +154,10 @@ export async function syncWorkspaceStateToD1({
   fs.writeFileSync(tmpFile, `${sql}\n`, 'utf8');
 
   try {
-    const configPath = path.resolve(wranglerConfig);
-    const args = ['d1', 'execute', databaseName, '--remote', '--yes', `--file=${tmpFile}`];
-    if (fs.existsSync(configPath)) {
+    const target = resolveD1Target({ cwd, databaseName, wranglerConfig });
+    const configPath = target.configPath;
+    const args = ['d1', 'execute', target.databaseName, '--remote', '--yes', `--file=${tmpFile}`];
+    if (configPath) {
       args.push('--config', configPath);
     }
     execFileSync('npx', ['wrangler', ...args], {
