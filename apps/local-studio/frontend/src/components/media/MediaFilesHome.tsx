@@ -281,7 +281,9 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
   const [newFolderBusy, setNewFolderBusy] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectLoading, setConnectLoading] = useState(false);
-  const [driveConnections, setDriveConnections] = useState<Array<{ id: string; account_label?: string; accountIdentifier?: string }>>([]);
+  const [driveConnections, setDriveConnections] = useState<Array<{ id: string; account_label?: string; accountIdentifier?: string; status?: string }>>([]);
+  const [driveStatusUnavailable, setDriveStatusUnavailable] = useState(false);
+  const driveConnectedCount = driveConnections.filter(row => row.status === "connected").length;
   const [cloudflareConnected, setCloudflareConnected] = useState(false);
   const [bucketOptions, setBucketOptions] = useState<string[]>([]);
   const [bucketLoading, setBucketLoading] = useState(false);
@@ -575,15 +577,17 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
   const openConnectModal = async () => {
     setConnectOpen(true);
     setConnectLoading(true);
+    setDriveStatusUnavailable(false);
     try {
       const [drive, cloudflare] = await Promise.all([
         requestJson("/api/work/connect/google_drive/status"),
         requestJson("/api/connections/cloudflare/resources?per_page=1&return_to=%2Fmedia%2Ffiles"),
       ]);
       const driveRows = Array.isArray(drive.body?.accounts) ? drive.body.accounts : Array.isArray(drive.body?.connections) ? drive.body.connections : [];
+      setDriveStatusUnavailable(!drive.response.ok);
       setDriveConnections(drive.response.ok ? driveRows : []);
       setCloudflareConnected(Boolean(cloudflare.response.ok && ((Array.isArray(cloudflare.body?.accounts) && cloudflare.body.accounts.length) || (Array.isArray(cloudflare.body?.r2?.buckets) && cloudflare.body.r2.buckets.length) || cloudflare.body?.connected)));
-    } catch { setDriveConnections([]); setCloudflareConnected(false); }
+    } catch { setDriveConnections([]); setDriveStatusUnavailable(true); setCloudflareConnected(false); }
     finally { setConnectLoading(false); }
   };
 
@@ -1010,7 +1014,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
       <Dialog open={connectOpen} onOpenChange={setConnectOpen}>
         <DialogContent portalToBody className="agentsam-files-connect-dialog"><DialogTitle>Connect your files</DialogTitle><DialogDescription>Only storage connections supported by the Files experience appear here. This is not the general plugin catalog.</DialogDescription>
           {connectLoading ? <div className="agentsam-files-loading"><Loader2 size={18} className="agentsam-media-spin" /> Checking connections…</div> : <div className="agentsam-files-connect-list">
-            <div className="agentsam-files-connect-row"><span className="agentsam-files-connect-icon"><HardDrive size={21} /></span><span><strong>Google Drive</strong><small>{driveConnections.length ? `${driveConnections.length} connected account${driveConnections.length === 1 ? "" : "s"}` : "Browse and read files from connected Drive accounts"}</small></span>{driveConnections.length ? <span className="agentsam-files-connected"><Check size={14} /> Connected</span> : <button type="button" onClick={() => void connectDrive()}>Connect</button>}</div>
+            <div className="agentsam-files-connect-row"><span className="agentsam-files-connect-icon"><HardDrive size={21} /></span><span><strong>Google Drive</strong><small>{driveStatusUnavailable ? "Existing authorization could not be checked" : driveConnectedCount ? `${driveConnectedCount} connected account${driveConnectedCount === 1 ? "" : "s"}` : driveConnections.length ? "Authorization recorded; verification needed" : "Browse and read files from connected Drive accounts"}</small></span>{driveStatusUnavailable ? <button type="button" onClick={() => void openConnectModal()}>Retry</button> : driveConnectedCount ? <span className="agentsam-files-connected"><Check size={14} /> Connected</span> : driveConnections.length ? <a href="/admin/settings/customize?view=plugins">Manage</a> : <button type="button" onClick={() => void connectDrive()}>Connect</button>}</div>
             <div className="agentsam-files-connect-row"><span className="agentsam-files-connect-icon"><Cloud size={21} /></span><span><strong>Cloudflare</strong><small>R2 buckets, Images and Stream media</small></span>{cloudflareConnected ? <span className="agentsam-files-connected"><Check size={14} /> Connected</span> : <a href={mediaConnectUrl(null, "/media/files")}>Connect</a>}</div>
           </div>}
           <p className="agentsam-files-connect-footnote">Other providers will appear when their installed connector exposes the required file-list and file-read capabilities.</p>
