@@ -79,7 +79,9 @@ test('safe fetch: timeout aborts a hanging metadata host', async () => {
     timeoutMs: 30,
     resolveDns: async () => ['93.184.216.34'],
     fetchImpl: (url, init) => new Promise((_, reject) => {
-      init.signal.addEventListener('abort', () => reject(init.signal.reason));
+      // A real socket holds the event loop open; the abort timer alone does not.
+      const socket = setTimeout(() => reject(new Error('timeout_not_applied')), 5000);
+      init.signal.addEventListener('abort', () => { clearTimeout(socket); reject(init.signal.reason); });
     }),
   });
   await assert.rejects(safeFetch('https://client.example.com/m'));
