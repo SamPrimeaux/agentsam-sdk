@@ -5,7 +5,7 @@
  *   2. AGENTSAM_MACHINE_BIN explicit override
  *   3. agentsam-machine on PATH
  *   4. Built binary under native/agentsam-machine/target/{release,debug}
- *   5. cargo run --manifest-path (SDK contributor fallback)
+ *   5. cargo run --manifest-path (SDK source checkouts only)
  */
 
 import fs from 'node:fs';
@@ -64,7 +64,9 @@ export function resolveMachineBinary(env = process.env) {
     }
   }
 
-  if (fs.existsSync(machineManifest)) {
+  // Installed packages ship the crate sources too. Compiling them takes minutes,
+  // needs the network and writes into the install, so only a checkout may do it.
+  if (fs.existsSync(path.join(sdkRoot, '.git')) && fs.existsSync(machineManifest)) {
     const cargo = findExecutable('cargo', env);
     if (cargo) return { kind: 'cargo', manifest: machineManifest, source: 'cargo-run' };
     tried.push('cargo');
@@ -89,6 +91,7 @@ export function spawnMachine(resolution, machineArgv, options = {}) {
   }
 
   if (resolution.kind === 'cargo') {
+    process.stderr.write('No built agentsam-machine binary; compiling from this source checkout. The first run can take minutes.\n');
     return spawnSync(
       'cargo',
       ['run', '--quiet', '--manifest-path', resolution.manifest, '--bin', 'agentsam-machine', '--', ...machineArgv],
