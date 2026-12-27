@@ -2721,6 +2721,376 @@ export const ERROR_REASON_POLICY = Object.freeze({
     "resolution_owner": "user",
     "remediation_action": "change_configuration",
     "default_stage": "resolve"
+  },
+  "kms_unauthenticated": {
+    "code": "UNAUTHENTICATED",
+    "domain": "auth",
+    "failure_class": "authentication",
+    "severity": "blocking_user_fixable",
+    "retryable": false,
+    "resolution_owner": "user",
+    "remediation_action": "reauthenticate",
+    "default_stage": "authorize"
+  },
+  "kms_permission_denied": {
+    "code": "PERMISSION_DENIED",
+    "domain": "auth",
+    "failure_class": "authorization",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "policy",
+    "remediation_action": "request_permission",
+    "default_stage": "authorize"
+  },
+  "kms_policy_violation": {
+    "code": "PERMISSION_DENIED",
+    "domain": "policy",
+    "failure_class": "policy",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "policy",
+    "remediation_action": "request_permission",
+    "default_stage": "authorize"
+  },
+  "kms_tenant_isolation_mismatch": {
+    "code": "PERMISSION_DENIED",
+    "domain": "auth",
+    "failure_class": "authorization",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "policy",
+    "remediation_action": "request_permission",
+    "default_stage": "authorize"
+  },
+  "kms_grant_revoked": {
+    "code": "PERMISSION_DENIED",
+    "domain": "auth",
+    "failure_class": "authorization",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "policy",
+    "remediation_action": "request_permission",
+    "default_stage": "authorize"
+  },
+  "kms_invalid_argument": {
+    "code": "INVALID_ARGUMENT",
+    "domain": "runtime",
+    "failure_class": "validation",
+    "severity": "blocking_user_fixable",
+    "retryable": false,
+    "resolution_owner": "user",
+    "remediation_action": "change_input",
+    "default_stage": "validate"
+  },
+  "kms_key_not_found": {
+    "code": "NOT_FOUND",
+    "domain": "runtime",
+    "failure_class": "resource",
+    "severity": "blocking_user_fixable",
+    "retryable": false,
+    "resolution_owner": "user",
+    "remediation_action": "change_input",
+    "default_stage": "resolve"
+  },
+  "kms_key_version_not_found": {
+    "code": "NOT_FOUND",
+    "domain": "runtime",
+    "failure_class": "resource",
+    "severity": "blocking_user_fixable",
+    "retryable": false,
+    "resolution_owner": "user",
+    "remediation_action": "change_input",
+    "default_stage": "resolve"
+  },
+  "kms_key_disabled": {
+    "code": "FAILED_PRECONDITION",
+    "domain": "policy",
+    "failure_class": "policy",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "organization_admin",
+    "remediation_action": "contact_organization_admin",
+    "default_stage": "authorize"
+  },
+  "kms_key_pending_deletion": {
+    "code": "FAILED_PRECONDITION",
+    "domain": "policy",
+    "failure_class": "policy",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "organization_admin",
+    "remediation_action": "contact_organization_admin",
+    "default_stage": "authorize"
+  },
+  "kms_key_destroyed": {
+    "code": "FAILED_PRECONDITION",
+    "domain": "policy",
+    "failure_class": "policy",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "organization_admin",
+    "remediation_action": "contact_organization_admin",
+    "default_stage": "authorize"
+  },
+  "kms_key_expired": {
+    "code": "FAILED_PRECONDITION",
+    "domain": "policy",
+    "failure_class": "policy",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "organization_admin",
+    "remediation_action": "contact_organization_admin",
+    "default_stage": "authorize"
+  },
+  "kms_rotation_in_progress": {
+    "code": "FAILED_PRECONDITION",
+    "domain": "runtime",
+    "failure_class": "consistency",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "agentsam",
+    "remediation_action": "inspect_platform",
+    "default_stage": "execute"
+  },
+  "kms_key_already_exists": {
+    "code": "ALREADY_EXISTS",
+    "domain": "runtime",
+    "failure_class": "conflict",
+    "severity": "blocking_user_fixable",
+    "retryable": false,
+    "resolution_owner": "user",
+    "remediation_action": "change_input",
+    "default_stage": "validate"
+  },
+  "kms_revision_conflict": {
+    "code": "ABORTED",
+    "domain": "persistence",
+    "failure_class": "conflict",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "agentsam",
+    "remediation_action": "inspect_platform",
+    "default_stage": "persist"
+  },
+  "kms_invalid_key_state": {
+    "code": "FAILED_PRECONDITION",
+    "domain": "policy",
+    "failure_class": "policy",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "organization_admin",
+    "remediation_action": "contact_organization_admin",
+    "default_stage": "authorize"
+  },
+  "kms_crypto_verify_failed": {
+    "code": "DATA_LOSS",
+    "domain": "runtime",
+    "failure_class": "data_integrity",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "agentsam",
+    "remediation_action": "inspect_platform",
+    "default_stage": "verify"
+  },
+  "kms_dek_unwrap_failed": {
+    "code": "DATA_LOSS",
+    "domain": "runtime",
+    "failure_class": "data_integrity",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "agentsam",
+    "remediation_action": "inspect_platform",
+    "default_stage": "verify"
+  },
+  "kms_algorithm_unsupported": {
+    "code": "UNIMPLEMENTED",
+    "domain": "runtime",
+    "failure_class": "validation",
+    "severity": "blocking_user_fixable",
+    "retryable": false,
+    "resolution_owner": "user",
+    "remediation_action": "change_input",
+    "default_stage": "validate"
+  },
+  "kms_attestation_failed": {
+    "code": "PERMISSION_DENIED",
+    "domain": "auth",
+    "failure_class": "authentication",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "policy",
+    "remediation_action": "request_permission",
+    "default_stage": "verify"
+  },
+  "kms_key_usage_limit": {
+    "code": "RESOURCE_EXHAUSTED",
+    "domain": "policy",
+    "failure_class": "capacity",
+    "severity": "blocking_user_fixable",
+    "retryable": false,
+    "resolution_owner": "organization_admin",
+    "remediation_action": "contact_organization_admin",
+    "default_stage": "execute"
+  },
+  "kms_unsupported_custody": {
+    "code": "UNIMPLEMENTED",
+    "domain": "policy",
+    "failure_class": "configuration",
+    "severity": "blocking_user_fixable",
+    "retryable": false,
+    "resolution_owner": "organization_admin",
+    "remediation_action": "contact_organization_admin",
+    "default_stage": "configure"
+  },
+  "kms_upstream_unavailable": {
+    "code": "UNAVAILABLE",
+    "domain": "provider",
+    "failure_class": "availability",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "provider",
+    "remediation_action": "contact_provider",
+    "default_stage": "connect"
+  },
+  "kms_upstream_timeout": {
+    "code": "DEADLINE_EXCEEDED",
+    "domain": "provider",
+    "failure_class": "timeout",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "provider",
+    "remediation_action": "contact_provider",
+    "default_stage": "execute"
+  },
+  "kms_upstream_auth_failed": {
+    "code": "UNAUTHENTICATED",
+    "domain": "provider",
+    "failure_class": "authentication",
+    "severity": "blocking_user_fixable",
+    "retryable": false,
+    "resolution_owner": "organization_admin",
+    "remediation_action": "refresh_provider_credential",
+    "default_stage": "authorize"
+  },
+  "kms_mtls_handshake_failed": {
+    "code": "UNAVAILABLE",
+    "domain": "transport",
+    "failure_class": "authentication",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "provider",
+    "remediation_action": "contact_provider",
+    "default_stage": "connect"
+  },
+  "kms_quorum_rejected": {
+    "code": "PERMISSION_DENIED",
+    "domain": "policy",
+    "failure_class": "policy",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "organization_admin",
+    "remediation_action": "contact_organization_admin",
+    "default_stage": "authorize"
+  },
+  "kms_circuit_open": {
+    "code": "UNAVAILABLE",
+    "domain": "provider",
+    "failure_class": "availability",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "provider",
+    "remediation_action": "contact_provider",
+    "default_stage": "connect"
+  },
+  "kms_custody_boundary_violation": {
+    "code": "PERMISSION_DENIED",
+    "domain": "policy",
+    "failure_class": "policy",
+    "severity": "policy_blocking",
+    "retryable": false,
+    "resolution_owner": "policy",
+    "remediation_action": "contact_organization_admin",
+    "default_stage": "authorize"
+  },
+  "kms_custody_unavailable": {
+    "code": "UNAVAILABLE",
+    "domain": "runtime",
+    "failure_class": "availability",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "agentsam",
+    "remediation_action": "inspect_platform",
+    "default_stage": "execute"
+  },
+  "kms_internal": {
+    "code": "INTERNAL",
+    "domain": "runtime",
+    "failure_class": "internal",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "agentsam",
+    "remediation_action": "inspect_platform",
+    "default_stage": "execute"
+  },
+  "kms_audit_receipt_failed": {
+    "code": "UNAVAILABLE",
+    "domain": "persistence",
+    "failure_class": "persistence",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "agentsam",
+    "remediation_action": "inspect_platform",
+    "default_stage": "persist"
+  },
+  "kms_split_brain_detected": {
+    "code": "ABORTED",
+    "domain": "persistence",
+    "failure_class": "consistency",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "agentsam",
+    "remediation_action": "inspect_platform",
+    "default_stage": "verify"
+  },
+  "kms_storage_unavailable": {
+    "code": "UNAVAILABLE",
+    "domain": "persistence",
+    "failure_class": "availability",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "agentsam",
+    "remediation_action": "inspect_platform",
+    "default_stage": "persist"
+  },
+  "kms_random_unavailable": {
+    "code": "UNAVAILABLE",
+    "domain": "runtime",
+    "failure_class": "availability",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "agentsam",
+    "remediation_action": "inspect_platform",
+    "default_stage": "execute"
+  },
+  "kms_not_configured": {
+    "code": "FAILED_PRECONDITION",
+    "domain": "configuration",
+    "failure_class": "configuration",
+    "severity": "blocking_user_fixable",
+    "retryable": false,
+    "resolution_owner": "organization_admin",
+    "remediation_action": "contact_organization_admin",
+    "default_stage": "configure"
+  },
+  "kms_protocol_mismatch": {
+    "code": "INTERNAL",
+    "domain": "transport",
+    "failure_class": "protocol",
+    "severity": "blocking_internal",
+    "retryable": false,
+    "resolution_owner": "agentsam",
+    "remediation_action": "inspect_platform",
+    "default_stage": "validate"
   }
 });
 export const ERROR_REASON_ALIASES = Object.freeze({
@@ -2842,7 +3212,43 @@ export const ERROR_REASON_ALIASES = Object.freeze({
   "handle_not_allowed": "imessage_handle_not_allowed",
   "invalid_handle": "imessage_invalid_handle",
   "invalid_text": "imessage_invalid_text",
-  "self_handle_unknown": "imessage_self_handle_unknown"
+  "self_handle_unknown": "imessage_self_handle_unknown",
+  "KMS_ERROR_CODE_UNAUTHENTICATED": "kms_unauthenticated",
+  "KMS_ERROR_CODE_PERMISSION_DENIED": "kms_permission_denied",
+  "KMS_ERROR_CODE_POLICY_VIOLATION": "kms_policy_violation",
+  "KMS_ERROR_CODE_TENANT_ISOLATION_MISMATCH": "kms_tenant_isolation_mismatch",
+  "KMS_ERROR_CODE_GRANT_REVOKED": "kms_grant_revoked",
+  "KMS_ERROR_CODE_INVALID_ARGUMENT": "kms_invalid_argument",
+  "KMS_ERROR_CODE_KEY_NOT_FOUND": "kms_key_not_found",
+  "KMS_ERROR_CODE_KEY_VERSION_NOT_FOUND": "kms_key_version_not_found",
+  "KMS_ERROR_CODE_KEY_DISABLED": "kms_key_disabled",
+  "KMS_ERROR_CODE_KEY_PENDING_DELETION": "kms_key_pending_deletion",
+  "KMS_ERROR_CODE_KEY_DESTROYED": "kms_key_destroyed",
+  "KMS_ERROR_CODE_KEY_EXPIRED": "kms_key_expired",
+  "KMS_ERROR_CODE_ROTATION_IN_PROGRESS": "kms_rotation_in_progress",
+  "KMS_ERROR_CODE_KEY_ALREADY_EXISTS": "kms_key_already_exists",
+  "KMS_ERROR_CODE_REVISION_CONFLICT": "kms_revision_conflict",
+  "KMS_ERROR_CODE_INVALID_KEY_STATE": "kms_invalid_key_state",
+  "KMS_ERROR_CODE_CRYPTO_VERIFY_FAILED": "kms_crypto_verify_failed",
+  "KMS_ERROR_CODE_DEK_UNWRAP_FAILED": "kms_dek_unwrap_failed",
+  "KMS_ERROR_CODE_ALGORITHM_UNSUPPORTED": "kms_algorithm_unsupported",
+  "KMS_ERROR_CODE_ATTESTATION_FAILED": "kms_attestation_failed",
+  "KMS_ERROR_CODE_KEY_USAGE_LIMIT": "kms_key_usage_limit",
+  "KMS_ERROR_CODE_UNSUPPORTED_CUSTODY": "kms_unsupported_custody",
+  "KMS_ERROR_CODE_UPSTREAM_UNAVAILABLE": "kms_upstream_unavailable",
+  "KMS_ERROR_CODE_UPSTREAM_TIMEOUT": "kms_upstream_timeout",
+  "KMS_ERROR_CODE_UPSTREAM_AUTH_FAILED": "kms_upstream_auth_failed",
+  "KMS_ERROR_CODE_MTLS_HANDSHAKE_FAILED": "kms_mtls_handshake_failed",
+  "KMS_ERROR_CODE_QUORUM_REJECTED": "kms_quorum_rejected",
+  "KMS_ERROR_CODE_CIRCUIT_OPEN": "kms_circuit_open",
+  "KMS_ERROR_CODE_CUSTODY_BOUNDARY_VIOLATION": "kms_custody_boundary_violation",
+  "KMS_ERROR_CODE_CUSTODY_UNAVAILABLE": "kms_custody_unavailable",
+  "KMS_ERROR_CODE_INTERNAL": "kms_internal",
+  "KMS_ERROR_CODE_AUDIT_RECEIPT_FAILED": "kms_audit_receipt_failed",
+  "KMS_ERROR_CODE_SPLIT_BRAIN_DETECTED": "kms_split_brain_detected",
+  "KMS_ERROR_CODE_STORAGE_UNAVAILABLE": "kms_storage_unavailable",
+  "KMS_ERROR_CODE_RANDOM_UNAVAILABLE": "kms_random_unavailable",
+  "KMS_ERROR_CODE_NOT_CONFIGURED": "kms_not_configured"
 });
 
 function token(value) {
