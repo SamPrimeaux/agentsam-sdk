@@ -20078,7 +20078,7 @@
       "name": "prepack",
       "package_name": "@inneranimalmedia/agentsam-sdk",
       "source": "package.json#scripts.prepack",
-      "source_sha256": "e66fdd76d1481abc524d30feec2b5e58f745d0cb0e3e5327347315aee7c297fa",
+      "source_sha256": "76c672e63586933c65689c7b51c8933c89d222276a6b135f8ebdea6ef79a2444",
       "state": "source_declared_only",
       "safe_to_run": false,
       "approval_required": true
