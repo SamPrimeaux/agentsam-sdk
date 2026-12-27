@@ -57,7 +57,8 @@
   "dependencies": {
     "@inneranimalmedia/agentsam-assets-core": "^2.6.19",
     "@inneranimalmedia/agentsam-scoring": "^2.6.19",
-    "@inneranimalmedia/agentsam-cloudflare-images": "^2.6.19"
+    "@inneranimalmedia/agentsam-cloudflare-images": "^2.6.19",
+    "@inneranimalmedia/agentsam-connector-cloudflare": "^2.6.19"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

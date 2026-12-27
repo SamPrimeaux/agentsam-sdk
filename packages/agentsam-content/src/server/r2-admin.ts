@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { CloudflareApiClient } from "@inneranimalmedia/agentsam-connector-cloudflare/api-client";
+import { listCloudflareR2Objects } from "@inneranimalmedia/agentsam-connector-cloudflare/families/media";
 
 export type R2AdminFetch = (
   input: string | URL,
@@ -154,65 +156,40 @@ export function createCloudflareR2Admin(
     const limit = Math.min(Math.max(Math.floor(Number(options.limit) || 100), 1), 1000);
     const cursor = String(options.cursor ?? "");
 
-    const url = new URL(
-      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/r2/buckets/${encodeURIComponent(bucketName)}/objects`,
-    );
-    url.searchParams.set("prefix", prefix);
-    url.searchParams.set("per_page", String(limit));
-    if (delimiter) url.searchParams.set("delimiter", delimiter);
-    if (cursor) url.searchParams.set("cursor", cursor);
-
-    const response = await fetchImpl(url, {
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    const client = new CloudflareApiClient({
+      apiToken: token,
+      accountId,
+      fetchImpl,
+      // Credential and account selection already occurred in this server host.
+      // Do not allow the connector to re-resolve from ambient CLI configuration.
+      env: {},
     });
-    const body = await response.json() as {
-      success?: boolean;
-      errors?: unknown;
-      result?: Array<{ key: string; size?: number; uploaded?: string }> | {
-        objects?: Array<{ key: string; size?: number; uploaded?: string }>;
-        cursor?: string;
-        delimited?: string[];
-      };
-      result_info?: {
-        cursor?: string;
-        is_truncated?: boolean;
-        truncated?: boolean;
-        delimited?: string[];
-      };
-    };
-
-    if (!response.ok || body.success === false) {
-      throw new Error(`R2 list failed: ${JSON.stringify(body.errors || body)}`);
-    }
-
-    const result = body.result;
-    const rows = Array.isArray(result) ? result : result?.objects || [];
-    const info = body.result_info || {};
-    const nextCursor = info.cursor || (!Array.isArray(result) ? result?.cursor : "") || null;
-    const rawPrefixes = info.delimited || (!Array.isArray(result) ? result?.delimited : undefined) || [];
-
-    return {
-      bucket: bucketName,
+    const page = await listCloudflareR2Objects(client, bucketName, {
       prefix,
+      cursor,
       delimiter,
-      objects: rows.map((object) => ({
-        key: String(object.key || ""),
-        size: Number(object.size || 0),
-        uploaded: object.uploaded,
-      })).filter((object) => object.key),
-      prefixes: Array.isArray(rawPrefixes) ? rawPrefixes.filter((value): value is string => typeof value === "string" && value.length > 0) : [],
-      cursor: nextCursor,
-      truncated: Boolean(info.is_truncated ?? info.truncated ?? nextCursor),
+      perPage: limit,
+    });
+    return {
+      ...page,
+      objects: page.objects.map((object) => ({
+        key: object.key,
+        size: object.size,
+        uploaded: object.uploaded ?? undefined,
+      })),
     };
   }
 
   async function listR2Objects(prefix = ""): Promise<R2AdminObject[]> {
     const objects: R2AdminObject[] = [];
     let cursor: string | undefined;
+    const seen = new Set<string>();
     for (;;) {
       const page = await listR2ObjectsPage(prefix, { delimiter: "", limit: 1000, cursor });
       objects.push(...page.objects);
       if (!page.truncated || !page.cursor) break;
+      if (seen.has(page.cursor)) throw new Error("R2 inventory cursor repeated");
+      seen.add(page.cursor);
       cursor = page.cursor;
     }
     return objects;
