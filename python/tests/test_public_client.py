@@ -1,5 +1,7 @@
 import asyncio
 import os
+import json
+import tempfile
 from pathlib import Path
 import unittest
 from agentsam_sdk import AgentSamClient, AsyncAgentSamClient, Choose, SamClientError
@@ -8,7 +10,12 @@ ROOT=Path(__file__).resolve().parents[2]
 
 class PublicClientContractTests(unittest.TestCase):
     def setUp(self):
-        self.sam=AgentSamClient(cwd=ROOT)
+        # Bridge-backed discovery still uses the real SDK checkout, but native
+        # operation receipts are test state, not release source.
+        receipt_dir = tempfile.TemporaryDirectory(prefix="agentsam-public-client-")
+        self.addCleanup(receipt_dir.cleanup)
+        self.receipt_dir = Path(receipt_dir.name)
+        self.sam=AgentSamClient(cwd=ROOT, receipt_dir=self.receipt_dir)
     def test_sync_artifact_and_status(self):
         self.assertTrue(self.sam.status('artifact.render')['bound'])
         result=self.sam.invoke('artifact.render', {'title':'Python delivered','summary':'Real HTML and Markdown'})
@@ -40,21 +47,27 @@ class PublicClientContractTests(unittest.TestCase):
             result = self.sam.invoke(op, {})
             self.assertFalse(result['ok'])
             self.assertIn(result['error']['code'], ('sam_write_flag_required', 'sam_d1_write_adapter_not_configured'))
+            receipt_id = result['receipt']['id'].removeprefix('samr_')
+            receipt_path = self.receipt_dir / f"receipt-{op}-{receipt_id}.json"
+            self.assertTrue(receipt_path.is_file(), 'denied operations must still emit a receipt')
+            receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
+            self.assertFalse(receipt['ok'])
+            self.assertEqual(receipt['execution']['approval']['decision'], 'denied')
         with self.assertRaises(SamClientError):
             self.sam.invoke('cms.page.publish', {})
         with self.assertRaises(SamClientError):
             self.sam.invoke('repository.inspect', {'root':'/tmp'})
-        offline = AgentSamClient(cwd=ROOT, control_plane_url='http://127.0.0.1:1', control_plane_token='fixture')
+        offline = AgentSamClient(cwd=ROOT, receipt_dir=self.receipt_dir, control_plane_url='http://127.0.0.1:1', control_plane_token='fixture')
         with self.assertRaises(SamClientError):
             offline.run(goal='Invent unfinished operations')
     def test_async_operations(self):
         async def flow():
-            async with AsyncAgentSamClient(cwd=ROOT) as sam:
+            async with AsyncAgentSamClient(cwd=ROOT, receipt_dir=self.receipt_dir) as sam:
                 value=await sam.invoke('artifact.render',{'title':'Async','summary':'Portable'})
                 self.assertTrue(value['ok'])
                 status=await sam.status('artifact.render')
                 self.assertEqual(status['readiness'],'available')
-                offline = AsyncAgentSamClient(cwd=ROOT, control_plane_url='http://127.0.0.1:1',
+                offline = AsyncAgentSamClient(cwd=ROOT, receipt_dir=self.receipt_dir, control_plane_url='http://127.0.0.1:1',
                     control_plane_token='fixture')
                 with self.assertRaises(SamClientError):
                     await offline.run(goal='unsupported')

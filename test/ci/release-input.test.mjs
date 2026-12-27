@@ -26,6 +26,13 @@ test('stale and dirty release source is never admitted',()=>{
   assert.doesNotThrow(()=>assertCurrentMain({head,remoteMain,expectedHead,dirty:false}));
   assert.throws(()=>assertCurrentMain({head,remoteMain:'b'.repeat(40),expectedHead,dirty:false}),/not_current_main/);
   assert.throws(()=>assertCurrentMain({head,remoteMain,expectedHead,dirty:true}),/dirty/);
+  assert.throws(()=>assertCurrentMain({head,remoteMain,expectedHead,dirty:' M package.json\n?? .agentsam/receipts/test.json'}),/release_worktree_dirty[\s\S]*package.json[\s\S]*test.json/);
+  const many=Array.from({length:42},(_,i)=>`?? generated-${i}.json`).join('\n');
+  assert.throws(()=>assertCurrentMain({head,remoteMain,expectedHead,dirty:many}),error=>{
+    assert.match(error.message,/2 additional entries/);
+    assert.doesNotMatch(error.message,/generated-41/);
+    return true;
+  });
 });
 
 test('registry admission never treats network or auth failures as an unpublished version',()=>{
