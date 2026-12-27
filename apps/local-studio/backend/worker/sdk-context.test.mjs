@@ -243,3 +243,46 @@ test('SDK account selector cannot redirect an API key to another account', async
   assert.equal(response.status, 403);
   assert.equal(env.updates.length, 0);
 });
+
+test('ASRust probes use authenticated identity and expose readiness only', async () => {
+  const env = dbFixture({account:{id:'acct_main',status:'active'}});
+  const calls = [];
+  env.ASRUST = {fetch: async (url, options) => {
+    calls.push(url);
+    if (url.endsWith('/v1/auth/check')) {
+      assert.equal(options.headers.authorization, 'Bearer aak_probe_fixture');
+      return Response.json({principal:{credential_id:'cred',account_id:'acct_main',
+        subject_type:'account', subject_id:'acct_main',scopes:['kms.encrypt','kms.*','*']}});
+    }
+    assert.equal(url, 'https://auth.internal/health');
+    assert.equal(options.headers, undefined);
+    return Response.json({project:'asrust',status:'ok',kms:{status:'configured',root:'DO_NOT_EXPOSE'}});
+  }};
+  const result = await handleSdkContextRequest(request('Bearer aak_probe_fixture','?probe=asrust'),env);
+  assert.equal(result.status,200);
+  const body=await result.json();
+  assert.deepEqual(calls,['https://auth.internal/v1/auth/check','https://auth.internal/health']);
+  assert.deepEqual(body.cryptographic_authority,{source:'asrust',binding_state:'responded',
+    kms_state:'configured',explicit_kms_scopes:['kms.encrypt'],operations_verified:false});
+  assert.doesNotMatch(JSON.stringify(body),/DO_NOT_EXPOSE|aak_probe_fixture/);
+});
+
+test('invalid ASRust credentials never reach readiness probe or local fallback', async () => {
+  const env=dbFixture({account:{id:'acct_main',status:'active'}});
+  let count=0;
+  env.ASRUST={fetch:async(url)=>{count++;assert.match(url,/\/v1\/auth\/check$/);return new Response(null,{status:401});}};
+  const response=await handleSdkContextRequest(request('Bearer aak_revoked_fixture','?probe=asrust'),env);
+  assert.equal(response.status,401);
+  assert.equal(count,1);
+});
+
+test('session wildcard does not confer exact KMS scopes; degraded binding stays unknown', async () => {
+  const env=dbFixture({account:{id:'acct_main',status:'active'}});
+  env.ASRUST={fetch:async()=>{throw new Error('offline');}};
+  const response=await handleSdkContextRequest(request('Bearer session','?probe=asrust'),env,{
+    resolveSessionUser:async()=>({id:'user_1'}),resolveAccountIdForUser:async()=> 'acct_main',
+  });
+  const body=await response.json();
+  assert.deepEqual(body.cryptographic_authority,{source:'auth_sessions',binding_state:'unavailable',
+    kms_state:'unknown',explicit_kms_scopes:[],operations_verified:false});
+});

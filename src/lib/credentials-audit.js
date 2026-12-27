@@ -9,6 +9,7 @@ import path from 'node:path';
 import { listProviderCredentialStatus, PROVIDER_CREDENTIALS } from './provider-credentials.js';
 import { resolveAccountApiKey, describeAccountSession } from './account-session.js';
 import { studioRequest } from '../remote-control/studio-client.js';
+import { projectCryptographicAuthority } from './cryptographic-authority.js';
 import { collectModelsStatus } from '../commands/models.js';
 import { collectHostedProviderEvidence } from '../providers/account-provider-evidence.js';
 import {
@@ -317,14 +318,15 @@ async function auditPlatformRole(role, configured, options) {
     state: configured ? 'configured_unverified' : 'not_configured' };
   if (!configured || options.noNetwork) return result;
   try {
-    const data = await (options.requestStudio || studioRequest)('/api/sdk/context?include=capabilities', {
+    const data = await (options.requestStudio || studioRequest)('/api/sdk/context?include=capabilities&probe=asrust', {
       authorityMode: role, env: options.env, home: options.home,
       root: options.root, fetchImpl: options.fetchImpl,
     });
-    if (data?.authenticated !== true || !data?.account_id) return { ...result, state: 'unverified' };
+    if (data?.authenticated !== true || !data?.account_id || (role === 'api-key' && data.auth_type !== 'api_key') || (role === 'session' && data.auth_type !== 'local_studio_session')) return { ...result, state: 'unverified' };
     return { configured: true, verified: true, state: 'identity_verified',
       account_id: data.account_id, auth_type: data.auth_type || null,
       scopes: data.tokenPermissions || data.token_permissions || [],
+      cryptographic_authority: projectCryptographicAuthority(data),
       catalog_state: data.capability_catalog?.state || 'unavailable',
       provider_inventory_state: data.provider_inventory?.state || 'unavailable',
       recorded_installations: data.provider_inventory?.installations?.length ?? null,
@@ -455,7 +457,7 @@ export async function collectCredentialsAudit(options = {}) {
       network: noNetwork ? 'skipped' : 'read_probes_attempted',
       unchecked: [
         ...(noNetwork ? ['account_and_provider_live_credentials', 'github_native_session', 'gcloud_native_session', 'wrangler_native_oauth'] : []),
-        'service_subject_authorization', 'hosted_plugin_effective_grants', 'resource_level_write_authority',
+        'service_subject_authorization', 'asrust_kms_operations', 'hosted_plugin_effective_grants', 'resource_level_write_authority',
         ...(options.local !== true ? ['machine_local_live_provider_probes'] : []),
         ...(hosted.provider_inventory?.verification?.state!=='observed'?['github_and_google_cloud_live_hosted_resource_probes']:[]),
       ],
@@ -493,6 +495,11 @@ export function renderCredentialsAudit(report) {
   lines.push(`    AGENTSAM_BRIDGE_KEY  ${report.agentsam.bridge_key_configured ? 'configured' : 'optional; not configured'}${report.agentsam.bridge_key_source ? ' · ' + report.agentsam.bridge_key_source : ''}`);
   for (const [role, state] of Object.entries(report.agentsam.roles || {})) {
     lines.push(`    ${role.padEnd(20)} ${state.state}${state.scopes ? ' · scopes: ' + (state.scopes.join(', ') || '(none)') : ''}`);
+    if (state.cryptographic_authority) {
+      const crypto = state.cryptographic_authority;
+      lines.push('      credential authority: ' + crypto.source + ' · ASRust: ' + crypto.binding_state + ' · KMS: ' + crypto.kms_state);
+      lines.push('      exact KMS scopes: ' + (crypto.explicit_kms_scopes.join(', ') || '(none)') + ' · operations unverified');
+    }
     if (state.catalog_state) lines.push(`      catalog: ${state.catalog_state} · hosted provider inventory: ${state.provider_inventory_state}`);
   }
   lines.push('');
