@@ -16,7 +16,7 @@ const dist = join(pkg, 'dist');
 const manifest = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
 const declared = new Set(Object.keys(manifest.dependencies || {}));
 
-const entries = ['src/commands/remote.js', 'src/lib/open-url.js'];
+const entries = ['src/commands/remote.js', 'src/lib/open-url.js', 'src/remote-control/remote-boot.js'];
 const assetDirectories = ['apps/agentsam-go-worker/runtime'];
 const importPattern = /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s+['"]([^'"]+)['"]/g;
 

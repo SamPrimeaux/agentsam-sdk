@@ -34,6 +34,7 @@ export {
   completefulTarget,
 } from "./adapters-completeful.js";
 export { printifyProfileContext, printifyTarget } from "./adapters-printify.js";
+export { PRODUCT_SOURCE_KINDS, resolveProductSource, groupProductInventory, validateInventoryAdjustment } from "./product-spine.js";
 
 export {
   TRANSFORM_OPERATION,

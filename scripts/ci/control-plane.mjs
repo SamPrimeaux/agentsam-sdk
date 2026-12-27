@@ -8,7 +8,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const REQUIRED_JOBS = Object.freeze(['plan', 'sdk', 'checks', 'apps', 'go', 'packaging', 'rc', 'release-build', 'studio-worker-gate', 'runtime-conformance']);
+export const REQUIRED_JOBS = Object.freeze(['plan', 'sdk', 'checks', 'apps', 'go', 'packaging', 'rc', 'release-build', 'studio-worker-gate', 'runtime-conformance', 'consolidation-wave']);
 const SHA = /^[0-9a-f]{40}$/;
 const validSha = (s) => typeof s === 'string' && SHA.test(s) && !/^0+$/.test(s);
 const sorted = (values) => [...new Set(values)].sort();

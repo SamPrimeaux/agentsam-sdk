@@ -578,11 +578,29 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # One integrated consolidation gate. This is intentionally a single blocking
+  # job: ownership, custody, standalone packaging and provider boundaries are
+  # verified together as one wave instead of being split into follow-up CI.
+  consolidation-wave:
+    needs: plan
+    name: consolidation-wave (ownership, custody, standalone installs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup SDK
+        uses: ./.github/actions/sdk-setup
+        with:
+          studio: 'false'
+      - name: Verify the integrated consolidation wave
+        run: npm run verify:consolidation-wave
+
   # Stable required-check name. Unexpected skipped/missing/cancelled jobs fail.
   verify:
     name: verify
     if: always()
-    needs: [plan, sdk, checks, apps, ui, go, packaging, rc, release-build, studio-worker-gate, runtime-conformance]
+    needs: [plan, sdk, checks, apps, ui, go, packaging, rc, release-build, studio-worker-gate, runtime-conformance, consolidation-wave]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

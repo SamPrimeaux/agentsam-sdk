@@ -1,5 +1,19 @@
 # AgentSam Credential System
 
+AgentSam Vault is the account-scoped key and secret authority. It is not a
+plain encrypted API-key bag: `src/key-management.js` provides provider-managed
+keys, BYOK imports, HYOK/XKS/HSM custody adapters, envelope encryption, policy
+authorization, version rotation, revocation, retirement and audit events.
+
+Raw key material is only held in memory for provider-managed/BYOK operations
+and is envelope-wrapped under `VAULT_MASTER_KEY` before persistence. HYOK, XKS
+and HSM adapters receive lifecycle requests and external references; raw
+customer key material never crosses into the AgentSam process.
+
+The D1 schema for the authority is `migrations/d1/0042_vault_key_management.sql`.
+Use `createD1VaultKeyStore(db)` with `createVaultKeyManager(...)` at the host
+boundary. Applications and runtimes consume the manager; they do not own keys.
+
 ## Answers (current Worker)
 
 ### How does `/api/vault/*` work?
