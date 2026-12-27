@@ -110,7 +110,10 @@ final class KeyStore {
 
     private func loadExisting(label: String? = nil) throws -> Loaded? {
         if let hit = cached[label ?? ""] { return hit }
-        if SecureEnclave.isAvailable, let blob = try readEnclaveBlob(label: label) {
+        if let blob = try readEnclaveBlob(label: label) {
+            guard SecureEnclave.isAvailable else {
+                throw KeyError.unavailable("existing_enclave_key_unavailable")
+            }
             do {
                 let key = try SecureEnclave.P256.Signing.PrivateKey(
                     dataRepresentation: blob)
@@ -193,7 +196,10 @@ final class KeyStore {
         guard status == errSecSuccess else {
             throw KeyError.keychain(status, "read_enclave_blob")
         }
-        return item as? Data
+        guard let data = item as? Data, !data.isEmpty else {
+            throw KeyError.unavailable("invalid_enclave_key_reference")
+        }
+        return data
     }
 
     private func storeEnclaveBlob(_ blob: Data, label: String? = nil) throws {
@@ -205,9 +211,8 @@ final class KeyStore {
             kSecAttrAccessible as String:
                 kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
-        // Replace any prior blob atomically enough for a single-owner
-        // helper: delete-then-add under the helper's serial IPC loop.
-        SecItemDelete(attributes as CFDictionary)
+        // Insert only. Concurrent helper instances must never replace an
+        // enrolled device identity; duplicate items fail closed.
         let status = SecItemAdd(attributes as CFDictionary, nil)
         guard status == errSecSuccess else {
             throw KeyError.keychain(status, "store_enclave_blob")
@@ -239,6 +244,7 @@ final class KeyStore {
         let access = try makeAccessControl()
         let privateAttributes: [String: Any] = [
             kSecAttrIsPermanent as String: true,
+            kSecAttrIsExtractable as String: false,
             kSecAttrLabel as String: keychainKeyLabel(label),
             kSecAttrAccessControl as String: access,
         ]

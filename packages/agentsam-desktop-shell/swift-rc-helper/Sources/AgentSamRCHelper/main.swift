@@ -65,9 +65,11 @@ func handle(_ request: HelperRequest) -> HelperResponse {
             response.serviceStatus = try ServiceLifecycle.unregister()
             response.signingIdentity = ServiceLifecycle.signingIdentity()
             response.bundleIdentifier = Bundle.main.bundleIdentifier
+        case "platform.status":
+            response.platformStatus = ApplePlatformStatus.snapshot()
         case "power.hold":
             response.activeHolds = try power.hold(
-                id: request.holdId ?? "", reason: request.reason)
+                id: request.holdId ?? "", reason: request.reason, ttlSeconds: request.ttlSeconds ?? 900)
         case "power.release":
             response.activeHolds = power.release(id: request.holdId ?? "")
         default:

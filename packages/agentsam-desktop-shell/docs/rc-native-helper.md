@@ -26,7 +26,8 @@ reimplements Secure Enclave or Keychain access.
 JSON-lines on stdin/stdout, `v: 1`, correlated by `id`. Allowlisted
 commands only: `key.ensure`, `key.sign`, `key.status`,
 `service.register`, `service.status`, `service.unregister`,
-`power.hold`, `power.release`. Unknown commands are rejected.
+`power.hold`, `power.release`, `platform.status`. Unknown commands are rejected.
+Power holds expire natively: optional `ttlSeconds` (1–3600, default 900); repeating an active hold id does not extend its deadline. `platform.status` reports read-only process-scoped hardware and permission diagnostics, never an authorization for another process.
 
 `key.status` / `key.ensure` report `storageClass`
 (`secure_enclave` | `keychain` | `unavailable`), `keyAlg` (`ES256`),

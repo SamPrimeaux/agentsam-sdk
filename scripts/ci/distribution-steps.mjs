@@ -187,6 +187,9 @@ case 'desktop-verify': {
   const result=verifyAppBundle({appPath,manifest});
   fs.writeFileSync(path.join(artifactDir('desktop'),'bundle-evidence.json'),JSON.stringify(result,null,2)+'\n');
   if(!result.ok)throw Error('desktop_bundle_invalid:'+result.problems.join('; '));
+  // Exercise the actual packaged helper, without creating keys or registering services.
+  const nativeEvidence=capture(process.execPath,[path.join(desktopShell,'scripts','apple-native-smoke.mjs'),path.join(appPath,'Contents','MacOS','agentsam-rc-helper')]);
+  fs.writeFileSync(path.join(artifactDir('desktop'),'apple-native-smoke.txt'),nativeEvidence);
   break;
 }
 default: throw Error('unknown_distribution_operation');
