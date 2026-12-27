@@ -6,6 +6,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const output = fileURLToPath(new URL('../backend/generated/asrust-vault-codec.mjs',import.meta.url));
 await mkdir(resolve(output,'..'),{recursive:true});
+// Ordinary build/test entrypoints ensure the file exists without replacing an
+// explicitly staged private codec. cf:build always stages the requested mode.
+if (process.argv.includes('--if-missing') && existsSync(output)) process.exit(0);
 const checkout = process.env.ASRUST_CHECKOUT;
 if (!checkout) {
   await writeFile(output,'export default null;\n');

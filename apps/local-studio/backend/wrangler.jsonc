@@ -6,7 +6,6 @@
   // Local Studio is authored within the SDK repository. Bundle these worker-safe
   // source exports directly instead of relying on an older published SDK self-dependency.
   "alias": {
-    "@inneranimalmedia/agentsam-vault/asrust-host-codec": "./generated/asrust-vault-codec.mjs",
     "@inneranimalmedia/agentsam-sdk/models/inventory": "../../../src/models/inventory-core.js",
     "@inneranimalmedia/agentsam-sdk/plugins": "../../../src/plugins/index.js",
     "@inneranimalmedia/agentsam-analytics/server": "../../../packages/agentsam-analytics/src/server/index.ts",

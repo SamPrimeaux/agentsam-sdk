@@ -30,6 +30,8 @@ import { serveIncludedWasmAsset } from "./included-wasm-assets.js";
 import installScript from "../../../../scripts/install.sh";
 import { handleCloudflareConnectionRequest, isCloudflareConnectionPath } from "@inneranimalmedia/agentsam-connector-cloudflare/routes";
 import { withAsrustVaultCustody, provisionCanaryCustody } from "./asrust-vault-host.js";
+// Direct generated import: cf build normalizes away Wrangler aliases.
+import asrustVaultCodec from "../generated/asrust-vault-codec.mjs";
 import { withCloudflarePluginOAuthStore } from "./cloudflare-plugin-oauth.js";
 import { resolveCloudflareOAuthClient } from "@inneranimalmedia/agentsam-connector-cloudflare";
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
@@ -1066,7 +1068,7 @@ async function handleLlmInventory(env, userId, request) {
 export default {
   ...nitroWorker,
   async email(message, env, context) {
-    const hostedEnv = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env));
+    const hostedEnv = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env), asrustVaultCodec);
     try { return await handleCloudflareInboundEmail(message, hostedEnv, context); }
     catch (error) {
       console.error("AgentSam inbound email processing failed", error?.code || error?.message || error);
@@ -1074,12 +1076,12 @@ export default {
     }
   },
   async queue(batch,env,context) {
-    return consumeCloudflareEmailEvents(batch,withAsrustVaultCustody(withCloudflarePluginOAuthStore(env)));
+    return consumeCloudflareEmailEvents(batch,withAsrustVaultCustody(withCloudflarePluginOAuthStore(env), asrustVaultCodec));
   },
   async scheduled(controller, env, context) {
     // Wake the existing D1-backed queue, not a provider-specific queue or binding.
     if (typeof nitroWorker.scheduled === 'function') await nitroWorker.scheduled(controller,env,context);
-    const hostedEnv = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env));
+    const hostedEnv = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env), asrustVaultCodec);
     await drainHostedAcpQueue(hostedEnv);
     try { await drainWebhookDeliveries(hostedEnv); }
     catch (error) { console.error('AgentSam webhook delivery drain failed', error?.code || error?.message || error); }
@@ -1091,7 +1093,7 @@ export default {
     catch (error) { console.error('AgentSam communications drain failed', error?.code || error?.message || error); }
   },
   async fetch(request, env, context) {
-    env = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env));
+    env = withAsrustVaultCustody(withCloudflarePluginOAuthStore(env), asrustVaultCodec);
     const url = new URL(request.url);
 
     // Cloudflare Access calls these server-to-server, before any session handling.
