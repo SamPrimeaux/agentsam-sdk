@@ -79,7 +79,7 @@ test('scope inspection uses existing account transport; does not mint or elevate
           capabilities:[{capability_key:'memory.read'},{capability_key:'memory.write'}]}};
     },
   });
-  assert.equal(request.route,'/api/sdk/context?include=capabilities');
+  assert.equal(request.route,'/api/sdk/context?include=capabilities&probe=asrust');
   assert.equal(request.options.authorityMode,'api-key');
   assert.equal(request.options.method,'GET');
   assert.deepEqual(result.tokenPermissions,['memory.read']);
@@ -128,4 +128,46 @@ test('SamOS client exposes the shared observation collector without inventing ac
   assert.equal(result.authenticated,false);
   assert.equal(result.capabilities.database.available,null);
   assert.equal(result.capabilities.terminal.available,null);
+});
+
+test('scope command projects ASRust readiness but does not claim operation verification',async()=>{
+  const result=await runApiKey(['scopes','--authority','api-key','--json'],{
+    write:()=>{},studioRequestImpl:async()=>({
+      authenticated:true,account_id:'acct',auth_type:'api_key',
+      tokenPermissions:['kms.encrypt','kms.*','*'],
+      cryptographic_authority:{source:'asrust',binding_state:'responded',kms_state:'configured',
+        explicit_kms_scopes:['kms.decrypt'],operations_verified:true,root:'DO_NOT_EXPOSE'},
+    }),
+  });
+  assert.deepEqual(result.cryptographic_authority,{source:'asrust',binding_state:'responded',
+    kms_state:'configured',explicit_kms_scopes:['kms.encrypt'],operations_verified:false});
+  assert.doesNotMatch(JSON.stringify(result),/DO_NOT_EXPOSE/);
+});
+
+test('names-only verified audit differentiates ASRust account key and browser session',async t=>{
+  const home=fixture(t);
+  const env={HOME:home,AGENTSAM_API_KEY:'aak_AUDIT_SECRET'};
+  saveAccountSession({access_token:'AUDIT_SESSION_SECRET',user_id:'u1'},{home});
+  const requests=[];
+  const report=await collectCredentialsAudit({
+    env,home,verify:true,namesOnly:true,disableOsStore:true,hostedLoader:async()=>({state:'unavailable'}),
+    requestStudio:async(route,options)=>{
+      requests.push([route,options.authorityMode]);
+      const isKey=options.authorityMode==='api-key';
+      return {authenticated:true,account_id:'acct_private',auth_type:isKey?'api_key':'local_studio_session',
+        tokenPermissions:isKey?['kms.encrypt']:['*'],
+        cryptographic_authority:{source:isKey?'asrust':'auth_sessions',binding_state:'responded',
+          kms_state:'configured',operations_verified:true,secret:'DO_NOT_EXPOSE'}};
+    },
+  });
+  assert.deepEqual(requests.sort(),[
+    ['/api/sdk/context?include=capabilities&probe=asrust','api-key'],
+    ['/api/sdk/context?include=capabilities&probe=asrust','session'],
+  ]);
+  assert.deepEqual(report.agentsam.roles.account.cryptographic_authority.explicit_kms_scopes,['kms.encrypt']);
+  assert.deepEqual(report.agentsam.roles.session.cryptographic_authority.explicit_kms_scopes,[]);
+  assert.equal(report.agentsam.roles.account.cryptographic_authority.operations_verified,false);
+  assert.ok(report.coverage.unchecked.includes('asrust_kms_operations'));
+  assert.doesNotMatch(JSON.stringify(report),/AUDIT_SECRET|AUDIT_SESSION_SECRET|acct_private|DO_NOT_EXPOSE/);
+  assert.match(renderCredentialsAudit(report),/KMS: configured/);
 });

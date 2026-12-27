@@ -1,4 +1,5 @@
 import { BASIN_TOKEN_NAME, testBasinSqlCredential } from "./basin-runtime-probes.js";
+import { handleAccessExternalEvaluation } from './access-external-evaluation.js';
 import nitroWorker from "../../.output/server/index.mjs";
 import { validateTerminalRuntimeTarget } from "./terminal-connect-policy.js";
 import { serveCadChessAsset } from "./cad-chess-assets.js";
@@ -1088,6 +1089,10 @@ export default {
   async fetch(request, env, context) {
     env = withCloudflarePluginOAuthStore(env);
     const url = new URL(request.url);
+
+    // Cloudflare Access calls these server-to-server, before any session handling.
+    const accessEvaluation = await handleAccessExternalEvaluation(request, env);
+    if (accessEvaluation) return accessEvaluation;
 
     // Public composer-action icons are served from the private WEBSITE_ASSETS R2
     // bucket through an explicit allowlist; source masters remain private.
@@ -3042,7 +3047,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           });
         } catch (error) {
           const message = String(error && error.message ? error.message : error);
-          if (/^(scopes_required|unknown_scopes:|no_read_only_capabilities|service_wildcard_forbidden|credential_kind_invalid|credential_client_type_invalid|credential_subject_type_invalid|credential_subject_id_required|credential_subject_account_mismatch|credential_subject_not_found|account_credential_subject_must_be_account|delegation_requires_service_credential|delegation_ttl_invalid)/.test(message)) {
+          if (/^(scopes_required|kms_exact_scopes_required|kms_account_subject_required|unknown_scopes:|no_read_only_capabilities|service_wildcard_forbidden|credential_kind_invalid|credential_client_type_invalid|credential_subject_type_invalid|credential_subject_id_required|credential_subject_account_mismatch|credential_subject_not_found|account_credential_subject_must_be_account|delegation_requires_service_credential|delegation_ttl_invalid)/.test(message)) {
             return json({ ok: false, error: message.split(":")[0], detail: message }, 400, headers);
           }
           throw error;

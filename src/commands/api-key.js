@@ -1,4 +1,5 @@
 import os from 'node:os';
+import { projectCryptographicAuthority } from '../lib/cryptographic-authority.js';
 import readline from 'node:readline/promises';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { setProviderCredential, ensureAgentEnvLoader, resolveProviderCredential, removeProviderCredential } from '../lib/provider-credentials.js';
@@ -182,6 +183,7 @@ export async function runApiKey(argv = [], options = {}) {
     writeLine(write, 'agentsam api-key bridge --scope <capability> [--scope <capability>] --store keychain --activate');
     writeLine(write, '  Bridge credentials are scoped service credentials; they never replace AGENTSAM_API_KEY.');
     writeLine(write, '  Mint, rotate and revoke use the interactive administration session.');
+    writeLine(write, '  Scope inspection includes ASRust authority and KMS readiness; KMS requires exact scopes, not wildcard grants.');
     writeLine(write, 'agentsam api-key list [--json]');
     writeLine(write, 'agentsam api-key rotate [--id <credential_id>|--active] [--store keychain]');
     writeLine(write, 'agentsam api-key revoke --id <credential_id>');
@@ -189,20 +191,26 @@ export async function runApiKey(argv = [], options = {}) {
   }
 
   if (parsed.command === 'scopes' || parsed.command === 'capabilities') {
-    const response = await requestStudio('/api/sdk/context?include=capabilities', 'GET', undefined, { ...parsed, authorityMode: parsed.authorityMode || 'account' }, options);
+    const response = await requestStudio('/api/sdk/context?include=capabilities&probe=asrust', 'GET', undefined, { ...parsed, authorityMode: parsed.authorityMode || 'account' }, options);
     if (!response?.account_id || response.authenticated !== true) {
       throw processError('account_context_unverified', { command: 'agentsam api-key' });
     }
+    if (parsed.authorityMode === 'api-key' && response.auth_type !== 'api_key') throw processError('account_credential_authority_unverified', { command: 'agentsam api-key' });
     const catalog = response.capability_catalog;
     const scopes = response.tokenPermissions || response.token_permissions || [];
     const result = { ok: catalog?.state === 'verified', account_id: response.account_id,
       auth_type: response.auth_type, tokenPermissions: scopes,
       catalog_state: catalog?.state || 'unavailable',
       capabilities: catalog?.capabilities || [],
+      cryptographic_authority: projectCryptographicAuthority(response),
       note: 'Credential scopes are not resource grants, handler readiness, or execution approval.' };
     if (parsed.json) writeLine(write, JSON.stringify(result, null, 2));
     else {
       writeLine(write, '  Current credential scopes: ' + (scopes.join(', ') || '(none)'));
+      const crypto = result.cryptographic_authority;
+      writeLine(write, '  Credential authority: ' + crypto.source);
+      writeLine(write, '  ASRust binding: ' + crypto.binding_state + ' · KMS: ' + crypto.kms_state + ' · operations unverified');
+      writeLine(write, '  Exact KMS scopes: ' + (crypto.explicit_kms_scopes.join(', ') || '(none)'));
       if (!result.ok) writeLine(write, '  Live scope catalog unavailable. Update the selected AgentSam host; credential identity was verified.');
       else write(renderScopes(result.capabilities));
     }

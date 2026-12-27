@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { getTauriInvoke } from "@/lib/desktop/tauri";
 import {
+  applePlatformRows,
   helperServiceView,
   permissionStateLabel,
   type HelperAction,
@@ -75,6 +76,7 @@ export function MacBackgroundPanel() {
   if (permissions && permissions.every((permission) => permission.state === "unsupported")) return null;
 
   const helperView = helperServiceView(helper);
+  const platformRows = applePlatformRows(helper);
 
   return (
     <section className="grid gap-3 rounded-md border border-border p-3 text-xs" aria-label="macOS permissions and background services">
@@ -115,6 +117,20 @@ export function MacBackgroundPanel() {
         <p className="text-muted-foreground">{helperView.summary}</p>
         {helperView.note ? <p className="text-muted-foreground">{helperView.note}</p> : null}
       </div>
+
+      {platformRows.length > 0 ? (
+        <details className="grid gap-2 border-t border-border pt-3">
+          <summary className="cursor-pointer font-medium">Apple platform diagnostics</summary>
+          <p className="my-2 text-muted-foreground">Hardware and helper-process checks only. These do not enable features or grant the workspace permission.</p>
+          <dl className="grid gap-2">
+            {platformRows.map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center justify-between gap-2">
+                <dt>{item.title}</dt><dd className="text-muted-foreground">{item.label}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      ) : null}
 
       {error ? <p className="text-destructive" role="alert">{error}</p> : null}
     </section>
