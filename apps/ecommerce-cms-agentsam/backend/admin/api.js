@@ -52,7 +52,7 @@ import {
   setPrimaryProductImage,
 } from "./media.js";
 import { planProductAssetOptimization } from "../assets/product-optimize.js";
-import { groupProductInventory, resolveProductSource, validateInventoryAdjustment } from "../../packages/agentsam-merch/src/product-spine.js";
+import { groupProductInventory, resolveProductSource, validateInventoryAdjustment } from "@inneranimalmedia/agentsam-merch/product-spine";
 import { handleAdminCmsApi } from "../cms/api.js";
 import { handleCollectionApi, collectionScope, productCollectionIds, productCollectionWrites } from "../cms/collection-store.mjs";
 import { queryNewsletterSubscribers } from "../storefront/newsletter-admin.js";

@@ -80,3 +80,7 @@ const plan = buildMerchPlan({ design: { asset: { format: 'svg' } }, products: []
 A real variant and placement; verified process profile; original artwork provenance; exact print size/resolution/color and file constraints; actual manufacturing derivative; digital sample/reference and human approval as appropriate; a durable production receipt; correct store/order association; retry/idempotency and tenant isolation tests.
 
 Use `npm --prefix packages/agentsam-merch test` for package contract tests. Validate official live provider requirements separately; test fixtures do not replace production verification.
+
+## Merchant inventory projections
+
+The `./product-spine` export contains pure provider-link normalization and merchant variant grouping plus quantity validation. Commerce owns account authorization, product/variant writes and reconciliation. Effective artwork DPI is provided by the canonical geometry kernel through the main package export.

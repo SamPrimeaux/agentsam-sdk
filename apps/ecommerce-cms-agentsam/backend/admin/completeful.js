@@ -1,3 +1,4 @@
+import { normalizeCompletefulCatalogDetail } from "@inneranimalmedia/agentsam-provider-completeful";
 import {
   CompletefulApiError,
   completefulApiBase,
@@ -65,42 +66,32 @@ export async function liveCatalogDetail(env, catalogId, mirrored) {
     `/catalog/products/${encodeURIComponent(catalogId)}`, {
       query: { include: "variants,print_locations,images,mockups,shipping" },
     });
-  const provider = data?.product || data?.item || data?.data?.product || data;
-  if (!provider || typeof provider !== "object" || Array.isArray(provider)) {
-    throw new Error("Completeful returned no catalog product");
-  }
+  const detail = normalizeCompletefulCatalogDetail(data, catalogId);
+  if (!detail) throw new Error("Completeful returned no catalog product");
+  // The supplier adapter owns identity and envelope normalization; CMS owns
+  // preserving the existing mirrored catalog/read response shape.
   const normalVariant = (v) => ({
     ...v,
-    completeful_variant_id: v.completeful_variant_id || v.catalog_variant_id || v.id,
-    catalog_variant_id: v.catalog_variant_id || v.completeful_variant_id || v.id,
     variant_attributes_json: JSON.stringify(v.variant_attributes || v.attributes || {}),
     attributes_json: JSON.stringify(v.attributes || {}),
     fulfillment_cost_free_cents: v.fulfillment_cost_free_cents ?? mirrored?.variants?.find((old) =>
       old.completeful_variant_id === (v.id || v.catalog_variant_id))?.fulfillment_cost_free_cents ?? null,
   });
   const normalLocation = (l) => ({
-    ...l, print_location_id: l.print_location_id || l.id,
-    enabled: l.enabled === false ? 0 : 1,
+    ...l, enabled: l.enabled === false ? 0 : 1,
   });
   const normalMockup = (m) => ({
-    ...m, mockup_id: m.mockup_id || m.id,
-    active: m.active === false ? 0 : 1,
+    ...m, active: m.active === false ? 0 : 1,
     variant_scope_json: typeof m.variant_scope_json === "string" ? m.variant_scope_json
       : m.variant_scope ? JSON.stringify(m.variant_scope) : null,
   });
-  const arrayOrMirror = (key, transform) =>
-    Array.isArray(provider[key]) ? provider[key].map(transform) : mirrored[key];
   return {
     ...mirrored,
-    product: {
-      ...mirrored.product, ...provider,
-      completeful_product_id: provider.completeful_product_id || provider.catalog_product_id || provider.id || catalogId,
-      catalog_product_id: provider.catalog_product_id || provider.completeful_product_id || provider.id || catalogId,
-    },
-    variants: arrayOrMirror("variants", normalVariant),
-    print_locations: arrayOrMirror("print_locations", normalLocation),
-    images: arrayOrMirror("images", (img) => img),
-    mockups: arrayOrMirror("mockups", normalMockup),
+    product: { ...mirrored.product, ...detail.product, ...detail.productIds },
+    variants: detail.variants?.map(normalVariant) ?? mirrored.variants,
+    print_locations: detail.printLocations?.map(normalLocation) ?? mirrored.print_locations,
+    images: detail.images ?? mirrored.images,
+    mockups: detail.mockups?.map(normalMockup) ?? mirrored.mockups,
     catalog_source: "supplier_live",
   };
 }
@@ -138,7 +129,7 @@ export async function handleCompletefulAdminApi(request, env, url) {
 
   try {
     if (path === "/api/admin/completeful/status" && method === "GET") {
-      return status(env);
+      return await status(env);
     }
 
     if (path === "/api/admin/completeful/shops" && method === "GET") {

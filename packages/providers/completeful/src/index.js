@@ -23,3 +23,5 @@ export {
 } from './webhooks.js';
 
 export { normalizeCompletefulEvent } from './events.js';
+
+export { normalizeCompletefulShops, normalizeCompletefulCatalogPage, normalizeCompletefulCatalogDetail } from "./catalog.js";
