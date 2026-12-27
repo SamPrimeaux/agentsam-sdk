@@ -32,6 +32,7 @@ public enum HelperCommand {
         "service.unregister",
         "power.hold",
         "power.release",
+        "platform.status",
     ]
 
     public static func isAllowed(_ command: String) -> Bool {
@@ -89,19 +90,21 @@ public struct HelperRequest: Equatable {
     public var holdId: String?
     /// Human-readable reason surfaced in power-assertion listings.
     public var reason: String?
+    public var ttlSeconds: Int?
     /// Per-instance key scope for key.* commands. Distinct instances on
     /// one hardware must never share key material; nil = legacy default.
     public var keyLabel: String?
 
     public init(id: String, command: String, payloadBase64URL: String? = nil,
                 holdId: String? = nil, reason: String? = nil,
-                keyLabel: String? = nil) {
+                keyLabel: String? = nil, ttlSeconds: Int? = nil) {
         self.id = id
         self.command = command
         self.payloadBase64URL = payloadBase64URL
         self.holdId = holdId
         self.reason = reason
         self.keyLabel = keyLabel
+        self.ttlSeconds = ttlSeconds
     }
 
     private struct Wire: Decodable {
@@ -112,6 +115,7 @@ public struct HelperRequest: Equatable {
         var holdId: String?
         var reason: String?
         var keyLabel: String?
+        var ttlSeconds: Int?
     }
 
     /// Parse one request line. Returns nil for malformed input, a newer
@@ -119,7 +123,7 @@ public struct HelperRequest: Equatable {
     /// missing its required fields. Bounds keep a hostile or buggy caller
     /// from making the helper sign unbounded data.
     public static func parse(line: String) -> HelperRequest? {
-        guard line.count <= 65_536,
+        guard line.utf8.count <= 65_536,
               let data = line.data(using: .utf8),
               let wire = try? JSONDecoder().decode(Wire.self, from: data),
               wire.v == HelperBridge.version,
@@ -130,6 +134,9 @@ public struct HelperRequest: Equatable {
             guard !keyLabel.isEmpty, keyLabel.count <= 128,
                   keyLabel.allSatisfy({ $0.isLetter || $0.isNumber || "._-:".contains($0) })
             else { return nil }
+        }
+        if let ttl = wire.ttlSeconds {
+            guard wire.command == "power.hold", (1...3600).contains(ttl) else { return nil }
         }
         switch wire.command {
         case "key.sign":
@@ -147,7 +154,7 @@ public struct HelperRequest: Equatable {
         return HelperRequest(id: wire.id, command: wire.command,
                              payloadBase64URL: wire.payload,
                              holdId: wire.holdId, reason: wire.reason,
-                             keyLabel: wire.keyLabel)
+                             keyLabel: wire.keyLabel, ttlSeconds: wire.ttlSeconds)
     }
 }
 
@@ -172,6 +179,7 @@ public struct HelperResponse: Equatable {
     public var bundleIdentifier: String?
     // power.* fields
     public var activeHolds: Int?
+    public var platformStatus: [String: String]?
 
     public init(id: String, ok: Bool, command: String, error: String? = nil) {
         self.id = id
@@ -195,6 +203,7 @@ public struct HelperResponse: Equatable {
         var signingIdentity: String?
         var bundleIdentifier: String?
         var activeHolds: Int?
+        var platformStatus: [String: String]?
     }
 
     public func line() -> String? {
@@ -205,7 +214,7 @@ public struct HelperResponse: Equatable {
             publicKeyJWK: publicKeyJWK, signature: signatureBase64URL,
             serviceStatus: serviceStatus?.rawValue,
             signingIdentity: signingIdentity?.rawValue,
-            bundleIdentifier: bundleIdentifier, activeHolds: activeHolds)
+            bundleIdentifier: bundleIdentifier, activeHolds: activeHolds, platformStatus: platformStatus)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(wire) else { return nil }

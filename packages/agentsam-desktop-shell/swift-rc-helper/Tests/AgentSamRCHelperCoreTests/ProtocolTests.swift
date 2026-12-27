@@ -6,7 +6,7 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(HelperCommand.allowlist, [
             "key.ensure", "key.sign", "key.status",
             "service.register", "service.status", "service.unregister",
-            "power.hold", "power.release",
+            "power.hold", "power.release", "platform.status",
         ])
     }
 
@@ -39,6 +39,13 @@ final class ProtocolTests: XCTestCase {
             line: #"{"v":1,"id":"r1","command":"power.hold","holdId":"session-1"}"#))
     }
 
+    func testPowerLeaseBoundedAndOnlyForHold() {
+        XCTAssertEqual(HelperRequest.parse(line: #"{"v":1,"id":"r1","command":"power.hold","holdId":"s","ttlSeconds":5}"#)?.ttlSeconds, 5)
+        XCTAssertNil(HelperRequest.parse(line: #"{"v":1,"id":"r1","command":"power.hold","holdId":"s","ttlSeconds":3601}"#))
+        XCTAssertNil(HelperRequest.parse(line: #"{"v":1,"id":"r1","command":"power.hold","holdId":"s","ttlSeconds":0}"#))
+        XCTAssertNil(HelperRequest.parse(line: #"{"v":1,"id":"r1","command":"power.release","holdId":"s","ttlSeconds":5}"#))
+    }
+
     func testResponseLineRoundTripsVocabulary() throws {
         var response = HelperResponse(id: "r1", ok: true, command: "key.status")
         response.storageClass = .secureEnclave
@@ -48,6 +55,16 @@ final class ProtocolTests: XCTestCase {
         XCTAssertTrue(line.contains(#""storageClass":"secure_enclave""#))
         XCTAssertTrue(line.contains(#""serviceStatus":"requires_approval""#))
         XCTAssertTrue(line.contains(#""signingIdentity":"ad_hoc""#))
+    }
+
+    func testPlatformStatusIsReadOnlyAndProcessScoped() throws {
+        XCTAssertNotNil(HelperRequest.parse(line: #"{"v":1,"id":"r1","command":"platform.status"}"#))
+        var response = HelperResponse(id: "r1", ok: true, command: "platform.status")
+        response.platformStatus = ["permissionScope": "rc_helper_process", "screenCapturePreflight": "not_granted"]
+        let line = try XCTUnwrap(response.line())
+        XCTAssertTrue(line.contains("rc_helper_process"))
+        XCTAssertTrue(line.contains("not_granted"))
+        XCTAssertFalse(line.contains("signature"))
     }
 
     func testJWKEncodingAndThumbprintInput() {
