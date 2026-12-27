@@ -55,3 +55,8 @@ Large editor, rendering and simulation assets may still produce chunk-size advis
 ## Production deploy requests
 
 Cloudflare Workers Builds is the build owner. GitHub Actions' explicit production release job POSTs the branch-scoped hook from the Actions secret `CLOUDFLARE_DEPLOY_HOOK_URL` after verifying the requested SHA is current main. It does not build the same source again, need an account API token, or print the hook URL. Cloudflare must be configured to run `npm run cf:build:source` and `node scripts/deploy-cloudflare.mjs` from `apps/local-studio`. The job verifies the served revision and deployment ID via the production host from the APP manifest. A hook response is only a build request, not proof of delivery. Ordinary pushes are handled by the configured Cloudflare Git integration; explicit release requests are separate.
+
+## Two things that stop a production build
+
+- `apps/ecommerce-cms-agentsam/npm-shrinkwrap.json` overrides `package-lock.json`. After changing that app's dependencies, regenerate the shrinkwrap or `npm ci` fails.
+- `deploy-cloudflare.mjs` refuses to upload if `main` moved during the build. If the newer commit did not start its own build, nothing ships until another one runs.
