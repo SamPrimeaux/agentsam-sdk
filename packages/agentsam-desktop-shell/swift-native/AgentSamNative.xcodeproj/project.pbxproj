@@ -1,0 +1,231 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+        A10000000000000000000001 /* Project object */ = {
+            isa = PBXProject;
+            attributes = { LastSwiftUpdateCheck = 2700; LastUpgradeCheck = 2700; };
+            buildConfigurationList = A10000000000000000000002;
+            compatibilityVersion = "Xcode 14.0";
+            developmentRegion = en;
+            hasScannedForEncodings = 0;
+            knownRegions = (en, Base);
+            mainGroup = A10000000000000000000003;
+            packageReferences = (A1000000000000000000000E);
+            productRefGroup = A10000000000000000000005;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (A10000000000000000000007, A10000000000000000000030);
+        };
+        A10000000000000000000002 = {
+            isa = XCConfigurationList;
+            buildConfigurations = (A10000000000000000000010, A10000000000000000000011);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        A10000000000000000000003 = {
+            isa = PBXGroup;
+            children = (A10000000000000000000004, A10000000000000000000005, A10000000000000000000031);
+            sourceTree = "<group>";
+        };
+        A10000000000000000000004 = {
+            isa = PBXGroup;
+            children = (A1000000000000000000000A, A1000000000000000000000B, A10000000000000000000015, A10000000000000000000020, A10000000000000000000023);
+            path = App;
+            sourceTree = "<group>";
+        };
+        A10000000000000000000005 = {
+            isa = PBXGroup;
+            children = (A10000000000000000000006, A10000000000000000000032);
+            name = Products;
+            sourceTree = "<group>";
+        };
+        A10000000000000000000006 = {
+            isa = PBXFileReference;
+            explicitFileType = wrapper.application;
+            includeInIndex = 0;
+            path = AgentSamNative.app;
+            sourceTree = BUILT_PRODUCTS_DIR;
+        };
+        A10000000000000000000007 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A1000000000000000000000F;
+            buildPhases = (A10000000000000000000008, A10000000000000000000009, A10000000000000000000022, A1000000000000000000003A);
+            buildRules = ();
+            dependencies = (A1000000000000000000003C);
+            name = AgentSamNative;
+            packageProductDependencies = (A1000000000000000000000D);
+            productName = AgentSamNative;
+            productReference = A10000000000000000000006;
+            productType = "com.apple.product-type.application";
+        };
+        A10000000000000000000008 = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A10000000000000000000013, A10000000000000000000014, A10000000000000000000024);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A10000000000000000000009 = {
+            isa = PBXFrameworksBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A1000000000000000000000C);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A10000000000000000000023 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCapabilitiesView.swift; sourceTree = "<group>"; };
+        A10000000000000000000024 = { isa = PBXBuildFile; fileRef = A10000000000000000000023; };
+        A10000000000000000000020 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+        A10000000000000000000021 = { isa = PBXBuildFile; fileRef = A10000000000000000000020; };
+        A10000000000000000000022 = {
+            isa = PBXResourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A10000000000000000000021);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A1000000000000000000000A = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSamNativeApp.swift; sourceTree = "<group>"; };
+        A1000000000000000000000B = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceModel.swift; sourceTree = "<group>"; };
+        A1000000000000000000000C = { isa = PBXBuildFile; productRef = A1000000000000000000000D; };
+        A1000000000000000000000D = { isa = XCSwiftPackageProductDependency; package = A1000000000000000000000E; productName = AgentSamAppleCore; };
+        A1000000000000000000000E = { isa = XCLocalSwiftPackageReference; relativePath = "."; };
+        A1000000000000000000000F = {
+            isa = XCConfigurationList;
+            buildConfigurations = (A10000000000000000000012, A10000000000000000000016);
+            defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
+        };
+        A10000000000000000000010 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CLANG_ENABLE_MODULES = YES;
+                ONLY_ACTIVE_ARCH = YES;
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+                SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+                SWIFT_VERSION = 5.0;
+            };
+            name = Debug;
+        };
+        A10000000000000000000011 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CLANG_ENABLE_MODULES = YES;
+                SWIFT_COMPILATION_MODE = wholemodule;
+                SWIFT_VERSION = 5.0;
+            };
+            name = Release;
+        };
+        A10000000000000000000012 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+                CODE_SIGN_STYLE = Automatic;
+                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "$(AGENTSAM_MAC_ENTITLEMENTS)";
+                "CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "$(AGENTSAM_IOS_ENTITLEMENTS)";
+                CURRENT_PROJECT_VERSION = 1;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = App/Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                MARKETING_VERSION = 0.1.0;
+                PRODUCT_BUNDLE_IDENTIFIER = "com.inneranimalmedia.local-studio.native-preview";
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = macosx;
+                SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+                SUPPORTS_MACCATALYST = NO;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Debug;
+        };
+        A10000000000000000000013 = { isa = PBXBuildFile; fileRef = A1000000000000000000000A; };
+        A10000000000000000000014 = { isa = PBXBuildFile; fileRef = A1000000000000000000000B; };
+        A10000000000000000000015 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+        A10000000000000000000016 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+                CODE_SIGN_STYLE = Automatic;
+                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "$(AGENTSAM_MAC_ENTITLEMENTS)";
+                "CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "$(AGENTSAM_IOS_ENTITLEMENTS)";
+                CURRENT_PROJECT_VERSION = 1;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = App/Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                MARKETING_VERSION = 0.1.0;
+                PRODUCT_BUNDLE_IDENTIFIER = "com.inneranimalmedia.local-studio.native-preview";
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = macosx;
+                SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+                SUPPORTS_MACCATALYST = NO;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Release;
+        };
+
+        A10000000000000000000030 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A1000000000000000000003D;
+            buildPhases = (A10000000000000000000034, A10000000000000000000035);
+            buildRules = (); dependencies = ();
+            name = AgentSamStatusWidget;
+            packageProductDependencies = (A10000000000000000000038);
+            productName = AgentSamStatusWidget;
+            productReference = A10000000000000000000032;
+            productType = "com.apple.product-type.app-extension";
+        };
+        A10000000000000000000031 = { isa = PBXGroup; children = (A10000000000000000000033, A10000000000000000000040); path = Widget; sourceTree = "<group>"; };
+        A10000000000000000000032 = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AgentSamStatusWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+        A10000000000000000000033 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSamStatusWidget.swift; sourceTree = "<group>"; };
+        A10000000000000000000034 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000036); runOnlyForDeploymentPostprocessing = 0; };
+        A10000000000000000000035 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000037); runOnlyForDeploymentPostprocessing = 0; };
+        A10000000000000000000036 = { isa = PBXBuildFile; fileRef = A10000000000000000000033; };
+        A10000000000000000000037 = { isa = PBXBuildFile; productRef = A10000000000000000000038; };
+        A10000000000000000000038 = { isa = XCSwiftPackageProductDependency; package = A1000000000000000000000E; productName = AgentSamAppleCore; };
+        A10000000000000000000039 = { isa = PBXBuildFile; fileRef = A10000000000000000000032; settings = { ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+        A1000000000000000000003A = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (A10000000000000000000039); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+        A1000000000000000000003B = { isa = PBXContainerItemProxy; containerPortal = A10000000000000000000001; proxyType = 1; remoteGlobalIDString = A10000000000000000000030; remoteInfo = AgentSamStatusWidget; };
+        A1000000000000000000003C = { isa = PBXTargetDependency; target = A10000000000000000000030; targetProxy = A1000000000000000000003B; };
+        A1000000000000000000003D = { isa = XCConfigurationList; buildConfigurations = (A1000000000000000000003E, A1000000000000000000003F); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        A10000000000000000000040 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+        A1000000000000000000003E = { isa = XCBuildConfiguration; buildSettings = {
+
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                CODE_SIGN_STYLE = Automatic;
+                CODE_SIGN_ENTITLEMENTS = "$(AGENTSAM_WIDGET_ENTITLEMENTS)";
+                CURRENT_PROJECT_VERSION = 1;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = Widget/Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                MARKETING_VERSION = 0.1.0;
+                PRODUCT_BUNDLE_IDENTIFIER = "com.inneranimalmedia.local-studio.native-preview.status";
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = macosx;
+                SKIP_INSTALL = YES;
+                SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+                SUPPORTS_MACCATALYST = NO;
+                TARGETED_DEVICE_FAMILY = "1,2";
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../../Frameworks", "@executable_path/../Frameworks");
+            }; name = Debug; };
+        A1000000000000000000003F = { isa = XCBuildConfiguration; buildSettings = {
+
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                CODE_SIGN_STYLE = Automatic;
+                CODE_SIGN_ENTITLEMENTS = "$(AGENTSAM_WIDGET_ENTITLEMENTS)";
+                CURRENT_PROJECT_VERSION = 1;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = Widget/Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                MARKETING_VERSION = 0.1.0;
+                PRODUCT_BUNDLE_IDENTIFIER = "com.inneranimalmedia.local-studio.native-preview.status";
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = macosx;
+                SKIP_INSTALL = YES;
+                SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+                SUPPORTS_MACCATALYST = NO;
+                TARGETED_DEVICE_FAMILY = "1,2";
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../../Frameworks", "@executable_path/../Frameworks");
+            }; name = Release; };
+    };
+    rootObject = A10000000000000000000001;
+}
