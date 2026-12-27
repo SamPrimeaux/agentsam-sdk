@@ -1,4 +1,5 @@
 import { reserveAcpSpend, recordAcpSpend, getAcpSpend } from './acp-spend-control.js';
+import { assertApprovalStepUp } from "./passkeys.js";
 import { createAgentControlHttpHandler } from "@inneranimalmedia/agentsam-sdk/acp/http";
 import { createD1QueueControl } from "@inneranimalmedia/agentsam-sdk/acp/dependencies";
 import { DatabaseAgentControlClient } from "@inneranimalmedia/agentsam-sdk/acp/database-client";
@@ -138,7 +139,10 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
       const row=await env.DB.prepare("SELECT j.master_run_id,j.cost_cap_usd FROM agentsam_approval_queue a JOIN agentsam_spawn_job j ON j.id=json_extract(a.metadata_json,'$.spawn_job_id') AND j.account_id=a.account_id WHERE a.id=? AND a.account_id=?").bind(approvalId,accountId).first();
       if(row)await authorizeAcpDelegation(env.DB,accountId,row.master_run_id,{cost_cap_usd:row.cost_cap_usd});
     }
-    const decided=await decideApproval(approvalId,input);
+    // High-risk approvals need a passkey assertion for this exact row.
+    const {passkey,...decisionInput}=input||{};
+    if(!['denied','rejected'].includes(decisionInput.decision))await assertApprovalStepUp(request,env,accountId,approvalId,passkey);
+    const decided=await decideApproval(approvalId,decisionInput);
     if(decided?.spawn)decided.spawn=await prepare(decided.spawn);
     // Provider-managed MCP approvals (Google Gmail) resume the provider's own input_required state
     // with the exact enum choice the user made; the approval row itself stays the single authority.

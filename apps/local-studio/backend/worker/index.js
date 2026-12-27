@@ -6,6 +6,7 @@ import { serveCadChessAsset } from "./cad-chess-assets.js";
 import { handleComposerActionAssetRequest } from "./composer-action-assets.js";
 import { handleStudioNotifications } from "./studio-notifications.js";
 import { createNotifyHost, handleNotifyRoutes } from "./notify-host.js";
+import { handlePasskeyRoutes } from "./passkeys.js";
 import { testResendProviderConnection } from "./resend-provider.js";
 import { selectProviderConnection } from "./provider-connection-runtime.js";
 import { handleStudioConversationShares, handlePublicConversationShare } from "./studio-conversation-shares.js";
@@ -2726,6 +2727,16 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const status = code === "plugin_not_found" || code === "plugin_installation_not_found" ? 404 : 400;
         return json({ ok: false, error: code.slice(0, 160) }, status);
       }
+    }
+
+    if (url.pathname === "/api/security/passkeys" || url.pathname.startsWith("/api/security/passkeys/")) {
+      // Human session only: no API key or machine credential manages passkeys.
+      const accountId = await sessionAccount();
+      if (!(await sessionUser()) || !accountId) return json({ ok: false, error: "unauthorized" }, 401);
+      const blocked = request.method === "GET" ? null : assertMutationGuards(request);
+      if (blocked) return blocked;
+      const account = await env.DB.prepare("SELECT email FROM accounts WHERE id=?").bind(accountId).first();
+      return handlePasskeyRoutes(request, env, { accountId, email: account?.email });
     }
 
     if (url.pathname.startsWith("/api/push/") || url.pathname.startsWith("/api/notify/")) {

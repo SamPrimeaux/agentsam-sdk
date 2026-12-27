@@ -16,6 +16,7 @@ export const localStudioSettingsManifest = defineSettingsManifest({
         { id: "overview", label: "Overview" },
         { id: "account", label: "Account" },
         { id: "preferences", label: "Preferences" },
+        { id: "security", label: "Security" },
       ],
     },
     {

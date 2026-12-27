@@ -2,6 +2,7 @@ import { Hand, Settings2, ShieldCheck, Check, RefreshCw, X } from "lucide-react"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEffect, useState } from "react";
+import { fetchWithPasskey, passkeyForApproval, passkeyForChange } from "@/lib/security/passkeys";
 
 type Approval = {
   id: string;
@@ -83,12 +84,11 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(policyEndpoint, {
+      const response = await fetchWithPasskey(policyEndpoint, {
         method: "PUT",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ approvalMode: next }),
-      });
+      }, { approvalMode: next }, () => passkeyForChange("policy:" + next));
       if (!response.ok) throw Error("Could not save account policy");
       const body = await response.json();
       if (body.policy?.approvalMode !== next) throw Error("Policy update could not be verified");
@@ -104,12 +104,11 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(endpoint + "/" + encodeURIComponent(id) + "/decision", {
+      const response = await fetchWithPasskey(endpoint + "/" + encodeURIComponent(id) + "/decision", {
         method: "POST",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ decision }),
-      });
+      }, { decision }, () => passkeyForApproval(id));
       if (!response.ok) throw Error("Could not record decision (" + response.status + ")");
       setRevision(value => value + 1);
     } catch (error) {

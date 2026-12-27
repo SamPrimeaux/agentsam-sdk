@@ -1,5 +1,6 @@
 import { createHttpWorkHost, createWorkCrud } from "@inneranimalmedia/agentsam-work/client";
 import { useWorkStore } from "@/lib/work/store";
+import { fetchWithPasskey, passkeyForApproval } from "@/lib/security/passkeys";
 
 import { listLocalWorkspaceArtifacts } from "@/lib/work/local-artifacts";
 import { openLibraryArtifact } from "@/lib/work/artifact-launcher";
@@ -213,19 +214,17 @@ function withIndexedLocalArtifacts(snapshot: WorkSnapshot): WorkSnapshot {
   const localFiles = listLocalWorkspaceArtifacts(state.projects, state.chats);
   return { ...snapshot, artifacts: [...snapshot.artifacts, ...localFiles] };
 }
-type WorkflowRequestOptions = { method?: "GET" | "POST" | "PUT"; body?: unknown; idempotencyKey?: string };
+type WorkflowRequestOptions = { method?: "GET" | "POST" | "PUT"; body?: unknown; idempotencyKey?: string; passkey?: () => Promise<unknown> };
 
 async function workflowApi<T>(accountId: string, path: string, options: WorkflowRequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { "x-agentsam-account": accountId };
   if (options.body !== undefined) headers["content-type"] = "application/json";
   if (options.idempotencyKey) headers["idempotency-key"] = options.idempotencyKey;
-  const response = await fetch(path, {
-    method: options.method || "GET",
-    credentials: "same-origin",
-    cache: "no-store",
-    headers,
-    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-  });
+  const init: RequestInit = { method: options.method || "GET", credentials: "same-origin", cache: "no-store", headers };
+  const prove = options.passkey;
+  const response = prove
+    ? await fetchWithPasskey(path, init, (options.body ?? {}) as Record<string, unknown>, prove)
+    : await fetch(path, { ...init, ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}) });
   const payload = await response.json().catch(() => null) as (Record<string, unknown> | null);
   if (!response.ok) {
     const message = typeof payload?.error === "string" ? payload.error : `Workflow request failed (${response.status}).`;
@@ -336,7 +335,7 @@ function createWorkflowProjectHost(): WorkflowProjectHost {
       return result.run;
     },
     decideApproval: async (graph, runId, approvalId, decision, note) => {
-      const result = await workflowApi<{ run?: WorkflowRunSummary }>(accountId, `/api/work/workflows/${encodeURIComponent(graph.id)}/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`, { method: "POST", body: { decision, ...(note ? { note } : {}) } });
+      const result = await workflowApi<{ run?: WorkflowRunSummary }>(accountId, `/api/work/workflows/${encodeURIComponent(graph.id)}/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`, { method: "POST", body: { decision, ...(note ? { note } : {}) }, passkey: () => passkeyForApproval(approvalId) });
       if (!result.run) throw new Error("The approval decision did not return a run receipt.");
       return result.run;
     },
