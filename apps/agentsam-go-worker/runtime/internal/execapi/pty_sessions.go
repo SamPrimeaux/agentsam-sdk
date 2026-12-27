@@ -71,18 +71,20 @@ type managedPTYSession struct {
 	master    *os.File
 	createdAt time.Time
 
-	mu          sync.Mutex
-	cols        int
-	rows        int
-	state       string
-	exitCode    *int
-	exitedAt    *time.Time
-	lastActive  time.Time
-	clients     map[*ptyClient]struct{}
-	output      []ptyOutputChunk
-	outputSize  int
-	outputTotal int64
-	finishOnce  sync.Once
+	mu              sync.Mutex
+	cols            int
+	rows            int
+	state           string
+	exitCode        *int
+	exitedAt        *time.Time
+	lastActive      time.Time
+	clients         map[*ptyClient]struct{}
+	grpcAttachments int
+	outputEnded     bool
+	output          []ptyOutputChunk
+	outputSize      int
+	outputTotal     int64
+	finishOnce      sync.Once
 }
 
 type PTYSessionManager struct {
@@ -290,11 +292,12 @@ func (s *managedPTYSession) snapshot() PTYSessionSnapshot {
 	return PTYSessionSnapshot{
 		ID: s.id, State: s.state, CWD: s.cwd, Shell: s.shell, CreatedAt: s.createdAt,
 		PID: s.pid(), StartedAt: s.createdAt,
-		Attached: len(s.clients) > 0, Cols: s.cols, Rows: s.rows, ExitCode: s.exitCode, ExitedAt: s.exitedAt,
+		Attached: len(s.clients) > 0 || s.grpcAttachments > 0, Cols: s.cols, Rows: s.rows, ExitCode: s.exitCode, ExitedAt: s.exitedAt,
 	}
 }
 
 func (s *managedPTYSession) readOutput() {
+	defer func() { s.mu.Lock(); s.outputEnded = true; s.mu.Unlock() }()
 	buffer := make([]byte, 8192)
 	for {
 		n, err := s.master.Read(buffer)
@@ -445,13 +448,22 @@ func (s *managedPTYSession) resize(cols, rows int) error {
 }
 
 func (s *managedPTYSession) writeInput(data []byte) {
+	_ = s.writeInputChecked(data)
+}
+
+func (s *managedPTYSession) writeInputChecked(data []byte) error {
 	s.mu.Lock()
 	running := s.state == "running"
 	s.lastActive = time.Now().UTC()
 	s.mu.Unlock()
-	if running {
-		_, _ = s.master.Write(data)
+	if !running {
+		return errors.New("pty_session_not_running")
 	}
+	n, err := s.master.Write(data)
+	if err == nil && n != len(data) {
+		return io.ErrShortWrite
+	}
+	return err
 }
 
 func (s *managedPTYSession) detach(client *ptyClient) {
@@ -547,7 +559,7 @@ func (m *PTYSessionManager) pruneLoop() {
 			var expired []*managedPTYSession
 			for id, session := range m.sessions {
 				session.mu.Lock()
-				state, attached, lastActive, exitedAt := session.state, len(session.clients) > 0, session.lastActive, session.exitedAt
+				state, attached, lastActive, exitedAt := session.state, len(session.clients) > 0 || session.grpcAttachments > 0, session.lastActive, session.exitedAt
 				session.mu.Unlock()
 				expiredSession := state == "exited" && exitedAt != nil && now.Sub(*exitedAt) > ptyExitedSessionTTL
 				idleSession := !attached && state == "running" && now.Sub(lastActive) > ptySessionIdleTTL
@@ -713,6 +725,9 @@ func (s *managedPTYSession) readOutputFrom(offset int64, limit int) (data []byte
 	}
 	if offset > total {
 		offset = total
+	}
+	if offset == total {
+		return nil, offset, offset, total, truncated
 	}
 	joined := make([]byte, 0, s.outputSize)
 	for _, chunk := range s.output {

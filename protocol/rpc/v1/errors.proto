@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package agentsam.knowledge.v1;
 
+option go_package = "github.com/inneranimalmedia/agentsam-go-worker/internal/rpcpb;rpcpb";
+
 // Numeric values intentionally match google.rpc.Code / gRPC canonical status codes.
 enum ErrorCode {
   ERROR_CODE_OK = 0;
@@ -57,4 +59,58 @@ message ErrorDetail {
   optional string request_id = 27;
   optional uint32 schema_version = 28;
   optional string native_stage = 29;
+  optional string failure_class = 30;
+  optional string feature = 31;
+  optional string failure_behavior = 32;
+  optional string side_effect_state = 33;
+  optional string adapter = 34;
+  optional string protocol = 35;
+  ErrorOperation operation = 36;
+  ErrorRetry retry = 37;
+  ErrorFallback fallback = 38;
+  ErrorNotification notify = 39;
+  AsrustKmsErrorDetail asrust_kms = 40;
+  optional bool remediation_automatic = 41;
+  optional string remediation_command = 42;
+  optional string remediation_url = 43;
+}
+
+// Structured v2 recovery details. Existing generic details_json remains a
+// compatibility field for arbitrary provider diagnostics, not policy.
+message ErrorOperation {
+  optional string kind = 1;
+  optional string action = 2;
+  optional string resource_type = 3;
+  optional string resource_id = 4;
+  bool read_only = 5;
+  bool idempotent = 6;
+  optional string side_effect_state = 7;
+}
+message ErrorRetry {
+  bool allowed = 1;
+  optional string strategy = 2;
+  optional uint32 retry_after_ms = 3;
+  optional uint32 max_attempts = 4;
+  bool requires_idempotency_key = 5;
+}
+message ErrorFallback {
+  bool allowed = 1;
+  optional string strategy = 2;
+  bool preserve_semantics = 3;
+  optional string target = 4;
+}
+message ErrorNotification {
+  optional string user = 1;
+  optional string operator = 2;
+  optional string agent = 3;
+}
+
+// Redacted transport projection of agentsam.asrust.errors.v1.KmsError.
+// These are ASRust protobuf enum numbers, NOT the gRPC canonical ErrorCode.
+// The AgentSam catalog maps them to ErrorDetail.reason and ErrorDetail.code.
+message AsrustKmsErrorDetail {
+  uint32 wire_code = 1;
+  uint32 custody_mode = 2;
+  uint32 retry_directive = 3;
+  bool fail_closed = 4;
 }

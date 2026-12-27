@@ -1,6 +1,8 @@
 syntax = "proto3";
 package agentsam.runtime.v1;
 
+option go_package = "github.com/inneranimalmedia/agentsam-go-worker/internal/rpcpb;rpcpb";
+
 // Optional scalars preserve the distinction between zero and absence.
 // Every absent measurement has a reason in unavailable, including when
 // not applicable. Do not substitute protobuf's default zero for absence.
@@ -39,4 +41,13 @@ message HealthResult {
   string runtime = 8;
   string target = 9;
   uint32 pid = 10;
+}
+
+// Daemon self-report. Mirrors the results above over an RPC surface.
+message HealthRequest {}
+message VerifyRequest {}
+
+service RuntimeService {
+  rpc Health(HealthRequest) returns (HealthResult);
+  rpc Verify(VerifyRequest) returns (VerifyResult);
 }

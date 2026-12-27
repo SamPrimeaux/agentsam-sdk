@@ -1,0 +1,8 @@
+# Swift message types only. Run from protocol/rpc:
+#   buf generate --template buf.gen.swift.yaml
+version: v2
+clean: true
+plugins:
+  - remote: buf.build/apple/swift:v1.44.0
+    out: ../../packages/agentsam-desktop-shell/swift-proto/Sources/AgentSamProto/Generated
+    opt: Visibility=Public

@@ -32,6 +32,12 @@ apps/cad-creator/backend/runtime/
 !packages/**/.agentsam/
 !packages/**/.agentsam/**
 generated/
+# Canonical generated RPC bindings are release inputs, not disposable output.
+!src/rpc/generated/
+!src/rpc/generated/*.js
+!src/rpc/generated/package.json
+!packages/agentsam-desktop-shell/swift-proto/Sources/AgentSamProto/Generated/
+!packages/agentsam-desktop-shell/swift-proto/Sources/AgentSamProto/Generated/*.swift
 # Canonical checked-in registry inventory; unlike build output it is CI evidence.
 !src/registry/generated/
 !src/registry/generated/inventory.json

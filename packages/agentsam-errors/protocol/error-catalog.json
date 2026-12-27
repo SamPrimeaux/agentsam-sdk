@@ -3596,6 +3596,558 @@
       "aliases": [
         "self_handle_unknown"
       ]
+    },
+    {
+      "name": "kms_unauthenticated",
+      "code": "UNAUTHENTICATED",
+      "domain": "auth",
+      "failure_class": "authentication",
+      "severity": "blocking_user_fixable",
+      "retryable": false,
+      "resolution_owner": "user",
+      "remediation_action": "reauthenticate",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_UNAUTHENTICATED"
+      ],
+      "asrust_kms_code": 1
+    },
+    {
+      "name": "kms_permission_denied",
+      "code": "PERMISSION_DENIED",
+      "domain": "auth",
+      "failure_class": "authorization",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "policy",
+      "remediation_action": "request_permission",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_PERMISSION_DENIED"
+      ],
+      "asrust_kms_code": 2
+    },
+    {
+      "name": "kms_policy_violation",
+      "code": "PERMISSION_DENIED",
+      "domain": "policy",
+      "failure_class": "policy",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "policy",
+      "remediation_action": "request_permission",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_POLICY_VIOLATION"
+      ],
+      "asrust_kms_code": 3
+    },
+    {
+      "name": "kms_tenant_isolation_mismatch",
+      "code": "PERMISSION_DENIED",
+      "domain": "auth",
+      "failure_class": "authorization",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "policy",
+      "remediation_action": "request_permission",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_TENANT_ISOLATION_MISMATCH"
+      ],
+      "asrust_kms_code": 4
+    },
+    {
+      "name": "kms_grant_revoked",
+      "code": "PERMISSION_DENIED",
+      "domain": "auth",
+      "failure_class": "authorization",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "policy",
+      "remediation_action": "request_permission",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_GRANT_REVOKED"
+      ],
+      "asrust_kms_code": 5
+    },
+    {
+      "name": "kms_invalid_argument",
+      "code": "INVALID_ARGUMENT",
+      "domain": "runtime",
+      "failure_class": "validation",
+      "severity": "blocking_user_fixable",
+      "retryable": false,
+      "resolution_owner": "user",
+      "remediation_action": "change_input",
+      "default_stage": "validate",
+      "aliases": [
+        "KMS_ERROR_CODE_INVALID_ARGUMENT"
+      ],
+      "asrust_kms_code": 6
+    },
+    {
+      "name": "kms_key_not_found",
+      "code": "NOT_FOUND",
+      "domain": "runtime",
+      "failure_class": "resource",
+      "severity": "blocking_user_fixable",
+      "retryable": false,
+      "resolution_owner": "user",
+      "remediation_action": "change_input",
+      "default_stage": "resolve",
+      "aliases": [
+        "KMS_ERROR_CODE_KEY_NOT_FOUND"
+      ],
+      "asrust_kms_code": 10
+    },
+    {
+      "name": "kms_key_version_not_found",
+      "code": "NOT_FOUND",
+      "domain": "runtime",
+      "failure_class": "resource",
+      "severity": "blocking_user_fixable",
+      "retryable": false,
+      "resolution_owner": "user",
+      "remediation_action": "change_input",
+      "default_stage": "resolve",
+      "aliases": [
+        "KMS_ERROR_CODE_KEY_VERSION_NOT_FOUND"
+      ],
+      "asrust_kms_code": 11
+    },
+    {
+      "name": "kms_key_disabled",
+      "code": "FAILED_PRECONDITION",
+      "domain": "policy",
+      "failure_class": "policy",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "organization_admin",
+      "remediation_action": "contact_organization_admin",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_KEY_DISABLED"
+      ],
+      "asrust_kms_code": 12
+    },
+    {
+      "name": "kms_key_pending_deletion",
+      "code": "FAILED_PRECONDITION",
+      "domain": "policy",
+      "failure_class": "policy",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "organization_admin",
+      "remediation_action": "contact_organization_admin",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_KEY_PENDING_DELETION"
+      ],
+      "asrust_kms_code": 13
+    },
+    {
+      "name": "kms_key_destroyed",
+      "code": "FAILED_PRECONDITION",
+      "domain": "policy",
+      "failure_class": "policy",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "organization_admin",
+      "remediation_action": "contact_organization_admin",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_KEY_DESTROYED"
+      ],
+      "asrust_kms_code": 14
+    },
+    {
+      "name": "kms_key_expired",
+      "code": "FAILED_PRECONDITION",
+      "domain": "policy",
+      "failure_class": "policy",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "organization_admin",
+      "remediation_action": "contact_organization_admin",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_KEY_EXPIRED"
+      ],
+      "asrust_kms_code": 15
+    },
+    {
+      "name": "kms_rotation_in_progress",
+      "code": "FAILED_PRECONDITION",
+      "domain": "runtime",
+      "failure_class": "consistency",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "agentsam",
+      "remediation_action": "inspect_platform",
+      "default_stage": "execute",
+      "aliases": [
+        "KMS_ERROR_CODE_ROTATION_IN_PROGRESS"
+      ],
+      "asrust_kms_code": 16
+    },
+    {
+      "name": "kms_key_already_exists",
+      "code": "ALREADY_EXISTS",
+      "domain": "runtime",
+      "failure_class": "conflict",
+      "severity": "blocking_user_fixable",
+      "retryable": false,
+      "resolution_owner": "user",
+      "remediation_action": "change_input",
+      "default_stage": "validate",
+      "aliases": [
+        "KMS_ERROR_CODE_KEY_ALREADY_EXISTS"
+      ],
+      "asrust_kms_code": 17
+    },
+    {
+      "name": "kms_revision_conflict",
+      "code": "ABORTED",
+      "domain": "persistence",
+      "failure_class": "conflict",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "agentsam",
+      "remediation_action": "inspect_platform",
+      "default_stage": "persist",
+      "aliases": [
+        "KMS_ERROR_CODE_REVISION_CONFLICT"
+      ],
+      "asrust_kms_code": 18
+    },
+    {
+      "name": "kms_invalid_key_state",
+      "code": "FAILED_PRECONDITION",
+      "domain": "policy",
+      "failure_class": "policy",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "organization_admin",
+      "remediation_action": "contact_organization_admin",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_INVALID_KEY_STATE"
+      ],
+      "asrust_kms_code": 19
+    },
+    {
+      "name": "kms_crypto_verify_failed",
+      "code": "DATA_LOSS",
+      "domain": "runtime",
+      "failure_class": "data_integrity",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "agentsam",
+      "remediation_action": "inspect_platform",
+      "default_stage": "verify",
+      "aliases": [
+        "KMS_ERROR_CODE_CRYPTO_VERIFY_FAILED"
+      ],
+      "asrust_kms_code": 20
+    },
+    {
+      "name": "kms_dek_unwrap_failed",
+      "code": "DATA_LOSS",
+      "domain": "runtime",
+      "failure_class": "data_integrity",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "agentsam",
+      "remediation_action": "inspect_platform",
+      "default_stage": "verify",
+      "aliases": [
+        "KMS_ERROR_CODE_DEK_UNWRAP_FAILED"
+      ],
+      "asrust_kms_code": 21
+    },
+    {
+      "name": "kms_algorithm_unsupported",
+      "code": "UNIMPLEMENTED",
+      "domain": "runtime",
+      "failure_class": "validation",
+      "severity": "blocking_user_fixable",
+      "retryable": false,
+      "resolution_owner": "user",
+      "remediation_action": "change_input",
+      "default_stage": "validate",
+      "aliases": [
+        "KMS_ERROR_CODE_ALGORITHM_UNSUPPORTED"
+      ],
+      "asrust_kms_code": 22
+    },
+    {
+      "name": "kms_attestation_failed",
+      "code": "PERMISSION_DENIED",
+      "domain": "auth",
+      "failure_class": "authentication",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "policy",
+      "remediation_action": "request_permission",
+      "default_stage": "verify",
+      "aliases": [
+        "KMS_ERROR_CODE_ATTESTATION_FAILED"
+      ],
+      "asrust_kms_code": 23
+    },
+    {
+      "name": "kms_key_usage_limit",
+      "code": "RESOURCE_EXHAUSTED",
+      "domain": "policy",
+      "failure_class": "capacity",
+      "severity": "blocking_user_fixable",
+      "retryable": false,
+      "resolution_owner": "organization_admin",
+      "remediation_action": "contact_organization_admin",
+      "default_stage": "execute",
+      "aliases": [
+        "KMS_ERROR_CODE_KEY_USAGE_LIMIT"
+      ],
+      "asrust_kms_code": 24
+    },
+    {
+      "name": "kms_unsupported_custody",
+      "code": "UNIMPLEMENTED",
+      "domain": "policy",
+      "failure_class": "configuration",
+      "severity": "blocking_user_fixable",
+      "retryable": false,
+      "resolution_owner": "organization_admin",
+      "remediation_action": "contact_organization_admin",
+      "default_stage": "configure",
+      "aliases": [
+        "KMS_ERROR_CODE_UNSUPPORTED_CUSTODY"
+      ],
+      "asrust_kms_code": 25
+    },
+    {
+      "name": "kms_upstream_unavailable",
+      "code": "UNAVAILABLE",
+      "domain": "provider",
+      "failure_class": "availability",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "provider",
+      "remediation_action": "contact_provider",
+      "default_stage": "connect",
+      "aliases": [
+        "KMS_ERROR_CODE_UPSTREAM_UNAVAILABLE"
+      ],
+      "asrust_kms_code": 30
+    },
+    {
+      "name": "kms_upstream_timeout",
+      "code": "DEADLINE_EXCEEDED",
+      "domain": "provider",
+      "failure_class": "timeout",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "provider",
+      "remediation_action": "contact_provider",
+      "default_stage": "execute",
+      "aliases": [
+        "KMS_ERROR_CODE_UPSTREAM_TIMEOUT"
+      ],
+      "asrust_kms_code": 31
+    },
+    {
+      "name": "kms_upstream_auth_failed",
+      "code": "UNAUTHENTICATED",
+      "domain": "provider",
+      "failure_class": "authentication",
+      "severity": "blocking_user_fixable",
+      "retryable": false,
+      "resolution_owner": "organization_admin",
+      "remediation_action": "refresh_provider_credential",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_UPSTREAM_AUTH_FAILED"
+      ],
+      "asrust_kms_code": 32
+    },
+    {
+      "name": "kms_mtls_handshake_failed",
+      "code": "UNAVAILABLE",
+      "domain": "transport",
+      "failure_class": "authentication",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "provider",
+      "remediation_action": "contact_provider",
+      "default_stage": "connect",
+      "aliases": [
+        "KMS_ERROR_CODE_MTLS_HANDSHAKE_FAILED"
+      ],
+      "asrust_kms_code": 33
+    },
+    {
+      "name": "kms_quorum_rejected",
+      "code": "PERMISSION_DENIED",
+      "domain": "policy",
+      "failure_class": "policy",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "organization_admin",
+      "remediation_action": "contact_organization_admin",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_QUORUM_REJECTED"
+      ],
+      "asrust_kms_code": 34
+    },
+    {
+      "name": "kms_circuit_open",
+      "code": "UNAVAILABLE",
+      "domain": "provider",
+      "failure_class": "availability",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "provider",
+      "remediation_action": "contact_provider",
+      "default_stage": "connect",
+      "aliases": [
+        "KMS_ERROR_CODE_CIRCUIT_OPEN"
+      ],
+      "asrust_kms_code": 35
+    },
+    {
+      "name": "kms_custody_boundary_violation",
+      "code": "PERMISSION_DENIED",
+      "domain": "policy",
+      "failure_class": "policy",
+      "severity": "policy_blocking",
+      "retryable": false,
+      "resolution_owner": "policy",
+      "remediation_action": "contact_organization_admin",
+      "default_stage": "authorize",
+      "aliases": [
+        "KMS_ERROR_CODE_CUSTODY_BOUNDARY_VIOLATION"
+      ],
+      "asrust_kms_code": 36
+    },
+    {
+      "name": "kms_custody_unavailable",
+      "code": "UNAVAILABLE",
+      "domain": "runtime",
+      "failure_class": "availability",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "agentsam",
+      "remediation_action": "inspect_platform",
+      "default_stage": "execute",
+      "aliases": [
+        "KMS_ERROR_CODE_CUSTODY_UNAVAILABLE"
+      ],
+      "asrust_kms_code": 37
+    },
+    {
+      "name": "kms_internal",
+      "code": "INTERNAL",
+      "domain": "runtime",
+      "failure_class": "internal",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "agentsam",
+      "remediation_action": "inspect_platform",
+      "default_stage": "execute",
+      "aliases": [
+        "KMS_ERROR_CODE_INTERNAL"
+      ],
+      "asrust_kms_code": 40
+    },
+    {
+      "name": "kms_audit_receipt_failed",
+      "code": "UNAVAILABLE",
+      "domain": "persistence",
+      "failure_class": "persistence",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "agentsam",
+      "remediation_action": "inspect_platform",
+      "default_stage": "persist",
+      "aliases": [
+        "KMS_ERROR_CODE_AUDIT_RECEIPT_FAILED"
+      ],
+      "asrust_kms_code": 41
+    },
+    {
+      "name": "kms_split_brain_detected",
+      "code": "ABORTED",
+      "domain": "persistence",
+      "failure_class": "consistency",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "agentsam",
+      "remediation_action": "inspect_platform",
+      "default_stage": "verify",
+      "aliases": [
+        "KMS_ERROR_CODE_SPLIT_BRAIN_DETECTED"
+      ],
+      "asrust_kms_code": 42
+    },
+    {
+      "name": "kms_storage_unavailable",
+      "code": "UNAVAILABLE",
+      "domain": "persistence",
+      "failure_class": "availability",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "agentsam",
+      "remediation_action": "inspect_platform",
+      "default_stage": "persist",
+      "aliases": [
+        "KMS_ERROR_CODE_STORAGE_UNAVAILABLE"
+      ],
+      "asrust_kms_code": 43
+    },
+    {
+      "name": "kms_random_unavailable",
+      "code": "UNAVAILABLE",
+      "domain": "runtime",
+      "failure_class": "availability",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "agentsam",
+      "remediation_action": "inspect_platform",
+      "default_stage": "execute",
+      "aliases": [
+        "KMS_ERROR_CODE_RANDOM_UNAVAILABLE"
+      ],
+      "asrust_kms_code": 44
+    },
+    {
+      "name": "kms_not_configured",
+      "code": "FAILED_PRECONDITION",
+      "domain": "configuration",
+      "failure_class": "configuration",
+      "severity": "blocking_user_fixable",
+      "retryable": false,
+      "resolution_owner": "organization_admin",
+      "remediation_action": "contact_organization_admin",
+      "default_stage": "configure",
+      "aliases": [
+        "KMS_ERROR_CODE_NOT_CONFIGURED"
+      ],
+      "asrust_kms_code": 45
+    },
+    {
+      "name": "kms_protocol_mismatch",
+      "code": "INTERNAL",
+      "domain": "transport",
+      "failure_class": "protocol",
+      "severity": "blocking_internal",
+      "retryable": false,
+      "resolution_owner": "agentsam",
+      "remediation_action": "inspect_platform",
+      "default_stage": "validate",
+      "aliases": []
     }
   ],
   "stages": [

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const protoDir = path.join(root, 'protocol/rpc/v1');
-const protoFiles = ['common.proto', 'errors.proto', 'knowledge.proto', 'runtime.proto'];
+const protoFiles = ['common.proto', 'errors.proto', 'knowledge.proto', 'runtime.proto', 'exec.proto', 'pty.proto', 'filesystem.proto', 'device.proto'];
 // grpc-tools is a manual codegen tool, not a runtime or CI dependency: its
 // installer downloads a native protoc binary through node-pre-gyp/tar, which
 // must not ride along in every root install. Fetch the pinned release on

@@ -1,3 +1,4 @@
+export { classifyAsrustFailure } from './asrust.js';
 export { classifyProviderFailure, reasonFromGenericEvidence } from './provider.js';
 export { classifyOpenAIFailure } from './openai.js';
 export { classifyAnthropicFailure } from './anthropic.js';
@@ -26,11 +27,13 @@ import { classifyCadFailure } from './cad.js';
 import { classifyDeviceFailure } from './device.js';
 import { classifyInternalFailure } from './internal.js';
 import { classifyDaemonFailure } from './daemon.js';
+import { classifyAsrustFailure } from './asrust.js';
 import { classifyProviderFailure } from './provider.js';
 
 export function classifyFailure(source, evidence = {}, context = {}) {
   const key = String(source || '').toLowerCase();
   switch (key) {
+    case 'asrust': return classifyAsrustFailure(evidence, context);
     case 'openai': return classifyOpenAIFailure(evidence, context);
     case 'anthropic': return classifyAnthropicFailure(evidence, context);
     case 'google':
