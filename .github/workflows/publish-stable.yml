@@ -10,6 +10,11 @@ on:
         description: Optional comma-separated package allowlist (blank automatically selects source-changed packages)
         required: false
         default: ''
+      resume_cohort:
+        description: Resume an interrupted explicit cohort, verifying existing tarball integrity
+        type: boolean
+        required: false
+        default: false
       publish_ecommerce:
         description: Also run the separate Ecommerce product release
         type: boolean
@@ -47,6 +52,7 @@ jobs:
         env:
           APPROVED_VERSION: ${{ inputs.version }}
           RELEASE_PACKAGES: ${{ inputs.packages }}
+          RESUME_COHORT: ${{ inputs.resume_cohort }}
           PUBLISH_ECOMMERCE: ${{ inputs.publish_ecommerce }}
           ECOMMERCE_VERSION: ${{ inputs.ecommerce_version }}
         run: node scripts/ci/release-input.mjs stable
@@ -58,9 +64,11 @@ jobs:
         env:
           APPROVED_VERSION: ${{ inputs.version }}
           RELEASE_PACKAGES: ${{ inputs.packages }}
+          RESUME_COHORT: ${{ inputs.resume_cohort }}
         run: |
           npm run release:publish:preflight
           args=(--require-package @inneranimalmedia/agentsam-sdk)
+          if [[ "$RESUME_COHORT" == "true" ]]; then args+=(--resume-cohort); fi
           if [[ -n "${RELEASE_PACKAGES//[[:space:]]/}" ]]; then
             IFS=',' read -r -a names <<< "$RELEASE_PACKAGES"
             for name in "${names[@]}"; do
@@ -108,14 +116,17 @@ jobs:
         env:
           APPROVED_VERSION: ${{ inputs.version }}
           RELEASE_PACKAGES: ${{ inputs.packages }}
+          RESUME_COHORT: ${{ inputs.resume_cohort }}
           PUBLISH_ECOMMERCE: ${{ inputs.publish_ecommerce }}
           ECOMMERCE_VERSION: ${{ inputs.ecommerce_version }}
         run: node scripts/ci/release-input.mjs stable
       - name: Publish selected packages and SDK
         env:
           RELEASE_PACKAGES: ${{ inputs.packages }}
+          RESUME_COHORT: ${{ inputs.resume_cohort }}
         run: |
           args=(--require-package @inneranimalmedia/agentsam-sdk)
+          if [[ "$RESUME_COHORT" == "true" ]]; then args+=(--resume-cohort); fi
           if [[ -n "$RELEASE_PACKAGES" ]]; then
             IFS=',' read -r -a names <<< "$RELEASE_PACKAGES"
             for name in "${names[@]}"; do
@@ -163,16 +174,9 @@ jobs:
         if: ${{ inputs.publish_ecommerce }}
         env:
           APPROVED_ECOMMERCE_VERSION: ${{ inputs.ecommerce_version }}
-        run: |
-          PACKAGE_VERSION="$(node -p 'require("./apps/ecommerce-cms-agentsam/package.json").version')"
-          test "$PACKAGE_VERSION" = "$APPROVED_ECOMMERCE_VERSION"
-          node -e 'const p=require("./apps/ecommerce-cms-agentsam/package.json"); if(p.private)throw Error("ecommerce_package_must_be_public")'
-          if npm view "@inneranimalmedia/ecommerce-cms-agentsam@$APPROVED_ECOMMERCE_VERSION" version --fetch-retries=0 >/dev/null 2>&1; then
-            echo "Ecommerce product already published at $APPROVED_ECOMMERCE_VERSION"
-          else
-            npm publish --prefix apps/ecommerce-cms-agentsam --access public --provenance
-          fi
-          npm view "@inneranimalmedia/ecommerce-cms-agentsam@$APPROVED_ECOMMERCE_VERSION" version
+          RELEASE_PACKAGES: ${{ inputs.packages }}
+          RESUME_COHORT: ${{ inputs.resume_cohort }}
+        run: node scripts/ci/publish-ecommerce-artifact.mjs
       - name: Verify Ecommerce CMS from a fresh npm installation
         if: ${{ inputs.publish_ecommerce }}
         env:

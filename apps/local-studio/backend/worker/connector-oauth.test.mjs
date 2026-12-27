@@ -494,3 +494,31 @@ test('GitHub App settings may use a saved GitHub identity grant while provider t
     fixture.sqlite.close();
   }
 });
+
+test('status uses the same refresh lease as Drive reads after token expiry', async () => {
+  const fixture=createPluginOAuthTestFixture();
+  try {
+    await connect(fixture,'google_drive');
+    const row=fixture.sqlite.prepare("SELECT id FROM agentsam_plugin_oauth_grants WHERE provider_key='google_drive'").get();
+    // Force expiry in the persisted encrypted credential via the real store.
+    const {updatePluginOAuthGrantCredentials}=await import('./plugin-oauth-store.js');
+    const grant=fixture.sqlite.prepare('SELECT * FROM agentsam_plugin_oauth_grants WHERE id=?').get(row.id);
+    const creds=await getPluginOAuthCredentials(fixture.env,grant);
+    await updatePluginOAuthGrantCredentials(fixture.env,grant,{...creds,expires_at:1},{expiresAt:1,scopes:['openid','email','https://www.googleapis.com/auth/drive.readonly']});
+    const calls=[];
+    const state=await withFetch(async (input,init={})=>{
+      calls.push(String(input));
+      if(String(input).includes('/token'))return Response.json({access_token:'refreshed-drive-token',expires_in:3600});
+      assert.equal(new Headers(init.headers).get('authorization'),'Bearer refreshed-drive-token');
+      return Response.json({email:'info@inneranimals.com'});
+    },()=>connectorStatus(fixture.env,'au_test','google_drive',{strict:true}));
+    assert.equal(state[0].status,'connected');
+    assert.equal(calls.filter(url=>url.includes('/token')).length,1);
+  } finally { fixture.sqlite.close(); }
+});
+
+test('status route distinguishes database outage from an empty authorization list', async () => {
+  const response=await handleConnectorWorkRequest(new Request(ORIGIN+'/api/work/connect/google_drive/status'),{DB:{prepare(){throw Error('storage unavailable')}}},'au_test');
+  assert.equal(response.status,503);
+  assert.deepEqual(await response.json(),{ok:false,error:'oauth_connection_status_unavailable',provider:'google_drive'});
+});

@@ -40,7 +40,7 @@
       "backend/admin/media-background.js"
     ],
     "packages": [
-      "packages/agentsam-merch",
+      "@inneranimalmedia/agentsam-merch",
       "packages/agentsam-workbench"
     ]
   },
@@ -106,7 +106,7 @@
       "unfinished": [
         "media.image.edit",
         "media.image.upscale",
-        "commerce.artwork.preflight (pure core exists in packages/agentsam-merch; no tool wrapper)",
+        "commerce.artwork.preflight (pure core exists in @inneranimalmedia/agentsam-merch; no tool wrapper)",
         "commerce.mockup.render.per_color",
         "commerce.design.print_files (multi-location)"
       ]

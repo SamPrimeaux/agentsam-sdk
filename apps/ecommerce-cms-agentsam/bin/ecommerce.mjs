@@ -17,9 +17,8 @@ const missing = [
   "backend/index.js",
   "frontend/package.json",
   "frontend/static",
-  "packages/agentsam-merch/src/index.js",
   "packages/theme-contract/runtime/portable-sections.js",
-  "packages/media-kit/src/index.js",
+  "shared/media-kit/src/index.js",
   "packages/agentsam-workbench/src/media-asset-workbench.js",
   "npm-shrinkwrap.json",
   "AGENTS.md",
@@ -213,6 +212,19 @@ try {
   if (command === "info") console.log(JSON.stringify(manifest, null, 2));
   else if (command === "doctor") {
     const boundary = inspectPackageBoundaries(app);
+    // Source archive integrity is different from installed registry dependency
+    // readiness. Test the consumer-facing exports; a valid archive may not yet
+    // be installed, and must never be described as install-verified.
+    let merchDependencyReady = false;
+    try {
+      const merch = await import("@inneranimalmedia/agentsam-merch");
+      const spine = await import("@inneranimalmedia/agentsam-merch/product-spine");
+      merchDependencyReady = typeof merch.effectiveArtworkDpi === "function" &&
+        typeof spine.groupProductInventory === "function" &&
+        typeof spine.validateInventoryAdjustment === "function";
+    } catch {
+      // An unpacked source archive may not have node_modules yet.
+    }
     console.log(
       JSON.stringify(
         {
@@ -220,6 +232,7 @@ try {
           package_boundary_ready: boundary.boundary_ready,
           package_boundary_scan: { files: boundary.scanned_files, manifests: boundary.scanned_manifests },
           package_boundary_issues: boundary.issues,
+          merch_dependency_ready: merchDependencyReady,
           standalone_install_verified: false,
           deployment_ready: false,
         },

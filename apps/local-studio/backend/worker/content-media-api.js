@@ -414,9 +414,14 @@ function listResponseShape({ assets, page, pageSize, total, source, r2Buckets = 
 
 async function resolveGoogleDriveConnection(env, ownerId, url) {
   const test = env?.__agentsamTestGoogleDrive;
-  const connections = Array.isArray(test?.connections)
-    ? test.connections
-    : await connectorStatus(env, ownerId, "google_drive");
+  let connections;
+  try {
+    connections = Array.isArray(test?.connections)
+      ? test.connections
+      : await connectorStatus(env, ownerId, "google_drive", {strict:true});
+  } catch {
+    return {ok:false,error:"google_drive_connection_status_unavailable",status:503};
+  }
   const requested = String(url.searchParams.get("connection_id") || url.searchParams.get("google_account") || "").trim();
   const connection = requested
     ? connections.find((item) => item.id === requested || item.accountIdentifier === requested)
@@ -445,10 +450,12 @@ async function resolveGoogleDriveConnection(env, ownerId, url) {
       });
   if (!access.ok) {
     const missing = access.code === "oauth_insufficient_scope";
+    const unavailable = /unavailable|concurrent_retry|storage_failed|client_not_configured/.test(access.code || "");
+    if (unavailable) return {ok:false,error:"google_drive_connection_status_unavailable",status:503};
     return {
       ok: false,
-      error: missing ? "google_drive_scope_missing" : "google_drive_reconnect_required",
-      status: missing ? 403 : 401,
+      error: missing ? "google_drive_scope_missing" : access.code === "oauth_connection_disabled" ? "google_drive_connection_disabled" : "google_drive_reconnect_required",
+      status: missing || access.code === "oauth_connection_disabled" ? 403 : 401,
       missing_scopes: missing ? [GOOGLE_DRIVE_MEDIA_SCOPES[0]] : undefined,
       connect_url: "/api/work/connect/google_drive/start",
     };
@@ -534,17 +541,30 @@ async function listGoogleDriveMedia(env, ownerId, url, { page, pageSize, query, 
   try {
     response = await fetcher(`${GOOGLE_DRIVE_API}/files?${params}`, {
       headers: { authorization: `Bearer ${resolved.accessToken}`, accept: "application/json" },
+      redirect:"error", signal:AbortSignal.timeout(15000),
     });
   } catch {
     return { ok: false, error: "google_drive_media_list_failed", status: 502 };
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) return {
-    ok: false,
-    error: response.status === 401 ? "google_drive_reconnect_required" : "google_drive_media_list_failed",
-    status: response.status === 401 ? 401 : response.status === 403 ? 403 : 502,
-    connect_url: "/api/work/connect/google_drive/start",
-  };
+  if (!response.ok) {
+    // Provider errors can contain private resource names and opaque metadata.
+    // Return only known, actionable categories, never raw provider payloads.
+    const reasons = [
+      ...(Array.isArray(data?.error?.errors) ? data.error.errors : []),
+      ...(Array.isArray(data?.error?.details) ? data.error.details : []),
+    ].map(item => item?.reason);
+    const code = response.status === 401 ? "google_drive_reconnect_required"
+      : response.status === 403 && reasons.some(r => ["SERVICE_DISABLED","accessNotConfigured","serviceDisabled"].includes(r)) ? "google_drive_api_disabled"
+      : response.status === 403 && reasons.some(r => ["ACCESS_TOKEN_SCOPE_INSUFFICIENT","insufficientPermissions"].includes(r)) ? "google_drive_scope_missing"
+      : response.status === 403 ? "google_drive_permission_denied"
+      : "google_drive_media_list_failed";
+    return {
+      ok:false,error:code,
+      status:response.status === 401 ? 401 : response.status === 403 ? 403 : 502,
+      ...(["google_drive_reconnect_required","google_drive_scope_missing"].includes(code) ? {connect_url:"/api/work/connect/google_drive/start"} : {}),
+    };
+  }
   const files = Array.isArray(data.files) ? data.files : [];
   const assets = files.map((file) => normalizeGoogleDriveFile(file, resolved.connection));
   return {

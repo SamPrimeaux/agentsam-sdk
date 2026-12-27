@@ -124,7 +124,7 @@ if (!fs.existsSync(spaIndex)) throw new Error("Ecommerce SPA build produced no a
 await writeFile(spaIndex, renderHostAdminAssets(await readFile(spaIndex, "utf8")));
 // Media Library uses browser ES imports. These must ship with the release,
 // not be resolved from FuelNFreetime's surrounding monorepo at runtime.
-await copy(source("packages/media-kit/src"), path.join(dest, "admin/media-kit"));
+await copy(source("shared/media-kit/src"), path.join(dest, "admin/media-kit"));
 await copy(source("packages/agentsam-workbench/src"), path.join(dest, "admin/workbench"));
 // Bundle the canonical TypeScript CMS definition engine for the browser
 // instead of requiring an obsolete second JS authoring implementation.

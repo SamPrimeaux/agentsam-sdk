@@ -1,62 +1,47 @@
 # AgentSam Remote Control
 
-Standalone machine pairing and remote runtime for AgentSam. This package is independently versioned and published; it does not depend on `@inneranimalmedia/agentsam-sdk`.
+AgentSam RC is a standalone **MCP plugin**, not the AgentSam machine daemon or a credential manager. Install it independently with Node.js 20 or newer; it does not require the AgentSam SDK, Go or agentsamd. Its local MCP implementation uses Node's OS facilities and the maintained node-pty native module for pseudoterminals.
 
-## Start
+## Local MCP (no account sign-in)
 
-```sh
-npx @inneranimalmedia/agentsam-rc@latest remote
-```
+Configure a trusted local MCP client to launch the package over **stdio**:
 
-The first interactive run opens your selected AgentSam installation for account authorization, enrolls this machine, installs or starts `agentsamd`, and guides you through choosing a connection transport. The server issues the stable machine identity (`instanceId`) and connection identity (`connectionId`).
+    {
+      "mcpServers": {
+        "agentsam-rc": {
+          "command": "npx",
+          "args": ["-y", "@inneranimalmedia/agentsam-rc@latest", "mcp"]
+        }
+      }
+    }
 
-## Lifecycle
+The default command is also the local stdio server. The --cwd DIRECTORY option selects the default terminal directory. Use rc.machines.list to discover the process-local connection ID (local) and select it when a file, session or process tool requires a connection.
 
-```sh
-npx @inneranimalmedia/agentsam-rc@latest remote status
-npx @inneranimalmedia/agentsam-rc@latest remote whoami
-npx @inneranimalmedia/agentsam-rc@latest remote doctor
-npx @inneranimalmedia/agentsam-rc@latest remote stop
-npx @inneranimalmedia/agentsam-rc@latest remote --logout
-```
+Local MCP executes with the operating-system permissions of the user who launches it. It is not an operating-system sandbox: a trusted local client can run shell commands and access the same files that this user can. Relative filesystem paths are relative to the home directory; process working directories default to the launch directory. Do not expose stdio through an unauthenticated network service. Filesystem writes refuse unexpected replacements, edits require a unique match, and the search worker has a bounded deadline. Terminal job output and persistent PTY session buffers are limited to 1 MiB per stream and held only in the MCP process. Sessions survive calls, not the shutdown of the MCP process.
 
-`status` reports stored pairing as state unknown until probed; `doctor` is the verified-online check (local execution + credential + hosted inbound execution). A heartbeat never proves health. `stop` marks the device offline once (terminal_connections tunnel cleared), stops the runtime, and keeps the pairing. `--logout` revokes this machine's server-side credentials and removes its local machine/runtime credentials. The non-secret device identity is retained so a later pairing can reuse the same AgentSam machine record. It does not sign you out of AgentSam in other CLI tools.
+The package uses @lydell/node-pty 1.1.0, a distribution of node-pty with per-platform prebuilt native packages and no install scripts. Its platform packages must be available on the target machine; unsupported architectures cannot provide PTY sessions. No Go toolchain or AgentSam daemon is bundled or installed. macOS ARM64 is the tested target for this release.
 
-## Local state
+## Remote MCP
 
-- `~/.agentsam/auth/session.json` — account OAuth session, mode `0600`; shared account identity implementation, not an SDK npm dependency.
-- `~/.agentsam/remote-controller/device.json` — server-issued stable device identity; no secret.
-- `~/.agentsam/machine.json` — revocable machine credential, mode `0600`.
-- `~/.agentsam/agentsamd.token` — local daemon credential, mode `0600`.
+Connect a capable MCP client directly to the chosen AgentSam installation's published MCP resource and authorize through its existing OAuth issuer. Grant only required scopes (terminal.read, file.read; file.write and terminal.execute explicitly for mutating operations).
 
-Set `AGENTSAM_HOME` to relocate machine and runtime state. Account sessions use the shared SDK account session location.
+For a stdio-only client, RC also provides an authenticated proxy:
 
-The executable is installed in `~/.local/bin/agentsamd` on macOS/Linux (or the explicitly selected `AGENTSAM_HOME` for isolated runtimes). Legacy installations are discovered and migrated on a managed runtime start; their original executable is retained for rollback.
+    agentsam-rc remote --resource https://your-authorized-host.example/mcp --token-file /private/path/rc-access-token
 
-## Runtime requirements
+Use an access token already obtained for that exact resource from its OAuth issuer. Store the token file with mode 0600 on POSIX; do not pass tokens as process arguments. The proxy refuses cross-origin redirects, does not mint or refresh credentials, and does not keep a second token registry. The remote installation validates every request, owns token revocation and refresh, and enforces account-scoped connection selection, approval policies and execution receipts. If the grant expires or is revoked, renew it through the issuer and restart the proxy. Ambiguous failed tool writes are never automatically replayed. HTTP is allowed only for loopback development/testing.
 
-Node.js 20 or newer. If an `agentsamd` binary is not already installed, the package builds its bundled Go runtime source locally and therefore requires the Go toolchain declared in the bundled `apps/agentsam-go-worker/runtime/go.mod`.
+## Ownership boundary
 
-## Source and release
+- RC: MCP tool catalog, schema/transport adaptation, local connection operations and remote MCP forwarding.
+- AgentSam Identity: sign-in, OAuth client/resource grants, account/service credential lifecycle and revocation.
+- Runtime Protocol / agentsamd: machine enrollment, managed connections, runtime selection, tunnel lifecycle, remote jobs, container and sandbox provisioning.
+- AgentSam Studio / SDK: account-scoped configuration and management surfaces.
 
-The prepack step assembles the CLI, identity client, runtime protocol and daemon from their canonical repository sources. No duplicated source tree is maintained here and no SDK npm release is required. The hosted installation is selected from the bundled canonical app manifest. To use your own deployment, add `--server https://your-agentsam.example.com`. Saved account sessions and device pairings take precedence over the packaged default.
+The old agentsam-rc remote setup command bundled SDK and Go daemon machinery. That lifecycle belongs to AgentSam SDK/Studio (agentsam remote); the RC artifact no longer performs it. Machine and container administration tools are not exposed by the RC MCP catalog. The SDK retains its compatibility exports for the hosted RC composition, which injects trusted authorization and runtime execution.
 
-## Runtime lanes
+## Verify
 
-Use `--lane local` for a workstation, `--lane remote` for a remote machine, or `--lane sandbox --substrate container` (or `vm`/`sandbox`) for an existing isolated runtime. The lane is registration metadata, not an isolation mechanism. The installation must support the selected runtime lane. `--instance-id` and `--runtime-name` select an existing machine and a named runtime.
+    npm test
 
-## Returning to a paired device
-
-Interactive `remote` reuses a successfully reported HTTPS address or managed Cloudflare, ngrok or Tailscale provider. Public tunnels still require confirmation. Keep the process running for periodic reporting and retry after transient report failures. A new Cloudflare quick tunnel uses isolated configuration and reports its new address only after public daemon health succeeds; an unverified candidate leaves the prior registration unchanged. Use `remote stop` before switching, then `remote --via cloudflare`, `remote --via url --address https://machine.example.org` or `remote --local-only` to clear the preference. SSH targets are not saved. Noninteractive starts require explicit transport and consent.
-
-## Connecting third-party MCP clients
-
-The machine CLI uses the selected installation's account sign-in and machine credentials.
-Third-party MCP OAuth is handled separately by the installation's shared Identity
-authorization server. For CIMD, the server negotiates the intersection of the
-client's advertised methods and supported grants; public clients use authorization
-code + PKCE (and refresh where offered). The CLI never contains a third-party
-client's signing key. An installation that enables CIMD signed client assertions
-can additionally verify RS256 `private_key_jwt` using the client's published JWKS
-and its existing durable OAuth nonce store. Consult the issuer discovery
-metadata to determine the methods actually enabled on your installation.
+Tests exercise actual local MCP stdio, filesystem, terminal output, native interactive PTY sessions, process listing, default-deny connection selection, and the authenticated remote proxy with a controlled MCP host. The SDK's machine lifecycle and hosted OAuth tests remain under its own test suite.

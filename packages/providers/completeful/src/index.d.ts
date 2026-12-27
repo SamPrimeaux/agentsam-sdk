@@ -22,3 +22,5 @@ export declare function verifyCompletefulWebhook(options: {
 export declare function normalizeCompletefulEvent(
   event: Record<string, unknown>, context?: Record<string, unknown>
 ): Record<string, unknown>;
+
+export { normalizeCompletefulShops, normalizeCompletefulCatalogPage, normalizeCompletefulCatalogDetail } from "./catalog.js";

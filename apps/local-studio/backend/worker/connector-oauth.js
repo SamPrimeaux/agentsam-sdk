@@ -725,7 +725,7 @@ export async function refreshStudioGithubGrant(request,env) {
   return result.ok?json({ok:true}):json({ok:false,error:result.code},result.code==="github_oauth_refresh_concurrent_retry"?409:503);
 }
 
-export async function connectorStatus(env,userId,key) {
+export async function connectorStatus(env,userId,key,{strict=false}={}) {
   const def = connectorProvider(key);
   if (!def) return [];
   try {
@@ -743,8 +743,12 @@ export async function connectorStatus(env,userId,key) {
         else if (!clientMatches || row.health_status==="auth_error") status="reconnect_required";
         else {
           try {
-            const credentials=await getPluginOAuthCredentials(env,row);
-            const profile=credentials?.access_token ? await fetchProfile(def,credentials.access_token) : null;
+            // Status uses the same refresh lease and persisted grant as actual
+            // provider reads. An expired access token is not an unconfigured
+            // or revoked connection if its refresh credential remains valid.
+            const access=await refreshProviderGrant(env,userId,def,row);
+            if (!access.ok && /reconnect_required$/.test(access.code || "")) status="reconnect_required";
+            const profile=access.ok && access.accessToken ? await fetchProfile(def,access.accessToken) : null;
             const matches=profile && clean(profile.identifier).toLowerCase()===clean(row.provider_account_id).toLowerCase()
               && (!metadata.github_account_id || String(metadata.github_account_id)===String(profile.githubAccountId));
             if (matches && (def.kind!=="github" || appVerified)) status="connected";
@@ -763,7 +767,8 @@ export async function connectorStatus(env,userId,key) {
           scopes:grantScopes(row),
         };
       }));
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return [];
   }
 }
@@ -873,7 +878,11 @@ export async function handleConnectorWorkRequest(request, env, userId) {
     }
     if (action==='status' && request.method==='GET') {
       if (connectorProvider(plugin.provider)) {
-        return json({ok:true,plugin_id:plugin.id,provider:plugin.provider,connections:await connectorStatus(env,userId,plugin.provider)});
+        try {
+          return json({ok:true,plugin_id:plugin.id,provider:plugin.provider,connections:await connectorStatus(env,userId,plugin.provider,{strict:true})});
+        } catch {
+          return json({ok:false,error:"oauth_connection_status_unavailable",provider:plugin.provider},503);
+        }
       }
       if (plugin.provider === "google_gmail" && plugin.pluginKey === "google-gmail") {
         return json({ok:true,plugin_id:plugin.id,provider:plugin.provider,connections:await listGmailConnections(env,userId)});
@@ -916,7 +925,11 @@ export async function handleConnectorWorkRequest(request, env, userId) {
   const [, key, action] = match;
   if (action === "start" && request.method === "POST") return beginConnectorOAuth(request, env, userId, key);
   if (action === "status" && request.method === "GET") {
-    return json({ ok: true, connections: await connectorStatus(env, userId, key) });
+    try {
+      return json({ ok: true, connections: await connectorStatus(env, userId, key, {strict:true}) });
+    } catch {
+      return json({ ok:false,error:"oauth_connection_status_unavailable",provider:key },503);
+    }
   }
   if (action === "disconnect" && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
