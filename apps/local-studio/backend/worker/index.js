@@ -2338,7 +2338,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const accountId = await sessionAccount();
       if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
       try {
-        return json({ ok: true, ...(await loadConnectionsRegistry(env, accountId)) });
+        return json({ ok: true, ...(await loadConnectionsRegistry(env, accountId)), account_id: accountId });
       } catch (err) {
         if (err?.code === "load_shed") {
           return json({ ok: false, error: "load_shed", retryable: true }, 503,
@@ -2644,7 +2644,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         try { await ensureAgentSamRcMcpDefinition(env,accountId,url.origin,resolveMcpRoutes()); }
         catch (error) { console.error("studio_mcp_definition_error",String(error?.message||error)); }
         const catalog = await listCatalogForAccount(env,accountId);
-        return json({ok:true,...catalog});
+        return json({ok:true,...catalog,account_id:accountId});
       } catch (error) {
         console.error("plugin_catalog_error",String(error?.message||error));
         return json({ok:false,error:"plugin_catalog_unavailable"},503);
