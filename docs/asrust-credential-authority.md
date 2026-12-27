@@ -18,7 +18,8 @@ No independent credential registry or second signing service is introduced.
 - KMS capabilities belong to ASRust's active capability registry. They require
   literal exact scopes and account subjects; generic read-only and wildcard
   presets do not grant KMS access. Delegations cannot expand wildcard ceilings
-  into exact KMS permissions. Existing credentials are not rewritten.
+  into exact KMS permissions, including the use-time SDK fallback and ASRust
+  validation of a persisted delegation ceiling. Existing credentials are not rewritten.
 - A device's non-exportable signing key, its user-presence approval key and
   ASRust's cloud custody root are distinct concerns. Device enrollment and
   signing do not require exporting cloud custody keys to the device.

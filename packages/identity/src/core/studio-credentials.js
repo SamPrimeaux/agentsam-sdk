@@ -13,6 +13,8 @@
  */
 
 import { AGENT_RUN_TERMINAL_STATUSES } from './service-api-key.js';
+import { scopeCovers } from './scope-coverage.js';
+export { scopeCovers };
 
 const DEFAULT_VAULT_ACTOR = 'agentsam';
 
@@ -451,20 +453,6 @@ export async function revokeStudioCredential(env, { accountId, credentialId }) {
 // whose scopes are the permission ceiling. It requests short-lived children
 // through the same registry; nothing a child holds can exceed the root.
 // ---------------------------------------------------------------------------
-
-/** True when `grants` (exact keys or `domain.*`) cover `scope` (exact or `domain.*`). */
-export function scopeCovers(grants, scope) {
-  const need = trim(scope);
-  if (!need || !Array.isArray(grants)) return false;
-  const held = new Set(grants.map(trim));
-  if (need.startsWith('kms.')) return !need.includes('*') && held.has(need);
-  if (held.has('*') || held.has(need)) return true;
-  const base = (need.endsWith('.*') ? need.slice(0, -2) : need).split('.');
-  for (let length = base.length - 1; length > 0; length -= 1) {
-    if (held.has(`${base.slice(0, length).join('.')}.*`)) return true;
-  }
-  return false;
-}
 
 const DEFAULT_DELEGATED_TTL_SECONDS = 900;
 const POLICY_DOMAIN_FLAGS = { terminal: 'terminal_enabled', mcp: 'mcp_enabled' };

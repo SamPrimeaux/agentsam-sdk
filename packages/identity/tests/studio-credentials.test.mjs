@@ -78,7 +78,8 @@ function createDb() {
     INSERT INTO accounts (id) VALUES ('acct_test');
     INSERT INTO agentsam_capabilities (capability_key, domain, is_mutating, is_active) VALUES
       ('models.list', 'models', 0, 1),
-      ('models.invoke', 'models', 1, 1);
+      ('models.invoke', 'models', 1, 1),
+      ('kms.encrypt', 'kms', 1, 1);
     INSERT INTO agentsam_account_policy (account_id, subagents_enabled, terminal_enabled, mcp_enabled, max_spawn_depth)
       VALUES ('acct_test', 1, 1, 1, 3);
   `);
@@ -152,4 +153,17 @@ describe('canonical studio credentials (mint/validate/rotate round-trip)', () =>
     await revokeStudioCredential({ DB: db }, { accountId: 'acct_test', credentialId: root.id });
     assert.equal(await lookupServiceApiKey(db, child.secret_once), null);
   });
+});
+
+it('rechecks exact KMS ceiling even if persisted root changes after issuance', async () => {
+  const { sqlite, db } = createDb();
+  const root = await mintStudioCredential({ DB: db }, {
+    accountId:'acct_test',kind:'service',scopes:['kms.encrypt'],delegationMaxTtlSeconds:900,
+  });
+  const child=await issueDelegatedCredential({ DB:db },{
+    accountId:root.account_id,parentCredentialId:root.id,scopes:['kms.encrypt'],
+  });
+  assert.equal((await lookupServiceApiKey(db,child.secret_once))?.id,child.id);
+  sqlite.prepare('UPDATE agentsam_api_credentials SET scopes_json=? WHERE id=?').run(JSON.stringify(['kms.*']),root.id);
+  assert.equal(await lookupServiceApiKey(db,child.secret_once),null);
 });
