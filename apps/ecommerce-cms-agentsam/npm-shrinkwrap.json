@@ -9,11 +9,12 @@
       "version": "2.6.20",
       "license": "SEE LICENSE IN LICENSE.md",
       "dependencies": {
-        "@inneranimalmedia/agentsam-3d-viewer": "2.6.15",
-        "@inneranimalmedia/agentsam-cms": "2.6.20",
-        "@inneranimalmedia/agentsam-embeds": "2.6.18",
-        "@inneranimalmedia/agentsam-merch": "2.6.19",
-        "@inneranimalmedia/agentsam-sdk": "2.6.18",
+        "@inneranimalmedia/agentsam-3d-viewer": "^2.6.15",
+        "@inneranimalmedia/agentsam-cms": "^2.6.20",
+        "@inneranimalmedia/agentsam-embeds": "^2.6.18",
+        "@inneranimalmedia/agentsam-merch": "^2.6.19",
+        "@inneranimalmedia/agentsam-provider-completeful": "^2.6.14",
+        "@inneranimalmedia/agentsam-sdk": "^2.6.18",
         "@inneranimalmedia/agentsam-vault": "file:../../packages/agentsam-vault",
         "@jsquash/jpeg": "1.6.0",
         "@jsquash/png": "3.1.1",
@@ -25,7 +26,8 @@
       "bin": {
         "agentsam-ecommerce": "bin/ecommerce.mjs",
         "assets": "bin/assets.mjs",
-        "ecommerce": "bin/ecommerce.mjs"
+        "ecommerce": "bin/ecommerce.mjs",
+        "section": "bin/section.mjs"
       },
       "devDependencies": {
         "esbuild": "0.28.2",
@@ -40,7 +42,8 @@
       "version": "2.6.20",
       "license": "FSL-1.1-MIT",
       "dependencies": {
-        "@inneranimalmedia/agentsam-contracts": "2.6.20"
+        "@inneranimalmedia/agentsam-contracts": "^2.6.21",
+        "@inneranimalmedia/agentsam-provider-completeful": "^2.6.14"
       },
       "engines": {
         "node": ">=22"
@@ -1507,6 +1510,15 @@
     "node_modules/@inneranimalmedia/agentsam-merch": {
       "resolved": "../../packages/agentsam-merch",
       "link": true
+    },
+    "node_modules/@inneranimalmedia/agentsam-provider-completeful": {
+      "version": "2.6.14",
+      "resolved": "https://registry.npmjs.org/@inneranimalmedia/agentsam-provider-completeful/-/agentsam-provider-completeful-2.6.14.tgz",
+      "integrity": "sha512-3pRUU2jp0xrtM56Croe6beiyaRxFQpQ70c5ljl03lKUE/zY1JjqUVPyvNX7/V9vFzDJ6Z3vt2zSIpB9Q1T+LhQ==",
+      "license": "FSL-1.1-MIT",
+      "engines": {
+        "node": ">=22 <25"
+      }
     },
     "node_modules/@inneranimalmedia/agentsam-sdk": {
       "version": "2.6.18",

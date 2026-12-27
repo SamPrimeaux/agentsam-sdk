@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import { assertApprovalStepUp, handlePasskeyRoutes } from './passkeys.js';
+import { handleStudioAgentSettings } from './studio-agents-settings.js';
+
+const migration = readFileSync(new URL('../../../../migrations/d1/20261227_account_passkeys.sql', import.meta.url), 'utf8');
+const ORIGIN = 'https://studio.example.test';
+
+function fixture() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(`
+    CREATE TABLE accounts(id TEXT PRIMARY KEY, meta_json TEXT NOT NULL DEFAULT '{}');
+    INSERT INTO accounts(id) VALUES ('acct-a'),('acct-b');
+    CREATE TABLE agentsam_approval_queue(
+      id TEXT PRIMARY KEY, account_id TEXT, status TEXT DEFAULT 'pending', risk_level TEXT,
+      tool_key TEXT, action_summary TEXT, sanitized_input_json TEXT DEFAULT '{}',
+      metadata_json TEXT DEFAULT '{}', expires_at INTEGER);
+    INSERT INTO agentsam_approval_queue(id,account_id,risk_level,tool_key,action_summary) VALUES
+      ('high1','acct-a','high','terminal','Run deploy'),
+      ('high2','acct-a','high','terminal','Run deploy'),
+      ('low1','acct-a','low','notify','Send note');
+  `);
+  sqlite.exec(migration);
+  const DB = { prepare(sql) {
+    const stmt = sqlite.prepare(sql); let params = [];
+    const bound = {
+      bind(...v) { params = v; return bound; },
+      first: async () => stmt.get(...params) || null,
+      all: async () => ({ results: stmt.all(...params) }),
+      run: async () => ({ meta: { changes: stmt.run(...params).changes } }),
+    };
+    return bound;
+  } };
+  return { sqlite, env: { DB } };
+}
+
+// Minimal CBOR for a "none" attestation: a software authenticator.
+function cbor(value) {
+  const head = (major, n) => n < 24 ? Buffer.from([(major << 5) | n])
+    : n < 256 ? Buffer.from([(major << 5) | 24, n]) : Buffer.from([(major << 5) | 25, n >> 8, n & 255]);
+  if (typeof value === 'number') return value >= 0 ? head(0, value) : head(1, -value - 1);
+  if (Buffer.isBuffer(value)) return Buffer.concat([head(2, value.length), value]);
+  if (typeof value === 'string') return Buffer.concat([head(3, Buffer.byteLength(value)), Buffer.from(value)]);
+  return Buffer.concat([head(5, value.size), ...[...value].flatMap(([k, v]) => [cbor(k), cbor(v)])]);
+}
+
+function authenticator() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = publicKey.export({ format: 'jwk' });
+  const id = crypto.randomBytes(16);
+  let counter = 0;
+  const authData = (flags, extra = Buffer.alloc(0)) => {
+    const count = Buffer.alloc(4); count.writeUInt32BE(++counter);
+    return Buffer.concat([crypto.createHash('sha256').update('studio.example.test').digest(), Buffer.from([flags]), count, extra]);
+  };
+  const client = (type, challenge, origin) => Buffer.from(JSON.stringify({ type, challenge, origin }));
+  const shell = (response) => ({
+    id: id.toString('base64url'), rawId: id.toString('base64url'), type: 'public-key',
+    clientExtensionResults: {}, response,
+  });
+  return {
+    create(options, origin = ORIGIN) {
+      const cose = cbor(new Map([[1, 2], [3, -7], [-1, 1],
+        [-2, Buffer.from(jwk.x, 'base64url')], [-3, Buffer.from(jwk.y, 'base64url')]]));
+      const length = Buffer.alloc(2); length.writeUInt16BE(id.length);
+      const data = authData(0x45, Buffer.concat([Buffer.alloc(16), length, id, cose]));
+      return shell({
+        clientDataJSON: client('webauthn.create', options.challenge, origin).toString('base64url'),
+        attestationObject: cbor(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', data]])).toString('base64url'),
+        transports: ['internal'],
+      });
+    },
+    get(options, { origin = ORIGIN, flags = 0x05 } = {}) {
+      const data = authData(flags);
+      const json = client('webauthn.get', options.challenge, origin);
+      const signed = Buffer.concat([data, crypto.createHash('sha256').update(json).digest()]);
+      return shell({
+        clientDataJSON: json.toString('base64url'), authenticatorData: data.toString('base64url'),
+        signature: crypto.sign('sha256', signed, privateKey).toString('base64url'),
+      });
+    },
+  };
+}
+
+const call = async (env, path, body, accountId = 'acct-a') => {
+  const request = new Request(`${ORIGIN}/api/security/passkeys${path}`,
+    body ? { method: 'POST', body: JSON.stringify(body) } : {});
+  const response = await handlePasskeyRoutes(request, env, { accountId, email: 'a@example.test' });
+  return { status: response.status, ...await response.json() };
+};
+const request = () => new Request(`${ORIGIN}/api/approve`, { method: 'POST' });
+const approve = (env, id, assertion) => assertApprovalStepUp(request(), env, 'acct-a', id, assertion);
+
+async function register(env, device) {
+  const { options } = await call(env, '/register-options', {});
+  return call(env, '/register', { response: device.create(options), label: 'Test phone' });
+}
+
+test('no passkey: approvals behave exactly as before', async () => {
+  const { env } = fixture();
+  await approve(env, 'high1');
+});
+
+test('high risk needs a passkey assertion bound to that one approval', async () => {
+  const { env, sqlite } = fixture();
+  const device = authenticator();
+  assert.equal((await register(env, device)).status, 201);
+  await assert.rejects(approve(env, 'high1'), { code: 'passkey_required' });
+  await assert.rejects(assertApprovalStepUp(null, env, 'acct-a', 'high1'), { code: 'passkey_required' });
+  await approve(env, 'low1');
+
+  const { options } = await call(env, '/approval-options', { approvalId: 'high1' });
+  const assertion = device.get(options);
+  // Not usable for a different approval with identical text.
+  await call(env, '/approval-options', { approvalId: 'high2' });
+  await assert.rejects(approve(env, 'high2', assertion), { code: 'passkey_verification_failed' });
+  await approve(env, 'high1', assertion);
+  // Single use.
+  await assert.rejects(approve(env, 'high1', assertion), { code: 'passkey_challenge_expired' });
+  assert.match(sqlite.prepare("SELECT metadata_json m FROM agentsam_approval_queue WHERE id='high1'").get().m, /step_up_verified/);
+});
+
+test('changed action, wrong origin and no user verification are refused', async () => {
+  const { env, sqlite } = fixture();
+  const device = authenticator();
+  await register(env, device);
+  let { options } = await call(env, '/approval-options', { approvalId: 'high1' });
+  const assertion = device.get(options);
+  sqlite.exec(`UPDATE agentsam_approval_queue SET sanitized_input_json='{"cmd":"rm"}' WHERE id='high1'`);
+  await assert.rejects(approve(env, 'high1', assertion), { code: 'passkey_action_changed' });
+  ({ options } = await call(env, '/approval-options', { approvalId: 'high1' }));
+  await assert.rejects(approve(env, 'high1', device.get(options, { origin: 'https://evil.test' })), { code: 'passkey_verification_failed' });
+  await assert.rejects(approve(env, 'high1', device.get(options, { flags: 0x01 })), { code: 'passkey_verification_failed' });
+});
+
+test('a session alone cannot add, remove or weaken once a passkey exists', async () => {
+  const { env } = fixture();
+  const device = authenticator();
+  await register(env, device);
+  assert.equal((await call(env, '/register-options', {})).error, 'passkey_required');
+  const [{ id }] = (await call(env, '')).passkeys;
+  assert.equal((await call(env, '/remove', { id })).error, 'passkey_required');
+  assert.equal((await call(env, '/level', { level: 'all' })).error, 'passkey_required');
+  // Another account cannot see or remove it.
+  assert.equal((await call(env, '', null, 'acct-b')).passkeys.length, 0);
+
+  let { options } = await call(env, '/manage-options', { action: 'level:all' });
+  assert.equal((await call(env, '/level', { level: 'all', assertion: device.get(options) })).level, 'all');
+  await assert.rejects(approve(env, 'low1'), { code: 'passkey_required' });
+  ({ options } = await call(env, '/manage-options', { action: `remove:${id}` }));
+  assert.equal((await call(env, '/remove', { id, assertion: device.get(options) })).status, 200);
+  await approve(env, 'high1');
+});
+
+test('loosening the execution policy needs the passkey', async () => {
+  const { env, sqlite } = fixture();
+  sqlite.exec("CREATE TABLE agentsam_account_policy(account_id TEXT PRIMARY KEY, approval_mode TEXT, version INTEGER DEFAULT 1, updated_at TEXT)");
+  sqlite.exec("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES ('acct-a','ask')");
+  const device = authenticator();
+  await register(env, device);
+  const put = async (body) => (await handleStudioAgentSettings(new Request(`${ORIGIN}/api/settings/agents/policy`, {
+    method: 'PUT', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body),
+  }), env, 'acct-a')).json();
+  assert.equal((await put({ approvalMode: 'auto' })).error, 'passkey_required');
+  const { options } = await call(env, '/manage-options', { action: 'policy:auto' });
+  assert.equal((await put({ approvalMode: 'auto', passkey: device.get(options) })).policy.approvalMode, 'auto');
+  assert.equal((await put({ approvalMode: 'ask' })).policy.approvalMode, 'ask');
+});

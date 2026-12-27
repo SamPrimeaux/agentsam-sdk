@@ -1,3 +1,4 @@
+import { passkeyForChange } from "@/lib/security/passkeys";
 import { offlineFetch } from "@/lib/offline/sync";
 import { INNERANIMAL_COMPANIONS } from "../../../agentsam/companions";
 import { listStudioThemes, themeManagement } from "@/lib/themes/inventory";
@@ -1007,7 +1008,12 @@ export const localStudioSettingsHost: SettingsHost = {
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
   },
   async updateAgentPolicy(policy:SettingsAgentPolicy){
-    await settingsRequest("/api/settings/agents/policy","PUT",policy);
+    try{await settingsRequest("/api/settings/agents/policy","PUT",policy);}
+    catch(error){
+      if((error as Error).message!=="passkey_required")throw error;
+      const passkey=await passkeyForChange("policy:"+policy.approvalMode);
+      await settingsRequest("/api/settings/agents/policy","PUT",{...policy,passkey});
+    }
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
   },
   async setModelVisibility(input) {

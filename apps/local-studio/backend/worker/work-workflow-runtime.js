@@ -4,6 +4,7 @@ import { workflowMembership, canRunWorkflow } from './workflow-account.js';
 import { dispatchStudioHookEvent } from './studio-hook-runtime.js';
 import { emitOutboundWebhookEvent } from './webhook-operations.js';
 import { emitStudioNotifyEvent } from './notify-host.js';
+import { assertApprovalStepUp } from './passkeys.js';
 import { authorizeWorkflowProject, collectWorkflowProjectEvidence, getAccountProject, isProjectCatchUp, WorkflowProjectError } from './workflow-project-access.js';
 import { selectWorkflowEdge, validateWorkflowEdge, validateWorkflowOutgoingEdges } from './workflow-edge-routing.js';
 import { resolveWorkflowAction, validateWorkflowActionGraph, executeWorkflowAction, workflowActionApprovalBinding, approvalMatchesWorkflowAction } from './workflow-action-runtime.js';
@@ -279,6 +280,10 @@ export async function handleWorkflowRuntimeRequest(request, env, accountId, load
         if (!decision) return issue(400, 'Choose approve or reject.');
         const note = typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : '';
         if (!runtime?.get) return issue(503, 'The workflow approval channel is unavailable.');
+        if (decision === 'approved') {
+          try { await assertApprovalStepUp(request, env, accountId, approvalId, body.passkey); }
+          catch (error) { if (!error?.status) throw error; return issue(error.status, error.code); }
+        }
         try {
           const instance = await runtime.get(row.cf_workflow_instance_id || row.id);
           await instance.sendEvent({

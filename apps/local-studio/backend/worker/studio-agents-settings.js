@@ -1,3 +1,4 @@
+import { assertAccountStepUp } from "./passkeys.js";
 import { routineRead } from "./account-policy.js";
 import { handleStudioAgentIdentity } from "./studio-agent-identity.js";
 /**
@@ -142,7 +143,7 @@ async function policy(request,env,accountId){
  if(request.method!=="PUT")return response({ok:false,error:"method_not_allowed"},405);
  if(!mutationsAllowed(request))return response({ok:false,error:"origin_not_allowed"},403);
  if(!request.headers.get("content-type")?.startsWith("application/json"))return response({ok:false,error:"json_content_type_required"},415);
- const raw=await request.json().catch(()=>null);
+ const {passkey,...raw}=await request.json().catch(()=>null)||{};
  const allowed=new Set([...Object.keys(POLICY_COLUMNS),"approvalMode","maxSpawnDepth","mcpToolsProtection","ignoreSymlinks"]);
  if(!raw||typeof raw!=="object"||Array.isArray(raw)||!Object.keys(raw).length||
     Object.keys(raw).some(k=>!allowed.has(k))||
@@ -150,6 +151,11 @@ async function policy(request,env,accountId){
     ("approvalMode" in raw&&!["ask","auto","custom"].includes(raw.approvalMode))||
     ("maxSpawnDepth" in raw&&(!Number.isInteger(raw.maxSpawnDepth)||raw.maxSpawnDepth<0||raw.maxSpawnDepth>5)))
      return response({ok:false,error:"agent_policy_invalid"},400);
+ // Loosening how actions run would sidestep per-action approval.
+ if(raw.approvalMode&&raw.approvalMode!=="ask"&&raw.approvalMode!==normalizePolicy(await read()).approvalMode){
+   try{await assertAccountStepUp(request,env,accountId,"policy:"+raw.approvalMode,passkey);}
+   catch(error){if(!error?.status)throw error;return response({ok:false,error:error.code},error.status);}
+ }
  await env.DB.prepare("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES (?,'auto') ON CONFLICT(account_id) DO NOTHING").bind(accountId).run();
  const assignments=[],values=[];
  for(const [key,column] of Object.entries(POLICY_COLUMNS))if(key in raw){assignments.push(column+"=?");values.push(Number(raw[key]));}
