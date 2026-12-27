@@ -102,3 +102,43 @@ Local Studio `/settings/keys` and `/settings/integrations` now consume key-manag
 | `CLOUDFLARE_OAUTH_CLIENT_ID` (+ optional secret) | CF OAuth (PKCE-only OK without secret) |
 | `OPENAI_API_KEY` etc. | Env fallback until vault wins |
 | `AGENTSAM_API_KEY` | Delegated `aak_*` for customers' Workers |
+
+### ASRust managed custody (opt-in)
+
+Local Studio's Vault uses one row codec for account credential storage and
+unwrapping. Legacy ciphertext remains readable with the existing vault key;
+do not remove that key. New writes continue using the legacy codec until an
+account's explicitly configured host custody profile enables KMS writes.
+
+A trusted deployment host can instantiate `createAsrustVaultCustody` with the
+existing private ASRust service binding, generated protobuf schemas and a
+per-account profile resolver. Inject that adapter as `env.ASRUST_VAULT_CUSTODY`
+in the Worker host composition (this is a runtime object, not a Wrangler text
+secret). The resolver supplies the exact account ID, an account-owned scoped
+caller credential, a previously provisioned managed key ID and a write flag.
+Provision explicitly with `kms.keys.create`; normal writes need
+`kms.encrypt`, reads need `kms.decrypt`. The adapter checks the exact
+scope and account authority on the private binding. Do not add wildcard
+permissions. No default credential, implicit key creation, rotation or
+production activation is implemented by this package.
+
+Rows marked `asrust-v1` require custody for reads even when writes are
+disabled; a KMS failure cannot silently downgrade to legacy encryption.
+Never overwrite a root, remove a legacy key or bulk rewrite ciphertext
+during rollout. Existing rows may be explicitly re-sealed on a successful
+authorized write, not on read. Test a disposable account before enabling
+any production profile. The production profile resolver and generated codec
+composition must be supplied by the trusted host; this package does not
+mint or store credentials for it.
+
+Run the ordinary tests with `npm test`. For actual private ASRust Worker
+conformance, use a locally built ASRust checkout with its generated protobuf
+package and Miniflare installed (or point `ASRUST_MINIFLARE_CHECKOUT` at
+another compatible local checkout):
+
+```sh
+ASRUST_CHECKOUT=/path/to/local/asrust node scripts/test-asrust-binding.mjs
+```
+
+The test uses temporary D1, disposable credentials and a randomly generated
+test root only; it never reads or changes production secrets.

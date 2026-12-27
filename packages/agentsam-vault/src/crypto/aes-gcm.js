@@ -1,3 +1,5 @@
+import { VAULT_FORMAT_ASRUST, isAsrustVaultEnvelope } from './asrust-custody.js';
+export { VAULT_FORMAT_ASRUST };
 import { oauthKeyId } from './oauth-envelope.js';
 
 /**
@@ -135,7 +137,8 @@ export function vaultFormatForMetadata(metadata) {
     }
   }
   if (!m || typeof m !== 'object') return VAULT_FORMAT_UNKNOWN;
-  if (m.crypto_format === VAULT_FORMAT_V2 || m.crypto_format === VAULT_FORMAT_CANONICAL || m.crypto_format === VAULT_FORMAT_LEGACY_IAM) return m.crypto_format;
+  if (m.crypto_format === VAULT_FORMAT_ASRUST || m.crypto_format === VAULT_FORMAT_V2 || m.crypto_format === VAULT_FORMAT_CANONICAL || m.crypto_format === VAULT_FORMAT_LEGACY_IAM) return m.crypto_format;
+  if (typeof m.crypto_format === 'string' && m.crypto_format) return VAULT_FORMAT_UNKNOWN;
   if (m.aad_bound === true || m.aad_bound === 1) return VAULT_FORMAT_CANONICAL;
   if (typeof m.migrated_from === 'string' && m.migrated_from.trim()) return VAULT_FORMAT_LEGACY_IAM;
   return VAULT_FORMAT_UNKNOWN;
@@ -167,12 +170,37 @@ export async function sealVaultSecret(material, plaintext, aad) {
 }
 
 export function vaultFormatForRow(row) {
+  if (isAsrustVaultEnvelope(row?.secret_value_encrypted) || vaultFormatForMetadata(row?.metadata_json) === VAULT_FORMAT_ASRUST) return VAULT_FORMAT_ASRUST;
   return String(row?.secret_value_encrypted || '').startsWith('v2:')
     ? VAULT_FORMAT_V2 : vaultFormatForMetadata(row?.metadata_json);
 }
 
+/** The single user_secrets writer; ASRust selection is host-owned per account. */
+export async function sealVaultRow(env, { accountId, service, name, value }) {
+  if (!accountId || !service || !name || typeof value !== 'string' || !value) throw new Error('vault_secret_fields_required');
+  const custody = env?.ASRUST_VAULT_CUSTODY;
+  if (custody && await custody.shouldWrite(accountId)) {
+    const ciphertext = await custody.seal({accountId, service, name}, value);
+    if (!isAsrustVaultEnvelope(ciphertext)) throw new Error('vault_kms_response_invalid');
+    return { ciphertext, format: VAULT_FORMAT_ASRUST, keyVersion: 3 };
+  }
+  return { ciphertext: await sealVaultSecret(env?.VAULT_MASTER_KEY, value, accountId + ':' + service + ':' + name),
+    format: VAULT_FORMAT_V2, keyVersion: 2 };
+}
+
 export async function openVaultRow(env, row, aad, options = {}) {
   const format = vaultFormatForRow(row);
+  if (format === VAULT_FORMAT_ASRUST) {
+    const accountId = options.accountId;
+    if (!accountId || row.account_id !== accountId || !row.service_name || !row.secret_name ||
+        aad !== accountId + ':' + row.service_name + ':' + row.secret_name)
+      throw Object.assign(new Error('vault_kms_context_invalid'), {code:'vault_kms_context_invalid'});
+    if (!isAsrustVaultEnvelope(row.secret_value_encrypted) || vaultFormatForMetadata(row.metadata_json) !== VAULT_FORMAT_ASRUST)
+      throw Object.assign(new Error('vault_kms_payload_invalid'), {code:'vault_kms_payload_invalid'});
+    const custody = env?.ASRUST_VAULT_CUSTODY;
+    if (!custody?.open) throw Object.assign(new Error('vault_kms_unavailable'), {code:'vault_kms_unavailable'});
+    return {value: await custody.open({accountId, service:row.service_name, name:row.secret_name}, row.secret_value_encrypted), format};
+  }
   if (format === VAULT_FORMAT_UNKNOWN) {
     const err = new Error('VAULT_PROVENANCE_UNKNOWN: row has no verified format marker');
     err.code = 'vault_provenance_unknown';

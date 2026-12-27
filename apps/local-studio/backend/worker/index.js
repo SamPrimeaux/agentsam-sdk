@@ -43,7 +43,7 @@ import {
 import { mountRequiresAuth } from "@inneranimalmedia/agentsam-identity/server/mount-policy";
 import {
   importVaultMasterKey,
-  sealVaultSecret,
+  sealVaultRow,
   openVaultRow,
   classifyVaultRow,
   summarizeVaultReport,
@@ -338,10 +338,6 @@ function last4(value) {
   return vaultLast4(value);
 }
 
-async function encryptSecret(env, plaintext, aad) {
-  return sealVaultSecret(env.VAULT_MASTER_KEY, plaintext, aad);
-}
-
 async function decryptSecret(env, row, accountId) {
   const aad = accountId + ":" + row.service_name + ":" + row.secret_name;
   return (await openVaultRow(env, row, aad, { db: env.DB, accountId })).value;
@@ -534,12 +530,12 @@ async function handleCreate(env, accountId, body) {
   }
 
   // AAD must match decrypt sites exactly: `${accountId}:${service_name}:${secret_name}`.
-  const aad = `${accountId}:${service}:${name}`;
-  const ciphertext = await encryptSecret(env, value, aad);
+  const sealed = await sealVaultRow(env, {accountId, service, name, value});
+  const ciphertext = sealed.ciphertext;
   const id = `usec_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
   const now = Math.floor(Date.now() / 1000);
 
-  await env.DB.prepare(
+  const stored = await env.DB.prepare(
     `INSERT INTO user_secrets (
        id, account_id, secret_name, secret_value_encrypted, secret_type, kind,
        description, service_name, is_active, created_at, updated_at, metadata_json
@@ -551,7 +547,9 @@ async function handleCreate(env, accountId, body) {
        description = excluded.description,
        is_active = 1,
        updated_at = excluded.updated_at,
-       metadata_json = excluded.metadata_json`,
+       metadata_json = excluded.metadata_json
+       WHERE user_secrets.secret_value_encrypted NOT LIKE 'asrust:%'
+          OR excluded.secret_value_encrypted LIKE 'asrust:v1:%' `,
   )
     .bind(
       id,
@@ -565,8 +563,8 @@ async function handleCreate(env, accountId, body) {
       now,
       now,
       JSON.stringify({
-        key_version: 2,
-        crypto_format: "v2-aad",
+        key_version: sealed.keyVersion,
+        crypto_format: sealed.format,
         aad_bound: true,
         source: STUDIO_VAULT_ACTOR,
         kind,
@@ -574,6 +572,8 @@ async function handleCreate(env, accountId, body) {
       }),
     )
     .run();
+  if (stored?.meta?.changes === 0) throw Object.assign(new Error('vault_kms_downgrade_refused'), {code:'vault_kms_downgrade_refused'});
+
 
   const row = await env.DB.prepare(
     `SELECT id FROM user_secrets WHERE account_id = ? AND secret_name = ? AND service_name = ?`,

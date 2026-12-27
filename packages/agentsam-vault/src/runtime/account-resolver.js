@@ -1,5 +1,5 @@
 import {
-  sealVaultSecret,
+  sealVaultRow,
   last4 as getLast4,
   openVaultRow,
 } from '../crypto/aes-gcm.js';
@@ -214,7 +214,7 @@ export async function storeAccountCredential({
   const name = String(secretName || '').trim();
   const plaintext = String(value || '');
   const storedKind = dbKind(kind);
-  if (!owner || !service || !name || !plaintext || !db?.prepare || !env?.VAULT_MASTER_KEY) {
+  if (!owner || !service || !name || !plaintext || !db?.prepare || !env) {
     throw new Error('vault_secret_fields_required');
   }
   if (!['provider_key', 'credential_bundle'].includes(storedKind)) throw new Error('vault_credential_kind_invalid');
@@ -231,14 +231,14 @@ export async function storeAccountCredential({
     return { credentialId: String(existing.id), ref: String(existing.id), reused: true };
   }
 
-  const aad = `${owner}:${service}:${name}`;
-  const ciphertext = await sealVaultSecret(env.VAULT_MASTER_KEY, plaintext, aad);
+  const sealed = await sealVaultRow(env, {accountId:owner,service,name,value:plaintext});
+  const ciphertext = sealed.ciphertext;
   const id = `usec_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const now = Math.floor(Date.now() / 1000);
   const hint = getLast4(plaintext);
   const metadata = {
-    key_version: 2,
-    crypto_format: "v2-aad",
+    key_version: sealed.keyVersion,
+    crypto_format: sealed.format,
     aad_bound: true,
     source: 'agentsam-provider-runtime',
     kind: storedKind,
@@ -246,7 +246,7 @@ export async function storeAccountCredential({
     ...(purpose ? { purpose: String(purpose) } : {}),
     ...(resourceScope ? { resource_scope: String(resourceScope) } : {}),
   };
-  await db.prepare(
+  const stored = await db.prepare(
     `INSERT INTO user_secrets (
        id, account_id, secret_name, secret_value_encrypted, secret_type, kind,
        description, service_name, is_active, scopes_json, created_at, updated_at, metadata_json
@@ -259,12 +259,16 @@ export async function storeAccountCredential({
        is_active = 1,
        scopes_json = excluded.scopes_json,
        updated_at = excluded.updated_at,
-       metadata_json = excluded.metadata_json`,
+       metadata_json = excluded.metadata_json
+       WHERE user_secrets.secret_value_encrypted NOT LIKE 'asrust:%'
+          OR excluded.secret_value_encrypted LIKE 'asrust:v1:%' `,
   ).bind(
     id, owner, name, ciphertext, secretType, storedKind,
     description || `${service} ${purpose || 'provider'} secret`, service,
     JSON.stringify(Array.isArray(scopes) ? scopes : []), now, now, JSON.stringify(metadata),
   ).run();
+  if (stored?.meta?.changes === 0) throw Object.assign(new Error('vault_kms_downgrade_refused'), {code:'vault_kms_downgrade_refused'});
+
   const saved = await db.prepare(
     `SELECT id FROM user_secrets WHERE account_id = ? AND secret_name = ? AND service_name = ? LIMIT 1`,
   ).bind(owner, name, service).first();
