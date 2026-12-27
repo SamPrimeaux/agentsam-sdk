@@ -1,4 +1,8 @@
 import { BASIN_TOKEN_NAME, testBasinSqlCredential } from "./basin-runtime-probes.js";
+import { runDeviceAction } from './device-actions.js';
+import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
+import { createRcRuntimeBindings } from './terminal-runtime-host.js';
+import { createRcMachineToolBinding } from './terminal-tool-authorization.js';
 import { handleAccessExternalEvaluation } from './access-external-evaluation.js';
 import nitroWorker from "../../.output/server/index.mjs";
 import { validateTerminalRuntimeTarget } from "./terminal-connect-policy.js";
@@ -2075,6 +2079,22 @@ export default {
         // Truthful envelope: sanitized code, classified reason, retryable,
         // remediation, the checked connection and when, upstream status when
         // the daemon answered. Never a bare code with a blanket 403.
+        const envelope = runtimeErrorEnvelope(error);
+        return json(envelope.body, envelope.status);
+      }
+    }
+
+    if (url.pathname === "/api/machines/action") {
+      if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
+      const accountId = await sessionAccount();
+      if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      try {
+        const result = await runDeviceAction(env, accountId, await request.json().catch(() => null), {
+          makeRuntime: (e) => createRuntimeClient(createRcRuntimeBindings(e)),
+          makeBinding: createRcMachineToolBinding,
+        });
+        return json(result, result.ok ? 200 : 400);
+      } catch (error) {
         const envelope = runtimeErrorEnvelope(error);
         return json(envelope.body, envelope.status);
       }
