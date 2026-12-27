@@ -144,6 +144,7 @@ public struct HelperRequest: Equatable {
                   payload.count <= 16_384,
                   Base64URL.decode(payload) != nil
             else { return nil }
+            if let reason = wire.reason, reason.count > 200 { return nil }
         case "power.hold", "power.release":
             guard let holdId = wire.holdId, !holdId.isEmpty, holdId.count <= 128
             else { return nil }

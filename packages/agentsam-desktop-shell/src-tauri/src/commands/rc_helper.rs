@@ -1,10 +1,10 @@
 //! Tauri commands for the AgentSam RC native helper: read its status and
-//! drive the Login Items service. Deliberately no key or power commands:
-//! the webview must never be able to request a signature, and enrollment
-//! owns key creation (see `crate::rc_helper`).
+//! drive the Login Items service. The device enrollment key and power
+//! commands are not exposed. The one key the webview can reach is the
+//! approval key, which the Secure Enclave will not use without Touch ID.
 
 use crate::login_items;
-use crate::rc_helper::{self, RcHelperStatus};
+use crate::rc_helper::{self, ApprovalKey, RcHelperStatus};
 
 /// Helper calls spawn a process and can block up to the bridge timeouts, so
 /// they run off the async runtime and always resolve to a status; a task
@@ -48,4 +48,18 @@ pub async fn rc_helper_service_register() -> RcHelperStatus {
 #[tauri::command]
 pub async fn rc_helper_service_unregister() -> RcHelperStatus {
     run(Some("service.unregister")).await
+}
+
+#[tauri::command]
+pub async fn approval_key_ensure() -> Result<ApprovalKey, String> {
+    tauri::async_runtime::spawn_blocking(rc_helper::ensure_approval_key)
+        .await
+        .map_err(|_| "rc_helper_task_failed".to_string())?
+}
+
+#[tauri::command]
+pub async fn approval_key_sign(challenge: String, reason: String) -> Result<ApprovalKey, String> {
+    tauri::async_runtime::spawn_blocking(move || rc_helper::sign_approval(&challenge, &reason))
+        .await
+        .map_err(|_| "rc_helper_task_failed".to_string())?
 }

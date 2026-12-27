@@ -50,7 +50,8 @@ func handle(_ request: HelperRequest) -> HelperResponse {
                   let payload = Base64URL.decode(payloadText) else {
                 throw HelperFailure("invalid_payload")
             }
-            let (signature, info) = try keyStore.sign(payload: payload, label: request.keyLabel)
+            let (signature, info) = try keyStore.sign(
+                payload: payload, label: request.keyLabel, reason: request.reason)
             fillKeyFields(&response, info: info)
             response.signatureBase64URL = Base64URL.encode(signature)
         case "service.register":

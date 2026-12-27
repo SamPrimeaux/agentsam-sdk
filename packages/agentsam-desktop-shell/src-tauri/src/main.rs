@@ -126,6 +126,8 @@ fn main() {
             commands::rc_helper::rc_helper_status,
             commands::rc_helper::rc_helper_service_register,
             commands::rc_helper::rc_helper_service_unregister,
+            commands::rc_helper::approval_key_ensure,
+            commands::rc_helper::approval_key_sign,
             commands::autorag::autorag_workflow_bridge,
             commands::autorag::autorag_choose_repository,
             google_desktop_identity::google_desktop_identity_login,

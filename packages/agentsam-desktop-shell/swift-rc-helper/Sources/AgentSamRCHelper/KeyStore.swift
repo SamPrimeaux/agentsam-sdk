@@ -1,6 +1,7 @@
 import AgentSamRCHelperCore
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Security
 
 /// Device signing key owner.
@@ -58,6 +59,13 @@ final class KeyStore {
     }
     private var cached: [String: Loaded] = [:]
 
+    /// Keys under this prefix approve actions: Enclave only, and every
+    /// signature needs Touch ID (or the login password). No fallback, no cache.
+    static let approvalPrefix = "approval"
+    private func requiresPresence(_ label: String?) -> Bool {
+        label?.hasPrefix(Self.approvalPrefix) ?? false
+    }
+
     // MARK: - Public surface
 
     func status(label: String? = nil) -> KeyInfo? {
@@ -74,12 +82,13 @@ final class KeyStore {
             return try info(for: loaded)
         }
         let created = try create(label: label)
-        cached[label ?? ""] = created
+        if !requiresPresence(label) { cached[label ?? ""] = created }
         return try info(for: created)
     }
 
     /// ES256 signature (raw r||s) over SHA-256 of `payload`.
-    func sign(payload: Data, label: String? = nil) throws -> (signature: Data, info: KeyInfo) {
+    func sign(payload: Data, label: String? = nil, reason: String? = nil) throws -> (signature: Data, info: KeyInfo) {
+        if requiresPresence(label) { return try signWithPresence(payload: payload, label: label, reason: reason) }
         guard let loaded = try loadExisting(label: label) else {
             throw KeyError.unavailable("no_key_enrolled")
         }
@@ -106,10 +115,32 @@ final class KeyStore {
         return (signature, try info(for: loaded))
     }
 
+    private func signWithPresence(payload: Data, label: String?, reason: String?) throws -> (signature: Data, info: KeyInfo) {
+        guard let blob = try readEnclaveBlob(label: label) else {
+            throw KeyError.unavailable("no_key_enrolled")
+        }
+        let context = LAContext()
+        context.localizedReason = reason ?? "approve an AgentSam action"
+        do {
+            let key = try SecureEnclave.P256.Signing.PrivateKey(
+                dataRepresentation: blob, authenticationContext: context)
+            let signature = try key.signature(for: payload).rawRepresentation
+            return (signature, try info(for: .enclave(key)))
+        } catch {
+            throw KeyError.signing(String(describing: error))
+        }
+    }
+
     // MARK: - Load / create
 
     private func loadExisting(label: String? = nil) throws -> Loaded? {
         if let hit = cached[label ?? ""] { return hit }
+        if requiresPresence(label) {
+            // Reading the public key never prompts; signing goes through
+            // signWithPresence with its own authentication context.
+            guard let blob = try readEnclaveBlob(label: label) else { return nil }
+            return .enclave(try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob))
+        }
         if let blob = try readEnclaveBlob(label: label) {
             guard SecureEnclave.isAvailable else {
                 throw KeyError.unavailable("existing_enclave_key_unavailable")
@@ -134,6 +165,15 @@ final class KeyStore {
     }
 
     private func create(label: String? = nil) throws -> Loaded {
+        if requiresPresence(label) {
+            guard SecureEnclave.isAvailable else {
+                throw KeyError.unavailable("secure_enclave_required")
+            }
+            let key = try SecureEnclave.P256.Signing.PrivateKey(
+                accessControl: try makeAccessControl(flags: [.privateKeyUsage, .userPresence]))
+            try storeEnclaveBlob(key.dataRepresentation, label: label)
+            return .enclave(key)
+        }
         if SecureEnclave.isAvailable {
             do {
                 let access = try makeAccessControl()
@@ -167,12 +207,12 @@ final class KeyStore {
         }
     }
 
-    private func makeAccessControl() throws -> SecAccessControl {
+    private func makeAccessControl(flags: SecAccessControlCreateFlags = .privateKeyUsage) throws -> SecAccessControl {
         var error: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(
             nil,
             kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            .privateKeyUsage,
+            flags,
             &error
         ) else {
             throw KeyError.unavailable("access_control_unavailable")

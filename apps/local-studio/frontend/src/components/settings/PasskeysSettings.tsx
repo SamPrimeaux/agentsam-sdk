@@ -3,8 +3,9 @@ import { Fingerprint, LoaderCircle, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconAction } from "@/components/ui/icon-action";
 import {
-  addPasskey, loadPasskeys, removePasskey, setStepUpLevel,
-  type PasskeyRecord, type StepUpLevel,
+  addPasskey, authorizeDevice, enableDeviceApproval, loadPasskeys, removePasskey, setStepUpLevel,
+  thisDeviceKey, usesDeviceKey,
+  type DeviceRequest, type PasskeyRecord, type StepUpLevel,
 } from "@/lib/security/passkeys";
 
 const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString();
@@ -14,6 +15,9 @@ export function PasskeysSettings() {
   const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([]);
   const [level, setLevel] = useState<StepUpLevel>("high");
   const [label, setLabel] = useState("");
+  const [request, setRequest] = useState<DeviceRequest | null>(null);
+  const [deviceKey, setDeviceKey] = useState<string | null>(null);
+  const inApp = usesDeviceKey();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -21,11 +25,20 @@ export function PasskeysSettings() {
   const refresh = useCallback(async () => {
     try {
       const next = await loadPasskeys();
-      setPasskeys(next.passkeys); setLevel(next.level); setError("");
+      setPasskeys(next.passkeys); setLevel(next.level); setRequest(next.deviceRequest); setError("");
+      setDeviceKey(await thisDeviceKey());
     } catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
+  const thisMacEnrolled = deviceKey !== null && passkeys.some((key) => key.thumbprint === deviceKey);
+  const waiting = inApp && !thisMacEnrolled && request?.thumbprint === deviceKey;
+  // While the browser authorizes this Mac, pick up the result without a reload.
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void refresh(), 4000);
+    return () => clearInterval(timer);
+  }, [waiting, refresh]);
 
   const change = async (action: () => Promise<void>) => {
     setBusy(true); setError("");
@@ -49,18 +62,46 @@ export function PasskeysSettings() {
       </div>
       {error ? <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{error}</p> : null}
 
-      <form className="flex max-w-2xl flex-wrap items-end gap-2"
-        onSubmit={(event) => { event.preventDefault(); void change(async () => { await addPasskey(label); setLabel(""); }); }}>
-        <label className="min-w-56 flex-1 text-xs text-muted-foreground">
-          Name
-          <input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={80} placeholder="My iPhone"
-            className="mt-1 h-9 w-full rounded-md border border-border bg-transparent px-3 text-sm text-foreground outline-none focus-visible:border-accent/60" />
-        </label>
-        <Button type="submit" disabled={busy || loading}>
-          {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Fingerprint className="mr-2 h-4 w-4" />}
-          Add passkey
-        </Button>
-      </form>
+      {inApp ? (
+        <div className="max-w-2xl space-y-2">
+          {thisMacEnrolled ? <p className="text-sm text-foreground">Touch ID on this Mac is on.</p> : (
+            <Button disabled={busy || loading} onClick={() => void change(async () => { await enableDeviceApproval(); })}>
+              {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Fingerprint className="mr-2 h-4 w-4" />}
+              Turn on Touch ID for this Mac
+            </Button>
+          )}
+          {waiting && request ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              One more step: in your browser, open this same Settings page and authorize code{" "}
+              <span className="font-mono text-foreground">{request.thumbprint.slice(0, 6)}</span>.
+            </p>
+          ) : null}
+        </div>
+      ) : (
+        <>
+          <form className="flex max-w-2xl flex-wrap items-end gap-2"
+            onSubmit={(event) => { event.preventDefault(); void change(async () => { await addPasskey(label); setLabel(""); }); }}>
+            <label className="min-w-56 flex-1 text-xs text-muted-foreground">
+              Name
+              <input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={80} placeholder="My iPhone"
+                className="mt-1 h-9 w-full rounded-md border border-border bg-transparent px-3 text-sm text-foreground outline-none focus-visible:border-accent/60" />
+            </label>
+            <Button type="submit" disabled={busy || loading}>
+              {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Fingerprint className="mr-2 h-4 w-4" />}
+              Add passkey
+            </Button>
+          </form>
+          {request ? (
+            <div className="flex max-w-2xl flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3">
+              <p className="text-sm text-foreground">
+                AgentSam.app wants to approve actions with Touch ID. Code{" "}
+                <span className="font-mono">{request.thumbprint.slice(0, 6)}</span>
+              </p>
+              <Button disabled={busy} onClick={() => void change(() => authorizeDevice(request.thumbprint))}>Authorize</Button>
+            </div>
+          ) : null}
+        </>
+      )}
 
       <ul className="max-w-2xl divide-y divide-border rounded-md border border-border">
         {loading ? <li className="p-3 text-sm text-muted-foreground">Loading…</li>
