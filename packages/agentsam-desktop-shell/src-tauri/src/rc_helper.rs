@@ -92,6 +92,8 @@ pub struct HelperRequest {
     pub command: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payload: Option<String>,
+    #[serde(rename = "keyLabel", skip_serializing_if = "Option::is_none")]
+    pub key_label: Option<String>,
     #[serde(rename = "holdId", skip_serializing_if = "Option::is_none")]
     pub hold_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -110,6 +112,7 @@ impl HelperRequest {
             id: id.into(),
             command: command.to_string(),
             payload: None,
+            key_label: None,
             hold_id: None,
             reason: None,
             ttl_seconds: None,
@@ -137,6 +140,8 @@ pub struct HelperResponse {
     pub thumbprint: Option<String>,
     #[serde(rename = "publicKeyJWK", default)]
     pub public_key_jwk: Option<String>,
+    #[serde(default)]
+    pub signature: Option<String>,
     #[serde(rename = "serviceStatus", default)]
     pub service_status: Option<ServiceStatus>,
     #[serde(rename = "signingIdentity", default)]
@@ -281,8 +286,16 @@ impl Session {
     /// One allowlisted request, one correlated response. Bounded by
     /// `REQUEST_TIMEOUT`; unrelated or late lines are skipped, never trusted.
     fn call(&mut self, command: &str) -> Result<HelperResponse, String> {
+        let request = self.next_request(command)?;
+        self.send(request, REQUEST_TIMEOUT)
+    }
+
+    fn next_request(&mut self, command: &str) -> Result<HelperRequest, String> {
         self.next_id += 1;
-        let request = HelperRequest::new(format!("rch-{}", self.next_id), command)?;
+        HelperRequest::new(format!("rch-{}", self.next_id), command)
+    }
+
+    fn send(&mut self, request: HelperRequest, timeout: Duration) -> Result<HelperResponse, String> {
         let line = request.line()?;
         let stdin = self.stdin.as_mut().ok_or("rc_helper_stdin_closed")?;
         stdin
@@ -290,7 +303,7 @@ impl Session {
             .and_then(|_| stdin.write_all(b"\n"))
             .and_then(|_| stdin.flush())
             .map_err(|e| format!("rc_helper_write:{}", e.kind()))?;
-        let deadline = Instant::now() + REQUEST_TIMEOUT;
+        let deadline = Instant::now() + timeout;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             let line = self.lines.recv_timeout(remaining).map_err(|e| match e {
@@ -429,6 +442,52 @@ pub fn probe_bundled(action: Option<&str>) -> RcHelperStatus {
             "rc_helper_macos_only"
         }),
     }
+}
+
+/// The only key the app may ask to sign with. The helper creates it in the
+/// Secure Enclave with user presence, so each signature needs Touch ID.
+pub const APPROVAL_KEY_LABEL: &str = "approval";
+/// Long enough for a person to reach the sensor or type a password.
+pub const PRESENCE_TIMEOUT: Duration = Duration::from_secs(90);
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalKey {
+    pub thumbprint: String,
+    pub public_key_jwk: String,
+    pub signature: Option<String>,
+}
+
+fn approval_call(command: &str, challenge: Option<&str>, reason: Option<&str>) -> Result<ApprovalKey, String> {
+    let helper = bundled_helper_path().ok_or("rc_helper_not_bundled")?;
+    let mut session = Session::start(&helper)?;
+    let mut request = session.next_request(command)?;
+    request.key_label = Some(APPROVAL_KEY_LABEL.into());
+    request.payload = challenge.map(str::to_string);
+    request.reason = reason.map(|text| text.chars().take(120).collect());
+    let response = session.send(request, PRESENCE_TIMEOUT)?;
+    if !response.ok {
+        return Err(response.error.unwrap_or_else(|| "rc_helper_failed".into()));
+    }
+    Ok(ApprovalKey {
+        thumbprint: response.thumbprint.ok_or("approval_key_missing")?,
+        public_key_jwk: response.public_key_jwk.ok_or("approval_key_missing")?,
+        signature: response.signature,
+    })
+}
+
+/// Create the approval key if this Mac has none, and return its public half.
+pub fn ensure_approval_key() -> Result<ApprovalKey, String> {
+    approval_call("key.ensure", None, None)
+}
+
+/// Sign one server challenge. The Enclave shows Touch ID before it does.
+pub fn sign_approval(challenge: &str, reason: &str) -> Result<ApprovalKey, String> {
+    let signed = approval_call("key.sign", Some(challenge), Some(reason))?;
+    if signed.signature.is_none() {
+        return Err("approval_signature_missing".into());
+    }
+    Ok(signed)
 }
 
 #[cfg(test)]

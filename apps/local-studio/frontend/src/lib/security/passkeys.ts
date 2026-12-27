@@ -1,9 +1,15 @@
 /** Browser side of passkeys and step-up approval. */
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import { getTauriInvoke } from "@/lib/desktop/tauri";
 
 const ROOT = "/api/security/passkeys";
 
-export type PasskeyRecord = { id: string; label: string; createdAt: number; lastUsedAt: number | null };
+export type PasskeyRecord = {
+  id: string; kind: "webauthn" | "device"; thumbprint: string | null;
+  label: string; createdAt: number; lastUsedAt: number | null;
+};
+export type DeviceRequest = { thumbprint: string; label: string };
+type ApprovalKey = { thumbprint: string; publicKeyJwk: string; signature: string | null };
 export type StepUpLevel = "high" | "all";
 
 const MESSAGES: Record<string, string> = {
@@ -14,6 +20,9 @@ const MESSAGES: Record<string, string> = {
   passkey_action_changed: "The action changed while you were confirming. Review it and try again.",
   passkey_unknown: "That passkey is not registered to this account.",
   unauthorized: "Sign in again to manage passkeys.",
+  device_key_not_enrolled: "Turn on Touch ID for this Mac in Settings, General, Security.",
+  device_request_expired: "That request expired. Start again in AgentSam.app.",
+  device_key_invalid: "This Mac's approval key could not be read.",
 };
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
@@ -30,21 +39,53 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   return payload;
 }
 
+/** True inside AgentSam.app, which signs with Touch ID instead of WebAuthn. */
+export const usesDeviceKey = () => getTauriInvoke() !== null;
+
+type Options = Parameters<typeof startAuthentication>[0]["optionsJSON"];
+
+/** One confirmation: a Touch ID signature in the app, a passkey in a browser. */
+async function prove(path: string, body: Record<string, unknown>, reason: string): Promise<unknown> {
+  const invoke = getTauriInvoke();
+  const { options } = await call<{ options: Options | null }>(path, invoke ? { ...body, method: "device" } : body);
+  if (!options) return undefined;
+  if (!invoke) return startAuthentication({ optionsJSON: options });
+  const signed = (await invoke("approval_key_sign", { challenge: options.challenge, reason }).catch((error: unknown) => {
+    throw new Error(String(error).includes("no_key_enrolled")
+      ? MESSAGES.device_key_not_enrolled : "Touch ID was cancelled or did not match.");
+  })) as ApprovalKey;
+  return { type: "device", id: signed.thumbprint, signature: signed.signature };
+}
+
 /** Prompts Face ID / Touch ID / PIN for one specific approval. */
-export async function passkeyForApproval(approvalId: string) {
-  const { options } = await call<{ options: Parameters<typeof startAuthentication>[0]["optionsJSON"] }>(
-    "/approval-options", { approvalId });
-  return startAuthentication({ optionsJSON: options });
+export const passkeyForApproval = (approvalId: string) =>
+  prove("/approval-options", { approvalId }, "approve this action");
+
+/** Proof for an account change; undefined when no key exists yet. */
+export const passkeyForChange = (action: string) =>
+  prove("/manage-options", { action }, "change your security settings");
+
+export const loadPasskeys = () =>
+  call<{ passkeys: PasskeyRecord[]; level: StepUpLevel; deviceRequest: DeviceRequest | null }>("");
+
+/** Thumbprint of this Mac's approval key; null outside AgentSam.app. */
+export async function thisDeviceKey(): Promise<string | null> {
+  const invoke = getTauriInvoke();
+  return invoke ? ((await invoke("approval_key_ensure")) as ApprovalKey).thumbprint : null;
 }
 
-/** Proof for an account change; undefined when no passkey exists yet. */
-export async function passkeyForChange(action: string) {
-  const { options } = await call<{ options: Parameters<typeof startAuthentication>[0]["optionsJSON"] | null }>(
-    "/manage-options", { action });
-  return options ? startAuthentication({ optionsJSON: options }) : undefined;
+/** Register this Mac. `enrolled: false` means an existing passkey must authorize it. */
+export async function enableDeviceApproval() {
+  const invoke = getTauriInvoke();
+  if (!invoke) throw new Error("Open AgentSam.app to turn on Touch ID for this Mac.");
+  const key = (await invoke("approval_key_ensure")) as ApprovalKey;
+  return call<{ enrolled: boolean; thumbprint: string }>(
+    "/device-request", { publicKeyJWK: key.publicKeyJwk, label: "AgentSam.app Touch ID" });
 }
 
-export const loadPasskeys = () => call<{ passkeys: PasskeyRecord[]; level: StepUpLevel }>("");
+export async function authorizeDevice(thumbprint: string) {
+  await call("/device-authorize", { thumbprint, assertion: await passkeyForChange(`device:${thumbprint}`) });
+}
 
 export async function addPasskey(label: string) {
   const assertion = await passkeyForChange("add");

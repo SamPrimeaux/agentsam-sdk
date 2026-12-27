@@ -24,6 +24,7 @@ function fixture() {
       ('low1','acct-a','low','notify','Send note');
   `);
   sqlite.exec(migration);
+  sqlite.exec(readFileSync(new URL('../../../../migrations/d1/20261227_account_passkeys_device_keys.sql', import.meta.url), 'utf8'));
   const DB = { prepare(sql) {
     const stmt = sqlite.prepare(sql); let params = [];
     const bound = {
@@ -101,25 +102,25 @@ async function register(env, device) {
 
 test('no passkey: approvals behave exactly as before', async () => {
   const { env } = fixture();
-  await approve(env, 'high1');
+  await approveWith(env, 'high1');
 });
 
 test('high risk needs a passkey assertion bound to that one approval', async () => {
   const { env, sqlite } = fixture();
   const device = authenticator();
   assert.equal((await register(env, device)).status, 201);
-  await assert.rejects(approve(env, 'high1'), { code: 'passkey_required' });
+  await assert.rejects(approveWith(env, 'high1'), { code: 'passkey_required' });
   await assert.rejects(assertApprovalStepUp(null, env, 'acct-a', 'high1'), { code: 'passkey_required' });
-  await approve(env, 'low1');
+  await approveWith(env, 'low1');
 
   const { options } = await call(env, '/approval-options', { approvalId: 'high1' });
   const assertion = device.get(options);
   // Not usable for a different approval with identical text.
   await call(env, '/approval-options', { approvalId: 'high2' });
-  await assert.rejects(approve(env, 'high2', assertion), { code: 'passkey_verification_failed' });
-  await approve(env, 'high1', assertion);
+  await assert.rejects(approveWith(env, 'high2', assertion), { code: 'passkey_verification_failed' });
+  await approveWith(env, 'high1', assertion);
   // Single use.
-  await assert.rejects(approve(env, 'high1', assertion), { code: 'passkey_challenge_expired' });
+  await assert.rejects(approveWith(env, 'high1', assertion), { code: 'passkey_challenge_expired' });
   assert.match(sqlite.prepare("SELECT metadata_json m FROM agentsam_approval_queue WHERE id='high1'").get().m, /step_up_verified/);
 });
 
@@ -130,10 +131,10 @@ test('changed action, wrong origin and no user verification are refused', async 
   let { options } = await call(env, '/approval-options', { approvalId: 'high1' });
   const assertion = device.get(options);
   sqlite.exec(`UPDATE agentsam_approval_queue SET sanitized_input_json='{"cmd":"rm"}' WHERE id='high1'`);
-  await assert.rejects(approve(env, 'high1', assertion), { code: 'passkey_action_changed' });
+  await assert.rejects(approveWith(env, 'high1', assertion), { code: 'passkey_action_changed' });
   ({ options } = await call(env, '/approval-options', { approvalId: 'high1' }));
-  await assert.rejects(approve(env, 'high1', device.get(options, { origin: 'https://evil.test' })), { code: 'passkey_verification_failed' });
-  await assert.rejects(approve(env, 'high1', device.get(options, { flags: 0x01 })), { code: 'passkey_verification_failed' });
+  await assert.rejects(approveWith(env, 'high1', device.get(options, { origin: 'https://evil.test' })), { code: 'passkey_verification_failed' });
+  await assert.rejects(approveWith(env, 'high1', device.get(options, { flags: 0x01 })), { code: 'passkey_verification_failed' });
 });
 
 test('a session alone cannot add, remove or weaken once a passkey exists', async () => {
@@ -149,10 +150,10 @@ test('a session alone cannot add, remove or weaken once a passkey exists', async
 
   let { options } = await call(env, '/manage-options', { action: 'level:all' });
   assert.equal((await call(env, '/level', { level: 'all', assertion: device.get(options) })).level, 'all');
-  await assert.rejects(approve(env, 'low1'), { code: 'passkey_required' });
+  await assert.rejects(approveWith(env, 'low1'), { code: 'passkey_required' });
   ({ options } = await call(env, '/manage-options', { action: `remove:${id}` }));
   assert.equal((await call(env, '/remove', { id, assertion: device.get(options) })).status, 200);
-  await approve(env, 'high1');
+  await approveWith(env, 'high1');
 });
 
 test('loosening the execution policy needs the passkey', async () => {
@@ -168,4 +169,65 @@ test('loosening the execution policy needs the passkey', async () => {
   const { options } = await call(env, '/manage-options', { action: 'policy:auto' });
   assert.equal((await put({ approvalMode: 'auto', passkey: device.get(options) })).policy.approvalMode, 'auto');
   assert.equal((await put({ approvalMode: 'ask' })).policy.approvalMode, 'ask');
+});
+
+/** Stands in for the Secure Enclave: P-256, raw r||s over the challenge bytes. */
+function deviceKey() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  return {
+    jwk: JSON.stringify(publicKey.export({ format: 'jwk' })),
+    assert: (thumbprint, challenge) => ({ type: 'device', id: thumbprint,
+      signature: crypto.sign('sha256', Buffer.from(challenge, 'base64url'),
+        { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url') }),
+  };
+}
+
+const approveWith = (env, id, assertion, accountId = 'acct-a') => assertApprovalStepUp(
+  new Request(`${ORIGIN}/api/x`, { method: 'POST' }), env, accountId, id, assertion);
+
+test('a first device key enrolls directly and approves one action with a signature', async () => {
+  const { env } = fixture();
+  const mac = deviceKey();
+  const enrolled = await call(env, '/device-request', { publicKeyJWK: mac.jwk });
+  assert.equal(enrolled.enrolled, true);
+  const options = async (id) => (await call(env, '/approval-options', { approvalId: id, method: 'device' })).options;
+
+  const proof = mac.assert(enrolled.thumbprint, (await options('high1')).challenge);
+  await assert.rejects(approveWith(env, 'high2', proof), { code: 'passkey_challenge_expired' });
+  await approveWith(env, 'high1', proof);
+
+  const forged = deviceKey().assert(enrolled.thumbprint, (await options('high2')).challenge);
+  await assert.rejects(approveWith(env, 'high2', forged), { code: 'passkey_verification_failed' });
+});
+
+test('with a passkey on file, a new device key needs that passkey to authorize it', async () => {
+  const { env, sqlite } = fixture();
+  const phone = authenticator();
+  const registration = await call(env, '/register-options', {});
+  await call(env, '/register', { response: phone.create(registration.options), label: 'Phone' });
+
+  const mac = deviceKey();
+  const request = await call(env, '/device-request', { publicKeyJWK: mac.jwk });
+  assert.equal(request.enrolled, false);
+  const count = () => sqlite.prepare("SELECT COUNT(*) n FROM account_passkeys WHERE kind='device'").get().n;
+  assert.equal(count(), 0);
+
+  const denied = await call(env, '/device-authorize', { thumbprint: request.thumbprint });
+  assert.equal(denied.status, 409);
+  assert.equal(count(), 0);
+
+  const { options } = await call(env, '/manage-options', { action: `device:${request.thumbprint}` });
+  const ok = await call(env, '/device-authorize', { thumbprint: request.thumbprint, assertion: phone.get(options) });
+  assert.equal(ok.status, 201);
+  assert.equal(count(), 1);
+});
+
+test('a device key works only for the account that enrolled it', async () => {
+  const { env } = fixture();
+  const mac = deviceKey();
+  const enrolled = await call(env, '/device-request', { publicKeyJWK: mac.jwk });
+  const response = await call(env, '/approval-options', { approvalId: 'high1', method: 'device' }, 'acct-b');
+  assert.equal(response.status, 409);
+  assert.equal(enrolled.enrolled, true);
+  assert.equal((await call(env, '/device-request', { publicKeyJWK: '{"kty":"EC"}' })).status, 400);
 });

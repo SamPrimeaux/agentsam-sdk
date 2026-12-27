@@ -7,6 +7,10 @@
  * approval row. It works once, for that row, as it reads now. Denying never
  * needs a passkey. Adding, removing or changing the level needs one.
  *
+ * AgentSam.app has no WebAuthn without an Apple associated domain, so it
+ * signs the same challenges with a Secure Enclave key that needs Touch ID.
+ * Once any key exists, adding a device key needs proof from an existing one.
+ *
  * Relying party id and origin come from the request URL, so every install
  * works on its own domain with no configuration.
  */
@@ -42,13 +46,45 @@ async function boundChallenge(subject, nonce) {
   return toB64u(await crypto.subtle.digest('SHA-256', bytes));
 }
 
+const isDevice = (key) => key.kind === 'device';
+const webauthnKeys = (keys) => keys.filter((k) => !isDevice(k));
+const deviceCredentialId = (accountId, thumbprint) => `device:${accountId}:${thumbprint}`;
+
+/** Canonical public-only P-256 JWK and its RFC 7638 thumbprint. */
+async function devicePublicKey(input) {
+  const jwk = typeof input === 'string' ? parse(input) : input || {};
+  const coordinate = /^[A-Za-z0-9_-]{43}$/;
+  if (jwk.kty !== 'EC' || jwk.crv !== 'P-256' || !coordinate.test(jwk.x) || !coordinate.test(jwk.y)) {
+    fail('device_key_invalid');
+  }
+  const canonical = JSON.stringify({ crv: 'P-256', kty: 'EC', x: jwk.x, y: jwk.y });
+  try { await importDeviceKey(canonical); } catch { fail('device_key_invalid'); }
+  const thumbprint = toB64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical)));
+  return { canonical, thumbprint };
+}
+
+const importDeviceKey = (canonical) => crypto.subtle.importKey(
+  'jwk', JSON.parse(canonical), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'],
+);
+
+const insertDeviceKey = (env, accountId, { canonical, thumbprint }, label) => env.DB.prepare(
+  `INSERT INTO account_passkeys (account_id,credential_id,public_key,label,kind)
+   VALUES (?,?,?,?,'device') ON CONFLICT(credential_id) DO NOTHING`,
+).bind(accountId, deviceCredentialId(accountId, thumbprint), canonical,
+  String(label || '').trim().slice(0, 80) || 'Touch ID on this Mac').run();
+
+async function pendingDeviceKey(env, accountId) {
+  const row = await env.DB.prepare('SELECT meta_json FROM accounts WHERE id=?').bind(accountId).first();
+  const pending = parse(row?.meta_json).device_key_request;
+  return pending && pending.expiresAt > now() ? pending : null;
+}
+
 const freshNonce = () => toB64u(crypto.getRandomValues(new Uint8Array(32)));
 
 export async function listPasskeys(env, accountId) {
   try {
     const rows = await env.DB.prepare(
-      `SELECT id,credential_id,public_key,sign_count,transports_json,label,created_at,last_used_at
-       FROM account_passkeys WHERE account_id=? ORDER BY created_at`,
+      'SELECT * FROM account_passkeys WHERE account_id=? ORDER BY created_at',
     ).bind(accountId).all();
     return rows.results || [];
   } catch (error) {
@@ -93,13 +129,39 @@ async function authenticationOptions(request, keys, challenge) {
     challenge: fromB64u(challenge),
     userVerification: 'required',
     timeout: CHALLENGE_TTL_SECONDS * 1000,
-    allowCredentials: keys.map((k) => ({ id: k.credential_id, transports: JSON.parse(k.transports_json) })),
+    allowCredentials: webauthnKeys(keys).map((k) => ({ id: k.credential_id, transports: JSON.parse(k.transports_json) })),
   });
+}
+
+/** What the caller must sign: WebAuthn options, or the raw challenge for a device key. */
+async function proofOptions(request, keys, challenge, method) {
+  if (method === 'device') {
+    if (!keys.some(isDevice)) fail('device_key_not_enrolled', 409);
+    return { challenge };
+  }
+  if (!webauthnKeys(keys).length) fail('passkey_not_registered', 409);
+  return authenticationOptions(request, keys, challenge);
+}
+
+/** ES256 (raw r||s) over the challenge bytes, as the Secure Enclave signs them. */
+async function verifyDeviceAssertion(env, accountId, keys, assertion, challenge) {
+  const key = keys.find((k) => isDevice(k) && k.credential_id === deviceCredentialId(accountId, assertion.id));
+  if (!key) fail('passkey_unknown', 403);
+  let verified = false;
+  try {
+    verified = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' },
+      await importDeviceKey(key.public_key), fromB64u(assertion.signature), fromB64u(challenge));
+  } catch { verified = false; }
+  if (!verified) fail('passkey_verification_failed', 403);
+  await env.DB.prepare('UPDATE account_passkeys SET last_used_at=? WHERE id=? AND account_id=?')
+    .bind(now(), key.id, accountId).run();
+  return key;
 }
 
 /** Verify an assertion by one of the account's keys and record its use. */
 async function verifyAssertion(request, env, accountId, keys, assertion, challenge) {
-  const key = keys.find((k) => k.credential_id === assertion?.id);
+  if (assertion?.type === 'device') return verifyDeviceAssertion(env, accountId, keys, assertion, challenge);
+  const key = webauthnKeys(keys).find((k) => k.credential_id === assertion?.id);
   if (!key) fail('passkey_unknown', 403);
   const { rpID, origin } = relyingParty(request);
   let result;
@@ -133,7 +195,7 @@ const approvalSubject = (accountId, row) => ({
   summary: row.action_summary, input: row.sanitized_input_json, expiresAt: row.expires_at,
 });
 
-export async function beginApprovalStepUp(request, env, accountId, approvalId) {
+export async function beginApprovalStepUp(request, env, accountId, approvalId, method) {
   const row = await approvalRow(env, accountId, approvalId);
   if (!row || row.status !== 'pending') fail('approval_not_pending', 409);
   if (row.expires_at && row.expires_at <= now()) fail('approval_expired', 409);
@@ -146,7 +208,7 @@ export async function beginApprovalStepUp(request, env, accountId, approvalId) {
      SET metadata_json=json_set(COALESCE(NULLIF(metadata_json,''),'{}'),'$.step_up',json(?))
      WHERE id=? AND account_id=? AND status='pending'`,
   ).bind(JSON.stringify({ nonce, challenge, expiresAt: now() + CHALLENGE_TTL_SECONDS }), approvalId, accountId).run();
-  return authenticationOptions(request, keys, challenge);
+  return proofOptions(request, keys, challenge, method);
 }
 
 /**
@@ -191,7 +253,8 @@ export async function assertAccountStepUp(request, env, accountId, action, asser
     await takeAccountChallenge(env, accountId, action));
 }
 
-const publicKeyView = (k) => ({ id: k.id, label: k.label, createdAt: k.created_at, lastUsedAt: k.last_used_at });
+const publicKeyView = (k) => ({ id: k.id, kind: isDevice(k) ? 'device' : 'webauthn',
+  thumbprint: isDevice(k) ? k.credential_id.split(':').pop() : null, label: k.label, createdAt: k.created_at, lastUsedAt: k.last_used_at });
 
 /**
  * /api/security/passkeys — session only; the route layer supplies the
@@ -203,7 +266,9 @@ export async function handlePasskeyRoutes(request, env, { accountId, email }) {
   try {
     if (path === '/api/security/passkeys' && request.method === 'GET') {
       const keys = await listPasskeys(env, accountId);
-      return reply({ ok: true, passkeys: keys.map(publicKeyView), level: await stepUpLevel(env, accountId) });
+      const pending = await pendingDeviceKey(env, accountId);
+      return reply({ ok: true, passkeys: keys.map(publicKeyView), level: await stepUpLevel(env, accountId),
+        deviceRequest: pending ? { thumbprint: pending.thumbprint, label: pending.label } : null });
     }
     if (request.method !== 'POST') return reply({ ok: false, error: 'method_not_allowed' }, 405);
     const body = await request.json().catch(() => ({}));
@@ -211,15 +276,43 @@ export async function handlePasskeyRoutes(request, env, { accountId, email }) {
     const { rpID, origin } = relyingParty(request);
 
     if (path === '/api/security/passkeys/approval-options') {
-      return reply({ ok: true, options: await beginApprovalStepUp(request, env, accountId, String(body.approvalId || '')) });
+      return reply({ ok: true, options: await beginApprovalStepUp(request, env, accountId, String(body.approvalId || ''), body.method) });
     }
     // Proof for a management change (add/remove/level), bound to that change.
     if (path === '/api/security/passkeys/manage-options') {
       if (!keys.length) return reply({ ok: true, options: null });
       const challenge = await issueAccountChallenge(env, accountId, String(body.action || ''));
-      return reply({ ok: true, options: await authenticationOptions(request, keys, challenge) });
+      return reply({ ok: true, options: await proofOptions(request, keys, challenge, body.method) });
     }
     const proveOwner = (action) => assertAccountStepUp(request, env, accountId, action, body.assertion);
+
+    // AgentSam.app asks to add its Touch ID key. With no key yet this is the
+    // first enrollment; otherwise it waits for proof from an existing key.
+    if (path === '/api/security/passkeys/device-request') {
+      const device = await devicePublicKey(body.publicKeyJWK);
+      if (keys.some((k) => k.credential_id === deviceCredentialId(accountId, device.thumbprint))) {
+        return reply({ ok: true, enrolled: true, thumbprint: device.thumbprint });
+      }
+      if (!keys.length) {
+        await insertDeviceKey(env, accountId, device, body.label);
+        return reply({ ok: true, enrolled: true, thumbprint: device.thumbprint }, 201);
+      }
+      await env.DB.prepare(
+        `UPDATE accounts SET meta_json=json_set(COALESCE(NULLIF(meta_json,''),'{}'),
+           '$.device_key_request', json(?)) WHERE id=?`,
+      ).bind(JSON.stringify({ ...device, label: String(body.label || '').trim().slice(0, 80),
+        expiresAt: now() + CHALLENGE_TTL_SECONDS * 2 }), accountId).run();
+      return reply({ ok: true, enrolled: false, thumbprint: device.thumbprint }, 202);
+    }
+    if (path === '/api/security/passkeys/device-authorize') {
+      const pending = await pendingDeviceKey(env, accountId);
+      if (!pending || pending.thumbprint !== body.thumbprint) fail('device_request_expired', 409);
+      await proveOwner(`device:${pending.thumbprint}`);
+      await insertDeviceKey(env, accountId, pending, pending.label);
+      await env.DB.prepare("UPDATE accounts SET meta_json=json_remove(meta_json,'$.device_key_request') WHERE id=?")
+        .bind(accountId).run();
+      return reply({ ok: true }, 201);
+    }
 
     if (path === '/api/security/passkeys/register-options') {
       await proveOwner('add');
@@ -230,7 +323,7 @@ export async function handlePasskeyRoutes(request, env, { accountId, email }) {
         userID: new TextEncoder().encode(accountId),
         challenge: fromB64u(challenge),
         authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
-        excludeCredentials: keys.map((k) => ({ id: k.credential_id, transports: JSON.parse(k.transports_json) })),
+        excludeCredentials: webauthnKeys(keys).map((k) => ({ id: k.credential_id, transports: JSON.parse(k.transports_json) })),
       });
       return reply({ ok: true, options });
     }
