@@ -85,7 +85,14 @@ function git(args) {
 }
 export function assertCurrentMain({head,remoteMain,dirty,expectedHead}) {
   if (!/^[0-9a-f]{40}$/.test(head)||head!==remoteMain||head!==expectedHead) throw new Error('release_source_not_current_main');
-  if (dirty) throw new Error('release_worktree_dirty');
+  if (dirty) {
+    // Keep the rejection strict, but identify the files that caused it. Never
+    // print diffs/file contents or silently clean a release checkout.
+    const entries = typeof dirty === 'string' ? dirty.split('\n') : [];
+    const details = entries.slice(0, 40).join('\n');
+    const omitted = entries.length > 40 ? `\n... ${entries.length - 40} additional entries` : '';
+    throw new Error(`release_worktree_dirty${details ? `\n${details}${omitted}` : ''}`);
+  }
 }
 function main() {
   const mode=process.argv[2];
@@ -105,7 +112,7 @@ function main() {
   }
   const head=git(['rev-parse','HEAD']);
   const remoteMain=git(['ls-remote','--exit-code','origin','refs/heads/main']).split(/\s+/)[0];
-  assertCurrentMain({head,remoteMain,dirty:Boolean(git(['status','--porcelain'])),expectedHead:env.GITHUB_SHA});
+  assertCurrentMain({head,remoteMain,dirty:git(['status','--porcelain','--untracked-files=all']),expectedHead:env.GITHUB_SHA});
   if(['stable','alpha','scene'].includes(mode)) {
     const file=mode==='scene'?'packages/iamscene/package.json':'package.json';
     const manifest=JSON.parse(readFileSync(file,'utf8'));
