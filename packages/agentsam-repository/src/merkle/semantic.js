@@ -140,7 +140,7 @@ function packageRule(localPath, pkg) {
 function scriptKind(ext) {
   if (ext === '.tsx') return ts.ScriptKind.TSX;
   if (ext === '.jsx') return ts.ScriptKind.JSX;
-  if (ext === '.ts') return ts.ScriptKind.TS;
+  if (ext === '.ts' || ext === '.mts' || ext === '.cts') return ts.ScriptKind.TS;
   return ts.ScriptKind.JS;
 }
 
