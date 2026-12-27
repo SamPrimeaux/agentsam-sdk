@@ -1,6 +1,6 @@
 import { SettingsMachinesPanel, type SettingsMachineHost } from "@inneranimalmedia/agentsam-settings/frontend";
 import { createMachineEnrollment, listMachines, machineEnrollmentCommand, machineReconnectCommand, mergeMachines, removeMachine, revokeMachineCredentials, rotateMachineCredential, setMachineTunnel, updateMachine } from "@/lib/machines/client";
-import { verifyMachineRuntime, listMachineProbeHistory } from "@/lib/machines/client";
+import { verifyMachineRuntime, listMachineProbeHistory, runMachineAction } from "@/lib/machines/client";
 
 const host: SettingsMachineHost = {
   list: listMachines,
@@ -26,6 +26,7 @@ const host: SettingsMachineHost = {
     return base + server + instance + runtime;
   },
   listProbeHistory: listMachineProbeHistory,
+  runAction: runMachineAction,
   verifyDevice: async (_machine, connection) => verifyMachineRuntime(connection.connectionId, connection.executionLane),
 };
 export function MachinesPanel() { return <SettingsMachinesPanel host={host} />; }
