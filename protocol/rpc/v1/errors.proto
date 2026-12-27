@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package agentsam.knowledge.v1;
 
+option go_package = "github.com/inneranimalmedia/agentsam-go-worker/internal/rpcpb;rpcpb";
+
 // Numeric values intentionally match google.rpc.Code / gRPC canonical status codes.
 enum ErrorCode {
   ERROR_CODE_OK = 0;

@@ -406,6 +406,7 @@ export function generatedErrorContracts() {
     'protocol/errors/agentsam.error.v2.schema.json': schema,
     'protocol/errors/error-envelope.schema.json': schema,
     'packages/agentsam-errors/protocol/error-catalog.json': `${JSON.stringify(catalog, null, 2)}\n`,
+    'apps/agentsam-go-worker/runtime/internal/agentserror/error-catalog.json': `${JSON.stringify(catalog, null, 2)}\n`,
     'packages/agentsam-errors/protocol/agentsam.error.v2.schema.json': schema,
     'packages/agentsam-hooks/src/errors-generated.js': hookJavascriptBinding(),
     'packages/agentsam-hooks/bindings/go/errors_generated.go': goBinding(),

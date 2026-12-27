@@ -1,0 +1,136 @@
+syntax = "proto3";
+
+package agentsam.runtime.v1;
+
+option go_package = "github.com/inneranimalmedia/agentsam-go-worker/internal/rpcpb;rpcpb";
+
+// Mirrors the agentsamd PTY spine (protocol/runtime/pty-sessions.conformance.v1.json).
+// The daemon owns the live process; the Worker owns the terminal_sessions row.
+service PtyService {
+  rpc CreateSession(CreatePtySessionRequest) returns (CreatePtySessionResponse);
+  rpc ListSessions(ListPtySessionsRequest) returns (ListPtySessionsResponse);
+  rpc GetSession(PtySessionRef) returns (PtySession);
+  rpc CloseSession(PtySessionRef) returns (ClosePtySessionResponse);
+  rpc ReadOutput(ReadPtyOutputRequest) returns (PtyOutput);
+  rpc WriteInput(WritePtyInputRequest) returns (WritePtyInputResponse);
+  rpc Signal(SignalPtyRequest) returns (SignalPtyResponse);
+  rpc Resize(ResizePtyRequest) returns (ResizePtyResponse);
+  // Live attach, the gRPC form of the /v1/pty WebSocket. The first client
+  // message must be `attach`. Ending the stream detaches; only `close` kills.
+  rpc Attach(stream AttachPtyRequest) returns (stream AttachPtyResponse);
+}
+
+message PtySessionRef { string session_id = 1; }
+
+message PtySession {
+  string id = 1;
+  string state = 2; // running | exited
+  string cwd = 3;
+  string shell = 4;
+  string created_at = 5; // RFC 3339
+  optional int64 pid = 6;
+  string started_at = 7; // RFC 3339
+  bool attached = 8;
+  uint32 cols = 9;
+  uint32 rows = 10;
+  optional int32 exit_code = 11;
+  optional string exited_at = 12;
+}
+
+message CreatePtySessionRequest {
+  string cwd = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+  string shell = 4; // resolved by the daemon, never an arbitrary command line
+  bool reuse = 5;
+}
+message CreatePtySessionResponse {
+  PtySession session = 1;
+  bool reused = 2;
+}
+message ListPtySessionsRequest {}
+message ListPtySessionsResponse { repeated PtySession sessions = 1; }
+message ClosePtySessionResponse {
+  bool closed = 1;
+  string session_id = 2;
+}
+
+message ReadPtyOutputRequest {
+  string session_id = 1;
+  optional uint64 offset = 2;
+  optional uint32 limit = 3;
+}
+message PtyOutput {
+  string session_id = 1;
+  string state = 2;
+  optional int32 exit_code = 3;
+  string data = 4; // lossy UTF-8, same as the HTTP route
+  uint64 offset = 5;
+  uint64 next_offset = 6;
+  uint64 total = 7;
+  bool truncated = 8;
+}
+
+message WritePtyInputRequest {
+  string session_id = 1;
+  string data = 2;
+  bool enter = 3;
+}
+message WritePtyInputResponse {
+  string session_id = 1;
+  uint32 written = 2;
+}
+message SignalPtyRequest {
+  string session_id = 1;
+  string signal = 2; // int | term | hup | kill
+}
+message SignalPtyResponse {
+  string session_id = 1;
+  string signal = 2;
+}
+message PtySize {
+  uint32 cols = 1;
+  uint32 rows = 2;
+}
+message ResizePtyRequest {
+  string session_id = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+}
+message ResizePtyResponse {
+  string session_id = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+}
+
+message ClosePty {}
+message AttachPtyRequest {
+  oneof frame {
+    PtySessionRef attach = 1;
+    bytes input = 2;
+    PtySize resize = 3;
+    ClosePty close = 4;
+  }
+}
+message PtyAttached {
+  string session_id = 1;
+  string state = 2;
+}
+message PtyExited {
+  string session_id = 1;
+  optional int32 exit_code = 2;
+}
+message PtyClosed { string session_id = 1; }
+message PtyFault {
+  string code = 1;
+  string message = 2;
+}
+message AttachPtyResponse {
+  oneof frame {
+    PtyAttached attached = 1;
+    bytes output = 2;
+    PtyExited exited = 3;
+    PtyClosed closed = 4;
+    PtyFault fault = 5;
+  }
+}

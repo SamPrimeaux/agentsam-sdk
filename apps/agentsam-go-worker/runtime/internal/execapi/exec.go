@@ -89,14 +89,7 @@ func ExecHandler(checkAuth AuthChecker) http.HandlerFunc {
 			return
 		}
 
-		timeout := time.Duration(defaultTimeoutMS) * time.Millisecond
-		if req.TimeoutMS > 0 {
-			ms := req.TimeoutMS
-			if ms > maxTimeoutMS {
-				ms = maxTimeoutMS
-			}
-			timeout = time.Duration(ms) * time.Millisecond
-		}
+		timeout := execTimeout(req.TimeoutMS)
 
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
@@ -105,6 +98,17 @@ func ExecHandler(checkAuth AuthChecker) http.HandlerFunc {
 
 		writeJSON(w, http.StatusOK, resp)
 	}
+}
+
+// execTimeout is shared by HTTP and gRPC.
+func execTimeout(ms int) time.Duration {
+	if ms <= 0 {
+		ms = defaultTimeoutMS
+	}
+	if ms > maxTimeoutMS {
+		ms = maxTimeoutMS
+	}
+	return time.Duration(ms) * time.Millisecond
 }
 
 // Result is the outcome of one command run through the daemon's exec path.

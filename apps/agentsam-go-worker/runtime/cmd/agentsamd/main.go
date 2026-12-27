@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -51,6 +52,7 @@ func main() {
 		os.Args = append(os.Args[:1], os.Args[2:]...)
 		defaultListen = "stdio://"
 	}
+	enableGRPC := flag.Bool("grpc", false, "enable authenticated local native gRPC on the HTTP listener")
 	listen := flag.String("listen", defaultListen, "HTTP host:port, stdio://, ws://loopback:port, unix://[absolute path], or off")
 	wsAuth := flag.String("ws-auth", "", "pairing-token (default), capability-token or signed-bearer-token")
 	wsFile := flag.String("ws-token-file", "", "absolute private capability-token file")
@@ -211,6 +213,12 @@ func main() {
 	if err != nil {
 		log.Fatalf("agentsamd: %v", err)
 	}
+	if *enableGRPC {
+		host, _, err := net.SplitHostPort(*listen)
+		if endpoint.Mode != "http" || err != nil || !net.ParseIP(host).IsLoopback() || *relayURL != "" || *relayTokenFile != "" {
+			log.Fatal("agentsamd: --grpc requires an explicit loopback HTTP listener without a relay")
+		}
+	}
 	if endpoint.Mode != "http" {
 		if *relayURL != "" || *relayTokenFile != "" {
 			log.Fatal("agentsamd: HTTP relay requires the existing HTTP listener; use SSH or the established TLS tunnel for RPC")
@@ -234,6 +242,22 @@ func main() {
 		Addr:              *listen,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	if *enableGRPC {
+		rpc := execapi.NewGRPCServer(ptySessions, tokenStore.Verify)
+		defer rpc.Stop()
+		protocols := new(http.Protocols)
+		protocols.SetHTTP1(true)
+		protocols.SetUnencryptedHTTP2(true)
+		server.Protocols = protocols
+		server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
+				rpc.ServeHTTP(w, r)
+				return
+			}
+			handler.ServeHTTP(w, r)
+		})
 	}
 
 	go func() {
