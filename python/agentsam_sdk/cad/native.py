@@ -52,6 +52,9 @@ class FreeCADHost:
             env.setdefault("LOGNAME", user)
         env.setdefault("FREECAD_USER_HOME", home)
         env.setdefault("QT_QPA_PLATFORM", "offscreen")
+        # FreeCAD runs its own interpreter. Bytecode it writes beside the shipped adapter is
+        # unknown to pip, survives uninstall, and leaves a folder that shadows agentsam_sdk.
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
         if self.library_dir:
             separator = ";" if self.platform == "win32" else ":"
             paths = [self.library_dir]
