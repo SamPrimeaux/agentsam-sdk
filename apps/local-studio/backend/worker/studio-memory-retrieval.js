@@ -302,15 +302,23 @@ export async function handleMemorySearch(request, env, accountId) {
     return reply({ ok: false, error: 'memory_backfill_incomplete', migration }, 503);
   }
   const { columns } = schema;
+  const scopes = ['project_id','repository_id'].flatMap(column => {
+    const value = String(url.searchParams.get(column) || '').trim();
+    return value ? [{column,value}] : [];
+  });
+  if (scopes.some(({column,value}) => !columns.has(column) || value.length > 160)) {
+    return reply({ok:false,error:'memory_scope_unavailable_or_invalid'},400);
+  }
   const activeWhere = [
     'account_id = ?',
+    ...scopes.map(({column}) => column+' = ?'),
     ...(columns.has('status') ? ["status = 'active'"] : []),
     ...(columns.has('expires_at') ? ['(expires_at IS NULL OR expires_at > unixepoch())'] : []),
     ...(columns.has('sensitivity')
       ? [`sensitivity IN (${PANEL_SENSITIVITIES.map(() => '?').join(',')})`]
       : []),
   ].join(' AND ');
-  const activeBinds = [accountId, ...(columns.has('sensitivity') ? PANEL_SENSITIVITIES : [])];
+  const activeBinds = [accountId, ...scopes.map(({value}) => value), ...(columns.has('sensitivity') ? PANEL_SENSITIVITIES : [])];
 
   const exact = [];
   if (key) {
@@ -327,6 +335,8 @@ export async function handleMemorySearch(request, env, accountId) {
     lexicalMode = 'fts5';
     const qualifiedWhere = activeWhere
       .replaceAll('account_id = ?', 'r.account_id = ?')
+      .replaceAll('project_id = ?', 'r.project_id = ?')
+      .replaceAll('repository_id = ?', 'r.repository_id = ?')
       .replaceAll("status = 'active'", "r.status = 'active'")
       .replaceAll('expires_at', 'r.expires_at')
       .replaceAll('sensitivity IN', 'r.sensitivity IN');

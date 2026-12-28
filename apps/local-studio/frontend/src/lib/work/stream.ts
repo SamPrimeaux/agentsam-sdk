@@ -10,6 +10,7 @@ import {
   buildStudioSystemMessages,
   buildStudioMemorySystemMessage,
   shouldRetrieveStudioMemory,
+  studioMemoryCandidate,
   type StudioChatSurface,
   type StudioMemoryContext,
 } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
@@ -77,6 +78,28 @@ export async function streamChat(opts: {
       timestamp: Date.now(),
     });
   };
+
+  // Save only a candidate from the original user text, not attachment contents,
+  // model output, or the rehydrated prompt. Replays use the same idempotency key.
+  const latestUser=[...opts.messages].reverse().find(message=>message.role==='user');
+  if (opts.accountId && latestUser && !opts.signal.aborted) {
+    const candidate=await studioMemoryCandidate(latestUser.content).catch(()=>null);
+    if (candidate) {
+      try {
+        const response=await fetch('/api/settings/memory',{
+          method:'POST',credentials:'include',signal:opts.signal,
+          headers:{'Content-Type':'application/json',Accept:'application/json'},
+          body:JSON.stringify(candidate),
+        });
+        const receipt=await response.json().catch(()=>null);
+        if (!response.ok || receipt?.ok!==true) throw new Error(receipt?.error || 'memory_save_failed');
+        emitActivity('memory.saved','Saved relevant memory');
+      } catch (error) {
+        if (opts.signal.aborted) throw error;
+        emitActivity('memory.save.failed','Memory was not saved',error instanceof Error ? error.message : 'memory_save_failed');
+      }
+    }
+  }
 
   // Rehydrate account-scoped original bytes only at the trusted request boundary.
   // Content-local references, not data URLs, remain in persisted chat history.

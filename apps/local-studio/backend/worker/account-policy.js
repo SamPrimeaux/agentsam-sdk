@@ -24,7 +24,7 @@ export async function accountPolicyFor(db, accountId) {
   return read();
 }
 
-export function evaluateAccountToolPolicy(policy, tool) {
+export function evaluateAccountToolPolicy(policy, tool, {delegatedMachineOperation=false} = {}) {
   if (!policy) return { allowed: false, needsApproval: false, reason: 'account_policy_unavailable' };
 
   const mcp = tool?.is_mcp_surface === true
@@ -71,21 +71,17 @@ export function evaluateAccountToolPolicy(policy, tool) {
     }
   }
 
-  // Single-authorization principle (Sam, 2026-12-22): authorizing a plugin
-  // approves every tool within that plugin. Tools reaching this evaluator
-  // through the registry belong to an enabled, account-authorized plugin
-  // installation, so per-tool/per-lane approval flags and the account
-  // approval mode never add a second approval layer for them. Capability
-  // lanes (github.read/write) are descriptive metadata. Account kill
-  // switches remain hard restrictions (the legacy risk ceiling does not
-  // hard-deny authorized plugin tools), and every
-  // execution stays audit-logged by the runtime. Non-plugin tools keep the
-  // account-wide approval mode as their single approval decision.
+  // Provider OAuth is the grant to access a resource, not a blanket approval
+  // of consequential actions. Routine connected reads need no repeat consent;
+  // mutations with meaningful risk need one action-specific approval.
+  const modeApproval=mode==='ask'||(mode==='custom'&&customRequiresApproval);
+  const consequential=tool?.connector_access_class==='write' &&
+    (risk!=='low'||Number(tool.requires_approval)===1||Number(tool.requires_confirmation)===1);
   return {
     allowed: true,
     needsApproval: pluginAuthorized
-      ? false
-      : mode === 'ask' || (mode === 'custom' && customRequiresApproval),
+      ? !delegatedMachineOperation && !routineRead(tool) && (consequential || modeApproval || risk==='critical' || risk==='high')
+      : modeApproval,
     reason: null,
   };
 }

@@ -3,6 +3,8 @@
  * Never include secrets. Client ids are public OAuth identifiers (PKCE).
  */
 
+import { declaredStudioBindings } from './studio-binding-diagnostics.js';
+
 function clean(value) {
   return value == null ? '' : String(value).trim();
 }
@@ -34,15 +36,7 @@ export function buildPublicConfig(env = {}, opts = {}) {
     runtime_protocol: 'agentsam.runtime.v1',
     // Declared means present in this Worker's env, probed from the actual
     // bindings -- never hardcoded true. Presence is not health.
-    bindings_declared: {
-      DB: Boolean(env.DB),
-      EXECOS: Boolean(env.EXECOS),
-      PTY_SERVICE: Boolean(env.PTY_SERVICE),
-      AGENTSAM_WAI: Boolean(env.AGENTSAM_WAI),
-      HYPERDRIVE: Boolean(env.HYPERDRIVE),
-      WEBSITE_ASSETS: Boolean(env.WEBSITE_ASSETS),
-      LOADER: Boolean(env.LOADER),
-    },
+    bindings_declared: declaredStudioBindings(env),
   };
 }
 

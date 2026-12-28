@@ -1,15 +1,15 @@
 /**
  * Cloudflare D1 knowledge store.
  *
- * MCP-backed stores use the user's resource-scoped AgentSam OAuth grant and
- * the D1 database UUID discovered from the account connection. Wrangler is
+ * Connected stores use the account's Cloudflare plugin grant and the D1
+ * database UUID discovered through it. Wrangler is
  * retained only for legacy project configs that explicitly use that transport.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createMcpD1Bridge } from '../../capabilities/mcp-d1-bridge.js';
+import { createPluginD1Bridge } from '../../capabilities/plugin-d1-bridge.js';
 
 const exec = promisify(execFile);
 const PART_CHARS = 4_800;
@@ -67,7 +67,7 @@ function normalizeMcpBlocks(response) {
  * @param {{ root: string, storage: { database: string, database_id?: string, transport?: 'mcp'|'wrangler', config?: string, environment?: string|null } }} target
  * @param {{ readOnly?: boolean, wrangler?: string, runner?: Function, bridge?: object }} [options]
  */
-export async function openD1Store(target, { readOnly = false, wrangler, runner = exec, bridge } = {}) {
+export async function openD1Store(target, { readOnly = false, wrangler, runner = exec, bridge, schemaApproved = false } = {}) {
   const { root, storage } = target;
   if (!storage?.database) throw new Error('d1_store_requires_database: select a connected D1 database first');
 
@@ -76,9 +76,9 @@ export async function openD1Store(target, { readOnly = false, wrangler, runner =
 
   if (mcpBacked) {
     if (!storage.database_id) throw new Error('d1_mcp_database_id_required: reselect the knowledge D1 store using the connected account');
-    const mcp = bridge || createMcpD1Bridge();
+    const mcp = bridge || createPluginD1Bridge();
     if (!mcp?.available || typeof mcp.invoke !== 'function') {
-      throw new Error('d1_mcp_connection_required: configure an authorized D1 connection before using this knowledge store');
+      throw new Error('d1_cloudflare_connection_required: connect Cloudflare in Settings > Integrations, then run agentsam login');
     }
     const allowed = new Set(Array.isArray(mcp.allowedTools) ? mcp.allowedTools : []);
     if (!allowed.has('agentsam_d1_query')) throw new Error('d1_mcp_query_scope_required: authorize D1 query access on the selected connection');
@@ -91,7 +91,15 @@ export async function openD1Store(target, { readOnly = false, wrangler, runner =
       const tool = isRead ? 'agentsam_d1_query' : 'agentsam_d1_write';
       if (!allowed.has(tool)) throw new Error('d1_mcp_write_scope_required: authorize the required write operation on the selected D1 connection');
       try {
-        return normalizeMcpBlocks(await mcp.invoke(tool, { database_id: storage.database_id, sql: statement }));
+        // Generated knowledge SQL contains arbitrary code and prose in escaped
+        // string literals. Bind those values instead of submitting them as SQL
+        // tokens (the database editor's approval classifier must see only SQL).
+        const params=[];
+        const parameterized=statement.replace(/'(?:''|[^'])*'/g, value => {
+          params.push(value.slice(1,-1).replace(/''/g,"'"));
+          return '?';
+        });
+        return normalizeMcpBlocks(await mcp.invoke(tool, { database_id: storage.database_id, sql: parameterized, ...(params.length?{params}:{}), ...(schemaApproved && /^CREATE\b/i.test(statement)?{schema_approved:true}:{}) }));
       } catch (error) {
         throw new Error('d1_mcp_store_failed:' + String(error?.code || error?.message || 'mcp_call_failed').slice(0, 120));
       }
@@ -135,6 +143,7 @@ export async function openD1Store(target, { readOnly = false, wrangler, runner =
   const exists = await rows("SELECT name FROM sqlite_schema WHERE type='table' AND name='knowledge_generations'");
   if (!exists.length) {
     if (readOnly) return null;
+    if (!schemaApproved) throw new Error("d1_knowledge_schema_approval_required: review the selected database and run agentsam index setup-store --approve-schema");
     await runBatch(SCHEMA_STATEMENTS);
   }
 

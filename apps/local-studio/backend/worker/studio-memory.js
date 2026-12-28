@@ -389,15 +389,6 @@ export async function handleStudioMemory(request, env, accountId) {
     });
   }
 
-  if (input.idempotencyKey && has('idempotency_key')
-      && existing.idempotency_key !== input.idempotencyKey) {
-    // Record a new replay key without bumping revision or projecting unchanged content.
-    await env.DB.prepare(
-      `UPDATE ${schema.recordsTable} SET idempotency_key = ?, updated_at = unixepoch()
-       WHERE id = ? AND account_id = ?`,
-    ).bind(input.idempotencyKey, existing.id, accountId).run();
-  }
-
   const revision = decision.action === 'create' ? 1 : (Number(existing.revision) || 1) + 1;
   const memoryId = existing?.id ?? `mem_${crypto.randomUUID().replace(/-/g, '')}`;
   const repositoryId = existing?.repository_id

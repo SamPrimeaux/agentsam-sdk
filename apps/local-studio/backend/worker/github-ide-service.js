@@ -3,7 +3,8 @@
  * the existing OAuth grant as a fallback. Tokens remain server-side and every
  * operation is scoped to an explicitly selected account, repository and path.
  */
-import { resolveGithubConnectorAccess } from './connector-oauth.js';
+import { resolveGithubConnectorAccess, isStudioGithubGrant } from './connector-oauth.js';
+import { listPluginOAuthGrants } from './plugin-oauth-store.js';
 import { resolveGitHubAppInstallationAccess } from './github-app-service.js';
 
 const API = 'https://api.github.com';
@@ -22,7 +23,7 @@ const providerCode = status => status===401?'github_reconnect_required':status==
 
 async function requestProvider(fetchImpl,token,path,method='GET',payload){
   const response=await fetchImpl(API+path,{
-    method,
+    method,redirect:'error',signal:AbortSignal.timeout(15000),
     headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json',
       'x-github-api-version':'2022-11-28','user-agent':'agentsam-local-studio',...(payload?{'content-type':'application/json'}:{})},
     ...(payload?{body:JSON.stringify(payload)}:{}),
@@ -307,4 +308,319 @@ export async function handleGithubIdeSourceRequest(request,env,owner,opts={}){
   const version=result.data?.content?.sha;
   if(!/^[a-f0-9]{40}$/i.test(version||''))return error('github_write_unverified',502);
   return json({ok:true,file:{id:filePath,name:filePath.split('/').at(-1),content:body.content,version,readonly:false}});
+}
+
+// The same account-owned GitHub provider used by the IDE also executes the
+// registered global tools. Explicitly enumerate implemented handlers; do not
+// advertise schema rows whose operation has no executor, or send them to MCP.
+const REGISTRY_GITHUB_READS = new Set([
+  'agentsam_github_check_permission','agentsam_github_commit_get','agentsam_github_commit_status_get',
+  'agentsam_github_compare','agentsam_github_list_branches','agentsam_github_list_commits','agentsam_github_grep','agentsam_github_job_logs_get','agentsam_github_pr_diff',
+  'agentsam_github_pr_files','agentsam_github_pr_get','agentsam_github_pr_list',
+  'agentsam_github_read','agentsam_github_read_many','agentsam_github_repo_get',
+  'agentsam_github_repo_list','agentsam_github_search','agentsam_github_search_issues_prs',
+  'agentsam_github_tree','agentsam_github_workflow_jobs_list',
+  'agentsam_github_workflow_run_get','agentsam_github_workflow_runs_list',
+]);
+export function isRegisteredGithubRead(tool) {
+  return tool?.plugin_key==='github' && tool.handler_type==='github'
+    && tool.connector_access_class==='read' && REGISTRY_GITHUB_READS.has(tool.tool_key);
+}
+const REGISTRY_GITHUB_WRITES=new Set([
+  'agentsam_github_comment_create','agentsam_github_commit_status_set','agentsam_github_commit_tree',
+  'agentsam_github_create_branch','agentsam_github_create_repo','agentsam_github_delete','agentsam_github_delete_branch',
+  'agentsam_github_issue','agentsam_github_patch','agentsam_github_pr','agentsam_github_pr_create',
+  'agentsam_github_pr_merge','agentsam_github_pr_update','agentsam_github_write',
+]);
+export function isRegisteredGithubWrite(tool){
+  return tool?.plugin_key==='github' && tool.handler_type==='github'
+    && tool.connector_access_class==='write' && REGISTRY_GITHUB_WRITES.has(tool.tool_key);
+}
+export function isRegisteredGithubTool(tool){return isRegisteredGithubRead(tool)||isRegisteredGithubWrite(tool);}
+const ghError=code=>Object.assign(new Error(code),{code});
+function encodedRef(value) {
+  if(!safeBranch(String(value||''))) throw ghError('github_ref_invalid');
+  return encodeURIComponent(value);
+}
+function numericId(value) {
+  const id=String(value||'');
+  if(!/^[1-9][0-9]{0,18}$/.test(id)) throw ghError('github_resource_id_invalid');
+  return id;
+}
+function queryParams(values) {
+  const params=new URLSearchParams();
+  for(const [key,value] of Object.entries(values)) if(value!=null && value!=='') params.set(key,String(value));
+  return params.size?'?'+params:'';
+}
+function boundedLimit(value, fallback=30, max=100) {
+  const n=value==null?fallback:Number(value);
+  if(!Number.isSafeInteger(n)||n<1||n>max)throw ghError('github_limit_invalid');
+  return n;
+}
+export async function executeRegisteredGithubTool(env, owner, tool, args={}, options={}) {
+  if(!isRegisteredGithubTool(tool))throw ghError('github_registered_handler_unavailable');
+  if(isRegisteredGithubWrite(tool)&&options.allowWrites!==true)throw ghError('github_write_requires_action_approval');
+  const fetchImpl=options.fetchImpl||fetch;
+  const grants=await (options.listGrants||listPluginOAuthGrants)(env,owner,{providerKey:'github',pluginKey:'github',grantKind:'provider'});
+  const clientId=env.GITHUB_CLIENT_ID;
+  const eligible=grants.filter(g=>Number(g.installation_enabled)===1 && g.setup_status==='connected'
+    && isStudioGithubGrant(g,clientId) && (!options.installationId||g.installation_id===options.installationId));
+  const accounts=[...new Set(eligible.map(g=>g.provider_account_id).filter(Boolean))];
+  if(accounts.length!==1)throw ghError(accounts.length?'github_account_selection_required':'github_oauth_required');
+  const account=accounts[0];
+  const grant=await (options.resolveAccess||resolveGithubConnectorAccess)(env,owner,account,{fetchImpl});
+  if(!grant.ok)throw ghError(grant.code||'github_oauth_required');
+  const read=async path=>{
+    const result=await requestProvider(fetchImpl,grant.accessToken,path);
+    if(!result.ok)throw ghError(result.code);
+    return result.data;
+  };
+  const key=tool.tool_key;
+  if(isRegisteredGithubWrite(tool))return executeGithubRegistryMutation(fetchImpl,grant.accessToken,key,args);
+  if(key==='agentsam_github_repo_list'){
+    const limit=boundedLimit(args.limit);
+    const type=args.type||'all',sort=args.sort||'updated';
+    if(!['all','owner','public','private','member'].includes(type)||!['created','updated','pushed','full_name'].includes(sort))throw ghError('github_repo_list_invalid');
+    const repos=await read('/user/repos'+queryParams({type,sort,per_page:limit}));
+    if(!Array.isArray(repos))throw ghError('github_listing_invalid');
+    return {ok:true,repositories:repos.map(r=>({full_name:r.full_name,default_branch:r.default_branch,private:r.private,permissions:r.permissions,html_url:r.html_url})),possibly_truncated:repos.length===limit};
+  }
+  if(key==='agentsam_github_search_issues_prs'){
+    const q=String(args.q||'').trim();if(!q||q.length>500)throw ghError('github_query_invalid');
+    return {ok:true,result:await read('/search/issues'+queryParams({q,per_page:30}))};
+  }
+  if(!safeRepo(args.repo))throw ghError('github_repository_required');
+  const base='/repos/'+args.repo;
+  const readFile=async(file,defaultRef)=>{
+    const path=typeof file==='string'?file:file?.path;
+    if(!safePath(path))throw ghError('github_path_invalid');
+    const ref=(typeof file==='object'&&(file.ref||file.branch))||defaultRef;
+    if(ref)encodedRef(ref);
+    const r=await read(base+'/contents/'+toPath(path)+queryParams({ref}));
+    if(r?.type!=='file'||r.encoding!=='base64')throw ghError('github_file_not_text');
+    const bytes=decodeBytes(r.content||'');
+    const offset=Number(args.byte_offset||0),max=boundedLimit(args.max_bytes,12000,MAX_BYTES);
+    if(!Number.isSafeInteger(offset)||offset<0||offset>bytes.length)throw ghError('github_byte_offset_invalid');
+    if(offset<bytes.length&&(bytes[offset]&0xc0)===0x80)throw ghError('github_byte_offset_not_character_boundary');
+    let end=Math.min(bytes.length,offset+max);
+    while(end<bytes.length&&end>offset&&(bytes[end]&0xc0)===0x80)end--;
+    if(end===offset&&offset<bytes.length)throw ghError('github_max_bytes_too_small');
+    return {path,sha:r.sha,size:bytes.length,content:new TextDecoder('utf-8',{fatal:true}).decode(bytes.slice(offset,end)),next_byte_offset:end<bytes.length?end:null};
+  };
+  const boundedText=async response=>{
+    if(!response.ok)throw ghError(providerCode(response.status));
+    const reader=response.body?.getReader();
+    if(!reader)return {text:'',truncated:false};
+    const decoder=new TextDecoder();let text='',bytes=0,truncated=false;
+    try{
+      for(;;){
+        const {value,done}=await reader.read();if(done)break;
+        const remain=64000-bytes;
+        if(value.length>remain){text+=decoder.decode(value.slice(0,remain),{stream:true});truncated=true;await reader.cancel();break;}
+        bytes+=value.length;text+=decoder.decode(value,{stream:true});
+      }
+    }finally{reader.releaseLock();}
+    return {text:text+decoder.decode(),truncated};
+  };
+  let path;
+  switch(key){
+    case 'agentsam_github_pr_diff':{
+      const response=await fetchImpl(API+base+'/pulls/'+numericId(args.pull_number),{redirect:'error',signal:AbortSignal.timeout(15000),
+        headers:{authorization:'Bearer '+grant.accessToken,accept:'application/vnd.github.diff','user-agent':'agentsam-local-studio'}});
+      return {ok:true,...await boundedText(response)};}
+    case 'agentsam_github_job_logs_get':{
+      const response=await fetchImpl(API+base+'/actions/jobs/'+numericId(args.job_id)+'/logs',{redirect:'manual',signal:AbortSignal.timeout(15000),
+        headers:{authorization:'Bearer '+grant.accessToken,accept:'application/vnd.github+json','user-agent':'agentsam-local-studio'}});
+      if(response.status>=300&&response.status<400){
+        let target;try{target=new URL(response.headers.get('location'));}catch{throw ghError('github_logs_redirect_invalid');}
+        if(target.protocol!=='https:'||target.username||target.password||!/(?:^|\.)(?:actions\.githubusercontent\.com|blob\.core\.windows\.net)$/.test(target.hostname))throw ghError('github_logs_redirect_untrusted');
+        // The provider returns an expiring signed URL: never forward the OAuth token to it.
+        const logs=await fetchImpl(target,{redirect:'error',signal:AbortSignal.timeout(15000)});
+        return {ok:true,...await boundedText(logs)};
+      }
+      return {ok:true,...await boundedText(response)};}
+    case 'agentsam_github_grep':{
+      if(args.regex===true)throw ghError('github_regex_search_unavailable_use_literal');
+      const pattern=String(args.pattern||'');
+      if(!pattern||pattern.length>500)throw ghError('github_search_pattern_invalid');
+      const ref=args.branch||(await read(base))?.default_branch;
+      const tree=await read(base+'/git/trees/'+encodedRef(ref)+'?recursive=1');
+      const prefix=args.path||'';
+      if(prefix&&!safePath(prefix))throw ghError('github_path_invalid');
+      const maxFiles=boundedLimit(args.max_files,15,25),limit=boundedLimit(args.limit,30,100);
+      const candidates=(tree?.tree||[]).filter(f=>f.type==='blob'&&Number(f.size||0)<=65536&&safePath(f.path)&&(!prefix||f.path===prefix||f.path.startsWith(prefix+'/')));
+      const matches=[];let scanned=0,skipped=0;
+      for(const file of candidates.slice(0,maxFiles)){
+        if(matches.length>=limit)break;
+        try{
+          const current=await readFile(file.path,ref);
+          scanned++;
+          for(const [i,line] of current.content.split('\n').entries()){
+            if(line.includes(pattern))matches.push({path:file.path,line:i+1,text:line.slice(0,500)});
+            if(matches.length>=limit)break;
+          }
+          if(current.next_byte_offset!==null)skipped++;
+        }catch(error){
+          if(error.code==='github_file_not_text'||error.message==='file_too_large'||error instanceof TypeError){skipped++;continue;}
+          throw error;
+        }
+      }
+      return {ok:true,matches,scanned,skipped,truncated:Boolean(tree?.truncated)||scanned+skipped<candidates.length||matches.length>=limit||skipped>0};}
+
+    case 'agentsam_github_check_permission': {const r=await read(base);return {ok:true,repo:args.repo,permissions:r?.permissions||null};}
+    case 'agentsam_github_repo_get':path=base;break;
+    case 'agentsam_github_commit_get':path=base+'/commits/'+encodedRef(args.sha);break;
+    case 'agentsam_github_commit_status_get':path=base+'/commits/'+encodedRef(args.sha)+'/status';break;
+    case 'agentsam_github_compare':path=base+'/compare/'+encodedRef(args.base)+'...'+encodedRef(args.head);break;
+    case 'agentsam_github_list_branches':path=base+'/branches?per_page=100';break;
+    case 'agentsam_github_list_commits':{
+      const sha=args.sha||args.ref||args.branch;if(sha)encodedRef(sha);
+      path=base+'/commits'+queryParams({sha,per_page:boundedLimit(args.limit)});break;}
+    case 'agentsam_github_pr_get':path=base+'/pulls/'+numericId(args.pull_number);break;
+    case 'agentsam_github_pr_files':path=base+'/pulls/'+numericId(args.pull_number)+'/files?per_page=100';break;
+    case 'agentsam_github_pr_list':
+      path=base+'/pulls'+queryParams({state:args.state,head:args.head,base:args.base,per_page:100});break;
+    case 'agentsam_github_read':return {ok:true,file:await readFile(args.path,args.ref||args.branch)};
+    case 'agentsam_github_read_many':{
+      const files=args.files||args.paths;
+      if(!Array.isArray(files)||!files.length||files.length>12)throw ghError('github_batch_paths_invalid');
+      const result=[];
+      for(const file of files)result.push(await readFile(file,args.ref||args.branch));
+      return {ok:true,files:result};}
+    case 'agentsam_github_search':{
+      const q=String(args.q||'').trim();if(!q||q.length>500||/\brepo:/i.test(q))throw ghError('github_query_invalid');
+      path='/search/code'+queryParams({q:q+' repo:'+args.repo,per_page:30});break;}
+    case 'agentsam_github_tree':{
+      const ref=args.ref||args.branch||(await read(base))?.default_branch;
+      path=base+'/git/trees/'+encodedRef(ref)+queryParams({recursive:args.recursive===false?undefined:1});break;}
+    case 'agentsam_github_workflow_jobs_list':path=base+'/actions/runs/'+numericId(args.run_id)+'/jobs?per_page=100';break;
+    case 'agentsam_github_workflow_run_get':path=base+'/actions/runs/'+numericId(args.run_id);break;
+    case 'agentsam_github_workflow_runs_list':{
+      const workflow=String(args.workflow_id||'');
+      if(workflow&&!/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,160}$/.test(workflow))throw ghError('github_workflow_id_invalid');
+      const suffix=workflow?'/workflows/'+encodeURIComponent(workflow)+'/runs':'/runs';
+      path=base+'/actions'+suffix+queryParams({branch:args.branch,status:args.status,event:args.event,per_page:100});break;}
+    default:throw ghError('github_registered_handler_unavailable');
+  }
+  return {ok:true,result:await read(path)};
+}
+
+export async function executeRegisteredGithubRead(env,owner,tool,args,options={}) {
+  if(!isRegisteredGithubRead(tool))throw ghError('github_registered_handler_unavailable');
+  return executeRegisteredGithubTool(env,owner,tool,args,{...options,allowWrites:false});
+}
+
+// Mutations stay behind the registry's action approval and the same OAuth
+// grant. No guessed repository/branch, platform token or forced ref updates.
+async function executeGithubRegistryMutation(fetchImpl,token,key,args){
+  const call=async(path,method='GET',body)=>{
+    const result=await requestProvider(fetchImpl,token,path,method,body);
+    if(!result.ok)throw ghError(result.code);
+    return result.data;
+  };
+  const required=(value,name,max=20000)=>{
+    if(typeof value!=='string'||!value.trim()||value.length>max)throw ghError('github_'+name+'_invalid');
+    return value;
+  };
+  const optional=(names)=>Object.fromEntries(names.filter(k=>args[k]!==undefined).map(k=>[k,args[k]]));
+  if(key==='agentsam_github_create_repo'){
+    if(args.workspace_id)throw ghError('github_workspace_link_requires_workspace_route');
+    const name=required(args.name,'repository_name',100);
+    if(!/^[A-Za-z0-9_.-]+$/.test(name)||name==='.'||name==='..')throw ghError('github_repository_name_invalid');
+    const org=args.org;
+    if(org&&!/^[A-Za-z0-9-]{1,39}$/.test(org))throw ghError('github_org_invalid');
+    const result=await call(org?'/orgs/'+org+'/repos':'/user/repos','POST',{name,private:args.private!==false,...optional(['description','auto_init','homepage'])});
+    return {ok:true,result};
+  }
+  if(!safeRepo(args.repo))throw ghError('github_repository_required');
+  const base='/repos/'+args.repo;
+  const branch=()=>{encodedRef(args.branch);return args.branch;};
+  const filePath=()=>{if(!safePath(args.path))throw ghError('github_path_invalid');return base+'/contents/'+toPath(args.path);};
+  let result;
+  switch(key){
+    case 'agentsam_github_comment_create':
+      result=await call(base+'/issues/'+numericId(args.issue_number)+'/comments','POST',{body:required(args.body,'comment')});break;
+    case 'agentsam_github_commit_status_set':
+      if(!['error','failure','pending','success'].includes(args.state))throw ghError('github_commit_status_invalid');
+      result=await call(base+'/statuses/'+encodedRef(args.sha),'POST',{state:args.state,context:args.context||'agentsam',...optional(['description','target_url'])});break;
+    case 'agentsam_github_create_branch':{
+      encodedRef(args.name);encodedRef(args.base);
+      const sha=/^[a-f0-9]{40}$/i.test(args.base)?args.base:(await call(base+'/git/ref/heads/'+toPath(args.base)))?.object?.sha;
+      if(!/^[a-f0-9]{40}$/i.test(sha||''))throw ghError('github_base_sha_invalid');
+      result=await call(base+'/git/refs','POST',{ref:'refs/heads/'+args.name,sha});break;}
+    case 'agentsam_github_delete_branch':
+      await call(base+'/git/refs/heads/'+toPath(branch()),'DELETE');return {ok:true,deleted:true,branch:args.branch};
+    case 'agentsam_github_issue':{
+      const op=args.operation;
+      if(op==='create')result=await call(base+'/issues','POST',{title:required(args.title,'issue_title',240),...optional(['body','labels'])});
+      else if(op==='list')result=await call(base+'/issues'+queryParams({state:args.state,per_page:100}));
+      else if(op==='get')result=await call(base+'/issues/'+numericId(args.issue_number));
+      else if(op==='close'||op==='update')result=await call(base+'/issues/'+numericId(args.issue_number),'PATCH',op==='close'?{state:'closed'}:optional(['title','body','labels','state']));
+      else throw ghError('github_issue_operation_invalid');
+      break;}
+    case 'agentsam_github_pr':
+    case 'agentsam_github_pr_create':{
+      encodedRef(args.base);
+      const head=required(args.head,'head_branch',180);
+      if(!safeBranch(head.includes(':')?head.split(':').at(-1):head))throw ghError('github_head_branch_invalid');
+      result=await call(base+'/pulls','POST',{title:required(args.title,'pr_title',240),head,base:args.base,...optional(['body','draft','maintainer_can_modify'])});break;}
+    case 'agentsam_github_pr_update':
+      if(args.base!==undefined)encodedRef(args.base);
+      result=await call(base+'/pulls/'+numericId(args.pull_number),'PATCH',optional(['title','body','state','base']));break;
+    case 'agentsam_github_pr_merge':{
+      const method=args.merge_method||'merge';
+      if(!['merge','squash','rebase'].includes(method)||! /^[a-f0-9]{40}$/i.test(args.expected_head_sha||''))throw ghError('github_pr_merge_requires_expected_head_sha');
+      result=await call(base+'/pulls/'+numericId(args.pull_number)+'/merge','PUT',{merge_method:method,sha:args.expected_head_sha,...optional(['commit_title','commit_message'])});
+      if(result?.merged!==true)throw ghError('github_pr_not_merged');break;}
+    case 'agentsam_github_write':
+    case 'agentsam_github_patch':
+    case 'agentsam_github_delete':{
+      const target=branch(),path=filePath();
+      const current=await requestProvider(fetchImpl,token,path+queryParams({ref:target}));
+      if(!current.ok&&current.status!==404)throw ghError(current.code);
+      const existing=current.ok?current.data:null;
+      if(existing&&existing.type!=='file')throw ghError('github_not_regular_file');
+      if(args.sha&&args.sha!==existing?.sha)throw ghError('version_conflict');
+      if(key==='agentsam_github_delete'){
+        if(!existing?.sha)throw ghError('github_resource_not_found');
+        result=await call(path,'DELETE',{sha:existing.sha,branch:target,message:required(args.message,'commit_message',500)});break;
+      }
+      let content=args.content;
+      if(key==='agentsam_github_patch'){
+        if(!existing||existing.encoding!=='base64')throw ghError('github_file_not_text');
+        const original=decodeText(existing.content||'');
+        const find=required(args.find,'patch_find',MAX_BYTES);
+        if(typeof args.replace!=='string')throw ghError('github_patch_replace_invalid');
+        const pieces=original.split(find);
+        if(pieces.length<2||(pieces.length!==2&&args.replace_all!==true))throw ghError('github_patch_match_not_unique');
+        content=pieces.join(args.replace);
+      }else{
+        const op=args.operation||'upsert';
+        if(!['create','update','upsert'].includes(op)||(op==='create'&&existing)||(op==='update'&&!existing))throw ghError('github_write_operation_conflict');
+      }
+      if(typeof content!=='string')throw ghError('github_content_invalid');
+      result=await call(path,'PUT',{branch:target,message:required(args.message||(key==='agentsam_github_patch'?'patch: '+args.path:''),'commit_message',500),
+        content:encodeText(content),...(existing?.sha?{sha:existing.sha}:{})});break;}
+    case 'agentsam_github_commit_tree':{
+      const target=branch(),files=args.files;
+      if(!Array.isArray(files)||!files.length||files.length>50||new Set(files.map(f=>f.path)).size!==files.length||
+        files.some(f=>!safePath(f.path)||typeof f.content!=='string'||new TextEncoder().encode(f.content).length>MAX_BYTES))throw ghError('github_commit_files_invalid');
+      const parent=(await call(base+'/git/ref/heads/'+toPath(target)))?.object?.sha;
+      if(!/^[a-f0-9]{40}$/i.test(parent||''))throw ghError('github_base_sha_invalid');
+      const tree=(await call(base+'/git/commits/'+parent))?.tree?.sha;
+      if(!/^[a-f0-9]{40}$/i.test(tree||''))throw ghError('github_tree_sha_invalid');
+      const previous=await call(base+'/git/trees/'+tree+'?recursive=1');
+      if(!Array.isArray(previous?.tree)||previous.truncated)throw ghError('github_commit_base_tree_incomplete');
+      if(files.reduce((n,f)=>n+new TextEncoder().encode(f.content).length,0)>2*MAX_BYTES)throw ghError('github_commit_content_too_large');
+      const modes=new Map(previous.tree.map(f=>[f.path,f.mode]));
+      if(files.some(f=>modes.has(f.path)&&!['100644','100755'].includes(modes.get(f.path))))throw ghError('github_commit_non_regular_file');
+      const next=await call(base+'/git/trees','POST',{base_tree:tree,tree:files.map(f=>({path:f.path,mode:modes.get(f.path)||'100644',type:'blob',content:f.content}))});
+      if(!/^[a-f0-9]{40}$/i.test(next?.sha||''))throw ghError('github_tree_sha_invalid');
+      const commit=await call(base+'/git/commits','POST',{message:required(args.message,'commit_message',500),tree:next.sha,parents:[parent]});
+      if(!/^[a-f0-9]{40}$/i.test(commit?.sha||''))throw ghError('github_commit_sha_invalid');
+      await call(base+'/git/refs/heads/'+toPath(target),'PATCH',{sha:commit.sha,force:false});
+      return {ok:true,commit_sha:commit.sha,branch:target};}
+    default:throw ghError('github_registered_handler_unavailable');
+  }
+  return {ok:true,result};
 }

@@ -127,7 +127,7 @@ function withSourceProvenance(source, provenance) {
 
 // The deployment's own AGENTSAM_API_KEY (an aak_ account key) names the account that owns
 // the bound database. Hashing, revocation, expiry and the service-key rule live in identity.
-async function resolveDeploymentOwnerAccount(env) {
+export async function resolveDeploymentOwnerAccount(env) {
   const token = clean(env?.AGENTSAM_API_KEY);
   if (!token || !env?.DB?.prepare) return null;
   try {
@@ -289,10 +289,11 @@ async function listCloudflareD1Sources(env, accountId) {
   } };
 }
 
-async function withHyperdriveClient(env, fn) {
+async function withHyperdriveClient(env, fn, options = {}) {
   if (!env?.HYPERDRIVE?.connectionString) throw new Error('hyperdrive_unavailable');
   const client = new Client({
     connectionString: env.HYPERDRIVE.connectionString,
+    ...(options.timeoutMs?{connectionTimeoutMillis:options.timeoutMs,query_timeout:options.timeoutMs}:{}),
   });
   await client.connect();
   try {
@@ -304,6 +305,10 @@ async function withHyperdriveClient(env, fn) {
       // Best effort close.
     }
   }
+}
+
+export async function probeHyperdrive(env) {
+  return withHyperdriveClient(env,client=>client.query('SELECT 1 AS ok'),{timeoutMs:4000});
 }
 
 async function getBoundD1Source(env, accountId) {

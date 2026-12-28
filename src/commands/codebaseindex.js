@@ -15,7 +15,7 @@ import {
 } from '../knowledge/config.js';
 import { openSqliteStore } from '../knowledge/stores/sqlite.js';
 import { openPostgresStore } from '../knowledge/stores/postgres.js';
-import { createMcpD1Bridge } from '../capabilities/mcp-d1-bridge.js';
+import { createPluginD1Bridge } from '../capabilities/plugin-d1-bridge.js';
 import { planIndex, retrieve, runIndex } from '../knowledge/engine.js';
 import { createProviderRegistry } from '../../packages/agentsam-knowledge/src/providers/index.js';
 import { createBackendRegistry } from '../../packages/agentsam-knowledge/src/backends/index.js';
@@ -69,7 +69,7 @@ async function openStore(root, config, readOnly = false) {
   }
   if (config.storage.driver === 'd1') {
     const { openD1Store } = await import('../knowledge/stores/d1.js');
-    return openD1Store({ root, storage: config.storage }, { readOnly, bridge: createMcpD1Bridge() });
+    return openD1Store({ root, storage: config.storage }, { readOnly, bridge: createPluginD1Bridge() });
   }
   return openPostgresStore(process.env[config.storage.connection_env]);
 }
@@ -186,6 +186,8 @@ export async function runCodebaseindexIngest(input = {}, ctx = {}) {
   const root = path.resolve(input.root || input.cwd || ctx.cwd || process.cwd());
   const existingConfigPath = path.join(root, CONFIG_PATH);
   const existingConfig = fs.existsSync(existingConfigPath) ? readConfig(root) : null;
+  const selectedStorage=input.storage || existingConfig?.storage?.driver;
+  if (!['sqlite','postgres','d1'].includes(selectedStorage)) throw new Error('knowledge_storage_selection_required: choose --storage sqlite|postgres|d1 or run the interactive wizard');
   const materials = Array.isArray(input.materials)
     ? input.materials
     : parsePastedPaths(input.paste || input.paths || '');
@@ -219,9 +221,7 @@ export async function runCodebaseindexIngest(input = {}, ctx = {}) {
       ? parseEmbeddingChoice(input.embeddingChoice)
       : (existingConfig?.embedding || parseEmbeddingChoice('none'));
 
-  const storage = ['sqlite', 'postgres', 'd1'].includes(input.storage)
-    ? input.storage
-    : (existingConfig?.storage?.driver || 'sqlite');
+  const storage=selectedStorage;
   const d1 = storage === 'd1'
     ? (input.d1Binding
       ? await resolveD1Storage(root, input.d1Binding)
@@ -261,7 +261,7 @@ export async function runCodebaseindexIngest(input = {}, ctx = {}) {
   if (vectors === 'vectorize' && !embed && !input.planOnly) {
     throw new Error('Cloudflare Vectorize execution requires an embedding provider and embed=true. Use planOnly to inspect the lane without writing vectors.');
   }
-  const store = await openStore(root, config, false);
+  const store = await openStore(root, config, Boolean(input.planOnly));
   try {
     if (input.planOnly) {
       const plan = await planIndex({ root, config, store, embed });
@@ -391,7 +391,9 @@ function helpText() {
     '  agentsam codebaseindex              interactive wizard (clack)',
     '  agentsam ingest                     alias',
     '  agentsam codebaseindex --paths …    materials',
-    '  agentsam codebaseindex --include src --exclude node_modules,.git',
+    '  agentsam codebaseindex --include src --exclude node_modules,.git --storage sqlite',
+    '  --storage sqlite|postgres|d1 (required for a new noninteractive project)',
+    '  --d1-binding DATABASE (select a connected D1 resource)',
     '  agentsam codebaseindex --plan       plan only',
     '  agentsam codebaseindex --embed      enable embedding pass after you pick a model',
     '',
@@ -661,7 +663,7 @@ async function runWizard(root, opts) {
   // ⑥ Metadata storage and vector retrieval are independent choices.
   const storeCandidates = (await discoverProjectStores(root).catch(() => ({ candidates: [] }))).candidates;
   const d1Bindings = storeCandidates.filter((c) => c.driver === 'd1' && c.role === 'application' && c.name);
-  const connectedD1 = await discoverConnectedD1Databases({ bridge: createMcpD1Bridge() });
+  const connectedD1 = await discoverConnectedD1Databases({ bridge: createPluginD1Bridge() });
   const d1Choices = [...new Map([
     ...d1Bindings.map((row) => ({ name: row.name, selector: row.name, hint: row.binding || row.source })),
     ...connectedD1.databases.map((row) => ({ name: row.name, selector: row.name, hint: row.database_id })),
@@ -838,6 +840,7 @@ export async function runCodebaseindex(argv = []) {
       include: opts.include ? splitList(opts.include) : undefined,
       exclude: opts.exclude ? splitList(opts.exclude) : undefined,
       storage: opts.storage || undefined,
+      d1Binding: opts.d1Binding || undefined,
       embeddingChoice: opts.embedding || undefined,
       embed: opts.embed,
       planOnly: opts.plan,

@@ -6,9 +6,13 @@
  * Dependencies are injected by the caller; this module owns no auth logic
  * of its own — requireStudioBridgeKey remains the gate.
  */
+import { probeStudioBindings } from './studio-binding-diagnostics.js';
+
 export async function handleHealthDiagnostics(request, env, {
   requireStudioBridgeKey,
   sessionUser,
+  allowBindingProbes,
+  probeHyperdrive,
   appId,
   importVaultMasterKey,
   resolveCloudflareOAuthClient,
@@ -43,8 +47,14 @@ export async function handleHealthDiagnostics(request, env, {
     status: "not_required",
     checked_at: Math.floor(Date.now() / 1000),
   };
+  const probeRequested=new URL(request.url).searchParams.get('bindings')==='1';
+  if(probeRequested && !gate.ok && !(await allowBindingProbes?.())) {
+    return json({ok:false,error:'platform_binding_probe_requires_operator'},403);
+  }
+  const bindingDiagnostics=probeRequested?await probeStudioBindings(env,{d1,probeHyperdrive}):null;
   return json({
     ok: true,
+    ...(bindingDiagnostics?{binding_diagnostics:bindingDiagnostics}:{}),
     app: appId,
     worker: "agentsam-sdk",
     d1,

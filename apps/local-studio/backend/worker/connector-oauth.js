@@ -695,7 +695,7 @@ export async function resolveGithubConnectorAccess(env,userId,account,options={}
   if (!clean(userId) || !clean(account)) return {ok:false,code:"github_account_selection_required"};
   const def = connectorProvider("github");
   let row;
-  try { row = await getPluginOAuthGrantByProviderAccount(env,userId,"github",account,{pluginKey:"github"}); }
+  try { row = await getPluginOAuthGrantByProviderAccount(env,userId,"github",account,{pluginKey:"github",clientId:clientCreds(env,def).id}); }
   catch { return {ok:false,code:"github_oauth_storage_unavailable"}; }
   if (!row) return {ok:false,code:"github_oauth_required"};
   if (options.allowDisabled !== true && (Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled")) {

@@ -23,9 +23,9 @@ const split = text => text.split(',').map(s => s.trim()).filter(Boolean);
 const flags = (argv, extra = {}) => parseArgs({ args: argv, allowPositionals: true, options: { cwd: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, ...extra } });
 const show = value => console.log(JSON.stringify(value, null, 2));
 const localPath = root => path.join(root, '.agentsam', 'knowledge', 'index.sqlite');
-export async function openStore(root, config, readOnly = false) {
+export async function openStore(root, config, readOnly = false, schemaApproved = false) {
   if (config.storage.driver === 'sqlite') return openSqliteStore(localPath(root), { readOnly });
-  if (config.storage.driver === 'd1') return (await import('../knowledge/stores/d1.js')).openD1Store({ root, storage: config.storage }, { readOnly });
+  if (config.storage.driver === 'd1') return (await import('../knowledge/stores/d1.js')).openD1Store({ root, storage: config.storage }, { readOnly, schemaApproved });
   return openPostgresStore(process.env[config.storage.connection_env]);
 }
 export function provider(profile) {
@@ -123,17 +123,21 @@ export async function runRepositoryInit(argv, options = {}) {
 }
 
 export async function runKnowledge(argv) {
-  const { values: opts, positionals } = flags(argv, { embed: { type: 'boolean' }, 'max-inputs': { type: 'string' }, 'max-characters': { type: 'string' }, generation: { type: 'string' } });
+  const { values: opts, positionals } = flags(argv, { embed: { type: 'boolean' }, 'max-inputs': { type: 'string' }, 'max-characters': { type: 'string' }, generation: { type: 'string' }, 'approve-schema': { type: 'boolean' } });
   const command = positionals[0] || 'plan';
-  if (opts.help) { console.log('agentsam index plan|run|status|history|show|setup-store [--cwd PATH] [--embed] [--max-inputs 100] [--max-characters 200000] [--generation ID] [--json]\nplan is read-only; run defaults to AST/text only; --embed sends selected chunks to the configured provider.'); return; }
+  if (opts.help) { console.log('agentsam index plan|run|status|history|show|setup-store [--cwd PATH] [--embed] [--max-inputs 100] [--max-characters 200000] [--generation ID] [--approve-schema] [--json]\nplan is read-only; run defaults to AST/text only; --embed sends selected chunks to the configured provider.'); return; }
   if (positionals.length > 1 || !['plan', 'run', 'status', 'history', 'show', 'setup-store'].includes(command)) throw new Error('Unknown index command; use agentsam index --help.');
   const root = repositoryRoot(opts.cwd), config = resolveKnowledgeConfig(root);
   if (opts.embed && config.lane?.backend === 'supabase_pgvector') throw new Error('node_api_remote_embedding_requires_host: run index plan/index run without --embed, then autorag remote --publish --allow-paid through an authorized host.');
-  const store = await openStore(root, config, !['run', 'setup-store'].includes(command));
+  if (opts['approve-schema'] && command !== 'setup-store') throw new Error('--approve-schema is only valid with index setup-store');
+  if (command==='setup-store' && config.storage.driver==='d1' && !opts['approve-schema']) throw new Error('Review D1 schema setup and rerun with --approve-schema to authorize creation.');
+  const store = await openStore(root, config, !['run', 'setup-store'].includes(command), opts['approve-schema']===true);
   try {
     if (command === 'setup-store') {
-      if (!store?.setup) throw new Error('SQLite initializes on index run; setup-store is for the configured Postgres database.');
-      await store.setup(); show({ ready: true, driver: config.storage.driver });
+      if (config.storage.driver !== 'd1') {
+        if (!store?.setup) throw new Error('SQLite initializes on index run; setup-store is for configured remote databases.');
+        await store.setup();
+      } show({ ready: true, driver: config.storage.driver });
     } else if (command === 'plan') show((await planIndex({ root, config, store, embed: opts.embed })).receipt);
     else if (command === 'run') {
       // Lazy adapter creation means a fully cached --embed run needs no API key.

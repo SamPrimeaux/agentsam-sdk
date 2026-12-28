@@ -29,6 +29,7 @@ import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { handleMerkle } from "./merkle-snapshots.js";
 import { resolveStudioGoalsCliAccount, resolveStudioAccountCredential, accountCredentialAllowsTool } from "./studio-goals-auth.js";
+import { authorizeConnectedToolAction } from "./connected-tool-approval.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
 import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition } from "./agentsam-rc-mcp-server.js";
 import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, runtimeErrorEnvelope } from "./terminal-runtime-host.js";
@@ -85,7 +86,7 @@ import {
 } from "./gclioa.js";
 import { loadConnectionsRegistry, safePluginSettingsRecord } from "./connections-registry.js";
 import { readAccountSideStageCatalog, updateAccountSideStage } from "./plugin-side-stages.js";
-import { handleDatabaseRequest, isDatabaseRequest } from "./database-service.js";
+import { handleDatabaseRequest, isDatabaseRequest, resolveDeploymentOwnerAccount, probeHyperdrive } from "./database-service.js";
 import { handleWorkRequest, isWorkRequest } from "./work-service.js";
 import { drainWebhookDeliveries, handleWebhookOperations, handleInboundWebhook } from "./webhook-operations.js";
 import { consumeCloudflareEmailEvents } from "./email-lifecycle.js";
@@ -1521,6 +1522,11 @@ export default {
       return handleHealthDiagnostics(request, env, {
         requireStudioBridgeKey,
         sessionUser,
+        allowBindingProbes:async()=>{
+          const owner=await resolveDeploymentOwnerAccount(env);
+          return Boolean(owner && owner===await sessionAccount());
+        },
+        probeHyperdrive,
         appId: APP.id,
         importVaultMasterKey,
         resolveCloudflareOAuthClient,
@@ -2835,7 +2841,15 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
             // plugin may execute.
             allowed: await authorize(tool),
           }),
-          requireApproval: () => Boolean(action === "execute" && sid && body?.approved === true),
+          requireApproval: async ({tool,args}) => {
+            if(action==="execute" && sid && body?.approved===true) return true; // existing explicit manual Studio action
+            const sessionId=sid?(await sessionContext())?.session?.id:null;
+            return authorizeConnectedToolAction(env.DB,{
+              accountId,sessionId,authority:credential?.id?'credential:'+credential.id:sessionId?'session:'+sessionId:null,
+              conversationId:typeof body?.conversation_id==="string"?body.conversation_id:null,
+              approvalId:typeof body?.approval_id==="string"?body.approval_id:null,tool,args,
+            });
+          },
         });
         if (action === "discover") {
           return json({ ok: true, ...await searchConnectedAgentTools(runtime, body.query, authorize) });
@@ -2850,8 +2864,9 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         return json({ ok: true, tool_key: toolKey, result });
       } catch (error) {
         const code = String(error?.code || error?.message || "plugin_tool_error");
-        const status = code === "AGENTSAM_TOOL_NOT_APPROVED" ? 409 : code === "AGENTSAM_TOOL_NOT_AUTHORIZED" ? 403 : code.includes("not_found") ? 404 : 400;
-        return json({ ok: false, error: code.slice(0, 160) }, status);
+        const status = code === "AGENTSAM_TOOL_NOT_APPROVED" || code.startsWith("approval_") ? 409 : code === "AGENTSAM_TOOL_NOT_AUTHORIZED" ? 403 : code.includes("not_found") ? 404 : 400;
+        return json({ ok: false, error: code.slice(0, 160), ...(error?.approvalId?{approval_id:error.approvalId,
+          instructions:code==="approval_required"?"Approve this exact action in AgentSam Approvals, then retry with approval_id.":undefined}: {}) }, status);
       }
     }
 

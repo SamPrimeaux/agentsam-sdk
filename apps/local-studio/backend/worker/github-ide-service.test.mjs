@@ -220,3 +220,42 @@ test('GitHub branch discovery remains inside authorized repository and account',
   assert.deepEqual(response.branches.map(b=>b.name),['main','feature/editor']);
   assert.equal(response.nextPage,null);
 });
+
+import {executeRegisteredGithubRead,isRegisteredGithubRead} from './github-ide-service.js';
+import {connectedAgentToolRows} from './plugin-registry.js';
+test('canonical GitHub compare uses the account grant directly and is discoverable despite legacy both target',async()=>{
+  const tool={tool_key:'agentsam_github_compare',plugin_key:'github',handler_type:'github',connector_access_class:'read',dispatch_target:'both',account_id:null,is_active:1};
+  const grants=[{provider_key:'github',plugin_key:'github',grant_kind:'provider',client_id:'current-client',provider_account_id:'sam',installation_enabled:1,setup_status:'connected'}];
+  assert.equal(isRegisteredGithubRead(tool),true);
+  assert.equal(connectedAgentToolRows({plugins:[{account_id:'au_test',plugin_key:'github',is_enabled:1,setup_status:'connected'}],tools:[tool]},'au_test').length,1);
+  const x=await executeRegisteredGithubRead({GITHUB_CLIENT_ID:'current-client',GITHUB_OAUTH_CLIENT_ID:'obsolete-client'},'au_test',tool,{repo:'Alice/repo',base:'main',head:'feature'},{listGrants:async()=>grants,
+    resolveAccess:async(_env,owner,account)=>{assert.equal(owner,'au_test');assert.equal(account,'sam');return {ok:true,accessToken:'account-grant'};},
+    fetchImpl:async(url,opts)=>{assert.equal(url,'https://api.github.com/repos/Alice/repo/compare/main...feature');assert.equal(opts.headers.authorization,'Bearer account-grant');return Response.json({ahead_by:2,behind_by:1,files:[]});}
+  });
+  assert.equal(x.result.ahead_by,2);
+  assert.doesNotMatch(JSON.stringify(x),/account-grant/);
+  await assert.rejects(()=>executeRegisteredGithubRead({GITHUB_CLIENT_ID:'current-client'},'au_test',tool,{repo:'Alice/repo',base:'main',head:'feature'},{listGrants:async()=>[...grants,{...grants[0],provider_account_id:'another'}]}),/account_selection_required/);
+  assert.equal(isRegisteredGithubRead({...tool,plugin_key:'inneranimalmedia-mcp-server'}),false);
+});
+
+test('canonical GitHub mutation requires action authority and updates the exact requested branch and SHA',async()=>{
+  const {executeRegisteredGithubTool}=await import('./github-ide-service.js');
+  const tool={tool_key:'agentsam_github_write',plugin_key:'github',handler_type:'github',connector_access_class:'write'};
+  const args={repo:'Alice/repo',path:'README.md',branch:'feature',message:'Update readme',content:'new',sha};
+  await assert.rejects(()=>executeRegisteredGithubTool({},owner,tool,args),/action_approval/);
+  const calls=[];
+  const options={allowWrites:true,listGrants:async()=>[{provider_key:'github',plugin_key:'github',grant_kind:'provider',client_id:'current-client',provider_account_id:'sam',installation_enabled:1,setup_status:'connected'}],
+    resolveAccess:async()=>({ok:true,accessToken:'account-grant'}),
+    fetchImpl:async(url,opts)=>{
+      calls.push({url,method:opts.method,body:opts.body&&JSON.parse(opts.body)});
+      assert.equal(opts.headers.authorization,'Bearer account-grant');
+      return Response.json(opts.method==='GET'?{type:'file',sha,encoding:'base64',content:btoa('old')}:{commit:{sha:nextSha}});
+    }};
+  await assert.rejects(()=>executeRegisteredGithubTool({GITHUB_CLIENT_ID:'current-client'},owner,tool,{...args,sha:nextSha},options),/version_conflict/);
+  assert.equal(calls.length,1);
+  const result=await executeRegisteredGithubTool({GITHUB_CLIENT_ID:'current-client'},owner,tool,args,options);
+  assert.equal(result.ok,true);
+  assert.equal(calls.at(-1).method,'PUT');
+  assert.equal(calls.at(-1).body.branch,'feature');
+  assert.equal(calls.at(-1).body.sha,sha);
+});

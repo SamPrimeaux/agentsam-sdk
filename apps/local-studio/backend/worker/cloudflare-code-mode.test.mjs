@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildApiUrl, callCloudflareMcpTool, createAgentSamMcpConnectors, resolveCloudflareCodeModeConnection, searchCloudflareApi } from './cloudflare-code-mode.js';
+import { cloudflareProvider, buildApiUrl, callCloudflareMcpTool, createAgentSamMcpConnectors, resolveCloudflareCodeModeConnection, searchCloudflareApi } from './cloudflare-code-mode.js';
 import { createCloudflarePluginOAuthStore } from './cloudflare-plugin-oauth.js';
 import { createPluginOAuthTestFixture } from './plugin-oauth-test-fixture.mjs';
 import { ensurePluginOAuthInstallation, savePluginOAuthGrant } from './plugin-oauth-store.js';
@@ -260,4 +260,17 @@ test('selected Cloudflare account binds explicit account routes and rejects API 
   assert.throws(() => buildApiUrl({path:'/accounts/'+B+'/workers/scripts'}, A), /cloudflare_account_scope_mismatch/);
   assert.throws(() => buildApiUrl({path:'/../../other'}, A), /cloudflare_api_relative_path_required/);
   assert.equal(buildApiUrl({path:'/zones'}, A).pathname, '/client/v4/zones');
+});
+
+test('Cloudflare Code Mode read authority cannot execute a write without action approval', async () => {
+  const calls=[];
+  const fetchImpl=async(url,opts)=>{calls.push(opts.method);return Response.json({success:true,result:{id:'fixture'}});};
+  const connection={accountId:'abc',accessToken:'fixture'};
+  const read=cloudflareProvider(connection,{fetchImpl}).tools.request.execute;
+  assert.equal((await read({path:'/accounts/abc/workers/scripts'})).ok,true);
+  await assert.rejects(()=>read({method:'POST',path:'/accounts/abc/workers/scripts'}),/write_requires_action_approval/);
+  assert.deepEqual(calls,['GET']);
+  const approved=cloudflareProvider(connection,{fetchImpl,allowWrites:true}).tools.request.execute;
+  assert.equal((await approved({method:'POST',path:'/accounts/abc/workers/scripts'})).ok,true);
+  assert.deepEqual(calls,['GET','POST']);
 });

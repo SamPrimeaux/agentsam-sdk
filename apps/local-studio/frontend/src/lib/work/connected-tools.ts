@@ -12,6 +12,7 @@ export const CONNECTED_TOOLS: readonly UiToolDef[] = [
     parameters: { type: "object", properties: {
       tool_key: { type: "string" },
       arguments: { type: "object", additionalProperties: true },
+      approval_id: { type: "string", description: "Only an existing action-specific approval ID returned by the host. Never invent it." },
     }, required: ["tool_key", "arguments"], additionalProperties: false },
   },
 ];
@@ -35,7 +36,7 @@ export async function runConnectedTool(call: UiToolCall, signal: AbortSignal, co
   // a tool, change the execution action, or override the authenticated session.
   const body = call.name === "connected_tools_search"
     ? { action: "discover", query: args.query }
-    : { action: "agent_execute", tool_key: args.tool_key, arguments: args.arguments, conversation_id: conversationId || null };
+    : { action: "agent_execute", tool_key: args.tool_key, arguments: args.arguments, conversation_id: conversationId || null, ...(typeof args.approval_id==="string"?{approval_id:args.approval_id}:{}) };
   try {
     const response = await fetchImpl("/api/plugins/tools/execute", {
       method: "POST", credentials: "same-origin", signal,
@@ -44,7 +45,7 @@ export async function runConnectedTool(call: UiToolCall, signal: AbortSignal, co
     });
     const payload = await response.json().catch(() => null) as UiToolResult | null;
     if (!response.ok || !payload || payload.ok !== true) {
-      return { ok: false, error: payload?.error || `connected_tool_http_${response.status}` };
+      return { ok: false, error: payload?.error || `connected_tool_http_${response.status}`, ...(typeof payload?.approval_id==="string"?{approval_id:payload.approval_id,instructions:payload.instructions}:{}) };
     }
     if (call.name === "connected_tool_execute") {
       // The registry transports provider results, not just HTTP status.

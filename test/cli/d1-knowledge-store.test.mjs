@@ -24,7 +24,7 @@ const gen = (id, big = '') => ({ id, scope_key: 's1', created_at: '2026-11-22T00
 
 test('publish/active round trip with large, non-ASCII, quote-heavy payloads', async () => {
   const { runner, calls } = fakeRunner();
-  const store = await openD1Store(target, { runner });
+  const store = await openD1Store(target, { runner, schemaApproved:true });
   const g = gen('g1', 'x'.repeat(200_000));
   await store.publish(g, null);
   assert.deepEqual(await store.active('s1'), g);
@@ -35,7 +35,7 @@ test('publish/active round trip with large, non-ASCII, quote-heavy payloads', as
 
 test('publish is compare-and-swap', async () => {
   const { runner } = fakeRunner();
-  const store = await openD1Store(target, { runner });
+  const store = await openD1Store(target, { runner, schemaApproved:true });
   await store.publish(gen('g1'), null);
   await assert.rejects(() => store.publish(gen('g2'), null), /concurrently/);
   await store.publish(gen('g2'), 'g1');
@@ -45,7 +45,7 @@ test('publish is compare-and-swap', async () => {
 
 test('compare-and-swap refuses to recreate a missing active pointer when an expected generation was supplied', async () => {
   const { runner, db } = fakeRunner();
-  const store = await openD1Store(target, { runner });
+  const store = await openD1Store(target, { runner, schemaApproved:true });
   await store.publish(gen('g1'), null);
   db.prepare("DELETE FROM knowledge_active WHERE scope='s1'").run();
   await assert.rejects(() => store.publish(gen('g2'), 'g1'), /concurrently/);
@@ -54,7 +54,7 @@ test('compare-and-swap refuses to recreate a missing active pointer when an expe
 
 test('cache and observations', async () => {
   const { runner } = fakeRunner();
-  const store = await openD1Store(target, { runner });
+  const store = await openD1Store(target, { runner, schemaApproved:true });
   await store.cachePut('k', { v: [1, 2] });
   assert.deepEqual(await store.cacheGet('k'), { v: [1, 2] });
   assert.equal(await store.cacheGet('missing'), null);
@@ -79,10 +79,10 @@ function fakeMcpBridge({ writable = true } = {}) {
     async invoke(tool, args) {
       calls.push({ tool, args });
       if (tool === 'agentsam_d1_query') {
-        return { success: true, results: db.prepare(args.sql).all(), meta: { changes: 0 } };
+        return { success: true, results: db.prepare(args.sql).all(...(args.params||[])), meta: { changes: 0 } };
       }
       if (tool === 'agentsam_d1_write') {
-        const result = db.prepare(args.sql).run();
+        const result = db.prepare(args.sql).run(...(args.params||[]));
         return { success: true, results: [], meta: { changes: Number(result.changes) } };
       }
       throw new Error('unexpected_mcp_tool:' + tool);
@@ -103,7 +103,7 @@ const mcpTarget = {
 
 test('MCP-backed D1 knowledge store persists generations through the authorized account database tools', async () => {
   const { bridge, calls } = fakeMcpBridge();
-  const store = await openD1Store(mcpTarget, { bridge });
+  const store = await openD1Store(mcpTarget, { bridge, schemaApproved:true });
   const generation = gen('mcp-g1', 'account-connected');
   await store.publish(generation, null);
   assert.deepEqual(await store.active('s1'), generation);
@@ -113,7 +113,7 @@ test('MCP-backed D1 knowledge store persists generations through the authorized 
   assert.ok(calls.every((call) => call.args.database_id === mcpTarget.storage.database_id));
 });
 
-test('MCP-backed D1 knowledge writes require the separately granted iam:agent scope', async () => {
+test('Connected D1 knowledge writes require the existing grant to include write authority', async () => {
   const { bridge, calls } = fakeMcpBridge({ writable: false });
   await assert.rejects(() => openD1Store(mcpTarget, { bridge }), /d1_mcp_write_scope_required/);
   assert.equal(calls.length, 0);
@@ -129,7 +129,7 @@ test('MCP-backed D1 read-only open does not require write scope or create missin
 
 test('MCP-backed D1 blob writes stay under the MCP SQL payload limit and reads are paginated', async () => {
   const { bridge, calls } = fakeMcpBridge();
-  const store = await openD1Store(mcpTarget, { bridge });
+  const store = await openD1Store(mcpTarget, { bridge, schemaApproved:true });
   const generation = gen('mcp-quotes', "'".repeat(90_000));
   await store.publish(generation, null);
   assert.deepEqual(await store.active('s1'), generation);
@@ -139,4 +139,10 @@ test('MCP-backed D1 blob writes stay under the MCP SQL payload limit and reads a
   const blobReads = calls.filter((call) => call.tool === 'agentsam_d1_query' && /SELECT body FROM knowledge_blobs/.test(call.args.sql));
   assert.ok(blobReads.length > 1, 'large payload is read in bounded pages');
   assert.ok(blobReads.every((call) => /LIMIT 8 OFFSET \d+$/.test(call.args.sql)));
+});
+
+test('D1 setup never creates tables without explicit schema approval', async () => {
+  const { runner,calls }=fakeRunner();
+  await assert.rejects(()=>openD1Store(target,{runner}),/schema_approval_required/);
+  assert.ok(calls.every(sql=>/^SELECT/.test(sql)));
 });

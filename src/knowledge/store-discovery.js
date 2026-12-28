@@ -5,7 +5,7 @@ import { parseWranglerTomlBindings } from './wrangler-binding-discovery.js';
 import { findCliProjectRoot } from '../lib/cli-preferences.js';
 import { runtimeDatabasePath } from '../local/runtime-store.js';
 import { getRepositoryId, portableRepositoryIdFromGit, tryReadProjectConfig } from '../lib/project-config.js';
-import { createMcpD1Bridge } from '../capabilities/mcp-d1-bridge.js';
+import { createPluginD1Bridge } from '../capabilities/plugin-d1-bridge.js';
 
 // Configuration evidence only. No connection probes, credential reads, or schema writes.
 export async function discoverProjectStores(cwd, env = process.env) {
@@ -79,7 +79,7 @@ function normalizeConnectedD1Databases(response) {
 }
 
 export async function discoverConnectedD1Databases(options = {}) {
-  const bridge = options.bridge || createMcpD1Bridge({ home: options.home });
+  const bridge = options.bridge || createPluginD1Bridge({ home: options.home });
   if (!bridge?.available || typeof bridge.invoke !== 'function') {
     return { available: false, reason: bridge?.reason || 'mcp_d1_connection_unavailable', databases: [] };
   }
