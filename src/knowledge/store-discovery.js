@@ -6,6 +6,7 @@ import { findCliProjectRoot } from '../lib/cli-preferences.js';
 import { runtimeDatabasePath } from '../local/runtime-store.js';
 import { getRepositoryId, portableRepositoryIdFromGit, tryReadProjectConfig } from '../lib/project-config.js';
 import { createMcpD1Bridge } from '../capabilities/mcp-d1-bridge.js';
+import { listLocalD1Databases } from './local-cloudflare.js';
 
 // Configuration evidence only. No connection probes, credential reads, or schema writes.
 export async function discoverProjectStores(cwd, env = process.env) {
@@ -79,6 +80,12 @@ function normalizeConnectedD1Databases(response) {
 }
 
 export async function discoverConnectedD1Databases(options = {}) {
+  // An explicitly supplied bridge wins. Otherwise ask Cloudflare with the
+  // user's own login, and use the AgentSam connection only without one.
+  if (!options.bridge) {
+    const own = await listLocalD1Databases(options);
+    if (own) return { available: true, source: 'wrangler', databases: normalizeConnectedD1Databases(own) };
+  }
   const bridge = options.bridge || createMcpD1Bridge({ home: options.home });
   if (!bridge?.available || typeof bridge.invoke !== 'function') {
     return { available: false, reason: bridge?.reason || 'mcp_d1_connection_unavailable', databases: [] };
@@ -97,10 +104,27 @@ export async function discoverConnectedD1Databases(options = {}) {
 export async function resolveD1Storage(cwd, selector, options = {}) {
   const inventory = await discoverProjectStores(cwd);
   const declared = inventory.candidates.filter((c) => c.driver === 'd1' && c.role === 'application' && c.name);
-  const connection = await discoverConnectedD1Databases(options);
+  const selected = String(selector || '').trim();
+
+  // A database the project declares in its Wrangler config is reached with the
+  // user's own Cloudflare access. The AgentSam MCP connection is only used for
+  // databases the project does not declare.
+  const own = selected ? declared.filter((c) => c.binding === selected || c.name === selected) : declared;
+  if (new Set(own.map((c) => c.name)).size === 1) {
+    const local = own[0];
+    return {
+      driver: 'd1',
+      database: local.name,
+      binding: local.binding,
+      config: local.source,
+      ...(local.environment ? { environment: local.environment } : {}),
+      transport: 'wrangler',
+    };
+  }
+
+  const connection = await discoverConnectedD1Databases({ root: cwd, ...options });
   const connected = connection.databases;
 
-  const selected = String(selector || '').trim();
   let localMatches = selected
     ? declared.filter((c) => c.binding === selected || c.name === selected)
     : declared;
@@ -145,6 +169,9 @@ export async function resolveD1Storage(cwd, selector, options = {}) {
   }
 
   const local = declared.find((row) => row.name === chosen.name) || null;
+  if (connection.source === 'wrangler') {
+    return { driver: 'd1', database: chosen.name, database_id: chosen.database_id, transport: 'wrangler' };
+  }
   return {
     driver: 'd1',
     database: chosen.name,

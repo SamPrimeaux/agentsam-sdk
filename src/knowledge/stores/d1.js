@@ -5,6 +5,7 @@
  * the D1 database UUID discovered from the account connection. Wrangler is
  * retained only for legacy project configs that explicitly use that transport.
  */
+import { localCloudflareEnv, wranglerBin } from '../local-cloudflare.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -71,7 +72,7 @@ export async function openD1Store(target, { readOnly = false, wrangler, runner =
   const { root, storage } = target;
   if (!storage?.database) throw new Error('d1_store_requires_database: select a connected D1 database first');
 
-  const mcpBacked = storage.transport === 'mcp' || Boolean(storage.database_id);
+  const mcpBacked = storage.transport === 'mcp' || (storage.transport !== 'wrangler' && Boolean(storage.database_id));
   let runOne;
 
   if (mcpBacked) {
@@ -97,14 +98,15 @@ export async function openD1Store(target, { readOnly = false, wrangler, runner =
       }
     };
   } else {
-    const bin = wrangler || (fs.existsSync(path.join(root, 'node_modules/.bin/wrangler')) ? path.join(root, 'node_modules/.bin/wrangler') : 'wrangler');
+    const bin = wrangler || wranglerBin(root);
+    const env = localCloudflareEnv();
     const base = ['d1', 'execute', storage.database, '--remote', '--json'];
     if (storage.config) base.push('--config', path.resolve(root, storage.config));
     if (storage.environment) base.push('--env', storage.environment);
     runOne = async (sql) => {
       try {
         const args = [...base, '--command', String(sql || '').trim().replace(/;\s*$/, '')];
-        const { stdout } = await runner(bin, args, { cwd: root, timeout: 120_000, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' });
+        const { stdout } = await runner(bin, args, { cwd: root, env, timeout: 120_000, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' });
         const parsed = JSON.parse(stdout);
         const blocks = Array.isArray(parsed) ? parsed : [parsed];
         if (blocks.some((b) => b?.success === false)) throw new Error('d1_query_failed');
