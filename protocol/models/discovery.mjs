@@ -22,6 +22,10 @@ function providerReference(provider, id) {
       provider,
       provider_model_id: id,
       context_window: WORKERS_AI_CONTEXT_WINDOWS[id],
+      source: Object.freeze({
+        url: `https://developers.cloudflare.com/workers-ai/models/${id.split('/').pop()}/`,
+        as_of: '2026-12-28',
+      }),
     });
   }
   if (provider === 'meta') {
