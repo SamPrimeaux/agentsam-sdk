@@ -1,6 +1,6 @@
 import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
 import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js';
-import { discoverAgentsamdOperations, TOKEN_HEADER } from '../../../../packages/runtime-protocol/src/adapters/agentsamd.js';
+import { discoverAgentsamdOperations, readLiveDaemonReport } from '../../../../packages/runtime-protocol/src/adapters/agentsamd.js';
 import { normalizeTerminalRuntime } from '../../../../packages/runtime-protocol/src/candidates.js';
 import { isActiveConnection, isReadyConnection } from '../../../../packages/runtime-protocol/src/eligibility.js';
 import { runtimeLane } from '../../../../packages/runtime-protocol/src/client.js';
@@ -130,7 +130,7 @@ export async function discoverLiveContainerOperations(env, accountId, row, {
   const withoutContainers = { ...row, capabilities: { ...capabilities, operations } };
   if (!accountId || row?.account_id !== accountId || row.runtime_adapter !== 'agentsamd'
     || !isActiveConnection(row) || !isReadyConnection(row) || row.auth_mode !== 'connection_token') return withoutContainers;
-  const report = await readLiveDaemonReport(env, accountId, row, '/v1/capabilities', { resolve, fetchImpl });
+  const report = await readLiveDaemonReport(accountId, row, '/v1/capabilities', { resolve, fetchImpl });
   if (report?.schema !== 'agentsam.runtime.v1' || !Array.isArray(report?.capabilities?.operations)) return withoutContainers;
   const declared = report.capabilities.operations.filter(name => typeof name === 'string'
     && name.startsWith('container.') && RUNTIME_OPERATION_IDS.includes(name));
@@ -145,48 +145,11 @@ export async function discoverLiveFilesystemOperations(env, accountId, row, {
   fetchImpl = env?.RUNTIME_FETCH || fetch,
 } = {}) {
   const { filesystem_capabilities: _stale, ...bare } = row || {};
-  const report = await readLiveDaemonReport(env, accountId, row, '/v1/fs/capabilities', { resolve, fetchImpl });
+  const report = await readLiveDaemonReport(accountId, row, '/v1/fs/capabilities', { resolve, fetchImpl });
   if (report?.schema !== 'agentsam.machine-fs.v1' || !Array.isArray(report.operations)) return bare;
   return { ...bare, filesystem_capabilities: { schema: report.schema, operations: report.operations } };
 }
 
-/** One authenticated, size-capped read from the account's own daemon, or null. */
-async function readLiveDaemonReport(env, accountId, row, path, { resolve, fetchImpl }) {
-  if (!accountId || row?.account_id !== accountId || row.runtime_adapter !== 'agentsamd'
-    || !isActiveConnection(row) || !isReadyConnection(row) || row.auth_mode !== 'connection_token') return null;
-  const reference = clean(row.credential_ref || row.access_credential_ref);
-  const base = clean(row.endpoint_url || row.base_url).replace(/\/+$/, '');
-  if (!reference || !base) return null;
-  try {
-    const target = new URL(base + path);
-    if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) return null;
-    const credential = await resolve({ accountId, credentialId: reference, purpose: 'terminal.runtime', actor: 'agentsamd:runtime' }, row);
-    if (!credential?.value) return null;
-    const response = await fetchImpl(target.toString(), {
-      method: 'GET', headers: { [TOKEN_HEADER]: credential.value, accept: 'application/json' },
-      redirect: 'error', signal: AbortSignal.timeout(2500),
-    });
-    if (!response.ok || Number(response.headers.get('content-length') || 0) > 65536) return null;
-    const reader = response.body?.getReader();
-    if (!reader) return null;
-    let size = 0;
-    const decode = new TextDecoder();
-    let raw = '';
-    try {
-      for (;;) {
-        const part = await reader.read();
-        if (part.done) break;
-        size += part.value.byteLength;
-        if (size > 65536) return null;
-        raw += decode.decode(part.value, { stream: true });
-      }
-      raw += decode.decode();
-    } finally { await reader.cancel().catch(() => {}); }
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
 
 function connectionStore(env, accountId, pluginRuntime) {
   return {

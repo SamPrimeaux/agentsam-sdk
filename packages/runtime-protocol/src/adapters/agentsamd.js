@@ -6,6 +6,7 @@
 import { RUNTIME_HEALTH_OPERATIONS, RUNTIME_OPERATION_ID_SET } from "../operations.js";
 import { invalidExecResult, invalidOperationResult, invalidRuntimeProbe, runtimeResponseError } from "../result.js";
 import { EXECUTION_TIMEOUTS } from "../timeouts.js";
+import { isActiveConnection, isReadyConnection } from "../eligibility.js";
 
 export const ADAPTER_ID = "agentsamd";
 export const TOKEN_HEADER = "X-Agentsamd-Token";
@@ -69,6 +70,46 @@ export function discoverAgentsamdOperations(files, capabilities = {}) {
   }
   return [...operations];
 }
+
+/** One authenticated, size-capped read from the account's own daemon, or null. */
+export async function readLiveDaemonReport(accountId, row, path, { resolve, fetchImpl }) {
+  if (!['/v1/capabilities', '/v1/fs/capabilities'].includes(path) || !accountId || row?.account_id !== accountId || row.runtime_adapter !== 'agentsamd'
+    || !isActiveConnection(row) || !isReadyConnection(row) || row.auth_mode !== 'connection_token') return null;
+  const clean = value => String(value ?? '').trim();
+  const reference = clean(row.credential_ref || row.access_credential_ref);
+  const base = clean(row.endpoint_url || row.base_url).replace(/\/+$/, '');
+  if (!reference || !base) return null;
+  try {
+    const target = new URL(base + path);
+    if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) return null;
+    const credential = await resolve({ accountId, credentialId: reference, purpose: 'terminal.runtime', actor: 'agentsamd:runtime' }, row);
+    if (!credential?.value) return null;
+    const response = await fetchImpl(target.toString(), {
+      method: 'GET', headers: { [TOKEN_HEADER]: credential.value, accept: 'application/json' },
+      redirect: 'error', signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok || Number(response.headers.get('content-length') || 0) > 65536) return null;
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+    let size = 0;
+    const decode = new TextDecoder();
+    let raw = '';
+    try {
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.byteLength;
+        if (size > 65536) return null;
+        raw += decode.decode(part.value, { stream: true });
+      }
+      raw += decode.decode();
+    } finally { await reader.cancel().catch(() => {}); }
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 
 export function buildRequest(connection, job) {
   const base = String(connection.base_url || "").replace(/\/+$/, "");
