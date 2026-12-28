@@ -11,6 +11,7 @@ import { serveCadChessAsset } from "./cad-chess-assets.js";
 import { handleComposerActionAssetRequest } from "./composer-action-assets.js";
 import { handleStudioNotifications } from "./studio-notifications.js";
 import { createNotifyHost, handleNotifyRoutes } from "./notify-host.js";
+import { createWorkflowToolHandlers } from "./workflow-tool-handlers.js";
 import { handlePasskeyRoutes } from "./passkeys.js";
 import { testResendProviderConnection } from "./resend-provider.js";
 import { selectProviderConnection } from "./provider-connection-runtime.js";
@@ -1898,7 +1899,10 @@ export default {
       return handleMailApi(request, env, accountId, actorId, context);
     }
 
-    const notifyHandlers = createNotifyHost(env, { origin: url.origin, cookie: request.headers.get("cookie") || "" }).handlers;
+    const notifyHandlers = {
+      ...createNotifyHost(env, { origin: url.origin, cookie: request.headers.get("cookie") || "" }).handlers,
+      ...createWorkflowToolHandlers(env),
+    };
     const mcpRoutes = resolveMcpRoutes();
     const mcpContext = {
       routes: mcpRoutes,
@@ -2821,7 +2825,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           enforceAccountPolicy:true,
           mcpFetch,
           executionContext: context,
-          handlers: createNotifyHost(env, { origin: url.origin }).handlers,
+          handlers: {
+            ...createNotifyHost(env, { origin: url.origin }).handlers,
+            ...createWorkflowToolHandlers(env, { actorId: sid || "" }),
+          },
           authorizeTool: async ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
             // not a hard-coded provider allowlist, decides which installed
