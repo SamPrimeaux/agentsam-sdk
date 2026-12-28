@@ -51,9 +51,12 @@ export function MailSurface({
   const [selectedAddressId, setSelectedAddressId] = useState("");
   const [composeThreadId, setComposeThreadId] = useState<string | null>(null);
   const [composeInReplyTo, setComposeInReplyTo] = useState<string | null>(null);
-  const [threadMessages, setThreadMessages] = useState<WorkMailMessage[]>([]);
-  const [threadLoading, setThreadLoading] = useState(false);
-  const [threadError, setThreadError] = useState("");
+  const [threadRetry, setThreadRetry] = useState(0);
+  const [threadResult, setThreadResult] = useState<
+    | { key: string; status: "loaded"; messages: WorkMailMessage[] }
+    | { key: string; status: "error"; error: string }
+    | null
+  >(null);
   const loadThreadRef = useRef(onLoadThread);
   useEffect(() => { loadThreadRef.current = onLoadThread; }, [onLoadThread]);
   const sendableAddresses = addresses.filter((item) => item.status === "active" && item.canSend);
@@ -79,30 +82,38 @@ export function MailSurface({
   }, [folder, messages, query]);
 
   const selected = visible.find((message) => message.id === selectedId) || visible[0];
+  const threadId = selected?.threadId;
+  // Bind both render and Reply to the current mailbox + thread. An effect
+  // cleanup alone cannot protect the render before the next effect runs.
+  const threadKey = threadId && onLoadThread
+    ? JSON.stringify([activeConnectionId ?? null, threadId])
+    : null;
+  const currentThread = threadKey && threadResult?.key === threadKey ? threadResult : null;
+  const threadMessages = currentThread?.status === "loaded" ? currentThread.messages : [];
+  const threadError = currentThread?.status === "error" ? currentThread.error : "";
+  const threadLoading = Boolean(threadKey && !currentThread);
+
   useEffect(() => {
-    const threadId = selected?.threadId;
     const load = loadThreadRef.current;
     let cancelled = false;
-    if (!threadId || !load) {
-      setThreadMessages([]);
-      setThreadError("");
-      setThreadLoading(false);
-      return;
-    }
-    setThreadLoading(true);
-    setThreadError("");
+    setThreadResult(null);
+    if (!threadId || !threadKey || !load) return;
     load(threadId).then((thread) => {
-      if (!cancelled) setThreadMessages(thread.messages || []);
-    }).catch((error) => {
-      if (!cancelled) {
-        setThreadMessages([]);
-        setThreadError(error instanceof Error ? error.message : "Unable to load this conversation.");
+      if (cancelled) return;
+      const messages = thread.messages || [];
+      if (thread.id !== threadId || messages.some((message) => message.threadId && message.threadId !== threadId)) {
+        throw new Error("Conversation response did not match the selected thread.");
       }
-    }).finally(() => {
-      if (!cancelled) setThreadLoading(false);
+      setThreadResult({ key: threadKey, status: "loaded", messages });
+    }).catch((error) => {
+      if (!cancelled) setThreadResult({
+        key: threadKey,
+        status: "error",
+        error: error instanceof Error ? error.message : "Unable to load this conversation.",
+      });
     });
     return () => { cancelled = true; };
-  }, [selected?.threadId]);
+  }, [threadId, threadKey, threadRetry]);
   const mailboxConnections = connections.filter((item) => item.kind === "mailbox");
   const activeConnection =
     mailboxConnections.find((item) => item.id === activeConnectionId) ||
@@ -397,7 +408,12 @@ export function MailSurface({
             </div>
             <div style={{ marginTop: 22, display: "grid", gap: 14 }}>
               {threadLoading ? <p style={{ color: "var(--agentsam-work-muted)", fontSize: 11 }}>Loading conversation…</p> : null}
-              {threadError ? <p style={{ color: "var(--agentsam-work-danger)", fontSize: 11 }}>{threadError}</p> : null}
+              {threadError ? (
+                <div role="alert" style={{ color: "var(--agentsam-work-danger)", fontSize: 11 }}>
+                  <p>{threadError}</p>
+                  <button type="button" className="agentsam-work-toolbar-button" onClick={() => setThreadRetry((value) => value + 1)}>Retry conversation</button>
+                </div>
+              ) : null}
               {(threadMessages.length ? threadMessages : [selected]).map((message) => (
                 <article key={message.id} style={{ padding: 12, border: "1px solid var(--agentsam-work-border)", borderRadius: 10, background: "var(--agentsam-work-panel-subtle)" }}>
                   <header style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 10, color: "var(--agentsam-work-muted)" }}>

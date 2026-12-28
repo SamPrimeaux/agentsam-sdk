@@ -401,8 +401,23 @@ export function WorkProduct({
               : undefined
           }
           onLoadThread={host.getMailThread ? async (threadId) => {
+            const connectionId = snapshot.activeMailConnectionId ?? null;
             const thread = await host.getMailThread!(threadId);
-            await refreshSnapshot();
+            // The thread read marks inbound messages as read on the host.
+            // Reflect only that confirmed mutation, not an inbox-sized fetch.
+            // A completion from an obsolete mailbox must never alter the next.
+            if (thread.id === threadId && !thread.messages.some((message) => message.threadId && message.threadId !== threadId)) {
+              const markRead = (current: WorkSnapshot): WorkSnapshot => {
+                if ((current.activeMailConnectionId ?? null) !== connectionId ||
+                    !current.mail.some((message) => message.threadId === threadId && message.unread)) return current;
+                return { ...current, mail: current.mail.map((message) =>
+                  message.threadId === threadId && message.unread ? { ...message, unread: false } : message) };
+              };
+              setSnapshot(markRead);
+              const cache = snapshotBucket(SNAPSHOT_CACHE, host);
+              const cached = cache.get(cacheKey);
+              if (cached) cache.set(cacheKey, markRead(cached));
+            }
             return thread;
           } : undefined}
         />
