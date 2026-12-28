@@ -222,7 +222,7 @@ test('Studio-owned admin URLs reuse existing apps and preserve flat compatibilit
   assert.equal(resolveConsoleFile('/admin/theme-editor'), null, 'legacy Theme Editor entry is handled by the host redirect');
   const worker = readFileSync(new URL('../backend/worker/index.js', import.meta.url), 'utf8');
   assert.match(worker, /!isStudioAdminPath\(url\.pathname\)/);
-  assert.match(worker, /import \{ canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath \} from [^;]+studio-admin-routes\.mjs/);
+  assert.match(worker, /import \{ canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath, isRetiredSitesPath \} from [^;]+studio-admin-routes\.mjs/);
 });
 
 test('Growth appearance is a host-only, theme-token override', () => {

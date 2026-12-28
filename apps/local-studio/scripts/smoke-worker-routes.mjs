@@ -167,10 +167,20 @@ try {
     console.log('PASS ' + path + ' -> ' + canonicalPath + ' -> identity login');
   }
 
+  // Retired Sites URLs never render a page of their own.
+  for (const path of ['/sites', '/admin/sites', '/admin/sites/?showcase=resolve']) {
+    const response = await request(path);
+    const login = new URL(response.headers.get('location') || '/', base);
+    if (response.status !== 302 || login.pathname !== '/auth/login') {
+      throw new Error(path + ' must require identity before entering the Store, got ' +
+        response.status + ' -> ' + login.pathname);
+    }
+    console.log('PASS ' + path + ' -> identity login (retired Sites URL)');
+  }
+
   // Retired dashboard aliases are permanent compatibility redirects, then the
   // canonical destination must enforce the same identity boundary.
   const legacyAdminRedirects = [
-    ['/sites?showcase=resolve', '/admin/sites?showcase=resolve'],
     ['/chats', '/admin/chats'],
     ['/forms', '/admin/forms'],
     ['/settings/general', '/admin/settings/general'],

@@ -11,6 +11,7 @@ import { emptyGit } from "@/lib/work/git";
 import { isLegacyTutorialProject, pickRestoredProjectId } from "@/lib/work/workspace-restore";
 import { normalizeSideDock, reorderSideTabs, shouldRestoreSideStageOnStartup, type SideDock } from "@/lib/work/side-stage-layout";
 import { streamChat } from "@/lib/work/stream";
+import { isOffline } from "@/lib/connectivity";
 import { saveAccountChatTranscript } from "@/lib/work/account-chats";
 import { selectStudioWorkspaceForTurn } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
 import { localStudioRuntimeVisuals } from "@/lib/runtime-visuals/local-studio-runtime";
@@ -606,7 +607,7 @@ export const useWorkStore = create<WorkState>()(
         return chat.id;
       },
       flushOfflineQueue: async () => {
-        if (typeof navigator !== "undefined" && !navigator.onLine) return;
+        if (isOffline()) return;
         const queue = [...get().offlineQueue];
         if (!queue.length) return;
         set({ offlineQueue: [] });
@@ -1234,7 +1235,7 @@ export const useWorkStore = create<WorkState>()(
       resumeFollowups: (targetId) => {
         set((s) => ({ pausedQueueTargets: s.pausedQueueTargets.filter((id) => id !== targetId) }));
         const next = get().followupQueue.find((item) => item.targetId === targetId);
-        if (!next || get().streamingIds.includes(targetId) || (typeof navigator !== "undefined" && !navigator.onLine)) return;
+        if (!next || get().streamingIds.includes(targetId) || isOffline()) return;
         set((s) => ({ followupQueue: s.followupQueue.filter((item) => item.id !== next.id) }));
         void get().send(next.targetId, next.targetKind, next.text, {
           projectId: next.projectId,
@@ -1264,7 +1265,7 @@ export const useWorkStore = create<WorkState>()(
         const draft = (text ?? state.drafts[targetId] ?? "").trim() || (annotations.length ? 'Review selected annotation' : '');
         if (!draft && !pendingAttachments.length && !annotations.length) return;
         // Preserve unsent annotations rather than losing their context in an offline/queued turn.
-        if (annotations.length && typeof navigator !== 'undefined' && !navigator.onLine) return;
+        if (annotations.length && isOffline()) return;
         // A chat turn is not a durable goal. Goals are created explicitly via
         // the goal editor; quick questions and single replies never self-enroll.
         if (state.streamingIds.includes(targetId)) {
@@ -1289,7 +1290,7 @@ export const useWorkStore = create<WorkState>()(
           return;
         }
 
-        const offline = typeof navigator !== "undefined" && !navigator.onLine;
+        const offline = isOffline();
         if (offline) {
           const noteId = uid();
           const queued: OfflineQueuedSend = {
@@ -1638,7 +1639,7 @@ export const useWorkStore = create<WorkState>()(
         } finally {
           aborts.delete(targetId);
           set((s) => ({ streamingIds: s.streamingIds.filter((x) => x !== targetId) }));
-          if (completed && !get().pausedQueueTargets.includes(targetId) && (typeof navigator === "undefined" || navigator.onLine)) {
+          if (completed && !get().pausedQueueTargets.includes(targetId) && !isOffline()) {
             const next = get().followupQueue.find((item) => item.targetId === targetId);
             if (next) {
               set((s) => ({ followupQueue: s.followupQueue.filter((item) => item.id !== next.id) }));

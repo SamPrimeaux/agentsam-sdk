@@ -95,7 +95,7 @@ import { handleStudioChatHistory } from "./studio-chat-history.js";
 import { handleSdkSessionSync } from "./sdk-session-sync.js";
 import { workflowScope, WORKFLOW_ACCOUNT_HEADER } from "./workflow-account.js";
 import {handleOpenScadLibraries} from "./cad-openscad-libraries.js";
-import { canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath } from "../../shared/studio-admin-routes.mjs";
+import { canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath, isRetiredSitesPath } from "../../shared/studio-admin-routes.mjs";
 import { isLocalStudioEcommerceDocumentPath } from "../../shared/ecommerce-admin-routes.mjs";
 import { handleKnowledgeNodeApiRequest } from "./knowledge-node-api.js";
 import { completeGmailOAuth, isGmailOAuthCallbackRequest } from "./gmail-service.js";
@@ -1357,10 +1357,10 @@ export default {
       return Response.redirect(target, 302);
     }
 
-    // /sites is a legacy entry URL. Local Studio owns the canonical Store route;
-    // keep auth and query state, then send users to that existing UI.
+    // Retired Sites URLs (old bookmarks and Theme Store handoffs) enter the
+    // canonical Store route with auth and query state intact.
     if ((request.method === "GET" || request.method === "HEAD") &&
-        url.pathname === "/sites") {
+        isRetiredSitesPath(url.pathname)) {
       const denied = await guardStudioDocument(request, env);
       if (denied) return denied;
       const target = new URL("/admin/store", request.url);

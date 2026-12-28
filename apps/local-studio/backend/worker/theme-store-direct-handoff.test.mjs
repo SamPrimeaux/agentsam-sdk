@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const source=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 
 test('Theme Store Add uses a native authenticated install route, not the embedded Online Store',()=>{
-  const sites=source('../../frontend/src/routes/(apps)/admin/sites.tsx');
+  const sites=source('../../frontend/src/components/store/ThemeStoreInstallEntry.tsx');
   const store=source('../../frontend/src/routes/(apps)/admin/store.tsx');
   assert.match(sites,/themeStoreTrySelection/);
   assert.match(sites,/useCurrentUserState/);
@@ -16,7 +16,7 @@ test('Theme Store Add uses a native authenticated install route, not the embedde
   assert.match(sites,/navigateApp\(destination\.pathname \+ destination\.search\)/);
   assert.doesNotMatch(sites,/window\.location\.replace/);
   assert.doesNotMatch(sites,/<iframe|EcommerceAppView|indexedDB|localStorage/);
-  assert.match(store,/<Navigate to="\/admin\/sites" search=\{selected\} replace \/>/);
+  assert.match(store,/<ThemeStoreInstallEntry selection=\{selected\} \/>/);
   assert.doesNotMatch(store,/if \(search\.theme_sku \|\| search\.action/);
 });
 

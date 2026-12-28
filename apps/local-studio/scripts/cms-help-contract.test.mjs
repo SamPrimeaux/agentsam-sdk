@@ -9,7 +9,6 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFileSync(resolve(root, path), 'utf8');
 
 const cmsFrame = read('frontend/src/components/sites/CmsOnlineStoreFrame.tsx');
-const sitesPage = read('frontend/src/components/sites/SitesStudioPage.tsx');
 const cmsRoute = read('frontend/src/routes/(apps)/cms.tsx');
 const globalShell = read('frontend/agentsam/AgentSamShell.tsx');
 const navigation = read('frontend/agentsam/use-studio-navigation.tsx');
@@ -30,13 +29,6 @@ test('content-only CMS shows setup actions without impersonating a live storefro
   assert.doesNotMatch(cmsFrame, /Content project · Theme not installed/);
 });
 
-test('Sites distinguishes content-only records from connected storefronts and local drafts', () => {
-  assert.match(sitesPage, /Connected sites and content projects/);
-  assert.match(sitesPage, /Content-only project/);
-  assert.match(sitesPage, /No local theme drafts yet/);
-  assert.doesNotMatch(sitesPage, /No saved sites on this installation yet/);
-});
-
 test('global and contextual help icons lead to real documentation routes', () => {
   // Documentation was consolidated under Settings; the removed global /docs
   // utility must not be reintroduced just to satisfy an obsolete test.
@@ -49,7 +41,6 @@ test('global and contextual help icons lead to real documentation routes', () =>
   assert.match(globalShell, /onNavigate: go/);
   assert.match(cmsRoute, /<Navigate[\s\S]*to="\/admin\/store"[\s\S]*replace/);
   assert.match(docsHome, /createFileRoute\(["']\/\(apps\)\/docs["']\)/);
-  assert.match(sitesPage, /go\('\/admin\/help\/cms'\)/);
   assert.match(cmsGuide, /createFileRoute\(["']\/\(apps\)\/help\/cms["']\)/);
   assert.match(cmsGuide, /<Navigate[\s\S]*to="\/admin\/help\/cms"[\s\S]*replace/);
   assert.match(read('frontend/src/routes/(apps)/admin/help/cms.tsx'), /From theme to a verified storefront/);

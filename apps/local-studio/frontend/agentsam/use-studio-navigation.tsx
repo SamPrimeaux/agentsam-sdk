@@ -85,7 +85,8 @@ export function getStudioNavigationIcon(icon?: string) {
 }
 
 export function toNavDestination(item: StudioNavigationNode): NavDestination {
-  const Icon = getStudioNavigationIcon(item.icon);
+  // An icon name this shell does not ship still gets the generic app mark.
+  const Icon = getStudioNavigationIcon(item.icon) ?? (item.icon ? Layers3 : undefined);
   return {
     ...item,
     icon: Icon ? <Icon /> : undefined,

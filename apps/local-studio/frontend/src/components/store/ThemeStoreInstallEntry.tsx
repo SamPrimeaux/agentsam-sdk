@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { createFileRoute, Navigate, useLocation } from '@tanstack/react-router';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
 import { RedirectToSignIn } from '@/lib/auth/gates';
 import { themeStoreTrySelection } from '@/lib/apps/theme-store-selection';
@@ -13,7 +12,7 @@ type InstallState = 'installing' | 'opening' | 'error';
  * checksum verification and all CMS persistence. Do not mount the Online Store
  * iframe or any storefront preview merely to create an editable draft.
  */
-function ThemeStoreInstallEntry({ selection }: { selection: ThemeSelection }) {
+export function ThemeStoreInstallEntry({ selection }: { selection: ThemeSelection }) {
   const { user, isPending } = useCurrentUserState();
   const [attempt, setAttempt] = useState(0);
   const startedAttempt = useRef(-1);
@@ -97,23 +96,3 @@ function ThemeStoreInstallEntry({ selection }: { selection: ThemeSelection }) {
     </main>
   );
 }
-
-/** /admin/sites is the direct install handoff; ordinary site management lives at /admin/store. */
-function CanonicalSitesEntry() {
-  const location = useLocation();
-  const params = new URLSearchParams(location.searchStr);
-  const selection = themeStoreTrySelection({
-    action: params.get('action'),
-    theme_sku: params.get('theme_sku'),
-    theme_version: params.get('theme_version'),
-  });
-  if (selection) return <ThemeStoreInstallEntry selection={selection} />;
-  return <Navigate to="/admin/store" search={{
-    site_id: /^[A-Za-z0-9_-]{1,160}$/.test(params.get('site_id') || '')
-      ? params.get('site_id')! : undefined,
-    theme_sku: undefined, theme_version: undefined, action: undefined,
-    view: undefined,
-    stock: undefined,
-  }} replace />;
-}
-export const Route = createFileRoute('/(apps)/admin/sites')({ component: CanonicalSitesEntry });

@@ -28,14 +28,12 @@ test('host routes authenticated Ecommerce CMS and AgentSam APIs rather than retu
   assert.match(ecommerceApi, /path.startsWith\(\"\/api\/admin\/growth\/\"\)/);
 });
 test('installed site and theme-editor entrypoints stay inside the Local Studio app host', () => {
-  const sites = read('../frontend/src/routes/(apps)/sites.tsx');
-  assert.match(sites, /<Navigate to="\/admin\/sites"/);
-  const adminSites = read('../frontend/src/routes/(apps)/admin/sites.tsx');
-  assert.match(adminSites, /themeStoreTrySelection/);
-  assert.match(adminSites, /navigateApp\(destination\.pathname \+ destination\.search\)/);
-  assert.match(adminSites, /<Navigate to="\/admin\/store"/);
-  assert.doesNotMatch(sites, /window\.location\.replace/);
-  assert.doesNotMatch(adminSites, /window\.location\.(assign|replace)/);
+  const store = read('../frontend/src/routes/(apps)/admin/store.tsx');
+  assert.match(store, /<ThemeStoreInstallEntry selection=\{selected\} \/>/);
+  assert.doesNotMatch(store, /<Navigate/);
+  const install = read('../frontend/src/components/store/ThemeStoreInstallEntry.tsx');
+  assert.match(install, /navigateApp\(destination\.pathname \+ destination\.search\)/);
+  assert.doesNotMatch(install, /window\.location\.(assign|replace)/);
   const shell = read('../frontend/agentsam/AgentSamShell.tsx');
   assert.match(shell, /desktopEcommerceHostDestination/);
   const routing = read('../frontend/src/lib/apps/ecommerce-routing.ts');
