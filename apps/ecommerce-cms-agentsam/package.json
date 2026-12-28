@@ -16,7 +16,7 @@
     "preview": "node bin/ecommerce.mjs preview",
     "build:frontend": "npm run build --prefix frontend",
     "build:assets": "node bin/build-assets.mjs",
-    "build": "npm run verify:cms && npm run build:frontend && npm run build:assets",
+    "build": "node scripts/compile-portable-styles.mjs && npm run build:frontend && npm run build:assets",
     "dev": "npm run build && wrangler dev",
     "deploy": "npm run build && wrangler deploy",
     "test:package": "node --test tests/package-boundaries.test.mjs && npm run test:tools",

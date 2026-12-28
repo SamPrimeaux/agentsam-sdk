@@ -22,12 +22,15 @@ function timed(label, operation) {
   try { const result=operation(); ok=true; return result; }
   finally { console.log('[source-build timing] '+JSON.stringify({step:label,ok,duration_ms:Math.round(performance.now()-started)})); }
 }
+// Workers Builds sets WORKERS_CI. main requires the `verify` check, which already ran
+// the backend tests and Worker smoke, so the deploy build does not repeat them.
+const buildScript = process.env.WORKERS_CI ? 'cf:build:deploy' : 'cf:build';
 const steps = [
   ['Install root dependencies', npm, ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], repo],
   ['Install Ecommerce dependencies', npm, ['run', 'install:studio'], ecommerce],
   ['Verify Ecommerce installer', process.execPath, ['--test', 'apps/ecommerce-cms-agentsam/tests/install-studio-deps.test.mjs'], repo],
   ['Install Studio dependencies', npm, ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], studio],
-  ['Build and verify complete hosted application', npm, ['run', 'cf:build'], studio],
+  ['Build and verify complete hosted application', npm, ['run', buildScript], studio],
 ];
 
 if (process.argv.includes('--plan')) {
@@ -73,6 +76,6 @@ if (process.argv.includes('--plan')) {
   }));
 
   console.log('[source-build] Build and verify complete hosted application');
-  timed('hosted application build and verification',()=>execFileSync(npm, ['run', 'cf:build'], { cwd: studio, stdio: 'inherit', env: nestedEnvironment }));
+  timed('hosted application build and verification',()=>execFileSync(npm, ['run', buildScript], { cwd: studio, stdio: 'inherit', env: nestedEnvironment }));
   console.log('[source-build timing] '+JSON.stringify({step:'total',ok:true,duration_ms:Math.round(performance.now()-buildStarted)}));
 }

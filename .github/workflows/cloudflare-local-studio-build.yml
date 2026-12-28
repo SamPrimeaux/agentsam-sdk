@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
       - name: Reuse exact main CI verdict (no compilation)
@@ -43,7 +43,7 @@ jobs:
         working-directory: apps/local-studio
     steps:
       - name: Checkout explicitly selected release
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1
@@ -61,7 +61,7 @@ jobs:
           NODE
 
       - name: Use Cloudflare Node version
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version-file: apps/local-studio/.nvmrc
 
