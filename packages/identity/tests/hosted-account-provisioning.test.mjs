@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+import { hashPassword } from '../src/core/password-crypto.js';
+import { createD1PasswordResetService } from '../src/recovery/d1-password-reset.js';
 import { test } from 'node:test';
 import { createIamCompatIdentityAdapter } from '../src/adapters/iam-compat/index.js';
 import { createIdentityService } from '../src/server/identity-service.js';
@@ -12,12 +15,14 @@ import { createRouteRegistry, defineRouteProjection } from '../src/contracts/rou
 function boot() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(`PRAGMA foreign_keys=ON;
-    CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'human', email TEXT UNIQUE, display_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'human', email TEXT UNIQUE, display_name TEXT NOT NULL, password_hash TEXT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, display_name TEXT, password_hash TEXT NOT NULL, salt TEXT NOT NULL, status TEXT DEFAULT 'active', created_at TEXT, updated_at TEXT, default_account_id TEXT REFERENCES accounts(id));
     CREATE TABLE account_memberships (account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'member', status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY(account_id,user_id));
     CREATE TRIGGER trg_accounts_requires_auth_user BEFORE INSERT ON accounts FOR EACH ROW WHEN NEW.id IS NOT NULL AND NEW.type <> 'system' BEGIN SELECT RAISE(ABORT, 'accounts.id must match an existing auth_users.id') WHERE NOT EXISTS (SELECT 1 FROM auth_users WHERE id=NEW.id); END;
     CREATE TABLE account_identities (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), provider TEXT NOT NULL, provider_subject TEXT NOT NULL, email TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(provider,provider_subject));
-    CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES auth_users(id), account_id TEXT REFERENCES accounts(id), expires_at TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT, type TEXT NOT NULL DEFAULT 'browser');`);
+    CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES auth_users(id), account_id TEXT REFERENCES accounts(id), expires_at TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT, last_active_at INTEGER, revoke_reason TEXT, type TEXT NOT NULL DEFAULT 'browser');
+    CREATE TABLE identity_recovery_attempts (id TEXT PRIMARY KEY, user_id TEXT, email TEXT NOT NULL, channel TEXT NOT NULL, purpose TEXT NOT NULL, code_hash TEXT, status TEXT NOT NULL DEFAULT 'pending', attempt_count INTEGER NOT NULL DEFAULT 0, expires_at INTEGER, metadata_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
+    CREATE UNIQUE INDEX idx_recovery_one_pending ON identity_recovery_attempts(lower(email),channel,purpose) WHERE status='pending';`);
   const db = {
     prepare(sql) {
       const bind = (...args) => ({
@@ -85,4 +90,38 @@ test('hosted signup HTTP endpoint returns a session for an account with owner au
   assert.ok(cookie, 'signup delivers a browser session');
   const user = sqlite.prepare('SELECT id, default_account_id FROM auth_users WHERE email=?').get('http-signup@example.test');
   assertOwner(sqlite, user.id, user.default_account_id);
+});
+
+test('hosted login and verified recovery use only the principal hash, never a stale account copy', async () => {
+  const { sqlite, db, adapter, identity, app, routeRegistry } = boot();
+  const email = 'recover@example.test';
+  const oldPassword = 'original-test-password';
+  const nextPassword = 'replacement-test-password';
+  const registered = await identity.signup({ email, password: oldPassword });
+  assert.equal(registered.ok, true);
+  const stale = await hashPassword('obsolete-account-password');
+  sqlite.prepare('UPDATE accounts SET password_hash=? WHERE id=?').run(stale.hashHex, registered.accountId);
+  const call = (route, body) => handleIdentityWorkerRequest(new Request(`https://studio.test${route}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  }), { DB: db }, { adapter, identity, app, routeRegistry, passwordReset });
+  let emailed;
+  const passwordReset = createD1PasswordResetService({
+    db, hashPassword,
+    hashCode: async ({ email, attemptId, code }) => createHash('sha256').update(`fixture:${email}:${attemptId}:${code}`).digest('hex'),
+    findEligibleUser: async (email) => {
+      const u = await adapter.findUserByEmail(email);
+      return u?.status === 'active' && u.account_status === 'active' ? { id: u.id, email: u.email, accountId: u.default_account_id } : null;
+    },
+    sendResetEmail: async ({ code }) => { emailed = code; },
+  });
+  assert.equal((await call('/api/auth/login', { email, password: oldPassword })).status, 200);
+  assert.equal((await call('/api/auth/login', { email, password: 'obsolete-account-password' })).status, 401);
+  assert.equal((await call('/api/auth/password-reset/request', { email })).status, 200);
+  assert.match(emailed, /^\d{6}$/);
+  const reset = await call('/api/auth/password-reset/confirm', { email, code: emailed, password: nextPassword, confirm_password: nextPassword });
+  assert.equal(reset.status, 200);
+  assert.equal((await call('/api/auth/login', { email, password: oldPassword })).status, 401);
+  assert.equal((await call('/api/auth/login', { email, password: nextPassword })).status, 200);
+  assert.equal(sqlite.prepare('SELECT revoke_reason FROM auth_sessions WHERE id=?').get(registered.sessionId).revoke_reason, 'password_reset');
+  assertOwner(sqlite, registered.user.id, registered.accountId);
 });
