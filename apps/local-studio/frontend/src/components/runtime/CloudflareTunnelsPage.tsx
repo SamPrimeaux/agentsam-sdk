@@ -42,10 +42,11 @@ function RepairPanel({ repair, returnTo, onRefresh, onAccountChanged }: {
         await selectLocalStudioCloudflareAccount(id);
         onAccountChanged();
       } else {
-        await startLocalStudioProviderConnection("cloudflare", {
+        const outcome = await startLocalStudioProviderConnection("cloudflare", {
           returnTo, capabilities: repair.capabilities, ...(repair.connection_id ? { connectionId: repair.connection_id } : {}),
         });
-        setMessage("Continue authorization in Cloudflare, then refresh this page.");
+        if (outcome.already_authorized) onRefresh();
+        else setMessage("Continue authorization in Cloudflare, then refresh this page.");
       }
     } catch {
       setFailed(true); setMessage("Could not complete this action. Check the connection and try again.");

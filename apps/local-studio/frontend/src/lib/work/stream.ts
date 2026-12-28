@@ -16,6 +16,8 @@ import {
 import { MACHINE_TOOL_NAMES, createToolFrameParser, encodeUiToolResult, shouldAttachUiTools, trimWireHistory, type UiToolCall } from "./ui-tools";
 import { createToolRoundGuard } from "@inneranimalmedia/agentsam-sdk/agent/tool-round-policy";
 import { createUiToolRuntime } from "./ui-tool-runtime";
+import { CONNECTED_TOOL_NAMES, connectedToolsForRunMode, runConnectedTool } from "./connected-tools";
+import { providerSupportsUiTools } from "../chat/chat-tools";
 import { createViewerToolDeps } from "./ui-tool-deps";
 import { hasEnrolledMachine, runMachineTool } from "./machine-tools";
 import { identitySessionExists, invokeLocalProvider, invokeStudioChat, isPackagedDesktop } from "@/lib/desktop/tauri";
@@ -130,7 +132,11 @@ export async function streamChat(opts: {
     workspace: opts.workspace,
   };
 
-  if (isPackagedDesktop()) {
+  const desktop = isPackagedDesktop();
+  const connectedMode = connectedToolsForRunMode(opts.runMode).length > 0 && providerSupportsUiTools(opts.provider);
+  const desktopAccountLoop = desktop && (connectedMode || Boolean(cloudRepo))
+    && await identitySessionExists().catch(() => false);
+  if (desktop && !desktopAccountLoop) {
     if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
 
     // Desktop is local-capable even while signed in. Try the same machine provider
@@ -245,16 +251,22 @@ export async function streamChat(opts: {
   const githubRuntime = !cloudRepo && opts.messages.some(m => m.role === "user" && MENTIONS_GITHUB.test(m.content))
     ? createGithubToolRuntime(opts.chatId ?? "", opts.signal) : null;
   const hasMachine = !cloudRepo && opts.runMode !== "ask" && await hasEnrolledMachine(opts.signal);
+  const hasConnectedTools = connectedMode && (!desktop || desktopAccountLoop);
   let combined = "";
   for (;;) {
     if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
-    const res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify({ ...requestBody, messages: trimWireHistory(wire), ui_tools: hasToolContext, machine_tools: hasMachine, github_tools: Boolean(githubRuntime), ...repoRequest }),
-      signal: opts.signal,
-    });
+    const turnBody = { ...requestBody, messages: trimWireHistory(wire), ui_tools: hasToolContext,
+      machine_tools: hasMachine, github_tools: Boolean(githubRuntime), connected_tools: hasConnectedTools, ...repoRequest };
+    const res = desktopAccountLoop
+      ? await invokeStudioChat(turnBody).then(bridged => new Response(bridged.body, { status: bridged.status, headers: { "Content-Type": bridged.content_type || "text/plain" } }))
+      : await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify(turnBody),
+          signal: opts.signal,
+        });
+    if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
 
     if (!res.ok) {
       let message = `Studio model error ${res.status}`;
@@ -309,7 +321,7 @@ export async function streamChat(opts: {
     }
     combined += (combined && roundText ? separator : "") + roundText;
     if (!calls.length) return combined;
-    if (!hasToolContext && !hasMachine && !repoRuntime && !githubRuntime) throw new Error("unexpected_tool_call");
+    if (!hasToolContext && !hasMachine && !repoRuntime && !githubRuntime && !hasConnectedTools) throw new Error("unexpected_tool_call");
     toolRoundGuard.beginRound();
     const signature = calls.map(call => {
       let args: unknown = call.arguments;
@@ -323,10 +335,11 @@ export async function streamChat(opts: {
       if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
       const onMachine = MACHINE_TOOL_NAMES.has(call.name);
       const onRepo = REPO_TOOL_NAMES.has(call.name) && (repoRuntime ?? githubRuntime);
-      const kind = onMachine ? "machine" : onRepo ? "repo" : "viewer";
-      const label = `${onMachine ? "Machine" : onRepo ? "GitHub" : "Viewer"}: ${call.name}`;
-      emitActivity(`tool.${kind}.start`, label, call.arguments.slice(0, 200));
-      const result = onMachine ? await runMachineTool(call, opts.signal)
+      const onConnected = hasConnectedTools && CONNECTED_TOOL_NAMES.has(call.name);
+      const kind = onConnected ? "connected" : onMachine ? "machine" : onRepo ? "repo" : "viewer";
+      const label = `${onConnected ? "Connected service" : onMachine ? "Machine" : onRepo ? "GitHub" : "Viewer"}: ${call.name}`;
+      emitActivity(`tool.${kind}.start`, label, onConnected ? undefined : call.arguments.slice(0, 200));
+      const result = onConnected ? await runConnectedTool(call, opts.signal, opts.chatId) : onMachine ? await runMachineTool(call, opts.signal)
         : onRepo ? await onRepo.execute(call) : await toolRuntime.execute(call);
       emitActivity(result.ok ? `tool.${kind}.done` : `tool.${kind}.failed`, label, result.ok ? undefined : String(result.error ?? ""));
       wire.push({ role: "tool", tool_call_id: call.id, content: encodeUiToolResult(result) });

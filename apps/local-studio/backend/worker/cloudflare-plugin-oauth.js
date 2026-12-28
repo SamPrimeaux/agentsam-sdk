@@ -421,6 +421,10 @@ export function createCloudflarePluginOAuthStore(env, options = {}) {
         status:"connected",
       };
     },
+    reconcileExistingGrant:async ownerId=>{
+      const { materializeCloudflarePlugin }=await import("./plugin-registry.js");
+      return materializeCloudflarePlugin(env,ownerId,{...options,force:true});
+    },
     setPreferred:(ownerId,id)=>setPreferred(env,ownerId,id),
     revoke:(ownerId,id)=>revoke(env,ownerId,id),
     resolveAccessToken:(ownerId,options)=>resolveAccessToken(env,ownerId,options),

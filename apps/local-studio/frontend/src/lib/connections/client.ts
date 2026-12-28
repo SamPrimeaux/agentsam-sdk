@@ -256,7 +256,7 @@ export async function updateSideStageVisibility(pluginId: string, enabled: boole
 
 export async function startLocalStudioProviderConnection(
   provider: string,
-  options: { returnTo?: string; packs?: string[]; capabilities?: string[]; connectionId?: string } = {},
+  options: { returnTo?: string; packs?: string[]; capabilities?: string[]; connectionId?: string; forceReauth?: boolean } = {},
 ) {
   const providerId = String(provider || "").trim().toLowerCase();
   if (!/^[a-z0-9_-]+$/.test(providerId)) {
@@ -265,6 +265,7 @@ export async function startLocalStudioProviderConnection(
 
   const query = new URLSearchParams();
   if (options.returnTo) query.set("return_to", options.returnTo);
+  if (options.forceReauth === true) query.set("force_reauth", "1");
   if (options.packs?.length) query.set("packs", options.packs.join(","));
   if (options.capabilities?.length) {
     query.set("capabilities", options.capabilities.join(","));
@@ -279,9 +280,11 @@ export async function startLocalStudioProviderConnection(
   const payload = await connectionRequest<{
     ok?: boolean;
     authorize_url?: string;
+    already_authorized?: boolean;
     error?: string;
   }>("/api/connections/" + encodeURIComponent(providerId) + "/start" + suffix);
 
+  if (payload?.already_authorized === true) return payload;
   const authorizeUrl = String(payload?.authorize_url || "").trim();
   if (!authorizeUrl) {
     throw new Error(payload?.error || "provider_authorize_url_missing");

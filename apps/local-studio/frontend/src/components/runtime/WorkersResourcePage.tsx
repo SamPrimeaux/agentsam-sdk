@@ -138,7 +138,8 @@ function RepairAction({ repair, returnTo, onDone }: { repair: CloudflareRepair; 
         await selectLocalStudioCloudflareAccount(accountId);
         onDone(true);
       } else if (repair.kind === "connect" || repair.kind === "add_permission") {
-        await startLocalStudioProviderConnection("cloudflare", { capabilities: repair.capabilities, returnTo });
+        const outcome = await startLocalStudioProviderConnection("cloudflare", { capabilities: repair.capabilities, returnTo });
+        if (outcome.already_authorized) onDone(false);
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Couldn't repair the Cloudflare connection. Try again.");

@@ -12,11 +12,16 @@ export function routineRead(tool) {
 
 export async function accountPolicyFor(db, accountId) {
   if (!db?.prepare || !accountId) throw new Error('account_policy_context_required');
+  // Reads on every discovery/run should not acquire D1's writer lock.
+  // Seed only a missing record; the conflict guard handles concurrent first use.
+  const read = () => db.prepare('SELECT * FROM agentsam_account_policy WHERE account_id=?').bind(accountId).first();
+  const existing = await read();
+  if (existing) return existing;
   // A new account starts with OAuth-granted tools available automatically.
   // Existing explicit Ask/Custom preferences remain untouched.
   const seed = db.prepare("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES (?,'auto') ON CONFLICT(account_id) DO NOTHING").bind(accountId);
   if (typeof seed.run === 'function') await seed.run();
-  return db.prepare('SELECT * FROM agentsam_account_policy WHERE account_id=?').bind(accountId).first();
+  return read();
 }
 
 export function evaluateAccountToolPolicy(policy, tool) {

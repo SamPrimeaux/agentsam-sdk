@@ -102,6 +102,7 @@ import { handleKnowledgeNodeApiRequest } from "./knowledge-node-api.js";
 import { completeGmailOAuth, isGmailOAuthCallbackRequest } from "./gmail-service.js";
 import { completeConnectorOAuth, isConnectorOAuthCallbackRequest, refreshStudioGithubGrant } from "./connector-oauth.js";
 import { createLocalStudioPluginRuntime, loadPluginRegistry, updateLocalStudioPluginPreferences } from "./plugin-registry.js";
+import { searchConnectedAgentTools } from "./connected-agent-tools.js";
 import { updatePluginProfile } from "./plugin-profile.js";
 import { listPluginTools } from "./plugin-tools.js";
 import { savePluginIcon, readPluginIcon, clearPluginIcon, PLUGIN_ICON_MAX_BYTES } from "./plugin-icon.js";
@@ -2805,11 +2806,18 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const accountId = sid ? await sessionAccount() : credential?.accountId;
       if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
       const body = await request.json().catch(() => ({}));
+      const action = body?.action || "execute";
+      if (!["execute", "agent_execute", "discover"].includes(action)) return json({ ok: false, error: "plugin_tool_action_invalid" }, 400);
       const toolKey = String(body?.tool_key || "").trim();
-      if (!toolKey) return json({ ok: false, error: "tool_key_required" }, 400);
+      if (action !== "discover" && !toolKey) return json({ ok: false, error: "tool_key_required" }, 400);
+      if (action === "discover" && (typeof body.query !== "string" || body.query.length > 300))
+        return json({ ok: false, error: "plugin_tool_query_invalid" }, 400);
+      const authorize = async tool => (tool.account_id == null || tool.account_id === accountId)
+        && Boolean(tool.plugin_key) && (!credential || await accountCredentialAllowsTool(env.DB, credential, tool));
       try {
         const runtime = await createLocalStudioPluginRuntime(env, accountId, {
-          toolKey,
+          toolKey: toolKey || undefined,
+          agentToolsOnly: action !== "execute",
           enforceAccountPolicy:true,
           mcpFetch,
           executionContext: context,
@@ -2818,22 +2826,24 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
             // Registry rows are already account-scoped; the tool contract,
             // not a hard-coded provider allowlist, decides which installed
             // plugin may execute.
-            allowed: (tool.account_id == null || tool.account_id === accountId) && Boolean(tool.plugin_key)
-              && (!credential || await accountCredentialAllowsTool(env.DB, credential, tool)),
+            allowed: await authorize(tool),
           }),
-          requireApproval: () => Boolean(sid && body?.approved === true),
+          requireApproval: () => Boolean(action === "execute" && sid && body?.approved === true),
         });
+        if (action === "discover") {
+          return json({ ok: true, ...await searchConnectedAgentTools(runtime, body.query, authorize) });
+        }
         const result = await runtime.execute(toolKey, body?.arguments || {}, {
           accountId,
           agentRunId: body?.agent_run_id || null,
           conversationId: body?.conversation_id || null,
           callIndex: body?.call_index,
-          sourceClient: credential ? "sdk-api-key" : "local-studio",
+          sourceClient: credential ? "sdk-api-key" : action === "agent_execute" ? "local-studio-agent" : "local-studio",
         });
         return json({ ok: true, tool_key: toolKey, result });
       } catch (error) {
         const code = String(error?.code || error?.message || "plugin_tool_error");
-        const status = code === "AGENTSAM_TOOL_NOT_APPROVED" ? 409 : code.includes("not_found") ? 404 : 400;
+        const status = code === "AGENTSAM_TOOL_NOT_APPROVED" ? 409 : code === "AGENTSAM_TOOL_NOT_AUTHORIZED" ? 403 : code.includes("not_found") ? 404 : 400;
         return json({ ok: false, error: code.slice(0, 160) }, status);
       }
     }
