@@ -132,6 +132,7 @@ describe('codebaseindex real execution', () => {
 
     const result = await runCodebaseindexIngest({
       root,
+      storage: 'sqlite',
       include: ['src'],
       exclude: [],
       embeddingChoice: 'none',
@@ -182,6 +183,7 @@ describe('codebaseindex real execution', () => {
 
     const result = await runCodebaseindexIngest({
       root,
+      storage: 'sqlite',
       include: ['src'],
       exclude: [],
       embeddingChoice: 'fixture|deterministic|3',

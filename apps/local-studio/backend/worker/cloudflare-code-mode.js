@@ -277,7 +277,7 @@ export function buildApiUrl(requestOptions, accountId) {
   return url;
 }
 
-function cloudflareProvider(connection, options = {}) {
+export function cloudflareProvider(connection, options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   let requestCount = 0;
   return {
@@ -303,6 +303,7 @@ function cloudflareProvider(connection, options = {}) {
           if (requestCount > 25) throw new Error('cloudflare_code_mode_request_limit');
           const method = clean(input?.method || 'GET').toUpperCase();
           if (!METHODS.has(method)) throw new Error(`cloudflare_api_method_not_allowed:${method}`);
+          if(method!=='GET' && options.allowWrites!==true) throw new Error('cloudflare_write_requires_action_approval');
           const response = await fetchImpl(buildApiUrl(input, connection.accountId), {
             method,
             redirect: 'error',

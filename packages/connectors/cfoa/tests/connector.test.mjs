@@ -10,7 +10,7 @@ import {
   handleCloudflareConnectionRequest,
   unionCloudflareScopes,
 } from '../src/routes.js';
-import { refreshCloudflareUserOauthToken } from '../src/credential.js';
+import { refreshCloudflareUserOauthToken, resolveCloudflareCredential } from '../src/credential.js';
 
 const permissionRegistry = {
   async getOAuthPermissionCatalog(providerKey) {
@@ -493,4 +493,15 @@ describe('cloudflare connector', () => {
     );
     assert.equal(writes.some(write => write.sql.includes("last_refresh_error_code='scope_downgrade'")), false);
   });
+});
+
+it('account-owned auto mode never falls back to a platform API token even with a missing grant',async()=>{
+  const env={DB:{},CLOUDFLARE_API_TOKEN:'not-user-token',CLOUDFLARE_ACCOUNT_ID:'platform-account',
+    pluginOAuthStore:{resolveAccessToken:async()=>null}};
+  const result=await resolveCloudflareCredential({env,ownerId:'account-1'});
+  assert.equal(result.status,'authorization_required');
+  assert.equal(result.bearerToken,null);
+  assert.equal(result.accountId,null);
+  const explicitService=await resolveCloudflareCredential({env,authMode:'token'});
+  assert.equal(explicitService.source,'api_token');
 });

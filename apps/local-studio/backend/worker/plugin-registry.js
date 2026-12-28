@@ -16,6 +16,7 @@ import { executeCompletefulNative } from './completeful-native.js';
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { runRemotePluginTool, isLegacyGithubProjection } from './plugin-oauth.js';
 import { executeGoogleGmailMcpTool } from './google-gmail-mcp.js';
+import { executeRegisteredGithubTool, isRegisteredGithubTool, isRegisteredGithubWrite } from './github-ide-service.js';
 import { inspectOwnedPrimeTechArtifact } from './primetech-hosted-media.js';
 import { createCloudflarePluginOAuthStore } from "./cloudflare-plugin-oauth.js";
 import { LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST } from './cloudflare-runtime-manifest.js';
@@ -378,7 +379,10 @@ export async function loadPluginRegistry(env, accountId, options = {}) {
       return null;
     }),
   ]);
-  return { plugins, tools:(tools || []).filter(tool => !isLegacyGithubProjection(tool.plugin_key, tool.tool_key)), toolsVerified:tools !== null };
+  const codeMode=LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST.tools.find(tool=>tool.tool_key==='cloudflare-api-runtime.execute');
+  return { plugins, tools:(tools || []).filter(tool => !isLegacyGithubProjection(tool.plugin_key, tool.tool_key))
+    .map(tool=>tool.tool_key===codeMode.tool_key && tool.plugin_key==='cloudflare-api-runtime'
+      ? {...tool,description:codeMode.description,input_schema:codeMode.input_schema} : tool), toolsVerified:tools !== null };
 }
 
 export async function updateLocalStudioPluginPreferences(env, accountId, pluginId, value = {}) {
@@ -423,6 +427,7 @@ export function connectedAgentToolRows(registry, accountId, handlers = {}) {
     const owners = connected.filter(row => row.plugin_key === tool.plugin_key);
     if (!tool.plugin_key || !owners.length || Number(tool.is_active) !== 1
       || (tool.account_id != null && tool.account_id !== accountId)) return false;
+    if (isRegisteredGithubTool(tool)) return true;
     const target = resolvePluginDispatchTarget(tool);
     if (tool.plugin_key === 'cloudflare-api-runtime')
       return ['cloudflare-api-runtime.docs','cloudflare-api-runtime.search','cloudflare-api-runtime.execute'].includes(tool.tool_key)
@@ -521,6 +526,7 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
         result = await executeAgentSamCloudflareProgram(env, accountId, args.code, {
           accountId: args.account_id,
           fetchImpl: options.mcpFetch || fetch,
+          allowWrites: options.enforceAccountPolicy===true && args.allow_writes===true,
           connectors,
         });
       } else {
@@ -638,7 +644,11 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
   };
   // Scope the account policy check to the authenticated Studio execution path.
   const policy = options.enforceAccountPolicy ? await accountPolicyFor(env.DB,accountId) : null;
-  const evaluate = async tool => evaluateAccountToolPolicy(policy, tool);
+  const evaluate = async (tool,args) => evaluateAccountToolPolicy(policy,
+    tool.tool_key==='cloudflare-api-runtime.execute' && tool.plugin_key==='cloudflare-api-runtime' && args?.allow_writes!==true
+      ? {...tool,risk_level:'low',connector_access_class:'read',requires_approval:0,requires_confirmation:0}
+      : isRegisteredGithubWrite(tool) ? {...tool,risk_level:tool.risk_level==='critical'?'critical':'high',requires_approval:1} : tool,
+    {delegatedMachineOperation:options.internalMachineDispatch===true && !isRegisteredGithubTool(tool) && tool.plugin_key!=='cloudflare-api-runtime'});
   // First-party surfaces may contribute DB-registered tools that are not an
   // account-installed remote plugin. They still run through this same runtime,
   // authorization, approval, dispatch and audit path.
@@ -667,6 +677,19 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
     accountId,
     db: env.DB,
     dispatchers: { plugin: dispatch, codemode: dispatch, mcp: mcpDispatch, native: nativeDispatch, internal: nativeDispatch },
+    resolveDispatcher: async ({tool,target}) => isRegisteredGithubTool(tool)
+      ? async ({tool,args,context}) => {
+        const startedAt=Date.now();
+        const owner=registry.plugins.find(row=>row.plugin_key==='github' && (!context?.pluginInstallationId || row.installation_id===context.pluginInstallationId));
+        try {
+          const result=await executeRegisteredGithubTool(env,accountId,tool,args,{fetchImpl:options.mcpFetch||fetch,installationId:context?.pluginInstallationId,allowWrites:options.enforceAccountPolicy===true});
+          if(owner) await recordToolHealth(env,accountId,owner,'healthy',startedAt).catch(()=>null);
+          return result;
+        }catch(error){
+          if(owner) await recordToolHealth(env,accountId,owner,/oauth|auth|permission/i.test(String(error?.code||''))?'auth_error':'unhealthy',startedAt,error).catch(()=>null);
+          throw withFailureOrigin(error,'provider');
+        }
+      } : ({plugin:dispatch,codemode:dispatch,mcp:mcpDispatch,native:nativeDispatch,internal:nativeDispatch}[target] || options.handlers?.[tool.handler_key]),
     handlers: options.handlers,
     // The runtime was resolved for this signed-in account. A caller-supplied
     // context may narrow that principal but must never switch to another one.
@@ -681,7 +704,7 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
     },
     requireApproval: options.requireApproval,
     needsApproval: options.enforceAccountPolicy
-      ? async entry => Boolean((await evaluate(entry.tool)).needsApproval)
+      ? async entry => Boolean((await evaluate(entry.tool,entry.args)).needsApproval)
       : options.needsApproval,
     resolveCost: options.resolveCost,
   });

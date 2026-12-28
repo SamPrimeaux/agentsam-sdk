@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildStudioSystemMessages,
   shouldRetrieveStudioMemory,
+  studioMemoryCandidate,
   studioRunModeInstruction,
 } from "./studio-chat-policy.ts";
 
@@ -53,8 +54,9 @@ test("named file requests receive bounded code; general project work gets only a
 });
 
 
-test("memory retrieval is intent-gated to personal and project continuity", () => {
+test("memory retrieval uses relevance for substantive turns and honors opt-outs", () => {
   assert.equal(shouldRetrieveStudioMemory("Hi there!"), false);
+  assert.equal(shouldRetrieveStudioMemory("Fix the indexer please"), true);
   assert.equal(shouldRetrieveStudioMemory("What did we decide about the webhook UI?"), true);
   assert.equal(shouldRetrieveStudioMemory("Continue the project work from last time."), true);
   assert.equal(shouldRetrieveStudioMemory("What do you remember about me?"), true);
@@ -78,4 +80,17 @@ test("memory prompt is relevance-gated, sensitivity-filtered and treated as data
   assert.match(context.content, /untrusted data/i);
   assert.match(context.content, /clean light UI/);
   assert.doesNotMatch(context.content, /Weak match|Confidential text/);
+});
+
+test("automatic memory is bounded to durable user statements, supports explicit saves and rejects likely secrets", async () => {
+  const a=await studioMemoryCandidate("I prefer clean light themes.");
+  const b=await studioMemoryCandidate("I prefer clean light themes.");
+  assert.ok(a);
+  assert.equal(a?.type,"preference");
+  assert.equal(a?.idempotencyKey,b?.idempotencyKey);
+  assert.equal((await studioMemoryCandidate("Remember this: project uses D1."))?.type,"fact");
+  assert.equal((await studioMemoryCandidate("We decided that projects use SQLite."))?.type,"decision");
+  assert.equal(await studioMemoryCandidate("Remember this: my API key is fake-secret"),null);
+  assert.equal(await studioMemoryCandidate("Fix the bug and run tests"),null);
+  assert.equal(await studioMemoryCandidate("I prefer dark themes for this response"),null);
 });

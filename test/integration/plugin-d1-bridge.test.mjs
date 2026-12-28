@@ -21,10 +21,14 @@ test('knowledge D1 runs through the connected Cloudflare plugin, including write
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-plugin-d1-'));
   fs.writeFileSync(path.join(root, 'package.json'), '{"name":"plugin-d1"}');
   const storage = await resolveD1Storage(root, 'elsewhere', { bridge });
-  await openD1Store({ root, storage }, { bridge });
+  await assert.rejects(()=>openD1Store({root,storage},{bridge}),/schema_approval_required/);
+  await openD1Store({ root, storage }, { bridge, schemaApproved:true });
   const writes = calls.filter((c) => c.body?.studio_approved);
   assert.ok(writes.length > 0);
   assert.ok(writes.every((c) => c.body.source_id === 'cf-d1:acct:' + id));
-  await bridge.invoke('agentsam_d1_write', { database_id: id, sql: 'DELETE FROM customers' });
-  assert.equal(calls.at(-1).body.destructive_confirmed, undefined, 'other tables are never auto-confirmed');
+  assert.ok(writes.every(c=>c.body.destructive_confirmed===undefined));
+  await assert.rejects(()=>bridge.invoke('agentsam_d1_write', {database_id:id,sql:'DELETE FROM customers WHERE id IN (SELECT id FROM knowledge_generations)'}),/outside_store/);
+  await assert.rejects(()=>bridge.invoke('agentsam_d1_write',{database_id:id,sql:'DROP TABLE knowledge_cache'}),/outside_store/);
+  await assert.rejects(()=>bridge.invoke('agentsam_d1_write',{database_id:id,sql:'CREATE TABLE IF NOT EXISTS knowledge_cache (key TEXT)'}),/schema_approval_required/);
+  await assert.rejects(()=>bridge.invoke('agentsam_d1_write',{database_id:id,sql:'UPDATE knowledge_active SET id=1; DROP TABLE customers'}),/statement_not_allowed/);
 });

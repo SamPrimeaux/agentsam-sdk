@@ -42,9 +42,9 @@ export const LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST = Object.freeze({
     },
     {
       tool_key: 'cloudflare-api-runtime.execute', tool_name: 'cloudflare_api_runtime_execute', display_name: 'Cloudflare Code Mode',
-      description: 'Run an approved Cloudflare Code Mode program with the connected OAuth token kept outside generated code. The sandbox also receives read-only connectors for connected AgentSam MCP plugins. Cloudflare API writes remain covered by the parent Code Mode approval; AgentSam records the parent execution and nested MCP reads.', dispatch_target: 'codemode',
+      description: 'Run a bounded Cloudflare Code Mode program using the existing OAuth grant. Read-only by default; set allow_writes=true only for deliberate mutations requiring action approval. The sandbox has read-only connected MCP tools.', dispatch_target: 'codemode',
       capability_key: 'cloudflare.api.execute', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'execute', network: 'cloudflare_api_only' },
-      input_schema: { type: 'object', properties: { code: { type: 'string' }, account_id: { type: 'string' } }, required: ['code'], additionalProperties: false },
+      input_schema: { type: 'object', properties: { code: { type: 'string' }, account_id: { type: 'string' }, allow_writes: { type: 'boolean', description: 'Request approval for mutating API methods; omit for reads.' } }, required: ['code'], additionalProperties: false },
       risk_level: 'high', connector_access_class: 'write', intent_tags: ['cloudflare', 'api', 'execute'],
     },
   ],

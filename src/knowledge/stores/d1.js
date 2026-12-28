@@ -67,7 +67,7 @@ function normalizeMcpBlocks(response) {
  * @param {{ root: string, storage: { database: string, database_id?: string, transport?: 'mcp'|'wrangler', config?: string, environment?: string|null } }} target
  * @param {{ readOnly?: boolean, wrangler?: string, runner?: Function, bridge?: object }} [options]
  */
-export async function openD1Store(target, { readOnly = false, wrangler, runner = exec, bridge } = {}) {
+export async function openD1Store(target, { readOnly = false, wrangler, runner = exec, bridge, schemaApproved = false } = {}) {
   const { root, storage } = target;
   if (!storage?.database) throw new Error('d1_store_requires_database: select a connected D1 database first');
 
@@ -91,7 +91,15 @@ export async function openD1Store(target, { readOnly = false, wrangler, runner =
       const tool = isRead ? 'agentsam_d1_query' : 'agentsam_d1_write';
       if (!allowed.has(tool)) throw new Error('d1_mcp_write_scope_required: authorize the required write operation on the selected D1 connection');
       try {
-        return normalizeMcpBlocks(await mcp.invoke(tool, { database_id: storage.database_id, sql: statement }));
+        // Generated knowledge SQL contains arbitrary code and prose in escaped
+        // string literals. Bind those values instead of submitting them as SQL
+        // tokens (the database editor's approval classifier must see only SQL).
+        const params=[];
+        const parameterized=statement.replace(/'(?:''|[^'])*'/g, value => {
+          params.push(value.slice(1,-1).replace(/''/g,"'"));
+          return '?';
+        });
+        return normalizeMcpBlocks(await mcp.invoke(tool, { database_id: storage.database_id, sql: parameterized, ...(params.length?{params}:{}), ...(schemaApproved && /^CREATE\b/i.test(statement)?{schema_approved:true}:{}) }));
       } catch (error) {
         throw new Error('d1_mcp_store_failed:' + String(error?.code || error?.message || 'mcp_call_failed').slice(0, 120));
       }
@@ -135,6 +143,7 @@ export async function openD1Store(target, { readOnly = false, wrangler, runner =
   const exists = await rows("SELECT name FROM sqlite_schema WHERE type='table' AND name='knowledge_generations'");
   if (!exists.length) {
     if (readOnly) return null;
+    if (!schemaApproved) throw new Error("d1_knowledge_schema_approval_required: review the selected database and run agentsam index setup-store --approve-schema");
     await runBatch(SCHEMA_STATEMENTS);
   }
 

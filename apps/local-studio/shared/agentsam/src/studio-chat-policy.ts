@@ -12,15 +12,34 @@ export interface StudioMemoryContext {
   score?: number;
 }
 
-/** Only retrieve when a request clearly asks for personal/project continuity. */
+/** Retrieve for substantive turns; score/sensitivity decide what reaches the model. */
 export function shouldRetrieveStudioMemory(text: string): boolean {
   const request = String(text || '').trim();
-  if (request.length < 12) return false;
+  if (!request || request.length < 12) return false;
   if (/\b(?:remember this|save this|store this|forget|delete memory|clear memory|don't use (?:saved )?memory|do not use (?:saved )?memory)\b/i.test(request)) return false;
-  const explicit = /\b(?:what do you remember|what did (?:i|we) (?:decide|discuss|say)|we (?:decided|discussed)|previously|last time|earlier|as we (?:said|decided)|continue (?:the )?(?:work|project|plan|app|site|product|build|feature|task|pr)|finish (?:this |the )?(?:work|project|plan|app|site|product|build|feature|task|pr)|pick up where we left off|my preferences?|our preferences?|i prefer|we prefer|my setup|our setup|my project|our project|my business|our business|my goals?|our goals?)\b/i;
-  const personal = /\b(?:my|our|we|i|me|mine|ours)\b/i;
-  const topic = /\b(?:project|business|company|account|preference|decision|workflow|plan|goal|architecture|brand|launch|settings|stack|system|device|work|repository|repo|site|website|app|product)\b/i;
-  return explicit.test(request) || (personal.test(request) && topic.test(request));
+  return true;
+}
+
+/** Only persist bounded user-authored durable facts, never assistant output or
+ * attachments. Explicit saves and conservative preference/decision statements
+ * share the same account memory commit API. Skip likely credentials/PII and
+ * transient actions. More ambiguous messages are retrieval-only. */
+export async function studioMemoryCandidate(text: string): Promise<{
+  key:string; type:string; title:string; content:string; idempotencyKey:string; tags:string[];
+} | null> {
+  const request=String(text||'').trim();
+  if (request.length<12 || request.length>1000 || /\b(?:password|passphrase|secret|api[ _-]?key|access[ _-]?token|refresh[ _-]?token|private[ _-]?key|bearer|social security|credit card|ssn|medical|diagnosis)\b/i.test(request)
+    || /[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:[0-9][ -]?){12,}|https?:\/\/[^\s]+\?/i.test(request)
+    || /\b(?:don't|do not|never) (?:save|store|remember|use (?:saved )?memory)|\bforget\b/i.test(request)) return null;
+  const explicit=/^(?:please\s+)?(?:remember(?: this)?|save this|store this)\s*[:,-]\s*(.+)$/is.exec(request);
+  const preference=/^(?:i|we) (?:always prefer|prefer|consistently use)\s+(.+)$/i.exec(request);
+  const decision=/^(?:we (?:have )?decided|our (?:standard|policy) is)\s+(?:that\s+)?(.+)$/i.exec(request);
+  const content=explicit?.[1]?.trim() || ((preference||decision) ? request : '');
+  if (!content || content.length<8 || /\b(?:today|right now|this time|temporarily|for this response)\b/i.test(content)) return null;
+  const type=preference?'preference':decision?'decision':'fact';
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(content));
+  const hash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('').slice(0,32);
+  return {key:type+':studio:'+hash,type,title:content.slice(0,100),content,tags:['studio'],idempotencyKey:'studio_'+hash};
 }
 
 function formatStudioMemoryContext(records: StudioMemoryContext[] = []): string {

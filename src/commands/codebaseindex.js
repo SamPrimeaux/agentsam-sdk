@@ -186,6 +186,8 @@ export async function runCodebaseindexIngest(input = {}, ctx = {}) {
   const root = path.resolve(input.root || input.cwd || ctx.cwd || process.cwd());
   const existingConfigPath = path.join(root, CONFIG_PATH);
   const existingConfig = fs.existsSync(existingConfigPath) ? readConfig(root) : null;
+  const selectedStorage=input.storage || existingConfig?.storage?.driver;
+  if (!['sqlite','postgres','d1'].includes(selectedStorage)) throw new Error('knowledge_storage_selection_required: choose --storage sqlite|postgres|d1 or run the interactive wizard');
   const materials = Array.isArray(input.materials)
     ? input.materials
     : parsePastedPaths(input.paste || input.paths || '');
@@ -219,9 +221,7 @@ export async function runCodebaseindexIngest(input = {}, ctx = {}) {
       ? parseEmbeddingChoice(input.embeddingChoice)
       : (existingConfig?.embedding || parseEmbeddingChoice('none'));
 
-  const storage = ['sqlite', 'postgres', 'd1'].includes(input.storage)
-    ? input.storage
-    : (existingConfig?.storage?.driver || 'sqlite');
+  const storage=selectedStorage;
   const d1 = storage === 'd1'
     ? (input.d1Binding
       ? await resolveD1Storage(root, input.d1Binding)
@@ -261,7 +261,7 @@ export async function runCodebaseindexIngest(input = {}, ctx = {}) {
   if (vectors === 'vectorize' && !embed && !input.planOnly) {
     throw new Error('Cloudflare Vectorize execution requires an embedding provider and embed=true. Use planOnly to inspect the lane without writing vectors.');
   }
-  const store = await openStore(root, config, false);
+  const store = await openStore(root, config, Boolean(input.planOnly));
   try {
     if (input.planOnly) {
       const plan = await planIndex({ root, config, store, embed });
@@ -391,7 +391,9 @@ function helpText() {
     '  agentsam codebaseindex              interactive wizard (clack)',
     '  agentsam ingest                     alias',
     '  agentsam codebaseindex --paths …    materials',
-    '  agentsam codebaseindex --include src --exclude node_modules,.git',
+    '  agentsam codebaseindex --include src --exclude node_modules,.git --storage sqlite',
+    '  --storage sqlite|postgres|d1 (required for a new noninteractive project)',
+    '  --d1-binding DATABASE (select a connected D1 resource)',
     '  agentsam codebaseindex --plan       plan only',
     '  agentsam codebaseindex --embed      enable embedding pass after you pick a model',
     '',
@@ -838,6 +840,7 @@ export async function runCodebaseindex(argv = []) {
       include: opts.include ? splitList(opts.include) : undefined,
       exclude: opts.exclude ? splitList(opts.exclude) : undefined,
       storage: opts.storage || undefined,
+      d1Binding: opts.d1Binding || undefined,
       embeddingChoice: opts.embedding || undefined,
       embed: opts.embed,
       planOnly: opts.plan,

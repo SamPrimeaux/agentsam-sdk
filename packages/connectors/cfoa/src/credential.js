@@ -630,7 +630,8 @@ export async function resolveCloudflareCredential(opts = {}) {
   // User OAuth path: never substitute CLOUDFLARE_ACCOUNT_ID for the selected connection.
   // Env account id is only for explicit service/token identities (CLI/CI).
   const explicitAccount = clean(explicitAccountId || opts.connectionId || opts.cloudflareAccountId);
-  const envAccountFallback = authMode === 'oauth' ? '' : clean(env.CLOUDFLARE_ACCOUNT_ID);
+  const accountOwnedOauth = Boolean(ownerId) && (authMode === 'oauth' || authMode === 'auto');
+  const envAccountFallback = authMode === 'oauth' || accountOwnedOauth ? '' : clean(env.CLOUDFLARE_ACCOUNT_ID);
   const accountFallback = clean(explicitAccount || envAccountFallback);
   const cap = capabilityId ? getCloudflareCapability(capabilityId, opts.permissionCatalog || null) : null;
 
@@ -697,7 +698,7 @@ export async function resolveCloudflareCredential(opts = {}) {
       }
       throw err;
     }
-    if (authMode === 'oauth') {
+    if (accountOwnedOauth) {
       return pack({
         source: 'missing',
         status: 'authorization_required',
