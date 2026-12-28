@@ -450,3 +450,36 @@ test('record stores daemon_implementation and spawn_level where the columns exis
   });
   assert.equal(explicit.session.daemon_implementation, 'go');
 });
+
+test('enrollment with only exec can create, attach, use and close a session via live PTY declarations', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  env.DB.prepare('UPDATE terminal_instances SET capabilities_json=? WHERE id=?').bind('{"exec":true}', 'tinst_imac').run();
+  const operations = [];
+  const base = ioDaemon(operations, path => path.includes('/output')
+    ? jsonResponse(200, { ok: true, data: 'hi', offset: 0, next_offset: 2, total: 2, state: 'running', exit_code: null, truncated: false })
+    : jsonResponse(200, { ok: true, written: 3 }));
+  let probes = 0;
+  const daemonFetchImpl = async (url, init) => {
+    if (String(url).endsWith('/v1/capabilities')) {
+      probes++;
+      assert.equal(new Headers(init.headers).get('X-Agentsamd-Token'), 'daemon-runtime-token');
+      assert.equal(init.redirect, 'error');
+      return jsonResponse(200, { schema: 'agentsam.runtime.v1', capabilities: { 'pty.sessions': true, 'pty.io': true } });
+    }
+    return base(url, init);
+  };
+  const options = { vaultResolveImpl, daemonFetchImpl };
+  const { session, attach_token } = await createTerminalSession(env, 'acct-owner', { connection_id: 'conn_live' }, options);
+  assert.equal(session.daemon_session_id, 'pty_abc123');
+  assert.equal(probes, 1, 'creation needs only one discovery request');
+  assert.equal((await attachTerminalSession(env, 'acct-owner', session.id, attach_token, options)).ok, true);
+  assert.equal((await writeTerminalSessionInput(env, 'acct-owner', session.id, { data: 'pwd', enter: true }, options)).ok, true);
+  assert.equal((await readTerminalSessionOutput(env, 'acct-owner', session.id, {}, options)).data, 'hi');
+  await signalTerminalSession(env, 'acct-owner', session.id, { signal: 'int' }, options);
+  const closed = await closeTerminalSession(env, 'acct-owner', session.id, {}, options);
+  assert.equal(closed.session.status, 'closed');
+  assert.equal(closed.daemon_closed, true);
+  assert.equal(probes, 6);
+  assert.equal(operations.length, 3);
+  assert.equal(env.DB.prepare('SELECT capabilities_json FROM terminal_instances WHERE id=?').bind('tinst_imac').first().capabilities_json, '{"exec":true}');
+});

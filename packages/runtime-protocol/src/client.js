@@ -1,5 +1,6 @@
 import { dispatch, ADAPTERS } from './dispatch.js';
 import { createProviderNativeAdapter } from './adapters/provider-native.js';
+import { discoverAgentsamdOperations, readLiveDaemonReport } from './adapters/agentsamd.js';
 import { runtimeLane } from './normalize.js';
 import { normalizeRuntimeCandidate } from './candidates.js';
 import { selectRuntimeCandidate } from './selection.js';
@@ -272,11 +273,38 @@ export function createRuntimeClient({
     ...(pluginToolExecutor ? { provider_native: createProviderNativeAdapter(pluginToolExecutor) } : {}),
   });
   const supports = (connection, operation) => adapterSupportsOperation(runtimeAdapters, connection, operation);
+  // Enrollment may contain exec only. Before refusing an explicitly named PTY
+  // target, ask that exact account-owned daemon for its live protocol contract.
+  // Do not probe unrelated machines or grant capabilities from catalog metadata.
+  const selectWithDiscovery = async (rows, query) => {
+    try {
+      return selectRuntimeConnection(rows, query);
+    } catch (error) {
+      if (error.code !== 'runtime_operation_unsupported' || !query.connectionId
+        || !clean(query.operation).startsWith('terminal.sessions.')) throw error;
+      const row = selectRuntimeConnection(rows, { ...query, operation: null });
+      if (row.runtime_adapter !== 'agentsamd') throw error;
+      const report = await readLiveDaemonReport(query.accountId, row, '/v1/capabilities', {
+        resolve: (_request, connection) => resolveCredential(credentialResolver, connection, query.accountId),
+        fetchImpl,
+      });
+      if (report?.schema !== 'agentsam.runtime.v1') throw error;
+      const live = objectValue(report.capabilities);
+      const current = objectValue(row.capabilities ?? row.capabilities_json);
+      const existing = Array.isArray(current.operations) ? current.operations.filter(name => typeof name === 'string' && !name.startsWith('terminal.sessions.')) : [];
+      const ptyOperations = discoverAgentsamdOperations({}, live).filter(name => name.startsWith('terminal.sessions.'));
+      const enriched = { ...row, capabilities: {
+        ...current, pty: live.pty === true, 'pty.sessions': live['pty.sessions'] === true,
+        'pty.io': live['pty.io'] === true, operations: [...new Set([...existing, ...ptyOperations])],
+      } };
+      return selectRuntimeConnection(rows.map(candidate => candidate === row ? enriched : candidate), query);
+    }
+  };
   const select = async ({ accountId, lane, connectionId = null, operation = null, runtimeAdapter = null, probe = false } = {}) => {
     const owner = clean(accountId);
     if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
     const rows = await listConnections({ accountId: owner, lane: lane || null, connectionId, operation });
-    const selected = selectRuntimeConnection(rows, {
+    const selected = await selectWithDiscovery(rows, {
       accountId: owner,
       lane,
       connectionId,
@@ -392,7 +420,7 @@ export function createRuntimeClient({
       const operationName = clean(operation);
       if (!operationName) throw runtimeError('runtime_operation_required', 'operation is required');
       const rows = await listConnections({ accountId: owner, lane: lane || null, connectionId, operation: operationName });
-      const selected = selectRuntimeConnection(rows, {
+      const selected = await selectWithDiscovery(rows, {
         accountId: owner,
         lane,
         connectionId,

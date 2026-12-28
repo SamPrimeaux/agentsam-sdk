@@ -333,3 +333,61 @@ test('runtime store receives only explicit operation and connection discovery hi
     { accountId, lane: 'local', connectionId: local.id, operation: 'container.list' },
   ]);
 });
+
+// Enrollment may only have recorded exec; the authenticated daemon contract
+// must be consulted before refusing an otherwise valid exact PTY target.
+test('PTY selection and invocation discover the live declaration on the exact enrolled machine', async () => {
+  const machine = { ...local, runtime_adapter: 'agentsamd', capabilities_json: '{"exec":true}' };
+  const sibling = { ...machine, id: 'conn_sibling', endpoint_url: 'https://sibling.example' };
+  const requests = [];
+  const client = createRuntimeClient({
+    connectionStore: async () => [machine, sibling],
+    credentialResolver: { async resolveById(query) {
+      assert.equal(query.accountId, accountId);
+      assert.equal(query.credentialId, machine.credential_ref);
+      return { value: 'test-token' };
+    } },
+    fetch: async (url, init) => {
+      assert.match(String(url), /^https:\/\/machine\.example\//);
+      assert.equal(new Headers(init.headers).get('X-Agentsamd-Token'), 'test-token');
+      requests.push([init.method, new URL(url).pathname]);
+      if (String(url).endsWith('/v1/capabilities')) {
+        assert.equal(init.redirect, 'error');
+        return Response.json({ schema: 'agentsam.runtime.v1', capabilities: { exec: true, 'pty.sessions': true, 'pty.io': true } });
+      }
+      return Response.json({ ok: true, session: { id: 'pty_test', state: 'active' } }, { status: 201 });
+    },
+  });
+  const target = { accountId, connectionId: machine.id };
+  const selected = await client.select({ ...target, operation: 'terminal.sessions.input' });
+  assert.equal(selected.id, machine.id);
+  const result = await client.invoke({ ...target, operation: 'terminal.sessions.create', input: { cwd: '/tmp' } });
+  assert.equal(result.session.id, 'pty_test');
+  assert.deepEqual(requests, [['GET', '/v1/capabilities'], ['GET', '/v1/capabilities'], ['POST', '/v1/pty/sessions']]);
+  assert.equal(machine.capabilities_json, '{"exec":true}');
+});
+
+test('PTY discovery cannot admit foreign, disabled, wrong-lane or explicitly unsupported machines', async () => {
+  const machine = { ...local, runtime_adapter: 'agentsamd', capabilities_json: '{"exec":true}' };
+  for (const [row, lane, report, expected, probes] of [
+    [{ ...machine, account_id: 'acct_other' }, 'local', null, 'runtime_connection_account_mismatch', 0],
+    [{ ...machine, is_active: 0 }, 'local', null, 'runtime_connection_not_selectable', 0],
+    [machine, 'remote', null, 'runtime_connection_not_selectable', 0],
+    [machine, 'local', { schema: 'agentsam.runtime.v1', capabilities: { 'pty.sessions': false } }, 'runtime_operation_unsupported', 1],
+    [machine, 'local', { schema: 'unrecognized', capabilities: { 'pty.sessions': true } }, 'runtime_operation_unsupported', 1],
+  ]) {
+    let calls = 0;
+    const client = createRuntimeClient({
+      connectionStore: async () => [row],
+      credentialResolver: async () => ({ value: 'test-token' }),
+      fetch: async (url, init) => {
+        calls++;
+        assert.equal(init.method, 'GET');
+        assert.match(String(url), /\/v1\/capabilities$/);
+        return Response.json(report);
+      },
+    });
+    await assert.rejects(() => client.invoke({ accountId, lane, connectionId: machine.id, operation: 'terminal.sessions.create' }), { code: expected });
+    assert.equal(calls, probes);
+  }
+});
