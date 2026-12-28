@@ -300,7 +300,15 @@ async function identityFor(payload,pending,entry,fetcher,env){
   if(!requested.every(scope=>granted.includes(scope)))fail('plugin_oauth_scope_missing');
   return granted;
 }
+// These first-party GitHub operation names belong to the GitHub connector,
+// not the legacy account-scoped InnerAnimalMedia MCP projection. Keep the
+// account's independent IAM MCP grant and all unrelated remote tools intact.
+export function isLegacyGithubProjection(pluginKey,toolKey){
+  return pluginKey==='inneranimalmedia-mcp-server' && typeof toolKey==='string'
+    && toolKey.startsWith('agentsam_github_');
+}
 function checkedTools(tools,entry,granted){
+  tools=tools.filter(tool=>!isLegacyGithubProjection(entry.pluginKey,tool.name));
   if(entry.generic){
     // No curated allow-list: register what the server advertises; MCP annotations
     // decide approval (readOnlyHint true => read, anything else => write + approval).
@@ -329,12 +337,12 @@ function toolStatements(db,entry,installed,accountId,tools,authorization=null){
     const name='remote_'+installed.id+'_'+tool.name.replace(/[^a-z0-9_]/gi,'_');
     const id='ast_'+crypto.randomUUID().replaceAll('-','').slice(0,16);
     const isWrite=!tool.permission.readOnly;
-    const columns=`id,account_id,plugin_key,tool_key,tool_name,display_name,tool_category,
+    const columns=`id,account_id,plugin_key,plugin_id,tool_key,tool_name,display_name,tool_category,
       description,input_schema,output_schema,handler_config,intent_tags,
       risk_level,is_active,connector_visible,
       connector_access_class,dispatch_target,handler_key,created_at,updated_at`;
     const values=[
-      id,accountId,installed.plugin_key,tool.name,name,
+      id,accountId,installed.plugin_key,installed.id,tool.name,name,
       String(tool.title||tool.permission.title||tool.name).slice(0,140),'integrations',
       String(tool.description||'').slice(0,700),JSON.stringify(tool.inputSchema),
       tool.outputSchema?JSON.stringify(tool.outputSchema):null,
@@ -612,6 +620,7 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch,
 /** Register one newly published remote tool for an already-connected installation. */
 export async function ensureRemotePluginToolRegistered(env,accountId,pluginId,toolName,fetcher=fetch){
   const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
+  if(isLegacyGithubProjection(installed.plugin_key,toolName))fail('github_use_connected_provider');
   if(installed.is_enabled!==1||installed.setup_status!=='connected')fail('plugin_oauth_not_connected');
   const entry=catalogEntry(installed);
   const grant=await getRemotePluginToken(env,accountId,pluginId,fetcher);
@@ -643,11 +652,11 @@ export async function ensureRemotePluginToolRegistered(env,accountId,pluginId,to
   if(existing && Number(existing.is_active)!==1)fail('plugin_oauth_tool_disabled');
   if(existing){
     const updated=await env.DB.prepare(`UPDATE agentsam_tools SET
-      tool_name=?,display_name=?,tool_category='integrations',description=?,input_schema=?,output_schema=?,
+      plugin_id=?,tool_name=?,display_name=?,tool_category='integrations',description=?,input_schema=?,output_schema=?,
       handler_config=?,intent_tags=?,risk_level=?,
       connector_access_class=?,dispatch_target='mcp',handler_key=?,updated_at=unixepoch()
       WHERE id=? AND account_id=? AND plugin_key=? AND tool_key=? AND is_active=1`).bind(
-      toolNameKey,displayName,description,inputSchema,outputSchema,handlerConfig,intentTags,
+      installed.id,toolNameKey,displayName,description,inputSchema,outputSchema,handlerConfig,intentTags,
       isWrite?'high':'low',isWrite?'write':'read',tool.name,
       existing.id,accountId,installed.plugin_key,tool.name
     ).run();
@@ -658,6 +667,7 @@ export async function ensureRemotePluginToolRegistered(env,accountId,pluginId,to
   return {plugin_key:installed.plugin_key,tool_name:tool.name,registered:true};
 }
 export async function runRemotePluginTool(env,accountId,tool,args,fetcher=fetch,installationId){
+  if(isLegacyGithubProjection(tool.plugin_key,tool.tool_key))fail('github_use_connected_provider');
   const installed=await getOwnedCatalogPluginByKey(env.DB,accountId,tool.plugin_key);
   if(installationId && installed.installation_id!==installationId)fail('plugin_oauth_tool_mismatch');
   if(installed.is_enabled!==1||installed.setup_status!=='connected')fail('plugin_oauth_not_connected');

@@ -14,7 +14,7 @@ import {
 import { callCloudflareMcpTool, createAgentSamMcpConnectors, executeAgentSamCloudflareProgram, searchCloudflareApi } from './cloudflare-code-mode.js';
 import { executeCompletefulNative } from './completeful-native.js';
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
-import { runRemotePluginTool } from './plugin-oauth.js';
+import { runRemotePluginTool, isLegacyGithubProjection } from './plugin-oauth.js';
 import { executeGoogleGmailMcpTool } from './google-gmail-mcp.js';
 import { inspectOwnedPrimeTechArtifact } from './primetech-hosted-media.js';
 import { createCloudflarePluginOAuthStore } from "./cloudflare-plugin-oauth.js";
@@ -378,7 +378,7 @@ export async function loadPluginRegistry(env, accountId, options = {}) {
       return null;
     }),
   ]);
-  return { plugins, tools:tools || [], toolsVerified:tools !== null };
+  return { plugins, tools:(tools || []).filter(tool => !isLegacyGithubProjection(tool.plugin_key, tool.tool_key)), toolsVerified:tools !== null };
 }
 
 export async function updateLocalStudioPluginPreferences(env, accountId, pluginId, value = {}) {
@@ -419,6 +419,7 @@ export function connectedAgentToolRows(registry, accountId, handlers = {}) {
     row.account_id === accountId && Number(row.is_enabled) === 1
       && row.setup_status === 'connected');
   return registry.tools.filter(tool => {
+    if (isLegacyGithubProjection(tool.plugin_key, tool.tool_key)) return false;
     const owners = connected.filter(row => row.plugin_key === tool.plugin_key);
     if (!tool.plugin_key || !owners.length || Number(tool.is_active) !== 1
       || (tool.account_id != null && tool.account_id !== accountId)) return false;

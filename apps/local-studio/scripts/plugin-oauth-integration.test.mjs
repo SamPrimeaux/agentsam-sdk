@@ -318,6 +318,7 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
   assert.equal(registered[0].tool_key,'brand.get_context');
   assert.equal(registered[0].requires_approval,0);
   assert.equal(registered[0].account_id,accountId);
+  assert.equal(registered[0].plugin_id,pluginId);
   const grant=sqlite.prepare('SELECT * FROM agentsam_plugin_oauth_grants').get();
   assert.ok(grant.credentials_ciphertext);
   assert.ok(!grant.credentials_ciphertext.includes(token));
@@ -714,4 +715,26 @@ test('connected Cloudflare agent can discover and search provider operations usi
   await revokePluginOAuthGrant(env,accountId,installation.id);
   const revoked=await createLocalStudioPluginRuntime(env,accountId,{...options,materializeCloudflare:false});
   assert.equal((await searchConnectedAgentTools(revoked,'cloudflare')).total,0);
+});
+
+test('InnerAnimalMedia OAuth does not recreate canonical GitHub tool shadows', async ()=>{
+  const {DB,sqlite}=dbFixture();const env=envFor(DB);
+  const iam={...metadata,plugin_key:'inneranimalmedia-mcp-server',tool_permissions:[]};
+  setDefinition(sqlite,iam);
+  const legacy={...fakeTool,name:'agentsam_github_repo_list'};
+  const ping={...fakeTool,name:'agentsam_ping'};
+  const {fetcher,calls}=mockFetcher({metadata:iam,tools:[legacy,ping]});
+  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const state=new URL(started.authorize_url).searchParams.get('state');
+  const connected=await completePluginOAuth(env,new Request(callbackUrl+'?code=selected&state='+state),fetcher);
+  assert.equal(connected.registered_tools,1);
+  const rows=sqlite.prepare('SELECT tool_key,plugin_id FROM agentsam_tools WHERE plugin_key=?').all(iam.plugin_key);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].tool_key,'agentsam_ping');
+  assert.equal(rows[0].plugin_id,pluginId);
+  const before=calls.length;
+  await assert.rejects(ensureRemotePluginToolRegistered(env,accountId,pluginId,legacy.name,fetcher),/github_use_connected_provider/);
+  await assert.rejects(runRemotePluginTool(env,accountId,{plugin_key:iam.plugin_key,tool_key:legacy.name},{},fetcher),/github_use_connected_provider/);
+  assert.equal(calls.length,before);
+  sqlite.close();
 });
