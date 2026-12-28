@@ -437,10 +437,10 @@
  .embed--light-shell:has(.health-at-a-glance) .embed-bar--range-only {
   display:grid;grid-template-columns:minmax(0,1fr);gap:7px;justify-items:start;padding:8px 14px;
  }
- .embed--light-shell:has(.health-at-a-glance) .embed-bar--range-only nav[aria-label="Analytics views"] {
+ .embed--light-shell:has(.health-at-a-glance) .embed-bar--range-only nav[aria-label="Commerce analytics views"] {
   width:100%;column-gap:5px!important;row-gap:5px!important;
  }
- .embed--light-shell:has(.health-at-a-glance) .embed-bar--range-only nav[aria-label="Analytics views"] .btn {
+ .embed--light-shell:has(.health-at-a-glance) .embed-bar--range-only nav[aria-label="Commerce analytics views"] .btn {
   min-height:34px;padding:6px 9px;font-size:11px;
  }
  .embed--light-shell:has(.health-at-a-glance) .embed-bar--range-only .seg {max-width:100%}
@@ -480,9 +480,8 @@
 
 .embed--light-shell .embed-bar--range-only nav .btn.active {
   background: var(--analytics-accent-soft);
-  border-color: #cbddea;
-  color: #285b82;
-  box-shadow: inset 0 0 0 1px rgba(71, 123, 168, .05);
+  border-color: var(--analytics-line);
+  color: var(--analytics-ink);
 }
 
 .embed--light-shell .range-pill {
@@ -856,10 +855,59 @@
 .financial-period-note strong { display: block; color: var(--analytics-ink); font-size: 11px; font-weight: 650; }
 .financial-period-note p { margin: 3px 0 0; color: var(--analytics-muted); font-size: 10.5px; line-height: 1.45; }
 
-.embed--light-shell .analytics-platform-link {
-  border-color: #cbddea;
-  background: #f3f8fc;
-  color: #315f82;
-  font-weight: 650;
+/* Merchant views and a host transition are distinct navigation scopes. */
+.embed--light-shell .embed-bar--range-only {
+  flex-wrap: wrap;
 }
-.embed--light-shell .analytics-platform-link:hover { background: #eaf3fa; }
+.commerce-analytics-views,
+.commerce-analytics-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+.commerce-analytics-views {
+  flex: 1 1 auto;
+}
+.commerce-analytics-label {
+  color: var(--analytics-ink);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.commerce-analytics-views nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.embed--light-shell .analytics-platform-link {
+  color: var(--analytics-muted);
+  border-color: var(--analytics-line);
+  font-weight: 600;
+  text-decoration: none;
+  background: transparent;
+}
+.embed--light-shell .analytics-platform-link:hover {
+  color: var(--analytics-ink);
+  background: var(--analytics-surface);
+}
+@media (max-width: 760px) {
+  .embed--light-shell .embed-bar--range-only {
+    overflow-x: visible;
+    align-items: flex-start;
+  }
+  .commerce-analytics-views {
+    flex-basis: 100%;
+  }
+  .commerce-analytics-views nav {
+    flex-basis: 100%;
+  }
+  .commerce-analytics-actions {
+    max-width: 100%;
+  }
+  .commerce-analytics-actions .range-pill {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}

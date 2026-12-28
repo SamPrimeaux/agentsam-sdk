@@ -1,11 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AgentSamAnalyticsPage } from "@inneranimalmedia/agentsam-analytics/frontend";
-import "@inneranimalmedia/agentsam-analytics/theme.css";
+import { StudioAnalyticsPage } from "@/components/analytics/StudioAnalyticsPage";
 
 export const Route = createFileRoute("/(apps)/admin/analytics/finance")({
-  component: AnalyticsSectionPage,
+  component: () => <StudioAnalyticsPage section="finance" />,
 });
-
-function AnalyticsSectionPage() {
-  return <AgentSamAnalyticsPage settingsHref="/admin/settings" initialSection="finance" />;
-}

@@ -18,7 +18,13 @@ export function SettingsLayout() {
       manifest={localStudioSettingsManifest}
       activeUnit={activeUnit}
       onNavigate={(unit: SettingsUnitId) => {
-        void navigate({ to: "/admin/settings/" + unit } as never);
+        if (unit === activeUnit) return;
+        void navigate({
+          to: "/admin/settings/$unit",
+          params: { unit },
+          // A view (and any OAuth return status) belongs to its original unit.
+          search: {},
+        });
       }}
     >
       <Outlet />

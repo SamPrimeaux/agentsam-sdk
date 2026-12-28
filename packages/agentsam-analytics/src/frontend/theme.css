@@ -54,7 +54,7 @@
 .aa-body { display: flex; flex-wrap: wrap; flex: 1; min-height: 0; }
 .aa-rail { flex: 0 0 220px; max-width: 100%; border-right: 1px solid var(--aa-line); padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; }
 .aa-rail-label { font-size: 11px; color: var(--aa-muted); padding: 0 10px 6px; font-weight: 500; }
-.aa-nav { display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 7px; padding: 7px 10px; font-size: 13px; color: var(--aa-muted); cursor: pointer; }
+.aa-nav { text-decoration: none; box-sizing: border-box; display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 7px; padding: 7px 10px; font-size: 13px; color: var(--aa-muted); cursor: pointer; }
 .aa-nav:hover { background: var(--aa-panel2); color: var(--aa-text); }
 .aa-nav[aria-current="page"] { background: var(--aa-panel2); color: var(--aa-text); }
 .aa-main { flex: 999 1 560px; min-width: 0; padding: 20px 24px 40px; display: flex; flex-direction: column; gap: 16px; }

@@ -4,16 +4,17 @@ import {
   fetchAgentSamFinancial,
   fetchAgentSamHealthDashboard,
   fetchAgentSamSecurity,
-} from "../client";
+} from "../client/index.js";
 import type {
   AgentSamFinancialReadModel,
   AgentSamHealthDashboard,
   AgentSamSecurityReadModel,
-} from "../client";
+} from "../client/index.js";
 import type { AgentSamAnalyticsRange, AgentSamAnalyticsReadModels, AgentSamAnalyticsSection } from "../contracts";
 import { DashboardView, InlineNotice, PanelBoundary, tableToCsv } from "./dashboard.js";
 import type { DashboardSpec } from "./dashboard-types";
 import { sampleSpec, type SampleSection } from "./sample.js";
+import { startAnalyticsRequest } from "./request.js";
 import { financeSpec, healthDashboardSpec, healthSpec, overviewSpec, performanceSpec, scoresSpec, securitySpec, toolsSpec, usageSpec } from "./specs.js";
 
 type LiveSection = AgentSamAnalyticsSection | "finance" | "security";
@@ -26,7 +27,7 @@ type PageSection = {
   sample: SampleSection;
 };
 
-const SECTIONS: PageSection[] = [
+export const ANALYTICS_DASHBOARD_SECTIONS = [
   { key: "overview", label: "Overview", live: "overview", sample: "overview" },
   { key: "usage", label: "Usage and cost", live: "usage", sample: "usage" },
   { key: "tool-usage", label: "Tools", live: "tool-usage", sample: "tools" },
@@ -35,7 +36,19 @@ const SECTIONS: PageSection[] = [
   { key: "scores", label: "Scores", live: "scores", sample: "scores" },
   { key: "finance", label: "Finance", live: "finance", sample: "finance" },
   { key: "security", label: "Security", live: "security", sample: "security" },
-];
+] as const satisfies readonly PageSection[];
+
+export type AnalyticsDashboardSection = (typeof ANALYTICS_DASHBOARD_SECTIONS)[number]["key"];
+
+export function normalizeAnalyticsDashboardSection(value: unknown): AnalyticsDashboardSection {
+  return ANALYTICS_DASHBOARD_SECTIONS.find((entry) => entry.key === value)?.key ?? "overview";
+}
+
+export type AnalyticsDashboardNavigation = {
+  section: AnalyticsDashboardSection;
+  href: (section: AnalyticsDashboardSection) => string;
+  onNavigate?: (section: AnalyticsDashboardSection) => void;
+};
 
 const RANGES: AgentSamAnalyticsRange[] = ["24h", "7d", "30d", "90d", "YTD", "All"];
 
@@ -86,6 +99,7 @@ function liveSpec(section: LiveSection, models: Models): DashboardSpec | null {
 }
 
 function describeError(message: string): string {
+  if (message === "analytics_request_timeout") return "This dashboard took too long to respond. Retry to request fresh analytics.";
   if (message.includes("authenticated_account_required")) return "Sign in to the same AgentSam account to see these numbers.";
   if (message.startsWith("analytics_shape_mismatch")) return "This source returned an unexpected response, so it can't be shown. Everything else on this page is unaffected.";
   if (message.includes("analytics_invalid_filter")) return "That tool filter isn't valid. Use letters, numbers, dots, dashes and underscores only.";
@@ -101,40 +115,55 @@ function download(name: string, body: string) {
   URL.revokeObjectURL(url);
 }
 
-export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSection }: { baseUrl?: string; settingsHref?: string; initialSection?: string }) {
+type DashboardResult = { requestKey: string; models: Models; error?: string };
+const EMPTY_MODELS: Models = {};
+
+export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSection, navigation }: {
+  baseUrl?: string;
+  settingsHref?: string;
+  initialSection?: string;
+  /** Optional host router; standalone consumers retain local navigation. */
+  navigation?: AnalyticsDashboardNavigation;
+}) {
   const [range, setRange] = useState<AgentSamAnalyticsRange>("30d");
-  const [key, setKey] = useState(() => SECTIONS.some((s) => s.key === initialSection) ? initialSection! : "overview");
+  const [localKey, setLocalKey] = useState(() => normalizeAnalyticsDashboardSection(initialSection));
+  const key = navigation?.section ?? localKey;
   const [useSample, setUseSample] = useState(false);
-  const [models, setModels] = useState<Models>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<DashboardResult | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [toolDraft, setToolDraft] = useState("");
   const [toolFilter, setToolFilter] = useState("");
 
-  const section = SECTIONS.find((s) => s.key === key) ?? SECTIONS[0]!;
+  const section = ANALYTICS_DASHBOARD_SECTIONS.find((s) => s.key === key) ?? ANALYTICS_DASHBOARD_SECTIONS[0];
   const live: LiveSection | undefined = useSample ? undefined : section.live;
   const activeTool = !useSample && section.live === "tool-usage" ? toolFilter.trim() : "";
 
+  // A result belongs to exactly one section, range, filter, host and refresh.
+  // Never render a previous request under a new URL or a different filter.
+  const requestKey = JSON.stringify([baseUrl, live, range, activeTool, refresh]);
+  const current = result?.requestKey === requestKey ? result : null;
+  const models = current?.models ?? EMPTY_MODELS;
+  const loading = !!live && !current;
+
   useEffect(() => {
-    if (!live) { setLoading(false); return; }
-    const controller = new AbortController();
-    setLoading(true);
-    fetchLive(live, range, baseUrl, controller.signal, activeTool || undefined)
-      .then((data) => {
-        const dashboard = (data as { __healthDashboard?: AgentSamHealthDashboard })?.__healthDashboard;
-        setModels((previous) => dashboard
-          ? { ...previous, "health-dashboard": dashboard, health: previous.health }
-          : { ...previous, [live]: data });
-        setErrors((previous) => { const { [live]: _drop, ...rest } = previous; return rest; });
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        setErrors((previous) => ({ ...previous, [live]: String(cause?.message || cause) }));
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [baseUrl, live, range, refresh, activeTool]);
+    setResult(null);
+    if (!live) return;
+    return startAnalyticsRequest(
+      (signal) => fetchLive(live, range, baseUrl, signal, activeTool || undefined),
+      {
+        success: (data) => {
+          const dashboard = (data as { __healthDashboard?: AgentSamHealthDashboard })?.__healthDashboard;
+          setResult({
+            requestKey,
+            models: dashboard ? { "health-dashboard": dashboard } : { [live]: data },
+          });
+        },
+        failure: (cause) => setResult({
+          requestKey, models: {}, error: cause instanceof Error ? cause.message : String(cause),
+        }),
+      },
+    );
+  }, [baseUrl, live, range, activeTool, requestKey]);
 
   const specResult = useMemo<{ spec: DashboardSpec; specError?: string }>(() => {
     try {
@@ -150,7 +179,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
   }, [live, models, section]);
   const spec = specResult.spec;
 
-  const error = live ? errors[live] : undefined;
+  const error = live ? current?.error : undefined;
   const hasModel = !!live && (!!models[live] || (live === "health" && !!models["health-dashboard"]));
   const waiting = !!live && !hasModel && loading;
   const unavailable = !!live && !hasModel && !loading;
@@ -162,7 +191,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
   const showSamplePill = !!spec.sample;
   const applyToolFilter = (value: string) => {
     setToolFilter(value.trim());
-    setModels((previous) => ({ ...previous, ["tool-usage"]: undefined }));
+
   };
 
   return (
@@ -173,7 +202,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
         <div className="aa-spacer" />
         <div className="aa-seg-group" role="group" aria-label="Range">
           {RANGES.map((r) => (
-            <button key={r} type="button" className="aa-seg" aria-pressed={range === r} onClick={() => { setRange(r); setModels({}); }} disabled={!live}>{r}</button>
+            <button key={r} type="button" className="aa-seg" aria-pressed={range === r} onClick={() => setRange(r)} disabled={!live}>{r}</button>
           ))}
         </div>
         <button type="button" className="aa-btn" onClick={retry} disabled={!live || loading} aria-label="Refresh">
@@ -194,8 +223,20 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
       <div className="aa-body">
         <nav className="aa-rail" aria-label="Dashboards">
           <div className="aa-rail-label">Dashboards</div>
-          {SECTIONS.map((s) => (
-            <button key={s.key} type="button" className="aa-nav" aria-current={s.key === key ? "page" : undefined} onClick={() => setKey(s.key)}>{s.label}</button>
+          {ANALYTICS_DASHBOARD_SECTIONS.map((s) => navigation ? (
+            <a
+              key={s.key}
+              className="aa-nav"
+              aria-current={s.key === key ? "page" : undefined}
+              href={navigation.href(s.key)}
+              onClick={(event) => {
+                if (!navigation.onNavigate || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                if (s.key !== key) navigation.onNavigate(s.key);
+              }}
+            >{s.label}</a>
+          ) : (
+            <button key={s.key} type="button" className="aa-nav" aria-current={s.key === key ? "page" : undefined} onClick={() => setLocalKey(s.key)}>{s.label}</button>
           ))}
         </nav>
 

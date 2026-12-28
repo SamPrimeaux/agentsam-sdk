@@ -168,8 +168,10 @@ test('AgentSam app and approved Ecommerce groups keep their actual route ownersh
   const analytics = context.NAV.main.find((item) => item.id === 'analytics');
   assert.equal(analytics.href, '/admin/analytics/overview');
   assert.deepEqual(Array.from(analytics.children, (entry) => entry.href), [
-    '/admin/analytics/finance', '/admin/analytics/health'
+    '/admin/analytics', '/admin/analytics/finance', '/admin/analytics/health'
   ]);
+  assert.equal(analytics.children.find((entry) => entry.id === 'platform-analytics')?.label, 'Platform analytics');
+  assert.equal(analytics.children.find((entry) => entry.id === 'platform-analytics')?.exact, true);
   const channelPaths = context.NAV.channels.flatMap((section) =>
     [section.href, ...(section.children || []).map((item) => item.href)].filter(Boolean).map((href) => href.split('?')[0]));
   assert.deepEqual(Array.from(context.NAV.channels, (item) => [item.label, item.href]), [
@@ -345,9 +347,16 @@ test('embedded desktop navigation reaches its parent and API requests use the na
   visit('/admin/agentsam');
   visit('/admin/mail');
   visit('/admin/products?view=collections');
+  visit('/admin/analytics?section=tool-usage');
+  visit('/admin/analytics/health');
+  visit('/admin/analytics?section=usage&section=finance'); // Native host validates malformed search.
   visit('/admin/products','_blank');
   visit('https://other.example/admin/products');
-  assert.deepEqual(destinations,['/admin/agentsam','/admin/mail','/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fproducts%3Fview%3Dcollections']);
+  assert.deepEqual(destinations,[
+    '/admin/agentsam','/admin/mail','/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fproducts%3Fview%3Dcollections',
+    '/admin/analytics?section=tool-usage','/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fanalytics%2Fhealth',
+    '/admin/analytics?section=usage&section=finance',
+  ]);
   assert.equal(context.window.location.hash,'');
   assert.equal((await (await context.window.fetch('https://native.test/api/admin/products')).json()).ok,true);
   assert.deepEqual(requests,['https://native.test/api/admin/products']);

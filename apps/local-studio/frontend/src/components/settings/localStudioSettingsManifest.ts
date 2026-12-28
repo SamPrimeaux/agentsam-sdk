@@ -20,6 +20,13 @@ export const localStudioSettingsManifest = defineSettingsManifest({
       ],
     },
     {
+      id: "usage",
+      label: "Plan & Usage",
+      group: "Account",
+      description: "Model spend, tool activity, storage and runtime limits.",
+      icon: "usage",
+    },
+    {
       id: "notifications",
       label: "Notifications",
       group: "Account",
@@ -27,11 +34,29 @@ export const localStudioSettingsManifest = defineSettingsManifest({
       icon: "bell",
     },
     {
-      id: "usage",
-      label: "Plan & Usage",
-      group: "Account",
-      description: "Model spend, tool activity, storage and runtime limits.",
-      icon: "usage",
+      id: "design",
+      label: "Brand & Design",
+      group: "Workspace",
+      description: "Brand identity, visual tokens and design projections.",
+      icon: "palette",
+    },
+    {
+      id: "themes",
+      label: "Themes",
+      group: "Workspace",
+      description: "Installed visual themes and navigation preferences.",
+      icon: "theme",
+      views: [
+        { id: "themes", label: "Themes" },
+        { id: "navigation", label: "Navigation" },
+      ],
+    },
+    {
+      id: "storage",
+      label: "Storage",
+      group: "Workspace",
+      description: "Local and hosted storage targets used by AgentSam products.",
+      icon: "storage",
     },
     {
       id: "customize",
@@ -65,45 +90,9 @@ export const localStudioSettingsManifest = defineSettingsManifest({
       ],
     },
     {
-      id: "design",
-      label: "Brand & Design",
-      group: "Workspace",
-      description: "Brand identity, visual tokens and design projections.",
-      icon: "palette",
-    },
-    {
-      id: "themes",
-      label: "Themes",
-      group: "Workspace",
-      description: "Installed visual themes and navigation preferences.",
-      icon: "theme",
-      views: [
-        { id: "themes", label: "Themes" },
-        { id: "navigation", label: "Navigation" },
-      ],
-    },
-    {
-      id: "storage",
-      label: "Storage",
-      group: "Workspace",
-      description: "Local and hosted storage targets used by AgentSam products.",
-      icon: "storage",
-    },
-    {
-      id: "network",
-      label: "Browser & Network",
-      group: "Connections",
-      description: "Browser runtime, local device tunnel and provider connections.",
-      icon: "network",
-      views: [
-        { id: "overview", label: "Overview" },
-        { id: "browser", label: "Browser" },
-      ],
-    },
-    {
       id: "keys",
       label: "Keys & Secrets",
-      group: "Connections",
+      group: "Trust & credentials",
       description: "Account-scoped credentials and provider secrets.",
       icon: "key",
       views: [
@@ -130,35 +119,67 @@ export const localStudioSettingsManifest = defineSettingsManifest({
       icon: "code",
     },
     {
-      id: "runtime",
-      label: "Machines & Runtimes",
-      group: "Developer",
-      description: "Local, Docker, GCP and Cloudflare runtime configuration.",
-      icon: "runtime",
-    },
-    {
-      id: "operations",
-      label: "Operations",
-      group: "Developer",
-      description: "Webhooks, email routing and delivery activity.",
-      icon: "webhook",
-    },
-    {
       id: "docs",
       label: "Docs",
       group: "Developer",
       description: "Product contracts and documentation for AgentSam capabilities.",
       icon: "docs",
     },
+    {
+      id: "network",
+      label: "Browser & Network",
+      group: "Infrastructure & operations",
+      description: "Browser runtime, local device tunnel and provider connections.",
+      icon: "network",
+      views: [
+        { id: "overview", label: "Overview" },
+        { id: "browser", label: "Browser" },
+      ],
+    },
+    {
+      id: "runtime",
+      label: "Machines & Runtimes",
+      group: "Infrastructure & operations",
+      description: "Local, Docker, GCP and Cloudflare runtime configuration.",
+      icon: "runtime",
+    },
+    {
+      id: "operations",
+      label: "Operations",
+      group: "Infrastructure & operations",
+      description: "Webhooks, email routing and delivery activity.",
+      icon: "webhook",
+    },
   ],
 });
 
-const settingsUnitIds = new Set(
-  localStudioSettingsManifest.units.map((unit) => unit.id),
+const settingsUnits = new Map(
+  localStudioSettingsManifest.units.map((unit) => [unit.id, unit] as const),
 );
 
+/** Resolve historical unit names without changing the public settings route IDs. */
 export function normalizeSettingsUnit(value: string | undefined): SettingsUnitId {
-  return settingsUnitIds.has(value as SettingsUnitId)
+  if (value === "integrations") return "customize";
+  return settingsUnits.has(value as SettingsUnitId)
     ? (value as SettingsUnitId)
     : "general";
+}
+
+/** Only declared, supported views are addressable. Preserve the retired panels alias. */
+export function normalizeSettingsView(
+  unitId: string,
+  requestedView?: string,
+): string | undefined {
+  const unit = settingsUnits.get(normalizeSettingsUnit(unitId));
+  const view = unitId === "integrations"
+    ? "plugins"
+    : unit?.id === "customize" && requestedView === "panels"
+      ? "apps"
+      : requestedView;
+  return unit?.views?.some((candidate) => candidate.id === view) ? view : undefined;
+}
+
+/** The administrative rail, embedded panes and legacy links use one manifest. */
+export function settingsUnitDefinition(value: string) {
+  return settingsUnits.get(value === "integrations" ? "customize" : value as SettingsUnitId);
 }
