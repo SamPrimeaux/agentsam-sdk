@@ -22,16 +22,10 @@ export function completefulKeyMode(env) {
   return providerKeyMode(env?.CAPP_KEY);
 }
 
-export function completefulLiveWritesAllowed(env) {
-  const value = env?.COMPLETEFUL_ALLOW_LIVE_WRITES;
-  return typeof value === "boolean" ? value : String(value || "").toLowerCase() === "true";
-}
-
 function createHostClient(env, apiUrl = DEFAULT_COMPLETEFUL_API_ORIGIN) {
   return createCompletefulClient({
     apiKey: env?.CAPP_KEY,
     apiUrl,
-    allowLiveWrites: completefulLiveWritesAllowed(env),
   });
 }
 

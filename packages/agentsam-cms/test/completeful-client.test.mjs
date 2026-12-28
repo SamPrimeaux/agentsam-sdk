@@ -29,8 +29,7 @@ test("CMS delegates Completeful transport, errors and policy to the portable cli
   assert.equal(calls[0].options.body, '{"design_id":"d-1"}');
 
   const live = {...env,CAPP_KEY:"capp_live_fixture"};
-  assert.throws(() => assertCompletefulMutationAllowed(live), {code:"completeful_live_writes_disabled"});
-  await assert.rejects(completefulRequest(live, "POST", "/mockups/renders"), {code:"completeful_live_writes_disabled"});
+  assert.doesNotThrow(() => assertCompletefulMutationAllowed(live));
   await assert.rejects(completefulRequest({}, "GET", "/shops"), {code:"completeful_not_configured"});
   assert.equal(calls.length, 1);
   // Quote and validate endpoints remain read-only POST operations.

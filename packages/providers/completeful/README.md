@@ -29,7 +29,6 @@ import { createCompletefulClient } from '@inneranimalmedia/agentsam-provider-com
 // controlled by each website or the hosting platform, never the SDK.
 const completeful = createCompletefulClient({
   apiKey: secrets.completefulApiKey,
-  allowLiveWrites: false,
 });
 
 const { data: catalog } = await completeful.api.catalog.products({query:{limit:20}});

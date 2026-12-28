@@ -84,9 +84,11 @@ test('client keeps Completeful structured provider errors', async () => {
   );
 });
 
-test('live mutations fail closed unless the host explicitly enables them', () => {
+test('a live key writes by default; read-only is an explicit opt-in', () => {
   const client = createCompletefulClient({ apiKey: 'capp_live_example', fetchImpl: async () => new Response('{}') });
-  assert.throws(() => client.assertMutationAllowed(), /live writes are disabled/i);
+  assert.doesNotThrow(() => client.assertMutationAllowed());
+  const readOnly = createCompletefulClient({ apiKey: 'capp_live_example', allowLiveWrites: false, fetchImpl: async () => new Response('{}') });
+  assert.throws(() => readOnly.assertMutationAllowed(), /live writes are disabled/i);
 });
 
 test('webhook verification is portable and event normalization keeps provider provenance', async () => {
@@ -140,9 +142,10 @@ test('order creation uses canonical invocation idempotency and is marked billabl
   assert.equal(captured.init.headers.get('Idempotency-Key'), 'idem_order_1');
 });
 
-test('write tools fail closed for live credentials', async () => {
+test('write tools honor an explicit read-only opt-in', async () => {
   const client = createCompletefulClient({
     apiKey: 'capp_live_example',
+    allowLiveWrites: false,
     fetchImpl: async () => new Response('{}', { status: 200 }),
   });
   const adapter = createCompletefulProviderAdapter(client);

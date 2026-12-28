@@ -131,7 +131,7 @@ function queryValue(value: unknown, schema: Record<string,unknown>, field: strin
   return String(v);
 }
 export function createCompletefulClient({
-  apiKey, apiUrl=DEFAULT_COMPLETEFUL_API_ORIGIN, allowLiveWrites=false, fetchImpl=globalThis.fetch,
+  apiKey, apiUrl=DEFAULT_COMPLETEFUL_API_ORIGIN, allowLiveWrites=true, fetchImpl=globalThis.fetch,
 }: CompletefulClientConfig = {}) {
   if(typeof fetchImpl!=='function')throw new TypeError('Completeful client requires fetch');
   const keyMode=completefulKeyMode(apiKey), base=completefulApiBase(apiUrl);
@@ -143,10 +143,11 @@ export function createCompletefulClient({
   }
   function assertMutationAllowed() {
     assertConfigured();
-    if(keyMode==='test'||(keyMode==='live'&&allowLiveWrites))return;
+    // The provider enforces what a key may do. Read-only is an explicit host opt-in.
+    if(allowLiveWrites||keyMode==='test')return;
     throw new CompletefulApiError('Completeful live writes are disabled',
       {status:409,code:'completeful_live_writes_disabled',
-        remediation:'Use a capp_test_ key or explicitly enable live writes in the host configuration.'});
+        remediation:'This host passed allowLiveWrites: false.'});
   }
   async function request(method: string, path: string, opts: CompletefulRequestOptions={}): Promise<CompletefulResponse> {
     assertConfigured();
