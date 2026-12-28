@@ -32,11 +32,11 @@ jobs:
     steps:
       # Privileged completion triage reads only default-branch scripts and GitHub API data.
       # Never checkout PR code or consume its artifacts with a write token.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
       - run: node scripts/github/triage.mjs
@@ -53,11 +53,11 @@ jobs:
     steps:
       - name: Require trusted main dispatch
         run: test "$GITHUB_REF" = "refs/heads/main"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
       - name: Validate or synchronize canonical GitHub labels

@@ -21,10 +21,10 @@ jobs:
     steps:
       - name: Reject non-main maintenance dispatch
         run: test "$GITHUB_REF" = "refs/heads/main"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
       - name: Require exact synchronized main before generating a repair
@@ -35,7 +35,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: Repair receipt
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: dependency-repair
           path: ${{ runner.temp }}/dependency-repair.json

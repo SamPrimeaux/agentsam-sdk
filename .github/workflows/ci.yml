@@ -28,11 +28,11 @@ jobs:
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
       - name: Prove control-plane contracts
@@ -47,7 +47,7 @@ jobs:
         run: node scripts/ci/control-plane.mjs plan
       - name: Retain source and impact plan
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ci-plan
           path: ${{ runner.temp }}/ci-plan.json
@@ -67,7 +67,7 @@ jobs:
         shard: [static, unit, cli, integration, workspaces]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -135,7 +135,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -157,7 +157,7 @@ jobs:
           node scripts/registry/generate-universal.mjs --write
 
       - name: Retain generated source catalog
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: universal-registry-source
           path: protocol/registry/universal-catalog.v1.json
@@ -230,7 +230,7 @@ jobs:
 
       - name: Dependency health receipt
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: dependency-health
           path: ${{ runner.temp }}/dependency-health.json
@@ -244,7 +244,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -349,7 +349,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -377,7 +377,7 @@ jobs:
 
       - name: Settings UI quality evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: agentsam-ui-quality
           path: ${{ runner.temp }}/agentsam-ui-quality
@@ -392,7 +392,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -427,7 +427,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -443,7 +443,7 @@ jobs:
         run: npm run test:python
 
       - name: Prepare Python 3.12 for site.scrape
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -465,10 +465,10 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
           cache: npm
@@ -478,7 +478,7 @@ jobs:
 
       - name: Remote Control acceptance transcripts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: rc-acceptance-transcripts
           path: ${{ runner.temp }}/rc-transcripts
@@ -502,10 +502,10 @@ jobs:
         working-directory: apps/local-studio
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Use Cloudflare Node/npm versions
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version-file: 'apps/local-studio/.nvmrc'
 
@@ -559,9 +559,9 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Setup Node for packaged daemon smoke
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
       - name: Verify native runner and container engine
@@ -584,7 +584,7 @@ jobs:
           bash scripts/test-runtime-sandbox-image.sh HEAD 2>&1 | tee "$RUNNER_TEMP/runtime-sandbox.log"
       - name: Upload conformance receipt
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: runtime-conformance-${{ matrix.arch }}
           path: |
@@ -603,7 +603,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Setup SDK
         uses: ./.github/actions/sdk-setup
         with:
@@ -622,11 +622,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
       - name: Require exact source-bound verification results
@@ -638,7 +638,7 @@ jobs:
         run: node scripts/ci/control-plane.mjs verify
       - name: Retain terminal verification receipt
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ci-verdict
           path: ${{ runner.temp }}/ci-verdict.json
@@ -653,9 +653,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
           cache: npm
@@ -723,6 +723,8 @@ jobs:
           test -f node_modules/@inneranimalmedia/analytics-ui/package.json
       - name: Assemble standalone desktop artifact
         run: npm run build:desktop --prefix apps/local-studio
+      - name: Verify Ecommerce CMS (once, outside the build)
+        run: npm run verify:cms --prefix apps/ecommerce-cms-agentsam
       - name: Verify desktop npm pack boundary (no publish)
         working-directory: apps/local-studio
         run: |
