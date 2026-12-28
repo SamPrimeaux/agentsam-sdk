@@ -9,7 +9,6 @@ import {
   assertCompletefulMutationAllowed,
   completefulApiBase,
   completefulKeyMode,
-  completefulLiveWritesAllowed,
   completefulRequest,
 } from "./completeful-client.js";
 import {
@@ -68,7 +67,6 @@ async function status(env) {
     configured: mode !== "missing",
     api_base: await completefulApiBase(env),
     key_mode: mode,
-    allow_live_writes: completefulLiveWritesAllowed(env),
     primary_shop: primaryShop,
     sync,
     counts,
