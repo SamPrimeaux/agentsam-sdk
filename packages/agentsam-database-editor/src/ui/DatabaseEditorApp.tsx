@@ -160,6 +160,17 @@ function labelForTime(value: string) {
   }).format(date);
 }
 
+/** DELETE or UPDATE that would touch every row. Comments and literals are ignored. */
+function hasUnfilteredWrite(sql: string) {
+  return sql
+    .replace(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'/g, " ")
+    .split(";")
+    .some(
+      (statement) =>
+        /^\s*(delete|update)\b/i.test(statement) && !/\bwhere\b/i.test(statement),
+    );
+}
+
 function errorText(error: unknown) {
   return error instanceof Error
     ? error.message
@@ -981,7 +992,9 @@ export function DatabaseEditorApp({
       try {
         const result = await client.query(sourceId, { sql, ...approval });
         if (sourceRef.current !== sourceId) return;
-        setQueryResult(result);
+        setQueryResult(
+          approval.studio_approved ? { ...result, applied: true } : result,
+        );
         if (approval.studio_approved) {
           await Promise.all([loadMetrics(), loadTables()]);
           if (selectedTable) await loadTable(selectedTable, page);
@@ -992,10 +1005,11 @@ export function DatabaseEditorApp({
           requires_destructive_confirmation?: boolean;
         };
         if (details.requires_approval) {
+          // Pressing Run is the approval. Only statements that can wipe data
+          // prompt: DELETE/UPDATE with no WHERE here, schema changes below.
           if (
-            window.confirm(
-              "This SQL statement changes data. Run it against the selected database?",
-            )
+            !hasUnfilteredWrite(sql) ||
+            window.confirm("No WHERE clause: this changes every row. Run it?")
           ) {
             await runSql({ studio_approved: true });
           }
@@ -1004,7 +1018,7 @@ export function DatabaseEditorApp({
         if (details.requires_destructive_confirmation) {
           if (
             window.confirm(
-              "This SQL statement changes schema or can be destructive. Confirm execution?",
+              "This changes the schema and can destroy data. Run it?",
             )
           ) {
             await runSql({
@@ -1873,7 +1887,7 @@ export function DatabaseEditorApp({
                     <div className="db-sql-actions">
                       <span id="db-sql-help">
                         {source?.writable
-                          ? "Writes require confirmation. Destructive schema changes require a second confirmation."
+                          ? "Schema changes, and writes with no WHERE clause, ask before running."
                           : "Read-only source."}
                       </span>
                       <button
@@ -1913,6 +1927,7 @@ export function DatabaseEditorApp({
                       <>
                         <div className="db-result-meta">
                           <span>
+                            {queryResult.applied ? "✓ Statement ran · " : ""}
                             {queryResult.rowCount ??
                               queryResult.objects?.length ??
                               0}{" "}
