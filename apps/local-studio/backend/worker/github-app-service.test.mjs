@@ -428,6 +428,34 @@ test('GitHub App settings shows account-owned deliveries and safely redacts unas
   assert.equal(unassigned.redeliverable, false, 'unassigned deliveries must not be redelivered from an account-scoped control');
 });
 
+test('GitHub settings preserve account and App evidence when the webhook delivery query fails', async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  const brokenDB = {
+    ...DB,
+    prepare(sql) {
+      if (sql.includes('FROM agentsam_webhook_events')) throw new Error('private storage failure');
+      return DB.prepare(sql);
+    },
+  };
+  const pair = keys();
+  const response = await handleGitHubAppSettingsRequest(
+    new Request('https://studio.example/api/settings/github-app'),
+    environment(brokenDB, pair.privateKey),
+    ACCOUNT_ID,
+    { fetchImpl:async () => Response.json(appInfo()) },
+  );
+  assert.equal(response.status, 200);
+  const settings = await response.json();
+  assert.equal(settings.connection.pluginInstallationId, PLUGIN_INSTALLATION_ID);
+  assert.equal(settings.connectionError, null);
+  assert.equal(settings.app.id, Number(APP_ID));
+  assert.ok(settings.webhook);
+  assert.equal(settings.deliveries, null, 'unavailable counts must never be presented as measured zeros');
+  assert.equal(settings.deliveriesError, 'github_webhook_deliveries_unavailable');
+  assert.doesNotMatch(JSON.stringify(settings), /private storage failure/);
+});
+
 test('GitHub App settings sync resolves the OAuth user identity without enabling provider tools', async t => {
   const { sqlite, DB } = fixture();
   t.after(() => sqlite.close());

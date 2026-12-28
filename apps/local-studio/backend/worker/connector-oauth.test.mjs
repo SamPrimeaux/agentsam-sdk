@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { generateKeyPairSync } from 'node:crypto';
 import {
   beginConnectorOAuth,
   completeConnectorOAuth,
@@ -9,6 +10,7 @@ import {
   disconnectConnector,
   handleConnectorWorkRequest,
   isConnectorWorkRequest,
+  isConnectorOAuthCallbackRequest,
   isLocalStudioProviderGrant,
   listGitHubConnectionRepositories,
   resolveGithubConnectorAccess,
@@ -83,6 +85,64 @@ test('connector route and callback dispatch stay provider-specific', () => {
   assert.equal(connectorForCallback(new Request(ORIGIN + '/api/auth/github/oauth/callback?state=github_login_abc')), null);
   assert.equal(connectorForCallback(new Request(ORIGIN + '/api/auth/github/oauth/callback?state=ghub_abc')), null);
   assert.equal(connectorForCallback(new Request(ORIGIN + '/api/oauth/google/callback?state=gmail_abc')), null);
+});
+
+test('unbound GitHub installation and auto-authorize callbacks return to the existing plugin without redeeming code or granting access', async () => {
+  for (const suffix of ['?installation_id=123&setup_action=install', '?code=untrusted-unbound-code']) {
+    const request = new Request(ORIGIN + '/api/oauth/github/callback' + suffix);
+    assert.equal(isConnectorOAuthCallbackRequest(request), true);
+    const response = await completeConnectorOAuth(request, {});
+    assert.equal(response.status, 302);
+    const target = new URL(response.headers.get('location'));
+    assert.equal(target.pathname, '/admin/settings/customize');
+    assert.equal(target.searchParams.get('plugin'), 'github');
+    assert.equal(target.searchParams.get('github_app_status'), 'installation_return');
+    assert.equal(target.searchParams.has('code'), false);
+    assert.equal(target.searchParams.has('installation_id'), false);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+  }
+  assert.equal(isConnectorOAuthCallbackRequest(new Request(ORIGIN + '/api/auth/github/oauth/callback?code=foo')), false);
+  assert.equal(isConnectorOAuthCallbackRequest(new Request(ORIGIN + '/api/oauth/github/callback?state=identity_state&code=foo')), false);
+});
+
+test('GitHub App install starts with one-time account-bound state and restarts ordinary PKCE rather than trusting install return parameters', async () => {
+  const fixture = createPluginOAuthTestFixture();
+  const pair = generateKeyPairSync('rsa', {modulusLength:2048});
+  Object.assign(fixture.env, {
+    GITHUB_APP_ID:'123456', GITHUB_APP_PRIVATE_KEY:pair.privateKey.export({type:'pkcs8',format:'pem'}),
+  });
+  try {
+    const start = await withFetch(async url => {
+      assert.equal(String(url), 'https://api.github.com/app');
+      return Response.json({id:123456,slug:'configured-app'});
+    }, () => beginConnectorOAuth(post('/api/work/connect/github/start', {
+      github_app_install:true, connection_id:'github:SamPrimeaux',
+    }), fixture.env, 'au_test', 'github'));
+    assert.equal(start.status, 200);
+    const install = new URL((await start.json()).authorize_url);
+    assert.equal(install.pathname, '/apps/configured-app/installations/new');
+    assert.match(install.searchParams.get('state'), /^ghub_install_/);
+    // A spoofed installation ID/code cannot induce calls to GitHub's token or
+    // installation API. Only a new, ordinary user authorization is returned.
+    const callback = new Request(ORIGIN + '/api/oauth/github/callback?code=untrusted-code&installation_id=999&state=' + install.searchParams.get('state'));
+    const returned = await withFetch(async () => { throw new Error('unexpected_provider_call'); }, () => completeConnectorOAuth(callback, fixture.env));
+    assert.equal(returned.status, 302);
+    const authorize = new URL(returned.headers.get('location'));
+    assert.equal(authorize.pathname, '/login/oauth/authorize');
+    assert.equal(authorize.searchParams.get('client_id'), fixture.env.GITHUB_CLIENT_ID);
+    assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
+    assert.match(authorize.searchParams.get('state'), /^ghub_/);
+    assert.doesNotMatch(authorize.searchParams.get('state'), /^ghub_install_/);
+    assert.equal(authorize.searchParams.has('installation_id'), false);
+    assert.equal(fixture.sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants').get().n, 0);
+    assert.equal((await completeConnectorOAuth(callback, fixture.env)).status, 400);
+    // Fresh, independent OAuth state is still usable by the established flow.
+    const next = new Request(ORIGIN + '/api/oauth/github/callback?code=real-code&state=' + authorize.searchParams.get('state'));
+    const done = await withFetch(providerFetch('github'), () => completeConnectorOAuth(next, fixture.env));
+    assert.equal(done.status, 302);
+    assert.equal(new URL(done.headers.get('location')).searchParams.get('plugin'), 'github');
+    assert.equal(fixture.sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants').get().n, 1);
+  } finally { fixture.sqlite.close(); }
 });
 
 test('Google OAuth start and callback persist one encrypted provider grant in the plugin registry', async () => {

@@ -63,6 +63,7 @@ type GitHubAppSnapshot = {
     lastErrorCode: string | null;
     lastErrorMessage: string | null;
   };
+  connectionError?: string | null;
   installations: GitHubInstallation[];
   webhook: null | {
     id: string;
@@ -79,12 +80,13 @@ type GitHubAppSnapshot = {
     secretConfigured: boolean;
   };
   webhookRegistrationError: string | null;
+  deliveriesError?: string | null;
   deliveries: {
     windowDays: number;
     accountMapped: { total: number; received: number; processed: number; failed: number; ignored: number };
     unassigned: { total: number; received: number; processed: number; failed: number; ignored: number };
     recent: GitHubDelivery[];
-  };
+  } | null;
   sync?: {
     ok: boolean;
     healthStatus: string;
@@ -112,28 +114,30 @@ function statusTone(value: string) {
 function StatusPill({ value, label }: { value: string; label?: string }) {
   return <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-medium capitalize ${statusTone(value)}`}>{label || value.replaceAll('_', ' ')}</span>;
 }
-async function request<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
+async function request<T>(path: string, method: 'GET' | 'POST' = 'GET', body: Record<string, unknown> = {}): Promise<T> {
   const response = await fetch(path, {
     method,
     credentials: 'same-origin',
     cache: 'no-store',
     headers: method === 'POST' ? { 'content-type': 'application/json' } : undefined,
-    body: method === 'POST' ? '{}' : undefined,
+    body: method === 'POST' ? JSON.stringify(body) : undefined,
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || payload?.ok !== true) throw new Error(String(payload?.error || `Request failed (${response.status})`));
   return payload as T;
 }
 
-export function GitHubAppSettingsPage() {
+export function GitHubAppSettingsPage({ embedded = false, connectionId, onUpdated }: { embedded?: boolean; connectionId?: string | null; onUpdated?: () => Promise<void> } = {}) {
   const [snapshot, setSnapshot] = useState<GitHubAppSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [redelivering, setRedelivering] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
+    setLoading(true);
     setError('');
     try {
       const result = await request<GitHubAppSnapshot>(API);
@@ -147,6 +151,25 @@ export function GitHubAppSettingsPage() {
 
   useEffect(() => { void load(); }, [load]);
 
+  const install = useCallback(async () => {
+    setInstalling(true);
+    setError('');
+    try {
+      const result = await request<{ok: true; authorize_url: string}>('/api/work/connect/github/start', 'POST', {
+        github_app_install: true,
+        connection_id: connectionId || undefined,
+        return_to: '/admin/settings/customize?view=plugins&plugin=github',
+      });
+      const target = new URL(result.authorize_url);
+      if (target.origin !== 'https://github.com' || !/^\/apps\/[a-z0-9-]+\/installations\/new$/.test(target.pathname)
+        || !target.searchParams.get('state')) throw new Error('github_app_installation_authorization_invalid');
+      window.location.assign(target.href);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'github_app_installation_start_unavailable');
+      setInstalling(false);
+    }
+  }, [connectionId]);
+
   const sync = useCallback(async () => {
     setSyncing(true);
     setError('');
@@ -154,6 +177,7 @@ export function GitHubAppSettingsPage() {
     try {
       const result = await request<GitHubAppSnapshot>(`${API}/sync`, 'POST');
       setSnapshot(result);
+      await onUpdated?.().catch(() => undefined);
       if (result.sync?.installationStatus === 'verified' && result.sync.activeInstallationCount > 0) {
         setNotice(`Synchronized ${result.sync.activeInstallationCount} active installation(s) and their repository grants.`);
       } else if (result.sync?.installationStatus === 'not_installed') {
@@ -168,7 +192,7 @@ export function GitHubAppSettingsPage() {
     } finally {
       setSyncing(false);
     }
-  }, []);
+  }, [onUpdated]);
 
   const redeliver = useCallback(async (delivery: GitHubDelivery) => {
     if (!delivery.deliveryId) return;
@@ -189,8 +213,7 @@ export function GitHubAppSettingsPage() {
   const installations = snapshot?.installations || [];
   const activeInstallations = installations.filter(item => item.status === 'active');
   const slug = snapshot?.app?.slug;
-  const installUrl = slug && /^[a-z0-9-]+$/.test(slug)
-    ? `https://github.com/apps/${slug}/installations/new` : null;
+  const canInstall = Boolean(slug && /^[a-z0-9-]+$/.test(slug));
   const deliveries = snapshot?.deliveries;
   const mapped = deliveries?.accountMapped;
   const unassigned = deliveries?.unassigned;
@@ -202,29 +225,29 @@ export function GitHubAppSettingsPage() {
   };
 
   return (
-    <main className="mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-5 px-4 py-5 sm:px-6">
+    <section aria-label="GitHub App installation" className={embedded ? "flex w-full min-w-0 flex-col gap-4 border-t border-border/70 pt-5" : "mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-5 px-4 py-5 sm:px-6"}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-border bg-muted/30"><Github className="size-5" /></span>
           <div className="min-w-0">
-            <h1 className="text-[18px] font-semibold tracking-tight">GitHub App</h1>
+            <h2 className="text-[16px] font-semibold tracking-tight">GitHub App installation</h2>
             <p className="mt-1 max-w-[680px] text-[12px] leading-relaxed text-muted-foreground">
               GitHub App installation, accepted repository permissions and signed webhook delivery health. Separate from GitHub sign-in: a saved GitHub provider identity discovers the installation, while repository access uses this App's installation tokens.
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {installUrl && !activeInstallations.length ? (
-            <a href={installUrl} target="_blank" rel="noreferrer"
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-[11px] font-medium hover:bg-muted/40">
-              Install App on GitHub <ExternalLink className="size-3.5" />
-            </a>
+        <div className="flex flex-wrap items-center gap-2">
+          {canInstall && !activeInstallations.length ? (
+            <button type="button" onClick={() => void install()} disabled={installing || loading || syncing}
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-[11px] font-medium hover:bg-muted/40 disabled:opacity-50">
+              {installing ? 'Opening GitHub…' : 'Install App on GitHub'} <ExternalLink className="size-3.5" />
+            </button>
           ) : null}
-          <button type="button" onClick={() => void load()} disabled={loading || syncing}
+          <button type="button" onClick={() => void load()} disabled={loading || syncing || installing}
             className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-[11px] font-medium hover:bg-muted/40 disabled:opacity-50">
             <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
-          <button type="button" onClick={() => void sync()} disabled={syncing || loading || !snapshot?.connection}
+          <button type="button" onClick={() => void sync()} disabled={syncing || loading || installing || !snapshot?.connection}
             className="inline-flex h-9 items-center gap-2 rounded-lg bg-foreground px-3 text-[11px] font-semibold text-background hover:opacity-90 disabled:opacity-40">
             <RotateCw className={`size-3.5 ${syncing ? 'animate-spin' : ''}`} /> {syncing ? 'Syncing…' : 'Sync with GitHub'}
           </button>
@@ -233,6 +256,7 @@ export function GitHubAppSettingsPage() {
 
       {error ? <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-[12px] text-rose-400"><AlertCircle className="mt-0.5 size-4 shrink-0" /><span>{error}</span></div> : null}
       {notice ? <div role="status" className="flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-[12px] text-emerald-500"><CheckCircle2 className="mt-0.5 size-4 shrink-0" /><span>{notice}</span></div> : null}
+      {snapshot?.connectionError ? <p role="alert" className="rounded-xl border border-amber-500/30 p-3 text-[11px] text-amber-500">Account-owned GitHub connection evidence unavailable: {snapshot.connectionError}. Retry after the connection service recovers.</p> : null}
       {snapshot?.appError ? <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] text-amber-500">Live GitHub App metadata is unavailable: {snapshot.appError}. The last synchronized account-owned records remain visible below.</div> : null}
       {loading && !snapshot ? <div role="status" className="rounded-xl border border-border p-8 text-center text-[12px] text-muted-foreground">Loading GitHub App state…</div> : null}
 
@@ -246,13 +270,15 @@ export function GitHubAppSettingsPage() {
           </div>
           <div className="rounded-xl border border-border bg-card p-4">
             <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">GitHub identity link</p>
-            <div className="mt-2 flex items-center gap-2"><StatusPill value={snapshot.connection?.setupStatus || 'not_connected'} />{snapshot.connection?.healthStatus ? <StatusPill value={snapshot.connection.healthStatus} /> : null}</div>
+            <div className="mt-2 flex items-center gap-2"><StatusPill value={snapshot.connectionError ? 'unknown' : snapshot.connection?.setupStatus || 'not_connected'} />{snapshot.connection?.healthStatus ? <StatusPill value={snapshot.connection.healthStatus} /> : null}</div>
             <p className="mt-2 text-[11px] text-muted-foreground">{snapshot.connection?.lastErrorCode || (snapshot.connection?.setupStatus === 'disabled' ? 'GitHub tools remain disabled. This saved identity is used only when you explicitly synchronize App installations.' : snapshot.connection ? `Last health check ${dateTime(snapshot.connection.lastHealthAt)}` : 'Connect the GitHub provider identity before synchronizing App installations.')}</p>
           </div>
           <div className="rounded-xl border border-border bg-card p-4">
             <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Installations</p>
-            <p className="mt-2 text-[24px] font-semibold tabular-nums">{activeInstallations.length}<span className="ml-1 text-[12px] font-normal text-muted-foreground">active / {installations.length} known</span></p>
-            <p className="mt-1 text-[11px] text-muted-foreground">{installations.reduce((sum, item) => sum + (item.repositoryCount || 0), 0)} repositories in synchronized scopes</p>
+            {snapshot.connectionError ? <p className="mt-2 text-[12px] text-muted-foreground">Unavailable</p> : <>
+              <p className="mt-2 text-[24px] font-semibold tabular-nums">{activeInstallations.length}<span className="ml-1 text-[12px] font-normal text-muted-foreground">active / {installations.length} known</span></p>
+              <p className="mt-1 text-[11px] text-muted-foreground">{installations.some(item => item.repositoryCount == null) ? 'Repository count not fully synchronized' : `${installations.reduce((sum, item) => sum + (item.repositoryCount || 0), 0)} repositories in synchronized scopes`}</p>
+            </>}
           </div>
         </section>
 
@@ -261,7 +287,7 @@ export function GitHubAppSettingsPage() {
             <div className="flex items-start gap-2.5"><ShieldCheck className="mt-0.5 size-4 text-muted-foreground" /><div><h2 className="text-[13px] font-semibold">Installed App permissions</h2><p className="mt-1 text-[11px] text-muted-foreground">The actual permissions granted to this App installation by GitHub, not AgentSam's internal tool categories.</p></div></div>
             {installations[0] ? <StatusPill value={installations[0].permissionsStatus} label={installations[0].permissionsStatus === 'accepted' ? 'Accepted by GitHub' : 'Observed from GitHub'} /> : null}
           </div>
-          {installations.length ? <div className="divide-y divide-border">
+          {snapshot.connectionError ? <p className="px-4 py-6 text-[11px] text-muted-foreground">Installation permissions are unavailable. Retry to retrieve the account-owned snapshot.</p> : installations.length ? <div className="divide-y divide-border">
             {installations.map(installation => <div key={installation.id} className="grid gap-3 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2"><p className="text-[12px] font-semibold">{installation.accountLogin || `Installation ${installation.id}`}</p><StatusPill value={installation.status} /></div>
@@ -283,7 +309,7 @@ export function GitHubAppSettingsPage() {
         <section className="rounded-xl border border-border bg-card">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3.5">
             <div className="flex items-start gap-2.5"><Webhook className="mt-0.5 size-4 text-muted-foreground" /><div><h2 className="text-[13px] font-semibold">Webhook receiver</h2><p className="mt-1 text-[11px] text-muted-foreground">GitHub's App webhook subscription and AgentSam's inbound delivery registration.</p></div></div>
-            <StatusPill value={snapshot.webhook?.status || 'not_registered'} />
+            <StatusPill value={snapshot.webhookRegistrationError ? 'unknown' : snapshot.webhook?.status || 'not_registered'} />
           </div>
           {snapshot.webhook ? <div className="grid gap-4 p-4 md:grid-cols-2">
             <div className="space-y-3">
@@ -300,15 +326,16 @@ export function GitHubAppSettingsPage() {
               <div className="mt-2 flex flex-wrap gap-1.5">{snapshot.webhook.events.map(event => <span key={event} className="rounded-md border border-border bg-muted/20 px-2 py-1 font-mono text-[9px] text-muted-foreground">{event}</span>)}</div>
               {snapshot.webhook.lastErrorCode ? <p className="mt-3 text-[10px] text-rose-400">{snapshot.webhook.lastErrorCode}: {snapshot.webhook.lastErrorMessage}</p> : null}
             </div>
-          </div> : <p className="px-4 py-6 text-[11px] text-muted-foreground">No account-owned GitHub App webhook registration was found for this App ID.</p>}
+          </div> : <p className="px-4 py-6 text-[11px] text-muted-foreground">{snapshot.webhookRegistrationError ? `Webhook registration unavailable: ${snapshot.webhookRegistrationError}` : 'No account-owned GitHub App webhook registration was found for this App ID.'}</p>}
         </section>
 
         <section className="rounded-xl border border-border bg-card">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3.5">
             <div className="flex items-start gap-2.5"><Activity className="mt-0.5 size-4 text-muted-foreground" /><div><h2 className="text-[13px] font-semibold">Webhook deliveries</h2><p className="mt-1 text-[11px] text-muted-foreground">Account-mapped and unassigned deliveries from the last 30 days. Stored payloads are not exposed here.</p></div></div>
-            <div className="text-right"><p className="text-[19px] font-semibold tabular-nums">{totals.received}</p><p className="text-[10px] text-muted-foreground">total received</p></div>
+            <div className="text-right"><p className="text-[19px] font-semibold tabular-nums">{deliveries ? totals.received : "—"}</p><p className="text-[10px] text-muted-foreground">total received</p></div>
           </div>
-          <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-5">
+          {!deliveries ? <p role="status" className="px-4 py-6 text-[11px] text-muted-foreground">Delivery evidence unavailable: {snapshot.deliveriesError || "unknown"}. Retry after the receiver is registered and available.</p> : <>
+          <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3 2xl:grid-cols-5">
             {[
               ['Received', totals.received], ['Processed', totals.processed], ['Ignored', totals.ignored], ['Failed', totals.failed], ['Unassigned', unassigned?.total || 0],
             ].map(([label, value]) => <div key={String(label)} className="rounded-lg border border-border/70 bg-muted/15 px-3 py-2.5"><p className="text-[10px] text-muted-foreground">{label}</p><p className="mt-1 text-[18px] font-semibold tabular-nums">{value}</p></div>)}
@@ -328,8 +355,9 @@ export function GitHubAppSettingsPage() {
               </button> : null}
             </div>) : <div className="px-4 py-8 text-center text-[11px] text-muted-foreground">No GitHub App deliveries recorded in the last 30 days.</div>}
           </div>
+          </>}
         </section>
       </> : null}
-    </main>
+    </section>
   );
 }

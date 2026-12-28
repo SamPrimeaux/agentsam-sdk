@@ -794,6 +794,8 @@ export interface SettingsHost {
   /** Authenticated MCP catalog and safe-probe health check for an installed server. */
   checkPluginHealth?(id: string): Promise<{
     status: string;
+    discoveryVerified?: boolean;
+    executionVerified?: boolean;
     toolCount: number | null;
     expectedToolCount?: number | null;
     missingTools?: string[];

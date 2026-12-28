@@ -114,18 +114,28 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
     throw Object.assign(new Error('github_app_settings_context_invalid'), { code: 'github_app_settings_context_invalid', status: 400 });
   }
   const appId = clean(env.GITHUB_APP_ID);
-  const [plugin, webhookRows] = await Promise.all([
-    loadPluginInstallation(env.DB, accountId, env.GITHUB_CLIENT_ID),
-    env.DB.prepare(`
+  // Each independently owned evidence source can fail without hiding the other
+  // successfully retrieved data. Use stable section-level errors; never leak D1
+  // exception text or convert unavailable evidence into a successful empty scan.
+  const [connectionResult, webhookResult] = await Promise.allSettled([
+    Promise.resolve().then(() => loadPluginInstallation(env.DB, accountId, env.GITHUB_CLIENT_ID)),
+    Promise.resolve().then(() => env.DB.prepare(`
       SELECT id, provider_webhook_id, provider_resource_id, endpoint_url, events_json, status,
              last_verified_at_unix, last_event_at_unix, last_error_code, last_error_message, metadata_json
         FROM agentsam_webhooks
        WHERE account_id = ? AND provider = 'github' AND provider_resource_id = ?
        ORDER BY updated_at_unix DESC LIMIT 2
-    `).bind(accountId, appId).all(),
+    `).bind(accountId, appId).all()),
   ]);
+  const plugin = connectionResult.status === 'fulfilled' ? connectionResult.value : null;
+  const connectionError = connectionResult.status === 'rejected'
+    ? 'github_plugin_connection_snapshot_unavailable' : null;
+  const webhookRows = webhookResult.status === 'fulfilled' ? webhookResult.value : null;
   const webhookList = webhookRows?.results || [];
   const webhookRow = webhookList.length === 1 ? webhookList[0] : null;
+  const webhookRegistrationError = webhookResult.status === 'rejected'
+    ? 'github_webhook_registration_unavailable'
+    : webhookList.length > 1 ? 'github_webhook_registration_ambiguous' : null;
   const scope = parseObject(plugin?.resource_scope_json);
   const installations = Array.isArray(scope.github_app_installations)
     ? scope.github_app_installations.map(safeInstallation).sort((a, b) => a.accountLogin.localeCompare(b.accountLogin))
@@ -153,7 +163,14 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
       AND CAST(json_extract(metadata_json, '$.hook_id') AS TEXT) = ?
     )
   )`;
-  const [groups, recentRows] = await Promise.all([
+  let groups = null;
+  let recentRows = null;
+  let deliveriesError = null;
+  if (!hookId || !registeredAppId) {
+    deliveriesError = webhookRegistrationError || 'github_webhook_registration_missing';
+  } else {
+    try {
+      [groups, recentRows] = await Promise.all([
     env.DB.prepare(`
       SELECT CASE WHEN account_id = ? THEN 'account_mapped' ELSE 'unassigned' END AS ownership,
              status, COUNT(*) AS total
@@ -168,7 +185,11 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
        WHERE ${eventWhere}
        ORDER BY received_at_unix DESC LIMIT 25
     `).bind(since, accountId, registeredAppId, hookId, hookId, registeredAppId, hookId).all(),
-  ]);
+      ]);
+    } catch {
+      deliveriesError = 'github_webhook_deliveries_unavailable';
+    }
+  }
   const totals = {
     accountMapped: { total: 0, received: 0, processed: 0, failed: 0, ignored: 0, no_consumer: 0 },
     unassigned: { total: 0, received: 0, processed: 0, failed: 0, ignored: 0, no_consumer: 0 },
@@ -207,10 +228,12 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
       lastErrorCode: clean(plugin.last_error_code) || null,
       lastErrorMessage: clean(plugin.last_error_message) || null,
     } : null,
+    connectionError,
     installations,
     webhook,
-    webhookRegistrationError: webhookList.length > 1 ? 'github_webhook_registration_ambiguous' : null,
-    deliveries: {
+    webhookRegistrationError,
+    deliveriesError,
+    deliveries: deliveriesError ? null : {
       windowDays: 30,
       accountMapped: totals.accountMapped,
       unassigned: totals.unassigned,

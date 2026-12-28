@@ -47,7 +47,7 @@ export function BuildPage({ search, onChange }: Props) {
               );
             })}
             <div className="mt-3 w-full px-3 pb-1 pt-1 text-xs font-medium text-muted-foreground">Related workspaces</div>
-            <Link to="/admin/settings/$unit" params={{ unit: "git-prs" }} search={{ view: "github-app" }} className={rowClass}><GitBranch className="size-4" aria-hidden="true" />Git &amp; PRs<ArrowUpRight className="ml-auto size-3" aria-hidden="true" /></Link>
+            <Link to="/admin/settings/$unit" params={{ unit: "customize" }} search={{ view: "plugins", plugin: "github" }} className={rowClass}><GitBranch className="size-4" aria-hidden="true" />GitHub plugin<ArrowUpRight className="ml-auto size-3" aria-hidden="true" /></Link>
             <Link to="/admin/database" className={rowClass}><Database className="size-4" aria-hidden="true" />Databases<ArrowUpRight className="ml-auto size-3" aria-hidden="true" /></Link>
             <Link to="/admin/settings/$unit" params={{ unit: "customize" }} search={{ view: "plugins" }} className={rowClass}><Plug className="size-4" aria-hidden="true" />Provider connections<ArrowUpRight className="ml-auto size-3" aria-hidden="true" /></Link>
           </nav>

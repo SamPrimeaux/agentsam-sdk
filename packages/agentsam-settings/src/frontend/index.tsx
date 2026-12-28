@@ -1006,17 +1006,23 @@ function AddMcpServerDialog({open,busy,error,onClose,onAdd}:{
   </div>;
 }
 
+type ProviderPluginDetailRenderer = (plugin: SettingsPlugin, onChanged: () => Promise<void>) => ReactNode | null;
+
 function PluginCustomizeView({
   plugins: allPlugins,
   pluginsError,
   host,
   onChanged,
+  renderPluginDetail,
+  initialPluginKey,
   mcpOnly = false,
 }: {
   plugins: SettingsPlugin[];
   pluginsError?: string | null;
   host: SettingsHost;
   onChanged: () => Promise<void>;
+  renderPluginDetail?: ProviderPluginDetailRenderer;
+  initialPluginKey?: string;
   /** The MCPs view is this same view limited to MCP servers, plus add-by-URL. */
   mcpOnly?: boolean;
 }) {
@@ -1044,10 +1050,14 @@ function PluginCustomizeView({
   const [gitRepositoriesBusy,setGitRepositoriesBusy] = useState(false);
   const [gitRepositoriesHasMore,setGitRepositoriesHasMore] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(() => {
+    if (initialPluginKey && /^[a-z0-9][a-z0-9_.-]{1,100}$/i.test(initialPluginKey)) return initialPluginKey;
     if (typeof window === "undefined") return null;
     const key = new URLSearchParams(window.location.search).get("plugin");
     return key && /^[a-z0-9][a-z0-9_.-]{1,100}$/i.test(key) ? key : null;
   });
+  useEffect(() => {
+    if (initialPluginKey && /^[a-z0-9][a-z0-9_.-]{1,100}$/i.test(initialPluginKey)) setSelectedKey(initialPluginKey);
+  }, [initialPluginKey]);
   // ?page=settings opens the plugin's settings page (About + Manage app) instead of its details.
   const [settingsPage, setSettingsPage] = useState<boolean>(() =>
     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("page") === "settings");
@@ -1353,6 +1363,7 @@ function PluginCustomizeView({
     return <Plug className={size}/>;
   }
   const anySelected = Boolean(selected || selectedPlatform);
+  const providerDetail = installed ? renderPluginDetail?.(installed, onChanged) ?? null : null;
 
   const focusedPlugin=plugins.find(item=>item.id===focusedPluginId);
   if(focusedPlugin && hasWorkspace(focusedPlugin)) {
@@ -1761,7 +1772,7 @@ function PluginCustomizeView({
               </div>
             ) : null}
 
-            {installed?.githubAppInstallations?.length ? (
+            {providerDetail ?? (installed?.githubAppInstallations?.length ? (
               <section className="space-y-3" aria-label="GitHub App permissions">
                 {installed.githubAppInstallations.map((installation) => (
                   <div key={installation.accountLogin} className="space-y-2">
@@ -1780,7 +1791,7 @@ function PluginCustomizeView({
               </section>
             ) : installed?.providerKey === "github" ? (
               <p className="text-[10px] leading-relaxed text-muted-foreground">GitHub App permission snapshot not synchronized yet.</p>
-            ) : null}
+            ) : null)}
 
             {installed?.providerKey==="github" && installed.connectionRef && host.listPluginRepositories ? (
               <section aria-label="GitHub repositories" className="space-y-3 border-t border-border/70 pt-5">
@@ -2811,14 +2822,18 @@ function CustomizeView({
   view,
   host,
   onChanged,
+  renderPluginDetail,
+  initialPluginKey,
 }: {
   snapshot: SettingsSnapshot;
   view: string;
   host: SettingsHost;
   onChanged: () => Promise<void>;
+  renderPluginDetail?: ProviderPluginDetailRenderer;
+  initialPluginKey?: string;
 }) {
   if (view === "plugins") {
-    return <PluginCustomizeView plugins={snapshot.plugins} pluginsError={snapshot.pluginsError} host={host} onChanged={onChanged} />;
+    return <PluginCustomizeView plugins={snapshot.plugins} pluginsError={snapshot.pluginsError} host={host} onChanged={onChanged} renderPluginDetail={renderPluginDetail} initialPluginKey={initialPluginKey} />;
   }
   if (view === "mcps") {
     return <PluginCustomizeView plugins={snapshot.plugins} pluginsError={snapshot.pluginsError} host={host} onChanged={onChanged} mcpOnly />;
@@ -3779,6 +3794,8 @@ function renderUnit(
   host: SettingsHost,
   onChanged: () => Promise<void>,
   onViewChange: (view: string) => void,
+  renderPluginDetail?: ProviderPluginDetailRenderer,
+  initialPluginKey?: string,
 ) {
   switch (unit) {
     case "general":
@@ -3786,7 +3803,7 @@ function renderUnit(
     case "agents":
       return <AgentsView snapshot={snapshot} view={view} host={host} onChanged={onChanged} />;
     case "customize":
-      return <CustomizeView snapshot={snapshot} view={view} host={host} onChanged={onChanged} />;
+      return <CustomizeView snapshot={snapshot} view={view} host={host} onChanged={onChanged} renderPluginDetail={renderPluginDetail} initialPluginKey={initialPluginKey} />;
     case "design":
       return <DesignView snapshot={snapshot} host={host} onChanged={onChanged} />;
     case "git-prs":
@@ -3819,6 +3836,8 @@ export function SettingsProductPage({
   requestedView,
   onViewChange,
   renderCustomView,
+  renderPluginDetail,
+  initialPluginKey,
 }: {
   manifest: SettingsManifest;
   host: SettingsHost;
@@ -3827,6 +3846,9 @@ export function SettingsProductPage({
   onViewChange?: (view: string) => void;
   /** Optional host-owned extension surfaces for verified first-party settings views. */
   renderCustomView?: (unitId: SettingsUnitId, view: string) => ReactNode | null;
+  /** Render the host's existing provider-specific management surface in its plugin detail. */
+  renderPluginDetail?: ProviderPluginDetailRenderer;
+  initialPluginKey?: string;
 }) {
   const unit = manifest.units.find((candidate) => candidate.id === unitId) ?? manifest.units[0];
   const defaultView = unit?.views?.[0]?.id ?? "";
@@ -3897,7 +3919,7 @@ export function SettingsProductPage({
         <div className={unit.views?.length && unit.id !== "general" ? "" : "pt-0"}>
           {customView ?? (snapshot && renderUnit(unit.id, snapshot, validView, host, async () => {
             setSnapshot(await host.snapshot());
-          }, changeView))}
+          }, changeView, renderPluginDetail, initialPluginKey))}
         </div>
       </div>
     </div>
