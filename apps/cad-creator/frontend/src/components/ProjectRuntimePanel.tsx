@@ -25,7 +25,7 @@ export function ProjectRuntimePanel({project,onLoad,readOnly=false,onVerifiedRev
   return body.result;
  }
 
- function adopt(row:any){const editable=editableCadProjectView(row.project) as DesignProject;synced.current=JSON.stringify(editable);adoptedId.current=row.project.id;setRevision(row.revision);onVerifiedRevision?.(row.revision,row.project.id);onLoad(editable);}
+ function adopt(row:any){const editable=editableCadProjectView(row.project) as unknown as DesignProject;synced.current=JSON.stringify(editable);adoptedId.current=row.project.id;setRevision(row.revision);onVerifiedRevision?.(row.revision,row.project.id);onLoad(editable);}
  useEffect(()=>{let cancelled=false;setLoadId(project.id);setArtifact('');
   if(adoptedId.current===project.id)return;
   setRevision(0);onVerifiedRevision?.(null,project.id);synced.current='';
@@ -37,7 +37,7 @@ export function ProjectRuntimePanel({project,onLoad,readOnly=false,onVerifiedRev
  },[project.id]);
  useEffect(()=>{const events=new EventSource('/api/cad/project/events');events.onmessage=e=>{
   let row:any;try{row=JSON.parse(e.data)}catch{return}if(row?.project?.id!==current.current.id)return;
-  const editable=editableCadProjectView(row.project) as DesignProject;const next=JSON.stringify(editable),local=JSON.stringify(current.current);
+  const editable=editableCadProjectView(row.project) as unknown as DesignProject;const next=JSON.stringify(editable),local=JSON.stringify(current.current);
   if(local!==next&&local!==synced.current){setStatus('External revision '+row.revision+' available. Local edits retained; reopen to reconcile.');return;}
   synced.current=next;adoptedId.current=row.project.id;setRevision(row.revision);onVerifiedRevision?.(row.revision,row.project.id);onLoad(editable);setStatus('Revision '+row.revision);
  };return()=>events.close();},[onLoad]);

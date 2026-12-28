@@ -12,7 +12,6 @@ VERSION=""
 APP_SELECTOR=""
 APP_PACKAGE=""
 APP_BIN=""
-APP_NEEDS_WRAPPER="0"
 INSTALL_ROOT="${AGENTSAM_HOME:-$HOME/.agentsam}"
 BIN_DIR="${AGENTSAM_BIN_DIR:-$HOME/.local/bin}"
 MODE="npm-global"
@@ -138,20 +137,6 @@ npm install --global "$SPEC"
 
 mkdir -p "$INSTALL_ROOT" "$BIN_DIR"
 
-if [ "$APP_NEEDS_WRAPPER" = "1" ]; then
-  AGENTSAM_COMMAND="$(command -v agentsam || true)"
-  if [ -z "$AGENTSAM_COMMAND" ]; then
-    AGENTSAM_COMMAND="agentsam"
-  fi
-  APP_LAUNCHER="$BIN_DIR/$APP_BIN"
-  {
-    printf '%s\n' '#!/usr/bin/env sh' 'set -eu'
-    printf 'AGENTSAM_BIN=${AGENTSAM_BIN:-%q}\n' "$AGENTSAM_COMMAND"
-    printf 'exec "$AGENTSAM_BIN" app preview %q "$@"\n' "$APP_SELECTOR"
-  } > "$APP_LAUNCHER"
-  chmod +x "$APP_LAUNCHER"
-fi
-
 RESOLVED_VERSION="$(
   npm list --global "$PACKAGE" --depth=0 --json 2>/dev/null |
     node -e '
@@ -171,19 +156,13 @@ if [ -z "$RESOLVED_VERSION" ]; then
 fi
 
 if [ -n "$APP_SELECTOR" ]; then
-  if [ "$APP_NEEDS_WRAPPER" = "1" ]; then
-    EXECUTABLE="$BIN_DIR/$APP_BIN"
-  else
-    EXECUTABLE="$(command -v "$APP_BIN" || true)"
-    if [ -z "$EXECUTABLE" ]; then
-      EXECUTABLE="$APP_BIN"
-    fi
-  fi
+  COMMAND_NAME="$APP_BIN"
 else
-  EXECUTABLE="$(command -v agentsam || true)"
-  if [ -z "$EXECUTABLE" ]; then
-    EXECUTABLE="agentsam"
-  fi
+  COMMAND_NAME="agentsam"
+fi
+EXECUTABLE="$(command -v "$COMMAND_NAME" || true)"
+if [ -z "$EXECUTABLE" ]; then
+  EXECUTABLE="$COMMAND_NAME"
 fi
 
 cat > "$INSTALL_ROOT/install-receipt.json" <<EOF

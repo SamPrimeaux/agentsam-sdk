@@ -3,6 +3,7 @@
  */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { BINARY_UPDATE_HINT, detectInstall, fetchLatest } from '../cli/update-check.js';
 import pkg from '../../package.json' with { type: 'json' };
 
 const execFileAsync = promisify(execFile);
@@ -11,7 +12,8 @@ function writeLine(write, value = '') {
   write(`${value}\n`);
 }
 
-async function latestNpmVersion(name, env) {
+async function latestNpmVersion(name, env, standalone) {
+  if (standalone) return fetchLatest({ name }); // no npm on a standalone install
   try {
     const { stdout } = await execFileAsync('npm', ['view', name, 'version'], {
       timeout: 20000,
@@ -31,7 +33,8 @@ export async function runUpdate(argv = [], options = {}) {
   const apply = argv.includes('--apply') || argv.includes('-y');
 
   const current = pkg.version;
-  const available = await latestNpmVersion('@inneranimalmedia/agentsam-sdk', env);
+  const standalone = (options.install || detectInstall()) === 'binary';
+  const available = await latestNpmVersion('@inneranimalmedia/agentsam-sdk', env, standalone);
 
   const payload = {
     schema_version: 'agentsam-update-v1',
@@ -74,7 +77,7 @@ export async function runUpdate(argv = [], options = {}) {
   writeLine(write, '');
 
   if (!available) {
-    writeLine(write, '  ✕ Could not determine latest version. Check network / npm auth.');
+    writeLine(write, '  ✕ Could not determine latest version. Check network access to the npm registry.');
     writeLine(write, '');
     return 1;
   }
@@ -103,6 +106,12 @@ export async function runUpdate(argv = [], options = {}) {
   writeLine(write, '  Installer note');
   writeLine(write, `    ${payload.installer_note}`);
   writeLine(write, '');
+
+  if (standalone) {
+    writeLine(write, `  ${BINARY_UPDATE_HINT}`);
+    writeLine(write, '');
+    return 0;
+  }
 
   if (!apply) {
     writeLine(write, '  [enter] not auto-run from non-interactive CLI');

@@ -3,6 +3,7 @@
  * "Update available" prompt (Update now / Skip / Skip until next version).
  * State lives in ~/.agentsam/update-check.json. Never runs in CI or non-TTY.
  */
+import { isSea } from 'node:sea';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -58,8 +59,9 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-/** 'npm-global' when running from an installed package; 'source' for a git checkout/worktree. */
-export function detectInstall(entry = fileURLToPath(import.meta.url)) {
+/** 'binary' inside a standalone executable; 'npm-global' from an installed package; 'source' for a checkout. */
+export function detectInstall(entry = fileURLToPath(import.meta.url), standalone = isSea()) {
+  if (standalone) return 'binary';
   let real = entry;
   try { real = fs.realpathSync(entry); } catch { /* keep */ }
   return real.split(path.sep).includes('node_modules') ? 'npm-global' : 'source';
@@ -90,6 +92,8 @@ function exactVersion(version) {
   const v = String(version || '');
   return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(v) ? v : 'latest';
 }
+
+export const BINARY_UPDATE_HINT = 'This is a standalone executable: replace it with a newer build (npm is not used).';
 
 export function updateCommand(version = 'latest') {
   return `npm install -g ${PACKAGE_NAME}@${exactVersion(version)}`;
@@ -135,11 +139,16 @@ export async function promptForUpdate(info, { home, write = (s) => process.stder
   write(`${renderUpdateHeader(info)}\n`);
   const options = [];
   if (info.install === 'npm-global') options.push({ value: 'now', label: '1. Update now', hint: `runs ${updateCommand(info.latest)}` });
+  else if (info.install === 'binary') options.push({ value: 'now', label: '1. Show how to update', hint: 'standalone executable' });
   else options.push({ value: 'now', label: '1. Show update command', hint: 'this copy runs from source; update with git pull' });
   options.push({ value: 'skip', label: '2. Skip' }, { value: 'version', label: '3. Skip until next version' });
   const choice = await select({ message: 'Update AgentSam?  (↑↓ navigate · enter select · esc skip)', options });
   if (isCancel(choice) || choice === 'skip') return 'skipped';
   if (choice === 'version') { writeState({ skipped_version: info.latest }, home); return 'skipped-version'; }
+  if (info.install === 'binary') {
+    write(`  ${BINARY_UPDATE_HINT}\n`);
+    return 'skipped';
+  }
   if (info.install !== 'npm-global') {
     write(`  Run: git pull && npm install   (or install globally: ${updateCommand()})\n`);
     return 'skipped';
