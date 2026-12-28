@@ -123,3 +123,4 @@ apps/local-studio/.local-media-intake/
 
 # CAD kernel build output
 /native/cad-kernel/target/
+dist/sea/

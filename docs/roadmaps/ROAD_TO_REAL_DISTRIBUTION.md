@@ -12,7 +12,7 @@ The canonical plan is `protocol/governance/distribution-roadmap.v1.json`; this d
 
 **Current reality (inspect anew for each issue):**
 
-- `scripts/build-sea.mjs` already generates SEA config and build commands, and injects an **existing** CommonJS bundle. It is not proof that `bin/agentsam` bundles or that a standalone no-Node CLI works.
+- `scripts/build-sea.mjs` builds a standalone executable for the SDK or any package with a `bin` (`npm run build:sea`, `--package <dir>`). It embeds the packed npm install and unpacks it once under `~/.agentsam/runtime`. Proven on linux-x64 only; macOS signing, Windows, release hosting and the installer download path are not done.
 - `scripts/install.sh` exists for npm bootstrap. Extend its install contracts instead of making an unrelated installer.
 - `apps/agentsam-go-worker/runtime` implements Go agentsamd and PTY; `scripts/verify-go-distribution.mjs` already has clean-room receipts. Verify Windows behavior rather than assuming the README is a test.
 - `scripts/release-train.mjs`, `scripts/npm-publish-preflight.sh`, and `.github/workflows/publish-stable.yml` own npm publication. This distribution initiative must not implicitly publish.
