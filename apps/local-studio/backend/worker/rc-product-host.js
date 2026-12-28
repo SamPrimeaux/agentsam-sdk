@@ -26,7 +26,7 @@ const WELL_KNOWN = new Set([
 ]);
 const OAUTH_PATHS = new Set(Object.values(RC_DEFAULT_PATHS));
 const retiredPaths = new Set(Object.entries(appManifest.routes || {})
-  .filter(([id]) => id === 'mcp.oauth.connect' || id.startsWith('mcp.oauth.legacy.'))
+  .filter(([id, route]) => id.startsWith('mcp.oauth.') && route?.status === 'retired')
   .map(([, route]) => route.path));
 const isProductPath = (p) => WELL_KNOWN.has(p) || OAUTH_PATHS.has(p) || retiredPaths.has(p);
 

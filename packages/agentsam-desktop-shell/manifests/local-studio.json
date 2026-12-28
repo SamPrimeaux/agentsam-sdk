@@ -151,7 +151,8 @@
           "macos",
           "windows",
           "linux"
-        ]
+        ],
+        "role": "runtime-daemon"
       },
       {
         "id": "agentsamd-rust",
@@ -159,7 +160,8 @@
           "macos",
           "windows",
           "linux"
-        ]
+        ],
+        "role": "runtime-implementation"
       },
       {
         "id": "node",
@@ -167,18 +169,21 @@
           "macos",
           "windows",
           "linux"
-        ]
+        ],
+        "role": "runtime-dependency"
       },
       {
         "id": "agentsam-swift-island",
         "required_on": [],
-        "fallback": "tray"
+        "fallback": "tray",
+        "role": "native-helper"
       },
       {
         "id": "agentsam-rc-helper",
         "required_on": [
           "macos"
-        ]
+        ],
+        "role": "plugin-helper"
       }
     ],
     "background_services": [

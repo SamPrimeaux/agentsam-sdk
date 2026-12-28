@@ -12,7 +12,7 @@
 | `protocol/capabilities/manifest.json` | 93 | Capability and agent-primitive declarations |
 | `src/lib/setup/recipes.js` | 4 | Native prerequisite install recipes |
 | `apps/*/agentsam.app.json and packages/*/agentsam.app.json` | 7 | APP manifests discoverable from this checkout |
-| `packages/catalog/generated/packages.json` | 55 | Package inventory rows (not npm publication proof) |
+| `packages/catalog/generated/packages.json` | 63 | Package inventory rows (not npm publication proof) |
 
 Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Host binding and approval remain separate.
 
@@ -233,7 +233,7 @@ Run `agentsam setup --list` for the current recipe catalog. `agentsam setup runt
 | `design-canvas` | AgentSam Design | `@inneranimalmedia/agentsam-design-canvas` | `./bin/agentsam-design-canvas.mjs` |
 | `ecommerce-cms-agentsam` | AgentSam Ecommerce + CMS | `@inneranimalmedia/ecommerce-cms-agentsam` | `bin/ecommerce.mjs` |
 | `goalguru` | AgentSam GoalGuru | `@inneranimalmedia/agentsam-goalguru` | — |
-| `local-studio` | AgentSam Local Studio | `@inneranimalmedia/agentsam-local-studio` | `bin/agentsam-studio.mjs` |
+| `local-studio` | AgentSam | `@inneranimalmedia/agentsam-local-studio` | `bin/agentsam-studio.mjs` |
 | `moviemode` | MovieMode | `@inneranimalmedia/agentsam-copro-studio` | — |
 | `samsketch` | SamSketch | `@inneranimalmedia/samsketch` | — |
 
@@ -252,6 +252,7 @@ An APP definition is not a user-scoped installation. `agentsam app install <id>`
 | `agentsam-campaign` | `@inneranimalmedia/agentsam-campaign` | needs-review | Portable AgentSam campaign intelligence for promotional planning, product launches, SEO/content strategy, merchand… |
 | `agentsam-cloudflare-images` | `@inneranimalmedia/agentsam-cloudflare-images` | needs-review | Shared Cloudflare Images transport: credentials, delivery URLs, and HTTP client. Content and Brand consume this — … |
 | `agentsam-cms` | `@inneranimalmedia/agentsam-cms` | classified | CMS-owned operation semantics and host-independent domain behavior for ecommerce-cms-agentsam; consumes shared Age… |
+| `agentsam-communications` | `@inneranimalmedia/agentsam-communications` | classified | Portable account-scoped communications with pluggable email transports, an iMessage channel and notification outbo… |
 | `agentsam-connector-cloudflare` | `@inneranimalmedia/agentsam-connector-cloudflare` | needs-review | Portable Cloudflare capability connector for AgentSam applications and SDK consumers. Independent project; not aff… |
 | `agentsam-content` | `@inneranimalmedia/agentsam-content` | needs-review | Portable content/library peer domain over Asset Core: lifecycle, usage, providers, intelligence, and createContent… |
 | `agentsam-content-studio` | `@inneranimalmedia/agentsam-content-studio` | needs-review | Canonical React UI for AgentSam Content Studio: library, inspectors, assistant rail. Host apps provide a ContentRu… |
@@ -259,7 +260,9 @@ An APP definition is not a user-scoped installation. `agentsam app install <id>`
 | `agentsam-database-editor` | `@inneranimalmedia/agentsam-database-editor` | active | Portable AgentSam Database Editor — adapters for SQLite/D1/Postgres/Supabase + vectors surface. Donor: IAM /dashbo… |
 | `agentsam-desktop-shell` | `@inneranimalmedia/agentsam-desktop-shell` | needs-review | Tauri desktop application and downloadable AgentSam Local Studio .app/.dmg packaging, including native bridges, bu… |
 | `agentsam-docs-theme` | `@inneranimalmedia/agentsam-docs-theme` | needs-review | Violet docs skin tokens for AgentSam public guides (Systematic Autonomous Machinery). |
+| `agentsam-embeds` | `@inneranimalmedia/agentsam-embeds` | classified | Installable storefront embed pack: forms, store chat/inbox and AgentSamGrow capture, with editor field schemas and… |
 | `agentsam-errors` | `@inneranimalmedia/agentsam-errors` | needs-review | Canonical AgentSam runtime error normalization, classification, transport, remediation and rendering. |
+| `agentsam-fonts` | `@inneranimalmedia/agentsam-fonts` | classified | Shared AgentSam font catalog client and lazy browser font loader. |
 | `agentsam-goap` | `@inneranimalmedia/agentsam-goap` | needs-review | Portable AgentSam GOAP control-plane contracts and adapters over existing blackboard, ticket, workflow, execution,… |
 | `agentsam-hooks` | `@inneranimalmedia/agentsam-hooks` | needs-review | Provider-neutral, language-agnostic AgentSam lifecycle hooks with callback, command, HTTP, model, tool, MCP, LSP, … |
 | `agentsam-ide` | `@inneranimalmedia/agentsam-ide` | needs-review | AgentSam IDE packages — Monaco, file tree, xterm, LSP client, first-login onboarding. Rapidly deployable into Loca… |
@@ -271,8 +274,10 @@ An APP definition is not a user-scoped installation. `agentsam app install <id>`
 | `agentsam-merch` | `@inneranimalmedia/agentsam-merch` | needs-review | Provider-neutral manufacturing profiles, preflight, derivative planning, and collection-lab primitives for AgentSa… |
 | `agentsam-nav` | `@inneranimalmedia/agentsam-nav` | needs-review | Reusable responsive navigation primitives for AgentSam dashboard-family applications. |
 | `agentsam-occt` | `@inneranimalmedia/agentsam-occt` | needs-review | One OpenCascade engine contract with shared browser-WASM and native C++ adapters for AgentSam CAD surfaces. |
+| `agentsam-provider-completeful` | `@inneranimalmedia/agentsam-provider-completeful` | classified | Portable Completeful provider adapter and AgentSam tool definitions. |
 | `agentsam-queue-control` | `@inneranimalmedia/agentsam-queue-control` | needs-review | Portable AgentSam queue, job-routing, retry, scheduling, and execution-control primitives with provider adapters. |
 | `agentsam-rapid-rust` | `agentsam-rapid-rust` | needs-review | AgentSam native scaffolder and lifecycle CLI for Cloudflare Rust/Wasm Workers |
+| `agentsam-rc` | `@inneranimalmedia/agentsam-rc` | classified | Standalone local and authenticated remote-control MCP plugin; does not own platform device enrollment, runtime, or… |
 | `agentsam-repository` | `@inneranimalmedia/agentsam-repository` | needs-review | Portable AgentSam repository identity, Merkle, semantic file metadata, persistence, and repository graph runtime c… |
 | `agentsam-scoring` | `@inneranimalmedia/agentsam-scoring` | needs-review | Generic ScoreCard contract and versioned weight formulas. Raw evidence is SSOT; scores are recomputable derived vi… |
 | `agentsam-sections` | `@inneranimalmedia/agentsam-sections` | needs-review | Verified renderer-driven, theme-neutral CMS section host over existing cms_components and cms_definitions; legacy … |
@@ -293,8 +298,11 @@ An APP definition is not a user-scoped installation. `agentsam app install <id>`
 | `copro-templates` | `@inneranimalmedia/copro-templates` | needs-review | Structured CoPro creative template contracts for canvas, slots, track skeletons, captions, transitions, audio cues… |
 | `copro-timeline` | `@inneranimalmedia/copro-timeline` | needs-review | Headless CoPro timeline projection, ordering, duration, and viewport math. |
 | `copro-ui` | `@inneranimalmedia/copro-ui` | needs-review | Mobile-first creator UI for CoPro with preview, timeline, direct manipulation, edit tools, media tray, transport, … |
+| `financial-analytics` | `@inneranimalmedia/financial-analytics` | classified | Provider-neutral financial analytics contracts and adaptive presentation for merchant, SaaS, and service businesse… |
+| `geaux` | `@inneranimalmedia/geaux` | classified | Geaux, your senior engineering partner: a portable plugin for AI coding agents, and a command-line coding partner. |
 | `iamscene` | `@inneranimalmedia/iamscene` | needs-review | Portable scene v1 runtime and verified file interchange; experimental IAMScene v2 multi-scene authoring model, ind… |
 | `primetech-procedures` | `@inneranimalmedia/primetech-procedures` | classified | Versioned PrimeTech production procedures, packaged AgentSam skills, authorized SAM operation orchestration, creat… |
+| `runtime-protocol` | `@inneranimalmedia/runtime-protocol` | classified | Portable agentsam.runtime.v1 contracts, account-scoped connection selection and pluggable execution adapters. |
 | `theme-contract` | `@inneranimalmedia/theme-contract` | needs-review | Portable provider-neutral theme preview registry and composition contracts |
 | `theme-plain-jane` | `@inneranimalmedia/theme-plain-jane` | needs-review | Legacy editorial journal and photography reference; not the canonical CMS starter or default theme. |
 | `theme-scenes` | `@inneranimalmedia/theme-scenes` | classified | Cross-product creative scene composition contracts, reusable scene templates and a CMS-compatible portable rendere… |

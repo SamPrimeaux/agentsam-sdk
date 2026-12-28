@@ -5,9 +5,11 @@
 
 - CLI commands: **93** (aliases not counted)
 - In-shell slash commands: **45**
-- Package catalog registrations: **55**
-- Physical packages with manifests: **61**
-- Apps with manifests: **12**
+- Package catalog registrations: **63**
+- Physical package.json definitions: **72**
+- Apps with APP manifests: **7**
+- Native build definitions: **3**
+- Hosted application origins: **1**
 
 ## CLI commands
 
@@ -255,7 +257,7 @@ Authority: `src/lib/slash-commands.js`. A listed slash command is not evidence t
 | `/cd` | Change working directory |
 | `/clear` | Clear the terminal display |
 
-## Published-package catalog
+## Package source catalog
 
 Authority: `packages/catalog/generated/packages.json`. `catalog_status` and `status` are copied as recorded, not evaluated here.
 
@@ -270,6 +272,7 @@ Authority: `packages/catalog/generated/packages.json`. `catalog_status` and `sta
 | `@inneranimalmedia/agentsam-campaign` | Portable AgentSam campaign intelligence for promotional planning, product launches, SEO/content strategy, merchandising, audience targeting, conversion, brand consistency, and evidence-backed campaign evaluation. | needs-review | unknown |
 | `@inneranimalmedia/agentsam-cloudflare-images` | Shared Cloudflare Images transport: credentials, delivery URLs, and HTTP client. Content and Brand consume this — duplicate clients are not allowed. Independent project; not affiliated with Cloudflare, Inc.. | needs-review | unknown |
 | `@inneranimalmedia/agentsam-cms` | CMS-owned operation semantics and host-independent domain behavior for ecommerce-cms-agentsam; consumes shared AgentSam operation contracts and leaves trusted identity, storage, rendering and publication adapters with the host. | classified | host-integration-required |
+| `@inneranimalmedia/agentsam-communications` | Portable account-scoped communications with pluggable email transports, an iMessage channel and notification outbox support | classified | unknown |
 | `@inneranimalmedia/agentsam-connector-cloudflare` | Portable Cloudflare capability connector for AgentSam applications and SDK consumers. Independent project; not affiliated with Cloudflare, Inc.. | needs-review | unknown |
 | `@inneranimalmedia/agentsam-content` | Portable content/library peer domain over Asset Core: lifecycle, usage, providers, intelligence, and createContentRuntime(). BrandPack remains peer brand authority. | needs-review | unknown |
 | `@inneranimalmedia/agentsam-content-studio` | Canonical React UI for AgentSam Content Studio: library, inspectors, assistant rail. Host apps provide a ContentRuntime; the UI never knows their names. | needs-review | unknown |
@@ -277,7 +280,9 @@ Authority: `packages/catalog/generated/packages.json`. `catalog_status` and `sta
 | `@inneranimalmedia/agentsam-database-editor` | Portable AgentSam Database Editor — adapters for SQLite/D1/Postgres/Supabase + vectors surface. Donor: IAM /dashboard/database. Independent project; not affiliated with Supabase. | active | active |
 | `@inneranimalmedia/agentsam-desktop-shell` | Tauri desktop application and downloadable AgentSam Local Studio .app/.dmg packaging, including native bridges, bundled frontend and agentsamd sidecar. | needs-review | unknown |
 | `@inneranimalmedia/agentsam-docs-theme` | Violet docs skin tokens for AgentSam public guides (Systematic Autonomous Machinery). | needs-review | unknown |
+| `@inneranimalmedia/agentsam-embeds` | Installable storefront embed pack: forms, store chat/inbox and AgentSamGrow capture, with editor field schemas and a dependency-free chat widget. | classified | unknown |
 | `@inneranimalmedia/agentsam-errors` | Canonical AgentSam runtime error normalization, classification, transport, remediation and rendering. | needs-review | unknown |
+| `@inneranimalmedia/agentsam-fonts` | Shared AgentSam font catalog client and lazy browser font loader. | classified | unknown |
 | `@inneranimalmedia/agentsam-goap` | Portable AgentSam GOAP control-plane contracts and adapters over existing blackboard, ticket, workflow, execution, approval, queue, runtime, and evidence stores. | needs-review | unknown |
 | `@inneranimalmedia/agentsam-hooks` | Provider-neutral, language-agnostic AgentSam lifecycle hooks with callback, command, HTTP, model, tool, MCP, LSP, and sub-agent adapters. | needs-review | unknown |
 | `@inneranimalmedia/agentsam-ide` | AgentSam IDE packages — Monaco, file tree, xterm, LSP client, first-login onboarding. Rapidly deployable into Local Studio / desktop. | needs-review | unknown |
@@ -289,7 +294,9 @@ Authority: `packages/catalog/generated/packages.json`. `catalog_status` and `sta
 | `@inneranimalmedia/agentsam-merch` | Provider-neutral manufacturing profiles, preflight, derivative planning, and collection-lab primitives for AgentSam. | needs-review | unknown |
 | `@inneranimalmedia/agentsam-nav` | Reusable responsive navigation primitives for AgentSam dashboard-family applications. | needs-review | unknown |
 | `@inneranimalmedia/agentsam-occt` | One OpenCascade engine contract with shared browser-WASM and native C++ adapters for AgentSam CAD surfaces. | needs-review | in-development |
+| `@inneranimalmedia/agentsam-provider-completeful` | Portable Completeful provider adapter and AgentSam tool definitions. | classified | unknown |
 | `@inneranimalmedia/agentsam-queue-control` | Portable AgentSam queue, job-routing, retry, scheduling, and execution-control primitives with provider adapters. | needs-review | unknown |
+| `@inneranimalmedia/agentsam-rc` | Standalone local and authenticated remote-control MCP plugin; does not own platform device enrollment, runtime, or account authority. | classified | unknown |
 | `@inneranimalmedia/agentsam-repository` | Portable AgentSam repository identity, Merkle, semantic file metadata, persistence, and repository graph runtime contracts. | needs-review | unknown |
 | `@inneranimalmedia/agentsam-scoring` | Generic ScoreCard contract and versioned weight formulas. Raw evidence is SSOT; scores are recomputable derived views — never a grand similarity_score. | needs-review | unknown |
 | `@inneranimalmedia/agentsam-sections` | Verified renderer-driven, theme-neutral CMS section host over existing cms_components and cms_definitions; legacy Mxs visual kit retained for compatibility. | needs-review | host-integration-required |
@@ -310,8 +317,11 @@ Authority: `packages/catalog/generated/packages.json`. `catalog_status` and `sta
 | `@inneranimalmedia/copro-templates` | Structured CoPro creative template contracts for canvas, slots, track skeletons, captions, transitions, audio cues, styles, and generation slots. | needs-review | unknown |
 | `@inneranimalmedia/copro-timeline` | Headless CoPro timeline projection, ordering, duration, and viewport math. | needs-review | unknown |
 | `@inneranimalmedia/copro-ui` | Mobile-first creator UI for CoPro with preview, timeline, direct manipulation, edit tools, media tray, transport, and responsive desktop composition. | needs-review | unknown |
+| `@inneranimalmedia/financial-analytics` | Provider-neutral financial analytics contracts and adaptive presentation for merchant, SaaS, and service businesses. | classified | unknown |
+| `@inneranimalmedia/geaux` | Geaux, your senior engineering partner: a portable plugin for AI coding agents, and a command-line coding partner. | classified | unknown |
 | `@inneranimalmedia/iamscene` | Portable scene v1 runtime and verified file interchange; experimental IAMScene v2 multi-scene authoring model, independent scene-system records, and migration, with renderer support explicitly separate. | needs-review | in-development |
 | `@inneranimalmedia/primetech-procedures` | Versioned PrimeTech production procedures, packaged AgentSam skills, authorized SAM operation orchestration, creative asset builders, production boards, quality gates, source hashes and run evidence without creating a second runtime or glob | classified | public-package |
+| `@inneranimalmedia/runtime-protocol` | Portable agentsam.runtime.v1 contracts, account-scoped connection selection and pluggable execution adapters. | classified | unknown |
 | `@inneranimalmedia/theme-contract` | Portable provider-neutral theme preview registry and composition contracts | needs-review | unknown |
 | `@inneranimalmedia/theme-plain-jane` | Legacy editorial journal and photography reference; not the canonical CMS starter or default theme. | needs-review | review |
 | `@inneranimalmedia/theme-scenes` | Cross-product creative scene composition contracts, reusable scene templates and a CMS-compatible portable renderer. Not a storefront theme. | classified | ready |
@@ -319,26 +329,30 @@ Authority: `packages/catalog/generated/packages.json`. `catalog_status` and `sta
 
 ## Application manifests
 
-Authority: `apps/*/package.json`. Apps may be examples or developer tools; deployment and runtime readiness are not inferred.
+Authority: `agentsam.app.json` via the shared APP inventory. Deployment and runtime readiness are not inferred.
 
-| App directory | Package name | Description |
+| APP ID | Display name | Source directory | Package name |
+| --- | --- | --- | --- |
+| `cad-creator` | PrimeTech | `apps/cad-creator` | `@inneranimalmedia/agentsam-cad-creator` |
+| `design-canvas` | AgentSam Design | `apps/design-canvas` | `@inneranimalmedia/agentsam-design-canvas` |
+| `ecommerce-cms-agentsam` | AgentSam Ecommerce + CMS | `apps/ecommerce-cms-agentsam` | `@inneranimalmedia/ecommerce-cms-agentsam` |
+| `goalguru` | AgentSam GoalGuru | `packages/agentsam-goalguru` | `@inneranimalmedia/agentsam-goalguru` |
+| `local-studio` | AgentSam | `apps/local-studio` | `@inneranimalmedia/agentsam-local-studio` |
+| `moviemode` | MovieMode | `apps/agentsam-copro-studio` | `@inneranimalmedia/agentsam-copro-studio` |
+| `samsketch` | SamSketch | `apps/samsketch` | `@inneranimalmedia/samsketch` |
+
+## Delivery surfaces (declared, not verified)
+
+| APP ID | Surface | Identifier |
 | --- | --- | --- |
-| `apps/agentsam-browser-site` | `@inneranimalmedia/agentsam-browser-site` | Public site for AgentSam Browser. Consumes the real ABS and sections packages. |
-| `apps/agentsam-copro-studio` | `@inneranimalmedia/agentsam-copro-studio` | CoPro Studio composition app: mobile-first visual video editor over the portable CoPro package family. |
-| `apps/agentsam-go-worker` | `@inneranimalmedia/agentsam-go-worker` | Deployable AgentSam Go runtime service artifact for Cloudflare Worker + Container self-hosting and official InnerAnimalMedia releases. Independent project; not affiliated with Cloudflare, Inc.. |
-| `apps/agentsam-sandbox-worker` | `@inneranimalmedia/agentsam-sandbox-worker` | Per-account Cloudflare Sandbox Worker (Durable Object + Container) for AgentSam: signed account assertion on every request, exec, workspace files, and a tmux PTY terminal. Local Studio binds it as SANDBOX. |
-| `apps/cad-creator` | `@inneranimalmedia/agentsam-cad-creator` | Prepackaged AgentSam CAD, spatial design, and robotics application kit. |
-| `apps/design-canvas` | `@inneranimalmedia/agentsam-design-canvas` | Creative workspace for Pages, Documents, Spreadsheets, presentations, visual design, reusable design systems and whiteboarding, with native editable artifacts and a direct handoff to AgentSam Work for code implementation. |
-| `apps/ecommerce-cms-agentsam` | `@inneranimalmedia/ecommerce-cms-agentsam` | Installable AgentSam ecommerce and website CMS application with product and inventory management, theme editing, media, analytics, and provider integrations. |
-| `apps/local-studio` | `@inneranimalmedia/agentsam-local-studio` | AgentSam desktop and hosted workbench for agent-assisted projects, workspace management, local and remote terminals, connected machines, sandbox providers, and packaged applications. |
-| `apps/project-control` | `@inneranimalmedia/agentsam-work-app` | Not documented in package.json |
-| `apps/samsketch` | `@inneranimalmedia/samsketch` | Source-backed SamSketch model and scene curation application. |
-| `apps/samspeaks` | `@inneranimalmedia/samspeaks` | SamSpeaks: guided voice, lighting and camera direction studio. Creative agentic department. |
-| `apps/workflow-lab` | `@inneranimalmedia/agentsam-workflow-lab` | A local development workspace for editing, validating, and dry-running AgentSam workflows. |
+| `cad-creator` | native-application | `com.inneranimalmedia.cad-creator` |
+| `ecommerce-cms-agentsam` | native-application | `com.inneranimalmedia.cms-editor` |
+| `local-studio` | native-application | `com.inneranimalmedia.local-studio` |
+| `local-studio` | hosted-application | `https://agentsam.inneranimalmedia.com` |
 
 ## Reconciliation and proof gaps
 
-- Physical package manifests missing catalog registrations: `agentsam-architectural-intelligence`, `agentsam-communications`, `agentsam-embeds`, `agentsam-fonts`, `agentsam-goalguru`, `agentsam-rc`, `financial-analytics`, `geaux`, `runtime-protocol`.
-- Catalog entries without an npm package.json (may use another distribution): `packages/connectors/cfoa`, `apps/local-studio/shared/agentsam`, `packages/agentsam-rapid-rust`.
+- Physical package manifests missing catalog registrations: `apps/agentsam-go-worker`, `apps/agentsam-sandbox-worker`, `packages/agentsam-architectural-intelligence`.
+- Catalog entries without an npm package.json (may use another distribution): `packages/agentsam-rapid-rust`.
 - Package entries needing classification: **52**.
 - Next gate: attach per-command and per-package install, authorization, runtime execution, and customer-consumer receipts before claiming `READY`.

@@ -20,6 +20,7 @@
     "./rpc-node": "./src/rpc-node.js"
   },
   "files": [
+    "agentsam.package.json",
     "src"
   ],
   "scripts": {

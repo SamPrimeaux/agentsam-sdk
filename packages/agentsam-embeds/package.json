@@ -17,6 +17,7 @@
     "./customer-account-portal": "./src/customer-account-portal.js"
   },
   "files": [
+    "agentsam.package.json",
     "src",
     "agentsam.embeds.json",
     "README.md"

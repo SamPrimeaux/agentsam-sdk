@@ -4,6 +4,16 @@
 **Schema:** `protocol/apps/agentsam.app.v1.schema.json`  
 **CLI:** `agentsam app validate` · `agentsam app list` · `agentsam app inspect <id>`
 
+## Source inventory and delivery surfaces
+
+`agentsam app list` preserves immutable APP identities and projects their associated native bundle definitions and hosted origins. `agentsam app inventory --bundles` adds declared included apps, modules, sidecars and background services; `--packages` includes SDK package classifications. `--installed` reads local macOS Info.plist evidence and does not launch the app or assert runtime health. `--json` returns structured evidence. Unknown flags are errors. A packaged CLI may contain a manifest-only subset rather than a source checkout; absent files are not proof that products, skills or resources do not exist.
+
+Native, hosted, module, daemon, plugin, connector, engine and contracts records are distinct roles. The native manifest owns build composition; the app manifest owns APP identity; package manifests own package roles; Wrangler declarations are storage binding evidence only, not account/provider inventory. The same APP may have several delivery surfaces. Do not add a new APP identity for a desktop bundle of an existing APP.
+
+The AgentSam host's APP ID remains `local-studio`; its display name is **AgentSam**. Its optional Cloudflare Access external evaluator must be explicitly installed/configured with `AGENTSAM_ACCESS_EXTERNAL_EVALUATION` (a JSON object containing `team_domain`, `machine_route_hostname`, and `owner_account_id`). No operator hostname, team, or owner is shipped in the app declaration. Without valid deployment configuration the evaluator is unavailable; do not fall back to another account's route. A deployment operator must configure its own evaluator before relying on this optional route.
+
+Canonical RC OAuth/OIDC discovery is served by the configured issuer at `/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration`, `/.well-known/oauth-protected-resource[/mcp]`, and `/.well-known/jwks.json`. The manifest names the canonical /oauth/mcp endpoints and marks prior /mcp-oauth endpoints retired (410); they must not fall back into a second authorization store.
+
 ## Runtime installation versus distribution
 
 `agentsam app list` / `inspect` / `validate` discover and validate APP manifests in the current source checkout. `agentsam app install <id>` now installs the manifest-declared npm package at the current npm latest dist-tag (or an explicitly requested exact version) and verifies its installed manifest and executable. It does not create account-scoped host state or activate a Local Studio route. Native desktop hosts require a separate native release; `--preview-package` explicitly selects the npm preview distribution.

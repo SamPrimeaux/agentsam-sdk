@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateIssuerSigningKey, importIssuerSigningKey } from '@inneranimalmedia/agentsam-identity/oauth/issuer-keys';
-import { handleAccessExternalEvaluation, manifestConfig, signDecision } from './access-external-evaluation.js';
+import { handleAccessExternalEvaluation, deploymentConfig, signDecision } from './access-external-evaluation.js';
 
 const team = await importIssuerSigningKey(await generateIssuerSigningKey({ kid: 'team' }));
 const ours = await importIssuerSigningKey(await generateIssuerSigningKey({ kid: 'ours' }));
@@ -13,9 +13,9 @@ async function accessToken(payload, signer = team) {
   return `${body}.${Buffer.from(sig).toString('base64url')}`;
 }
 const owners = new Set(['owner@example.test']);
-const env = { VAULT_MASTER_KEY: 'x', DB: { prepare: () => ({ bind: (_host, email) => ({ first: async () => (owners.has(email) ? { ok: 1 } : null) }) }) } };
+const env = { VAULT_MASTER_KEY: 'x', DB: { prepare: () => ({ bind: (host, account, email) => ({ first: async () => (host === 'machine.example.test' && account === 'owner-account' && owners.has(email) ? { ok: 1 } : null) }) }) } };
 const deps = {
-  config: { teamDomain: 'team.example.test', machineRouteHostname: 'machine.example.test', registrantAccountId: 'acct' },
+  config: { teamDomain: 'team.example.test', machineRouteHostname: 'machine.example.test', ownerAccountId: 'owner-account', registrantAccountId: 'acct' },
   signingKey: async () => ours,
   fetchImpl: async () => Response.json(team.publicJwks),
 };
@@ -43,12 +43,26 @@ test('forged and expired tokens are rejected without a signature', async () => {
   assert.equal((await call(await accessToken({ ...claims, exp: 1 }))).status, 403);
   assert.equal((await call('garbage')).status, 403);
 });
-test('keys endpoint publishes only public material; shipped manifest is complete', async () => {
+test('keys endpoint publishes only public material; a portable install has no evaluator by default', async () => {
   const res = await handleAccessExternalEvaluation(new Request('https://app.example.test/api/access/keys'), env, deps);
   const { keys } = await res.json();
   assert.equal(keys[0].kid, 'ours');
   assert.equal('d' in keys[0], false);
-  assert.ok(manifestConfig());
-  assert.equal(manifestConfig({}), null);
+  assert.equal(deploymentConfig(), null);
+  assert.equal(deploymentConfig({ AGENTSAM_ACCESS_EXTERNAL_EVALUATION: '{bad' }), null);
+  assert.equal((await handleAccessExternalEvaluation(new Request('https://app.example.test/api/access/keys'), env)).status, 404);
   assert.equal(typeof signDecision, 'function');
+});
+
+test('an explicit evaluator configuration scopes the verified team and machine to a single account', async () => {
+  const config = { team_domain: 'team.cloudflareaccess.com', machine_route_hostname: 'custom.example.test', owner_account_id: 'acct-123' };
+  const from = value => deploymentConfig({ AGENTSAM_ACCESS_EXTERNAL_EVALUATION: JSON.stringify(value) });
+  assert.equal(from({ ...config, owner_account_id: '' }), null);
+  assert.equal(from({ ...config, team_domain: 'team.cloudflareaccess.com.evil.test' }), null);
+  assert.equal(from({ ...config, machine_route_hostname: 'https://custom.example.test' }), null);
+  assert.equal(from(config).ownerAccountId, 'acct-123');
+  const response = await handleAccessExternalEvaluation(new Request('https://app.example.test/api/access/evaluate', {
+    method: 'POST', body: JSON.stringify({ token: await accessToken({ exp: exp(), nonce: 'different-account', identity: { email: 'owner@example.test' } }) }),
+  }), env, { ...deps, config: { ...deps.config, ownerAccountId: 'wrong-account' } });
+  assert.equal((await decision(response)).success, false);
 });

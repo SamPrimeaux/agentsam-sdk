@@ -4,6 +4,7 @@
   "name": "@inneranimalmedia/iamscene",
   "version": "0.1.4",
   "class": "package",
+  "kind": "engine",
   "status": "in-development",
   "catalog_status": "needs-review",
   "languages": [

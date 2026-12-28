@@ -392,7 +392,8 @@
                 "description": "Operating systems where a missing sidecar fails the build.",
                 "items": { "enum": ["macos", "windows", "linux"] }
               },
-              "fallback": { "type": "string", "description": "What the app does instead when this optional sidecar is absent." }
+              "fallback": { "type": "string", "description": "What the app does instead when this optional sidecar is absent." },
+              "role": { "type": "string", "description": "Inventory role; does not establish readiness.", "enum": ["runtime-daemon", "runtime-implementation", "runtime-dependency", "native-helper", "plugin-helper"] }
             }
           }
         },
