@@ -4,6 +4,7 @@ import { IconAction } from "@/components/ui/icon-action";
 import { Composer } from "@/components/workbench/composer";
 import { CodeBranchPicker } from "./code-branch-picker";
 import { CodeMachinePicker } from "./code-machine-picker";
+import { CodeCloudRepos } from "./code-cloud-repos";
 import { MessageList } from "@/components/workbench/thread";
 import { WorkspaceGate } from "@/components/workbench/workspace-gate";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -25,6 +26,7 @@ export function CodeWorkspace({ active = true }: Props) {
   const codeSessionIds = useWorkStore(state => state.codeSessionIds);
   const chats = useWorkStore(state => state.chats);
   const setActiveCodeSession = useWorkStore(state => state.setActiveCodeSession);
+  const cloudRepo = useWorkStore(state => state.codeCloudRepo);
   const setActiveCodeProject = useWorkStore(state => state.setActiveCodeProject);
   const sideTabs = useWorkStore(state => state.sideTabs);
   const openSideTab = useWorkStore(state => state.openSideTab);
@@ -140,7 +142,7 @@ export function CodeWorkspace({ active = true }: Props) {
                     data-has-project={codeProject ? "true" : "false"}
                   >
                     <FolderOpen aria-hidden="true" />
-                    <span className="code-workspace__workspace-name">{codeProject?.name ?? "Select workspace"}</span>
+                    <span className="code-workspace__workspace-name">{cloudRepo?.fullName ?? codeProject?.name ?? "Select workspace"}</span>
                     <ChevronDown aria-hidden="true" />
                   </button>
                 </PopoverTrigger>
@@ -167,6 +169,8 @@ export function CodeWorkspace({ active = true }: Props) {
                   </label>
 
                   <div className="code-workspace__environment-list">
+                    <CodeCloudRepos search={normalizedWorkspaceSearch} onPicked={() => setConnectOpen(false)} />
+                    <div className="code-workspace__menu-separator" />
                     <div className="code-workspace__environment-section">This computer</div>
                     {visibleFilesystemProjects.length ? visibleFilesystemProjects.map(project => (
                       <button
@@ -236,7 +240,9 @@ export function CodeWorkspace({ active = true }: Props) {
                 </PopoverContent>
               </Popover>
 
-              {codeProject?.kind === "filesystem" ? (
+              {cloudRepo ? (
+                <span className="code-workspace__runtime-chip">Cloud · from {cloudRepo.defaultBranch}</span>
+              ) : codeProject?.kind === "filesystem" ? (
                 <>
                   <CodeMachinePicker onPaired={() => setPairingNonce(nonce => nonce + 1)} />
                   <CodeBranchPicker key={codeProject.id + ":" + pairingNonce} project={codeProject} />
