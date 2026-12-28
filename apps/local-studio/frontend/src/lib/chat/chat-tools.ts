@@ -1,5 +1,5 @@
 /** Provider translation for viewer tool calls in the hosted chat. Pure, no I/O. */
-import { UI_TOOLS, encodeToolCallFrame, type UiToolCall } from "../../lib/work/ui-tools.ts";
+import { UI_TOOLS, encodeToolCallFrame, type UiToolCall, type UiToolDef } from "../../lib/work/ui-tools.ts";
 
 export type ToolWireMessage = {
   role: string;
@@ -13,11 +13,11 @@ export function providerSupportsUiTools(provider: string): boolean {
   return ["openai", "meta", "grok", "xai", "anthropic"].includes(provider.toLowerCase());
 }
 
-export function uiToolsForProvider(provider: string) {
+export function uiToolsForProvider(provider: string, tools: readonly UiToolDef[] = UI_TOOLS) {
   if (provider.toLowerCase() === "anthropic") {
-    return UI_TOOLS.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.parameters }));
+    return tools.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.parameters }));
   }
-  return UI_TOOLS.map(tool => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters } }));
+  return tools.map(tool => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters } }));
 }
 
 function parseArgs(raw: string): Record<string, unknown> {

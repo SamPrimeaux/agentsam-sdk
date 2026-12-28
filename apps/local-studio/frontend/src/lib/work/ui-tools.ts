@@ -30,6 +30,53 @@ export const UI_TOOLS: readonly UiToolDef[] = [
 
 export const UI_TOOL_NAMES = new Set(UI_TOOLS.map(tool => tool.name));
 
+const CONNECTION = { type: 'string', description: 'Machine id from machine_list. Omit to use the default local machine.' };
+const PATH = { type: 'string', description: 'Absolute path, or relative to the machine home. "~" is home.' };
+function machineTool(name: string, description: string, properties: Record<string, unknown>, required: string[] = []): UiToolDef {
+  return { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } };
+}
+
+/** Tools that act on the account's own enrolled machines. Executed by /api/machines/tool. */
+export const MACHINE_TOOLS: readonly UiToolDef[] = [
+  machineTool('machine_list', 'List the computers enrolled to this account.', {}),
+  machineTool('machine_list_dir', 'List a directory on the machine.', { connection_id: CONNECTION, path: PATH, depth: { type: 'integer', minimum: 1, maximum: 8 } }),
+  machineTool('machine_read', 'Read a text file on the machine. Long files are paged: pass next_line as start_line to continue.', { connection_id: CONNECTION, path: PATH, start_line: { type: 'integer', minimum: 1 } }, ['path']),
+  machineTool('machine_search', 'Find files by name, or search file contents, under a directory.', { connection_id: CONNECTION, path: PATH, q: { type: 'string' }, mode: { type: 'string', enum: ['name', 'content'] } }, ['q']),
+  machineTool('machine_edit', 'Replace one exact, unique occurrence of old_text with new_text in a file.', { connection_id: CONNECTION, path: PATH, old_text: { type: 'string' }, new_text: { type: 'string' }, approval_id: { type: 'string' } }, ['path', 'old_text', 'new_text']),
+  machineTool('machine_write', 'Create a file, or replace a whole file with overwrite=true.', { connection_id: CONNECTION, path: PATH, content: { type: 'string' }, overwrite: { type: 'boolean' }, approval_id: { type: 'string' } }, ['path', 'content']),
+  machineTool('machine_run', 'Run a shell command on the machine and return exit code and output. Commands are limited to 90 seconds.', { connection_id: CONNECTION, command: { type: 'string' }, cwd: { type: 'string' }, timeout_ms: { type: 'integer' }, approval_id: { type: 'string' } }, ['command']),
+];
+export const MACHINE_TOOL_NAMES = new Set(MACHINE_TOOLS.map(tool => tool.name));
+const MACHINE_WRITE_TOOLS = new Set(['machine_edit', 'machine_write', 'machine_run']);
+
+/** Ask mode gets no machine tools, Plan reads only, the agent modes get everything. */
+export function machineToolsForRunMode(runMode: string): readonly UiToolDef[] {
+  if (runMode === 'ask') return [];
+  return runMode === 'plan' ? MACHINE_TOOLS.filter(tool => !MACHINE_WRITE_TOOLS.has(tool.name)) : MACHINE_TOOLS;
+}
+
+/**
+ * Keep a tool conversation inside the server's message limit without orphaning
+ * tool results: a call and its results are dropped together, and the newest user
+ * message always survives.
+ */
+export function trimWireHistory<T extends { role: string }>(messages: readonly T[], max = 24): T[] {
+  if (messages.length <= max) return [...messages];
+  const groups: T[][] = [];
+  for (const message of messages) {
+    if (message.role === 'tool' && groups.length) groups[groups.length - 1].push(message);
+    else groups.push([message]);
+  }
+  const latestUser = groups.map(group => group[0].role).lastIndexOf('user');
+  let size = messages.length;
+  for (let index = 0; index < groups.length - 1 && size > max; index += 1) {
+    if (index === latestUser) continue;
+    size -= groups[index].length;
+    groups[index] = [];
+  }
+  return groups.flat();
+}
+
 type ViewerTurnMessage = { role: string; content: string; attachments?: readonly { name: string }[] };
 
 /**

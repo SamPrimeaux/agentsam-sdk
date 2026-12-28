@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { discoverLiveContainerOperations, classifyRuntimeFailure, classifyRuntimeProbeFailure, createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeErrorEnvelope, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
+import { discoverLiveContainerOperations, discoverLiveFilesystemOperations, classifyRuntimeFailure, classifyRuntimeProbeFailure, createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeErrorEnvelope, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
 import { mintVaultMasterKeyV1 } from '@inneranimalmedia/agentsam-vault';
 
 const ACCOUNT = 'acct_owner';
@@ -937,4 +937,27 @@ test('container discovery never contacts cross-account or disabled records and c
     fetchImpl: async () => Response.json({ error: 'not_found' }, { status: 404 }),
   });
   assert.deepEqual(result.capabilities.operations, ['git.status']);
+});
+
+test('file operations come from the running daemon, never from enrollment or a stale record', async () => {
+  const row = { id: 'conn_fs', account_id: ACCOUNT, runtime_adapter: 'agentsamd', auth_mode: 'connection_token',
+    credential_ref: 'vault_exact', endpoint_url: 'https://machine.example', is_active: 1, status: 'ready',
+    capabilities: { exec: true }, filesystem_capabilities: { schema: 'agentsam.machine-fs.v1', operations: ['remove'] } };
+  const resolve = async () => ({ value: 'fixture-token' });
+  const calls = [];
+  const live = await discoverLiveFilesystemOperations({}, ACCOUNT, row, { resolve, fetchImpl: async (url) => {
+    calls.push(url);
+    return Response.json({ schema: 'agentsam.machine-fs.v1', operations: ['list', 'read'] });
+  } });
+  assert.deepEqual(calls, ['https://machine.example/v1/fs/capabilities']);
+  assert.deepEqual(live.filesystem_capabilities.operations, ['list', 'read']);
+  const offline = await discoverLiveFilesystemOperations({}, ACCOUNT, row, {
+    resolve, fetchImpl: async () => { throw new Error('unreachable'); },
+  });
+  assert.equal(offline.filesystem_capabilities, undefined);
+  const foreign = await discoverLiveFilesystemOperations({}, 'someone_else', row, {
+    resolve: async () => assert.fail('resolved another account credential'),
+    fetchImpl: async () => assert.fail('reached another account machine'),
+  });
+  assert.equal(foreign.filesystem_capabilities, undefined);
 });

@@ -281,6 +281,7 @@ try {
   // with a client-error status, never a 5xx and never a success.
   const rcProbes = [
     ['POST /api/machines/pair', '/api/machines/pair', { method: 'POST', body: { code: 'agsm-0000-0000-0000' } }],
+    ['POST /api/machines/tool', '/api/machines/tool', { method: 'POST', body: { tool: 'machine_list' } }],
     ['POST /api/machines/report', '/api/machines/report', { method: 'POST', headers: { authorization: 'Bearer agsmc_smoke_forged_credential' }, body: { verify: true } }],
     ['GET /api/machines', '/api/machines', {}],
     ['POST /api/machines', '/api/machines', { method: 'POST', body: { name: 'smoke' } }],
