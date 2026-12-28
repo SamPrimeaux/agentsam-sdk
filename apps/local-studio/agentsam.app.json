@@ -2,6 +2,7 @@
   "schema": "agentsam.app.v1",
   "id": "local-studio",
   "name": "AgentSam Local Studio",
+  "short_name": "AgentSam",
   "kind": "app",
   "hosts": [
     {

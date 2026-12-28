@@ -180,7 +180,7 @@ test("readAppIdentity falls back to defaults when the manifest is missing or inv
 test("this app's identity comes from its own manifest", () => {
   const identity = readAppIdentity(TEMPLATE_ROOT);
   const manifest = JSON.parse(readFileSync(join(TEMPLATE_ROOT, "agentsam.app.json"), "utf8"));
-  assert.equal(identity.name, manifest.name);
+  assert.equal(identity.name, manifest.short_name);
   assert.equal(identity.startUrl, manifest.routes.entry);
 });
 
