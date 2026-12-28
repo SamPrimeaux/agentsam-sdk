@@ -12,6 +12,7 @@ import { OAuthError, oauthErrorBody } from './oauth-error.js';
 import { createClientRegistry, isLoopbackRedirect } from './client-registration.js';
 import { CLIENT_ASSERTION_TYPE, readClientAssertion, verifyClientAssertion } from './client-assertion.js';
 import { assertOAuthStoreContract } from './oauth-store.js';
+import { TOKEN_EXCHANGE_GRANT } from './workload-federation.js';
 
 const enc = new TextEncoder();
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -49,7 +50,7 @@ function parseBasic(header) {
 export function createAuthorizationServer({
   issuer, store, authorizeAccount, endpoints,
   resources = [], oidc = null, now = isoNow,
-  registration = {}, ttl = {}, confidentialClients = false, canIntrospect = null,
+  registration = {}, ttl = {}, confidentialClients = false, canIntrospect = null, tokenExchange = null,
 } = {}) {
   if (typeof issuer !== 'string' || !/^https:\/\/[^?#]+$/.test(issuer)) throw new Error('authorization_server_issuer_required');
   assertOAuthStoreContract(store);
@@ -273,10 +274,12 @@ export function createAuthorizationServer({
     return out;
   }
 
+  if (tokenExchange !== null && typeof tokenExchange !== 'function') throw new Error('authorization_server_invalid_token_exchange');
   async function token(params = {}, ctx = {}) {
     if (params.grant_type === 'authorization_code') return codeGrant(params, ctx);
     if (params.grant_type === 'refresh_token') return refreshGrant(params, ctx);
-    throw new OAuthError('unsupported_grant_type', 'grant_type must be authorization_code or refresh_token');
+    if (params.grant_type === TOKEN_EXCHANGE_GRANT && tokenExchange) return tokenExchange(params, ctx);
+    throw new OAuthError('unsupported_grant_type', 'grant_type is not supported by this authorization server');
   }
 
   /** Adapter for the portable OIDC service and for resource servers. Returns null for anything untrustworthy. */
@@ -342,7 +345,7 @@ export function createAuthorizationServer({
     const scopes = await supportedScopes();
     const base = {
       issuer, authorization_endpoint: endpoints.authorization, token_endpoint: endpoints.token,
-      response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
+      response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token', ...(tokenExchange ? [TOKEN_EXCHANGE_GRANT] : [])],
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none', ...(confidentialClients ? ['client_secret_basic', 'client_secret_post'] : []), ...(privateKeyJwt ? ['private_key_jwt'] : [])],
       ...(privateKeyJwt ? { token_endpoint_auth_signing_alg_values_supported: ['RS256'] } : {}),
@@ -375,7 +378,15 @@ export function createAuthorizationServer({
       return res;
     }
   };
-  const form = async (request) => Object.fromEntries(new URLSearchParams(await request.text()));
+  const form = async (request) => {
+    const body = new URLSearchParams(await request.text());
+    if (body.getAll('grant_type').includes(TOKEN_EXCHANGE_GRANT)) {
+      if (!String(request.headers.get('content-type') || '').toLowerCase().startsWith('application/x-www-form-urlencoded')
+          || [...body.keys()].some(key => body.getAll(key).length > 1))
+        throw new OAuthError('invalid_request', 'token exchange requires unique form parameters', 400);
+    }
+    return Object.fromEntries(body);
+  };
   const ctxOf = (request) => ({ authorization: request.headers.get('authorization') });
 
   return Object.freeze({

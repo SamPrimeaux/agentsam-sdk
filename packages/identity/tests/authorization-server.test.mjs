@@ -449,3 +449,29 @@ test('private_key_jwt CIMD: actual RSA verification, negotiated methods, durable
   assert.ok((await exchange(restart,client,privateCode,withAssertion(await sign({}, {}, otherPair.privateKey)))).access_token);
   assert.ok(sqlite.prepare("SELECT COUNT(*) n FROM identity_oauth_transactions WHERE provider='identity.client-assertion.v1'").get().n > 0);
 });
+
+test('workload token exchange is opt-in on the existing endpoint, rejects duplicate/malformed forms, and is not an MCP access token', async () => {
+  const grant_type='urn:ietf:params:oauth:grant-type:token-exchange';
+  const disabled=await fixture();
+  assert.ok(!(await disabled.server.metadata()).grant_types_supported.includes(grant_type));
+  await rejects(disabled.server.token({grant_type}), 'unsupported_grant_type');
+  let calls=0;
+  const {server}=await fixture({extra:{server:{tokenExchange:async(p,ctx)=>{
+    calls++; assert.equal(p.grant_type,grant_type); assert.equal(ctx.authorization,null);
+    return {access_token:'workload.jwt.fixture',issued_token_type:'urn:ietf:params:oauth:token-type:jwt',token_type:'Bearer',expires_in:120};
+  }}}});
+  assert.ok((await server.metadata()).grant_types_supported.includes(grant_type));
+  const request=(body,contentType='application/x-www-form-urlencoded')=>new Request(ISS+'/token',{method:'POST',headers:{'content-type':contentType},body});
+  for (const r of [request('grant_type='+encodeURIComponent(grant_type)+'&grant_type=refresh_token'),
+    request('grant_type='+encodeURIComponent(grant_type)+'&subject_token=a&subject_token=b'),
+    request('grant_type='+encodeURIComponent(grant_type),'application/json')]) {
+    const result=await server.handleTokenRequest(r);
+    assert.equal(result.status,400); assert.equal((await result.json()).error,'invalid_request');
+  }
+  assert.equal(calls,0);
+  const result=await server.handleTokenRequest(request(new URLSearchParams({grant_type,subject_token:'brk_fixture'})));
+  assert.equal(result.status,200); assert.equal(result.headers.get('cache-control'),'no-store');
+  const body=await result.json(); assert.equal(body.access_token,'workload.jwt.fixture');
+  assert.equal(await server.verifyAccessToken(body.access_token,{issuer:ISS,resource:RES}),null);
+  assert.equal(calls,1);
+});

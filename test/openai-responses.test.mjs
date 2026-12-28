@@ -143,3 +143,24 @@ test('OpenAI server-side compaction uses canonical policy and honors disable wit
   await adapter.create({ model: 'gpt-6-astra', input: 'test', autoCompact: false });
   assert.equal(bodies[1].context_management, undefined);
 });
+
+test('Responses adapter uses renewed workload bearer instead of API key; failed federation never falls back', async () => {
+  const t=Math.floor(Date.now()/1000);
+  const jwt='eyJhbGciOiJSUzI1NiJ9.'+Buffer.from(JSON.stringify({exp:t+240})).toString('base64url')+'.c2ln';
+  let issued=0,apiCalls=0;
+  const workloadIdentity={identityProviderId:'provider_1',serviceAccountId:'sa_1',
+    getSubjectToken:async()=>jwt,
+    fetchImpl:async(url)=>{
+      issued++;assert.equal(url,'https://auth.openai.com/oauth/token');
+      return Response.json({access_token:'short_lived',issued_token_type:'urn:ietf:params:oauth:token-type:access_token',token_type:'Bearer',expires_in:120,expires_at:t+120});
+    }};
+  const adapter=createOpenAIResponsesAdapter({apiKey:'must-not-use',workloadIdentity,fetchImpl:async(url,options)=>{
+    apiCalls++;assert.equal(options.headers.authorization,'Bearer short_lived');assert.equal(options.redirect,'error');
+    return jsonResponse({id:'resp_workload',status:'completed',output:[],usage:{}});
+  }});
+  const input={model:'gpt-6-astra',input:'work',reasoningEffort:'high',serviceTier:'fast'};
+  await adapter.create(input);await adapter.create(input);assert.equal(issued,1);assert.equal(apiCalls,2);
+  const bad=createOpenAIResponsesAdapter({apiKey:'must-not-use',workloadIdentity:{...workloadIdentity,fetchImpl:async()=>Response.json({}, {status:401})},fetchImpl:async()=>{throw Error('fallback should never be used')}});
+  await assert.rejects(bad.create(input),/workload_exchange_failed/);
+  assert.throws(()=>createOpenAIResponsesAdapter({workloadIdentity,baseUrl:'https://wrong.example.test/v1'}),/workload_openai_provider_endpoint_required/);
+});

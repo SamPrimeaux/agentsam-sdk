@@ -14,6 +14,7 @@ import { createAgentSamRcServer, RC_DEFAULT_PATHS } from '@inneranimalmedia/agen
 import { createAccountOwnedD1OAuthStore, createAccountOwnedD1ConsentStateStore } from '@inneranimalmedia/agentsam-identity/oauth/account-owned-d1-store';
 import { createHostedIssuerVaultStore } from './issuer-vault-store.js';
 import { createIssuerKeyManager } from '@inneranimalmedia/agentsam-identity/oauth/issuer-keys';
+import { createHostedWorkloadExchange } from './workload-federation-host.js';
 import { deriveVaultPurposeKey } from '@inneranimalmedia/agentsam-vault/crypto';
 import { createRcRuntimeBindings } from './terminal-runtime-host.js';
 import { createRcMachineToolBinding } from './terminal-tool-authorization.js';
@@ -89,12 +90,15 @@ export async function isAccountOwnedOAuthSchemaReady(db) {
 
 async function build(env, origin, { readSession, loginPath }, key, consentKey) {
   const bindings = createRcRuntimeBindings(env);
+  const store = createAccountOwnedD1OAuthStore(env.DB, {
+    dcrOwner: { accountId: CONFIG.registrant_account_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
+  });
+  const tokenExchange = createHostedWorkloadExchange(env, {
+    issuer: origin, key, store, config: appManifest.integrations?.identity?.workload_federation,
+  });
   return createAgentSamRcServer({
     issuer: origin, resource: `${origin}/mcp`,
-    store: createAccountOwnedD1OAuthStore(env.DB, {
-      dcrOwner: { accountId: CONFIG.registrant_account_id },
-      dcrClientIdPrefix: CONFIG.client_id_prefix,
-    }),
+    store, tokenExchange,
     dcrClientIdPrefix: CONFIG.client_id_prefix,
     resolveSigningKey: async () => key,
     consentSecret: consentKey,
