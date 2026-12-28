@@ -462,7 +462,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
         :<AgentSamFilesystem renderMarkdown={renderIDEWorkspaceMarkdown}
             sources={localSources} sourceId="browser-folder" onSourceSelect={setSource}
             initialFilePath={projectFile?.path}
-            toolbarContext={<span className="work-files-context-pill" title="Limited browser folder compatibility">Browser folder · {browserWorkspaceName}</span>}
+            toolbarContext={<span className="work-files-context-pill" title="Limited browser folder compatibility"><span>Browser folder · {browserWorkspaceName}</span></span>}
             editorStateKey={editorStateKey} onNewTab={onNewWorkspaceTab} explorerSide={explorerSide}
             toolbarActions={toolbarActions}
             palette={palette} hideSourceRail showHostModes onContextChange={publishFilesystemContext}/>}

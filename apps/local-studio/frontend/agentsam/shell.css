@@ -2324,3 +2324,7 @@ button.agentsam-work-welcome-art:focus-visible { outline:2px solid var(--nav-acc
 }
 /* These actions are icon squares; the Share text wrapped under its icon. */
 .agentsam-header-action-pill .as-nav-share-label { display:none; }
+
+/* Context chips share the attachment grid with file cards; keep them chip-sized
+   instead of stretching to a whole card cell. */
+.agentsam-shell .as-composer-attachment-grid > .as-composer-context-chip { justify-self:start; align-self:start; }
