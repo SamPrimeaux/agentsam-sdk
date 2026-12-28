@@ -337,7 +337,7 @@
     const profile = user || window.__shellUser || {};
     const sitesForMenu = typeof merchantStores !== 'undefined' ? merchantStores : [];
     const toDestination = (item, index) => ({
-      id: item.id || item.href || String(index), label: item.label, href: item.href,
+      id: item.id || item.href || String(index), label: item.label, href: item.href, exact: item.exact === true,
       icon: item.icon ? window.AgentSamNav?.navIcon?.(({agentic:'agentsam',email:'mail',messageSquare:'agentsam',box:'cad',layers:'apps',film:'moviemode',globe:'browser'})[item.icon] || item.icon) : undefined,
       children: item.children?.map(toDestination),
       ...(item.id === 'installed-apps' ? {
@@ -612,8 +612,11 @@
         "/admin/themes", "/admin/tickets", "/admin/widgets",
         "/admin/apps/ecommerce-cms-agentsam",
       ];
-      const isStudioAdminDestination = !path.startsWith("/admin/analytics/") &&
-        studioAdminMounts.some((mount) => path === mount || path.startsWith(mount + "/"));
+      // Query-addressed platform analytics still belongs to Studio. Keep
+      // analytics child documents on their existing packaged-app path.
+      const isStudioAnalyticsDestination = path.split("?", 1)[0].replace(/\/$/, "") === "/admin/analytics";
+      const isStudioAdminDestination = isStudioAnalyticsDestination || (!path.startsWith("/admin/analytics/") &&
+        studioAdminMounts.some((mount) => path === mount || path.startsWith(mount + "/")));
       const destination = path.startsWith("/admin/") && isStudioAdminDestination ? path
         : path.startsWith("/admin/")
           ? "/admin/apps/ecommerce-cms-agentsam?page=" + encodeURIComponent(path)

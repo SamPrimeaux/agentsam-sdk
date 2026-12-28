@@ -12,6 +12,13 @@ export function consoleDestination(path: string): string | null {
   if (/^\/admin\/analytics(?:\/(?:overview|finance|health|security))?\/?$/.test(url.pathname) && !url.search) {
     return url.pathname.replace(/\/$/, '');
   }
+  // The bare analytics route is also Studio-owned when it carries one section
+  // selector. The shared analytics screen normalizes unknown section values.
+  // Never send this host route through the packaged Ecommerce asset resolver.
+  if (/^\/admin\/analytics\/?$/.test(url.pathname)) {
+    if ([...url.searchParams.keys()].some(key => key !== 'section') || url.searchParams.getAll('section').length !== 1) return null;
+    return '/admin/analytics?' + new URLSearchParams({ section: url.searchParams.get('section')! }).toString();
+  }
   // Ecommerce routes must win before the broad /admin shell route matcher:
   // Theme Studio and Product Studio are hosted under /admin but render from
   // the installed Ecommerce package, not the Local Studio shell fallback.
