@@ -16,6 +16,8 @@ export default defineConfig({
 		},
 		assets: {
 			runWorkerFirst: [
+				"/__agentsam/pwa/manifest.webmanifest",
+				"/download/mac",
 				"/start",
 				"/start/*",
 				"/",

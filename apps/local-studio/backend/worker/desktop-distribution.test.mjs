@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { latestDmgUrl, redirectToMacDownload, serveWebManifest } from './desktop-distribution.js';
+import { MAC_DOWNLOAD_PATH, PWA_MANIFEST_PATH, latestDmgUrl, redirectToMacDownload, serveWebManifest } from './desktop-distribution.js';
 
 const env = { ASSETS: { fetch: async () => Response.json({ name: 'AgentSam', display: 'standalone' }) } };
 const manifestFor = async (ua) => (await serveWebManifest(new Request('https://x.test/m', { headers: { 'user-agent': ua } }), env)).json();
@@ -23,4 +24,12 @@ test('download resolves the newest stable dmg, else the releases page', async ()
   assert.equal(hit.headers.get('location'), 'https://x.test/a.dmg');
   const miss = await redirectToMacDownload(async () => { throw new Error('offline'); });
   assert.match(miss.headers.get('location'), /\/releases$/);
+});
+
+// `cf build` deploys cloudflare.config.ts, not wrangler.jsonc. Without this the
+// static manifest is served before the Worker can rewrite it.
+test('the deployed config routes the manifest and Mac download to the Worker', () => {
+  const config = readFileSync(new URL('../cloudflare.config.ts', import.meta.url), 'utf8');
+  const workerFirst = config.match(/runWorkerFirst:\s*\[([^\]]+)\]/)?.[1] || '';
+  for (const path of [PWA_MANIFEST_PATH, MAC_DOWNLOAD_PATH]) assert.ok(workerFirst.includes(`"${path}"`), path);
 });
