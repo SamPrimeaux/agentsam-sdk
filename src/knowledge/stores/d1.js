@@ -99,13 +99,14 @@ export async function openD1Store(target, { readOnly = false, wrangler, runner =
     };
   } else {
     const bin = wrangler || wranglerBin(root);
-    const env = localCloudflareEnv();
+    let env;
     const base = ['d1', 'execute', storage.database, '--remote', '--json'];
     if (storage.config) base.push('--config', path.resolve(root, storage.config));
     if (storage.environment) base.push('--env', storage.environment);
     runOne = async (sql) => {
       try {
         const args = [...base, '--command', String(sql || '').trim().replace(/;\s*$/, '')];
+        env ||= await localCloudflareEnv({ root });
         const { stdout } = await runner(bin, args, { cwd: root, env, timeout: 120_000, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' });
         const parsed = JSON.parse(stdout);
         const blocks = Array.isArray(parsed) ? parsed : [parsed];
