@@ -15,7 +15,7 @@ import {
 } from '../knowledge/config.js';
 import { openSqliteStore } from '../knowledge/stores/sqlite.js';
 import { openPostgresStore } from '../knowledge/stores/postgres.js';
-import { createMcpD1Bridge } from '../capabilities/mcp-d1-bridge.js';
+import { createPluginD1Bridge } from '../capabilities/plugin-d1-bridge.js';
 import { planIndex, retrieve, runIndex } from '../knowledge/engine.js';
 import { createProviderRegistry } from '../../packages/agentsam-knowledge/src/providers/index.js';
 import { createBackendRegistry } from '../../packages/agentsam-knowledge/src/backends/index.js';
@@ -69,7 +69,7 @@ async function openStore(root, config, readOnly = false) {
   }
   if (config.storage.driver === 'd1') {
     const { openD1Store } = await import('../knowledge/stores/d1.js');
-    return openD1Store({ root, storage: config.storage }, { readOnly, bridge: createMcpD1Bridge() });
+    return openD1Store({ root, storage: config.storage }, { readOnly, bridge: createPluginD1Bridge() });
   }
   return openPostgresStore(process.env[config.storage.connection_env]);
 }
@@ -661,7 +661,7 @@ async function runWizard(root, opts) {
   // ⑥ Metadata storage and vector retrieval are independent choices.
   const storeCandidates = (await discoverProjectStores(root).catch(() => ({ candidates: [] }))).candidates;
   const d1Bindings = storeCandidates.filter((c) => c.driver === 'd1' && c.role === 'application' && c.name);
-  const connectedD1 = await discoverConnectedD1Databases({ bridge: createMcpD1Bridge() });
+  const connectedD1 = await discoverConnectedD1Databases({ bridge: createPluginD1Bridge() });
   const d1Choices = [...new Map([
     ...d1Bindings.map((row) => ({ name: row.name, selector: row.name, hint: row.binding || row.source })),
     ...connectedD1.databases.map((row) => ({ name: row.name, selector: row.name, hint: row.database_id })),

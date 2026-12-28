@@ -1,16 +1,15 @@
 /**
  * Cloudflare D1 knowledge store.
  *
- * MCP-backed stores use the user's resource-scoped AgentSam OAuth grant and
- * the D1 database UUID discovered from the account connection. Wrangler is
+ * Connected stores use the account's Cloudflare plugin grant and the D1
+ * database UUID discovered through it. Wrangler is
  * retained only for legacy project configs that explicitly use that transport.
  */
-import { localCloudflareEnv, wranglerBin } from '../local-cloudflare.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createMcpD1Bridge } from '../../capabilities/mcp-d1-bridge.js';
+import { createPluginD1Bridge } from '../../capabilities/plugin-d1-bridge.js';
 
 const exec = promisify(execFile);
 const PART_CHARS = 4_800;
@@ -72,14 +71,14 @@ export async function openD1Store(target, { readOnly = false, wrangler, runner =
   const { root, storage } = target;
   if (!storage?.database) throw new Error('d1_store_requires_database: select a connected D1 database first');
 
-  const mcpBacked = storage.transport === 'mcp' || (storage.transport !== 'wrangler' && Boolean(storage.database_id));
+  const mcpBacked = storage.transport === 'mcp' || Boolean(storage.database_id);
   let runOne;
 
   if (mcpBacked) {
     if (!storage.database_id) throw new Error('d1_mcp_database_id_required: reselect the knowledge D1 store using the connected account');
-    const mcp = bridge || createMcpD1Bridge();
+    const mcp = bridge || createPluginD1Bridge();
     if (!mcp?.available || typeof mcp.invoke !== 'function') {
-      throw new Error('d1_mcp_connection_required: configure an authorized D1 connection before using this knowledge store');
+      throw new Error('d1_cloudflare_connection_required: connect Cloudflare in Settings > Integrations, then run agentsam login');
     }
     const allowed = new Set(Array.isArray(mcp.allowedTools) ? mcp.allowedTools : []);
     if (!allowed.has('agentsam_d1_query')) throw new Error('d1_mcp_query_scope_required: authorize D1 query access on the selected connection');
@@ -98,16 +97,14 @@ export async function openD1Store(target, { readOnly = false, wrangler, runner =
       }
     };
   } else {
-    const bin = wrangler || wranglerBin(root);
-    let env;
+    const bin = wrangler || (fs.existsSync(path.join(root, 'node_modules/.bin/wrangler')) ? path.join(root, 'node_modules/.bin/wrangler') : 'wrangler');
     const base = ['d1', 'execute', storage.database, '--remote', '--json'];
     if (storage.config) base.push('--config', path.resolve(root, storage.config));
     if (storage.environment) base.push('--env', storage.environment);
     runOne = async (sql) => {
       try {
         const args = [...base, '--command', String(sql || '').trim().replace(/;\s*$/, '')];
-        env ||= await localCloudflareEnv({ root });
-        const { stdout } = await runner(bin, args, { cwd: root, env, timeout: 120_000, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' });
+        const { stdout } = await runner(bin, args, { cwd: root, timeout: 120_000, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' });
         const parsed = JSON.parse(stdout);
         const blocks = Array.isArray(parsed) ? parsed : [parsed];
         if (blocks.some((b) => b?.success === false)) throw new Error('d1_query_failed');
