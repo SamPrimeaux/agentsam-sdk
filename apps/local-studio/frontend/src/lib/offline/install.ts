@@ -52,3 +52,23 @@ export function isStandaloneDisplay(): boolean {
   return window.matchMedia?.("(display-mode: standalone)").matches
     || (navigator as { standalone?: boolean }).standalone === true;
 }
+
+export const MAC_DOWNLOAD_PATH = "/download/mac";
+
+/**
+ * A Mac browser gets the native AgentSam.app instead of a browser install.
+ * False inside the app itself, and on iPad (which reports a Macintosh UA).
+ */
+export function offersMacDownload(
+  env: { userAgent: string; maxTouchPoints?: number; native: boolean } | null =
+    typeof window === "undefined"
+      ? null
+      : {
+          userAgent: navigator.userAgent,
+          maxTouchPoints: navigator.maxTouchPoints,
+          native: "__TAURI_INTERNALS__" in window,
+        },
+): boolean {
+  if (!env || env.native || (env.maxTouchPoints ?? 0) > 1) return false;
+  return env.userAgent.includes("Macintosh");
+}

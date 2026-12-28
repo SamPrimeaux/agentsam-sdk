@@ -31,12 +31,23 @@ arch="$(uname -m | sed 's/arm64/aarch64/;s/x86_64/x64/')"
 name="AgentSam_${version}_${arch}.app.tar.gz"
 out="$(mktemp -d)"
 COPYFILE_DISABLE=1 tar -czf "$out/$name" -C packages/agentsam-desktop-shell/src-tauri/target/release/bundle/macos AgentSam.app
-(cd "$out" && shasum -a 256 "$name" > SHA256SUMS.txt)
+# The .dmg is made from the same staged bundle, after the helper was added to it.
+dmg="AgentSam_${version}_${arch}.dmg"
+stage="$(mktemp -d)"
+ditto packages/agentsam-desktop-shell/src-tauri/target/release/bundle/macos/AgentSam.app "$stage/AgentSam.app"
+ln -s /Applications "$stage/Applications"
+hdiutil create -quiet -volname AgentSam -srcfolder "$stage" -ov -format UDZO "$out/$dmg"
+(cd "$out" && shasum -a 256 "$name" "$dmg" > SHA256SUMS.txt)
 
 if [ -n "$build_only" ]; then
-  echo "Built $out/$name (not published)."
+  echo "Built $out/$name and $out/$dmg (not published)."
   exit 0
 fi
 
-gh release create "local-studio-v$version" "$out/$name" "$out/SHA256SUMS.txt" \
-  --target "$(git rev-parse HEAD)" --title "AgentSam $version" --notes "AgentSam.app for macOS ($arch)."
+tag="local-studio-v$version"
+if gh release view "$tag" >/dev/null 2>&1; then
+  gh release upload "$tag" "$out/$name" "$out/$dmg" "$out/SHA256SUMS.txt" --clobber
+else
+  gh release create "$tag" "$out/$name" "$out/$dmg" "$out/SHA256SUMS.txt" \
+    --target "$(git rev-parse HEAD)" --title "AgentSam $version" --notes "AgentSam.app for macOS ($arch)."
+fi

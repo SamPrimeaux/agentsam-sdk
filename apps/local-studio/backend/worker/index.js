@@ -147,6 +147,7 @@ import {
   revokeStudioCredential,
 } from "./agentsam-credentials-mint.js";
 import localStudioApp from "../../agentsam.app.json";
+import { MAC_DOWNLOAD_PATH, PWA_MANIFEST_PATH, redirectToMacDownload, serveWebManifest } from "./desktop-distribution.js";
 import cadCreatorApp from "../../../cad-creator/agentsam.app.json";
 import ecommerceApp from "../../../ecommerce-cms-agentsam/agentsam.app.json";
 import goalGuruApp from "../../../../packages/agentsam-goalguru/agentsam.app.json";
@@ -1730,6 +1731,9 @@ export default {
         });
       }
     }
+
+    if (request.method === "GET" && url.pathname === PWA_MANIFEST_PATH) return serveWebManifest(request, env);
+    if (request.method === "GET" && url.pathname === MAC_DOWNLOAD_PATH) return redirectToMacDownload();
 
     if (request.method === "GET" && Object.hasOwn(INSTALL_APP_TARGETS, url.pathname)) {
       return serveInstallScript(url.pathname);

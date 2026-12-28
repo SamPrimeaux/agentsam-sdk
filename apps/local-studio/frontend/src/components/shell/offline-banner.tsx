@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { WifiOff } from "lucide-react";
+import { Download, WifiOff } from "lucide-react";
 import { useOnline } from "@/hooks/use-online";
 import { useWorkStore } from "@/lib/work/store";
 import {
@@ -7,7 +7,14 @@ import {
   subscribeOfflineStatus,
   type OfflineStatus,
 } from "@/lib/offline/sync";
-import { promptInstall, subscribeCanInstall } from "@/lib/offline/install";
+import {
+  MAC_DOWNLOAD_PATH,
+  offersMacDownload,
+  promptInstall,
+  subscribeCanInstall,
+} from "@/lib/offline/install";
+
+const MAC_DISMISSED_KEY = "agentsam.mac-download.dismissed";
 
 /**
  * Offline/sync status strip. Truthful in both directions: offline it says
@@ -28,8 +35,17 @@ export function OfflineBanner() {
   });
   const [canInstall, setCanInstall] = useState(false);
 
+  const [macDownload, setMacDownload] = useState(false);
+
   useEffect(() => {
     setMounted(true);
+    let dismissed = false;
+    try {
+      dismissed = localStorage.getItem(MAC_DISMISSED_KEY) === "1";
+    } catch {
+      // Storage can be blocked; showing the offer again is harmless.
+    }
+    setMacDownload(!dismissed && offersMacDownload());
     const offStatus = subscribeOfflineStatus(setStatus);
     const offInstall = subscribeCanInstall(setCanInstall);
     return () => {
@@ -40,7 +56,19 @@ export function OfflineBanner() {
 
   if (!mounted) return null;
   const pending = status.pending + queuedSends;
-  if (online && pending === 0 && status.conflicts === 0 && !canInstall) return null;
+  if (online && pending === 0 && status.conflicts === 0 && !canInstall && !macDownload) return null;
+  const idle = online && pending === 0 && status.conflicts === 0;
+  const showMac = idle && macDownload;
+  const Icon = showMac ? Download : WifiOff;
+
+  const dismissMac = () => {
+    setMacDownload(false);
+    try {
+      localStorage.setItem(MAC_DISMISSED_KEY, "1");
+    } catch {
+      // Dismissed for this visit only.
+    }
+  };
 
   const message = !online
     ? `Offline — your chats and settings on this device keep working. CLI still works.${
@@ -50,16 +78,37 @@ export function OfflineBanner() {
       ? `${status.conflicts} offline change${status.conflicts === 1 ? "" : "s"} conflicted with the server and ${status.conflicts === 1 ? "was" : "were"} not applied. Server version kept.`
       : pending > 0
         ? `Back online — syncing ${pending} queued change${pending === 1 ? "" : "s"}…`
-        : "Install AgentSam for offline access and notifications.";
+        : showMac
+          ? "Get AgentSam for Mac: local terminal, files and tray."
+          : "Install AgentSam for offline access and notifications.";
 
   return (
     <div
       role="status"
       className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-2 text-xs text-foreground"
     >
-      <WifiOff className="size-3.5 shrink-0 text-stone" aria-hidden />
+      <Icon className="size-3.5 shrink-0 text-stone" aria-hidden />
       <p className="min-w-0 flex-1 leading-snug">{message}</p>
-      {canInstall ? (
+      {showMac ? (
+        <>
+          <a
+            href={MAC_DOWNLOAD_PATH}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 rounded-md px-2 py-1.5 font-medium text-accent underline-offset-2 hover:underline"
+          >
+            Download for Mac
+          </a>
+          <button
+            type="button"
+            onClick={dismissMac}
+            className="shrink-0 rounded-md px-2 py-1.5 text-stone underline-offset-2 hover:underline"
+          >
+            Dismiss
+          </button>
+        </>
+      ) : null}
+      {canInstall && !showMac ? (
         <button
           type="button"
           onClick={() => void promptInstall()}
