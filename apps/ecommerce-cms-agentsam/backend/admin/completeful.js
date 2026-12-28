@@ -3,7 +3,6 @@ import {
   CompletefulApiError,
   completefulApiBase,
   completefulKeyMode,
-  completefulLiveWritesAllowed,
   completefulRequest,
 } from "../completeful/client.js";
 import {
@@ -114,7 +113,6 @@ async function status(env) {
     key_mode: mode,
     credential_source: mode === "missing" ? null : "account_vault",
     setup_href: "/settings/keys?add=completeful",
-    allow_live_writes: completefulLiveWritesAllowed(env),
     primary_shop: primaryShop,
     sync,
     counts,

@@ -46,7 +46,6 @@ invocation_logs = true
 
 [vars]
 ALLOWED_ORIGINS = "http://localhost:8787"
-COMPLETEFUL_ALLOW_LIVE_WRITES = "false"
 
 [[d1_databases]]
 binding = "DB"
@@ -198,7 +197,7 @@ Portable SSOT (do not put brand/MCP URLs in Wrangler):
 2. \`npm ci && npm ci --prefix frontend\`
 3. Provision D1/R2/KV/Queue; set binding IDs in \`wrangler.toml\` (bindings + ALLOWED_ORIGINS only).
 4. Apply schema + migrations + \`db/seed-customer-bootstrap.sql\`.
-5. Set secrets (\`CAPP_KEY\`, \`RESEND_API_KEY\`, \`AGENTSAM_BRIDGE_KEY\`, …). Keep \`COMPLETEFUL_ALLOW_LIVE_WRITES=false\` until tested.
+5. Set secrets (\`CAPP_KEY\`, \`RESEND_API_KEY\`, \`AGENTSAM_BRIDGE_KEY\`, …).
 6. \`npm run build && npm run dev\`
 
 Doctor checks source boundaries. A standalone install and provider execution
