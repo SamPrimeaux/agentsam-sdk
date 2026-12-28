@@ -95,7 +95,7 @@ import { handleStudioChatHistory } from "./studio-chat-history.js";
 import { handleSdkSessionSync } from "./sdk-session-sync.js";
 import { workflowScope, WORKFLOW_ACCOUNT_HEADER } from "./workflow-account.js";
 import {handleOpenScadLibraries} from "./cad-openscad-libraries.js";
-import { canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath, isRetiredSitesPath } from "../../shared/studio-admin-routes.mjs";
+import { canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath } from "../../shared/studio-admin-routes.mjs";
 import { isLocalStudioEcommerceDocumentPath } from "../../shared/ecommerce-admin-routes.mjs";
 import { handleKnowledgeNodeApiRequest } from "./knowledge-node-api.js";
 import { completeGmailOAuth, isGmailOAuthCallbackRequest } from "./gmail-service.js";
@@ -1356,20 +1356,6 @@ export default {
       const target = new URL("/admin/products", request.url);
       if (!shouldServeProductCatalogView(target)) target.searchParams.delete("view");
       return Response.redirect(target, 302);
-    }
-
-    // Retired Sites URLs (old bookmarks and Theme Store handoffs) enter the
-    // canonical Store route with auth and query state intact.
-    if ((request.method === "GET" || request.method === "HEAD") &&
-        isRetiredSitesPath(url.pathname)) {
-      const denied = await guardStudioDocument(request, env);
-      if (denied) return denied;
-      const target = new URL("/admin/store", request.url);
-      target.search = url.search;
-      return new Response(null, {
-        status: 302,
-        headers: { location: target.toString(), "cache-control": "private, no-store" },
-      });
     }
 
     // The canonical Studio Home entry reuses the real packaged Ecommerce

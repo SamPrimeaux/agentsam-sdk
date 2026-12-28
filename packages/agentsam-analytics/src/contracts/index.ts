@@ -156,12 +156,12 @@ export type AgentSamToolUsageReadModel = {
   scope: "authenticated_account";
   /** Echo of the server-side `tool` filter; null when unfiltered. */
   filter?: { tool_key: string | null };
-  coverage: { first_event_unix:number|null; last_event_unix:number|null; measured_calls:number };
+  coverage: { first_event_unix:number|null; last_event_unix:number|null; measured_calls:number; unpriced_calls?:number };
   totals: { calls:number; successes:number; failures:number; success_rate:number|null;
-    average_duration_ms:number|null; recorded_cost_usd:number };
+    average_duration_ms:number|null; recorded_cost_usd:number; priced_calls?:number };
   by_tool:Array<{tool_key:string;calls:number;successes:number;failures:number;success_rate:number|null;
-    average_duration_ms:number|null;max_duration_ms:number|null;cache_hits:number;recorded_cost_usd:number}>;
-  by_day:Array<{day:string;calls:number;successes:number;failures:number}>;
+    average_duration_ms:number|null;max_duration_ms:number|null;cache_hits:number;recorded_cost_usd:number;priced_calls?:number}>;
+  by_day:Array<{day?:string;bucket?:string;calls:number;successes:number;failures:number;recorded_cost_usd?:number}>;
 };
 
 export type AgentSamAnalyticsReadModels = {

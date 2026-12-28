@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchAgentSamAnalytics,
   fetchAgentSamFinancial,
@@ -11,7 +11,7 @@ import type {
   AgentSamSecurityReadModel,
 } from "../client/index.js";
 import type { AgentSamAnalyticsRange, AgentSamAnalyticsReadModels, AgentSamAnalyticsSection } from "../contracts";
-import { DashboardView, InlineNotice, PanelBoundary, tableToCsv } from "./dashboard.js";
+import { DashboardSkeleton, DashboardView, InlineNotice, PanelBoundary, tableToCsv } from "./dashboard.js";
 import type { DashboardSpec } from "./dashboard-types";
 import { sampleSpec, type SampleSection } from "./sample.js";
 import { startAnalyticsRequest } from "./request.js";
@@ -100,7 +100,7 @@ function liveSpec(section: LiveSection, models: Models): DashboardSpec | null {
 
 function describeError(message: string): string {
   if (message === "analytics_request_timeout") return "This dashboard took too long to respond. Retry to request fresh analytics.";
-  if (message.includes("authenticated_account_required")) return "Sign in to the same AgentSam account to see these numbers.";
+  if (message.includes("authenticated_account_required") || /unauthorized|session_required|forbidden|\((401|403)\)/i.test(message)) return "Sign in to the same AgentSam account to see these numbers.";
   if (message.startsWith("analytics_shape_mismatch")) return "This source returned an unexpected response, so it can't be shown. Everything else on this page is unaffected.";
   if (message.includes("analytics_invalid_filter")) return "That tool filter isn't valid. Use letters, numbers, dots, dashes and underscores only.";
   return `Couldn't load this dashboard: ${message}`;
@@ -115,12 +115,16 @@ function download(name: string, body: string) {
   URL.revokeObjectURL(url);
 }
 
-type DashboardResult = { requestKey: string; models: Models; error?: string };
+type DashboardResult = { queryKey: string; requestKey: string; models: Models; error?: string };
 const EMPTY_MODELS: Models = {};
 
-export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSection, navigation }: {
+export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSection, navigation, accountScope, commerceHref }: {
   baseUrl?: string;
   settingsHref?: string;
+  /** Current verified principal/account identity from the host. No retention without it. */
+  accountScope?: string | null;
+  /** Host-owned commerce analytics destination, when available. */
+  commerceHref?: string;
   initialSection?: string;
   /** Optional host router; standalone consumers retain local navigation. */
   navigation?: AnalyticsDashboardNavigation;
@@ -133,37 +137,56 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
   const [refresh, setRefresh] = useState(0);
   const [toolDraft, setToolDraft] = useState("");
   const [toolFilter, setToolFilter] = useState("");
+  const [tableSelection, setTableSelection] = useState<{ key: string; id: string } | null>(null);
+  const rail = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    // Keep initial deep-linked sections visible in the horizontal compact rail.
+    const nav = rail.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
+    const delta = active.getBoundingClientRect().left - nav.getBoundingClientRect().left;
+    if (delta < 0) nav.scrollLeft += delta;
+    else if (delta + active.offsetWidth > nav.clientWidth) nav.scrollLeft += delta + active.offsetWidth - nav.clientWidth;
+  }, [key]);
 
   const section = ANALYTICS_DASHBOARD_SECTIONS.find((s) => s.key === key) ?? ANALYTICS_DASHBOARD_SECTIONS[0];
   const live: LiveSection | undefined = useSample ? undefined : section.live;
   const activeTool = !useSample && section.live === "tool-usage" ? toolFilter.trim() : "";
 
-  // A result belongs to exactly one section, range, filter, host and refresh.
-  // Never render a previous request under a new URL or a different filter.
-  const requestKey = JSON.stringify([baseUrl, live, range, activeTool, refresh]);
-  const current = result?.requestKey === requestKey ? result : null;
-  const models = current?.models ?? EMPTY_MODELS;
+  // Only retain the last successful response during a refresh of the same
+  // query AND verified host principal/account. Never cross a different range,
+  // section, tool, identity, or host; a failed read also discards its snapshot.
+  const queryKey = JSON.stringify([baseUrl, accountScope ?? null, live, range, activeTool]);
+  const requestKey = JSON.stringify([queryKey, refresh]);
+  const matching = result?.queryKey === queryKey ? result : null;
+  const current = matching?.requestKey === requestKey ? matching : null;
+  const retained = accountScope && live && !current && matching && !matching.error ? matching : null;
+  const models = (current ?? retained)?.models ?? EMPTY_MODELS;
   const loading = !!live && !current;
 
   useEffect(() => {
-    setResult(null);
-    if (!live) return;
+    if (!live) {
+      setResult(null);
+      return;
+    }
+    setResult((previous) => previous?.queryKey === queryKey ? previous : null);
     return startAnalyticsRequest(
       (signal) => fetchLive(live, range, baseUrl, signal, activeTool || undefined),
       {
         success: (data) => {
           const dashboard = (data as { __healthDashboard?: AgentSamHealthDashboard })?.__healthDashboard;
           setResult({
-            requestKey,
+            queryKey, requestKey,
             models: dashboard ? { "health-dashboard": dashboard } : { [live]: data },
           });
         },
         failure: (cause) => setResult({
-          requestKey, models: {}, error: cause instanceof Error ? cause.message : String(cause),
+          queryKey, requestKey, models: {}, error: cause instanceof Error ? cause.message : String(cause),
         }),
       },
     );
-  }, [baseUrl, live, range, activeTool, requestKey]);
+  }, [baseUrl, live, range, activeTool, queryKey, requestKey]);
 
   const specResult = useMemo<{ spec: DashboardSpec; specError?: string }>(() => {
     try {
@@ -184,21 +207,23 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
   const waiting = !!live && !hasModel && loading;
   const unavailable = !!live && !hasModel && !loading;
   const retry = useCallback(() => setRefresh((v) => v + 1), []);
+  const selectedTableIndex = tableSelection?.key === key ? spec.tables.findIndex((table) => table.id === tableSelection.id) : -1;
+  const activeTable = Math.max(0, selectedTableIndex);
+  const exportTable = spec.tables[activeTable];
   const exportCsv = () => {
-    const table = spec.tables[0];
-    if (table) download(`analytics-${spec.id}.csv`, tableToCsv(table));
+    if (exportTable) download(`analytics-${spec.id}-${exportTable.id}.csv`, tableToCsv(exportTable));
   };
   const showSamplePill = !!spec.sample;
   const applyToolFilter = (value: string) => {
     setToolFilter(value.trim());
-
   };
 
   return (
     <div className="aa-shell">
       <header className="aa-topbar">
-        <h1>Analytics</h1>
+        <h1>Platform analytics</h1>
         {showSamplePill ? <span className="aa-badge">Sample data</span> : null}
+        {commerceHref ? <a className="aa-context-link" href={commerceHref}>Commerce analytics <span aria-hidden="true">↗</span></a> : null}
         <div className="aa-spacer" />
         <div className="aa-seg-group" role="group" aria-label="Range">
           {RANGES.map((r) => (
@@ -209,7 +234,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5" /></svg>
           {loading ? "Refreshing…" : "Refresh"}
         </button>
-        <button type="button" className="aa-btn" onClick={exportCsv} disabled={!spec.tables.length || !spec.tables[0]?.rows.length}>
+        <button type="button" className="aa-btn" onClick={exportCsv} disabled={loading || !exportTable?.rows.length}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /></svg>
           Export
         </button>
@@ -221,8 +246,8 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
       </header>
 
       <div className="aa-body">
-        <nav className="aa-rail" aria-label="Dashboards">
-          <div className="aa-rail-label">Dashboards</div>
+        <nav ref={rail} className="aa-rail" aria-label="Platform dashboards">
+          <div className="aa-rail-label">Platform dashboards</div>
           {ANALYTICS_DASHBOARD_SECTIONS.map((s) => navigation ? (
             <a
               key={s.key}
@@ -240,10 +265,13 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
           ))}
         </nav>
 
-        <main className="aa-main">
+        <main className="aa-main" aria-busy={loading}>
           <div className="aa-title-row">
-            <h2>{spec.title || section.label}</h2>
-            <span>{spec.subtitle}</span>
+            <div>
+              <h2>{spec.title || section.label}</h2>
+              {spec.subtitle ? <p>{spec.subtitle}</p> : null}
+            </div>
+            {retained ? <div className="aa-refresh-status" role="status">Refreshing · Last successful read</div> : null}
           </div>
           {!useSample && section.live === "tool-usage" ? (
             <form
@@ -276,14 +304,18 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
           {error ? <InlineNotice message={describeError(error)} tone={error.includes("authenticated_account_required") ? "warn" : "bad"} onRetry={retry} /> : null}
           <PanelBoundary resetKey={`${key}:${useSample}:${range}:${activeTool}`}>
             {waiting ? (
-              <div className="aa-loading" role="status">Loading measured analytics…</div>
+              <DashboardSkeleton section={section.label} />
             ) : unavailable ? (
-              <div className="aa-empty-state" role="status">
-                <div className="aa-empty-title">{error ? "Nothing to show yet" : "No analytics returned"}</div>
-                <div className="aa-empty-body">{error ? "Fix the connection above, then retry." : "Try a longer range or refresh."}</div>
+              <div className="aa-card aa-empty-state" role="status">
+                <div className="aa-empty-title">{error ? "Analytics unavailable" : "No analytics returned"}</div>
+                <div className="aa-empty-body">{error ? "A successful read is required to show measured data." : "Try a longer range or refresh."}</div>
               </div>
             ) : (
-              <DashboardView spec={spec} loading={loading && !!live && !hasModel} />
+              <DashboardView key={`${key}:${useSample}`} spec={spec} loading={loading && !!live && !hasModel}
+                activeTable={activeTable} onActiveTable={(index) => {
+                  const table = spec.tables[index];
+                  if (table) setTableSelection({ key, id: table.id });
+                }} />
             )}
           </PanelBoundary>
         </main>

@@ -27,11 +27,12 @@ test('navigation projects only included app screens and preserves host-owned des
     assert.deepEqual(projection.primary.map(item => item.id), ['home', 'library', 'analytics', 'build']);
     assert.equal(projection.primary.find(item => item.id === 'build')?.href, '/admin/build');
     const analytics = projection.primary.find(item => item.id === 'analytics');
-    assert.equal(analytics.href, '/admin/analytics/overview');
+    assert.equal(analytics.href, '/admin/analytics');
     assert.deepEqual(analytics.children.map(item => [item.id, item.label, item.href]), [
       ['platform-analytics', 'Platform analytics', '/admin/analytics'],
-      ['finance', 'Finance', '/admin/analytics/finance'],
-      ['health', 'Health', '/admin/analytics/health'],
+      ['commerce-analytics', 'Commerce analytics', '/admin/analytics/overview'],
+      ['finance', 'Commerce finance', '/admin/analytics/finance'],
+      ['health', 'Commerce health', '/admin/analytics/health'],
     ]);
     assert.equal(analytics.children.find(item => item.id === 'platform-analytics').exact, true, 'Platform must not steal active state from merchant child routes');
     assert.deepEqual(projection.work.map(item => item.id), ['projects', 'tickets', 'mail']);

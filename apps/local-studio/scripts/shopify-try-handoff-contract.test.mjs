@@ -6,9 +6,10 @@ import { themeStoreTrySelection } from '../frontend/src/lib/apps/theme-store-sel
 const root = resolve(import.meta.dirname,'..');
 const read = path => readFileSync(resolve(root,path),'utf8');
 
-test('selection survives a retired Sites URL and the authenticated CMS iframe',()=>{
-  const worker=read('backend/worker/index.js');
-  assert.match(worker,/isRetiredSitesPath\(url\.pathname\)\) \{[\s\S]{0,240}target\.search = url\.search/);
+test('selection travels directly through the canonical Store and authenticated CMS handoff',()=>{
+  const store=read('frontend/src/routes/(apps)/admin/store.tsx');
+  assert.match(store,/themeStoreTrySelection\(search\)/);
+  assert.match(store,/ThemeStoreInstallEntry selection=\{selected\}/);
   const host=read('frontend/src/routes/(apps)/admin/apps/ecommerce-cms-agentsam.tsx');
   for(const name of ['theme_sku','theme_version','action'])
     assert.match(host,new RegExp("resolved\\.searchParams\\.set\\('"+name+"'"),'iframe dropped '+name);

@@ -43,6 +43,7 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
   const [repair, setRepair] = useState<CloudflareRepair | null>(null);
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [view, setView] = useState<"containers" | "namespaces" | "metrics" | "deployments" | "issues">("containers");
 
   const refresh = useCallback(() => { setRevision((value) => value + 1); }, []);
 
@@ -89,19 +90,15 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
     !needle || values.filter(Boolean).join(" ").toLowerCase().includes(needle);
 
   return (
-    <section id="cloudflare-runtime" className="mx-auto w-full max-w-3xl rounded-xl border border-border p-4">
+    <section id="cloudflare-runtime" className="w-full min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold">Cloudflare</h2>
-          <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">
-            One provider, two modes: Sandbox is the agent-ready environment, Containers are the
-            Linux machines underneath. Monitor both, plus Durable Objects, deployments, and
-            observability, with your own Cloudflare authorization.
-            {data?.account ? ` Account: ${data.account.label}.` : ""}
-          </p>
+        <div className="min-w-0 flex-[1_1_18rem]">
+          <h2 className="text-base font-semibold">Cloudflare</h2>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">Container applications, Durable Objects, deployments and observability.</p>
+          {data?.account ? <p className="mt-1 [overflow-wrap:anywhere] text-xs text-muted-foreground">Account: {data.account.label}</p> : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-md border border-border" role="group" aria-label="Metrics range">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 rounded-md border border-border" role="group" aria-label="Metrics range">
             {(["24h", "7d", "30d"] as CloudflareRange[]).map((value) => (
               <button
                 key={value}
@@ -130,30 +127,47 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
           <Loader2 className="size-4 animate-spin" /> Loading your Cloudflare containers, Durable Objects, and metrics…
         </p>
       ) : data && sections ? (
-        <div className="mt-4 grid gap-5">
+        <div className="mt-4 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
           {data.connection.state === "repair" ? (
             <RepairCard repair={data.connection.repair} onRepair={setRepair} prominent />
           ) : (
             <>
-              <label className="relative block">
+              <nav aria-label="Cloudflare resources" className="flex min-w-0 flex-wrap gap-1 rounded-lg border border-border bg-background p-1">
+                {([
+                  ["containers", "Containers"],
+                  ["namespaces", "Durable Objects"],
+                  ["metrics", "Metrics"],
+                  ["deployments", "Deployments"],
+                  ["issues", "Observability"],
+                ] as const).map(([id, label]) => (
+                  <button
+                    type="button"
+                    key={id}
+                    aria-pressed={view === id}
+                    className={`min-h-9 rounded-md px-3 text-sm font-medium ${view === id ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50"}`}
+                    onClick={() => { setView(id); setExpanded(null); setQuery(""); }}
+                  >{label}</button>
+                ))}
+              </nav>
+              <label className="relative block min-w-0">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input
-                  className="min-h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm"
+                  className="min-h-11 w-full min-w-0 rounded-md border border-border bg-background pl-9 pr-3 text-sm"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search applications, namespaces, scripts, instances…"
+                  placeholder="Filter resources in this view…"
                   aria-label="Search Cloudflare runtime"
                   autoComplete="off"
                   spellCheck={false}
                 />
               </label>
 
-              <Section title="Durable Object metrics" icon={Activity}>
+              {view === "metrics" ? <Section title="Durable Object metrics" icon={Activity}>
                 {sections.metrics.state === "repair" ? (
                   <RepairCard repair={sections.metrics.repair} onRepair={setRepair} />
                 ) : (
-                  <div className="grid gap-3">
-                    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+                    <dl className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
                       <Metric label="Requests" value={formatCount(sections.metrics.totals.requests)} />
                       <Metric label="Errors" value={formatCount(sections.metrics.totals.errors)} />
                       <Metric label="Storage operations" value={formatCount(sections.metrics.totals.storage_operations)} />
@@ -167,16 +181,16 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                       const meta = namespaceName.get(row.namespace_id);
                       const key = `metrics:${row.namespace_id}`;
                       return (
-                        <div key={key} className="rounded-lg border border-border">
+                        <div key={key} className="min-w-0 rounded-lg border border-border">
                           <button
                             type="button"
-                            className="flex w-full flex-wrap items-center gap-3 p-3 text-left hover:bg-muted/50"
+                            className="flex w-full min-w-0 flex-wrap items-start gap-3 p-3 text-left hover:bg-muted/50"
                             aria-expanded={expanded === key}
                             onClick={() => setExpanded((value) => (value === key ? null : key))}
                           >
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-medium">{meta?.className || meta?.name || row.script || row.namespace_id.slice(0, 12)}</span>
-                              <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                            <span className="min-w-0 flex-[1_1_12rem]">
+                              <span className="block [overflow-wrap:anywhere] text-sm font-medium">{meta?.className || meta?.name || row.script || row.namespace_id.slice(0, 12)}</span>
+                              <span className="mt-0.5 block [overflow-wrap:anywhere] text-xs text-muted-foreground">
                                 {meta?.name || row.script || ""}{meta?.sqlite ? " · SQLite storage" : ""}
                               </span>
                             </span>
@@ -185,8 +199,8 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                             </span>
                           </button>
                           {expanded === key ? (
-                            <div className="grid gap-3 border-t border-border p-3 text-xs leading-5">
-                              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border-t border-border p-3 text-xs leading-5">
+                              <dl className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
                                 <Metric label="Storage operations" value={formatCount(row.storage_operations)} detail={`${formatCount(row.rows_read)} read · ${formatCount(row.rows_written)} written · ${formatCount(row.storage_deletes)} deleted`} />
                                 <Metric label="Wall time" value={formatMicroseconds(row.wall_time_us)} />
                                 <Metric label="Billable duration" value={`${row.billable_duration_gb_s.toFixed(1)} GB-s`} />
@@ -218,6 +232,7 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                         </div>
                       );
                     })}
+                    {needle && sections.metrics.namespaces.length > 0 && !sections.metrics.namespaces.some((row) => matches([namespaceName.get(row.namespace_id)?.name, namespaceName.get(row.namespace_id)?.className, row.script, ...row.instances.map((item) => item.name)])) ? <NoMatches /> : null}
                     {sections.metrics.namespaces.length === 0 ? (
                       <EmptyAction
                         text={`No Durable Object activity in the last ${range === "24h" ? "24 hours" : range === "7d" ? "7 days" : "30 days"}. Activity appears here as soon as your Workers run.`}
@@ -226,9 +241,9 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                     ) : null}
                   </div>
                 )}
-              </Section>
+              </Section> : null}
 
-              <Section title="Container applications & instances" icon={Box}>
+              {view === "containers" ? <Section title="Container applications & instances" icon={Box}>
                 {sections.containers.state === "repair" ? (
                   <RepairCard repair={sections.containers.repair} onRepair={setRepair} />
                 ) : sections.containers.applications.length === 0 ? (
@@ -237,25 +252,25 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                     onRefresh={() => void refresh()}
                   />
                 ) : (
-                  <div className="grid gap-2">
+                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
                     {sections.containers.applications
                       .filter((app) => matches([app.name, app.image, app.id, ...app.instances.map((item) => item.name)]))
                       .map((app) => {
                         const key = `app:${app.id}`;
                         const running = app.instances.filter((item) => item.state === "running").length;
                         return (
-                          <div key={key} className="rounded-lg border border-border">
+                          <div key={key} className="min-w-0 rounded-lg border border-border">
                             <button
                               type="button"
-                              className="flex w-full flex-wrap items-center gap-3 p-3 text-left hover:bg-muted/50"
+                              className="flex w-full min-w-0 flex-wrap items-start gap-3 p-3 text-left hover:bg-muted/50"
                               aria-expanded={expanded === key}
                               onClick={() => setExpanded((value) => (value === key ? null : key))}
                             >
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-sm font-medium">{app.name}</span>
-                                <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                              <span className="min-w-0 flex-[1_1_12rem]">
+                                <span className="block [overflow-wrap:anywhere] text-sm font-medium">{app.name}</span>
+                                <span className="mt-0.5 block [overflow-wrap:anywhere] text-xs text-muted-foreground">
                                   {app.sandbox ? "Sandbox environment · " : "Container application · "}
-                                  {app.image || "image not reported"}
+                                  {app.image?.split("@")[0] || "Image not reported"}
                                 </span>
                               </span>
                               <span className="text-xs text-muted-foreground">
@@ -264,13 +279,14 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                               </span>
                             </button>
                             {expanded === key ? (
-                              <div className="grid gap-3 border-t border-border p-3 text-xs leading-5">
-                                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border-t border-border p-3 text-xs leading-5">
+                                <dl className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
                                   <Metric label="Size" value={`${app.vcpu ?? "—"} vCPU · ${app.memory || "—"}`} detail={app.disk ? `${app.disk} disk` : undefined} />
                                   <Metric label="Version" value={app.version != null ? String(app.version) : "—"} />
                                   <Metric label="Updated" value={when(app.updated_at) || "—"} />
                                   <Metric label="SSH" value={app.ssh_enabled ? "Enabled" : "Not enabled"} />
                                 </dl>
+                                {app.image ? <div className="min-w-0 [overflow-wrap:anywhere]"><p className="font-medium">Container image</p><code className="mt-1 block min-w-0 select-all rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">{app.image}</code></div> : null}
                                 {app.instances_repair ? (
                                   <RepairCard repair={app.instances_repair} onRepair={setRepair} />
                                 ) : app.instances.length === 0 ? (
@@ -278,7 +294,7 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                                     No instances right now. Instances start when the application receives work and sleep when idle.
                                   </p>
                                 ) : (
-                                  <ul className="grid gap-1">
+                                  <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
                                     {app.instances.map((instance) => (
                                       <li key={instance.id} className="flex flex-wrap items-center gap-2 rounded-md bg-muted/50 px-3 py-2">
                                         <span className={`size-1.5 shrink-0 rounded-full ${instance.state === "running" ? "bg-emerald-500" : instance.state === "failed" || instance.state === "error" ? "bg-destructive" : "bg-muted-foreground/50"}`} />
@@ -298,6 +314,7 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                           </div>
                         );
                       })}
+                    {needle && !sections.containers.applications.some((app) => matches([app.name, app.image, app.id, ...app.instances.map((item) => item.name)])) ? <NoMatches /> : null}
                     {sections.containers.truncated ? (
                       <p className="text-xs text-muted-foreground">Showing the first {sections.containers.applications.length} applications; search narrows this list.</p>
                     ) : null}
@@ -312,9 +329,9 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                     {formatCount(sections.usage.usage.disk_mb)} MB disk.
                   </p>
                 ) : null}
-              </Section>
+              </Section> : null}
 
-              <Section title="Durable Objects" icon={Database}>
+              {view === "namespaces" ? <Section title="Durable Objects" icon={Database}>
                 {sections.durable_objects.state === "repair" ? (
                   <RepairCard repair={sections.durable_objects.repair} onRepair={setRepair} />
                 ) : sections.durable_objects.namespaces.length === 0 ? (
@@ -323,22 +340,22 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                     onRefresh={() => void refresh()}
                   />
                 ) : (
-                  <div className="grid gap-2">
+                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
                     {sections.durable_objects.namespaces
                       .filter((row) => matches([row.name, row.class_name, row.script, row.id]))
                       .map((row) => {
                         const key = `ns:${row.id}`;
                         return (
-                          <div key={key} className="rounded-lg border border-border">
+                          <div key={key} className="min-w-0 rounded-lg border border-border">
                             <button
                               type="button"
-                              className="flex w-full flex-wrap items-center gap-3 p-3 text-left hover:bg-muted/50"
+                              className="flex w-full min-w-0 flex-wrap items-start gap-3 p-3 text-left hover:bg-muted/50"
                               aria-expanded={expanded === key}
                               onClick={() => setExpanded((value) => (value === key ? null : key))}
                             >
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-sm font-medium">{row.class_name || row.name}</span>
-                                <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                              <span className="min-w-0 flex-[1_1_12rem]">
+                                <span className="block [overflow-wrap:anywhere] text-sm font-medium">{row.class_name || row.name}</span>
+                                <span className="mt-0.5 block [overflow-wrap:anywhere] text-xs text-muted-foreground">
                                   {row.name}{row.script ? ` · Worker ${row.script}` : ""}{row.sqlite ? " · SQLite storage (SQL / Data Studio)" : " · key-value storage"}
                                 </span>
                               </span>
@@ -347,13 +364,13 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                               </span>
                             </button>
                             {expanded === key ? (
-                              <div className="grid gap-2 border-t border-border p-3 text-xs leading-5">
+                              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 border-t border-border p-3 text-xs leading-5">
                                 <p className="break-all text-muted-foreground">Namespace ID {row.id}</p>
                                 {row.objects_repair ? (
                                   <RepairCard repair={row.objects_repair} onRepair={setRepair} />
                                 ) : row.objects ? (
                                   row.objects.length ? (
-                                    <ul className="grid gap-1">
+                                    <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
                                       {row.objects.map((object) => (
                                         <li key={object.id} className="flex flex-wrap gap-2 rounded-md bg-muted/50 px-3 py-2">
                                           <span className="min-w-0 flex-1 break-all font-medium">{object.id}</span>
@@ -372,11 +389,12 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                           </div>
                         );
                       })}
+                    {needle && !sections.durable_objects.namespaces.some((row) => matches([row.name, row.class_name, row.script, row.id])) ? <NoMatches /> : null}
                   </div>
                 )}
-              </Section>
+              </Section> : null}
 
-              <Section title="Deployments & version history" icon={History}>
+              {view === "deployments" ? <Section title="Deployments & version history" icon={History}>
                 {sections.deployments.state === "repair" ? (
                   <RepairCard repair={sections.deployments.repair} onRepair={setRepair} />
                 ) : sections.deployments.scripts.length === 0 ? (
@@ -385,15 +403,15 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                     onRefresh={() => void refresh()}
                   />
                 ) : (
-                  <div className="grid gap-3">
-                    {sections.deployments.scripts.map((row) => (
-                      <div key={row.script} className="grid gap-1">
-                        <p className="text-xs font-medium">{row.script}</p>
+                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+                    {sections.deployments.scripts.filter((row) => matches([row.script, ...row.deployments.flatMap((deployment) => [deployment.id, deployment.message, deployment.source])])).map((row) => (
+                      <div key={row.script} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
+                        <p className="[overflow-wrap:anywhere] text-xs font-medium">{row.script}</p>
                         {row.repair ? <RepairCard repair={row.repair} onRepair={setRepair} /> : (
-                          <ul className="grid gap-1">
+                          <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
                             {row.deployments.map((deployment) => (
                               <li key={deployment.id} className="flex flex-wrap gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs">
-                                <span className="min-w-0 flex-1">
+                                <span className="min-w-0 flex-[1_1_12rem]">
                                   <span className="font-medium">
                                     {deployment.versions.map((version) => `${version.version_id.slice(0, 8)}${version.percentage != null ? ` · ${version.percentage}%` : ""}`).join(", ") || deployment.id.slice(0, 8)}
                                   </span>
@@ -408,11 +426,12 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                         )}
                       </div>
                     ))}
+                    {needle && !sections.deployments.scripts.some((row) => matches([row.script, ...row.deployments.flatMap((deployment) => [deployment.id, deployment.message, deployment.source])])) ? <NoMatches /> : null}
                   </div>
                 )}
-              </Section>
+              </Section> : null}
 
-              <Section title="Observability" icon={AlertTriangle}>
+              {view === "issues" ? <Section title="Observability" icon={AlertTriangle}>
                 {sections.observability.state === "repair" ? (
                   <RepairCard repair={sections.observability.repair} onRepair={setRepair} />
                 ) : sections.observability.issues.length === 0 ? (
@@ -421,16 +440,16 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                     onRefresh={() => void refresh()}
                   />
                 ) : (
-                  <div className="grid gap-2">
+                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
                     <p className="text-xs text-muted-foreground">
                       {sections.observability.active} active issue(s) across your Workers.
                     </p>
-                    <ul className="grid gap-1">
+                    <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
                       {sections.observability.issues
                         .filter((issue) => matches([issue.service, issue.title, issue.type, issue.status]))
                         .map((issue) => (
                           <li key={issue.id} className="flex flex-wrap gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs">
-                            <span className="min-w-0 flex-1">
+                            <span className="min-w-0 flex-[1_1_12rem]">
                               <span className="block truncate font-medium">{issue.title}</span>
                               <span className="block truncate text-muted-foreground">
                                 {[issue.service, issue.type, issue.status].filter(Boolean).join(" · ")}
@@ -443,9 +462,10 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
                           </li>
                         ))}
                     </ul>
+                    {needle && !sections.observability.issues.some((issue) => matches([issue.service, issue.title, issue.type, issue.status])) ? <NoMatches /> : null}
                   </div>
                 )}
-              </Section>
+              </Section> : null}
             </>
           )}
         </div>
@@ -463,20 +483,20 @@ export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }:
 
 function Section({ title, icon: Icon, children }: { title: string; icon: typeof Activity; children: React.ReactNode }) {
   return (
-    <div>
-      <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+    <section className="min-w-0 [overflow-wrap:anywhere]" aria-label={title}>
+      <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
         <Icon className="size-3.5" /> {title}
       </h3>
       {children}
-    </div>
+    </section>
   );
 }
 
 function Metric({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
-    <div className="rounded-md bg-muted/50 px-3 py-2">
+    <div className="min-w-0 rounded-md bg-muted/50 px-3 py-2 [overflow-wrap:anywhere]">
       <dt className="text-[11px] text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 text-sm font-semibold">{value}</dd>
+      <dd className="mt-0.5 text-base font-semibold tabular-nums">{value}</dd>
       {detail ? <dd className="text-[11px] text-muted-foreground">{detail}</dd> : null}
     </div>
   );
@@ -497,6 +517,8 @@ function Breakdown({ title, rows }: { title: string; rows: [string, number][] })
     </div>
   );
 }
+
+function NoMatches() { return <p role="status" className="rounded-lg border border-border p-4 text-sm text-muted-foreground">No resources match this filter.</p>; }
 
 function EmptyAction({ text, onRefresh }: { text: string; onRefresh: () => void }) {
   return (
@@ -576,7 +598,7 @@ function RepairModal({ repair, returnTo, onClose, onDone }: {
         <DialogDescription>{repair.description}</DialogDescription>
         {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
         {repair.kind === "choose_account" ? (
-          <div className="grid gap-2">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
             {(repair.accounts || []).map((account) => (
               <Button
                 key={account.id}

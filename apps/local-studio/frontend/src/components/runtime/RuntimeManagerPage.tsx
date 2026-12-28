@@ -42,19 +42,19 @@ const BASE_RUNTIMES: RuntimeCard[] = [
   { id: "cf-container", name: "Cloudflare container applications", detail: "Raw Cloudflare container applications on the same host the sandbox profile uses; registered and visible, exec/PTY through the sandbox profile.", adapter: "cloudflare_container", providerId: "cloudflare_container", transport: "service_binding", location: "remote", isolation: "container", lane: "sandbox", capabilities: ["exec", "pty"], icon: Cpu },
 ];
 
-function ProviderTables({ tables }: { tables: ProviderTable[] }) {
+export function ProviderTables({ tables }: { tables: ProviderTable[] }) {
   return (
-    <div className="mt-3 grid gap-3">
+    <div className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       {tables.map((table) => (
         <div key={table.title} className="min-w-0">
           <h3 className="text-xs font-semibold">{table.title}</h3>
           {table.rows.length ? (
-            <div className="mt-1 overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[560px] text-left text-xs">
+            <div className="mt-2 min-w-0 overflow-x-auto rounded-lg border border-border">
+              <table className="w-full min-w-[480px] table-fixed text-left text-xs">
                 <thead>
                   <tr className="border-b border-border bg-muted/40">
                     {table.headers.map((header) => (
-                      <th key={header} scope="col" className="px-2 py-1.5 font-medium text-muted-foreground">{header}</th>
+                      <th key={header} scope="col" className="px-3 py-2 font-medium [overflow-wrap:anywhere] text-muted-foreground">{header}</th>
                     ))}
                   </tr>
                 </thead>
@@ -62,7 +62,7 @@ function ProviderTables({ tables }: { tables: ProviderTable[] }) {
                   {table.rows.map((row, index) => (
                     <tr key={`${row[0]}-${index}`} className="border-b border-border last:border-b-0">
                       {row.map((cell, cellIndex) => (
-                        <td key={cellIndex} className={`px-2 py-1.5 align-top ${cellIndex === 0 ? "font-medium" : "text-muted-foreground"} break-words`}>
+                        <td key={cellIndex} className={`px-3 py-2 align-top ${cellIndex === 0 ? "font-medium" : "text-muted-foreground"} [overflow-wrap:anywhere]`}>
                           {cell}
                         </td>
                       ))}
@@ -80,8 +80,14 @@ function ProviderTables({ tables }: { tables: ProviderTable[] }) {
   );
 }
 
+function EvidenceRow({ label, value }: { label: string; value: string }) {
+  return <div className="min-w-0"><dt className="mb-1 font-medium">{label}</dt><dd className="[overflow-wrap:anywhere] leading-5 text-muted-foreground">{value}</dd></div>;
+}
+
 export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: boolean; returnTo?: string } = {}) {
   const [loading, setLoading] = useState(true);
+  const [section, setSection] = useState<"devices" | "providers" | "cloudflare">("devices");
+  const [cloudflareVisited, setCloudflareVisited] = useState(false);
   const [nativeStatus, setNativeStatus] = useState<{ online: boolean } | null>(null);
   const [serviceStatus, setServiceStatus] = useState<{
     supported: boolean; plist_installed: boolean; loaded: boolean; running: boolean;
@@ -235,6 +241,12 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
   }
 
   useEffect(() => {
+    // An existing Cloudflare authorization callback returns here. Reopen the
+    // Cloudflare view rather than leaving the user on unrelated device rows.
+    if (new URLSearchParams(window.location.search).get("connection") === "cloudflare" || window.location.hash === "#cloudflare-runtime") {
+      setCloudflareVisited(true);
+      setSection("cloudflare");
+    }
     void refresh();
     const onRuntimeHealthChanged = () => { void loadMachines(); };
     window.addEventListener("agentsam:runtime-health-changed", onRuntimeHealthChanged);
@@ -293,9 +305,14 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
     nativeOnline: nativeStatus?.online ?? null,
   }) : null;
 
+  const openSection = (next: typeof section) => {
+    if (next === "cloudflare") setCloudflareVisited(true);
+    setSection(next);
+  };
+
   return (
-    <div className={embedded ? "space-y-6" : "mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-6 lg:p-8"}>
-      {!embedded ? <header className="flex items-start gap-4">
+    <div className={embedded ? "grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-5" : "mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-5 p-4 sm:p-6 lg:p-8"}>
+      {!embedded ? <header className="flex min-w-0 flex-wrap items-start gap-4">
         <div className="flex size-11 items-center justify-center rounded-xl border border-border bg-card"><Cpu className="size-5" /></div>
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold tracking-tight">Machines &amp; Runtimes</h1>
@@ -305,21 +322,29 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
           {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh
         </Button>
       </header> : null}
-      {discoveryNotes.length ? <div className="mx-auto w-full max-w-3xl space-y-1">{discoveryNotes.map((note) => <p key={note} className="text-xs text-muted-foreground" role="status">{note}</p>)}</div> : null}
-      <MachinesPanel />
-      <CloudflareRuntimePanel returnTo={returnTo} />
-      <details className="mx-auto w-full max-w-3xl rounded-xl border border-border p-4" open>
-      <summary className="cursor-pointer text-sm font-medium">Execution providers</summary>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3 pt-3">
-        <div><h2 className="text-sm font-semibold">Providers</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Location, isolation and provider are independent. Local execution uses agentsamd directly; Docker is optional. Sandbox is an isolation mode, not a Cloudflare product. Grant, discovery, registration and exec/PTY are shown separately — authorizing a provider approves its tools, with no second approval layer.</p></div>
-        <div className="flex items-center gap-2">
-          {embedded ? <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh(true)}>
-            {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh
-          </Button> : null}
+      <nav aria-label="Machine and runtime views" className="flex min-w-0 flex-wrap gap-1 rounded-lg border border-border bg-card p-1">
+        {([["devices", "Devices", Monitor], ["providers", "Execution providers", Cpu], ["cloudflare", "Cloudflare", Cloud]] as const).map(([id, label, Icon]) => (
+          <button key={id} type="button" aria-pressed={id === section} aria-controls={`runtime-view-${id}`}
+            className={`inline-flex min-h-10 min-w-0 items-center gap-2 rounded-md px-3 text-sm font-medium ${id === section ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50"}`}
+            onClick={() => openSection(id)}>
+            <Icon className="size-4 shrink-0" aria-hidden="true" />{label}
+          </button>
+        ))}
+      </nav>
+      <div id="runtime-view-devices" hidden={section !== "devices"} className="min-w-0"><MachinesPanel /></div>
+      {cloudflareVisited ? <div id="runtime-view-cloudflare" hidden={section !== "cloudflare"} className="min-w-0"><CloudflareRuntimePanel returnTo={returnTo} /></div> : null}
+      <section id="runtime-view-providers" hidden={section !== "providers"} className="min-w-0">
+      <header className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_17rem]"><h2 className="text-base font-semibold">Execution providers</h2><p className="mt-1 text-sm text-muted-foreground">Inspect verified execution capabilities independently of provider grant and device registration.</p></div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh(true)}>
+            {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh discovery
+          </Button>
           <a className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-muted" href="/admin/settings/customize?view=plugins">Manage connected providers</a>
         </div>
-      </div>
-      <div className="grid gap-3 pt-3">
+      </header>
+      {discoveryNotes.length ? <div className="mt-3 space-y-1 rounded-lg border border-border p-3">{discoveryNotes.map((note) => <p key={note} className="[overflow-wrap:anywhere] text-xs text-muted-foreground" role="status">{note}</p>)}</div> : null}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 pt-4">
         {runtimes.map((runtime) => {
           const Icon = runtime.icon;
           const view = providerRuntimeView({
@@ -332,8 +357,8 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
           const discoveryProvider = runtime.id === "gcp" ? "google_cloud" as const
             : runtime.id.startsWith("cf-") ? "cloudflare" as const : null;
           return (
-            <section key={runtime.id} className="rounded-xl border border-border bg-card p-4">
-              <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3 sm:flex sm:items-start">
+            <section key={runtime.id} aria-label={runtime.name} className="min-w-0 rounded-xl border border-border bg-card p-4">
+              <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-4">
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted"><Icon className="size-4" /></div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -346,13 +371,18 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
                         : "Not verified"}
                     </span>
                   </div>
-                  <p className="mt-1 break-words text-xs text-muted-foreground">{runtime.detail}</p>
-                  <dl className="mt-2 grid gap-1 text-xs">
-                    <div className="flex gap-2"><dt className="shrink-0 font-medium">Grant</dt><dd className="min-w-0 break-words text-muted-foreground">{view.grant}</dd></div>
-                    <div className="flex gap-2"><dt className="shrink-0 font-medium">Discovery</dt><dd className="min-w-0 break-words text-muted-foreground">{view.discovery}</dd></div>
-                    <div className="flex gap-2"><dt className="shrink-0 font-medium">Exec/PTY</dt><dd className="min-w-0 break-words text-muted-foreground">{view.exec}</dd></div>
-                    {view.sandboxProfile ? <div className="flex gap-2"><dt className="shrink-0 font-medium">Sandbox</dt><dd className="min-w-0 break-words text-muted-foreground">Profile on {view.sandboxProfile.hosts.join(" / ")} · {view.sandboxProfile.cost} {view.sandboxProfile.lifecycle}</dd></div> : null}
-                    <div className="flex gap-2"><dt className="shrink-0 font-medium">Next</dt><dd className="min-w-0 break-words text-muted-foreground">{view.nextAction}</dd></div>
+                  <p className="mt-1 [overflow-wrap:anywhere] text-xs text-muted-foreground">{runtime.detail}</p>
+                  <p className="mt-2 [overflow-wrap:anywhere] text-xs leading-5 text-muted-foreground">{view.nextAction}</p>
+                </div>
+                {expandedRuntime === runtime.id ? <div className="col-span-2 min-w-0 rounded-lg border border-border bg-background p-3">
+                  <h3 className="mb-3 text-sm font-medium">Runtime evidence</h3>
+                  <dl className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3 text-xs">
+                    <EvidenceRow label="Grant" value={view.grant} />
+                    <EvidenceRow label="Discovery" value={view.discovery} />
+                    <EvidenceRow label="Exec/PTY" value={view.exec} />
+                    {view.sandboxProfile ? <EvidenceRow label="Sandbox" value={`Profile on ${view.sandboxProfile.hosts.join(" / ")} · ${view.sandboxProfile.cost} ${view.sandboxProfile.lifecycle}`} /> : null}
+                  </dl>
+                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 pt-2 text-xs">
                     {runtime.id === "local" && daemonChoice ? (
                       <div className="pt-1">
                         <details>
@@ -382,8 +412,8 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
                     ) : null}
                     {runtime.id === "local" && serviceStatus?.supported ? (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <dt className="shrink-0 font-medium">Mac service</dt>
-                        <dd className="min-w-0 break-words text-muted-foreground">
+                        <span className="font-medium">Mac service</span>
+                        <p className="min-w-0 [overflow-wrap:anywhere] text-muted-foreground">
                           {serviceStatus.disabled
                             ? "Disabled in macOS Login Items — will not start at login"
                             : serviceStatus.starts_at_login
@@ -391,7 +421,7 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
                               : serviceStatus.plist_installed
                                 ? "LaunchAgent installed but not set to start at login"
                                 : "Not installed as a Mac background service — runs only while the app is open"}
-                        </dd>
+                        </p>
                         <button type="button" disabled={serviceBusy} className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted disabled:opacity-50" onClick={() => void setServiceEnabled(!serviceStatus.starts_at_login)}>
                           {serviceBusy ? "Working…" : serviceStatus.starts_at_login ? "Don't start at login" : "Start at login"}
                         </button>
@@ -400,8 +430,8 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
                         </button>
                       </div>
                     ) : null}
-                  </dl>
-                  {runtime.id === "local" ? <div className="mt-3"><MacBackgroundPanel /></div> : null}
+                  </div>
+                  {runtime.id === "local" ? <div className="mt-3 min-w-0"><MacBackgroundPanel /></div> : null}
                   {view.actions?.length ? (
                     <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Apple container actions">
                       {view.actions.map((action) => (
@@ -423,10 +453,11 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
                     </div>
                   ) : null}
                   {view.projects?.length ? (
-                    <p className="mt-2 break-words text-xs text-muted-foreground">Projects: {view.projects.join(", ")}</p>
+                    <p className="mt-2 [overflow-wrap:anywhere] text-xs text-muted-foreground">Projects: {view.projects.join(", ")}</p>
                   ) : null}
-                </div>
-                <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0">
+                  <ProviderTables tables={view.tables} />
+                </div> : null}
+                <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 border-t border-border pt-3">
                 <button type="button" className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" aria-expanded={expandedRuntime === runtime.id} onClick={() => setExpandedRuntime(value => value === runtime.id ? null : runtime.id)}>
                   {expandedRuntime === runtime.id ? "Hide details" : "Details"}
                 </button>
@@ -451,7 +482,7 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
                     <TerminalIcon className="size-4" /> {runtime.activeSession ? "New terminal" : "Connect terminal"}
                   </Button>
                 ) : runtime.id.startsWith("cf-") ? (
-                  <button type="button" className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" onClick={() => document.getElementById("cloudflare-runtime")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Open Cloudflare panel</button>
+                  <button type="button" className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" onClick={() => openSection("cloudflare")}>Open Cloudflare panel</button>
                 ) : runtime.id === "gcp" && !view.grantPresent ? (
                   <a className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" href="/admin/settings/customize?view=plugins">Provider settings</a>
                 ) : null}
@@ -466,7 +497,6 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
                   onChanged={() => { void Promise.all([loadEvidence(), loadMachines()]); }}
                 />
               ) : null}
-              <ProviderTables tables={view.tables} />
               {terminalTarget === runtime.id ? (
                 <form className="mt-4 grid gap-3 border-t border-border pt-4" onSubmit={event => {
                   event.preventDefault();
@@ -500,14 +530,14 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
                 </form>
               ) : null}
               {expandedRuntime === runtime.id ? (
-                <div className="mt-4 grid gap-3 border-t border-border pt-4 text-xs sm:grid-cols-3">
+                <div className="mt-4 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3 border-t border-border pt-4 text-xs [overflow-wrap:anywhere]">
                   <div><p className="text-muted-foreground">Provider</p><p className="mt-1 font-medium">{runtime.providerId}</p></div>
                   <div><p className="text-muted-foreground">Location · isolation</p><p className="mt-1 font-medium">{runtime.location} · {runtime.isolation}</p></div>
                   <div><p className="text-muted-foreground">Connection transport</p><p className="mt-1 font-medium">{runtime.transport.replaceAll("_", " ")}</p></div>
                   <div><p className="text-muted-foreground">Adapter</p><p className="mt-1 font-medium">{runtime.adapter}</p></div>
                   <div><p className="text-muted-foreground">Expected capabilities</p><p className="mt-1 font-medium">{runtime.capabilities.join(", ")} (adapter contract)</p></div>
                   <div><p className="text-muted-foreground">Workspace</p><p className="mt-1 font-medium">{activeProject?.workspaceRoot || "Machine default directory"}</p></div>
-                  {runtime.activeSession ? <div className="sm:col-span-3"><p className="text-muted-foreground">Verified session</p><p className="mt-1 break-all font-medium">{runtime.activeSession.connectionId} · {runtime.activeSession.cwd || "Default directory"}{runtime.activeSession.runtimeSessionId ? ` · PTY ${runtime.activeSession.runtimeSessionId}` : ""}{runtime.activeSession.daemonPid ? ` · pid ${runtime.activeSession.daemonPid}` : ""}</p></div> : <p className="text-muted-foreground sm:col-span-3">No active PTY session in this Work view. {view.attachable ? "Use Connect terminal to attach one." : view.nextAction}</p>}
+                  {runtime.activeSession ? <div className="col-span-full"><p className="text-muted-foreground">Verified session</p><p className="mt-1 break-all font-medium">{runtime.activeSession.connectionId} · {runtime.activeSession.cwd || "Default directory"}{runtime.activeSession.runtimeSessionId ? ` · PTY ${runtime.activeSession.runtimeSessionId}` : ""}{runtime.activeSession.daemonPid ? ` · pid ${runtime.activeSession.daemonPid}` : ""}</p></div> : <p className="text-muted-foreground col-span-full">No active PTY session in this Work view. {view.attachable ? "Use Connect terminal to attach one." : view.nextAction}</p>}
                 </div>
               ) : null}
               {runtime.id === "docker" && expandedRuntime === "docker" ?
@@ -522,9 +552,9 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
           );
         })}
       </div>
-      </details>
       {local?.activeSession ? <p className="text-xs text-muted-foreground">Your computer is available for terminal sessions.</p> : localView?.attachable ? <p className="text-xs text-muted-foreground">Your computer is verified. Connect a terminal from My Computer above.</p> : null}
-      {message ? <p className="text-sm text-destructive" role="alert">{message}</p> : null}
+      </section>
+      {message ? <p className="[overflow-wrap:anywhere] text-sm text-destructive" role="alert">{message}</p> : null}
     </div>
   );
 }

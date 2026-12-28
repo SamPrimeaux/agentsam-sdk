@@ -2,7 +2,7 @@ import "./agent-profiles.css";
 export { AgentProfileHero } from "./agent-profile-hero";
 export { AgentInstructionsEditor } from "./agent-instructions-editor";
 import { AgentIdentitySurface, type AgentProfileTab } from "./agent-identity-surface";
-import { snapshotSettingsWithTimeout } from "./snapshot-timeout";
+import { settingsReadWithTimeout, snapshotSettingsWithTimeout } from "./snapshot-timeout";
 import { PluginMobileFlow } from "./plugin-mobile-flow";
 import { PluginSettingsPage, PluginToolsModal, IconDropzone } from "./plugin-settings-page";
 import { SettingsBillingPanel } from "./billing";
@@ -105,6 +105,7 @@ import type {
   SettingsPlatformPlugin,
   SettingsPluginRepository,
   SettingsSnapshot,
+  SettingsUsage,
   SettingsWidget,
   SettingsTheme,
   SettingsUnitDefinition,
@@ -2867,14 +2868,14 @@ function SettingsHomeRow({
     <button
       type="button"
       onClick={onClick}
-      className="flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
+      className="flex min-h-[64px] w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
     >
       <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
         <Icon className="size-[18px]" strokeWidth={1.8} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-medium text-foreground">{label}</span>
-        <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">{description}</span>
+        <span className="block text-sm font-medium text-foreground">{label}</span>
+        <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{description}</span>
       </span>
       <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
     </button>
@@ -2887,38 +2888,41 @@ function GeneralView({
   onChanged,
   view,
   onViewChange,
+  securityView = false,
 }: {
-  snapshot: SettingsSnapshot;
+  snapshot: SettingsSnapshot | null;
   host: SettingsHost;
   onChanged: () => Promise<void>;
   view: string;
   onViewChange: (view: string) => void;
+  securityView?: boolean;
 }) {
   const [preferences, setPreferences] = useState<SettingsGeneralPreferences>(
-    snapshot.general.preferences || { openLastProject: false, showRuntimeReceipts: false },
+    snapshot?.general.preferences || { openLastProject: false, showRuntimeReceipts: false },
   );
   const [accountProfile, setAccountProfile] = useState<SettingsAccountProfile | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (snapshot.general.preferences) setPreferences(snapshot.general.preferences);
-  }, [snapshot.general.preferences]);
+    if (snapshot?.general.preferences) setPreferences(snapshot?.general.preferences);
+  }, [snapshot?.general.preferences]);
 
   useEffect(() => {
     let active = true;
-    if (!host.account) {
-      setAccountProfile(null);
+    setAccountProfile(null);
+    if (!host.account || (view !== "overview" && view !== "")) {
       return () => { active = false; };
     }
-    void host.account.readAccount()
+    const account = host.account;
+    void settingsReadWithTimeout(() => account.readAccount())
       .then((overview) => { if (active) setAccountProfile(overview.profile); })
       .catch(() => { if (active) setAccountProfile(null); });
     return () => { active = false; };
-  }, [host.account]);
+  }, [host.account, view]);
 
   async function save() {
-    if (!host.updateGeneralPreferences) return;
+    if (!host.updateGeneralPreferences || !snapshot?.general.preferences) return;
     setBusy(true);
     setError("");
     try {
@@ -2936,17 +2940,21 @@ function GeneralView({
 
   if (view === "account") {
     return (
-      <div className="mx-auto w-full max-w-[760px]">
+      <div className="w-full min-w-0">
         <button
           type="button"
           onClick={backToOverview}
           className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <ChevronLeft className="size-4" />
-          <span className="hidden sm:inline">Settings</span>
+          <span>Settings</span>
         </button>
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
+          <h1 className="text-xl font-semibold tracking-tight">Account</h1>
+          {securityView && <button type="button" className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted" onClick={() => onViewChange("security")}>Passkeys &amp; security</button>}
+        </header>
         {host.account ? <SettingsAccountPanel host={host.account} /> : (
-          <p className="rounded-xl border border-border/70 p-4 text-sm text-muted-foreground">
+          <p role="status" className="rounded-xl border border-border/70 p-4 text-sm text-muted-foreground">
             Account management isn't available on this host.
           </p>
         )}
@@ -2956,14 +2964,14 @@ function GeneralView({
 
   if (view === "preferences") {
     return (
-      <div className="mx-auto w-full max-w-[760px]">
+      <div className="w-full min-w-0">
         <button
           type="button"
           onClick={backToOverview}
           className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <ChevronLeft className="size-4" />
-          <span className="hidden sm:inline">Settings</span>
+          <span>Settings</span>
         </button>
         <h1 className="mb-4 text-[18px] font-semibold tracking-tight">Preferences</h1>
         <section className="overflow-hidden rounded-2xl border border-border/70 bg-card">
@@ -2985,22 +2993,27 @@ function GeneralView({
               <input
                 type="checkbox"
                 checked={preferences[key]}
+                disabled={busy || !snapshot?.general.preferences || !!snapshot.general.preferencesError}
                 onChange={(event) => setPreferences((current) => ({ ...current, [key]: event.target.checked }))}
                 className="size-5 shrink-0 accent-primary"
               />
             </label>
           ))}
         </section>
-        {snapshot.general.preferencesError ? (
-          <p role="alert" className="mt-3 rounded-xl border border-amber-500/25 p-3 text-[12px] text-[var(--settings-warning-ink)]">
-            {snapshot.general.preferencesError}. Changes cannot be saved until the service is available.
-          </p>
+        {!snapshot?.general.preferences || snapshot.general.preferencesError ? (
+          <div role="status" className="mt-3 rounded-xl border border-border p-3 text-sm">
+            <p>{snapshot?.general.preferencesError || "Account preferences could not be verified yet."} Changes cannot be saved until verified preferences are available.</p>
+            <button type="button" disabled={busy} className="mt-3 min-h-10 rounded-lg border border-border px-3 hover:bg-muted" onClick={() => {
+              setBusy(true); setError("");
+              void onChanged().catch(() => setError("Could not reload preferences. Retry to check again.")).finally(() => setBusy(false));
+            }}>Reload preferences</button>
+          </div>
         ) : null}
         {error ? <p role="alert" className="mt-3 text-[12px] text-[var(--settings-danger-ink)]">{error}</p> : null}
         <div className="mt-4 flex justify-end">
           <button
             type="button"
-            disabled={busy || !!snapshot.general.preferencesError || !host.updateGeneralPreferences}
+            disabled={busy || !snapshot?.general.preferences || !!snapshot.general.preferencesError || !host.updateGeneralPreferences}
             onClick={() => void save()}
             className="min-h-10 rounded-full bg-primary px-5 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
           >
@@ -3016,6 +3029,7 @@ function GeneralView({
     {
       title: "General",
       rows: [
+        ...(securityView ? [{ icon: ShieldCheck, label: "Passkeys & security", description: "Manage passwordless sign-in and security", onClick: () => onViewChange("security") }] : []),
         { icon: Settings, label: "Preferences", description: "Startup and everyday application behavior", onClick: () => onViewChange("preferences") },
         { icon: Bell, label: "Notifications", description: "Choose what AgentSam should notify you about", onClick: () => openUnit("notifications") },
         { icon: BarChart3, label: "Plan & Usage", description: "Usage, activity and account limits", onClick: () => openUnit("usage") },
@@ -3056,19 +3070,19 @@ function GeneralView({
   ];
 
   return (
-    <div className="mx-auto w-full max-w-[760px] space-y-5">
-      <h1 className="hidden text-[20px] font-semibold tracking-tight text-foreground md:block">Settings</h1>
+    <div className="w-full min-w-0 space-y-6">
+      <h1 className="text-xl font-semibold tracking-tight text-foreground">Settings</h1>
 
       <button
         type="button"
         onClick={() => onViewChange("account")}
-        className="flex min-h-[88px] w-full items-center gap-3 rounded-2xl border border-border/70 bg-card px-4 py-4 text-left transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+        className="flex min-h-[88px] w-full items-center gap-4 rounded-xl border border-border/70 bg-card px-5 py-4 text-left transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
       >
         <AccountAvatar key={accountProfile?.id} profile={accountProfile} initials={initials}
           className="size-14 border border-border text-[18px]" />
         <span className="min-w-0 flex-1">
           <span className="block text-[13px] font-semibold text-foreground">Account</span>
-          <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">
+          <span className="mt-0.5 block break-words text-sm text-muted-foreground">
             {accountProfile?.displayName || accountProfile?.email || "Manage your account"}
           </span>
           <span className="mt-0.5 block text-[11px] text-muted-foreground/80">
@@ -3078,14 +3092,16 @@ function GeneralView({
         <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
       </button>
 
+      <div className="grid items-start gap-5" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,420px),1fr))" }}>
       {groups.map((group) => (
-        <section key={group.title}>
-          <h2 className="mb-2 px-1 text-[13px] font-semibold text-foreground">{group.title}</h2>
-          <div className="overflow-hidden rounded-2xl border border-border/70 bg-card divide-y divide-border/60">
+        <section key={group.title} className="min-w-0">
+          <h2 className="mb-2 text-sm font-semibold text-foreground">{group.title}</h2>
+          <div className="overflow-hidden rounded-xl border border-border/70 bg-card divide-y divide-border/60">
             {group.rows.map((row) => <SettingsHomeRow key={row.label} {...row} />)}
           </div>
         </section>
       ))}
+      </div>
     </div>
   );
 }
@@ -3337,17 +3353,63 @@ function StorageView({ snapshot, host, onChanged }: {
   return <SettingsStoragePanel snapshot={snapshot} host={host} onChanged={onChanged}/>;
 }
 
-function UsageView({ snapshot, host }: { snapshot: SettingsSnapshot; host: SettingsHost }) {
+function UsageView({ metrics, host }: { metrics: SettingsUsage[]; host: SettingsHost }) {
+  const [report, setReport] = useState<{ host: SettingsHost; metrics: SettingsUsage[] } | null>(null);
+  const [failure, setFailure] = useState<{ host: SettingsHost; message: string } | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const canRead = Boolean(host.readToolUsage);
+  const result = canRead ? (report?.host === host ? report.metrics : null) : metrics;
+  const error = failure?.host === host ? failure.message : null;
+  const loading = canRead && result === null && error === null;
+  useEffect(() => {
+    if (!host.readToolUsage) return;
+    let active = true;
+    setReport(null);
+    setFailure(null);
+    void settingsReadWithTimeout(() => host.readToolUsage!()).then(value => {
+      if (active) setReport({ host, metrics: value });
+    }).catch(cause => {
+      const code = cause instanceof Error ? cause.message : "";
+      if (active) setFailure({ host, message: code === "session_required"
+        ? "Sign in with your account again, then retry."
+        : code === "settings_access_denied"
+          ? "This session does not have access to account usage. Check your account and permissions."
+          : "The account usage service could not verify current tool receipts. Retry to check again." });
+    });
+    return () => { active = false; };
+  }, [host, refresh]);
   return (
-    <>
+    <div className="grid min-w-0 items-start gap-6" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,420px),1fr))" }}>
       <SettingsBillingPanel host={host} />
-      <Section title="Measured platform usage" description="Usage estimates are separate from invoiced charges.">
-        <p className="mb-3 text-xs text-muted-foreground">Recorded tool call costs are not the same as complete model, infrastructure, or invoice spending.</p>
-        {snapshot.usage.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {snapshot.usage.map((metric) => <MetricCard key={metric.label} {...metric} />)}
-        </div> : <p className="text-xs text-muted-foreground">No verified account-scoped usage measurements are available from this host.</p>}
-      </Section>
-    </>
+      <section className="min-w-0 space-y-4" aria-label="Measured platform usage">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-foreground">Recorded tool usage</h2>
+            <p className="mt-1 text-sm leading-5 text-muted-foreground">Account tool receipts for the last 30 days; not invoiced or total provider costs.</p>
+          </div>
+          {canRead && <button type="button" className="min-h-11 rounded-md border border-border px-3 text-sm font-medium hover:bg-muted disabled:opacity-60" disabled={loading} onClick={() => { setReport(null); setFailure(null); setRefresh(value => value + 1); }}>
+            <RefreshCw className="mr-2 inline size-4" aria-hidden="true" />{loading ? "Checking…" : "Refresh usage"}
+          </button>}
+        </header>
+        {loading ? <div role="status" className="rounded-xl border border-border bg-card p-4">
+          <p className="text-sm font-medium">Checking account tool receipts…</p>
+          <div aria-hidden="true" className="mt-4 space-y-3">
+            <div className="h-5 w-2/3 animate-pulse rounded bg-muted" /><div className="h-5 w-1/2 animate-pulse rounded bg-muted" />
+          </div>
+        </div> : error || !result?.length ? <div role={error ? "alert" : "status"} className="rounded-xl border border-border bg-card p-4">
+          <p className="text-sm font-semibold">{error ? "Usage unavailable" : "No verified usage data"}</p>
+          <p className="mt-2 text-sm leading-5 text-muted-foreground">{error || "This host does not provide verified tool usage measurements. No total spend can be inferred."}</p>
+          {canRead && <button type="button" className="mt-4 min-h-11 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted" onClick={() => { setReport(null); setFailure(null); setRefresh(value => value + 1); }}>Retry usage</button>}
+        </div> : <dl className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+          {result.map((metric) => <div key={metric.label} className="min-w-0 px-4 py-4">
+            <dt className="text-sm font-medium text-muted-foreground">{metric.label}</dt>
+            <dd className="mt-1 break-words text-2xl font-semibold tracking-tight tabular-nums">{metric.value}</dd>
+            <dd className="mt-2 break-words text-xs leading-5 text-muted-foreground">{metric.detail}</dd>
+          </div>)}
+        </dl>}
+        {host.openUsageAnalytics && <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted" onClick={() => host.openUsageAnalytics?.()}>Open platform usage analytics <ArrowUpRight className="size-4" aria-hidden="true" /></button>}
+      </section>
+    </div>
   );
 }
 
@@ -3790,7 +3852,7 @@ function renderUnit(
     case "keys":
       return <KeysSubView host={host} view={view} onChanged={onChanged} />;
     case "usage":
-      return <UsageView snapshot={snapshot} host={host} />;
+      return <UsageView metrics={snapshot.usage} host={host} />;
     case "notifications":
       return <NotificationsView snapshot={snapshot} host={host} onChanged={onChanged} />;
     case "docs":
@@ -3819,7 +3881,9 @@ export function SettingsProductPage({
   const unit = manifest.units.find((candidate) => candidate.id === unitId) ?? manifest.units[0];
   const defaultView = unit?.views?.[0]?.id ?? "";
   const [activeView, setActiveView] = useState(requestedView || defaultView);
-  const [snapshot, setSnapshot] = useState<SettingsSnapshot | null>(null);
+  const [snapshotState, setSnapshotState] = useState<{ host: SettingsHost; value: SettingsSnapshot } | null>(null);
+  const snapshot = snapshotState?.host === host ? snapshotState.value : null;
+  const setSnapshot = (value: SettingsSnapshot) => setSnapshotState({ host, value });
   const [loadError, setLoadError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
 
@@ -3836,9 +3900,12 @@ export function SettingsProductPage({
 
   const customView = unit ? renderCustomView?.(unit.id, validView) ?? null : null;
   const hasCustomView = customView !== null;
+  const independentGeneral = unit?.id === "general" && (validView === "overview" || validView === "account" || validView === "");
+  const independentUsage = unit?.id === "usage" && Boolean(host.readToolUsage);
+  const independentView = independentGeneral || independentUsage;
 
   useEffect(() => {
-    if (hasCustomView) return;
+    if (hasCustomView || independentView) return;
     let cancelled = false;
     const refresh = () => {
       void snapshotSettingsWithTimeout(host).then((next) => {
@@ -3856,7 +3923,7 @@ export function SettingsProductPage({
       cancelled = true;
       unsubscribe?.();
     };
-  }, [host, unitId, retryKey, hasCustomView]);
+  }, [host, unitId, retryKey, hasCustomView, independentView]);
 
   if (!unit) return null;
 
@@ -3865,7 +3932,7 @@ export function SettingsProductPage({
     onViewChange?.(view);
   };
 
-  if (!snapshot && !hasCustomView) {
+  if (!snapshot && !hasCustomView && !independentView) {
     return (
       <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3 px-5 text-center">
         <h1 className="text-base font-semibold text-foreground">Settings</h1>
@@ -3883,9 +3950,17 @@ export function SettingsProductPage({
         <PageHeader unit={unit} />
         <SegmentNav unit={unit} activeView={validView} onViewChange={changeView} />
         <div className={unit.views?.length && unit.id !== "general" ? "" : "pt-0"}>
-          {customView ?? (snapshot && renderUnit(unit.id, snapshot, validView, host, async () => {
+          {customView && unit.id === "general" ? <>
+            <button type="button" onClick={() => changeView("overview")} className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"><ChevronLeft className="size-4" aria-hidden="true" />Settings</button>
+            {customView}
+          </> : customView ?? (unit.id === "general" ? (
+            <GeneralView snapshot={snapshot} host={host} onChanged={async () => {
+              setSnapshot(await snapshotSettingsWithTimeout(host));
+            }} view={validView} onViewChange={changeView}
+              securityView={Boolean(unit.views?.some(view => view.id === "security") && renderCustomView)} />
+          ) : independentUsage ? <UsageView metrics={[]} host={host} /> : (snapshot && renderUnit(unit.id, snapshot, validView, host, async () => {
             setSnapshot(await host.snapshot());
-          }, changeView))}
+          }, changeView)))}
         </div>
       </div>
     </div>

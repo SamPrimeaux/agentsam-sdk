@@ -7,9 +7,8 @@ export function consoleDestination(path: string): string | null {
   if (!path.startsWith('/') || path.startsWith('//') || /[\\#]/.test(path)) return null;
   const url = new URL(path, 'https://console.invalid');
   if (url.origin !== 'https://console.invalid') return null;
-  // These exact, registered Studio analytics routes render the existing
-  // shared analytics package directly; the web Worker retains document routing.
-  if (/^\/admin\/analytics(?:\/(?:overview|finance|health|security))?\/?$/.test(url.pathname) && !url.search) {
+  // The platform analytics root is distinct from the installed commerce views.
+  if (/^\/admin\/analytics\/?$/.test(url.pathname) && !url.search) {
     return url.pathname.replace(/\/$/, '');
   }
   // The bare analytics route is also Studio-owned when it carries one section
@@ -24,11 +23,12 @@ export function consoleDestination(path: string): string | null {
   // the installed Ecommerce package, not the Local Studio shell fallback.
   const product = resolveEcommerceAdminPath(path);
   if (product) {
+    if (/^\/admin\/(?:pages|preferences|analytics\/(?:overview|finance|health|security))$/.test(url.pathname)) return product;
     if (isPackagedDesktop() && !resolveEcommerceAssetPath(product)) return null;
     return '/apps/ecommerce-cms-agentsam?page=' + encodeURIComponent(product);
   }
   if (isEcommerceAdminPath(url.pathname)) return null;
-  if (isStudioAdminPath(url.pathname) || /^\/(mail|settings|artifacts|tickets|collaborate|sites|chats)(\/|$)/.test(url.pathname)) return path;
+  if (isStudioAdminPath(url.pathname) || /^\/(mail|settings|artifacts|tickets|collaborate|chats)(\/|$)/.test(url.pathname)) return path;
   return null;
 }
 

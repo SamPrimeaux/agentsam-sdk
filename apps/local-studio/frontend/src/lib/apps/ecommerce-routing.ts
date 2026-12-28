@@ -89,6 +89,11 @@ export function resolveEcommerceAdminPath(candidate = '/admin/store') {
   // this host boundary so packaged assets never become an open proxy.
   const recognized: Record<string, readonly string[]> = {
     '/admin/pages': ['site_id'],
+    '/admin/preferences': ['site_id', 'site_slug'],
+    '/admin/analytics/overview': ['range'],
+    '/admin/analytics/finance': ['range'],
+    '/admin/analytics/health': ['range'],
+    '/admin/analytics/security': ['range'],
     '/admin/page-edit': ['slug', 'site_id', 'page_id'],
     '/admin/theme-project-editor': ['project','project_id','site_id','page','section','block','previewMode','stock','new'],
     '/admin/theme-editor': ['project','project_id','site_id','page','page_id','slug','section','block','previewMode','stock','new','assistant','marketplace_kind','marketplace_key','showcase'],
@@ -129,6 +134,7 @@ export function resolveEcommerceAdminPath(candidate = '/admin/store') {
       || (name === 'view' && !(url.pathname==='/admin/store' ? value==='themes' : ['store', 'collections', 'platform'].includes(value)))
       || (name === 'kind' && !['image', 'video', 'model', 'file'].includes(value))
       || (name === 'folder' && !['sent', 'inbox'].includes(value))
+      || (name === 'range' && !['24h', '7d', '30d', '90d', 'YTD', 'All'].includes(value))
       || (name === 'catalog' && value !== 'revise')) return null;
     safe.set(name, value);
   }
@@ -143,7 +149,7 @@ export function resolveEcommerceAssetPath(candidate: string): string | null {
   const route = resolveLocalStudioEcommerceAdminRoute(url.pathname) as AdminRoute | null;
   if (!route?.asset) return null;
   // Host React routes may embed only their explicitly supported packaged page.
-  if (route.surface === 'host' && !['admin.store', 'admin.home'].includes(route.id)) return null;
+  if (route.surface === 'host' && !['admin.store', 'admin.home', 'admin.pages', 'admin.preferences', 'admin.analytics.overview', 'admin.analytics.finance', 'admin.analytics.health', 'admin.analytics.security'].includes(route.id)) return null;
   if (route.handler === 'admin-spa') return '/ecommerce-cms-agentsam/admin/_spa/index.html?__route=' + encodeURIComponent(url.pathname.slice('/admin'.length) + url.search);
   if (route.handler === 'admin-html') return '/ecommerce-cms-agentsam/admin/' + route.asset + url.search;
   return null;

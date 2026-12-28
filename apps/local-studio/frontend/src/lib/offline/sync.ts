@@ -3,7 +3,7 @@
  * flushed on reconnect, on tab refocus, on service-worker Background Sync,
  * and once at startup (queued work from a previous offline session).
  */
-import { isOffline } from "@/lib/connectivity";
+import { isOffline, subscribeConnectivity } from "@/lib/connectivity";
 import { createOfflineEngine, nextBackoffMs, type OfflineStatus } from "./engine";
 import { createIndexedDbStore } from "./store";
 
@@ -37,6 +37,14 @@ export function startOfflineSync() {
   started = true;
   const flush = () => void engine.flush().then(scheduleRetry);
   window.addEventListener("online", flush);
+  // If the browser still claims to be offline but the Studio probe recovers,
+  // retry the persisted outbox without waiting for a browser online event.
+  let wasOffline = isOffline();
+  subscribeConnectivity(() => {
+    const offline = isOffline();
+    if (wasOffline && !offline) flush();
+    wasOffline = offline;
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && !isOffline()) flush();
   });

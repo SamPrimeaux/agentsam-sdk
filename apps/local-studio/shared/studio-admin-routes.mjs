@@ -9,6 +9,8 @@ import { canonicalLocalStudioEcommercePath, isLocalStudioEcommerceAdminPath, isL
 export const STUDIO_ADMIN_MOUNTS = Object.freeze([
   Object.freeze({ id: 'dashboard.root', flat: '/admin', canonical: '/admin/home', exactOnly: true }),
   Object.freeze({ id: 'commerce.home', flat: '/admin/home', canonical: '/admin/home', exactOnly: true }),
+  Object.freeze({ id: 'commerce.pages', flat: '/admin/pages', canonical: '/admin/pages', exactOnly: true }),
+  Object.freeze({ id: 'commerce.preferences', flat: '/admin/preferences', canonical: '/admin/preferences', exactOnly: true }),
   Object.freeze({ id: 'commerce.store', flat: '/admin/store', canonical: '/admin/store', exactOnly: true }),
   Object.freeze({ id: 'commerce.checkout-preview', flat: '/admin/onboarding-preview', canonical: '/admin/onboarding-preview', exactOnly: true }),
   Object.freeze({ id: 'creative.moviemode', flat: '/admin/moviemode', canonical: '/admin/moviemode' }),
@@ -53,7 +55,9 @@ export const STUDIO_ADMIN_MOUNTS = Object.freeze([
 // Build and serve the same route match. Hydrating HTML serialized for a flat
 // redirect or a parent route can leave TanStack Start with different matches.
 export const STUDIO_ADMIN_PRERENDERED_ROUTES = Object.freeze([
-  "/admin/store", "/admin/onboarding-preview", "/admin/agentsam", "/admin/cad",
+  "/admin/store", "/admin/pages", "/admin/preferences",
+  "/admin/analytics", "/admin/analytics/overview", "/admin/analytics/finance", "/admin/analytics/health", "/admin/analytics/security",
+  "/admin/build", "/admin/operations", "/admin/onboarding-preview", "/admin/agentsam", "/admin/cad",
   "/admin/moviemode", "/admin/moviemode/edit", "/admin/projects",
   "/media", "/media/images", "/media/videos",
   "/media/models", "/media/files",
@@ -88,15 +92,6 @@ export function resolveRetiredStructurePath(pathname, search) {
     if (value && /^[A-Za-z0-9_-]{1,160}$/.test(value)) params.set(key, value);
   }
   return '/admin/preferences' + (params.size ? '?' + params.toString() : '');
-}
-
-/**
- * The Sites pages are retired; Online Store owns site management and Theme
- * Store installs. Site-scoped editor URLs (/admin/sites/:siteId/...) remain.
- * @param {string} pathname
- */
-export function isRetiredSitesPath(pathname) {
-  return ['/sites', '/sites/', '/admin/sites', '/admin/sites/'].includes(pathname);
 }
 
 /** Legacy Content → Media Library destinations. */

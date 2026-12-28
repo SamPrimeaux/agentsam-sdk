@@ -25,7 +25,14 @@ export function checkConnectivity(): Promise<void> {
     publish(true);
     return Promise.resolve();
   }
-  probe ??= fetch("/health", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(5000) })
+  // Native asset origins can answer /health locally without reaching Studio.
+  // The existing desktop service transport handles /api paths and performs a
+  // real hosted request. HEAD to the existing identity route has no mutation.
+  const nativeTransport = typeof window !== "undefined" &&
+    Boolean((window as Window & { __AGENTSAM_DESKTOP_API_FETCH_INSTALLED__?: boolean }).__AGENTSAM_DESKTOP_API_FETCH_INSTALLED__);
+  probe ??= fetch(nativeTransport ? "/api/auth/me" : "/health", {
+    method: "HEAD", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(5000),
+  })
     // Any HTTP answer proves the network path; only a transport failure does not.
     .then(() => true, () => false)
     .then((ok) => {

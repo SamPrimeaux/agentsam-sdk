@@ -69,6 +69,8 @@ import { Route as appsAdminMediaRouteImport } from './routes/(apps)/admin/media'
 import { Route as appsAdminMoviemodeRouteImport } from './routes/(apps)/admin/moviemode'
 import { Route as appsAdminOnboardingPreviewRouteImport } from './routes/(apps)/admin/onboarding-preview'
 import { Route as appsAdminOperationsRouteImport } from './routes/(apps)/admin/operations'
+import { Route as appsAdminPagesRouteImport } from './routes/(apps)/admin/pages'
+import { Route as appsAdminPreferencesRouteImport } from './routes/(apps)/admin/preferences'
 import { Route as appsAdminProjectsRouteImport } from './routes/(apps)/admin/projects'
 import { Route as appsAdminSamsketchRouteImport } from './routes/(apps)/admin/samsketch'
 import { Route as appsAdminSamspeaksRouteImport } from './routes/(apps)/admin/samspeaks'
@@ -432,6 +434,16 @@ const appsAdminOnboardingPreviewRoute =
 const appsAdminOperationsRoute = appsAdminOperationsRouteImport.update({
   id: '/operations',
   path: '/operations',
+  getParentRoute: () => appsAdminRouteRoute,
+} as any)
+const appsAdminPagesRoute = appsAdminPagesRouteImport.update({
+  id: '/pages',
+  path: '/pages',
+  getParentRoute: () => appsAdminRouteRoute,
+} as any)
+const appsAdminPreferencesRoute = appsAdminPreferencesRouteImport.update({
+  id: '/preferences',
+  path: '/preferences',
   getParentRoute: () => appsAdminRouteRoute,
 } as any)
 const appsAdminProjectsRoute = appsAdminProjectsRouteImport.update({
@@ -825,6 +837,8 @@ export interface FileRoutesByFullPath {
   '/admin/moviemode': typeof appsAdminMoviemodeRouteWithChildren
   '/admin/onboarding-preview': typeof appsAdminOnboardingPreviewRoute
   '/admin/operations': typeof appsAdminOperationsRoute
+  '/admin/pages': typeof appsAdminPagesRoute
+  '/admin/preferences': typeof appsAdminPreferencesRoute
   '/admin/projects': typeof appsAdminProjectsRouteWithChildren
   '/admin/samsketch': typeof appsAdminSamsketchRoute
   '/admin/samspeaks': typeof appsAdminSamspeaksRoute
@@ -944,6 +958,8 @@ export interface FileRoutesByTo {
   '/admin/moviemode': typeof appsAdminMoviemodeRouteWithChildren
   '/admin/onboarding-preview': typeof appsAdminOnboardingPreviewRoute
   '/admin/operations': typeof appsAdminOperationsRoute
+  '/admin/pages': typeof appsAdminPagesRoute
+  '/admin/preferences': typeof appsAdminPreferencesRoute
   '/admin/samsketch': typeof appsAdminSamsketchRoute
   '/admin/samspeaks': typeof appsAdminSamspeaksRoute
   '/admin/store': typeof appsAdminStoreRoute
@@ -1066,6 +1082,8 @@ export interface FileRoutesById {
   '/(apps)/admin/moviemode': typeof appsAdminMoviemodeRouteWithChildren
   '/(apps)/admin/onboarding-preview': typeof appsAdminOnboardingPreviewRoute
   '/(apps)/admin/operations': typeof appsAdminOperationsRoute
+  '/(apps)/admin/pages': typeof appsAdminPagesRoute
+  '/(apps)/admin/preferences': typeof appsAdminPreferencesRoute
   '/(apps)/admin/projects': typeof appsAdminProjectsRouteWithChildren
   '/(apps)/admin/samsketch': typeof appsAdminSamsketchRoute
   '/(apps)/admin/samspeaks': typeof appsAdminSamspeaksRoute
@@ -1193,6 +1211,8 @@ export interface FileRouteTypes {
     | '/admin/moviemode'
     | '/admin/onboarding-preview'
     | '/admin/operations'
+    | '/admin/pages'
+    | '/admin/preferences'
     | '/admin/projects'
     | '/admin/samsketch'
     | '/admin/samspeaks'
@@ -1312,6 +1332,8 @@ export interface FileRouteTypes {
     | '/admin/moviemode'
     | '/admin/onboarding-preview'
     | '/admin/operations'
+    | '/admin/pages'
+    | '/admin/preferences'
     | '/admin/samsketch'
     | '/admin/samspeaks'
     | '/admin/store'
@@ -1433,6 +1455,8 @@ export interface FileRouteTypes {
     | '/(apps)/admin/moviemode'
     | '/(apps)/admin/onboarding-preview'
     | '/(apps)/admin/operations'
+    | '/(apps)/admin/pages'
+    | '/(apps)/admin/preferences'
     | '/(apps)/admin/projects'
     | '/(apps)/admin/samsketch'
     | '/(apps)/admin/samspeaks'
@@ -1964,6 +1988,20 @@ declare module '@tanstack/react-router' {
       path: '/operations'
       fullPath: '/admin/operations'
       preLoaderRoute: typeof appsAdminOperationsRouteImport
+      parentRoute: typeof appsAdminRouteRoute
+    }
+    '/(apps)/admin/pages': {
+      id: '/(apps)/admin/pages'
+      path: '/pages'
+      fullPath: '/admin/pages'
+      preLoaderRoute: typeof appsAdminPagesRouteImport
+      parentRoute: typeof appsAdminRouteRoute
+    }
+    '/(apps)/admin/preferences': {
+      id: '/(apps)/admin/preferences'
+      path: '/preferences'
+      fullPath: '/admin/preferences'
+      preLoaderRoute: typeof appsAdminPreferencesRouteImport
       parentRoute: typeof appsAdminRouteRoute
     }
     '/(apps)/admin/projects': {
@@ -2550,6 +2588,8 @@ interface appsAdminRouteRouteChildren {
   appsAdminMoviemodeRoute: typeof appsAdminMoviemodeRouteWithChildren
   appsAdminOnboardingPreviewRoute: typeof appsAdminOnboardingPreviewRoute
   appsAdminOperationsRoute: typeof appsAdminOperationsRoute
+  appsAdminPagesRoute: typeof appsAdminPagesRoute
+  appsAdminPreferencesRoute: typeof appsAdminPreferencesRoute
   appsAdminProjectsRoute: typeof appsAdminProjectsRouteWithChildren
   appsAdminSamsketchRoute: typeof appsAdminSamsketchRoute
   appsAdminSamspeaksRoute: typeof appsAdminSamspeaksRoute
@@ -2593,6 +2633,8 @@ const appsAdminRouteRouteChildren: appsAdminRouteRouteChildren = {
   appsAdminMoviemodeRoute: appsAdminMoviemodeRouteWithChildren,
   appsAdminOnboardingPreviewRoute: appsAdminOnboardingPreviewRoute,
   appsAdminOperationsRoute: appsAdminOperationsRoute,
+  appsAdminPagesRoute: appsAdminPagesRoute,
+  appsAdminPreferencesRoute: appsAdminPreferencesRoute,
   appsAdminProjectsRoute: appsAdminProjectsRouteWithChildren,
   appsAdminSamsketchRoute: appsAdminSamsketchRoute,
   appsAdminSamspeaksRoute: appsAdminSamspeaksRoute,

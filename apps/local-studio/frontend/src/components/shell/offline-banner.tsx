@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { WifiOff } from "lucide-react";
+import { Download, RefreshCw, WifiOff, X } from "lucide-react";
 import { useOnline } from "@/hooks/use-online";
 import { useWorkStore } from "@/lib/work/store";
 import {
@@ -27,6 +27,7 @@ export function OfflineBanner() {
     lastError: null,
   });
   const [canInstall, setCanInstall] = useState(false);
+  const [installDismissed, setInstallDismissed] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -40,10 +41,12 @@ export function OfflineBanner() {
 
   if (!mounted) return null;
   const pending = status.pending + queuedSends;
-  if (online && pending === 0 && status.conflicts === 0 && !canInstall) return null;
+  const onlyInstall = online && pending === 0 && status.conflicts === 0;
+  if (onlyInstall && (!canInstall || installDismissed)) return null;
+  const StatusIcon = !online ? WifiOff : onlyInstall ? Download : RefreshCw;
 
   const message = !online
-    ? `Offline — your chats and settings on this device keep working. CLI still works.${
+    ? `Studio cannot be reached. Local drafts are retained; remote services may be unavailable.${
         pending > 0 ? ` ${pending} change${pending === 1 ? "" : "s"} queued to sync.` : ""
       }`
     : status.conflicts > 0
@@ -55,11 +58,11 @@ export function OfflineBanner() {
   return (
     <div
       role="status"
-      className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-2 text-xs text-foreground"
+      className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-1.5 text-xs text-foreground"
     >
-      <WifiOff className="size-3.5 shrink-0 text-stone" aria-hidden />
+      <StatusIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       <p className="min-w-0 flex-1 leading-snug">{message}</p>
-      {canInstall ? (
+      {canInstall && !installDismissed ? (
         <button
           type="button"
           onClick={() => void promptInstall()}
@@ -68,6 +71,7 @@ export function OfflineBanner() {
           Install app
         </button>
       ) : null}
+      {onlyInstall ? <button type="button" onClick={() => setInstallDismissed(true)} aria-label="Dismiss install suggestion" className="rounded p-1 hover:bg-muted"><X className="size-3.5" aria-hidden /></button> : null}
       {online && pending > 0 ? (
         <button
           type="button"

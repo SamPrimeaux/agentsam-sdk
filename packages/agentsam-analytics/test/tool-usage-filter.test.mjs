@@ -12,7 +12,7 @@ import {
   fetchAgentSamFinancial,
   fetchAgentSamSecurity,
 } from "../dist/client/index.js";
-import { financeSpec, securitySpec } from "../dist/frontend/specs.js";
+import { financeSpec, securitySpec, toolsSpec } from "../dist/frontend/specs.js";
 
 function d1(sqlite, statements = []) {
   return {
@@ -60,6 +60,14 @@ test("tool filter narrows every tool-usage aggregate server-side", async () => {
     assert.equal(unfiltered.totals.calls, 3);
     assert.equal(unfiltered.by_tool.length, 2);
     assert.equal(unfiltered.filter.tool_key, null);
+    assert.equal(unfiltered.source, "agentsam_tool_call_log");
+    assert.ok(Number.isFinite(Date.parse(unfiltered.generated_at)));
+    assert.equal(unfiltered.totals.priced_calls, 1);
+    assert.equal(unfiltered.coverage.unpriced_calls, 2);
+    const dashboard = toolsSpec(unfiltered);
+    assert.match(dashboard.notes.join(" "), /Covers 3 recorded calls/);
+    assert.match(dashboard.notes.join(" "), /1 calls have a recorded positive metered or subscription cost; 2 have no recorded positive charge/);
+    assert.equal(dashboard.tables[0].columns.at(-1).label, "Recorded cost");
 
     statements.length = 0;
     const filtered = await queryAgentSamToolUsage(

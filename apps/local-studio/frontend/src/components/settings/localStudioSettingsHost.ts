@@ -420,38 +420,51 @@ const notifyChannels:SettingsNotifyChannels={
     await settingsRequest("/api/notify/test","POST",{channel});
   },
 };
-/** Read the real account-scoped tool ledger, never a fixture cost estimate. */
-async function readAccountToolUsage(){
-  try{
-    const response=await fetch("/api/analytics/tool-usage?range=30d",{
-      credentials:"same-origin",headers:{accept:"application/json"},
-    });
-    if(!response.ok || !response.headers.get("content-type")?.includes("application/json"))return [];
-    return normalizeVerifiedToolUsage(await response.json());
-  }catch{return [];}
+/** Read the real account-scoped tool ledger, never a fixture cost estimate.
+ * Packaged desktop uses the existing fetch adapter; a missing session must fail closed. */
+async function readAccountToolUsage() {
+  const payload = await readAccountSettingsJson("/api/analytics/tool-usage?range=30d");
+  const metrics = normalizeVerifiedToolUsage(payload);
+  if (!metrics.length) throw new Error("settings_invalid_response");
+  return metrics;
 }
 
-/** Only read same-origin, session-scoped billing API routes when this host exposes them. */
-async function billingGet(path:string):Promise<unknown>{
-  const response=await fetch(path,{credentials:"same-origin",headers:{accept:"application/json"}});
-  if(response.status===404)throw new Error("billing_not_configured");
-  if(!response.ok)throw new Error("billing_request_failed");
-  const contentType=response.headers.get("content-type")||"";
-  if(!contentType.includes("application/json"))throw new Error("billing_invalid_response");
-  return response.json();
-}
-async function readAccountBilling(){
+/** Same-origin account routes only. Never proxy payment credentials to another host. */
+async function readAccountSettingsJson(path: string): Promise<unknown> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
   try {
-    const [subscriptions,invoices]=await Promise.all([
-      billingGet("/api/billing"),billingGet("/api/billing/invoices"),
+    const response = await fetch(path, {
+      credentials: "same-origin", headers: { accept: "application/json" },
+      cache: "no-store", signal: controller.signal,
+    });
+    if (response.status === 401) throw new Error("session_required");
+    if (response.status === 403) throw new Error("settings_access_denied");
+    if (response.status === 404) throw new Error("settings_not_configured");
+    if (!response.ok) throw new Error("settings_request_failed");
+    if (!response.headers.get("content-type")?.includes("application/json")) {
+      throw new Error("settings_invalid_response");
+    }
+    return await response.json();
+  } finally { clearTimeout(timeout); }
+}
+async function readAccountBilling() {
+  try {
+    const [subscriptions, invoices] = await Promise.all([
+      readAccountSettingsJson("/api/billing"), readAccountSettingsJson("/api/billing/invoices"),
     ]);
-    return normalizeBillingApi(subscriptions,invoices);
-  }catch(error){
+    return normalizeBillingApi(subscriptions, invoices);
+  } catch (cause) {
+    const code = cause instanceof Error ? cause.message : "";
     return {...BILLING_NOT_CONFIGURED,
-      state:error instanceof Error&&error.message==="billing_not_configured"?"not_configured" as const:"unavailable" as const,
-      message:error instanceof Error&&error.message==="billing_not_configured"
-        ?"Billing has not been enabled on this application host."
-        :"The billing service could not verify your current records."};
+      state: code === "settings_not_configured" ? "not_configured" as const : "unavailable" as const,
+      message: code === "settings_not_configured"
+        ? "Billing has not been enabled on this application host."
+        : code === "session_required"
+          ? "Sign in with your account again, then refresh billing."
+          : code === "settings_access_denied"
+            ? "This session does not have access to billing records. Check your account and permissions."
+            : "The billing service could not verify your current records. Try refreshing after the service is available."};
   }
 }
 async function openAccountBillingPortal(){
@@ -731,7 +744,7 @@ async function liveSnapshot(): Promise<SettingsSnapshot> {
     ),
     desktop ? identitySessionExists().catch(() => false) : Promise.resolve(false),
     desktop ? getDesktopWorkspaceContext().catch(() => null) : Promise.resolve(null),
-    desktop ? Promise.resolve([]) : readAccountToolUsage(),
+    desktop ? Promise.resolve([]) : readAccountToolUsage().catch(() => []),
     typeof window !== "undefined" && window.location.pathname.startsWith("/admin/settings/storage")
       ? loadStorageTargets() : Promise.resolve([] as SettingsStorageTarget[]),
     themesPromise,
@@ -871,6 +884,11 @@ export const localStudioSettingsHost: SettingsHost = {
   account: studioAccountHost,
   ...themeManagement,
   readBilling: readAccountBilling,
+  readToolUsage: readAccountToolUsage,
+  openUsageAnalytics() {
+    if (typeof window !== "undefined")
+      window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/analytics?section=usage" } }));
+  },
   openBillingPortal: openAccountBillingPortal,
   async capabilities() {
     return describeHostCapabilities(localStudioSettingsHost);

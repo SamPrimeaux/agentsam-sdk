@@ -77,10 +77,10 @@ test('Local Studio owns all admin URLs, while Ecommerce documents render outside
     '/admin/analytics', '/admin/analytics/overview', '/admin/products', '/admin/orders', '/admin/pages']) {
     assert.equal(isStudioAdminPath(pathname), true, `host URL authority: ${pathname}`);
   }
-  for (const pathname of ['/media', '/media/images', '/admin/media/images', '/admin/settings/general', '/admin/chats/chat_123', '/admin/analytics', '/admin/subscribers']) {
+  for (const pathname of ['/media', '/media/images', '/admin/media/images', '/admin/settings/general', '/admin/chats/chat_123', '/admin/analytics', '/admin/analytics/overview', '/admin/analytics/finance', '/admin/analytics/health', '/admin/analytics/security', '/admin/pages', '/admin/preferences', '/admin/subscribers']) {
     assert.equal(isStudioShellAdminPath(pathname), true, `Studio shell: ${pathname}`);
   }
-  for (const pathname of ['/admin/analytics/overview', '/admin/products', '/admin/orders', '/admin/pages']) {
+  for (const pathname of ['/admin/products', '/admin/orders']) {
     assert.equal(isStudioShellAdminPath(pathname), false, `packaged Ecommerce document: ${pathname}`);
   }
 });
@@ -107,13 +107,14 @@ test('Subscribers opens the Studio audience page and retains its legacy alias', 
   assert.equal(canonicalStudioPath('/admin/subscribers'), null);
 });
 
-test('retired Sites pages enter the Store while site editors stay put', async () => {
-  const { isRetiredSitesPath, canonicalStudioPath } = await import('./studio-admin-routes.mjs');
+test('retired Sites pages are unmounted, not redirected; site editors stay put', () => {
   for (const path of ['/sites', '/sites/', '/admin/sites', '/admin/sites/']) {
-    assert.equal(isRetiredSitesPath(path), true, path);
+    assert.equal(isStudioAdminPath(path), false, path);
+    assert.equal(isStudioShellAdminPath(path), false, path);
     assert.equal(canonicalStudioPath(path), null, path);
   }
-  assert.equal(isRetiredSitesPath('/admin/sites/site_a/themes/theme_a/editor/home'), false);
+  assert.equal(isStudioAdminPath('/admin/sites/site_a/themes/theme_a/editor/home'), true);
+  assert.equal(isStudioShellAdminPath('/admin/sites/site_a/themes/theme_a/editor/home'), false);
 });
 
 test('Build and legacy Operations are exact Studio routes, not Ecommerce documents', () => {
@@ -123,5 +124,5 @@ test('Build and legacy Operations are exact Studio routes, not Ecommerce documen
     assert.equal(canonicalStudioPath(pathname + '/'), pathname);
   }
   assert.equal(isStudioAdminPath('/admin/build/fake'), false);
-  assert.equal(isStudioShellAdminPath('/admin/analytics/health'), false);
+  assert.equal(isStudioShellAdminPath('/admin/analytics/health'), true);
 });

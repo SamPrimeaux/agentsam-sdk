@@ -12,14 +12,16 @@ const TITLES: Record<string, string> = {
 };
 
 export default function AnalyticsShell() {
-  const [range, setRange] = useState<RangeKey>("30d");
   const location = useLocation();
+  const selectedRange = new URLSearchParams(location.search).get("range");
+  const [range, setRange] = useState<RangeKey>(() => (
+    ["24h", "7d", "30d", "90d", "YTD", "All"].includes(selectedRange || "") ? selectedRange as RangeKey : "30d"
+  ));
   const navigate = useNavigate();
   // Only Local Studio's console host injects this bridge. A standalone commerce
   // installation resolves /admin/analytics to its own overview, not Platform.
-  const hostNavigationAvailable = typeof (window as Window & {
-    __agentsamAdminNavigate?: (href: string) => boolean;
-  }).__agentsamAdminNavigate === "function";
+  const hostNavigate = (window as Window & { __agentsamAdminNavigate?: (href: string) => boolean }).__agentsamAdminNavigate;
+  const hostNavigationAvailable = typeof hostNavigate === "function";
   const hostedFrame = hostNavigationAvailable && window.parent !== window;
   const segment = location.pathname.split("/").pop() || "overview";
 
@@ -36,15 +38,15 @@ export default function AnalyticsShell() {
           <nav aria-label="Commerce analytics views">
             {Object.entries(TITLES).map(([key, label]) => {
               const to = "/analytics/" + key;
-              // The installed host captures origin-relative anchor clicks for
-              // outer navigation. These four views belong to the local router.
+              // Embedded views retain the canonical parent URL, including the chosen range.
+              // Standalone commerce keeps its own router.
               return hostedFrame ? (
                 <button
                   key={key}
                   type="button"
                   className={segment === key ? "btn active" : "btn"}
                   aria-current={segment === key ? "page" : undefined}
-                  onClick={() => navigate(to)}
+                  onClick={() => { if (segment !== key && !hostNavigate?.("/admin" + to + "?range=" + encodeURIComponent(range))) navigate(to); }}
                 >
                   {label}
                 </button>

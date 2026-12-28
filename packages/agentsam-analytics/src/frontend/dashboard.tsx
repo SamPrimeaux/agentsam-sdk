@@ -1,4 +1,4 @@
-import { Component, useMemo, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import type { Cell, ChartSpec, DashboardSpec, KpiSpec, Row, SeriesColor, TableSpec, Tone } from "./dashboard-types";
 import { axisValue, exactValue, niceMax } from "./format.js";
 
@@ -25,21 +25,40 @@ export function KpiTile({ kpi }: { kpi: KpiSpec }) {
         {kpi.delta ? <span className="aa-kpi-delta" style={{ color: toneVar(kpi.tone) }}>{kpi.delta}</span> : null}
       </div>
       {path ? (
-        <svg viewBox="0 0 300 40" width="100%" height="40" preserveAspectRatio="none" role="img" aria-label={`${kpi.label} trend`}>
+        <svg viewBox="0 0 300 40" width="100%" height="26" preserveAspectRatio="none" role="img" aria-label={`${kpi.label} trend`}>
           <path d={`${path} L300 40 L0 40 Z`} fill={c} opacity="0.12" />
           <path d={path} fill="none" stroke={c} strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
         </svg>
-      ) : <div className="aa-kpi-spacer" />}
+      ) : null}
     </div>
   );
 }
 
-const W = 880, X0 = 52, X1 = 868, Y0 = 16, Y1 = 216;
+const X0 = 49, Y0 = 14, Y1 = 168, H = 200;
+
+function useChartWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(640);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const resize = () => setWidth(Math.max(260, Math.floor(element.getBoundingClientRect().width)));
+    resize();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(resize);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+}
 
 export function TimeSeries({ chart }: { chart: ChartSpec }) {
   const [kind, setKind] = useState<"line" | "bar">("line");
-  const [hover, setHover] = useState<number | null>(null);
+  const [hoverIndex, setHover] = useState<number | null>(null);
+  const { ref: chartRef, width: W } = useChartWidth();
+  const X1 = W - 16;
   const n = chart.labels.length;
+  const hover = hoverIndex != null && hoverIndex < n ? hoverIndex : null;
   const mode = chart.allowBar ? kind : "line";
   const X = (i: number) => (n > 1 ? X0 + (i * (X1 - X0)) / (n - 1) : (X0 + X1) / 2);
   const geometry = useMemo(() => {
@@ -57,9 +76,11 @@ export function TimeSeries({ chart }: { chart: ChartSpec }) {
     if (!d.length) return 0;
     return chart.total === "last" ? (d[d.length - 1] ?? 0) : d.reduce((a, b) => a + b, 0) / d.length;
   })();
-  const ticks = Array.from(new Set(n <= 5 ? Array.from({ length: n }, (_, i) => i) : [0, Math.round((n - 1) / 4), Math.round((n - 1) / 2), Math.round(((n - 1) * 3) / 4), n - 1]));
+  const tickCount = Math.min(7, Math.max(2, Math.floor((X1 - X0) / 112) + 1), n);
+  const ticks = Array.from(new Set(Array.from({ length: tickCount }, (_, i) => tickCount > 1 ? Math.round((i * (n - 1)) / (tickCount - 1)) : 0)));
+  const tickLabel = (label: string) => label.length > 16 ? `${label.slice(0, 15)}…` : label;
   const barW = Math.max(2, Math.min(18, ((X1 - X0) / Math.max(n, 1)) * 0.6));
-  const tipX = hover == null ? 0 : Math.min(X(hover) + 12, X1 - 170);
+  const tipX = hover == null ? 0 : Math.max(X0, Math.min(X(hover) + 8, W - 184));
 
   return (
     <div className="aa-card aa-chart">
@@ -76,15 +97,16 @@ export function TimeSeries({ chart }: { chart: ChartSpec }) {
           </div>
         ) : null}
       </div>
-      <svg viewBox={`0 0 ${W} 250`} width="100%" role="img" aria-label={`${chart.head}, ${chart.series.length} series`}>
+      <div className="aa-chart-plot" ref={chartRef}>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label={`${chart.head}, ${chart.series.length} series`}>
         {[0, 1, 2, 3, 4].map((i) => (
           <g key={i}>
-            <line x1={X0} x2={X1 + 4} y1={Y1 - i * 50} y2={Y1 - i * 50} stroke="var(--aa-line)" />
-            <text x={X0 - 8} y={Y1 - i * 50 + 3} textAnchor="end" fontSize="10" fill="var(--aa-muted)">{axisValue((max / 4) * i, chart.unit)}</text>
+            <line x1={X0} x2={X1 + 4} y1={Y1 - i * ((Y1 - Y0) / 4)} y2={Y1 - i * ((Y1 - Y0) / 4)} stroke="var(--aa-line)" />
+            <text x={X0 - 8} y={Y1 - i * ((Y1 - Y0) / 4) + 3} textAnchor="end" fontSize="11" fill="var(--aa-muted)">{axisValue((max / 4) * i, chart.unit)}</text>
           </g>
         ))}
         {ticks.map((i) => (
-          <text key={i} x={i === n - 1 && n > 1 ? X1 + 4 : X(i)} y={244} textAnchor={i === n - 1 && n > 1 ? "end" : i === 0 && n > 1 ? "start" : "middle"} fontSize="10" fill="var(--aa-muted)">{chart.labels[i]}</text>
+          <text key={i} x={i === n - 1 && n > 1 ? X1 + 4 : X(i)} y={190} textAnchor={i === n - 1 && n > 1 ? "end" : i === 0 && n > 1 ? "start" : "middle"} fontSize="11" fill="var(--aa-muted)"><title>{chart.labels[i]}</title>{tickLabel(chart.labels[i] ?? "")}</text>
         ))}
         {mode === "line"
           ? chart.series.map((s) => (
@@ -123,9 +145,12 @@ export function TimeSeries({ chart }: { chart: ChartSpec }) {
         ) : null}
         {Array.from({ length: n }, (_, i) => {
           const w = n > 1 ? (X1 - X0) / (n - 1) : X1 - X0;
-          return <rect key={i} x={X(i) - w / 2} y={Y0 - 6} width={w} height={Y1 - Y0 + 10} fill="transparent" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} />;
+          const left = Math.max(X0, X(i) - w / 2);
+          const right = Math.min(X1, X(i) + w / 2);
+          return <rect key={i} x={left} y={Y0 - 6} width={right - left} height={Y1 - Y0 + 10} fill="transparent" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} />;
         })}
       </svg>
+      </div>
       <div className="aa-legend">
         {chart.series.map((s) => (
           <span key={s.name}><i style={{ background: color(s.color) }} />{s.name}</span>
@@ -184,7 +209,7 @@ function RowView({ row, columns, depth }: { row: Row; columns: TableSpec["column
         {row.cells.map((cell, i) => {
           const align = cellAlign(cell, columns[i]?.align ?? "left");
           return (
-            <td key={i} style={{ textAlign: align, paddingLeft: i === 0 ? 12 + depth * 22 : undefined }}>
+            <td key={i} data-numeric={align === "right" && (typeof cell === "number" || /^[-$\d,.%\s]+[A-Za-z]*$/.test(cellText(cell)))} style={{ textAlign: align, paddingLeft: i === 0 ? 12 + depth * 22 : undefined }}>
               {i === 0 && expandable ? (
                 <button type="button" className="aa-disclose" aria-expanded={open} onClick={() => setOpen(!open)}>
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true" style={{ transform: `rotate(${open ? 90 : 0}deg)` }}><path d="M9 6l6 6-6 6" /></svg>
@@ -210,6 +235,21 @@ export function SkeletonRows() {
   );
 }
 
+export function DashboardSkeleton({ section }: { section: string }) {
+  return (
+    <div className="aa-dashboard-skeleton" role="status" aria-label={`Loading ${section} analytics`}>
+      <p className="aa-loading-label">Loading measured analytics…</p>
+      <div className="aa-kpis" aria-hidden="true">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div className="aa-card aa-kpi aa-placeholder" key={index}><i /><i /></div>
+        ))}
+      </div>
+      <div className="aa-card aa-placeholder aa-loading-chart" aria-hidden="true"><i /><i /><i /></div>
+      <div className="aa-card aa-placeholder" aria-hidden="true"><SkeletonRows /></div>
+    </div>
+  );
+}
+
 export function EmptyState({ title, body }: { title: string; body: string }) {
   return (
     <div className="aa-empty-state">
@@ -230,16 +270,17 @@ export function TableCard({ tables, loading, active, onActive }: { tables: Table
           <button key={t.id} type="button" role="tab" aria-selected={t === table} className="aa-tab" onClick={() => onActive(i)}>{t.label}</button>
         ))}
       </div>
-      <div className="aa-tablewrap">
+      <div className="aa-tablewrap" role="region" aria-label={table.label} tabIndex={table.rows.length ? 0 : undefined}>
         {loading ? <SkeletonRows /> : table.rows.length === 0 ? (
           <EmptyState title={table.empty?.title ?? "Nothing to show"} body={table.empty?.body ?? "No rows for this period."} />
         ) : (
-          <table className="aa-grid">
-            <thead><tr>{table.columns.map((c) => <th key={c.label} style={{ textAlign: c.align ?? "left", width: c.width }}>{c.label}</th>)}</tr></thead>
+          <table className="aa-grid" style={{ ["--aa-table-min" as string]: `${Math.max(280, Math.min(980, table.columns.length * 100))}px` }}>
+            <thead><tr>{table.columns.map((c) => <th key={c.label} data-align={c.align ?? "left"} style={{ textAlign: c.align ?? "left", width: c.width }}>{c.label}</th>)}</tr></thead>
             <tbody>{table.rows.map((r, i) => <RowView key={i} row={r} columns={table.columns} depth={0} />)}</tbody>
           </table>
         )}
       </div>
+      {table.note ? <p className="aa-table-note">{table.note}</p> : null}
     </div>
   );
 }
@@ -254,24 +295,28 @@ export function InlineNotice({ message, tone = "bad", onRetry }: { message: stri
   );
 }
 
-export function DashboardView({ spec, loading }: { spec: DashboardSpec; loading: boolean }) {
-  const [tab, setTab] = useState(0);
+export function DashboardView({ spec, loading, activeTable, onActiveTable }: {
+  spec: DashboardSpec; loading: boolean; activeTable: number; onActiveTable: (index: number) => void;
+}) {
   return (
     <>
-      <div className="aa-kpis" style={{ ["--aa-cols" as string]: Math.min(Math.max(spec.kpis.length, 1), 4) }}>
-        {spec.kpis.map((k) => <KpiTile key={k.label} kpi={k} />)}
-      </div>
+      {spec.kpis.length ? (
+        <div className="aa-kpis" style={{ ["--aa-cols" as string]: Math.min(Math.max(spec.kpis.length, 1), 4) }}>
+          {spec.kpis.map((k) => <KpiTile key={k.label} kpi={k} />)}
+        </div>
+      ) : null}
       {spec.chart && spec.chart.labels.length > 0 ? <TimeSeries chart={spec.chart} /> : null}
-      {spec.tables.length ? <TableCard tables={spec.tables} loading={loading} active={tab} onActive={setTab} /> : null}
+      {spec.tables.length ? <TableCard tables={spec.tables} loading={loading} active={activeTable} onActive={onActiveTable} /> : null}
       {spec.actions?.length ? (
-        <div className="aa-actions">
+        <section className="aa-card aa-actions" aria-label="Next steps">
+          <h3>Next steps</h3>
           {spec.actions.map((a) => (
             <div key={a.href + a.label} className="aa-action-row">
               <a className="aa-btn aa-btn-primary" href={a.href}>{a.label}</a>
               {a.detail ? <span>{a.detail}</span> : null}
             </div>
           ))}
-        </div>
+        </section>
       ) : null}
       {spec.notes?.length ? <div className="aa-notes">{spec.notes.map((n) => <p key={n}>{n}</p>)}</div> : null}
     </>

@@ -50,6 +50,7 @@ test('complete Ecommerce app registers beside CAD in existing Local Studio Apps'
 test('standalone and hosted route authorities both recognize supported Ecommerce admin paths', () => {
   const standalone = ADMIN_ROUTE_MANIFEST.map(x => x.path);
   const hosted = LOCAL_STUDIO_ECOMMERCE_ADMIN_ROUTES.map(x => x.path);
+  assert.ok(hosted.includes('/admin/analytics/security'), 'Local Studio hosts the existing Security SPA view even where standalone route manifest differs');
   for (const href of paths) {
     const pathname = href.split('?')[0];
     assert.ok(standalone.includes(pathname) || adminRouteForPath(pathname),
@@ -71,6 +72,12 @@ test('Studio launches only supported product routes; no duplicate AgentSam or un
   });
   const source = Buffer.from(result.outputFiles[0].text).toString('base64');
   const { resolveEcommerceAdminPath, resolveEcommerceAssetPath, resolveEcommerceAdminDestination } = await import('data:text/javascript;base64,' + source);
+  assert.equal(resolveEcommerceAssetPath('/admin/pages?site_id=site-a'), '/ecommerce-cms-agentsam/admin/pages.html?site_id=site-a');
+  assert.equal(resolveEcommerceAssetPath('/admin/preferences?site_slug=store-a'), '/ecommerce-cms-agentsam/admin/preferences.html?site_slug=store-a');
+  assert.equal(resolveEcommerceAssetPath('/admin/analytics/security?range=7d'), '/ecommerce-cms-agentsam/admin/_spa/index.html?__route=%2Fanalytics%2Fsecurity%3Frange%3D7d');
+  assert.equal(resolveEcommerceAdminPath('/admin/sites'), null);
+  assert.equal(resolveEcommerceAdminPath('/admin/analytics/finance?range=invalid'), null);
+  assert.equal(resolveEcommerceAdminPath('/admin/analytics/security?site_id=foreign'), null);
   assert.equal(resolveEcommerceAssetPath('/admin/products'), '/ecommerce-cms-agentsam/admin/products.html');
   assert.equal(resolveEcommerceAssetPath('/admin/product-edit?id=12'), '/ecommerce-cms-agentsam/admin/product-edit.html?id=12');
   assert.equal(resolveEcommerceAssetPath('/admin/page-edit?slug=about'), '/ecommerce-cms-agentsam/admin/page-edit.html?slug=about');
@@ -214,6 +221,11 @@ test('desktop host validates product destinations before navigation and leaves t
     assert.equal(consoleDestination('/admin/analytics?section=usage&section=finance'), null);
     assert.equal(consoleDestination('/admin/analytics?section=usage&site_id=foreign'), null);
     assert.equal(consoleDestination('/admin/analytics?other=usage'), null);
+    assert.equal(consoleDestination('/admin/pages?site_id=site-a'), '/admin/pages?site_id=site-a');
+    assert.equal(consoleDestination('/admin/preferences?site_slug=store-a'), '/admin/preferences?site_slug=store-a');
+    assert.equal(consoleDestination('/admin/analytics/security?range=7d'), '/admin/analytics/security?range=7d');
+    assert.equal(consoleDestination('/admin/sites'), null);
+    assert.equal(consoleDestination('/sites'), null);
     assert.equal(consoleDestination('/admin/build?view=tunnels'), '/admin/build?view=tunnels');
     assert.equal(consoleDestination('/admin/operations?section=email'), '/admin/operations?section=email');
     assert.equal(consoleDestination('/admin/analytics/finance?section=usage'), null);

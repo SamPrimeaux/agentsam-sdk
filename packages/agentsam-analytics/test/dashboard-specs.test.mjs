@@ -132,3 +132,17 @@ test('tools dashboard accepts server bucket rows without day/cache_hits (live cr
   assert.deepEqual(tools.chart.labels, ['Dec 22']);
   assert.equal(tools.tables[0].rows.length, 1);
 });
+
+
+test('unavailable health sources never appear as measured zeroes or an empty healthy inventory', () => {
+  const spec = healthDashboardSpec({
+    ok: true, range: '30d', generatedAt: '',
+    edge: { available: false, requests: null, errors: null, errorRate: null, byStatus: [], reason: 'transport_unavailable' },
+    app: { available: false, totals: { events: 0, failures: 0, successes: 0, costUsd: null, avgDurationMs: null }, operations: [], failures: [] },
+    cloudflare: { available: false, containers: [], containerUsage: null, durableObjects: null, workers: [], reason: 'provider_unavailable', packs: [] },
+  });
+  assert.ok(spec.kpis.every((kpi) => kpi.value === 'Unavailable'));
+  assert.equal(spec.tables.find(t => t.id === 'containers').empty.title, 'Container inventory unavailable');
+  assert.equal(spec.tables.find(t => t.id === 'recent').empty.title, 'App failure evidence unavailable');
+  assert.equal(spec.actions.length, 0);
+});

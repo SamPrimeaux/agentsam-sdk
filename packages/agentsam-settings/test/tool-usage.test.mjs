@@ -5,7 +5,7 @@ import { normalizeVerifiedToolUsage } from "../src/contracts/tool-usage.ts";
 const receipt = (overrides = {}) => ({
   schema: "agentsam.tool-usage.v2", scope: "authenticated_account",
   source: "agentsam_tool_call_log", range: "30d",
-  coverage: { measured_calls: 2 },
+  coverage: { measured_calls: 1, unpriced_calls: 1 },
   totals: { calls: 2, priced_calls: 1, recorded_cost_usd: 0.43 },
   ...overrides,
 });
@@ -21,7 +21,7 @@ test("real ledger with only some priced calls exposes partial coverage, never to
 });
 
 test("unpriced and empty ledgers never claim zero billed spend", () => {
-  const result = normalizeVerifiedToolUsage(receipt({totals:{
+  const result = normalizeVerifiedToolUsage(receipt({coverage:{measured_calls:0,unpriced_calls:2}, totals:{
     calls: 2, priced_calls: 0, recorded_cost_usd: 0,
   }}));
   assert.equal(result[0].value, "Not recorded");
@@ -38,5 +38,8 @@ test("untrusted non-account, malformed, and cost-coverage-inconsistent responses
   assert.deepEqual(normalizeVerifiedToolUsage(receipt({totals:{
     calls:2,priced_calls:3,recorded_cost_usd:100,
   }})),[]);
+  assert.deepEqual(normalizeVerifiedToolUsage(receipt({coverage:{measured_calls:2,unpriced_calls:1}})),[]);
+  assert.deepEqual(normalizeVerifiedToolUsage(receipt({coverage:{measured_calls:1,unpriced_calls:0}})),[]);
+  assert.deepEqual(normalizeVerifiedToolUsage(receipt({filter:{tool_key:"partial"}})),[]);
   assert.deepEqual(normalizeVerifiedToolUsage({}),[]);
 });

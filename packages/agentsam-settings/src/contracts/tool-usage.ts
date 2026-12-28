@@ -4,7 +4,8 @@ export type SettingsToolUsageReceipt = {
   scope: "authenticated_account";
   range: string;
   source: string;
-  coverage: { measured_calls: number };
+  coverage: { measured_calls: number; unpriced_calls?: number };
+  filter?: { tool_key: string | null };
   totals: { calls: number; priced_calls: number; recorded_cost_usd: number };
 };
 
@@ -25,24 +26,30 @@ export function normalizeVerifiedToolUsage(value: unknown): {
     data.source !== "agentsam_tool_call_log" || data.range !== "30d") return [];
   const coverage = obj(data.coverage);
   const totals = obj(data.totals);
-  const recorded = coverage?.measured_calls;
+  const measured = coverage?.measured_calls;
+  const unpriced = coverage?.unpriced_calls;
   const calls = totals?.calls;
   const priced = totals?.priced_calls;
   const cost = totals?.recorded_cost_usd;
-  if (!count(recorded) || !count(calls) || !count(priced) ||
-    !finite(cost) || cost < 0 || priced > recorded || calls !== recorded) return [];
+  // v2 measures cost coverage, not total traffic: measured_calls is priced_calls.
+  // Validate both against the ledger total rather than rejecting partially priced receipts.
+  const filter = obj(data.filter);
+  if (data.filter !== undefined && filter?.tool_key !== null) return [];
+  if (!count(measured) || !count(calls) || !count(priced) ||
+    !finite(cost) || cost < 0 || priced > calls || measured !== priced ||
+    (unpriced !== undefined && (!count(unpriced) || unpriced !== calls - priced))) return [];
 
   const money = priced > 0
     ? new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(cost)
     : "Not recorded";
-  const coverageText = recorded === 0 ? "No tool calls recorded in this period."
-    : priced === recorded
-      ? "All recorded tool calls have a cost field."
-      : `Costs recorded for ${priced} of ${recorded} tool calls.`;
+  const coverageText = calls === 0 ? "No tool calls recorded in this period."
+    : priced === calls
+      ? "A recorded cost is available for every tool call."
+      : `Costs recorded for ${priced} of ${calls} tool calls.`;
   return [
     { label: "Recorded tool costs", value: money,
       detail: `Last 30 days · ${coverageText} Excludes provider invoices and untracked model costs.` },
-    { label: "Tool calls", value: new Intl.NumberFormat().format(recorded),
+    { label: "Tool calls", value: new Intl.NumberFormat().format(calls),
       detail: "Last 30 days · Authenticated account tool receipts" },
   ];
 }

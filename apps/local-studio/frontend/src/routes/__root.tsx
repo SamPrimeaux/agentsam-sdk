@@ -92,7 +92,7 @@ function ApplicationOutlet() {
     // The legacy Home content remains an embedded product surface, not a shell host.
     return <AgentSamShell />;
   }
-  const isApp = pathname === "/" || /^\/(agentsam|chats|cms|sites|store|content|media|cad|samsketch|samspeaks|samsculpt|database|projects|artifacts|mail|tickets|collaborate|files|browse|cli|ship|widgets|goalguru|ideas|library|settings|docs|help)(\/|$)/.test(pathname);
+  const isApp = pathname === "/" || /^\/(agentsam|chats|cms|store|content|media|cad|samsketch|samspeaks|samsculpt|database|projects|artifacts|mail|tickets|collaborate|files|browse|cli|ship|widgets|goalguru|ideas|library|settings|docs|help)(\/|$)/.test(pathname);
   if (isApp || isStudioShellAdminPath(pathname)) return <AgentSamShell />;
   if (usesIntegratedDesktopChrome()) return <div style={{height:"100dvh",display:"flex",flexDirection:"column",overflow:"hidden"}}><div data-tauri-drag-region="" style={{height:44,flexShrink:0,background:"var(--background)"}}/><div style={{flex:1,minHeight:0,overflow:"auto"}}><Outlet /></div></div>;
   return <Outlet />;

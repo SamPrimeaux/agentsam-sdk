@@ -741,6 +741,10 @@ export interface SettingsHost {
   listServices?(): Promise<SettingsServiceRegistry>;
   /** Billing data comes from the authenticated host, never package fixtures. */
   readBilling?(): Promise<import("./billing").SettingsBillingSnapshot>;
+  /** An independent, authenticated usage read. Legacy hosts can still supply snapshot.usage. */
+  readToolUsage?(): Promise<SettingsUsage[]>;
+  /** Navigate to the host's actual usage analytics surface, when provided. */
+  openUsageAnalytics?(): void;
   /** Host generates a fresh provider session after checking account ownership. */
   openBillingPortal?(): Promise<void>;
   saveAgent?(draft: SettingsAgentDraft, id?: string): Promise<void>;

@@ -598,11 +598,11 @@
       if (!path || !path.startsWith("/") || path.startsWith("//")) return;
       event.preventDefault();
       // First-party dashboard tools stay on their canonical Studio routes.
-      // Ecommerce-owned resources (/admin/products, orders, pages, etc.) stay
+      // Ecommerce-owned editor documents (/admin/products, orders, etc.) stay
       // inside the installed Ecommerce app, not the Studio route tree.
       const studioAdminMounts = [
         "/admin/home", "/admin/agentsam", "/admin/chats", "/admin/analytics",
-        "/admin/build", "/admin/operations",
+        "/admin/build", "/admin/operations", "/admin/pages", "/admin/preferences",
         "/admin/artifacts", "/admin/browse", "/admin/cad", "/admin/campaigns",
         "/admin/canvas", "/admin/cli", "/admin/cms", "/admin/collaborate",
         "/admin/content", "/admin/database", "/admin/docs", "/admin/files",
@@ -613,10 +613,9 @@
         "/admin/themes", "/admin/tickets", "/admin/widgets",
         "/admin/apps/ecommerce-cms-agentsam",
       ];
-      // Query-addressed platform analytics still belongs to Studio. Keep
-      // analytics child documents on their existing packaged-app path.
-      const isStudioAnalyticsDestination = path.split("?", 1)[0].replace(/\/$/, "") === "/admin/analytics";
-      const isStudioBuildDestination = ["/admin/build", "/admin/operations"].includes(path.split("?", 1)[0].replace(/\/$/, ""));
+      // Platform and commerce analytics remain distinct canonical Studio routes.
+      const isStudioAnalyticsDestination = /^\/admin\/analytics(?:\/(?:overview|finance|health|security))?\/?$/.test(path.split("?", 1)[0]);
+      const isStudioBuildDestination = ["/admin/build", "/admin/operations", "/admin/pages", "/admin/preferences"].includes(path.split("?", 1)[0].replace(/\/$/, ""));
       const isStudioAdminDestination = isStudioAnalyticsDestination || isStudioBuildDestination || (!path.startsWith("/admin/analytics/") &&
         studioAdminMounts.some((mount) => path === mount || path.startsWith(mount + "/")));
       const destination = path.startsWith("/admin/") && isStudioAdminDestination ? path

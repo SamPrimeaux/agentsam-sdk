@@ -180,7 +180,7 @@ export function toolsSpec(data: Models["tool-usage"]): DashboardSpec {
       stack: true,
       allowBar: true,
       total: "sum",
-      labels: days.map((d) => bucketLabel((d as {day?:string;bucket?:string}).day ?? (d as {bucket?:string}).bucket)),
+      labels: days.map((d) => bucketLabel(d.day ?? d.bucket)),
       series: [
         { name: "Succeeded", color: "s2", data: days.map((d) => d.successes) },
         { name: "Failed", color: "bad", data: days.map((d) => d.failures) },
@@ -196,7 +196,7 @@ export function toolsSpec(data: Models["tool-usage"]): DashboardSpec {
           { label: "Calls", align: "right" },
           { label: "Failures", align: "right" },
           { label: "Avg latency", align: "right" },
-          { label: "Cache hits", align: "right" },
+          { label: "Recorded cost", align: "right" },
         ],
         rows: (data.by_tool ?? []).map((r) => ({
           cells: [
@@ -205,14 +205,17 @@ export function toolsSpec(data: Models["tool-usage"]): DashboardSpec {
             right(num(r.calls)),
             right(num(r.failures)),
             right(ms(r.average_duration_ms)),
-            right(num(r.cache_hits ?? 0)),
+            right(money(r.recorded_cost_usd)),
           ],
         })),
         empty: EMPTY,
       },
     ],
     notes: [
-      `Covers ${num(data.coverage?.measured_calls || t.calls)} recorded calls. Untracked executions and unrecorded provider costs are not included.`,
+      `Covers ${num(t.calls)} recorded calls. Untracked executions are not included.`,
+      ...(t.priced_calls != null && data.coverage?.unpriced_calls != null
+        ? [`${num(t.priced_calls)} calls have a recorded positive metered or subscription cost; ${num(data.coverage.unpriced_calls)} have no recorded positive charge. Recorded cost is not total provider billing.`]
+        : ["Recorded cost excludes unrecorded provider charges."]),
     ],
   };
 }
@@ -573,10 +576,10 @@ export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpe
     title: "Health",
     subtitle: "App reliability plus your Cloudflare containers, Durable Objects and Workers.",
     kpis: [
-      { label: "App events", value: short(totals.events), color: "s1" },
-      { label: "App failures", value: num(totals.failures), tone: totals.failures > 0 ? "warn" : "ok", color: "s2" },
-      { label: "Edge requests", value: edge.available ? short(edge.requests ?? 0) : "Connect", tone: edge.available ? undefined : "warn", color: "s3" },
-      { label: "Durable Object requests", value: cf?.durableObjects ? short(cf.durableObjects.requests) : "Connect", tone: cf?.durableObjects ? undefined : "warn", color: "s4" },
+      { label: "App events", value: data.app?.available ? short(totals.events) : "Unavailable", tone: data.app?.available ? undefined : "warn", color: "s1" },
+      { label: "App failures", value: data.app?.available ? num(totals.failures) : "Unavailable", tone: data.app?.available && totals.failures === 0 ? "ok" : "warn", color: "s2" },
+      { label: "Edge requests", value: edge.available && edge.requests != null ? short(edge.requests) : edge.connect ? "Connect" : "Unavailable", tone: edge.available && edge.requests != null ? undefined : "warn", color: "s3" },
+      { label: "Durable Object requests", value: cf?.durableObjects ? short(cf.durableObjects.requests) : cf?.connect ? "Connect" : "Unavailable", tone: cf?.durableObjects ? undefined : "warn", color: "s4" },
     ],
     actions,
     tables: [
@@ -602,10 +605,10 @@ export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpe
           ],
         })),
         empty: {
-          title: cf?.available ? "No containers on this Cloudflare account" : "Connect Cloudflare to see your containers",
+          title: cf?.available ? "No containers returned" : cf?.connect ? "Connect Cloudflare to see your containers" : "Container inventory unavailable",
           body: cf?.available
-            ? "Container applications appear here as soon as they exist on the connected account."
-            : "Use the Connect Cloudflare button above — one authorization covers containers and analytics.",
+            ? "The connected account returned no container applications."
+            : cf?.connect ? "Authorize container and analytics access in Next steps." : "Refresh or check the provider connection; this is not an empty inventory.",
         },
       },
       {
@@ -656,8 +659,8 @@ export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpe
           ],
         })),
         empty: {
-          title: cf?.available ? "No Durable Object traffic in this period" : "Connect Cloudflare to see Durable Object metrics",
-          body: "Requests, errors and storage rows come from Cloudflare GraphQL Analytics through your grant.",
+          title: cf?.durableObjects ? "No Durable Object traffic in this period" : cf?.connect ? "Connect Cloudflare to see Durable Object metrics" : "Durable Object metrics unavailable",
+          body: "Requests, errors and storage rows come from Cloudflare Analytics through your account grant.",
         },
       },
       {
@@ -680,7 +683,7 @@ export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpe
           ],
         })),
         empty: {
-          title: cf?.available ? "No Worker traffic in this period" : "Connect Cloudflare to see Worker metrics",
+          title: cf?.available ? "No Worker traffic returned" : cf?.connect ? "Connect Cloudflare to see Worker metrics" : "Worker metrics unavailable",
           body: "Worker requests and errors come from Cloudflare GraphQL Analytics through your grant.",
         },
       },
@@ -701,7 +704,7 @@ export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpe
             right(ms(row.duration_ms)),
           ],
         })),
-        empty: EMPTY,
+        empty: data.app?.available ? EMPTY : { title: "App operations unavailable", body: "No account telemetry was returned. Refresh before drawing conclusions." },
       },
       {
         id: "recent",
@@ -718,13 +721,15 @@ export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpe
             muted(dayLabel(row.occurred_at), true),
           ],
         })),
-        empty: { title: "No recent failures", body: "No failed app events were recorded in the selected range." },
+        empty: data.app?.available
+          ? { title: "No recent failures", body: "No failed app events were recorded in the selected range." }
+          : { title: "App failure evidence unavailable", body: "A successful account telemetry read is required." },
       },
     ],
     notes: [
       edge.available
-        ? `Edge: ${num(edge.requests ?? 0)} requests, ${num(edge.errors ?? 0)} server errors (${(edge.errorRate ?? 0).toFixed(2)}%).`
-        : "Edge metrics need the Cloudflare Account Analytics permission — connect above to enable them.",
+        ? `Edge: ${num(edge.requests)} requests, ${num(edge.errors)} server errors (${edge.errorRate == null ? "rate unavailable" : edge.errorRate.toFixed(2) + "%"}).`
+        : edge.connect ? "Edge metrics need the Cloudflare Account Analytics permission — authorize in Next steps." : "Edge metrics unavailable.",
       cf?.containerUsage
         ? `Containers live usage: ${num(cf.containerUsage.instances)} instances, ${cf.containerUsage.vcpus} vCPUs, ${num(cf.containerUsage.memoryMib)} MiB memory, ${num(cf.containerUsage.diskMb)} MB disk.`
         : "Container usage appears once Cloudflare is connected.",

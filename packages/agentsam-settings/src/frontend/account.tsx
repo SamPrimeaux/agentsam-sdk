@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Plus } from "lucide-react";
+import { settingsReadWithTimeout } from "./snapshot-timeout";
 import type {
   SettingsAccountHost,
   SettingsAccountAvatarOption,
@@ -16,6 +17,7 @@ import type {
  */
 
 const ERROR_COPY: Record<string, string> = {
+  settings_read_timeout: "The account service took too long to respond. Try again.",
   session_required: "Your session expired. Sign in again to manage your account.",
   current_password_required: "Enter your current password to continue.",
   current_password_invalid: "That current password is incorrect.",
@@ -74,11 +76,11 @@ function Panel({ title, description, action, children }: {
   title: string; description?: string; action?: ReactNode; children: ReactNode;
 }) {
   return (
-    <section className="py-5 first:pt-0">
+    <section className="min-w-0 py-5 first:pt-0">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-[14px] font-semibold">{title}</h2>
-          {description && <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{description}</p>}
+          <h2 className="text-base font-semibold">{title}</h2>
+          {description && <p className="mt-1 text-sm leading-5 text-muted-foreground">{description}</p>}
         </div>
         {action}
       </div>
@@ -89,20 +91,20 @@ function Panel({ title, description, action, children }: {
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <label className="block">
-      <span className="block text-[11px] font-medium text-foreground">{label}</span>
+    <label className="block min-w-0">
+      <span className="block text-sm font-medium text-foreground">{label}</span>
       <span className="mt-1.5 block">{children}</span>
-      {hint && <span className="mt-1 block text-[10px] text-muted-foreground">{hint}</span>}
+      {hint && <span className="mt-1 block text-xs text-muted-foreground">{hint}</span>}
     </label>
   );
 }
 
 const inputClass =
-  "h-10 w-full rounded-lg border border-border bg-background px-3 text-[12px] text-foreground outline-none transition focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-60";
+  "min-h-11 w-full min-w-0 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none transition focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-60";
 const primaryButton =
-  "inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-[12px] font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50";
 const secondaryButton =
-  "inline-flex h-9 items-center justify-center rounded-lg border border-border px-3 text-[12px] font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50";
 
 function Notice({ tone, children }: { tone: "error" | "success"; children: ReactNode }) {
   return (
@@ -252,7 +254,7 @@ function ProfileForm({ host, overview, onSaved }: {
 
   return (
     <Panel title="Profile" description="Your account name and the image shown across AgentSam.">
-      <form onSubmit={submit} className="space-y-4 rounded-xl border border-border/70 p-4">
+      <form onSubmit={submit} className="space-y-4 rounded-xl border border-border/70 bg-card p-4">
         <div className="flex flex-wrap items-center gap-4">
           <div className="relative size-24 shrink-0">
             <AccountAvatar key={profile.id} profile={profile} initials={initials} className="size-24 border border-border text-[26px]" />
@@ -265,7 +267,7 @@ function ProfileForm({ host, overview, onSaved }: {
               disabled={avatarBusy} onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void uploadPhoto(file); }} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[14px] font-semibold">{draft.displayName || profile.displayName || "Your account"}</p>
+            <p className="truncate text-base font-semibold">{draft.displayName || profile.displayName || "Your account"}</p>
             <p className="truncate text-[12px] text-muted-foreground">{profile.email}</p>
             {followsActive && <p className="mt-1 text-xs text-muted-foreground">Follows your active companion</p>}
             <div className="mt-2 flex flex-wrap gap-2">
@@ -290,7 +292,7 @@ function ProfileForm({ host, overview, onSaved }: {
           <div className="rounded-lg border border-border/70 p-3">
             <div className="mb-3 flex items-center justify-between gap-3">
               <p className="text-[12px] font-medium">Choose an account avatar</p>
-              <span className="text-[10px] text-muted-foreground">Your active companion setting stays unchanged</span>
+              <span className="text-xs text-muted-foreground">Your active companion setting stays unchanged</span>
             </div>
             {loadingCompanions ? <p className="text-[11px] text-muted-foreground">Loading companions…</p> : avatarOptions.length ? (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
@@ -301,7 +303,7 @@ function ProfileForm({ host, overview, onSaved }: {
                     <img src={option.avatarUrl} alt="" className="size-11 shrink-0 rounded-full object-cover" />
                     <span className="min-w-0">
                       <span className="block truncate text-[11px] font-medium">{option.name}</span>
-                      <span className="block truncate text-[10px] text-muted-foreground">{option.animal}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{option.animal}</span>
                     </span>
                   </button>
                 ))}
@@ -309,7 +311,7 @@ function ProfileForm({ host, overview, onSaved }: {
             ) : <p className="text-[11px] text-muted-foreground">No companion portraits are available yet.</p>}
           </div>
         )}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4" style={{gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,220px),1fr))"}}>
           <Field label="Name">
             <input className={inputClass} value={draft.displayName} maxLength={80} required autoComplete="name"
               onChange={(e) => setDraft((d) => ({ ...d, displayName: e.target.value }))}/>
@@ -365,7 +367,7 @@ function EmailForm({ host, profile, hasPassword, onSaved }: {
 
   return (
     <Panel title="Sign-in email" description="This address is used to sign in and identify the owner account.">
-      <form onSubmit={submit} className="grid gap-3 rounded-xl border border-border/70 p-4 sm:grid-cols-2">
+      <form onSubmit={submit} className="grid gap-3 rounded-xl border border-border/70 bg-card p-4" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,220px),1fr))" }}>
         <Field label="Current email">
           <input className={inputClass} value={profile.email} readOnly disabled />
         </Field>
@@ -376,10 +378,10 @@ function EmailForm({ host, profile, hasPassword, onSaved }: {
         {hasPassword ? <Field label="Current password" hint="Confirm this change with your password.">
           <input className={inputClass} type="password" value={currentPassword} required autoComplete="current-password"
             onChange={event => setCurrentPassword(event.target.value)} />
-        </Field> : <div className="flex items-center text-[11px] text-muted-foreground sm:col-span-2">
+        </Field> : <div className="col-span-full flex items-center text-xs text-muted-foreground">
           Add a password in the Password section before changing your sign-in email.
         </div>}
-        <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+        <div className="col-span-full flex flex-wrap items-center gap-3">
           <button type="submit" className={primaryButton} disabled={!hasPassword || !dirty || !currentPassword || busy}>
             {busy ? "Updating…" : "Update sign-in email"}
           </button>
@@ -413,8 +415,8 @@ function PasswordForm({ host, hasPassword, onSaved }: {
       description={hasPassword
         ? "Change the password you use to sign in with email."
         : "You sign in with a connected provider. Add a password to also sign in with email."}>
-      <form onSubmit={submit} className="space-y-4 rounded-xl border border-border/70 p-4">
-        <div className="grid gap-4 sm:grid-cols-3">
+      <form onSubmit={submit} className="space-y-4 rounded-xl border border-border/70 bg-card p-4">
+        <div className="grid gap-4" style={{gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,200px),1fr))"}}>
           {hasPassword && <Field label="Current password">
             <input className={inputClass} type="password" autoComplete="current-password" required value={draft.currentPassword}
               onChange={(e) => setDraft((d) => ({ ...d, currentPassword: e.target.value }))}/>
@@ -485,7 +487,7 @@ function BackupCodes({ host, overview, onSaved }: {
             {backupCodes.total ? "Regenerate codes" : "Generate codes"}
           </button>
         : undefined}>
-      <div className="space-y-3 rounded-xl border border-border/70 p-4">
+      <div className="space-y-3 rounded-xl border border-border/70 bg-card p-4">
         <p className="text-[12px]">{status}</p>
         {backupCodes.total > 0 && backupCodes.remaining <= 2 && !codes && (
           <p className="text-[11px] text-[var(--settings-warning-ink)]">
@@ -529,14 +531,19 @@ function BackupCodes({ host, overview, onSaved }: {
 }
 
 function Sessions({ host, onChanged }: { host: SettingsAccountHost; onChanged: () => Promise<void> }) {
-  const [sessions, setSessions] = useState<SettingsAccountSession[] | null>(null);
+  const [sessionState, setSessionState] = useState<{ host: SettingsAccountHost; sessions: SettingsAccountSession[] } | null>(null);
+  const sessions = sessionState?.host === host ? sessionState.sessions : null;
+  const request = useRef(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
-    try { setSessions(await host.listAccountSessions()); setError(""); }
-    catch (err) { setError(describeError(err)); }
+    const version = ++request.current;
+    try {
+      const sessions = await settingsReadWithTimeout(() => host.listAccountSessions());
+      if (version === request.current) { setSessionState({ host, sessions }); setError(""); }
+    } catch (err) { if (version === request.current) { setSessionState(null); setError(describeError(err)); } }
   }, [host]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); return () => { request.current += 1; }; }, [load]);
 
   async function revoke(id: string) {
     setBusy(id); setError("");
@@ -559,7 +566,7 @@ function Sessions({ host, onChanged }: { host: SettingsAccountHost; onChanged: (
             {busy === "others" ? "Signing out…" : `Sign out ${others} other${others === 1 ? "" : "s"}`}
           </button>
         : undefined}>
-      <div className="rounded-xl border border-border/70">
+      <div className="rounded-xl border border-border/70 bg-card">
         {sessions === null && !error && <p className="p-4 text-[11px] text-muted-foreground">Loading sessions…</p>}
         {sessions?.map((session) => (
           <div key={session.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3 last:border-b-0">
@@ -568,7 +575,7 @@ function Sessions({ host, onChanged }: { host: SettingsAccountHost; onChanged: (
                 {sessionLabel(session)}
                 {session.current && <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-[10px] font-normal text-muted-foreground">This device</span>}
               </p>
-              <p className="text-[10px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Active {formatWhen(session.lastActiveAt)} · started {formatWhen(session.createdAt)}
               </p>
             </div>
@@ -579,29 +586,52 @@ function Sessions({ host, onChanged }: { host: SettingsAccountHost; onChanged: (
             )}
           </div>
         ))}
-        {error && <div className="p-4"><Notice tone="error">{error}</Notice></div>}
+        {sessions?.length === 0 && <p className="p-4 text-sm text-muted-foreground">No active sessions were reported.</p>}
+        {error && <div className="p-4"><Notice tone="error">{error}</Notice>
+          <button type="button" className={secondaryButton + " mt-3"} onClick={() => void load()}>Retry sessions</button></div>}
       </div>
     </Panel>
   );
 }
 
 export function SettingsAccountPanel({ host, footer }: { host: SettingsAccountHost; footer?: ReactNode }) {
-  const [overview, setOverview] = useState<SettingsAccountOverview | null>(null);
+  const [accountState, setAccountState] = useState<{host: SettingsAccountHost; overview: SettingsAccountOverview} | null>(null);
+  const overview = accountState?.host === host ? accountState.overview : null;
   const [error, setError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
+  const request = useRef(0);
   const load = useCallback(async () => {
-    try { setOverview(await host.readAccount()); setError(""); }
-    catch (err) { setError(describeError(err)); }
+    const version = ++request.current;
+    setError("");
+    try {
+      const overview = await settingsReadWithTimeout(() => host.readAccount());
+      if (version === request.current) setAccountState({ host, overview });
+    } catch (err) {
+      if (version === request.current) { setAccountState(null); setError(describeError(err)); }
+    }
   }, [host]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); return () => { request.current += 1; }; }, [load]);
 
   if (error && !overview) {
     return <Panel title="Account"><div className="rounded-xl border border-border/70 p-4"><Notice tone="error">{error}</Notice>
       <button type="button" className={`${secondaryButton} mt-3`} onClick={() => void load()}>Try again</button></div></Panel>;
   }
-  if (!overview) return <p className="py-5 text-[11px] text-muted-foreground">Loading your account…</p>;
+  if (!overview) return <div role="status" className="rounded-xl border border-border bg-card p-5">
+    <p className="text-sm text-muted-foreground">Checking your account…</p>
+    <div aria-hidden="true" className="mt-4 space-y-3"><div className="h-5 w-2/3 animate-pulse rounded bg-muted" /><div className="h-5 w-1/2 animate-pulse rounded bg-muted" /></div>
+  </div>;
   return (
     <>
+      <div className="grid min-w-0 gap-3 rounded-xl border border-border bg-card p-4" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,240px),1fr))" }}>
+        <div className="flex min-w-0 items-center gap-3">
+          <AccountAvatar key={overview.profile.id} profile={overview.profile} initials={(overview.profile.displayName || overview.profile.email).trim().slice(0,1).toUpperCase()} className="size-12 border border-border text-lg" />
+          <div className="min-w-0"><p className="break-words text-sm font-semibold">{overview.profile.displayName || overview.profile.email}</p><p className="break-all text-xs text-muted-foreground">{overview.profile.email}</p></div>
+        </div>
+        <dl className="grid grid-cols-2 gap-3 text-sm">
+          <div className="min-w-0"><dt className="text-xs text-muted-foreground">Active sessions</dt><dd className="mt-1 font-semibold tabular-nums">{overview.security.activeSessions}</dd></div>
+          <div className="min-w-0"><dt className="text-xs text-muted-foreground">Password sign-in</dt><dd className="mt-1 font-semibold">{overview.security.hasPassword ? "Enabled" : "Not set"}</dd></div>
+        </dl>
+      </div>
       <ProfileForm host={host} overview={overview} onSaved={load}/>
       <EmailForm host={host} profile={overview.profile} hasPassword={overview.security.hasPassword} onSaved={load}/>
       <PasswordForm host={host} hasPassword={overview.security.hasPassword} onSaved={load}/>

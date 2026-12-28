@@ -27,7 +27,8 @@ test("General settings is a navigable home, not a product-context status log", a
   assert.match(manifest, /\{ id: "preferences", label: "Preferences" \}/);
   assert.match(general, /view === "account"/);
   assert.match(general, /view === "preferences"/);
-  assert.match(general, /host\.account\.readAccount\(\)/);
+  assert.match(general, /const account = host\.account;/);
+  assert.match(general, /settingsReadWithTimeout\(\(\) => account\.readAccount\(\)\)/);
   assert.match(general, /<SettingsAccountPanel host=\{host\.account\}/);
   assert.match(general, /SettingsHomeRow/);
   assert.match(general, /onViewChange\("overview"\)/);

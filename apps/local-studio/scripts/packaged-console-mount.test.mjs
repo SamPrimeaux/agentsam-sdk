@@ -8,17 +8,15 @@ import { studioNavigationProjection } from './studio-navigation.mjs';
 
 test('platform routes resolve to the real Ecommerce application bundle', () => {
   for (const [path, file] of [
-    ['/admin/pages', 'pages.html'],
     ['/admin/sites/site_a/pages/page_a/editor', 'theme-editor.html'],
     ['/admin/css/console.css', 'css/console.css'],
     ['/admin/js/shell.js', 'js/shell.js'],
     ['/admin/partials/growth-app.html', 'partials/growth-app.html'],
-    ['/admin/analytics/overview', '_spa/index.html'],
   ]) assert.equal(resolveConsoleFile(path), file, path);
   assert.equal(resolveConsoleFile('/admin/home'), null, 'Studio owns the top-level home entry');
   assert.equal(resolveConsoleFile('/admin/store'), null, 'Studio owns the canonical store route');
   assert.equal(resolveConsoleFile('/admin/home', { allowEmbeddedHome: true }), 'home.html', 'only the installed-app frame may request the packaged home');
-  for (const path of ['/sites', '/api/admin/me', '/admin/../../secret', '/admin/unknown']) {
+  for (const path of ['/sites', '/admin/sites', '/admin/pages', '/admin/preferences', '/admin/analytics/overview', '/admin/analytics/security', '/api/admin/me', '/admin/../../secret', '/admin/unknown']) {
     assert.equal(resolveConsoleFile(path), null, path);
   }
 });
@@ -78,7 +76,7 @@ test('immutable product sources and packaged shell are the authority', () => {
   const workerFirstMatch = cloudflare.match(/"run_worker_first":\s*(\[[^\]]+\])/);
   assert.ok(workerFirstMatch, 'run_worker_first missing');
   const runWorkerFirst = JSON.parse(workerFirstMatch[1]);
-  for (const route of ['/admin', '/admin/*', '/sites', '/samsketch', '/projects', '/projects/*']) {
+  for (const route of ['/admin', '/admin/*', '/samsketch', '/projects', '/projects/*']) {
     assert.ok(runWorkerFirst.includes(route), 'Worker must own route: ' + route);
   }
 
@@ -166,9 +164,9 @@ test('AgentSam app and approved Ecommerce groups keep their actual route ownersh
   assert.equal(library.label, 'Library');
   assert.deepEqual(Array.from(library.children, (item) => item.href), ['/media/images','/media/videos','/media/models','/media/files']);
   const analytics = context.NAV.main.find((item) => item.id === 'analytics');
-  assert.equal(analytics.href, '/admin/analytics/overview');
+  assert.equal(analytics.href, '/admin/analytics');
   assert.deepEqual(Array.from(analytics.children, (entry) => entry.href), [
-    '/admin/analytics', '/admin/analytics/finance', '/admin/analytics/health'
+    '/admin/analytics', '/admin/analytics/overview', '/admin/analytics/finance', '/admin/analytics/health'
   ]);
   assert.equal(analytics.children.find((entry) => entry.id === 'platform-analytics')?.label, 'Platform analytics');
   assert.equal(analytics.children.find((entry) => entry.id === 'platform-analytics')?.exact, true);
@@ -224,7 +222,7 @@ test('Studio-owned admin URLs reuse existing apps and preserve flat compatibilit
   assert.equal(resolveConsoleFile('/admin/theme-editor'), null, 'legacy Theme Editor entry is handled by the host redirect');
   const worker = readFileSync(new URL('../backend/worker/index.js', import.meta.url), 'utf8');
   assert.match(worker, /!isStudioAdminPath\(url\.pathname\)/);
-  assert.match(worker, /import \{ canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath, isRetiredSitesPath \} from [^;]+studio-admin-routes\.mjs/);
+  assert.match(worker, /import \{ canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath \} from [^;]+studio-admin-routes\.mjs/);
 });
 
 test('Growth appearance is a host-only, theme-token override', () => {
@@ -351,12 +349,15 @@ test('embedded desktop navigation reaches its parent and API requests use the na
   visit('/admin/build?view=tunnels');
   visit('/admin/operations?section=email');
   visit('/admin/analytics/health');
+  visit('/admin/pages?site_id=site-a');
+  visit('/admin/preferences?site_slug=store-a');
+  visit('/admin/analytics/security?range=7d');
   visit('/admin/analytics?section=usage&section=finance'); // Native host validates malformed search.
   visit('/admin/products','_blank');
   visit('https://other.example/admin/products');
   assert.deepEqual(destinations,[
     '/admin/agentsam','/admin/mail','/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fproducts%3Fview%3Dcollections',
-    '/admin/analytics?section=tool-usage','/admin/build?view=tunnels','/admin/operations?section=email','/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fanalytics%2Fhealth',
+    '/admin/analytics?section=tool-usage','/admin/build?view=tunnels','/admin/operations?section=email','/admin/analytics/health','/admin/pages?site_id=site-a','/admin/preferences?site_slug=store-a','/admin/analytics/security?range=7d',
     '/admin/analytics?section=usage&section=finance',
   ]);
   assert.equal(context.window.location.hash,'');

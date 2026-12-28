@@ -134,7 +134,7 @@ export function providerRuntimeView(input: {
           ? probe?.state === "checking"
             ? "Verifying this machine (runtime.verify)…"
             : "Verify machine — if it fails, the exact reason is shown here."
-          : "Add this computer under Your devices above, then Verify machine.";
+          : "Add this computer under Devices, then Verify machine.";
     return {
       grant, discovery, exec, nextAction,
       attachable: hasActiveSession || verified,
@@ -151,7 +151,7 @@ export function providerRuntimeView(input: {
           verified ? `yes${machine.health_checked_at ? ` · ${new Date(machine.health_checked_at * 1000).toLocaleString()}` : ""}` : "no",
           hasActiveSession ? "attached" : verified ? "attachable" : "not verified",
         ]] : [],
-        empty: "No machine record yet. Add this computer under Your devices.",
+        empty: "No machine record yet. Add this computer under Devices.",
       }],
     };
   }

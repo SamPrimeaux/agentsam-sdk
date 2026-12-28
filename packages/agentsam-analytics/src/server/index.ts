@@ -590,6 +590,8 @@ export async function queryAgentSamToolUsage(ctx: AnalyticsQueryContext, rawRang
   return {
     schema: "agentsam.tool-usage.v2",
     range,
+    generated_at: new Date().toISOString(),
+    source: "agentsam_tool_call_log",
     scope: "authenticated_account",
     filter: { tool_key: tool },
     totals: {

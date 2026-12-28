@@ -104,12 +104,12 @@ export function studioNavigationProjection({ repoRoot = ROOT, manifestPath = pat
         { id: "models", label: "Models", href: "/media/models" },
         { id: "files", label: "All files", href: "/media/files" },
       ] },
-      { id: "analytics", label: "Analytics", href: "/admin/analytics/overview", icon: "chart-no-axes-combined", children: [
-        // Bare analytics is the host platform; existing child paths retain their
-        // document routing and compatibility across installed applications.
+      { id: "analytics", label: "Analytics", href: "/admin/analytics", icon: "chart-no-axes-combined", children: [
+        // Separate the measured platform workspace from packaged commerce analytics.
         { id: "platform-analytics", label: "Platform analytics", href: "/admin/analytics", exact: true },
-        { id: "finance", label: "Finance", href: "/admin/analytics/finance" },
-        { id: "health", label: "Health", href: "/admin/analytics/health" },
+        { id: "commerce-analytics", label: "Commerce analytics", href: "/admin/analytics/overview" },
+        { id: "finance", label: "Commerce finance", href: "/admin/analytics/finance" },
+        { id: "health", label: "Commerce health", href: "/admin/analytics/health" },
       ] },
       { id: "build", label: "Build", href: "/admin/build", icon: "box", exact: true },
     ],
