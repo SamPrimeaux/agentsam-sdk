@@ -895,8 +895,8 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
               </section>
             ) : (
               <section className="mt-[20px] overflow-hidden rounded-[9px] border border-border bg-card">
-                <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                  <div>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+                  <div className="min-w-0">
                     <h2 className="text-[14px] font-semibold">Webhook destinations</h2>
                     <p className="mt-1 text-[11px] text-muted-foreground">{webhooks.length} of 10 configured</p>
                   </div>
@@ -906,18 +906,18 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
                 </div>
                 <div className="divide-y divide-border">
                   {webhooks.map((webhook) => (
-                    <div key={webhook.id} className="flex items-center justify-between gap-4 px-4 py-[14px] max-sm:items-start max-sm:flex-col">
-                      <div className="flex min-w-0 items-center gap-3">
+                    <div key={webhook.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-[14px]">
+                      <div className="flex min-w-[min(100%,16rem)] flex-[1_1_16rem] items-start gap-3">
                         <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-primary"><Link2 className="size-[18px]" /></div>
-                        <div className="min-w-0">
-                          <div className="text-[12px] font-semibold">{webhook.name}</div>
-                          <div className="mt-1 truncate text-[11px] text-muted-foreground">{webhook.url}</div>
+                        <div className="min-w-0 flex-1">
+                          <div className="break-words text-[12px] font-semibold">{webhook.name}</div>
+                          <div className="mt-1 truncate text-[11px] text-muted-foreground" title={webhook.url}>{webhook.url}</div>
                           <div className="mt-1 text-[10px] text-muted-foreground">
                             Last delivery: {statusLabel(webhook.lastDeliveryStatus)}{webhook.lastDeliveryAt ? ` · ${formatTime(webhook.lastDeliveryAt)}` : ""}
                           </div>
                         </div>
                       </div>
-                      <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-end">
+                      <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
                         <span className="rounded-full bg-muted px-2 py-1 text-[10px] font-medium text-foreground">{webhook.status === "active" ? "Enabled" : "Paused"}</span>
                         <span className="text-[11px] text-muted-foreground">{authLabel(webhook.auth)}</span>
                         <button type="button" onClick={() => void testDelivery(webhook.id)} disabled={saving || !!listError || webhook.status !== "active"} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted disabled:opacity-50">Test</button>
