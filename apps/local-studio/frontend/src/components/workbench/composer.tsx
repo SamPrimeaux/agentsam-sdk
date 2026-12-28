@@ -1,3 +1,4 @@
+import { isOffline } from '@/lib/connectivity';
 import { ASK_AGENTSAM_LAUNCH_EVENT } from '@inneranimalmedia/agentsam-workbench/widgets';
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, ArrowUp, FolderOpen, ImagePlus, Maximize2, Mic, FileCode, FileText, Monitor, Palette, Paperclip, Pause, Play, Plug, Square, Target, Trash2, Workflow, X } from "lucide-react";
@@ -202,7 +203,7 @@ export function Composer({
 
   async function submitWithAttachments() {
     if (imageMode) { await generateImage(); return; }
-    if ((pendingAnnotations.length || artifactContext) && typeof navigator !== 'undefined' && !navigator.onLine) {
+    if ((pendingAnnotations.length || artifactContext) && isOffline()) {
       toast.message('Annotations will stay attached. Send them when this conversation is online.');
       return;
     }

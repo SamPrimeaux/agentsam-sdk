@@ -1,6 +1,7 @@
-import { createFileRoute, Navigate } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 import { EcommerceAppView } from './apps/ecommerce-cms-agentsam';
 import { themeStoreTrySelection } from '@/lib/apps/theme-store-selection';
+import { ThemeStoreInstallEntry } from '@/components/store/ThemeStoreInstallEntry';
 import { OnlineStorePage } from '@/components/store/OnlineStorePage';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
 import { RedirectToSignIn } from '@/lib/auth/gates';
@@ -27,8 +28,8 @@ export const Route = createFileRoute('/(apps)/admin/store')({
     if (!user) return <RedirectToSignIn />;
     const selected = themeStoreTrySelection(search);
     // Never mount the full embedded Ecommerce CMS for a public Add handoff.
-    // /admin/sites executes one authenticated install request without previews.
-    if (selected) return <Navigate to="/admin/sites" search={selected} replace />;
+    // The handoff executes one authenticated install request without previews.
+    if (selected) return <ThemeStoreInstallEntry selection={selected} />;
     if (search.stock) return <EcommerceAppView search={{ ...search, page: '/admin/store' }} />;
     return <OnlineStorePage siteId={search.site_id} view={search.view} />;
   },

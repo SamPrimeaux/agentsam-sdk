@@ -1,20 +1,7 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+import { isOffline, subscribeConnectivity } from "@/lib/connectivity";
 
-/** Always starts as `true` on SSR + first client paint to avoid hydration mismatch. */
+/** Always `true` on SSR and first client paint to avoid hydration mismatch. */
 export function useOnline() {
-  const [online, setOnline] = useState(true);
-
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener("online", on);
-    window.addEventListener("offline", off);
-    setOnline(navigator.onLine);
-    return () => {
-      window.removeEventListener("online", on);
-      window.removeEventListener("offline", off);
-    };
-  }, []);
-
-  return online;
+  return useSyncExternalStore(subscribeConnectivity, () => !isOffline(), () => true);
 }

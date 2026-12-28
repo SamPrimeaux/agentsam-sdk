@@ -3,6 +3,7 @@
  * flushed on reconnect, on tab refocus, on service-worker Background Sync,
  * and once at startup (queued work from a previous offline session).
  */
+import { isOffline } from "@/lib/connectivity";
 import { createOfflineEngine, nextBackoffMs, type OfflineStatus } from "./engine";
 import { createIndexedDbStore } from "./store";
 
@@ -37,7 +38,7 @@ export function startOfflineSync() {
   const flush = () => void engine.flush().then(scheduleRetry);
   window.addEventListener("online", flush);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && navigator.onLine) flush();
+    if (document.visibilityState === "visible" && !isOffline()) flush();
   });
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", (event) => {
@@ -45,7 +46,7 @@ export function startOfflineSync() {
     });
   }
   void engine.refreshStatus().then(() => {
-    if (navigator.onLine) flush();
+    if (!isOffline()) flush();
   });
 }
 
