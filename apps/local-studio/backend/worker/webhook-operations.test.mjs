@@ -120,6 +120,13 @@ test('outbound webhook operations persist, enqueue, deliver, inspect, pause and 
   assert.equal(testResponse.status,200);
   const testResult=await testResponse.json();
   assert.equal(testResult.delivery.status,'queued');
+  const queuedHistory=await handleWebhookOperations(request('/api/operations/webhooks/'+webhookId+'/deliveries'),env,'acct_1','user_1');
+  const [queuedRow]=(await queuedHistory.json()).deliveries;
+  assert.equal(queuedRow.id,testResult.delivery.id);
+  assert.equal(queuedRow.status,'queued');
+  assert.equal(queuedRow.attempt_id,null);
+  assert.equal(queuedRow.delivery_completed_at_unix,null);
+  assert.ok(queuedRow.next_attempt_at_unix);
   const queuedJob=await DB.prepare("SELECT logical_queue,kind FROM agentsam_queue_job WHERE account_id='acct_1'").bind().first();
   assert.equal(queuedJob.logical_queue,'webhooks');
   assert.equal(queuedJob.kind,'webhook.delivery');
@@ -140,7 +147,13 @@ test('outbound webhook operations persist, enqueue, deliver, inspect, pause and 
 
   const history=await handleWebhookOperations(request('/api/operations/webhooks/'+webhookId+'/deliveries'),env,'acct_1','user_1');
   assert.equal(history.status,200);
-  assert.equal((await history.json()).deliveries.length,1);
+  const deliveredRows=(await history.json()).deliveries;
+  assert.equal(deliveredRows.length,1);
+  assert.equal(deliveredRows[0].id,testResult.delivery.id);
+  assert.equal(deliveredRows[0].status,'delivered');
+  assert.equal(deliveredRows[0].attempt_status,'succeeded');
+  assert.equal(deliveredRows[0].attempt_response_status,202);
+  assert.ok(deliveredRows[0].delivery_completed_at_unix);
 
   const pause=await handleWebhookOperations(request('/api/operations/webhooks/'+webhookId,'PATCH',{status:'disabled'}),env,'acct_1','user_1');
   assert.equal(pause.status,200);
@@ -323,4 +336,38 @@ test("secret URL is never returned or persisted in plaintext and resolves only f
  const summary=await drainWebhookDeliveries(env,{resolveSecret,fetchImpl:async(target)=>{assert.equal(target,url);return new Response(url,{status:200})}});
  assert.equal(summary.completed,1);
  const attempt=await DB.prepare("SELECT response_preview FROM agentsam_webhook_delivery_attempts").bind().first();assert.equal(attempt.response_preview,"");
+});
+
+test('history differentiates scheduled retry from failed attempt and remains account scoped', async (t) => {
+  const DB=d1Database();
+  t.after(()=>DB.close());
+  const env={DB,AGENTSAM_ENVIRONMENT:'local'};
+  const create=await handleWebhookOperations(request('/api/operations/webhooks','POST',{
+    name:'Temporary downstream failure',url:'https://receiver.customer.net/retry',auth:'none',events:['workflow.failed'],
+  }),env,'acct_1','user_1');
+  const webhook=(await create.json()).webhook;
+  const testResponse=await handleWebhookOperations(request('/api/operations/webhooks/'+webhook.id+'/test','POST',{}),env,'acct_1','user_1');
+  const receipt=(await testResponse.json()).delivery;
+  const now=Math.floor(Date.now()/1000);
+  const drained=await drainWebhookDeliveries(env,{
+    fetchImpl:async()=>new Response('try later',{status:503}),
+    now:()=>now,
+  });
+  assert.equal(drained.retried,1);
+  const path='/api/operations/webhooks/'+webhook.id+'/deliveries';
+  const history=await handleWebhookOperations(request(path),env,'acct_1','user_1');
+  const [row]=(await history.json()).deliveries;
+  assert.equal(row.id,receipt.id);
+  assert.equal(row.status,'queued');
+  assert.equal(row.attempt_status,'failed');
+  assert.equal(row.attempt_response_status,503);
+  assert.equal(row.delivery_completed_at_unix,null);
+  assert.ok(row.next_attempt_at_unix>now);
+
+  await DB.prepare("INSERT INTO accounts VALUES ('acct_2','active')").bind().run();
+  await DB.prepare("INSERT INTO account_memberships VALUES ('acct_2','user_2','active','owner')").bind().run();
+  const denied=await handleWebhookOperations(request(path),env,'acct_2','user_2');
+  assert.equal(denied.status,404);
+  const deniedMembership=await handleWebhookOperations(request(path),env,'acct_1','user_2');
+  assert.equal(deniedMembership.status,403);
 });

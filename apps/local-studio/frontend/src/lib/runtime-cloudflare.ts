@@ -148,10 +148,11 @@ export type CloudflareRuntime = {
 
 export type CloudflareRange = "24h" | "7d" | "30d";
 
-export async function loadCloudflareRuntime(range: CloudflareRange): Promise<CloudflareRuntime> {
+export async function loadCloudflareRuntime(range: CloudflareRange, signal?: AbortSignal): Promise<CloudflareRuntime> {
   const response = await fetch(`/api/runtime/cloudflare?range=${encodeURIComponent(range)}`, {
     credentials: "same-origin",
     headers: { accept: "application/json" },
+    signal,
   });
   const payload = (await response.json().catch(() => ({}))) as Partial<CloudflareRuntime>;
   if (!response.ok || !payload.sections || !payload.connection) {
@@ -226,4 +227,76 @@ export function invocationTypeLabel(type: string): string {
     case "rpc": return "RPC";
     default: return type;
   }
+}
+
+/** Account-scoped Worker metadata. Provider script/code/env/credential values are not returned. */
+export type CloudflareWorker = {
+  id: string;
+  name: string;
+  created_on: string | null;
+  updated_on: string | null;
+  deployed_on: string | null;
+  logpush: boolean | null;
+  observability_enabled: boolean | null;
+  issues_enabled: boolean | null;
+};
+
+export type CloudflareWorkerInventory = CloudflareSection<{
+  items: CloudflareWorker[];
+  page: number;
+  page_size: number;
+  total: number | null;
+  has_next: boolean;
+  limit_reached: boolean;
+}>;
+
+export type CloudflareWorkerDetail =
+  | {
+    state: "ready";
+    worker: CloudflareWorker;
+    deployments: CloudflareSection<{
+      items: Pick<CloudflareDeployment, "id" | "created_on" | "source" | "strategy" | "versions">[];
+      truncated: boolean;
+    }>;
+    observability: CloudflareSection<{
+      items: Pick<CloudflareIssue, "id" | "type" | "status" | "count" | "first_observed" | "last_observed">[];
+      truncated: boolean;
+    }>;
+  }
+  | { state: "repair"; repair: CloudflareRepair }
+  | { state: "missing" };
+
+export type CloudflareWorkers = {
+  ok: boolean;
+  checked_at: number;
+  account: { id: string; label: string } | null;
+  connection: CloudflareRuntime["connection"];
+  inventory: CloudflareWorkerInventory | null;
+  detail: CloudflareWorkerDetail | null;
+};
+
+/** Keep provider and account authority server-side. The only selectable identifier is the Worker. */
+export async function loadCloudflareWorkers(
+  query: { page: number } | { worker: string },
+  signal?: AbortSignal,
+): Promise<CloudflareWorkers> {
+  const params = "worker" in query
+    ? new URLSearchParams({ worker: query.worker })
+    : new URLSearchParams({ page: String(query.page) });
+  const response = await fetch("/api/runtime/cloudflare/workers?" + params.toString(), {
+    credentials: "same-origin",
+    headers: { accept: "application/json" },
+    signal,
+  });
+  const payload = (await response.json().catch(() => ({}))) as Partial<CloudflareWorkers>;
+  if (!response.ok || !payload.connection || payload.ok !== true) {
+    throw new Error(response.status === 401
+      ? "Sign in again to inspect your Cloudflare Workers."
+      : "Could not load Workers from your Cloudflare account. Try again.");
+  }
+  if (payload.connection.state === "connected"
+    && ("worker" in query ? !payload.detail : !payload.inventory)) {
+    throw new Error("Cloudflare returned an incomplete resource response. Try again.");
+  }
+  return payload as CloudflareWorkers;
 }

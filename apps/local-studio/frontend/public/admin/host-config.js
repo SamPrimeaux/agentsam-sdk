@@ -602,6 +602,7 @@
       // inside the installed Ecommerce app, not the Studio route tree.
       const studioAdminMounts = [
         "/admin/home", "/admin/agentsam", "/admin/chats", "/admin/analytics",
+        "/admin/build", "/admin/operations",
         "/admin/artifacts", "/admin/browse", "/admin/cad", "/admin/campaigns",
         "/admin/canvas", "/admin/cli", "/admin/cms", "/admin/collaborate",
         "/admin/content", "/admin/database", "/admin/docs", "/admin/files",
@@ -615,7 +616,8 @@
       // Query-addressed platform analytics still belongs to Studio. Keep
       // analytics child documents on their existing packaged-app path.
       const isStudioAnalyticsDestination = path.split("?", 1)[0].replace(/\/$/, "") === "/admin/analytics";
-      const isStudioAdminDestination = isStudioAnalyticsDestination || (!path.startsWith("/admin/analytics/") &&
+      const isStudioBuildDestination = ["/admin/build", "/admin/operations"].includes(path.split("?", 1)[0].replace(/\/$/, ""));
+      const isStudioAdminDestination = isStudioAnalyticsDestination || isStudioBuildDestination || (!path.startsWith("/admin/analytics/") &&
         studioAdminMounts.some((mount) => path === mount || path.startsWith(mount + "/")));
       const destination = path.startsWith("/admin/") && isStudioAdminDestination ? path
         : path.startsWith("/admin/")

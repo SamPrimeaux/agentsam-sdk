@@ -23,6 +23,13 @@ import { createPluginOAuthPermissionRegistry } from './cloudflare-plugin-permiss
 
 const API_BASE = 'https://api.cloudflare.com/client/v4';
 const ROUTE = '/api/runtime/cloudflare';
+const WORKERS_ROUTE = ROUTE + '/workers';
+const WORKERS_PAGE_SIZE = 50;
+const WORKERS_MAX_PAGE = 1000;
+const WORKER_DEPLOYMENT_LIMIT = 20;
+const WORKER_ISSUE_LIMIT = 25;
+const WORKER_ID_PATTERN = /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}$/;
+const WORKER_NAME_PATTERN = /^[a-z0-9_][a-z0-9_-]{0,127}$/;
 const RANGES = { '24h': 24 * 60 * 60 * 1000, '7d': 7 * 24 * 60 * 60 * 1000, '30d': 30 * 24 * 60 * 60 * 1000 };
 const MAX_APPLICATIONS = 25;
 const MAX_INSTANCES = 50;
@@ -326,9 +333,10 @@ class CloudflareApiError extends Error {
   }
 }
 
-async function cloudflareGet(fetchImpl, credential, path) {
+async function cloudflareGet(fetchImpl, credential, path, { envelope = false } = {}) {
   const response = await fetchImpl(`${API_BASE}/accounts/${encodeURIComponent(credential.accountId)}${path}`, {
     headers: { authorization: `Bearer ${credential.bearerToken}`, accept: 'application/json' },
+    redirect: 'error',
     signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(20_000) : undefined,
   });
   const payload = await response.json().catch(() => ({}));
@@ -339,7 +347,7 @@ async function cloudflareGet(fetchImpl, credential, path) {
         .map((item) => clean(item?.message).slice(0, 200)).filter(Boolean),
     );
   }
-  return payload?.result;
+  return envelope ? payload : payload?.result;
 }
 
 const METRICS_QUERY = `query($accountTag:String!,$since:Time!){
@@ -397,6 +405,49 @@ async function runSection(section, authorization, work) {
   }
 }
 
+/** Resolve only the authenticated owner's selected OAuth account. No service-token fallback. */
+async function prepareCloudflareRead(env, ownerId, {
+  resolveCredential = resolveCloudflareCredential,
+  loadPermissionCatalog = async (currentEnv) => loadProviderPermissionCatalog(
+    createPluginOAuthPermissionRegistry(currentEnv), 'cloudflare',
+  ),
+  fetchImpl = fetch,
+  capabilityId,
+  reject = (repair) => ({ repair }),
+} = {}) {
+  if (!ownerId) return reject(connectRepair());
+
+  let credential;
+  try {
+    credential = await resolveCredential({
+      env, ownerId, capabilityId, authMode: 'oauth', fetchImpl,
+    });
+  } catch (error) {
+    if (error?.code === 'cloudflare_account_selection_required' && Array.isArray(error.accounts)) {
+      return reject(chooseAccountRepair(error.accounts.map((row) => ({
+        id: clean(row.accountIdentifier || row.connectionId || row.id),
+        label: clean(row.accountLabel || row.label) || 'Cloudflare account',
+      })).filter((row) => row.id)));
+    }
+    return reject(connectRepair(error?.code === 'cloudflare_reconnect_required'));
+  }
+  if (credential?.status === 'configuration_required') {
+    return reject(chooseAccountRepair((credential.accounts || []).map((row) => ({
+      id: clean(row.accountIdentifier || row.connectionId || row.id),
+      label: clean(row.accountLabel || row.label) || 'Cloudflare account',
+    })).filter((row) => row.id)));
+  }
+  if (credential?.error === 'cloudflare_reconnect_required') return reject(connectRepair(true));
+  if (credential?.status !== 'ready' || !credential.bearerToken || !credential.accountId) {
+    return reject(connectRepair());
+  }
+
+  let permissionCatalog = null;
+  try { permissionCatalog = await loadPermissionCatalog(env); }
+  catch { /* The live API probe decides; a missing catalog never bypasses OAuth. */ }
+  return { credential, permissionCatalog };
+}
+
 export async function loadCloudflareRuntime(env, ownerId, options = {}) {
   const {
     fetchImpl = fetch,
@@ -421,36 +472,12 @@ export async function loadCloudflareRuntime(env, ownerId, options = {}) {
     ),
   });
 
-  if (!ownerId) return blocked(connectRepair());
+  const context = await prepareCloudflareRead(env, ownerId, {
+    fetchImpl, resolveCredential, loadPermissionCatalog, capabilityId: 'cloudflare.containers',
+  });
+  if (context.repair) return blocked(context.repair);
+  const { credential, permissionCatalog } = context;
 
-  let credential;
-  try {
-    credential = await resolveCredential({
-      env, ownerId, capabilityId: 'cloudflare.containers', authMode: 'oauth', fetchImpl,
-    });
-  } catch (error) {
-    if (error?.code === 'cloudflare_account_selection_required' && Array.isArray(error.accounts)) {
-      return blocked(chooseAccountRepair(error.accounts.map((row) => ({
-        id: clean(row.accountIdentifier || row.connectionId || row.id),
-        label: clean(row.accountLabel || row.label) || 'Cloudflare account',
-      })).filter((row) => row.id)));
-    }
-    return blocked(connectRepair(error?.code === 'cloudflare_reconnect_required'));
-  }
-  if (credential?.status === 'configuration_required') {
-    return blocked(chooseAccountRepair((credential.accounts || []).map((row) => ({
-      id: clean(row.accountIdentifier || row.connectionId || row.id),
-      label: clean(row.accountLabel || row.label) || 'Cloudflare account',
-    })).filter((row) => row.id)));
-  }
-  if (credential?.error === 'cloudflare_reconnect_required') return blocked(connectRepair(true));
-  if (credential?.status !== 'ready' || !credential.bearerToken || !credential.accountId) {
-    return blocked(connectRepair());
-  }
-
-  let permissionCatalog = null;
-  try { permissionCatalog = await loadPermissionCatalog(env); }
-  catch { /* The live API probe decides; a missing catalog never bypasses OAuth. */ }
   const authorizationFor = (section) => {
     try {
       return assessAuthorization(
@@ -583,12 +610,173 @@ export async function loadCloudflareRuntime(env, ownerId, options = {}) {
   };
 }
 
-export async function handleCloudflareRuntimeRoute(request, env, { sessionAccount } = {}) {
+/** Only metadata required by the UI; never pass env, bindings, script content, or tokens. */
+export function normalizeWorker(row) {
+  if (!row || typeof row !== 'object') return null;
+  const id = clean(row.id);
+  const name = clean(row.name);
+  if (!WORKER_ID_PATTERN.test(id) || !WORKER_NAME_PATTERN.test(name)) return null;
+  const boolean = (value) => typeof value === 'boolean' ? value : null;
+  const date = (value) => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
+  return {
+    id, name,
+    created_on: date(row.created_on),
+    updated_on: date(row.updated_on),
+    deployed_on: date(row.deployed_on),
+    logpush: boolean(row.logpush),
+    observability_enabled: boolean(row.observability?.enabled),
+    issues_enabled: boolean(row.observability?.issues?.enabled),
+  };
+}
+
+function workersRepair(repairAction) {
+  if (repairAction.kind === 'connect') return {
+    ...repairAction,
+    description: 'Connect or renew your selected Cloudflare account to inspect Workers, deployments and observability issues using your own authorization.',
+    capabilities: ['cloudflare.workers', 'cloudflare.workers.observability'],
+  };
+  if (repairAction.kind === 'choose_account') return {
+    ...repairAction,
+    description: 'Choose which authorized Cloudflare account to inspect.',
+    capabilities: ['cloudflare.workers', 'cloudflare.workers.observability'],
+  };
+  return repairAction;
+}
+
+function pageMetadata(payload, rows, page, pageSize) {
+  const info = payload?.result_info;
+  const total = num(info?.total_count);
+  const totalPages = num(info?.total_pages);
+  const hasMore = totalPages != null ? page < totalPages
+    : total != null ? page * pageSize < total : rows.length >= pageSize;
+  return { page, page_size: pageSize, total, has_more: hasMore };
+}
+
+/** Dedicated bounded Workers inventory and detail. One account-scoped request
+ * for inventory; detail fetches one metadata row, one page of deployments, and
+ * one service-filtered page of observability issues. No runtime-wide scans. */
+export async function loadCloudflareWorkers(env, ownerId, options = {}) {
+  const {
+    fetchImpl = fetch, page = 1, worker = null, now = Date.now(),
+    assessAuthorization = assessCapabilityAuthorization,
+  } = options;
+  if (!Number.isSafeInteger(page) || page < 1 || page > WORKERS_MAX_PAGE
+      || (worker != null && !WORKER_ID_PATTERN.test(worker))) {
+    throw new Error('invalid_workers_query');
+  }
+  const base = { ok: true, checked_at: Math.floor(now / 1000), account: null };
+  const context = await prepareCloudflareRead(env, ownerId, {
+    ...options, fetchImpl, capabilityId: 'cloudflare.workers',
+  });
+  const blocked = (repairAction, account = null) => ({
+    ...base, account, connection: { state: 'repair', repair: workersRepair(repairAction) },
+    inventory: null, detail: null,
+  });
+  if (context.repair) return blocked(context.repair);
+  const { credential, permissionCatalog } = context;
+  const account = { id: credential.accountId, label: clean(credential.accountLabel) || credential.accountId };
+  const authorizationFor = (capability) => {
+    try { return assessAuthorization(capability, credential.grantedScopes || [], permissionCatalog); }
+    catch { return null; }
+  };
+  const authorization = authorizationFor('cloudflare.workers');
+  // Preserve the existing OAuth-backed API probe when grant catalog metadata
+  // is unavailable. A known missing scope never triggers an upstream read.
+  if (authorization?.status === 'needs_authorization') {
+    return blocked(permissionRepair('deployments', authorization.missing_scopes || []), account);
+  }
+  const connected = { ...base, account, connection: { state: 'connected' } };
+  if (!worker) {
+    const inventory = await runSection('deployments', authorization, async () => {
+      const payload = await cloudflareGet(fetchImpl, credential,
+        `/workers/workers?page=${page}&per_page=${WORKERS_PAGE_SIZE}&order_by=name&order=asc`, { envelope: true });
+      if (!Array.isArray(payload?.result)) throw new Error('invalid_worker_inventory');
+      const rows = payload.result;
+      const meta = pageMetadata(payload, rows, page, WORKERS_PAGE_SIZE);
+      return {
+        items: rows.slice(0, WORKERS_PAGE_SIZE).map(normalizeWorker).filter(Boolean),
+        ...meta,
+        has_next: meta.has_more && page < WORKERS_MAX_PAGE,
+        limit_reached: meta.has_more && page >= WORKERS_MAX_PAGE,
+      };
+    });
+    if (inventory.state === 'repair') inventory.repair = workersRepair(inventory.repair);
+    return { ...connected, inventory, detail: null };
+  }
+
+  let selected;
+  try {
+    // The account in the URI comes exclusively from the resolved OAuth grant.
+    // The Worker id/name is validated, encoded, and then confirmed by that account's GET.
+    selected = normalizeWorker(await cloudflareGet(fetchImpl, credential,
+      `/workers/workers/${encodeURIComponent(worker)}`));
+    if (!selected || (selected.id !== worker && selected.name !== worker)) {
+      throw new Error('invalid_worker_detail');
+    }
+  } catch (error) {
+    return { ...connected, inventory: null, detail: error?.status === 404
+      ? { state: 'missing' }
+      : { state: 'repair', repair: workersRepair(repairForError('deployments', error)) } };
+  }
+  const [deployments, observability] = await Promise.all([
+    runSection('deployments', authorization, async () => {
+      const payload = await cloudflareGet(fetchImpl, credential,
+        `/workers/scripts/${encodeURIComponent(selected.name)}/deployments?page=1&per_page=${WORKER_DEPLOYMENT_LIMIT}`,
+        { envelope: true });
+      const rows = payload?.result?.deployments;
+      if (!Array.isArray(rows)) throw new Error('invalid_worker_deployments');
+      // Newest-first is the provider's documented deployment order. Do not
+      // surface free-form annotations, author email, or source code.
+      const items = rows.slice(0, WORKER_DEPLOYMENT_LIMIT).map(normalizeDeployment).filter(Boolean)
+        .map(({ id, created_on, source, strategy, versions }) => ({
+          id, created_on, source, strategy, versions: versions.slice(0, 25),
+        }));
+      return { items, truncated: pageMetadata(payload, rows, 1, WORKER_DEPLOYMENT_LIMIT).has_more };
+    }),
+    runSection('observability', authorizationFor('cloudflare.workers.observability'), async () => {
+      const payload = await cloudflareGet(fetchImpl, credential,
+        `/workers/observability/issues?page=1&perPage=${WORKER_ISSUE_LIMIT}&orderBy=lastObserved&order=desc&service=${encodeURIComponent(selected.name)}`,
+        { envelope: true });
+      const rows = payload?.result;
+      if (!Array.isArray(rows)) throw new Error('invalid_worker_issues');
+      // Filter again in case an upstream implementation ignored the service
+      // query, and project metadata only (no exception messages or stack).
+      const items = rows.slice(0, WORKER_ISSUE_LIMIT).filter((row) => row?.service === selected.name)
+        .map((row) => normalizeIssue(row)).filter(Boolean)
+        .map(({ id, type, status, count, first_observed, last_observed }) => ({
+          id, type, status, count, first_observed, last_observed,
+        }));
+      return { items, truncated: pageMetadata(payload, rows, 1, WORKER_ISSUE_LIMIT).has_more
+        || rows.slice(0, WORKER_ISSUE_LIMIT).some((row) => row?.service !== selected.name) };
+    }),
+  ]);
+  for (const section of [deployments, observability]) {
+    if (section.state === 'repair') section.repair = workersRepair(section.repair);
+  }
+  return { ...connected, inventory: null, detail: { state: 'ready', worker: selected, deployments, observability } };
+}
+
+export async function handleCloudflareRuntimeRoute(request, env, { sessionAccount, loadWorkers = loadCloudflareWorkers } = {}) {
   const url = new URL(request.url);
-  if (url.pathname !== ROUTE) return null;
+  if (url.pathname !== ROUTE && url.pathname !== WORKERS_ROUTE) return null;
   if (request.method !== 'GET') return reply({ ok: false, error: 'method_not_allowed' }, 405);
   const ownerId = sessionAccount ? await sessionAccount() : null;
   if (!ownerId) return reply({ ok: false, error: 'unauthorized' }, 401);
+  if (url.pathname === WORKERS_ROUTE) {
+    const rawPage = url.searchParams.get('page');
+    const worker = url.searchParams.get('worker');
+    const page = rawPage == null ? 1 : Number(rawPage);
+    if ([...url.searchParams.keys()].some((key) => !['worker', 'page'].includes(key))
+        || url.searchParams.getAll('page').length > 1 || url.searchParams.getAll('worker').length > 1
+        || (rawPage != null && !/^[1-9][0-9]*$/.test(rawPage))
+        || !Number.isSafeInteger(page) || page < 1 || page > WORKERS_MAX_PAGE
+        || (worker != null && (!WORKER_ID_PATTERN.test(worker) || rawPage != null))) {
+      return reply({ ok: false, error: 'invalid_workers_query' }, 400);
+    }
+    try { return reply(await loadWorkers(env, ownerId, { page, worker })); }
+    catch { return reply({ ok: false, error: 'cloudflare_workers_unavailable' }, 502); }
+  }
+
   try {
     return reply(await loadCloudflareRuntime(env, ownerId, { range: url.searchParams.get('range') || '24h' }));
   } catch (error) {

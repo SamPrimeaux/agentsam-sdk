@@ -214,6 +214,8 @@ test('desktop host validates product destinations before navigation and leaves t
     assert.equal(consoleDestination('/admin/analytics?section=usage&section=finance'), null);
     assert.equal(consoleDestination('/admin/analytics?section=usage&site_id=foreign'), null);
     assert.equal(consoleDestination('/admin/analytics?other=usage'), null);
+    assert.equal(consoleDestination('/admin/build?view=tunnels'), '/admin/build?view=tunnels');
+    assert.equal(consoleDestination('/admin/operations?section=email'), '/admin/operations?section=email');
     assert.equal(consoleDestination('/admin/analytics/finance?section=usage'), null);
     host.navigate('/admin/analytics?section=tool-usage');
     assert.deepEqual(destinations.splice(0), ['/admin/analytics?section=tool-usage']);

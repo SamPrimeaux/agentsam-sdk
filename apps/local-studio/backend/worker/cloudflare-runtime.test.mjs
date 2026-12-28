@@ -4,6 +4,8 @@ import {
   aggregateDurableObjectMetrics,
   handleCloudflareRuntimeRoute,
   loadCloudflareRuntime,
+  loadCloudflareWorkers,
+  normalizeWorker,
   normalizeContainerApplication,
 } from './cloudflare-runtime.js';
 
@@ -233,4 +235,159 @@ test('route requires a session and ignores other paths', async () => {
     new Request('https://agentsam.test/api/other'), {}, { sessionAccount: async () => 'au_test' },
   );
   assert.equal(other, null);
+});
+
+const workerRow = {
+  id: 'w1', name: 'hello-world', created_on: '2026-12-01T00:00:00Z',
+  updated_on: '2026-12-02T00:00:00Z', deployed_on: '2026-12-02T00:00:00Z',
+  logpush: true, observability: { enabled: true, issues: { enabled: false } },
+  env: { SECRET: { text: 'must-not-be-exposed' } },
+};
+
+test('Workers inventory uses the canonical account OAuth and paginated metadata, never raw bindings', async () => {
+  let paths = [];
+  let resolved;
+  const result = await loadCloudflareWorkers({}, 'au_owner', {
+    ...baseOptions, page: 2,
+    resolveCredential: async (input) => { resolved = input; return credential; },
+    fetchImpl: async (url, init) => {
+      const parsed = new URL(url);
+      paths.push(parsed.pathname);
+      assert.equal(parsed.searchParams.get('page'), '2');
+      assert.equal(parsed.searchParams.get('per_page'), '50');
+      assert.equal(init.headers.authorization, 'Bearer ' + credential.bearerToken);
+      assert.equal(init.redirect, 'error');
+      return jsonResponse({ success: true, result: [workerRow], result_info: { total_count: 150, total_pages: 3 } });
+    },
+  });
+  assert.equal(resolved.ownerId, 'au_owner');
+  assert.equal(resolved.authMode, 'oauth');
+  assert.equal(resolved.capabilityId, 'cloudflare.workers');
+  assert.equal(resolved.explicitAccountId, undefined);
+  assert.deepEqual(paths, ['/client/v4/accounts/' + credential.accountId + '/workers/workers']);
+  assert.deepEqual(result.inventory.items, [normalizeWorker(workerRow)]);
+  assert.equal(result.inventory.has_next, true);
+  assert.equal(result.inventory.total, 150);
+  assert.equal(result.detail, null);
+  assert.ok(!JSON.stringify(result).includes('must-not-be-exposed'));
+  assert.ok(!JSON.stringify(result).includes(credential.bearerToken));
+});
+
+test('Workers inventory has truthful bounded pagination and invalid upstream data is repairable', async () => {
+  const limitReached = await loadCloudflareWorkers({}, 'au_test', {
+    ...baseOptions, page: 1000,
+    fetchImpl: async () => jsonResponse({ success: true, result: [workerRow], result_info: { total_pages: 1001 } }),
+  });
+  assert.equal(limitReached.inventory.has_next, false);
+  assert.equal(limitReached.inventory.limit_reached, true);
+  const malformed = await loadCloudflareWorkers({}, 'au_test', {
+    ...baseOptions, fetchImpl: async () => jsonResponse({ success: true, result: null }),
+  });
+  assert.equal(malformed.inventory.state, 'repair');
+  assert.equal(malformed.inventory.repair.kind, 'retry');
+});
+
+test('Worker detail confirms selected metadata before scoped deployment and issue requests', async () => {
+  const paths = [];
+  const result = await loadCloudflareWorkers({}, 'au_test', {
+    ...baseOptions, worker: 'w1',
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      paths.push(parsed.pathname);
+      if (parsed.pathname.endsWith('/workers/workers/w1')) return jsonResponse({ success: true, result: workerRow });
+      if (parsed.pathname.endsWith('/workers/scripts/hello-world/deployments')) {
+        assert.equal(parsed.searchParams.get('per_page'), '20');
+        return jsonResponse({ success: true, result: { deployments: [{
+          id: 'dep1', source: 'wrangler', strategy: 'percentage', author_email: 'private-email@example.test',
+          annotations: { 'workers/message': 'private-annotation' },
+          created_on: '2026-12-02T00:00:00Z', versions: [{ version_id: 'v1', percentage: 100 }],
+        }] } });
+      }
+      if (parsed.pathname.endsWith('/workers/observability/issues')) {
+        assert.equal(parsed.searchParams.get('service'), 'hello-world');
+        assert.equal(parsed.searchParams.get('perPage'), '25');
+        return jsonResponse({ success: true, result: [
+          { id: 'i1', service: 'hello-world', title: 'private-stack-trace', status: 'active', count: 3 },
+          { id: 'i2', service: 'different-worker', title: 'other-worker-issue', status: 'active', count: 8 },
+        ] });
+      }
+      throw new Error('Unexpected request: ' + parsed.pathname);
+    },
+  });
+  assert.equal(result.inventory, null);
+  assert.equal(result.detail.state, 'ready');
+  assert.equal(result.detail.worker.id, 'w1');
+  assert.equal(result.detail.deployments.items[0].versions[0].percentage, 100);
+  assert.deepEqual(result.detail.observability.items.map((item) => item.id), ['i1']);
+  assert.equal(result.detail.observability.truncated, true);
+  assert.equal(paths.length, 3);
+  const text = JSON.stringify(result);
+  for (const privateValue of ['must-not-be-exposed', 'private-email', 'private-annotation', 'private-stack-trace', 'other-worker-issue', credential.bearerToken]) {
+    assert.ok(!text.includes(privateValue), privateValue);
+  }
+});
+
+test('unconfirmed and absent Worker selections never fetch deployments or issues', async () => {
+  for (const [payload, expected] of [
+    [jsonResponse({ success: true, result: workerRow }), 'repair'],
+    [jsonResponse({ success: false, errors: [{ message: 'not found' }] }, 404), 'missing'],
+  ]) {
+    let reads = 0;
+    const result = await loadCloudflareWorkers({}, 'au_test', {
+      ...baseOptions, worker: 'unknown', fetchImpl: async () => { reads++; return payload; },
+    });
+    assert.equal(result.detail.state, expected);
+    assert.equal(reads, 1);
+  }
+});
+
+test('Workers grant and per-section permissions are enforced independently', async () => {
+  let calls = 0;
+  const noRead = async () => { calls++; throw new Error('Unexpected upstream call'); };
+  const missing = await loadCloudflareWorkers({ CLOUDFLARE_API_TOKEN: 'platform-secret' }, 'au_test', {
+    ...baseOptions, resolveCredential: async () => ({ status: 'authorization_required' }), fetchImpl: noRead,
+  });
+  assert.equal(missing.connection.repair.kind, 'connect');
+  assert.deepEqual(missing.connection.repair.capabilities, ['cloudflare.workers', 'cloudflare.workers.observability']);
+  const denied = await loadCloudflareWorkers({}, 'au_test', {
+    ...baseOptions, assessAuthorization: () => ({ status: 'needs_authorization', missing_scopes: ['workers-scripts.read'] }), fetchImpl: noRead,
+  });
+  assert.equal(denied.connection.repair.kind, 'add_permission');
+  assert.equal(calls, 0);
+  const partial = await loadCloudflareWorkers({}, 'au_test', {
+    ...baseOptions, worker: 'w1',
+    assessAuthorization: (capability) => capability === 'cloudflare.workers.observability'
+      ? { status: 'needs_authorization', missing_scopes: ['workers-observability.read'] } : authorized(),
+    fetchImpl: async (url) => {
+      if (url.endsWith('/workers/workers/w1')) return jsonResponse({ success: true, result: workerRow });
+      if (url.includes('/deployments?')) return jsonResponse({ success: true, result: { deployments: [] } });
+      throw new Error('Forbidden probe: ' + url);
+    },
+  });
+  assert.equal(partial.detail.state, 'ready');
+  assert.equal(partial.detail.deployments.state, 'ready');
+  assert.equal(partial.detail.observability.state, 'repair');
+  assert.deepEqual(partial.detail.observability.repair.capabilities, ['cloudflare.workers.observability']);
+});
+
+test('Worker route accepts only authenticated read queries with no client account override', async () => {
+  const path = 'https://agentsam.test/api/runtime/cloudflare/workers';
+  let reads = 0;
+  const context = {
+    sessionAccount: async () => 'au_owner',
+    loadWorkers: async (_env, owner, query) => { reads++; return { ok: true, owner, query }; },
+  };
+  const denied = await handleCloudflareRuntimeRoute(new Request(path), {}, { ...context, sessionAccount: async () => null });
+  assert.equal(denied.status, 401);
+  const write = await handleCloudflareRuntimeRoute(new Request(path, { method: 'POST' }), {}, context);
+  assert.equal(write.status, 405);
+  for (const query of ['?account_id=other', '?worker=a%2Fb', '?worker=w&worker=z', '?page=0', '?page=1e3', '?page=1001', '?worker=w&page=1']) {
+    const invalid = await handleCloudflareRuntimeRoute(new Request(path + query), {}, context);
+    assert.equal(invalid.status, 400, query);
+  }
+  assert.equal(reads, 0);
+  const detail = await handleCloudflareRuntimeRoute(new Request(path + '?worker=w1'), {}, context);
+  assert.equal(detail.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await detail.json(), { ok: true, owner: 'au_owner', query: { page: 1, worker: 'w1' } });
+  assert.equal(reads, 1);
 });
