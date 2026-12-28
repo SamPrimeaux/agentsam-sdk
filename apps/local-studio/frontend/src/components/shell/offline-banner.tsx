@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Download, WifiOff } from "lucide-react";
 import { useOnline } from "@/hooks/use-online";
+import { isPackagedDesktop } from "@/lib/desktop/tauri";
 import { useWorkStore } from "@/lib/work/store";
 import {
   flushOfflineOutbox,
@@ -56,9 +57,12 @@ export function OfflineBanner() {
 
   if (!mounted) return null;
   const pending = status.pending + queuedSends;
-  if (online && pending === 0 && status.conflicts === 0 && !canInstall && !macDownload) return null;
+  const nativeDesktop = isPackagedDesktop();
+  const showInstall = canInstall && !nativeDesktop;
+  const showDownload = macDownload && !nativeDesktop;
+  if (online && pending === 0 && status.conflicts === 0 && !showInstall && !showDownload) return null;
   const idle = online && pending === 0 && status.conflicts === 0;
-  const showMac = idle && macDownload;
+  const showMac = idle && showDownload;
   const Icon = showMac ? Download : WifiOff;
 
   const dismissMac = () => {
@@ -79,7 +83,7 @@ export function OfflineBanner() {
       : pending > 0
         ? `Back online — syncing ${pending} queued change${pending === 1 ? "" : "s"}…`
         : showMac
-          ? "Get AgentSam for Mac: local terminal, files and tray."
+          ? "Get native AgentSam for Mac: local terminal, files and tray."
           : "Install AgentSam for offline access and notifications.";
 
   return (
@@ -108,7 +112,7 @@ export function OfflineBanner() {
           </button>
         </>
       ) : null}
-      {canInstall && !showMac ? (
+      {showInstall && !showMac ? (
         <button
           type="button"
           onClick={() => void promptInstall()}

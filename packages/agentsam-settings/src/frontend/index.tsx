@@ -80,6 +80,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import type { SettingsAccountProfile } from "../contracts/account";
+import { pluginHealthFeedback } from "./plugin-health-feedback";
 import type {
   HealthState,
   SettingsCatalogItem,
@@ -1032,6 +1033,7 @@ function PluginCustomizeView({
     return () => observer.disconnect();
   }, []);
   const [loading, setLoading] = useState(Boolean(host.discoverPlugins));
+  const catalogRequest = useRef(0);
   const [catalogError, setCatalogError] = useState("");
   const [focusedPluginId,setFocusedPluginId] = useState<string | null>(null);
   const [workspace,setWorkspace] = useState<{pluginKey:string;contextTool:string;result:unknown}|null>(null);
@@ -1089,7 +1091,12 @@ function PluginCustomizeView({
   }, [directoryTab]);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, updateNotice] = useState("");
+  const [noticeTone, setNoticeTone] = useState<"neutral" | "success" | "warning" | "error">("neutral");
+  function setNotice(message: string, tone: typeof noticeTone = "neutral") {
+    updateNotice(message);
+    setNoticeTone(tone);
+  }
   const [customMcpOpen,setCustomMcpOpen]=useState(false);
   const discovered = catalog?.plugins || [];
   const platformDefinitions = useMemo(() => (catalog?.platformPlugins || []).filter(plugin => !mcpOnly || plugin.kind === "mcp"), [catalog, mcpOnly]);
@@ -1227,6 +1234,7 @@ function PluginCustomizeView({
   }
 
   async function refresh() {
+    const request = ++catalogRequest.current;
     if (!host.discoverPlugins) {
       setCatalogError("The plugin directory is unavailable on this host.");
       setLoading(false);
@@ -1236,6 +1244,7 @@ function PluginCustomizeView({
     setCatalogError("");
     try {
       const result = await host.discoverPlugins();
+      if (request !== catalogRequest.current) return;
       setCatalog(result);
       if (result.errors?.length) {
         setCatalogError("Some plugins couldn't be loaded.");
@@ -1244,12 +1253,12 @@ function PluginCustomizeView({
         setCatalogError("The plugin directory is unavailable.");
       }
     } catch {
-      setCatalogError("Couldn't load the plugin directory.");
+      if (request === catalogRequest.current) setCatalogError("Couldn't load the plugin directory.");
     } finally {
-      setLoading(false);
+      if (request === catalogRequest.current) setLoading(false);
     }
   }
-  useEffect(() => { void refresh(); }, [host]);
+  useEffect(() => { void refresh(); return () => { catalogRequest.current++; }; }, [host]);
 
   async function run<T>(operation: () => Promise<T>): Promise<T | undefined> {
     setBusy(true);
@@ -1529,7 +1538,7 @@ function PluginCustomizeView({
                   <button type="button" onClick={() => void refresh()} className="shrink-0 font-medium text-foreground underline underline-offset-4">Retry</button>
                 </div>
               ) : null}
-              {loading && !catalog ? (
+              {loading && !groupedPublicEntries.length ? (
                 <p role="status" className="py-8 text-center text-[12px] text-muted-foreground">Loading plugins…</p>
               ) : groupedPublicEntries.length ? (
                 groupedPublicEntries.map(group => (
@@ -1608,7 +1617,7 @@ function PluginCustomizeView({
                     </div>
                   </section>
                 ))
-              ) : (
+              ) : catalogError ? null : (
                 <div className="py-10 text-center">
                   <p className="text-[13px] text-muted-foreground">No plugins found.</p>
                   {searchTerm ? <button type="button" onClick={() => setSearchTerm("")} className="mt-2 text-[11px] font-medium text-foreground underline underline-offset-4">Clear search</button> : null}
@@ -1617,7 +1626,12 @@ function PluginCustomizeView({
             </div>
           ) : (
             <div role="tabpanel" className="space-y-7">
-              {pluginsError ? <p role="alert" className="text-[11px] text-muted-foreground">Couldn't load your personal plugins.</p> : null}
+              {pluginsError ? (
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5 text-[11px] text-muted-foreground">
+                  <span>Couldn't load your personal plugins. This does not mean you have no installed plugins.</span>
+                  <button type="button" onClick={() => void run(async () => {})} disabled={busy} className="font-medium text-foreground underline underline-offset-4 disabled:opacity-50">Retry</button>
+                </div>
+              ) : null}
               {groupedInstalledCards.length ? (
                 groupedInstalledCards.map(group => (
                   <section key={group.label} className="space-y-2">
@@ -1667,10 +1681,10 @@ function PluginCustomizeView({
                     </div>
                   </section>
                 ))
-              ) : (
+              ) : pluginsError ? null : (
                 <div className="py-10 text-center">
-                  <p className="text-[13px] text-muted-foreground">No personal plugins yet.</p>
-                  <button type="button" onClick={() => setDirectoryTab("public")} className="mt-2 text-[11px] font-medium text-foreground underline underline-offset-4">Browse public plugins</button>
+                  <p className="text-[13px] text-muted-foreground">{searchTerm ? "No installed plugins match this search." : "No personal plugins yet."}</p>
+                  {searchTerm ? <button type="button" onClick={() => setSearchTerm("")} className="mt-2 text-[11px] font-medium text-foreground underline underline-offset-4">Clear search</button> : <button type="button" onClick={() => setDirectoryTab("public")} className="mt-2 text-[11px] font-medium text-foreground underline underline-offset-4">Browse public plugins</button>}
                 </div>
               )}
             </div>
@@ -1859,7 +1873,13 @@ function PluginCustomizeView({
               </div>
             ) : null}
             {actionError ? <div role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 p-3 text-[11px] text-[var(--settings-danger-ink)]">{actionError}</div> : null}
-            {notice ? <div role="status" className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 p-3 text-[11px] text-[var(--settings-success-ink)]">{notice}</div> : null}
+            {notice ? <div role={noticeTone === "error" ? "alert" : "status"} className={cx(
+              "rounded-lg border p-3 text-[11px]",
+              noticeTone === "success" ? "border-emerald-400/25 bg-emerald-400/10 text-[var(--settings-success-ink)]"
+                : noticeTone === "error" ? "border-red-400/30 bg-red-400/10 text-[var(--settings-danger-ink)]"
+                : noticeTone === "warning" ? "border-amber-500/30 bg-amber-500/10 text-[var(--settings-warning-ink)]"
+                : "border-border/70 text-muted-foreground",
+            )}>{notice}</div> : null}
 
             {installed?.uiDestination === "runtime" && host.openSettingsUnit ? (
               <button type="button" onClick={()=>host.openSettingsUnit?.("runtime")}
@@ -1911,16 +1931,8 @@ function PluginCustomizeView({
                 <button type="button" disabled={busy}
                   onClick={()=>void run(async()=>{
                     const result=await host.checkPluginHealth!(installed.id);
-                    if(result.status==="healthy"){
-                      setNotice(`Healthy · ${result.toolCount??0} tools`);
-                    }else if(result.status==="degraded" && result.expectedToolCount){
-                      const missing=result.missingTools?.length ? ` Missing tools: ${result.missingTools.join(", ")}.` : "";
-                      const scopes=result.missingScopes?.length ? ` Missing scopes: ${result.missingScopes.join(", ")}.` : "";
-                      const issue=!missing && !scopes && result.errorCode ? ` · ${result.errorCode}` : "";
-                      setNotice(`Partial · ${result.toolCount??0}/${result.expectedToolCount} tools.${missing}${scopes}${issue}`);
-                    }else{
-                      setNotice(`Check failed: ${result.status}${result.errorCode ? ` · ${result.errorCode}` : ""}`);
-                    }
+                    const feedback = pluginHealthFeedback(result);
+                    setNotice(feedback.message, feedback.tone);
                   })}
                   className="h-9 w-full rounded-lg border border-border px-4 text-[11px] text-muted-foreground hover:bg-muted">Check connection</button>
               ) : null}

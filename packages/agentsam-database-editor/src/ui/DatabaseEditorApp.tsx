@@ -45,6 +45,7 @@ import {
   type DatabaseTableInfo,
 } from "./client";
 import "./database-editor.css";
+import { selectMetricsRead, startMetricsRead, sameMetricsScope, type MetricsScope, type MetricsRead } from "./metrics-read";
 import { DatabaseInventory } from "./DatabaseInventory";
 import { DatabaseManagement } from "./DatabaseManagement";
 import { SchemaEditor } from "./SchemaEditor";
@@ -283,7 +284,7 @@ function MetricChart({
             </BarChart>
           </ResponsiveContainer>
         ) : (
-          <div className="db-chart-empty">No activity in this period.</div>
+          <div className="db-chart-empty">No measurements returned for this series.</div>
         )}
       </div>
     </section>
@@ -478,7 +479,15 @@ export function DatabaseEditorApp({
   const [sourceId, setSourceId] = useState(initialSourceId || "");
   const [range, setRange] = useState<"1h" | "24h" | "7d" | "30d">("24h");
   const [view, setView] = useState<View>("overview");
-  const [metrics, setMetrics] = useState<DatabaseMetricsResponse | null>(null);
+  const [metricsRead, setMetricsRead] = useState<MetricsRead<DatabaseMetricsResponse, DatabaseStudioClient> | null>(null);
+  const metricsScope = { client, sourceId, range };
+  const metricsScopeRef = useRef<MetricsScope<DatabaseStudioClient>>(metricsScope);
+  metricsScopeRef.current = metricsScope;
+  const metricsSequence = useRef(0);
+  const activeMetricsRead = selectMetricsRead(metricsRead, metricsScope);
+  const metrics = activeMetricsRead?.data ?? null;
+  const metricsPending = !!sourceId && (!activeMetricsRead || activeMetricsRead.status === "loading");
+  const metricsError = activeMetricsRead?.status === "failed" ? activeMetricsRead.error : null;
   const [tables, setTables] = useState<DatabaseTableInfo[]>([]);
   const [tableSearch, setTableSearch] = useState("");
   const [selectedTable, setSelectedTable] = useState<DatabaseTableInfo | null>(
@@ -734,11 +743,18 @@ export function DatabaseEditorApp({
 
   const loadMetrics = useCallback(async () => {
     if (!sourceId) return;
+    const scope = { client, sourceId, range };
+    if (!sameMetricsScope(metricsScopeRef.current, scope)) return;
+    const sequence = ++metricsSequence.current;
+    const isCurrent = () => sequence === metricsSequence.current && sameMetricsScope(metricsScopeRef.current, scope);
+    setMetricsRead(previous => startMetricsRead(previous, scope));
     try {
       const next = await client.metrics(sourceId, range);
-      if (sourceRef.current === sourceId) setMetrics(next);
+      if (!isCurrent()) return;
+      if (!next.ok) throw new Error(next.error || next.warning || "Usage measurements could not be loaded.");
+      setMetricsRead({ scope, status: "ready", data: next });
     } catch (caught) {
-      setError(errorText(caught));
+      if (isCurrent()) setMetricsRead({ scope, status: "failed", data: null, error: errorText(caught) });
     }
   }, [client, range, sourceId]);
 
@@ -763,7 +779,6 @@ export function DatabaseEditorApp({
   }, [client, sourceId]);
 
   useEffect(() => {
-    setMetrics(null);
     setTables([]);
     setSelectedTable(null);
     setTableTabs([]);
@@ -1447,7 +1462,23 @@ export function DatabaseEditorApp({
             ) : null}
           </div>
 
-          {metricsUnavailable ? (
+          {metricsPending && metrics ? (
+            <p role="status" className="db-kpi-sub">Refreshing — showing the last received measurements.</p>
+          ) : null}
+          {metricsPending && !metrics ? (
+            <div className="db-metrics-empty" role="status" aria-busy="true">
+              <strong>Loading usage measurements…</strong>
+              <span>Database access is connected. Usage data has not returned yet.</span>
+            </div>
+          ) : metricsError ? (
+            <div className="db-metrics-empty" role="alert" data-metrics-wired="false">
+              <div className="db-metrics-empty-copy">
+                <strong>Usage data could not be loaded</strong>
+                <span>{metricsError}</span>
+              </div>
+              <button type="button" className="db-button secondary" onClick={() => void loadMetrics()}>Retry usage metrics</button>
+            </div>
+          ) : metricsUnavailable ? (
             <div
               className="db-metrics-empty"
               role="status"
@@ -1544,8 +1575,11 @@ export function DatabaseEditorApp({
               </div>
             ) : (
               <p>
-                {metrics?.insightsWarning ||
-                  "No query insights reported for this connection and period."}
+                {metricsPending && !metrics
+                  ? "Loading query insights…"
+                  : metricsError
+                    ? "Query insights unavailable. Retry usage metrics above."
+                    : metrics?.insightsWarning || "No query insights reported for this connection and period."}
               </p>
             )}
           </section>
@@ -1559,7 +1593,7 @@ export function DatabaseEditorApp({
               <strong>
                 {metrics?.health?.hyperdrive ||
                   metrics?.health?.status ||
-                  "connected"}
+                  (metricsPending ? "Checking…" : "Not verified")}
               </strong>
             </div>
             <div>

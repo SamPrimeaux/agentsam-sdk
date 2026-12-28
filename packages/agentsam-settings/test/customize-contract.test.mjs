@@ -57,7 +57,9 @@ test("Customize plugin gallery is a public, categorized directory with a persona
 test("registry failures cannot masquerade as no installed plugins or disconnected Brand", async () => {
   const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
   const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
-  assert.match(source, /pluginsError \? <p role="alert" className="text-\[11px\] text-muted-foreground">Couldn't load your personal plugins/);
+  assert.match(source, /pluginsError \? \([\s\S]*?role="alert"[\s\S]*?Couldn't load your personal plugins/);
+  assert.match(source, /\) : pluginsError \? null : \([\s\S]*?No personal plugins yet/);
+  assert.match(source, /\) : catalogError \? null : \([\s\S]*?No plugins found/);
   assert.match(source, /peers\.find\(isConnected\)/);
   assert.match(source, /isConnected\(row\)/);
   assert.match(source, /row\.installationKey !== "catalog-v1" \|\| row\.toolCount > 0/);
