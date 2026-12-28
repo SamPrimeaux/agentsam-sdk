@@ -3,6 +3,7 @@
 import pkg from '../package.json' with { type: 'json' };
 
 export { AgentSam } from './AgentSam.js';
+export { createWorkloadIdentityClient, createOpenAIWorkloadTokenProvider } from '../packages/identity/src/oauth/workload-client.js';
 export {
   SAM_RESULT_SCHEMA,
   SAM_EXPANSION,

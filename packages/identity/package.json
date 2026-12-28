@@ -14,6 +14,8 @@
   "main": "./src/index.js",
   "exports": {
     "./oauth/issuer-keys": "./src/oauth/issuer-keys.js",
+    "./oauth/workload-federation": "./src/oauth/workload-federation.js",
+    "./oauth/workload-client": "./src/oauth/workload-client.js",
     "./oauth/consent-state": "./src/oauth/consent-state.js",
     "./oauth/oidc-service": "./src/oauth/oidc-service.js",
     "./oauth/authorization-server": "./src/oauth/authorization-server.js",
