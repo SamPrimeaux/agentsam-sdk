@@ -52,8 +52,7 @@ export function readAppIdentity(cwd = process.cwd()) {
   if (!file) return identity;
   try {
     const manifest = JSON.parse(readFileSync(file, "utf8"));
-    // The installed app is called the same thing everywhere.
-    const name = String(manifest?.short_name || manifest?.name || "").trim();
+    const name = String(manifest?.name ?? "").trim();
     if (name) identity.name = name;
     const entry = manifest?.routes?.entry;
     if (typeof entry === "string" && entry.startsWith("/")) identity.startUrl = entry;
