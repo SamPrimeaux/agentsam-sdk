@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import nodeFs from 'node:fs';
 import path from 'node:path';
-import { inspectArtifactBoundary } from '../../../src/lib/deploy/artifact-boundary.js';
+import { inspectArtifactBoundary } from '../../../scripts/lib/artifact-boundary.mjs';
 
 const sha256 = (fs, file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 

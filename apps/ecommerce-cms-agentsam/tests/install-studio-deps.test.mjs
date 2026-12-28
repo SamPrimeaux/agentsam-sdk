@@ -174,3 +174,24 @@ test('hosted SDK checkout overlays exact source packages without changing standa
     assert.equal(readFileSync(path.join(app,'package.json'),'utf8'),before);
   } finally { rmSync(root,{recursive:true,force:true}); }
 });
+
+test('a single clean source-build invocation installs each Ecommerce tree once; next run or changed input installs again', () => {
+  const appDirectory = makeFixture();
+  try {
+    const calls=[];
+    const opts={appDirectory,npmVersion:'10.9.11',run:fakeInstaller(calls),log:()=>{}};
+    const env={CI:'true',AGENTSAM_INSTALL_RUN_ID:'11111111-1111-4111-8111-111111111111'};
+    assert.ok(installStudioDependencies({...opts,environment:env}).every(row=>row.installed));
+    assert.ok(installStudioDependencies({...opts,environment:env}).every(row=>row.reused));
+    assert.equal(calls.length,2);
+    const lockPath=path.join(appDirectory,'frontend/package-lock.json');
+    const lock=JSON.parse(readFileSync(lockPath,'utf8'));
+    lock.packages['node_modules/vite'].version='2.0.0';
+    writeFileSync(lockPath,JSON.stringify(lock));
+    const changed=installStudioDependencies({...opts,environment:env});
+    assert.ok(changed[0].reused && changed[1].installed);
+    assert.equal(calls.length,3);
+    assert.ok(installStudioDependencies({...opts,environment:{...env,AGENTSAM_INSTALL_RUN_ID:'22222222-2222-4222-8222-222222222222'}}).every(row=>row.installed));
+    assert.equal(calls.length,5);
+  } finally {clean(appDirectory);}
+});

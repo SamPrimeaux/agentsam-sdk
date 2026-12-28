@@ -3,7 +3,7 @@
  * Findings contain paths and rule names only, never matching bytes. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { scanTextForSecrets } from './secret-scan.js';
+import { scanTextForSecrets } from '../../src/lib/deploy/secret-scan.js';
 
 const PUBLIC_EXTENSIONS = new Set([
   '.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg', '.png',

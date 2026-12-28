@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertArtifactBoundary } from "../../../src/lib/deploy/artifact-boundary.js";
+import { assertArtifactBoundary } from "../../../scripts/lib/artifact-boundary.mjs";
 import { planIncludedApps } from "./build-included-apps.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

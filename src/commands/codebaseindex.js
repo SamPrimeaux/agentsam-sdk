@@ -3,6 +3,7 @@
  * Pipeline authority: sam.codebaseindex.index.run (IAM host) · local: knowledge index run.
  */
 
+import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 import { resolveD1Storage, discoverProjectStores, discoverConnectedD1Databases } from '../knowledge/store-discovery.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -187,7 +188,7 @@ export async function runCodebaseindexIngest(input = {}, ctx = {}) {
   const existingConfigPath = path.join(root, CONFIG_PATH);
   const existingConfig = fs.existsSync(existingConfigPath) ? readConfig(root) : null;
   const selectedStorage=input.storage || existingConfig?.storage?.driver;
-  if (!['sqlite','postgres','d1'].includes(selectedStorage)) throw new Error('knowledge_storage_selection_required: choose --storage sqlite|postgres|d1 or run the interactive wizard');
+  if (!['sqlite','postgres','d1'].includes(selectedStorage)) throw usageError('knowledge_storage_selection_required: choose --storage sqlite|postgres|d1 or run the interactive wizard',{command:'codebaseindex'});
   const materials = Array.isArray(input.materials)
     ? input.materials
     : parsePastedPaths(input.paste || input.paths || '');

@@ -129,8 +129,8 @@ export async function runKnowledge(argv) {
   if (positionals.length > 1 || !['plan', 'run', 'status', 'history', 'show', 'setup-store'].includes(command)) throw new Error('Unknown index command; use agentsam index --help.');
   const root = repositoryRoot(opts.cwd), config = resolveKnowledgeConfig(root);
   if (opts.embed && config.lane?.backend === 'supabase_pgvector') throw new Error('node_api_remote_embedding_requires_host: run index plan/index run without --embed, then autorag remote --publish --allow-paid through an authorized host.');
-  if (opts['approve-schema'] && command !== 'setup-store') throw new Error('--approve-schema is only valid with index setup-store');
-  if (command==='setup-store' && config.storage.driver==='d1' && !opts['approve-schema']) throw new Error('Review D1 schema setup and rerun with --approve-schema to authorize creation.');
+  if (opts['approve-schema'] && command !== 'setup-store') throw usageError('--approve-schema is only valid with index setup-store',{command:'index'});
+  if (command==='setup-store' && config.storage.driver==='d1' && !opts['approve-schema']) throw usageError('Review D1 schema setup and rerun with --approve-schema to authorize creation.',{command:'index setup-store'});
   const store = await openStore(root, config, !['run', 'setup-store'].includes(command), opts['approve-schema']===true);
   try {
     if (command === 'setup-store') {

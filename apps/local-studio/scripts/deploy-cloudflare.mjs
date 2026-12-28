@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { assertArtifactBoundary } from "../../../src/lib/deploy/artifact-boundary.js";
+import { assertArtifactBoundary } from "../../../scripts/lib/artifact-boundary.mjs";
 import { assertCurrentMainDeployment, parseRemoteMainRef } from "./deploy-main-guard.mjs";
 
 const git = (args) => execFileSync("git", args, {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,9 @@ function exportTargetExists(target) {
   return existsSync(directory) && containsMatch(directory);
 }
 
+// The public catalog is an exact-source generated package export. Validate
+// the actual materialized file even on a clean checkout.
+execFileSync(process.execPath,[join(root,'scripts/registry/generate-universal.mjs'),'--write'],{cwd:root,stdio:'inherit'});
 const pkg = readJson('package.json');
 const lock = readJson('package-lock.json');
 const identity = readJson('packages/identity/package.json');

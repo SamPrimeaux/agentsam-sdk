@@ -1,6 +1,6 @@
 import { cpSync, mkdirSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { assertArtifactBoundary } from '../../../src/lib/deploy/artifact-boundary.js';
+import { assertArtifactBoundary } from '../../../scripts/lib/artifact-boundary.mjs';
 import { PWA_MANIFEST_PATH, renderWebManifest, snapshotPwaIdentity } from './agentsam-pwa-shared.mjs';
 
 // Hosted documentation and marketing pages belong to the website Worker,
