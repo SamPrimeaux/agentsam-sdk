@@ -694,7 +694,7 @@ async function startCloudflareMcpOAuth() {
   if (!response.ok || !data.authorize_url) {
     throw new Error(data.message || data.error || "Could not start Cloudflare MCP OAuth");
   }
-  window.location.assign(data.authorize_url);
+  window.location.assign(data.already_authorized && data.return_url ? data.return_url : data.authorize_url);
 }
 
 function renderMcpList(servers) {

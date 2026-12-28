@@ -6,6 +6,8 @@ import {beginPluginOAuth,completePluginOAuth,getRemotePluginToken,ensureRemotePl
 import {mcpRequest} from '../backend/worker/plugin-mcp-client.js';
 import {listCatalogForAccount} from '../backend/worker/plugin-discovery.js';
 import {createLocalStudioPluginRuntime} from '../backend/worker/plugin-registry.js';
+import {searchConnectedAgentTools} from '../backend/worker/connected-agent-tools.js';
+import {ensurePluginOAuthInstallation,savePluginOAuthGrant,revokePluginOAuthGrant} from '../backend/worker/plugin-oauth-store.js';
 import {RC_SCOPES,RC_TOOLS} from '@inneranimalmedia/agentsam-sdk/mcp/server/rc';
 
 const origin='https://plugins.example.org';
@@ -642,4 +644,74 @@ test('concurrent remote MCP refreshes commit one rotated credential without over
   const stored=await getRemotePluginToken(env,accountId,pluginId,initial.fetcher);
   assert.equal(stored.token,firstResult.token);
   sqlite.close();
+});
+
+
+function seedAgentPolicy(sqlite, mode='ask') {
+  sqlite.exec("CREATE TABLE agentsam_account_policy(account_id TEXT PRIMARY KEY,approval_mode TEXT,terminal_enabled INTEGER DEFAULT 1,mcp_enabled INTEGER DEFAULT 1,network_enabled INTEGER DEFAULT 1,max_tool_risk TEXT DEFAULT 'high',rules_json TEXT DEFAULT '{}')");
+  sqlite.prepare("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES(?,?)").run(accountId,mode);
+}
+
+test('connected agent discovery and dispatch reuse the same OAuth grant even in Ask account policy', async t=>{
+  const {DB,sqlite}=dbFixture();t.after(()=>sqlite.close());
+  const env=envFor(DB), {fetcher,calls}=mockFetcher();
+  seedAgentPolicy(sqlite);
+  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  await completePluginOAuth(env,new Request(callbackUrl+'?code=fixture&state='+new URL(started.authorize_url).searchParams.get('state')),fetcher);
+  let approvalCalls=0;
+  const options={agentToolsOnly:true,enforceAccountPolicy:true,mcpFetch:fetcher,materializeCloudflare:false,
+    authorizeTool:()=>true,requireApproval:()=>{approvalCalls++;return false;}};
+  const runtime=await createLocalStudioPluginRuntime(env,accountId,options);
+  const found=await searchConnectedAgentTools(runtime,'brand');
+  assert.deepEqual(found.tools.map(tool=>tool.tool_key),['brand.get_context']);
+  assert.equal(found.state,'registered_connected_not_execution_verified');
+  assert.equal(JSON.stringify(found).includes(token),false);
+  assert.equal((await searchConnectedAgentTools(runtime,'brand',()=>false)).total,0);
+  assert.deepEqual(await runtime.execute('brand.get_context',{}, {accountId}),{ok:true,tool:'brand.get_context'});
+  assert.equal(approvalCalls,0);
+  assert.equal(calls.filter(call=>call.href.endsWith('/oauth/token')).length,1);
+  const foreign=await createLocalStudioPluginRuntime(env,'au_foreign',options);
+  assert.equal((await searchConnectedAgentTools(foreign,'brand')).total,0);
+  sqlite.prepare("UPDATE agentsam_account_policy SET mcp_enabled=0 WHERE account_id=?").run(accountId);
+  const disabled=await createLocalStudioPluginRuntime(env,accountId,options);
+  assert.equal((await searchConnectedAgentTools(disabled,'brand')).total,0);
+  assert.throws(()=>disabled.execute('brand.get_context',{}),/agentsam_tool_not_found/);
+  sqlite.prepare("UPDATE agentsam_account_policy SET mcp_enabled=1 WHERE account_id=?").run(accountId);
+  await disconnectPublicPlugin(env,accountId,pluginId);
+  const revoked=await createLocalStudioPluginRuntime(env,accountId,options);
+  assert.equal((await searchConnectedAgentTools(revoked,'brand')).total,0);
+});
+
+test('connected Cloudflare agent can discover and search provider operations using the single saved grant', async t=>{
+  const {DB,sqlite}=dbFixture();t.after(()=>sqlite.close());
+  const env={...envFor(DB),CLOUDFLARE_OAUTH_CLIENT_ID:'fixture-cloudflare-client'};
+  const cfAccount='a'.repeat(32);
+  seedAgentPolicy(sqlite);
+  sqlite.prepare("INSERT INTO agentsam_plugins(id,plugin_key,family_key,provider_key,plugin_kind,display_name,transport,auth_type,endpoint_url,category) VALUES(?,?,?,?,?,?,?,?,?,?)")
+    .run('plg_cloudflare_owner','cloudflare','connections','cloudflare','oauth','Cloudflare','http_rest','oauth','https://api.cloudflare.com/client/v4','Developer Platform');
+  const {plugin,installation}=await ensurePluginOAuthInstallation(env,{accountId,pluginKey:'cloudflare',providerKey:'cloudflare',instanceKey:cfAccount,providerAccountId:cfAccount});
+  const expiresAt=Math.floor(Date.now()/1000)+3600;
+  await savePluginOAuthGrant(env,{accountId,pluginId:plugin.id,installationId:installation.id,
+    grantKind:'provider',providerKey:'cloudflare',providerAccountId:cfAccount,clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID,
+    credentials:{access_token:'fixture-cf-token',refresh_token:'fixture-cf-refresh',expires_at:expiresAt},
+    scopes:['workers-scripts.read'],expiresAt});
+  const fetcher=async url=>{
+    assert.equal(String(url),'https://raw.githubusercontent.com/cloudflare/api-schemas/main/openapi.json');
+    return Response.json({paths:{'/accounts/{account_id}/workers/scripts':{get:{operationId:'workers-list',summary:'List workers'},post:{operationId:'workers-create',summary:'Create workers'}}}});
+  };
+  let approvalCalls=0;
+  const options={agentToolsOnly:true,enforceAccountPolicy:true,mcpFetch:fetcher,
+    authorizeTool:()=>true,requireApproval:()=>{approvalCalls++;return false;}};
+  const runtime=await createLocalStudioPluginRuntime(env,accountId,options);
+  const discovery=await searchConnectedAgentTools(runtime,'cloudflare');
+  assert.equal(discovery.total,3);
+  assert.ok(discovery.tools.some(tool=>tool.tool_key==='cloudflare-api-runtime.execute'));
+  assert.equal(JSON.stringify(discovery).includes('fixture-cf-token'),false);
+  const result=await runtime.execute('cloudflare-api-runtime.search',{query:'workers'}, {accountId});
+  assert.equal(result.grant.account_id,cfAccount);
+  assert.deepEqual(result.results.map(row=>row.method),['GET']);
+  assert.equal(approvalCalls,0);
+  await revokePluginOAuthGrant(env,accountId,installation.id);
+  const revoked=await createLocalStudioPluginRuntime(env,accountId,{...options,materializeCloudflare:false});
+  assert.equal((await searchConnectedAgentTools(revoked,'cloudflare')).total,0);
 });

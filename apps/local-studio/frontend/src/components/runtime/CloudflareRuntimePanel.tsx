@@ -547,10 +547,11 @@ function RepairModal({ repair, returnTo, onClose, onDone }: {
     setBusy("connect");
     setError(null);
     try {
-      await startLocalStudioProviderConnection("cloudflare", {
+      const outcome = await startLocalStudioProviderConnection("cloudflare", {
         capabilities: repair.capabilities,
         returnTo,
       });
+      if (outcome.already_authorized) { setBusy(null); onDone(); }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not start the Cloudflare connection. Try again.");
       setBusy(null);

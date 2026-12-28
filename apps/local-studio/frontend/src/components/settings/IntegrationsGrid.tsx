@@ -106,13 +106,15 @@ export function IntegrationsGrid() {
       });
       const data = (await response.json().catch(() => ({}))) as {
         authorize_url?: string;
+        already_authorized?: boolean;
+        return_url?: string;
         error?: string;
         message?: string;
       };
       if (!response.ok || !data.authorize_url) {
         throw new Error(data.message || data.error || "Could not start Cloudflare authorization");
       }
-      window.location.assign(data.authorize_url);
+      window.location.assign(data.already_authorized && data.return_url ? data.return_url : data.authorize_url);
     } catch (caught) {
       setBusy(false);
       setError(caught instanceof Error ? caught.message : "Could not start Cloudflare authorization");

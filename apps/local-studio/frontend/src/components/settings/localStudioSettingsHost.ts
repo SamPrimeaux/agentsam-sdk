@@ -1163,12 +1163,13 @@ export const localStudioSettingsHost: SettingsHost = {
       const packs = options.fullCloudflareAccess === true
         ? ["all"]
         : plugin.pluginKey !== "cloudflare" ? [plugin.pluginKey] : [];
-      await startLocalStudioProviderConnection("cloudflare", {
+      const outcome = await startLocalStudioProviderConnection("cloudflare", {
         returnTo: isPackagedDesktop()
           ? buildConnectionReturnUrl("cloudflare", pluginsView) : pluginsView,
         ...(packs.length ? { packs } : {}),
         ...(accountId ? { connectionId: accountId } : {}),
       });
+      if (outcome.already_authorized) window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
       return;
     }
     if (plugin.kind === "oauth") {
@@ -1218,7 +1219,8 @@ export const localStudioSettingsHost: SettingsHost = {
       // Each Cloudflare domain plugin owns a registered permission pack; connect
       // requests that pack's scopes instead of the baseline.
       const packs = plugin.pluginKey && plugin.pluginKey !== "cloudflare" ? [plugin.pluginKey] : [];
-      await startLocalStudioProviderConnection("cloudflare", { returnTo, ...(packs.length ? { packs } : {}) });
+      const outcome = await startLocalStudioProviderConnection("cloudflare", { returnTo, ...(packs.length ? { packs } : {}) });
+      if (outcome.already_authorized) window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
       return;
     }
     if (!plugin.id) throw new Error("platform_plugin_id_missing");

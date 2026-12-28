@@ -102,6 +102,7 @@ test('a new account receives auto mode without overwriting an existing account p
         bind(...values) { bound = values; return this; },
         async run() { writes.push({ sql, bound }); return {}; },
         async first() {
+          if (bound[0] === 'new-account' && !writes.some(write => write.bound[0] === bound[0])) return null;
           return { account_id: bound[0], approval_mode: bound[0] === 'existing' ? 'ask' : 'auto' };
         },
       };
@@ -115,4 +116,5 @@ test('a new account receives auto mode without overwriting an existing account p
 
   const existing = await accountPolicyFor(db, 'existing');
   assert.equal(existing.approval_mode, 'ask');
+  assert.equal(writes.length, 1, 'existing account policy reads must be read-only');
 });

@@ -7,6 +7,7 @@ import {
   recordPluginHealthCheck,
   recordToolCall,
   createPluginRuntime,
+  resolvePluginDispatchTarget,
   executeVectorizeTool,
   executeHostedPrimeTechProcedure,
 } from '@inneranimalmedia/agentsam-sdk/plugins';
@@ -410,13 +411,53 @@ async function recordToolHealth(env, accountId, plugin, status, startedAt, error
   });
 }
 
+// Agent discovery projects the existing account-owned runtime registry, never
+// the marketplace catalog or a provider's offered (but ungranted) scopes.
+// A connected installation is a prerequisite, not a live provider success.
+export function connectedAgentToolRows(registry, accountId, handlers = {}) {
+  const connected = registry.plugins.filter(row =>
+    row.account_id === accountId && Number(row.is_enabled) === 1
+      && row.setup_status === 'connected');
+  return registry.tools.filter(tool => {
+    const owners = connected.filter(row => row.plugin_key === tool.plugin_key);
+    if (!tool.plugin_key || !owners.length || Number(tool.is_active) !== 1
+      || (tool.account_id != null && tool.account_id !== accountId)) return false;
+    const target = resolvePluginDispatchTarget(tool);
+    if (tool.plugin_key === 'cloudflare-api-runtime')
+      return ['cloudflare-api-runtime.docs','cloudflare-api-runtime.search','cloudflare-api-runtime.execute'].includes(tool.tool_key)
+        && ['mcp','plugin','codemode'].includes(target);
+    if (target === 'mcp') return (
+      (tool.plugin_key === 'google-gmail' && tool.handler_config?.provider === 'google_gmail')
+      || owners.some(row => row.installation_key === 'catalog-v1')
+      || Boolean(tool.handler_config?.server_url && tool.handler_config?.remote_tool)
+    );
+    if (target !== 'native' && target !== 'internal') return false;
+    return typeof handlers[tool.handler_key] === 'function'
+      || (tool.handler_key === 'primetech_procedure' && tool.plugin_key === 'primetech-design-studio')
+      || tool.handler_config?.executor === 'vectorize' || tool.handler_key === 'vectorize'
+      || tool.handler_key === 'completeful' || tool.plugin_key === 'completeful';
+  });
+}
+
 export async function createLocalStudioPluginRuntime(env, accountId, options = {}) {
   let registry = await loadPluginRegistry(env, accountId);
   let plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
   if (!plugin && options.materializeCloudflare !== false && (!options.toolKey || options.toolKey.startsWith('cloudflare-api-runtime.'))) {
-    await materializeCloudflarePlugin(env, accountId);
-    registry = await loadPluginRegistry(env, accountId);
-    plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
+    // Do not manufacture installations for accounts that never connected
+    // Cloudflare. The provider grant is the authority for materialization.
+    let hasGrant = !options.agentToolsOnly;
+    if (options.agentToolsOnly) {
+      try { await resolveCloudflareRuntimeGrant(env, accountId); hasGrant = true; }
+      catch (error) {
+        if (error?.code === 'cloudflare_account_selection_required') hasGrant = true;
+        else if (!['cloudflare_connection_missing','cloudflare_connection_disabled','cloudflare_oauth_client_missing'].includes(error?.code)) throw error;
+      }
+    }
+    if (hasGrant) {
+      await materializeCloudflarePlugin(env, accountId);
+      registry = await loadPluginRegistry(env, accountId);
+      plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
+    }
   }
   const dispatch = async ({ tool, args, context = {} }) => {
     if (!plugin) throw new Error('cloudflare_plugin_not_installed');
@@ -440,12 +481,13 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
           executionContext: options.executionContext,
           plugins: registry.plugins,
           // A parent Code Mode credential cannot delegate scopes it does not hold.
-          tools: typeof options.authorizeTool === 'function'
+          tools: options.enforceAccountPolicy || typeof options.authorizeTool === 'function'
             ? (await Promise.all(registry.tools.map(async nestedTool => {
                 if (options.enforceAccountPolicy) {
                   const policyDecision = await evaluate(nestedTool);
                   if (!policyDecision.allowed || policyDecision.needsApproval) return null;
                 }
+                if (typeof options.authorizeTool !== 'function') return nestedTool;
                 const decision = await options.authorizeTool({ tool: nestedTool, context });
                 return (decision === true || decision?.allowed === true) ? nestedTool : null;
               }))).filter(Boolean)
@@ -483,12 +525,12 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
       } else {
         throw new Error(`cloudflare_tool_unsupported:${tool.tool_key}`);
       }
-      await recordToolHealth(env, accountId, plugin, 'healthy', startedAt);
+      await recordToolHealth(env, accountId, plugin, 'healthy', startedAt).catch(() => null);
       return result;
     } catch (error) {
       const failure = withFailureOrigin(error, 'provider');
       const status = /connection|auth/i.test(String(failure?.message || '')) ? 'auth_error' : 'unhealthy';
-      await recordToolHealth(env, accountId, plugin, status, startedAt, failure);
+      await recordToolHealth(env, accountId, plugin, status, startedAt, failure).catch(() => null);
       throw failure;
     }
   };
@@ -505,15 +547,20 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
           ? await executeGoogleGmailMcpTool(env, accountId, tool, args, context, owner, options.mcpFetch || fetch)
           : owner?.installation_key === 'catalog-v1'
           ? await runRemotePluginTool(env, accountId, tool, args, options.mcpFetch || fetch, installationId)
-          : await callCloudflareMcpTool(tool.handler_config?.remote_tool || tool.handler_key, args, {
-              endpoint: tool.handler_config?.server_url, fetchImpl: options.mcpFetch,
-            });
-      if(owner && tool.plugin_key !== 'cloudflare-api-runtime') await recordToolHealth(env, accountId, owner, 'healthy', startedAt);
+          : await (async () => {
+              // A missing remote endpoint must not silently send another
+              // provider's tool arguments to Cloudflare's default docs server.
+              if (!owner || !tool.handler_config?.server_url) throw new Error('plugin_mcp_endpoint_unavailable');
+              return callCloudflareMcpTool(tool.handler_config?.remote_tool || tool.handler_key, args, {
+                endpoint: tool.handler_config.server_url, fetchImpl: options.mcpFetch,
+              });
+            })();
+      if(owner && tool.plugin_key !== 'cloudflare-api-runtime') await recordToolHealth(env, accountId, owner, 'healthy', startedAt).catch(() => null);
       return result;
     } catch (error) {
       const failure = withFailureOrigin(error, 'provider');
       const owner=registry.plugins.find(row=>row.plugin_key===tool.plugin_key);
-      if(owner && tool.plugin_key !== 'cloudflare-api-runtime') await recordToolHealth(env, accountId, owner, /auth|scope|token/i.test(String(failure?.message||''))?'auth_error':'unhealthy', startedAt, failure);
+      if(owner && tool.plugin_key !== 'cloudflare-api-runtime') await recordToolHealth(env, accountId, owner, /auth|scope|token/i.test(String(failure?.message||''))?'auth_error':'unhealthy', startedAt, failure).catch(() => null);
       throw failure;
     }
   };
@@ -595,7 +642,22 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
   // account-installed remote plugin. They still run through this same runtime,
   // authorization, approval, dispatch and audit path.
   const runtimeTools = new Map();
-  for (const tool of [...registry.tools, ...(Array.isArray(options.additionalTools) ? options.additionalTools : [])]) {
+  // A first-party runtime may use configured native/internal tools, while
+  // the connected-tool agent surface is restricted to connected installs.
+  let installedTools = options.agentToolsOnly ? connectedAgentToolRows(registry, accountId, options.handlers) : registry.tools;
+  if (options.agentToolsOnly && installedTools.some(tool => tool.plugin_key === 'cloudflare-api-runtime')) {
+    try { await resolveCloudflareRuntimeGrant(env, accountId); }
+    catch (error) {
+      // The runtime will enforce a selected account on search/execute when
+      // multiple valid grants exist. Missing/revoked/disabled is not connected.
+      if (error?.code !== 'cloudflare_account_selection_required') {
+        if (options.toolKey?.startsWith('cloudflare-api-runtime.')) throw error;
+        installedTools = installedTools.filter(tool => tool.plugin_key !== 'cloudflare-api-runtime');
+      }
+    }
+  }
+  for (const tool of [...installedTools, ...(!options.agentToolsOnly && Array.isArray(options.additionalTools) ? options.additionalTools : [])]) {
+    if (options.agentToolsOnly && !(await evaluate(tool)).allowed) continue;
     const key = tool?.tool_key || tool?.tool_name;
     if (key) runtimeTools.set(key, tool);
   }

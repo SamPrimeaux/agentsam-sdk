@@ -480,11 +480,6 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
   }
 
   if (url.pathname === '/api/connections/cloudflare/start' && request.method === 'GET') {
-    const state = crypto.randomUUID().replace(/-/g, '');
-    const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
-    const verifier = btoa(String.fromCharCode(...verifierBytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-    const challenge = btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const returnTo = resolveReturnTo(url);
     const redirectUri = `${url.origin}${CLOUDFLARE_CALLBACK_PATH}`;
     const capabilityParam = url.searchParams.get('capabilities') || url.searchParams.get('capability') || '';
@@ -509,11 +504,14 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     if (selectedAccountId && !/^[a-f0-9]{32}$/i.test(selectedAccountId)) {
       return json({ ok: false, error: 'cloudflare_invalid_account_id' }, 400);
     }
-    const existingConnection = await loadCloudflareConnectionRecord(
-      env,
-      ownerId,
-      selectedAccountId ? { connectionId: selectedAccountId } : {},
-    ).catch(() => null);
+    let existingConnection;
+    try {
+      existingConnection = await loadCloudflareConnectionRecord(
+        env, ownerId, selectedAccountId ? { connectionId: selectedAccountId } : {},
+      );
+    } catch {
+      return json({ ok: false, error: 'cloudflare_grant_reuse_unavailable', retryable: true }, 503);
+    }
     const alreadyGranted = existingConnection && !existingConnection.account_selection_required
       ? await activeGrantedScopes(options.permissionRegistry, {
         ownerId,
@@ -524,6 +522,70 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     if (alreadyGranted === null) {
       return json({ ok: false, error: 'cloudflare_granted_scope_registry_unavailable' }, 503);
     }
+    const accept = String(request.headers.get('accept') || '');
+    const mode = String(request.headers.get('sec-fetch-mode') || '');
+    const wantsJson = accept.includes('application/json')
+      || mode === 'cors'
+      || request.headers.get('x-agentsam-oauth') === 'json'
+      || url.searchParams.get('format') === 'json';
+    // Consent is for a new or expanded grant, not every request to use it.
+    // Bind reuse to the same explicitly selected/preferred provider account.
+    const grantedSet = new Set(alreadyGranted);
+    const forceReauth = url.searchParams.get('force_reauth') === '1';
+    if (!forceReauth && !selectedAccountId && existingConnection?.account_selection_required) {
+      // Multiple existing grants require selection, not another provider login.
+      if (!wantsJson) return settingsRedirect(url, 'account_selection_required', '', returnTo);
+      return json({ ok: false, error: 'cloudflare_account_selection_required' }, 409);
+    }
+    if (!forceReauth && existingConnection?.status === 'connected'
+        && !existingConnection.account_selection_required
+        && existingConnection.connectionId
+        && selection.scopes.every(scope => grantedSet.has(scope))) {
+      let credential;
+      let reconnectRequired = false;
+      try {
+        const resolve = pluginOAuthStore?.resolveAccessToken
+          ? (opts => pluginOAuthStore.resolveAccessToken(ownerId, opts))
+          : (opts => loadCloudflareFromUserOauthTokens(env, ownerId, opts));
+        credential = await resolve({ connectionId: existingConnection.connectionId });
+      } catch (error) {
+        // Transient outages should not manufacture an OAuth consent flow.
+        // A revoked/expired grant that cannot refresh needs a real reconnect.
+        const code = String(error?.code || error?.message || '');
+        reconnectRequired = ['invalid_grant','cloudflare_reconnect_required','cloudflare_refresh_token_missing','cloudflare_connection_disabled'].includes(code);
+        if (!reconnectRequired)
+          return json({ ok: false, error: 'cloudflare_grant_reuse_unavailable', retryable: true }, 503);
+      }
+      // A connected record with unreadable credentials is a custody failure,
+      // not implicit permission to start a fresh OAuth state.
+      if (!reconnectRequired && (!credential?.bearerToken || credential.accountId !== existingConnection.connectionId))
+        return json({ ok: false, error: 'cloudflare_credential_unavailable', retryable: true }, 503);
+      if (credential?.bearerToken && credential.accountId === existingConnection.connectionId) {
+        // The host may reconcile stale materialized install rows without
+        // writing a new OAuth grant or re-enabling user-disabled plugins.
+        try { await pluginOAuthStore?.reconcileExistingGrant?.(ownerId); }
+        catch { return json({ ok: false, error: 'cloudflare_installation_sync_failed', retryable: true }, 503); }
+        const destination = settingsRedirect(url, 'connected', '', returnTo);
+        if (!wantsJson) return destination;
+        const returnUrl = destination.headers.get('location');
+        const browserHop = new URL(url);
+        browserHop.searchParams.delete('format');
+        // Legacy JSON clients expect an authorize_url. For a desktop deep
+        // link, use this same-origin start page as the compatibility hop.
+        return json({ ok: true, status: 'already_authorized', already_authorized: true,
+          connection_id: existingConnection.connectionId,
+          capabilities: selection.capabilities, packs: selection.packs,
+          plugin_keys: selection.pluginKeys || [], scopes: alreadyGranted,
+          return_url: returnUrl,
+          authorize_url: /^https?:\/\//i.test(returnUrl || '') ? returnUrl : browserHop.toString(),
+        });
+      }
+    }
+    const state = crypto.randomUUID().replace(/-/g, '');
+    const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
+    const verifier = btoa(String.fromCharCode(...verifierBytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    const challenge = btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const scopes = unionCloudflareScopes(alreadyGranted, selection.scopes);
     const stateMetadata = buildCloudflareOAuthStateMetadata({
       scopes, selection,
@@ -554,12 +616,6 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       scopes,
     });
     // Browser navigation → 302 to Cloudflare. XHR/fetch (Integrations UI) → JSON.
-    const accept = String(request.headers.get('accept') || '');
-    const mode = String(request.headers.get('sec-fetch-mode') || '');
-    const wantsJson = accept.includes('application/json')
-      || mode === 'cors'
-      || request.headers.get('x-agentsam-oauth') === 'json'
-      || url.searchParams.get('format') === 'json';
     if (!wantsJson) {
       return Response.redirect(authorize, 302);
     }

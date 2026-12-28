@@ -102,6 +102,57 @@ describe('cloudflare connector', () => {
     assert.equal(stored.returnTo, '');
   });
 
+  it('reuses the valid selected grant without PKCE state or a second consent', async () => {
+    const id='a'.repeat(32), granted=['offline_access','account-settings.read','workers-observability.read'];
+    let saved=0,resolved=0,reconciled=0;
+    const store={
+      loadConnection:async(owner,options)=>({ownerId:owner,connectionId:id,status:'connected',scopes:granted,account_selection_required:false}),
+      resolveAccessToken:async(owner,options)=>{assert.equal(owner,'user_123');assert.equal(options.connectionId,id);resolved++;return {bearerToken:'fixture-secret',accountId:id};},
+      reconcileExistingGrant:async(owner)=>{assert.equal(owner,'user_123');reconciled++;},
+      saveState:async()=>{saved++;},
+    };
+    const env={DB:{},pluginOAuthStore:store,fixtureSessions:new Map([['fixture','user_123']]),CLOUDFLARE_OAUTH_CLIENT_ID:'real-client-id'};
+    const registry={...permissionRegistry,getActiveGrantedScopes:async()=>granted};
+    const base='https://agentsam.example/api/connections/cloudflare/start?return_to=/settings/integrations';
+    const request=(url,json=true)=>new Request(url,{headers:{authorization:'Bearer fixture',...(json?{accept:'application/json'}:{})}});
+    const response=await handleCloudflareConnectionRequest(request(base),env,{permissionRegistry:registry});
+    const payload=await response.json();
+    assert.equal(payload.already_authorized,true);
+    assert.equal(payload.connection_id,id);
+    assert.equal(new URL(payload.authorize_url).origin,'https://agentsam.example');
+    assert.equal(JSON.stringify(payload).includes('fixture-secret'),false);
+    assert.equal(saved,0);assert.equal(resolved,1);assert.equal(reconciled,1);
+    const desktopReturn='agentsamstudio://connection/callback?provider=cloudflare';
+    const desktopUrl=new URL(base);desktopUrl.searchParams.set('return_to',desktopReturn);
+    const desktop=await handleCloudflareConnectionRequest(request(desktopUrl.toString()),env,{permissionRegistry:registry});
+    const desktopPayload=await desktop.json();
+    assert.equal(desktopPayload.already_authorized,true);
+    assert.equal(new URL(desktopPayload.return_url).protocol,'agentsamstudio:');
+    assert.equal(new URL(desktopPayload.authorize_url).origin,'https://agentsam.example');
+    const browser=await handleCloudflareConnectionRequest(request(base,false),env,{permissionRegistry:registry});
+    assert.equal(browser.status,302);assert.equal(new URL(browser.headers.get('location')).origin,'https://agentsam.example');
+    const upgrade=await handleCloudflareConnectionRequest(request(base+'&packs=store'),env,{permissionRegistry:registry});
+    assert.equal(new URL((await upgrade.json()).authorize_url).origin,'https://dash.cloudflare.com');
+    assert.equal(saved,1);
+    const forced=await handleCloudflareConnectionRequest(request(base+'&force_reauth=1'),env,{permissionRegistry:registry});
+    assert.equal(new URL((await forced.json()).authorize_url).origin,'https://dash.cloudflare.com');
+    assert.equal(saved,2);
+    store.resolveAccessToken=async()=>{throw Object.assign(new Error('transient'),{code:'cloudflare_token_refresh_failed'});};
+    const unavailable=await handleCloudflareConnectionRequest(request(base),env,{permissionRegistry:registry});
+    assert.equal(unavailable.status,503);assert.equal(saved,2);
+    store.resolveAccessToken=async()=>null;
+    const custody=await handleCloudflareConnectionRequest(request(base),env,{permissionRegistry:registry});
+    assert.equal(custody.status,503);assert.equal(saved,2);
+    store.loadConnection=async()=>({connectionId:id,status:'connected',account_selection_required:true});
+    const ambiguous=await handleCloudflareConnectionRequest(request(base),env,{permissionRegistry:registry});
+    assert.equal(ambiguous.status,409);assert.equal(saved,2);
+    store.loadConnection=async()=>({connectionId:id,status:'connected',account_selection_required:false});
+    store.resolveAccessToken=async()=>{throw Object.assign(new Error('revoked'),{code:'cloudflare_reconnect_required'});};
+    const reconnect=await handleCloudflareConnectionRequest(request(base),env,{permissionRegistry:registry});
+    assert.equal(new URL((await reconnect.json()).authorize_url).origin,'https://dash.cloudflare.com');
+    assert.equal(saved,3);
+  });
+
   it('redirects browser starts to Cloudflare authorization', async () => {
     const oauthState = new Map();
     const response = await handleCloudflareConnectionRequest(
