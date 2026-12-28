@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { discoverCloudflareModels } from '../protocol/models/discovery.mjs';
-import { WORKERS_AI_CURATED_MODEL_IDS } from '../protocol/models/workers-ai-curated.mjs';
-import { resolveProviderPricing } from '../src/models/provider-pricing.js';
-import { contextWindowCostBound } from '../src/agent/spend-control.js';
+import { discoverCloudflareModels } from '../../protocol/models/discovery.mjs';
+import { WORKERS_AI_CURATED_MODEL_IDS } from '../../protocol/models/workers-ai-curated.mjs';
+import { resolveProviderPricing } from '../../src/models/provider-pricing.js';
+import { contextWindowCostBound } from '../../src/agent/spend-control.js';
 
 test('every curated Workers AI model has a verifiable cost bound after discovery', async () => {
   const result = WORKERS_AI_CURATED_MODEL_IDS.map(name => ({ name, task: { name: 'Text Generation' } }));
