@@ -98,7 +98,7 @@ test('Local Studio global shell has one navigation toggle and keeps AgentSam con
   const appShell = readFileSync(new URL('../frontend/src/components/shell/AppShellFrame.tsx', import.meta.url), 'utf8');
 
   assert.match(host, /data-shared-nav-toggle/, 'the hosted shell owns one navigation toggle');
-  assert.match(host, /defaultOpen:\s*false/);
+  assert.match(host, /defaultOpen:\s*true/, "desktop navigation defaults open; the user may collapse it");
   assert.match(host, /peekable:\s*false/);
   assert.doesNotMatch(host, /breadcrumbs:\s*leading/, 'route breadcrumbs are not mounted in the global header');
   assert.doesNotMatch(host, /console-route-label/);
@@ -164,9 +164,10 @@ test('Files opens as the primary workspace and keeps the shared IDE chrome compa
   assert.match(sideStage, /onRequestFocus=\{\(\) => \{ if \(!codeActive && !workFocused\) onFocusToggle\?\.\(\); \}\}/);
   assert.doesNotMatch(stage, /<header/, 'the Files tab does not add a duplicate project-title toolbar');
   assert.match(files, /work-files-context-pill/);
-  assert.match(files, /Connect workspace/);
-  assert.match(files, /Open browser folder/);
-  assert.match(files, /Connect native host/);
+  assert.match(files, /<WorkspaceGate project=\{project\} force application="code"/, "reuse the authorized workspace chooser");
+  assert.match(files, /Choose browser folder/);
+  assert.match(files, /label="Open folder"/);
+  assert.match(files, /Connect an authorized project or open a folder/);
   assert.match(files, /if \(active\) window\.dispatchEvent\(new CustomEvent\('agentsam:filesystem-context'/, 'inactive file tabs do not overwrite the active filesystem context');
   assert.match(ideCss, /width:100%; height:100%; min-height:0/);
   assert.match(ideCss, /work-files-stage \.asi-toolbar-identity \{ display:none; \}/);
