@@ -55,6 +55,21 @@ export function machineToolsForRunMode(runMode: string): readonly UiToolDef[] {
   return runMode === 'plan' ? MACHINE_TOOLS.filter(tool => !MACHINE_WRITE_TOOLS.has(tool.name)) : MACHINE_TOOLS;
 }
 
+/** Cloud repository tools: a GitHub repo, no computer needed. Executed by lib/work/repo-tools. */
+export const REPO_TOOLS: readonly UiToolDef[] = [
+  machineTool('repo_list_dir', 'List a folder of the selected GitHub repository. Omit path for the root.', { path: PATH }),
+  machineTool('repo_read', 'Read a text file from the repository. Long files are paged: pass next_line as start_line to continue.', { path: PATH, start_line: { type: 'integer', minimum: 1 } }, ['path']),
+  machineTool('repo_search', 'Find repository files whose path contains q.', { q: { type: 'string' } }, ['q']),
+  machineTool('repo_edit', 'Replace one exact, unique occurrence of old_text with new_text and commit it to the work branch.', { path: PATH, old_text: { type: 'string' }, new_text: { type: 'string' } }, ['path', 'old_text', 'new_text']),
+  machineTool('repo_write', 'Create or replace a whole file and commit it to the work branch.', { path: PATH, content: { type: 'string' } }, ['path', 'content']),
+  machineTool('repo_open_pr', 'Open a pull request from the work branch into the base branch.', { title: { type: 'string' }, body: { type: 'string' } }, ['title']),
+];
+export const REPO_TOOL_NAMES = new Set(REPO_TOOLS.map(tool => tool.name));
+const REPO_WRITE_TOOLS = new Set(['repo_edit', 'repo_write', 'repo_open_pr']);
+export function repoToolsForRunMode(runMode: string): readonly UiToolDef[] {
+  return runMode === 'ask' || runMode === 'plan' ? REPO_TOOLS.filter(tool => !REPO_WRITE_TOOLS.has(tool.name)) : REPO_TOOLS;
+}
+
 /**
  * Keep a tool conversation inside the server's message limit without orphaning
  * tool results: a call and its results are dropped together, and the newest user

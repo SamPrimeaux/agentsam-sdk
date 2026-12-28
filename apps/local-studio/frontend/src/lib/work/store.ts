@@ -1,3 +1,4 @@
+import type { CloudRepo } from "./repo-tools";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type { AgentRunMode } from "@inneranimalmedia/agentsam-contracts";
@@ -216,6 +217,9 @@ type WorkState = {
   projects: Project[];
   activeProjectId: string;
   activeCodeProjectId: string | null;
+  /** A GitHub repository used as the Code workspace, instead of a local folder. */
+  codeCloudRepo: CloudRepo | null;
+  setCodeCloudRepo: (repo: CloudRepo) => void;
   activeApplication: StudioApplication;
   codeSessionIds: string[];
   activeCodeSessionId: string | null;
@@ -337,6 +341,7 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
   | "projects"
   | "activeProjectId"
   | "activeCodeProjectId"
+  | "codeCloudRepo"
   | "activeApplication"
   | "codeSessionIds"
   | "activeCodeSessionId"
@@ -403,6 +408,7 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
     projects,
     activeProjectId,
     activeCodeProjectId,
+    codeCloudRepo: raw?.codeCloudRepo?.fullName ? raw.codeCloudRepo : null,
     activeApplication,
     codeSessionIds,
     activeCodeSessionId,
@@ -481,8 +487,17 @@ export const useWorkStore = create<WorkState>()(
         if (!exists) return;
         set(state => ({
           activeCodeProjectId,
+          codeCloudRepo: null,
           chats: state.activeCodeSessionId ? state.chats.map(chat => chat.id === state.activeCodeSessionId
             ? { ...chat, projectId: activeCodeProjectId ?? "", updatedAt: Date.now() } : chat) : state.chats,
+        }));
+      },
+      setCodeCloudRepo: (codeCloudRepo) => {
+        set(state => ({
+          codeCloudRepo,
+          activeCodeProjectId: null,
+          chats: state.activeCodeSessionId ? state.chats.map(chat => chat.id === state.activeCodeSessionId
+            ? { ...chat, projectId: "", updatedAt: Date.now() } : chat) : state.chats,
         }));
       },
       createCodeSession: () => {
@@ -750,6 +765,7 @@ export const useWorkStore = create<WorkState>()(
               parentExcerpt,
               workspace: workspacePayload(project),
               codeProject: after.codeSessionIds.includes(item.targetId) ? project : undefined,
+              cloudRepo: after.codeSessionIds.includes(item.targetId) ? after.codeCloudRepo : null,
               signal: controller.signal,
               operationId: visualOperationId,
               onActivity: (event) => localStudioRuntimeVisuals.reportRuntimeEvent(event, item.targetId),
@@ -1562,6 +1578,7 @@ export const useWorkStore = create<WorkState>()(
             parentExcerpt,
             workspace: visualWorkspace,
             codeProject: after.codeSessionIds.includes(targetId) ? project : undefined,
+            cloudRepo: after.codeSessionIds.includes(targetId) ? after.codeCloudRepo : null,
             signal: controller.signal,
             operationId: visualOperationId,
             onActivity: (event) => localStudioRuntimeVisuals.reportRuntimeEvent(event, targetId),
@@ -1726,6 +1743,7 @@ export const useWorkStore = create<WorkState>()(
         ),
         activeProjectId: s.activeProjectId,
         activeCodeProjectId: s.activeCodeProjectId,
+        codeCloudRepo: s.codeCloudRepo,
         activeApplication: s.activeApplication,
         codeSessionIds: s.codeSessionIds,
         activeCodeSessionId: s.activeCodeSessionId,
