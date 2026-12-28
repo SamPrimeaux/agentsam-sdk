@@ -495,7 +495,7 @@
     }
     aside.id = 'agentsam-global-navigation';
     sharedNavigation = window.AgentSamNav.mountNav({
-      sidenav: aside, value: navigationValue(), defaultOpen: true, peekable: false, resizable: true, mobileBreakpoint: 901,
+      sidenav: aside, value: navigationValue(), defaultOpen: !window.matchMedia("(max-width: 901px)").matches, peekable: false, resizable: true, mobileBreakpoint: 901,
       stateStore: window.__agentsamNavigationStore,
       onStateChange: ({open}) => {
         const toggle = leading?.querySelector('[data-shared-nav-toggle]');

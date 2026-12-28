@@ -224,7 +224,7 @@ export function providerRuntimeView(input: {
     const projects = connection?.projects?.map((project) =>
       project.name && project.name !== project.project_id
         ? `${project.name} (${project.project_id})` : project.project_id) || [];
-    const grant = !grantPresent
+    const grant = !connection
       ? "Google Cloud grant: not connected."
       : `Google Cloud grant recorded for ${connection.account_identifier}${connection.read_scope ? " with read scope" : " without read scope"}${connection.create_scope ? " and create scope" : ""}.`;
     const discovery = !grantPresent
@@ -239,7 +239,7 @@ export function providerRuntimeView(input: {
       ? "Open a new terminal, or keep using the attached session."
       : verified
         ? "Connect terminal to attach a PTY on the verified VM."
-        : !grantPresent
+        : !connection
           ? "Connect Google Cloud in provider settings, then Refresh discovery to register projects and VMs."
           : !connection.read_scope
             ? "Reconnect Google Cloud with cloud-platform.read-only (or compute.readonly), then Refresh discovery."
@@ -295,7 +295,7 @@ export function providerRuntimeView(input: {
   const resources = cfResources(kind, evidence);
   const allResources = cf?.resources || [];
   const label = kind === "cf-sandbox" ? "sandbox" : "container";
-  const grant = !grantPresent
+  const grant = !account
     ? "Cloudflare grant: not connected."
     : `Cloudflare grant recorded${account.label ? ` for ${account.label}` : ""}${account.containers_scope ? " with containers scope" : " without containers scope"}. Authorizing the plugin already approved its tools; no second approval is needed.`;
   const discovery = !grantPresent
@@ -315,7 +315,7 @@ export function providerRuntimeView(input: {
     ? "Open a new terminal, or keep using the attached session."
     : resourceAttachable
       ? "Connect terminal to attach a PTY."
-      : !grantPresent
+      : !account
         ? "Use Connect Cloudflare in the Cloudflare panel above, then Refresh discovery to register container applications."
         : !account.containers_scope
           ? "Add the containers scope from the Cloudflare panel above (developer/build permission pack, containers.read), then Refresh discovery."

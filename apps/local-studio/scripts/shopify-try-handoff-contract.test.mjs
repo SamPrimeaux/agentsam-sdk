@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
+const { JSDOM } = createRequire(new URL('../package.json', import.meta.url))('jsdom');
 import { themeStoreTrySelection } from '../frontend/src/lib/apps/theme-store-selection.ts';
 const root = resolve(import.meta.dirname,'..');
 const read = path => readFileSync(resolve(root,path),'utf8');
@@ -20,26 +22,22 @@ test('Try theme opens its account-owned Theme Studio workspace, not a synthetic 
   assert.match(browser,/if \(installIntent && selectedSlug\)/);
   assert.match(browser,/showInstallStage\(\)/);
   assert.match(browser,/trustedHandoff/);
-  assert.match(browser,/async function openStudioWorkspace\(theme,button,container,\{copy=false\}=\{\}\)/);
-  assert.match(browser,/api\/admin\/website-themes\/.*\/install/);
-  assert.match(browser,/version:theme\.version/);
-  assert.doesNotMatch(browser,/preferredSiteId\(\)/);
-  assert.match(browser,/Your existing sites have not been changed/);
-  assert.match(browser,/\/admin\/theme-project-editor/);
-  assert.match(browser,/searchParams\.get\('scope'\)!=='studio'/);
-  assert.doesNotMatch(browser,/\/admin\/store\?site_id=/);
-  assert.match(browser,/target\.location\.assign\(route\)/);
+  assert.match(browser,/result.scope!=='account'/);
+  assert.match(browser,/editor.pathname!=='\/admin\/theme-editor'/);
+  assert.match(browser,/project!==result.project_id/);
+  assert.match(browser,/window.__agentsamAdminNavigate\(route\)/);
+  assert.match(browser,/window.location.assign\(route\)/);
   assert.match(store,/id="browse-themes-shortcut">Visit Theme Store/);
-  assert.match(store,/destination\.searchParams\.set\('site_id'/);
 });
 test('installing is not a publish or active theme replacement',()=>{
   const install=read('backend/worker/studio-website-theme-install.js');
-  assert.match(install,/installThemeDraft/);
-  assert.match(install,/installThemeStudioDraft/);
-  assert.match(install,/resolveCmsSite/);
+  const storage=read('../ecommerce-cms-agentsam/backend/cms/theme-project-store.mjs');
+  assert.match(install,/installThemeDraft\(env,accountId,slug,installPayload\)/);
+  assert.match(install,/scope:siteId\?'site':'account'/);
+  assert.match(install,/requireCmsSiteAccess/);
+  assert.match(storage,/if\(!siteId\) \{[\s\S]*?createThemeProject\(env,accountId,copy\)/);
   assert.doesNotMatch(install,/publishTheme|activateTheme/);
 });
-
 
 test('real Theme Store selection is accepted, malformed or forged handoffs are ignored',()=>{
   assert.deepEqual(themeStoreTrySelection({
@@ -58,10 +56,40 @@ test('real Theme Store selection is accepted, malformed or forged handoffs are i
   ])assert.equal(themeStoreTrySelection(value),null);
 });
 
-test('Try Theme always posts a site-free install body even after browsing a production site',()=>{
+test('Try Theme posts a site-free install body regardless of browsing context',()=>{
   const browser=read('../ecommerce-cms-agentsam/frontend/static/js/website-theme-browser.js');
-  assert.ok(browser.includes('body:JSON.stringify({version:theme.version,...(copy?{copy:true}:{})})'));
+  assert.ok(browser.includes('body:JSON.stringify({version:theme.version})'));
   assert.ok(!browser.includes('site_id:preferredSiteId'));
-  assert.match(browser,/Make a copy/);
   assert.ok(!browser.includes('preferredSiteId()'));
+});
+
+for (const [label, receipt, expected] of [
+  ['account draft', {scope:'account',project_id:'theme_test',editor_url:'/admin/theme-editor?project=theme_test&page=home'}, '/admin/theme-editor?project=theme_test&page=home'],
+  ['wrong project', {scope:'account',project_id:'theme_test',editor_url:'/admin/theme-editor?project=theme_other&page=home'}, null],
+  ['site scope', {scope:'site',site_id:'site_live',project_id:'theme_test',editor_url:'/admin/theme-editor?project=theme_test&page=home'}, null],
+  ['foreign origin', {scope:'account',project_id:'theme_test',editor_url:'https://other.example/admin/theme-editor?project=theme_test&page=home'}, null],
+  ['site query', {scope:'account',project_id:'theme_test',editor_url:'/admin/theme-editor?project=theme_test&page=home&site_id=site_live'}, null],
+]) test(`actual Theme Store Try handles ${label} safely`, async () => {
+  const dom = new JSDOM('<div id="theme-marketplace-grid"></div>', {
+    url:'https://studio.example/admin/store?action=try&theme_sku=iam.theme.test&theme_version=1.0.0&site_id=site_live',
+    referrer:'https://themes.inneranimalmedia.com/', runScripts:'outside-only',
+  });
+  const calls=[], destinations=[];
+  const {window}=dom;
+  window.__AGENTSAM_WEBSITE_THEMES_ENDPOINT='/api/catalog-fixture';
+  window.__agentsamAdminNavigate=route=>{destinations.push(route);return true;};
+  window.fetch=async (url, options)=>{
+    calls.push({url, options});
+    return {ok:true,json:async()=>url==='/api/catalog-fixture'
+      ? {ok:true, products:[{slug:'test',name:'Test theme',version:'1.0.0',can_install:true}]}
+      : {ok:true,...receipt}};
+  };
+  try {
+    window.eval(read('../ecommerce-cms-agentsam/frontend/static/js/website-theme-browser.js'));
+    for(let n=0;n<20 && !destinations.length && !window.document.querySelector('[role=alert]');n++) await new Promise(r=>setTimeout(r,5));
+    assert.equal(calls.length,2);
+    assert.deepEqual(JSON.parse(calls[1].options.body),{version:'1.0.0'});
+    assert.deepEqual(destinations,expected?[expected]:[]);
+    assert.equal(Boolean(window.document.querySelector('[role=alert]')), !expected);
+  } finally { window.close(); }
 });

@@ -26,7 +26,7 @@ import type {
   SettingsModel,
   SettingsNotificationProfile,
   SettingsNotificationProfileUpdate,
-  SettingsPushDevice, SettingsNotifyChannels,
+  SettingsPushDevice, SettingsNotifyChannels, SettingsNotifyStatus,
   SettingsPlugin,
   SettingsPlatformPlugin,
   SettingsSnapshot,
@@ -414,7 +414,7 @@ const pushDevice:SettingsPushDevice={
 };
 const notifyChannels:SettingsNotifyChannels={
   async status(){
-    return settingsRequest("/api/notify/status");
+    return settingsRequest<SettingsNotifyStatus & {ok: true}>("/api/notify/status");
   },
   async test(channel){
     await settingsRequest("/api/notify/test","POST",{channel});

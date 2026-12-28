@@ -39,6 +39,12 @@
       "@inneranimalmedia/agentsam-nav": [
         "../../../packages/agentsam-nav/src/index.ts"
       ],
+      "@inneranimalmedia/agentsam-analytics/frontend": [
+        "../../../packages/agentsam-analytics/src/frontend/index.tsx"
+      ],
+      "@inneranimalmedia/agentsam-analytics": [
+        "../../../packages/agentsam-analytics/src/index.ts"
+      ],
       "@inneranimalmedia/agentsam-settings": [
         "../../../packages/agentsam-settings/src/index.ts"
       ],

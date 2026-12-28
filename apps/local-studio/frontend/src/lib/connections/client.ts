@@ -1,4 +1,4 @@
-import type { SettingsPluginTool } from "@inneranimalmedia/agentsam-settings/contracts";
+import type { SettingsHost, SettingsPluginTool } from "@inneranimalmedia/agentsam-settings/contracts";
 import {
   isPackagedDesktop,
   openExternalUrl,
@@ -461,7 +461,7 @@ export function registerLocalStudioMcpServer(input:LocalStudioMcpRegistrationInp
 }
 export function checkLocalStudioPluginHealth(pluginId:string) {
   if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
-  return pluginCatalogRequest<{ok:true;status:string;toolCount:number|null}>('POST','/api/plugins/'+encodeURIComponent(pluginId)+'/health',{});
+  return pluginCatalogRequest<{ok:true} & Awaited<ReturnType<NonNullable<SettingsHost["checkPluginHealth"]>>>>('POST','/api/plugins/'+encodeURIComponent(pluginId)+'/health',{});
 }
 export function removeLocalStudioPublicPlugin(pluginId: string) {
   if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');

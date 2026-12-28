@@ -119,6 +119,8 @@ export type SettingsSecret = {
   createdAt?: number;
   updatedAt?: number;
   last4?: string | null;
+  /** Observed envelope format; never contains the secret itself. */
+  cryptoFormat?: string | null;
 };
 
 export type SettingsSecretInput = {

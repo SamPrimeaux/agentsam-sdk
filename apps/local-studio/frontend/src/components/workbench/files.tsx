@@ -473,7 +473,9 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   if (!project || projectNeedsConnection(project) || !ready)
     return <div className="work-files-stage flex h-full min-h-0 min-w-0 flex-col items-center justify-center gap-3" data-surface={codeMode ? 'code' : undefined} aria-label="Files">
       {sourceNotice?<p role="status" className="px-4 text-center text-xs text-muted-foreground">{sourceNotice}</p>:null}
-      {browserFsaReady?<IconAction type="button" variant="ghost" label="Open folder" onClick={()=>void openBrowserFolder()}><Plus className="size-5"/></IconAction>:null}
+      <button type="button" className="rounded-md border border-border px-3 py-2 text-sm" onClick={()=>setConnectOpen(true)}>Connect workspace</button>
+      {browserFsaReady?<IconAction type="button" variant="ghost" label="Open browser folder" onClick={()=>void openBrowserFolder()}><Plus className="size-5"/></IconAction>:null}
+      {connectDialog}
     </div>;
 
   if (!workspace) return <p role="alert">No authorized workspace is available.</p>;

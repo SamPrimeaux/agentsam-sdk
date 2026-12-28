@@ -1,6 +1,6 @@
 /* Source-owned, released website packages for both hosted Online Store surfaces.
- * A Try opens an account-owned editable theme in an automatically created
- * draft CMS site. The customer never needs to select a site or domain first. */
+ * A Try opens an account-owned editable theme document.
+ * It never creates or selects a CMS site. */
 (() => {
   const API = window.__AGENTSAM_WEBSITE_THEMES_ENDPOINT;
   if (!API) return;
@@ -76,9 +76,8 @@
     message.setAttribute('role','alert');
     container.append(message);
   };
-  // Every Try creates a new private draft site (cms_sites + cms_site_themes) so
-  // people can sandbox as many themes and variations as they like. It never
-  // touches an existing live website.
+  // Every Try creates a private account-owned editable document.
+  // No existing site, live theme, or domain is modified.
   async function openStudioWorkspace(theme,button,container) {
     if(button.disabled) return;
     button.disabled=true;
@@ -91,24 +90,25 @@
         '/api/admin/website-themes/'+encodeURIComponent(theme.slug)+'/install',
         {method:'POST',headers:{'content-type':'application/json'},
           body:JSON.stringify({version:theme.version})});
-      if(typeof result.editor_url!=='string' || result.scope!=='site')
+      if(typeof result.editor_url!=='string' || result.scope!=='account' || result.site_id != null)
         throw Error('The installer did not return an owned Theme Studio workspace');
       // A srcdoc iframe has an opaque location.origin; use the authorized host origin.
       const hostOrigin=window.AgentSamOnlineStoreHost?.baseUrl
         ? new URL(window.AgentSamOnlineStoreHost.baseUrl).origin : location.origin;
       const editor=new URL(result.editor_url,hostOrigin);
-      const editorMatch=editor.pathname.match(/^\/admin\/sites\/([A-Za-z0-9_-]{1,160})\/themes\/([A-Za-z0-9_-]{1,160})\/editor(?:\/([A-Za-z0-9_-]{1,160}))?$/);
-      if(editor.origin!==hostOrigin || !editorMatch || editorMatch[1]!==result.site_id || editorMatch[2]!==result.project_id ||
-        !/^[A-Za-z0-9_-]{1,160}$/.test(result.site_id||''))
+      const safeId=/^[A-Za-z0-9_-]{1,160}$/;
+      const project=editor.searchParams.get('project');
+      const page=editor.searchParams.get('page');
+      if(editor.origin!==hostOrigin || editor.username || editor.password || editor.hash ||
+        editor.pathname!=='/admin/theme-editor' || !safeId.test(project||'') || project!==result.project_id ||
+        !safeId.test(page||'') || Array.from(editor.searchParams.keys()).length!==2 ||
+        editor.searchParams.getAll('project').length!==1 || editor.searchParams.getAll('page').length!==1)
         throw Error('The installer returned an invalid editor destination');
-      if(message)message.textContent=result.unchanged
-        ? 'Opening your saved Theme Studio workspace…'
-        : 'Your workspace is ready. Opening Theme Studio…';
-      if (editor.search || editor.hash) throw Error('The installer returned an invalid editor destination');
-      // Use the existing authenticated host navigation bridge. Never reload the
-      // parent into an obsolete application wrapper or a desktop asset URL.
-      if (typeof window.__agentsamAdminNavigate === 'function' && window.__agentsamAdminNavigate(editor.pathname)) return;
-      window.location.assign(editor.pathname);
+      if(message)message.textContent='Your workspace is ready. Opening Theme Studio…';
+      const route=editor.pathname+editor.search;
+      // Preserve the account-scoped project and page in the authenticated host bridge.
+      if (typeof window.__agentsamAdminNavigate === 'function' && window.__agentsamAdminNavigate(route)) return;
+      window.location.assign(route);
     }catch(error) {
       button.disabled=false;
       button.textContent=previous||'Add';
