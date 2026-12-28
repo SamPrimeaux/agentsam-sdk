@@ -25,6 +25,11 @@ test('document and language contracts work without importing a browser/editor', 
   assert.equal(languageIdFromPath('backend/handler.go'), 'go');
   assert.equal(languageIdFromPath('rust/main.rs'), 'rust');
   assert.equal(languageIdFromPath('notes.txt'), 'plaintext');
+  for (const [path, language] of [
+    ['wrangler.jsonc', 'json'], ['a/b.test.mjs', 'javascript'], ['.github/ci.yml', 'yaml'],
+    ['scripts/run.sh', 'shell'], ['Cargo.toml', 'ini'], ['db/schema.sql', 'sql'],
+    ['Dockerfile', 'dockerfile'], ['.env.local', 'ini'], ['npm.log', 'plaintext'], ['src.d/LICENSE', 'plaintext'],
+  ]) assert.equal(languageIdFromPath(path!), language, path);
 });
 
 

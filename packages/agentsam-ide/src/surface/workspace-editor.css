@@ -1090,7 +1090,7 @@
   .asi-ide[data-explorer-side="right"] .asi-main > .asi-center { grid-column:1; }
   .asi-ide[data-explorer-side="right"] .asi-main > .asi-grabbar { grid-column:2; }
   .asi-ide[data-explorer-side="right"] .asi-main > .asi-aside {
-    grid-column:3;
+    grid-column:-2 / -1;
     border-right:0;
     border-left:1px solid var(--asi-border);
   }
@@ -1375,7 +1375,9 @@
   .asi-main,
   .asi-main.asi-explorer-collapsed,
   .asi-ide[data-explorer-side="right"] .asi-main,
-  .asi-ide[data-explorer-side="right"] .asi-main.asi-explorer-collapsed {
+  .asi-ide[data-explorer-side="right"] .asi-main.asi-explorer-collapsed,
+  .asi-ide[data-explorer-side="left"] .asi-main,
+  .asi-ide[data-explorer-side="left"] .asi-main.asi-explorer-collapsed {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
@@ -1905,3 +1907,8 @@
   color:var(--asi-muted);
   font-weight:400;
 }
+
+/* A hidden explorer and grabbar leave the grid, so auto-placement would drop the
+   editor into the zero-width first track. Pin it to the last column; -2/-1 is
+   also the only column in the single-pane compact layout. */
+.asi-ide[data-explorer-side="left"] .asi-main > .asi-center { grid-column:-2 / -1; }

@@ -320,6 +320,10 @@ export default defineConfig(({ command, isPreview }) => ({
         replacement: resolvePath(idePackageRoot, "dist/$1/index.js"),
       },
       {
+        find: /^@inneranimalmedia\/agentsam-ide\/monaco\/model$/,
+        replacement: resolvePath(idePackageRoot, "dist/monaco/model.js"),
+      },
+      {
         find: /^@inneranimalmedia\/agentsam-ide$/,
         replacement: resolvePath(idePackageRoot, "dist/index.js"),
       },
