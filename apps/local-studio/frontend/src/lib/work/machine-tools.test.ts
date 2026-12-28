@@ -1,0 +1,19 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { machineToolsForRunMode, trimWireHistory } from "./ui-tools.ts";
+
+test("run mode decides which machine tools are offered", () => {
+  assert.equal(machineToolsForRunMode("ask").length, 0);
+  assert.equal(machineToolsForRunMode("plan").some(tool => tool.name === "machine_run"), false);
+  assert.equal(machineToolsForRunMode("agent").some(tool => tool.name === "machine_run"), true);
+});
+
+test("trimming never orphans a tool result and keeps the request", () => {
+  const wire: Array<{ role: string; id?: number }> = [{ role: "user" }];
+  for (let round = 0; round < 20; round += 1) wire.push({ role: "assistant", id: round }, { role: "tool", id: round }, { role: "tool", id: round });
+  const out = trimWireHistory(wire);
+  assert.ok(out.length <= 24);
+  assert.equal(out[0].role, "user");
+  assert.equal(out[1].role, "assistant");
+  assert.equal(out.at(-1)?.id, 19);
+});

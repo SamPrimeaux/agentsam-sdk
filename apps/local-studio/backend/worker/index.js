@@ -1,5 +1,6 @@
 import { BASIN_TOKEN_NAME, testBasinSqlCredential } from "./basin-runtime-probes.js";
 import { runDeviceAction } from './device-actions.js';
+import { runChatMachineTool } from './chat-machine-tools.js';
 import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
 import { createRcRuntimeBindings } from './terminal-runtime-host.js';
 import { createRcMachineToolBinding } from './terminal-tool-authorization.js';
@@ -2083,6 +2084,18 @@ export default {
         const envelope = runtimeErrorEnvelope(error);
         return json(envelope.body, envelope.status);
       }
+    }
+
+    if (url.pathname === "/api/machines/tool") {
+      if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
+      const accountId = await sessionAccount();
+      if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      if (Number(request.headers.get("content-length") || 0) > 1024 * 1024) return json({ ok: false, error: "request_too_large" }, 413);
+      // A tool failure is a result the model reads, so it is not an HTTP error.
+      return json(await runChatMachineTool(env, accountId, await request.json().catch(() => null), {
+        makeRuntime: (e) => createRuntimeClient(createRcRuntimeBindings(e)),
+        makeBinding: createRcMachineToolBinding,
+      }));
     }
 
     if (url.pathname === "/api/machines/action") {
