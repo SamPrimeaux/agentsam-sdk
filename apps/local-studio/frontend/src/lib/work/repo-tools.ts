@@ -1,4 +1,5 @@
 import type { UiToolCall } from "./ui-tools";
+import { discoverIDESources, listIDEGithubRepos } from "./remote-ide-workspace";
 
 /** A GitHub repository selected as the Code workspace. */
 export type CloudRepo = { account: string; fullName: string; defaultBranch: string };
@@ -93,6 +94,41 @@ export function createRepoToolRuntime(repo: CloudRepo, chatId: string, signal?: 
         return commit(path, parts[0] + String(args.new_text ?? "") + parts[1], file.version);
       }
       return { ok: false, error: "unknown_tool" };
+    },
+  };
+}
+
+export async function listWritableRepos(): Promise<CloudRepo[]> {
+  const found: CloudRepo[] = [];
+  for (const { account } of (await discoverIDESources()).github) {
+    let page: number | null = 1;
+    while (page && page <= 10) {
+      const listed: Awaited<ReturnType<typeof listIDEGithubRepos>> = await listIDEGithubRepos(account, page);
+      found.push(...listed.repositories.filter(r => r.canPush).map(r => ({ account, fullName: r.fullName, defaultBranch: r.defaultBranch })));
+      page = listed.nextPage ?? null;
+    }
+  }
+  return found;
+}
+
+/** Repo tools for "@github": each call names its repository. */
+export function createGithubToolRuntime(chatId: string, signal?: AbortSignal, list = listWritableRepos) {
+  let repos: Promise<CloudRepo[]> | null = null;
+  const runtimes = new Map<string, ReturnType<typeof createRepoToolRuntime>>();
+  return {
+    async execute(call: UiToolCall): Promise<Result> {
+      let args: Record<string, unknown> = {};
+      try { args = JSON.parse(call.arguments || "{}"); } catch { return { ok: false, error: "invalid_arguments" }; }
+      let all: CloudRepo[];
+      try { all = await (repos ??= list()); }
+      catch (error) { repos = null; return { ok: false, error: error instanceof Error ? error.message : "github_unavailable" }; }
+      if (call.name === "repo_list") return { ok: true, repositories: all.map(r => r.fullName) };
+      const wanted = String(args.repo ?? "").toLowerCase();
+      const repo = all.find(r => r.fullName.toLowerCase() === wanted);
+      if (!repo) return { ok: false, error: "repository_not_found_call_repo_list" };
+      let runtime = runtimes.get(repo.fullName);
+      if (!runtime) runtimes.set(repo.fullName, runtime = createRepoToolRuntime(repo, chatId, signal));
+      return runtime.execute(call);
     },
   };
 }

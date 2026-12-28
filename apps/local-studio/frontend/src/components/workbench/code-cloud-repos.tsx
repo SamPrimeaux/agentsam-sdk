@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, Github, Plus } from "lucide-react";
-import { discoverIDESources, listIDEGithubRepos } from "@/lib/work/remote-ide-workspace";
-import type { CloudRepo } from "@/lib/work/repo-tools";
+import { listWritableRepos, type CloudRepo } from "@/lib/work/repo-tools";
 import { useWorkStore } from "@/lib/work/store";
 
 /** The signed-in account's GitHub repositories, as Code workspaces. */
@@ -15,17 +14,7 @@ export function CodeCloudRepos({ search, onPicked }: { search: string; onPicked:
     let live = true;
     void (async () => {
       try {
-        const sources = await discoverIDESources();
-        const accounts = sources.github.map(source => source.account);
-        const found: CloudRepo[] = [];
-        for (const account of accounts) {
-          let page: number | null = 1;
-          while (page && page <= 10) {
-            const listed: Awaited<ReturnType<typeof listIDEGithubRepos>> = await listIDEGithubRepos(account, page);
-            found.push(...listed.repositories.filter(r => r.canPush).map(r => ({ account, fullName: r.fullName, defaultBranch: r.defaultBranch })));
-            page = listed.nextPage ?? null;
-          }
-        }
+        const found = await listWritableRepos();
         if (live) setRepos(found);
       } catch (error) {
         if (live) { setRepos([]); setProblem(error instanceof Error ? error.message : "GitHub is unavailable."); }
