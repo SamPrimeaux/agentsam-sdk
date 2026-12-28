@@ -262,12 +262,14 @@ test('logout of one connection leaves the other pairing working; output names th
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('remote --help lists the real flags and examples in both spellings', async () => {
+test('remote --help directs both modes to the SDK lifecycle command', async () => {
   const { runRemote } = await import('../../src/commands/remote.js');
-  for (const [consumerRemote, prefix] of [[true, 'npx @inneranimalmedia/agentsam-rc@latest remote'], [false, 'agentsam remote']]) {
+  for (const consumerRemote of [true, false]) {
     const out = [];
     assert.equal(await runRemote(['--help'], { consumerRemote, write: (v) => out.push(v), env: {}, home: os.tmpdir() }), 0);
     const text = out.join('');
+    const prefix = 'agentsam remote';
+    assert.ok(!text.includes('agentsam-rc@latest remote'), 'never point enrollment at the MCP plugin');
     for (const flag of ['--logout', '--report', '--no-upload', '--no-persist-session', '--disable-no-sleep', '--debug', '--help', '--connection', '--forget-device']) {
       assert.ok(text.includes(flag), `help lists ${flag}`);
     }
