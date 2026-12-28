@@ -45,16 +45,16 @@ export async function signDecision({ success, nonce }, { signingKey, activeKid }
   return `${body}.${b64url(new Uint8Array(sig))}`;
 }
 
-export async function isMachineOwner(db, { email, routeHostname }) {
+export async function isMachineOwner(db, { email, routeHostname, ownerAccountId }) {
   const address = String(email || '').trim().toLowerCase();
-  if (!address || !routeHostname) return false;
+  if (!address || !routeHostname || !ownerAccountId) return false;
   const row = await db.prepare(
     `SELECT 1 AS ok FROM terminal_connections c
        JOIN accounts a ON a.id = c.account_id AND a.status = 'active'
        JOIN account_memberships m ON m.account_id = c.account_id AND m.status = 'active' AND m.role = 'owner'
        JOIN auth_users u ON u.id = m.user_id
-      WHERE c.route_hostname = ? AND c.is_active = 1 AND lower(u.email) = ? LIMIT 1`,
-  ).bind(routeHostname, address).first();
+      WHERE c.route_hostname = ? AND c.account_id = ? AND c.is_active = 1 AND lower(u.email) = ? LIMIT 1`,
+  ).bind(routeHostname, ownerAccountId, address).first();
   return Boolean(row);
 }
 
@@ -66,18 +66,24 @@ async function hostedSigningKey(env, origin, config) {
   return createIssuerKeyManager({ issuer: `${origin}${EVALUATE_PATH}`, store }).resolve({ provisionIfMissing: true });
 }
 
-export function manifestConfig(manifest = appManifest) {
-  const access = manifest.integrations?.cloudflare_access?.external_evaluation || {};
-  const config = {
-    teamDomain: access.team_domain,
-    machineRouteHostname: access.machine_route_hostname,
-    registrantAccountId: manifest.integrations?.mcp?.oauth?.registrant_account_id,
-  };
-  return Object.values(config).every(Boolean) ? config : null;
+// The evaluator is an optional installation/deployment concern, never a portable APP default.
+// No request data selects the team certificate URL, account or machine route.
+export function deploymentConfig(env = {}, manifest = appManifest) {
+  let access;
+  try { access = JSON.parse(env.AGENTSAM_ACCESS_EXTERNAL_EVALUATION || 'null'); } catch { return null; }
+  if (!access || typeof access !== 'object') return null;
+  const dns = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+  const teamDomain = typeof access.team_domain === 'string' ? access.team_domain.trim().toLowerCase() : '';
+  const machineRouteHostname = typeof access.machine_route_hostname === 'string' ? access.machine_route_hostname.trim().toLowerCase() : '';
+  const ownerAccountId = typeof access.owner_account_id === 'string' ? access.owner_account_id.trim() : '';
+  const registrantAccountId = manifest.integrations?.mcp?.oauth?.registrant_account_id;
+  if (!dns.test(teamDomain) || !teamDomain.endsWith('.cloudflareaccess.com') ||
+      !dns.test(machineRouteHostname) || !ownerAccountId || !registrantAccountId) return null;
+  return { teamDomain, machineRouteHostname, ownerAccountId, registrantAccountId };
 }
 
 /** @returns Response for the two evaluation paths, otherwise null. */
-export async function handleAccessExternalEvaluation(request, env, { config = manifestConfig(), signingKey = hostedSigningKey, fetchImpl } = {}) {
+export async function handleAccessExternalEvaluation(request, env, { config = deploymentConfig(env), signingKey = hostedSigningKey, fetchImpl } = {}) {
   const url = new URL(request.url);
   if (url.pathname !== EVALUATE_PATH && url.pathname !== KEYS_PATH) return null;
   if (!config) return json({ error: 'not_configured' }, 404);
@@ -95,7 +101,7 @@ export async function handleAccessExternalEvaluation(request, env, { config = ma
       console.warn(JSON.stringify({ event: 'access_evaluation_rejected', reason: String(error?.message || error).slice(0, 80) }));
       return json({ error: 'invalid_access_token' }, 403);
     }
-    const success = await isMachineOwner(env.DB, { email: claims.identity?.email, routeHostname: config.machineRouteHostname });
+    const success = await isMachineOwner(env.DB, { email: claims.identity?.email, routeHostname: config.machineRouteHostname, ownerAccountId: config.ownerAccountId });
     console.log(JSON.stringify({ event: 'access_evaluation', success }));
     return json({ token: await signDecision({ success, nonce: claims.nonce }, await signingKey(env, url.origin, config)) });
   } catch (error) {

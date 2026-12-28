@@ -5,6 +5,7 @@
   ],
   "catalog_status": "needs-review",
   "class": "package",
+  "kind": "contracts-package",
   "commands": [],
   "evidence": {
     "directory": "packages/agentsam-contracts",

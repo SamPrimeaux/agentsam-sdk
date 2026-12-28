@@ -1,0 +1,50 @@
+{
+  "schema": "agentsam.package.v1",
+  "id": "agentsam-embeds",
+  "name": "@inneranimalmedia/agentsam-embeds",
+  "version": "2.6.19",
+  "catalog_status": "classified",
+  "class": "package",
+  "kind": "embed-pack",
+  "status": "unknown",
+  "languages": [
+    "javascript"
+  ],
+  "execution_domains": [
+    "browser",
+    "web"
+  ],
+  "purpose": "Installable storefront embed pack: forms, store chat/inbox and AgentSamGrow capture, with editor field schemas and a dependency-free chat widget.",
+  "install": [
+    {
+      "type": "npm",
+      "package": "@inneranimalmedia/agentsam-embeds",
+      "command": "npm install @inneranimalmedia/agentsam-embeds"
+    }
+  ],
+  "use_when": [
+    "Embedding storefront forms, chat and capture widgets using the existing widget contracts."
+  ],
+  "avoid_when": [
+    "Do not treat bundled widgets as independently installed APP identities."
+  ],
+  "commands": [],
+  "topics": [
+    "embeds",
+    "storefront",
+    "forms",
+    "chat"
+  ],
+  "registry": {
+    "kind": "npm",
+    "name": "@inneranimalmedia/agentsam-embeds",
+    "public_claim": true
+  },
+  "evidence": {
+    "directory": "packages/agentsam-embeds",
+    "purpose_source": "package.json"
+  },
+  "review_required": [
+    "runtime-readiness"
+  ]
+}
