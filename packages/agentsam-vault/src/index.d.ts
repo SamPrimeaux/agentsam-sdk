@@ -7,6 +7,8 @@ export * from "./crypto/aes-gcm.js";
 export * from "./contracts/credential.js";
 
 export * from "./crypto/oauth-envelope.js";
+export * from "./key-management.js";
+export declare function createD1VaultKeyStore(db: unknown): Record<string, Function>;
 
 
 export interface ResolvedAccountCredential {
