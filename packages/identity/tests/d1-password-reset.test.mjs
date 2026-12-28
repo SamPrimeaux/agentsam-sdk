@@ -114,14 +114,14 @@ describe('D1 password recovery', () => {
 
     const bad = await service.confirmReset({
       email: 'user@example.test', code: '000000',
-      password: 'new-password', confirmPassword: 'new-password',
+      password: 'new-recovery-password', confirmPassword: 'new-recovery-password',
     });
     assert.equal(bad.ok, false);
     assert.equal(sqlite.prepare('SELECT attempt_count FROM identity_recovery_attempts').get().attempt_count, 1);
 
     const confirmed = await service.confirmReset({
       email: 'user@example.test', code: emailed.code,
-      password: 'new-password', confirmPassword: 'new-password',
+      password: 'new-recovery-password', confirmPassword: 'new-recovery-password',
     });
     assert.deepEqual(confirmed, { ok: true });
     const updatedUser = sqlite.prepare('SELECT password_hash, salt FROM auth_users WHERE id=?').get('user_1');
@@ -131,7 +131,7 @@ describe('D1 password recovery', () => {
     assert.equal(sqlite.prepare('SELECT revoke_reason FROM auth_sessions WHERE id=?').get('session_1').revoke_reason, 'password_reset');
     assert.equal((await service.confirmReset({
       email: 'user@example.test', code: emailed.code,
-      password: 'new-password', confirmPassword: 'new-password',
+      password: 'new-recovery-password', confirmPassword: 'new-recovery-password',
     })).ok, false, 'the same recovery code cannot be reused');
     sqlite.close();
   });
@@ -154,11 +154,11 @@ describe('D1 password recovery', () => {
 
     await service.requestReset({ email: 'user@example.test' });
     const first = await service.confirmReset({
-      email: 'user@example.test', code: '000000', password: 'password-1', confirmPassword: 'password-1',
+      email: 'user@example.test', code: '000000', password: 'recovery-fixture-password', confirmPassword: 'recovery-fixture-password',
     });
     assert.equal(first.status, 400);
     const second = await service.confirmReset({
-      email: 'user@example.test', code: '000000', password: 'password-1', confirmPassword: 'password-1',
+      email: 'user@example.test', code: '000000', password: 'recovery-fixture-password', confirmPassword: 'recovery-fixture-password',
     });
     assert.equal(second.status, 429);
     assert.equal(sqlite.prepare('SELECT status FROM identity_recovery_attempts').get().status, 'locked');

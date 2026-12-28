@@ -2,6 +2,7 @@ import { createCloudflareD1Adapter, createIamCompatIdentityAdapter } from '../ad
 import { createPortableD1IdentityAdapter } from '../adapters/portable-d1/index.js';
 import { createIdentityService } from './identity-service.js';
 import { jsonResponse } from '../core/http-json.js';
+import { validateNewPassword } from '../core/password-policy.js';
 import { hashPassword, verifyPassword } from '../core/password-crypto.js';
 import { createPasswordResetService } from '../recovery/password-reset.js';
 import { createD1PasswordResetService, createPasswordResetCodeHasher } from '../recovery/d1-password-reset.js';
@@ -321,7 +322,7 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
         reasonCode: result.error === 'email_already_registered' ? 'email_already_registered' : 'signup_invalid_input',
         request,
       });
-      return jsonResponse({ ok: false, error: result.error }, 400);
+      return jsonResponse({ ok: false, error: result.error, ...(result.message ? { message: result.message } : {}) }, 400);
     }
     const eventBase = {
       userId: result.user.id, accountId: result.accountId, provider: 'email',
@@ -401,13 +402,8 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     if (!ctx) return jsonResponse({ ok: false, error: 'session_required' }, 401);
 
     const body = await request.json().catch(() => ({}));
-    const password = String(body.password ?? body.new_password ?? body.newPassword ?? '');
-    const confirmPassword = String(
-      body.confirm_password
-      ?? body.confirmPassword
-      ?? body.confirm
-      ?? password
-    );
+    const password = body.password ?? body.new_password ?? body.newPassword ?? '';
+    const confirmPassword = body.confirm_password ?? body.confirmPassword ?? body.confirm ?? password;
 
     if (!password) {
       return jsonResponse({ ok: false, error: 'password_required' }, 400);
@@ -415,9 +411,8 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     if (password !== confirmPassword) {
       return jsonResponse({ ok: false, error: 'passwords_do_not_match' }, 400);
     }
-    if (password.length < 8) {
-      return jsonResponse({ ok: false, error: 'password_too_short' }, 400);
-    }
+    const validation = validateNewPassword(password);
+    if (!validation.ok) return jsonResponse(validation, 400);
 
     const hasPassword = Boolean(
       ctx.user.password_hash

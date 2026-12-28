@@ -1,3 +1,5 @@
+import { validateNewPassword } from '../core/password-policy.js';
+
 /**
  * D1-backed password recovery for the hosted IAM-compatible identity store.
  * Only an HMAC of the short-lived code is persisted; the raw code is emailed once.
@@ -135,17 +137,16 @@ export function createD1PasswordResetService(config) {
     async confirmReset({ email, code, password, confirmPassword }) {
       const normalized = normalizeEmail(email);
       const normalizedCode = String(code || '').replace(/\s/g, '');
-      const nextPassword = String(password || '');
-      const confirmation = String(confirmPassword ?? password ?? '');
+      const nextPassword = password ?? '';
+      const confirmation = confirmPassword ?? password ?? '';
       if (!normalized || !/^\d{6}$/.test(normalizedCode) || !nextPassword) {
         return { ok: false, error: 'Email, code, and password required', status: 400 };
       }
       if (nextPassword !== confirmation) {
         return { ok: false, error: 'Passwords do not match', status: 400 };
       }
-      if (nextPassword.length < 8) {
-        return { ok: false, error: 'Password must be at least 8 characters', status: 400 };
-      }
+      const validation = validateNewPassword(nextPassword);
+      if (!validation.ok) return { ok: false, error: validation.message, code: validation.error, status: 400 };
 
       const now = Math.floor(Date.now() / 1000);
       const attempt = await db.prepare(

@@ -464,10 +464,6 @@
             setStatus('Passwords do not match.');
             return;
         }
-        if (password.length < 8) {
-            setStatus('Password must be at least 8 characters.');
-            return;
-        }
 
         setStatus('');
         btn.disabled = true;

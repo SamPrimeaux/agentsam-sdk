@@ -125,3 +125,24 @@ test('hosted login and verified recovery use only the principal hash, never a st
   assert.equal(sqlite.prepare('SELECT revoke_reason FROM auth_sessions WHERE id=?').get(registered.sessionId).revoke_reason, 'password_reset');
   assertOwner(sqlite, registered.user.id, registered.accountId);
 });
+
+test('hosted signup rejects bad password length before creating any account or session', async () => {
+  const { db, sqlite, adapter, identity, app, routeRegistry } = boot();
+  for (const [password, error] of [['x', 'password_too_short'], ['x'.repeat(14), 'password_too_short'], ['x'.repeat(129), 'password_too_long'], [1234567890123456, 'password_required']]) {
+    const res = await handleIdentityWorkerRequest(new Request('https://studio.test/api/auth/signup', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'invalid@example.test', password }),
+    }), { DB: db }, { adapter, identity, app, routeRegistry });
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, error);
+  }
+  for (const table of ['accounts', 'auth_users', 'account_memberships', 'auth_sessions']) {
+    assert.equal(sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get().n, 0);
+  }
+});
+test('existing short password can still authenticate', async () => {
+  const { identity, adapter } = boot();
+  const { saltHex, hashHex } = await hashPassword('short');
+  await adapter.createUser({ email: 'legacy@example.test', passwordHash: hashHex, salt: saltHex });
+  assert.equal((await identity.loginWithPassword({ email: 'legacy@example.test', password: 'short' })).ok, true);
+});

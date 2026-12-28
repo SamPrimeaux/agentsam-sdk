@@ -57,7 +57,7 @@ async function boot({ beforeStore } = {}) {
   return { native, call, adapter };
 }
 
-const CREDS = { email: 'e2e@example.test', password: 'correct-horse-9' };
+const CREDS = { email: 'e2e@example.test', password: 'correct-horse-9000' };
 
 describe('identity portal end to end on clean local SQLite', () => {
   it('signup, login, me, logout leave the expected rows', async () => {
