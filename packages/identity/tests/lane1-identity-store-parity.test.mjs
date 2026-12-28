@@ -283,6 +283,13 @@ CREATE TABLE IF NOT EXISTS auth_users (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE account_memberships (
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member', status TEXT NOT NULL DEFAULT 'active',
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  PRIMARY KEY (account_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS account_identities (
   id TEXT PRIMARY KEY NOT NULL,
   account_id TEXT NOT NULL,
