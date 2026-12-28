@@ -14,7 +14,7 @@ import type { AgentSamAnalyticsRange, AgentSamAnalyticsReadModels, AgentSamAnaly
 import { DashboardView, InlineNotice, PanelBoundary, tableToCsv } from "./dashboard.js";
 import type { DashboardSpec } from "./dashboard-types";
 import { sampleSpec, type SampleSection } from "./sample.js";
-import { startAnalyticsRequest } from "./request.js";
+import { forgetAnalyticsModel, rememberAnalyticsModel, startAnalyticsRequest } from "./request.js";
 import { financeSpec, healthDashboardSpec, healthSpec, overviewSpec, performanceSpec, scoresSpec, securitySpec, toolsSpec, usageSpec } from "./specs.js";
 
 type LiveSection = AgentSamAnalyticsSection | "finance" | "security";
@@ -130,6 +130,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
   const key = navigation?.section ?? localKey;
   const [useSample, setUseSample] = useState(false);
   const [result, setResult] = useState<DashboardResult | null>(null);
+  const [readModels, setReadModels] = useState<ReadonlyMap<string, Models>>(() => new Map());
   const [refresh, setRefresh] = useState(0);
   const [toolDraft, setToolDraft] = useState("");
   const [toolFilter, setToolFilter] = useState("");
@@ -138,11 +139,12 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
   const live: LiveSection | undefined = useSample ? undefined : section.live;
   const activeTool = !useSample && section.live === "tool-usage" ? toolFilter.trim() : "";
 
-  // A result belongs to exactly one section, range, filter, host and refresh.
-  // Never render a previous request under a new URL or a different filter.
-  const requestKey = JSON.stringify([baseUrl, live, range, activeTool, refresh]);
+  // Cache only within this mounted account-bound page and exact view. Refresh
+  // keeps the matching last read visible; a different filter never borrows it.
+  const viewKey = JSON.stringify([baseUrl, live, range, activeTool]);
+  const requestKey = JSON.stringify([viewKey, refresh]);
   const current = result?.requestKey === requestKey ? result : null;
-  const models = current?.models ?? EMPTY_MODELS;
+  const models = current?.models ?? readModels.get(viewKey) ?? EMPTY_MODELS;
   const loading = !!live && !current;
 
   useEffect(() => {
@@ -153,17 +155,19 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
       {
         success: (data) => {
           const dashboard = (data as { __healthDashboard?: AgentSamHealthDashboard })?.__healthDashboard;
-          setResult({
-            requestKey,
-            models: dashboard ? { "health-dashboard": dashboard } : { [live]: data },
-          });
+          const models: Models = dashboard ? { "health-dashboard": dashboard } : { [live]: data };
+          setReadModels((cache) => rememberAnalyticsModel(cache, viewKey, models));
+          setResult({ requestKey, models });
         },
-        failure: (cause) => setResult({
-          requestKey, models: {}, error: cause instanceof Error ? cause.message : String(cause),
-        }),
+        failure: (cause) => {
+          // Fail closed: stale authorized results must not be presented as
+          // current or successfully revalidated measurements.
+          setReadModels((cache) => forgetAnalyticsModel(cache, viewKey));
+          setResult({ requestKey, models: {}, error: cause instanceof Error ? cause.message : String(cause) });
+        },
       },
     );
-  }, [baseUrl, live, range, activeTool, requestKey]);
+  }, [baseUrl, live, range, activeTool, requestKey, viewKey]);
 
   const specResult = useMemo<{ spec: DashboardSpec; specError?: string }>(() => {
     try {
@@ -209,7 +213,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5" /></svg>
           {loading ? "Refreshing…" : "Refresh"}
         </button>
-        <button type="button" className="aa-btn" onClick={exportCsv} disabled={!spec.tables.length || !spec.tables[0]?.rows.length}>
+        <button type="button" className="aa-btn" onClick={exportCsv} disabled={loading || !spec.tables.length || !spec.tables[0]?.rows.length}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /></svg>
           Export
         </button>
@@ -272,6 +276,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
               ) : null}
             </form>
           ) : null}
+          {loading && hasModel ? <p role="status" className="aa-muted-12">Refreshing — showing the last received measurements.</p> : null}
           {specResult.specError ? <InlineNotice message={`This dashboard couldn't be displayed (${specResult.specError}). Other dashboards are unaffected.`} onRetry={retry} /> : null}
           {error ? <InlineNotice message={describeError(error)} tone={error.includes("authenticated_account_required") ? "warn" : "bad"} onRetry={retry} /> : null}
           <PanelBoundary resetKey={`${key}:${useSample}:${range}:${activeTool}`}>
@@ -279,7 +284,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
               <div className="aa-loading" role="status">Loading measured analytics…</div>
             ) : unavailable ? (
               <div className="aa-empty-state" role="status">
-                <div className="aa-empty-title">{error ? "Nothing to show yet" : "No analytics returned"}</div>
+                <div className="aa-empty-title">{error ? "Analytics unavailable" : "No analytics returned"}</div>
                 <div className="aa-empty-body">{error ? "Fix the connection above, then retry." : "Try a longer range or refresh."}</div>
               </div>
             ) : (
