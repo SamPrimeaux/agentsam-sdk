@@ -233,7 +233,7 @@ Run `agentsam setup --list` for the current recipe catalog. `agentsam setup runt
 | `design-canvas` | AgentSam Design | `@inneranimalmedia/agentsam-design-canvas` | `./bin/agentsam-design-canvas.mjs` |
 | `ecommerce-cms-agentsam` | AgentSam Ecommerce + CMS | `@inneranimalmedia/ecommerce-cms-agentsam` | `bin/ecommerce.mjs` |
 | `goalguru` | AgentSam GoalGuru | `@inneranimalmedia/agentsam-goalguru` | — |
-| `local-studio` | AgentSam Local Studio | `@inneranimalmedia/agentsam-local-studio` | `bin/agentsam-studio.mjs` |
+| `local-studio` | AgentSam | `@inneranimalmedia/agentsam-local-studio` | `bin/agentsam-studio.mjs` |
 | `moviemode` | MovieMode | `@inneranimalmedia/agentsam-copro-studio` | — |
 | `samsketch` | SamSketch | `@inneranimalmedia/samsketch` | — |
 
