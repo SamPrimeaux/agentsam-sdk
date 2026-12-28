@@ -77,8 +77,8 @@ jobs:
           studio: ${{ matrix.shard != 'static' }}
           contracts: ${{ matrix.shard == 'static' || matrix.shard == 'workspaces' }}
 
-      - name: Link canonical SDK source for integration tests
-        if: matrix.shard == 'integration'
+      - name: Link canonical SDK source for integration and CLI tests
+        if: matrix.shard == 'integration' || matrix.shard == 'cli'
         run: |
           mkdir -p node_modules/@inneranimalmedia
           ln -sfn "$GITHUB_WORKSPACE" node_modules/@inneranimalmedia/agentsam-sdk
@@ -86,6 +86,10 @@ jobs:
 
       - name: Verify SDK shard
         run: node scripts/with-ephemeral-tmpdir.mjs -- npm run verify:shard:${{ matrix.shard }}
+
+      - name: Live SDK machine lifecycle (real daemon and pairing authority)
+        if: matrix.shard == 'integration'
+        run: node --no-warnings test/acceptance/sdk-machine-lifecycle.mjs
 
       # Keep the default SDK free of OpenCV/NumPy. Exercise the actual native
       # engine only for changes to this media capability or explicit CI runs.
@@ -451,10 +455,8 @@ jobs:
         env:
           PYTHON: python
 
-  # Remote Control is distributed as a packed npm tarball and talks to a real
-  # local daemon and a real pairing authority. Verify exactly that, pre-merge:
-  # the package's own tests, then the live acceptance (tarball installed outside
-  # the monorepo, real agentsamd, isolated HOME, eight transcripts).
+  # RC is an independent MCP plugin. Test its exact installed artifact;
+  # SDK integration and runtime-conformance own daemon and pairing lifecycles.
   rc:
     needs: plan
     if: ${{ !contains(fromJSON(needs.plan.outputs.plan).allowed_skipped_jobs, 'rc') }}
@@ -465,15 +467,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup SDK
-        uses: ./.github/actions/sdk-setup
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          studio: 'false'
+          node-version-file: '.nvmrc'
+          cache: npm
 
-      - name: Verify the packaged Remote Control tests
-        run: npm --prefix packages/agentsam-rc test
-
-      - name: Live acceptance (packed tarball, real agentsamd, real pairing authority)
+      - name: Verify packed standalone MCP plugin in an isolated consumer
         run: node --no-warnings test/acceptance/rc-acceptance.mjs --out "$RUNNER_TEMP/rc-transcripts"
 
       - name: Remote Control acceptance transcripts

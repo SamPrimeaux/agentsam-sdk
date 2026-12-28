@@ -429,7 +429,7 @@ async function confirmReady({ options, write, env, home, readConfig, authority, 
     color: colorEnabled({ env, json: flags.json, tty: true }) && !flags.noColor,
     companionEmoji: env.AGENTSAM_COMPANION_EMOJI || '',
   }));
-  line(write, `  Version  agentsam-rc ${options.version || 'unknown'}`);
+  line(write, `  Version  agentsam-sdk ${options.version || 'unknown'}`);
   line(write, '');
   return verified ? 0 : 2;
 }
@@ -557,7 +557,7 @@ async function runRemoteCommand(argv = [], options = {}) {
   let statePath = options.managedTunnelStatePath || managedTunnelStatePath(home, env);
 
   if (command === 'help') {
-    const cmd = options.consumerRemote ? 'npx @inneranimalmedia/agentsam-rc@latest remote' : 'agentsam remote';
+    const cmd = 'agentsam remote';
     const rows = [
       ['', 'Connect this computer (pair if needed, then start remote access)'],
       ['start', 'Same as bare remote: pair if needed, then start remote access'],

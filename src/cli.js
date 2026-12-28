@@ -411,7 +411,7 @@ if (command === 'ast') {
   // Remote owns a full lifecycle help (enroll-device, whoami, logout, report…);
   // the catalog summary must not shadow it for `remote [<sub>] --help`.
   try {
-    const code = await runRemote(rest);
+    const code = await runRemote(rest, { version: pkg.version });
     if (code) process.exitCode = code;
   } catch (e) {
     reportCliError(e);
@@ -733,7 +733,7 @@ if (command === 'ast') {
   }
 } else if (command === 'remote') {
   try {
-    const code = await runRemote(rest);
+    const code = await runRemote(rest, { version: pkg.version });
     if (code) process.exitCode = code;
   } catch (e) {
     reportCliError(e);

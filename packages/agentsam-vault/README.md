@@ -151,7 +151,8 @@ package and Miniflare installed (or point `ASRUST_MINIFLARE_CHECKOUT` at
 another compatible local checkout):
 
 ```sh
-ASRUST_CHECKOUT=/path/to/local/asrust node scripts/test-asrust-binding.mjs
+cd /path/to/agentsam-sdk
+ASRUST_CHECKOUT=/path/to/local/asrust node test/acceptance/asrust-vault-binding.mjs
 ```
 
 The test uses temporary D1, disposable credentials and a randomly generated
