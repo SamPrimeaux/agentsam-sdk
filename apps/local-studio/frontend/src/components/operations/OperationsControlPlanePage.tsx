@@ -10,6 +10,11 @@ import type {
 } from "@inneranimalmedia/agentsam-work/contracts";
 import type { CloudflareEmailPreviewState } from "./cloudflare-email-preview";
 import {
+  LatestOperationsRead, deliveryStatusLabel, groupDeliveryHistory, operationErrorMessage,
+  readTestDeliveryReceipt, requireOperationsArray, statusTone,
+  type DeliveryHistoryItem, type TestDeliveryReceipt,
+} from "./webhook-operations-view";
+import {
   AlertCircle,
   ArrowLeft,
   BookOpen,
@@ -52,26 +57,6 @@ type SavedWebhook = {
   status: "active" | "disabled" | "retired";
   lastDeliveryStatus: string | null;
   lastDeliveryAt: number | null;
-};
-type DeliveryHistoryItem = {
-  id: string;
-  event_type: string;
-  status: string;
-  attempt_count: number;
-  response_status: number | null;
-  last_error_code: string | null;
-  last_error_message: string | null;
-  created_at_unix: number;
-  last_attempt_at_unix: number | null;
-  attempt_id: string | null;
-  attempt_number: number | null;
-  attempt_status: string | null;
-  attempt_response_status: number | null;
-  response_preview: string | null;
-  error_code: string | null;
-  error_message: string | null;
-  started_at_unix: number | null;
-  completed_at_unix: number | null;
 };
 type FieldErrors = Partial<Record<"name" | "url" | "secret" | "headers" | "events", string>>;
 type FieldKey = keyof FieldErrors;
@@ -144,18 +129,28 @@ function validateDestination(value: string): string | null {
 }
 
 async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
-    credentials: "same-origin",
-    ...init,
-    headers: {
-      ...(init.body ? { "content-type": "application/json" } : {}),
-      ...(init.headers || {}),
-    },
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || body?.ok === false) {
-    throw new Error(body?.error || `Request failed (${response.status})`);
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      credentials: "same-origin",
+      ...init,
+      headers: {
+        ...(init.body ? { "content-type": "application/json" } : {}),
+        ...(init.headers || {}),
+      },
+    });
+  } catch (error) {
+    if (init.signal?.aborted && init.method && init.method !== "GET") {
+      throw new Error("The operation outcome is not confirmed. Review the latest records before repeating this change.");
+    }
+    if (init.signal?.aborted) throw error;
+    throw new Error("Unable to reach the operations service. Check your connection and refresh before repeating a change.");
   }
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body?.ok === false) {
+    throw new Error(operationErrorMessage(response.ok ? 400 : response.status, body?.error));
+  }
+  if (!body || typeof body !== "object") throw new Error("The operations service returned an unexpected response. Check history before repeating a change.");
   return body as T;
 }
 
@@ -169,8 +164,21 @@ function statusLabel(value: string | null | undefined): string {
   return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export function OperationsControlPlanePage() {
-  const [section, setSection] = useState<"webhooks" | "email">("webhooks");
+export type OperationsSection = "webhooks" | "email";
+
+export function OperationsControlPlanePage({ section: controlledSection, onSectionChange, returnTo = "/admin/operations?section=email" }: {
+  section?: OperationsSection;
+  onSectionChange?: (section: OperationsSection) => void;
+  returnTo?: string;
+} = {}) {
+  const [localSection, setLocalSection] = useState<OperationsSection>(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("section") === "email" ? "email" : "webhooks",
+  );
+  const section = controlledSection ?? localSection;
+  function setSection(next: OperationsSection) {
+    if (controlledSection === undefined) setLocalSection(next);
+    onSectionChange?.(next);
+  }
   const [screen, setScreen] = useState<"list" | "form">("list");
   const [webhooks, setWebhooks] = useState<SavedWebhook[]>([]);
   const [events, setEvents] = useState<WebhookEvent[]>([]);
@@ -186,7 +194,17 @@ export function OperationsControlPlanePage() {
   const [rotateId, setRotateId] = useState<string | null>(null);
   const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
   const [rotating, setRotating] = useState(false);
-  const [historyWebhook, setHistoryWebhook] = useState<SavedWebhook | null>(null);
+  const [historyWebhook, setHistoryWebhook] = useState<Pick<SavedWebhook, "id" | "name"> | null>(null);
+  const [historyReceipt, setHistoryReceipt] = useState<TestDeliveryReceipt | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [eventsLoadError, setEventsLoadError] = useState<string | null>(null);
+  const [eventsLoading, setEventsLoading] = useState(true);
+  const [listLoaded, setListLoaded] = useState(false);
+  const [listRead] = useState(() => new LatestOperationsRead());
+  const [eventsRead] = useState(() => new LatestOperationsRead());
+  const [historyRead] = useState(() => new LatestOperationsRead());
+  const mutationBusy = useRef(false);
   const [deliveryHistory, setDeliveryHistory] = useState<DeliveryHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -232,39 +250,51 @@ export function OperationsControlPlanePage() {
   const selectedAuth = AUTH_METHODS.find((method) => method.value === form.auth) ?? AUTH_METHODS[0];
 
   async function refreshWebhooks() {
-    const [listResult, eventResult] = await Promise.all([
-      apiRequest<{ webhooks: SavedWebhook[] }>(API),
-      apiRequest<{ events: WebhookEvent[] }>(`${API}/events`).catch(() => ({ events: [] as WebhookEvent[] })),
+    setLoading(true);
+    setEventsLoading(true);
+    setListError(null);
+    setEventsLoadError(null);
+    await Promise.all([
+      listRead.run(async signal => {
+        const result = await apiRequest<unknown>(API, { signal });
+        return requireOperationsArray<SavedWebhook>(result, "webhooks");
+      }, {
+        success: result => { setWebhooks(result); setListLoaded(true); },
+        failure: error => setListError(error.message),
+        finished: () => setLoading(false),
+      }),
+      eventsRead.run(async signal => {
+        const result = await apiRequest<unknown>(API + "/events", { signal });
+        return requireOperationsArray<WebhookEvent>(result, "events");
+      }, {
+        success: setEvents,
+        failure: error => setEventsLoadError(error.message),
+        finished: () => setEventsLoading(false),
+      }),
     ]);
-    setWebhooks(listResult.webhooks || []);
-    setEvents(eventResult.events || []);
   }
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("section") === "email") {
-      setSection("email");
+    if (section === "webhooks") void refreshWebhooks();
+    else {
+      setHistoryLoading(false);
+      setModal(null);
+      setHistoryReceipt(null);
     }
-  }, []);
+    return () => { listRead.cancel(); eventsRead.cancel(); historyRead.cancel(); };
+  }, [section]);
 
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        const [listResult, eventResult] = await Promise.all([
-          apiRequest<{ webhooks: SavedWebhook[] }>(API),
-          apiRequest<{ events: WebhookEvent[] }>(`${API}/events`).catch(() => ({ events: [] as WebhookEvent[] })),
-        ]);
-        if (!mounted) return;
-        setWebhooks(listResult.webhooks || []);
-        setEvents(eventResult.events || []);
-      } catch (error) {
-        if (mounted) setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to load webhooks." });
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    })();
-    return () => { mounted = false; };
-  }, []);
+  function beginMutation() {
+    if (mutationBusy.current) return false;
+    mutationBusy.current = true;
+    setSaving(true);
+    return true;
+  }
+
+  function endMutation() {
+    mutationBusy.current = false;
+    setSaving(false);
+  }
 
   function beginCreate() {
     setEditingId(null);
@@ -403,7 +433,7 @@ export function OperationsControlPlanePage() {
       return null;
     }
 
-    setSaving(true);
+    if (!beginMutation()) return null;
     try {
       const payload = {
         name: form.name.trim(),
@@ -426,7 +456,7 @@ export function OperationsControlPlanePage() {
         secretConfigured: saved.secretConfigured,
         headers: current.headers.map((header) => ({ ...header, value: "", configured: Boolean(saved.secretConfigured && header.name.trim()) })),
       }));
-      await refreshWebhooks();
+      void refreshWebhooks();
       setErrors({});
       setSubmitted(false);
       setBanner(null);
@@ -435,7 +465,7 @@ export function OperationsControlPlanePage() {
       setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to save webhook." });
       return null;
     } finally {
-      setSaving(false);
+      endMutation();
     }
   }
 
@@ -448,54 +478,70 @@ export function OperationsControlPlanePage() {
   }
 
   async function testDelivery(webhookId = editingId) {
+    if (mutationBusy.current) return;
     let id = webhookId;
+    let target: Pick<SavedWebhook, "id" | "name"> | undefined = webhooks.find(item => item.id === id);
     if (!id) {
       const saved = await persistWebhook();
       if (!saved) return;
       id = saved.id;
+      target = saved;
     }
-    setSaving(true);
+    if (!beginMutation()) return;
     try {
-      await apiRequest(`${API}/${encodeURIComponent(id)}/test`, { method: "POST", body: "{}" });
-      setBanner({ tone: "info", message: "Test delivery queued. Delivery status will update when the receiver responds." });
-      await refreshWebhooks();
+      const result = await apiRequest<unknown>(API + "/" + encodeURIComponent(id) + "/test", { method: "POST", body: "{}", signal: AbortSignal.timeout(20_000) });
+      const receipt = readTestDeliveryReceipt(result);
+      setBanner({ tone: "info", message: "Test accepted by the delivery queue. Check history for the receiver outcome." });
+      void refreshWebhooks();
+      void openHistory(target ?? { id, name: form.name.trim() || "Webhook" }, receipt);
     } catch (error) {
-      setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to queue test delivery." });
+      setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to queue test delivery. Review delivery history." });
+      void refreshWebhooks();
     } finally {
-      setSaving(false);
+      endMutation();
     }
   }
 
   async function toggleStatus(webhook: SavedWebhook) {
+    if (!beginMutation()) return;
     try {
-      await apiRequest(`${API}/${encodeURIComponent(webhook.id)}`, {
+      await apiRequest(API + "/" + encodeURIComponent(webhook.id), {
         method: "PATCH",
         body: JSON.stringify({ status: webhook.status === "active" ? "disabled" : "active" }),
       });
-      await refreshWebhooks();
+      void refreshWebhooks();
       setBanner({ tone: "info", message: webhook.status === "active" ? "Webhook paused." : "Webhook enabled." });
     } catch (error) {
       setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to update webhook." });
+    } finally {
+      endMutation();
     }
   }
 
-  async function openHistory(webhook: SavedWebhook) {
-    setHistoryWebhook(webhook);
-    setDeliveryHistory([]);
+  async function refreshHistory(webhook: Pick<SavedWebhook, "id" | "name">) {
     setHistoryLoading(true);
+    setHistoryError(null);
+    await historyRead.run(async signal => {
+      const result = await apiRequest<unknown>(API + "/" + encodeURIComponent(webhook.id) + "/deliveries", { signal });
+      return requireOperationsArray<DeliveryHistoryItem>(result, "deliveries");
+    }, {
+      success: setDeliveryHistory,
+      failure: error => setHistoryError(error.message),
+      finished: () => setHistoryLoading(false),
+    });
+  }
+
+  async function openHistory(webhook: Pick<SavedWebhook, "id" | "name">, receipt: TestDeliveryReceipt | null = null) {
+    setHistoryWebhook(webhook);
+    setHistoryReceipt(receipt);
+    setDeliveryHistory([]);
+    setHistoryError(null);
     setModal("history");
-    try {
-      const result = await apiRequest<{ deliveries: DeliveryHistoryItem[] }>(`${API}/${encodeURIComponent(webhook.id)}/deliveries`);
-      setDeliveryHistory(result.deliveries || []);
-    } catch (error) {
-      setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to load delivery history." });
-    } finally {
-      setHistoryLoading(false);
-    }
+    await refreshHistory(webhook);
   }
 
   async function confirmDelete() {
-    if (!deleteId) return;
+    if (!deleteId || !beginMutation()) return;
     try {
       await apiRequest(`${API}/${encodeURIComponent(deleteId)}`, { method: "DELETE", body: JSON.stringify({}) });
       await refreshWebhooks();
@@ -503,19 +549,25 @@ export function OperationsControlPlanePage() {
     } catch (error) {
       setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to retire webhook." });
     } finally {
+      endMutation();
       setDeleteId(null);
       setModal(null);
     }
   }
 
   function closeModal() {
+    if (saving || rotating) return;
+    historyRead.cancel();
+    setHistoryLoading(false);
+    setHistoryReceipt(null);
+    setHistoryError(null);
     setModal(null);
     setRotateId(null);
     setRotatedSecret(null);
   }
 
   async function confirmRotate() {
-    if (!rotateId) return;
+    if (!rotateId || !beginMutation()) return;
     setRotating(true);
     try {
       const result = await apiRequest<{ secret: string }>(`${API}/${encodeURIComponent(rotateId)}/rotate-secret`, {
@@ -525,11 +577,12 @@ export function OperationsControlPlanePage() {
       setRotatedSecret(result.secret);
       setModal("secret");
       setBanner({ tone: "info", message: "Signing secret rotated. Copy the new value now; it will not be shown again." });
-      await refreshWebhooks().catch(() => undefined);
+      void refreshWebhooks();
     } catch (error) {
       setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to rotate signing secret." });
       setModal(null);
     } finally {
+      endMutation();
       setRotating(false);
       setRotateId(null);
     }
@@ -601,7 +654,7 @@ export function OperationsControlPlanePage() {
     if (isLocalEmailPreview) return;
     const params = new URLSearchParams({
       capabilities: extraCapability || "cloudflare.email.routing,cloudflare.email.sending",
-      return_to: "/admin/operations?section=email",
+      return_to: returnTo,
     });
     window.location.assign("/api/connections/cloudflare/start?" + params.toString());
   }
@@ -610,8 +663,8 @@ export function OperationsControlPlanePage() {
     <main className="min-h-screen bg-background text-foreground">
       <div className="mx-auto w-full max-w-[1232px] px-6 py-8 max-sm:px-4 max-sm:py-6">
         <nav aria-label="Operations" className="mb-6 flex items-center gap-1 border-b border-border">
-          <button type="button" onClick={() => { setSection("webhooks"); setScreen("list"); }} aria-current={section === "webhooks" ? "page" : undefined} className={"border-b-2 px-3 py-2 text-[12px] font-medium transition-colors " + (section === "webhooks" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>Webhooks</button>
-          <button type="button" onClick={() => { setSection("email"); setScreen("list"); }} aria-current={section === "email" ? "page" : undefined} className={"border-b-2 px-3 py-2 text-[12px] font-medium transition-colors " + (section === "email" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>Email</button>
+          <button type="button" disabled={saving || rotating} onClick={() => { setSection("webhooks"); setScreen("list"); }} aria-current={section === "webhooks" ? "page" : undefined} className={"border-b-2 px-3 py-2 text-[12px] font-medium transition-colors " + (section === "webhooks" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>Webhooks</button>
+          <button type="button" disabled={saving || rotating} onClick={() => { setSection("email"); setScreen("list"); }} aria-current={section === "email" ? "page" : undefined} className={"border-b-2 px-3 py-2 text-[12px] font-medium transition-colors " + (section === "email" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>Email</button>
         </nav>
         {section === "email" ? (
           <EmailOperationsSurface
@@ -769,11 +822,14 @@ export function OperationsControlPlanePage() {
                 <Link2 className="size-[25px] shrink-0" strokeWidth={1.8} />
                 <h1 className="text-[27px] font-semibold tracking-[-0.8px]">Webhooks</h1>
               </div>
-              <div className="flex items-center gap-[7px] max-sm:w-full">
+              <div className="flex flex-wrap items-center gap-[7px] max-sm:w-full">
                 <button type="button" onClick={() => setModal("docs")} className="inline-flex h-[35px] items-center justify-center gap-[7px] whitespace-nowrap rounded-[7px] border border-border bg-card px-3 text-[12px] font-medium text-foreground hover:bg-muted max-sm:flex-1">
                   <BookOpen className="size-[14px]" /> Webhook documentation
                 </button>
-                <button type="button" onClick={beginCreate} disabled={webhooks.length >= 10 || loading} className="inline-flex h-[35px] items-center justify-center gap-[7px] whitespace-nowrap rounded-[7px] border border-primary bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 max-sm:flex-1">
+                <button type="button" onClick={() => void refreshWebhooks()} disabled={loading || eventsLoading} className="inline-flex h-[35px] items-center justify-center gap-1 rounded-[7px] border border-border bg-card px-3 text-[12px] font-medium hover:bg-muted disabled:opacity-50">
+                  <RefreshCw className={"size-[14px]" + (loading || eventsLoading ? " animate-spin" : "")} /> Refresh
+                </button>
+                <button type="button" onClick={beginCreate} disabled={webhooks.length >= 10 || loading || eventsLoading || !!listError || !!eventsLoadError || saving} className="inline-flex h-[35px] items-center justify-center gap-[7px] whitespace-nowrap rounded-[7px] border border-primary bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 max-sm:flex-1">
                   <Plus className="size-[16px]" /> Create webhook
                 </button>
               </div>
@@ -791,11 +847,18 @@ export function OperationsControlPlanePage() {
               </div>
             )}
 
-            {loading ? (
-              <section className="mt-5 flex items-center gap-2 rounded-[9px] border border-border bg-card px-5 py-8 text-[12px] text-muted-foreground">
+            {(listError || eventsLoadError) && (
+              <section role="alert" className="mt-4 rounded-[9px] border border-destructive/40 px-4 py-3 text-[12px]">
+                {listError && <p>{listError}{listLoaded ? " Showing the last loaded destinations." : ""}</p>}
+                {eventsLoadError && <p>Event catalog: {eventsLoadError}</p>}
+                <button type="button" onClick={() => void refreshWebhooks()} disabled={loading || eventsLoading} className="mt-2 rounded-md border border-border px-3 py-1.5 font-medium hover:bg-muted disabled:opacity-50">Try again</button>
+              </section>
+            )}
+            {loading && !listLoaded ? (
+              <section role="status" className="mt-5 flex items-center gap-2 rounded-[9px] border border-border bg-card px-5 py-8 text-[12px] text-muted-foreground">
                 <LoaderCircle className="size-4 animate-spin" /> Loading webhook destinations…
               </section>
-            ) : webhooks.length === 0 ? (
+            ) : !listLoaded ? null : webhooks.length === 0 ? (
               <section className="mt-[15px] rounded-[9px] border border-border bg-card px-5 pb-5 pt-[22px] max-sm:px-4">
                 <div className="text-[13px] font-semibold">Automate your response to events</div>
                 <p className="mt-[5px] text-[12px] leading-[1.5] text-muted-foreground">
@@ -837,7 +900,7 @@ export function OperationsControlPlanePage() {
                     <h2 className="text-[14px] font-semibold">Webhook destinations</h2>
                     <p className="mt-1 text-[11px] text-muted-foreground">{webhooks.length} of 10 configured</p>
                   </div>
-                  <button type="button" onClick={beginCreate} disabled={webhooks.length >= 10} className="inline-flex h-[32px] items-center gap-1 rounded-[7px] border border-border bg-background px-3 text-[11px] font-medium hover:bg-muted disabled:opacity-50">
+                  <button type="button" onClick={beginCreate} disabled={webhooks.length >= 10 || loading || eventsLoading || !!listError || !!eventsLoadError || saving} className="inline-flex h-[32px] items-center gap-1 rounded-[7px] border border-border bg-background px-3 text-[11px] font-medium hover:bg-muted disabled:opacity-50">
                     <Plus className="size-3.5" /> Add webhook
                   </button>
                 </div>
@@ -857,14 +920,14 @@ export function OperationsControlPlanePage() {
                       <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-end">
                         <span className="rounded-full bg-muted px-2 py-1 text-[10px] font-medium text-foreground">{webhook.status === "active" ? "Enabled" : "Paused"}</span>
                         <span className="text-[11px] text-muted-foreground">{authLabel(webhook.auth)}</span>
-                        <button type="button" onClick={() => testDelivery(webhook.id)} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">Test</button>
+                        <button type="button" onClick={() => void testDelivery(webhook.id)} disabled={saving || !!listError || webhook.status !== "active"} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted disabled:opacity-50">Test</button>
                         <button type="button" onClick={() => openHistory(webhook)} className="inline-flex items-center gap-1 rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted"><History className="size-3" /> History</button>
-                        <button type="button" onClick={() => toggleStatus(webhook)} className="inline-flex items-center gap-1 rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">
+                        <button type="button" onClick={() => void toggleStatus(webhook)} disabled={saving || !!listError} className="inline-flex items-center gap-1 rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">
                           {webhook.status === "active" ? <Pause className="size-3" /> : <Play className="size-3" />}
                           {webhook.status === "active" ? "Pause" : "Enable"}
                         </button>
-                        <button type="button" onClick={() => beginEdit(webhook)} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">Edit</button>
-                        <button type="button" onClick={() => { setDeleteId(webhook.id); setModal("delete"); }} className="rounded-[6px] p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={`Retire ${webhook.name}`}><Trash2 className="size-[14px]" /></button>
+                        <button type="button" onClick={() => beginEdit(webhook)} disabled={saving || !!listError || !!eventsLoadError || eventsLoading} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">Edit</button>
+                        <button type="button" onClick={() => { setDeleteId(webhook.id); setModal("delete"); }} disabled={saving || !!listError} className="rounded-[6px] p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={`Retire ${webhook.name}`}><Trash2 className="size-[14px]" /></button>
                       </div>
                     </div>
                   ))}
@@ -882,7 +945,7 @@ export function OperationsControlPlanePage() {
               </div>
             )}
 
-            <button type="button" onClick={() => { setScreen("list"); setBanner(null); setErrors({}); setTouched({}); setSubmitted(false); }} className="mb-[13px] inline-flex items-center gap-1 bg-transparent p-0 text-[12px] text-primary underline underline-offset-2 hover:opacity-80">
+            <button type="button" disabled={saving} onClick={() => { setScreen("list"); setBanner(null); setErrors({}); setTouched({}); setSubmitted(false); }} className="mb-[13px] inline-flex items-center gap-1 bg-transparent p-0 text-[12px] text-primary underline underline-offset-2 hover:opacity-80">
               <ArrowLeft className="size-3.5" /> Back to Webhooks
             </button>
 
@@ -981,20 +1044,20 @@ export function OperationsControlPlanePage() {
                       {event.label}
                     </label>
                   ))}
-                  {events.length === 0 && <p className="col-span-full text-[11px] text-destructive">The event catalog is unavailable. Refresh the page before configuring a destination.</p>}
+                  {events.length === 0 && <p className="col-span-full text-[11px] text-destructive">The event catalog is unavailable. Refresh destinations before configuring a webhook.</p>}
                 </div>
                 {eventsError && <p className={errorClass} role="alert"><AlertCircle className="mt-0.5 size-3 shrink-0" /><span>{eventsError}</span></p>}
                 <p className="mt-1 text-[10px] text-muted-foreground">Only selected event types are sent to this destination.</p>
               </div>
 
-              <button type="button" onClick={() => void testDelivery()} disabled={!form.url.trim() || saving} className="inline-flex h-[27px] items-center gap-1.5 rounded-[5px] border border-border bg-muted/40 px-2 text-[11px] text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="button" onClick={() => void testDelivery()} disabled={!form.url.trim() || saving || !!eventsLoadError || eventsLoading} className="inline-flex h-[27px] items-center gap-1.5 rounded-[5px] border border-border bg-muted/40 px-2 text-[11px] text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">
                 {saving ? <LoaderCircle className="size-3 animate-spin" /> : <RefreshCw className="size-3" />} Test delivery
               </button>
             </form>
 
             <div className="mt-3 flex items-center justify-end gap-2">
-              <button type="button" onClick={() => { setScreen("list"); setBanner(null); setErrors({}); setTouched({}); setSubmitted(false); setAuthMenuOpen(false); }} className="h-[35px] rounded-[7px] px-3 text-[12px] text-muted-foreground hover:bg-muted">Cancel</button>
-              <button type="button" onClick={() => void saveWebhook()} disabled={saving} className="inline-flex h-[35px] items-center gap-1.5 rounded-[7px] border border-primary bg-primary px-4 text-[12px] font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="button" disabled={saving} onClick={() => { setScreen("list"); setBanner(null); setErrors({}); setTouched({}); setSubmitted(false); setAuthMenuOpen(false); }} className="h-[35px] rounded-[7px] px-3 text-[12px] text-muted-foreground hover:bg-muted">Cancel</button>
+              <button type="button" onClick={() => void saveWebhook()} disabled={saving || !!eventsLoadError || eventsLoading} className="inline-flex h-[35px] items-center gap-1.5 rounded-[7px] border border-primary bg-primary px-4 text-[12px] font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
                 {saving && <LoaderCircle className="size-3 animate-spin" />} Save
               </button>
             </div>
@@ -1004,7 +1067,7 @@ export function OperationsControlPlanePage() {
 
       {modal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal(); }}>
-          <div role="dialog" aria-modal="true" className="max-h-[80vh] w-full max-w-[560px] overflow-auto rounded-[9px] border border-border bg-card p-5 shadow-xl">
+          <div role="dialog" aria-modal="true" className={"max-h-[85vh] w-full overflow-auto rounded-[9px] border border-border bg-card p-5 shadow-xl " + (modal === "history" ? "max-w-[920px]" : "max-w-[560px]")}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-[16px] font-semibold text-foreground">
                 {modal === "docs" ? "Webhook documentation" : modal === "support" ? "Contact support" : modal === "history" ? `Delivery history · ${historyWebhook?.name || "Webhook"}` : modal === "rotate" ? "Rotate signing secret" : modal === "secret" ? "New signing secret" : "Retire webhook"}
@@ -1042,38 +1105,67 @@ export function OperationsControlPlanePage() {
             )}
             {modal === "history" && (
               <div className="mt-4">
-                {historyLoading ? (
-                  <div className="flex items-center gap-2 py-5 text-[12px] text-muted-foreground"><LoaderCircle className="size-4 animate-spin" /> Loading delivery history…</div>
-                ) : deliveryHistory.length === 0 ? (
-                  <p className="py-5 text-[12px] text-muted-foreground">No delivery attempts recorded yet.</p>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[12px] text-muted-foreground">Latest recorded deliveries and attempts. Queue acceptance does not confirm receipt.</p>
+                  <button type="button" disabled={historyLoading || !historyWebhook} onClick={() => { if (historyWebhook) void refreshHistory(historyWebhook); }} className="inline-flex items-center gap-1 rounded-md border border-border px-3 py-1.5 text-[12px] hover:bg-muted disabled:opacity-50">
+                    <RefreshCw className={"size-3.5" + (historyLoading ? " animate-spin" : "")} /> Refresh history
+                  </button>
+                </div>
+                {historyReceipt && (
+                  <section role="status" className="mb-3 rounded-lg border border-border bg-muted/40 p-3 text-[12px]">
+                    <p className="font-medium">Test delivery receipt</p>
+                    <p className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{historyReceipt.id}</p>
+                    <p className="mt-1 text-muted-foreground">{historyReceipt.status === "queued" ? "Accepted by queue." : "Existing delivery."} Check its recorded outcome below.</p>
+                  </section>
+                )}
+                {historyError && <div role="alert" className="mb-3 rounded-md border border-destructive/40 p-3 text-[12px] text-destructive">{historyError}{deliveryHistory.length > 0 ? " Showing the last loaded results." : ""}</div>}
+                {historyLoading && !deliveryHistory.length ? (
+                  <div role="status" className="flex items-center gap-2 py-5 text-[12px] text-muted-foreground"><LoaderCircle className="size-4 animate-spin" /> Loading delivery history…</div>
+                ) : historyError && !deliveryHistory.length ? null : deliveryHistory.length === 0 ? (
+                  <p className="py-5 text-[12px] text-muted-foreground">No deliveries recorded yet. {historyReceipt ? "Refresh history to check the test." : ""}</p>
                 ) : (
-                  <div className="overflow-hidden rounded-md border border-border">
-                    <div className="grid grid-cols-[1.2fr_0.8fr_0.6fr] gap-3 border-b border-border bg-muted/40 px-3 py-2 text-[10px] font-medium text-muted-foreground">
-                      <span>Event</span><span>Status</span><span>HTTP</span>
-                    </div>
-                    {deliveryHistory.map((item) => (
-                      <div key={item.attempt_id || item.id} className="border-b border-border px-3 py-3 last:border-0">
-                        <div className="grid grid-cols-[1.2fr_0.8fr_0.6fr] gap-3 text-[11px]">
-                          <span className="break-all text-foreground">{item.event_type}</span>
-                          <span className="text-muted-foreground">{statusLabel(item.attempt_status || item.status)}</span>
-                          <span className="text-muted-foreground">{item.attempt_response_status || item.response_status || "—"}</span>
-                        </div>
-                        <div className="mt-1 text-[10px] text-muted-foreground">
-                          {formatTime(item.started_at_unix || item.created_at_unix)} · Attempt {item.attempt_number || item.attempt_count || 0}
-                        </div>
-                        {(item.error_message || item.last_error_message) && (
-                          <p className="mt-1 break-words text-[10px] text-destructive">{item.error_message || item.last_error_message}</p>
-                        )}
-                        {item.response_preview && <pre className="mt-2 max-h-20 overflow-auto whitespace-pre-wrap rounded bg-muted/50 p-2 text-[10px] text-muted-foreground">{item.response_preview}</pre>}
-                      </div>
-                    ))}
+                  <div className="overflow-x-auto rounded-md border border-border">
+                    <table className="w-full min-w-[530px] border-collapse text-left text-[12px]" aria-label="Webhook delivery history">
+                      <thead className="border-b border-border bg-muted/40 text-[11px] text-muted-foreground">
+                        <tr><th scope="col" className="px-3 py-2 font-medium">Event / delivery</th><th scope="col" className="px-3 py-2 font-medium">Status</th><th scope="col" className="px-3 py-2 font-medium">HTTP</th><th scope="col" className="px-3 py-2 font-medium">Attempts / time</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {groupDeliveryHistory(deliveryHistory).map(({ delivery, attempts }) => (
+                          <tr key={delivery.id} className={historyReceipt?.id === delivery.id ? "bg-primary/5" : undefined}>
+                            <td className="min-w-[150px] align-top px-3 py-3">
+                              <div className="font-medium">{delivery.event_type}</div>
+                              <p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">{delivery.id}</p>
+                              {attempts.length > 0 && <details className="mt-2 text-[11px]">
+                                <summary className="cursor-pointer text-primary">Inspect {attempts.length} recorded attempt{attempts.length === 1 ? "" : "s"}</summary>
+                                {attempts.map(attempt => <div key={attempt.attempt_id} className="mt-2 rounded-md bg-muted/40 p-2">
+                                  <p className="font-medium">Attempt {attempt.attempt_number ?? "—"} · {statusLabel(attempt.attempt_status)} · HTTP {attempt.attempt_response_status ?? "—"}</p>
+                                  <p className="mt-1 text-muted-foreground">{formatTime(attempt.started_at_unix)}</p>
+                                  {(attempt.error_code || attempt.error_message) && <p className="mt-1 break-words text-destructive">{attempt.error_code || attempt.error_message}</p>}
+                                  {attempt.response_preview && <pre className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 text-[10px] text-muted-foreground">{attempt.response_preview}</pre>}
+                                </div>)}
+                              </details>}
+                            </td>
+                            <td className="align-top px-3 py-3">
+                              <span className={"inline-flex rounded-full border px-2 py-1 text-[11px] font-medium " + (statusTone(delivery.status) === "error" ? "border-destructive/30 bg-destructive/10 text-destructive" : statusTone(delivery.status) === "success" ? "border-emerald-500/30 bg-emerald-500/10 text-foreground" : statusTone(delivery.status) === "warning" ? "border-amber-500/30 bg-amber-500/10 text-foreground" : "border-border text-muted-foreground")}>{deliveryStatusLabel(delivery.status, delivery.attempt_count)}</span>
+                              {(delivery.last_error_code || delivery.last_error_message) && <p className="mt-2 max-w-[140px] break-words text-[10px] text-muted-foreground">{delivery.last_error_code || delivery.last_error_message}</p>}
+                            </td>
+                            <td className="align-top px-3 py-3 tabular-nums">{delivery.response_status ?? "—"}</td>
+                            <td className="align-top px-3 py-3">
+                              <div>{delivery.attempt_count} attempt{delivery.attempt_count === 1 ? "" : "s"}</div>
+                              <p className="mt-1 text-[10px] text-muted-foreground">{formatTime(delivery.last_attempt_at_unix ?? delivery.created_at_unix)}</p>
+                              {delivery.status === "queued" && delivery.attempt_count > 0 && delivery.next_attempt_at_unix && <p className="mt-1 text-[10px] text-muted-foreground">Next attempt: {formatTime(delivery.next_attempt_at_unix)}</p>}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </div>
             )}
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={closeModal} className="h-[34px] rounded-[7px] border border-border bg-background px-3 text-[12px] hover:bg-muted">{modal === "secret" ? "Done" : "Close"}</button>
-              {modal === "delete" && <button type="button" onClick={() => void confirmDelete()} className="h-[34px] rounded-[7px] border border-destructive bg-destructive px-3 text-[12px] font-medium text-destructive-foreground hover:opacity-90">Retire webhook</button>}
+              {modal === "delete" && <button type="button" onClick={() => void confirmDelete()} disabled={saving} className="h-[34px] rounded-[7px] border border-destructive bg-destructive px-3 text-[12px] font-medium text-destructive-foreground hover:opacity-90">Retire webhook</button>}
               {modal === "rotate" && <button type="button" onClick={() => void confirmRotate()} disabled={rotating} className="h-[34px] rounded-[7px] border border-primary bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">{rotating ? "Rotating…" : "Rotate signing secret"}</button>}
             </div>
           </div>

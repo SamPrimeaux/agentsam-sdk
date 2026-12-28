@@ -241,10 +241,10 @@ async function listWebhooks(db, accountId) {
     SELECT w.*,
       (SELECT d.status FROM agentsam_webhook_deliveries d
        WHERE d.webhook_id=w.id AND d.account_id=w.account_id
-       ORDER BY d.created_at_unix DESC LIMIT 1) AS last_delivery_status,
+       ORDER BY d.created_at_unix DESC,d.updated_at_unix DESC,d.id DESC LIMIT 1) AS last_delivery_status,
       (SELECT d.created_at_unix FROM agentsam_webhook_deliveries d
        WHERE d.webhook_id=w.id AND d.account_id=w.account_id
-       ORDER BY d.created_at_unix DESC LIMIT 1) AS last_delivery_at
+       ORDER BY d.created_at_unix DESC,d.updated_at_unix DESC,d.id DESC LIMIT 1) AS last_delivery_at
     FROM agentsam_webhooks w
     WHERE w.account_id=? AND w.status<>'retired' AND (w.direction='outbound' OR json_extract(w.metadata_json,'$.managed_by')='webhook-operations')
     ORDER BY w.updated_at_unix DESC
@@ -660,13 +660,14 @@ export async function handleWebhookOperations(request,env,accountId,actor,ctx=nu
     const rows=await env.DB.prepare(`
       SELECT d.id,d.event_type,d.status,d.attempt_count,d.response_status,
         d.last_error_code,d.last_error_message,d.created_at_unix,d.last_attempt_at_unix,
+        d.next_attempt_at_unix,d.completed_at_unix AS delivery_completed_at_unix,
         a.id AS attempt_id,a.attempt_number,a.status AS attempt_status,
         a.response_status AS attempt_response_status,a.response_preview,
         a.error_code,a.error_message,a.started_at_unix,a.completed_at_unix
       FROM agentsam_webhook_deliveries d
       LEFT JOIN agentsam_webhook_delivery_attempts a ON a.delivery_id=d.id AND a.account_id=d.account_id
       WHERE d.account_id=? AND d.webhook_id=?
-      ORDER BY d.created_at_unix DESC,a.attempt_number DESC LIMIT 100
+      ORDER BY d.created_at_unix DESC,d.updated_at_unix DESC,d.id DESC,a.attempt_number DESC LIMIT 100
     `).bind(accountId,id).all();
     return reply({ok:true,deliveries:rows.results||[]});
   }

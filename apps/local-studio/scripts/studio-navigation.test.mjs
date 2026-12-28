@@ -24,7 +24,8 @@ test('navigation projects only included app screens and preserves host-owned des
     assert.deepEqual(projection.apps.map(app => [app.app_id, app.screen_id]), [['local-studio', 'local-studio.chat'], ['cad-creator', 'cad-creator.workspace']]);
     assert.equal(projection.apps[1].label, 'CAD Creator');
     assert.equal(projection.apps[1].href, '/admin/cad');
-    assert.deepEqual(projection.primary.map(item => item.id), ['home', 'library', 'analytics']);
+    assert.deepEqual(projection.primary.map(item => item.id), ['home', 'library', 'analytics', 'build']);
+    assert.equal(projection.primary.find(item => item.id === 'build')?.href, '/admin/build');
     const analytics = projection.primary.find(item => item.id === 'analytics');
     assert.equal(analytics.href, '/admin/analytics/overview');
     assert.deepEqual(analytics.children.map(item => [item.id, item.label, item.href]), [

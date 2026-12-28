@@ -348,13 +348,15 @@ test('embedded desktop navigation reaches its parent and API requests use the na
   visit('/admin/mail');
   visit('/admin/products?view=collections');
   visit('/admin/analytics?section=tool-usage');
+  visit('/admin/build?view=tunnels');
+  visit('/admin/operations?section=email');
   visit('/admin/analytics/health');
   visit('/admin/analytics?section=usage&section=finance'); // Native host validates malformed search.
   visit('/admin/products','_blank');
   visit('https://other.example/admin/products');
   assert.deepEqual(destinations,[
     '/admin/agentsam','/admin/mail','/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fproducts%3Fview%3Dcollections',
-    '/admin/analytics?section=tool-usage','/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fanalytics%2Fhealth',
+    '/admin/analytics?section=tool-usage','/admin/build?view=tunnels','/admin/operations?section=email','/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fanalytics%2Fhealth',
     '/admin/analytics?section=usage&section=finance',
   ]);
   assert.equal(context.window.location.hash,'');

@@ -48,6 +48,7 @@ import { Route as appsAdminAgentsamRouteImport } from './routes/(apps)/admin/age
 import { Route as appsAdminAnalyticsRouteImport } from './routes/(apps)/admin/analytics'
 import { Route as appsAdminArtifactsRouteImport } from './routes/(apps)/admin/artifacts'
 import { Route as appsAdminBrowseRouteImport } from './routes/(apps)/admin/browse'
+import { Route as appsAdminBuildRouteImport } from './routes/(apps)/admin/build'
 import { Route as appsAdminCadRouteImport } from './routes/(apps)/admin/cad'
 import { Route as appsAdminCampaignsRouteImport } from './routes/(apps)/admin/campaigns'
 import { Route as appsAdminCanvasRouteImport } from './routes/(apps)/admin/canvas'
@@ -325,6 +326,11 @@ const appsAdminArtifactsRoute = appsAdminArtifactsRouteImport.update({
 const appsAdminBrowseRoute = appsAdminBrowseRouteImport.update({
   id: '/browse',
   path: '/browse',
+  getParentRoute: () => appsAdminRouteRoute,
+} as any)
+const appsAdminBuildRoute = appsAdminBuildRouteImport.update({
+  id: '/build',
+  path: '/build',
   getParentRoute: () => appsAdminRouteRoute,
 } as any)
 const appsAdminCadRoute = appsAdminCadRouteImport.update({
@@ -798,6 +804,7 @@ export interface FileRoutesByFullPath {
   '/admin/analytics': typeof appsAdminAnalyticsRouteWithChildren
   '/admin/artifacts': typeof appsAdminArtifactsRouteWithChildren
   '/admin/browse': typeof appsAdminBrowseRoute
+  '/admin/build': typeof appsAdminBuildRoute
   '/admin/cad': typeof appsAdminCadRoute
   '/admin/campaigns': typeof appsAdminCampaignsRoute
   '/admin/canvas': typeof appsAdminCanvasRoute
@@ -916,6 +923,7 @@ export interface FileRoutesByTo {
   '/onboarding/companion': typeof OnboardingCompanionRoute
   '/admin/agentsam': typeof appsAdminAgentsamRoute
   '/admin/browse': typeof appsAdminBrowseRoute
+  '/admin/build': typeof appsAdminBuildRoute
   '/admin/cad': typeof appsAdminCadRoute
   '/admin/campaigns': typeof appsAdminCampaignsRoute
   '/admin/canvas': typeof appsAdminCanvasRoute
@@ -1037,6 +1045,7 @@ export interface FileRoutesById {
   '/(apps)/admin/analytics': typeof appsAdminAnalyticsRouteWithChildren
   '/(apps)/admin/artifacts': typeof appsAdminArtifactsRouteWithChildren
   '/(apps)/admin/browse': typeof appsAdminBrowseRoute
+  '/(apps)/admin/build': typeof appsAdminBuildRoute
   '/(apps)/admin/cad': typeof appsAdminCadRoute
   '/(apps)/admin/campaigns': typeof appsAdminCampaignsRoute
   '/(apps)/admin/canvas': typeof appsAdminCanvasRoute
@@ -1163,6 +1172,7 @@ export interface FileRouteTypes {
     | '/admin/analytics'
     | '/admin/artifacts'
     | '/admin/browse'
+    | '/admin/build'
     | '/admin/cad'
     | '/admin/campaigns'
     | '/admin/canvas'
@@ -1281,6 +1291,7 @@ export interface FileRouteTypes {
     | '/onboarding/companion'
     | '/admin/agentsam'
     | '/admin/browse'
+    | '/admin/build'
     | '/admin/cad'
     | '/admin/campaigns'
     | '/admin/canvas'
@@ -1401,6 +1412,7 @@ export interface FileRouteTypes {
     | '/(apps)/admin/analytics'
     | '/(apps)/admin/artifacts'
     | '/(apps)/admin/browse'
+    | '/(apps)/admin/build'
     | '/(apps)/admin/cad'
     | '/(apps)/admin/campaigns'
     | '/(apps)/admin/canvas'
@@ -1805,6 +1817,13 @@ declare module '@tanstack/react-router' {
       path: '/browse'
       fullPath: '/admin/browse'
       preLoaderRoute: typeof appsAdminBrowseRouteImport
+      parentRoute: typeof appsAdminRouteRoute
+    }
+    '/(apps)/admin/build': {
+      id: '/(apps)/admin/build'
+      path: '/build'
+      fullPath: '/admin/build'
+      preLoaderRoute: typeof appsAdminBuildRouteImport
       parentRoute: typeof appsAdminRouteRoute
     }
     '/(apps)/admin/cad': {
@@ -2510,6 +2529,7 @@ interface appsAdminRouteRouteChildren {
   appsAdminAnalyticsRoute: typeof appsAdminAnalyticsRouteWithChildren
   appsAdminArtifactsRoute: typeof appsAdminArtifactsRouteWithChildren
   appsAdminBrowseRoute: typeof appsAdminBrowseRoute
+  appsAdminBuildRoute: typeof appsAdminBuildRoute
   appsAdminCadRoute: typeof appsAdminCadRoute
   appsAdminCampaignsRoute: typeof appsAdminCampaignsRoute
   appsAdminCanvasRoute: typeof appsAdminCanvasRoute
@@ -2552,6 +2572,7 @@ const appsAdminRouteRouteChildren: appsAdminRouteRouteChildren = {
   appsAdminAnalyticsRoute: appsAdminAnalyticsRouteWithChildren,
   appsAdminArtifactsRoute: appsAdminArtifactsRouteWithChildren,
   appsAdminBrowseRoute: appsAdminBrowseRoute,
+  appsAdminBuildRoute: appsAdminBuildRoute,
   appsAdminCadRoute: appsAdminCadRoute,
   appsAdminCampaignsRoute: appsAdminCampaignsRoute,
   appsAdminCanvasRoute: appsAdminCanvasRoute,

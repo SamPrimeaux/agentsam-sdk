@@ -111,6 +111,7 @@ export function studioNavigationProjection({ repoRoot = ROOT, manifestPath = pat
         { id: "finance", label: "Finance", href: "/admin/analytics/finance" },
         { id: "health", label: "Health", href: "/admin/analytics/health" },
       ] },
+      { id: "build", label: "Build", href: "/admin/build", icon: "box", exact: true },
     ],
     work: [
       { id: "projects", label: "Projects", href: "/admin/projects", icon: "folder-kanban" },

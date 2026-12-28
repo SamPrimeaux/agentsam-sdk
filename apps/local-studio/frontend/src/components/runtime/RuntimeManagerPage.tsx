@@ -80,7 +80,7 @@ function ProviderTables({ tables }: { tables: ProviderTable[] }) {
   );
 }
 
-export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } = {}) {
+export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: boolean; returnTo?: string } = {}) {
   const [loading, setLoading] = useState(true);
   const [nativeStatus, setNativeStatus] = useState<{ online: boolean } | null>(null);
   const [serviceStatus, setServiceStatus] = useState<{
@@ -307,7 +307,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
       </header> : null}
       {discoveryNotes.length ? <div className="mx-auto w-full max-w-3xl space-y-1">{discoveryNotes.map((note) => <p key={note} className="text-xs text-muted-foreground" role="status">{note}</p>)}</div> : null}
       <MachinesPanel />
-      <CloudflareRuntimePanel />
+      <CloudflareRuntimePanel returnTo={returnTo} />
       <details className="mx-auto w-full max-w-3xl rounded-xl border border-border p-4" open>
       <summary className="cursor-pointer text-sm font-medium">Execution providers</summary>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3 pt-3">

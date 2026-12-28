@@ -18,6 +18,8 @@ export const STUDIO_ADMIN_MOUNTS = Object.freeze([
   Object.freeze({ id: 'agent.chat', flat: '/agentsam', canonical: '/admin/agentsam', exactOnly: true }),
   Object.freeze({ id: 'agent.chats', flat: '/chats', canonical: '/admin/chats' }),
   Object.freeze({ id: 'analytics', flat: '/analytics', canonical: '/admin/analytics' }),
+  Object.freeze({ id: 'build', flat: '/admin/build', canonical: '/admin/build', exactOnly: true }),
+  Object.freeze({ id: 'operations.compat', flat: '/admin/operations', canonical: '/admin/operations', exactOnly: true }),
   Object.freeze({ id: 'artifacts', flat: '/artifacts', canonical: '/admin/artifacts' }),
   Object.freeze({ id: 'browser', flat: '/browse', canonical: '/admin/browse' }),
   Object.freeze({ id: 'cad.studio', flat: '/cad', canonical: '/admin/cad' }),

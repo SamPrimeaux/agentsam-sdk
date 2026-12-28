@@ -112,6 +112,7 @@ import { mintDeviceCredential } from "./device-credential-mint.js";
 import { handleMachineAccountRoute, handleDeviceEnrollmentRoute, machineErrorCode, machineErrorResponse } from "./machine-pairing-routes.js";
 import { handleRuntimeProviderDiscoveryRoute } from "./runtime-provider-discovery.js";
 import { handleCloudflareRuntimeRoute } from "./cloudflare-runtime.js";
+import { handleCloudflareTunnelsRoute } from "./cloudflare-tunnels.js";
 import { handleTerminalSessionRoute, recordHostedConnect } from "./terminal-session-routes.js";
 import { connectSandboxTerminal, handleSandboxTerminalUpgrade } from "./sandbox-bridge.js";
 import { handleGoogleCloudProvisionRoute } from "./google-cloud-provision.js";
@@ -2396,6 +2397,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     if (sandboxTerminalResponse) return sandboxTerminalResponse;
     const cloudflareRuntimeResponse = await handleCloudflareRuntimeRoute(request, env, { sessionAccount });
     if (cloudflareRuntimeResponse) return cloudflareRuntimeResponse;
+    const cloudflareTunnelsResponse = await handleCloudflareTunnelsRoute(request, env, { sessionAccount });
+    if (cloudflareTunnelsResponse) return cloudflareTunnelsResponse;
     const deviceEnrollmentResponse = await handleDeviceEnrollmentRoute(request, env, { sessionAccount });
     if (deviceEnrollmentResponse) return deviceEnrollmentResponse;
     const machineAccountResponse = await handleMachineAccountRoute(request, env, {
