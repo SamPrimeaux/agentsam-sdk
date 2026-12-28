@@ -242,6 +242,7 @@ CONTAINER_STOP = "container.stop"
 CONTAINER_CONNECT = "container.connect"
 CONTAINER_DELETE = "container.delete"
 CONTAINER_LOGS = "container.logs"
+CONTAINER_EXEC = "container.exec"
 
 GIT_BINDINGS = {
     "git.command.add": "add",

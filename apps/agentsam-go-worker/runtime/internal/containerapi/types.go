@@ -92,4 +92,6 @@ type Backend interface {
 	Logs(ctx context.Context, id string, tail int) (string, error)
 	// ShellCommand is the argv that opens an interactive shell in a container.
 	ShellCommand(id string, shell string) []string
+	// ExecCommand is the argv that runs one command in a container, without a TTY.
+	ExecCommand(id string, command []string) []string
 }

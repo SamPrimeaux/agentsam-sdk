@@ -19,6 +19,7 @@ import (
 var Operations = []string{
 	"container.list", "container.inspect", "container.create", "container.start",
 	"container.stop", "container.delete", "container.connect", "container.logs",
+	"container.exec",
 }
 
 // Service routes operations to the backends present on this machine.
@@ -92,15 +93,16 @@ func (s *Service) Capabilities(ctx context.Context) map[string]any {
 }
 
 type input struct {
-	Provider string `json:"provider"`
-	ID       string `json:"id"`
-	Force    bool   `json:"force"`
-	Shell    string `json:"shell"`
-	Scope    string `json:"scope"`
-	CWD      string `json:"cwd"`
-	Cols     int    `json:"cols"`
-	Tail     int    `json:"tail"`
-	Rows     int    `json:"rows"`
+	Provider  string `json:"provider"`
+	ID        string `json:"id"`
+	Force     bool   `json:"force"`
+	Shell     string `json:"shell"`
+	Scope     string `json:"scope"`
+	CWD       string `json:"cwd"`
+	Cols      int    `json:"cols"`
+	Tail      int    `json:"tail"`
+	TimeoutMS int    `json:"timeoutMs"`
+	Rows      int    `json:"rows"`
 	CreateSpec
 }
 
@@ -360,6 +362,29 @@ func (s *Service) Register(r *runtimeops.Registry) {
 			logs, truncated = logs[len(logs)-maxLogBytes:], true
 		}
 		return map[string]any{"logs": logs, "tail": tail, "truncated": truncated,
+			"container": map[string]any{"id": c.ID, "provider": b.Provider(), "state": c.State}}, nil
+	})
+	r.Register("container.exec", func(ctx context.Context, raw json.RawMessage) (any, error) {
+		in, err := decode(raw)
+		if err != nil {
+			return nil, err
+		}
+		if err := validCommand(in.Command); err != nil {
+			return nil, fail(http.StatusBadRequest, "container_invalid_input", err.Error())
+		}
+		b, c, err := s.find(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+		if c.State != "running" {
+			return nil, fail(http.StatusConflict, "container_not_running", "container "+in.ID+" is "+c.State+"; start it first")
+		}
+		res, err := runExec(ctx, b.ExecCommand(in.ID, in.Command), execTimeout(in.TimeoutMS))
+		if err != nil {
+			return nil, fail(http.StatusBadGateway, "container_exec_failed", err.Error())
+		}
+		return map[string]any{"exitCode": res.ExitCode, "stdout": res.Stdout, "stderr": res.Stderr,
+			"truncated": res.Truncated, "timedOut": res.TimedOut,
 			"container": map[string]any{"id": c.ID, "provider": b.Provider(), "state": c.State}}, nil
 	})
 	r.Register("container.connect", func(ctx context.Context, raw json.RawMessage) (any, error) {

@@ -242,6 +242,7 @@ pub const CONTAINER_STOP: &str = "container.stop";
 pub const CONTAINER_CONNECT: &str = "container.connect";
 pub const CONTAINER_DELETE: &str = "container.delete";
 pub const CONTAINER_LOGS: &str = "container.logs";
+pub const CONTAINER_EXEC: &str = "container.exec";
 
 // Native Git command bindings and shared policy tables.
 pub const GIT_BINDINGS: &[(&str, &str)] = &[

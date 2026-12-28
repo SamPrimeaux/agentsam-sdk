@@ -251,6 +251,7 @@ export const RUNTIME_CONTAINER_OPERATIONS = Object.freeze([
   "container.connect",
   "container.delete",
   "container.logs",
+  "container.exec",
 ]);
 
 export const RUNTIME_PTY_OPERATIONS = Object.freeze([
@@ -287,7 +288,6 @@ export const RUNTIME_OPERATION_RESULT_SCHEMAS = Object.freeze({
 export const RUNTIME_PROVIDER_OPERATION_ALIASES = Object.freeze([
   "runtime.exec",
   "terminal.exec",
-  "container.exec",
 ]);
 
 const READ_ONLY_OPERATIONS = new Set([
