@@ -168,7 +168,7 @@ test('AgentSam app and approved Ecommerce groups keep their actual route ownersh
   const analytics = context.NAV.main.find((item) => item.id === 'analytics');
   assert.equal(analytics.href, '/admin/analytics/overview');
   assert.deepEqual(Array.from(analytics.children, (entry) => entry.href), [
-    '/admin/analytics', '/admin/analytics/finance', '/admin/analytics/health'
+    '/admin/analytics', '/admin/analytics?section=finance', '/admin/analytics?section=health'
   ]);
   assert.equal(analytics.children.find((entry) => entry.id === 'platform-analytics')?.label, 'Platform analytics');
   assert.equal(analytics.children.find((entry) => entry.id === 'platform-analytics')?.exact, true);
@@ -348,6 +348,8 @@ test('embedded desktop navigation reaches its parent and API requests use the na
   visit('/admin/mail');
   visit('/admin/products?view=collections');
   visit('/admin/analytics?section=tool-usage');
+  visit('/admin/analytics?section=finance');
+  visit('/admin/analytics?section=health');
   visit('/admin/build?view=tunnels');
   visit('/admin/operations?section=email');
   visit('/admin/analytics/health');
@@ -356,7 +358,7 @@ test('embedded desktop navigation reaches its parent and API requests use the na
   visit('https://other.example/admin/products');
   assert.deepEqual(destinations,[
     '/admin/agentsam','/admin/mail','/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fproducts%3Fview%3Dcollections',
-    '/admin/analytics?section=tool-usage','/admin/build?view=tunnels','/admin/operations?section=email','/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fanalytics%2Fhealth',
+    '/admin/analytics?section=tool-usage','/admin/analytics?section=finance','/admin/analytics?section=health','/admin/build?view=tunnels','/admin/operations?section=email','/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fanalytics%2Fhealth',
     '/admin/analytics?section=usage&section=finance',
   ]);
   assert.equal(context.window.location.hash,'');
