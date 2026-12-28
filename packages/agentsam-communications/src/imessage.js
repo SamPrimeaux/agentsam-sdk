@@ -38,6 +38,17 @@ export function normalizeHandle(handle) {
   return h.replace(/(?!^\+)[^0-9]/g, '');
 }
 
+/** Phone numbers are stored the way people type them; Messages wants E.164 (US default). Emails pass through. */
+export function toHandle(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw || raw.includes('@')) return normalizeHandle(raw);
+  const digits = raw.replace(/\D/g, '');
+  if (raw.startsWith('+')) return `+${digits}`;
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
+  return normalizeHandle(raw);
+}
+
 /** "approve 1a2b3c4d" / "no 1a2b3c4d" -> { decision, token }, else null. */
 export function parseApprovalReply(text) {
   const m = REPLY_RE.exec(String(text || ''));
@@ -75,7 +86,7 @@ export function createImessageChannel({ outbox, authorize, resolveHandle, applyD
   }
 
   async function handleFor(context, requested) {
-    const handle = normalizeHandle(await resolveHandle({ context, requested }));
+    const handle = toHandle(await resolveHandle({ context, requested }));
     if (!handle) throw new Error('imessage_handle_required');
     return handle;
   }
@@ -135,7 +146,7 @@ export function createImessageChannel({ outbox, authorize, resolveHandle, applyD
         const row = await outbox.findApprovalByToken({ accountId: owner, channel: CHANNEL, token: reply.token });
         const base = { rowId: msg.rowId ?? msg.row_id ?? null, token: reply.token };
         if (!row) { results.push({ ...base, outcome: 'unknown_token' }); continue; }
-        if (normalizeHandle(msg.handle) !== normalizeHandle(row.to_address)) {
+        if (toHandle(msg.handle) !== toHandle(row.to_address)) {
           results.push({ ...base, outcome: 'handle_mismatch' }); continue;
         }
         if (row.payload.decision) { results.push({ ...base, outcome: 'already_decided' }); continue; }
@@ -210,7 +221,7 @@ export function createImessagePump({ channel, outbox, daemon, batch = 10 } = {})
         const rows = await outbox.claimPending({ channel: CHANNEL, accountId: owner, limit: batch });
         for (const row of rows) {
           try {
-            await daemon.send({ to: row.to_address, text: row.body_text });
+            await daemon.send({ to: toHandle(row.to_address), text: row.body_text });
             await outbox.complete({ id: row.id, accountId: owner, ok: true, channel: CHANNEL });
             report.sent++;
           } catch (e) {

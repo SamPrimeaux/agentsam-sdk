@@ -2,29 +2,27 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createDaemonClient, DaemonError, normalizeHandle } from '@inneranimalmedia/agentsam-sdk/communications';
+import { createDaemonClient, DaemonError, toHandle } from '@inneranimalmedia/agentsam-sdk/communications';
 import { processError, usageError } from '../../packages/agentsam-errors/src/cli.js';
 import { runtimeTokenPath } from '../remote-control/machine-connection.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 
 /** Daemon refusals that mean "not now" (row goes back to pending) rather than "this row is bad". */
-const BLOCKED = new Set(['handle_not_allowed', 'daemon_unreachable', 'automation_denied', 'needs_automation', 'needs_full_disk_access']);
+const BLOCKED = new Set(['daemon_unreachable', 'automation_denied', 'needs_automation', 'needs_full_disk_access']);
 
 const LABEL = 'com.agentsam.imessage-pump';
+const PHONE_REFRESH_MS = 5 * 60_000;
+const IDLE_MAX_SECONDS = 30;
+
+export { toHandle };
+
+/** Poll at the base interval while there is traffic; double up to 30s while idle. */
+export function nextDelay(current, base, summary) {
+  const active = summary.sent || summary.blocked || summary.failed || summary.inbound;
+  return active ? base : Math.min(current * 2, Math.max(base, IDLE_MAX_SECONDS));
+}
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
-
-/** Phone numbers are stored the way people type them; Messages wants E.164. Emails pass through. */
-export function toHandle(value) {
-  const raw = clean(value);
-  if (!raw) return '';
-  if (raw.includes('@')) return normalizeHandle(raw);
-  const digits = raw.replace(/\D/g, '');
-  if (raw.startsWith('+')) return `+${digits}`;
-  if (digits.length === 10) return `+1${digits}`;
-  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
-  return normalizeHandle(raw);
-}
 
 export function createLocalDaemon({ home = os.homedir(), env = process.env, fetchImpl } = {}) {
   return createDaemonClient({
@@ -53,11 +51,14 @@ export async function pumpOnce({ daemon, request = studioRequest, state = {} } =
   try { status = await daemon.status(); } catch (error) { summary.error = error.message; return summary; }
 
   try {
-    const phone = toHandle(await readSavedPhone(request));
-    if (phone && phone !== state.allowed) {
-      await daemon.setAllowedHandles([phone]);
-      state.allowed = phone;
-      summary.allowlist = 'synced';
+    if (!state.allowed || Date.now() - state.phoneAt >= PHONE_REFRESH_MS) {
+      const phone = toHandle(await readSavedPhone(request));
+      state.phoneAt = Date.now();
+      if (phone && phone !== state.allowed) {
+        await daemon.setAllowedHandles([phone]);
+        state.allowed = phone;
+        summary.allowlist = 'synced';
+      }
     }
   } catch (error) { summary.error = `allowlist: ${error.message}`; }
 
@@ -68,11 +69,13 @@ export async function pumpOnce({ daemon, request = studioRequest, state = {} } =
   for (const row of claimed) {
     let result;
     try {
-      await daemon.send({ to: row.to, text: row.text });
+      await daemon.send({ to: toHandle(row.to), text: row.text });
       result = { id: row.id, ok: true };
       summary.sent += 1;
     } catch (error) {
       const code = error instanceof DaemonError ? error.message : 'send_failed';
+      // The saved number may have changed since it was cached.
+      if (code === 'handle_not_allowed') state.phoneAt = 0;
       if (BLOCKED.has(code)) { result = { id: row.id, blocked: true, error_code: code }; summary.blocked += 1; }
       else { result = { id: row.id, error_code: code }; summary.failed += 1; }
     }
@@ -158,13 +161,15 @@ export async function runImessage(argv = [], deps = {}) {
     const once = rest.includes('--once');
     const idx = rest.indexOf('--interval');
     const seconds = Math.max(2, Number(idx >= 0 ? rest[idx + 1] : 5) || 5);
+    let delay = seconds;
     do {
       const summary = await pumpOnce({ daemon, request, state });
       if (once || json || summary.sent || summary.blocked || summary.failed || summary.inbound || summary.error) {
         write(JSON.stringify({ at: new Date().toISOString(), ...summary }) + '\n');
       }
       if (once) return summary.error ? 1 : 0;
-      await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+      delay = nextDelay(delay, seconds, summary);
+      await new Promise((resolve) => setTimeout(resolve, delay * 1000));
     } while (!deps.signal?.aborted);
     return 0;
   }

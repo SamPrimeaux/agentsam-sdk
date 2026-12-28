@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pumpOnce, toHandle } from '../../src/commands/imessage.js';
+import { nextDelay, pumpOnce, toHandle } from '../../src/commands/imessage.js';
 import { applyNotificationFlags } from '../../src/commands/settings.js';
 import { renderHelpOverview, CLI_TAGLINE } from '../../src/ui/cli/help.js';
 import { DaemonError } from '@inneranimalmedia/agentsam-sdk/communications';
@@ -41,11 +41,13 @@ test('pump syncs allowlist once, delivers claimed rows and reports ok', async ()
   assert.equal((await pumpOnce({ daemon, request, state })).allowlist, 'unchanged');
 });
 
-test('blocked daemon refusal releases the row; other errors fail it', async () => {
-  const blocked = fakeHost({ claimed: [{ id: 'n2', to: 'x', text: 't' }], sendError: new DaemonError('handle_not_allowed', 403) });
+test('permission refusal releases the row; a refused recipient or other error fails it', async () => {
+  const blocked = fakeHost({ claimed: [{ id: 'n2', to: 'x', text: 't' }], sendError: new DaemonError('needs_full_disk_access', 403) });
   const a = await pumpOnce({ ...blocked, state: {} });
   assert.equal(a.blocked, 1);
-  assert.deepEqual(blocked.calls.find((c) => c[0].endsWith('/result'))[1], { id: 'n2', blocked: true, error_code: 'handle_not_allowed' });
+  assert.deepEqual(blocked.calls.find((c) => c[0].endsWith('/result'))[1], { id: 'n2', blocked: true, error_code: 'needs_full_disk_access' });
+  const refused = fakeHost({ claimed: [{ id: 'n4', to: 'x', text: 't' }], sendError: new DaemonError('handle_not_allowed', 403) });
+  assert.equal((await pumpOnce({ ...refused, state: {} })).failed, 1);
   const failed = fakeHost({ claimed: [{ id: 'n3', to: 'x', text: 't' }], sendError: new DaemonError('send_failed', 500) });
   assert.equal((await pumpOnce({ ...failed, state: {} })).failed, 1);
 });
@@ -78,4 +80,21 @@ test('help uses task-oriented groups without losing advertised commands', async 
   for (const group of CLI_COMMAND_GROUPS) assert.ok(text.includes('agentsam help --group ' + group.id));
   for (const command of CLI_COMMAND_CATALOG) assert.ok(text.includes(command.id), command.id);
   assert.ok(text.split('\n').length < 60);
+});
+
+test('a number saved without a country code is sent in the allowlisted form', async () => {
+  const host = fakeHost({ claimed: [{ id: 'n5', to: '3376199990', text: 'hi' }] });
+  await pumpOnce({ ...host, state: {} });
+  assert.equal(host.calls.find((c) => c[0] === 'send')[1].to, host.calls.find((c) => c[0] === 'allow')[1][0]);
+});
+
+test('idle polling backs off to 30s, resets on traffic, and reuses the saved number', async () => {
+  const idle = { sent: 0, blocked: 0, failed: 0, inbound: 0 };
+  assert.deepEqual([5, 10, 20, 30].map((d) => nextDelay(d, 5, idle)), [10, 20, 30, 30]);
+  assert.equal(nextDelay(30, 5, { ...idle, sent: 1 }), 5);
+  const host = fakeHost();
+  const state = {};
+  await pumpOnce({ ...host, state });
+  await pumpOnce({ ...host, state });
+  assert.equal(host.calls.filter((c) => c[0] === '/api/settings/notifications').length, 1);
 });

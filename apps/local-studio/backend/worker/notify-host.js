@@ -5,7 +5,7 @@
  */
 import {
   createNotificationOutboxStore, createImessageChannel, createPushChannel,
-  normalizeHandle, vapidPublicKey,
+  toHandle, vapidPublicKey,
 } from "@inneranimalmedia/agentsam-communications";
 import { sendResendNotification } from "./resend-provider.js";
 import { assertApprovalStepUp } from "./passkeys.js";
@@ -284,7 +284,7 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
             // directly when only the preference gate refused.
             if (String(error?.message) !== "imessage_not_authorized") throw error;
             return host.outbox.enqueueChannel({
-              channel: "imessage", accountId, to: normalizeHandle(prefs.phone) || prefs.phone,
+              channel: "imessage", accountId, to: toHandle(prefs.phone) || prefs.phone,
               body: "AgentSam notifications are on. This number will get alerts from your Mac.",
               payload: { kind: "send" }, eventType: "imessage.test", createdBy: userId,
             }).then((outboxId) => ({ ok: true, outboxId, channel: "imessage", queued: true }));
@@ -305,14 +305,15 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
   // phone, the desktop app or the CLI can all drive it with their own session.
   if (path === "/api/notify/imessage/claim" && request.method === "POST") {
     const rows = await host.outbox.claimPending({ channel: "imessage", accountId, limit: Number(body.limit) || 10 });
-    return reply({ ok: true, messages: rows.map((r) => ({ id: r.id, to: r.to_address, text: r.body_text })) });
+    return reply({ ok: true, messages: rows.map((r) => ({ id: r.id, to: toHandle(r.to_address), text: r.body_text })) });
   }
   if (path === "/api/notify/imessage/result" && request.method === "POST") {
     const id = String(body.id || "");
     if (!id) return reply({ ok: false, error: "id_required" }, 400);
     const args = { id, accountId, channel: "imessage", errorCode: body.error_code };
     if (body.ok === true) await host.outbox.complete({ id, accountId, ok: true, channel: "imessage" });
-    else if (body.blocked === true) await host.outbox.release(args);
+    // A refused recipient is this row's problem: spend an attempt so it cannot loop forever.
+    else if (body.blocked === true && body.error_code !== "handle_not_allowed") await host.outbox.release(args);
     else await host.outbox.fail(args);
     return reply({ ok: true });
   }

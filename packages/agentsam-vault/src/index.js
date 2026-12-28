@@ -40,6 +40,14 @@ export {
 } from './crypto/oauth-envelope.js';
 
 export { classifyVaultRow, summarizeVaultReport, VAULT_ROW_STATUS } from './crypto/classify.js';
+export {
+  KEY_ACTIONS,
+  KEY_CUSTODY_MODES,
+  KEY_STATES,
+  createMemoryVaultKeyStore,
+  createVaultKeyManager,
+} from './key-management.js';
+export { createD1VaultKeyStore } from './runtime/key-store-d1.js';
 
 export { resolveAccountCredential, resolveAccountCredentialById, storeAccountCredential } from './runtime/account-resolver.js';
 
