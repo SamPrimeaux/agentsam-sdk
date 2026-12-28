@@ -1,7 +1,7 @@
 {
   "schema": "agentsam.app.v1",
   "id": "local-studio",
-  "name": "AgentSam Local Studio",
+  "name": "AgentSam",
   "kind": "app",
   "hosts": [
     {
@@ -31,7 +31,6 @@
     "agent.tools"
   ],
   "integrations": {
-    "cloudflare_access": { "external_evaluation": { "team_domain": "meauxbility.cloudflareaccess.com", "machine_route_hostname": "localpty.inneranimalmedia.com" } },
     "mcp": {
       "plugin_key": "agentsam-rc",
       "oauth": {
@@ -79,7 +78,9 @@
       "path": "/mcp"
     },
     "mcp.oauth.connect": {
-      "path": "/oauth/mcp/connect"
+      "path": "/oauth/mcp/connect",
+      "status": "retired",
+      "replacement_route_id": "mcp.oauth.authorize"
     },
     "mcp.oauth.authorize": {
       "path": "/oauth/mcp/authorize"
@@ -218,13 +219,34 @@
       "path": "/.well-known/oauth-protected-resource"
     },
     "mcp.oauth.legacy.register": {
-      "path": "/mcp-oauth/register"
+      "path": "/mcp-oauth/register",
+      "status": "retired",
+      "replacement_route_id": "mcp.oauth.register"
     },
     "mcp.oauth.legacy.authorize": {
-      "path": "/mcp-oauth/authorize"
+      "path": "/mcp-oauth/authorize",
+      "status": "retired",
+      "replacement_route_id": "mcp.oauth.authorize"
     },
     "mcp.oauth.legacy.token": {
-      "path": "/mcp-oauth/token"
+      "path": "/mcp-oauth/token",
+      "status": "retired",
+      "replacement_route_id": "mcp.oauth.token"
+    },
+    "mcp.oauth.openid_configuration": {
+      "path": "/.well-known/openid-configuration"
+    },
+    "mcp.oauth.jwks": {
+      "path": "/.well-known/jwks.json"
+    },
+    "mcp.oauth.revoke": {
+      "path": "/oauth/mcp/revoke"
+    },
+    "mcp.oauth.userinfo": {
+      "path": "/oauth/mcp/userinfo"
+    },
+    "mcp.oauth.consent": {
+      "path": "/oauth/mcp/consent"
     }
   },
   "runtime": {

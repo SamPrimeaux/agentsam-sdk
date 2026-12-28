@@ -3,6 +3,8 @@
  * Only allowlisted binding descriptors leave this module. Secrets, vars,
  * tokens, URLs and arbitrary TOML contents must never be emitted.
  */
+import { parse } from 'jsonc-parser';
+
 const FAMILIES = Object.freeze({
   d1_databases: ['d1','database_name'],
   r2_buckets: ['r2','bucket_name'],
@@ -40,4 +42,27 @@ export function parseWranglerTomlBindings(text, source) {
       source,environment:c.environment,selectable:false,
       status:'declared; connectivity not verified'};
   });
+}
+
+/** JSON/JSONC counterpart to the existing TOML storage discovery. Only allowlisted descriptors leave this parser. */
+export function parseWranglerJsoncBindings(text, source) {
+  const errors = [];
+  const config = parse(String(text), errors, { allowTrailingComma: true });
+  if (errors.length || !config || typeof config !== 'object' || Array.isArray(config)) throw new Error('invalid_wrangler_config');
+  const rows = [];
+  function project(block, environment) {
+    for (const [family, [driver, key]] of Object.entries(FAMILIES)) {
+      const bindings = block?.[family];
+      if (!Array.isArray(bindings)) continue;
+      for (const item of bindings) {
+        if (typeof item?.binding !== 'string' || !item.binding) continue;
+        rows.push({ id: `${source}:${environment || 'default'}:${item.binding}`, driver,
+          role: 'application', binding: item.binding, name: typeof item[key] === 'string' ? item[key] : null,
+          source, environment, selectable: false, status: 'declared; connectivity not verified' });
+      }
+    }
+  }
+  project(config, null);
+  for (const [environment, block] of Object.entries(config.env || {})) project(block, environment);
+  return rows;
 }

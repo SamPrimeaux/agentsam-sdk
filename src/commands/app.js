@@ -1,5 +1,5 @@
 import { AgentSamDiagnosticError } from '../errors/diagnostic.js';
-import { buildAppInventory, formatAppInventory } from './app-inventory.js';
+import { buildAppInventory, buildDeliveryInventory, formatAppInventory } from './app-inventory.js';
 import { evidenceStorageProblems } from '../sam/packs/evidence/endpoint.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -490,8 +490,8 @@ export async function runApp(argv = [], options = {}) {
   const [command = 'list', appId, ...rest] = argv;
   if (command === '--help' || command === '-h' || command === 'help') {
     write([
-      'agentsam app list',
-      'agentsam app inventory [--json] [--packages]',
+      'agentsam app list [--json] [--installed]',
+      'agentsam app inventory [--json] [--packages] [--bundles] [--installed]',
       'agentsam app info <id>',
       'agentsam app inspect <id>',
       'agentsam app validate [--all|<id>]',
@@ -506,28 +506,47 @@ export async function runApp(argv = [], options = {}) {
   }
 
   if (command === 'inventory') {
-    const inventory = buildAppInventory(resolveSourceRoot(options));
     const args = [appId, ...rest].filter(Boolean);
+    const unsupported = args.find(arg => !['--json', '--packages', '--bundles', '--installed'].includes(arg));
+    if (unsupported) throw appFailure('app_inventory_option_unknown', 'Unknown app inventory option: ' + unsupported);
+    const inventory = buildAppInventory(resolveSourceRoot(options), { installed: args.includes('--installed') });
     if (args.includes('--json')) {
       write(JSON.stringify(inventory, null, 2) + '\n');
     } else {
-      write(formatAppInventory(inventory, { allPackages: args.includes('--packages') }));
+      write(formatAppInventory(inventory, { allPackages: args.includes('--packages'), bundles: args.includes('--bundles') }));
     }
     return inventory;
   }
 
   if (command === 'list') {
     const sourceRoot = resolveSourceRoot(options);
+    const args = [appId, ...rest].filter(Boolean);
+    const unsupported = args.find(arg => !['--json', '--installed'].includes(arg));
+    if (unsupported) throw appFailure('app_list_option_unknown', 'Unknown app list option: ' + unsupported);
     const apps = listAppManifests(sourceRoot);
+    const delivery = buildDeliveryInventory(sourceRoot, apps, { installed: args.includes('--installed') });
+    if (args.includes('--json')) {
+      const applications = apps.map(({ id, name, manifestPath, manifest }) => ({ id, name, version: manifest.version || null, manifestPath }));
+      write(JSON.stringify({ applications, ...delivery }, null, 2) + '\n');
+      return apps;
+    }
     write('\n  AgentSam apps (manifest-registered identities)\n\n');
     for (const app of apps) {
       write(`  • ${app.id.padEnd(24)} ${app.name}\n`);
+      for (const item of delivery.nativeApplications.filter(row => row.appId === app.id)) {
+        write(`      Desktop: ${item.name} · ${item.id} · installation ${item.installation.status}${item.installation.version ? ' @ ' + item.installation.version : ''}\n`);
+      }
+      for (const item of delivery.hostedApplications.filter(row => row.appId === app.id)) {
+        write(`      Hosted:  ${item.origin} · deployment not verified\n`);
+      }
     }
     if (apps.length === 0) {
       write(`  No app manifests found under ${sourceRoot}.\n`);
       write('  Run this inside an agentsam-sdk checkout (apps/*/agentsam.app.json).\n');
     }
-    write('\n  Manifest discovery only; this is not an installability or release check.\n\n');
+    write('\n  Manifest discovery only; this is not an installability or release check.\n');
+    if (delivery.warnings.length) for (const warning of delivery.warnings) write('  ! ' + warning + '\n');
+    write('  Use app inventory --bundles for composition, --installed for a local macOS observation.\n\n');
     return apps;
   }
 

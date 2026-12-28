@@ -27,6 +27,7 @@
     "directory": "packages/agentsam-fonts"
   },
   "files": [
+    "agentsam.package.json",
     "src"
   ],
   "license": "FSL-1.1-MIT",

@@ -59,3 +59,31 @@ test('RC issuer requires account-owned OAuth tables and refuses the legacy tenan
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: 'authorization_service_unavailable' });
 });
+
+test('manifest declares canonical OAuth/OIDC routes and labels obsolete paths retired without advertising a second issuer', () => {
+  const expected = {
+    'mcp.endpoint': '/mcp',
+    'mcp.oauth.authorization_server_metadata': '/.well-known/oauth-authorization-server',
+    'mcp.oauth.openid_configuration': '/.well-known/openid-configuration',
+    'mcp.oauth.protected_resource_metadata': '/.well-known/oauth-protected-resource/mcp',
+    'mcp.oauth.protected_resource_metadata_root': '/.well-known/oauth-protected-resource',
+    'mcp.oauth.jwks': '/.well-known/jwks.json',
+    'mcp.oauth.register': '/oauth/mcp/register',
+    'mcp.oauth.authorize': '/oauth/mcp/authorize',
+    'mcp.oauth.token': '/oauth/mcp/token',
+    'mcp.oauth.revoke': '/oauth/mcp/revoke',
+    'mcp.oauth.userinfo': '/oauth/mcp/userinfo',
+    'mcp.oauth.consent': '/oauth/mcp/consent',
+  };
+  for (const [id, path] of Object.entries(expected)) {
+    assert.equal(app.routes[id].path, path, id);
+    assert.notEqual(app.routes[id].status, 'retired', id);
+  }
+  for (const [id, route] of Object.entries(app.routes).filter(([id]) => id.startsWith('mcp.oauth.legacy.') || id === 'mcp.oauth.connect')) {
+    assert.equal(route.status, 'retired', id);
+    assert.ok(expected[route.replacement_route_id], id);
+  }
+  assert.equal(app.name, 'AgentSam');
+  assert.equal(app.id, 'local-studio');
+  assert.equal(app.integrations?.cloudflare_access?.external_evaluation, undefined);
+});

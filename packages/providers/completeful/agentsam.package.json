@@ -1,0 +1,50 @@
+{
+  "schema": "agentsam.package.v1",
+  "id": "agentsam-provider-completeful",
+  "name": "@inneranimalmedia/agentsam-provider-completeful",
+  "version": "2.6.14",
+  "catalog_status": "classified",
+  "class": "package",
+  "kind": "provider-connector",
+  "status": "unknown",
+  "languages": [
+    "javascript",
+    "typescript"
+  ],
+  "execution_domains": [
+    "node",
+    "web"
+  ],
+  "purpose": "Portable Completeful provider adapter and AgentSam tool definitions.",
+  "install": [
+    {
+      "type": "npm",
+      "package": "@inneranimalmedia/agentsam-provider-completeful",
+      "command": "npm install @inneranimalmedia/agentsam-provider-completeful"
+    }
+  ],
+  "use_when": [
+    "Invoking the portable Completeful adapter with a separately authorized provider connection."
+  ],
+  "avoid_when": [
+    "Do not confuse this reusable adapter with the embedded Completeful UI module or infer granted scopes."
+  ],
+  "commands": [],
+  "topics": [
+    "commerce",
+    "fulfillment",
+    "provider"
+  ],
+  "registry": {
+    "kind": "npm",
+    "name": "@inneranimalmedia/agentsam-provider-completeful",
+    "public_claim": true
+  },
+  "evidence": {
+    "directory": "packages/providers/completeful",
+    "purpose_source": "package.json"
+  },
+  "review_required": [
+    "runtime-readiness"
+  ]
+}
