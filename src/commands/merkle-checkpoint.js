@@ -95,7 +95,7 @@ export async function runMerkleCheckpoint(args = []) {
     exclude: [...(await gitIgnoredPaths(root)), ...AGENT_STATE],
   });
   const repositoryId = portableRepositoryIdFromGit(root) || getRepositoryId(config) || `local:${path.basename(root)}`;
-  const result = { root_hash: snapshot.rootHash, entries: snapshot.entries.length, repository_id: repositoryId, published: false };
+  const result = { root_hash: snapshot.rootHash, files: snapshot.stats.files, entries: snapshot.entries.length, repository_id: repositoryId, published: false };
   result.local_snapshot_id = await recordLocal(root, account?.accountId || 'local', repositoryId, snapshot, git);
 
   // Publishing is best effort: an offline or signed-out machine still has its local checkpoint.
@@ -112,6 +112,6 @@ export async function runMerkleCheckpoint(args = []) {
   }
   if (hook) console.log(JSON.stringify({ metadata: result }));
   else if (args.includes('--json')) console.log(JSON.stringify(result));
-  else console.log(`Checkpoint ${result.root_hash}\n  files ${result.entries} · local saved · ${result.published ? `published ${result.snapshot_id}` : result.publish_error ? `not published (${result.publish_error})` : 'publishing off'}`);
+  else console.log(`Checkpoint ${result.root_hash}\n  files ${result.files} · local saved · ${result.published ? `published ${result.snapshot_id}` : result.publish_error ? `not published (${result.publish_error})` : 'publishing off'}`);
   return result;
 }
