@@ -12,14 +12,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
           cache: npm
       - name: Install workspace package links for source registry resolution
         run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Verify reproducible source registry projection
@@ -29,7 +29,7 @@ jobs:
       - name: Focused source, Python CLI and D1 read-only tests
         run: node --test test/integration/universal-source-registry.test.mjs test/integration/universal-registry-reconcile.test.mjs
       - name: Upload source manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: universal-registry-staging
           if-no-files-found: error

@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Checkout clean main
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Configure npm OIDC environment
         uses: actions/setup-node@v6
         with:
