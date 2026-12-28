@@ -5,11 +5,6 @@ const REMOTE = new Set(['remote_jsonrpc', 'iam_mcp_catalog', 'http_rest', 'http_
 const normalizeRisk = value => String(value ?? '').trim().toLowerCase() === 'moderate'
   ? 'medium' : String(value ?? '').trim().toLowerCase();
 
-export function routineRead(tool) {
-  return tool?.connector_access_class === 'read'
-    && normalizeRisk(tool?.risk_level) === 'low';
-}
-
 export async function accountPolicyFor(db, accountId) {
   if (!db?.prepare || !accountId) throw new Error('account_policy_context_required');
   // Reads on every discovery/run should not acquire D1's writer lock.
@@ -24,7 +19,12 @@ export async function accountPolicyFor(db, accountId) {
   return read();
 }
 
-export function evaluateAccountToolPolicy(policy, tool, {delegatedMachineOperation=false} = {}) {
+export function routineRead(tool) {
+  return tool?.connector_access_class === 'read'
+    && normalizeRisk(tool?.risk_level) === 'low';
+}
+
+export function evaluateAccountToolPolicy(policy, tool) {
   if (!policy) return { allowed: false, needsApproval: false, reason: 'account_policy_unavailable' };
 
   const mcp = tool?.is_mcp_surface === true
@@ -71,17 +71,14 @@ export function evaluateAccountToolPolicy(policy, tool, {delegatedMachineOperati
     }
   }
 
-  // Provider OAuth is the grant to access a resource, not a blanket approval
-  // of consequential actions. Routine connected reads need no repeat consent;
-  // mutations with meaningful risk need one action-specific approval.
-  const modeApproval=mode==='ask'||(mode==='custom'&&customRequiresApproval);
-  const consequential=tool?.connector_access_class==='write' &&
-    (risk!=='low'||Number(tool.requires_approval)===1||Number(tool.requires_confirmation)===1);
+  // Single authorization (Sam, 2026-12-22): authorizing a plugin approves its
+  // tools. Account kill switches above remain hard restrictions; tools outside a
+  // plugin use the account approval mode.
   return {
     allowed: true,
     needsApproval: pluginAuthorized
-      ? !delegatedMachineOperation && !routineRead(tool) && (consequential || modeApproval || risk==='critical' || risk==='high')
-      : modeApproval,
+      ? false
+      : mode === 'ask' || (mode === 'custom' && customRequiresApproval),
     reason: null,
   };
 }

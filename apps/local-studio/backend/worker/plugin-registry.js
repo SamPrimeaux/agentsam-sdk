@@ -647,8 +647,7 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
   const evaluate = async (tool,args) => evaluateAccountToolPolicy(policy,
     tool.tool_key==='cloudflare-api-runtime.execute' && tool.plugin_key==='cloudflare-api-runtime' && args?.allow_writes!==true
       ? {...tool,risk_level:'low',connector_access_class:'read',requires_approval:0,requires_confirmation:0}
-      : isRegisteredGithubWrite(tool) ? {...tool,risk_level:tool.risk_level==='critical'?'critical':'high',requires_approval:1} : tool,
-    {delegatedMachineOperation:options.internalMachineDispatch===true && !isRegisteredGithubTool(tool) && tool.plugin_key!=='cloudflare-api-runtime'});
+      : isRegisteredGithubWrite(tool) ? {...tool,risk_level:tool.risk_level==='critical'?'critical':'high',requires_approval:1} : tool);
   // First-party surfaces may contribute DB-registered tools that are not an
   // account-installed remote plugin. They still run through this same runtime,
   // authorization, approval, dispatch and audit path.

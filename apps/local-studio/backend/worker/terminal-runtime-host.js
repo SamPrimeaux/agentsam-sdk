@@ -255,10 +255,7 @@ export function createRcRuntimeBindings(env) {
 async function runtimeClient(env, accountId) {
   if (!env?.DB) throw fail('terminal_registry_unavailable');
   const pluginRuntime = await createLocalStudioPluginRuntime(env, accountId, {
-    // The machine authorization binding owns the outer action approval; do not
-    // require a second approval from its provider adapter. Account kill switches
-    // and installation/resource checks remain enforced.
-    enforceAccountPolicy: true, internalMachineDispatch:true, materializeCloudflare: false, mcpFetch: env.RUNTIME_FETCH,
+    enforceAccountPolicy: true, materializeCloudflare: false, mcpFetch: env.RUNTIME_FETCH,
   });
   const pluginToolExecutor = async ({ accountId: owner, pluginId, installationId, toolKey, args, connection }) => {
     const installation = await env.DB.prepare(`
