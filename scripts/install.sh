@@ -15,11 +15,14 @@ APP_BIN=""
 INSTALL_ROOT="${AGENTSAM_HOME:-$HOME/.agentsam}"
 BIN_DIR="${AGENTSAM_BIN_DIR:-$HOME/.local/bin}"
 MODE="npm-global"
+# The /install/<app> routes fill this in; an explicit --app always wins.
+PATH_APP=""
 
 usage() {
   cat <<'EOF'
 AgentSam installer
 
+  curl -fsSL https://agentsam.inneranimalmedia.com/install/app | bash   # AgentSam.app (macOS)
   curl -fsSL https://agentsam.inneranimalmedia.com/install | bash
   curl -fsSL https://agentsam.inneranimalmedia.com/install | bash -s -- --version 2.6.11
   curl -fsSL https://agentsam.inneranimalmedia.com/install | bash -s -- --app-id local-studio
@@ -30,7 +33,7 @@ Flags:
   --version <ver>   Install a specific npm package version
   --channel <name>  latest|beta (npm dist-tag)
   --app-id <id>     Stable app id (local-studio|cad-creator|ecommerce-cms-agentsam|database-editor)
-  --app <alias>     Alias: studio|cad|cms|commerce|ecommerce|database (cms -> Ecommerce CMS)
+  --app <alias>     Alias: desktop (AgentSam.app)|studio|cad|cms|commerce|ecommerce|database (cms -> Ecommerce CMS)
   --prefix <dir>    Legacy wrapper bin directory (default: ~/.local/bin)
   --help            Show this help
 EOF
@@ -38,6 +41,10 @@ EOF
 
 select_app() {
   case "$1" in
+    desktop|app)
+      APP_SELECTOR="desktop"
+      return 0
+      ;;
     cad|cad-creator)
       APP_SELECTOR="cad-creator"
       APP_PACKAGE="@inneranimalmedia/agentsam-cad-creator"
@@ -84,6 +91,10 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+if [ -z "$APP_SELECTOR" ] && [ -n "$PATH_APP" ]; then
+  select_app "$PATH_APP"
+fi
+
 printf '\nAgentSam installer\n\n'
 
 OS="$(uname -s)"
@@ -98,6 +109,78 @@ case "$OS-$ARCH" in
     exit 1
     ;;
 esac
+
+# AgentSam.app carries its own runtime: no Node or npm needed.
+install_desktop() {
+  if [ "$OS" != "Darwin" ]; then
+    echo "AgentSam.app is macOS only." >&2
+    exit 1
+  fi
+  local suffix="aarch64"
+  [ "$ARCH" = "x86_64" ] && suffix="x64"
+  local tag='local-studio-v[^/"]*'
+  [ -n "$VERSION" ] && tag="local-studio-v${VERSION//./\\.}(-[^/\"]*)?"
+  local api="${AGENTSAM_RELEASES_API:-https://api.github.com/repos/SamPrimeaux/agentsam-sdk/releases?per_page=50}"
+  local releases url
+  releases="$(curl -fsSL "$api")"
+  # Newest release first; take the first one with an app archive for this chip.
+  url="$(printf '%s' "$releases" |
+    grep -oE "https://[^\"]*/${tag}/[^\"/]*_${suffix}\.app\.tar\.gz\"" |
+    sed -n '1s/"$//p' || true)"
+  if [ -z "$url" ]; then
+    echo "No AgentSam.app release found for ${suffix}${VERSION:+ version $VERSION}." >&2
+    exit 1
+  fi
+
+  local work name expected actual
+  work="$(mktemp -d)"
+  trap "rm -rf '$work'" EXIT
+  name="${url##*/}"
+  echo "Downloading $url"
+  curl -fL --progress-bar "$url" -o "$work/$name"
+  curl -fsSL "${url%/*}/SHA256SUMS.txt" -o "$work/SHA256SUMS.txt"
+  expected="$(awk -v f="$name" '$2 == f { print $1 }' "$work/SHA256SUMS.txt")"
+  actual="$(shasum -a 256 "$work/$name" | awk '{ print $1 }')"
+  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+    echo "Checksum mismatch for $name; nothing was installed." >&2
+    exit 1
+  fi
+
+  mkdir "$work/unpacked"
+  tar -xzf "$work/$name" -C "$work/unpacked"
+  local app
+  app="$(find "$work/unpacked" -maxdepth 1 -name '*.app' | head -n 1)"
+  if [ -z "$app" ]; then
+    echo "The archive has no .app bundle." >&2
+    exit 1
+  fi
+  codesign --verify --deep --strict "$app"
+
+  local dest="${AGENTSAM_APPLICATIONS_DIR:-/Applications}"
+  [ -w "$dest" ] || dest="$HOME/Applications"
+  mkdir -p "$dest"
+  local target="$dest/${app##*/}"
+  # Stage beside the target, then swap, so a failed copy keeps the old app.
+  rm -rf "$target.new" "$target.old"
+  cp -R "$app" "$target.new"
+  [ -d "$target" ] && mv "$target" "$target.old"
+  mv "$target.new" "$target"
+  rm -rf "$target.old"
+
+  local tagname="${url%/*}"
+  mkdir -p "$INSTALL_ROOT"
+  printf '{"schema":"agentsam.install.v2","distribution":"desktop-app","release":"%s","sha256":"%s","path":"%s"}\n' \
+    "${tagname##*/}" "$actual" "$target" > "$INSTALL_ROOT/desktop-receipt.json"
+
+  echo
+  echo "✓ Installed $target (${tagname##*/})"
+  echo "  Quit AgentSam first if it was open, then launch it from Applications."
+}
+
+if [ "$APP_SELECTOR" = "desktop" ]; then
+  install_desktop
+  exit 0
+fi
 
 if ! command -v node >/dev/null 2>&1; then
   echo

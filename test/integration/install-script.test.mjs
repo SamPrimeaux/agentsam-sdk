@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -145,4 +146,39 @@ test('desktop updater uses the InnerAnimalMedia update authority and has no acti
   assert.match(brandBuilder, /https:\/\/updates\.inneranimalmedia\.com/);
   assert.doesNotMatch(brandBuilder, /updates\.agentsam\.dev/);
   assert.doesNotMatch(updater, /isn't configured yet|isn't set in tauri\.conf\.json/);
+});
+
+test('install.sh puts AgentSam.app in place from a release, and refuses a bad checksum', () => {
+  for (const good of [true, false]) {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-desktop-'));
+    try {
+      const fakeBin = path.join(temp, 'fake-bin');
+      const release = path.join(temp, 'releases/download/local-studio-v9.0.0');
+      const apps = path.join(temp, 'Applications');
+      fs.mkdirSync(path.join(temp, 'build/AgentSam.app/Contents'), { recursive: true });
+      fs.mkdirSync(path.join(apps, 'AgentSam.app/stale'), { recursive: true });
+      fs.mkdirSync(release, { recursive: true });
+      fs.mkdirSync(fakeBin);
+      const name = 'AgentSam_9.0.0_aarch64.app.tar.gz';
+      assert.equal(spawnSync('tar', ['-czf', path.join(release, name), '-C', path.join(temp, 'build'), 'AgentSam.app']).status, 0);
+      const sha = good ? createHash('sha256').update(fs.readFileSync(path.join(release, name))).digest('hex') : '0'.repeat(64);
+      fs.writeFileSync(path.join(release, 'SHA256SUMS.txt'), `${sha}  ${name}\n`);
+      fs.writeFileSync(path.join(temp, 'releases.json'), JSON.stringify([{ assets: [{ browser_download_url: `https://example.test/releases/download/local-studio-v9.0.0/${name}` }] }]));
+      const script = (file, body) => fs.writeFileSync(path.join(fakeBin, file), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+      script('uname', 'case "$1" in -s) echo Darwin ;; -m) echo arm64 ;; esac');
+      script('codesign', 'exit 0');
+      script('shasum', 'sha256sum "${@: -1}"');
+      script('curl', `out=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done\ncase "$url" in *api*) src="${temp}/releases.json" ;; *) src="${temp}/\${url#https://example.test/}" ;; esac\nif [ -n "$out" ]; then cp "$src" "$out"; else cat "$src"; fi`);
+
+      const result = spawnSync('bash', [installScript, '--app', 'desktop'], {
+        encoding: 'utf8',
+        env: { PATH: `${fakeBin}:/usr/bin:/bin`, HOME: temp, AGENTSAM_APPLICATIONS_DIR: apps, AGENTSAM_RELEASES_API: 'https://api.example.test/releases' },
+      });
+      assert.equal(result.status, good ? 0 : 1, result.stderr);
+      assert.equal(fs.existsSync(path.join(apps, 'AgentSam.app/Contents')), good);
+      assert.equal(fs.existsSync(path.join(apps, 'AgentSam.app/stale')), !good);
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  }
 });

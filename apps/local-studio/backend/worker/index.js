@@ -279,7 +279,7 @@ function isLocalStudioCommerceApi(pathname) {
 
 /** Install paths derived from app manifests (not a hardcoded mini-registry). */
 function buildInstallTargets(manifests) {
-  const map = { "/install": "" };
+  const map = { "/install": "", "/install/app": "desktop" };
   for (const m of manifests) {
     if (!m?.id) continue;
     const selector = m.install?.selector || m.id;
@@ -299,11 +299,17 @@ const INSTALL_APP_TARGETS = buildInstallTargets([
 ]);
 
 /**
- * One generic installer script. App selection is explicit via --app-id on the client.
- * Path aliases (/install/studio, …) still serve the same script — no ambient default-app mutation.
+ * One generic installer script. An /install/<app> path preselects that app;
+ * an explicit --app on the client still wins, and plain /install stays the CLI.
  */
-function serveInstallScript(_pathname) {
-  return new Response(installScript, {
+const INSTALLABLE_SELECTORS = new Set(["desktop", "local-studio", "cad-creator", "ecommerce-cms-agentsam"]);
+
+function serveInstallScript(pathname) {
+  const selector = INSTALL_APP_TARGETS[pathname];
+  const script = INSTALLABLE_SELECTORS.has(selector)
+    ? installScript.replace('\nPATH_APP=""\n', `\nPATH_APP="${selector}"\n`)
+    : installScript;
+  return new Response(script, {
     headers: {
       "content-type": "text/x-shellscript; charset=utf-8",
       "cache-control": "no-store",

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Build AgentSam.app from the current main and publish it, so that
+# `curl .../install/app | bash` picks it up. Run on a Mac with gh signed in.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[ "$(uname -s)" = "Darwin" ] || { echo "Run this on a Mac." >&2; exit 1; }
+gh auth status >/dev/null
+git fetch -q origin main
+if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+  echo "Release from a clean checkout of origin/main." >&2
+  exit 1
+fi
+
+npm ci --no-audit --no-fund
+npm run build:contracts
+for app in cad-creator local-studio design-canvas; do
+  npm ci --prefix "apps/$app" --no-audit --no-fund
+done
+node apps/local-studio/scripts/link-local-sdk.mjs
+npm ci --prefix packages/agentsam-desktop-shell --no-audit --no-fund
+npm run --prefix packages/agentsam-desktop-shell bundle:app:local
+
+version="$(node -p 'require("./packages/agentsam-desktop-shell/src-tauri/tauri.conf.json").version')"
+arch="$(uname -m | sed 's/arm64/aarch64/;s/x86_64/x64/')"
+name="AgentSam_${version}_${arch}.app.tar.gz"
+out="$(mktemp -d)"
+COPYFILE_DISABLE=1 tar -czf "$out/$name" -C packages/agentsam-desktop-shell/src-tauri/target/release/bundle/macos AgentSam.app
+(cd "$out" && shasum -a 256 "$name" > SHA256SUMS.txt)
+
+gh release create "local-studio-v$version" "$out/$name" "$out/SHA256SUMS.txt" \
+  --target "$(git rev-parse HEAD)" --title "AgentSam $version" --notes "AgentSam.app for macOS ($arch)."
