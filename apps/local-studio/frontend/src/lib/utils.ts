@@ -60,30 +60,4 @@ export function extForLanguage(language: string) {
   return map[language.toLowerCase()] ?? (language.length <= 4 ? language : "txt");
 }
 
-export function languageFromPath(path: string) {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  const map: Record<string, string> = {
-    ts: "typescript",
-    tsx: "typescript",
-    js: "javascript",
-    jsx: "javascript",
-    py: "python",
-    rs: "rust",
-    go: "go",
-    rb: "ruby",
-    json: "json",
-    yml: "yaml",
-    yaml: "yaml",
-    md: "markdown",
-    html: "html",
-    css: "css",
-    sh: "shell",
-    sql: "sql",
-    swift: "swift",
-    kt: "kotlin",
-    java: "java",
-    toml: "toml",
-    svg: "xml",
-  };
-  return map[ext] ?? "plaintext";
-}
+export { languageIdFromPath as languageFromPath } from "@inneranimalmedia/agentsam-ide/monaco/model";
