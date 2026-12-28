@@ -373,6 +373,10 @@ func (a *Apple) Logs(ctx context.Context, id string, tail int) (string, error) {
 	return string(b), err
 }
 
+func (a *Apple) ExecCommand(id string, command []string) []string {
+	return append([]string{a.bin(), "exec", id}, command...)
+}
+
 func (a *Apple) ShellCommand(id, shell string) []string {
 	return []string{a.bin(), "exec", "-it", id, shell}
 }

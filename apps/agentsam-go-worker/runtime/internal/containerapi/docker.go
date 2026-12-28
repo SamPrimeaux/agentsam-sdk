@@ -175,6 +175,11 @@ func (d *Docker) Logs(ctx context.Context, id string, tail int) (string, error) 
 	return out, err
 }
 
+func (d *Docker) ExecCommand(id string, command []string) []string {
+	argv := d.ShellCommand(id, "")
+	return append([]string{argv[0], "exec", id}, command...)
+}
+
 func (d *Docker) ShellCommand(id, shell string) []string {
 	bin := "docker"
 	if p, err := exec.LookPath("docker"); err == nil {

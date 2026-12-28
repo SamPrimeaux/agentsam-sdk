@@ -1140,6 +1140,10 @@
       {
         "id": "container.logs",
         "effect": "read"
+      },
+      {
+        "id": "container.exec",
+        "effect": "write"
       }
     ],
     "pty": [
@@ -1175,8 +1179,7 @@
   },
   "providerAliases": [
     "runtime.exec",
-    "terminal.exec",
-    "container.exec"
+    "terminal.exec"
   ],
   "gitExecution": {
     "description": "Structured Git operations remain stable; git.command.<name> executes a fixed native command with exact subcommand argv. All named raw commands have a conservative write effect. git.execute covers newly installed commands and repository aliases, even before the next catalog release.",

@@ -204,6 +204,9 @@ func (b *stub) Logs(_ context.Context, id string, tail int) (string, error) {
 	return "stub logs " + id, nil
 }
 func (b *stub) ShellCommand(id, shell string) []string { return []string{"true"} }
+func (b *stub) ExecCommand(id string, command []string) []string {
+	return append([]string{"/bin/echo", b.name, id}, command...)
+}
 
 func ready(name string) *stub {
 	return &stub{name: name, status: Status{Provider: name, Ready: true, State: "ready"}, have: map[string]bool{}}
@@ -390,5 +393,24 @@ func TestAppleLogsThroughOperations(t *testing.T) {
 	out = invoke(t, r, "container.logs", map[string]any{"provider": ProviderApple, "id": "web", "tail": 99999})
 	if out["tail"] != float64(1000) {
 		t.Fatalf("tail not clamped: %v", out)
+	}
+}
+
+func TestExecRunsOnTheOwningSubstrate(t *testing.T) {
+	d := ready(ProviderDocker)
+	d.have["web"] = true
+	r := runtimeops.New()
+	(&Service{Backends: []Backend{ready(ProviderApple), d}}).Register(r)
+	res, err := r.Invoke(context.Background(), "container.exec", json.RawMessage(`{"id":"web","command":["ls","-la"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.Marshal(res)
+	if !strings.Contains(string(out), `"stdout":"docker web ls -la\n"`) {
+		t.Fatalf("command did not run on the owning substrate: %s", out)
+	}
+	_, err = r.Invoke(context.Background(), "container.exec", json.RawMessage(`{"id":"web","command":[]}`))
+	if codeOf(t, err) != "container_invalid_input" {
+		t.Fatalf("%v", err)
 	}
 }
