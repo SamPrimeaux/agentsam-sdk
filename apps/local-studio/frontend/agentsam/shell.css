@@ -2302,3 +2302,11 @@ button.agentsam-work-welcome-art:focus-visible { outline:2px solid var(--nav-acc
 .agentsam-companion-stage .code-approval-request pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; max-height:180px; overflow:auto; }
 .agentsam-companion-stage .code-approval-request button { padding:8px; border:1px solid var(--nav-border); border-radius:8px; }
 .agentsam-companion-stage .code-approval-section-header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+
+/* The desktop header narrows when the side workspace opens, so a dead-centred
+   companion sat on top of the chat title. Keep it in the flex row there. */
+@media (min-width:901px) {
+  .platform-console-topbar .agentsam-active-companion-control { position:static; transform:none; flex:none; }
+}
+/* These actions are icon squares; the Share text wrapped under its icon. */
+.agentsam-header-action-pill .as-nav-share-label { display:none; }
