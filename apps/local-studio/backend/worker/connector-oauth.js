@@ -23,7 +23,7 @@ import {
   updatePluginOAuthGrantCredentials,
   withPluginOAuthRefreshLease,
 } from "./plugin-oauth-store.js";
-import { listGitHubAppRepositories, syncGitHubAppInstallations } from "./github-app-service.js";
+import { getGitHubAppInfo, listGitHubAppRepositories, syncGitHubAppInstallations } from "./github-app-service.js";
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -170,8 +170,28 @@ export function connectorForCallback(request) {
   ) || null;
 }
 
+const GITHUB_INSTALL_STATE_PREFIX = "ghub_install_";
+const GITHUB_PLUGIN_RETURN = "/admin/settings/customize?view=plugins&plugin=github";
+
+function isUnboundGitHubInstallationReturn(request) {
+  const url = new URL(request.url);
+  // GitHub's automatic authorization-on-install may return just a code, without
+  // our PKCE state. Never redeem it or accept installation_id as authority.
+  return request.method === "GET" && url.pathname === callbackPath(CONNECTOR_PROVIDERS.github)
+    && !clean(url.searchParams.get("state"))
+    && ["installation_id", "setup_action", "code"].some(key => url.searchParams.has(key));
+}
+
+function githubInstallationReturn(request) {
+  const target = new URL(GITHUB_PLUGIN_RETURN, request.url);
+  target.searchParams.set("github_app_status", "installation_return");
+  return new Response(null, { status: 302, headers: {
+    location: target.href, "cache-control": "no-store", "referrer-policy": "no-referrer",
+  } });
+}
+
 export function isConnectorOAuthCallbackRequest(request) {
-  return Boolean(connectorForCallback(request));
+  return Boolean(connectorForCallback(request)) || isUnboundGitHubInstallationReturn(request);
 }
 
 function clientCreds(env, def) {
@@ -292,9 +312,22 @@ export async function beginConnectorOAuth(request, env, userId, key) {
 
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash("sha256").update(verifier).digest());
-  const state = def.statePrefix + b64url(randomBytes(18));
   const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
-  const returnTo = safeReturnTo(body.return_to || "/admin/settings/customize?view=plugins");
+  const installingApp = def.kind === "github" && body.github_app_install === true;
+  const state = (installingApp ? GITHUB_INSTALL_STATE_PREFIX : def.statePrefix) + b64url(randomBytes(18));
+  const returnTo = safeReturnTo(body.return_to || (def.kind === "github" ? GITHUB_PLUGIN_RETURN : "/admin/settings/customize?view=plugins"));
+  let installUrl = null;
+  if (installingApp) {
+    // Resolve the slug using the configured App's authenticated identity, not
+    // a client-supplied slug or a platform-owner hardcode.
+    try {
+      const app = await getGitHubAppInfo(env);
+      if (!/^[a-z0-9-]+$/.test(clean(app.slug))) throw new Error("github_app_slug_invalid");
+      installUrl = new URL("https://github.com/apps/" + app.slug + "/installations/new");
+    } catch (error) {
+      return json({ok:false,error:error?.code || "github_app_installation_start_unavailable"},503);
+    }
+  }
   let requestedScopes;
   try {
     requestedScopes=await scopesForSelectedConnector(env,userId,def,body.connection_id||body.connectionId,body.requested_scopes||body.requestedScopes);
@@ -318,10 +351,18 @@ export async function beginConnectorOAuth(request, env, userId, key) {
       oauth_client_id:creds.id,
       provider:def.provider,
       requested_scopes:requestedScopes,
-      ...(def.kind === "github" ? {selected_account:connectionIdParts(body.connection_id||body.connectionId).accountIdentifier} : {}),
+      ...(def.kind === "github" ? {
+        selected_account:connectionIdParts(body.connection_id||body.connectionId).accountIdentifier,
+        ...(installingApp ? {github_app_install:true} : {}),
+      } : {}),
     },
     metadata:{plugin_key:def.pluginKey},
   });
+
+  if (installUrl) {
+    installUrl.searchParams.set("state", state);
+    return json({ok:true,authorize_url:installUrl.href});
+  }
 
   const auth = new URL(def.kind === "github" ? GITHUB_AUTH_URL : GOOGLE_AUTH_URL);
   auth.searchParams.set("client_id", creds.id);
@@ -442,12 +483,14 @@ async function persistConnectorGrant(env, userId, def, tokens, profile, requeste
 
 
 export async function completeConnectorOAuth(request, env) {
+  if (isUnboundGitHubInstallationReturn(request)) return githubInstallationReturn(request);
   const def = connectorForCallback(request);
   if (!def) return new Response("Unknown connector callback.", { status: 400 });
   const url = new URL(request.url);
   const state = clean(url.searchParams.get("state"));
   const code = clean(url.searchParams.get("code"));
-  if (!state || !code || clean(url.searchParams.get("error"))) {
+  const installingApp = def.kind === "github" && state.startsWith(GITHUB_INSTALL_STATE_PREFIX);
+  if (!state || (!code && !installingApp) || clean(url.searchParams.get("error"))) {
     return new Response(def.label + " authorization failed.", { status: 400 });
   }
   const stateHash = createHash("sha256").update(state).digest("hex");
@@ -460,6 +503,28 @@ export async function completeConnectorOAuth(request, env) {
   if (statePayload.oauth_owner !== "agentsam-plugin" ||
       statePayload.oauth_client_id !== clientCreds(env, def).id) {
     return new Response(def.label + " OAuth client configuration changed. Reconnect from AgentSam.", { status: 409 });
+  }
+  if (installingApp || statePayload.github_app_install === true) {
+    if (!installingApp || statePayload.github_app_install !== true) {
+      return new Response("GitHub installation state mismatch.", {status:400});
+    }
+    // The install redirect itself doesn't guarantee our PKCE challenge or the
+    // installation's ownership. Redeem this installation-purpose state once,
+    // then use the existing authenticated user OAuth flow with fresh PKCE.
+    // Its user token is what authorizes installation enumeration and repository
+    // synchronization. Never forward the hinted installation ID or returned code.
+    const restart = await beginConnectorOAuth(new Request(url.origin + "/api/work/connect/github/start", {
+      method:"POST", headers:{"content-type":"application/json"},
+      body:JSON.stringify({
+        return_to:safeReturnTo(statePayload.return_to || GITHUB_PLUGIN_RETURN),
+        connection_id:statePayload.selected_account ? "github:" + statePayload.selected_account : undefined,
+      }),
+    }), env, clean(pending.account_id), "github");
+    if (!restart.ok) return restart;
+    const next = await restart.json();
+    return new Response(null,{status:302,headers:{
+      location:next.authorize_url,"cache-control":"no-store","referrer-policy":"no-referrer",
+    }});
   }
   const tokens = await exchangeCode(env, def, code, statePayload.verifier, url.origin + callbackPath(def));
   if (!tokens) return new Response(def.label + " token exchange failed.", { status: 502 });

@@ -464,7 +464,11 @@ export function registerLocalStudioMcpServer(input:LocalStudioMcpRegistrationInp
 }
 export function checkLocalStudioPluginHealth(pluginId:string) {
   if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
-  return pluginCatalogRequest<{ok:true;status:string;toolCount:number|null}>('POST','/api/plugins/'+encodeURIComponent(pluginId)+'/health',{});
+  return pluginCatalogRequest<{
+    ok:true;status:string;toolCount:number|null;
+    discoveryVerified?:boolean;executionVerified?:boolean;expectedToolCount?:number|null;
+    missingTools?:string[];unexpectedTools?:string[];missingScopes?:string[];errorCode?:string|null;
+  }>('POST','/api/plugins/'+encodeURIComponent(pluginId)+'/health',{});
 }
 export function removeLocalStudioPublicPlugin(pluginId: string) {
   if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');

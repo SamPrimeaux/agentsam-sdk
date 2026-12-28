@@ -1069,6 +1069,8 @@ export const localStudioSettingsHost: SettingsHost = {
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
     return {
       status: result.status,
+      discoveryVerified: result.discoveryVerified ?? false,
+      executionVerified: result.executionVerified ?? false,
       toolCount: result.toolCount,
       expectedToolCount: result.expectedToolCount,
       missingTools: result.missingTools || [],

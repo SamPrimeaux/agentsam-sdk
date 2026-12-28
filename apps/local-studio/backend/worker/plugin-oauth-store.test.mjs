@@ -284,6 +284,46 @@ test('disabled catalog installation skips MCP probes', async () => {
   assert.equal(requests, 0);
 });
 
+test('custom MCP discovery is verified without claiming tool execution', async () => {
+  const { checkMcpHealth } = await import('./custom-mcp.js');
+  const installed = {
+    plugin_kind: 'mcp', auth_type: 'none',
+    metadata_json: '{"custom_mcp":true,"identity_mode":"none"}',
+    endpoint_url: 'https://example.test/mcp', setup_status: 'connected',
+    plugin_key: 'mcp-test', installation_id: 'pinst_test',
+  };
+  const recorded = [];
+  const db = {
+    prepare: sql => ({
+      bind: (...values) => ({ sql, values, first: async () => installed }),
+      all: async () => ({ results: [] }),
+    }),
+    batch: async statements => recorded.push(...statements),
+  };
+  const methods = [];
+  const result = await checkMcpHealth({ DB: db }, 'au_owner', 'plg_test', async (_url, init) => {
+    const request = JSON.parse(init.body);
+    methods.push(request.method);
+    if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
+    const result = request.method === 'initialize'
+      ? { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'test', version: '1' } }
+      : { tools: [{ name: 'example.read' }] };
+    return Response.json({ jsonrpc: '2.0', id: request.id, result });
+  });
+  assert.deepEqual(methods, ['initialize', 'notifications/initialized', 'tools/list']);
+  assert.equal(result.status, 'unknown');
+  assert.equal(result.discoveryVerified, true);
+  assert.equal(result.executionVerified, false);
+  assert.equal(result.toolCount, 1);
+  assert.equal(recorded.length, 1, 'discovery alone must not update installation execution health');
+  const evidence = JSON.parse(recorded[0].values.at(-1));
+  assert.equal(evidence.discovery_verified, true);
+  assert.equal(evidence.execution_verified, false);
+  const denied = await checkMcpHealth({ DB: db }, 'au_owner', 'plg_test', async () => new Response(null, { status: 403 }));
+  assert.equal(denied.status, 'auth_error');
+  assert.equal(denied.discoveryVerified, false);
+});
+
 test('failed plugin provisioning rolls back the grant and keeps the previous authorization', async t => {
   const { sqlite, env } = fixture();
   t.after(() => sqlite.close());

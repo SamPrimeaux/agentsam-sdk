@@ -126,17 +126,18 @@ export async function removeCustomMcp(env, accountId, pluginId) {
 export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, source = 'manual') {
   const installed = await getOwnedCatalogPlugin(env.DB, accountId, pluginId);
   if (installed.setup_status === 'disabled') {
-    return { pluginId, status: 'disabled', latencyMs: null, toolCount: null, errorCode: null };
+    return { pluginId, status: 'disabled', discoveryVerified: false, executionVerified: false, latencyMs: null, toolCount: null, errorCode: null };
   }
   const started = Math.floor(Date.now() / 1000);
   const t0 = Date.now();
-  let executionVerified = false, checkKind = 'mcp_ping';
+  let discoveryVerified = false, executionVerified = false, checkKind = 'mcp_ping';
   let status = 'healthy', code = null, toolCount = null;
   let expectedToolCount = null, missingTools = [], unexpectedTools = [], missingScopes = [];
   try {
     const grant = await getRemotePluginToken(env, accountId, pluginId, fetcher);
     const tools = await listRemoteMcpTools(installed.endpoint_url, grant.resource, grant.token,
       (url, options) => fetchPluginResource(env, url, options, fetcher));
+    discoveryVerified = true;
     toolCount = tools.length;
     if (!toolCount) status = 'degraded';
     // RC health is exact catalog parity, complete scope authorization and one
@@ -171,7 +172,7 @@ export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, 
     }
   } catch (error) {
     code = String(error?.code || error?.message || 'health_check_failed').slice(0, 120);
-    status = /auth|refresh|not_connected|token/.test(code) ? 'auth_error' : 'unreachable';
+    status = /auth|refresh|not_connected|token|scope|http_(?:401|403)/i.test(code) ? 'auth_error' : 'unreachable';
   }
   const latency = Date.now() - t0;
   try {
@@ -193,6 +194,7 @@ export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, 
             missing_tools: missingTools,
             unexpected_tools: unexpectedTools,
             missing_scopes: missingScopes,
+            discovery_verified: discoveryVerified,
             execution_verified: executionVerified,
           })),
     ]);
@@ -200,6 +202,7 @@ export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, 
   return {
     pluginId,
     status: status === 'healthy' && !executionVerified ? 'unknown' : status,
+    discoveryVerified,
     executionVerified,
     latencyMs: latency,
     toolCount,
