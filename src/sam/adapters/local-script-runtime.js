@@ -49,6 +49,7 @@ export function isLocalCaffeinateAvailable(hostEnv = process.env) {
   });
 }
 
+/** @param {{root?:string,env?:NodeJS.ProcessEnv,run?:typeof runProcess,timeoutMs?:number,maxOutputBytes?:number,maxConcurrent?:number,wrapper?:'none'|'caffeinate'}} [options] */
 export function createLocalScriptRuntime({
   root,
   env = process.env,
@@ -64,6 +65,7 @@ export function createLocalScriptRuntime({
   const limitBytes = bounded(maxOutputBytes, OUTPUT_BYTES, 1024 * 1024);
   let active = 0;
 
+  /** @param {{accountId?:string,actorId?:string,installationId?:string,script?:string,relativeCwd?:string,laneRef?:'local'|'owned-device'|null,signal?:AbortSignal,onEvent?:(event:{schema:string,executionId:string,phase:string})=>void,idempotencyKey?:string,wrapper?:'none'|'caffeinate'}} [input] */
   async function executeScript({
     accountId, actorId, installationId, script,
     relativeCwd = '.', laneRef = null, signal, onEvent, idempotencyKey,

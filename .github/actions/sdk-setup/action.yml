@@ -44,6 +44,10 @@ runs:
       shell: bash
       run: npm run build:contracts
 
+    - name: Build Completeful provider entrypoints
+      shell: bash
+      run: npm run build --workspace @inneranimalmedia/agentsam-provider-completeful
+
     # Canvas Work is hosted inside the standalone Local Studio workspace.
     # Its runtime imports the published SDK through that app's own lockfile,
     # not the root workspace dependency tree.

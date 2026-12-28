@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertArtifactBoundary } from '../../src/lib/deploy/artifact-boundary.js';
+import { assertArtifactBoundary } from './artifact-boundary.mjs';
 
 export function assertDistributionArchive(archive, { python = 'python3' } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-artifact-boundary-'));

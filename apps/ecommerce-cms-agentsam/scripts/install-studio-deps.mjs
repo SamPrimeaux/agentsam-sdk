@@ -96,7 +96,12 @@ function ensurePackageInstall({ cwd, requiredPaths, npm, npmVersion, environment
   let marker = null;
   try { marker = JSON.parse(readFileSync(markerPath, 'utf8')); } catch { /* no reusable marker */ }
   const treeMatches = installedTreeMatches(cwd, requiredPaths);
-  if (!forceClean && marker?.version === 1 && marker.fingerprint === fingerprint && treeMatches) {
+  // Only reuse a clean CI install inside the same source-build invocation.
+  // The coordinator generates a fresh UUID per build; an arbitrary existing
+  // or cached node_modules tree can never satisfy a new clean build.
+  const runId = /^[0-9a-f-]{36}$/i.test(environment.AGENTSAM_INSTALL_RUN_ID || '') ? environment.AGENTSAM_INSTALL_RUN_ID : null;
+  const sameCleanRun = forceClean && runId && marker?.cleanRunId === runId && marker.adopted === false;
+  if ((!forceClean || sameCleanRun) && marker?.version === 1 && marker.fingerprint === fingerprint && treeMatches) {
     log(`[ecommerce-deps] ${label}: reusing verified node_modules`);
     return { installed: false, reused: true };
   }
@@ -110,7 +115,7 @@ function ensurePackageInstall({ cwd, requiredPaths, npm, npmVersion, environment
   run(npm, NPM_CI_ARGS, { cwd, stdio: 'inherit', env: environment });
   if (!installedTreeMatches(cwd, requiredPaths)) throw new Error(`Ecommerce npm install did not verify: ${label}`);
   mkdirSync(path.dirname(markerPath), { recursive: true });
-  writeFileSync(markerPath, JSON.stringify({ version: 1, fingerprint, nodeVersion: process.version, npmVersion, adopted: false }, null, 2) + '\n');
+  writeFileSync(markerPath, JSON.stringify({ version: 1, fingerprint, nodeVersion: process.version, npmVersion, adopted: false, cleanRunId: forceClean ? runId : null }, null, 2) + '\n');
   return { installed: true, reused: false };
 }
 

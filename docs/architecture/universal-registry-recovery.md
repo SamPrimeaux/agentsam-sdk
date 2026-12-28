@@ -33,13 +33,9 @@ npm run registry:universal:check
 npm run test:registry:universal
 ```
 
-`scripts/registry/generate-universal.mjs --write` regenerates these committed receipts:
+`scripts/registry/generate-universal.mjs --write` materializes the ignored source projection at `protocol/registry/universal-catalog.v1.json`. Canonical CI verifies reproducibility and uploads the projection; npm prepack regenerates it for the published export. The two retired SQL comment files remain historical evidence and are no longer rewritten.
 
-- `protocol/registry/universal-catalog.v1.json`
-- `migrations/d1/generated/20261123_portable_cli_seed.sql`
-- `migrations/d1/generated/20261123_source_skill_seed.sql`
-
-The generator reads `src/cli/command-catalog.js`, `package.json#bin`, the Python `argparse` tree under `python/agentsam_sdk/cli.py`, `protocol/sam/registry.seed.json`, `skills/catalog.json` + adjacent `agentsam.skill.json` and `SKILL.md`, local hooks, and instructions. It fingerprints the actual source bytes; `npm pack --json` must remain machine-clean. New candidates are disabled. Its `--check` is part of normal SDK `verify:registry`.
+The generator reads `src/cli/command-catalog.js`, `package.json#bin`, the Python `argparse` tree under `python/agentsam_sdk/cli.py`, `protocol/sam/registry.seed.json`, `skills/catalog.json` + adjacent `agentsam.skill.json` and `SKILL.md`, local hooks, and instructions. It fingerprints the actual source bytes; `npm pack --json` must remain machine-clean. New candidates are disabled. Its `--check` verifies deterministic source generation (no committed duplicate required) as part of normal SDK `verify:registry`. Live reconciliation computes the current projection directly.
 
 The SDK package exposes `./registry/universal-catalog` as **source data**, not a permissioned API or a claim that a particular CLI release is published or runnable.
 

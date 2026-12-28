@@ -58,7 +58,7 @@ export function machineReconnectCommand(origin: string, target: MachineCommandTa
     throw new Error("Invalid device target. Refresh your devices.");
   }
   const runtime = runtimeName && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(runtimeName) ? ` --runtime-name ${runtimeName}` : "";
-  return `npx @inneranimalmedia/agentsam-rc@latest remote --server "${origin}" --account ${target.accountId} --instance-id ${target.instanceId} --connection ${target.connectionId}` + runtime;
+  return `npx --package @inneranimalmedia/agentsam-sdk@latest agentsam remote --server "${origin}" --account ${target.accountId} --instance-id ${target.instanceId} --connection ${target.connectionId}` + runtime;
 }
 /** An enrollment code is an expiring secret, not a log field or persisted setting.
  * IDs and the code come from the signed-in account's enrollment response. */

@@ -123,9 +123,9 @@ export function renderRemoteIdentity({
       style.muted('Nothing is reported online until execution is verified.'),
     ], { columns, color }));
     lines.push('', box('Commands', [
-      `${style.muted('Help'.padEnd(11))} ${style.command('npx @inneranimalmedia/agentsam-rc@latest remote --help')}`,
-      `${style.muted('Whoami'.padEnd(11))} ${style.command('npx @inneranimalmedia/agentsam-rc@latest remote whoami')}`,
-      `${style.muted('Log out'.padEnd(11))} ${style.command('npx @inneranimalmedia/agentsam-rc@latest remote --logout')}`,
+      `${style.muted('Help'.padEnd(11))} ${style.command('agentsam remote --help')}`,
+      `${style.muted('Whoami'.padEnd(11))} ${style.command('agentsam remote whoami')}`,
+      `${style.muted('Log out'.padEnd(11))} ${style.command('agentsam remote --logout')}`,
       style.muted('Run these in a new terminal, or after disconnecting.'),
     ], { columns, color }));
   }

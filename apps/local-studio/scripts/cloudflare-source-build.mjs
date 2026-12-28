@@ -4,6 +4,7 @@
  * CI always clean-installs; local source builds reuse verified lockfile trees.
  * Registry-consumer publication checks remain a separate release gate.
  */
+import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -15,6 +16,12 @@ const repo = path.resolve(studio, '../..');
 const ecommerce = path.join(repo, 'apps/ecommerce-cms-agentsam');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const forceClean = process.argv.includes('--clean') || isCleanInstallRequested(process.env);
+function timed(label, operation) {
+  const started=performance.now();
+  let ok=false;
+  try { const result=operation(); ok=true; return result; }
+  finally { console.log('[source-build timing] '+JSON.stringify({step:label,ok,duration_ms:Math.round(performance.now()-started)})); }
+}
 const steps = [
   ['Install root dependencies', npm, ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], repo],
   ['Install Ecommerce dependencies', npm, ['run', 'install:studio'], ecommerce],
@@ -32,38 +39,40 @@ if (process.argv.includes('--plan')) {
     if (!existsSync(path.join(cwd, 'package-lock.json'))) throw new Error('Required lockfile missing: ' + path.relative(repo, cwd));
   }
   console.log(`[source-build] dependency mode: ${forceClean ? 'clean CI install' : 'reuse verified local installs'}`);
+  const buildStarted=performance.now();
   console.log('[source-build] Install root dependencies');
-  ensureNpmDependencies({
+  timed('root dependencies',()=>ensureNpmDependencies({
     cwd: repo,
     lockfile: 'package-lock.json',
     requiredPaths: ['node_modules/.package-lock.json'],
     installCommand: [npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
     forceClean,
     label: 'SDK root',
-  });
+  }));
 
   console.log('[source-build] Install Ecommerce dependencies');
   const nestedEnvironment = cleanInstallEnvironment({
     ...process.env,
-    ...(forceClean ? { AGENTSAM_CLEAN_INSTALL: '1' } : {}),
+    ...(forceClean ? { AGENTSAM_CLEAN_INSTALL: '1', AGENTSAM_INSTALL_RUN_ID: randomUUID() } : {}),
   });
-  execFileSync(npm, ['run', 'install:studio'], { cwd: ecommerce, stdio: 'inherit', env: nestedEnvironment });
+  timed('Ecommerce dependencies',()=>execFileSync(npm, ['run', 'install:studio'], { cwd: ecommerce, stdio: 'inherit', env: nestedEnvironment }));
 
   console.log('[source-build] Verify Ecommerce installer');
-  execFileSync(process.execPath, ['--test', 'apps/ecommerce-cms-agentsam/tests/install-studio-deps.test.mjs'], {
+  timed('Ecommerce installer tests',()=>execFileSync(process.execPath, ['--test', 'apps/ecommerce-cms-agentsam/tests/install-studio-deps.test.mjs'], {
     cwd: repo, stdio: 'inherit', env: nestedEnvironment,
-  });
+  }));
 
   console.log('[source-build] Install Studio dependencies');
-  ensureNpmDependencies({
+  timed('Studio dependencies',()=>ensureNpmDependencies({
     cwd: studio,
     lockfile: 'package-lock.json',
     requiredPaths: ['node_modules/.package-lock.json'],
     installCommand: [npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
     forceClean,
     label: 'Local Studio',
-  });
+  }));
 
   console.log('[source-build] Build and verify complete hosted application');
-  execFileSync(npm, ['run', 'cf:build'], { cwd: studio, stdio: 'inherit', env: nestedEnvironment });
+  timed('hosted application build and verification',()=>execFileSync(npm, ['run', 'cf:build'], { cwd: studio, stdio: 'inherit', env: nestedEnvironment }));
+  console.log('[source-build timing] '+JSON.stringify({step:'total',ok:true,duration_ms:Math.round(performance.now()-buildStarted)}));
 }

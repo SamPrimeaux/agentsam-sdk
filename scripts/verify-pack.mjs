@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { posix } from 'node:path';
-import { assertArtifactBoundary } from '../src/lib/deploy/artifact-boundary.js';
+import { assertArtifactBoundary } from './lib/artifact-boundary.mjs';
 import { firstPack } from './lib/npm-pack-json.mjs';
 
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -57,6 +57,7 @@ const requiredPortableRuntimeFiles = [
   'native/agentsam-machine/Cargo.toml',
   'native/agentsam-machine/cli/src/main.rs',
   'native/agentsam-machine/core/src/frontend.rs',
+  'protocol/registry/universal-catalog.v1.json',
   'contracts/source-types.v1.json',
   'contracts/source-types.v2.json',
   'contracts/source-types.v2.schema.json',

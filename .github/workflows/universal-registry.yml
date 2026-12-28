@@ -1,24 +1,7 @@
 name: Universal registry provenance
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-  pull_request:
-    paths:
-      - 'src/registry/**'
-      - 'src/cli/command-catalog.js'
-      - 'python/agentsam_sdk/**'
-      - 'scripts/registry/generate-universal.mjs'
-      - 'skills/**'
-      - 'protocol/sam/registry.seed.json'
-      - 'migrations/d1/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'packages/**/package.json'
-      - 'apps/**/package.json'
-      - '.nvmrc'
-      - '.github/workflows/universal-registry.yml'
+  # Routine checks and the generated receipt are owned by canonical CI.
 permissions:
   contents: read
 concurrency:
@@ -39,17 +22,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify committed source registry matches executable manifests
-        run: node scripts/registry/generate-universal.mjs --check
+      - name: Verify reproducible source registry projection
+        run: |
+          node scripts/registry/generate-universal.mjs --check
+          node scripts/registry/generate-universal.mjs --write
       - name: Focused source, Python CLI and D1 read-only tests
         run: node --test test/integration/universal-source-registry.test.mjs test/integration/universal-registry-reconcile.test.mjs
-      - name: Upload D1 candidate seeds and source manifest
+      - name: Upload source manifest
         uses: actions/upload-artifact@v4
         with:
           name: universal-registry-staging
           if-no-files-found: error
           retention-days: 14
-          path: |
-            protocol/registry/universal-catalog.v1.json
-            migrations/d1/generated/20261123_portable_cli_seed.sql
-            migrations/d1/generated/20261123_source_skill_seed.sql
+          path: protocol/registry/universal-catalog.v1.json

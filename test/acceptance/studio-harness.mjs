@@ -7,7 +7,7 @@
  *
  * What is stand-in: the browser sign-in. A session id maps to an account here;
  * everything after authentication is the shipped code. Sessions are seeded
- * through the RC package's own session writer, so the CLI restores them exactly
+ * through the SDK's own session writer, so the CLI restores them exactly
  * as it restores a real browser session.
  */
 import http from 'node:http';

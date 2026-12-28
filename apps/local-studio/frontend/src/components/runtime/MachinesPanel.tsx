@@ -14,7 +14,7 @@ const host: SettingsMachineHost = {
   reconnectCommand: (machine, connection) => machine.accountId ? machineReconnectCommand(window.location.origin, { accountId: machine.accountId, instanceId: machine.instanceId, connectionId: connection.connectionId }, connection.runtimeName) : null,
   setupCommand: (instanceId, runtimeName, enrollment) => {
     const origin = window.location.origin;
-    const base = "npx @inneranimalmedia/agentsam-rc@latest remote";
+    const base = "npx --package @inneranimalmedia/agentsam-sdk@latest agentsam remote";
     if (enrollment) {
       if (instanceId !== enrollment.instanceId) throw new Error("Device enrollment target changed. Refresh your devices.");
       return machineEnrollmentCommand(origin, enrollment, runtimeName);

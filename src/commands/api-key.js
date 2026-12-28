@@ -1,5 +1,5 @@
 import os from 'node:os';
-import { projectCryptographicAuthority } from '../lib/cryptographic-authority.js';
+import { projectCryptographicAuthority } from '../remote-control/cryptographic-authority.js';
 import readline from 'node:readline/promises';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { setProviderCredential, ensureAgentEnvLoader, resolveProviderCredential, removeProviderCredential } from '../lib/provider-credentials.js';

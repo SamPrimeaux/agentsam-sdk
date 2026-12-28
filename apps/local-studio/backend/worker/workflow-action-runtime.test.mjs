@@ -126,8 +126,9 @@ test('account action catalog exposes only installed, capability-mapped runtime t
   assert.equal(catalog.tools.length, 1);
   assert.equal(catalog.tools[0].id, tool.id);
   assert.equal(catalog.tools[0].ready, true);
-  // Single authorization: the authorized plugin tool needs no second approval layer.
-  assert.equal(catalog.tools[0].requiresApproval, false);
+  // A connected provider avoids extra OAuth; a mutating workflow action
+  // still honors the account's ask policy.
+  assert.equal(catalog.tools[0].requiresApproval, true);
   assert.deepEqual(catalog.tools[0].operations, ['campaign.create']);
   assert.equal(catalog.capabilities[0].key, capabilityKey);
   assert.equal(catalog.capabilities[0].ready, true);
@@ -139,7 +140,7 @@ test('routed capability resolves the exact registered operation and rejects ambi
   const resolved = await resolveWorkflowAction(f.env, accountId, actionNode(), { loadPluginRegistry: f.loadPluginRegistry });
   assert.equal(resolved.tool.id, tool.id);
   assert.equal(resolved.operation, 'campaign.create');
-  assert.equal(resolved.requiresApproval, false);
+  assert.equal(resolved.requiresApproval, true);
   const gatedNode = actionNode({ config: { ...actionNode().config, requires_approval: true } });
   assert.equal(
     (await resolveWorkflowAction(f.env, accountId, gatedNode, { loadPluginRegistry: f.loadPluginRegistry })).requiresApproval,
