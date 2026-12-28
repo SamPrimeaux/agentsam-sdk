@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { assertDistributionArchive } from '../scripts/lib/distribution-artifact-boundary.mjs';
-import { artifactPathRule, inspectArtifactBoundary, assertArtifactBoundary } from '../src/lib/deploy/artifact-boundary.js';
+import { assertDistributionArchive } from '../../scripts/lib/distribution-artifact-boundary.mjs';
+import { artifactPathRule, inspectArtifactBoundary, assertArtifactBoundary } from '../../scripts/lib/artifact-boundary.mjs';
 
 test('public assets use an allowlist and distribution distinguishes source from credentials', () => {
   for (const name of ['assets/main.js','brand/logo.svg','samsketch/stl/knot.stl.gz','admin/workbench/mini-agentsam.d.ts','_headers']) {

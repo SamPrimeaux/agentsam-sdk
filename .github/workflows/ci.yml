@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 # Newer source pushes supersede stale validation runs; manual runs are preserved.
 concurrency:
@@ -16,8 +17,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
-  # Cheap, dependency-free admission. Every existing required check is retained;
-  # impact is shadow evidence until its completeness is proven.
+  # Cheap admission. Only exact-input reuse backed by recent successful main
+  # evidence may skip a lane. The final verifier independently rechecks it.
   plan:
     name: plan (source, impact, required checks)
     runs-on: ubuntu-latest
@@ -40,6 +41,7 @@ jobs:
         id: plan
         env:
           CI_RECEIPT_PATH: ${{ runner.temp }}/ci-plan.json
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/control-plane.mjs plan
       - name: Retain source and impact plan
         if: always()
@@ -143,7 +145,18 @@ jobs:
         run: npm run verify:cad-python
 
       - name: Verify AgentSam registry and CLI contract
-        run: npm run verify:registry
+        run: |
+          npm run verify:registry
+          node --test test/integration/universal-source-registry.test.mjs test/integration/universal-registry-reconcile.test.mjs
+          node scripts/registry/generate-universal.mjs --write
+
+      - name: Retain generated source catalog
+        uses: actions/upload-artifact@v4
+        with:
+          name: universal-registry-source
+          path: protocol/registry/universal-catalog.v1.json
+          if-no-files-found: error
+          retention-days: 14
 
       - name: App boundaries
         run: npm run app:boundaries
@@ -246,6 +259,15 @@ jobs:
           ln -sfn "$GITHUB_WORKSPACE/apps/local-studio/shared/agentsam" node_modules/@inneranimalmedia/agentsam-local-shared
 
       - name: Verify clean SDK Canvas provider import
+        run: node --input-type=module -e "await import('./apps/local-studio/backend/worker/work-canvas-generation.js')"
+
+      - name: Install Studio runtime dependencies once
+        run: npm ci --prefix apps/local-studio --ignore-scripts --no-audit --no-fund --prefer-offline
+
+      - name: Link current SDK checkout for Studio integration checks
+        run: node apps/local-studio/scripts/link-local-sdk.mjs
+
+      - name: Verify real Canvas generation orchestrator
         run: node --test --test-name-pattern='real generation orchestrator' test/integration/canvas-work-runtime.test.mjs
 
       # Included-app manifests invoke npm ci during release staging.
@@ -290,12 +312,6 @@ jobs:
       # Canvas Work is hosted inside the standalone Local Studio workspace.
       # Its runtime imports the published SDK through that app's own lockfile,
       # not the root workspace dependency tree. Install it before root tests.
-      - name: Install Studio runtime dependencies for SDK integration tests
-        run: npm ci --prefix apps/local-studio --ignore-scripts --no-audit --no-fund
-
-      - name: Link current SDK checkout for Studio integration checks
-        run: node apps/local-studio/scripts/link-local-sdk.mjs
-
       - name: Verify MCP plugin transport and account OAuth connections
         run: node --test apps/local-studio/scripts/plugin-mcp-transport.test.mjs apps/local-studio/scripts/plugin-oauth-integration.test.mjs apps/local-studio/scripts/connections-registry.test.mjs apps/local-studio/backend/worker/plugin-discovery-policy.test.mjs apps/local-studio/backend/worker/plugin-oauth-external.test.mjs apps/local-studio/backend/worker/plugin-registry-cloudflare.test.mjs
 
@@ -371,6 +387,7 @@ jobs:
 
   go:
     needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.plan).allowed_skipped_jobs, 'go') }}
     name: go (runtime, container, worker)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -405,6 +422,7 @@ jobs:
 
   packaging:
     needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.plan).allowed_skipped_jobs, 'packaging') }}
     name: packaging (installed package, Python tools)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -444,6 +462,7 @@ jobs:
   # the monorepo, real agentsamd, isolated HOME, eight transcripts).
   rc:
     needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.plan).allowed_skipped_jobs, 'rc') }}
     name: rc (package, live acceptance)
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -531,6 +550,7 @@ jobs:
   # the real daemon/Worker/SQLite paths and the shipped non-root sandbox image.
   runtime-conformance:
     needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.plan).allowed_skipped_jobs, 'runtime-conformance') }}
     name: runtime-conformance (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
@@ -607,11 +627,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
       - name: Require exact source-bound verification results
         env:
+          GH_TOKEN: ${{ github.token }}
           CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
           CI_NEEDS_JSON: ${{ toJSON(needs) }}
           CI_RECEIPT_PATH: ${{ runner.temp }}/ci-verdict.json
@@ -679,6 +701,8 @@ jobs:
         run: |
           mkdir -p node_modules/@inneranimalmedia
           ln -sfn "$GITHUB_WORKSPACE" node_modules/@inneranimalmedia/agentsam-sdk
+      - name: Build Completeful provider entrypoints
+        run: npm run build --workspace @inneranimalmedia/agentsam-provider-completeful
       - name: Verify hosted CMS account isolation and degraded status
         run: |
           node --test \

@@ -124,3 +124,6 @@ apps/local-studio/.local-media-intake/
 # CAD kernel build output
 /native/cad-kernel/target/
 dist/sea/
+
+# Reproducible SDK package export, generated at prepack or on demand.
+/protocol/registry/universal-catalog.v1.json

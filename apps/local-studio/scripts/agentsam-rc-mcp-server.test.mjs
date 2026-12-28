@@ -460,11 +460,10 @@ test('legacy Local Studio MCP never lists or executes canonical RC machine tools
   assert.equal(alternateHandler.error.code, -32602, 'renaming a terminal handler cannot bypass the canonical product boundary');
 });
 
-test('single authorization: authorized plugin tools execute under ask mode with receipts; kill switches still block', async () => {
+test('shared authorization is not action approval: consequential plugin writes need a decision and kill switches still block', async () => {
   const { sqlite, env } = fixture();
-  // Sam's single-authorization rule (2026-12-22): authorizing the plugin
-  // approves its tools; approval_mode='ask' and per-tool requires_approval
-  // flags must not add a second approval layer for registry plugin tools.
+  // Shared OAuth establishes authority. Consequential actions still need
+  // a separate risk-based execution decision, not another OAuth grant.
   sqlite.prepare("UPDATE agentsam_account_policy SET approval_mode='ask' WHERE account_id=?").run(A);
   const writeKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: [WRITE_SCOPE] });
   const list = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/list', {})).json();
@@ -473,8 +472,12 @@ test('single authorization: authorized plugin tools execute under ask mode with 
   let approvalRequests = 0;
   const asked = await (await rpc(env, ctxFor(A, { requireApproval: async () => { approvalRequests += 1; return false; } }),
     writeKey.secret_once, 'tools/call', { name: 'agentsam.test.write', arguments: { value: 'authorized change' } })).json();
-  assert.deepEqual(asked.result.structuredContent, { written: 'authorized change', account_id: A });
-  assert.equal(approvalRequests, 0, 'no second approval layer for an authorized plugin tool');
+  assert.equal(asked.result.isError,true);
+  assert.equal(approvalRequests, 1, 'the write is blocked until action approval');
+  const deniedReceipt=sqlite.prepare("SELECT status FROM agentsam_tool_call_log WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY rowid DESC LIMIT 1").get(A);
+  assert.equal(deniedReceipt.status,'blocked');
+  const approved=await (await rpc(env,ctxFor(A,{requireApproval:async()=>true}),writeKey.secret_once,'tools/call',{name:'agentsam.test.write',arguments:{value:'authorized change'}})).json();
+  assert.deepEqual(approved.result.structuredContent,{written:'authorized change',account_id:A});
   const receipt = sqlite.prepare(`SELECT status,source_client FROM agentsam_tool_call_log
     WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY rowid DESC LIMIT 1`).get(A);
   assert.equal(receipt.status, 'success');

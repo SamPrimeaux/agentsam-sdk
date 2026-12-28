@@ -4,6 +4,7 @@
  * CI always clean-installs; local source builds reuse verified lockfile trees.
  * Registry-consumer publication checks remain a separate release gate.
  */
+import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -45,7 +46,7 @@ if (process.argv.includes('--plan')) {
   console.log('[source-build] Install Ecommerce dependencies');
   const nestedEnvironment = cleanInstallEnvironment({
     ...process.env,
-    ...(forceClean ? { AGENTSAM_CLEAN_INSTALL: '1' } : {}),
+    ...(forceClean ? { AGENTSAM_CLEAN_INSTALL: '1', AGENTSAM_INSTALL_RUN_ID: randomUUID() } : {}),
   });
   execFileSync(npm, ['run', 'install:studio'], { cwd: ecommerce, stdio: 'inherit', env: nestedEnvironment });
 

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { buildUniversalSource } from '../../src/registry/universal-source.js';
 import { summarizeLiveRegistry, REGISTRY_INVENTORY_QUERIES, summarizeRegistryInventory } from '../../src/registry/universal-reconcile.js';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
@@ -32,7 +33,7 @@ const query=sql=>JSON.parse(execFileSync(bin,['d1','execute',opts.database,'--re
 }));
 const result=query(sql);
 if(!Array.isArray(result)||result.length!==1||result[0]?.success!==true||!Array.isArray(result[0].results))throw Error('live_registry_response_invalid');
-const catalog=JSON.parse(fs.readFileSync(path.join(root,'protocol/registry/universal-catalog.v1.json'),'utf8'));
+const catalog=buildUniversalSource({root});
 const report=summarizeLiveRegistry(catalog,result[0].results,{details:opts.details});
 if(opts.inventory)report.inventory=summarizeRegistryInventory(query(REGISTRY_INVENTORY_QUERIES.map(q=>q.sql).join('; ')));
 console.log(JSON.stringify(report,null,2));
