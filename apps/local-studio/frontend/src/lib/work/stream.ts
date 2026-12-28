@@ -2,8 +2,8 @@ import type { AgentMessage as ChatMessage, AgentRunMode } from "@inneranimalmedi
 import { WORKERS_AI_VISION_MODEL_IDS } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
 import { runLocalCodeAgent } from "./code-agent-runtime";
-import { createRepoToolRuntime, type CloudRepo } from "./repo-tools";
-import { REPO_TOOL_NAMES } from "./ui-tools";
+import { createRepoToolRuntime, createGithubToolRuntime, type CloudRepo } from "./repo-tools";
+import { MENTIONS_GITHUB, REPO_TOOL_NAMES } from "./ui-tools";
 import { resolveChatImages, resolveChatFileContext, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import type { RawRuntimeEvent } from "@inneranimalmedia/agentsam-loading-scene";
 import {
@@ -242,6 +242,8 @@ export async function streamChat(opts: {
   const repoRuntime = cloudRepo ? createRepoToolRuntime(cloudRepo, opts.chatId ?? "", opts.signal) : null;
   const repoRequest = cloudRepo && repoRuntime
     ? { cloud_repo: { full_name: cloudRepo.fullName, base: cloudRepo.defaultBranch, branch: repoRuntime.branch } } : {};
+  const githubRuntime = !cloudRepo && opts.messages.some(m => m.role === "user" && MENTIONS_GITHUB.test(m.content))
+    ? createGithubToolRuntime(opts.chatId ?? "", opts.signal) : null;
   const hasMachine = !cloudRepo && opts.runMode !== "ask" && await hasEnrolledMachine(opts.signal);
   let combined = "";
   for (;;) {
@@ -250,7 +252,7 @@ export async function streamChat(opts: {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify({ ...requestBody, messages: trimWireHistory(wire), ui_tools: hasToolContext, machine_tools: hasMachine, ...repoRequest }),
+      body: JSON.stringify({ ...requestBody, messages: trimWireHistory(wire), ui_tools: hasToolContext, machine_tools: hasMachine, github_tools: Boolean(githubRuntime), ...repoRequest }),
       signal: opts.signal,
     });
 
@@ -307,7 +309,7 @@ export async function streamChat(opts: {
     }
     combined += (combined && roundText ? separator : "") + roundText;
     if (!calls.length) return combined;
-    if (!hasToolContext && !hasMachine && !repoRuntime) throw new Error("unexpected_tool_call");
+    if (!hasToolContext && !hasMachine && !repoRuntime && !githubRuntime) throw new Error("unexpected_tool_call");
     toolRoundGuard.beginRound();
     const signature = calls.map(call => {
       let args: unknown = call.arguments;
@@ -320,7 +322,7 @@ export async function streamChat(opts: {
     for (const call of calls) {
       if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
       const onMachine = MACHINE_TOOL_NAMES.has(call.name);
-      const onRepo = REPO_TOOL_NAMES.has(call.name) && repoRuntime;
+      const onRepo = REPO_TOOL_NAMES.has(call.name) && (repoRuntime ?? githubRuntime);
       const kind = onMachine ? "machine" : onRepo ? "repo" : "viewer";
       const label = `${onMachine ? "Machine" : onRepo ? "GitHub" : "Viewer"}: ${call.name}`;
       emitActivity(`tool.${kind}.start`, label, call.arguments.slice(0, 200));

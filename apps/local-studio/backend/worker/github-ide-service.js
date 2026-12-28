@@ -24,7 +24,7 @@ async function requestProvider(fetchImpl,token,path,method='GET',payload){
   const response=await fetchImpl(API+path,{
     method,
     headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json',
-      'x-github-api-version':'2022-11-28',...(payload?{'content-type':'application/json'}:{})},
+      'x-github-api-version':'2022-11-28','user-agent':'agentsam-local-studio',...(payload?{'content-type':'application/json'}:{})},
     ...(payload?{body:JSON.stringify(payload)}:{}),
   });
   if(!response.ok)return {ok:false,status:response.status,code:providerCode(response.status)};

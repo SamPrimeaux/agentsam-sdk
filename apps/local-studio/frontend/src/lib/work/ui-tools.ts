@@ -64,7 +64,20 @@ export const REPO_TOOLS: readonly UiToolDef[] = [
   machineTool('repo_write', 'Create or replace a whole file and commit it to the work branch.', { path: PATH, content: { type: 'string' } }, ['path', 'content']),
   machineTool('repo_open_pr', 'Open a pull request from the work branch into the base branch.', { title: { type: 'string' }, body: { type: 'string' } }, ['title']),
 ];
-export const REPO_TOOL_NAMES = new Set(REPO_TOOLS.map(tool => tool.name));
+export const REPO_TOOL_NAMES = new Set([...REPO_TOOLS.map(tool => tool.name), 'repo_list']);
+/** "@github" in a chat with no selected repository: the model names the repo per call. */
+export const MENTIONS_GITHUB = /(^|\s)@github(?![\w-])/i;
+export function githubToolsForRunMode(runMode: string): readonly UiToolDef[] {
+  return [
+    machineTool('repo_list', 'List the GitHub repositories the user can write to.', {}),
+    ...repoToolsForRunMode(runMode).map(tool => {
+      const schema = tool.parameters as { properties?: Record<string, unknown>; required?: string[] };
+      return { ...tool, parameters: { ...schema,
+        properties: { repo: { type: 'string', description: 'owner/name, from repo_list' }, ...schema.properties },
+        required: ['repo', ...(schema.required ?? [])] } } as unknown as UiToolDef;
+    }),
+  ];
+}
 const REPO_WRITE_TOOLS = new Set(['repo_edit', 'repo_write', 'repo_open_pr']);
 export function repoToolsForRunMode(runMode: string): readonly UiToolDef[] {
   return runMode === 'ask' || runMode === 'plan' ? REPO_TOOLS.filter(tool => !REPO_WRITE_TOOLS.has(tool.name)) : REPO_TOOLS;
