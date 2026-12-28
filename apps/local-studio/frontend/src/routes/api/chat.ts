@@ -29,13 +29,14 @@ import { UI_TOOLS, machineToolsForRunMode } from "../../lib/work/ui-tools";
 import { createToolCallCollector, providerSupportsUiTools, toProviderMessages, uiToolsForProvider, type ToolWireMessage } from "../../lib/chat/chat-tools";
 import { applyStudioModelControls, buildStudioChatBody, stripReasoningEffortForFunctionTools, translateStudioChatUpstreamBody } from "../../lib/chat/chat-upstream";
 import { resolveDiscoveredModelExecution } from "@inneranimalmedia/agentsam-sdk/models/inventory";
+import { MAX_CHAT_WIRE_CONTENT_CHARS } from "../../lib/content/chat-limits";
 
 const Body = z.object({
   messages: z
     .array(
       z.object({
         role: z.enum(["user", "assistant", "system", "tool"]),
-        content: z.string().max(12000),
+        content: z.string().max(MAX_CHAT_WIRE_CONTENT_CHARS),
         tool_calls: z.array(z.object({ id: z.string().max(200), name: z.string().max(80), arguments: z.string().max(64000) })).max(8).optional(),
         tool_call_id: z.string().max(200).optional(),
         images: z.array(z.object({
@@ -205,8 +206,11 @@ export const Route = createFileRoute("/api/chat")({
         let parsed: z.infer<typeof Body>;
         try {
           parsed = Body.parse(await request.json());
-        } catch {
-          return Response.json({ error: "Invalid request." }, { status: 400 });
+        } catch (error) {
+          // Name the field that failed so the chat says what was wrong.
+          const issue = error instanceof z.ZodError ? error.issues[0] : null;
+          const detail = issue ? ` (${issue.path.join(".")}: ${issue.message})` : "";
+          return Response.json({ error: `Invalid request.${detail}` }, { status: 400 });
         }
 
         const providerId = parsed.provider.trim().toLowerCase();

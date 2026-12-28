@@ -1,3 +1,4 @@
+import { MAX_CHAT_FILE_CONTEXT_CHARS } from './chat-limits';
 import { MEDIA_LIMITS, classifyMedia, isImageFile, isTextFile } from "@inneranimalmedia/agentsam-assets-core";
 import { createIndexedDbContentStorage } from "@inneranimalmedia/agentsam-content";
 import type { WorkProjectContextFile } from "@inneranimalmedia/agentsam-work/contracts";
@@ -345,7 +346,10 @@ export async function resolveChatFileContext(
       parts.push(`[Attached ${ref.kind === 'image' ? 'image' : 'file'}: ${label} (${ref.mimeType}). Markdown conversion unavailable: ${converted.error || 'unsupported_file_format'}. The original remains available in Files.]`);
     }
   }
-  return parts.join('\n\n').slice(0, 42000);
+  const context = parts.join('\n\n');
+  if (context.length <= MAX_CHAT_FILE_CONTEXT_CHARS) return context;
+  const note = '\n[Attached file text was cut off here: the files are too large to include in full.]';
+  return context.slice(0, MAX_CHAT_FILE_CONTEXT_CHARS - note.length) + note;
 }
 
 
