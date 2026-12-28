@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # Build AgentSam.app from the current main and publish it, so that
 # `curl .../install/app | bash` picks it up. Run on a Mac with gh signed in.
+#   --build-only   build and package from the current checkout, publish nothing
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 [ "$(uname -s)" = "Darwin" ] || { echo "Run this on a Mac." >&2; exit 1; }
-gh auth status >/dev/null
-git fetch -q origin main
-if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
-  echo "Release from a clean checkout of origin/main." >&2
-  exit 1
+build_only=""
+[ "${1:-}" = "--build-only" ] && build_only=1
+if [ -z "$build_only" ]; then
+  gh auth status >/dev/null
+  git fetch -q origin main
+  if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+    echo "Release from a clean checkout of origin/main." >&2
+    exit 1
+  fi
 fi
 
 npm ci --no-audit --no-fund
@@ -27,6 +32,11 @@ name="AgentSam_${version}_${arch}.app.tar.gz"
 out="$(mktemp -d)"
 COPYFILE_DISABLE=1 tar -czf "$out/$name" -C packages/agentsam-desktop-shell/src-tauri/target/release/bundle/macos AgentSam.app
 (cd "$out" && shasum -a 256 "$name" > SHA256SUMS.txt)
+
+if [ -n "$build_only" ]; then
+  echo "Built $out/$name (not published)."
+  exit 0
+fi
 
 gh release create "local-studio-v$version" "$out/$name" "$out/SHA256SUMS.txt" \
   --target "$(git rev-parse HEAD)" --title "AgentSam $version" --notes "AgentSam.app for macOS ($arch)."

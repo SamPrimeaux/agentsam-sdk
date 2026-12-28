@@ -167,6 +167,14 @@ install_desktop() {
   mv "$target.new" "$target"
   rm -rf "$target.old"
 
+  # The pre-rename app shares this bundle id; move it aside (recoverable).
+  local legacy="$dest/AgentSam Local Studio.app"
+  if [ "${app##*/}" = "AgentSam.app" ] && [ -d "$legacy" ]; then
+    mkdir -p "$HOME/.Trash"
+    mv "$legacy" "$HOME/.Trash/AgentSam Local Studio $(date +%Y%m%d%H%M%S).app"
+    echo "Moved the old 'AgentSam Local Studio.app' to the Trash."
+  fi
+
   local tagname="${url%/*}"
   mkdir -p "$INSTALL_ROOT"
   printf '{"schema":"agentsam.install.v2","distribution":"desktop-app","release":"%s","sha256":"%s","path":"%s"}\n' \
