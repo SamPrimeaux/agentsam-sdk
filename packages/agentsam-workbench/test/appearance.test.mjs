@@ -10,3 +10,11 @@ test('portable workbench appearance is built from its canonical source', () => {
   }
   assert.equal(dist.FIRST_PAINT_BOOTSTRAP_SCRIPT, source.FIRST_PAINT_BOOTSTRAP_SCRIPT);
 });
+
+test('text on a themed accent is readable and never borrows the page text color', () => {
+  const themed = (cssVars) => source.projectStudioShellAppearance({ themeFamily: 'dark', cssVars }, {}).tokens;
+  const pale = themed({ '--accent': '#a2bbe3', '--text-primary': '#d6dcf5' });
+  assert.equal(pale['accent-foreground'], '#000000');
+  assert.equal(themed({ '--accent': '#1c2f55', '--text-primary': '#d6dcf5' })['accent-foreground'], '#ffffff');
+  assert.equal(themed({ '--accent': '#a2bbe3', '--on-accent': '#102040' })['accent-foreground'], '#102040');
+});
