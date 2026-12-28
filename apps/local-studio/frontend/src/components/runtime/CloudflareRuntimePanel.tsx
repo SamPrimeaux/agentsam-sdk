@@ -21,7 +21,6 @@ import {
   type CloudflareRuntime,
 } from "@/lib/runtime-cloudflare";
 
-const RETURN_TO = "/admin/settings/runtime";
 const when = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : null);
 
 /**
@@ -35,8 +34,9 @@ const when = (value: string | null | undefined) => (value ? new Date(value).toLo
  * (connect, add a named permission, choose an account, retry) rendered as
  * a modal with one click to fix it.
  */
-export function CloudflareRuntimePanel() {
+export function CloudflareRuntimePanel({ returnTo = "/admin/settings/runtime" }: { returnTo?: string } = {}) {
   const [range, setRange] = useState<CloudflareRange>("24h");
+  const [revision, setRevision] = useState(0);
   const [data, setData] = useState<CloudflareRuntime | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,19 +44,34 @@ export function CloudflareRuntimePanel() {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  const refresh = useCallback(async (nextRange: CloudflareRange = range) => {
+  const refresh = useCallback(() => { setRevision((value) => value + 1); }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
     setLoading(true);
     setError(null);
-    try {
-      setData(await loadCloudflareRuntime(nextRange));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
+    setData(null);
+    const timeout = setTimeout(() => {
+      if (!active) return;
+      active = false;
+      controller.abort();
+      setError("Cloudflare runtime did not respond in time. Try again.");
       setLoading(false);
-    }
-  }, [range]);
-
-  useEffect(() => { void refresh(); }, [refresh]);
+    }, 30_000);
+    void loadCloudflareRuntime(range, controller.signal)
+      .then((next) => { if (active) setData(next); })
+      .catch((caught) => { if (active) setError(caught instanceof Error ? caught.message : "Cloudflare runtime could not be loaded."); })
+      .finally(() => {
+        clearTimeout(timeout);
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [range, revision]);
 
   const sections = data?.sections;
   const namespaceName = useMemo(() => {
@@ -93,7 +108,7 @@ export function CloudflareRuntimePanel() {
                 type="button"
                 aria-pressed={range === value}
                 className={`min-h-9 px-3 text-xs font-medium ${range === value ? "bg-muted" : "hover:bg-muted/50"}`}
-                onClick={() => { setRange(value); void refresh(value); }}
+                onClick={() => { if (value !== range) { setData(null); setLoading(true); setRange(value); } }}
               >
                 {value === "24h" ? "24 hours" : value === "7d" ? "7 days" : "30 days"}
               </button>
@@ -438,6 +453,7 @@ export function CloudflareRuntimePanel() {
 
       <RepairModal
         repair={repair}
+        returnTo={returnTo}
         onClose={() => setRepair(null)}
         onDone={() => { setRepair(null); void refresh(); }}
       />
@@ -514,8 +530,9 @@ function RepairCard({ repair, onRepair, prominent = false }: {
 }
 
 /** One modal for every fixable state: connect, add permission, choose account, retry. */
-function RepairModal({ repair, onClose, onDone }: {
+function RepairModal({ repair, returnTo, onClose, onDone }: {
   repair: CloudflareRepair | null;
+  returnTo: string;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -532,7 +549,7 @@ function RepairModal({ repair, onClose, onDone }: {
     try {
       await startLocalStudioProviderConnection("cloudflare", {
         capabilities: repair.capabilities,
-        returnTo: RETURN_TO,
+        returnTo,
       });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not start the Cloudflare connection. Try again.");

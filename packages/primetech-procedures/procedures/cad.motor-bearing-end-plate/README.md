@@ -7,7 +7,7 @@ Invoke procedure cad.motor-bearing-end-plate.build@0.1.0 through the existing Pr
 - output_dir: a project-relative location under .agentsam/artifacts/cam/<part>/<revision> (optional; the default is supplied).
 - variant: candidate-150mm.
 
-AGENTSAM_FREECAD_PYTHON may point to the host's FreeCAD Python runtime. Standard FreeCAD install locations are discovered as fallbacks. Blender, ImageMagick, and Chrome are used only for the review render and document outputs.
+AGENTSAM_FREECAD_PYTHON and AGENTSAM_BLENDER_BIN may point to specific installs. Otherwise PATH and the macOS Applications folders are searched. A failed run prints `ok: false` and exits 1. Each run first clears its own previous outputs. `scripts/prove-endplate.py` checks repeatability. Blender, ImageMagick, and Chrome are used only for the review render and document outputs.
 
 ## Parametric source
 parameters.json contains the original requested specification and a separately identified candidate. Geometry is regenerated from that parameter source; build_freecad.py constructs a native FreeCAD feature history and exports STEP/STL in one FreeCAD session.

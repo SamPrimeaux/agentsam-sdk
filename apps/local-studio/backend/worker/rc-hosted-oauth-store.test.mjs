@@ -204,7 +204,9 @@ test('RC discovery defaults to workstation filesystem access and required identi
   const { rc, sqlite } = await build();
   for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
     const metadata = await (await call(rc, path)).json();
-    assert.deepEqual(metadata.default_scopes, ['terminal.read', 'file.read', 'container.read', ...requiredScopes]);
+    // The standalone RC manifest advertises only the terminal/file tool scopes.
+    assert.deepEqual(metadata.default_scopes, ['terminal.read', 'file.read', ...requiredScopes]);
+    assert.ok(metadata.default_scopes.every(scope => metadata.scopes_supported.includes(scope)), 'defaults must be supported');
     assert.deepEqual([...metadata.scopes_supported].sort(), ['terminal.read', 'terminal.execute', 'file.read', 'file.write', 'openid', ...requiredScopes].sort());
   }
   sqlite.close();

@@ -1,6 +1,7 @@
 import {
   VAULT_FORMAT_CANONICAL,
   VAULT_FORMAT_V2,
+  VAULT_FORMAT_ASRUST,
   vaultFormatForRow,
   VAULT_FORMAT_LEGACY_IAM,
   VAULT_FORMAT_UNKNOWN,
@@ -16,6 +17,7 @@ export const VAULT_ROW_STATUS = Object.freeze({
   key_unavailable: 'key_unavailable',
   decrypt_failed: 'decrypt_failed',
   metadata_invalid: 'metadata_invalid',
+  custody_probe_required: 'custody_probe_required',
 });
 
 function parseMetadata(raw) {
@@ -47,6 +49,9 @@ export async function classifyVaultRow(env, row, aad, nowSec = Math.floor(Date.n
   const meta = parseMetadata(row?.metadata_json);
   const format = vaultFormatForRow(row);
   const result = (status, opens = []) => ({ status, format, opens_as: opens, expired });
+
+  // Do not execute KMS decrypt operations as a side effect of a diagnostic.
+  if (format === VAULT_FORMAT_ASRUST) return result(VAULT_ROW_STATUS.custody_probe_required);
 
   const anyMaterial = vaultKeyMaterials(env, VAULT_FORMAT_LEGACY_IAM);
   if (!anyMaterial.length) return result(VAULT_ROW_STATUS.key_unavailable);

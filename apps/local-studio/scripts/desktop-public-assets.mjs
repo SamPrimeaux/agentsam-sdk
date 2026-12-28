@@ -1,5 +1,6 @@
 import { cpSync, mkdirSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { assertArtifactBoundary } from '../../../src/lib/deploy/artifact-boundary.js';
 import { PWA_MANIFEST_PATH, renderWebManifest, snapshotPwaIdentity } from './agentsam-pwa-shared.mjs';
 
 // Hosted documentation and marketing pages belong to the website Worker,
@@ -11,7 +12,7 @@ export function stageDesktopPublicAssets(source, output) {
   for (const entry of readdirSync(source)) {
     if (HOSTED_ONLY.has(entry)) continue;
     // Generated Vite assets take precedence over public mirrors.
-    cpSync(join(source, entry), join(output, entry), { recursive: true, force: false });
+    cpSync(join(source, entry), join(output, entry), { recursive: true, force: false, filter: (source) => basename(source) !== ".gitignore" });
   }
   // The hosted Worker serves the PWA manifest dynamically (agentsam-pwa
   // middleware); the desktop artifact is static, so stage the same manifest
@@ -31,4 +32,5 @@ export function assertDesktopPublicBoundary(output) {
       throw new Error('Desktop artifact contains hosted-only asset: ' + entry);
     }
   }
+  assertArtifactBoundary(output);
 }

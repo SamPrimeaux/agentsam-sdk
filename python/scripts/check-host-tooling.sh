@@ -43,10 +43,12 @@ if [[ "$REQUIRE_D1" -eq 1 ]]; then
   else
     bad "wrangler or npx"
   fi
-  if [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]]; then
-    ok "CLOUDFLARE_API_TOKEN set"
+  if command -v wrangler >/dev/null 2>&1 && env -u CLOUDFLARE_API_TOKEN wrangler whoami 2>/dev/null | grep -q "You are logged in"; then
+    ok "wrangler OAuth session"
+  elif [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+    ok "CLOUDFLARE_API_TOKEN set (fallback)"
   else
-    bad "CLOUDFLARE_API_TOKEN"
+    bad "Cloudflare sign-in (run: wrangler login)"
   fi
   if [[ -n "${AGENTSAM_D1_DB_NAME:-}" ]]; then
     ok "AGENTSAM_D1_DB_NAME=${AGENTSAM_D1_DB_NAME}"

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { resolveGitContext, tryResolveGitContext } from './git-context.js';
+import { resolveD1Target } from './d1-target.js';
 
 function clean(value) {
   return value == null ? '' : String(value).trim();
@@ -147,8 +148,8 @@ export async function syncGitCommitsToD1({
   accountId,
   repositoryId,
   ticketId = null,
-  wranglerConfig = 'apps/local-studio/backend/wrangler.jsonc',
-  databaseName = 'inneranimalmedia-business',
+  wranglerConfig = null,
+  databaseName = null,
   limit = 25,
   trackerKey = 'git_commit_ingest',
 } = {}) {
@@ -175,9 +176,10 @@ export async function syncGitCommitsToD1({
   fs.writeFileSync(tmpFile, `${sql}\n`, 'utf8');
 
   try {
-    const configPath = path.resolve(wranglerConfig);
-    const args = ['d1', 'execute', databaseName, '--remote', '--yes', `--file=${tmpFile}`];
-    if (fs.existsSync(configPath)) {
+    const target = resolveD1Target({ cwd, databaseName, wranglerConfig });
+    const configPath = target.configPath;
+    const args = ['d1', 'execute', target.databaseName, '--remote', '--yes', `--file=${tmpFile}`];
+    if (configPath) {
       args.push('--config', configPath);
     }
     execFileSync('npx', ['wrangler', ...args], {

@@ -208,6 +208,18 @@ export function toLibraryError(status: number, body: Record<string, unknown> | n
       || code === "cloudflare_credential_required" || code === "cloudflare_token_required") {
     return { kind: "reconnect", message: "Storage needs authorization again. Your saved media remains unchanged.", connectUrl };
   }
+  if (code === "google_drive_api_disabled") {
+    return { kind:"generic", message:"Google Drive API is disabled for this OAuth application. The application operator must enable the API; reconnecting your account will not fix this." };
+  }
+  if (code === "google_drive_connection_status_unavailable") {
+    return { kind:"generic", message:"AgentSam could not verify the existing Drive connection. Retry shortly. Your Google authorization is unchanged." };
+  }
+  if (code === "google_drive_connection_disabled") {
+    return { kind:"generic", message:"This Drive connection is disabled. Enable it in Connected apps before browsing files." };
+  }
+  if (code === "google_drive_permission_denied") {
+    return { kind:"generic", message:"Google Drive rejected file access. Check the selected account permissions or application policy; the connection has not been revoked." };
+  }
   if (code === "google_drive_scope_missing") {
     return { kind: "reconnect", message: "Google Drive needs read-only access to browse the files in this account. Your files remain unchanged." };
   }

@@ -159,7 +159,9 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
   const [r2Prefixes, setR2Prefixes] = useState<string[]>([]);
   const [pinned, setPinned] = useState<string[]>(() => loadPinnedBuckets());
   const [accountChoices, setAccountChoices] = useState<AccountChoice[]>([]);
-  const [driveAccounts, setDriveAccounts] = useState<Array<{ id: string; accountIdentifier: string; accountLabel: string }>>([]);
+  const [driveAccounts, setDriveAccounts] = useState<Array<{ id: string; accountIdentifier: string; accountLabel: string; status?: string }>>([]);
+  const [driveStatusError, setDriveStatusError] = useState(false);
+  const [driveStatusAttempt, setDriveStatusAttempt] = useState(0);
   const [driveAccountId, setDriveAccountId] = useState("");
   const [driveStatusLoaded, setDriveStatusLoaded] = useState(false);
   const [driveConnecting, setDriveConnecting] = useState(false);
@@ -231,19 +233,25 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
     if (source !== "drive") return;
     let cancelled = false;
     setDriveStatusLoaded(false);
+    setDriveStatusError(false);
     setDriveAccounts([]);
     setDriveAccountId("");
     void getJson("/api/work/connect/google_drive/status").then(({ res, body }) => {
       if (cancelled) return;
-      const connections = res.ok && Array.isArray(body?.connections) ? body.connections : [];
+      if (!res.ok || !Array.isArray(body?.connections)) {
+        setDriveStatusError(true);
+        setDriveStatusLoaded(true);
+        return;
+      }
+      const connections = body.connections;
       setDriveAccounts(connections);
       const preferred = mediaPreference(accountId, "drive");
       const selected = connections.find((item) => item.id === preferred)?.id || (connections.length === 1 ? connections[0].id : "");
       setDriveAccountId(selected);
       setDriveStatusLoaded(true);
-    }).catch(() => { if (!cancelled) setDriveStatusLoaded(true); });
+    }).catch(() => { if (!cancelled) { setDriveStatusError(true); setDriveStatusLoaded(true); } });
     return () => { cancelled = true; };
-  }, [accountId, source]);
+  }, [accountId, source, driveStatusAttempt]);
 
   /* ---- account + connection resources (also the full R2 bucket list) ---- */
   useEffect(() => {
@@ -735,7 +743,7 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
               {source === "local" || source === "intake"
                 ? <span className="agentsam-media-local-status"><FolderOpen size={14} /> {source === "intake" ? "Mac intake · local only" : "Local device"}</span>
                 : source === "drive"
-                  ? <span className="agentsam-media-local-status">{driveAccounts.length ? "Google Drive connected" : driveStatusLoaded ? "Google Drive not connected" : "Checking Google Drive…"}</span>
+                  ? <span className="agentsam-media-local-status">{!driveStatusLoaded ? "Checking Google Drive…" : driveStatusError ? "Drive status unavailable" : selectedDriveAccount?.status === "connected" ? "Google Drive connected" : driveAccounts.length ? "Drive authorization recorded" : "Google Drive not connected"}</span>
                   : <ConnectionStatus resources={resources} bucketCount={buckets.length} connectUrl={connectUrl} />}
               {source === "drive" && driveAccounts.length > 1 ? (
                 <select className="agentsam-media-select" aria-label="Google Drive account" value={driveAccountId}
@@ -798,6 +806,14 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
       {source === "drive" && !driveStatusLoaded ? (
         <div className="agentsam-media-body">
           <div className="agentsam-media-state"><Loader2 size={18} className="agentsam-media-spin" /> Checking connected Google Drive accounts…</div>
+        </div>
+      ) : source === "drive" && driveStatusError ? (
+        <div className="agentsam-media-body">
+          <div className="agentsam-media-state">
+            <strong>Drive status unavailable</strong>
+            <p>AgentSam could not check your existing connection. Your Google authorization is unchanged.</p>
+            <button type="button" className="agentsam-media-btn" onClick={() => setDriveStatusAttempt(value => value + 1)}>Retry</button>
+          </div>
         </div>
       ) : source === "drive" && driveStatusLoaded && driveAccounts.length > 1 && !driveAccountId ? (
         <div className="agentsam-media-body">

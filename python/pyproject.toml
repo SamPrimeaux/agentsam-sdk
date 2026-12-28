@@ -23,14 +23,21 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Typing :: Typed",
 ]
-dependencies = ["rich>=13.7,<15"]
+# A plain `pip install agentsam-sdk` ships every pip-installable feature.
+dependencies = [
+  "rich>=13.7,<15",
+  "mcp>=2.3,<3",
+  "opencv-python-headless>=4.10,<5",
+]
 
 [project.optional-dependencies]
-tui = ["rich>=13.7,<15"]
-opencv = ["opencv-python-headless>=4.10,<5"]
-mcp = ["mcp>=2.3,<3"]
+# Empty on purpose: kept so existing `agentsam-sdk[mcp]` style requirements still resolve.
+tui = []
+opencv = []
+mcp = []
 
 [project.urls]
 Homepage = "https://github.com/SamPrimeaux/agentsam-sdk"

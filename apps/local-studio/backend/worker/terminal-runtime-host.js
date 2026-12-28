@@ -1,6 +1,6 @@
 import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
 import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js';
-import { discoverAgentsamdOperations, TOKEN_HEADER } from '../../../../packages/runtime-protocol/src/adapters/agentsamd.js';
+import { discoverAgentsamdOperations, readLiveDaemonReport } from '../../../../packages/runtime-protocol/src/adapters/agentsamd.js';
 import { normalizeTerminalRuntime } from '../../../../packages/runtime-protocol/src/candidates.js';
 import { isActiveConnection, isReadyConnection } from '../../../../packages/runtime-protocol/src/eligibility.js';
 import { runtimeLane } from '../../../../packages/runtime-protocol/src/client.js';
@@ -130,43 +130,26 @@ export async function discoverLiveContainerOperations(env, accountId, row, {
   const withoutContainers = { ...row, capabilities: { ...capabilities, operations } };
   if (!accountId || row?.account_id !== accountId || row.runtime_adapter !== 'agentsamd'
     || !isActiveConnection(row) || !isReadyConnection(row) || row.auth_mode !== 'connection_token') return withoutContainers;
-  const reference = clean(row.credential_ref || row.access_credential_ref);
-  const base = clean(row.endpoint_url || row.base_url).replace(/\/+$/, '');
-  if (!reference || !base) return withoutContainers;
-  try {
-    const target = new URL(base + '/v1/capabilities');
-    if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) return withoutContainers;
-    const credential = await resolve({ accountId, credentialId: reference, purpose: 'terminal.runtime', actor: 'agentsamd:runtime' }, row);
-    if (!credential?.value) return withoutContainers;
-    const response = await fetchImpl(target.toString(), {
-      method: 'GET', headers: { [TOKEN_HEADER]: credential.value, accept: 'application/json' },
-      redirect: 'error', signal: AbortSignal.timeout(2500),
-    });
-    if (!response.ok || Number(response.headers.get('content-length') || 0) > 65536) return withoutContainers;
-    const reader = response.body?.getReader();
-    if (!reader) return withoutContainers;
-    let size = 0;
-    const decode = new TextDecoder();
-    let raw = '';
-    try {
-      for (;;) {
-        const part = await reader.read();
-        if (part.done) break;
-        size += part.value.byteLength;
-        if (size > 65536) return withoutContainers;
-        raw += decode.decode(part.value, { stream: true });
-      }
-      raw += decode.decode();
-    } finally { await reader.cancel().catch(() => {}); }
-    const report = JSON.parse(raw);
-    if (report?.schema !== 'agentsam.runtime.v1' || !Array.isArray(report?.capabilities?.operations)) return withoutContainers;
-    const declared = report.capabilities.operations.filter(name => typeof name === 'string'
-      && name.startsWith('container.') && RUNTIME_OPERATION_IDS.includes(name));
-    return { ...row, capabilities: { ...capabilities, operations: [...new Set([...operations, ...declared])] } };
-  } catch {
-    return withoutContainers;
-  }
+  const report = await readLiveDaemonReport(accountId, row, '/v1/capabilities', { resolve, fetchImpl });
+  if (report?.schema !== 'agentsam.runtime.v1' || !Array.isArray(report?.capabilities?.operations)) return withoutContainers;
+  const declared = report.capabilities.operations.filter(name => typeof name === 'string'
+    && name.startsWith('container.') && RUNTIME_OPERATION_IDS.includes(name));
+  return { ...row, capabilities: { ...capabilities, operations: [...new Set([...operations, ...declared])] } };
 }
+
+// File operations are likewise the running daemon's contract. Enrollment never
+// records them, so without this probe every filesystem call was refused as
+// unsupported before it reached the machine.
+export async function discoverLiveFilesystemOperations(env, accountId, row, {
+  resolve = (query, connection) => runtimeCredentialResolver(env, accountId).resolveById(query, connection),
+  fetchImpl = env?.RUNTIME_FETCH || fetch,
+} = {}) {
+  const { filesystem_capabilities: _stale, ...bare } = row || {};
+  const report = await readLiveDaemonReport(accountId, row, '/v1/fs/capabilities', { resolve, fetchImpl });
+  if (report?.schema !== 'agentsam.machine-fs.v1' || !Array.isArray(report.operations)) return bare;
+  return { ...bare, filesystem_capabilities: { schema: report.schema, operations: report.operations } };
+}
+
 
 function connectionStore(env, accountId, pluginRuntime) {
   return {
@@ -214,8 +197,11 @@ function connectionStore(env, accountId, pluginRuntime) {
         const wantsContainers = query.discoverCapabilities === true || clean(query.operation).startsWith('container.');
         const addressed = (!query.connectionId || clean(query.connectionId) === record.id)
           && (!query.lane || runtimeLane(record) === query.lane);
-        return wantsContainers && addressed && runtimeAdapter === 'agentsamd'
-          ? discoverLiveContainerOperations(env, accountId, record) : record;
+        const wantsFiles = clean(query.operation).startsWith('filesystem.')
+          && query.operation !== 'filesystem.capabilities';
+        if (!addressed || runtimeAdapter !== 'agentsamd') return record;
+        if (wantsFiles) return discoverLiveFilesystemOperations(env, accountId, record);
+        return wantsContainers ? discoverLiveContainerOperations(env, accountId, record) : record;
       }));
     },
   };

@@ -1,4 +1,5 @@
 import { getModelRecord } from '../../src/models/catalog.js';
+import { WORKERS_AI_CONTEXT_WINDOWS } from './workers-ai-curated.mjs';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function positiveInt(value) {
@@ -14,17 +15,16 @@ function failure(error, attempted = true) {
 
 function providerReference(provider, id) {
   // Workers AI model search proves availability, but its response does not
-  // include the documented context window. Keep this exact-model reference
-  // rather than guessing a window from another provider or model name.
-  if (provider === 'cloudflare' && id === '@cf/openai/gpt-oss-120b') {
+  // include the documented context window. Only exact curated ids get one.
+  if (provider === 'cloudflare' && Object.hasOwn(WORKERS_AI_CONTEXT_WINDOWS, id)) {
     return Object.freeze({
       model_key: `cloudflare:${id}`,
       provider,
       provider_model_id: id,
-      context_window: 128_000,
+      context_window: WORKERS_AI_CONTEXT_WINDOWS[id],
       source: Object.freeze({
-        url: 'https://developers.cloudflare.com/workers-ai/models/gpt-oss-120b/',
-        as_of: '2026-12-20',
+        url: `https://developers.cloudflare.com/workers-ai/models/${id.split('/').pop()}/`,
+        as_of: '2026-12-28',
       }),
     });
   }

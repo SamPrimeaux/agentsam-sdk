@@ -1,3 +1,4 @@
+import { PasskeysSettings } from "./PasskeysSettings";
 import "@inneranimalmedia/agentsam-settings/frontend/styles.css";
 import { useEffect } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -99,6 +100,7 @@ export function LocalStudioSettingsPage({
         } as never);
       }}
       renderCustomView={(unit, view) => {
+        if (unit === "general" && view === "security") return <PasskeysSettings />;
         if (unit === "keys" && view === "services") return <SettingsKeysPage view={view} host={settingsHost} />;
         if (unit === "keys") return <LiveKeysSettingsPage view={view} embedded />;
         if (unit === "runtime") return <RuntimeManagerPage embedded />;

@@ -18,6 +18,8 @@ export const STUDIO_ADMIN_MOUNTS = Object.freeze([
   Object.freeze({ id: 'agent.chat', flat: '/agentsam', canonical: '/admin/agentsam', exactOnly: true }),
   Object.freeze({ id: 'agent.chats', flat: '/chats', canonical: '/admin/chats' }),
   Object.freeze({ id: 'analytics', flat: '/analytics', canonical: '/admin/analytics' }),
+  Object.freeze({ id: 'build', flat: '/admin/build', canonical: '/admin/build', exactOnly: true }),
+  Object.freeze({ id: 'operations.compat', flat: '/admin/operations', canonical: '/admin/operations', exactOnly: true }),
   Object.freeze({ id: 'artifacts', flat: '/artifacts', canonical: '/admin/artifacts' }),
   Object.freeze({ id: 'browser', flat: '/browse', canonical: '/admin/browse' }),
   Object.freeze({ id: 'cad.studio', flat: '/cad', canonical: '/admin/cad' }),
@@ -41,7 +43,6 @@ export const STUDIO_ADMIN_MOUNTS = Object.freeze([
   Object.freeze({ id: 'projects', flat: '/projects', canonical: '/admin/projects' }),
   Object.freeze({ id: 'samsketch', flat: '/samsketch', canonical: '/admin/samsketch' }),
   Object.freeze({ id: 'settings', flat: '/settings', canonical: '/admin/settings' }),
-  Object.freeze({ id: 'sites', flat: '/sites', canonical: '/admin/sites' }),
   Object.freeze({ id: 'subscribers', flat: '/subscribers', canonical: '/admin/subscribers', exactOnly: true }),
   Object.freeze({ id: 'theme-store', flat: '/store', canonical: '/admin/themes' }),
   Object.freeze({ id: 'themes', flat: '/themes', canonical: '/admin/themes' }),
@@ -87,6 +88,15 @@ export function resolveRetiredStructurePath(pathname, search) {
     if (value && /^[A-Za-z0-9_-]{1,160}$/.test(value)) params.set(key, value);
   }
   return '/admin/preferences' + (params.size ? '?' + params.toString() : '');
+}
+
+/**
+ * The Sites pages are retired; Online Store owns site management and Theme
+ * Store installs. Site-scoped editor URLs (/admin/sites/:siteId/...) remain.
+ * @param {string} pathname
+ */
+export function isRetiredSitesPath(pathname) {
+  return ['/sites', '/sites/', '/admin/sites', '/admin/sites/'].includes(pathname);
 }
 
 /** Legacy Content → Media Library destinations. */

@@ -11,8 +11,8 @@ These **host** tools are expected on the operator/CI machine:
 |------|--------------|-----------------|-------|
 | **Python ≥ 3.10** | all modules + unittest | Homebrew / pyenv | `python3 --version` |
 | **jq** | filtering inventory / audit JSON on the CLI | `brew install jq` | `jq --version` |
-| **wrangler** (Cloudflare CLI) | `data.d1_bloat`, `data.agentsam_walk` via `D1Adapter` | `npm i -g wrangler` (or repo local) | `wrangler --version` |
-| **CLOUDFLARE_API_TOKEN** (env) | remote D1 execute | dashboard API token | `test -n "$CLOUDFLARE_API_TOKEN"` |
+| **wrangler** (Cloudflare CLI) | `data.d1_bloat`, `data.agentsam_walk` via `D1Adapter` | `npm i -g wrangler` (or repo local), then `wrangler login` | `wrangler --version` |
+| **CLOUDFLARE_API_TOKEN** (env, CI only) | fallback when there is no `wrangler login` | dashboard API token | `test -n "$CLOUDFLARE_API_TOKEN"` |
 | **AGENTSAM_D1_DB_NAME** (env) | D1 tools when `--db` omitted | set in shell / `.env.cloudflare` loader | — |
 
 Optional:

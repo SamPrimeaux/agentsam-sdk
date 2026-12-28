@@ -241,6 +241,8 @@ export type DatabaseQueryResponse = {
   rowsRead?: number;
   rowsWritten?: number;
   changes?: number;
+  /** Set by the UI after a write ran, so the result can say so. */
+  applied?: boolean;
   error?: string;
   requires_approval?: boolean;
   requires_destructive_confirmation?: boolean;

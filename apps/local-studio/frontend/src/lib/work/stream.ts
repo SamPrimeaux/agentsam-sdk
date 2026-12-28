@@ -2,6 +2,8 @@ import type { AgentMessage as ChatMessage, AgentRunMode } from "@inneranimalmedi
 import { WORKERS_AI_VISION_MODEL_IDS } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
 import { runLocalCodeAgent } from "./code-agent-runtime";
+import { createRepoToolRuntime, createGithubToolRuntime, type CloudRepo } from "./repo-tools";
+import { MENTIONS_GITHUB, REPO_TOOL_NAMES } from "./ui-tools";
 import { resolveChatImages, resolveChatFileContext, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import type { RawRuntimeEvent } from "@inneranimalmedia/agentsam-loading-scene";
 import {
@@ -11,10 +13,11 @@ import {
   type StudioChatSurface,
   type StudioMemoryContext,
 } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
-import { createToolFrameParser, encodeUiToolResult, shouldAttachUiTools, type UiToolCall } from "./ui-tools";
+import { MACHINE_TOOL_NAMES, createToolFrameParser, encodeUiToolResult, shouldAttachUiTools, trimWireHistory, type UiToolCall } from "./ui-tools";
 import { createToolRoundGuard } from "@inneranimalmedia/agentsam-sdk/agent/tool-round-policy";
 import { createUiToolRuntime } from "./ui-tool-runtime";
 import { createViewerToolDeps } from "./ui-tool-deps";
+import { hasEnrolledMachine, runMachineTool } from "./machine-tools";
 import { identitySessionExists, invokeLocalProvider, invokeStudioChat, isPackagedDesktop } from "@/lib/desktop/tauri";
 
 async function retrieveDesktopMemoryContext(query: string, signal: AbortSignal): Promise<StudioMemoryContext[]> {
@@ -38,6 +41,7 @@ export async function streamChat(opts: {
   accountId?: string;
   chatId?: string;
   surface: StudioChatSurface;
+  cloudRepo?: CloudRepo | null;
   runMode: AgentRunMode;
   provider?: string;
   model_id?: string;
@@ -97,9 +101,10 @@ export async function streamChat(opts: {
     };
   }));
 
+  const cloudRepo = opts.cloudRepo ?? null;
   // The Code surface invokes the existing agentic CLI loop for an authorized
   // local workspace. A failed local execution must never look like a chat reply.
-  if(opts.codeProject?.kind==="filesystem" && ["agent","debug","multitask"].includes(opts.runMode)){
+  if(!cloudRepo && opts.codeProject?.kind==="filesystem" && ["agent","debug","multitask"].includes(opts.runMode)){
     emitActivity("provider.pending.local","Running AgentSam Code",opts.codeProject.name);
     const latestUserText=[...modelMessages].reverse().find(message=>message.role==="user")?.content;
     const memoryContext=opts.accountId && typeof latestUserText==="string" && !modelMessages.some(message=>message.images?.length)
@@ -234,6 +239,12 @@ export async function streamChat(opts: {
   // These are viewer-loop safety guards, not a substitute for hosted spend policy.
   const runMode = opts.runMode === "ask" ? "quick" : opts.runMode === "plan" ? "interactive" : "agent";
   const toolRoundGuard = createToolRoundGuard({ runMode });
+  const repoRuntime = cloudRepo ? createRepoToolRuntime(cloudRepo, opts.chatId ?? "", opts.signal) : null;
+  const repoRequest = cloudRepo && repoRuntime
+    ? { cloud_repo: { full_name: cloudRepo.fullName, base: cloudRepo.defaultBranch, branch: repoRuntime.branch } } : {};
+  const githubRuntime = !cloudRepo && opts.messages.some(m => m.role === "user" && MENTIONS_GITHUB.test(m.content))
+    ? createGithubToolRuntime(opts.chatId ?? "", opts.signal) : null;
+  const hasMachine = !cloudRepo && opts.runMode !== "ask" && await hasEnrolledMachine(opts.signal);
   let combined = "";
   for (;;) {
     if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
@@ -241,7 +252,7 @@ export async function streamChat(opts: {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify({ ...requestBody, messages: wire, ui_tools: hasToolContext }),
+      body: JSON.stringify({ ...requestBody, messages: trimWireHistory(wire), ui_tools: hasToolContext, machine_tools: hasMachine, github_tools: Boolean(githubRuntime), ...repoRequest }),
       signal: opts.signal,
     });
 
@@ -298,7 +309,7 @@ export async function streamChat(opts: {
     }
     combined += (combined && roundText ? separator : "") + roundText;
     if (!calls.length) return combined;
-    if (!hasToolContext) throw new Error("unexpected_viewer_tool_call");
+    if (!hasToolContext && !hasMachine && !repoRuntime && !githubRuntime) throw new Error("unexpected_tool_call");
     toolRoundGuard.beginRound();
     const signature = calls.map(call => {
       let args: unknown = call.arguments;
@@ -310,12 +321,15 @@ export async function streamChat(opts: {
     wire = [...wire, { role: "assistant", content: roundText, tool_calls: calls }];
     for (const call of calls) {
       if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
-      emitActivity("tool.viewer.start", `Viewer: ${call.name}`, call.arguments.slice(0, 200));
-      const result = await toolRuntime.execute(call);
-      emitActivity(result.ok ? "tool.viewer.done" : "tool.viewer.failed", `Viewer: ${call.name}`, result.ok ? undefined : String(result.error ?? ""));
+      const onMachine = MACHINE_TOOL_NAMES.has(call.name);
+      const onRepo = REPO_TOOL_NAMES.has(call.name) && (repoRuntime ?? githubRuntime);
+      const kind = onMachine ? "machine" : onRepo ? "repo" : "viewer";
+      const label = `${onMachine ? "Machine" : onRepo ? "GitHub" : "Viewer"}: ${call.name}`;
+      emitActivity(`tool.${kind}.start`, label, call.arguments.slice(0, 200));
+      const result = onMachine ? await runMachineTool(call, opts.signal)
+        : onRepo ? await onRepo.execute(call) : await toolRuntime.execute(call);
+      emitActivity(result.ok ? `tool.${kind}.done` : `tool.${kind}.failed`, label, result.ok ? undefined : String(result.error ?? ""));
       wire.push({ role: "tool", tool_call_id: call.id, content: encodeUiToolResult(result) });
     }
-    // The server accepts at most 24 messages; keep the system/first turn context and newest rounds.
-    if (wire.length > 24) wire = wire.slice(-24);
   }
 }

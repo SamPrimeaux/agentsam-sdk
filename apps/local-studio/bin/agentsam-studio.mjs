@@ -172,6 +172,15 @@ function preview(args) {
         return;
       }
 
+      // The preview has no API, and a missing asset is not an app route.
+      const pathname = (req.url || "/").split("?")[0];
+      const ext = path.extname(pathname).toLowerCase();
+      if (pathname.startsWith("/api/") || (ext !== ".html" && MIME[ext])) {
+        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Not found");
+        return;
+      }
+
       // SPA history fallback.
       serveFile(res, desktopIndex);
     } catch (error) {

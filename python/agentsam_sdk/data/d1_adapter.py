@@ -5,26 +5,70 @@ subprocess/urllib against D1 directly (contract rule: "D1 access only via
 an adapter"). Resolves database name / wrangler config from env or explicit
 args -- never a hardcoded database id or account id (HARD LAW).
 
-Env vars (all optional overrides; wrangler itself resolves the account via
-CLOUDFLARE_API_TOKEN / `wrangler login` state and the database id via the
-wrangler config file's [[d1_databases]] binding -- so this adapter does not
-need to know the raw D1 database id at all):
+Credentials: the Wrangler OAuth session (`wrangler login`) is used first. A
+CLOUDFLARE_API_TOKEN in the environment is used only when that session cannot
+authenticate (CI, headless hosts), so a stale token never shadows a good login.
 
-  AGENTSAM_D1_DB_NAME       D1 database name (required -- no default;
-                             pass --db or set this)
-  AGENTSAM_WRANGLER_CONFIG  path to wrangler config, default "wrangler.toml"
+Env vars (all optional):
+
+  AGENTSAM_D1_DB_NAME       D1 database name (else pass --db)
+  AGENTSAM_WRANGLER_CONFIG  wrangler config path; else wrangler.jsonc, .json or
+                            .toml in the repo root
   AGENTSAM_REPO_ROOT        repo root wrangler runs from, default cwd
-  CLOUDFLARE_API_TOKEN      passed straight through to the wrangler subprocess
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
+
+
+WRANGLER_CONFIG_NAMES = ("wrangler.jsonc", "wrangler.json", "wrangler.toml")
+_AUTH_FAILURE = re.compile(
+    r"authentication error|code:? 10000|invalid api token|not authenticated|not logged in|"
+    r"wrangler login|necessary to set a CLOUDFLARE_API_TOKEN",
+    re.IGNORECASE,
+)
+
+
+def wrangler_command(root: Path) -> list[str]:
+    """Prefer an installed Wrangler (repo, then PATH) over resolving through npx."""
+    local = root / "node_modules" / ".bin" / "wrangler"
+    if local.is_file():
+        return [str(local)]
+    found = shutil.which("wrangler")
+    return [found] if found else ["npx", "wrangler"]
+
+
+def run_wrangler(args: list[str], *, cwd: Path, timeout: int) -> subprocess.CompletedProcess:
+    """Run Wrangler on its OAuth session, falling back to an environment token.
+
+    The retry happens only after an authentication failure, when nothing ran.
+    """
+
+    def run(env: dict[str, str]) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [*wrangler_command(cwd), *args],
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            timeout=timeout,
+            env=env,
+        )
+
+    env = os.environ.copy()
+    if not env.get("CLOUDFLARE_API_TOKEN"):
+        return run(env)
+    proc = run({k: v for k, v in env.items() if k != "CLOUDFLARE_API_TOKEN"})
+    if proc.returncode == 0 or not _AUTH_FAILURE.search(f"{proc.stdout}\n{proc.stderr}"):
+        return proc
+    return run(env)
 
 
 class D1AdapterError(RuntimeError):
@@ -36,7 +80,7 @@ class D1AdapterError(RuntimeError):
 @dataclass
 class D1Adapter:
     db_name: str
-    wrangler_config: str = "wrangler.toml"
+    wrangler_config: Optional[str] = None
     repo_root: Optional[Path] = None
     remote: bool = True
     timeout_s: int = 120
@@ -56,27 +100,23 @@ class D1Adapter:
                 "No D1 database name given -- pass --db or set "
                 "AGENTSAM_D1_DB_NAME. Refusing to guess/hardcode one."
             )
-        cfg = wrangler_config or os.environ.get("AGENTSAM_WRANGLER_CONFIG", "wrangler.toml")
         root = Path(repo_root or os.environ.get("AGENTSAM_REPO_ROOT") or Path.cwd())
+        cfg = wrangler_config or os.environ.get("AGENTSAM_WRANGLER_CONFIG") or next(
+            (name for name in WRANGLER_CONFIG_NAMES if (root / name).is_file()), None
+        )
         return cls(db_name=name, wrangler_config=cfg, repo_root=root, database_id=database_id)
 
     def _run_wrangler(self, args: list[str]) -> subprocess.CompletedProcess:
-        cmd = ["npx", "wrangler", *args]
-        env = os.environ.copy()
-        return subprocess.run(
-            cmd,
-            cwd=str(self.repo_root) if self.repo_root else None,
-            capture_output=True,
-            text=True,
-            timeout=self.timeout_s,
-            env=env,
-        )
+        return run_wrangler(args, cwd=Path(self.repo_root or Path.cwd()), timeout=self.timeout_s)
+
+    def _config_args(self) -> list[str]:
+        return ["-c", self.wrangler_config] if self.wrangler_config else []
 
     def query(self, sql: str) -> list[dict]:
         args = ["d1", "execute", self.db_name]
         if self.remote:
             args.append("--remote")
-        args += ["-c", self.wrangler_config, "--json", "--command", sql]
+        args += [*self._config_args(), "--json", "--command", sql]
         proc = self._run_wrangler(args)
         raw = (proc.stdout or "").strip()
         if not raw:
@@ -92,7 +132,7 @@ class D1Adapter:
         return []
 
     def database_size(self) -> Optional[str]:
-        args = ["d1", "info", self.db_name, "-c", self.wrangler_config]
+        args = ["d1", "info", self.db_name, *self._config_args()]
         proc = self._run_wrangler(args)
         m = re.search(r"database_size\s*\│\s*([^\│]+)", proc.stdout or "")
         return m.group(1).strip() if m else None
@@ -163,7 +203,7 @@ class D1Adapter:
         args = ["d1", "execute", self.db_name]
         if self.remote:
             args.append("--remote")
-        args += ["-c", self.wrangler_config, "--json", "--command", sql.strip().rstrip(";").strip()]
+        args += [*self._config_args(), "--json", "--command", sql.strip().rstrip(";").strip()]
         proc = self._run_wrangler(args)
         raw = (proc.stdout or "").strip()
         if proc.returncode != 0:

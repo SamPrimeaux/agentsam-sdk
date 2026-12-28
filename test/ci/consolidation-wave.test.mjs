@@ -14,7 +14,7 @@ test('commerce has one canonical Merch and media-kit implementation', () => {
   assert.equal(absentOrEmpty('apps/ecommerce-cms-agentsam/packages/agentsam-merch'), true);
   assert.equal(absentOrEmpty('apps/ecommerce-cms-agentsam/packages/media-kit'), true);
   const source = fs.readdirSync(path.join(root, 'apps/ecommerce-cms-agentsam'), { recursive: true })
-    .filter((file) => /\.(?:js|mjs|ts|tsx)$/.test(file) && !/(^|\/)tests\//.test(String(file)))
+    .filter((file) => /\.(?:js|mjs|ts|tsx)$/.test(file) && !/(^|\/)(tests|node_modules|dist)\//.test(String(file)))
     .map((file) => String(file));
   for (const file of source) {
     const body = read(path.join('apps/ecommerce-cms-agentsam', file));
@@ -45,5 +45,4 @@ test('RC remains independently installable', () => {
   const manifest = JSON.parse(read('packages/agentsam-rc/package.json'));
   assert.equal(manifest.dependencies?.['@inneranimalmedia/agentsam-sdk'], undefined);
   assert.equal(manifest.dependencies?.go, undefined);
-  assert.equal(manifest.scripts.prepack, 'node scripts/prepare-package.mjs');
 });

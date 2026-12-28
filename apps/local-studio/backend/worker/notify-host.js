@@ -8,6 +8,7 @@ import {
   normalizeHandle, vapidPublicKey,
 } from "@inneranimalmedia/agentsam-communications";
 import { sendResendNotification } from "./resend-provider.js";
+import { assertApprovalStepUp } from "./passkeys.js";
 import { createStudioNotifyEvents } from "./studio-notify-events.js";
 
 const decode = (v) => { try { const o = JSON.parse(String(v || "{}")); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; } };
@@ -74,6 +75,9 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
 
   const approvalDecision = async ({ accountId, approvalQueueId, decision, via }) => {
     if (!approvalQueueId) return;
+    // A text reply cannot carry a passkey assertion: high-risk asks stay
+    // pending for the dashboard. Denial by text still works.
+    if (decision === 'approved') await assertApprovalStepUp(null, env, accountId, approvalQueueId);
     await env.DB.prepare(
       "UPDATE agentsam_approval_queue SET status = ?, approved_by = ?, decided_at = unixepoch(), " +
       "response_json = json_set(COALESCE(response_json, '{}'), '$.via', ?) " +

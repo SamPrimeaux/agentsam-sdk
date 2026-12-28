@@ -64,12 +64,13 @@ export function assertSceneDependencies(scene,siblings,query=queryRegistryVersio
     if(!result.ok||!result.versions.includes(version)) throw new Error(`scene_dependency_version_unverified:${name}@${version} (${range})`);
   }
 }
-export function validateReleaseInputs({mode,ref,approvedVersion,actualVersion,packages='',publishEcommerce=false,ecommerceVersion='',actualEcommerceVersion=null}) {
+export function validateReleaseInputs({mode,ref,approvedVersion,actualVersion,packages='',publishEcommerce=false,ecommerceVersion='',actualEcommerceVersion=null,resumeCohort=false}) {
   if(ref!=='refs/heads/main') throw new Error('release_requires_main');
   if (!VERSION.test(approvedVersion || '') || approvedVersion !== actualVersion) throw new Error('release_version_mismatch');
   if (mode==='stable') {
     if (approvedVersion.includes('-')) throw new Error('stable_release_requires_stable_version');
     const names=parsePackageSelection(packages);
+    if (resumeCohort && !names.length) throw new Error('release_resume_requires_explicit_cohort');
     if (names.length && !names.includes(SDK)) throw new Error('required_package_not_selected:'+SDK);
     if (publishEcommerce && (!VERSION.test(ecommerceVersion)||ecommerceVersion!==actualEcommerceVersion)) throw new Error('ecommerce_release_version_mismatch_or_missing_approval');
     return names;
@@ -108,7 +109,7 @@ function main() {
     const manifest=JSON.parse(readFileSync(file,'utf8'));
     const ecommerce=env.PUBLISH_ECOMMERCE==='true';
     const ecommerceManifest=ecommerce?JSON.parse(readFileSync('apps/ecommerce-cms-agentsam/package.json','utf8')):null;
-    validateReleaseInputs({mode,ref:env.GITHUB_REF,approvedVersion:env.APPROVED_VERSION,actualVersion:manifest.version,packages:env.RELEASE_PACKAGES||'',publishEcommerce:ecommerce,ecommerceVersion:env.ECOMMERCE_VERSION||'',actualEcommerceVersion:ecommerceManifest?.version});
+    validateReleaseInputs({mode,ref:env.GITHUB_REF,approvedVersion:env.APPROVED_VERSION,actualVersion:manifest.version,packages:env.RELEASE_PACKAGES||'',publishEcommerce:ecommerce,ecommerceVersion:env.ECOMMERCE_VERSION||'',actualEcommerceVersion:ecommerceManifest?.version,resumeCohort:env.RESUME_COHORT==='true'});
   }
   const head=git(['rev-parse','HEAD']);
   const remoteMain=git(['ls-remote','--exit-code','origin','refs/heads/main']).split(/\s+/)[0];
@@ -116,7 +117,11 @@ function main() {
   if(['stable','alpha','scene'].includes(mode)) {
     const file=mode==='scene'?'packages/iamscene/package.json':'package.json';
     const manifest=JSON.parse(readFileSync(file,'utf8'));
-    assertUnpublished(manifest.name,manifest.version);
+    if (mode==='stable' && env.RESUME_COHORT==='true') {
+      const registry=queryRegistryVersions(manifest.name+'@'+manifest.version);
+      if (!registry.ok) throw new Error('registry_state_unverified:'+manifest.name+'@'+manifest.version);
+      // Exact artifact integrity is checked after build and before any publish.
+    } else assertUnpublished(manifest.name,manifest.version);
     if(mode==='scene') {
       const declared=JSON.parse(readFileSync('packages/iamscene/agentsam.package.json','utf8'));
       if(declared.version!==manifest.version||declared.name!==manifest.name) throw new Error('iamscene_release_version_mismatch');

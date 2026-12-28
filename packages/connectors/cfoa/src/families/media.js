@@ -146,7 +146,13 @@ export async function listCloudflareR2Objects(client, bucketName, opts = {}) {
   }
   params.set('per_page', String(perPage));
   if (opts.cursor) params.set('cursor', String(opts.cursor));
-  if (opts.prefix) params.set('prefix', String(opts.prefix));
+  const prefix = String(opts.prefix || '');
+  if (prefix.length > 1024) {
+    const err = new Error('R2 prefix exceeds 1024 characters');
+    err.code = 'r2_prefix_invalid';
+    throw err;
+  }
+  if (prefix) params.set('prefix', prefix);
   if (delimiter) params.set('delimiter', delimiter);
   const res = await client.request(
     'GET',
@@ -159,11 +165,16 @@ export async function listCloudflareR2Objects(client, bucketName, opts = {}) {
         : undefined,
     },
   );
-  const objects = Array.isArray(res?.result) ? res.result : [];
+  // Both provider envelope shapes occur in Cloudflare responses, including
+  // the object-wrapped page previously handled by content/r2-admin.
+  const result = res?.result;
+  const objects = Array.isArray(result) ? result : Array.isArray(result?.objects) ? result.objects : [];
   const info = res?.result_info || {};
+  const rawPrefixes = info.delimited ?? info.delimitedPrefixes ?? result?.delimited ?? result?.delimitedPrefixes;
+  const cursor = info.cursor || info.cursors?.after || result?.cursor || null;
   return {
     bucket: name,
-    prefix: String(opts.prefix || ''),
+    prefix,
     delimiter,
     objects: objects.map((row) => ({
       key: String(row.key || row.name || ''),
@@ -173,19 +184,11 @@ export async function listCloudflareR2Objects(client, bucketName, opts = {}) {
       uploaded: row.uploaded || row.last_modified || null,
       storage_class: row.storage_class || null,
     })).filter((o) => o.key),
-    prefixes: Array.isArray(info.delimited)
-      ? info.delimited.map((value) => String(value || '')).filter(Boolean)
-      : Array.isArray(info.delimitedPrefixes)
-        ? info.delimitedPrefixes.map((value) => String(value || '')).filter(Boolean)
-        : [],
-    cursor: info.cursor || info.cursors?.after || null,
-    truncated: Boolean(
-      info.truncated
-      ?? info.is_truncated
-      ?? info.cursor
-      ?? info.cursors?.after
-      ?? false,
-    ),
+    prefixes: Array.isArray(rawPrefixes)
+      ? rawPrefixes.filter((value) => typeof value === 'string' && value.length > 0)
+      : [],
+    cursor,
+    truncated: Boolean(info.truncated ?? info.is_truncated ?? result?.truncated ?? result?.is_truncated ?? cursor),
   };
 }
 
@@ -515,6 +518,41 @@ export async function deleteCloudflareStream(client, videoUid) {
   return { ok: true, uid };
 }
 
+function r2ObjectPath(bucket, key) {
+  if (!bucket || !key || key.length > 1024 || key.startsWith('/') ||
+      /[\\\x00-\x1f\x7f]/.test(key) || key.split('/').some(segment => segment === '..' || segment === '.')) {
+    const error = new Error('r2_bucket_and_key_required');
+    error.code = 'r2_bucket_and_key_required';
+    throw error;
+  }
+  return '/r2/buckets/' + encodeURIComponent(bucket) + '/objects/' +
+    key.split('/').map(encodeURIComponent).join('/');
+}
+
+function r2JurisdictionHeaders(jurisdiction) {
+  return jurisdiction && jurisdiction !== 'default'
+    ? { 'cf-r2-jurisdiction': String(jurisdiction) }
+    : {};
+}
+
+/** Stream one authorized R2 object. The host retains account, scope, and serving policy. */
+export async function getCloudflareR2Object(client, bucketName, objectKey, opts = {}) {
+  const bucket = String(bucketName || '').trim();
+  const key = String(objectKey || '');
+  const path = r2ObjectPath(bucket, key);
+  client.requireAccount('cloudflare.r2.objects.get');
+  return client.request('GET', client.accountPath(path), {
+    operation: 'cloudflare.r2.objects.get',
+    capabilityId: 'cloudflare.r2',
+    headers: {
+      Accept: '*/*',
+      ...r2JurisdictionHeaders(opts.jurisdiction),
+      ...(opts.range ? { Range: String(opts.range) } : {}),
+    },
+    stream: true,
+  });
+}
+
 /**
  * Upload object bytes to one R2 bucket/key via Cloudflare API.
  */
@@ -527,12 +565,12 @@ export async function uploadCloudflareR2Object(client, bucketName, objectKey, bo
     throw err;
   }
   client.requireAccount('cloudflare.r2.objects.put');
-  const headers = {};
+  const headers = r2JurisdictionHeaders(opts.jurisdiction);
   if (opts.contentType) headers['Content-Type'] = String(opts.contentType);
   if (opts.cacheControl) headers['Cache-Control'] = String(opts.cacheControl);
   await client.request(
     'PUT',
-    client.accountPath(`/r2/buckets/${encodeURIComponent(bucket)}/objects/${key.split('/').map(encodeURIComponent).join('/')}`),
+    client.accountPath(r2ObjectPath(bucket, key)),
     {
       body,
       headers,
@@ -560,7 +598,7 @@ export async function deleteCloudflareR2Object(client, bucketName, objectKey) {
   client.requireAccount('cloudflare.r2.objects.delete');
   await client.request(
     'DELETE',
-    client.accountPath(`/r2/buckets/${encodeURIComponent(bucket)}/objects/${key.split('/').map(encodeURIComponent).join('/')}`),
+    client.accountPath(r2ObjectPath(bucket, key)),
     { operation: 'cloudflare.r2.objects.delete', capabilityId: 'cloudflare.r2' },
   );
   return { ok: true, bucket, key };

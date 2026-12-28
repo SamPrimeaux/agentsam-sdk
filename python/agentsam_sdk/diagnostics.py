@@ -16,7 +16,13 @@ def inspect_installation(*, verify_cad: bool = False) -> dict:
     checks = [
         {"name": "Python SDK", "state": "ready", "detail": f"{version_string()} · Python {sys.version_info.major}.{sys.version_info.minor}"},
         {"name": "Default terminal UI", "state": "ready" if importlib.util.find_spec("rich") else "optional",
-         "detail": "Rich installed" if importlib.util.find_spec("rich") else "Rich not installed; run 'pip install agentsam-sdk[tui]' for the terminal UI"},
+         "detail": "Rich installed" if importlib.util.find_spec("rich") else "Rich not installed; run 'pip install --upgrade agentsam-sdk' for the terminal UI"},
+        *(
+            {"name": label, "state": "ready" if importlib.util.find_spec(module) else "unavailable",
+             "detail": f"{module} installed" if importlib.util.find_spec(module)
+             else f"{module} missing; run 'pip install --upgrade --force-reinstall agentsam-sdk'"}
+            for label, module in (("MCP server", "mcp"), ("OpenCV media", "cv2"))
+        ),
         {"name": "Local Python operations", "state": "ready", "detail": "Workspace, repository and bounded process execution"},
         {"name": "Node bridge", "state": "optional", "detail": "Only needed for bridge-only operations"},
         {"name": "Procedure host", "state": "optional", "detail": "Required for client.assets.inventory()"},
@@ -31,10 +37,11 @@ def inspect_installation(*, verify_cad: bool = False) -> dict:
     else:
         checks.append({
             "name": "Native OCCT", "state": "discovered" if occt else "optional",
-            "detail": occt or "Not installed; run 'agentsam doctor --verify-cad' for an actual kernel proof",
+            "detail": occt or "Not installed; run 'agentsam-py doctor --verify-cad' for an actual kernel proof",
         })
     # Core readiness: Python SDK + local operations. Rich/TUI is optional.
-    ready = checks[0]["state"] == "ready" and checks[2]["state"] == "ready"
+    by_name = {row["name"]: row["state"] for row in checks}
+    ready = by_name["Python SDK"] == "ready" and by_name["Local Python operations"] == "ready"
     if verify_cad:
         ready = ready and bool(checks[-1].get("evidence", {}).get("ready"))
     return {

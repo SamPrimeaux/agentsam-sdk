@@ -8,7 +8,6 @@ import {
   Database,
   FileCode,
   FolderGit2,
-  Globe,
   Images,
   LayoutTemplate,
   Mail,
@@ -33,7 +32,6 @@ function SamSketchIcon({ className }: {className?: string; 'aria-hidden'?: boole
 const ITEMS = [
   { to: "/admin/chats", label: "Chats", icon: MessageSquare, match: (p: string) => p === "/admin/agentsam" || p.startsWith("/admin/chats") },
   { to: "/admin/cms", label: "CMS", icon: LayoutTemplate, match: (p: string) => p.startsWith("/admin/cms") },
-  { to: "/admin/sites", label: "Sites", icon: Globe, match: (p: string) => p.startsWith("/admin/sites") },
   { to: "/admin/library", label: "Library", icon: Images, match: (p: string) => p.startsWith("/admin/library") || p.startsWith("/media") || p.startsWith("/admin/artifacts") || p.startsWith("/admin/content") },
   { to: "/admin/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fgrowth", label: "Growth", icon: Megaphone, match: (p: string) => p === "/admin/campaigns" },
   { to: "/admin/subscribers", label: "Subscribers", icon: Mail, match: (p: string) => p.startsWith("/admin/subscribers") },

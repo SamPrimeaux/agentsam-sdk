@@ -106,3 +106,22 @@ test('Subscribers opens the Studio audience page and retains its legacy alias', 
   assert.equal(isStudioShellAdminPath('/admin/subscribers'), true);
   assert.equal(canonicalStudioPath('/admin/subscribers'), null);
 });
+
+test('retired Sites pages enter the Store while site editors stay put', async () => {
+  const { isRetiredSitesPath, canonicalStudioPath } = await import('./studio-admin-routes.mjs');
+  for (const path of ['/sites', '/sites/', '/admin/sites', '/admin/sites/']) {
+    assert.equal(isRetiredSitesPath(path), true, path);
+    assert.equal(canonicalStudioPath(path), null, path);
+  }
+  assert.equal(isRetiredSitesPath('/admin/sites/site_a/themes/theme_a/editor/home'), false);
+});
+
+test('Build and legacy Operations are exact Studio routes, not Ecommerce documents', () => {
+  for (const pathname of ['/admin/build', '/admin/operations']) {
+    assert.equal(isStudioAdminPath(pathname), true);
+    assert.equal(isStudioShellAdminPath(pathname), true);
+    assert.equal(canonicalStudioPath(pathname + '/'), pathname);
+  }
+  assert.equal(isStudioAdminPath('/admin/build/fake'), false);
+  assert.equal(isStudioShellAdminPath('/admin/analytics/health'), false);
+});

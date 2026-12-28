@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tryResolveGitContext } from './git-context.js';
+import { resolveD1Target } from './d1-target.js';
 import {
   createTicketId,
   generateTicketCreateSql,
@@ -27,13 +28,14 @@ function executeD1JsonQuery({
   cwd = process.cwd(),
   sql,
   query = null,
-  wranglerConfig = 'apps/local-studio/backend/wrangler.jsonc',
-  databaseName = 'inneranimalmedia-business',
+  wranglerConfig = null,
+  databaseName = null,
 }) {
   if (typeof query === 'function') return query(sql);
-  const configPath = path.resolve(cwd, wranglerConfig);
-  const args = ['d1', 'execute', databaseName, '--remote', '--json'];
-  if (fs.existsSync(configPath)) args.push('--config', configPath);
+  const target = resolveD1Target({ cwd, databaseName, wranglerConfig });
+  const configPath = target.configPath;
+  const args = ['d1', 'execute', target.databaseName, '--remote', '--json'];
+  if (configPath) args.push('--config', configPath);
   args.push('--command', sql);
 
   const out = execFileSync('npx', ['wrangler', ...args], {
@@ -54,17 +56,18 @@ function executeD1WriteSql({
   cwd = process.cwd(),
   sql,
   write = null,
-  wranglerConfig = 'apps/local-studio/backend/wrangler.jsonc',
-  databaseName = 'inneranimalmedia-business',
+  wranglerConfig = null,
+  databaseName = null,
 }) {
   if (typeof write === 'function') return write(sql);
-  const configPath = path.resolve(cwd, wranglerConfig);
+  const target = resolveD1Target({ cwd, databaseName, wranglerConfig });
+  const configPath = target.configPath;
   const tmpFile = path.join(os.tmpdir(), `agentsam-d1-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.sql`);
   fs.writeFileSync(tmpFile, `${sql}\n`, 'utf8');
 
   try {
-    const args = ['d1', 'execute', databaseName, '--remote', '--yes'];
-    if (fs.existsSync(configPath)) args.push('--config', configPath);
+    const args = ['d1', 'execute', target.databaseName, '--remote', '--yes'];
+    if (configPath) args.push('--config', configPath);
     args.push(`--file=${tmpFile}`);
 
     return execFileSync('npx', ['wrangler', ...args], {
@@ -89,8 +92,8 @@ export async function readGoapState({
   cwd = process.cwd(),
   repositoryId = null,
   accountId = null,
-  wranglerConfig = 'apps/local-studio/backend/wrangler.jsonc',
-  databaseName = 'inneranimalmedia-business',
+  wranglerConfig = null,
+  databaseName = null,
   query = null,
 } = {}) {
   const git = tryResolveGitContext({ cwd });
@@ -180,8 +183,8 @@ export async function listGoapTickets({
   repositoryId = null,
   accountId = null,
   limit = 20,
-  wranglerConfig = 'apps/local-studio/backend/wrangler.jsonc',
-  databaseName = 'inneranimalmedia-business',
+  wranglerConfig = null,
+  databaseName = null,
   query = null,
 } = {}) {
   const git = tryResolveGitContext({ cwd });
@@ -241,8 +244,8 @@ export async function createGoapGoal({
   surface = 'platform',
   status = 'active',
   setActive = true,
-  wranglerConfig = 'apps/local-studio/backend/wrangler.jsonc',
-  databaseName = 'inneranimalmedia-business',
+  wranglerConfig = null,
+  databaseName = null,
   write = null,
 } = {}) {
   const cleanTitle = clean(title);
@@ -323,8 +326,8 @@ export async function switchGoapGoal({
   cwd = process.cwd(),
   ticketId,
   accountId = null,
-  wranglerConfig = 'apps/local-studio/backend/wrangler.jsonc',
-  databaseName = 'inneranimalmedia-business',
+  wranglerConfig = null,
+  databaseName = null,
   query = null,
   write = null,
 } = {}) {
@@ -397,8 +400,8 @@ export async function closeGoapGoal({
   linkedCommit = null,
   clearActive = true,
   accountId = null,
-  wranglerConfig = 'apps/local-studio/backend/wrangler.jsonc',
-  databaseName = 'inneranimalmedia-business',
+  wranglerConfig = null,
+  databaseName = null,
   query = null,
   write = null,
 } = {}) {

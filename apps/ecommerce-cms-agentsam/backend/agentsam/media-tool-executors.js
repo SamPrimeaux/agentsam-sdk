@@ -4,7 +4,8 @@
  * Callable only after a scoped, enabled agentsam_tools row and write gate.
  */
 import { editImageWithPrompt, resampleImage, loadSourceImage, generateMediaArtwork } from "../media/image-operations.js";
-import { completefulTarget, evaluateManufacturingCompatibility } from "@inneranimalmedia/agentsam-merch";
+import { evaluateManufacturingCompatibility } from "@inneranimalmedia/agentsam-merch";
+import { completefulTarget } from "@inneranimalmedia/agentsam-merch/adapters/completeful";
 import decodePng from "@jsquash/png/decode.js";
 import decodeWebp from "@jsquash/webp/decode.js";
 import decodeJpeg from "@jsquash/jpeg/decode.js";

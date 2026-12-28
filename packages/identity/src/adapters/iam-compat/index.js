@@ -200,16 +200,17 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       const storedPasswordHash = hasPassword ? String(passwordHash) : 'oauth';
       const storedSalt = hasPassword ? String(salt) : 'oauth';
       // accounts is the production account SSOT; auth_users is its login principal.
-      // D1 batch keeps the 1:1 pair atomic so a failed principal insert cannot orphan an account.
+      // The login row goes first: hosted D1 rejects an accounts row without a matching auth_users.id.
+      // D1 batch keeps the 1:1 pair atomic.
       await runStatements(db, [
-        db.prepare(
-          `INSERT INTO accounts (id, email, display_name, status, created_at, updated_at)
-           VALUES (?, ?, ?, 'active', ?, ?)`,
-        ).bind(id, normalizedEmail, cleanDisplayName, ts, ts),
         db.prepare(
           `INSERT INTO auth_users (id, email, display_name, password_hash, salt, status, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
         ).bind(id, normalizedEmail, cleanDisplayName, storedPasswordHash, storedSalt, ts, ts),
+        db.prepare(
+          `INSERT INTO accounts (id, email, display_name, status, created_at, updated_at)
+           VALUES (?, ?, ?, 'active', ?, ?)`,
+        ).bind(id, normalizedEmail, cleanDisplayName, ts, ts),
       ]);
       return this.findUserById(id);
     },

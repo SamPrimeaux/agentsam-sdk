@@ -98,7 +98,7 @@ function CmsHelpPage() {
               <div className="min-w-0 flex-1">
                 <h3 className="font-semibold">Publish deliberately</h3>
                 <p className="mt-1 text-sm leading-6 text-muted-foreground">Publish only after the destination is verified and the theme is marked ready. Local drafts, CMS records, and a public website are different states.</p>
-                <button type="button" className={action + ' mt-4'} onClick={() => void navigate({ to: '/admin/sites' })}>Manage sites <ArrowRight size={15} /></button>
+                <button type="button" className={action + ' mt-4'} onClick={() => void navigate({ to: '/admin/store', search: { view: undefined, site_id: undefined, theme_sku: undefined, theme_version: undefined, action: undefined, stock: undefined } })}>Open Online Store <ArrowRight size={15} /></button>
               </div>
             </li>
           </ol>
@@ -126,7 +126,7 @@ function CmsHelpPage() {
             <span className="flex size-10 items-center justify-center rounded-xl bg-muted"><Store size={19} /></span>
             <h2 className="mt-4 text-lg font-semibold">Need the Online Store view?</h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">For a connected ecommerce installation, the Online Store workspace presents the real desktop/mobile storefront previews, theme drafts, and publication state. The CMS does not invent those details for an unconnected project.</p>
-            <button type="button" className={action + ' mt-5 w-full'} onClick={() => void navigate({ to: '/admin/sites' })}>Open Sites <ArrowRight size={15} /></button>
+            <button type="button" className={action + ' mt-5 w-full'} onClick={() => void navigate({ to: '/admin/store', search: { view: undefined, site_id: undefined, theme_sku: undefined, theme_version: undefined, action: undefined, stock: undefined } })}>Open Online Store <ArrowRight size={15} /></button>
           </aside>
         </section>
       </div>

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { assertArtifactBoundary } from "../../../src/lib/deploy/artifact-boundary.js";
 import { assertCurrentMainDeployment, parseRemoteMainRef } from "./deploy-main-guard.mjs";
 
 const git = (args) => execFileSync("git", args, {
@@ -14,6 +15,10 @@ const gitSha = git(["rev-parse", "HEAD"]);
 const remoteMainSha = parseRemoteMainRef(git(["ls-remote", "--exit-code", "origin", "refs/heads/main"]));
 assertCurrentMainDeployment(gitSha, remoteMainSha);
 
+// Recheck final public bytes immediately before uploading.
+assertArtifactBoundary(fileURLToPath(new URL("../.output/public/", import.meta.url)));
+// Reject a stale or alias-stripped artifact before the upload.
+execFileSync(process.execPath, [fileURLToPath(new URL('./verify-asrust-vault-bundle.mjs', import.meta.url))], {stdio:'inherit'});
 execFileSync(
   process.platform === "win32" ? "npx.cmd" : "npx",
   [

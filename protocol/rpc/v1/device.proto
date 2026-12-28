@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package agentsam.runtime.v1;
+
+option go_package = "github.com/inneranimalmedia/agentsam-go-worker/internal/rpcpb;rpcpb";
+
+// Device key custody. Two boundaries, both public material only:
+// there is deliberately no field anywhere for a private key.
+
+// 1) Server enrollment (apps/local-studio/backend/worker/device-enrollment.js).
+//    JSON names match the existing request/response bodies.
+service DeviceEnrollmentService {
+  rpc Begin(BeginEnrollmentRequest) returns (BeginEnrollmentResponse);
+  rpc Activate(ActivateEnrollmentRequest) returns (ActivateEnrollmentResponse);
+}
+
+message DevicePublicJwk {
+  string kty = 1; // EC
+  string crv = 2; // P-256
+  string x = 3;
+  string y = 4;
+}
+
+// Wrapper so "not sent" (grant the catalog ceiling) stays distinct from
+// "sent empty" (grant nothing).
+message ScopeList { repeated string values = 1; }
+
+message BeginEnrollmentRequest {
+  string instance_id = 1; // ignored on the enrollment-code path
+  string mode = 2;        // enroll | rotate | recover
+  string storage_class = 3; // secure_enclave | keychain | file
+  DevicePublicJwk public_key_jwk = 4;
+  optional string label = 5;
+  ScopeList scopes = 6; // NOTE: HTTP body sends a bare array; adapt at the edge
+}
+message BeginEnrollmentResponse {
+  string state = 1; // pending | active
+  bool already_enrolled = 2;
+  string installation_id = 3;
+  string instance_id = 4;
+  string key_id = 5;
+  string thumbprint = 6;
+  repeated string scopes = 7;
+  string mode = 8;
+  optional string pop_payload = 9; // sign these exact bytes
+  optional int64 pop_expires_at = 10;
+}
+message ActivateEnrollmentRequest {
+  string key_id = 1;
+  string pop_payload = 2;
+  string signature = 3; // ES256 raw r||s, base64url
+  optional string old_key_signature = 4; // required to rotate
+}
+message ActivateEnrollmentResponse {
+  string state = 1;
+  string installation_id = 2;
+  string instance_id = 3;
+  string key_id = 4;
+  string thumbprint = 5;
+  string storage_class = 6;
+  string mode = 7;
+  optional string rotated_from_id = 8;
+  optional int64 retire_after = 9;
+}
+
+// 2) Local helper IPC (swift-rc-helper Protocol.swift, rc_helper.rs).
+//    Types only: the transport stays JSON lines on stdio, so no service.
+//    Proto JSON names match the current wire keys.
+message HelperRequest {
+  optional uint32 v = 1;
+  string id = 2;
+  string command = 3; // allowlisted, e.g. key.sign
+  optional string payload = 4; // base64url
+  optional string hold_id = 5;
+  optional string reason = 6;
+  optional string key_label = 7;
+}
+message HelperResponse {
+  optional uint32 v = 1;
+  string id = 2;
+  optional bool ok = 3; // optional so `false` is still emitted
+  string command = 4;
+  optional string error = 5;
+  optional string storage_class = 6; // secure_enclave | keychain | unavailable
+  optional string key_alg = 7;
+  optional string thumbprint = 8;
+  optional string public_key_jwk = 9 [json_name = "publicKeyJWK"];
+  optional string signature = 10;
+  optional string service_status = 11;
+  optional string signing_identity = 12;
+  optional string bundle_identifier = 13;
+  optional int32 active_holds = 14;
+}

@@ -636,7 +636,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       }))),
       outputActions: [
         { id: 'open-artifacts', label: 'Open artifacts', icon: <BookOpen />, onSelect: () => { state.openSideTab('artifacts', { ephemeral: false }); state.setSideOpen(true); } },
-        { id: 'edit-site', label: 'Create or edit a site', icon: <Globe />, onSelect: () => go('/admin/sites') },
+        { id: 'edit-site', label: 'Create or edit a site', icon: <Globe />, onSelect: () => go('/admin/store') },
       ],
       sourceActions: [
         { id: 'browse-files', label: 'Browse files', icon: <Files />, onSelect: () => { state.setActiveApplication('code'); go('/admin/agentsam'); } },

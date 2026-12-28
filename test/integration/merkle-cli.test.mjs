@@ -59,3 +59,40 @@ test('CLI snapshot/verify/diff supports JSON, moved roots, and distinct mismatch
   assert.equal(piped.status, 0, piped.stderr);
   assert.ok(!piped.stdout.includes('\x1b'));
 });
+
+test('default snapshot and checkpoint state stay out of git status', async (t) => {
+  const root = await fixture(t);
+  const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+  git('init', '-q');
+  await write(root, 'a.txt');
+  git('add', 'a.txt');
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'init');
+
+  assert.equal(run(['snapshot', '.'], root).status, 0);
+  assert.equal(git('status', '--porcelain', '-uall').stdout, '');
+  assert.equal(run(['verify', '.agentsam/merkle.json'], root).status, 0);
+  assert.equal(run(['snapshot', '.', '--force'], root).status, 0);
+  assert.equal(run(['verify', '.agentsam/merkle.json'], root).status, 0);
+  const home = await fixture(t);
+  const checkpoint = spawnSync(process.execPath, [cli, 'merkle', 'checkpoint'], {
+    cwd: root, encoding: 'utf8', timeout: 30000, env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home },
+  });
+  assert.equal(checkpoint.status, 0, checkpoint.stderr);
+  assert.equal(git('status', '--porcelain', '-uall').stdout, '');
+  // Files a project adds to .agentsam/ must stay visible to Git.
+  await write(root, '.agentsam/app.json', '{}');
+  assert.equal(git('status', '--porcelain', '-uall').stdout, '?? .agentsam/app.json\n');
+});
+
+test('session preferences and the runtime database stay out of git status', async (t) => {
+  const root = await fixture(t);
+  const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+  git('init', '-q');
+  const { writeCliPreferences } = await import('../../src/lib/cli-preferences.js');
+  const { createLocalSqliteDatabaseSync } = await import('../../src/local/sqlite.js');
+  writeCliPreferences(root, { trustedDirectory: true });
+  createLocalSqliteDatabaseSync(path.join(root, '.agentsam/data/agentsam.sqlite')).close();
+  assert.equal(git('status', '--porcelain', '-uall').stdout, '');
+  assert.equal(run(['snapshot', '.'], root).status, 0);
+  assert.equal(git('status', '--porcelain', '-uall').stdout, '');
+});

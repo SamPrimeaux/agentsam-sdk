@@ -1,3 +1,4 @@
+import { isOffline } from '@/lib/connectivity';
 import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Eye, MessageSquare, Puzzle } from 'lucide-react';
 import { AgentSamAbsBrowser } from '@inneranimalmedia/agentsam-abs/react';
@@ -119,7 +120,7 @@ export function BrowserStage({ tab }: { tab: SideTab }) {
   async function runBrowserBuild(_intent: 'create' | 'edit', prompt: string, attachments: ChatAttachmentReference[] = []) {
     if (!prompt.trim() && !attachments.length && !useWorkStore.getState().pendingAnnotations[tab.id]?.length) return;
     if (useWorkStore.getState().streamingIds.includes(tab.id)) throw new Error('Wait for the current build to finish.');
-    if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('Reconnect before building. Your draft is retained.');
+    if (isOffline()) throw new Error('Reconnect before building. Your draft is retained.');
     const request = prompt.trim() || 'Review the attached context.';
     const before = useWorkStore.getState().sideTabs.find(item => item.id === tab.id);
     const source = before?.srcdoc;

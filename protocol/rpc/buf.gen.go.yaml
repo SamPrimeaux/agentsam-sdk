@@ -1,0 +1,9 @@
+version: v2
+clean: true
+plugins:
+  - remote: buf.build/protocolbuffers/go:v1.36.6
+    out: ../../apps/agentsam-go-worker/runtime/internal/rpcpb
+    opt: paths=source_relative
+  - remote: buf.build/grpc/go:v1.5.1
+    out: ../../apps/agentsam-go-worker/runtime/internal/rpcpb
+    opt: paths=source_relative

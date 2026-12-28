@@ -2302,3 +2302,29 @@ button.agentsam-work-welcome-art:focus-visible { outline:2px solid var(--nav-acc
 .agentsam-companion-stage .code-approval-request pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; max-height:180px; overflow:auto; }
 .agentsam-companion-stage .code-approval-request button { padding:8px; border:1px solid var(--nav-border); border-radius:8px; }
 .agentsam-companion-stage .code-approval-section-header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+
+/* The desktop header narrows when the side workspace opens. Keep the companion
+   in the flex row (dead-centred it sat on the title), let the title give up
+   width first, then shed the companion name and thread arrows. */
+@media (min-width:901px) {
+  .platform-console-topbar { container:agentsam-topbar / inline-size; }
+  .platform-console-topbar .agentsam-active-companion-control { position:static; transform:none; flex:none; }
+  .platform-console-topbar .as-nav-topbar-leading,
+  .platform-console-topbar #agentsam-chat-header-context-slot,
+  .platform-console-topbar .agentsam-global-chat-context { min-width:0; flex:0 1 auto; }
+  .platform-console-topbar .agentsam-global-chat-context { max-width:100%; }
+  .platform-console-topbar .agentsam-global-chat-title { min-width:0; flex:0 1 auto; }
+  .platform-console-topbar .as-nav-topbar-actions { flex:none; }
+}
+@container agentsam-topbar (max-width:720px) {
+  .agentsam-active-companion-name { display:none; }
+}
+@container agentsam-topbar (max-width:520px) {
+  .agentsam-global-chat-context .agentsam-topbar-leading { display:none; }
+}
+/* These actions are icon squares; the Share text wrapped under its icon. */
+.agentsam-header-action-pill .as-nav-share-label { display:none; }
+
+/* Context chips share the attachment grid with file cards; keep them chip-sized
+   instead of stretching to a whole card cell. */
+.agentsam-shell .as-composer-attachment-grid > .as-composer-context-chip { justify-self:start; align-self:start; }

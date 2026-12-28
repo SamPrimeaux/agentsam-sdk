@@ -55,7 +55,7 @@ const roles = {
   'primary-hover': ['--color-primary-hover', '--accent-hover'],
   accent: ['--accent', '--accent-primary'],
   'accent-strong': ['--accent-hover', '--accent'],
-  'accent-foreground': ['--on-accent', '--text-primary'],
+  'accent-foreground': ['--on-accent'],
   'danger-foreground': ['--on-danger'],
   input: ['--bg-input', '--input'],
   focus: ['--border-focus', '--focus'],
@@ -195,6 +195,13 @@ export function projectStudioShellAppearance(record, fallback = {}) {
   }
   const font = pick('--nav-font', '--font-sans');
   if (font) tokens.font = font;
+  // A theme that sets a fill color but no text color for it gets readable ink for
+  // that fill, not the built-in palette's ink or the page text color.
+  for (const fill of /** @type {const} */ (['accent', 'primary'])) {
+    const ink = `${fill}-foreground`;
+    if (pick('--nav-' + ink, ...roles[ink]) || tokens[fill] === palettes[theme][fill]) continue;
+    if (/^#[0-9a-f]{6}$/i.test(tokens[fill])) tokens[ink] = accentInk(tokens[fill]);
+  }
   const accentColor = tokens.accent || pick('--accent', '--accent-primary', '--nav-accent')
     || fallback.accentColor || tokens.primary || tokens.ink;
   const primaryColor = tokens.primary || pick('--color-primary', '--primary') || accentColor;

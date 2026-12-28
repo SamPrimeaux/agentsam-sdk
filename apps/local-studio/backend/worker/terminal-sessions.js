@@ -268,7 +268,6 @@ export async function createTerminalSession(env, accountId, input = {}, options 
   const target = await runtime.select({
     accountId: owner,
     connectionId: connection.id,
-    operation: 'terminal.sessions.create',
   });
   let created;
   try {
@@ -279,6 +278,7 @@ export async function createTerminalSession(env, accountId, input = {}, options 
       input: { cwd: clean(input.cwd) || undefined, cols, rows },
     });
   } catch (error) {
+    if (error?.code === 'runtime_operation_unsupported') throw error;
     fail('daemon_session_rejected:' + clean(error?.code || error?.message || 'runtime_operation_failed').slice(0, 80));
   }
   const daemonSession = created?.session || created;

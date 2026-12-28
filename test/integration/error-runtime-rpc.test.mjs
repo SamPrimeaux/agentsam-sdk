@@ -69,3 +69,33 @@ test('durable job protobuf retains structured failure and compatibility message'
   assert.deepEqual(decoded.failure, failure);
   assert.equal(decoded.error, failure.message);
 });
+
+test('typed recovery and policy fields survive actual protobuf binary serialization', async () => {
+  const { errorsPb } = await import('../../src/knowledge/service/grpc-codec.js');
+  const source = createErrorEnvelope({
+    reason: 'conflict',
+    feature: 'kms', adapter: 'authority', protocol: 'agentsam.asrust.v1',
+    side_effect_state: 'unknown', operation: { kind: 'mutation', action: 'rotate', resource_type: 'key', idempotent: false },
+    retry: { allowed: false, strategy: 'none', max_attempts: 0 },
+    fallback: { allowed: false, preserve_semantics: true },
+    notify: { user: 'immediately', operator: 'always', agent: 'stop' },
+  });
+  const wire = errorsPb.ErrorDetail.deserializeBinary(encodeErrorDetail(source).serializeBinary());
+  assert.equal(wire.getOperation().getAction(), 'rotate');
+  assert.equal(wire.getRetry().getAllowed(), false);
+  assert.deepEqual(decodeErrorDetail(wire), source);
+});
+
+test('ASRust policy errors use their typed detail, not enum number as gRPC status', async () => {
+  const { classifyAsrustFailure } = await import('../../src/errors/index.js');
+  const { errorsPb } = await import('../../src/knowledge/service/grpc-codec.js');
+  const source = classifyAsrustFailure({ code: 31, custodyMode: 4, canonicalReason: 'kms_upstream_timeout', grpcStatus: 4, retry: { directive: 4 } }, { request_id: 'req_fixture' });
+  const wire = errorsPb.ErrorDetail.deserializeBinary(encodeErrorDetail(source).serializeBinary());
+  assert.equal(wire.getCode(), 4);
+  assert.equal(wire.getAsrustKms().getWireCode(), 31);
+  assert.deepEqual(decodeErrorDetail(wire), source);
+  wire.getAsrustKms().setFailClosed(false);
+  const denied = decodeErrorDetail(wire);
+  assert.equal(denied.reason, 'kms_protocol_mismatch');
+  assert.equal(denied.fallback.allowed, false);
+});

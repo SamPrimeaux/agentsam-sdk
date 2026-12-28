@@ -45,10 +45,13 @@ function mention(value: unknown): string | null {
 }
 export function projectComposerCatalog(sources: ComposerCatalogSources = {}): ComposerCatalogEntry[] {
   const result: ComposerCatalogEntry[]=[];
-  const seen=new Set<string>();
+  const seen=new Map<string,number>();
   const add=(entry:ComposerCatalogEntry) => {
-    if(!entry.mention || seen.has(entry.kind+':'+entry.id)) return;
-    result.push(entry); seen.add(entry.kind+':'+entry.id);
+    if(!entry.mention) return;
+    const key=entry.kind+':'+entry.id, at=seen.get(key);
+    // One plugin can have several installs; a usable one replaces a stale one.
+    if(at!==undefined){ if(entry.ready && !result[at].ready) result[at]=entry; return; }
+    seen.set(key,result.push(entry)-1);
   };
   for(const row of sources.connections || []) {
     if(row.kind!=='oauth') continue; // BYOK model keys are not tool connections.

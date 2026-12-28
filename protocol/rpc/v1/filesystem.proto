@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package agentsam.runtime.v1;
+
+option go_package = "github.com/inneranimalmedia/agentsam-go-worker/internal/rpcpb;rpcpb";
+
+// Mirrors agentsamd /v1/fs/* (internal/fsapi). `expected_sha256` is the
+// optimistic-concurrency guard; `base` scopes relative paths.
+service FilesystemService {
+  rpc List(ListDirectoryRequest) returns (ListDirectoryResponse);
+  rpc Stat(PathRef) returns (StatResponse);
+  rpc Read(ReadFileRequest) returns (ReadFileResponse);
+  rpc Hash(PathRef) returns (HashResponse);
+  rpc Write(WriteFileRequest) returns (FileMutation);
+  rpc Create(WriteFileRequest) returns (FileMutation);
+  rpc Patch(PatchFileRequest) returns (FileMutation);
+  rpc Mkdir(MkdirRequest) returns (FileMutation);
+  rpc Rename(RenameRequest) returns (FileMutation);
+  rpc Remove(RemoveRequest) returns (FileMutation);
+}
+
+message PathRef {
+  string path = 1;
+  string base = 2;
+}
+
+message FileEntry {
+  string path = 1;
+  string name = 2;
+  string kind = 3;
+  int64 bytes = 4;
+  string mode = 5;
+  string modified_at = 6;
+  bool is_symlink = 7;
+  optional string target = 8;
+  optional string content_hash = 9;
+}
+
+message ListDirectoryRequest {
+  string path = 1;
+  string base = 2;
+  optional uint32 depth = 3;
+  optional uint32 limit = 4;
+  bool hash = 5;
+}
+message ListDirectoryResponse {
+  string root = 1;
+  repeated FileEntry entries = 2;
+  uint32 depth = 3;
+  uint32 limit = 4;
+  bool truncated = 5;
+}
+message StatResponse { FileEntry entry = 1; }
+
+message ReadFileRequest {
+  string path = 1;
+  string base = 2;
+  optional uint32 max_bytes = 3;
+  string encoding = 4; // text (default) | base64
+}
+message ReadFileResponse {
+  string path = 1;
+  string encoding = 2;
+  string content = 3;
+  int64 bytes = 4;
+  string sha256 = 5;
+  string version = 6;
+  int64 mtime = 7; // unix milliseconds
+}
+message HashResponse {
+  string path = 1;
+  string sha256 = 2;
+  int64 bytes = 3;
+}
+
+message WriteFileRequest {
+  string path = 1;
+  string base = 2;
+  string content = 3;
+  string encoding = 4;
+  string expected_sha256 = 5;
+  bool overwrite = 6;
+  uint32 mode = 7;
+}
+message PatchFileRequest {
+  string path = 1;
+  string base = 2;
+  string expected_sha256 = 3;
+  string old_text = 4;
+  string new_text = 5;
+}
+message MkdirRequest {
+  string path = 1;
+  string base = 2;
+  bool recursive = 3;
+  uint32 mode = 4;
+}
+message RenameRequest {
+  string path = 1;
+  string new_path = 2;
+  string base = 3;
+  string expected_sha256 = 4;
+  bool overwrite = 5;
+}
+message RemoveRequest {
+  string path = 1;
+  string base = 2;
+  string expected_sha256 = 3;
+  bool recursive = 4;
+}
+
+// Only the fields that apply to the operation are set.
+message FileMutation {
+  string path = 1;
+  optional string new_path = 2;
+  optional int64 bytes = 3;
+  optional string sha256 = 4;
+  bool written = 5;
+  bool created = 6;
+  bool patched = 7;
+  bool renamed = 8;
+  bool removed = 9;
+}

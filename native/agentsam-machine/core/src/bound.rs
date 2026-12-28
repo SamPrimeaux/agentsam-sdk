@@ -25,6 +25,19 @@ impl Default for BoundLimits {
     }
 }
 
+/// Keep receipts and cache out of the inspected repository's `git status`.
+/// Never replaces an existing `.gitignore`.
+pub(crate) fn ignore_generated_state(dir: &Path) {
+    use std::io::Write;
+    if let Ok(mut file) = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dir.join(".gitignore"))
+    {
+        let _ = file.write_all(b"*\n");
+    }
+}
+
 /// Write full detail to `{root}/.agentsam/machine/runs/{run_id}/` and shrink the
 /// in-memory receipt so CLI stdout stays bounded (avoids ENOBUFS on large donors).
 pub fn externalize_and_bound(
@@ -38,6 +51,7 @@ pub fn externalize_and_bound(
         .join("runs")
         .join(&receipt.run_id);
     fs::create_dir_all(&artifact_dir)?;
+    ignore_generated_state(&root.join(".agentsam").join("machine"));
 
     let facts_total = receipt.facts.len();
     let edges_total = receipt.edges.len();

@@ -1,4 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync, statSync } from 'node:fs';
+import { posix } from 'node:path';
+import { assertArtifactBoundary } from '../src/lib/deploy/artifact-boundary.js';
 import { firstPack } from './lib/npm-pack-json.mjs';
 
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -70,6 +73,26 @@ if (missingPortableRuntimeFiles.length) {
   for (const path of missingPortableRuntimeFiles) console.error(`- ${path}`);
   process.exit(1);
 }
+
+// Every relative import a published module makes must be published too. A
+// checkout resolves them, so only the packed file list can show the gap. A
+// target that is not a file in the checkout is scaffold template text.
+const unpackedImports = [];
+for (const file of packedPaths) {
+  if (!/^(src|packages)\/.*\.m?js$/.test(file) || /(^|\/)tests?\//.test(file)) continue;
+  const source = readFileSync(file, 'utf8');
+  for (const [, specifier] of source.matchAll(/^(?:import|export)\b[^'";]*?(?:\bfrom\s*)?['"](\.{1,2}\/[^'"]+)['"]/gm)) {
+    const target = posix.join(posix.dirname(file), specifier);
+    if (!packedPaths.has(target) && statSync(target, { throwIfNoEntry: false })?.isFile()) unpackedImports.push(`${file} -> ${target}`);
+  }
+}
+if (unpackedImports.length) {
+  console.error('pack-check failed: published modules import files that are not published');
+  for (const row of unpackedImports.slice(0, 40)) console.error(`- ${row}`);
+  process.exit(1);
+}
+
+assertArtifactBoundary(process.cwd(), { surface: "distribution", files: (pack.files || []).map((entry) => entry.path) });
 
 console.log(
   `pack-check OK ${pack.name}@${pack.version} · ${pack.files.length} files · no nested node_modules · no build junk`

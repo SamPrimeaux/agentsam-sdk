@@ -337,7 +337,7 @@
     const profile = user || window.__shellUser || {};
     const sitesForMenu = typeof merchantStores !== 'undefined' ? merchantStores : [];
     const toDestination = (item, index) => ({
-      id: item.id || item.href || String(index), label: item.label, href: item.href,
+      id: item.id || item.href || String(index), label: item.label, href: item.href, exact: item.exact === true,
       icon: item.icon ? window.AgentSamNav?.navIcon?.(({agentic:'agentsam',email:'mail',messageSquare:'agentsam',box:'cad',layers:'apps',film:'moviemode',globe:'browser'})[item.icon] || item.icon) : undefined,
       children: item.children?.map(toDestination),
       ...(item.id === 'installed-apps' ? {
@@ -602,18 +602,23 @@
       // inside the installed Ecommerce app, not the Studio route tree.
       const studioAdminMounts = [
         "/admin/home", "/admin/agentsam", "/admin/chats", "/admin/analytics",
+        "/admin/build", "/admin/operations",
         "/admin/artifacts", "/admin/browse", "/admin/cad", "/admin/campaigns",
         "/admin/canvas", "/admin/cli", "/admin/cms", "/admin/collaborate",
         "/admin/content", "/admin/database", "/admin/docs", "/admin/files",
         "/admin/forms", "/admin/goalguru", "/admin/help/cms", "/admin/ideas",
         "/admin/library", "/admin/mail", "/admin/media", "/admin/moviemode",
         "/admin/onboarding-preview", "/admin/projects", "/admin/samsketch",
-        "/admin/settings", "/admin/sites", "/admin/store",
+        "/admin/settings", "/admin/store",
         "/admin/themes", "/admin/tickets", "/admin/widgets",
         "/admin/apps/ecommerce-cms-agentsam",
       ];
-      const isStudioAdminDestination = !path.startsWith("/admin/analytics/") &&
-        studioAdminMounts.some((mount) => path === mount || path.startsWith(mount + "/"));
+      // Query-addressed platform analytics still belongs to Studio. Keep
+      // analytics child documents on their existing packaged-app path.
+      const isStudioAnalyticsDestination = path.split("?", 1)[0].replace(/\/$/, "") === "/admin/analytics";
+      const isStudioBuildDestination = ["/admin/build", "/admin/operations"].includes(path.split("?", 1)[0].replace(/\/$/, ""));
+      const isStudioAdminDestination = isStudioAnalyticsDestination || isStudioBuildDestination || (!path.startsWith("/admin/analytics/") &&
+        studioAdminMounts.some((mount) => path === mount || path.startsWith(mount + "/")));
       const destination = path.startsWith("/admin/") && isStudioAdminDestination ? path
         : path.startsWith("/admin/")
           ? "/admin/apps/ecommerce-cms-agentsam?page=" + encodeURIComponent(path)

@@ -167,10 +167,20 @@ try {
     console.log('PASS ' + path + ' -> ' + canonicalPath + ' -> identity login');
   }
 
+  // Retired Sites URLs never render a page of their own.
+  for (const path of ['/sites', '/admin/sites', '/admin/sites/?showcase=resolve']) {
+    const response = await request(path);
+    const login = new URL(response.headers.get('location') || '/', base);
+    if (response.status !== 302 || login.pathname !== '/auth/login') {
+      throw new Error(path + ' must require identity before entering the Store, got ' +
+        response.status + ' -> ' + login.pathname);
+    }
+    console.log('PASS ' + path + ' -> identity login (retired Sites URL)');
+  }
+
   // Retired dashboard aliases are permanent compatibility redirects, then the
   // canonical destination must enforce the same identity boundary.
   const legacyAdminRedirects = [
-    ['/sites?showcase=resolve', '/admin/sites?showcase=resolve'],
     ['/chats', '/admin/chats'],
     ['/forms', '/admin/forms'],
     ['/settings/general', '/admin/settings/general'],
@@ -271,6 +281,7 @@ try {
   // with a client-error status, never a 5xx and never a success.
   const rcProbes = [
     ['POST /api/machines/pair', '/api/machines/pair', { method: 'POST', body: { code: 'agsm-0000-0000-0000' } }],
+    ['POST /api/machines/tool', '/api/machines/tool', { method: 'POST', body: { tool: 'machine_list' } }],
     ['POST /api/machines/report', '/api/machines/report', { method: 'POST', headers: { authorization: 'Bearer agsmc_smoke_forged_credential' }, body: { verify: true } }],
     ['GET /api/machines', '/api/machines', {}],
     ['POST /api/machines', '/api/machines', { method: 'POST', body: { name: 'smoke' } }],

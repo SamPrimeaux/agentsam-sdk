@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -114,6 +114,41 @@ function ensurePackageInstall({ cwd, requiredPaths, npm, npmVersion, environment
   return { installed: true, reused: false };
 }
 
+// Only the hosted, checked-out SDK build may select unpublished workspace
+// sources. Standalone app installs keep using their ordinary registry lockfile.
+// Overlay named package links after the lockfile install, never the whole tree.
+const HOSTED_SOURCE_PACKAGES = Object.freeze([
+  ['@inneranimalmedia/agentsam-provider-completeful', 'packages/providers/completeful'],
+  ['@inneranimalmedia/agentsam-cms', 'packages/agentsam-cms'],
+  ['@inneranimalmedia/agentsam-merch', 'packages/agentsam-merch'],
+]);
+export function checkoutSourcePackages(appDirectory) {
+  const root = path.resolve(appDirectory, '../..');
+  if (path.resolve(appDirectory) !== path.join(root, 'apps', 'ecommerce-cms-agentsam')) return null;
+  try {
+    if (JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).name !== '@inneranimalmedia/agentsam-sdk') return null;
+  } catch { return null; }
+  const sources = HOSTED_SOURCE_PACKAGES.map(([name, relative]) => {
+    const source = path.join(root, relative);
+    if (JSON.parse(readFileSync(path.join(source, 'package.json'), 'utf8')).name !== name) throw new Error('Unexpected hosted source package: ' + name);
+    return {name, source};
+  });
+  return { root, sources };
+}
+
+export function linkHostedSourcePackages(appDirectory, checkout, log = console.log) {
+  for (const {name, source} of checkout.sources) {
+    const target = path.join(appDirectory, 'node_modules', name);
+    let existing;
+    try { existing = lstatSync(target); } catch {}
+    if (existing?.isSymbolicLink() && existsSync(target) && realpathSync(target) === realpathSync(source)) continue;
+    if (existing) rmSync(target, { recursive: true, force: true });
+    mkdirSync(path.dirname(target), { recursive: true });
+    symlinkSync(source, target, 'junction');
+    log('[ecommerce-deps] hosted checkout source: ' + name);
+  }
+}
+
 export function installStudioDependencies({
   appDirectory = APP,
   environment = process.env,
@@ -130,7 +165,16 @@ export function installStudioDependencies({
     { cwd: appDirectory, label: 'Ecommerce app', requiredPaths: ['node_modules/esbuild/package.json'] },
     { cwd: path.join(appDirectory, 'frontend'), label: 'Ecommerce frontend', requiredPaths: ['node_modules/vite/package.json', 'node_modules/react/package.json'] },
   ];
-  return targets.map((target) => ensurePackageInstall({ ...target, npm, npmVersion: version, environment: env, forceClean: clean, run, log }));
+  const results = targets.map((target) => ensurePackageInstall({ ...target, npm, npmVersion: version, environment: env, forceClean: clean, run, log }));
+  const checkout = checkoutSourcePackages(appDirectory);
+  if (checkout) {
+    // The native typed provider entrypoint requires its checked-out build.
+    run(npm, ['run', 'build', '--workspace', '@inneranimalmedia/agentsam-provider-completeful'], {
+      cwd: checkout.root, stdio: 'inherit', env,
+    });
+    linkHostedSourcePackages(appDirectory, checkout, log);
+  }
+  return results;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -459,7 +459,7 @@ export function mcpServerTemplates(input = {}) {
       '@modelcontextprotocol/sdk': '1.32.1',
       zod: '4.6.7',
     },
-    devDependencies: { wrangler: '4.157.0' },
+    devDependencies: { wrangler: '4.177.0' },
   };
 
   return applyRuntimeAdapter(config, {

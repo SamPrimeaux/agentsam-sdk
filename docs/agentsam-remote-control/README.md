@@ -1,8 +1,8 @@
 # AgentSam Remote Control
 
-AgentSam Remote Control (AgentSamRC) is an installable AgentSam plugin and runtime capability. It connects the existing AgentSam plugin/MCP authorization system to machines running `agentsamd`, and to the machine/runtime connection surfaces in AgentSam Web and Desktop.
+AgentSam Remote Control (AgentSamRC) is an independently installable MCP plugin for terminal, filesystem, search, process and interactive terminal-session operations. Its local mode uses stdio and the permissions of the launching OS user; it requires no AgentSam account, SDK, agentsamd or Go. Its remote mode consumes the existing authenticated AgentSam MCP resource.
 
-AgentSamRC is a separate product and protected MCP resource. It does not replace or depend on InnerAnimalMedia MCP. The current reference deployment hosts its MCP routes inside the existing Local Studio Worker; the standalone device package is already separate. Independent server composition from portable SDK packages is the target and must pass deployment and packaged-install acceptance tests before being advertised as available.
+The reference deployment hosts its protected MCP routes inside the existing Local Studio Worker. The RC package owns its public control-tool catalog and schema; the hosted SDK composition injects Identity authorization, account policy, Runtime Protocol execution and receipts. It does not bundle these deployment responsibilities into the local plugin.
 
 ## Product boundary
 
@@ -17,22 +17,19 @@ The runtime is not a generic public shell. Tool availability is derived from act
 
 ## Start AgentSam Remote Control
 
-The standalone `@inneranimalmedia/agentsam-rc` package bundles the canonical runtime installer without requiring a separate SDK installation or SDK release. Use the lifecycle command:
+Local MCP client configuration:
+
+    npx -y @inneranimalmedia/agentsam-rc@latest mcp
+
+See the [standalone package instructions](../../packages/agentsam-rc/README.md) for local stdio configuration and the authenticated remote MCP proxy. For an OAuth-capable client, connect directly to the existing protected MCP resource. RC itself does not provision or manage machines, containers, tunnels, account keys or OAuth grants.
+
+## Manage runtimes in AgentSam SDK / Studio
+
+Machine enrollment, setup, connection reporting and tunnel control are existing SDK/runtime responsibilities. With AgentSam SDK installed, use the existing lifecycle:
 
 ```bash
-npx @inneranimalmedia/agentsam-rc@latest remote
-```
-
-The guided command signs in through the selected AgentSam installation, confirms the device and requests permission to pair, then reuses or creates its account-owned machine connection and verifies the runtime. The existing SDK setup planner remains available for developers. A self-hosted installation can be selected with `--server`. The executable is installed in `~/.local/bin/agentsamd` on macOS/Linux; private credentials remain under `~/.agentsam/`. It then asks how this machine should be reached. The current reference host provides enrollment and machine management. A compatible independently configured server can be selected through the same contract once verified; no new per-plugin Durable Object is implied.
-
-For non-interactive use, choose the transport explicitly:
-
-```bash
-# Pair and run locally only; no outside machine can reach it.
-npx -y @inneranimalmedia/agentsam-rc remote start --yes --local-only
-
-# Start a Cloudflare quick tunnel (cloudflared must already be installed).
-npx -y @inneranimalmedia/agentsam-rc remote start --yes --via cloudflare
+agentsam remote start --yes --local-only
+agentsam remote start --yes --via cloudflare
 ```
 
 Cloudflare quick tunnels use an isolated temporary configuration, leaving existing named-tunnel ingress unchanged. AgentSam verifies the public daemon health endpoint before registering the address; a failed candidate does not replace or clear the existing registration. Prefer a customer-managed stable HTTPS endpoint when available. Cloudflare quick tunnels create a public HTTPS endpoint. Every request still requires the machine credential, but use the public tunnel only when needed. Tailscale and SSH are available as private alternatives; `--via url --address https://…` registers a customer-managed endpoint without starting a tunnel process.
@@ -40,12 +37,12 @@ Cloudflare quick tunnels use an isolated temporary configuration, leaving existi
 Check, diagnose and stop the controller:
 
 ```bash
-npx -y @inneranimalmedia/agentsam-rc remote status
-npx -y @inneranimalmedia/agentsam-rc remote doctor
-npx -y @inneranimalmedia/agentsam-rc remote stop
+agentsam remote status
+agentsam remote doctor
+agentsam remote stop
 ```
 
-`remote stop` stops a tunnel launched by `remote start`, clears its registered endpoint, and stops `agentsamd`; it preserves the machine pairing. `remote disconnect` additionally removes this computer's local pairing credential. Removing the account-owned machine record remains an explicit action under `agentsam rc machines remove`.
+`remote stop` stops a tunnel launched by `remote start`, clears its registered endpoint, and stops `agentsamd`; it preserves the machine pairing. `remote disconnect` additionally removes this computer's local pairing credential. Removing the account-owned machine record remains an explicit action in the machine-management surface.
 
 For lower-level control, the underlying commands remain available:
 
@@ -82,7 +79,9 @@ The expose command requires `cloudflared` to be installed and available on `PATH
 
 Pairing codes are one-time and expire after ten minutes. Loopback addresses are not marked as remotely reachable; a machine becomes active for remote execution only after a public HTTPS endpoint is registered.
 
-## Terminal output storage
+## Hosted terminal output storage
+
+Local stdio RC retains bounded output in its own process only; the following applies to authenticated hosted execution.
 
 Terminal output is retained so a caller can retrieve output that was too long for the initial MCP response. It uses the existing `ARTIFACTS` Worker binding, which is already mapped to the `artifacts` bucket. It does not query the `r2_buckets` table, add another bucket binding, or create a separate terminal-output bucket.
 

@@ -1,9 +1,10 @@
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getCliCommand } from '../../src/cli/command-catalog.js';
 import { resolveMachineBinary } from '../../src/commands/machine-binary.js';
 import {
@@ -37,6 +38,48 @@ test('resolveMachineBinary finds crate binary or cargo fallback in this repo', (
     assert.equal(resolution.kind, 'cargo');
     assert.equal(fs.existsSync(resolution.manifest), true);
   }
+});
+
+test('an installed package never compiles Machine during inspection', (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-installed-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  // The shipped layout: resolver plus crate sources, and no .git beside them.
+  for (const file of ['src/commands/machine-binary.js', 'src/commands/machine-runtime.js', 'native/agentsam-machine/Cargo.toml']) {
+    fs.mkdirSync(path.dirname(path.join(temp, file)), { recursive: true });
+    fs.copyFileSync(path.join(root, file), path.join(temp, file));
+  }
+  fs.writeFileSync(path.join(temp, 'package.json'), '{"type":"module"}');
+  fs.writeFileSync(path.join(temp, 'cargo'), '#!/bin/sh\n', { mode: 0o755 });
+  const resolve = () => spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import(${JSON.stringify(pathToFileURL(path.join(temp, 'src/commands/machine-binary.js')).href)}).then(m => console.log(m.resolveMachineBinary().kind))`,
+  ], { encoding: 'utf8', env: { PATH: `${temp}:${process.env.PATH}`, AGENTSAM_HOME: path.join(temp, 'home') } }).stdout.trim();
+
+  assert.equal(resolve(), 'missing');
+  fs.mkdirSync(path.join(temp, '.git'));
+  assert.equal(resolve(), 'cargo');
+});
+
+test('machine inspect leaves git status clean and keeps an existing ignore file', (t) => {
+  if (process.platform === 'win32') return;
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-clean-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const repo = path.join(temp, 'repo');
+  fs.mkdirSync(repo);
+  spawnSync('git', ['init', '-q'], { cwd: repo });
+  // Stand-in for a published engine, which writes state but no ignore file.
+  const engine = path.join(temp, 'engine');
+  fs.writeFileSync(engine, '#!/bin/sh\nmkdir -p "$2/.agentsam/machine/runs/r"\necho {} > "$2/.agentsam/machine/runs/r/summary.json"\necho {}\n', { mode: 0o755 });
+  const inspect = () => spawnSync(process.execPath, [path.join(root, 'src/cli.js'), 'machine', 'inspect', repo, '--json'], {
+    encoding: 'utf8', env: { ...process.env, AGENTSAM_HOME: path.join(temp, 'home'), AGENTSAM_MACHINE_BIN: engine },
+  });
+  const status = () => spawnSync('git', ['status', '--porcelain', '-uall'], { cwd: repo, encoding: 'utf8' }).stdout;
+
+  assert.equal(inspect().status, 0);
+  assert.equal(status(), '');
+  const ignore = path.join(repo, '.agentsam/machine/.gitignore');
+  fs.writeFileSync(ignore, 'cache/\n');
+  assert.equal(inspect().status, 0);
+  assert.equal(fs.readFileSync(ignore, 'utf8'), 'cache/\n');
 });
 
 test('machine crate carries a synchronized publish-safe source-type contract', () => {

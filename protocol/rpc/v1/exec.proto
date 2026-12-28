@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package agentsam.runtime.v1;
+
+option go_package = "github.com/inneranimalmedia/agentsam-go-worker/internal/rpcpb;rpcpb";
+
+// Mirrors agentsamd POST /v1/exec (internal/execapi/exec.go).
+// argv only: command is never a shell string.
+service ExecService {
+  rpc Exec(ExecRequest) returns (ExecResponse);
+}
+
+message ExecRequest {
+  string command = 1;
+  repeated string args = 2;
+  string cwd = 3;
+  // 0 means the daemon default. The daemon clamps to its own maximum.
+  uint32 timeout_ms = 4;
+  map<string, string> env = 5;
+}
+
+message ExecResponse {
+  bool ok = 1;
+  int32 exit_code = 2;
+  string stdout = 3;
+  string stderr = 4;
+  string output = 5;
+  int64 duration_ms = 6;
+  bool timed_out = 7;
+}

@@ -36,7 +36,7 @@
   },
   "counts": {
     "commands": 107,
-    "tools": 442,
+    "tools": 429,
     "skills": 50,
     "scripts": 141,
     "hooks": 9,
@@ -2060,10 +2060,10 @@
       "verification": null
     },
     {
-      "id": "cli_0e45c919552003c3ad3c1865",
+      "id": "cli_17356f171be777462655fc00",
       "package_manager": "pip",
       "package_name": "agentsam-sdk",
-      "package_version": "0.3.1",
+      "package_version": "0.3.3",
       "executable": "agentsam",
       "command_key": "py cad build",
       "command_words": [
@@ -2076,16 +2076,16 @@
       "description": "run the fixed FreeCAD adapter locally on a JSON request",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "47341f02b6788feb7593ea6d4de3670dc5d41a03df717c939f707f31f95f5906",
+      "source_sha256": "a320f0cdc05df616ade8d0782bbdd4e62ba8ff344455190feb14cd132de05fe3",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
     },
     {
-      "id": "cli_6180d297e862cc6d23b0aec9",
+      "id": "cli_05a71b429cf0b9f908eca6c9",
       "package_manager": "pip",
       "package_name": "agentsam-sdk",
-      "package_version": "0.3.1",
+      "package_version": "0.3.3",
       "executable": "agentsam",
       "command_key": "py cad doctor",
       "command_words": [
@@ -2098,16 +2098,16 @@
       "description": "verify FreeCAD/OCCT with a real solid operation",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "c0824cec90e242e045811f920b8415c5858acce4b9086805c900e6c92e7198ee",
+      "source_sha256": "61a1223779083a1c8697444cba3f70d5850f1b5b0e84fc3b16a7e571cec82d34",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
     },
     {
-      "id": "cli_70d657b75ae31ba99f305f6f",
+      "id": "cli_4d8e6898e18e7f32e1fb4448",
       "package_manager": "pip",
       "package_name": "agentsam-sdk",
-      "package_version": "0.3.1",
+      "package_version": "0.3.3",
       "executable": "agentsam",
       "command_key": "py data agentsam-walk",
       "command_words": [
@@ -2120,16 +2120,16 @@
       "description": "walk agentsam_* tables",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "0ba11b14b19697f80d107447efc3705037945111cc9b72f9c2ead62544307eab",
+      "source_sha256": "5b902043f3d9f4033cb44f582172301a500582a59065762b0027bb41ae92a442",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
     },
     {
-      "id": "cli_9911d0dbaeb95a4997bcd4d6",
+      "id": "cli_9f05a1eed27057f8378b243f",
       "package_manager": "pip",
       "package_name": "agentsam-sdk",
-      "package_version": "0.3.1",
+      "package_version": "0.3.3",
       "executable": "agentsam",
       "command_key": "py data d1-bloat",
       "command_words": [
@@ -2142,16 +2142,16 @@
       "description": "database-scoped D1 audit (--quick=counts, --full=text sizes)",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "48d56e0690c48394d3dbd1994aec0859c6ee5a62bfdcdcb9b6a237f95ca28deb",
+      "source_sha256": "81059948dc6e0c45435e8e52515f2410b00a1cfb2b3bf777168ba36697fb31b7",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
     },
     {
-      "id": "cli_814b1a131509d2a66b4d548f",
+      "id": "cli_88d7591704932070b5140936",
       "package_manager": "pip",
       "package_name": "agentsam-sdk",
-      "package_version": "0.3.1",
+      "package_version": "0.3.3",
       "executable": "agentsam",
       "command_key": "py doctor",
       "command_words": [
@@ -2163,16 +2163,16 @@
       "description": "check installed Python SDK and optional native runtimes",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "a613087cb243387d37b7cc422ecf78452c2d389b69bf4e62903c7bd7d2949238",
+      "source_sha256": "15cba7c26fe1ff5d9b74dea32c307bae124b4bac12e4c2609327d74cde99eacb",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
     },
     {
-      "id": "cli_661c653f585c36bb5bb097a0",
+      "id": "cli_fb9a10743e9b2ce6d6ba73cf",
       "package_manager": "pip",
       "package_name": "agentsam-sdk",
-      "package_version": "0.3.1",
+      "package_version": "0.3.3",
       "executable": "agentsam",
       "command_key": "py repository inspect",
       "command_words": [
@@ -2185,16 +2185,16 @@
       "description": "file walk: sizes + dates (+ optional --dupes SHA-256 groups)",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "5ed6a664c7eb0e2e86e3d734a1700fe0cddd6772f9b6a9d8ee772fb3f21e40f0",
+      "source_sha256": "f83bb0b11fc255ae9a8e288c4023b4d51d51adad4756a4155c9fe3c08dde3b26",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
     },
     {
-      "id": "cli_f95c61be2d73d9be0e76eaa1",
+      "id": "cli_55afcec3f59edef25cd07ba3",
       "package_manager": "pip",
       "package_name": "agentsam-sdk",
-      "package_version": "0.3.1",
+      "package_version": "0.3.3",
       "executable": "agentsam",
       "command_key": "py repository inventory",
       "command_words": [
@@ -2207,16 +2207,16 @@
       "description": "file counts + sizes by logical category (jq-friendly JSON)",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "011e8907cb6f7e0159856544376247072fa7b25e4dcee9e15251449260246cf4",
+      "source_sha256": "4a1ce742aa55fcf643a1efcd59e6f66fc312cc600c2a5e13f926b76bdaebfb67",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
     },
     {
-      "id": "cli_10446c3062d99a542dfd5ee1",
+      "id": "cli_523a85a837134aeb7a741cfe",
       "package_manager": "pip",
       "package_name": "agentsam-sdk",
-      "package_version": "0.3.1",
+      "package_version": "0.3.3",
       "executable": "agentsam",
       "command_key": "py repository scan-bloat",
       "command_words": [
@@ -2229,7 +2229,7 @@
       "description": "largest runtime source files (KB/lines/est. tokens)",
       "topic": "py",
       "source_path": "python/agentsam_sdk/cli.py",
-      "source_sha256": "ed0ddd16cc59cca411b750a22fa254d1b42ecae0908429b3c4b78b2397423024",
+      "source_sha256": "583aa6cfb7e44ccc8900107be44eb9bc24d67ce7a1ceff89c44c7a1c7951c44d",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -2339,221 +2339,6 @@
       "authorization_state": "not_evaluated",
       "database_key": null,
       "descriptor_sha256": "93c5005cbceda01159928365481fa865ec894086c39d2802420eee26126a2c33"
-    },
-    {
-      "id": "agentsam.container.connect",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "container.connect",
-      "product": "agentsam-rc",
-      "description": "Open an interactive shell session in a running container. Returns the session to attach to.",
-      "title": "Open a container shell",
-      "required_scopes": [
-        "container.execute"
-      ],
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "container.connect",
-      "risk": "write",
-      "database_key": "agentsam.container.connect",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "99309edeb3d9acb5e182cf4db37cff5c77c4af6d1e9b5f18992c01d73b3eeacc"
-    },
-    {
-      "id": "agentsam.container.create",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "container.create",
-      "product": "agentsam-rc",
-      "description": "Create a container from an image on a ready substrate. Nothing is mounted, published or made read-only unless requested.",
-      "title": "Create a container",
-      "required_scopes": [
-        "container.manage"
-      ],
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "container.create",
-      "risk": "write",
-      "database_key": "agentsam.container.create",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "45a04baf0ea51eb00b9827dcb41dab5c90c84452800364cb428f9b096fe45a23"
-    },
-    {
-      "id": "agentsam.container.delete",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "container.delete",
-      "product": "agentsam-rc",
-      "description": "Delete a container.",
-      "title": "Delete a container",
-      "required_scopes": [
-        "container.manage"
-      ],
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "container.delete",
-      "risk": "write",
-      "database_key": "agentsam.container.delete",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "21291a5ae5cf9b58cee503cccc95d7ca88cff8aee9ec19013c66d543ee263649"
-    },
-    {
-      "id": "agentsam.container.inspect",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "container.inspect",
-      "product": "agentsam-rc",
-      "description": "Image, resources, mounts, published ports and state of one container.",
-      "title": "Inspect a container",
-      "required_scopes": [
-        "container.read"
-      ],
-      "annotations": {
-        "readOnlyHint": true,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "container.inspect",
-      "risk": "read_only",
-      "database_key": "agentsam.container.inspect",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "3a3bdba1782a43c4ea6e7206bf4c93b431f0e020338c82c4b64b48e88a44f064"
-    },
-    {
-      "id": "agentsam.container.list",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "container.list",
-      "product": "agentsam-rc",
-      "description": "List containers on the machine behind an explicit connection_id, with each container substrate readiness and setup guidance.",
-      "title": "List containers",
-      "required_scopes": [
-        "container.read"
-      ],
-      "annotations": {
-        "readOnlyHint": true,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "container.list",
-      "risk": "read_only",
-      "database_key": "agentsam.container.list",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "65c4531e4890066e2e14127029121896c005b7fa4f49eed9b3d3e15e82142719"
-    },
-    {
-      "id": "agentsam.container.start",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "container.start",
-      "product": "agentsam-rc",
-      "description": "Start a container, or with scope provider start the container substrate service itself.",
-      "title": "Start a container",
-      "required_scopes": [
-        "container.manage"
-      ],
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "container.start",
-      "risk": "write",
-      "database_key": "agentsam.container.start",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "9053dac58ea3f15a2cbbc3e47fe73ec3621a3f090dd0f0d06598347ce9ca10ce"
-    },
-    {
-      "id": "agentsam.container.stop",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "container.stop",
-      "product": "agentsam-rc",
-      "description": "Stop a running container.",
-      "title": "Stop a container",
-      "required_scopes": [
-        "container.manage"
-      ],
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "container.stop",
-      "risk": "write",
-      "database_key": "agentsam.container.stop",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "1b9daf0af23fa02f2996831d31a830b44ad38a074fd6fcc9b30de481229ffa3a"
     },
     {
       "id": "agentsam.rc.fs.edit",
@@ -2829,192 +2614,6 @@
       "authorization_state": "not_evaluated",
       "activation": false,
       "descriptor_sha256": "4ae1fef8fadc247d63286a1eb616dd2df0c13ce879af8a803003e04e5e9b8cec"
-    },
-    {
-      "id": "agentsam.rc.machine.pair",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "rc.machine.pair",
-      "product": "agentsam-rc",
-      "description": "Create a one-time enrollment code for a new machine, or attach an agentsamd runtime to an existing machine instance.",
-      "title": "Pair an AgentSam machine",
-      "required_scopes": [
-        "terminal.manage"
-      ],
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "rc.machine.pair",
-      "risk": "write",
-      "database_key": "agentsam.rc.machine.pair",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "c3c96534dca84d20150f2af3a489611353c2ed33c7311b025f394a64365b538c"
-    },
-    {
-      "id": "agentsam.rc.machine.remove",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "rc.machine.remove",
-      "product": "agentsam-rc",
-      "description": "Remove an account-owned machine registration and its connection credentials. The terminal.manage OAuth scope authorizes this operation.",
-      "title": "Remove an AgentSam machine",
-      "required_scopes": [
-        "terminal.manage"
-      ],
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "rc.machine.remove",
-      "risk": "write",
-      "database_key": "agentsam.rc.machine.remove",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "a5238face1d5de929a86e689228753d89c2f3ac9fb6940b54a28c4f84e91a852"
-    },
-    {
-      "id": "agentsam.rc.machine.revoke",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "rc.machine.revoke",
-      "product": "agentsam-rc",
-      "description": "Revoke active runtime credentials and disable remote execution for the selected account-owned machine connection.",
-      "title": "Revoke AgentSam machine credentials",
-      "required_scopes": [
-        "terminal.manage"
-      ],
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "rc.machine.revoke",
-      "risk": "write",
-      "database_key": "agentsam.rc.machine.revoke",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "0f3e8e9d2f9aa6c81805103300fe65fb59fcba4895cfb697c74110c26c78ef59"
-    },
-    {
-      "id": "agentsam.rc.machine.rotate",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "rc.machine.rotate",
-      "product": "agentsam-rc",
-      "description": "Issue a replacement one-time pairing code without interrupting the current machine; credentials are replaced only after successful redemption.",
-      "title": "Rotate AgentSam machine credentials",
-      "required_scopes": [
-        "terminal.manage"
-      ],
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "rc.machine.rotate",
-      "risk": "write",
-      "database_key": "agentsam.rc.machine.rotate",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "f0f0daef4279342f2c6bad66b318c643353f17fcb5761541ca967ab8185a1d85"
-    },
-    {
-      "id": "agentsam.rc.machine.tunnel",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "rc.machine.tunnel",
-      "product": "agentsam-rc",
-      "description": "Set or clear the public HTTPS tunnel endpoint for an account-owned machine connection.",
-      "title": "Configure an AgentSam machine tunnel",
-      "required_scopes": [
-        "terminal.manage"
-      ],
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "rc.machine.tunnel",
-      "risk": "write",
-      "database_key": "agentsam.rc.machine.tunnel",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "42522d73c2690077e3e8e0f2468227dd5f8b9f383f375f8c45fa21d9194572b2"
-    },
-    {
-      "id": "agentsam.rc.machine.update",
-      "kind": "mcp_tool",
-      "source": "src/mcp/server/rc/manifest.js",
-      "sources": [
-        "src/mcp/server/rc/manifest.js",
-        "src/mcp/server/rc/tools.js"
-      ],
-      "mcp_name": "rc.machine.update",
-      "product": "agentsam-rc",
-      "description": "Update an account-owned machine connection name, execution lane, active/default state, priority or endpoint.",
-      "title": "Update an AgentSam machine",
-      "required_scopes": [
-        "terminal.manage"
-      ],
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "handler_module": "agentsam-rc",
-      "handler_action": "rc.machine.update",
-      "risk": "write",
-      "database_key": "agentsam.rc.machine.update",
-      "compatibility_wrapper": false,
-      "state": "source_mcp_declared",
-      "authorization_state": "not_evaluated",
-      "activation": false,
-      "descriptor_sha256": "29a433076fde609c7c2e151e36492914508392bb57c66f9b34cc6bf0694a15da"
     },
     {
       "id": "agentsam.rc.machines.list",
@@ -20479,7 +20078,7 @@
       "name": "prepack",
       "package_name": "@inneranimalmedia/agentsam-sdk",
       "source": "package.json#scripts.prepack",
-      "source_sha256": "e66fdd76d1481abc524d30feec2b5e58f745d0cb0e3e5327347315aee7c297fa",
+      "source_sha256": "76c672e63586933c65689c7b51c8933c89d222276a6b135f8ebdea6ef79a2444",
       "state": "source_declared_only",
       "safe_to_run": false,
       "approval_required": true

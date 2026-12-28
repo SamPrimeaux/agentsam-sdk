@@ -207,6 +207,19 @@ test('desktop host validates product destinations before navigation and leaves t
       assert.equal(consoleDestination('/admin/analytics' + section), '/admin/analytics' + section);
     }
 
+    for (const section of ['overview', 'usage', 'tool-usage', 'performance', 'health', 'scores', 'finance', 'security', 'unknown']) {
+      assert.equal(consoleDestination('/admin/analytics?section=' + section), '/admin/analytics?section=' + section);
+    }
+    assert.equal(consoleDestination('/admin/analytics/?section=usage'), '/admin/analytics?section=usage');
+    assert.equal(consoleDestination('/admin/analytics?section=usage&section=finance'), null);
+    assert.equal(consoleDestination('/admin/analytics?section=usage&site_id=foreign'), null);
+    assert.equal(consoleDestination('/admin/analytics?other=usage'), null);
+    assert.equal(consoleDestination('/admin/build?view=tunnels'), '/admin/build?view=tunnels');
+    assert.equal(consoleDestination('/admin/operations?section=email'), '/admin/operations?section=email');
+    assert.equal(consoleDestination('/admin/analytics/finance?section=usage'), null);
+    host.navigate('/admin/analytics?section=tool-usage');
+    assert.deepEqual(destinations.splice(0), ['/admin/analytics?section=tool-usage']);
+
     const themeEditor = '/admin/sites/site_a/themes/theme_plain-jane/editor/home';
     assert.equal(consoleDestination(themeEditor),
       '/apps/ecommerce-cms-agentsam?page=' + encodeURIComponent(themeEditor));

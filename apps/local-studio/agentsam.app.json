@@ -31,6 +31,7 @@
     "agent.tools"
   ],
   "integrations": {
+    "cloudflare_access": { "external_evaluation": { "team_domain": "meauxbility.cloudflareaccess.com", "machine_route_hostname": "localpty.inneranimalmedia.com" } },
     "mcp": {
       "plugin_key": "agentsam-rc",
       "oauth": {

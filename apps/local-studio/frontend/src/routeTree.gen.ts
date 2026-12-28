@@ -35,7 +35,6 @@ import { Route as appsProjectsRouteImport } from './routes/(apps)/projects'
 import { Route as appsSamsketchRouteImport } from './routes/(apps)/samsketch'
 import { Route as appsSamspeaksRouteImport } from './routes/(apps)/samspeaks'
 import { Route as appsSettingsRouteImport } from './routes/(apps)/settings'
-import { Route as appsSitesRouteImport } from './routes/(apps)/sites'
 import { Route as appsStoreRouteImport } from './routes/(apps)/store'
 import { Route as appsThemesRouteImport } from './routes/(apps)/themes'
 import { Route as appsTicketsRouteImport } from './routes/(apps)/tickets'
@@ -49,6 +48,7 @@ import { Route as appsAdminAgentsamRouteImport } from './routes/(apps)/admin/age
 import { Route as appsAdminAnalyticsRouteImport } from './routes/(apps)/admin/analytics'
 import { Route as appsAdminArtifactsRouteImport } from './routes/(apps)/admin/artifacts'
 import { Route as appsAdminBrowseRouteImport } from './routes/(apps)/admin/browse'
+import { Route as appsAdminBuildRouteImport } from './routes/(apps)/admin/build'
 import { Route as appsAdminCadRouteImport } from './routes/(apps)/admin/cad'
 import { Route as appsAdminCampaignsRouteImport } from './routes/(apps)/admin/campaigns'
 import { Route as appsAdminCanvasRouteImport } from './routes/(apps)/admin/canvas'
@@ -73,7 +73,6 @@ import { Route as appsAdminProjectsRouteImport } from './routes/(apps)/admin/pro
 import { Route as appsAdminSamsketchRouteImport } from './routes/(apps)/admin/samsketch'
 import { Route as appsAdminSamspeaksRouteImport } from './routes/(apps)/admin/samspeaks'
 import { Route as appsAdminSettingsRouteImport } from './routes/(apps)/admin/settings'
-import { Route as appsAdminSitesRouteImport } from './routes/(apps)/admin/sites'
 import { Route as appsAdminStoreRouteImport } from './routes/(apps)/admin/store'
 import { Route as appsAdminStructureRouteImport } from './routes/(apps)/admin/structure'
 import { Route as appsAdminSubscribersRouteImport } from './routes/(apps)/admin/subscribers'
@@ -264,11 +263,6 @@ const appsSettingsRoute = appsSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
-const appsSitesRoute = appsSitesRouteImport.update({
-  id: '/(apps)/sites',
-  path: '/sites',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const appsStoreRoute = appsStoreRouteImport.update({
   id: '/(apps)/store',
   path: '/store',
@@ -332,6 +326,11 @@ const appsAdminArtifactsRoute = appsAdminArtifactsRouteImport.update({
 const appsAdminBrowseRoute = appsAdminBrowseRouteImport.update({
   id: '/browse',
   path: '/browse',
+  getParentRoute: () => appsAdminRouteRoute,
+} as any)
+const appsAdminBuildRoute = appsAdminBuildRouteImport.update({
+  id: '/build',
+  path: '/build',
   getParentRoute: () => appsAdminRouteRoute,
 } as any)
 const appsAdminCadRoute = appsAdminCadRouteImport.update({
@@ -453,11 +452,6 @@ const appsAdminSamspeaksRoute = appsAdminSamspeaksRouteImport.update({
 const appsAdminSettingsRoute = appsAdminSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
-  getParentRoute: () => appsAdminRouteRoute,
-} as any)
-const appsAdminSitesRoute = appsAdminSitesRouteImport.update({
-  id: '/sites',
-  path: '/sites',
   getParentRoute: () => appsAdminRouteRoute,
 } as any)
 const appsAdminStoreRoute = appsAdminStoreRouteImport.update({
@@ -798,7 +792,6 @@ export interface FileRoutesByFullPath {
   '/samsketch': typeof appsSamsketchRoute
   '/samspeaks': typeof appsSamspeaksRoute
   '/settings': typeof appsSettingsRouteWithChildren
-  '/sites': typeof appsSitesRoute
   '/store': typeof appsStoreRoute
   '/themes': typeof appsThemesRoute
   '/tickets': typeof appsTicketsRoute
@@ -811,6 +804,7 @@ export interface FileRoutesByFullPath {
   '/admin/analytics': typeof appsAdminAnalyticsRouteWithChildren
   '/admin/artifacts': typeof appsAdminArtifactsRouteWithChildren
   '/admin/browse': typeof appsAdminBrowseRoute
+  '/admin/build': typeof appsAdminBuildRoute
   '/admin/cad': typeof appsAdminCadRoute
   '/admin/campaigns': typeof appsAdminCampaignsRoute
   '/admin/canvas': typeof appsAdminCanvasRoute
@@ -835,7 +829,6 @@ export interface FileRoutesByFullPath {
   '/admin/samsketch': typeof appsAdminSamsketchRoute
   '/admin/samspeaks': typeof appsAdminSamspeaksRoute
   '/admin/settings': typeof appsAdminSettingsRouteWithChildren
-  '/admin/sites': typeof appsAdminSitesRoute
   '/admin/store': typeof appsAdminStoreRoute
   '/admin/structure': typeof appsAdminStructureRoute
   '/admin/subscribers': typeof appsAdminSubscribersRoute
@@ -920,7 +913,6 @@ export interface FileRoutesByTo {
   '/media': typeof appsMediaRouteWithChildren
   '/samsketch': typeof appsSamsketchRoute
   '/samspeaks': typeof appsSamspeaksRoute
-  '/sites': typeof appsSitesRoute
   '/store': typeof appsStoreRoute
   '/themes': typeof appsThemesRoute
   '/tickets': typeof appsTicketsRoute
@@ -931,6 +923,7 @@ export interface FileRoutesByTo {
   '/onboarding/companion': typeof OnboardingCompanionRoute
   '/admin/agentsam': typeof appsAdminAgentsamRoute
   '/admin/browse': typeof appsAdminBrowseRoute
+  '/admin/build': typeof appsAdminBuildRoute
   '/admin/cad': typeof appsAdminCadRoute
   '/admin/campaigns': typeof appsAdminCampaignsRoute
   '/admin/canvas': typeof appsAdminCanvasRoute
@@ -953,7 +946,6 @@ export interface FileRoutesByTo {
   '/admin/operations': typeof appsAdminOperationsRoute
   '/admin/samsketch': typeof appsAdminSamsketchRoute
   '/admin/samspeaks': typeof appsAdminSamspeaksRoute
-  '/admin/sites': typeof appsAdminSitesRoute
   '/admin/store': typeof appsAdminStoreRoute
   '/admin/structure': typeof appsAdminStructureRoute
   '/admin/subscribers': typeof appsAdminSubscribersRoute
@@ -1041,7 +1033,6 @@ export interface FileRoutesById {
   '/(apps)/samsketch': typeof appsSamsketchRoute
   '/(apps)/samspeaks': typeof appsSamspeaksRoute
   '/(apps)/settings': typeof appsSettingsRouteWithChildren
-  '/(apps)/sites': typeof appsSitesRoute
   '/(apps)/store': typeof appsStoreRoute
   '/(apps)/themes': typeof appsThemesRoute
   '/(apps)/tickets': typeof appsTicketsRoute
@@ -1054,6 +1045,7 @@ export interface FileRoutesById {
   '/(apps)/admin/analytics': typeof appsAdminAnalyticsRouteWithChildren
   '/(apps)/admin/artifacts': typeof appsAdminArtifactsRouteWithChildren
   '/(apps)/admin/browse': typeof appsAdminBrowseRoute
+  '/(apps)/admin/build': typeof appsAdminBuildRoute
   '/(apps)/admin/cad': typeof appsAdminCadRoute
   '/(apps)/admin/campaigns': typeof appsAdminCampaignsRoute
   '/(apps)/admin/canvas': typeof appsAdminCanvasRoute
@@ -1078,7 +1070,6 @@ export interface FileRoutesById {
   '/(apps)/admin/samsketch': typeof appsAdminSamsketchRoute
   '/(apps)/admin/samspeaks': typeof appsAdminSamspeaksRoute
   '/(apps)/admin/settings': typeof appsAdminSettingsRouteWithChildren
-  '/(apps)/admin/sites': typeof appsAdminSitesRoute
   '/(apps)/admin/store': typeof appsAdminStoreRoute
   '/(apps)/admin/structure': typeof appsAdminStructureRoute
   '/(apps)/admin/subscribers': typeof appsAdminSubscribersRoute
@@ -1169,7 +1160,6 @@ export interface FileRouteTypes {
     | '/samsketch'
     | '/samspeaks'
     | '/settings'
-    | '/sites'
     | '/store'
     | '/themes'
     | '/tickets'
@@ -1182,6 +1172,7 @@ export interface FileRouteTypes {
     | '/admin/analytics'
     | '/admin/artifacts'
     | '/admin/browse'
+    | '/admin/build'
     | '/admin/cad'
     | '/admin/campaigns'
     | '/admin/canvas'
@@ -1206,7 +1197,6 @@ export interface FileRouteTypes {
     | '/admin/samsketch'
     | '/admin/samspeaks'
     | '/admin/settings'
-    | '/admin/sites'
     | '/admin/store'
     | '/admin/structure'
     | '/admin/subscribers'
@@ -1291,7 +1281,6 @@ export interface FileRouteTypes {
     | '/media'
     | '/samsketch'
     | '/samspeaks'
-    | '/sites'
     | '/store'
     | '/themes'
     | '/tickets'
@@ -1302,6 +1291,7 @@ export interface FileRouteTypes {
     | '/onboarding/companion'
     | '/admin/agentsam'
     | '/admin/browse'
+    | '/admin/build'
     | '/admin/cad'
     | '/admin/campaigns'
     | '/admin/canvas'
@@ -1324,7 +1314,6 @@ export interface FileRouteTypes {
     | '/admin/operations'
     | '/admin/samsketch'
     | '/admin/samspeaks'
-    | '/admin/sites'
     | '/admin/store'
     | '/admin/structure'
     | '/admin/subscribers'
@@ -1411,7 +1400,6 @@ export interface FileRouteTypes {
     | '/(apps)/samsketch'
     | '/(apps)/samspeaks'
     | '/(apps)/settings'
-    | '/(apps)/sites'
     | '/(apps)/store'
     | '/(apps)/themes'
     | '/(apps)/tickets'
@@ -1424,6 +1412,7 @@ export interface FileRouteTypes {
     | '/(apps)/admin/analytics'
     | '/(apps)/admin/artifacts'
     | '/(apps)/admin/browse'
+    | '/(apps)/admin/build'
     | '/(apps)/admin/cad'
     | '/(apps)/admin/campaigns'
     | '/(apps)/admin/canvas'
@@ -1448,7 +1437,6 @@ export interface FileRouteTypes {
     | '/(apps)/admin/samsketch'
     | '/(apps)/admin/samspeaks'
     | '/(apps)/admin/settings'
-    | '/(apps)/admin/sites'
     | '/(apps)/admin/store'
     | '/(apps)/admin/structure'
     | '/(apps)/admin/subscribers'
@@ -1538,7 +1526,6 @@ export interface RootRouteChildren {
   appsSamsketchRoute: typeof appsSamsketchRoute
   appsSamspeaksRoute: typeof appsSamspeaksRoute
   appsSettingsRoute: typeof appsSettingsRouteWithChildren
-  appsSitesRoute: typeof appsSitesRoute
   appsStoreRoute: typeof appsStoreRoute
   appsThemesRoute: typeof appsThemesRoute
   appsTicketsRoute: typeof appsTicketsRoute
@@ -1741,13 +1728,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof appsSettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/(apps)/sites': {
-      id: '/(apps)/sites'
-      path: '/sites'
-      fullPath: '/sites'
-      preLoaderRoute: typeof appsSitesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/(apps)/store': {
       id: '/(apps)/store'
       path: '/store'
@@ -1837,6 +1817,13 @@ declare module '@tanstack/react-router' {
       path: '/browse'
       fullPath: '/admin/browse'
       preLoaderRoute: typeof appsAdminBrowseRouteImport
+      parentRoute: typeof appsAdminRouteRoute
+    }
+    '/(apps)/admin/build': {
+      id: '/(apps)/admin/build'
+      path: '/build'
+      fullPath: '/admin/build'
+      preLoaderRoute: typeof appsAdminBuildRouteImport
       parentRoute: typeof appsAdminRouteRoute
     }
     '/(apps)/admin/cad': {
@@ -2005,13 +1992,6 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/admin/settings'
       preLoaderRoute: typeof appsAdminSettingsRouteImport
-      parentRoute: typeof appsAdminRouteRoute
-    }
-    '/(apps)/admin/sites': {
-      id: '/(apps)/admin/sites'
-      path: '/sites'
-      fullPath: '/admin/sites'
-      preLoaderRoute: typeof appsAdminSitesRouteImport
       parentRoute: typeof appsAdminRouteRoute
     }
     '/(apps)/admin/store': {
@@ -2549,6 +2529,7 @@ interface appsAdminRouteRouteChildren {
   appsAdminAnalyticsRoute: typeof appsAdminAnalyticsRouteWithChildren
   appsAdminArtifactsRoute: typeof appsAdminArtifactsRouteWithChildren
   appsAdminBrowseRoute: typeof appsAdminBrowseRoute
+  appsAdminBuildRoute: typeof appsAdminBuildRoute
   appsAdminCadRoute: typeof appsAdminCadRoute
   appsAdminCampaignsRoute: typeof appsAdminCampaignsRoute
   appsAdminCanvasRoute: typeof appsAdminCanvasRoute
@@ -2573,7 +2554,6 @@ interface appsAdminRouteRouteChildren {
   appsAdminSamsketchRoute: typeof appsAdminSamsketchRoute
   appsAdminSamspeaksRoute: typeof appsAdminSamspeaksRoute
   appsAdminSettingsRoute: typeof appsAdminSettingsRouteWithChildren
-  appsAdminSitesRoute: typeof appsAdminSitesRoute
   appsAdminStoreRoute: typeof appsAdminStoreRoute
   appsAdminStructureRoute: typeof appsAdminStructureRoute
   appsAdminSubscribersRoute: typeof appsAdminSubscribersRoute
@@ -2592,6 +2572,7 @@ const appsAdminRouteRouteChildren: appsAdminRouteRouteChildren = {
   appsAdminAnalyticsRoute: appsAdminAnalyticsRouteWithChildren,
   appsAdminArtifactsRoute: appsAdminArtifactsRouteWithChildren,
   appsAdminBrowseRoute: appsAdminBrowseRoute,
+  appsAdminBuildRoute: appsAdminBuildRoute,
   appsAdminCadRoute: appsAdminCadRoute,
   appsAdminCampaignsRoute: appsAdminCampaignsRoute,
   appsAdminCanvasRoute: appsAdminCanvasRoute,
@@ -2616,7 +2597,6 @@ const appsAdminRouteRouteChildren: appsAdminRouteRouteChildren = {
   appsAdminSamsketchRoute: appsAdminSamsketchRoute,
   appsAdminSamspeaksRoute: appsAdminSamspeaksRoute,
   appsAdminSettingsRoute: appsAdminSettingsRouteWithChildren,
-  appsAdminSitesRoute: appsAdminSitesRoute,
   appsAdminStoreRoute: appsAdminStoreRoute,
   appsAdminStructureRoute: appsAdminStructureRoute,
   appsAdminSubscribersRoute: appsAdminSubscribersRoute,
@@ -2757,7 +2737,6 @@ const rootRouteChildren: RootRouteChildren = {
   appsSamsketchRoute: appsSamsketchRoute,
   appsSamspeaksRoute: appsSamspeaksRoute,
   appsSettingsRoute: appsSettingsRouteWithChildren,
-  appsSitesRoute: appsSitesRoute,
   appsStoreRoute: appsStoreRoute,
   appsThemesRoute: appsThemesRoute,
   appsTicketsRoute: appsTicketsRoute,

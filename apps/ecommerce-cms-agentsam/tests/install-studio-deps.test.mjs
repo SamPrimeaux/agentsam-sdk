@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { cleanInstallEnvironment, installStudioDependencies } from '../scripts/install-studio-deps.mjs';
+import { cleanInstallEnvironment, checkoutSourcePackages, linkHostedSourcePackages, installStudioDependencies } from '../scripts/install-studio-deps.mjs';
 
 function makePackage(cwd, name, requiredPackages) {
   mkdirSync(cwd, { recursive: true });
@@ -142,4 +142,35 @@ test('studio installer unlinks a symlinked node_modules instead of installing th
     assert.equal(lstatSync(path.join(appDirectory, 'node_modules')).isSymbolicLink(), false);
     assert.equal(existsSync(path.join(appDirectory, 'node_modules/esbuild/package.json')), true);
   } finally { clean(appDirectory); clean(shared); }
+});
+
+
+test('hosted SDK checkout overlays exact source packages without changing standalone package manifests', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'ecommerce-source-overlay-'));
+  try {
+    const app = path.join(root, 'apps', 'ecommerce-cms-agentsam');
+    mkdirSync(app, { recursive: true });
+    writeFileSync(path.join(root, 'package.json'), JSON.stringify({name:'@inneranimalmedia/agentsam-sdk'}));
+    writeFileSync(path.join(app, 'package.json'), JSON.stringify({name:'@inneranimalmedia/ecommerce-cms-agentsam'}));
+    for (const [name, relative] of [
+      ['@inneranimalmedia/agentsam-provider-completeful','packages/providers/completeful'],
+      ['@inneranimalmedia/agentsam-cms','packages/agentsam-cms'],
+      ['@inneranimalmedia/agentsam-merch','packages/agentsam-merch'],
+    ]) {
+      const src=path.join(root,relative), installed=path.join(app,'node_modules',name);
+      mkdirSync(src,{recursive:true}); mkdirSync(installed,{recursive:true});
+      writeFileSync(path.join(src,'package.json'),JSON.stringify({name,version:'1.0.0'}));
+      writeFileSync(path.join(installed,'package.json'),JSON.stringify({name,version:'0.1.0'}));
+    }
+    const standalone=path.join(root,'standalone');
+    mkdirSync(standalone);
+    assert.equal(checkoutSourcePackages(standalone),null);
+    const checkout=checkoutSourcePackages(app);
+    assert.equal(checkout.sources.length,3);
+    const before=readFileSync(path.join(app,'package.json'),'utf8');
+    linkHostedSourcePackages(app,checkout,()=>{});
+    linkHostedSourcePackages(app,checkout,()=>{});
+    for (const {name,source} of checkout.sources) assert.equal(realpathSync(path.join(app,'node_modules',name)),realpathSync(source));
+    assert.equal(readFileSync(path.join(app,'package.json'),'utf8'),before);
+  } finally { rmSync(root,{recursive:true,force:true}); }
 });

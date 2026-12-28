@@ -12,6 +12,8 @@ export {
   mintVaultMasterKeyV1,
   encryptVaultSecret,
   sealVaultSecret,
+  sealVaultRow,
+  VAULT_FORMAT_ASRUST,
   vaultFormatForRow,
   VAULT_FORMAT_V2,
   decryptVaultSecret,
@@ -50,3 +52,5 @@ export { createD1VaultKeyStore } from './runtime/key-store-d1.js';
 export { resolveAccountCredential, resolveAccountCredentialById, storeAccountCredential } from './runtime/account-resolver.js';
 
 export { resolveAccountOAuthCredential } from './runtime/oauth-resolver.js';
+
+export { createAsrustVaultCustody } from './crypto/asrust-custody.js';

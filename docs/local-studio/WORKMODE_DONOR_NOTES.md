@@ -10,7 +10,7 @@ Calm vibecode bench: persistent trails, helper chats, in-app browser, Monaco, xt
 
 Repo: SamPrimeaux/AgentSam-Grok-Workmode
 Account ID: demo-commerce-account
-Canonical D1: inneranimalmedia-business (cf87b717-d4e2-4cf8-bab0-a81268e32d49)
+Canonical D1: inneranimalmedia-business (<d1-database-id>)
 Product domain: https://simple.inneranimalmedia.com
 UI Worker: agentsam-grok-workmode → https://agentsam-grok-workmode.meauxbility.workers.dev
 Vault Worker: agentsam-workmode → https://agentsam-workmode.meauxbility.workers.dev
@@ -60,7 +60,7 @@ Binding	Value
 Account ID	demo-commerce-account
 Account	Inner Animal Media Cloudflare account
 D1 name	inneranimalmedia-business
-D1 UUID	cf87b717-d4e2-4cf8-bab0-a81268e32d49
+D1 UUID	<d1-database-id>
 Product host	simple.inneranimalmedia.com
 UI Worker	agentsam-grok-workmode (SPA on /*)
 Vault Worker	agentsam-workmode (/health, /api/vault*)

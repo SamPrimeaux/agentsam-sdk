@@ -50,7 +50,8 @@ func handle(_ request: HelperRequest) -> HelperResponse {
                   let payload = Base64URL.decode(payloadText) else {
                 throw HelperFailure("invalid_payload")
             }
-            let (signature, info) = try keyStore.sign(payload: payload, label: request.keyLabel)
+            let (signature, info) = try keyStore.sign(
+                payload: payload, label: request.keyLabel, reason: request.reason)
             fillKeyFields(&response, info: info)
             response.signatureBase64URL = Base64URL.encode(signature)
         case "service.register":
@@ -65,9 +66,11 @@ func handle(_ request: HelperRequest) -> HelperResponse {
             response.serviceStatus = try ServiceLifecycle.unregister()
             response.signingIdentity = ServiceLifecycle.signingIdentity()
             response.bundleIdentifier = Bundle.main.bundleIdentifier
+        case "platform.status":
+            response.platformStatus = ApplePlatformStatus.snapshot()
         case "power.hold":
             response.activeHolds = try power.hold(
-                id: request.holdId ?? "", reason: request.reason)
+                id: request.holdId ?? "", reason: request.reason, ttlSeconds: request.ttlSeconds ?? 900)
         case "power.release":
             response.activeHolds = power.release(id: request.holdId ?? "")
         default:

@@ -1,7 +1,7 @@
 {
   "name": "@inneranimalmedia/agentsam-ide",
   "version": "2.6.19",
-  "description": "AgentSam IDE surfaces \u2014 Monaco editor, file tree/explorer, diff and viewer components. Host owns app, auth, permissions and runtime transports.",
+  "description": "AgentSam IDE surfaces — Monaco editor, file tree/explorer, diff and viewer components. Host owns app, auth, permissions and runtime transports.",
   "type": "module",
   "main": "./dist/index.js",
   "exports": {
@@ -12,6 +12,10 @@
     "./monaco": {
       "types": "./dist/monaco/index.d.ts",
       "import": "./dist/monaco/index.js"
+    },
+    "./monaco/model": {
+      "types": "./dist/monaco/model.d.ts",
+      "import": "./dist/monaco/model.js"
     },
     "./workspace": {
       "types": "./dist/workspace/index.d.ts",

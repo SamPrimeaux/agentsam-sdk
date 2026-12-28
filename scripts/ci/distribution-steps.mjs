@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { prepareDistributionOcct } from '../../src/workflows/distribution-native-occt.js';
+import { assertDistributionArchive } from '../lib/distribution-artifact-boundary.mjs';
 import { packEntries } from '../lib/npm-pack-json.mjs';
 
 const root=process.cwd();
@@ -94,6 +95,7 @@ case 'npm-pack': {
     const raw=capture(npm,['pack','--json','--pack-destination',out],{cwd});
     const values=packEntries(JSON.parse(raw)), item=values[0];
     if(values.length!==1||item.name!==pkg.name||item.version!==pkg.version||path.basename(item.filename)!==item.filename||!fs.statSync(path.join(out,item.filename)).isFile())throw Error('npm_distribution_artifact_mismatch:'+pkg.name);
+    assertDistributionArchive(path.join(out,item.filename));
     inventory.push({name:item.name,version:item.version,filename:item.filename});
   }
   if(new Set(inventory.map(x=>x.filename)).size!==inventory.length)throw Error('npm_distribution_duplicate_artifact');
@@ -117,6 +119,7 @@ case 'pypi-build': {
   const out=artifactDir('pypi');
   run(python,['-m','build','--no-isolation','--outdir',out],{cwd:path.join(root,'python')});
   const files=[...exactly(out,/\.whl$/,1),...exactly(out,/\.tar\.gz$/,1)];
+  for (const file of files) assertDistributionArchive(file, { python });
   run(python,['-m','twine','check','--strict',...files]);
   run(python,['scripts/check-dist.py',out],{cwd:path.join(root,'python')});
   break;
@@ -152,6 +155,7 @@ case 'crates-package': {
     run('cargo',['package','--locked','--manifest-path',crate.manifest,'-p',crate.name]);
     const filename=pkg.name+'-'+pkg.version+'.crate';
     fs.copyFileSync(path.join(target,'package',filename),path.join(out,filename),fs.constants.COPYFILE_EXCL);
+    assertDistributionArchive(path.join(out,filename));
   }
   exactly(out,/\.crate$/,crates.length);
   break;
@@ -187,6 +191,9 @@ case 'desktop-verify': {
   const result=verifyAppBundle({appPath,manifest});
   fs.writeFileSync(path.join(artifactDir('desktop'),'bundle-evidence.json'),JSON.stringify(result,null,2)+'\n');
   if(!result.ok)throw Error('desktop_bundle_invalid:'+result.problems.join('; '));
+  // Exercise the actual packaged helper, without creating keys or registering services.
+  const nativeEvidence=capture(process.execPath,[path.join(desktopShell,'scripts','apple-native-smoke.mjs'),path.join(appPath,'Contents','MacOS','agentsam-rc-helper')]);
+  fs.writeFileSync(path.join(artifactDir('desktop'),'apple-native-smoke.txt'),nativeEvidence);
   break;
 }
 default: throw Error('unknown_distribution_operation');

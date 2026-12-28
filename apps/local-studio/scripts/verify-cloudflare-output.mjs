@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertArtifactBoundary } from "../../../src/lib/deploy/artifact-boundary.js";
 import { planIncludedApps } from "./build-included-apps.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -115,6 +116,8 @@ assert.doesNotMatch(config, /AGENTSAM_WORKER_ROLE/);
 assert.doesNotMatch(config, /"OLLAMA_BASE_URL"\s*:/);
 // A verified third-party plugin catalog can live on workers.dev; the AgentSam\n// Worker deployment routes themselves must still use the canonical custom domain.\nconst deploymentRoutes = config.match(/"routes"\\s*:\\s*\\[[\\s\\S]*?\\]/)?.[0] || "";\nassert.doesNotMatch(deploymentRoutes, /workers\\.dev/);
 
+const boundary = assertArtifactBoundary(assetsDir);
+console.log("Public artifact exposure gate OK:", boundary.checked, "files");
 console.log("Local Studio Cloudflare output OK");
 console.log(`  worker  ${path.relative(root, workerEntry)}`);
 console.log(`  server  ${path.relative(root, serverEntry)}`);

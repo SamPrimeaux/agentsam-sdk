@@ -154,7 +154,8 @@ export function createErrorEnvelope(input = {}) {
   }
   const severity = clean(input.severity || policy.severity);
   if (!SEVERITY_VALUES.has(severity)) throw new TypeError(`Unknown AgentSam error severity: ${severity}`);
-  const retryable = input.retryable == null ? Boolean(policy.retryable) : Boolean(input.retryable);
+  const kmsFailure = reason.startsWith('kms_');
+  const retryable = !kmsFailure && (input.retryable == null ? Boolean(policy.retryable) : Boolean(input.retryable));
   const resolutionOwner = clean(input.resolution_owner || policy.resolution_owner);
   if (!OWNER_VALUES.has(resolutionOwner)) throw new TypeError(`Unknown AgentSam error resolution owner: ${resolutionOwner}`);
   const domain = vocabularyValue(input.domain, DOMAIN_VALUES, 'domain', policy.domain || ERROR_DOMAIN.RUNTIME);
@@ -235,7 +236,7 @@ export function createErrorEnvelope(input = {}) {
   }
   if (input.retry && typeof input.retry === 'object') {
     envelope.retry = Object.freeze({
-      allowed: input.retry.allowed == null ? retryable : Boolean(input.retry.allowed),
+      allowed: !kmsFailure && (input.retry.allowed == null ? retryable : Boolean(input.retry.allowed)),
       strategy: optional(input.retry.strategy, 64) || (retryable ? 'exponential_backoff' : 'none'),
       retry_after_ms: input.retry.retry_after_ms == null ? envelope.retry_after_ms : Math.max(0, Math.round(Number(input.retry.retry_after_ms) || 0)),
       max_attempts: Number.isInteger(input.retry.max_attempts) ? input.retry.max_attempts : null,
@@ -244,10 +245,10 @@ export function createErrorEnvelope(input = {}) {
   }
   if (input.fallback && typeof input.fallback === 'object') {
     envelope.fallback = Object.freeze({
-      allowed: Boolean(input.fallback.allowed),
+      allowed: !kmsFailure && Boolean(input.fallback.allowed),
       strategy: optional(input.fallback.strategy, 64),
       preserve_semantics: input.fallback.preserve_semantics !== false,
-      target: optional(input.fallback.target, 256),
+      target: kmsFailure ? null : optional(input.fallback.target, 256),
     });
   }
   if (input.notify && typeof input.notify === 'object') {

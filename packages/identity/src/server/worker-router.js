@@ -1023,6 +1023,7 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
       authContext,
     });
   } catch (error) {
+    console.error('[identity] oauth_provision_failed', provider, String(error?.message || error).slice(0, 160));
     return fail(error?.code === 'account_not_active' ? 'account_not_active' : 'identity_resolution_failed', 'identity_resolution');
   }
 

@@ -284,8 +284,9 @@ export function orderPublicPackageVerification(audit) {
   return ordered;
 }
 
-export async function buildPublishPlan({ root = SDK_ROOT, offline = false, selectedNames = [] } = {}) {
+export async function buildPublishPlan({ root = SDK_ROOT, offline = false, selectedNames = [], resumePublished = false } = {}) {
   const explicitNames = new Set((Array.isArray(selectedNames) ? selectedNames : [selectedNames]).filter(Boolean));
+  if (resumePublished && !explicitNames.size) throw new Error("release_resume_requires_explicit_cohort");
   // An explicit, approved selection must not query every unrelated public package.
   const audit = await auditPackages({ root, publicOnly: true, offline, selectedNames: [...explicitNames] });
   const packages = collectPackageManifests(root);
@@ -318,7 +319,7 @@ export async function buildPublishPlan({ root = SDK_ROOT, offline = false, selec
       registry: status.registry,
       snapshot,
     });
-    const decision = status.structural_blockers.length
+    let decision = status.structural_blockers.length
       ? {
           state: 'blocked_structural',
           candidate: false,
@@ -331,6 +332,14 @@ export async function buildPublishPlan({ root = SDK_ROOT, offline = false, selec
           source,
           explicit: explicitNames.has(status.name),
         });
+
+    // Recovery only admits already-present exact versions from an explicitly
+    // approved cohort. The publisher must still prove their packed bytes.
+    if (resumePublished && explicitNames.has(status.name) && status.registry.checked &&
+        status.registry.localPublished && !status.structural_blockers.length && !source.dirtyFiles?.length &&
+        ['published_current', 'blocked_baseline_unknown', 'version_bump_required'].includes(decision.state)) {
+      decision = { state: 'resume_requires_artifact_match', candidate: true, reason: 'exact published artifact integrity must match' };
+    }
 
     const row = {
       ...status,

@@ -1,4 +1,4 @@
-export function shouldRetry(error) { return Boolean(error?.retryable); }
+export function shouldRetry(error) { return !String(error?.reason || "").startsWith("kms_") && Boolean(error?.retryable); }
 
 export function retryDelayMs(error, attempt = 1, options = {}) {
   if (!shouldRetry(error)) return null;

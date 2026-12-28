@@ -74,7 +74,7 @@ def create_stdio_server(manifest: dict, *, register: Callable | None = None):
         from mcp.server.mcpserver import MCPServer
         from pydantic import Field
     except ImportError as exc:
-        raise RuntimeError("Install agentsam-sdk[mcp] to enable MCP support") from exc
+        raise RuntimeError("MCP support is missing; run: pip install --upgrade --force-reinstall agentsam-sdk") from exc
     if manifest.get("schema_version") != "agentsam.mcp.v1" or manifest.get("runtime", {}).get("kind") != "python" or manifest.get("transport", {}).get("kind") != "stdio" or manifest.get("auth", {}).get("type") != "local":
         raise ValueError("mcp_stdio_local_authority_required")
     server = MCPServer(manifest["name"], version=manifest["version"])

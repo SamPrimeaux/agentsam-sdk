@@ -1,29 +1,21 @@
-// Host adapter for the canonical Completeful provider.
-//
-// The CMS owns account/Vault resolution and deployment policy. The provider
-// package owns URL construction, typed requests, response metadata and write
-// guardrails. This file deliberately contains no second HTTP client.
+// Host configuration adapter. Provider transport, serialization, error
+// contracts and mutation enforcement are owned by agentsam-provider-completeful.
+// The host resolves CAPP_KEY through the authenticated account's credential
+// authority and injects it for the request only.
 import {
-  CompletefulApiError,
+  DEFAULT_COMPLETEFUL_API_ORIGIN,
   completefulApiBase as providerApiBase,
   completefulKeyMode as providerKeyMode,
   createCompletefulClient,
-} from '@inneranimalmedia/agentsam-provider-completeful';
+} from "@inneranimalmedia/agentsam-provider-completeful/client";
 
-export { CompletefulApiError };
+export { CompletefulApiError } from "@inneranimalmedia/agentsam-provider-completeful/client";
 
-export async function completefulApiBaseForEnvironment(env) {
-  try {
-    const { resolveCompletefulApiOrigin } = await import('./integration-config.js');
-    const resolved = await resolveCompletefulApiOrigin(env);
-    return providerApiBase(resolved?.origin);
-  } catch {
-    return providerApiBase();
-  }
-}
-
+/** Resolve the existing integration-registry endpoint through provider semantics. */
 export async function completefulApiBase(env) {
-  return completefulApiBaseForEnvironment(env);
+  const { resolveCompletefulApiOrigin } = await import("./integration-config.js");
+  const resolved = await resolveCompletefulApiOrigin(env);
+  return providerApiBase(resolved.origin || DEFAULT_COMPLETEFUL_API_ORIGIN);
 }
 
 export function completefulKeyMode(env) {
@@ -31,25 +23,23 @@ export function completefulKeyMode(env) {
 }
 
 export function completefulLiveWritesAllowed(env) {
-  if (typeof env?.COMPLETEFUL_ALLOW_LIVE_WRITES === 'boolean') return env.COMPLETEFUL_ALLOW_LIVE_WRITES;
-  return String(env?.COMPLETEFUL_ALLOW_LIVE_WRITES || '').toLowerCase() === 'true';
+  const value = env?.COMPLETEFUL_ALLOW_LIVE_WRITES;
+  return typeof value === "boolean" ? value : String(value || "").toLowerCase() === "true";
 }
 
-export async function completefulRequest(env, method, path, options = {}) {
-  const apiUrl = await completefulApiBaseForEnvironment(env);
-  const client = createCompletefulClient({
+function createHostClient(env, apiUrl = DEFAULT_COMPLETEFUL_API_ORIGIN) {
+  return createCompletefulClient({
     apiKey: env?.CAPP_KEY,
     apiUrl,
     allowLiveWrites: completefulLiveWritesAllowed(env),
   });
-  return client.request(method, path, options);
+}
+
+export async function completefulRequest(env, method, path, options = {}) {
+  const client = createHostClient(env, await completefulApiBase(env));
+  return client.request(method, path.startsWith("/") ? path : "/" + path, options);
 }
 
 export function assertCompletefulMutationAllowed(env) {
-  const client = createCompletefulClient({
-    apiKey: env?.CAPP_KEY,
-    allowLiveWrites: completefulLiveWritesAllowed(env),
-    fetchImpl: async () => new Response(null, { status: 204 }),
-  });
-  return client.assertMutationAllowed();
+  return createHostClient(env).assertMutationAllowed();
 }

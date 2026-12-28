@@ -12,6 +12,7 @@ import {
   AgentSamError,
   isErrorEnvelope,
   normalizeError,
+  classifyAsrustFailure,
 } from '../../errors/index.js';
 
 const require = createRequire(import.meta.url);
@@ -90,6 +91,48 @@ export function encodeErrorDetail(value) {
   detail.setOccurrenceCount(envelope.occurrence_count || 1);
   if (envelope.request_id) detail.setRequestId(envelope.request_id);
   detail.setSchemaVersion(envelope.schema_version || 1);
+  // Actual protobuf fields for recovery/policy, not opaque JSON.
+  for (const [setter, value] of [
+    ['setFailureClass', envelope.failure_class], ['setFeature', envelope.feature],
+    ['setFailureBehavior', envelope.failure_behavior], ['setSideEffectState', envelope.side_effect_state],
+    ['setAdapter', envelope.adapter], ['setProtocol', envelope.protocol],
+    ['setRemediationAutomatic', envelope.remediation.automatic],
+    ['setRemediationCommand', envelope.remediation.command], ['setRemediationUrl', envelope.remediation.url],
+  ]) if (value != null) detail[setter](value);
+  const encodeFields = (Type, value, entries) => {
+    if (!value) return null;
+    const out = new Type();
+    for (const [method, field] of entries) if (value[field] != null) out[method](value[field]);
+    return out;
+  };
+  const operation = encodeFields(errorsPb.ErrorOperation, envelope.operation, [
+    ['setKind','kind'], ['setAction','action'], ['setResourceType','resource_type'],
+    ['setResourceId','resource_id'], ['setReadOnly','read_only'], ['setIdempotent','idempotent'],
+    ['setSideEffectState','side_effect_state'],
+  ]);
+  const retry = encodeFields(errorsPb.ErrorRetry, envelope.retry, [
+    ['setAllowed','allowed'], ['setStrategy','strategy'], ['setRetryAfterMs','retry_after_ms'],
+    ['setMaxAttempts','max_attempts'], ['setRequiresIdempotencyKey','requires_idempotency_key'],
+  ]);
+  const fallback = encodeFields(errorsPb.ErrorFallback, envelope.fallback, [
+    ['setAllowed','allowed'], ['setStrategy','strategy'], ['setPreserveSemantics','preserve_semantics'], ['setTarget','target'],
+  ]);
+  const notify = encodeFields(errorsPb.ErrorNotification, envelope.notify, [
+    ['setUser','user'], ['setOperator','operator'], ['setAgent','agent'],
+  ]);
+  if (operation) detail.setOperation(operation);
+  if (retry) detail.setRetry(retry);
+  if (fallback) detail.setFallback(fallback);
+  if (notify) detail.setNotify(notify);
+  if (envelope.source.name === 'asrust' && envelope.details?.asrust) {
+    const wire = envelope.details.asrust;
+    const kms = new errorsPb.AsrustKmsErrorDetail();
+    kms.setWireCode(wire.wire_code);
+    kms.setCustodyMode(wire.custody_mode);
+    kms.setRetryDirective(wire.retry_directive);
+    kms.setFailClosed(wire.fail_closed === true);
+    detail.setAsrustKms(kms);
+  }
   return detail;
 }
 
@@ -97,6 +140,25 @@ export function decodeErrorDetail(detail) {
   if (!detail) return null;
   const code = errorCodeNames.get(detail.getCode()) || ERROR_CODE.UNKNOWN;
   const provider = detail.hasProvider?.() ? detail.getProvider() : null;
+  const optional = (message, field) => message?.['has' + field]?.() ? message['get' + field]() : undefined;
+  const operation = detail.getOperation?.();
+  const retry = detail.getRetry?.();
+  const fallback = detail.getFallback?.();
+  const notify = detail.getNotify?.();
+  const kms = detail.getAsrustKms?.();
+  if (kms) {
+    // The wire code must agree with the canonical top-level gRPC code/reason.
+    // Never accept wire retry/fallback claims that violate custody policy.
+    return classifyAsrustFailure({
+      code: kms.getWireCode(),
+      custodyMode: kms.getCustodyMode(),
+      canonicalReason: detail.getReason(),
+      grpcStatus: detail.getCode(),
+      fallbackPermitted: !kms.getFailClosed() || Boolean(fallback?.getAllowed()) ||
+        Boolean(retry?.getAllowed()) || detail.getRetryable(),
+      retry: { directive: kms.getRetryDirective() },
+    }, { request_id: optional(detail, 'RequestId'), transport: optional(detail, 'Transport') });
+  }
   return createErrorEnvelope({
     code,
     reason: detail.getReason?.() || ERROR_REASON.UNKNOWN,
@@ -117,9 +179,36 @@ export function decodeErrorDetail(detail) {
     tool: detail.hasTool?.() ? detail.getTool() : null,
     stage: detail.hasStage?.() ? detail.getStage() : null,
     native_stage: detail.hasNativeStage?.() ? detail.getNativeStage() : null,
+    failure_class: optional(detail, 'FailureClass'),
+    feature: optional(detail, 'Feature'),
+    failure_behavior: optional(detail, 'FailureBehavior'),
+    side_effect_state: optional(detail, 'SideEffectState'),
+    adapter: optional(detail, 'Adapter'),
+    protocol: optional(detail, 'Protocol'),
+    operation: operation ? {
+      kind: optional(operation,'Kind'), action: optional(operation,'Action'),
+      resource_type: optional(operation,'ResourceType'), resource_id: optional(operation,'ResourceId'),
+      read_only: operation.getReadOnly(), idempotent: operation.getIdempotent(),
+      side_effect_state: optional(operation,'SideEffectState'),
+    } : undefined,
+    retry: retry ? {
+      allowed: retry.getAllowed(), strategy: optional(retry,'Strategy'),
+      retry_after_ms: optional(retry,'RetryAfterMs'), max_attempts: optional(retry,'MaxAttempts'),
+      requires_idempotency_key: retry.getRequiresIdempotencyKey(),
+    } : undefined,
+    fallback: fallback ? {
+      allowed: fallback.getAllowed(), strategy: optional(fallback,'Strategy'),
+      preserve_semantics: fallback.getPreserveSemantics(), target: optional(fallback,'Target'),
+    } : undefined,
+    notify: notify ? {
+      user: optional(notify,'User'), operator: optional(notify,'Operator'), agent: optional(notify,'Agent'),
+    } : undefined,
     remediation: {
       action: detail.hasRemediationAction?.() ? detail.getRemediationAction() : undefined,
       message: detail.hasRemediationMessage?.() ? detail.getRemediationMessage() : null,
+      automatic: optional(detail, 'RemediationAutomatic'),
+      command: optional(detail, 'RemediationCommand'),
+      url: optional(detail, 'RemediationUrl'),
     },
     fingerprint: detail.hasFingerprint?.() ? detail.getFingerprint() : undefined,
     trace_id: detail.hasTraceId?.() ? detail.getTraceId() : null,

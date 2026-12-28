@@ -129,7 +129,7 @@ def run_validate(tool_input: ToolInput) -> ToolResult:
 
 def main_cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m agentsam_sdk.repository.recon",
+        prog="agentsam-py repository recon",
         description="Build bounded recon task packets and validate worker findings.",
     )
     sub = parser.add_subparsers(dest="command", required=True)

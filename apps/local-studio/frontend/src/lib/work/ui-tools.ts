@@ -30,6 +30,81 @@ export const UI_TOOLS: readonly UiToolDef[] = [
 
 export const UI_TOOL_NAMES = new Set(UI_TOOLS.map(tool => tool.name));
 
+const CONNECTION = { type: 'string', description: 'Machine id from machine_list. Omit to use the default local machine.' };
+const PATH = { type: 'string', description: 'Absolute path, or relative to the machine home. "~" is home.' };
+function machineTool(name: string, description: string, properties: Record<string, unknown>, required: string[] = []): UiToolDef {
+  return { name, description, parameters: { type: 'object', properties, required, additionalProperties: false } };
+}
+
+/** Tools that act on the account's own enrolled machines. Executed by /api/machines/tool. */
+export const MACHINE_TOOLS: readonly UiToolDef[] = [
+  machineTool('machine_list', 'List the computers enrolled to this account.', {}),
+  machineTool('machine_list_dir', 'List a directory on the machine.', { connection_id: CONNECTION, path: PATH, depth: { type: 'integer', minimum: 1, maximum: 8 } }),
+  machineTool('machine_read', 'Read a text file on the machine. Long files are paged: pass next_line as start_line to continue.', { connection_id: CONNECTION, path: PATH, start_line: { type: 'integer', minimum: 1 } }, ['path']),
+  machineTool('machine_search', 'Find files by name, or search file contents, under a directory.', { connection_id: CONNECTION, path: PATH, q: { type: 'string' }, mode: { type: 'string', enum: ['name', 'content'] } }, ['q']),
+  machineTool('machine_edit', 'Replace one exact, unique occurrence of old_text with new_text in a file.', { connection_id: CONNECTION, path: PATH, old_text: { type: 'string' }, new_text: { type: 'string' }, approval_id: { type: 'string' } }, ['path', 'old_text', 'new_text']),
+  machineTool('machine_write', 'Create a file, or replace a whole file with overwrite=true.', { connection_id: CONNECTION, path: PATH, content: { type: 'string' }, overwrite: { type: 'boolean' }, approval_id: { type: 'string' } }, ['path', 'content']),
+  machineTool('machine_run', 'Run a shell command on the machine and return exit code and output. Commands are limited to 90 seconds.', { connection_id: CONNECTION, command: { type: 'string' }, cwd: { type: 'string' }, timeout_ms: { type: 'integer' }, approval_id: { type: 'string' } }, ['command']),
+];
+export const MACHINE_TOOL_NAMES = new Set(MACHINE_TOOLS.map(tool => tool.name));
+const MACHINE_WRITE_TOOLS = new Set(['machine_edit', 'machine_write', 'machine_run']);
+
+/** Ask mode gets no machine tools, Plan reads only, the agent modes get everything. */
+export function machineToolsForRunMode(runMode: string): readonly UiToolDef[] {
+  if (runMode === 'ask') return [];
+  return runMode === 'plan' ? MACHINE_TOOLS.filter(tool => !MACHINE_WRITE_TOOLS.has(tool.name)) : MACHINE_TOOLS;
+}
+
+/** Cloud repository tools: a GitHub repo, no computer needed. Executed by lib/work/repo-tools. */
+export const REPO_TOOLS: readonly UiToolDef[] = [
+  machineTool('repo_list_dir', 'List a folder of the selected GitHub repository. Omit path for the root.', { path: PATH }),
+  machineTool('repo_read', 'Read a text file from the repository. Long files are paged: pass next_line as start_line to continue.', { path: PATH, start_line: { type: 'integer', minimum: 1 } }, ['path']),
+  machineTool('repo_search', 'Find repository files whose path contains q.', { q: { type: 'string' } }, ['q']),
+  machineTool('repo_edit', 'Replace one exact, unique occurrence of old_text with new_text and commit it to the work branch.', { path: PATH, old_text: { type: 'string' }, new_text: { type: 'string' } }, ['path', 'old_text', 'new_text']),
+  machineTool('repo_write', 'Create or replace a whole file and commit it to the work branch.', { path: PATH, content: { type: 'string' } }, ['path', 'content']),
+  machineTool('repo_open_pr', 'Open a pull request from the work branch into the base branch.', { title: { type: 'string' }, body: { type: 'string' } }, ['title']),
+];
+export const REPO_TOOL_NAMES = new Set([...REPO_TOOLS.map(tool => tool.name), 'repo_list']);
+/** "@github" in a chat with no selected repository: the model names the repo per call. */
+export const MENTIONS_GITHUB = /(^|\s)@github(?![\w-])/i;
+export function githubToolsForRunMode(runMode: string): readonly UiToolDef[] {
+  return [
+    machineTool('repo_list', 'List the GitHub repositories the user can write to.', {}),
+    ...repoToolsForRunMode(runMode).map(tool => {
+      const schema = tool.parameters as { properties?: Record<string, unknown>; required?: string[] };
+      return { ...tool, parameters: { ...schema,
+        properties: { repo: { type: 'string', description: 'owner/name, from repo_list' }, ...schema.properties },
+        required: ['repo', ...(schema.required ?? [])] } } as unknown as UiToolDef;
+    }),
+  ];
+}
+const REPO_WRITE_TOOLS = new Set(['repo_edit', 'repo_write', 'repo_open_pr']);
+export function repoToolsForRunMode(runMode: string): readonly UiToolDef[] {
+  return runMode === 'ask' || runMode === 'plan' ? REPO_TOOLS.filter(tool => !REPO_WRITE_TOOLS.has(tool.name)) : REPO_TOOLS;
+}
+
+/**
+ * Keep a tool conversation inside the server's message limit without orphaning
+ * tool results: a call and its results are dropped together, and the newest user
+ * message always survives.
+ */
+export function trimWireHistory<T extends { role: string }>(messages: readonly T[], max = 24): T[] {
+  if (messages.length <= max) return [...messages];
+  const groups: T[][] = [];
+  for (const message of messages) {
+    if (message.role === 'tool' && groups.length) groups[groups.length - 1].push(message);
+    else groups.push([message]);
+  }
+  const latestUser = groups.map(group => group[0].role).lastIndexOf('user');
+  let size = messages.length;
+  for (let index = 0; index < groups.length - 1 && size > max; index += 1) {
+    if (index === latestUser) continue;
+    size -= groups[index].length;
+    groups[index] = [];
+  }
+  return groups.flat();
+}
+
 type ViewerTurnMessage = { role: string; content: string; attachments?: readonly { name: string }[] };
 
 /**

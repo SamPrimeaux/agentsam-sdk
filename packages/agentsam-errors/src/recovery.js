@@ -121,6 +121,19 @@ export function planRecovery(error = {}, operationContext = {}) {
     evidence,
   };
 
+  // Cryptographic authority is not a generic provider fallback. Even an
+  // externally supplied fallback/replan suggestion cannot bypass custody.
+  if (String(error.reason || '').startsWith('kms_')) {
+    return freezePlan({
+      ...plan,
+      disposition: [SIDE_EFFECT_STATE.UNKNOWN, SIDE_EFFECT_STATE.PARTIALLY_APPLIED].includes(side_effect_state) ? 'reconcile' : 'abort',
+      attempts: { current: attempt, maximum: 0 },
+      notify: { user: 'immediately', operator: 'warning', agent: 'wait' },
+      reason: 'kms_custody_fail_closed',
+      evidence: [...evidence, 'no_retry_no_fallback_no_replan'],
+    });
+  }
+
   // Cancellations are not defects
   if (failure_class === FAILURE_CLASS.CANCELLED || failure_class === FAILURE_CLASS.CANCELLATION) {
     return freezePlan({

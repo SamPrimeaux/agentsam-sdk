@@ -105,9 +105,13 @@ export function studioNavigationProjection({ repoRoot = ROOT, manifestPath = pat
         { id: "files", label: "All files", href: "/media/files" },
       ] },
       { id: "analytics", label: "Analytics", href: "/admin/analytics/overview", icon: "chart-no-axes-combined", children: [
+        // Bare analytics is the host platform; existing child paths retain their
+        // document routing and compatibility across installed applications.
+        { id: "platform-analytics", label: "Platform analytics", href: "/admin/analytics", exact: true },
         { id: "finance", label: "Finance", href: "/admin/analytics/finance" },
         { id: "health", label: "Health", href: "/admin/analytics/health" },
       ] },
+      { id: "build", label: "Build", href: "/admin/build", icon: "box", exact: true },
     ],
     work: [
       { id: "projects", label: "Projects", href: "/admin/projects", icon: "folder-kanban" },

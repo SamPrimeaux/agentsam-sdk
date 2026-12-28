@@ -60,7 +60,7 @@ def run(tool_input: ToolInput) -> ToolResult:
 
 def main_cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m agentsam_sdk.repository.intelligence",
+        prog="agentsam-py repository intelligence",
         description="Observe a repository and emit a current architecture/churn snapshot.",
     )
     parser.add_argument("--repo-root", default=".")

@@ -24,7 +24,7 @@ async function requestProvider(fetchImpl,token,path,method='GET',payload){
   const response=await fetchImpl(API+path,{
     method,
     headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json',
-      'x-github-api-version':'2022-11-28',...(payload?{'content-type':'application/json'}:{})},
+      'x-github-api-version':'2022-11-28','user-agent':'agentsam-local-studio',...(payload?{'content-type':'application/json'}:{})},
     ...(payload?{body:JSON.stringify(payload)}:{}),
   });
   if(!response.ok)return {ok:false,status:response.status,code:providerCode(response.status)};
@@ -54,7 +54,7 @@ function encodeText(content){
   return btoa(binary);
 }
 export function isGithubIdeSourceRequest(path){
-  return /^\/api\/work\/ide\/github\/(repos|tree|file|branches|changes)$/.test(path);
+  return /^\/api\/work\/ide\/github\/(repos|tree|file|branches|changes|search|pulls)$/.test(path);
 }
 export async function handleGithubIdeSourceRequest(request,env,owner,opts={}){
   if(!owner)return error('unauthorized',401);
@@ -132,6 +132,30 @@ export async function handleGithubIdeSourceRequest(request,env,owner,opts={}){
   }
   const repo=String(sp.get('repo')||'');
   if(!safeRepo(repo))return error('github_repository_required');
+  // Cloud Code only ever creates and writes its own agentsam/ branches.
+  if(url.pathname.endsWith('/branches') && method==='POST'){
+    const body=await request.json().catch(()=>null);
+    const from=body?.from, name=body?.name;
+    if(!safeBranch(from)||!safeBranch(name)||!name.startsWith('agentsam/'))return error('github_work_branch_invalid');
+    const existing=await requestProvider(fetchImpl,token,'/repos/'+repo+'/git/ref/heads/'+toPath(name));
+    if(existing.ok)return json({ok:true,branch:name,created:false});
+    if(existing.status!==404)return error(existing.code,existing.status);
+    const head=await requestProvider(fetchImpl,token,'/repos/'+repo+'/git/ref/heads/'+toPath(from));
+    if(!head.ok)return error(head.code,head.status);
+    const made=await requestProvider(fetchImpl,token,'/repos/'+repo+'/git/refs','POST',{ref:'refs/heads/'+name,sha:head.data?.object?.sha});
+    if(!made.ok)return error(made.code,made.status);
+    return json({ok:true,branch:name,created:true});
+  }
+  if(url.pathname.endsWith('/pulls')){
+    if(method!=='POST')return error('method_not_allowed',405);
+    const body=await request.json().catch(()=>null);
+    const title=String(body?.title||'').trim().slice(0,240);
+    if(!title||!safeBranch(body?.base)||!safeBranch(body?.head)||!body.head.startsWith('agentsam/'))return error('github_pull_request_invalid');
+    const made=await requestProvider(fetchImpl,token,'/repos/'+repo+'/pulls','POST',
+      {title,head:body.head,base:body.base,body:String(body?.body||'').slice(0,20000)});
+    if(!made.ok)return error(made.status===422?'github_pull_request_rejected':made.code,made.status);
+    return json({ok:true,pull:{number:made.data?.number,url:made.data?.html_url}});
+  }
   if(url.pathname.endsWith('/branches')){
     if(method!=='GET')return error('method_not_allowed',405);
     const page=Number(sp.get('page')||1);
@@ -206,6 +230,16 @@ export async function handleGithubIdeSourceRequest(request,env,owner,opts={}){
       ahead:Number(result.data?.ahead_by)||0,behind:Number(result.data?.behind_by)||0,
       files:mapped});
   }
+  if(url.pathname.endsWith('/search')){
+    if(method!=='GET')return error('method_not_allowed',405);
+    const needle=String(sp.get('q')||'').trim().toLowerCase();
+    if(!needle)return error('github_search_query_required');
+    const result=await requestProvider(fetchImpl,token,'/repos/'+repo+'/git/trees/'+encodeURIComponent(branch)+'?recursive=1');
+    if(!result.ok)return error(result.code,result.status);
+    const found=(result.data?.tree||[]).filter(x=>x.type==='blob'&&String(x.path).toLowerCase().includes(needle));
+    return json({ok:true,paths:found.slice(0,100).map(x=>x.path),total:found.length,
+      truncated:found.length>100||Boolean(result.data?.truncated)});
+  }
   const filePath=String(sp.get('path')||'');
   if(filePath && !safePath(filePath))return error('github_path_invalid');
   const urlPath='/repos/'+repo+'/contents'+(filePath?'/'+toPath(filePath):'');
@@ -259,13 +293,15 @@ export async function handleGithubIdeSourceRequest(request,env,owner,opts={}){
   if(method!=='PUT')return error('method_not_allowed',405);
   let body;
   try{body=await request.json();}catch{return error('invalid_json');}
-  if(typeof body.content!=='string'||!(/^[a-f0-9]{40}$/i.test(body.expectedSha||''))||
+  // A new file has no sha; that is only allowed on a work branch.
+  const creating=body.expectedSha===null&&branch.startsWith('agentsam/');
+  if(typeof body.content!=='string'||!(creating||/^[a-f0-9]{40}$/i.test(body.expectedSha||''))||
       body.branch!==branch || body.path!==filePath)return error('github_version_required');
   let encoded;
   try{encoded=encodeText(body.content);}catch{return error('file_too_large',413);}
   const result=await requestProvider(fetchImpl,token,urlPath,'PUT',{
     message:'Edit '+filePath+' via AgentSam IDE',
-    content:encoded,sha:body.expectedSha,branch,
+    content:encoded,...(creating?{}:{sha:body.expectedSha}),branch,
   });
   if(!result.ok)return error(result.code,result.status===422?409:result.status);
   const version=result.data?.content?.sha;

@@ -273,6 +273,7 @@ export {
   createCloudflareStreamDirectUpload,
   getCloudflareStream,
   deleteCloudflareStream,
+  getCloudflareR2Object,
   uploadCloudflareR2Object,
   deleteCloudflareR2Object,
 } from './families/media.js';
