@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { approvalAction, browserPasskeyError, fetchWithPasskey, needsDeviceKeySetup, securityErrorCode, securityResponseError } from "./passkey-flow.ts";
+import { approvalAction, browserPasskeyError, changeReason, fetchWithPasskey, needsDeviceKeySetup, passkeyActionFromSyncError, securityErrorCode, securityResponseError } from "./passkey-flow.ts";
 
 const init = { method: "POST", credentials: "same-origin" as const, headers: { "content-type": "application/json" } };
 const path = "/api/agent-control/v1/approvals/test/decision";
@@ -86,4 +86,31 @@ test("approval labels reflect browser passkeys and native Touch ID without prete
   assert.equal(approvalAction(false, mac, "low"), "approve");
   assert.equal(approvalAction(false, { ...mac, level: "all" }, "low"), "desktop");
   assert.equal(approvalAction(false, null, "high"), "approve"); // server still decides
+});
+
+test("a saved-key change is confirmed for the action the server names", async () => {
+  const original = globalThis.fetch;
+  const sent: string[] = [];
+  globalThis.fetch = (async (_url: string, request: RequestInit) => {
+    sent.push(String(request.body));
+    return sent.length === 1
+      ? Response.json({ ok: false, error: "passkey_required", action: "vault:delete:usec_1" }, { status: 409 })
+      : Response.json({ ok: true });
+  }) as typeof fetch;
+  try {
+    const asked: Array<string | undefined> = [];
+    const response = await fetchWithPasskey("/api/vault/secrets/usec_1", { method: "DELETE" }, {},
+      async action => { asked.push(action); return "proof"; });
+    assert.equal(response.ok, true);
+    assert.deepEqual(asked, ["vault:delete:usec_1"]);
+    assert.deepEqual(sent, ["{}", '{"passkey":"proof"}']);
+  } finally { globalThis.fetch = original; }
+  assert.equal(changeReason("vault:delete:usec_1"), "delete a saved key");
+  assert.equal(changeReason("policy:auto"), "change your security settings");
+});
+
+test("a native key sync only confirms when the account asked for it", () => {
+  assert.equal(passkeyActionFromSyncError("vault_sync_service_error:409:passkey_required:vault:reveal:usec_1"), "vault:reveal:usec_1");
+  assert.equal(passkeyActionFromSyncError("vault_sync_service_error:401:unauthorized"), null);
+  assert.equal(passkeyActionFromSyncError(new Error("vault_sync_service_error:409:passkey_required")), null);
 });

@@ -264,6 +264,29 @@ export async function assertAccountStepUp(request, env, accountId, action, asser
     await takeAccountChallenge(env, accountId, action));
 }
 
+/** Exact changes to a saved provider key, as bound into its confirmation. */
+export const vaultAction = Object.freeze({
+  reveal: (id) => `vault:reveal:${id}`,
+  remove: (id) => `vault:delete:${id}`,
+  replace: (service, name) => `vault:replace:${service}:${name}`,
+});
+
+/**
+ * Confirmation for a person reading, replacing or deleting a saved key.
+ * Returns null to proceed, or the refusal naming the action to confirm, so
+ * every surface can prompt from the response alone. Runtime use of a saved
+ * key by an agent never passes through here.
+ */
+export async function vaultStepUp(request, env, accountId, action, assertion) {
+  try {
+    await assertAccountStepUp(request, env, accountId, action, assertion);
+    return null;
+  } catch (error) {
+    if (!error?.status) throw error;
+    return { status: error.status, body: { ok: false, error: error.code, action } };
+  }
+}
+
 const publicKeyView = (k) => ({ id: k.id, kind: isDevice(k) ? 'device' : 'webauthn',
   thumbprint: isDevice(k) ? k.credential_id.split(':').pop() : null, label: k.label, createdAt: k.created_at, lastUsedAt: k.last_used_at });
 

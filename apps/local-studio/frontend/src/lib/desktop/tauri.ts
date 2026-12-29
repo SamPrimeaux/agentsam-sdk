@@ -1,3 +1,5 @@
+import { passkeyActionFromSyncError } from "../security/passkey-flow.ts";
+
 export type TauriInvoke = (command: string, args?: unknown) => Promise<unknown>;
 
 declare global {
@@ -131,10 +133,22 @@ export async function providerKeyStatus(provider: string): Promise<ProviderKeySt
   return (await invoke("provider_key_status", { provider })) as ProviderKeyStatus;
 }
 
+/** Run a key sync, confirming once with Touch ID when the account asks for it. */
+async function syncConfirmed(run: (passkey?: unknown) => Promise<unknown>): Promise<ProviderKeySyncResult> {
+  try {
+    return (await run()) as ProviderKeySyncResult;
+  } catch (error) {
+    const action = passkeyActionFromSyncError(error);
+    if (!action) throw error;
+    const { passkeyForChange } = await import("@/lib/security/passkeys");
+    return (await run(await passkeyForChange(action))) as ProviderKeySyncResult;
+  }
+}
+
 export async function providerKeySyncToAccount(provider: string): Promise<ProviderKeySyncResult> {
   const invoke = getTauriInvoke();
   if (!invoke) throw new Error("provider_key_sync_unavailable");
-  return (await invoke("provider_key_sync_to_account", { provider })) as ProviderKeySyncResult;
+  return syncConfirmed((passkey) => invoke("provider_key_sync_to_account", { provider, passkey }));
 }
 
 export async function providerKeySyncFromAccount(
@@ -143,7 +157,7 @@ export async function providerKeySyncFromAccount(
 ): Promise<ProviderKeySyncResult> {
   const invoke = getTauriInvoke();
   if (!invoke) throw new Error("provider_key_sync_unavailable");
-  return (await invoke("provider_key_sync_from_account", { provider, secretId })) as ProviderKeySyncResult;
+  return syncConfirmed((passkey) => invoke("provider_key_sync_from_account", { provider, secretId, passkey }));
 }
 
 export async function providerKeySet(provider: string, value: string): Promise<void> {

@@ -1,6 +1,7 @@
 import { createHttpWorkHost, createWorkCrud } from "@inneranimalmedia/agentsam-work/client";
 import { useWorkStore } from "@/lib/work/store";
 import { fetchWithPasskey, passkeyForApproval } from "@/lib/security/passkeys";
+import { securityErrorCode, securityMessage } from "@/lib/security/passkey-flow";
 
 import { listLocalWorkspaceArtifacts } from "@/lib/work/local-artifacts";
 import { openLibraryArtifact } from "@/lib/work/artifact-launcher";
@@ -227,8 +228,8 @@ async function workflowApi<T>(accountId: string, path: string, options: Workflow
     : await fetch(path, { ...init, ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}) });
   const payload = await response.json().catch(() => null) as (Record<string, unknown> | null);
   if (!response.ok) {
-    const message = typeof payload?.error === "string" ? payload.error : `Workflow request failed (${response.status}).`;
-    throw new Error(message);
+    const fallback = typeof payload?.error === "string" ? payload.error : `Workflow request failed (${response.status}).`;
+    throw new Error(securityMessage(securityErrorCode(payload), fallback));
   }
   return payload as T;
 }

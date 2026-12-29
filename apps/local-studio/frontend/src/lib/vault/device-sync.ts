@@ -25,7 +25,9 @@ export function planProviderSync(
 ): ProviderSyncAction {
   if (account) {
     if (!local.exists) return "pull";
-    if (!local.synced_secret_id) return "pull";
+    // Without a sync marker, a matching key is already in step: pulling it
+    // again would only ask for another confirmation.
+    if (!local.synced_secret_id) return account.last4 && account.last4 === local.last4 ? "none" : "pull";
     if (local.synced_secret_id !== account.id) return "pull";
     if (account.last4 && local.last4 && account.last4 !== local.last4) return "pull";
     return "none";

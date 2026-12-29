@@ -57,6 +57,7 @@ export function PasskeysSettings() {
         <h2 className="text-lg font-semibold text-foreground">Passkeys</h2>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
           Confirm sensitive actions with Face ID, Touch ID or your device PIN. Each confirmation approves one action only.
+          You are also asked before a saved key is replaced, deleted or copied to a device.
           Add a passkey on a second device, or one that syncs, so you are not locked out.
         </p>
       </div>

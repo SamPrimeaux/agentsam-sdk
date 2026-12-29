@@ -30,7 +30,9 @@ test('Local Studio rebuilds the shared navigation package before staging the des
 });
 
 test('both installable bundles depend on the full mandatory desktop asset pipeline', () => {
-  for (const name of ['bundle', 'bundle:app']) {
+  // `bundle` packages the exact app that bundle:app:local built and staged.
+  assert.match(scripts.bundle, /^npm run bundle:app:local && bash scripts\/package-macos-dmg\.sh$/);
+  for (const name of ['bundle:app:local', 'bundle:app']) {
     assert.match(scripts[name], /npm run build:desktop-assets/, name);
     assert.ok(scripts[name].indexOf('npm run build:desktop-assets') < scripts[name].indexOf('tauri build'), name);
   }

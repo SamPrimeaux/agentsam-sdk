@@ -73,10 +73,11 @@ with enrollment (`src/remote-control/device-enrollment.js`).
 `launchAgentStaged: false` means the LaunchAgent plist is missing from the
 bundle, which makes `SMAppService` report `not_found` regardless of
 signing. `npm run bundle:app:local` stages it (and skips the updater
-archive, which needs `TAURI_SIGNING_PRIVATE_KEY`). The release scripts
-(`bundle`, `bundle:app`) do not stage yet: staging changes the bundle after
-Tauri has signed the updater archive, so the release flow needs its own
-ordering.
+archive, which needs `TAURI_SIGNING_PRIVATE_KEY`). `npm run bundle` builds that staged app and packages it with
+`scripts/package-macos-dmg.sh`, which refuses an app without the plist and
+verifies the copy inside the DMG. `bundle:app` does not stage yet: staging
+changes the bundle after Tauri has signed the updater archive, so the updater
+flow needs its own ordering.
 
 ## Bundle staging
 

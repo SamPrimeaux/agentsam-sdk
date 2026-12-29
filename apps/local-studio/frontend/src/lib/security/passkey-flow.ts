@@ -55,13 +55,31 @@ export async function fetchWithPasskey(
   url: string,
   init: RequestInit,
   body: Record<string, unknown>,
-  prove: () => Promise<unknown>,
+  prove: (action?: string) => Promise<unknown>,
 ): Promise<Response> {
   const send = (extra: Record<string, unknown>) => fetch(url, { ...init, body: JSON.stringify({ ...body, ...extra }) });
   const first = await send({});
   if (first.status !== 409) return first;
   const payload: unknown = await first.clone().json().catch(() => null);
-  return securityErrorCode(payload) === "passkey_required" ? send({ passkey: await prove() }) : first;
+  if (securityErrorCode(payload) !== "passkey_required") return first;
+  const action = (payload as { action?: unknown }).action;
+  return send({ passkey: await prove(typeof action === "string" ? action : undefined) });
+}
+
+const SYNC_CONFIRMATION = "vault_sync_service_error:409:passkey_required:";
+
+/** The action a native key sync must confirm, or null for any other failure. */
+export function passkeyActionFromSyncError(error: unknown): string | null {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.startsWith(SYNC_CONFIRMATION) ? message.slice(SYNC_CONFIRMATION.length) || null : null;
+}
+
+/** What the Touch ID sheet says it is confirming. */
+export function changeReason(action: string): string {
+  if (action.startsWith("vault:reveal:")) return "copy a saved key to this Mac";
+  if (action.startsWith("vault:replace:")) return "replace a saved key";
+  if (action.startsWith("vault:delete:")) return "delete a saved key";
+  return "change your security settings";
 }
 
 /** Presentation hint only: the server, not this view, enforces the step-up policy. */

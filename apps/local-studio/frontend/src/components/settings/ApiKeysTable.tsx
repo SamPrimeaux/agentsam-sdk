@@ -8,6 +8,7 @@ import {
   vaultRequest,
   type AccountInventoryPayload,
 } from "@/lib/vault/client";
+import { needsDeviceKeySetup } from "@/lib/security/passkeys";
 import type { VaultSecret } from "./types";
 
 const SERVICE_LABELS: Record<string, string> = {
@@ -249,6 +250,12 @@ export function ApiKeysTable({
       {error ? (
         <div role="alert" className="mb-4 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
+          {needsDeviceKeySetup(error) ? (
+            <button type="button" className="ml-2 font-medium underline underline-offset-2"
+              onClick={() => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/general?view=security" } }))}>
+              Open Security
+            </button>
+          ) : null}
         </div>
       ) : null}
 

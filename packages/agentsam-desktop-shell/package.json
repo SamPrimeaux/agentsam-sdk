@@ -17,7 +17,7 @@
     "test:icons": "node --test scripts/icon-idempotence.test.mjs",
     "prepare:sidecars": "node scripts/prepare-sidecars.mjs && npm run prepare:cad",
     "build:desktop-assets": "npm --prefix ../../apps/local-studio run build:included:all && npm --prefix ../../apps/local-studio run build:desktop && node scripts/inject-desktop-api-fetch.mjs && node scripts/sync-local-studio-dist.mjs && npm --prefix ../../apps/local-studio run smoke:desktop && npm --prefix ../../apps/local-studio run smoke:desktop-cad",
-    "bundle": "npm run prepare:sidecars && npm run build:desktop-assets && node scripts/build-brand.mjs local-studio && tauri build --bundles app,dmg --ci",
+    "bundle": "npm run bundle:app:local && bash scripts/package-macos-dmg.sh",
     "bundle:app": "npm run prepare:sidecars && npm run build:desktop-assets && node scripts/build-brand.mjs local-studio && tauri build --bundles app --ci",
     "bundle:app:local": "npm run prepare:sidecars && npm run build:desktop-assets && node scripts/build-brand.mjs local-studio && tauri build --bundles app --ci --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}' && node scripts/stage-rc-helper.mjs --app src-tauri/target/release/bundle/macos/AgentSam.app",
     "bundle:shell-only": "node scripts/deny-stale-desktop-bundle.mjs",

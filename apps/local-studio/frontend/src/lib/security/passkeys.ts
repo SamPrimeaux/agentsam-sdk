@@ -1,7 +1,7 @@
 /** Browser side of passkeys and step-up approval. */
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { getIdentityRuntimeConfig, getTauriInvoke, openExternalUrl } from "@/lib/desktop/tauri";
-import { browserPasskeyError, securityErrorCode, securityMessage } from "./passkey-flow";
+import { browserPasskeyError, changeReason, securityErrorCode, securityMessage } from "./passkey-flow";
 export { fetchWithPasskey, needsDeviceKeySetup, securityResponseError } from "./passkey-flow";
 
 const ROOT = "/api/security/passkeys";
@@ -54,7 +54,7 @@ export const passkeyForApproval = (approvalId: string) =>
 
 /** Proof for an account change; undefined when no key exists yet. */
 export const passkeyForChange = (action: string) =>
-  prove("/manage-options", { action }, "change your security settings");
+  prove("/manage-options", { action }, changeReason(action));
 
 export const loadPasskeys = () =>
   call<{ passkeys: PasskeyRecord[]; level: StepUpLevel; deviceRequest: DeviceRequest | null }>("");

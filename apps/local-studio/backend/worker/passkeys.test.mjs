@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { assertApprovalStepUp, handlePasskeyRoutes } from './passkeys.js';
+import { assertApprovalStepUp, handlePasskeyRoutes, vaultAction, vaultStepUp } from './passkeys.js';
 import { handleStudioAgentSettings } from './studio-agents-settings.js';
 
 const migration = readFileSync(new URL('../../../../migrations/d1/20261227_account_passkeys.sql', import.meta.url), 'utf8');
@@ -277,4 +277,32 @@ test('unavailable native method cannot replace valid browser challenge; expired 
   sqlite.exec("UPDATE agentsam_approval_queue SET expires_at=1 WHERE id='high2'");
   await assert.rejects(approveWith(env, 'high2', browser.get(second.options)), { code: 'approval_expired' });
   assert.equal((await call(env, '/approval-options', { approvalId: 'high2' })).error, 'approval_expired');
+});
+
+test('a saved-key change is confirmed for that exact change, once', async () => {
+  const { env } = fixture();
+  const step = (action, assertion, account = 'acct-a') => vaultStepUp(
+    new Request(`${ORIGIN}/api/vault/unwrap`, { method: 'POST' }), env, account, action, assertion);
+  // No key registered: nothing changes for the account.
+  assert.equal(await step(vaultAction.reveal('usec_1')), null);
+
+  const mac = deviceKey();
+  const enrolled = await call(env, '/device-request', { publicKeyJWK: mac.jwk });
+  const refused = await step(vaultAction.reveal('usec_1'));
+  assert.deepEqual(refused, { status: 409, body: { ok: false, error: 'passkey_required', action: 'vault:reveal:usec_1' } });
+
+  const confirm = async (action) => {
+    const { options } = await call(env, '/manage-options', { action, method: 'device' });
+    return mac.assert(enrolled.thumbprint, options.challenge);
+  };
+  const proof = await confirm(refused.body.action);
+  // Proof for reading one key cannot delete it, or read another.
+  assert.equal((await step(vaultAction.remove('usec_1'), proof)).body.error, 'passkey_challenge_expired');
+  assert.equal((await step(vaultAction.reveal('usec_2'), proof)).body.error, 'passkey_challenge_expired');
+  assert.equal(await step(vaultAction.reveal('usec_1'), proof), null);
+  assert.equal((await step(vaultAction.reveal('usec_1'), proof)).status, 409);
+
+  const replace = vaultAction.replace('openai', 'Main');
+  assert.equal(await step(replace, await confirm(replace)), null);
+  assert.equal(await step(vaultAction.remove('usec_1'), undefined, 'acct-b'), null);
 });

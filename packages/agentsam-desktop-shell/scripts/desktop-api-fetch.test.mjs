@@ -182,7 +182,8 @@ test("desktop development and installable builds share the complete asset pipeli
   assert.match(scripts.dev, /build:desktop-assets/);
   assert.match(scripts["build:desktop-assets"], /build:included:all/);
   assert.match(scripts["build:desktop-assets"], /inject-desktop-api-fetch\.mjs/);
-  assert.match(scripts.bundle, /build:desktop-assets/);
+  assert.match(scripts.bundle, /^npm run bundle:app:local && /);
+  assert.match(scripts["bundle:app:local"], /build:desktop-assets/);
   assert.match(scripts["bundle:app"], /build:desktop-assets/);
 });
 
