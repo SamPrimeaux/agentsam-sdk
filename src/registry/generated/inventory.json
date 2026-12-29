@@ -124,6 +124,7 @@
       "topic": "create",
       "usage": [
         "agentsam plugins",
+        "agentsam plugins list --authority session",
         "agentsam plugins info <key>",
         "agentsam plugins install <key>",
         "agentsam plugins connect <key>",
