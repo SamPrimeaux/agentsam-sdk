@@ -109,7 +109,7 @@ function fakeDb({ jobClaimChanges = 1, executionClaimChanges = 1, stepClaimChang
 }
 
 function harness({ tool, decision = { allowed: true, needsApproval: false }, jobClaimChanges = 1, executionClaimChanges = 1,
-  stepClaimChanges = 1, jobStatus = 'completed', executionStatus = 'completed', runtimeConnection = connection } = {}) {
+  stepClaimChanges = 1, jobStatus = 'completed', executionStatus = 'completed', runtimeConnection = connection, notifyResult = { ok: true, delivered: ['push'] } } = {}) {
   const database = fakeDb({ jobClaimChanges, executionClaimChanges, stepClaimChanges, jobStatus, executionStatus });
   const operations = [];
   const terminalCalls = [];
@@ -187,6 +187,8 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
     };
     return { id: approvalState.id };
   };
+  const notices = [];
+  const notify = async (event) => { notices.push(event); return notifyResult; };
   const getApproval = async (id, owner) => {
     assert.equal(id, 'appr_test');
     assert.equal(owner, accountId);
@@ -235,10 +237,10 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
   const binding = createRcMachineToolBinding(
     { DB: database.db },
     runtime,
-    { resolveRegisteredTool, requestApproval, getApproval, executeTool, createTerminalRuntimeHandlers },
+    { resolveRegisteredTool, requestApproval, getApproval, executeTool, createTerminalRuntimeHandlers, notify },
   );
   return {
-    binding, database, operations, terminalCalls,
+    binding, database, operations, terminalCalls, notices,
     get approvalInput() { return approvalInput; },
     get approvalState() { return approvalState; },
     set approvalStatus(status) { approvalState.status = status; },
@@ -747,3 +749,23 @@ test('a provider-named tool is not a machine operation and is rejected before it
     /rc_tool_handler_unsupported/,
   );
 });
+
+for (const [label, notifyResult, stamped] of [
+  ['delivered', { ok: true, delivered: ['push'] }, true],
+  ['not delivered', { ok: true, delivered: [], skipped: 'channels_off' }, false],
+]) {
+  test(`a new approval notifies the owner (${label}) and still returns its id`, async () => {
+    const tool = registeredTool('agentsam.rc.fs.write');
+    const h = harness({ tool, decision: { allowed: true, needsApproval: true }, notifyResult });
+    const result = await h.binding.execute({
+      accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.fs.write',
+      args: { path: '/tmp/example.txt', content: 'hello' },
+    });
+    assert.equal(result.approval_id, 'appr_test');
+    assert.equal(h.notices.length, 1);
+    assert.equal(h.notices[0].type, 'approval_needed');
+    assert.equal(h.notices[0].accountId, accountId);
+    assert.equal(h.notices[0].dedupKey, 'approval:appr_test');
+    assert.equal(h.database.statements.some(({ sql }) => sql.includes('SET notified_at')), stamped);
+  });
+}

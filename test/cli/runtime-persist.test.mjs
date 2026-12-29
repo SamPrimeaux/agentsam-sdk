@@ -14,6 +14,11 @@ import {
   bootstrapDarwinLaunchAgent,
   setDarwinLaunchAgentEnabled,
   DARWIN_LAUNCH_LABEL,
+  buildSystemdUserUnit,
+  writeSystemdUserService,
+  systemdUserStatus,
+  controlSystemdUserService,
+  systemdUserAvailable,
 } from '../../src/lib/setup/runtime-persist.js';
 
 test('buildWindowsScheduledTaskXml includes binary, listen, logon trigger', () => {
@@ -136,4 +141,38 @@ test('bootstrap uses modern gui-domain launchctl, disable boots out', async () =
   assert.equal(off.ok, true);
   assert.ok(calls.includes(`disable gui/501/${DARWIN_LAUNCH_LABEL}`));
   assert.ok(calls.includes(`bootout gui/501/${DARWIN_LAUNCH_LABEL}`));
+});
+
+test('Linux unit restarts the daemon and escapes systemd specifiers', () => {
+  const unit = buildSystemdUserUnit({
+    binary: '/home/a b/.local/bin/agentsamd', listen: '127.0.0.1:18765', home: '/home/a b', agentsamHome: '/home/a b/100%/.agentsam',
+  });
+  assert.match(unit, /^ExecStart="\/home\/a b\/\.local\/bin\/agentsamd" --listen "127\.0\.0\.1:18765"$/m);
+  assert.match(unit, /100%%/);
+  assert.match(unit, /^Restart=always$/m);
+  assert.match(unit, /^WantedBy=default\.target$/m);
+});
+
+test('Linux service install enables the unit and boot start; a sandboxed home never touches systemd', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-systemd-'));
+  try {
+    assert.equal(systemdUserAvailable(home), false);
+    assert.equal(await writeSystemdUserService(home, '/b/agentsamd', '127.0.0.1:18765', {}), null);
+    const calls = [];
+    const execFileAsync = async (cmd, args) => {
+      calls.push([cmd, ...args].join(' '));
+      if (cmd === 'loginctl') throw new Error('Access denied');
+      return { stdout: args.includes('show') ? 'MainPID=42\nActiveState=active\nUnitFileState=enabled\n' : '' };
+    };
+    const options = { available: true, execFileAsync, user: 'dev' };
+    const saved = await writeSystemdUserService(home, '/b/agentsamd', '127.0.0.1:18765', {}, options);
+    assert.equal(saved.enabled, true);
+    assert.equal(saved.boots_unattended, true);
+    assert.deepEqual(calls, ['loginctl enable-linger dev', 'sudo -n loginctl enable-linger dev',
+      'systemctl --user daemon-reload', 'systemctl --user enable agentsamd.service']);
+    const status = await systemdUserStatus(home, {}, options);
+    assert.deepEqual([status.running, status.enabled, status.pid], [true, true, 42]);
+    assert.equal((await controlSystemdUserService(home, 'disable', {}, options)).ok, true);
+    assert.equal(calls.at(-1), 'systemctl --user disable --now agentsamd.service');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

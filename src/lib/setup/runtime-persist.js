@@ -1,8 +1,9 @@
 /**
- * Platform persistence for agentsamd (LaunchAgent / Windows Scheduled Task).
+ * Platform persistence for agentsamd (LaunchAgent / systemd user service / Windows Scheduled Task).
  * Pure builders are exported for tests; side-effect helpers call OS tools.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -373,5 +374,111 @@ export async function setDarwinLaunchAgentEnabled(home, enabled, options = {}) {
     return { ok: true, enabled, label, plist, target, status };
   } catch (err) {
     return { ok: false, error: String(err?.stderr || err?.message || err), label, plist, target };
+  }
+}
+
+/** systemd reads % as a specifier and " \ as quoting inside a quoted value. */
+const systemdQuote = (value) => `"${String(value ?? '').replace(/[\r\n]/g, '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')}"`;
+const systemdExecQuote = (value) => systemdQuote(value).replace(/\$/g, '$$$$');
+
+export function systemdUnitName(env = process.env) {
+  const scoped = String(env?.AGENTSAM_RC_PROFILE || '');
+  return /^[a-f0-9]{24}$/.test(scoped) ? `agentsamd-${scoped}.service` : 'agentsamd.service';
+}
+
+export function systemdUnitPath(home, env = process.env) {
+  return path.join(home, '.config', 'systemd', 'user', systemdUnitName(env));
+}
+
+/** @param {{ binary: string, listen: string, home: string, agentsamHome: string, searchPath?: string }} opts */
+export function buildSystemdUserUnit(opts) {
+  const environment = ['AGENTSAMD_ROLE=machine', `AGENTSAM_HOME=${opts.agentsamHome}`,
+    ...(opts.searchPath ? [`PATH=${opts.searchPath}`] : [])];
+  return `[Unit]
+Description=AgentSam machine runtime (agentsamd)
+
+[Service]
+${environment.map((entry) => `Environment=${systemdQuote(entry)}`).join('\n')}
+WorkingDirectory=${String(opts.home).replace(/%/g, '%%')}
+ExecStart=${systemdExecQuote(opts.binary)} --listen ${systemdExecQuote(opts.listen)}
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+`;
+}
+
+/**
+ * True only where this account's own systemd manager would read units from
+ * `home`. A container without systemd, or a sandboxed home, keeps the plain
+ * background process instead of touching the real account's services.
+ */
+export function systemdUserAvailable(home, options = {}) {
+  if (typeof options.available === 'boolean') return options.available;
+  if (process.platform !== 'linux' || !fs.existsSync('/run/systemd/system')) return false;
+  try { return path.resolve(os.userInfo().homedir) === path.resolve(home); } catch { return false; }
+}
+
+async function systemctlUser(args, options = {}) {
+  const execImpl = options.execFileAsync || execFileAsync;
+  const env = { ...process.env };
+  // ssh commands and cron do not always inherit the user-manager address.
+  if (!env.XDG_RUNTIME_DIR && typeof process.getuid === 'function') env.XDG_RUNTIME_DIR = `/run/user/${process.getuid()}`;
+  return execImpl('systemctl', ['--user', ...args], { timeout: 20000, env });
+}
+
+const systemdError = (err) => String(err?.stderr || err?.message || err).trim().slice(0, 300);
+
+/** Write and enable the unit. `boots_unattended` is false when only a login would start it. */
+export async function writeSystemdUserService(home, binary, listen, env = process.env, options = {}) {
+  if (!systemdUserAvailable(home, options)) return null;
+  const unit = systemdUnitName(env);
+  const unitPath = systemdUnitPath(home, env);
+  fs.mkdirSync(path.dirname(unitPath), { recursive: true });
+  fs.writeFileSync(unitPath, buildSystemdUserUnit({
+    binary, listen, home, agentsamHome: agentsamHomeDir(home, env), searchPath: env.PATH,
+  }));
+  const base = { kind: 'systemd_user', unit, unitPath };
+  const execImpl = options.execFileAsync || execFileAsync;
+  // Lingering starts this account's services at boot, before anyone logs in.
+  // Some systems let a user allow it for themselves; most cloud images allow it through sudo.
+  const user = options.user || os.userInfo().username;
+  let lingering = false;
+  for (const [cmd, args] of [['loginctl', ['enable-linger', user]], ['sudo', ['-n', 'loginctl', 'enable-linger', user]]]) {
+    try { await execImpl(cmd, args, { timeout: 10000 }); lingering = true; break; } catch { /* try the next way */ }
+  }
+  try {
+    await systemctlUser(['daemon-reload'], options);
+    await systemctlUser(['enable', unit], options);
+    return { ...base, enabled: true, boots_unattended: lingering };
+  } catch (err) {
+    return { ...base, enabled: false, boots_unattended: false, error: systemdError(err) };
+  }
+}
+
+export async function systemdUserStatus(home, env = process.env, options = {}) {
+  const unit = systemdUnitName(env);
+  const unitPath = systemdUnitPath(home, env);
+  const base = { kind: 'systemd_user', unit, unitPath, installed: fs.existsSync(unitPath), running: false, enabled: false, pid: null };
+  if (!base.installed || !systemdUserAvailable(home, options)) return base;
+  try {
+    const { stdout } = await systemctlUser(['show', unit, '--property=ActiveState,UnitFileState,MainPID'], options);
+    const fields = Object.fromEntries(String(stdout).trim().split('\n').map((row) => row.split(/=(.*)/s).slice(0, 2)));
+    return { ...base, running: fields.ActiveState === 'active', enabled: fields.UnitFileState === 'enabled', pid: Number(fields.MainPID) || null };
+  } catch (err) {
+    return { ...base, error: systemdError(err) };
+  }
+}
+
+/** action: start | stop | restart | enable | disable. enable/disable also start/stop it now. */
+export async function controlSystemdUserService(home, action, env = process.env, options = {}) {
+  const unit = systemdUnitName(env);
+  if (!systemdUserAvailable(home, options) || !fs.existsSync(systemdUnitPath(home, env))) return { ok: false, unit, error: 'service_not_installed' };
+  try {
+    await systemctlUser([action, ...(['enable', 'disable'].includes(action) ? ['--now'] : []), unit], options);
+    return { ok: true, unit };
+  } catch (err) {
+    return { ok: false, unit, error: systemdError(err) };
   }
 }
