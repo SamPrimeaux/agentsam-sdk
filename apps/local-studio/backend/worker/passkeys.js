@@ -133,14 +133,17 @@ async function authenticationOptions(request, keys, challenge) {
   });
 }
 
-/** What the caller must sign: WebAuthn options, or the raw challenge for a device key. */
-async function proofOptions(request, keys, challenge, method) {
+/** Reject an unavailable credential method before replacing an outstanding challenge. */
+function requireProofMethod(keys, method) {
   if (method === 'device') {
     if (!keys.some(isDevice)) fail('device_key_not_enrolled', 409);
-    return { challenge };
-  }
-  if (!webauthnKeys(keys).length) fail('passkey_not_registered', 409);
-  return authenticationOptions(request, keys, challenge);
+  } else if (!webauthnKeys(keys).length) fail('passkey_not_registered', 409);
+}
+
+/** What the caller must sign: WebAuthn options, or the raw challenge for a device key. */
+async function proofOptions(request, keys, challenge, method) {
+  requireProofMethod(keys, method);
+  return method === 'device' ? { challenge } : authenticationOptions(request, keys, challenge);
 }
 
 /** ES256 (raw r||s) over the challenge bytes, as the Secure Enclave signs them. */
@@ -201,6 +204,7 @@ export async function beginApprovalStepUp(request, env, accountId, approvalId, m
   if (row.expires_at && row.expires_at <= now()) fail('approval_expired', 409);
   const keys = await listPasskeys(env, accountId);
   if (!keys.length) fail('passkey_not_registered', 409);
+  requireProofMethod(keys, method);
   const nonce = freshNonce();
   const challenge = await boundChallenge(approvalSubject(accountId, row), nonce);
   await env.DB.prepare(
@@ -281,6 +285,7 @@ export async function handlePasskeyRoutes(request, env, { accountId, email }) {
     // Proof for a management change (add/remove/level), bound to that change.
     if (path === '/api/security/passkeys/manage-options') {
       if (!keys.length) return reply({ ok: true, options: null });
+      requireProofMethod(keys, body.method);
       const challenge = await issueAccountChallenge(env, accountId, String(body.action || ''));
       return reply({ ok: true, options: await proofOptions(request, keys, challenge, body.method) });
     }
