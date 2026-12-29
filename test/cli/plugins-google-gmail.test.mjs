@@ -60,7 +60,7 @@ test('agentsam plugins status / plugin inspect read Gmail readiness from the hos
     for (const argv of [['status', 'google-gmail'], ['inspect', 'google-gmail']]) {
       const calls = [];
       globalThis.fetch = hostedFetch(calls);
-      const out = await capture(() => runPlugins([...argv, '--origin', ORIGIN, '--json']));
+      const out = await capture(() => runPlugins([...argv, '--authority', 'api-key', '--origin', ORIGIN, '--json']));
       const result = JSON.parse(out);
       assert.equal(result.plugin_key, 'google-gmail');
       assert.equal(result.status, 'connected');
@@ -81,7 +81,7 @@ test('agentsam plugins list advertises the hosted Gmail plugin without installin
     return Response.json({ ok: false, error: 'unauthorized' }, { status: 401 });
   };
   try {
-    const out = await capture(() => runPlugins(['list', '--json']));
+    const out = await capture(() => runPlugins(['list', '--authority', 'api-key', '--json']));
     const rows = JSON.parse(out);
     const gmail = rows.find((row) => row.plugin_key === 'google-gmail');
     assert.ok(gmail && gmail.hosted === true && gmail.installed === false);
@@ -100,7 +100,7 @@ test('agentsam plugins connect google-gmail starts the existing Gmail OAuth rout
     return hostedFetch([])(url, init);
   };
   try {
-    const out = await capture(() => runPlugins(['connect', 'google-gmail', '--origin', ORIGIN, '--no-open', '--timeout', '1000', '--json']));
+    const out = await capture(() => runPlugins(['connect', 'google-gmail', '--authority', 'api-key', '--origin', ORIGIN, '--no-open', '--timeout', '1000', '--json']));
     assert.match(out, /accounts\.google\.com/);
     assert.deepEqual(calls[0], { pathname: '/api/work/gmail/oauth/start', method: 'POST' });
   } finally { globalThis.fetch = previousFetch; }
