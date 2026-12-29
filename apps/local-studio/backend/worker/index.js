@@ -656,6 +656,8 @@ async function handleDelete(env, accountId, secretId) {
  */
 function createIdentityCredentialResolver(env) {
   return async function resolveCredential({ provider, accountId }) {
+    // The installation's own mail key decides account mail; a key saved in someone's vault does not.
+    if (provider === "resend" && String(env.RESEND_API_KEY || "").trim()) return { value: String(env.RESEND_API_KEY).trim(), source: "environment" };
     const resolver = createCredentialResolver({
       env,
       envMap: { resend: "RESEND_API_KEY" },
