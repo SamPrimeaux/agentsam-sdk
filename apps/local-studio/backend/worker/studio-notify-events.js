@@ -147,12 +147,12 @@ export function createNotifyEvents({ db, push, email = null, imessage = null, lo
     const channelOut = {};
     const sendChannel = async (name, send) => {
       if (inboxId) {
-        const prior = await db
+        const prior = await Promise.resolve(db
           .prepare(
             "SELECT id FROM notification_outbox WHERE account_id = ? AND channel = ? AND event_type = ? AND source_id = ? AND status IN ('pending','queued','sent') LIMIT 1",
           )
           .bind(account, name, `notify.${type}`, inboxId)
-          .first()
+          .first())
           .catch(() => null);
         if (prior) { deduped = true; return { delivered: false, skipped: true, reason: "deduped" }; }
       }
