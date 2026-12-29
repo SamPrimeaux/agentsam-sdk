@@ -86,7 +86,7 @@ async function resolveCliBearer(opts) {
   let auth = await resolveAccountAuthority({ credentialRole: opts.credentialRole, home: opts.home });
   if (!auth.value && opts.credentialRole === 'session' && opts.action === 'connect' && !opts.noOpen) {
     if (!opts.json) console.log('\n  No AgentSam account session found. Opening account sign-in first.\n');
-    const session = await authenticateViaBrowser({ home: opts.home, origin: opts.origin || undefined });
+    const session = await authenticateViaBrowser({ home: opts.home, studioHost: opts.origin || undefined });
     if (!readAccountSession({ home: opts.home })) saveAccountSession(session, { home: opts.home });
     auth = await resolveAccountAuthority({ credentialRole: 'session', home: opts.home });
   }
