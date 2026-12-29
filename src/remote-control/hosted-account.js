@@ -34,7 +34,7 @@ export function resolveHostedOrigin(opts = {}, auth = null) {
 }
 
 export async function accountContext(opts = {}, command = 'agentsam') {
-  const auth = await resolveAccountAuthority({});
+  const auth = await resolveAccountAuthority({ credentialRole: opts.credentialRole, home: opts.home });
   if (!auth?.value) throw usageError('account_login_required: run `agentsam login`', { command });
   const { origin, origin_source } = resolveHostedOrigin(opts, auth);
   if (!origin) throw usageError('host_not_selected: pass --origin https://<your-local-studio-host> or sign in with `agentsam login`', { command });

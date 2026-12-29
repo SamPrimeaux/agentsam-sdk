@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { saveAccountSession } from '../../src/lib/account-session.js';
 import {
-  normalizeCatalog, renderCatalog, installCatalogPlugin, connectCatalogPlugin, disconnectCatalogPlugin, catalogState,
+  normalizeCatalog, renderCatalog, installCatalogPlugin, connectCatalogPlugin, disconnectCatalogPlugin, catalogState, loadAccountCatalog,
 } from '../../src/commands/plugins-catalog.js';
 
 const body = {
@@ -66,4 +70,28 @@ test('install and disconnect use the account routes; failures keep the server er
   assert.equal((await disconnectCatalogPlugin(ctx, { ...plugin, installed: true }, { fetchImpl: fakeFetch(log) })).status, 'disconnected');
   assert.equal((await disconnectCatalogPlugin(ctx, plugin, { fetchImpl: fakeFetch(log) })).status, 'not_connected');
   await assert.rejects(() => installCatalogPlugin(ctx, { ...plugin, plugin_key: 'x' }, { fetchImpl: async () => ({ ok: false, status: 404, json: async () => ({ ok: false, error: 'plugin_catalog_entry_not_found' }) }) }), /plugin_catalog_entry_not_found/);
+});
+
+test('catalog defaults to the signed-in Studio session even with an account API key configured', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-plugins-auth-'));
+  const previousKey = process.env.AGENTSAM_API_KEY;
+  process.env.AGENTSAM_API_KEY = 'aak_' + 'a'.repeat(40);
+  try {
+    saveAccountSession({ credential_kind: 'agentsam_local_studio_session', session_id: 'session-fixture-only',
+      host_origin: 'https://studio.example.test', expires_at: '2099-01-01T00:00:00Z' }, { home });
+    const result = await loadAccountCatalog({ home }, { fetchImpl: async (url, init) => {
+      assert.equal(url, 'https://studio.example.test/api/plugins/catalog');
+      assert.equal(init.headers.authorization, 'Bearer session-fixture-only');
+      return Response.json(body);
+    } });
+    assert.equal(result.rows.length, 4);
+    fs.rmSync(path.join(home, '.agentsam'), { recursive: true });
+    const missing = await loadAccountCatalog({ home }, { fetchImpl: () => assert.fail('must not fall through to a different authority') });
+    assert.equal(missing.rows, null);
+    assert.match(missing.reason, /account_login_required/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    if (previousKey === undefined) delete process.env.AGENTSAM_API_KEY;
+    else process.env.AGENTSAM_API_KEY = previousKey;
+  }
 });

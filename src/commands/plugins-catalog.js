@@ -107,13 +107,14 @@ export function renderCatalog(rows, { reason = null } = {}) {
   lines.push('  agentsam plugins info <key>        details and tools',
     '  agentsam plugins install <key>     add it to your account',
     '  agentsam plugins connect <key>     sign in / authorize it',
-    '  agentsam plugins disconnect <key>  revoke its authorization');
+    '  agentsam plugins disconnect <key>  revoke its authorization',
+    '  Account plugin management uses your signed-in Studio session by default.');
   if (reason) lines.push('', `  Showing local plugins only (${reason}). Run \`agentsam login\`.`);
   lines.push('');
   return lines.join('\n');
 }
 
-const accountContext = (opts) => accountContextFor(opts, 'agentsam plugins');
+const accountContext = (opts) => accountContextFor({ ...opts, credentialRole: opts.credentialRole || 'session' }, 'agentsam plugins');
 const hostedRequest = hostedRequestFor;
 
 export async function loadAccountCatalog(opts, { fetchImpl = fetch } = {}) {

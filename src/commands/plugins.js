@@ -13,7 +13,7 @@ import { authenticateViaBrowser } from '../lib/auth.js';
 import { runMcp } from './mcp.js';
 import { readMcpServer } from '../mcp/index.js';
 import { promptToOpenUrl } from '../lib/open-url.js';
-import { readAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
+import { readAccountSession, saveAccountSession } from '../lib/account-session.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
 import {
   loadAccountCatalog, findCatalogPlugin, installCatalogPlugin, connectCatalogPlugin,
@@ -54,7 +54,7 @@ function installMigration(cwd) {
 function parse(argv) {
   const out = {
     action: (['available', 'ls', 'browse'].includes(argv[0]) ? 'list' : argv[0]) || 'list', key: '', cwd: process.cwd(), json: false,
-    client: 'agentsam',
+    client: 'agentsam', credentialRole: 'session',
     origin: '', evidence: '',
     timeoutMs: 180_000, noOpen: false, pack: '', check: false,
   };
@@ -63,6 +63,10 @@ function parse(argv) {
     else if (argv[i] === '--client') out.client = argv[++i] || out.client;
     else if (argv[i] === '--json') out.json = true;
     else if (argv[i] === '--check') out.check = true;
+    else if (argv[i] === '--authority') {
+      out.credentialRole = argv[++i];
+      if (!['session', 'api-key', 'account'].includes(out.credentialRole)) throw usageError('plugins --authority requires session, api-key or account', { command: 'agentsam plugins' });
+    }
     else if (argv[i] === '--origin') out.origin = argv[++i] || out.origin;
     else if (argv[i] === '--evidence') out.evidence = argv[++i] || out.evidence;
     else if (argv[i] === '--timeout') out.timeoutMs = Math.max(1_000, Number(argv[++i]) || out.timeoutMs);
@@ -79,18 +83,16 @@ function parse(argv) {
 function writeJson(value) { process.stdout.write(`${JSON.stringify(value, null, 2)}\n`); }
 
 async function resolveCliBearer(opts) {
-  const apiKey = resolveAccountApiKey();
-  if (apiKey.value) return { token: apiKey.value, source: apiKey.source, kind: 'agentsam_api_key' };
-  let session = readAccountSession();
-  if (!session?.access_token && !session?.session_id) {
-    if (opts.json) writeJson({ ok: false, step: 'account_login_required' });
-    else console.log('\n  No AgentSam account session found. Opening account sign-in first.\n');
-    session = await authenticateViaBrowser();
-    if (!readAccountSession()) saveAccountSession(session);
+  let auth = await resolveAccountAuthority({ credentialRole: opts.credentialRole, home: opts.home });
+  if (!auth.value && opts.credentialRole === 'session' && opts.action === 'connect' && !opts.noOpen) {
+    if (!opts.json) console.log('\n  No AgentSam account session found. Opening account sign-in first.\n');
+    const session = await authenticateViaBrowser({ home: opts.home, origin: opts.origin || undefined });
+    if (!readAccountSession({ home: opts.home })) saveAccountSession(session, { home: opts.home });
+    auth = await resolveAccountAuthority({ credentialRole: 'session', home: opts.home });
   }
-  const token = session?.access_token || session?.session_id;
-  if (!token) throw processError('account_login_did_not_return_access_token', { command: 'agentsam plugins', reason: 'execution_failed' });
-  return { token, source: session.credential_kind || 'agentsam_browser_oauth', kind: session.credential_kind || 'agentsam_browser_oauth', host_origin: session.host_origin || '' };
+  if (!auth.value) throw processError(auth.error || (opts.credentialRole === 'api-key'
+    ? 'account_api_key_missing' : 'account_login_required: run agentsam login'), { command: 'agentsam plugins', reason: 'execution_failed' });
+  return { token: auth.value, source: auth.source, kind: auth.kind, host_origin: auth.session?.host_origin || '' };
 }
 
 async function fetchConnector(opts, token, pathname, init = {}) {
@@ -201,7 +203,7 @@ export function mergeRegistryPlugins(localRows, registry) {
 
 export async function readAccountRegistry(opts) {
   try {
-    const auth = await resolveAccountAuthority({});
+    const auth = await resolveAccountAuthority({ credentialRole: opts.credentialRole || 'session', home: opts.home });
     const { origin } = resolveHostedOrigin(opts, auth);
     if (!auth?.value || !origin) return { registry: null, reason: !auth?.value ? 'not_signed_in' : 'host_not_selected' };
     const body = await readHostedJson({ ...opts, origin }, auth.value, '/api/connections');
@@ -381,7 +383,7 @@ async function statusPlugin(opts, key, hostOptions = {}) {
 }
 
 export async function runPlugins(argv = [], hostOptions = {}) {
-  const opts = parse(argv);
+  const opts = { ...parse(argv), home: hostOptions.home };
   const hostedTarget = HOSTED_OAUTH_PLUGINS[String(opts.key || '').trim().toLowerCase()];
   if (opts.action === 'inspect' && hostedTarget) return statusHostedPlugin(opts, hostedTarget);
   if (opts.action === 'sync') {
