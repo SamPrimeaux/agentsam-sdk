@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   beginNativeLogin,
+  loadNativeProviderAvailability,
   listenForNativeIdentityCallbacks,
   logoutNativeSession,
   restoreNativeSession,
@@ -16,11 +17,13 @@ import {
   type NativeIdentityStatus,
 } from "@/lib/desktop/native-auth";
 import { ProviderIcon, friendlyAuthError } from "./ProviderPresentation";
+import { unknownNativeProviderAvailability, type NativeProviderAvailability } from "@/lib/desktop/native-provider-availability";
 
 const PROVIDERS: Array<{ id: NativeIdentityProvider; label: string }> = [
   { id: "google", label: "Continue with Google" },
   { id: "github", label: "Continue with GitHub" },
   { id: "cloudflare", label: "Continue with Cloudflare" },
+  { id: "inneranimalmedia", label: "Continue with Inner Animal Media" },
 ];
 
 function userLabel(status: NativeIdentityStatus | null): string {
@@ -42,6 +45,9 @@ export function DesktopIdentityPortal({
   const [status, setStatus] = useState<NativeIdentityStatus | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [availability, setAvailability] = useState<NativeProviderAvailability>(unknownNativeProviderAvailability);
+  const [checkingProviders, setCheckingProviders] = useState(false);
+  const [providerCheck, setProviderCheck] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -94,7 +100,20 @@ export function DesktopIdentityPortal({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setCheckingProviders(true);
+    setAvailability(unknownNativeProviderAvailability());
+    void loadNativeProviderAvailability()
+      .then((value) => { if (active) setAvailability(value); })
+      .catch(() => { /* Older builds and offline services stay unverified. */ })
+      .finally(() => { if (active) setCheckingProviders(false); });
+    return () => { active = false; };
+  }, [open, providerCheck]);
+
   async function startLogin(provider: NativeIdentityProvider) {
+    if (availability[provider] === "unavailable" || busy !== null) return;
     setBusy(provider);
     setMessage("Opening your default browser. Return here after sign-in completes.");
     try {
@@ -180,7 +199,7 @@ export function DesktopIdentityPortal({
               <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-4">
                 <ShieldCheck className="mt-0.5 size-4 shrink-0" />
                 <div>
-                  <div className="text-sm font-medium">Signed out</div>
+                  <div className="text-sm font-medium">{status?.ok === false && !["session_required", "unauthorized"].includes(status.error || "") ? "Session not verified" : status ? "Signed out" : "Checking session…"}</div>
                   <div className="mt-1 text-xs text-muted-foreground">
                     The OAuth handoff is single-use and PKCE-bound. Session identifiers never travel
                     in the deep-link URL.
@@ -189,16 +208,21 @@ export function DesktopIdentityPortal({
               </div>
 
               <div className="grid gap-2">
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>{checkingProviders ? "Checking sign-in configuration…" : "Sign-in options"}</span>
+                  <button type="button" className="underline" disabled={checkingProviders || busy !== null} onClick={() => setProviderCheck((value) => value + 1)}>Refresh</button>
+                </div>
                 {PROVIDERS.map((provider) => (
                   <Button
                     key={provider.id}
                     variant="outline"
                     className="h-12 w-full justify-start gap-3 rounded-xl border border-white/20 bg-white text-slate-900 shadow-sm hover:bg-white/90 hover:text-slate-900 disabled:opacity-60"
-                    disabled={busy !== null}
+                    disabled={busy !== null || checkingProviders || availability[provider.id] === "unavailable"}
                     onClick={() => void startLogin(provider.id)}
                   >
                     <ProviderIcon provider={provider.id} />
                     <span className="flex-1 text-left font-medium">{provider.label}</span>
+                    {availability[provider.id] === "unavailable" ? <span className="text-xs">Not configured</span> : availability[provider.id] === "unknown" && !checkingProviders ? <span className="text-xs">Unverified</span> : null}
                     {busy === provider.id ? (
                       <Loader2 className="size-4 animate-spin" />
                     ) : (
