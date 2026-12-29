@@ -20,9 +20,8 @@ import path from 'node:path';
 export const DESKTOP_BUNDLE_ID = 'com.inneranimalmedia.local-studio';
 export const DESKTOP_URL_SCHEME = 'agentsamstudio';
 const APP_NAME = 'AgentSam.app';
-// Pre-rename installs (bundle id unchanged); launch them until replaced.
-const LEGACY_APP_NAME = 'AgentSam Local Studio.app';
-const APP_NAMES = [APP_NAME, LEGACY_APP_NAME];
+// Old names may share the bundle identifier, but are never automatic launch targets.
+const APP_NAMES = [APP_NAME];
 const MAX_PATH = 4096;
 
 export class DesktopLaunchError extends Error {
@@ -163,13 +162,20 @@ export function findDesktopApp({
   // a newly copied app yet. Never launch version-stamped test copies.
   appNames = appNames.filter(name => typeof name === 'string' && path.basename(name) === name && name.endsWith('.app'));
   const preferred = appNames.flatMap((name) => ['/Applications', path.join(home, 'Applications')].map((d) => path.join(d, name)));
-  for (const candidate of preferred) if (exists(candidate)) return candidate;
+  const verified = candidate => {
+    if (!exists(candidate) || IGNORED_APP_PATH.test(candidate)) return false;
+    try {
+      return String(exec('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier',
+        path.join(candidate, 'Contents', 'Info.plist')], { encoding: 'utf8', timeout: 3000 })).trim() === bundleId;
+    } catch { return false; }
+  };
+  for (const candidate of preferred) if (verified(candidate)) return candidate;
 
   let found = [];
   try {
     const out = String(exec('mdfind', [`kMDItemCFBundleIdentifier == '${bundleId}'`], { encoding: 'utf8', timeout: 5000 }));
     found = out.split('\n').map((s) => s.trim()).filter((candidate) =>
-      appNames.includes(path.basename(candidate)) && !IGNORED_APP_PATH.test(candidate) && exists(candidate));
+      appNames.includes(path.basename(candidate)) && verified(candidate));
   } catch { /* Spotlight disabled or unavailable: canonical locations were already checked. */ }
   return found[0] || null;
 }

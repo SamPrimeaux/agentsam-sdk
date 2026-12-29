@@ -12,6 +12,7 @@ import { createCimdSafeFetch } from '@inneranimalmedia/agentsam-identity/oauth/c
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
 import { createAgentSamRcServer, RC_DEFAULT_PATHS } from '@inneranimalmedia/agentsam-sdk/mcp/server/rc';
 import { createAccountOwnedD1OAuthStore, createAccountOwnedD1ConsentStateStore } from '@inneranimalmedia/agentsam-identity/oauth/account-owned-d1-store';
+import { resolveRcHostAuthority } from './rc-host-authority.js';
 import { createHostedIssuerVaultStore } from './issuer-vault-store.js';
 import { createIssuerKeyManager } from '@inneranimalmedia/agentsam-identity/oauth/issuer-keys';
 import { deriveVaultPurposeKey } from '@inneranimalmedia/agentsam-vault/crypto';
@@ -28,6 +29,10 @@ const OAUTH_PATHS = new Set(Object.values(RC_DEFAULT_PATHS));
 const retiredPaths = new Set(Object.entries(appManifest.routes || {})
   .filter(([id, route]) => id.startsWith('mcp.oauth.') && route?.status === 'retired')
   .map(([, route]) => route.path));
+const resolveAuthority = (db, origin) => resolveRcHostAuthority(db, {
+  origin, resource: origin + appManifest.routes?.['mcp.endpoint']?.path,
+  pluginKey: appManifest.integrations?.mcp?.plugin_key,
+});
 const isProductPath = (p) => WELL_KNOWN.has(p) || OAUTH_PATHS.has(p) || retiredPaths.has(p);
 
 const clean = (v) => String(v ?? '').trim();
@@ -87,7 +92,7 @@ export async function isAccountOwnedOAuthSchemaReady(db) {
     && !has(authorizations, 'tenant_id');
 }
 
-async function build(env, origin, { readSession, loginPath }, key, consentKey) {
+async function build(env, origin, { readSession, loginPath }, key, consentKey, authority) {
   const bindings = createRcRuntimeBindings(env);
   return createAgentSamRcServer({
     issuer: origin, resource: `${origin}/mcp`,
@@ -152,19 +157,23 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
   try {
     if (!await isAccountOwnedOAuthSchemaReady(env.DB)) return unavailable('account_owned_oauth_schema_pending');
     const origin = url.origin;
+    const authority = await resolveAuthority(env.DB, origin);
+    if (!authority) return unavailable('resource_authority_unavailable');
     const store = createAccountOwnedD1OAuthStore(env.DB, {
       dcrOwner: { accountId: CONFIG.registrant_account_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
     });
     const resource = await store.getResourceByAudience(`${origin}/mcp`);
-    if (!resource) return unavailable('resource_not_registered');
+    if (!resource || resource.id !== authority.id) return unavailable('resource_not_registered');
+    if (Number(resource.is_active) !== 1) return unavailable('resource_inactive');
+    // Resource scopes and trust are live registry state, not key lifecycle state.
+    const scopes = await store.listResourceScopes(resource.id);
     const deploymentId = `${appManifest.id}:${host.host_id}`;
     const vault = await createHostedIssuerVaultStore(env.DB, { root: env.VAULT_MASTER_KEY, accountId: CONFIG.registrant_account_id, deploymentId, issuer: origin });
     const manager = createIssuerKeyManager({ issuer: origin, store: vault });
     // Explicit host configuration authorizes idempotent issuer provisioning;
     // registration is required and no OAuth routes are served while inactive.
     const key = await manager.resolve({ provisionIfMissing: true });
-    if (Number(resource.is_active) !== 1) return unavailable('resource_inactive');
-    const revision = JSON.stringify([key.revision, key.publicJwks]);
+    const revision = JSON.stringify([key.revision, key.publicJwks, authority.id, authority.metadata, scopes]);
     let byOrigin = cache.get(env.DB);
     if (!byOrigin) { byOrigin = new Map(); cache.set(env.DB, byOrigin); }
     let entry = byOrigin.get(origin);
@@ -172,7 +181,7 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
       const consentKey = await deriveVaultPurposeKey(env.VAULT_MASTER_KEY, {
         context: JSON.stringify([deploymentId, origin]), purpose:'oauth-consent-v1', algorithm:'HMAC',
       });
-      entry = { revision, product: await build(env, origin, ctx, key, consentKey) };
+      entry = { revision, product: await build(env, origin, ctx, key, consentKey, authority) };
       byOrigin.set(origin, entry);
     }
     return await entry.product.fetch(request, env);
@@ -185,7 +194,12 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
 // openid, and an OIDC subject identifies an actor, not the owning account.
 export async function verifyHostedRcGrant(env, issuer, token, pending, scopes) {
   if (!declaredHost(issuer)) return undefined;
-  const server = cache.get(env.DB)?.get(issuer)?.product.authorizationServer ?? createAuthorizationServer({
+  const authority = await resolveAuthority(env.DB, issuer);
+  if (!authority || pending.resource_url !== authority.audience) {
+    throw Object.assign(new Error('oauth_resource_unavailable'), { code: 'oauth_resource_unavailable' });
+  }
+  // Never verify a callback against a cached product from a prior registry revision.
+  const server = createAuthorizationServer({
     issuer, resources: [issuer + '/mcp'],
     endpoints: { authorization: issuer + RC_DEFAULT_PATHS.authorize, token: issuer + RC_DEFAULT_PATHS.token },
     store: createAccountOwnedD1OAuthStore(env.DB, {

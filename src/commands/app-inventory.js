@@ -229,7 +229,7 @@ export function buildDeliveryInventory(root, apps, { installed = false, platform
         if (platform !== 'darwin') {
           row.installation.reason = 'Native installation probing is currently supported on macOS only.';
         } else {
-          const candidate = find({ platform, bundleId: row.id, appNames: row.appId === 'local-studio' ? ['AgentSam.app', 'AgentSam Local Studio.app'] : [row.name + '.app'] });
+          const candidate = find({ platform, bundleId: row.id, appNames: [row.name + '.app'] });
           row.installation = { status: 'not-found', path: null, version: null, reason: 'No matching bundle found in standard locations or Spotlight; other installations may exist.' };
           if (candidate) {
             try {
