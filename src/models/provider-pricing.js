@@ -76,6 +76,19 @@ export function resolveProviderPricing(record) {
   return PROVIDER_PRICING[provider]?.[id] ?? null;
 }
 
+/**
+ * Published rate for a model key alone, for hosts that hold no full record for it.
+ * Accepts `provider:id` or the bare provider model id. Null when none is published.
+ */
+export function publishedPricingForModel(modelKey) {
+  const key = String(modelKey || '').trim();
+  for (const [provider, rates] of Object.entries(PROVIDER_PRICING)) {
+    const id = key.startsWith(`${provider}:`) ? key.slice(provider.length + 1) : key;
+    if (Object.hasOwn(rates, id)) return rates[id];
+  }
+  return null;
+}
+
 export function listProviderPricing(provider) {
   return PROVIDER_PRICING[String(provider || '').toLowerCase()] ?? Object.freeze({});
 }

@@ -485,8 +485,8 @@
 .code-approval-close:hover { color: var(--glass-ink, var(--foreground)); background: var(--glass-hover, var(--accent)); }
 .code-approval-options { display: grid; gap: 6px; }
 .code-approval-option { display: grid; grid-template-columns: 24px minmax(0,1fr) 18px; align-items: center; gap: 11px; width: 100%; min-height: 58px; padding: 10px 12px; border: 1px solid transparent; border-radius: var(--radius-lg, 12px); background: transparent; color: var(--glass-ink, var(--foreground)); text-align: left; transition: background .14s ease, border-color .14s ease; }
-.code-approval-option:hover:not(:disabled) { background: var(--glass-hover, var(--accent)); }
-.code-approval-option[aria-pressed="true"] { border-color: var(--border-focus, var(--ring)); background: var(--glass-active, var(--accent)); }
+.code-approval-option:hover:not(:disabled) { background: color-mix(in srgb, currentColor 7%, transparent); }
+.code-approval-option[aria-pressed="true"] { border-color: var(--border-focus, var(--ring)); background: color-mix(in srgb, var(--color-primary, var(--primary)) 16%, transparent); }
 .code-approval-option[data-mode="full"] > svg:first-child { color: var(--accent-warning, var(--warning, #94661d)); }
 .code-approval-option[aria-pressed="true"] > svg:last-child { color: var(--color-primary, var(--primary)); }
 .code-approval-option:disabled { opacity: .5; cursor: not-allowed; }
@@ -498,6 +498,8 @@
 .code-approval-refresh { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: var(--glass-ink-muted, var(--muted-foreground)); }
 .code-approval-refresh:hover:not(:disabled) { background: var(--glass-hover, var(--accent)); color: var(--glass-ink, var(--foreground)); }
 .code-approval-error { margin: 0; color: var(--accent-danger, var(--destructive)); font-size: 12px; }
+.code-approval-setup { justify-self: start; min-height: 32px; padding: 0 12px; border: 1px solid var(--glass-stroke, var(--border)); border-radius: 999px; background: transparent; color: var(--glass-ink, var(--foreground)); font-size: 12px; font-weight: 600; cursor: pointer; }
+.code-approval-setup:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 .code-approval-empty { margin: 0; color: var(--glass-ink-muted, var(--muted-foreground)); font-size: 12px; }
 .code-approval-trusted-list { max-height: 192px; overflow: auto; padding: 8px 10px; }
 

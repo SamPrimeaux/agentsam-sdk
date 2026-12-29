@@ -195,7 +195,7 @@ test("notify status reports live channel truth and connect paths", async () => {
   assert.equal(body.channels.email, true);
   assert.equal(body.push.devices, 0);
   assert.equal(body.email.connected, false);
-  assert.equal(body.email.connect_path, "/admin/settings/plugins");
+  assert.equal(body.email.connect_path, "/admin/settings/customize?view=plugins");
   assert.equal(body.imessage.has_phone, true);
 });
 
@@ -205,7 +205,7 @@ test("email test without a connected provider returns the connect path, not a de
   const body = await res.json();
   assert.equal(res.status, 409);
   assert.equal(body.error, "resend_not_connected");
-  assert.equal(body.connect_path, "/admin/settings/plugins");
+  assert.equal(body.connect_path, "/admin/settings/customize?view=plugins");
   const row = sqlite.prepare("SELECT channel, status, last_error FROM notification_outbox").get();
   assert.equal(row.channel, "email");
   assert.equal(row.last_error, "resend_not_connected");

@@ -254,7 +254,7 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
         connected: Boolean(resend && Number(resend.enabled) === 1 && resend.setup_status === "connected"),
         setup_status: resend?.setup_status || "not_installed",
         has_address: Boolean(contact?.email),
-        connect_path: "/admin/settings/plugins",
+        connect_path: "/admin/settings/customize?view=plugins",
       },
       imessage: { has_phone: Boolean(prefs.phone), pump: "mac" },
       recent: (recent.results || []).map((r) => ({
@@ -296,7 +296,7 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
       const code = String(error?.code || error?.message || "test_failed").slice(0, 80);
       return reply({
         ok: false, error: code,
-        connect_path: code.startsWith("resend_") ? "/admin/settings/plugins" : "/admin/settings/notifications",
+        connect_path: code.startsWith("resend_") ? "/admin/settings/customize?view=plugins" : "/admin/settings/notifications",
       }, code === "vapid_not_configured" ? 503 : 409);
     }
   }

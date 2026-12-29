@@ -11,6 +11,13 @@ import { resumeGoogleGmailMcpApproval } from "./google-gmail-mcp.js";
 
 const ROUTE_PREFIX = "/api/agent-control";
 
+/** Why a model call was not admitted, in words the chat can show as they are. */
+const RESERVATION_REFUSED = {
+  spend_run_unavailable: "This session has ended, so the call was not sent. Start a new chat and try again.",
+  spend_limit_exceeded_or_run_unavailable: "This call would pass your per-call or per-session spend limit, or the session has ended. Raise the limit in Settings or start a new chat.",
+  spend_cost_bound_unavailable: "AgentSam cannot verify a maximum cost for this model yet, so the capped call was not sent. Pick another model or remove the spend limit.",
+};
+
 /**
  * Which credential class a request presents. An aak_/brk_ API key is a
  * key principal even when a browser cookie rides along: the cookie must
@@ -55,7 +62,7 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
   if (spendRoute) {
     const runId = decodeURIComponent(spendRoute[1]);
     const action = spendRoute[2] || 'get';
-    const refused = (error, fallback, message, status = 409) => json({ ok: false, error: { code: String(error?.message || fallback), message } }, status);
+    const refused = (error, fallback, message, status = 409) => json({ ok: false, error: { code: String(error?.code || error?.message || fallback), message } }, status);
     if (action === 'get' && request.method === 'GET') {
       try { return json(await getAcpSpend(env.DB, accountId, runId), 200); }
       catch (error) { return refused(error, 'spend_ledger_unavailable', 'Spend ledger unavailable', 404); }
@@ -64,7 +71,7 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
       const blocked = assertMutationGuards(request); if (blocked) return blocked;
       if (action === 'reserve') {
         try { return json(await reserveAcpSpend(env.DB, accountId, runId, await request.json()), 201); }
-        catch (error) { return refused(error, 'spend_reservation_failed', 'Model spend reservation refused'); }
+        catch (error) { return refused(error, 'spend_reservation_failed', RESERVATION_REFUSED[error?.code || error?.message] || 'Model spend reservation refused'); }
       }
       try { return json(await recordAcpSpend(env.DB, accountId, runId, await request.json()), 201); }
       catch (error) { return refused(error, 'spend_observation_failed', 'Model spend observation refused'); }

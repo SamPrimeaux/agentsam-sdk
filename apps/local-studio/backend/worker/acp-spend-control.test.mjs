@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { publishedPricingForModel } from '@inneranimalmedia/agentsam-sdk/models';
+import { contextWindowCostBound, costUnits } from '@inneranimalmedia/agentsam-sdk/agent/spend-control';
 import { reserveAcpSpend, recordAcpSpend, getAcpSpend } from './acp-spend-control.js';
 
 function fixture(t){
@@ -27,7 +29,7 @@ test('zero per-call cap, unknown price and cancellation enforce before admission
   const {db,raw}=fixture(t);
   raw.exec("UPDATE agentsam_account_policy SET max_cost_per_call_usd=0 WHERE account_id='a'");
   await assert.rejects(reserveAcpSpend(db,'a','child',call),/spend_limit_exceeded/);
-  await assert.rejects(reserveAcpSpend(db,'a','child',{...call,model_key:'unknown'}),/spend_cost_bound_unavailable/);
+  await assert.rejects(reserveAcpSpend(db,'a','child',{...call,model_key:'unknown'}),error=>error.code==='spend_cost_bound_unavailable');
   raw.exec("UPDATE agentsam_agent_run SET cancel_requested=1 WHERE id='root'");
   await assert.rejects(reserveAcpSpend(db,'a','helper',call),/spend_run_unavailable/);
 });
@@ -72,4 +74,20 @@ test('observations are bound to their own reservation, run lineage and account',
   await assert.rejects(recordAcpSpend(db,'a','child',{reservation_id:r.reservation_id,cost_usd:'x'}),/spend_observation_invalid:cost_usd/);
   await assert.rejects(recordAcpSpend(db,'b','child',{reservation_id:r.reservation_id}),/spend_run_unavailable/);
   await assert.rejects(getAcpSpend(db,'b','child'),/spend_run_unavailable/);
+});
+
+test('non-OpenAI models reserve at their published context-window bound, not a blanket refusal',async t=>{
+  const {db,raw}=fixture(t);
+  raw.exec("UPDATE agentsam_account_policy SET max_cost_per_call_usd=2,max_cost_per_session_usd=5 WHERE account_id='a'");
+  const request={model_key:'muse-ember-1.1',input_tokens:1_048_576,max_output_tokens:4096,bound:'context_window'};
+  const units=costUnits(contextWindowCostBound({context_window:1_048_576},publishedPricingForModel('muse-ember-1.1'),4096));
+  for(const model_key of ['muse-ember-1.1','meta:muse-ember-1.1']){
+    const receipt=await reserveAcpSpend(db,'a','child',{...request,model_key});
+    assert.equal(receipt.units,units);
+    assert.equal(receipt.model_key,model_key);
+  }
+  const refused=error=>error.code==='spend_cost_bound_unavailable';
+  await assert.rejects(reserveAcpSpend(db,'a','child',{...request,model_key:'meta:not-published'}),refused);
+  await assert.rejects(reserveAcpSpend(db,'a','child',{...request,bound:undefined}),refused);
+  await assert.rejects(reserveAcpSpend(db,'a','child',{...request,max_output_tokens:undefined}),refused);
 });

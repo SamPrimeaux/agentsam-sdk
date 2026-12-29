@@ -2,7 +2,7 @@ import { Hand, Settings2, ShieldCheck, Check, RefreshCw, X } from "lucide-react"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEffect, useState } from "react";
-import { fetchWithPasskey, passkeyForApproval, passkeyForChange } from "@/lib/security/passkeys";
+import { fetchWithPasskey, needsDeviceKeySetup, passkeyForApproval, passkeyForChange } from "@/lib/security/passkeys";
 
 type Approval = {
   id: string;
@@ -160,6 +160,12 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         </button>
       </div>
       {error && <p role="alert" className="code-approval-error">{error}</p>}
+      {needsDeviceKeySetup(error) && (
+        <button type="button" className="code-approval-setup" onClick={() => {
+          changeOpen(false);
+          window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/general?view=security" } }));
+        }}>Turn on Touch ID</button>
+      )}
       {busy && <p role="status" className="code-approval-empty">Loading approvals…</p>}
       {!items.length && !busy && !error && <p className="code-approval-empty">{inline ? "No pending approvals for this account." : "No pending approvals for this session."}</p>}
       {items.map(item => (

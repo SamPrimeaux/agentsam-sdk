@@ -373,7 +373,7 @@ async function pushRegistration(){
 /** Push for this device. The server owns VAPID; the browser only ever sees the public key. */
 const pushDevice:SettingsPushDevice={
   async state(){
-    if(!pushSupported())return{supported:false,permission:"unsupported",subscribed:false,configured:false,deviceCount:0};
+    if(!pushSupported())return{supported:false,unsupportedReason:isPackagedDesktop()?"The Mac app can't receive web push. Turn it on from AgentSam in a browser or on your phone, or use iMessage.":undefined,permission:"unsupported",subscribed:false,configured:false,deviceCount:0};
     const [key,devices,registration]=await Promise.all([
       settingsRequest<{ok?:boolean;error?:string;public_key?:string}>("/api/push/vapid-key").catch(()=>null),
       settingsRequest<{ok?:boolean;error?:string;count?:number}>("/api/push/devices").catch(()=>null),
