@@ -195,6 +195,8 @@ export type SettingsAgentPolicy = {
   maxSpawnDepth: number;
   externalFileProtection?: boolean;fileDeletionProtection?: boolean;
   mcpToolsProtection?: boolean;ignoreSymlinks?: boolean;canRunPty?: boolean;
+  /** US dollars; null means no limit. */
+  maxCostPerCallUsd?: number | null;maxCostPerSessionUsd?: number | null;
 };
 
 export type SettingsModel = {

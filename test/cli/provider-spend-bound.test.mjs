@@ -197,3 +197,29 @@ test('published Claude, Gemini and Grok prices resolve, including dated snapshot
   assert.equal(price('xai', 'grok-4.7').input, 2); assert.equal(price('grok', 'grok-4.7').input, 2);
   assert.equal(price('anthropic', 'claude-unknown'), null);
 });
+
+test('a short prompt with a long reply allowance is admitted', async () => {
+  const admitted = [];
+  const spendControl = createSpendController({ loadPolicy: async () => limits(2, 5), reserve(units) { admitted.push(units); return { units }; }, settle() {} });
+  const provider = createProviderAdapter({
+    modelRecord: record({ provider: 'anthropic', provider_model_id: 'claude-opus-5-6', model_key: 'anthropic:claude-opus-5-6', context_window: 1_000_000 }),
+    spendControl, credential: { value: 'token' },
+    fetchImpl: async (url) => ({ ok: true, status: 200, async json() { return /count_tokens$/.test(url) ? { input_tokens: 14 } : { id: 'm', stop_reason: 'end_turn', content: [], usage: { input_tokens: 14, output_tokens: 3 } }; } }),
+  });
+  await provider.create({ input: 'hi', maxOutputTokens: 32_768 });
+  assert.equal(admitted[0], costUnits((527 * 5 + 32_768 * 20) / 1e6));
+});
+
+test('the server price and size win over the client reference, and fill what it lacks', async () => {
+  const admitted = [];
+  const pricing = { input: 9, cached_input: 9, cache_write: 0, output: 9, thresholds: [], service_tier_multipliers: { default: 1 } };
+  const spendControl = createSpendController({ loadPolicy: async () => limits(2, 5), loadModel: async () => ({ pricing, context_window: 1000, max_output_tokens: 4096 }),
+    reserve(units) { admitted.push(units); return { units }; }, settle() {} });
+  const provider = createProviderAdapter({
+    modelRecord: record({ provider_model_id: '@cf/unknown/model', model_key: 'cloudflare:@cf/unknown/model', context_window: null }), spendControl, credential: { value: 't', account_id: 'acct' },
+    fetchImpl: async () => ({ ok: true, status: 200, async json() { return { id: 'r', choices: [{ message: { role: 'assistant', content: 'hi' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } }; } }),
+  });
+  const result = await provider.create(args);
+  assert.equal(admitted[0], costUnits((1000 * 9 + 1000 * 9) / 1e6));
+  assert.equal(result.cost.total_usd, (20 * 9) / 1e6);
+});

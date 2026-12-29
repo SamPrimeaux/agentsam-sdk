@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { publishedPricingForModel } from '@inneranimalmedia/agentsam-sdk/models';
-import { contextWindowCostBound, costUnits } from '@inneranimalmedia/agentsam-sdk/agent/spend-control';
+import { costUnits, tokenCostBound } from '@inneranimalmedia/agentsam-sdk/agent/spend-control';
 import { reserveAcpSpend, recordAcpSpend, getAcpSpend } from './acp-spend-control.js';
 
 function fixture(t){
@@ -10,6 +10,8 @@ function fixture(t){
   raw.exec(`CREATE TABLE agentsam_agent_run(id TEXT PRIMARY KEY,account_id TEXT,parent_run_id TEXT,status TEXT,cancel_requested INT,model_key TEXT,event_seq INT DEFAULT -1);
   CREATE TABLE agentsam_agent_run_event(event_id TEXT PRIMARY KEY,run_id TEXT,seq INT,event_type TEXT,label TEXT,source_kind TEXT,source_name TEXT,evidence_json TEXT,UNIQUE(run_id,seq));
   CREATE TABLE agentsam_account_policy(account_id TEXT PRIMARY KEY,max_cost_per_call_usd REAL,max_cost_per_session_usd REAL);
+  CREATE TABLE agentsam_model_catalog(model_key TEXT,provider TEXT,context_window INT,max_output_tokens INT,is_active INT);
+  CREATE TABLE agentsam_model_pricing(provider TEXT,model_key TEXT,pricing_kind TEXT,currency TEXT,input_rate_per_mtok REAL,output_rate_per_mtok REAL,cache_read_rate_per_mtok REAL,cache_write_5m_rate_per_mtok REAL,fast_mode_input_rate_per_mtok REAL,long_ctx_threshold_tokens INT,long_ctx_input_rate_per_mtok REAL,long_ctx_output_rate_per_mtok REAL,source_url TEXT,source_verified_at TEXT,effective_from TEXT,effective_to TEXT,is_active INT);
   INSERT INTO agentsam_account_policy VALUES('a',1,.00025),('b',1,1);
   INSERT INTO agentsam_agent_run(id,account_id,parent_run_id,status,cancel_requested,model_key) VALUES ('root','a',NULL,'running',0,NULL),('child','a','root','running',0,NULL),('helper','a','child','running',0,NULL),('other','b',NULL,'running',0,NULL);`);
   const db={prepare(sql){return{bind(...params){return{first:async()=>raw.prepare(sql).get(...params),all:async()=>({results:raw.prepare(sql).all(...params)}),run:async()=>({meta:{changes:Number(raw.prepare(sql).run(...params).changes)}})}}}}};
@@ -80,7 +82,7 @@ test('non-OpenAI models reserve at their published context-window bound, not a b
   const {db,raw}=fixture(t);
   raw.exec("UPDATE agentsam_account_policy SET max_cost_per_call_usd=2,max_cost_per_session_usd=5 WHERE account_id='a'");
   const request={model_key:'muse-ember-1.1',input_tokens:1_048_576,max_output_tokens:4096,bound:'context_window'};
-  const units=costUnits(contextWindowCostBound({context_window:1_048_576},publishedPricingForModel('muse-ember-1.1'),4096));
+  const units=costUnits(tokenCostBound(publishedPricingForModel('muse-ember-1.1'),1_048_576,4096));
   for(const model_key of ['muse-ember-1.1','meta:muse-ember-1.1']){
     const receipt=await reserveAcpSpend(db,'a','child',{...request,model_key});
     assert.equal(receipt.units,units);
@@ -88,8 +90,10 @@ test('non-OpenAI models reserve at their published context-window bound, not a b
   }
   for(const model_key of ['anthropic:claude-opus-5-6','gemini:gemini-4-neon','xai:grok-4.7']){
     const receipt=await reserveAcpSpend(db,'a','child',{model_key,input_tokens:20_000,max_output_tokens:4096,bound:'provider_count'});
-    assert.equal(receipt.units,costUnits(contextWindowCostBound({context_window:20_000},publishedPricingForModel(model_key),4096)));
+    assert.equal(receipt.units,costUnits(tokenCostBound(publishedPricingForModel(model_key),20_000,4096)));
   }
+  // A short prompt with a long reply allowance is an ordinary call.
+  assert.equal((await reserveAcpSpend(db,'a','child',{model_key:'anthropic:claude-opus-5-6',input_tokens:527,max_output_tokens:32_768,bound:'provider_count'})).ok,true);
   const refused=error=>error.code==='spend_cost_bound_unavailable';
   await assert.rejects(reserveAcpSpend(db,'a','child',{...request,model_key:'meta:not-published'}),refused);
   await assert.rejects(reserveAcpSpend(db,'a','child',{...request,max_output_tokens:undefined}),refused);

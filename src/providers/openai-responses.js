@@ -276,6 +276,7 @@ export function createOpenAIResponsesAdapter(options = {}) {
 
     const spend = options.spendControl;
     let reservation = null;
+    let priced = record;
     if (spend) {
       let policy = await spend.policy();
       if (hasSpendLimit(policy)) {
@@ -291,7 +292,8 @@ export function createOpenAIResponsesAdapter(options = {}) {
         const count = counted.data?.input_tokens;
         // Use current policy after token counting, not a cached user setting.
         policy = await spend.policy();
-        const bound = responseCostBound(record, count, body.max_output_tokens);
+        priced = await spend.priced?.(record) ?? record;
+        const bound = responseCostBound(priced, count, body.max_output_tokens);
         reservation = await spend.admit(policy, bound, { model_key: record.model_key, input_tokens: count, max_output_tokens: body.max_output_tokens });
       }
     }
@@ -318,8 +320,8 @@ export function createOpenAIResponsesAdapter(options = {}) {
 
     const delta = usageParts(response);
     const actualServiceTier = normalizeServiceTier(response.service_tier, serviceTier);
-    const cost = record.pricing
-      ? calculateModelCost(record, { ...delta, estimate_kind: 'provider' }, { serviceTier: actualServiceTier })
+    const cost = priced.pricing
+      ? calculateModelCost(priced, { ...delta, estimate_kind: 'provider' }, { serviceTier: actualServiceTier })
       : null;
     if (reservation) {
       // Missing/ambiguous provider usage retains the full reservation. Do not

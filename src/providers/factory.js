@@ -1,4 +1,4 @@
-import { hasSpendLimit, contextWindowCostBound, spendError } from '../agent/spend-control.js';
+import { hasSpendLimit, contextWindowCostBound, tokenCostBound, spendError } from '../agent/spend-control.js';
 import { calculateModelCost } from '../models/catalog.js';
 import { resolveProviderPricing } from '../models/provider-pricing.js';
 import { createOpenAIResponsesAdapter } from './openai-responses.js';
@@ -154,7 +154,8 @@ async function admitBoundedCall(spend, provider, record, method, args) {
       'A spend limit is set, so this call needs an explicit maximum output size before it can be sent.');
   }
   const input = await boundedInputTokens(provider, record, method, args);
-  const bound = contextWindowCostBound({ context_window: input.tokens }, pricing, maxOutput);
+  const bound = input.bound === 'provider_count'
+    ? tokenCostBound(pricing, input.tokens, maxOutput) : contextWindowCostBound(record, pricing, maxOutput);
   const policy = await spend.policy();
   const reservation = await spend.admit(policy, bound, { model_key: record.model_key, input_tokens: input.tokens, max_output_tokens: maxOutput, bound: input.bound });
   return { reservation, pricing };
@@ -170,7 +171,8 @@ export function createProviderAdapter(options = {}) {
     const spend = options.spendControl;
     if (!hasSpendLimit(await spend.policy())) return provider[method](...args);
     const params = args[0] || {};
-    const record = params.modelRecord || options.modelRecord;
+    const known = params.modelRecord || options.modelRecord;
+    const record = await spend.priced?.(known) ?? known;
     assertBoundedBillingSurface(params);
     const { reservation, pricing } = await admitBoundedCall(spend, provider, record, method, args);
     // A thrown provider call may still have been billed: the reservation stays.
