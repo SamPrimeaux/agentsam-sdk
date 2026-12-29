@@ -390,6 +390,11 @@ test('Cloudflare refresh returns narrowed committed scopes to all concurrent cal
   const accountId = 'au_owner';
   const providerAccountId = 'abc123abc123abc123abc123abc123ab';
   sqlite.prepare("INSERT INTO agentsam_plugins VALUES('plg_cf','cloudflare','cloudflare','oauth',1,1,'Cloudflare')").run();
+  sqlite.exec("ALTER TABLE agentsam_plugins ADD COLUMN config_json TEXT NOT NULL DEFAULT '{}'");
+  sqlite.prepare("UPDATE agentsam_plugins SET config_json=? WHERE plugin_key='cloudflare'").run(JSON.stringify({
+    oauth_client_id:env.CLOUDFLARE_OAUTH_CLIENT_ID, oauth_authority:'cloudflare', token_auth_method:'none_pkce',
+    callback_url:'https://agentsam.example/api/connections/cloudflare/callback',
+  }));
   const { plugin, installation } = await ensurePluginOAuthInstallation(env, {
     accountId, pluginKey: 'cloudflare', providerKey: 'cloudflare',
     instanceKey: providerAccountId, providerAccountId,
@@ -402,7 +407,10 @@ test('Cloudflare refresh returns narrowed committed scopes to all concurrent cal
     credentials: { access_token: 'old-access', refresh_token: 'old-refresh', expires_at: 1, scopes },
     scopes, expiresAt: 1,
   });
+  // A stale Worker identity client must not select the infrastructure grant.
+  env.CLOUDFLARE_OAUTH_CLIENT_ID = 'stale-identity-client';
   const store = createCloudflarePluginOAuthStore(env);
+  assert.equal((await store.resolveOAuthClient()).clientId, 'cf-test-client');
   let refreshes = 0;
   const fetchImpl = async () => {
     refreshes++;

@@ -47,6 +47,7 @@ test('Cloudflare permission adapter aggregates multiple plugin-owned catalogs', 
   const env = {
     DB: {
       prepare(statement) {
+        if (statement.startsWith('SELECT config_json FROM agentsam_plugins')) return {bind:()=>({first:async()=>({config_json:JSON.stringify({oauth_client_id:'cloudflare-client',oauth_authority:'cloudflare',token_auth_method:'none_pkce',callback_url:'https://agentsam.example/api/connections/cloudflare/callback'})})})};
         sql = statement;
         return {
           bind(...values) {
@@ -123,7 +124,8 @@ test('host adapter reads previously granted scopes from the exact active plugin 
   let sql = '';
   let args = [];
   const env = {
-    CLOUDFLARE_OAUTH_CLIENT_ID: 'cloudflare-client',
+    CLOUDFLARE_OAUTH_CLIENT_ID: 'stale-identity-client',
+    pluginOAuthStore: {resolveOAuthClient:async()=>({clientId:'cloudflare-client'})},
     DB: {
       prepare(statement) {
         sql = statement;
@@ -154,7 +156,7 @@ test('host adapter reads previously granted scopes from the exact active plugin 
 });
 
 test('host adapter returns an empty grant for no active plugin grant and null when the host store is unavailable', async () => {
-  const emptyEnv = { CLOUDFLARE_OAUTH_CLIENT_ID: 'cloudflare-client', DB: { prepare: () => ({ bind: () => ({ first: async () => null }) }) } };
+  const emptyEnv = { pluginOAuthStore: { resolveOAuthClient:async()=>({clientId:'cloudflare-client'}) }, DB: { prepare: () => ({ bind: () => ({ first: async () => null }) }) } };
   assert.deepEqual(await createPluginOAuthPermissionRegistry(emptyEnv).getActiveGrantedScopes({
     ownerId: 'user-1', providerKey: 'cloudflare', accountIdentifier: 'account-1',
   }), []);

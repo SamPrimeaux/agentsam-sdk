@@ -102,6 +102,40 @@ describe('cloudflare connector', () => {
     assert.equal(stored.returnTo, '');
   });
 
+
+  it('uses the hosted registered client even when a stale identity client is present, without a new consent', async () => {
+    const id='a'.repeat(32), granted=['offline_access','account-settings.read','workers-observability.read'];
+    const clientId='registered-infrastructure-client';
+    const scopeRegistry={...permissionRegistry,getActiveGrantedScopes:async(input)=>{
+      assert.equal(input.oauthClientId,clientId); return granted;
+    }};
+    let saved=0;
+    const store={
+      resolveOAuthClient:async()=>({clientId,redirectUri:'https://agentsam.example/api/connections/cloudflare/callback'}),
+      loadConnection:async(owner)=>({ownerId:owner,connectionId:id,status:'connected',scopes:granted}),
+      resolveAccessToken:async()=>({bearerToken:'secret',accountId:id,grantedScopes:granted}),
+      saveState:async input=>{saved++;assert.equal(input.clientId,clientId);assert.equal(input.redirectUri,'https://agentsam.example/api/connections/cloudflare/callback');},
+    };
+    const env={DB:{},pluginOAuthStore:store,fixtureSessions:new Map([['fixture','user_123']]),CLOUDFLARE_OAUTH_CLIENT_ID:'stale-identity-client'};
+    const start='https://agentsam.example/api/connections/cloudflare/start?format=json';
+    const request=url=>new Request(url,{headers:{authorization:'Bearer fixture',accept:'application/json'}});
+    const already=await handleCloudflareConnectionRequest(request(start),env,{permissionRegistry:scopeRegistry});
+    assert.equal((await already.json()).already_authorized,true);
+    assert.equal(saved,0);
+    store.resolveAccessToken=async()=>({bearerToken:'secret',accountId:id,grantedScopes:['account-settings.read']});
+    const narrowed=await handleCloudflareConnectionRequest(request(start),env,{permissionRegistry:scopeRegistry});
+    assert.equal(narrowed.status,409);
+    assert.equal((await narrowed.json()).error,'cloudflare_grant_scope_changed');
+    assert.equal(saved,0);
+    const upgrade=await handleCloudflareConnectionRequest(request(start+'&packs=store'),env,{permissionRegistry:scopeRegistry});
+    assert.equal(new URL((await upgrade.json()).authorize_url).searchParams.get('client_id'),clientId);
+    assert.equal(saved,1);
+    store.resolveOAuthClient=async()=>null;
+    const unavailable=await handleCloudflareConnectionRequest(request(start),env,{permissionRegistry:scopeRegistry});
+    assert.equal(unavailable.status,503);
+    assert.equal(saved,1);
+  });
+
   it('reuses the valid selected grant without PKCE state or a second consent', async () => {
     const id='a'.repeat(32), granted=['offline_access','account-settings.read','workers-observability.read'];
     let saved=0,resolved=0,reconciled=0;

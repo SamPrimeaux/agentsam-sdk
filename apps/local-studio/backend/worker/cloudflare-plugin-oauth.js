@@ -56,9 +56,38 @@ function accountRecord(row) {
   };
 }
 
+// The hosted provider registration is already stored in agentsam_plugins.
+// It is public OAuth metadata, not a credential or a second OAuth client.
+async function readRegisteredCloudflareClient(env) {
+  const row=await env.DB.prepare(
+    "SELECT config_json FROM agentsam_plugins WHERE plugin_key=? AND provider_key=? AND plugin_kind='oauth' LIMIT 1",
+  ).bind(PLUGIN_KEY,PROVIDER).first();
+  const config=metadata({metadata_json:row?.config_json});
+  const clientId=clean(config.oauth_client_id);
+  if (!clientId) return null;
+  if (config.oauth_authority!==PROVIDER || config.token_auth_method!=="none_pkce") return null;
+  let callback;
+  try { callback=new URL(config.callback_url); } catch { return null; }
+  if (callback.protocol!=="https:" || callback.pathname!=="/api/connections/cloudflare/callback" || callback.username || callback.password || callback.search || callback.hash) return null;
+  return {clientId,redirectUri:callback.href,tokenAuthMethod:"none_pkce"};
+}
+
+export async function resolveCloudflareProviderClient(env) {
+  return env.pluginOAuthStore?.resolveOAuthClient
+    ? env.pluginOAuthStore.resolveOAuthClient()
+    : readRegisteredCloudflareClient(env);
+}
+
+async function requireClientId(env) {
+  const client=await resolveCloudflareProviderClient(env);
+  if (!client?.clientId) throw Object.assign(new Error("cloudflare_oauth_client_missing"),{code:"cloudflare_oauth_client_missing"});
+  return client.clientId;
+}
+
 async function listRows(env,ownerId,options={}) {
-  const rows = await listPluginOAuthGrants(env,ownerId,{providerKey:PROVIDER,pluginKey:PLUGIN_KEY,clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID});
-  const clientId = clean(options.clientId || env.CLOUDFLARE_OAUTH_CLIENT_ID);
+  const clientId=await requireClientId(env);
+  if (options.clientId && clean(options.clientId)!==clientId) return [];
+  const rows=await listPluginOAuthGrants(env,ownerId,{providerKey:PROVIDER,pluginKey:PLUGIN_KEY,clientId});
   const matching=rows.filter(row=>row.grant_kind==="provider" && accountId(row.provider_account_id)
     && (!options.installationId || clean(row.installation_id)===clean(options.installationId))
     && (!clientId || clean(row.client_id)===clientId));
@@ -123,7 +152,8 @@ async function listAuthorizedCloudflareAccounts(accessToken,fetchImpl=fetch) {
 async function saveGrant(env,input,account) {
   const ownerId=clean(input.ownerId);
   const id=accountId(account.id);
-  const clientId=clean(env.CLOUDFLARE_OAUTH_CLIENT_ID);
+  const clientId=await requireClientId(env);
+  if (input.clientId && clean(input.clientId)!==clientId) throw new Error("cloudflare_oauth_client_changed");
   const {plugin,installation}=await ensurePluginOAuthInstallation(env,{
     accountId:ownerId,pluginKey:PLUGIN_KEY,providerKey:PROVIDER,
     instanceKey:id,providerAccountId:id,
@@ -177,7 +207,7 @@ async function saveGrant(env,input,account) {
 }
 
 async function refreshGrant(env,ownerId,grant,options={}) {
-  const clientId=clean(env.CLOUDFLARE_OAUTH_CLIENT_ID);
+  const clientId=await requireClientId(env);
   if (!clientId || clean(grant.client_id)!==clientId) return {ok:false,error:"cloudflare_oauth_client_mismatch"};
   if (Number(grant.installation_enabled ?? 1)!==1 || grant.setup_status==="disabled") {
     const error=new Error("cloudflare_connection_disabled");
@@ -244,7 +274,6 @@ async function spendRefreshToken(env,grant,clientId,options,replaced) {
 }
 
 async function resolveAccessToken(env,ownerId,options={}) {
-  if (!clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)) throw Object.assign(new Error("cloudflare_oauth_client_missing"),{code:"cloudflare_oauth_client_missing"});
   const selection=clean(options.connectionId||options.accountId||options.cloudflareAccountId);
   const requested=accountId(selection);
   if (selection&&!requested) throw Object.assign(new Error("cloudflare_account_identifier_required"),{code:"cloudflare_account_identifier_required"});
@@ -295,6 +324,8 @@ async function resolveAccessToken(env,ownerId,options={}) {
 }
 
 async function saveState(env,input) {
+  const registration=await resolveCloudflareProviderClient(env);
+  if (!registration || registration.clientId!==clean(input.clientId) || registration.redirectUri!==input.redirectUri) throw new Error("cloudflare_oauth_registration_mismatch");
   const plugin=await env.DB.prepare(
     "SELECT id FROM agentsam_plugins WHERE plugin_key=? AND provider_key=? AND plugin_kind='oauth' LIMIT 1",
   ).bind(PLUGIN_KEY,PROVIDER).first();
@@ -302,7 +333,7 @@ async function saveState(env,input) {
   const stateHash=await hashState(input.state);
   return savePluginOAuthState(env,{
     stateHash,accountId:input.ownerId,pluginId:plugin.id,providerKey:PROVIDER,
-    clientId:clean(input.clientId||env.CLOUDFLARE_OAUTH_CLIENT_ID),
+    clientId:registration.clientId,
     verifier:input.verifier,
     scopes:input.metadata?.requested_scopes||[],
     resourceUrl:"https://api.cloudflare.com/client/v4/",
@@ -310,7 +341,7 @@ async function saveState(env,input) {
     sourceClient:"web",
     expiresAt:Math.floor(Date.now()/1000)+600,
     flowKind:"provider",
-    payload:{return_to:input.returnTo,metadata:input.metadata||{},oauth_owner:"agentsam-plugin",oauth_client_id:clean(input.clientId||env.CLOUDFLARE_OAUTH_CLIENT_ID)},
+    payload:{return_to:input.returnTo,metadata:input.metadata||{},oauth_owner:"agentsam-plugin",oauth_client_id:registration.clientId},
     metadata:{plugin_key:PLUGIN_KEY},
   });
 }
@@ -327,6 +358,8 @@ async function consumeState(env,state) {
     metadata:consumed.payload?.metadata||{},
     created_at:consumed.row.created_at,
     plugin_id:consumed.row.plugin_id,
+    client_id:consumed.row.client_id,
+    redirect_uri:consumed.row.redirect_uri,
   };
 }
 
@@ -359,13 +392,15 @@ async function revoke(env,ownerId,requestedAccountId) {
 }
 
 export function createCloudflarePluginOAuthStore(env, options = {}) {
-  return {
+  let registration;
+  const store={
+    resolveOAuthClient:()=>registration??=(readRegisteredCloudflareClient(env)),
     listConnections:(ownerId,options)=>listConnections(env,ownerId,options),
     loadConnection:(ownerId,options)=>loadConnection(env,ownerId,options),
     getActiveGrantedScopes:async({ownerId,providerKey,accountIdentifier,oauthClientId}={})=>{
       if (providerKey!==PROVIDER) return [];
-      const clientId=clean(oauthClientId||env.CLOUDFLARE_OAUTH_CLIENT_ID);
-      if (!clientId) return null;
+      const clientId=(await resolveCloudflareProviderClient(env))?.clientId;
+      if (!clientId || (oauthClientId && clean(oauthClientId)!==clientId)) return null;
       const grant=await getPluginOAuthGrantByProviderAccount(
         env,ownerId,PROVIDER,accountIdentifier,{pluginKey:PLUGIN_KEY,clientId},
       );
@@ -429,6 +464,8 @@ export function createCloudflarePluginOAuthStore(env, options = {}) {
     resolveAccessToken:(ownerId,options)=>resolveAccessToken(env,ownerId,options),
     refreshGrant:(ownerId,grant,options)=>refreshGrant(env,ownerId,grant,options),
   };
+  env={...env,pluginOAuthStore:store};
+  return store;
 }
 
 export function withCloudflarePluginOAuthStore(env) {

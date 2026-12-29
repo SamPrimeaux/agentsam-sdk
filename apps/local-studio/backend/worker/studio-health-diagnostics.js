@@ -6,6 +6,7 @@
  * Dependencies are injected by the caller; this module owns no auth logic
  * of its own — requireStudioBridgeKey remains the gate.
  */
+import { resolveCloudflareProviderClient } from './cloudflare-plugin-oauth.js';
 import { probeStudioBindings } from './studio-binding-diagnostics.js';
 
 export async function handleHealthDiagnostics(request, env, {
@@ -52,6 +53,7 @@ export async function handleHealthDiagnostics(request, env, {
     return json({ok:false,error:'platform_binding_probe_requires_operator'},403);
   }
   const bindingDiagnostics=probeRequested?await probeStudioBindings(env,{d1,probeHyperdrive}):null;
+  const cloudflareRegistration=await resolveCloudflareProviderClient(env).catch(()=>null);
   return json({
     ok: true,
     ...(bindingDiagnostics?{binding_diagnostics:bindingDiagnostics}:{}),
@@ -72,7 +74,7 @@ export async function handleHealthDiagnostics(request, env, {
     },
     connections: {
       cloudflare: {
-        configured: resolveCloudflareOAuthClient(env).productionReady,
+        configured: Boolean(cloudflareRegistration && resolveCloudflareOAuthClient(env,{clientId:cloudflareRegistration.clientId}).productionReady),
       },
     },
   });

@@ -258,6 +258,7 @@ export async function activeGrantedScopes(permissionRegistry, {
   ownerId,
   providerKey = 'cloudflare',
   accountIdentifier = '',
+  oauthClientId,
 } = {}) {
   if (!ownerId || !accountIdentifier) return null;
   const reader = permissionRegistry?.getActiveGrantedScopes;
@@ -267,6 +268,7 @@ export async function activeGrantedScopes(permissionRegistry, {
       ownerId,
       providerKey,
       accountIdentifier,
+      ...(oauthClientId ? { oauthClientId } : {}),
     });
     if (values == null) return null;
     return strings(Array.isArray(values) ? values : String(values).split(/\s+/));
