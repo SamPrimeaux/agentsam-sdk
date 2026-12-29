@@ -46,10 +46,14 @@ function resultToMcp(result, targetConnectionId = null) {
     // Approval is a resumable execution state, not a failed MCP call.
     // Returning it as isError:true causes clients to discard approval_id.
     if (error === 'approval_required') {
+      // Many clients show the model only the text, so the id must be in it.
+      const retry = details.approval_id
+        ? ` Approve this operation, then repeat the same tool call with approval_id "${details.approval_id}".`
+        : ' No approval id was issued, so this call cannot be resumed. Try it again.';
       return {
         content: [{
           type: 'text',
-          text: 'Approval required in AgentSam. Approve this operation, then repeat the same tool call with approval_id.',
+          text: 'Approval required in AgentSam.' + retry,
         }],
         structuredContent: { status: 'approval_required', error, ...details },
       };

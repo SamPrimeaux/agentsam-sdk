@@ -961,3 +961,16 @@ test('file operations come from the running daemon, never from enrollment or a s
   });
   assert.equal(foreign.filesystem_capabilities, undefined);
 });
+
+test('Check connection on an ExecOS machine runs a real command and records healthy', async () => {
+  const machine = { ...connection, id: 'conn_execos', runtime_adapter: 'execos_legacy', health_status: 'unknown', health_error: 'connection_not_selectable' };
+  const state = makeEnv({ connections: [machine] });
+  state.env.RUNTIME_FETCH = async (_url, init) => Response.json({
+    ok: true, exit_code: 0, stdout: `${JSON.parse(init.body).command.slice(5)}\n`, stderr: '',
+  });
+  await invokeRuntimeOperation(state.env, ACCOUNT, {
+    lane: 'local', connection_id: machine.id, operation: 'runtime.verify', input: {},
+  });
+  assert.equal(machine.health_status, 'healthy');
+  assert.equal(machine.health_error, null);
+});

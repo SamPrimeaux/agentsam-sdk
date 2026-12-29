@@ -28,6 +28,9 @@ import {
   unloadDarwinLaunchAgent,
   darwinLaunchAgentStatus,
   setDarwinLaunchAgentEnabled,
+  writeSystemdUserService,
+  systemdUserStatus,
+  controlSystemdUserService,
 } from '../lib/setup/runtime-persist.js';
 import { signLocalBinary } from '../lib/setup/macos-signing.js';
 import { runConnect, runDisconnect, CONNECT_HELP } from './runtime-connect.js';
@@ -59,7 +62,7 @@ function printHelp(write) {
   writeLine(write, '    agentsam runtime start         Start the background service');
   writeLine(write, '    agentsam runtime stop          Stop it (still starts at next login)');
   writeLine(write, '    agentsam runtime disable       Stop it and do not start at login');
-  writeLine(write, '    agentsam runtime enable        Start at login (macOS Login Items)');
+  writeLine(write, '    agentsam runtime enable        Start automatically (macOS login, Linux boot)');
   writeLine(write, '');
   writeLine(write, '  When something is wrong');
   writeLine(write, '    agentsam runtime doctor        Check everything and say what to fix');
@@ -134,7 +137,7 @@ async function waitForAgentsamdDown({ attempts = 40, delayMs = 250, env = proces
   return last;
 }
 
-async function startAgentsamd(home, write, env = process.env) {
+async function startAgentsamd(home, write, env = process.env, { restart = false } = {}) {
   let bin = installedAgentsamdPath(home, env);
   if (!bin) throw processError('agentsamd_not_installed', { command: 'agentsam runtime' });
 
@@ -168,6 +171,20 @@ async function startAgentsamd(home, write, env = process.env) {
         return waitForAgentsamd({ env });
       }
       if (env.AGENTSAM_RC_PROFILE) throw processError('The selected AgentSam LaunchAgent could not be started; no other process was touched.', { command: 'agentsam runtime' });
+    }
+  }
+
+  if (process.platform === 'linux') {
+    const service = await systemdUserStatus(home, env);
+    if (service.installed) {
+      // A copy started before the service existed still holds the port.
+      if (!service.running && (await probeAgentsamd({ env })).ok) await stopAgentsamd(home, write, env);
+      const started = await controlSystemdUserService(home, restart ? 'restart' : 'start', env);
+      if (started.ok) {
+        writeLine(write, `  Started service ${started.unit}`);
+        return waitForAgentsamd({ env });
+      }
+      writeLine(write, `  ○ service start failed (${started.error}); falling back to a background process`);
     }
   }
 
@@ -248,6 +265,14 @@ export async function stopAgentsamd(home, write = () => {}, env = process.env) {
     }
   }
 
+  if (process.platform === 'linux' && (await systemdUserStatus(home, env)).running) {
+    const result = await controlSystemdUserService(home, 'stop', env);
+    if (result.ok) {
+      serviceStopped = true;
+      writeLine(write, `  Stopped service ${result.unit} (starts again at next boot; use agentsam runtime disable to prevent that)`);
+    } else writeLine(write, `  ○ service stop failed: ${result.error}`);
+  }
+
   const file = pidPath(home, env);
   if (!fs.existsSync(file)) {
     if (!serviceStopped) writeLine(write, '  No managed runtime process found');
@@ -302,7 +327,8 @@ export async function runRuntime(argv = [], options = {}) {
   if (sub === 'status' || sub === 'doctor') {
     const facts = await discoverRuntimeFacts({ env, home });
     const probe = await probeAgentsamd({ env });
-    const service = process.platform === 'darwin' ? await darwinLaunchAgentStatus(home, { label: runtimeLaunchLabel(env) }) : null;
+    const service = process.platform === 'darwin' ? await darwinLaunchAgentStatus(home, { label: runtimeLaunchLabel(env) })
+      : process.platform === 'linux' ? await systemdUserStatus(home, env) : null;
     const out = {
       schema: RUNTIME_SETUP_SCHEMA,
       protocol: RUNTIME_PROTOCOL_SCHEMA,
@@ -326,7 +352,10 @@ export async function runRuntime(argv = [], options = {}) {
       if (probe.ok && probe.body?.implementation) {
         writeLine(write, `  Impl       ${probe.body.implementation}`);
       }
-      if (service) {
+      if (service?.kind === 'systemd_user') {
+        writeLine(write, `  Service    ${service.installed ? `${service.unit} · ${service.running ? `running · pid ${service.pid}` : 'stopped'}` : 'not installed (agentsam runtime install --yes)'}`);
+        if (service.installed) writeLine(write, `  At boot    ${service.enabled ? 'starts automatically' : 'does not start automatically'}`);
+      } else if (service) {
         writeLine(write, `  Service    ${service.plist_installed ? `LaunchAgent ${service.label}` : 'no LaunchAgent installed'}`);
         writeLine(write, `  At login   ${service.disabled ? 'disabled (macOS Login Items override)' : service.starts_at_login ? 'starts automatically' : 'does not start automatically'}`);
         writeLine(write, `  launchd    ${service.loaded ? `${service.state || 'loaded'}${service.pid ? ` · pid ${service.pid}` : ''}` : 'not loaded'}${probe.ok && !service.running ? ' · daemon answering outside launchd' : ''}`);
@@ -366,9 +395,16 @@ export async function runRuntime(argv = [], options = {}) {
   }
 
   if (sub === 'enable' || sub === 'disable') {
+    if (process.platform === 'linux') {
+      const result = await controlSystemdUserService(home, sub, env);
+      if (json) write(`${JSON.stringify(result, null, 2)}\n`);
+      else if (result.ok) writeLine(write, sub === 'enable' ? `  ✓ ${result.unit} is running and starts automatically` : `  ✓ ${result.unit} stopped; it will not start automatically`);
+      else writeLine(write, result.error === 'service_not_installed' ? '  ✕ No service is installed. Run: agentsam runtime install --yes' : `  ✕ ${result.error}`);
+      return result.ok ? 0 : 2;
+    }
     if (process.platform !== 'darwin') {
       if (json) write(JSON.stringify({ ok: false, error: 'unsupported_platform' }) + '\n');
-      else writeLine(write, '  Start-at-login control is macOS LaunchAgent only in this command; Windows uses the Scheduled Task from agentsam runtime install.');
+      else writeLine(write, '  Start-at-login control is for macOS and Linux in this command; Windows uses the Scheduled Task from agentsam runtime install.');
       return 1;
     }
     const result = await setDarwinLaunchAgentEnabled(home, sub === 'enable', { label: runtimeLaunchLabel(env) });
@@ -418,11 +454,15 @@ export async function runRuntime(argv = [], options = {}) {
       if (persistence?.xmlPath) writeLine(progress, `  Task XML    ${persistence.xmlPath}`);
       if (persistence?.registered) writeLine(progress, `  Scheduled   ${persistence.taskName}`);
       else if (persistence?.error) writeLine(progress, `  ○ schtasks: ${persistence.error}`);
+    } else if ((persistence = await writeSystemdUserService(home, binary, listen, env))) {
+      writeLine(progress, `  Service     ${persistence.unitPath}`);
+      if (persistence.error) writeLine(progress, `  ○ systemd: ${persistence.error}`);
+      else if (!persistence.boots_unattended) writeLine(progress, '  ○ Starts when you log in. To start at boot instead: sudo loginctl enable-linger "$USER"');
     } else {
-      writeLine(progress, '  Persistence  spawn+pid (no login service configured)');
+      writeLine(progress, '  Persistence  background process only; it will not restart after a reboot');
     }
 
-    const probe = await startAgentsamd(home, progress, env);
+    const probe = await startAgentsamd(home, progress, env, { restart: true });
     const receiptPath = writeRuntimeInstallReceipt({
       profile_id: 'native_host',
       product: 'agentsamd',
@@ -433,6 +473,7 @@ export async function runRuntime(argv = [], options = {}) {
       persistence,
       launch_agent: persistence?.kind === 'launch_agent' ? persistence : null,
       scheduled_task: persistence?.kind === 'scheduled_task' ? persistence : null,
+      systemd_user: persistence?.kind === 'systemd_user' ? persistence : null,
       probe,
       host: {
         platform: process.platform,
