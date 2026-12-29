@@ -100,7 +100,9 @@ export function createRepoToolRuntime(repo: CloudRepo, chatId: string, signal?: 
 
 export async function listWritableRepos(): Promise<CloudRepo[]> {
   const found: CloudRepo[] = [];
-  for (const { account } of (await discoverIDESources()).github) {
+  // One GitHub login can hold several grants (e.g. a disabled older install); list it once.
+  const accounts = new Set((await discoverIDESources()).github.map(source => source.account));
+  for (const account of accounts) {
     let page: number | null = 1;
     while (page && page <= 10) {
       const listed: Awaited<ReturnType<typeof listIDEGithubRepos>> = await listIDEGithubRepos(account, page);

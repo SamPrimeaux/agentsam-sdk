@@ -219,3 +219,18 @@ test("imessage test queues for the Mac pump even before the channel toggle is on
   assert.equal(body.queued_for_mac, true);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM notification_outbox WHERE channel='imessage' AND status='pending'").get().n, 1);
 });
+
+test("account email goes through the Cloudflare binding when the account has a verified sender", async () => {
+  const { env } = makeEnv({ channels: { email: true } });
+  const sent = [];
+  const inner = env.DB;
+  env.DB = { ...inner, prepare(sql) {
+    const first = sql.includes("FROM email_addresses") ? { address: "alerts@example.test" }
+      : sql.includes("notification_email") ? { email: "owner@example.test" } : undefined;
+    return first ? { bind: () => ({ first: async () => first }) } : inner.prepare(sql);
+  } };
+  env.EMAIL = { send: async (message) => { sent.push(message); return { messageId: "cf_1" }; } };
+  const out = await createNotifyHost(env).handlers.notify({ args: { subject: "Hi", message: "Hello" }, context: ctx });
+  assert.equal(out.provider, "cloudflare-email");
+  assert.deepEqual(sent, [{ from: "alerts@example.test", to: "owner@example.test", subject: "Hi", text: "Hello" }]);
+});
