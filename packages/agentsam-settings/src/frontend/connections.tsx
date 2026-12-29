@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Check, Copy, Laptop, Loader2, Monitor, Plus, RefreshCw, Server, Smartphone, X } from 'lucide-react';
 import { renderSVG } from 'uqr';
 import {
@@ -79,11 +79,18 @@ function Row({ icon, title, detail, children }: { icon: ReactNode; title: ReactN
   </div>;
 }
 
+/** Names an icon-only control on hover and keyboard focus. */
+function Tooltip({ text, className = '', children }: { text: string; className?: string; children: ReactNode }) {
+  return <span className={'group/tip inline-flex ' + (className || 'relative')}>{children}
+    <span aria-hidden="true" className="pointer-events-none absolute right-0 top-full z-10 mt-1.5 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-md transition-opacity group-hover/tip:opacity-100 group-has-[:focus-visible]/tip:opacity-100">{text}</span>
+  </span>;
+}
+
 function Switch({ checked, disabled, label, onChange }: { checked: boolean; disabled?: boolean; label: string; onChange: (next: boolean) => void }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}
+  return <Tooltip text={checked ? 'Turn off' : 'Turn on'}><button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}
     className={'relative h-6 w-10 shrink-0 rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 ' + (checked ? 'border-primary bg-primary' : 'border-border bg-muted')}>
     <span className={'absolute top-[3px] size-4 rounded-full transition-[left] ' + (checked ? 'left-[19px] bg-primary-foreground' : 'left-[3px] bg-muted-foreground')} />
-  </button>;
+  </button></Tooltip>;
 }
 
 function Section({ title, description, action, children }: { title: string; description: string; action?: ReactNode; children: ReactNode }) {
@@ -107,11 +114,11 @@ function Dialog({ title, artworkUrl, markUrl, visual, onClose, children }: {
   return <dialog ref={ref} tabIndex={-1} aria-labelledby="connection-dialog-title" onCancel={event => { event.preventDefault(); onClose(); }}
     onClick={event => { if (event.target === ref.current) onClose(); }}
     className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%-2rem)] max-w-[420px] overflow-y-auto outline-none rounded-[20px] border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm">
-    <div className="relative flex h-32 items-center justify-center gap-4 bg-[#0b0d11] bg-cover bg-center text-white/85" style={artworkUrl ? { backgroundImage: `url("${artworkUrl}")` } : undefined}>
+    <div className="relative flex h-32 items-center justify-center gap-4 bg-[#0b0d11] bg-[image:var(--connection-art)] bg-cover bg-center text-white/85" style={{ '--connection-art': artworkUrl ? `url("${artworkUrl}")` : 'none' } as CSSProperties}>
       {markUrl ? <img src={markUrl} alt="" className="h-9 w-auto" /> : null}
-      {markUrl ? <span aria-hidden="true" className="flex gap-1.5">{[0, 1, 2].map(dot => <i key={dot} className="size-1 rounded-full bg-white/60 motion-safe:animate-pulse" style={{ animationDelay: `${dot * 220}ms` }} />)}</span> : null}
+      {markUrl ? <span aria-hidden="true" className="flex gap-1.5">{['', '[animation-delay:220ms]', '[animation-delay:440ms]'].map(delay => <i key={delay} className={'size-1 rounded-full bg-white/60 motion-safe:animate-pulse ' + delay} />)}</span> : null}
       {visual}
-      <button type="button" aria-label="Close" onClick={onClose} className="absolute right-3 top-3 grid size-9 place-items-center rounded-full bg-black/40 text-white/80 hover:bg-black/60 hover:text-white focus-visible:outline-2 focus-visible:outline-white"><X size={17} /></button>
+      <Tooltip text="Close" className="absolute right-3 top-3"><button type="button" aria-label="Close" onClick={onClose} className="grid size-9 place-items-center rounded-full bg-black/40 text-white/80 hover:bg-black/60 hover:text-white focus-visible:outline-2 focus-visible:outline-white"><X size={17} /></button></Tooltip>
     </div>
     <div className="grid gap-4 p-5 sm:p-6"><h2 id="connection-dialog-title" className="text-balance text-center text-lg font-semibold tracking-tight">{title}</h2>{children}</div>
   </dialog>;
@@ -197,7 +204,7 @@ function InviteDialog({ host, computers, artworkUrl, markUrl, onClose, onConnect
       </div>
       {state === 'waiting' ? <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-2"><Loader2 size={13} className="animate-spin" aria-hidden="true" />Waiting · expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>
-        <span className="flex"><button type="button" aria-label="Copy code" title="Copy code" className={iconButton} onClick={() => void copy()}>{copied ? <Check size={16} /> : <Copy size={16} />}</button><button type="button" aria-label="New code" title="New code" className={iconButton} onClick={() => void create()}><RefreshCw size={16} /></button></span>
+        <span className="flex"><Tooltip text={copied ? 'Copied' : 'Copy code'}><button type="button" aria-label="Copy code" className={iconButton} onClick={() => void copy()}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></Tooltip><Tooltip text="New code"><button type="button" aria-label="New code" className={iconButton} onClick={() => void create()}><RefreshCw size={16} /></button></Tooltip></span>
       </div> : null}
       {error && state === 'waiting' ? <p role="alert" className="text-center text-xs text-destructive">{error}</p> : null}
       <p className="text-balance text-center text-xs leading-5 text-muted-foreground">{kind === 'phone'
@@ -339,7 +346,7 @@ export function SettingsConnectionsPanel({ host, view, initialCode, onCodeHandle
   const switchable = people.flatMap(machine => { const connection = reachableConnection(machine) ?? pausedConnection(machine); return connection ? [{ machine, connection }] : []; });
   const onComputers = view === 'computers';
   const loading = <div className="flex items-center gap-2 border-t border-border py-6 text-xs text-muted-foreground"><Loader2 size={15} className="animate-spin" aria-hidden="true" />Loading…</div>;
-  const refreshButton = <button type="button" aria-label="Refresh" title="Refresh" className={iconButton} disabled={busy === 'refresh'} onClick={() => void run('refresh', async () => {})}><RefreshCw size={16} className={busy === 'refresh' ? 'animate-spin' : ''} /></button>;
+  const refreshButton = <Tooltip text="Refresh"><button type="button" aria-label="Refresh" className={iconButton} disabled={busy === 'refresh'} onClick={() => void run('refresh', async () => {})}><RefreshCw size={16} className={busy === 'refresh' ? 'animate-spin' : ''} /></button></Tooltip>;
 
   return <div className="mx-auto w-full max-w-3xl">
     {error ? <p role="alert" className="mb-4 rounded-lg border border-destructive/40 px-3 py-2.5 text-[13px] text-destructive">{error}</p> : null}
