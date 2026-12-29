@@ -152,11 +152,14 @@ for (const row of [
   { id: 'claude-opus-5-6', provider: 'anthropic', count: { input_tokens: 10_000 }, countPath: /\/messages\/count_tokens$/,
     reply: { id: 'm', stop_reason: 'end_turn', content: [{ type: 'text', text: 'hi' }], usage: { input_tokens: 1000, cache_read_input_tokens: 5000, cache_creation_input_tokens: 4000, output_tokens: 100 } },
     rate: [5, 20], actual: (1000 * 4 + 5000 * 0.2 + 4000 * 5 + 100 * 20) / 1e6 },
-  { id: 'gemini-4-neon', provider: 'gemini', count: { totalTokens: 10_000 }, countPath: /:countTokens\?/,
+  { id: 'gemini-4-neon', provider: 'gemini', asOf: '2026-12-29T00:00:00Z', count: { totalTokens: 10_000 }, countPath: /:countTokens\?/,
+    reply: { candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: 'hi' }] } }], usageMetadata: { promptTokenCount: 10_000, candidatesTokenCount: 60, thoughtsTokenCount: 40 } },
+    rate: [3, 15], actual: (10_000 * 3 + 100 * 15) / 1e6 },
+  { id: 'gemini-4-neon', provider: 'gemini', asOf: '2027-01-12T00:00:00Z', count: { totalTokens: 10_000 }, countPath: /:countTokens\?/,
     reply: { candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: 'hi' }] } }], usageMetadata: { promptTokenCount: 10_000, candidatesTokenCount: 60, thoughtsTokenCount: 40 } },
     rate: [3.75, 15], actual: (10_000 * 3 + 100 * 15) / 1e6 },
 ]) {
-  test(`${row.provider}: a 1M-context model runs under a $2 call cap at its counted size`, async () => {
+  test(`${row.provider}${row.asOf ? ' ('+row.asOf.slice(0,10)+')' : ''}: a 1M-context model runs under a $2 call cap at its counted size`, async () => {
     for (const countFails of [false, true]) {
       let committed = 0; const admitted = [], urls = [];
       const spendControl = createSpendController({
@@ -165,7 +168,8 @@ for (const row of [
         settle(reservation, actual) { committed += actual - reservation.units; },
       });
       const provider = createProviderAdapter({
-        modelRecord: record({ provider: row.provider, provider_model_id: row.id, model_key: `${row.provider}:${row.id}`, context_window: 1_000_000 }),
+        modelRecord: record({ provider: row.provider, provider_model_id: row.id, model_key: `${row.provider}:${row.id}`, context_window: 1_000_000,
+          ...(row.asOf ? {pricing:resolveProviderPricing({provider:row.provider,provider_model_id:row.id},{asOf:row.asOf})} : {}) }),
         spendControl, credential: { value: 'token' },
         fetchImpl: async (url) => {
           urls.push(url);
