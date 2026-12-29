@@ -1,5 +1,6 @@
 /** Shared account-authenticated access to the hosted AgentSam (Local Studio) API. */
 import { resolveAccountAuthority } from '../lib/auth.js';
+import { resolveAuthorizedLocalStudioOrigin } from '../lib/app-authority.js';
 import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 
 const clean = (value) => (value == null ? '' : String(value).trim());
@@ -24,8 +25,14 @@ const isApiKeyLane = (kind) => kind === 'agentsam_api_key' || kind === 'api_key'
  */
 export function resolveHostedOrigin(opts = {}, auth = null) {
   const explicit = clean(opts.origin).replace(/\/$/, '');
-  if (explicit) return { origin: explicit, origin_source: 'explicit' };
   const sessionHost = clean(auth?.session?.host_origin || opts.hostOrigin).replace(/\/$/, '');
+  // Apply the same installation binding as the account model/credential lane.
+  // An explicitly selected URL must never receive a different host's session.
+  if (explicit && sessionHost) return {
+    origin: resolveAuthorizedLocalStudioOrigin({ hostOrigin: explicit, sessionOrigin: sessionHost, env: {} }),
+    origin_source: 'explicit',
+  };
+  if (explicit) return { origin: explicit, origin_source: 'explicit' };
   if (sessionHost) return { origin: sessionHost, origin_source: 'session' };
   if (isApiKeyLane(auth?.kind || opts.authKind)) {
     return { origin: DEFAULT_HOSTED_ORIGIN, origin_source: 'default_api_key' };

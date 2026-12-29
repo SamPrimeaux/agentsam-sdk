@@ -120,3 +120,11 @@ test('whoami authority copy comes from the actual lane, not a hardcoded browser 
   assert.match(browserOauth, /agentsam_browser_oauth/);
   assert.match(browserOauth, /interactive browser sign-in session/);
 });
+
+
+test('hosted plugin calls refuse to send an account session to a different installation', () => {
+  const auth = { kind: 'agentsam_local_studio_session', session: { host_origin: 'https://host.example' } };
+  assert.throws(() => resolveHostedOrigin({ origin: 'https://other.example' }, auth),
+    error => error.code === 'account_session_host_mismatch');
+  assert.equal(resolveHostedOrigin({ origin: 'https://host.example/' }, auth).origin, 'https://host.example');
+});
