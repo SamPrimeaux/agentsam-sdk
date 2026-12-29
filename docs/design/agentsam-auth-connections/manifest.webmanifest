@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "AgentSam — Identity & Connections",
+  "short_name": "AgentSam",
+  "description": "Sign in and connect your computers with AgentSam.",
+  "start_url": "./#signin",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0d10",
+  "theme_color": "#101217",
+  "icons": [
+    {"src":"assets/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"assets/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+    {"src":"assets/icon-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ]
+}

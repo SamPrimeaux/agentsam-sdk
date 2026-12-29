@@ -1,0 +1,7 @@
+AgentSam — Confirm it’s you
+
+Enter this verification code in the AgentSam screen where you started your request.
+
+Your code: {{verification_code}}
+
+This code expires in {{expiration_minutes}} minutes and can be used only once. Do not share it with anyone. If you did not start this request, ignore this message and review your account’s security activity in AgentSam.

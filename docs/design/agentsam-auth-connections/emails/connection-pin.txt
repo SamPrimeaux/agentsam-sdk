@@ -1,0 +1,7 @@
+AgentSam — Confirm your device connection
+
+A connection was requested for {{computer_name}}. Enter this PIN in the AgentSam screen where you started the request.
+
+Your code: {{connection_pin}}
+
+This code expires in {{expiration_minutes}} minutes and can be used only once. Do not share it with anyone. If you did not start this request, ignore this message and review your account’s security activity in AgentSam.
