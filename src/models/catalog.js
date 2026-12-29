@@ -202,7 +202,7 @@ const GPT_56_SOL = openAiAgentModel({
   maxOutputTokens: 128_000,
   knowledgeCutoff: '2026-02-16',
   description: 'Flagship GPT-5.6 model for complex professional work.',
-  pricing: freezePricing({ input: 4, cachedInput: 0.4, cacheWrite: 5, output: 20, source: DOCS.gpt56Sol }),
+  pricing: freezePricing({ input: 5, cachedInput: 0.5, cacheWrite: 6.25, output: 30, source: DOCS.gpt56Sol }),
 });
 
 const GPT_56_TERRA = openAiAgentModel({

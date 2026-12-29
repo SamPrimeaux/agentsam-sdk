@@ -16,6 +16,10 @@ export async function createCliSpendController(state, { authorityLoader = resolv
     accountId = result.account_id;
     return result.policy;
   };
+  const loadModel = async (record) => {
+    const result = await client.request(`/v1/spend-policy?model_key=${encodeURIComponent(record.model_key || record.provider_model_id)}`, { redirect: 'error' });
+    return result?.ok === true ? result.model || null : null;
+  };
   const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'timed_out']);
   // One hosted client-driven run is this interactive session's spend root, so a
   // cap means the same thing on any machine, and any ACP child agents spawned
@@ -45,10 +49,13 @@ export async function createCliSpendController(state, { authorityLoader = resolv
   }
   return createSpendController({
     loadPolicy,
+    loadModel,
     async reserve(units, limit, request) {
       const runId = await sessionRoot();
       const receipt = await client.reserveSpend(runId, request);
-      if (receipt?.ok !== true || !Number.isSafeInteger(receipt.units) || receipt.units < units) throw new Error('spend_reservation_unverified');
+      // The server prices and enforces the reservation, so its figure stands even when
+      // this client's reference price differs.
+      if (receipt?.ok !== true || !Number.isSafeInteger(receipt.units) || receipt.units < 0) throw new Error('spend_reservation_unverified');
       return { units: receipt.units, remote: true, run_id: runId, reservation_id: receipt.reservation_id, ledger: receipt.ledger };
     },
     async record(reservation, observed) {

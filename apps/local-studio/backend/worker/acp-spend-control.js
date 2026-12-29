@@ -1,14 +1,14 @@
-import { getModelRecord, publishedPricingForModel } from '@inneranimalmedia/agentsam-sdk/models';
-import { contextWindowCostBound, costUnits, responseCostBound } from '@inneranimalmedia/agentsam-sdk/agent/spend-control';
+import { getModelRecord } from '@inneranimalmedia/agentsam-sdk/models';
+import { costUnits, tokenCostBound } from '@inneranimalmedia/agentsam-sdk/agent/spend-control';
+import { loadModelFacts } from './model-pricing.js';
 import { nextEventSeq } from '@inneranimalmedia/agentsam-sdk/acp/event-sequence';
 
-// Recompute the bound the client was admitted against (see providers/factory.js).
-// The client declares the input it was bounded at (a provider count, or the model's
-// whole context window); the price always comes from here: the SDK catalog for OpenAI,
-// the published rate card for every other provider. No verified price, no admission.
-function reservationBound(record, input) {
-  if (record) return responseCostBound(record, input.input_tokens, input.max_output_tokens);
-  return contextWindowCostBound({ context_window: input?.input_tokens }, publishedPricingForModel(input?.model_key), input?.max_output_tokens);
+// The client declares the input it was bounded at (a provider count, or the model's whole
+// context window) and its output maximum. What that costs is decided here.
+async function reservationBound(db, input) {
+  const facts = await loadModelFacts(db, input?.model_key);
+  if (facts?.context_window && input.input_tokens > facts.context_window) throw new Error('spend_cost_bound_unavailable');
+  return tokenCostBound(facts?.pricing, input?.input_tokens, input?.max_output_tokens);
 }
 
 // One root journal owns the reservation ledger for the entire execution tree.
@@ -16,9 +16,8 @@ function reservationBound(record, input) {
 // observe the old balance and then independently consume the same funds.
 // A reservation is never released on untrusted CLI-reported usage or timeout.
 export async function reserveAcpSpend(db, accountId, runId, input) {
-  const record = getModelRecord(input?.model_key);
-  const units = costUnits(reservationBound(record, input));
-  const modelKey = record?.model_key ?? input.model_key;
+  const units = costUnits(await reservationBound(db, input));
+  const modelKey = getModelRecord(input.model_key)?.model_key ?? input.model_key;
   const lineage = await db.prepare(`WITH RECURSIVE ancestry(id,parent_run_id,status,cancel_requested) AS (
     SELECT id,parent_run_id,status,cancel_requested FROM agentsam_agent_run WHERE account_id=? AND id=? AND status='running'
     UNION

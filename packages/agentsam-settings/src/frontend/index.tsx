@@ -2731,6 +2731,19 @@ function AgentsView({snapshot,view,host,onChanged}:{
             {[0,1,2,3,4,5].map(value=><option key={value} value={value}>{value}</option>)}
           </select>
         </label>
+        {([
+          ["maxCostPerCallUsd","Spend limit per call","The most one model call may cost. Leave empty for no limit."],
+          ["maxCostPerSessionUsd","Spend limit per chat","Counts the most each call could cost, so a chat can stop before it has spent this much. Leave empty for no limit."],
+        ] as const).map(([key,title,desc])=>(
+          <label key={key} className="block space-y-2 text-[12px]">
+            <span className="block font-medium">{title} (USD)</span>
+            <input className={formClass} type="number" inputMode="decimal" min={0} step="0.01" placeholder="No limit"
+              value={policy[key]??""}
+              onChange={event=>{const next=event.target.value===""?null:Number(event.target.value);
+                if(next===null||Number.isFinite(next))setPolicy(current=>({...current,[key]:next}));}}/>
+            <span className="block text-[10px] text-muted-foreground">{desc}</span>
+          </label>
+        ))}
         {error?<p role="alert" className="text-[11px] text-[var(--settings-danger-ink)]">{error}</p>:null}
         <button type="button" onClick={()=>void savePolicy()} disabled={busy||!host.updateAgentPolicy||!!snapshot.agentError}
           className="min-h-11 rounded-full bg-primary px-5 py-2.5 text-[13px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50">
