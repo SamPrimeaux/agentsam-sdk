@@ -50,6 +50,8 @@ function providerReference(provider, id) {
   }
   if (provider !== 'anthropic') return null;
   const million = new Set([
+    'claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-6', 'claude-opus-5-5',
+    'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5',
     'claude-fable-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7',
     'claude-opus-4-6', 'claude-sonnet-5', 'claude-sonnet-4-6',
   ]);
@@ -243,6 +245,8 @@ export async function discoverAnthropicModels(apiKey, fetchImpl = fetch) {
         if (!id) return null;
         return baseRecord('anthropic', id, {
           label: clean(row?.display_name) || id,
+          context_window: positiveInt(row?.max_input_tokens),
+          max_output_tokens: positiveInt(row?.max_tokens),
           source_url: 'https://api.anthropic.com/v1/models',
           capabilities: { messages: true },
           metadata: { created_at: row?.created_at || null, type: row?.type || null, capability_source: 'provider_endpoint_contract' },

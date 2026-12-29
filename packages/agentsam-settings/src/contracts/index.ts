@@ -672,6 +672,8 @@ export type SettingsMintResult = {
 /** Push state of the device running this UI (not of the account). */
 export type SettingsPushDeviceState = {
   supported: boolean;
+  /** Host-specific reason and next step when this device cannot receive push. */
+  unsupportedReason?: string;
   permission: "default" | "granted" | "denied" | "unsupported";
   subscribed: boolean;
   /** Server has VAPID keys, so subscribing can succeed. */

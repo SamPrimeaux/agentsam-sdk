@@ -765,7 +765,7 @@ function Toggle({
     >
       <span
         className={cx(
-          "absolute top-0.5 size-4 rounded-full transition-transform",
+          "absolute left-0 top-0.5 size-4 rounded-full transition-transform",
           enabled ? "translate-x-[17px] bg-background" : "translate-x-0.5 bg-muted-foreground",
         )}
       />
@@ -2887,12 +2887,14 @@ function GeneralView({
   onChanged,
   view,
   onViewChange,
+  hasSecurityView,
 }: {
   snapshot: SettingsSnapshot;
   host: SettingsHost;
   onChanged: () => Promise<void>;
   view: string;
   onViewChange: (view: string) => void;
+  hasSecurityView: boolean;
 }) {
   const [preferences, setPreferences] = useState<SettingsGeneralPreferences>(
     snapshot.general.preferences || { openLastProject: false, showRuntimeReceipts: false },
@@ -3017,6 +3019,7 @@ function GeneralView({
       title: "General",
       rows: [
         { icon: Settings, label: "Preferences", description: "Startup and everyday application behavior", onClick: () => onViewChange("preferences") },
+        ...(hasSecurityView ? [{ icon: ShieldCheck, label: "Security", description: "Touch ID, passkeys and approval confirmation", onClick: () => onViewChange("security") }] : []),
         { icon: Bell, label: "Notifications", description: "Choose what AgentSam should notify you about", onClick: () => openUnit("notifications") },
         { icon: BarChart3, label: "Plan & Usage", description: "Usage, activity and account limits", onClick: () => openUnit("usage") },
       ],
@@ -3423,7 +3426,7 @@ function PushDeviceRow({
   if (!state) return null;
   const blocked = !state.supported || state.permission === "denied" || !state.configured;
   const status = !state.supported
-    ? "This browser can't receive push alerts. On iPhone, add AgentSam to your Home Screen (Share → Add to Home Screen), open it from there, then turn alerts on."
+    ? state.unsupportedReason ?? "This browser can't receive push alerts. On iPhone, add AgentSam to your Home Screen (Share → Add to Home Screen), open it from there, then turn alerts on."
     : state.permission === "denied"
       ? "Alerts are blocked for this site. Open your browser's site settings for AgentSam, allow Notifications, then come back and turn alerts on."
       : !state.configured
@@ -3526,7 +3529,11 @@ function NotifyStatusPanel({
           Send test iMessage
         </button>
         {status && !status.email.connected ? (
-          <a className={button} href={status.email.connect_path}>Connect email provider</a>
+          host.openSettingsUnit ? (
+            <button type="button" className={button} onClick={() => host.openSettingsUnit?.("customize")}>Connect email provider</button>
+          ) : (
+            <a className={button} href={status.email.connect_path}>Connect email provider</a>
+          )
         ) : null}
       </div>
     </div>
@@ -3767,10 +3774,11 @@ function renderUnit(
   host: SettingsHost,
   onChanged: () => Promise<void>,
   onViewChange: (view: string) => void,
+  hasSecurityView: boolean,
 ) {
   switch (unit) {
     case "general":
-      return <GeneralView snapshot={snapshot} host={host} onChanged={onChanged} view={view} onViewChange={onViewChange} />;
+      return <GeneralView snapshot={snapshot} host={host} onChanged={onChanged} view={view} onViewChange={onViewChange} hasSecurityView={hasSecurityView} />;
     case "agents":
       return <AgentsView snapshot={snapshot} view={view} host={host} onChanged={onChanged} />;
     case "customize":
@@ -3883,9 +3891,19 @@ export function SettingsProductPage({
         <PageHeader unit={unit} />
         <SegmentNav unit={unit} activeView={validView} onViewChange={changeView} />
         <div className={unit.views?.length && unit.id !== "general" ? "" : "pt-0"}>
+          {customView && unit.id === "general" ? (
+            <button
+              type="button"
+              onClick={() => changeView("overview")}
+              className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <ChevronLeft className="size-4" />
+              <span>Settings</span>
+            </button>
+          ) : null}
           {customView ?? (snapshot && renderUnit(unit.id, snapshot, validView, host, async () => {
             setSnapshot(await host.snapshot());
-          }, changeView))}
+          }, changeView, unit.views?.some((candidate) => candidate.id === "security") ?? false))}
         </div>
       </div>
     </div>
