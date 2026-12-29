@@ -60,3 +60,16 @@ test("account-owned companion and general preferences resolve the default accoun
   const notifications = worker.slice(worker.indexOf("if(isStudioNotifications)"), worker.indexOf("if (isStudioAgentSettings)"));
   assert.match(notifications, /handleStudioNotificationSettings\(request,env,await sessionAccount\(\)\)/);
 });
+
+
+test("agent template and profile cards adapt to the available pane, not the window", async () => {
+  const css = await read("../src/frontend/agent-profiles.css");
+  const source = await read("../src/frontend/index.tsx");
+  assert.match(css, /grid-template-columns: repeat\(auto-fill, minmax\(min\(100%, 230px\), 1fr\)\)/);
+  assert.doesNotMatch(css, /agent-profile-grid\s*\{\s*grid-template-columns: repeat\(3,/);
+  assert.match(css, /agent-profile-card \{ overflow-wrap: anywhere; \}/);
+  assert.match(css, /agent-profile-actions \{ flex-wrap: wrap; \}/);
+  assert.match(css, /settings-section-header \{ flex-wrap: wrap; \}/);
+  assert.match(source, /className="settings-section-header /);
+  assert.match(source, /className="agent-profile-actions /);
+});

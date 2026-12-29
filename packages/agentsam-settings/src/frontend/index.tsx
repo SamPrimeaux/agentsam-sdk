@@ -711,7 +711,7 @@ function Section({
 }) {
   return (
     <section className="py-6 first:pt-0">
-      <div className="mb-4 flex items-start justify-between gap-4">
+      <div className="settings-section-header mb-4 flex items-start justify-between gap-4">
         <div>
           <h2 className="text-[15px] font-semibold">{title}</h2>
           {description && <p className="mt-1.5 text-[12px] leading-5 text-muted-foreground">{description}</p>}
@@ -2787,7 +2787,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
                 </div>
                 <p className="mt-3 line-clamp-2 text-[12px] leading-5 text-muted-foreground">{agent.description||"No description"}</p>
                 <p className="mt-2.5 truncate text-[11px] text-muted-foreground">Model: {agent.modelId||"Unassigned"}</p>
-                <div className="mt-5 flex gap-2 border-t border-border/70 pt-4">
+                <div className="agent-profile-actions mt-5 flex gap-2 border-t border-border/70 pt-4">
                   <button type="button" className="agent-profile-action rounded-lg border border-border px-4 py-2 text-[13px] font-medium hover:bg-muted" onClick={()=>startEdit(agent)}>
                     {agent.readOnly?"View":"Edit"} profile
                   </button>

@@ -55,9 +55,12 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
   gap: 16px;
 }
-@media (min-width: 1200px) {
-  .agent-profiles .agent-profile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
+/* A wide window can still contain a narrow settings pane beside the workbench.
+   Size cards from the actual available grid width, not the viewport. */
+.agent-profiles .agent-profile-card { overflow-wrap: anywhere; }
+.agent-profiles .agent-profile-card .agent-profile-actions { flex-wrap: wrap; }
+.agent-profiles .settings-section-header { flex-wrap: wrap; }
+.agent-profiles .settings-section-header > div { min-width: 0; }
 .agent-profiles :is(.agent-profile-card,.agent-profile-field) {
   min-width: 0;
   background: var(--profile-surface);
