@@ -1,3 +1,4 @@
+import { reconcileCloudflareRefreshScopes } from "../../../../packages/connectors/cfoa/src/scope-registry.js";
 import {
   consumePluginOAuthState,
   ensurePluginOAuthInstallation,
@@ -194,7 +195,7 @@ async function spendRefreshToken(env,grant,clientId,options,replaced) {
   catch { return {ok:false,error:"cloudflare_credential_unavailable"}; }
   const usableUntil=Number(credentials.expires_at||grant.expires_at||0);
   if (replaced && clean(credentials.access_token) && usableUntil>Math.floor(Date.now()/1000)+120) {
-    return {ok:true,credentials,expiresAt:usableUntil};
+    return {ok:true,credentials,grantedScopes:parseScopes(grant),expiresAt:usableUntil};
   }
   const refreshToken=clean(credentials.refresh_token);
   if (!refreshToken) {
@@ -222,17 +223,7 @@ async function spendRefreshToken(env,grant,clientId,options,replaced) {
     });
     return {ok:false,error:invalid?"cloudflare_reconnect_required":"cloudflare_token_refresh_failed"};
   }
-  const oldScopes=parseScopes(grant);
-  const refreshedScopes=normalizePluginOAuthScopes(tokens.scope || oldScopes);
-  const refreshedSet=new Set(refreshedScopes);
-  const omitted=oldScopes.filter(scope=>scope!=="offline_access"&&!refreshedSet.has(scope));
-  // Refresh is not consent: the stored grant neither grows nor narrows.
-  // Cloudflare may omit scopes from a refresh response; a truly revoked scope
-  // fails at the provider and health probes surface it.
-  const nextScopes=oldScopes;
-  if (omitted.length) {
-    console.warn("cloudflare_refresh_omitted_existing_scopes_preserved",{count:omitted.length,scopes:omitted});
-  }
+  const nextScopes=reconcileCloudflareRefreshScopes(parseScopes(grant),tokens);
   const now=Math.floor(Date.now()/1000);
   const expiresAt=tokens.expires_in?now+Number(tokens.expires_in):null;
   const updated=await updatePluginOAuthGrantCredentials(env,grant,{
@@ -242,8 +233,14 @@ async function spendRefreshToken(env,grant,clientId,options,replaced) {
     expires_at:expiresAt,
     scopes:nextScopes,
   },{scopes:nextScopes,expiresAt});
-  await markPluginOAuthGrantRefreshSuccess(env,updated||grant);
-  return {ok:true,credentials:{...credentials,access_token:clean(tokens.access_token),refresh_token:clean(tokens.refresh_token)||refreshToken,expires_at:expiresAt,scopes:nextScopes},expiresAt};
+  if (!updated || updated.revoked_at || Number(updated.installation_enabled ?? 1)!==1 || updated.setup_status==="disabled" || clean(updated.client_id)!==clientId) {
+    return {ok:false,error:"cloudflare_connection_changed"};
+  }
+  // Return the committed row, not the pre-lease grant or a refresh response
+  // superseded by a concurrent authorization.
+  const persisted=await getPluginOAuthCredentials(env,updated);
+  await markPluginOAuthGrantRefreshSuccess(env,updated);
+  return {ok:true,credentials:persisted,grantedScopes:parseScopes(updated),expiresAt:persisted.expires_at??updated.expires_at};
 }
 
 async function resolveAccessToken(env,ownerId,options={}) {
@@ -269,6 +266,7 @@ async function resolveAccessToken(env,ownerId,options={}) {
   if (Number(grant.installation_enabled ?? 1)!==1 || grant.setup_status==="disabled") {
     throw Object.assign(new Error("cloudflare_connection_disabled"),{code:"cloudflare_connection_disabled"});
   }
+  let grantedScopes=parseScopes(grant);
   let credentials;
   try { credentials=await getPluginOAuthCredentials(env,grant); }
   catch { return null; }
@@ -282,13 +280,14 @@ async function resolveAccessToken(env,ownerId,options={}) {
       throw error;
     }
     credentials=refreshed.credentials;
+    grantedScopes=refreshed.grantedScopes;
   }
   return {
     bearerToken:clean(credentials.access_token),
     accountId:accountId(grant.provider_account_id),
     source:"oauth_connection",
     connectionId:accountId(grant.provider_account_id),
-    grantedScopes:parseScopes(grant),
+    grantedScopes,
     expiresAt:credentials.expires_at==null?null:Number(credentials.expires_at),
     accountLabel:clean(credentials.metadata?.display||metadata(grant).display||grant.provider_account_id),
     provider:PROVIDER,

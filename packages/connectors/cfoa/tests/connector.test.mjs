@@ -443,7 +443,7 @@ describe('cloudflare connector', () => {
   });
 
 
-  it('preserves the union of granted scopes when a refresh response omits some', async () => {
+  it('narrows granted scopes on an explicit refresh response without adding new permissions', async () => {
     const writes = [];
     let savedGrant = null;
     const env = {
@@ -478,19 +478,20 @@ describe('cloudflare connector', () => {
       fetchImpl: async () => new Response(JSON.stringify({
         access_token: 'new-access-token',
         refresh_token: 'new-refresh-token',
-        scope: 'images.read',
+        scope: 'd1.read images.read',
         expires_in: 3600,
       }), { status: 200, headers: { 'content-type': 'application/json' } }),
     });
     assert.equal(result.ok, true);
     assert.deepEqual(
       [...result.grantedScopes].sort(),
-      ['d1.read', 'images.read', 'offline_access', 'workers-scripts.read'],
+      ['d1.read'],
     );
     assert.deepEqual(
       String(savedGrant.scopes).split(' ').filter(Boolean).sort(),
-      ['d1.read', 'images.read', 'offline_access', 'workers-scripts.read'],
+      ['d1.read'],
     );
+    assert.equal(savedGrant.refreshToken, 'new-refresh-token');
     assert.equal(writes.some(write => write.sql.includes("last_refresh_error_code='scope_downgrade'")), false);
   });
 });

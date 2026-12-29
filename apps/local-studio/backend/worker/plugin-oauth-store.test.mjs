@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { createCloudflarePluginOAuthStore } from './cloudflare-plugin-oauth.js';
 import { sealLegacyIamOauthToken } from '@inneranimalmedia/agentsam-vault/oauth';
 import {
   ensurePluginOAuthInstallation,
@@ -381,4 +382,43 @@ test('remote OAuth cannot replace a grant after disconnect cancelled its state',
   const stored = await getPluginOAuthGrant(env, input.accountId, input.installationId);
   assert.equal(stored.id, previous.id);
   assert.equal((await getPluginOAuthCredentials(env, stored)).access_token, 'previous-token');
+});
+
+test('Cloudflare refresh returns narrowed committed scopes to all concurrent callers', async () => {
+  const { sqlite, env } = fixture();
+  env.CLOUDFLARE_OAUTH_CLIENT_ID = 'cf-test-client';
+  const accountId = 'au_owner';
+  const providerAccountId = 'abc123abc123abc123abc123abc123ab';
+  sqlite.prepare("INSERT INTO agentsam_plugins VALUES('plg_cf','cloudflare','cloudflare','oauth',1,1,'Cloudflare')").run();
+  const { plugin, installation } = await ensurePluginOAuthInstallation(env, {
+    accountId, pluginKey: 'cloudflare', providerKey: 'cloudflare',
+    instanceKey: providerAccountId, providerAccountId,
+  });
+  const scopes = ['offline_access', 'd1.read', 'workers-scripts.read'];
+  await savePluginOAuthGrant(env, {
+    accountId, pluginId: plugin.id, installationId: installation.id,
+    providerKey: 'cloudflare', providerAccountId, clientId: env.CLOUDFLARE_OAUTH_CLIENT_ID,
+    resourceUrl: 'https://api.cloudflare.com/client/v4/', issuerUrl: 'https://dash.cloudflare.com',
+    credentials: { access_token: 'old-access', refresh_token: 'old-refresh', expires_at: 1, scopes },
+    scopes, expiresAt: 1,
+  });
+  const store = createCloudflarePluginOAuthStore(env);
+  let refreshes = 0;
+  const fetchImpl = async () => {
+    refreshes++;
+    await new Promise(resolve => setTimeout(resolve, 25));
+    return Response.json({ access_token: 'new-access', refresh_token: 'new-refresh', scope: 'd1.read images.read', expires_in: 3600 });
+  };
+  const resolve = () => store.resolveAccessToken(accountId, { accountId: providerAccountId, fetchImpl });
+  const results = await Promise.all([resolve(), resolve()]);
+  assert.equal(refreshes, 1);
+  for (const result of results) {
+    assert.equal(result.bearerToken, 'new-access');
+    assert.deepEqual(result.grantedScopes, ['d1.read']);
+  }
+  const grant = await getPluginOAuthGrant(env, accountId, installation.id);
+  assert.deepEqual(JSON.parse(grant.scopes_json), ['d1.read']);
+  assert.equal((await getPluginOAuthCredentials(env, grant)).refresh_token, 'new-refresh');
+  assert.doesNotMatch(grant.credentials_ciphertext, /new-access|new-refresh/);
+  sqlite.close();
 });

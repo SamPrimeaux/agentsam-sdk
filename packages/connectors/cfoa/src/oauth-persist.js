@@ -208,7 +208,7 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
 
   // Granted scopes only — token response (or this write's explicit scopes).
   // Do not union with historical rows; that invents capabilities the user did not grant.
-  const grantedScopes = incomingScopes.length
+  const grantedScopes = input.scopes != null
     ? [...new Set(incomingScopes)]
     : splitScopes(existing?.scopes);
   const scopesStr = grantedScopes.join(' ') || null;

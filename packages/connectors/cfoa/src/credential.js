@@ -12,6 +12,7 @@
 import { decryptSecret, vaultConfigured } from './vault.js';
 import { oauthAad, sealOauthToken, unsealOauthToken } from '../../../agentsam-vault/src/crypto/oauth-envelope.js';
 import { getCloudflareCapability } from './capabilities.js';
+import { reconcileCloudflareRefreshScopes } from './scope-registry.js';
 
 function clean(value) {
   return value == null ? '' : String(value).trim();
@@ -303,35 +304,14 @@ export async function refreshCloudflareUserOauthToken(env, ownerId, row, options
   if (!tokens?.access_token) {
     return { ok: false, error: 'cloudflare_token_refresh_invalid' };
   }
-  const refreshedScopeText = typeof tokens.scope === 'string' && tokens.scope.trim()
-    ? tokens.scope
-    : String(row.scopes || '');
-  const refreshedScopes = refreshedScopeText.split(/[\s,]+/).filter(Boolean);
-  const refreshedScopeSet = new Set(refreshedScopes);
-  const omittedExistingScopes = scopesFromRow(row).filter(scope =>
-    scope !== 'offline_access' && !refreshedScopeSet.has(scope)
-  );
-  // Refresh is not a consent operation: it must never change the granted
-  // permission set. Cloudflare may omit scopes from the refresh response
-  // (identity/protocol scopes are not always echoed), so preserve the union
-  // of previously granted and refreshed scopes instead of failing the
-  // refresh or disconnecting a permission pack. If Cloudflare truly revoked
-  // a scope, calls needing it fail at the provider and health probes surface
-  // that; the stored grant is not silently narrowed by a token refresh.
-  const preservedScopes = [...new Set([...scopesFromRow(row), ...refreshedScopes])];
-  if (omittedExistingScopes.length) {
-    console.warn('cloudflare_refresh_omitted_existing_scopes_preserved', {
-      count: omittedExistingScopes.length,
-      scopes: omittedExistingScopes,
-    });
-  }
+  const nextScopes = reconcileCloudflareRefreshScopes(scopesFromRow(row), tokens);
 
   const { upsertCloudflareUserOauthToken } = await import('./oauth-persist.js');
   const spine = await upsertCloudflareUserOauthToken(env, {
     userId: ownerId,
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token || refreshToken,
-    scopes: preservedScopes.join(' '),
+    scopes: nextScopes.join(' '),
     accountId,
     accountDisplay: row.account_display || null,
     expiresAt: tokens.expires_in
@@ -370,7 +350,7 @@ export async function refreshCloudflareUserOauthToken(env, ownerId, row, options
     expiresAt: spine.expiresAt || (tokens.expires_in
       ? Math.floor(Date.now() / 1000) + Number(tokens.expires_in)
       : null),
-    grantedScopes: Array.isArray(spine.scopes) ? spine.scopes : preservedScopes,
+    grantedScopes: Array.isArray(spine.scopes) ? spine.scopes : nextScopes,
   };
 }
 
