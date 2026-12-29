@@ -4,8 +4,8 @@ The Identity authorization server accepts RFC 8693 exchanges at its **existing**
 
 ## Trust is configuration, not a claim
 
-The Local Studio hosting adapter reads explicit deployment-owned data from
-`integrations.identity.workload_federation` in the host's application manifest.
+The Local Studio hosting adapter reads explicit platform-registrar-owned data from the active registered resource's
+`identity_oauth_resources.metadata_json.workload_federation`. The APP manifest does not hold account or credential trust mappings. The host rechecks registry authority and includes the trust configuration in its product-cache revision. Invalid optional configuration disables exchange rather than normal OAuth.
 The mapping is disabled for any other issuer. An absent mapping is not authorization.
 Example shape (all identifiers below are examples, **not provisioning or active
 trust grants**):

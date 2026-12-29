@@ -1,6 +1,6 @@
 /** Hosted workload adapter. Uses Identity's existing issuer, ASRust-bound
  * credential lookup, account delegation, and OAuth replay storage. Trust is
- * opt-in deployment manifest data, never supplied by an exchange caller.
+ * opt-in platform OAuth resource registry metadata, never supplied by an exchange caller.
  */
 import { createWorkloadTokenExchange } from '@inneranimalmedia/agentsam-identity/oauth/workload-federation';
 import { lookupServiceApiKey } from './credential-authority.js';

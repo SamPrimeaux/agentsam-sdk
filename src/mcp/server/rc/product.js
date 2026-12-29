@@ -70,7 +70,7 @@ export async function createAgentSamRcServer(c = {}) {
   const manifest = {
     ...baseManifest,
     scopes: catalog.map(scope => ({ scope })),
-    default_scopes: [...new Set([...readOnlyScopes, ...required])],
+    default_scopes: [...new Set([...readOnlyScopes, ...required])].filter(scope => !resource || registered.has(scope)),
   };
   const holder = {};
   const key = c.resolveSigningKey ? await c.resolveSigningKey({ issuer: c.issuer }) : await importRcSigningKey(c.signingKey || {});
