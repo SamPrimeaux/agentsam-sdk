@@ -17,7 +17,16 @@ export const DESKTOP_NATIVE_REDIRECT = "agentsamstudio://auth/callback";
 const PENDING_AUTH_MAX_AGE_MS = 10 * 60 * 1000;
 const PKCE_VALUE = /^[A-Za-z0-9_-]{43}$/;
 
-export type NativeIdentityProvider = "google" | "github" | "cloudflare" | "inneranimalmedia";
+import { nativeProviderAvailability, type NativeIdentityProvider, type NativeProviderAvailability } from "./native-provider-availability";
+export type { NativeIdentityProvider } from "./native-provider-availability";
+
+/** Reads only the configured Identity service through the existing native bridge. */
+export async function loadNativeProviderAvailability(): Promise<NativeProviderAvailability> {
+  const config = await getIdentityRuntimeConfig();
+  if (config.authority !== "service") throw new Error("identity_service_authority_required");
+  const metadata = await invokeIdentity({ op: "public_config" });
+  return nativeProviderAvailability(metadata);
+}
 
 export type NativeIdentityUser = {
   id?: string;

@@ -20,6 +20,9 @@ export function ProviderIcon({ provider }: { provider: NativeIdentityProvider })
       </svg>
     );
   }
+  if (provider === "inneranimalmedia") {
+    return <span className={ICON + " inline-grid place-items-center rounded bg-slate-900 text-[9px] font-bold text-white"} aria-hidden="true">IAM</span>;
+  }
   return (
     <svg className={ICON} viewBox="0 0 24 24" aria-hidden="true">
       <path fill="#F6821F" d="M17.5 19H7a5 5 0 0 1-.6-9.96A6 6 0 0 1 17.9 9.5 4.8 4.8 0 0 1 17.5 19z" />

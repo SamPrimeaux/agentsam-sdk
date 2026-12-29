@@ -52,7 +52,7 @@ const STANDARD_AGENT_CAPABILITIES = Object.freeze({
   ...FULL_RESPONSES_TOOLS,
 });
 
-function freezePricing({ input, cachedInput, cacheWrite, output, source, longContext = true, processing = true }) {
+function freezePricing({ input, cachedInput, cacheWrite, output, source, longContext = true, processing = true, tiers, asOf = '2026-09-23', cacheWrite12h = null, publishedTiers = null }) {
   return Object.freeze({
     currency: 'USD',
     unit: 'per_million_tokens',
@@ -68,10 +68,12 @@ function freezePricing({ input, cachedInput, cacheWrite, output, source, longCon
       }),
     ] : []),
     service_tier_multipliers: Object.freeze(processing
-      ? { default: 1, fast: 2, flex: 0.5, batch: 0.5 }
+      ? (tiers || { default: 1, fast: 2, flex: 0.5, batch: 0.5 })
       : { default: 1 }),
     source,
-    as_of: '2026-09-23',
+    as_of: asOf,
+    ...(cacheWrite12h != null ? { cache_write_12h: cacheWrite12h } : {}),
+    ...(publishedTiers ? { published_tiers: Object.freeze(publishedTiers) } : {}),
   });
 }
 
@@ -88,6 +90,8 @@ function openAiAgentModel({
   capabilities = {},
   serviceTiers = ['default', 'fast', 'flex'],
   contextPolicy = LONG_CONTEXT_POLICY,
+  asOf = '2026-09-23',
+  metadata = {},
 }) {
   return Object.freeze({
     schema_version: 1,
@@ -112,7 +116,8 @@ function openAiAgentModel({
       relative_price: 0.5,
       interactive: false,
     }),
-    source: Object.freeze({ url: source, as_of: '2026-09-23' }),
+    source: Object.freeze({ url: source, as_of: asOf }),
+    metadata: Object.freeze(metadata),
   });
 }
 
@@ -245,7 +250,72 @@ const TEXT_EMBEDDING_3_SMALL = openAiEmbeddingModel({
   price: 0.02,
 });
 
+const GPT_6_3_ASTRA = openAiAgentModel({
+  id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra',
+  source: 'https://developers.openai.com/api/docs/models/gpt-6.3-astra',
+  reasoning: ['low', 'medium', 'high', 'xhigh', 'max'],
+  contextWindow: 1_050_000, maxOutputTokens: 128_000, knowledgeCutoff: '2026-05-18',
+  description: 'GPT-6.3 Astra API language model.',
+  pricing: freezePricing({ input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40, source: 'https://developers.openai.com/api/docs/models/gpt-6.3-astra', tiers: { default: 1, fast: 2, batch: 0.5 }, asOf: '2026-12-29', cacheWrite12h: 20, publishedTiers: { background_2h: 0.7, background_8h: 0.6 } }),
+  serviceTiers: ['default', 'fast'],
+  capabilities: { flex: false, audio_input: true },
+  asOf: '2026-12-29', metadata: { max_input_tokens: 922_000 },
+});
+
+const GPT_6_2_ASTRA = openAiAgentModel({
+  id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra',
+  source: 'https://developers.openai.com/api/docs/models/gpt-6.2-astra',
+  reasoning: ['low', 'medium', 'high', 'xhigh', 'max'],
+  contextWindow: 1_050_000, maxOutputTokens: 128_000, knowledgeCutoff: '2026-05-18',
+  description: 'GPT-6.2 Astra API language model.',
+  pricing: freezePricing({ input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40, source: 'https://developers.openai.com/api/docs/models/gpt-6.2-astra', tiers: { default: 1, fast: 2, batch: 0.5 }, asOf: '2026-12-29', cacheWrite12h: 20, publishedTiers: { ultrafast: Object.freeze({ multiplier: 3, effective_to: '2027-03-01T08:00:00Z', thereafter: 6 }), background_2h: 0.7, background_8h: 0.6 } }),
+  serviceTiers: ['default', 'fast'],
+  capabilities: { flex: false, audio_input: false },
+  asOf: '2026-12-29', metadata: { max_input_tokens: 922_000 },
+});
+
+const GPT_6_2_SOL = openAiAgentModel({
+  id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol',
+  source: 'https://developers.openai.com/api/docs/models/gpt-6.2-sol',
+  reasoning: ['low', 'medium', 'high', 'xhigh', 'max'],
+  contextWindow: 1_050_000, maxOutputTokens: 128_000, knowledgeCutoff: '2026-06-01',
+  description: 'GPT-6.2 Sol API language model.',
+  pricing: freezePricing({ input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10, source: 'https://developers.openai.com/api/docs/models/gpt-6.2-sol', tiers: { default: 1, fast: 2, batch: 0.5 }, asOf: '2026-12-29', cacheWrite12h: 5, publishedTiers: { ultrafast: Object.freeze({ multiplier: 3, effective_to: '2027-03-01T08:00:00Z', thereafter: 6 }), background_2h: 0.7, background_8h: 0.6 } }),
+  serviceTiers: ['default', 'fast'],
+  capabilities: { flex: false, audio_input: false },
+  asOf: '2026-12-29', metadata: { max_input_tokens: 922_000 },
+});
+
+const GPT_6_1_SOL = openAiAgentModel({
+  id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol',
+  source: 'https://developers.openai.com/api/docs/models/gpt-6.1-sol',
+  reasoning: ['low', 'medium', 'high', 'xhigh', 'max'],
+  contextWindow: 1_050_000, maxOutputTokens: 128_000, knowledgeCutoff: '2026-04-30',
+  description: 'GPT-6.1 Sol API language model.',
+  pricing: freezePricing({ input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10, source: 'https://developers.openai.com/api/docs/models/gpt-6.1-sol', tiers: { default: 1, fast: 2, flex: 0.5, batch: 0.5 }, asOf: '2026-12-29', cacheWrite12h: 5, publishedTiers: { ultrafast: 6 } }),
+  serviceTiers: ['default', 'fast', 'flex'],
+  capabilities: { flex: true, audio_input: false },
+  asOf: '2026-12-29',
+});
+
+const GPT_6_1_TERRA = openAiAgentModel({
+  id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra',
+  source: 'https://developers.openai.com/api/docs/models/gpt-6.1-terra',
+  reasoning: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+  contextWindow: 1_050_000, maxOutputTokens: 128_000, knowledgeCutoff: '2026-06-01',
+  description: 'GPT-6.1 Terra API language model.',
+  pricing: freezePricing({ input: 1, cachedInput: 0.05, cacheWrite: 1.25, output: 5, source: 'https://developers.openai.com/api/docs/models/gpt-6.1-terra', tiers: { default: 1, fast: 2, flex: 0.5, batch: 0.5 }, asOf: '2026-12-29', cacheWrite12h: 2.5, publishedTiers: { background_2h: 0.7, background_8h: 0.6 } }),
+  serviceTiers: ['default', 'fast', 'flex'],
+  capabilities: { flex: true, audio_input: false },
+  asOf: '2026-12-29',
+});
+
 export const MODEL_CATALOG = Object.freeze([
+  GPT_6_3_ASTRA,
+  GPT_6_2_ASTRA,
+  GPT_6_2_SOL,
+  GPT_6_1_SOL,
+  GPT_6_1_TERRA,
   GPT_6_LUNA,
   GPT_6_SOL,
   GPT_6_ASTRA,
@@ -279,8 +349,8 @@ export function getModelRecord(value) {
 
 export function mergeModelReference(snapshot) {
   if (!snapshot || typeof snapshot !== 'object') return null;
-  const reference = getModelRecord(snapshot.model_key || snapshot.provider_model_id);
-  if (!reference) return snapshot;
+  const reference = getModelRecord(snapshot.model_key || (snapshot.provider && snapshot.provider_model_id ? `${snapshot.provider}:${snapshot.provider_model_id}` : snapshot.provider_model_id));
+  if (!reference || (snapshot.provider && snapshot.provider !== reference.provider)) return snapshot;
 
   const providerContext = snapshot.context_window_source === 'provider_api'
     && Number.isFinite(Number(snapshot.context_window))

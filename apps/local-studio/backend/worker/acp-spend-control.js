@@ -8,6 +8,7 @@ import { nextEventSeq } from '@inneranimalmedia/agentsam-sdk/acp/event-sequence'
 async function reservationBound(db, input) {
   const facts = await loadModelFacts(db, input?.model_key);
   if (facts?.context_window && input.input_tokens > facts.context_window) throw new Error('spend_cost_bound_unavailable');
+  if (facts?.max_output_tokens && input.max_output_tokens > facts.max_output_tokens) throw new Error('spend_cost_bound_unavailable');
   return tokenCostBound(facts?.pricing, input?.input_tokens, input?.max_output_tokens);
 }
 

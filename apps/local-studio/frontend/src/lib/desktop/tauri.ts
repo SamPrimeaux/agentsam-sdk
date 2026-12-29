@@ -166,7 +166,7 @@ export async function invokeIdentity(payload: Record<string, unknown>): Promise<
   })) as string;
   const result = JSON.parse(raw) as Record<string, unknown>;
   if (payload.op === "status") desktopIdentityStatusCache = result;
-  else invalidateDesktopIdentityStatus();
+  else if (payload.op !== "public_config") invalidateDesktopIdentityStatus();
   return result;
 }
 
