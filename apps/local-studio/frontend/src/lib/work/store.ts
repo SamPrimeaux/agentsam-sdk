@@ -10,7 +10,7 @@ import { DEFAULT_SELECTION, type StudioModelSelection } from "@/lib/work/models"
 import { emptyDeploy, newEmptyProject, newFilesystemProject } from "@/lib/work/project-factory";
 import { emptyGit } from "@/lib/work/git";
 import { isLegacyTutorialProject, pickRestoredProjectId } from "@/lib/work/workspace-restore";
-import { normalizeSideDock, reorderSideTabs, shouldRestoreSideStageOnStartup, type SideDock } from "@/lib/work/side-stage-layout";
+import { normalizeSideDock, reorderSideTabs, shouldRestoreSideStageOnStartup, resolveRestoredSideTabId, selectSideTabAfterClose, type SideDock } from "@/lib/work/side-stage-layout";
 import { streamChat } from "@/lib/work/stream";
 import { isOffline } from "@/lib/connectivity";
 import { saveAccountChatTranscript } from "@/lib/work/account-chats";
@@ -404,6 +404,19 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
   const activeCodeSessionId = raw?.activeCodeSessionId && codeSessionIds.includes(raw.activeCodeSessionId) ? raw.activeCodeSessionId : codeSessionIds[0] ?? null;
   const activeCodeProjectId = raw?.activeCodeProjectId && projects.some(project => project.id === raw.activeCodeProjectId) ? raw.activeCodeProjectId : null;
 
+  const sideTabs = (raw?.sideTabs ?? []).filter((t) => t.kind !== "deploy").map((t) => {
+    const legacy = (t as { kind: string }).kind === "apps";
+    const tab = (legacy ? { ...t, kind: "newtab", title: "New tab" } : t) as SideTab;
+    return {
+      ...tab,
+      ephemeral: tab.ephemeral ?? false,
+      history: Array.isArray(tab.history) ? tab.history : [],
+      historyIndex: typeof tab.historyIndex === "number" ? tab.historyIndex : -1,
+      reportToLead:
+        typeof tab.reportToLead === "boolean" ? tab.reportToLead : tab.kind === "chat",
+    };
+  });
+
   return {
     projects,
     activeProjectId,
@@ -432,19 +445,9 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
         : { ...DEFAULT_SELECTION },
     modelSelectionMode: raw?.modelSelectionMode === "manual" ? "manual" : "auto",
     runModes: normalizedRunModes(raw?.runModes),
-    sideTabs: (raw?.sideTabs ?? []).filter((t) => t.kind !== "deploy").map((t) => {
-      const legacy = (t as { kind: string }).kind === "apps";
-      const tab = (legacy ? { ...t, kind: "newtab", title: "New tab" } : t) as SideTab;
-      return {
-        ...tab,
-        ephemeral: tab.ephemeral ?? false,
-        history: Array.isArray(tab.history) ? tab.history : [],
-        historyIndex: typeof tab.historyIndex === "number" ? tab.historyIndex : -1,
-        reportToLead:
-          typeof tab.reportToLead === "boolean" ? tab.reportToLead : tab.kind === "chat",
-      };
-    }),
-    activeSideTabId: raw?.activeSideTabId ?? null,
+    sideTabs,
+    activeSideTabId: resolveRestoredSideTabId(sideTabs, raw?.activeSideTabId,
+      activeApplication === "code" && raw?.sideFocused && activeCodeSessionId ? `primary-code-chat:${activeCodeSessionId}` : null),
     workSurface,
     goals: raw?.goals && typeof raw.goals === "object" ? raw.goals : {},
   };
@@ -1132,9 +1135,11 @@ export const useWorkStore = create<WorkState>()(
           const sideTabs = s.sideTabs.filter((t) => t.id !== id);
           return {
             sideTabs,
-            activeSideTabId:
-              s.activeSideTabId === id ? (sideTabs[sideTabs.length - 1]?.id ?? null) : s.activeSideTabId,
-            sideOpen: sideTabs.length > 0,
+            activeSideTabId: selectSideTabAfterClose(s.sideTabs, s.activeSideTabId, id),
+            sideOpen: s.sideOpen && (sideTabs.length > 0 || (
+              s.activeApplication === "code" && s.sideFocused && Boolean(s.activeCodeSessionId) &&
+              s.activeSideTabId === `primary-code-chat:${s.activeCodeSessionId}`
+            )),
             confirmDiscardId: s.confirmDiscardId === id ? null : s.confirmDiscardId,
           };
         });
@@ -1705,6 +1710,8 @@ export const useWorkStore = create<WorkState>()(
           shaped.sideOpen,
           shaped.sideTabs,
           shaped.activeSideTabId,
+          shaped.activeApplication === "code" && shaped.sideFocused && shaped.activeCodeSessionId
+            ? `primary-code-chat:${shaped.activeCodeSessionId}` : null,
         );
         const removedProjectIds = new Set(
           (Array.isArray(raw.projects) ? raw.projects : [])

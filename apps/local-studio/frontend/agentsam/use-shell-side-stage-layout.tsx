@@ -2,16 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { SplitHandle } from '@/components/shell/split-handle';
 import { isCompactPreviewKind } from '@/lib/work/document-preview';
 import { useWorkStore } from '@/lib/work/store';
+import { resolveSideStageBounds } from '@/lib/work/side-stage-layout';
 
 type SideDock = 'left' | 'right';
 
 /** Owns desktop Side Stage sizing, focus, persistence, and compact-mode rules. */
-export function useShellSideStageLayout(compactViewport: boolean) {
+export function useShellSideStageLayout(compactViewport: boolean, primaryTarget = 344) {
   const sideOpen = useWorkStore(state => state.sideOpen);
   const sideFocused = useWorkStore(state => state.sideFocused);
   const sideTabs = useWorkStore(state => state.sideTabs);
   const activeSideTabId = useWorkStore(state => state.activeSideTabId);
-  const activeSideTab = activeSideTabId ? sideTabs.find(tab => tab.id === activeSideTabId) : sideTabs[0];
+  const activeSideTab = sideTabs.find(tab => tab.id === activeSideTabId) ?? sideTabs[0];
   const filesWorkspaceActive = activeSideTab?.kind === "files";
   const workSurface = useWorkStore(state => state.workSurface);
   const setSideOpen = useWorkStore(state => state.setSideOpen);
@@ -33,6 +34,25 @@ export function useShellSideStageLayout(compactViewport: boolean) {
 
   const stageRef = useRef<HTMLDivElement>(null);
   const requestedStageWidth = useRef<number | undefined>(undefined);
+  const [containerWidth, setContainerWidth] = useState(900);
+
+  // The navigation rail, native chrome and split host can change independently
+  // of window size. Re-measure the actual container on each such transition.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const measure = () => {
+      if (stage.clientWidth > 0) setContainerWidth(stage.clientWidth);
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(stage);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
 
   useEffect(() => {
     if (compactViewport && sideOpen && !isCompactPreviewKind(activeSideTab?.kind)) setSideOpen(false);
@@ -72,10 +92,12 @@ export function useShellSideStageLayout(compactViewport: boolean) {
     }
   }, [filesWorkspaceWidth, filesWorkspaceWidthReady]);
 
-  const splitMax = () => Math.max(420, (stageRef.current?.clientWidth ?? (typeof window === "undefined" ? 900 : window.innerWidth - 48)) - 344);
   const requestedWidth = filesWorkspaceActive ? filesWorkspaceWidth : globalAssistantWidth;
-  const minimumWidth = filesWorkspaceActive ? 420 : 260;
-  const sideStageWidth = Math.min(requestedWidth, splitMax());
+  const preferredMinimum = filesWorkspaceActive ? 420 : 260;
+  const bounds = resolveSideStageBounds(containerWidth, preferredMinimum, primaryTarget);
+  const splitMax = () => resolveSideStageBounds(stageRef.current?.clientWidth || containerWidth, preferredMinimum, primaryTarget).max;
+  const minimumWidth = bounds.min;
+  const sideStageWidth = Math.max(minimumWidth, Math.min(requestedWidth, bounds.max));
   const setRequestedWidth = (width: number) => {
     if (filesWorkspaceActive) setFilesWorkspaceWidth(width);
     else setGlobalAssistantWidth(width);

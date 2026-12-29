@@ -90,6 +90,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   }, [fullViewChatWidth, fullViewChatHeight]);
   const activeId = useWorkStore((s) => s.activeSideTabId);
   const [primaryChatSelected, setPrimaryChatSelected] = useState(Boolean(primaryChat));
+  const tabStripRef = useRef<HTMLDivElement>(null);
   const previousActiveId = useRef(activeId);
   const setActiveSideTab = useWorkStore((s) => s.setActiveSideTab);
   const closeSideTab = useWorkStore((s) => s.closeSideTab);
@@ -124,6 +125,18 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   const showingPrimaryChat = Boolean(hasPrimaryChat && primaryChatSelected);
   const selectedTab = showingPrimaryChat || showingCodeChat ? null : visibleTabs.find(item => item.id === activeId) ?? visibleTabs[0] ?? null;
   const tab = visible ? selectedTab : null;
+  const selectedTabId = showingPrimaryChat ? "primary-canvas-chat" : showingCodeChat ? codeChatTabId : selectedTab?.id;
+  useEffect(() => {
+    const strip = tabStripRef.current;
+    if (!strip || !selectedTabId) return;
+    const selected = Array.from(strip.querySelectorAll<HTMLElement>("[data-side-tab-id]"))
+      .find(item => item.dataset.sideTabId === selectedTabId);
+    if (!selected) return;
+    const viewport = strip.getBoundingClientRect();
+    const bounds = selected.getBoundingClientRect();
+    if (bounds.left < viewport.left) strip.scrollLeft += bounds.left - viewport.left;
+    else if (bounds.right > viewport.right) strip.scrollLeft += bounds.right - viewport.right;
+  }, [selectedTabId]);
   const splitCoworker = splitCoworkerId ? visibleTabs.find(item => item.id === splitCoworkerId && item.kind === 'chat') : null;
   const sideComposerVisible = Boolean(
     (workFocused && codeActive && codeSessionId && fullViewChatOpen && !showingCodeChat)
@@ -165,8 +178,12 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   // of leaving the obsolete plugin workspace mounted forever.
   useEffect(() => {
     if (!registry.loaded || registry.error) return;
+    const previous = useWorkStore.getState();
+    let selectedId = previous.activeSideTabId;
+    let converted = false;
     for (const item of tabs) {
       if (item.kind !== "plugin") continue;
+      if (!useWorkStore.getState().sideTabs.some(candidate => candidate.id === item.id && candidate.kind === "plugin")) continue;
       const stage = stages.find(candidate =>
         candidate.pluginId === item.pluginId && candidate.stageId === item.stageId);
       if (stage?.renderer !== "builtin" || !stage.tabKind) continue;
@@ -174,7 +191,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
       const liveTabs = useWorkStore.getState().sideTabs;
       const nativeAlreadyOpen = liveTabs.some(candidate =>
         candidate.id !== item.id && candidate.kind === kind);
-      convertSideTab(item.id, kind, nativeAlreadyOpen ? undefined : {
+      const convertedId = convertSideTab(item.id, kind, nativeAlreadyOpen ? undefined : {
         title: stage.label,
         icon: stage.icon,
         pluginId: undefined,
@@ -182,7 +199,11 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         url: kind === "design" ? "/admin/design-canvas/" : "",
         ephemeral: false,
       });
+      converted = true;
+      if (selectedId === item.id) selectedId = convertedId;
     }
+    // Background registry hydration must not steal focus or reopen the panel.
+    if (converted) useWorkStore.setState({ activeSideTabId: selectedId, sideOpen: previous.sideOpen });
   }, [registry.loaded, registry.error, stages, tabs, convertSideTab]);
 
   useEffect(() => {
@@ -217,7 +238,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   }, [registry.loaded, registry.error, visibleTabs, activeId, setActiveSideTab, codeActive, codeChatTabId, workFocused, showingPrimaryChat, hasPrimaryChat]);
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col bg-background" data-qa-region="side-stage">
+    <div className="relative flex h-full min-h-0 min-w-0 flex-col bg-background" data-qa-region="side-stage">
       <div data-desktop-stage-tabs="" className="flex h-12 items-center gap-1 border-b border-border px-2">
         <div className="flex shrink-0 items-center gap-0.5" data-side-stage-controls="">
           <IconAction type="button" variant="ghost" label="Close Side Stage"
@@ -231,7 +252,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
             {workFocused ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
           </IconAction> : null}
         </div>
-        <div className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <div ref={tabStripRef} className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {primaryChat ? <button
             type="button"
             data-side-tab-id="primary-canvas-chat"
@@ -269,7 +290,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
               }}
               className={cn(
                 "flex h-8 shrink-0 items-center rounded-[7px] border pl-2.5 backdrop-blur-md transition-colors",
-                item.id === activeId
+                item.id === selectedTabId
                   ? "border-border bg-muted/80 text-foreground shadow-sm"
                   : "border-transparent bg-background/30 text-muted-foreground hover:border-border/60 hover:bg-muted/40",
                 draggedTabId === item.id && "opacity-45",
@@ -294,6 +315,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
                   window.dispatchEvent(new Event("agentsam:side-stage-tool-selected"));
                   setActiveSideTab(item.id);
                 }}
+                aria-current={item.id === selectedTabId ? "page" : undefined}
                 aria-label={`Activate ${item.title} tab. Drag to reorder or use Alt plus arrow keys.`}
                 title={`${item.title} · Drag to reorder · Alt + ←/→ to move`}
                 className="group flex cursor-grab items-center gap-1.5 py-1 text-xs active:cursor-grabbing"
@@ -302,8 +324,8 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
                 <TabIcon kind={item.kind} icon={item.icon} />
                 <span className="max-w-28 truncate" title={item.title}>{item.title}</span>
               </button>
-              {item.kind === 'browser' && item.id === activeId && <AnnotationToggle />}
-              {(['design', 'data', 'files'] as string[]).includes(item.kind) && item.id === activeId && <AnnotationToggle />}
+              {item.kind === 'browser' && item.id === selectedTabId && <AnnotationToggle />}
+              {(['design', 'data', 'files'] as string[]).includes(item.kind) && item.id === selectedTabId && <AnnotationToggle />}
               <IconAction
                 type="button"
                 variant="ghost"
@@ -316,6 +338,9 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
               </IconAction>
             </div>
           ))}
+        </div>
+        {/* Keep tool discovery and tab switching outside the scrollable tab list. */}
+        <div className="flex shrink-0 items-center gap-0.5">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <IconAction type="button" variant="ghost" label="Add Side Stage tab" hint="Choose an available Side Stage tool">
@@ -388,7 +413,24 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
               <DropdownMenuItem disabled={!onDockChange || sideDock === "right"} onSelect={() => onDockChange?.("right")}>
                 <ArrowRight className="mr-2 size-3.5" />Move Side Stage to right
               </DropdownMenuItem>
-              <div className="border-t border-border px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Open tabs</div>
+              <div className="border-t border-border px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Switch to tab</div>
+              {primaryChat && !showingPrimaryChat ? <DropdownMenuItem onSelect={() => {
+                setPrimaryChatSelected(true);
+                window.dispatchEvent(new Event("agentsam:side-stage-primary-chat-selected"));
+              }}><Users className="size-3.5" />AgentSam</DropdownMenuItem> : null}
+              {codeActive && workFocused && codeChatTabId && !showingCodeChat ? <DropdownMenuItem onSelect={() => setActiveSideTab(codeChatTabId)}>
+                <Users className="size-3.5" />Chat
+              </DropdownMenuItem> : null}
+              {visibleTabs.filter(item => item.id !== selectedTabId).map(item => (
+                <DropdownMenuItem key={item.id} onSelect={() => {
+                  setPrimaryChatSelected(false);
+                  window.dispatchEvent(new Event("agentsam:side-stage-tool-selected"));
+                  setActiveSideTab(item.id);
+                }}>
+                  <TabIcon kind={item.kind} icon={item.icon}/>{item.title}
+                </DropdownMenuItem>
+              ))}
+              <div className="border-t border-border px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Close tab</div>
               {visibleTabs.length ? visibleTabs.map(item => (
                 <DropdownMenuItem key={item.id} onSelect={() => removeTab(item)}>
                   <X className="mr-2 size-3.5" />Remove {item.title}

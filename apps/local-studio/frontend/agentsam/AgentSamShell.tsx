@@ -149,7 +149,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   const compactTab = state.sideTabs.find(tab => tab.id === state.activeSideTabId);
   const compactPreview = compactViewport && state.sideOpen && compactTab && isCompactPreviewKind(compactTab.kind) ? compactTab : null;
   const { stageRef, sideStageWidth, globalAssistantFocused, stageSeparator, toggleSideStageFocus } =
-    useShellSideStageLayout(compactViewport);
+    useShellSideStageLayout(compactViewport, /^(?:\/admin)?\/settings(?:\/|$)/.test(pathname) ? 650 : 344);
   const hydratedRef = useRef(state.hydrated);
   const pendingChromeShares = useRef<ChromeTabShare[]>([]);
   hydratedRef.current = state.hydrated;
