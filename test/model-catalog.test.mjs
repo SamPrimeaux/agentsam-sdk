@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateModelCost, getModelRecord, mergeModelReference } from '../src/models/index.js';
+import { discoverMetaModels } from '../protocol/models/discovery.mjs';
+import { calculateModelCost, getModelRecord, mergeModelReference, publishedPricingForModel } from '../src/models/index.js';
 
 test('Astra catalog separates technical window, reasoning controls, service tiers, and economics', () => {
   const model = getModelRecord('gpt-6-astra');
@@ -67,4 +68,50 @@ test('GPT-6 Luna reference hydrates a stale provider-verified snapshot without c
   assert.equal(merged.default_reasoning_effort, 'medium');
   assert.equal(merged.capabilities.responses, true);
   assert.equal(merged.capabilities.function_calling, true);
+});
+
+test('current GPT reference models include only their documented interactive tiers', () => {
+  for (const [id, input, cached, output] of [
+    ['gpt-6.3-astra',8,.4,40], ['gpt-6.2-astra',8,.4,40], ['gpt-6.2-sol',2,.1,10],
+    ['gpt-6.1-sol',2,.1,10], ['gpt-6.1-terra',1,.05,5]
+  ]) {
+    const model = getModelRecord('openai:'+id);
+    assert.equal(model.context_window, 1050000);
+    assert.equal(model.max_output_tokens, 128000);
+    assert.equal(model.pricing.input, input);
+    assert.equal(model.pricing.cached_input, cached);
+    assert.equal(model.pricing.output, output);
+    if (/gpt-6\.[23]/.test(id)) {
+      assert.equal(model.capabilities.flex, false);
+      assert.equal(model.pricing.service_tier_multipliers.flex, undefined);
+      assert.equal(model.metadata.max_input_tokens, 922000);
+    }
+  }
+  assert.equal(mergeModelReference({provider:'xai',provider_model_id:'gpt-6.3-astra'}).pricing, undefined);
+});
+
+test('Gemini promotions and cache charges respect effective dates and provider aliases', () => {
+  for (const provider of ['gemini','google','google_gemini']) {
+    for (const id of ['gemini-3.8-flash','gemini-3.6-flash']) {
+      assert.equal(publishedPricingForModel(provider+':'+id,{asOf:'2026-12-31T23:59:59Z'}).input,.75);
+      assert.equal(publishedPricingForModel(provider+':'+id,{asOf:'2027-01-01T00:00:00Z'}).input,1.5);
+    }
+    assert.equal(publishedPricingForModel(provider+':gemini-4-carbon',{asOf:'2027-01-11T23:59:59Z'}).cache_write,0);
+    assert.equal(publishedPricingForModel(provider+':gemini-4-carbon',{asOf:'2027-01-12T00:00:00Z'}).cache_write,5);
+  }
+  assert.equal(publishedPricingForModel('xai:gemini-4-carbon'),null);
+});
+
+test('credential-scoped discovery never assigns another provider or an unknown future model reference facts', async () => {
+  const reply = body => async () => ({ok:true, json:async()=>body});
+  const result = await discoverMetaModels('test',reply({data:[
+    {id:'muse-ember-1.1'}, {id:'muse-ember-new'}, {id:'gpt-6.3-astra'}
+  ]}));
+  assert.equal(result.ok,true);
+  const byId=Object.fromEntries(result.models.map(m=>[m.provider_model_id,m]));
+  assert.equal(byId['muse-ember-1.1'].context_window,1048576);
+  assert.equal(byId['muse-ember-1.1'].max_output_tokens,524288);
+  assert.equal(byId['muse-ember-new'].context_window,null);
+  assert.equal(byId['muse-ember-new'].pricing,null);
+  assert.equal(byId['gpt-6.3-astra'].context_window,null);
 });
