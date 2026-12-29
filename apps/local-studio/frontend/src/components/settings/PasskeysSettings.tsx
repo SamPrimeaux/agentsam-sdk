@@ -3,7 +3,7 @@ import { Fingerprint, LoaderCircle, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconAction } from "@/components/ui/icon-action";
 import {
-  addPasskey, authorizeDevice, enableDeviceApproval, loadPasskeys, removePasskey, setStepUpLevel,
+  addPasskey, authorizeDevice, enableDeviceApproval, loadPasskeys, openSecurityInBrowser, removePasskey, setStepUpLevel,
   thisDeviceKey, usesDeviceKey,
   type DeviceRequest, type PasskeyRecord, type StepUpLevel,
 } from "@/lib/security/passkeys";
@@ -64,17 +64,22 @@ export function PasskeysSettings() {
 
       {inApp ? (
         <div className="max-w-2xl space-y-2">
-          {thisMacEnrolled ? <p className="text-sm text-foreground">Touch ID on this Mac is on.</p> : (
+          {thisMacEnrolled ? <p className="text-sm text-foreground">This Mac is registered for AgentSam approvals.</p> : !waiting && (
             <Button disabled={busy || loading} onClick={() => void change(async () => { await enableDeviceApproval(); })}>
               {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Fingerprint className="mr-2 h-4 w-4" />}
-              Turn on Touch ID for this Mac
+              Register this Mac for approvals
             </Button>
           )}
           {waiting && request ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              One more step: in your browser, open this same Settings page and authorize code{" "}
-              <span className="font-mono text-foreground">{request.thumbprint.slice(0, 6)}</span>.
-            </p>
+            <div className="space-y-2">
+              <p role="status" className="text-sm text-muted-foreground">
+                Sign in to this AgentSam account in your browser and authorize code{" "}
+                <span className="font-mono text-foreground">{request.thumbprint.slice(0, 6)}</span>.
+              </p>
+              <Button variant="outline" disabled={busy} onClick={() => void change(() => openSecurityInBrowser("/admin/settings/general?view=security"))}>
+                Open Security in browser
+              </Button>
+            </div>
           ) : null}
         </div>
       ) : (

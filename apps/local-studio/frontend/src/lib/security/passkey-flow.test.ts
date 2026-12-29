@@ -23,13 +23,14 @@ test("recover from approval-specific API errors and distinguish missing desktop 
     ["approval_not_pending", /Refresh approvals/],
     ["passkey_challenge_used", /Try again/],
     ["passkey_not_registered", /AgentSam.app/],
-    ["device_key_not_enrolled", /Turn on Touch ID/],
+    ["device_key_not_enrolled", /no AgentSam approval key/],
+    ["local_device_key_missing", /local approval key/],
   ] as const;
   for (const [code, message] of cases) {
     const response = Response.json({ error: { code } }, { status: 409 });
     const error = await securityResponseError(response, "Unknown error");
     assert.match(error.message, message);
-    assert.equal(needsDeviceKeySetup(error.message), code === "device_key_not_enrolled");
+    assert.equal(needsDeviceKeySetup(error.message), code === "device_key_not_enrolled" || code === "local_device_key_missing");
   }
   assert.equal(securityErrorCode({ error: "passkey_required" }), "passkey_required");
   assert.match((await securityResponseError(new Response("", { status: 401 }), "error")).message, /Sign in again/);

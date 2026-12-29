@@ -2,7 +2,7 @@ import { Hand, Settings2, ShieldCheck, Check, RefreshCw, X } from "lucide-react"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEffect, useRef, useState } from "react";
-import { fetchWithPasskey, loadPasskeys, needsDeviceKeySetup, passkeyForApproval, passkeyForChange, securityResponseError, usesDeviceKey } from "@/lib/security/passkeys";
+import { fetchWithPasskey, loadPasskeys, needsDeviceKeySetup, openSecurityInBrowser, passkeyForApproval, passkeyForChange, securityResponseError, usesDeviceKey } from "@/lib/security/passkeys";
 import { approvalAction } from "@/lib/security/passkey-flow";
 import { buildNavigateDeepLink } from "@/lib/desktop/open-deep-link";
 
@@ -154,6 +154,11 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
     changeOpen(false);
     window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/general?view=security" } }));
   };
+  const openBrowserApprovals = () => {
+    void openSecurityInBrowser("/admin/agentsam").catch(error => {
+      setError(error instanceof Error ? error.message : "Could not open AgentSam in your browser.");
+    });
+  };
   const trigger = (
     <button type="button" className="code-approval-trigger" data-mode={shown} aria-label={"Account execution policy: " + MODE_LABEL[shown]}>
       <ShieldCheck size={15} aria-hidden="true" />
@@ -196,12 +201,16 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
       </div>
       {error && <p role="alert" className="code-approval-error">{error}</p>}
       {desktop && needsDeviceKeySetup(error) && (
-        <button type="button" className="code-approval-setup" onClick={openSecuritySettings}>Turn on Touch ID</button>
+        <button type="button" className="code-approval-setup" onClick={openSecuritySettings}>Open AgentSam Security</button>
       )}
       {busy && <p role="status" className="code-approval-empty">{action === "approve" ? (desktop ? "Waiting for Touch ID or the approval receipt…" : "Waiting for your browser passkey or the approval receipt…") : action === "deny" ? "Recording denial…" : action === "policy" ? "Saving account policy…" : "Loading approvals…"}</p>}
       {items.length > 0 && listReady && (!security || security.passkeys.length > 0) && <div className="code-approval-empty">
         <p>{desktop ? (hasDeviceKey === false ? "This account has no enrolled desktop Touch ID key. Set up this Mac in Security settings and authorize it with your existing passkey." : "In AgentSam.app, protected approvals use this Mac’s enrolled Touch ID key.") : (hasBrowserKey === false ? "Your account has an AgentSam.app Touch ID key but no registered browser passkey. Protected approvals must be confirmed on the enrolled Mac." : "Protected approvals open your browser’s passkey chooser. Select the registered passkey from Apple Passwords, Google Password Manager, or your security key.")}</p>
         {!desktop && hasDeviceKey !== false && desktopLink && <p><a href={desktopLink}>Open AgentSam.app</a> — go to Companion → Approvals and review the same request.</p>}
+        {desktop && hasBrowserKey && <p>
+          <button type="button" className="code-approval-setup" disabled={busy} onClick={openBrowserApprovals}>Use browser passkey</button>
+          {" "}Sign in to the same account, then open Companion → Approvals.
+        </p>}
         <button type="button" className="code-approval-setup" disabled={busy} onClick={openSecuritySettings}>Review registered keys</button>
       </div>}
       {!items.length && !busy && !error && <p className="code-approval-empty">{inline ? "No pending approvals for this account." : "No pending approvals for this session."}</p>}
@@ -214,7 +223,7 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
           <div className="flex justify-end gap-2">
             <button type="button" disabled={busy || !listReady} onClick={() => void decide(item.id, "denied")}>Deny</button>
             {nextAction === "desktop" && desktopLink ? <button type="button" disabled={busy || !listReady} onClick={() => window.location.assign(desktopLink)}>Open AgentSam.app to approve</button>
-              : nextAction === "setup" ? <button type="button" disabled={busy || !listReady} onClick={openSecuritySettings}>Set up Touch ID</button>
+              : nextAction === "setup" ? <button type="button" disabled={busy || !listReady} onClick={openSecuritySettings}>Register this Mac for approvals</button>
               : <button type="button" disabled={busy || !listReady} onClick={() => void decide(item.id, "approved")}>{nextAction === "touch-id" ? "Approve with Touch ID" : nextAction === "passkey" ? "Approve with passkey" : "Approve this action"}</button>}
           </div>
         </div>;

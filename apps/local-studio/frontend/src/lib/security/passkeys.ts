@@ -1,6 +1,6 @@
 /** Browser side of passkeys and step-up approval. */
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import { getTauriInvoke } from "@/lib/desktop/tauri";
+import { getIdentityRuntimeConfig, getTauriInvoke, openExternalUrl } from "@/lib/desktop/tauri";
 import { browserPasskeyError, securityErrorCode, securityMessage } from "./passkey-flow";
 export { fetchWithPasskey, needsDeviceKeySetup, securityResponseError } from "./passkey-flow";
 
@@ -43,7 +43,7 @@ async function prove(path: string, body: Record<string, unknown>, reason: string
   }
   const signed = (await invoke("approval_key_sign", { challenge: options.challenge, reason }).catch((error: unknown) => {
     throw new Error(String(error).includes("no_key_enrolled")
-      ? securityMessage("device_key_not_enrolled", "This Mac has no enrolled approval key.") : "Touch ID was cancelled or did not match. Try again.");
+      ? securityMessage("local_device_key_missing", "This Mac has no local approval key.") : "Touch ID was cancelled or did not match. Try again.");
   })) as ApprovalKey;
   return { type: "device", id: signed.thumbprint, signature: signed.signature };
 }
@@ -68,7 +68,7 @@ export async function thisDeviceKey(): Promise<string | null> {
 /** Register this Mac. `enrolled: false` means an existing passkey must authorize it. */
 export async function enableDeviceApproval() {
   const invoke = getTauriInvoke();
-  if (!invoke) throw new Error("Open AgentSam.app to turn on Touch ID for this Mac.");
+  if (!invoke) throw new Error("Open AgentSam.app to register this Mac for approvals.");
   const key = (await invoke("approval_key_ensure")) as ApprovalKey;
   return call<{ enrolled: boolean; thumbprint: string }>(
     "/device-request", { publicKeyJWK: key.publicKeyJwk, label: "AgentSam.app Touch ID" });
@@ -92,4 +92,15 @@ export async function removePasskey(id: string) {
 
 export async function setStepUpLevel(level: StepUpLevel) {
   await call("/level", { level, assertion: await passkeyForChange(`level:${level}`) });
+}
+
+/** Send the user to the same account host using their browser's own sign-in. */
+export async function openSecurityInBrowser(path: "/admin/agentsam" | "/admin/settings/general?view=security") {
+  const config = await getIdentityRuntimeConfig();
+  if (config.authority !== "service" || !config.service_origin) {
+    throw new Error("No hosted AgentSam account is configured on this Mac.");
+  }
+  const origin = new URL(config.service_origin);
+  if (origin.protocol !== "https:") throw new Error("The AgentSam account URL must use HTTPS.");
+  await openExternalUrl(new URL(path, origin.origin).href);
 }

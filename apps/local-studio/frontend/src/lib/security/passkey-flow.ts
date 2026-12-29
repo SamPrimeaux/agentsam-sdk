@@ -10,12 +10,14 @@ const MESSAGES: Record<string, string> = {
   approval_not_pending: "This request is no longer pending. Refresh approvals for its current status.",
   approval_expired: "This request expired. Refresh approvals and ask the agent to submit a new request if needed.",
   unauthorized: "Your session needs attention. Sign in again, then retry.",
-  device_key_not_enrolled: "Turn on Touch ID for this Mac in Settings, General, Security.",
+  device_key_not_enrolled: "This account has no AgentSam approval key for a Mac. Set up this Mac in AgentSam Security, or approve in your browser with a registered passkey.",
+  local_device_key_missing: "AgentSam could not find this Mac’s local approval key. Open AgentSam Security to register it again.",
   device_request_expired: "That request expired. Start again in AgentSam.app.",
   device_key_invalid: "This Mac's approval key could not be read.",
 };
 
-export const needsDeviceKeySetup = (message: string) => message === MESSAGES.device_key_not_enrolled;
+export const needsDeviceKeySetup = (message: string) =>
+  message === MESSAGES.device_key_not_enrolled || message === MESSAGES.local_device_key_missing;
 export const securityMessage = (code: string | undefined, fallback: string) => (code && MESSAGES[code]) || fallback;
 
 export function securityErrorCode(payload: unknown): string | undefined {
