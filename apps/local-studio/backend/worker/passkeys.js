@@ -129,18 +129,24 @@ async function authenticationOptions(request, keys, challenge) {
     challenge: fromB64u(challenge),
     userVerification: 'required',
     timeout: CHALLENGE_TTL_SECONDS * 1000,
-    allowCredentials: webauthnKeys(keys).map((k) => ({ id: k.credential_id, transports: JSON.parse(k.transports_json) })),
+    // Registration-time transport hints can be stale after passkeys sync or
+    // move between Apple/Google managers, browsers, phones and security keys.
+    // Keep the exact account credential allowlist and required UV; let the
+    // browser discover available transports for those same credentials.
+    allowCredentials: webauthnKeys(keys).map((k) => ({ id: k.credential_id })),
   });
+}
+
+function assertProofMethod(keys, method) {
+  if (method === 'device') {
+    if (!keys.some(isDevice)) fail('device_key_not_enrolled', 409);
+  } else if (!webauthnKeys(keys).length) fail('passkey_not_registered', 409);
 }
 
 /** What the caller must sign: WebAuthn options, or the raw challenge for a device key. */
 async function proofOptions(request, keys, challenge, method) {
-  if (method === 'device') {
-    if (!keys.some(isDevice)) fail('device_key_not_enrolled', 409);
-    return { challenge };
-  }
-  if (!webauthnKeys(keys).length) fail('passkey_not_registered', 409);
-  return authenticationOptions(request, keys, challenge);
+  assertProofMethod(keys, method);
+  return method === 'device' ? { challenge } : authenticationOptions(request, keys, challenge);
 }
 
 /** ES256 (raw r||s) over the challenge bytes, as the Secure Enclave signs them. */
@@ -203,12 +209,16 @@ export async function beginApprovalStepUp(request, env, accountId, approvalId, m
   if (!keys.length) fail('passkey_not_registered', 409);
   const nonce = freshNonce();
   const challenge = await boundChallenge(approvalSubject(accountId, row), nonce);
-  await env.DB.prepare(
+  // Confirm this channel has an eligible key before replacing another
+  // channel's valid outstanding challenge. No proof is accepted by this call.
+  const options = await proofOptions(request, keys, challenge, method);
+  const issued = await env.DB.prepare(
     `UPDATE agentsam_approval_queue
      SET metadata_json=json_set(COALESCE(NULLIF(metadata_json,''),'{}'),'$.step_up',json(?))
-     WHERE id=? AND account_id=? AND status='pending'`,
-  ).bind(JSON.stringify({ nonce, challenge, expiresAt: now() + CHALLENGE_TTL_SECONDS }), approvalId, accountId).run();
-  return proofOptions(request, keys, challenge, method);
+     WHERE id=? AND account_id=? AND status='pending' AND (expires_at IS NULL OR expires_at > ?)`,
+  ).bind(JSON.stringify({ nonce, challenge, expiresAt: now() + CHALLENGE_TTL_SECONDS }), approvalId, accountId, now()).run();
+  if (Number(issued?.meta?.changes || 0) !== 1) fail('approval_not_pending', 409);
+  return options;
 }
 
 /**
@@ -224,6 +234,7 @@ export async function assertApprovalStepUp(request, env, accountId, approvalId, 
   // Missing and already-decided rows stay with the caller's own handling.
   if (!row || row.status !== 'pending') return;
   if (!PROTECTED_RISK.has(row.risk_level) && await stepUpLevel(env, accountId) !== 'all') return;
+  if (row.expires_at && row.expires_at <= now()) fail('approval_expired', 409);
   if (!request || !assertion) fail('passkey_required', 409);
   const pending = parse(row.metadata_json).step_up;
   if (!pending || pending.expiresAt <= now()) fail('passkey_challenge_expired', 409);
@@ -281,6 +292,7 @@ export async function handlePasskeyRoutes(request, env, { accountId, email }) {
     // Proof for a management change (add/remove/level), bound to that change.
     if (path === '/api/security/passkeys/manage-options') {
       if (!keys.length) return reply({ ok: true, options: null });
+      assertProofMethod(keys, body.method);
       const challenge = await issueAccountChallenge(env, accountId, String(body.action || ''));
       return reply({ ok: true, options: await proofOptions(request, keys, challenge, body.method) });
     }

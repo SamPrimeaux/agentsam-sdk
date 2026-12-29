@@ -1,8 +1,10 @@
 import { Hand, Settings2, ShieldCheck, Check, RefreshCw, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useEffect, useState } from "react";
-import { fetchWithPasskey, needsDeviceKeySetup, passkeyForApproval, passkeyForChange } from "@/lib/security/passkeys";
+import { useEffect, useRef, useState } from "react";
+import { fetchWithPasskey, loadPasskeys, needsDeviceKeySetup, passkeyForApproval, passkeyForChange, securityResponseError, usesDeviceKey } from "@/lib/security/passkeys";
+import { approvalAction } from "@/lib/security/passkey-flow";
+import { buildNavigateDeepLink } from "@/lib/desktop/open-deep-link";
 
 type Approval = {
   id: string;
@@ -12,6 +14,7 @@ type Approval = {
   toolName?: string;
   toolKey?: string;
   riskLevel?: string;
+  expiresAt?: number;
   sanitizedInput?: Record<string, unknown>;
 };
 const endpoint = "/api/agent-control/v1/approvals";
@@ -29,6 +32,14 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   const [items, setItems] = useState<Approval[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [listReady, setListReady] = useState(false);
+  const [action, setAction] = useState<"approve" | "deny" | "policy" | null>(null);
+  const actionInFlight = useRef(false);
+  const [security, setSecurity] = useState<Awaited<ReturnType<typeof loadPasskeys>> | null>(null);
+  const desktop = usesDeviceKey();
+  const hasBrowserKey = security?.passkeys.some(key => key.kind === "webauthn");
+  const hasDeviceKey = security?.passkeys.some(key => key.kind === "device");
+  const desktopLink = buildNavigateDeepLink("/admin/agentsam");
   const [revision, setRevision] = useState(0);
   const [mode, setMode] = useState<ApprovalMode | null>(null);
 
@@ -57,7 +68,12 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
     if (!open && !inline) return;
     const abort = new AbortController();
     setBusy(true);
+    setListReady(false);
     setError("");
+    setSecurity(null);
+    void loadPasskeys().then(value => {
+      if (!abort.signal.aborted && Array.isArray(value.passkeys)) setSecurity(value);
+    }).catch(() => {});
     Promise.all([
       inline ? Promise.resolve(null) : fetch(policyEndpoint, { credentials: "same-origin", signal: abort.signal }),
       fetch(endpoint + "?status=pending&limit=100", { credentials: "same-origin", signal: abort.signal }),
@@ -71,7 +87,10 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
       }
       const approvalBody = await approvalResponse.json();
       if (!Array.isArray(approvalBody)) throw Error("Unexpected approval response");
-      if (!abort.signal.aborted) setItems(inline ? approvalBody : approvalBody.filter((item: Approval) => Boolean(sessionId) && (item.conversationId === sessionId || item.sessionId === sessionId)));
+      if (!abort.signal.aborted) {
+        setItems(inline ? approvalBody : approvalBody.filter((item: Approval) => Boolean(sessionId) && (item.conversationId === sessionId || item.sessionId === sessionId)));
+        setListReady(true);
+      }
     }).catch(error => {
       if (!abort.signal.aborted) setError(error instanceof Error ? error.message : String(error));
     }).finally(() => {
@@ -81,6 +100,9 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   }, [open, inline, sessionId, revision]);
 
   async function saveMode(next: ApprovalMode) {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
+    setAction("policy");
     setBusy(true);
     setError("");
     try {
@@ -89,18 +111,23 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
       }, { approvalMode: next }, () => passkeyForChange("policy:" + next));
-      if (!response.ok) throw Error("Could not save account policy");
+      if (!response.ok) throw await securityResponseError(response, "Could not save account policy (" + response.status + "). Try again.");
       const body = await response.json();
       if (body.policy?.approvalMode !== next) throw Error("Policy update could not be verified");
       setMode(next);
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
     } finally {
+      actionInFlight.current = false;
+      setAction(null);
       setBusy(false);
     }
   }
 
   async function decide(id: string, decision: "approved" | "denied") {
+    if (actionInFlight.current || busy || !listReady) return;
+    actionInFlight.current = true;
+    setAction(decision === "approved" ? "approve" : "deny");
     setBusy(true);
     setError("");
     try {
@@ -109,16 +136,24 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
       }, { decision }, () => passkeyForApproval(id));
-      if (!response.ok) throw Error("Could not record decision (" + response.status + ")");
+      if (!response.ok) throw await securityResponseError(response, "Could not record decision (" + response.status + "). Refresh and try again.");
+      setListReady(false);
       setRevision(value => value + 1);
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
       setBusy(false);
+    } finally {
+      setAction(null);
+      actionInFlight.current = false;
     }
   }
 
   const shown: ApprovalMode = mode ?? "ask";
   const changeOpen = (next: boolean) => setOpen(next);
+  const openSecuritySettings = () => {
+    changeOpen(false);
+    window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/general?view=security" } }));
+  };
   const trigger = (
     <button type="button" className="code-approval-trigger" data-mode={shown} aria-label={"Account execution policy: " + MODE_LABEL[shown]}>
       <ShieldCheck size={15} aria-hidden="true" />
@@ -160,25 +195,30 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         </button>
       </div>
       {error && <p role="alert" className="code-approval-error">{error}</p>}
-      {needsDeviceKeySetup(error) && (
-        <button type="button" className="code-approval-setup" onClick={() => {
-          changeOpen(false);
-          window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/general?view=security" } }));
-        }}>Turn on Touch ID</button>
+      {desktop && needsDeviceKeySetup(error) && (
+        <button type="button" className="code-approval-setup" onClick={openSecuritySettings}>Turn on Touch ID</button>
       )}
-      {busy && <p role="status" className="code-approval-empty">Loading approvals…</p>}
+      {busy && <p role="status" className="code-approval-empty">{action === "approve" ? (desktop ? "Waiting for Touch ID or the approval receipt…" : "Waiting for your browser passkey or the approval receipt…") : action === "deny" ? "Recording denial…" : action === "policy" ? "Saving account policy…" : "Loading approvals…"}</p>}
+      {items.length > 0 && listReady && (!security || security.passkeys.length > 0) && <div className="code-approval-empty">
+        <p>{desktop ? (hasDeviceKey === false ? "This account has no enrolled desktop Touch ID key. Set up this Mac in Security settings and authorize it with your existing passkey." : "In AgentSam.app, protected approvals use this Mac’s enrolled Touch ID key.") : (hasBrowserKey === false ? "Your account has an AgentSam.app Touch ID key but no registered browser passkey. Protected approvals must be confirmed on the enrolled Mac." : "Protected approvals open your browser’s passkey chooser. Select the registered passkey from Apple Passwords, Google Password Manager, or your security key.")}</p>
+        {!desktop && hasDeviceKey !== false && desktopLink && <p><a href={desktopLink}>Open AgentSam.app</a> — go to Companion → Approvals and review the same request.</p>}
+        <button type="button" className="code-approval-setup" disabled={busy} onClick={openSecuritySettings}>Review registered keys</button>
+      </div>}
       {!items.length && !busy && !error && <p className="code-approval-empty">{inline ? "No pending approvals for this account." : "No pending approvals for this session."}</p>}
-      {items.map(item => (
-        <div key={item.id} className="code-approval-request">
+      {items.map(item => {
+        const nextAction = approvalAction(desktop, security, item.riskLevel);
+        return <div key={item.id} className="code-approval-request">
           <strong>{item.actionSummary || item.toolName || item.toolKey || "Action approval"}</strong>
-          <small>{item.riskLevel || "Review required"}</small>
+          <small>{item.riskLevel || "Review required"}{item.expiresAt ? " · Expires " + new Date(item.expiresAt).toLocaleString() : ""}</small>
           {item.sanitizedInput && <pre>{JSON.stringify(item.sanitizedInput, null, 2)}</pre>}
           <div className="flex justify-end gap-2">
-            <button type="button" disabled={busy || Boolean(error)} onClick={() => void decide(item.id, "denied")}>Deny</button>
-            <button type="button" disabled={busy || Boolean(error)} onClick={() => void decide(item.id, "approved")}>Approve this action</button>
+            <button type="button" disabled={busy || !listReady} onClick={() => void decide(item.id, "denied")}>Deny</button>
+            {nextAction === "desktop" && desktopLink ? <button type="button" disabled={busy || !listReady} onClick={() => window.location.assign(desktopLink)}>Open AgentSam.app to approve</button>
+              : nextAction === "setup" ? <button type="button" disabled={busy || !listReady} onClick={openSecuritySettings}>Set up Touch ID</button>
+              : <button type="button" disabled={busy || !listReady} onClick={() => void decide(item.id, "approved")}>{nextAction === "touch-id" ? "Approve with Touch ID" : nextAction === "passkey" ? "Approve with passkey" : "Approve this action"}</button>}
           </div>
-        </div>
-      ))}
+        </div>;
+      })}
     </div>
   );
 
