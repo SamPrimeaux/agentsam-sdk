@@ -53,6 +53,12 @@ test('D1 decides the price: current row only, provider aliases, dated snapshots,
   assert.equal(await loadModelFacts(db, 'meta:unknown'), null);
 });
 
+test('an install without the tables uses published prices; other database errors surface', async () => {
+  const failing = (message) => ({ prepare: () => ({ bind: () => ({ first: async () => { throw new Error(message); } }) }) });
+  assert.equal((await loadModelFacts(failing('D1_ERROR: no such table: agentsam_model_pricing'), 'anthropic:claude-opus-5-6')).pricing.input, 4);
+  await assert.rejects(loadModelFacts(failing('D1_ERROR: network'), 'anthropic:claude-opus-5-6'), /network/);
+});
+
 test('the spend policy route returns the model facts the client prices with', async (t) => {
   const { db } = fixture(t);
   const get = async (query) => (await handleAgentControlRequest(new Request(`https://x.test/api/agent-control/v1/spend-policy${query}`), { DB: db }, 'a')).json();

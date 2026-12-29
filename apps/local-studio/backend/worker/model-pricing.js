@@ -38,20 +38,30 @@ function rowPricing(row) {
   };
 }
 
+// A self-hosted install may not carry the pricing or catalog tables; that is the same
+// as having no row. Any other database failure must surface, never price from a guess.
+async function rowOrAbsent(db, sql, params) {
+  try { return await db.prepare(sql).bind(...params).first(); }
+  catch (error) {
+    if (/no such table/i.test(String(error?.message))) return null;
+    throw error;
+  }
+}
+
 /** Price and size of one model as this server knows them, or null when it has no price. */
 export async function loadModelFacts(db, modelKey) {
   const { provider, id, undated } = modelIdentity(modelKey);
   if (!id) return null;
   const match = `model_key IN (?1,?2) AND (?3='' OR provider=?3) AND is_active=1`;
-  const row = await db.prepare(`SELECT ${RATE_COLUMNS} FROM agentsam_model_pricing
+  const row = await rowOrAbsent(db, `SELECT ${RATE_COLUMNS} FROM agentsam_model_pricing
     WHERE ${match} AND pricing_kind='standard' AND currency='USD'
       AND datetime(effective_from)<=datetime('now') AND (effective_to IS NULL OR datetime(effective_to)>datetime('now'))
-    ORDER BY model_key=?1 DESC, datetime(effective_from) DESC LIMIT 1`).bind(id, undated, provider).first();
+    ORDER BY model_key=?1 DESC, datetime(effective_from) DESC LIMIT 1`, [id, undated, provider]);
   const reference = getModelRecord(String(modelKey).trim());
   const pricing = (row && rowPricing(row)) || reference?.pricing || publishedPricingForModel(modelKey);
   if (!pricing) return null;
-  const size = await db.prepare(`SELECT context_window,max_output_tokens FROM agentsam_model_catalog
-    WHERE ${match} ORDER BY model_key=?1 DESC LIMIT 1`).bind(id, undated, provider).first();
+  const size = await rowOrAbsent(db, `SELECT context_window,max_output_tokens FROM agentsam_model_catalog
+    WHERE ${match} ORDER BY model_key=?1 DESC LIMIT 1`, [id, undated, provider]);
   return {
     model_key: String(modelKey).trim(), pricing,
     context_window: Number(size?.context_window) || reference?.context_window || null,
