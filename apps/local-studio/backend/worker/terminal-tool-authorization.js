@@ -14,6 +14,7 @@ import { reconcileContainerInstances } from './container-instances.js';
 import { recordTerminalSession } from './terminal-sessions.js';
 import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { getAgentApproval, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
+import { emitStudioNotifyEvent } from './notify-host.js';
 
 const clean = (value) => String(value ?? '').trim();
 const fail = (code) => Object.assign(new Error(code), { code });
@@ -316,6 +317,21 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     }));
   const requestApproval = deps.requestApproval || ((input) => requestAgentApproval(env.DB, input));
   const readApproval = deps.getApproval || ((id, accountId) => getAgentApproval(env.DB, id, accountId));
+  const notify = deps.notify || ((event) => emitStudioNotifyEvent(env, event));
+  // Tell the owner while the request is still open. Delivery problems never
+  // fail the request, and notified_at is stamped only when something was sent.
+  async function announceApproval(accountId, approval, summary) {
+    try {
+      const sent = await notify({
+        accountId, type: 'approval_needed', title: 'Approval needed', body: summary,
+        destination: '/admin/agentsam', dedupKey: `approval:${approval.id}`,
+      });
+      if (sent?.ok === true && sent.delivered?.length > 0) {
+        await env.DB.prepare('UPDATE agentsam_approval_queue SET notified_at=unixepoch() WHERE id=? AND account_id=? AND notified_at IS NULL')
+          .bind(approval.id, accountId).run();
+      }
+    } catch { /* the approval itself is already saved */ }
+  }
   const executeTool = deps.executeTool || executeAgentSamTool;
   const createHandlers = deps.createTerminalRuntimeHandlers || createTerminalRuntimeHandlers;
 
@@ -606,6 +622,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
           await settleExecution({ accountId, executionId, stepId, jobId, jobStatus: 'cancelled', code: error?.code || 'approval_request_failed', message: error?.message || error });
           throw error;
         }
+        await announceApproval(accountId, approval, summary);
         return {
           ok: false,
           error: 'approval_required',

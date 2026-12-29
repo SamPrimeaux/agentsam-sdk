@@ -120,6 +120,8 @@ const POLICY_COLUMNS={
  fileDeletionProtection:"file_deletion_protection",canRunPty:"terminal_enabled",
  networkEnabled:"network_enabled",mcpEnabled:"mcp_enabled",
 };
+const SPEND_COLUMNS={maxCostPerCallUsd:"max_cost_per_call_usd",maxCostPerSessionUsd:"max_cost_per_session_usd"};
+const spendLimitValid=value=>value===null||(typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=100000);
 function normalizePolicy(raw){
  let rules={};try{rules=JSON.parse(raw?.rules_json||"{}")}catch{}
  return {
@@ -135,6 +137,8 @@ function normalizePolicy(raw){
   canRunPty:raw?.terminal_enabled===1,
   networkEnabled:raw?.network_enabled!==0,
   mcpEnabled:raw?.mcp_enabled!==0,
+  maxCostPerCallUsd:raw?.max_cost_per_call_usd??null,
+  maxCostPerSessionUsd:raw?.max_cost_per_session_usd??null,
  };
 }
 async function policy(request,env,accountId){
@@ -144,21 +148,27 @@ async function policy(request,env,accountId){
  if(!mutationsAllowed(request))return response({ok:false,error:"origin_not_allowed"},403);
  if(!request.headers.get("content-type")?.startsWith("application/json"))return response({ok:false,error:"json_content_type_required"},415);
  const {passkey,...raw}=await request.json().catch(()=>null)||{};
- const allowed=new Set([...Object.keys(POLICY_COLUMNS),"approvalMode","maxSpawnDepth","mcpToolsProtection","ignoreSymlinks"]);
+ const allowed=new Set([...Object.keys(POLICY_COLUMNS),...Object.keys(SPEND_COLUMNS),"approvalMode","maxSpawnDepth","mcpToolsProtection","ignoreSymlinks"]);
  if(!raw||typeof raw!=="object"||Array.isArray(raw)||!Object.keys(raw).length||
     Object.keys(raw).some(k=>!allowed.has(k))||
     [...Object.keys(POLICY_COLUMNS),"mcpToolsProtection","ignoreSymlinks"].some(k=>k in raw&&typeof raw[k]!=="boolean")||
+    Object.keys(SPEND_COLUMNS).some(k=>k in raw&&!spendLimitValid(raw[k]))||
     ("approvalMode" in raw&&!["ask","auto","custom"].includes(raw.approvalMode))||
     ("maxSpawnDepth" in raw&&(!Number.isInteger(raw.maxSpawnDepth)||raw.maxSpawnDepth<0||raw.maxSpawnDepth>5)))
      return response({ok:false,error:"agent_policy_invalid"},400);
- // Loosening how actions run would sidestep per-action approval.
- if(raw.approvalMode&&raw.approvalMode!=="ask"&&raw.approvalMode!==normalizePolicy(await read()).approvalMode){
-   try{await assertAccountStepUp(request,env,accountId,"policy:"+raw.approvalMode,passkey);}
+ // Loosening how actions run would sidestep per-action approval, and a raised spend
+ // limit could be set by the agent it limits. One confirmation covers both.
+ const current=normalizePolicy(await read());
+ const loosensMode=raw.approvalMode&&raw.approvalMode!=="ask"&&raw.approvalMode!==current.approvalMode;
+ const raisesSpend=Object.keys(SPEND_COLUMNS).some(k=>k in raw&&current[k]!==null&&(raw[k]===null||raw[k]>current[k]));
+ if(loosensMode||raisesSpend){
+   try{await assertAccountStepUp(request,env,accountId,"policy:"+(raw.approvalMode||current.approvalMode),passkey);}
    catch(error){if(!error?.status)throw error;return response({ok:false,error:error.code},error.status);}
  }
  await env.DB.prepare("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES (?,'auto') ON CONFLICT(account_id) DO NOTHING").bind(accountId).run();
  const assignments=[],values=[];
  for(const [key,column] of Object.entries(POLICY_COLUMNS))if(key in raw){assignments.push(column+"=?");values.push(Number(raw[key]));}
+ for(const [key,column] of Object.entries(SPEND_COLUMNS))if(key in raw){assignments.push(column+"=?");values.push(raw[key]);}
  if("approvalMode" in raw){assignments.push("approval_mode=?");values.push(raw.approvalMode);}
  if("maxSpawnDepth" in raw){assignments.push("max_spawn_depth=?");values.push(raw.maxSpawnDepth);}
  const ruleArgs=[];

@@ -2,6 +2,21 @@
 
 The existing Apple consolidation, environment, RC and Vault lanes remain the owners of their work. This additive slice adds read-only, process-scoped diagnostics to the RC helper and its existing desktop settings panel; it does not enable computer use, approve requests, provision VMs, run inference, or install a widget.
 
+## One desktop product (owner correction, 2026-12-29)
+
+The installable macOS product is `AgentSam.app` (`com.inneranimalmedia.local-studio`), built by this package's Local Studio manifest and Tauri release pipeline. Swift is an implementation language, not a second product identity: extend the existing Swift island, RC helper, Rust native commands and React product surfaces. A separate iOS app, if commissioned, belongs to the mobile application owner and uses existing shared contracts; it is not the desktop deliverable.
+
+The unmerged `AgentSamNative.app` / `native-preview` experiment at commits `7279145f0` and `8a472ec46` is superseded as a product target. Its history is retained for selective recovery; no independent application, session store, duplicate OAuth broker, or widget bundle is shipped. The application gate rejects independent macOS Xcode application targets in this desktop shell. The actual desktop account portal consumes the existing Identity public-config readiness, distinguishes the dedicated Google Desktop credential from browser OAuth, and offers the existing Inner Animal Media handoff. No new authorization authority or hard-coded installation URL.
+
+| Prior preview work | Canonical destination and gate |
+| --- | --- |
+| Identity / provider OAuth and Connections | Existing desktop account portal and authenticated Connections/Plugins surfaces; use canonical service origin, PKCE and secure store; verify actual login and grant flow. |
+| Local approval / biometric presence | Existing RC helper and approval challenge protocol; no parallel enrollment, local approval gate, or key rotation. |
+| Screen capture / Accessibility | Existing foreground desktop UI + scoped, reviewed platform commands; verify permissions in the executing process. |
+| Core ML / Metal | Existing provider adapter and native helper; verify real inference and capability receipts before enabling. |
+| Virtualization / power | Existing registered machine/container providers and leased RC power assertions; no unmanaged VM factory. |
+| WidgetKit | Extension embedded and signed within the canonical app bundle, only after app-group provision and signed-device acceptance. |
+
 ## Trust boundaries and delivery
 
 - Device key custody: existing RC helper, ES256 proof of possession, Secure Enclave or explicitly non-extractable Keychain fallback. Creation must never overwrite an existing key. Existing Keychain keys are not rotated by this change; hardware availability and enrolled custody are separate facts. No cloud KMS substitute for the local device signing key.

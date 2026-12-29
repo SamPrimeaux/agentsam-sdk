@@ -1,3 +1,4 @@
+import { resolveProviderPricing } from '../../src/models/provider-pricing.js';
 import { getModelRecord } from '../../src/models/catalog.js';
 import { WORKERS_AI_CONTEXT_WINDOWS } from './workers-ai-curated.mjs';
 
@@ -31,25 +32,42 @@ function providerReference(provider, id) {
   if (provider === 'meta') {
     // Meta's /v1/models proves availability only. Muse reasoning models document
     // a 1M-token context window; Ember documents up to 512K output tokens.
-    if (!/^muse-(?:spark|ember|wonder)-/.test(id)) return null;
+    const ember = ['muse-ember-1.0', 'muse-ember-1.1'].includes(id);
+    const spark = ['muse-spark-1.1', 'muse-spark-1.2', 'muse-spark-1.3', 'muse-spark-1.2-contributor', 'muse-spark-1.3-contributor'].includes(id);
+    if (!ember && !spark && id !== 'muse-wonder-1.0') return null;
     return Object.freeze({
       model_key: `meta:${id}`,
       provider,
       provider_model_id: id,
       label: id,
       context_window: 1_048_576,
-      max_output_tokens: /^muse-ember-/.test(id) ? 524_288 : null,
+      max_output_tokens: ember ? 524_288 : null,
       reasoning_efforts: Object.freeze(['auto']),
       service_tiers: Object.freeze(['default']),
       capabilities: Object.freeze({ responses: true, chat_completions: true, text_output: true, agent_runtime: true }),
       source: Object.freeze({
-        url: 'https://dev.meta.ai/docs/pricing-rate-limits',
-        as_of: '2026-12-22',
+        url: ember ? 'https://dev.meta.ai/docs/muse-ember' : spark ? 'https://dev.meta.ai/docs/muse-spark' : 'https://dev.meta.ai/docs/muse-wonder',
+        as_of: '2026-12-29',
       }),
+    });
+  }
+  if (provider === 'xai' && ['grok-4.7','grok-4.6','grok-4.5','grok-4.3'].includes(id)) {
+    return Object.freeze({
+      context_window: id === 'grok-4.3' ? 1_000_000 : 500_000,
+      source: Object.freeze({ url: 'https://docs.grok.com/developers/models/' + id, as_of: '2026-12-29' }),
+    });
+  }
+  if (provider === 'gemini' && ['gemini-4-carbon','gemini-4-neon','gemini-4-hydrogen','gemini-helium'].includes(id)) {
+    return Object.freeze({
+      context_window: 1_048_576, max_output_tokens: 65_536,
+      metadata: Object.freeze({ unified_context_window: true, long_decode_max_output_tokens: 1_048_576 }),
+      source: Object.freeze({ url: 'https://ai.google.dev/gemini-api/docs/models/' + id, as_of: '2026-12-29' }),
     });
   }
   if (provider !== 'anthropic') return null;
   const million = new Set([
+    'claude-fable-5-2', 'claude-fable-5-1', 'claude-mythos-5-2', 'claude-mythos-5-1', 'claude-mythos-5', 'claude-opus-5-6', 'claude-opus-5-5',
+    'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5',
     'claude-fable-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7',
     'claude-opus-4-6', 'claude-sonnet-5', 'claude-sonnet-4-6',
   ]);
@@ -64,26 +82,28 @@ function providerReference(provider, id) {
     provider_model_id: id,
     label: id,
     context_window: contextWindow,
-    max_output_tokens: ['claude-opus-5', 'claude-sonnet-5'].includes(id) ? 128_000 : null,
+    max_output_tokens: million.has(id) ? 128_000 : 64_000,
     reasoning_efforts: Object.freeze(['auto']),
     service_tiers: Object.freeze(['default']),
     capabilities: Object.freeze({ messages: true, function_calling: true, prompt_caching: true, compaction: true, vision: true, image_input: true }),
     source: Object.freeze({
-      url: 'https://docs.anthropic.com/en/docs/about-claude/models/overview',
-      as_of: '2026-09-17',
+      url: 'https://platform.claude.com/docs/en/models/overview',
+      as_of: '2026-12-29',
     }),
   });
 }
 
 function fallbackRecord(provider, id) {
-  const record = getModelRecord(`${provider}:${id}`) || getModelRecord(id) || providerReference(provider, id);
+  const record = getModelRecord(`${provider}:${id}`) || providerReference(provider, id);
   return record || null;
 }
 
 function baseRecord(provider, id, values = {}) {
   const fallback = fallbackRecord(provider, id);
-  const contextWindow = positiveInt(values.context_window ?? values.contextWindow ?? fallback?.context_window);
-  const maxOutput = positiveInt(values.max_output_tokens ?? values.maxOutputTokens ?? fallback?.max_output_tokens);
+  const apiContext = positiveInt(values.context_window ?? values.contextWindow);
+  const apiMaxOutput = positiveInt(values.max_output_tokens ?? values.maxOutputTokens);
+  const contextWindow = apiContext ?? positiveInt(fallback?.context_window);
+  const maxOutput = apiMaxOutput ?? positiveInt(fallback?.max_output_tokens);
   return Object.freeze({
     model_key: provider + ':' + id,
     provider,
@@ -94,11 +114,11 @@ function baseRecord(provider, id, values = {}) {
     availability: 'available',
     availability_source: 'provider_api',
     context_window: contextWindow,
-    context_window_source: values.context_window != null || values.contextWindow != null
+    context_window_source: apiContext != null
       ? 'provider_api'
       : fallback?.context_window ? 'sdk_reference' : 'unknown',
     max_output_tokens: maxOutput,
-    max_output_tokens_source: values.max_output_tokens != null || values.maxOutputTokens != null
+    max_output_tokens_source: apiMaxOutput != null
       ? 'provider_api'
       : fallback?.max_output_tokens ? 'sdk_reference' : 'unknown',
     knowledge_cutoff: values.knowledge_cutoff || fallback?.knowledge_cutoff || null,
@@ -117,7 +137,7 @@ function baseRecord(provider, id, values = {}) {
       ...(fallback?.capabilities || {}),
       ...(values.capabilities || {}),
     }),
-    pricing: values.pricing || fallback?.pricing || null,
+    pricing: values.pricing || fallback?.pricing || resolveProviderPricing({ provider, provider_model_id: id }),
     context_policy: values.context_policy || fallback?.context_policy || null,
     batch: values.batch || fallback?.batch || null,
     source: Object.freeze({
@@ -243,6 +263,8 @@ export async function discoverAnthropicModels(apiKey, fetchImpl = fetch) {
         if (!id) return null;
         return baseRecord('anthropic', id, {
           label: clean(row?.display_name) || id,
+          context_window: positiveInt(row?.max_input_tokens),
+          max_output_tokens: positiveInt(row?.max_tokens),
           source_url: 'https://api.anthropic.com/v1/models',
           capabilities: { messages: true },
           metadata: { created_at: row?.created_at || null, type: row?.type || null, capability_source: 'provider_endpoint_contract' },
@@ -318,35 +340,39 @@ export async function discoverGeminiModels(apiKey, fetchImpl = fetch) {
 }
 
 function xaiPricing(row) {
-  const input = Number(row?.prompt_text_token_price);
-  const cached = Number(row?.cached_prompt_text_token_price);
-  const output = Number(row?.completion_text_token_price);
-  if (![input, output].every(Number.isFinite)) return null;
+  const published = resolveProviderPricing({ provider: 'xai', provider_model_id: clean(row?.id) });
+  const positive = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null;
+  const input = positive(row?.prompt_text_token_price);
+  const cached = positive(row?.cached_prompt_text_token_price);
+  const output = positive(row?.completion_text_token_price);
+  if (input == null || output == null) return published;
   // xAI model API prices are returned in nanos per token. Convert to USD / million tokens.
-  const nanosToPerMillionUsd = (nanos) => Number.isFinite(nanos) ? nanos / 1000 : 0;
+  const cachedNanos = cached ?? (published?.cached_input != null ? published.cached_input * 1000 : input);
+  const knownThreshold = published?.thresholds?.[0];
+  const reportedThreshold = positiveInt(row?.long_context_threshold);
+  const longInput = positive(row?.prompt_text_token_price_long_context);
+  const longCached = positive(row?.cached_prompt_text_token_price_long_context);
+  const longOutput = positive(row?.completion_text_token_price_long_context);
+  const threshold = reportedThreshold != null ? reportedThreshold - 1 : knownThreshold?.input_tokens_gt;
+  // Partial live records do not erase independently documented long-context rates.
+  // Unknown models with an incomplete declared long-context price are unpriceable.
+  if (threshold != null && !knownThreshold && (longInput == null || longOutput == null)) return null;
+  const multipliers = knownThreshold?.multipliers || {};
   return Object.freeze({
-    currency: 'USD',
-    unit: 'per_million_tokens',
-    input: nanosToPerMillionUsd(input),
-    cached_input: nanosToPerMillionUsd(cached),
-    cache_write: nanosToPerMillionUsd(input),
-    output: nanosToPerMillionUsd(output),
-    thresholds: Object.freeze(
-      Number.isFinite(Number(row?.long_context_threshold))
-        ? [Object.freeze({
-            input_tokens_gt: Number(row.long_context_threshold),
-            applies_to_full_request: true,
-            multipliers: Object.freeze({
-              input: Number(row?.prompt_text_token_price_long_context) / input || 1,
-              cached_input: 1,
-              cache_write: Number(row?.prompt_text_token_price_long_context) / input || 1,
-              output: Number(row?.completion_text_token_price_long_context) / output || 1,
-            }),
-          })]
-        : [],
-    ),
+    currency: 'USD', unit: 'per_million_tokens', input: input / 1000,
+    cached_input: cachedNanos / 1000, cache_write: 0, output: output / 1000,
+    thresholds: Object.freeze(threshold != null ? [Object.freeze({
+      input_tokens_gt: threshold, applies_to_full_request: true,
+      multipliers: Object.freeze({
+        input: longInput != null ? longInput / input : multipliers.input || 1,
+        cached_input: longCached != null ? longCached / cachedNanos : multipliers.cached_input || 1,
+        cache_write: 1,
+        output: longOutput != null ? longOutput / output : multipliers.output || 1,
+      }),
+    })] : []),
     service_tier_multipliers: Object.freeze({ default: 1 }),
     source: 'https://api.x.ai/v1/models',
+    ...(published ? { reference_source: published.source } : {}),
     as_of: new Date().toISOString().slice(0, 10),
   });
 }

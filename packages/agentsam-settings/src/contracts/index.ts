@@ -195,6 +195,8 @@ export type SettingsAgentPolicy = {
   maxSpawnDepth: number;
   externalFileProtection?: boolean;fileDeletionProtection?: boolean;
   mcpToolsProtection?: boolean;ignoreSymlinks?: boolean;canRunPty?: boolean;
+  /** US dollars; null means no limit. */
+  maxCostPerCallUsd?: number | null;maxCostPerSessionUsd?: number | null;
 };
 
 export type SettingsModel = {
@@ -672,6 +674,8 @@ export type SettingsMintResult = {
 /** Push state of the device running this UI (not of the account). */
 export type SettingsPushDeviceState = {
   supported: boolean;
+  /** Host-specific reason and next step when this device cannot receive push. */
+  unsupportedReason?: string;
   permission: "default" | "granted" | "denied" | "unsupported";
   subscribed: boolean;
   /** Server has VAPID keys, so subscribing can succeed. */

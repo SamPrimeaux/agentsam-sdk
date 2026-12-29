@@ -765,7 +765,7 @@ function Toggle({
     >
       <span
         className={cx(
-          "absolute top-0.5 size-4 rounded-full transition-transform",
+          "absolute left-0 top-0.5 size-4 rounded-full transition-transform",
           enabled ? "translate-x-[17px] bg-background" : "translate-x-0.5 bg-muted-foreground",
         )}
       />
@@ -2731,6 +2731,19 @@ function AgentsView({snapshot,view,host,onChanged}:{
             {[0,1,2,3,4,5].map(value=><option key={value} value={value}>{value}</option>)}
           </select>
         </label>
+        {([
+          ["maxCostPerCallUsd","Spend limit per call","The most one model call may cost. Leave empty for no limit."],
+          ["maxCostPerSessionUsd","Spend limit per chat","Counts the most each call could cost, so a chat can stop before it has spent this much. Leave empty for no limit."],
+        ] as const).map(([key,title,desc])=>(
+          <label key={key} className="block space-y-2 text-[12px]">
+            <span className="block font-medium">{title} (USD)</span>
+            <input className={formClass} type="number" inputMode="decimal" min={0} step="0.01" placeholder="No limit"
+              value={policy[key]??""}
+              onChange={event=>{const next=event.target.value===""?null:Number(event.target.value);
+                if(next===null||Number.isFinite(next))setPolicy(current=>({...current,[key]:next}));}}/>
+            <span className="block text-[10px] text-muted-foreground">{desc}</span>
+          </label>
+        ))}
         {error?<p role="alert" className="text-[11px] text-[var(--settings-danger-ink)]">{error}</p>:null}
         <button type="button" onClick={()=>void savePolicy()} disabled={busy||!host.updateAgentPolicy||!!snapshot.agentError}
           className="min-h-11 rounded-full bg-primary px-5 py-2.5 text-[13px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50">
@@ -2887,12 +2900,14 @@ function GeneralView({
   onChanged,
   view,
   onViewChange,
+  hasSecurityView,
 }: {
   snapshot: SettingsSnapshot;
   host: SettingsHost;
   onChanged: () => Promise<void>;
   view: string;
   onViewChange: (view: string) => void;
+  hasSecurityView: boolean;
 }) {
   const [preferences, setPreferences] = useState<SettingsGeneralPreferences>(
     snapshot.general.preferences || { openLastProject: false, showRuntimeReceipts: false },
@@ -3017,6 +3032,7 @@ function GeneralView({
       title: "General",
       rows: [
         { icon: Settings, label: "Preferences", description: "Startup and everyday application behavior", onClick: () => onViewChange("preferences") },
+        ...(hasSecurityView ? [{ icon: ShieldCheck, label: "Security", description: "Touch ID, passkeys and approval confirmation", onClick: () => onViewChange("security") }] : []),
         { icon: Bell, label: "Notifications", description: "Choose what AgentSam should notify you about", onClick: () => openUnit("notifications") },
         { icon: BarChart3, label: "Plan & Usage", description: "Usage, activity and account limits", onClick: () => openUnit("usage") },
       ],
@@ -3423,7 +3439,7 @@ function PushDeviceRow({
   if (!state) return null;
   const blocked = !state.supported || state.permission === "denied" || !state.configured;
   const status = !state.supported
-    ? "This browser can't receive push alerts. On iPhone, add AgentSam to your Home Screen (Share → Add to Home Screen), open it from there, then turn alerts on."
+    ? state.unsupportedReason ?? "This browser can't receive push alerts. On iPhone, add AgentSam to your Home Screen (Share → Add to Home Screen), open it from there, then turn alerts on."
     : state.permission === "denied"
       ? "Alerts are blocked for this site. Open your browser's site settings for AgentSam, allow Notifications, then come back and turn alerts on."
       : !state.configured
@@ -3526,7 +3542,11 @@ function NotifyStatusPanel({
           Send test iMessage
         </button>
         {status && !status.email.connected ? (
-          <a className={button} href={status.email.connect_path}>Connect email provider</a>
+          host.openSettingsUnit ? (
+            <button type="button" className={button} onClick={() => host.openSettingsUnit?.("customize")}>Connect email provider</button>
+          ) : (
+            <a className={button} href={status.email.connect_path}>Connect email provider</a>
+          )
         ) : null}
       </div>
     </div>
@@ -3767,10 +3787,11 @@ function renderUnit(
   host: SettingsHost,
   onChanged: () => Promise<void>,
   onViewChange: (view: string) => void,
+  hasSecurityView: boolean,
 ) {
   switch (unit) {
     case "general":
-      return <GeneralView snapshot={snapshot} host={host} onChanged={onChanged} view={view} onViewChange={onViewChange} />;
+      return <GeneralView snapshot={snapshot} host={host} onChanged={onChanged} view={view} onViewChange={onViewChange} hasSecurityView={hasSecurityView} />;
     case "agents":
       return <AgentsView snapshot={snapshot} view={view} host={host} onChanged={onChanged} />;
     case "customize":
@@ -3883,9 +3904,19 @@ export function SettingsProductPage({
         <PageHeader unit={unit} />
         <SegmentNav unit={unit} activeView={validView} onViewChange={changeView} />
         <div className={unit.views?.length && unit.id !== "general" ? "" : "pt-0"}>
+          {customView && unit.id === "general" ? (
+            <button
+              type="button"
+              onClick={() => changeView("overview")}
+              className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <ChevronLeft className="size-4" />
+              <span>Settings</span>
+            </button>
+          ) : null}
           {customView ?? (snapshot && renderUnit(unit.id, snapshot, validView, host, async () => {
             setSnapshot(await host.snapshot());
-          }, changeView))}
+          }, changeView, unit.views?.some((candidate) => candidate.id === "security") ?? false))}
         </div>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { hasSpendLimit, contextWindowCostBound, spendError } from '../agent/spend-control.js';
+import { hasSpendLimit, contextWindowCostBound, tokenCostBound, spendError } from '../agent/spend-control.js';
 import { calculateModelCost } from '../models/catalog.js';
 import { resolveProviderPricing } from '../models/provider-pricing.js';
 import { createOpenAIResponsesAdapter } from './openai-responses.js';
@@ -111,8 +111,10 @@ function observedUsage(result) {
   // depending on the adapter.
   const raw = result.raw?.usage;
   if (result.raw) {
-    const input = raw?.input_tokens ?? raw?.prompt_tokens;
-    const output = raw?.output_tokens ?? raw?.completion_tokens;
+    // Gemini reports usageMetadata, and omits candidates when a reply is all thinking.
+    const gemini = result.raw.usageMetadata;
+    const input = raw?.input_tokens ?? raw?.prompt_tokens ?? gemini?.promptTokenCount;
+    const output = raw?.output_tokens ?? raw?.completion_tokens ?? gemini?.candidatesTokenCount ?? gemini?.thoughtsTokenCount;
     if (!Number.isSafeInteger(input) || input < 0 || !Number.isSafeInteger(output) || output < 0) {
       throw spendError('spend_provider_usage_unavailable',
         'The provider did not report token usage for this call, so the full reserved amount was kept against your spend limit.');
@@ -121,7 +123,24 @@ function observedUsage(result) {
   return usage;
 }
 
-async function admitBoundedCall(spend, record, method, params) {
+// Anthropic and Gemini count a request for free before it is billed. Their counts are
+// estimates, so reserve a margin, and never more than the context window. Compaction
+// adds its own prompt, and a provider without counting (or a failed count) falls back
+// to the whole context window, which is always a true upper bound.
+const COUNTED_PROVIDERS = new Set(['anthropic', 'gemini']);
+async function boundedInputTokens(provider, record, method, args) {
+  const window = record?.context_window;
+  if (method === 'compact' || !COUNTED_PROVIDERS.has(record?.provider)) return { tokens: window, bound: 'context_window' };
+  try {
+    const counted = await provider[method]({ ...args[0], emit: undefined, countOnly: true });
+    if (!Number.isSafeInteger(counted) || counted <= 0) return { tokens: window, bound: 'context_window' };
+    const padded = Math.ceil(counted * 1.05) + 512;
+    return { tokens: Number.isSafeInteger(window) && window > 0 ? Math.min(window, padded) : padded, bound: 'provider_count' };
+  } catch { return { tokens: window, bound: 'context_window' }; }
+}
+
+async function admitBoundedCall(spend, provider, record, method, args) {
+  const params = args[0] || {};
   const pricing = resolveProviderPricing(record);
   if (!pricing) {
     throw spendError('spend_provider_bound_unavailable',
@@ -134,30 +153,35 @@ async function admitBoundedCall(spend, record, method, params) {
     throw spendError('spend_output_limit_required',
       'A spend limit is set, so this call needs an explicit maximum output size before it can be sent.');
   }
-  const bound = contextWindowCostBound(record, pricing, maxOutput);
+  const input = await boundedInputTokens(provider, record, method, args);
+  const bound = input.bound === 'provider_count'
+    ? tokenCostBound(pricing, input.tokens, maxOutput) : contextWindowCostBound(record, pricing, maxOutput);
   const policy = await spend.policy();
-  const reservation = await spend.admit(policy, bound, { model_key: record.model_key, input_tokens: record.context_window, max_output_tokens: maxOutput, bound: 'context_window' });
+  const reservation = await spend.admit(policy, bound, { model_key: record.model_key, input_tokens: input.tokens, max_output_tokens: maxOutput, bound: input.bound });
   return { reservation, pricing };
 }
 
 export function createProviderAdapter(options = {}) {
   const provider = createBaseProviderAdapter(options);
-  if (!options.spendControl || options.modelRecord.provider === 'openai') return provider;
-  // No adapter is exempt from an account cap. A capped call is admitted only
+  // Ollama runs on the user's own machine and bills nothing per call.
+  if (!options.spendControl || ['openai', 'ollama'].includes(String(options.modelRecord.provider).toLowerCase())) return provider;
+  // No billed adapter is exempt from an account cap. A capped call is admitted only
   // against a verified upper bound; with none, decline rather than guess.
   const guarded = async (method, args) => {
     const spend = options.spendControl;
     if (!hasSpendLimit(await spend.policy())) return provider[method](...args);
     const params = args[0] || {};
-    const record = params.modelRecord || options.modelRecord;
+    const known = params.modelRecord || options.modelRecord;
+    const record = await spend.priced?.(known) ?? known;
     assertBoundedBillingSurface(params);
-    const { reservation, pricing } = await admitBoundedCall(spend, record, method, params);
+    const { reservation, pricing } = await admitBoundedCall(spend, provider, record, method, args);
     // A thrown provider call may still have been billed: the reservation stays.
     const result = await provider[method](...args);
     const usage = observedUsage(result);
     const cost = calculateModelCost({ ...record, pricing }, {
       input_tokens: usage.input_tokens,
       cached_input_tokens: usage.cached_input_tokens,
+      cache_write_tokens: usage.cache_write_tokens,
       output_tokens: usage.output_tokens,
       estimate_kind: 'provider',
     }, { serviceTier: 'default' });

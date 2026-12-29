@@ -14,6 +14,7 @@ import { composePlatformAppIcons } from './compose-app-icon.mjs';
 import { resolveSigningIdentity, describeSigning } from './signing-identity.mjs';
 import { validateNative, missingRequiredSidecars, targetOs } from './native-requirements.mjs';
 import { buildSync as esbuildSync } from 'esbuild';
+import { independentXcodeAppTargets } from './desktop-app-target.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -68,6 +69,11 @@ const manifestPath =
 
 if (!existsSync(manifestPath)) fail(`manifest not found: ${manifestPath}`);
 const manifest = loadJson(manifestPath);
+
+if (manifest.app_id === 'local-studio') {
+  const independentApps = independentXcodeAppTargets(ROOT);
+  if (independentApps.length) fail('AgentSam.app must use its canonical desktop shell; independent macOS Xcode application target(s): ' + independentApps.join(', '));
+}
 
 // --- 2. minimal schema validation (mirrors manifests/schema.json) ---
 const REQUIRED = [

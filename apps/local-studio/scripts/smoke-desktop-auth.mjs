@@ -69,6 +69,9 @@ requireSource(source.googleDesktopRust.includes('"code_verifier": verifier'), "g
 requireSource(source.portal.includes("Continue with Google"), "google_provider_removed");
 requireSource(source.portal.includes("Continue with GitHub"), "github_provider_removed");
 requireSource(source.portal.includes("Continue with Cloudflare"), "cloudflare_provider_removed");
+requireSource(source.portal.includes("Continue with Inner Animal Media"), "iam_provider_removed");
+requireSource(source.portal.includes("loadNativeProviderAvailability"), "desktop_provider_readiness_not_wired");
+requireSource(source.rust.includes('"/api/public-config"'), "identity_public_config_route_missing");
 requireSource(source.portal.includes("portalToBody"), "desktop_account_dialog_body_portal_missing");
 requireSource(source.googleDesktopRust.includes("/api/oauth/google/desktop-login-exchange"), "google_desktop_identity_exchange_missing");
 requireSource(source.googleDesktopWorker.includes("GOOGLE_AGENT_DESKTOP_CLIENT_ID"), "google_agent_desktop_worker_client_gate_missing");

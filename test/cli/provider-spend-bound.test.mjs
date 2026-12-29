@@ -71,7 +71,8 @@ test('uncapped accounts and other providers keep their prior behavior', async ()
   const free = fixture(limits(null, null));
   await free.provider.create({ input: 'hello' }); assert.equal(free.calls(), 1); assert.equal(free.admitted.length, 0);
   const other = fixture(limits(2, 5), { modelRecord: { ...record(), provider: 'ollama', provider_model_id: 'llama3', model_key: 'ollama:llama3' } });
-  await assert.rejects(other.provider.create(args), e => e.code === 'spend_provider_bound_unavailable'); assert.equal(other.calls(), 0);
+  await other.provider.create(args).catch(() => {}); // local inference bills nothing, so a cap never blocks it
+  assert.equal(other.calls(), 1); assert.equal(other.admitted.length, 0);
 });
 
 test('credential-scoped Workers AI discovery supplies the documented spend bound without a synthetic model record', async () => {
@@ -143,4 +144,86 @@ test('Meta Ember carries sourced pricing and a capped Responses call settles fro
   await assert.rejects(provider.create({ ...args, tools: [{ type: 'web_search' }] }),
     e => e.code === 'spend_billing_surface_unbounded' && /bills separately/.test(e.message));
   assert.equal(calls, 1);
+});
+
+// One capped call per provider: the reservation follows the provider's own count and
+// settles to billed usage, including cache writes and thinking tokens.
+for (const row of [
+  { id: 'claude-opus-5-6', provider: 'anthropic', count: { input_tokens: 10_000 }, countPath: /\/messages\/count_tokens$/,
+    reply: { id: 'm', stop_reason: 'end_turn', content: [{ type: 'text', text: 'hi' }], usage: { input_tokens: 1000, cache_read_input_tokens: 5000, cache_creation_input_tokens: 4000, output_tokens: 100 } },
+    rate: [5, 20], actual: (1000 * 4 + 5000 * 0.2 + 4000 * 5 + 100 * 20) / 1e6 },
+  { id: 'gemini-4-neon', provider: 'gemini', asOf: '2026-12-29T00:00:00Z', count: { totalTokens: 10_000 }, countPath: /:countTokens\?/,
+    reply: { candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: 'hi' }] } }], usageMetadata: { promptTokenCount: 10_000, candidatesTokenCount: 60, thoughtsTokenCount: 40 } },
+    rate: [3, 15], actual: (10_000 * 3 + 100 * 15) / 1e6 },
+  { id: 'gemini-4-neon', provider: 'gemini', asOf: '2027-01-12T00:00:00Z', count: { totalTokens: 10_000 }, countPath: /:countTokens\?/,
+    reply: { candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: 'hi' }] } }], usageMetadata: { promptTokenCount: 10_000, candidatesTokenCount: 60, thoughtsTokenCount: 40 } },
+    rate: [3.75, 15], actual: (10_000 * 3 + 100 * 15) / 1e6 },
+]) {
+  test(`${row.provider}${row.asOf ? ' ('+row.asOf.slice(0,10)+')' : ''}: a 1M-context model runs under a $2 call cap at its counted size`, async () => {
+    for (const countFails of [false, true]) {
+      let committed = 0; const admitted = [], urls = [];
+      const spendControl = createSpendController({
+        loadPolicy: async () => limits(2, 5),
+        reserve(units, limit, request) { committed += units; admitted.push({ units, request }); return { units }; },
+        settle(reservation, actual) { committed += actual - reservation.units; },
+      });
+      const provider = createProviderAdapter({
+        modelRecord: record({ provider: row.provider, provider_model_id: row.id, model_key: `${row.provider}:${row.id}`, context_window: 1_000_000,
+          ...(row.asOf ? {pricing:resolveProviderPricing({provider:row.provider,provider_model_id:row.id},{asOf:row.asOf})} : {}) }),
+        spendControl, credential: { value: 'token' },
+        fetchImpl: async (url) => {
+          urls.push(url);
+          const counting = row.countPath.test(url);
+          return { ok: !(counting && countFails), status: counting && countFails ? 500 : 200, async json() { return counting ? row.count : row.reply; } };
+        },
+      });
+      if (countFails) {
+        // Falls back to the full window, which these models cannot fit under the cap.
+        await assert.rejects(provider.create(args), e => e.code === 'spend_call_limit_exceeded');
+        assert.equal(urls.length, 1);
+        continue;
+      }
+      const result = await provider.create(args);
+      assert.equal(admitted[0].request.bound, 'provider_count');
+      assert.equal(admitted[0].units, costUnits((11_012 * row.rate[0] + 1000 * row.rate[1]) / 1e6));
+      assert.ok(Math.abs(result.cost.total_usd - row.actual) < 1e-12);
+      assert.equal(committed, costUnits(result.cost.total_usd));
+    }
+  });
+}
+
+test('published Claude, Gemini and Grok prices resolve, including dated snapshots and long-context tiers', () => {
+  const price = (provider, id) => resolveProviderPricing({ provider, provider_model_id: id });
+  assert.equal(price('anthropic', 'claude-haiku-4-5-20251001').input, 1);
+  assert.equal(price('anthropic', 'claude-fable-5-2').output, 40);
+  assert.equal(price('anthropic', 'claude-haiku-5-5').thresholds[0].input_tokens_gt, 100_000);
+  assert.equal(price('gemini', 'gemini-3.1-pro-preview').thresholds[0].multipliers.output, 1.5);
+  assert.equal(price('xai', 'grok-4.7').input, 2); assert.equal(price('grok', 'grok-4.7').input, 2);
+  assert.equal(price('anthropic', 'claude-unknown'), null);
+});
+
+test('a short prompt with a long reply allowance is admitted', async () => {
+  const admitted = [];
+  const spendControl = createSpendController({ loadPolicy: async () => limits(2, 5), reserve(units) { admitted.push(units); return { units }; }, settle() {} });
+  const provider = createProviderAdapter({
+    modelRecord: record({ provider: 'anthropic', provider_model_id: 'claude-opus-5-6', model_key: 'anthropic:claude-opus-5-6', context_window: 1_000_000 }),
+    spendControl, credential: { value: 'token' },
+    fetchImpl: async (url) => ({ ok: true, status: 200, async json() { return /count_tokens$/.test(url) ? { input_tokens: 14 } : { id: 'm', stop_reason: 'end_turn', content: [], usage: { input_tokens: 14, output_tokens: 3 } }; } }),
+  });
+  await provider.create({ input: 'hi', maxOutputTokens: 32_768 });
+  assert.equal(admitted[0], costUnits((527 * 5 + 32_768 * 20) / 1e6));
+});
+
+test('the server price and size win over the client reference, and fill what it lacks', async () => {
+  const admitted = [];
+  const pricing = { input: 9, cached_input: 9, cache_write: 0, output: 9, thresholds: [], service_tier_multipliers: { default: 1 } };
+  const spendControl = createSpendController({ loadPolicy: async () => limits(2, 5), loadModel: async () => ({ pricing, context_window: 1000, max_output_tokens: 4096 }),
+    reserve(units) { admitted.push(units); return { units }; }, settle() {} });
+  const provider = createProviderAdapter({
+    modelRecord: record({ provider_model_id: '@cf/unknown/model', model_key: 'cloudflare:@cf/unknown/model', context_window: null }), spendControl, credential: { value: 't', account_id: 'acct' },
+    fetchImpl: async () => ({ ok: true, status: 200, async json() { return { id: 'r', choices: [{ message: { role: 'assistant', content: 'hi' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } }; } }),
+  });
+  const result = await provider.create(args);
+  assert.equal(admitted[0], costUnits((1000 * 9 + 1000 * 9) / 1e6));
+  assert.equal(result.cost.total_usd, (20 * 9) / 1e6);
 });

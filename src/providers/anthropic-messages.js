@@ -30,10 +30,14 @@ function callsFromContent(content = []) {
 }
 function usageParts(response = {}) {
   const usage = response.usage || {};
+  const cached = integer(usage.cache_read_input_tokens);
+  const written = integer(usage.cache_creation_input_tokens);
   return {
-    input_tokens: integer(usage.input_tokens),
-    cached_input_tokens: integer(usage.cache_read_input_tokens),
-    cache_write_tokens: integer(usage.cache_creation_input_tokens),
+    // Anthropic reports cache reads and writes outside input_tokens; AgentSam's
+    // input_tokens is the whole prompt, of which cached and written are parts.
+    input_tokens: integer(usage.input_tokens) + cached + written,
+    cached_input_tokens: cached,
+    cache_write_tokens: written,
     output_tokens: integer(usage.output_tokens),
     reasoning_tokens: 0,
   };
@@ -53,9 +57,9 @@ export function createAnthropicMessagesAdapter(options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   const baseUrl = clean(options.baseUrl || 'https://api.anthropic.com/v1').replace(/\/$/, '');
 
-  async function request(body, params = {}) {
+  async function request(body, params = {}, path = '/messages') {
     if (!apiKey) throw new Error('anthropic_api_key_required');
-    const response = await fetchImpl(baseUrl + '/messages', {
+    const response = await fetchImpl(baseUrl + path, {
       method: 'POST',
       headers: {
         'x-api-key': apiKey,
@@ -94,6 +98,10 @@ export function createAnthropicMessagesAdapter(options = {}) {
       } : {}),
       ...(params.tools?.length ? { tools: toolsForAnthropic(params.tools) } : {}),
     };
+    if (params.countOnly) {
+      const { max_tokens: _maxTokens, ...countBody } = body;
+      return (await request(countBody, params, '/messages/count_tokens')).input_tokens;
+    }
 
     emit(emitFn, 'model.started', {
       provider: 'anthropic',
