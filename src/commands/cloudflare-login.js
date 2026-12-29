@@ -10,7 +10,7 @@ import { promptToOpenUrl } from '../lib/open-url.js';
 import { createToolError } from '../errors/index.js';
 import {
   LOCAL_STUDIO_APP_ID,
-  resolveLocalStudioHostOrigin,
+  resolveAuthorizedLocalStudioOrigin,
 } from '../lib/app-authority.js';
 function cloudflareLoginError(reason, message, {
   domain = 'auth',
@@ -148,10 +148,9 @@ export function buildCloudflareBrowserOAuthStartUrl(options = {}) {
   const effectiveCapabilities = capabilities.length ? capabilities : (packs.length ? [] : defaultCapabilities);
   const packCatalog = Array.isArray(options.packCatalog) ? options.packCatalog : [];
   const byId = new Map(packCatalog.map((pack) => [pack.pack_id || pack.id, pack]));
-  const hostOrigin = options.hostOrigin || resolveLocalStudioHostOrigin({
-    root: options.root,
+  const hostOrigin = resolveAuthorizedLocalStudioOrigin({
+    ...options,
     role: options.hostRole || 'production',
-    hostId: options.hostId,
   });
   const startPath = options.startPath || '/api/connections/cloudflare/start';
   const start = new URL(startPath, hostOrigin + '/');
@@ -206,6 +205,8 @@ export function buildCloudflareBrowserOAuthStartUrl(options = {}) {
 async function fetchCloudflarePermissionCatalog(hostOrigin, accessToken, fetchImpl = globalThis.fetch) {
   if (typeof fetchImpl !== 'function') throw cloudflareLoginError('transport_not_configured', 'Cloudflare permission catalog fetch is unavailable.', { domain: 'transport', stage: 'connect', details: { legacy_code: 'cloudflare_permission_catalog_fetch_unavailable' } });
   const response = await fetchImpl(new URL('/api/connections/cloudflare/permissions', hostOrigin + '/'), {
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
     headers: {
       authorization: 'Bearer ' + accessToken,
       accept: 'application/json',
@@ -261,11 +262,18 @@ export async function runCloudflareBrowserOAuthLogin(argv = [], options = {}) {
     );
   }
 
-  const hostOrigin = options.hostOrigin || resolveLocalStudioHostOrigin({
-    root: options.root,
-    role: options.hostRole || 'production',
-    hostId: options.hostId,
-  });
+  let hostOrigin;
+  try {
+    hostOrigin = resolveAuthorizedLocalStudioOrigin({
+      ...options, env,
+      role: options.hostRole || 'production',
+      sessionOrigin: authority.session?.host_origin,
+    });
+  } catch (error) {
+    throw cloudflareLoginError(error.status === 403 ? 'auth_missing' : 'input_invalid', error.message, {
+      stage: 'validate', details: { legacy_code: error.code || 'app_host_origin_invalid' },
+    });
+  }
   const catalog = await fetchCloudflarePermissionCatalog(
     hostOrigin,
     authority.value,

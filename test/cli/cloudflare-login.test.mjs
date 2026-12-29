@@ -218,3 +218,23 @@ test('unknown plugin and capability identifiers return structured input errors',
     'cloudflare_capability_unavailable',
   );
 });
+
+test('permission catalog does not send session credentials to a different installation', async () => {
+  const requests = [];
+  await assertAgentSamError(runCloudflareBrowserOAuthLogin(['--list-plugins'], {
+    ...loginOptions(requests),
+    authorityLoader:async()=>({value:'fixture',session:{host_origin:'https://different.example.test'}}),
+  }), 'auth_missing', 'account_session_host_mismatch');
+  assert.equal(requests.length,0);
+});
+
+test('permission catalog and consent URL both use the signed-in installation', async () => {
+  const requests = [];
+  const plan = await runCloudflareBrowserOAuthLogin(['--plugin','cloudflare-developer-platform','--no-open','--json'], {
+    ...loginOptions(requests), hostOrigin:undefined,env:{},
+    authorityLoader:async()=>({value:'fixture',session:{host_origin:'https://self-host.example.test'}}),
+  });
+  assert.equal(new URL(requests[0].url).origin,'https://self-host.example.test');
+  assert.equal(requests[0].init.redirect,'error');
+  assert.equal(new URL(plan.authorize_url).origin,'https://self-host.example.test');
+});

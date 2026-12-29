@@ -1,4 +1,4 @@
-import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
+import { resolveAuthorizedLocalStudioOrigin } from '../lib/app-authority.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
 
 function clean(value) {
@@ -32,11 +32,12 @@ export async function getAccountModelInventory(options = {}) {
     };
   }
 
-  const origin = resolveLocalStudioHostOrigin({
-    root: options.root,
-    role: options.role || 'production',
-    hostId: options.hostId,
-  });
+  let origin;
+  try {
+    origin = resolveAuthorizedLocalStudioOrigin({ ...options, sessionOrigin: authority.session?.host_origin });
+  } catch (error) {
+    return { ok: false, available: false, error: error.code || 'app_host_origin_invalid', status: error.status || 400, source: authority.source || null };
+  }
   const url = new URL('/api/llm/inventory', origin);
   const fetchImpl = options.fetchImpl || fetch;
   const timeoutMs = Number.isFinite(Number(options.timeoutMs)) ? Number(options.timeoutMs) : 30_000;
@@ -53,6 +54,7 @@ export async function getAccountModelInventory(options = {}) {
         Accept: 'application/json',
         Authorization: 'Bearer ' + authority.value,
       },
+      redirect: 'error',
       signal,
     });
     const payload = await response.json().catch(() => ({}));
@@ -112,11 +114,12 @@ export async function getAccountProviderCredential(provider, options = {}) {
     };
   }
 
-  const origin = resolveLocalStudioHostOrigin({
-    root: options.root,
-    role: options.role || 'production',
-    hostId: options.hostId,
-  });
+  let origin;
+  try {
+    origin = resolveAuthorizedLocalStudioOrigin({ ...options, sessionOrigin: authority.session?.host_origin });
+  } catch (error) {
+    return { ok: false, error: error.code || 'app_host_origin_invalid', status: error.status || 400, source: authority.source || null };
+  }
   const url = new URL('/api/sdk/provider-credentials/resolve', origin);
   const fetchImpl = options.fetchImpl || fetch;
   const timeoutMs = Number.isFinite(Number(options.timeoutMs)) ? Number(options.timeoutMs) : 15_000;
@@ -138,6 +141,7 @@ export async function getAccountProviderCredential(provider, options = {}) {
         provider: providerId,
         ...(clean(options.credentialId) ? { credential_id: clean(options.credentialId) } : {}),
       }),
+      redirect: 'error',
       signal,
     });
     const payload = await response.json().catch(() => ({}));

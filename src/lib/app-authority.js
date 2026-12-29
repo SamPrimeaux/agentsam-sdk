@@ -164,7 +164,15 @@ export function resolvePlatformAccountIssuer(env = process.env, explicit = '') {
  * HOST namespace from APP.hosts — never aliased to IAM_OAUTH_ISSUER.
  */
 export function resolveLocalStudioHostOrigin(options = {}) {
-  // Self-host override wins: explicit host, then AGENTSAM_HOST_ORIGIN.
+  // An explicit deployment identity must never silently resolve another
+  // installation (including the canonical host or an environment override).
+  if (clean(options.hostId)) {
+    const selected = resolveAppHostOrigin(LOCAL_STUDIO_APP_ID, {
+      root: options.root, hostId: clean(options.hostId),
+    });
+    return selected ? resolveAgentsamHostOrigin({}, selected) : '';
+  }
+  // Self-host override wins: explicit origin, then AGENTSAM_HOST_ORIGIN.
   const env = options.env === undefined ? process.env : options.env;
   if (clean(options.hostOrigin) || clean(env?.AGENTSAM_HOST_ORIGIN)) {
     return resolveAgentsamHostOrigin(env || {}, options.hostOrigin || '');
@@ -178,6 +186,38 @@ export function resolveLocalStudioHostOrigin(options = {}) {
   // Canonical hosted installation: login works with zero host picking,
   // including standalone RC installs with no app manifest on disk.
   return CANONICAL_AGENTSAM_HOST_ORIGIN;
+}
+
+/**
+ * One host-selection boundary for account-authorized Local Studio calls.
+ * Explicit deployment selection takes precedence over an existing session;
+ * session-bound credentials cannot be sent to a different installation.
+ */
+export function resolveAuthorizedLocalStudioOrigin(options = {}) {
+  const sessionOrigin = clean(options.sessionOrigin);
+  const explicitOrigin = clean(options.hostOrigin);
+  const env = options.env === undefined ? process.env : options.env;
+  const configuredOrigin = clean(env?.AGENTSAM_HOST_ORIGIN);
+  const origin = resolveLocalStudioHostOrigin({
+    ...options,
+    hostOrigin: explicitOrigin || configuredOrigin || sessionOrigin,
+  });
+  if (!origin) {
+    throw Object.assign(new Error('Selected AgentSam host is not declared in the app manifest.'), {
+      code: 'app_host_not_found', status: 400,
+    });
+  }
+  if (explicitOrigin && clean(options.hostId) && resolveAgentsamHostOrigin({}, explicitOrigin) !== origin) {
+    throw Object.assign(new Error('Selected AgentSam origin does not match the named deployment.'), {
+      code: 'app_host_origin_mismatch', status: 400,
+    });
+  }
+  if (sessionOrigin && resolveAgentsamHostOrigin({}, sessionOrigin) !== origin) {
+    throw Object.assign(new Error('AgentSam account session belongs to a different installation. Sign in to the selected host.'), {
+      code: 'account_session_host_mismatch', status: 403,
+    });
+  }
+  return origin;
 }
 
 /** A route path declared in an APP manifest (routes[routeId].path), or ''. */

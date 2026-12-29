@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { runRemote, matchingRemoteMachines } from '../../src/commands/remote.js';
-import { resolveLocalStudioHostOrigin } from '../../src/lib/app-authority.js';
+import { resolveLocalStudioHostOrigin, resolveAuthorizedLocalStudioOrigin } from '../../src/lib/app-authority.js';
 import { studioRequest } from '../../src/remote-control/studio-client.js';
 import { readDeviceIdentity } from '../../src/remote-control/device-identity.js';
 import { saveAccountSession, readAccountSession } from '../../src/lib/account-session.js';
@@ -94,4 +94,30 @@ test('consumer does not treat an expired native session as a successful sign-in'
 test('runtime executable uses the conventional user bin and still discovers legacy installations',()=>{
  const home=mkdtempSync(join(tmpdir(),'agentsamd-path-'));
  try {const preferred=preferredAgentsamdPath(home,{},'darwin');const legacy=legacyAgentsamdPath(home,{},'darwin');assert.equal(preferred,join(home,'.local','bin','agentsamd'));assert.equal(legacy,join(home,'.agentsam','bin','agentsamd'));mkdirSync(join(home,'.agentsam','bin'),{recursive:true});writeFileSync(legacy,'fixture');if(process.platform!=='win32')assert.equal(installedAgentsamdPath(home,{}),legacy);mkdirSync(join(home,'.local','bin'),{recursive:true});writeFileSync(preferred,'fixture');if(process.platform!=='win32')assert.equal(installedAgentsamdPath(home,{}),preferred);assert.equal(preferredAgentsamdPath(home,{AGENTSAM_HOME:join(home,'isolated')},'darwin'),join(home,'isolated','bin','agentsamd'));} finally {rmSync(home,{recursive:true,force:true});}
+});
+
+test('explicit app host selection never falls through to the default or a saved session', async () => {
+  const manifest = JSON.parse(readFileSync(new URL('apps/local-studio/agentsam.app.json', canonical)));
+  const host = manifest.hosts[0];
+  assert.equal(resolveLocalStudioHostOrigin({hostId:host.host_id,env:{AGENTSAM_HOST_ORIGIN:'https://other.example.test'}}), host.origin);
+  assert.equal(resolveLocalStudioHostOrigin({hostId:'unregistered',env:{}}), '');
+  assert.throws(() => resolveAuthorizedLocalStudioOrigin({hostId:'unregistered',sessionOrigin:host.origin}), {code:'app_host_not_found'});
+  assert.throws(() => resolveAuthorizedLocalStudioOrigin({hostId:host.host_id,hostOrigin:'https://other.example.test'}), {code:'app_host_origin_mismatch'});
+  let called = false;
+  await assert.rejects(studioRequest('/api/sdk/context', {
+    hostId:'unregistered',
+    authorityLoader:async()=>({value:'fixture',session:{host_origin:host.origin}}),
+    fetchImpl:async()=>{called=true;},
+  }), {code:'app_host_not_found', status:400});
+  assert.equal(called,false);
+});
+
+test('Studio account authority honors explicitly configured self-host origin', async () => {
+  let origin;
+  await studioRequest('/api/sdk/context', {
+    env:{AGENTSAM_HOST_ORIGIN:'https://self-host.example.test'},
+    authorityLoader:async()=>({value:'fixture'}),
+    fetchImpl:async(url,init)=>{origin=url.origin; assert.equal(init.redirect,'error');return Response.json({ok:true});},
+  });
+  assert.equal(origin,'https://self-host.example.test');
 });
