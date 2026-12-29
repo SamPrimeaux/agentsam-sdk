@@ -231,3 +231,33 @@ test('a device key works only for the account that enrolled it', async () => {
   assert.equal(enrolled.enrolled, true);
   assert.equal((await call(env, '/device-request', { publicKeyJWK: '{"kty":"EC"}' })).status, 400);
 });
+
+
+test('unavailable browser credential cannot replace a native approval or account challenge', async () => {
+  const { env } = fixture();
+  const mac = deviceKey();
+  const enrolled = await call(env, '/device-request', { publicKeyJWK: mac.jwk });
+  const native = await call(env, '/approval-options', { approvalId: 'high1', method: 'device' });
+  const browser = await call(env, '/approval-options', { approvalId: 'high1' });
+  assert.equal(browser.error, 'passkey_not_registered');
+  await approveWith(env, 'high1', mac.assert(enrolled.thumbprint, native.options.challenge));
+  const manage = await call(env, '/manage-options', { action: 'level:all', method: 'device' });
+  assert.equal((await call(env, '/manage-options', { action: 'level:all' })).error, 'passkey_not_registered');
+  const changed = await call(env, '/level', {
+    level: 'all', assertion: mac.assert(enrolled.thumbprint, manage.options.challenge),
+  });
+  assert.equal(changed.level, 'all');
+});
+
+test('an already enrolled native device can authorize another device without browser WebAuthn', async () => {
+  const { env } = fixture();
+  const first = deviceKey();
+  const enrolled = await call(env, '/device-request', { publicKeyJWK: first.jwk });
+  const pending = await call(env, '/device-request', { publicKeyJWK: deviceKey().jwk });
+  assert.equal(pending.enrolled, false);
+  assert.equal((await call(env, '/device-authorize', { thumbprint: pending.thumbprint })).status, 409);
+  const challenge = await call(env, '/manage-options', { action: 'device:' + pending.thumbprint, method: 'device' });
+  assert.equal((await call(env, '/device-authorize', { thumbprint: pending.thumbprint,
+    assertion: first.assert(enrolled.thumbprint, challenge.options.challenge) })).status, 201);
+  assert.equal((await call(env, '')).passkeys.length, 2);
+});

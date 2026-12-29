@@ -1,6 +1,7 @@
 /** Browser side of passkeys and step-up approval. */
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { getTauriInvoke } from "@/lib/desktop/tauri";
+import { browserPasskeyFailure, SecurityConfirmationError, securityErrorCode } from "./passkey-feedback";
 
 const ROOT = "/api/security/passkeys";
 
@@ -12,19 +13,6 @@ export type DeviceRequest = { thumbprint: string; label: string };
 type ApprovalKey = { thumbprint: string; publicKeyJwk: string; signature: string | null };
 export type StepUpLevel = "high" | "all";
 
-const MESSAGES: Record<string, string> = {
-  passkey_required: "Confirm with your passkey to continue.",
-  passkey_verification_failed: "That passkey could not be verified on this site.",
-  passkey_challenge_expired: "The confirmation timed out. Try again.",
-  passkey_challenge_used: "That confirmation was already used. Try again.",
-  passkey_action_changed: "The action changed while you were confirming. Review it and try again.",
-  passkey_unknown: "That passkey is not registered to this account.",
-  unauthorized: "Sign in again to manage passkeys.",
-  device_key_not_enrolled: "Turn on Touch ID for this Mac in Settings, General, Security.",
-  device_request_expired: "That request expired. Start again in AgentSam.app.",
-  device_key_invalid: "This Mac's approval key could not be read.",
-};
-
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(ROOT + path, {
     method: body === undefined ? "GET" : "POST",
@@ -34,7 +22,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   });
   const payload = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!response.ok || !payload) {
-    throw new Error(MESSAGES[payload?.error ?? ""] ?? `Security request failed (${response.status}).`);
+    throw new SecurityConfirmationError(securityErrorCode(payload), `Security request failed (${response.status}).`);
   }
   return payload;
 }
@@ -49,10 +37,10 @@ async function prove(path: string, body: Record<string, unknown>, reason: string
   const invoke = getTauriInvoke();
   const { options } = await call<{ options: Options | null }>(path, invoke ? { ...body, method: "device" } : body);
   if (!options) return undefined;
-  if (!invoke) return startAuthentication({ optionsJSON: options });
+  if (!invoke) return startAuthentication({ optionsJSON: options }).catch((error: unknown) => { throw browserPasskeyFailure(error); });
   const signed = (await invoke("approval_key_sign", { challenge: options.challenge, reason }).catch((error: unknown) => {
-    throw new Error(String(error).includes("no_key_enrolled")
-      ? MESSAGES.device_key_not_enrolled : "Touch ID was cancelled or did not match.");
+    throw new SecurityConfirmationError(String(error).includes("no_key_enrolled")
+      ? "device_key_not_enrolled" : "touch_id_declined");
   })) as ApprovalKey;
   return { type: "device", id: signed.thumbprint, signature: signed.signature };
 }
@@ -91,7 +79,7 @@ export async function addPasskey(label: string) {
   const assertion = await passkeyForChange("add");
   const { options } = await call<{ options: Parameters<typeof startRegistration>[0]["optionsJSON"] }>(
     "/register-options", { assertion });
-  const response = await startRegistration({ optionsJSON: options });
+  const response = await startRegistration({ optionsJSON: options }).catch((error: unknown) => { throw browserPasskeyFailure(error); });
   await call("/register", { response, label });
 }
 
@@ -117,6 +105,9 @@ export async function fetchWithPasskey(
   const first = await send({});
   if (first.status !== 409) return first;
   const payload = await first.clone().json().catch(() => null) as { error?: string | { code?: string } } | null;
-  const code = typeof payload?.error === "string" ? payload.error : payload?.error?.code;
-  return code === "passkey_required" ? send({ passkey: await prove() }) : first;
+  if (securityErrorCode(payload) !== "passkey_required") return first;
+  const passkey = await prove();
+  // The first request explicitly required a proof. Never retry without one.
+  if (!passkey) throw new SecurityConfirmationError("passkey_required");
+  return send({ passkey });
 }

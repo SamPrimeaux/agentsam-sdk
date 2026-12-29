@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEffect, useRef, useState } from "react";
 import { fetchWithPasskey, passkeyForApproval, passkeyForChange } from "@/lib/security/passkeys";
+import { needsCredentialRecovery, securityErrorCode, SecurityConfirmationError } from "@/lib/security/passkey-feedback";
 
 type Approval = {
   id: string;
@@ -33,6 +34,7 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   const [revision, setRevision] = useState(0);
   const [mode, setMode] = useState<ApprovalMode | null>(null);
   const [notice, setNotice] = useState("");
+  const [confirmationError, setConfirmationError] = useState<{ message: string; recover: boolean } | null>(null);
   const [now, setNow] = useState(Date.now);
   const decisionInFlight = useRef(false);
   const decisionEpoch = useRef(0);
@@ -95,18 +97,19 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   async function saveMode(next: ApprovalMode) {
     setBusy(true);
     setError("");
+    setConfirmationError(null);
     try {
       const response = await fetchWithPasskey(policyEndpoint, {
         method: "PUT",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
       }, { approvalMode: next }, () => passkeyForChange("policy:" + next));
-      if (!response.ok) throw Error("Could not save account policy");
-      const body = await response.json();
-      if (body.policy?.approvalMode !== next) throw Error("Policy update could not be verified");
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new SecurityConfirmationError(securityErrorCode(body), "Could not save account policy");
+      if (body?.policy?.approvalMode !== next) throw Error("Policy update could not be verified");
       setMode(next);
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      setConfirmationError({ message: error instanceof Error ? error.message : String(error), recover: needsCredentialRecovery(error) });
     } finally {
       setBusy(false);
     }
@@ -119,6 +122,7 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
     setBusy(true);
     setError("");
     setNotice("");
+    setConfirmationError(null);
     try {
       const response = await fetchWithPasskey(endpoint + "/" + encodeURIComponent(id) + "/decision", {
         method: "POST",
@@ -127,12 +131,12 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
       }, { decision }, () => passkeyForApproval(id));
       const body = await response.json().catch(() => null);
       if (!response.ok || body?.approval?.id !== id || body?.approval?.status !== decision) {
-        throw Error(response.status === 409 ? "This approval expired or was already decided. Refreshing its status." : "Could not confirm decision (" + response.status + ")");
+        throw new SecurityConfirmationError(securityErrorCode(body), response.status === 409 ? "This approval expired, changed, or was already decided. Refreshing its status." : "Could not confirm decision (" + response.status + ")");
       }
       setItems(previous => previous.filter(item => item.id !== id));
       setNotice(decision === "approved" ? "Approval recorded. Return to the requesting action to resume it before expiry." : "Action denied.");
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error));
+      setConfirmationError({ message: error instanceof Error ? error.message : String(error), recover: needsCredentialRecovery(error) });
     } finally {
       decisionInFlight.current = false;
       setBusy(false);
@@ -183,6 +187,13 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         </button>
       </div>
       {notice && <p role="status" className="code-approval-empty">{notice}</p>}
+      {confirmationError && <div role="alert" className="code-approval-error">
+        <p>{confirmationError.message}</p>
+        {confirmationError.recover && <button type="button" className="mt-2 underline" onClick={() => {
+          setOpen(false);
+          window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/general?view=security" } }));
+        }}>Open Security settings</button>}
+      </div>}
       {error && <p role="alert" className="code-approval-error">{error}</p>}
       {busy && <p role="status" className="code-approval-empty">Loading approvals…</p>}
       {!items.length && !busy && !error && <p className="code-approval-empty">{inline ? "No pending approvals for this account." : "No pending approvals for this session."}</p>}
