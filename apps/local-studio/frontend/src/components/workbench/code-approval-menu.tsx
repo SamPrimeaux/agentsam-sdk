@@ -1,7 +1,7 @@
 import { Hand, Settings2, ShieldCheck, Check, RefreshCw, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchWithPasskey, passkeyForApproval, passkeyForChange } from "@/lib/security/passkeys";
 
 type Approval = {
@@ -13,6 +13,7 @@ type Approval = {
   toolKey?: string;
   riskLevel?: string;
   sanitizedInput?: Record<string, unknown>;
+  expiresAt?: number;
 };
 const endpoint = "/api/agent-control/v1/approvals";
 const policyEndpoint = "/api/settings/agents/policy";
@@ -31,6 +32,10 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const [mode, setMode] = useState<ApprovalMode | null>(null);
+  const [notice, setNotice] = useState("");
+  const [now, setNow] = useState(Date.now);
+  const decisionInFlight = useRef(false);
+  const decisionEpoch = useRef(0);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 640px)");
@@ -51,33 +56,40 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
       })
       .catch(() => {});
     return () => abort.abort();
-  }, [inline]);
+  }, [inline, open]);
 
   useEffect(() => {
     if (!open && !inline) return;
     const abort = new AbortController();
-    setBusy(true);
-    setError("");
-    Promise.all([
-      inline ? Promise.resolve(null) : fetch(policyEndpoint, { credentials: "same-origin", signal: abort.signal }),
-      fetch(endpoint + "?status=pending&limit=100", { credentials: "same-origin", signal: abort.signal }),
-    ]).then(async ([policyResponse, approvalResponse]) => {
-      if (!approvalResponse.ok) throw Error("Approval service unavailable (" + approvalResponse.status + ")");
-      if (policyResponse) {
-        if (!policyResponse.ok) throw Error("Account policy service unavailable");
-        const policyBody = await policyResponse.json();
-        if (!["ask", "auto", "custom"].includes(policyBody.policy?.approvalMode)) throw Error("Invalid account policy response");
-        if (!abort.signal.aborted) setMode(policyBody.policy.approvalMode);
+    let loading = false;
+    const refresh = async (initial = false) => {
+      if (loading || decisionInFlight.current) return;
+      loading = true;
+      const epoch = decisionEpoch.current;
+      if (initial) { setBusy(true); setError(""); }
+      try {
+        const approvalResponse = await fetch(endpoint + "?status=pending&limit=100", { credentials: "same-origin", signal: abort.signal });
+        if (!approvalResponse.ok) throw Error("Approval service unavailable (" + approvalResponse.status + ")");
+        const approvalBody = await approvalResponse.json();
+        if (!Array.isArray(approvalBody)) throw Error("Unexpected approval response");
+        if (!abort.signal.aborted && epoch === decisionEpoch.current && !decisionInFlight.current) {
+          setItems(inline ? approvalBody : approvalBody.filter((item: Approval) => Boolean(sessionId) && (item.conversationId === sessionId || item.sessionId === sessionId)));
+          setError("");
+        }
+      } catch (error) {
+        if (!abort.signal.aborted && epoch === decisionEpoch.current) setError(error instanceof Error ? error.message : String(error));
+      } finally {
+        loading = false;
+        if (initial && !abort.signal.aborted && !decisionInFlight.current) setBusy(false);
       }
-      const approvalBody = await approvalResponse.json();
-      if (!Array.isArray(approvalBody)) throw Error("Unexpected approval response");
-      if (!abort.signal.aborted) setItems(inline ? approvalBody : approvalBody.filter((item: Approval) => Boolean(sessionId) && (item.conversationId === sessionId || item.sessionId === sessionId)));
-    }).catch(error => {
-      if (!abort.signal.aborted) setError(error instanceof Error ? error.message : String(error));
-    }).finally(() => {
-      if (!abort.signal.aborted) setBusy(false);
-    });
-    return () => abort.abort();
+    };
+    void refresh(true);
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 3000);
+    const clock = window.setInterval(() => setNow(Date.now()), 1000);
+    const focus = () => { void refresh(); };
+    window.addEventListener("focus", focus);
+    document.addEventListener("visibilitychange", focus);
+    return () => { abort.abort(); window.clearInterval(timer); window.clearInterval(clock); window.removeEventListener("focus",focus); document.removeEventListener("visibilitychange",focus); };
   }, [open, inline, sessionId, revision]);
 
   async function saveMode(next: ApprovalMode) {
@@ -101,19 +113,30 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   }
 
   async function decide(id: string, decision: "approved" | "denied") {
+    if (decisionInFlight.current) return;
+    decisionInFlight.current = true;
+    decisionEpoch.current++;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       const response = await fetchWithPasskey(endpoint + "/" + encodeURIComponent(id) + "/decision", {
         method: "POST",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
       }, { decision }, () => passkeyForApproval(id));
-      if (!response.ok) throw Error("Could not record decision (" + response.status + ")");
-      setRevision(value => value + 1);
+      const body = await response.json().catch(() => null);
+      if (!response.ok || body?.approval?.id !== id || body?.approval?.status !== decision) {
+        throw Error(response.status === 409 ? "This approval expired or was already decided. Refreshing its status." : "Could not confirm decision (" + response.status + ")");
+      }
+      setItems(previous => previous.filter(item => item.id !== id));
+      setNotice(decision === "approved" ? "Approval recorded. Return to the requesting action to resume it before expiry." : "Action denied.");
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      setNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      decisionInFlight.current = false;
       setBusy(false);
+      setRevision(value => value + 1);
     }
   }
 
@@ -159,17 +182,18 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
           <RefreshCw size={16} />
         </button>
       </div>
+      {notice && <p role="status" className="code-approval-empty">{notice}</p>}
       {error && <p role="alert" className="code-approval-error">{error}</p>}
       {busy && <p role="status" className="code-approval-empty">Loading approvals…</p>}
       {!items.length && !busy && !error && <p className="code-approval-empty">{inline ? "No pending approvals for this account." : "No pending approvals for this session."}</p>}
       {items.map(item => (
         <div key={item.id} className="code-approval-request">
           <strong>{item.actionSummary || item.toolName || item.toolKey || "Action approval"}</strong>
-          <small>{item.riskLevel || "Review required"}</small>
+          <small>{item.riskLevel || "Review required"}{item.expiresAt ? (item.expiresAt <= now ? " · Expired" : " · " + Math.ceil((item.expiresAt-now)/1000) + "s remaining") : ""}</small>
           {item.sanitizedInput && <pre>{JSON.stringify(item.sanitizedInput, null, 2)}</pre>}
           <div className="flex justify-end gap-2">
-            <button type="button" disabled={busy || Boolean(error)} onClick={() => void decide(item.id, "denied")}>Deny</button>
-            <button type="button" disabled={busy || Boolean(error)} onClick={() => void decide(item.id, "approved")}>Approve this action</button>
+            <button type="button" disabled={busy || Boolean(error) || Boolean(item.expiresAt && item.expiresAt <= now)} onClick={() => void decide(item.id, "denied")}>Deny</button>
+            <button type="button" disabled={busy || Boolean(error) || Boolean(item.expiresAt && item.expiresAt <= now)} onClick={() => void decide(item.id, "approved")}>Approve this action</button>
           </div>
         </div>
       ))}

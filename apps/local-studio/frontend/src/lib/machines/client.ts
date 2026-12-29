@@ -147,6 +147,11 @@ async function machineRequest<T>(path: string, method: "GET" | "POST" | "PATCH" 
 
 const MESSAGES: Record<string, string> = {
   unauthorized: "Sign in again to manage machines.",
+  controller_code_invalid: "Enter the eight-digit code shown on your computer.",
+  controller_code_invalid_or_expired: "This code is invalid, expired, or already used. Create a new code on your computer.",
+  controller_host_unavailable: "This computer is no longer available for remote control. Check its connection.",
+  controller_session_required: "Sign in to AgentSam to link a computer.",
+  controller_code_unavailable: "Could not create a pairing code. Try again.",
   machine_not_found: "That machine no longer exists.",
   machine_name_required: "Enter a name.",
   machine_enrollment_expiry_invalid: "The pairing code expiration is invalid. Refresh and try again.",
@@ -251,6 +256,21 @@ export async function listMachineProbeHistory(connectionId: string) {
   return {events:result.events,basin:result.basin};
 }
 
-export async function runMachineAction(connectionId: string, action: string) {
-  return machineRequest<{ ok: boolean }>("/api/machines/action", "POST", { connection_id: connectionId, action });
+export type ControllerLink = { accountId: string; instanceId: string; connectionId: string; name: string };
+export const issueControllerPairing = (connectionId: string) =>
+  machineRequest<ControllerLink & { code: string; expiresAt: number }>("/api/machines/controller/issue", "POST", { connectionId });
+export const redeemControllerPairing = (code: string) =>
+  machineRequest<ControllerLink>("/api/machines/controller/redeem", "POST", { code });
+
+export async function runMachineAction(connectionId: string, action: string, approvalId?: string) {
+  const response = await fetch("/api/machines/action", {
+    method: "POST", credentials: "same-origin",
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify({ connection_id: connectionId, action, ...(approvalId ? { approval_id: approvalId } : {}) }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (payload.error === "approval_required" && typeof payload.approval_id === "string") return { status: "approval_required" as const, approvalId: payload.approval_id };
+  if (payload.error === "approval_expired" || payload.error === "approval_denied" || payload.error === "approval_cancelled") return { status: "approval_closed" as const, error: payload.error as string };
+  if (!response.ok || payload.ok !== true) throw new Error(machineErrorMessage(typeof payload.error === "string" ? payload.error : undefined));
+  return { status: "completed" as const };
 }

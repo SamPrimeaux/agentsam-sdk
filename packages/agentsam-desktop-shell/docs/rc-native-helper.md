@@ -75,8 +75,12 @@ bundle, which makes `SMAppService` report `not_found` regardless of
 signing. `npm run bundle:app:local` stages it (and skips the updater
 archive, which needs `TAURI_SIGNING_PRIVATE_KEY`). The release scripts
 (`bundle`, `bundle:app`) do not stage yet: staging changes the bundle after
-Tauri has signed the updater archive, so the release flow needs its own
-ordering.
+Tauri has signed the updater archive. The supported release preparation path
+is now `scripts/release-desktop.sh --signed-build`: stage and sign the app,
+notarize and staple it, create the updater archive, verify the DMG, notarize
+and staple it, sign the updater archive and verify its signature against the
+embedded public key. It does not publish or modify the update registry. The
+local distribution workflow produces a verified DMG for testing only.
 
 ## Bundle staging
 

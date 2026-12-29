@@ -1,3 +1,4 @@
+import { issueControllerPairing, redeemControllerPairing } from './controller-pairing.js';
 import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
 import { lookupAccountApiKey } from './credential-authority.js';
 import { requireStudioBridgeKey } from './studio-bridge-auth.js';
@@ -168,6 +169,26 @@ function subjectMatchesMachine(principal, machine) {
  */
 export async function handleMachineAccountRoute(request, env, identity = {}) {
   const url = new URL(request.url);
+  const controller = /^\/api\/machines\/controller\/(issue|redeem)$/.exec(url.pathname);
+  if (controller) {
+    if (request.method !== 'POST') return response({ ok: false, error: 'method_not_allowed' }, 405);
+    const origin = request.headers.get('origin');
+    if (origin && origin !== url.origin) return response({ ok: false, error: 'origin_not_allowed' }, 403);
+    const principal = await resolveMachinePrincipal(request, env, identity, MACHINE_READ);
+    if (!principal.accountId) return response({ ok: false, error: principal.error || 'unauthorized' }, principal.status || 401);
+    if (principal.source !== 'browser_session') return response({ ok: false, error: 'controller_session_required' }, 403);
+    const body = await request.json().catch(() => null);
+    const issue = controller[1] === 'issue';
+    const field = issue ? 'connectionId' : 'code';
+    if (!body || typeof body[field] !== 'string' || Object.keys(body).length !== 1) return response({ ok: false, error: 'controller_input_invalid' }, 400);
+    try {
+      const machines = await listMachines(env, principal.accountId);
+      const result = issue
+        ? await issueControllerPairing(env.DB, principal.accountId, machines, body.connectionId)
+        : await redeemControllerPairing(env.DB, principal.accountId, machines, body.code);
+      return response({ ok: true, accountId: principal.accountId, ...result }, issue ? 201 : 200);
+    } catch (error) { return machineError(error); }
+  }
   const match = MACHINE_ROUTE.exec(url.pathname);
   if (!match) return null;
 
