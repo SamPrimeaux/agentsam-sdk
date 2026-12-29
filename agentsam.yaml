@@ -93,6 +93,10 @@ packages:
       name: "@inneranimalmedia/agentsam-cms"
       path: "packages/agentsam-cms"
       readiness: unverified
+    - id: "agentsam-communications"
+      name: "@inneranimalmedia/agentsam-communications"
+      path: "packages/agentsam-communications"
+      readiness: unverified
     - id: "agentsam-connector-cloudflare"
       name: "@inneranimalmedia/agentsam-connector-cloudflare"
       path: "packages/connectors/cfoa"
@@ -121,9 +125,17 @@ packages:
       name: "@inneranimalmedia/agentsam-docs-theme"
       path: "packages/agentsam-docs-theme"
       readiness: unverified
+    - id: "agentsam-embeds"
+      name: "@inneranimalmedia/agentsam-embeds"
+      path: "packages/agentsam-embeds"
+      readiness: unverified
     - id: "agentsam-errors"
       name: "@inneranimalmedia/agentsam-errors"
       path: "packages/agentsam-errors"
+      readiness: unverified
+    - id: "agentsam-fonts"
+      name: "@inneranimalmedia/agentsam-fonts"
+      path: "packages/agentsam-fonts"
       readiness: unverified
     - id: "agentsam-goap"
       name: "@inneranimalmedia/agentsam-goap"
@@ -169,6 +181,10 @@ packages:
       name: "@inneranimalmedia/agentsam-occt"
       path: "packages/agentsam-occt"
       readiness: unverified
+    - id: "agentsam-provider-completeful"
+      name: "@inneranimalmedia/agentsam-provider-completeful"
+      path: "packages/providers/completeful"
+      readiness: unverified
     - id: "agentsam-queue-control"
       name: "@inneranimalmedia/agentsam-queue-control"
       path: "packages/agentsam-queue-control"
@@ -176,6 +192,10 @@ packages:
     - id: "agentsam-rapid-rust"
       name: "agentsam-rapid-rust"
       path: "packages/agentsam-rapid-rust"
+      readiness: unverified
+    - id: "agentsam-rc"
+      name: "@inneranimalmedia/agentsam-rc"
+      path: "packages/agentsam-rc"
       readiness: unverified
     - id: "agentsam-repository"
       name: "@inneranimalmedia/agentsam-repository"
@@ -257,6 +277,14 @@ packages:
       name: "@inneranimalmedia/copro-ui"
       path: "packages/copro-ui"
       readiness: unverified
+    - id: "financial-analytics"
+      name: "@inneranimalmedia/financial-analytics"
+      path: "packages/financial-analytics"
+      readiness: unverified
+    - id: "geaux"
+      name: "@inneranimalmedia/geaux"
+      path: "packages/geaux"
+      readiness: unverified
     - id: "iamscene"
       name: "@inneranimalmedia/iamscene"
       path: "packages/iamscene"
@@ -264,6 +292,10 @@ packages:
     - id: "primetech-procedures"
       name: "@inneranimalmedia/primetech-procedures"
       path: "packages/primetech-procedures"
+      readiness: unverified
+    - id: "runtime-protocol"
+      name: "@inneranimalmedia/runtime-protocol"
+      path: "packages/runtime-protocol"
       readiness: unverified
     - id: "theme-contract"
       name: "@inneranimalmedia/theme-contract"

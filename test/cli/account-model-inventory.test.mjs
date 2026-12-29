@@ -126,3 +126,29 @@ test('account provider credential preserves explicit connection-selection failur
   assert.equal(result.error, 'provider_connection_required');
   assert.equal(result.status, 409);
 });
+
+test('model inventory and provider credentials do not cross installation boundaries', async () => {
+  const authority = { value: 'fixture', session: { host_origin: 'https://self-host.example.test' } };
+  const fetchImpl = async () => assert.fail('must not transmit session to the wrong host');
+  for (const call of [getAccountModelInventory, options => getAccountProviderCredential('openai', options)]) {
+    const mismatch = await call({ authority, hostOrigin:'https://other.example.test', fetchImpl });
+    assert.equal(mismatch.error, 'account_session_host_mismatch');
+    assert.equal(mismatch.status, 403);
+    const configuredMismatch = await call({ authority, env:{AGENTSAM_HOST_ORIGIN:'https://other.example.test'}, fetchImpl });
+    assert.equal(configuredMismatch.error, 'account_session_host_mismatch');
+    const missing = await call({ authority, hostId:'not-a-host', fetchImpl });
+    assert.equal(missing.error, 'app_host_not_found');
+    assert.equal(missing.status, 400);
+  }
+});
+
+test('account model inventory resolves to the signed-in installation and refuses redirects', async () => {
+  let request;
+  const result = await getAccountModelInventory({
+    authority:{ value:'fixture', session:{host_origin:'https://self-host.example.test'} },
+    fetchImpl:async(url,init)=>{request={url,init};return Response.json({ok:true,availableModels:[]});},
+  });
+  assert.equal(result.ok,true);
+  assert.equal(request.url,'https://self-host.example.test/api/llm/inventory');
+  assert.equal(request.init.redirect,'error');
+});

@@ -340,6 +340,7 @@
     "apps/agentsam-go-worker/runtime/go.mod",
     "apps/agentsam-go-worker/runtime/go.sum",
     "apps/agentsam-go-worker/runtime/**/*.go",
+    "apps/agentsam-go-worker/runtime/internal/agentserror/error-catalog.json",
     "docs/agentsam-remote-control",
     "docs/agentsam-remote-control/**",
     "!**/target/**",

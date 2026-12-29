@@ -1,7 +1,7 @@
 /** Talk to the selected AgentSam app host using the existing account authority. */
 import { resolveAccountAuthority } from '../lib/auth.js';
 import { resolveBridgeKey } from '../../packages/identity/src/contracts/auth-config.js';
-import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
+import { resolveAuthorizedLocalStudioOrigin } from '../lib/app-authority.js';
 import { attachReauth } from './reauth.js';
 
 export class StudioRequestError extends Error {
@@ -43,8 +43,15 @@ export async function studioRequest(pathname, options = {}) {
     throw new StudioRequestError(`Unsupported Studio authority mode: ${authorityMode}`, 400, pathname);
   }
 
-  const origin = String(hostOrigin || auth?.session?.host_origin || resolveLocalStudioHostOrigin({ root, role, hostId }) || '').trim().replace(/\/+$/, '');
-  if (!auth?.value || !origin) {
+  let origin;
+  try {
+    origin = resolveAuthorizedLocalStudioOrigin({ root, role, hostId, hostOrigin, env, sessionOrigin: auth?.session?.host_origin });
+  } catch (cause) {
+    const error = new StudioRequestError(cause.message, cause.status || 400, pathname);
+    error.code = cause.code || 'app_host_origin_invalid';
+    throw error;
+  }
+  if (!auth?.value) {
     const message = authorityMode === 'session'
       ? 'You are not signed in to AgentSam. Run: agentsam login'
       : 'No AgentSam account authority is available. Run: agentsam login or configure AGENTSAM_API_KEY.';
@@ -55,7 +62,7 @@ export async function studioRequest(pathname, options = {}) {
   // to a different installation. Only a deliberate new login can change hosts.
   const target = new URL(pathname, `${origin}/`);
   const expectedOrigin = new URL(origin).origin;
-  if (target.origin !== expectedOrigin || (auth.session?.host_origin && new URL(auth.session.host_origin).origin !== expectedOrigin)) {
+  if (target.origin !== expectedOrigin) {
     throw new StudioRequestError('AgentSam account session belongs to a different installation. Sign in to the selected host.', 403, pathname);
   }
   let response;

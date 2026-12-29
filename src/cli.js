@@ -742,7 +742,7 @@ if (command === 'ast') {
 } else if (command === 'rc' || command === 'remote-control') {
   try {
     const result = await runRc(rest);
-    if (result?.ok === false) process.exitCode = 1;
+    if (result?.ok === false) process.exitCode = result.exit_code || 1;
   } catch (e) {
     reportCliError(e);
     process.exitCode = 1;

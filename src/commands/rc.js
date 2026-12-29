@@ -47,7 +47,7 @@ function parse(args = []) {
 
 function selectedHost(parsed, options) {
   const session = readAccountSession({ env: options.env || process.env, home: options.home });
-  return parsed.flags.host || session?.host_origin || resolveLocalStudioHostOrigin({ root: options.root });
+  return parsed.flags.host || session?.host_origin || resolveLocalStudioHostOrigin({ root: options.root, env: options.env });
 }
 
 function request(path, method, body, parsed, options = {}) {
@@ -128,6 +128,7 @@ export async function runRc(argv = [], options = {}) {
   const write = options.write || ((value) => process.stdout.write(value));
   if (argv.includes('--help') || argv.includes('-h') || argv[0] === 'help') {
     line(write, 'agentsam rc    # interactive remote control menu; lists machines when piped');
+    line(write, 'agentsam rc status|doctor [--connection <id>] [--json]  # use the existing remote runtime diagnostics');
     line(write, 'agentsam rc machines list [--service] [--json]');
     line(write, 'agentsam rc machines create [--name <label>] [--lane local|remote|sandbox] [--substrate host|vm|container|sandbox] [--instance-id <id>] [--runtime-name <name>]');
     line(write, 'agentsam rc machines update --connection <conn_id> [--name <label>] [--active|--inactive] [--default|--not-default] [--priority N]');
@@ -140,6 +141,13 @@ export async function runRc(argv = [], options = {}) {
 
   if (!argv.length && (options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY))) {
     return runRcMenu(options, write);
+  }
+
+  if (['status', 'doctor'].includes(argv[0])) {
+    // Keep one implementation of runtime diagnostics and preserve its exit code.
+    const runRemote = options.runRemoteImpl || (await import('./remote.js')).runRemote;
+    const code = await runRemote(argv, options);
+    return { ok: code === 0, exit_code: code };
   }
 
   const parsed = parse(argv);

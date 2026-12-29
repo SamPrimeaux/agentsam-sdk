@@ -134,3 +134,16 @@ test('bare noninteractive RC and explicit JSON remain machine-list compatible', 
   assert.equal(json.calls.length, 1);
   assert.deepEqual(JSON.parse(json.output.join('')), { ok: true, machines: [] });
 });
+
+test('RC doctor and status delegate to the one remote diagnostic implementation', async () => {
+  const h = harness();
+  for (const action of ['doctor','status']) {
+    const args = [action,'--connection','conn_1','--json'];
+    const result = await runRc(args, {
+      ...h.options,
+      runRemoteImpl:async(received)=>{assert.deepEqual(received,args);return 2;},
+    });
+    assert.deepEqual(result,{ok:false,exit_code:2});
+  }
+  assert.equal(h.calls.length,0);
+});

@@ -8,7 +8,7 @@
   "counts": {
     "commands": 93,
     "capabilities": 93,
-    "packages": 55
+    "packages": 63
   },
   "commands": [
     {
@@ -249,6 +249,8 @@
       "topic": "runtime",
       "usage": [
         "agentsam rc  # interactive Connect/start, Inspect this machine, List account machines",
+        "agentsam rc status [--connection <id>] [--json]",
+        "agentsam rc doctor [--connection <id>] [--json]",
         "agentsam rc machines list [--service] [--json]",
         "agentsam rc machines create [--name <label>] [--lane local|remote|sandbox] [--substrate host|vm|container|sandbox] [--instance-id <id>] [--runtime-name <name>]",
         "agentsam rc machines update --connection <conn_id> [--name <label>] [--active|--inactive] [--default|--not-default] [--priority N] [--endpoint-url <https-url>]",
@@ -2390,6 +2392,56 @@
       "readiness": "unverified"
     },
     {
+      "avoid_when": [
+        "Do not treat this package as a distinct user-facing APP or assume any external transport is connected."
+      ],
+      "catalog_status": "classified",
+      "class": "package",
+      "commands": [],
+      "evidence": {
+        "directory": "packages/agentsam-communications",
+        "purpose_source": "package.json"
+      },
+      "execution_domains": [
+        "node",
+        "web"
+      ],
+      "id": "agentsam-communications",
+      "install": [
+        {
+          "command": "npm install @inneranimalmedia/agentsam-communications",
+          "package": "@inneranimalmedia/agentsam-communications",
+          "type": "npm"
+        }
+      ],
+      "kind": "capability-package",
+      "languages": [
+        "javascript"
+      ],
+      "name": "@inneranimalmedia/agentsam-communications",
+      "purpose": "Portable account-scoped communications with pluggable email transports, an iMessage channel and notification outbox support",
+      "registry": {
+        "kind": "npm",
+        "name": "@inneranimalmedia/agentsam-communications",
+        "public_claim": true
+      },
+      "review_required": [
+        "runtime-readiness"
+      ],
+      "schema": "agentsam.package.v1",
+      "status": "unknown",
+      "topics": [
+        "communications",
+        "outbox",
+        "imessage"
+      ],
+      "use_when": [
+        "Integrating account-scoped communications and notification outbox adapters."
+      ],
+      "version": "2.6.19",
+      "readiness": "unverified"
+    },
+    {
       "avoid_when": [],
       "catalog_status": "needs-review",
       "class": "package",
@@ -2410,6 +2462,7 @@
           "type": "npm"
         }
       ],
+      "kind": "provider-connector",
       "languages": [
         "javascript"
       ],
@@ -2573,6 +2626,7 @@
           "type": "npm"
         }
       ],
+      "kind": "contracts-package",
       "languages": [
         "javascript",
         "typescript"
@@ -2765,6 +2819,57 @@
       "readiness": "unverified"
     },
     {
+      "avoid_when": [
+        "Do not treat bundled widgets as independently installed APP identities."
+      ],
+      "catalog_status": "classified",
+      "class": "package",
+      "commands": [],
+      "evidence": {
+        "directory": "packages/agentsam-embeds",
+        "purpose_source": "package.json"
+      },
+      "execution_domains": [
+        "browser",
+        "web"
+      ],
+      "id": "agentsam-embeds",
+      "install": [
+        {
+          "command": "npm install @inneranimalmedia/agentsam-embeds",
+          "package": "@inneranimalmedia/agentsam-embeds",
+          "type": "npm"
+        }
+      ],
+      "kind": "embed-pack",
+      "languages": [
+        "javascript"
+      ],
+      "name": "@inneranimalmedia/agentsam-embeds",
+      "purpose": "Installable storefront embed pack: forms, store chat/inbox and AgentSamGrow capture, with editor field schemas and a dependency-free chat widget.",
+      "registry": {
+        "kind": "npm",
+        "name": "@inneranimalmedia/agentsam-embeds",
+        "public_claim": true
+      },
+      "review_required": [
+        "runtime-readiness"
+      ],
+      "schema": "agentsam.package.v1",
+      "status": "unknown",
+      "topics": [
+        "embeds",
+        "storefront",
+        "forms",
+        "chat"
+      ],
+      "use_when": [
+        "Embedding storefront forms, chat and capture widgets using the existing widget contracts."
+      ],
+      "version": "2.6.19",
+      "readiness": "unverified"
+    },
+    {
       "avoid_when": [],
       "catalog_status": "needs-review",
       "class": "package",
@@ -2807,6 +2912,54 @@
         "Canonical AgentSam runtime error normalization, classification, transport, remediation and rendering."
       ],
       "version": "2.6.15",
+      "readiness": "unverified"
+    },
+    {
+      "avoid_when": [
+        "Do not infer font assets are available or licensed from catalog declarations alone."
+      ],
+      "catalog_status": "classified",
+      "class": "package",
+      "commands": [],
+      "evidence": {
+        "directory": "packages/agentsam-fonts",
+        "purpose_source": "package.json"
+      },
+      "execution_domains": [
+        "browser"
+      ],
+      "id": "agentsam-fonts",
+      "install": [
+        {
+          "command": "npm install @inneranimalmedia/agentsam-fonts",
+          "package": "@inneranimalmedia/agentsam-fonts",
+          "type": "npm"
+        }
+      ],
+      "kind": "asset-package",
+      "languages": [
+        "javascript"
+      ],
+      "name": "@inneranimalmedia/agentsam-fonts",
+      "purpose": "Shared AgentSam font catalog client and lazy browser font loader.",
+      "registry": {
+        "kind": "npm",
+        "name": "@inneranimalmedia/agentsam-fonts",
+        "public_claim": true
+      },
+      "review_required": [
+        "runtime-readiness"
+      ],
+      "schema": "agentsam.package.v1",
+      "status": "unknown",
+      "topics": [
+        "fonts",
+        "assets"
+      ],
+      "use_when": [
+        "Loading fonts through the shared catalog client."
+      ],
+      "version": "0.1.0",
       "readiness": "unverified"
     },
     {
@@ -3317,6 +3470,57 @@
       "readiness": "unverified"
     },
     {
+      "avoid_when": [
+        "Do not confuse this reusable adapter with the embedded Completeful UI module or infer granted scopes."
+      ],
+      "catalog_status": "classified",
+      "class": "package",
+      "commands": [],
+      "evidence": {
+        "directory": "packages/providers/completeful",
+        "purpose_source": "package.json"
+      },
+      "execution_domains": [
+        "node",
+        "web"
+      ],
+      "id": "agentsam-provider-completeful",
+      "install": [
+        {
+          "command": "npm install @inneranimalmedia/agentsam-provider-completeful",
+          "package": "@inneranimalmedia/agentsam-provider-completeful",
+          "type": "npm"
+        }
+      ],
+      "kind": "provider-connector",
+      "languages": [
+        "javascript",
+        "typescript"
+      ],
+      "name": "@inneranimalmedia/agentsam-provider-completeful",
+      "purpose": "Portable Completeful provider adapter and AgentSam tool definitions.",
+      "registry": {
+        "kind": "npm",
+        "name": "@inneranimalmedia/agentsam-provider-completeful",
+        "public_claim": true
+      },
+      "review_required": [
+        "runtime-readiness"
+      ],
+      "schema": "agentsam.package.v1",
+      "status": "unknown",
+      "topics": [
+        "commerce",
+        "fulfillment",
+        "provider"
+      ],
+      "use_when": [
+        "Invoking the portable Completeful adapter with a separately authorized provider connection."
+      ],
+      "version": "2.6.14",
+      "readiness": "unverified"
+    },
+    {
       "avoid_when": [],
       "catalog_status": "needs-review",
       "class": "package",
@@ -3402,6 +3606,58 @@
         "AgentSam native scaffolder and lifecycle CLI for Cloudflare Rust/Wasm Workers"
       ],
       "version": "0.1.0",
+      "readiness": "unverified"
+    },
+    {
+      "avoid_when": [
+        "Replacing the machine daemon, shared account identity, connection registry, or device enrollment."
+      ],
+      "catalog_status": "classified",
+      "class": "package",
+      "commands": [
+        "agentsam-rc"
+      ],
+      "evidence": {
+        "directory": "packages/agentsam-rc",
+        "readme": "packages/agentsam-rc/README.md"
+      },
+      "execution_domains": [
+        "node",
+        "desktop"
+      ],
+      "id": "agentsam-rc",
+      "install": [
+        {
+          "command": "npm install @inneranimalmedia/agentsam-rc",
+          "package": "@inneranimalmedia/agentsam-rc",
+          "type": "npm"
+        }
+      ],
+      "kind": "plugin",
+      "languages": [
+        "javascript"
+      ],
+      "name": "@inneranimalmedia/agentsam-rc",
+      "purpose": "Standalone local and authenticated remote-control MCP plugin; does not own platform device enrollment, runtime, or account authority.",
+      "registry": {
+        "kind": "npm",
+        "name": "@inneranimalmedia/agentsam-rc",
+        "public_claim": true
+      },
+      "review_required": [
+        "runtime-readiness"
+      ],
+      "schema": "agentsam.package.v1",
+      "status": "unknown",
+      "topics": [
+        "mcp",
+        "remote-control",
+        "plugin"
+      ],
+      "use_when": [
+        "Providing local or authenticated remote-control MCP tools through authorized runtime connections."
+      ],
+      "version": "0.1.6",
       "readiness": "unverified"
     },
     {
@@ -4313,6 +4569,109 @@
     },
     {
       "avoid_when": [
+        "Do not infer live financial provider access from package exports."
+      ],
+      "catalog_status": "classified",
+      "class": "package",
+      "commands": [],
+      "evidence": {
+        "directory": "packages/financial-analytics",
+        "purpose_source": "package.json"
+      },
+      "execution_domains": [
+        "node",
+        "browser",
+        "web"
+      ],
+      "id": "financial-analytics",
+      "install": [
+        {
+          "command": "npm install @inneranimalmedia/financial-analytics",
+          "package": "@inneranimalmedia/financial-analytics",
+          "type": "npm"
+        }
+      ],
+      "kind": "capability-package",
+      "languages": [
+        "typescript"
+      ],
+      "name": "@inneranimalmedia/financial-analytics",
+      "purpose": "Provider-neutral financial analytics contracts and adaptive presentation for merchant, SaaS, and service businesses.",
+      "registry": {
+        "kind": "npm",
+        "name": "@inneranimalmedia/financial-analytics",
+        "public_claim": true
+      },
+      "review_required": [
+        "runtime-readiness"
+      ],
+      "schema": "agentsam.package.v1",
+      "status": "unknown",
+      "topics": [
+        "financial-analytics",
+        "commerce",
+        "ui"
+      ],
+      "use_when": [
+        "Implementing provider-neutral financial analytics and related presentation."
+      ],
+      "version": "2.6.19",
+      "readiness": "unverified"
+    },
+    {
+      "avoid_when": [
+        "Do not treat the plugin as the platform identity, application host, or runtime."
+      ],
+      "catalog_status": "classified",
+      "class": "package",
+      "commands": [
+        "geaux"
+      ],
+      "evidence": {
+        "directory": "packages/geaux",
+        "purpose_source": "package.json"
+      },
+      "execution_domains": [
+        "node",
+        "cli"
+      ],
+      "id": "geaux",
+      "install": [
+        {
+          "command": "npm install @inneranimalmedia/geaux",
+          "package": "@inneranimalmedia/geaux",
+          "type": "npm"
+        }
+      ],
+      "kind": "plugin",
+      "languages": [
+        "javascript"
+      ],
+      "name": "@inneranimalmedia/geaux",
+      "purpose": "Geaux, your senior engineering partner: a portable plugin for AI coding agents, and a command-line coding partner.",
+      "registry": {
+        "kind": "npm",
+        "name": "@inneranimalmedia/geaux",
+        "public_claim": true
+      },
+      "review_required": [
+        "runtime-readiness"
+      ],
+      "schema": "agentsam.package.v1",
+      "status": "unknown",
+      "topics": [
+        "coding",
+        "plugin",
+        "agent"
+      ],
+      "use_when": [
+        "Installing the portable coding-agent plugin or invoking the Geaux CLI."
+      ],
+      "version": "0.3.1",
+      "readiness": "unverified"
+    },
+    {
+      "avoid_when": [
         "Claiming .blend/.dwg/.usd/.ifc import or other reference-only extensions are semantically editable or exportable without registered and tested adapters.",
         "Treating an integrity-checked live reference as proof of parse, render, edit or semantic round-trip support.",
         "Replacing CAD Creator project authority, OCCT parametric modeling source or CoPro media timeline authority.",
@@ -4384,6 +4743,7 @@
           "type": "npm"
         }
       ],
+      "kind": "engine",
       "languages": [
         "typescript",
         "javascript",
@@ -4560,6 +4920,52 @@
       ],
       "version": "2.6.22",
       "review_required": [],
+      "readiness": "unverified"
+    },
+    {
+      "avoid_when": [
+        "Do not confuse protocol declarations with native daemon installation or tool execution."
+      ],
+      "catalog_status": "classified",
+      "class": "package",
+      "commands": [],
+      "evidence": {
+        "directory": "packages/runtime-protocol",
+        "purpose_source": "package.json"
+      },
+      "execution_domains": [
+        "node",
+        "desktop",
+        "remote"
+      ],
+      "id": "runtime-protocol",
+      "install": [],
+      "kind": "runtime-contract",
+      "languages": [
+        "javascript"
+      ],
+      "name": "@inneranimalmedia/runtime-protocol",
+      "purpose": "Portable agentsam.runtime.v1 contracts, account-scoped connection selection and pluggable execution adapters.",
+      "registry": {
+        "kind": "workspace",
+        "name": "@inneranimalmedia/runtime-protocol",
+        "public_claim": false
+      },
+      "review_required": [
+        "runtime-readiness"
+      ],
+      "schema": "agentsam.package.v1",
+      "status": "unknown",
+      "topics": [
+        "runtime",
+        "contracts",
+        "dispatch",
+        "connections"
+      ],
+      "use_when": [
+        "Selecting a runtime connection and dispatching operations through the canonical runtime protocol."
+      ],
+      "version": "0.1.0",
       "readiness": "unverified"
     },
     {

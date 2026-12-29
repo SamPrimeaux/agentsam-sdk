@@ -126,6 +126,9 @@ assert.match(
 assert.ok(pkg.files?.includes('src'), 'published files must include src');
 assert.ok(pkg.files?.includes('packages/identity'), 'published files must include identity workspace');
 assert.ok(pkg.files?.includes('packages/runtime-protocol/src'), 'published files must include runtime protocol source');
+const runtimeEmbed = 'apps/agentsam-go-worker/runtime/internal/agentserror/error-catalog.json';
+assert.ok(pkg.files?.includes(runtimeEmbed), 'published SDK must include the Go daemon go:embed input');
+assert.deepEqual(readJson(runtimeEmbed), errorCatalog, 'Go daemon embed and canonical error catalog must match');
 assert.ok(pkg.files?.includes('packages/agentsam-vault/src'), 'published files must include vault runtime source');
 assert.ok(pkg.files?.includes('packages/agentsam-brand/package.json'), 'published files must include brand package metadata');
 assert.ok(pkg.files?.includes('packages/agentsam-brand/src'), 'published files must include brand intelligence source');
