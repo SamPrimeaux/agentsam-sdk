@@ -340,35 +340,39 @@ export async function discoverGeminiModels(apiKey, fetchImpl = fetch) {
 }
 
 function xaiPricing(row) {
-  const input = Number(row?.prompt_text_token_price);
-  const cached = Number(row?.cached_prompt_text_token_price);
-  const output = Number(row?.completion_text_token_price);
-  if (![input, output].every(Number.isFinite)) return null;
+  const published = resolveProviderPricing({ provider: 'xai', provider_model_id: clean(row?.id) });
+  const positive = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null;
+  const input = positive(row?.prompt_text_token_price);
+  const cached = positive(row?.cached_prompt_text_token_price);
+  const output = positive(row?.completion_text_token_price);
+  if (input == null || output == null) return published;
   // xAI model API prices are returned in nanos per token. Convert to USD / million tokens.
-  const nanosToPerMillionUsd = (nanos) => Number.isFinite(nanos) ? nanos / 1000 : 0;
+  const cachedNanos = cached ?? (published?.cached_input != null ? published.cached_input * 1000 : input);
+  const knownThreshold = published?.thresholds?.[0];
+  const reportedThreshold = positiveInt(row?.long_context_threshold);
+  const longInput = positive(row?.prompt_text_token_price_long_context);
+  const longCached = positive(row?.cached_prompt_text_token_price_long_context);
+  const longOutput = positive(row?.completion_text_token_price_long_context);
+  const threshold = reportedThreshold != null ? reportedThreshold - 1 : knownThreshold?.input_tokens_gt;
+  // Partial live records do not erase independently documented long-context rates.
+  // Unknown models with an incomplete declared long-context price are unpriceable.
+  if (threshold != null && !knownThreshold && (longInput == null || longOutput == null)) return null;
+  const multipliers = knownThreshold?.multipliers || {};
   return Object.freeze({
-    currency: 'USD',
-    unit: 'per_million_tokens',
-    input: nanosToPerMillionUsd(input),
-    cached_input: nanosToPerMillionUsd(cached),
-    cache_write: nanosToPerMillionUsd(input),
-    output: nanosToPerMillionUsd(output),
-    thresholds: Object.freeze(
-      Number.isFinite(Number(row?.long_context_threshold))
-        ? [Object.freeze({
-            input_tokens_gt: Number(row.long_context_threshold),
-            applies_to_full_request: true,
-            multipliers: Object.freeze({
-              input: Number(row?.prompt_text_token_price_long_context) / input || 1,
-              cached_input: 1,
-              cache_write: Number(row?.prompt_text_token_price_long_context) / input || 1,
-              output: Number(row?.completion_text_token_price_long_context) / output || 1,
-            }),
-          })]
-        : [],
-    ),
+    currency: 'USD', unit: 'per_million_tokens', input: input / 1000,
+    cached_input: cachedNanos / 1000, cache_write: 0, output: output / 1000,
+    thresholds: Object.freeze(threshold != null ? [Object.freeze({
+      input_tokens_gt: threshold, applies_to_full_request: true,
+      multipliers: Object.freeze({
+        input: longInput != null ? longInput / input : multipliers.input || 1,
+        cached_input: longCached != null ? longCached / cachedNanos : multipliers.cached_input || 1,
+        cache_write: 1,
+        output: longOutput != null ? longOutput / output : multipliers.output || 1,
+      }),
+    })] : []),
     service_tier_multipliers: Object.freeze({ default: 1 }),
     source: 'https://api.x.ai/v1/models',
+    ...(published ? { reference_source: published.source } : {}),
     as_of: new Date().toISOString().slice(0, 10),
   });
 }

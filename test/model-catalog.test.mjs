@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { discoverMetaModels } from '../protocol/models/discovery.mjs';
+import { discoverMetaModels, discoverXaiModels } from '../protocol/models/discovery.mjs';
 import { calculateModelCost, getModelRecord, mergeModelReference, publishedPricingForModel } from '../src/models/index.js';
 
 test('Astra catalog separates technical window, reasoning controls, service tiers, and economics', () => {
@@ -114,4 +114,17 @@ test('credential-scoped discovery never assigns another provider or an unknown f
   assert.equal(byId['muse-ember-new'].context_window,null);
   assert.equal(byId['muse-ember-new'].pricing,null);
   assert.equal(byId['gpt-6.3-astra'].context_window,null);
+});
+
+test('xAI partial live price metadata cannot erase published long-context billing', async () => {
+  const response = await discoverXaiModels('test',async url => ({ok:true,json:async()=>url.endsWith('/language-models')?{models:[]}:{data:[
+    {id:'grok-4.7',prompt_text_token_price:2000,completion_text_token_price:6000},
+    {id:'grok-unknown',prompt_text_token_price:1000,completion_text_token_price:2000,long_context_threshold:200000}
+  ]}}));
+  const [grok, unknown] = response.models;
+  assert.equal(grok.pricing.input,2);
+  assert.equal(grok.pricing.cached_input,.5);
+  assert.equal(grok.pricing.thresholds[0].input_tokens_gt,199999);
+  assert.equal(grok.pricing.thresholds[0].multipliers.cached_input,2);
+  assert.equal(unknown.pricing,null);
 });

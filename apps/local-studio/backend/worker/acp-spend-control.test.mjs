@@ -13,7 +13,7 @@ function fixture(t){
   CREATE TABLE agentsam_agent_run_event(event_id TEXT PRIMARY KEY,run_id TEXT,seq INT,event_type TEXT,label TEXT,source_kind TEXT,source_name TEXT,evidence_json TEXT,UNIQUE(run_id,seq));
   CREATE TABLE agentsam_account_policy(account_id TEXT PRIMARY KEY,max_cost_per_call_usd REAL,max_cost_per_session_usd REAL);
   CREATE TABLE agentsam_model_catalog(model_key TEXT,provider TEXT,context_window INT,max_output_tokens INT,is_active INT,updated_at INT);
-  CREATE TABLE agentsam_model_pricing(id TEXT PRIMARY KEY,provider TEXT,model_key TEXT,pricing_kind TEXT,currency TEXT,input_rate_per_mtok REAL,output_rate_per_mtok REAL,cache_read_rate_per_mtok REAL,cache_write_5m_rate_per_mtok REAL,fast_mode_input_rate_per_mtok REAL,fast_mode_output_rate_per_mtok REAL,batch_input_rate_per_mtok REAL,batch_output_rate_per_mtok REAL,rate_card_json TEXT,billing_unit TEXT,long_ctx_threshold_tokens INT,long_ctx_input_rate_per_mtok REAL,long_ctx_output_rate_per_mtok REAL,source_url TEXT,source_verified_at TEXT,effective_from TEXT,effective_to TEXT,is_active INT DEFAULT 1,cache_write_1h_rate_per_mtok REAL,supports_prompt_cache INT,source_label TEXT,notes TEXT,modality TEXT,updated_at TEXT,UNIQUE(provider,model_key,pricing_kind,effective_from));
+  CREATE TABLE agentsam_model_pricing(id TEXT PRIMARY KEY,provider TEXT,model_key TEXT,pricing_kind TEXT,currency TEXT,input_rate_per_mtok REAL,output_rate_per_mtok REAL,cache_read_rate_per_mtok REAL,cache_write_5m_rate_per_mtok REAL,fast_mode_input_rate_per_mtok REAL,fast_mode_output_rate_per_mtok REAL,batch_input_rate_per_mtok REAL,batch_output_rate_per_mtok REAL,rate_card_json TEXT,billing_unit TEXT,long_ctx_threshold_tokens INT,long_ctx_input_rate_per_mtok REAL,long_ctx_output_rate_per_mtok REAL,source_url TEXT,source_verified_at TEXT,effective_from TEXT,effective_to TEXT,is_active INT DEFAULT 1,cache_write_1h_rate_per_mtok REAL,supports_prompt_cache INT,supports_batch INT,supports_fast_mode INT,source_label TEXT,notes TEXT,modality TEXT,updated_at TEXT,UNIQUE(provider,model_key,pricing_kind,effective_from));
   CREATE TABLE d1_migrations(name TEXT UNIQUE);
   INSERT INTO agentsam_account_policy VALUES('a',1,.00025),('b',1,1);
   INSERT INTO agentsam_agent_run(id,account_id,parent_run_id,status,cancel_requested,model_key) VALUES ('root','a',NULL,'running',0,NULL),('child','a','root','running',0,NULL),('helper','a','child','running',0,NULL),('other','b',NULL,'running',0,NULL);`);
@@ -137,4 +137,8 @@ test('1502 migration preserves prior rows, installs dated pricing and reruns wit
   assert.equal((await loadModelFacts(db,'gemini:gemini-4-neon',{asOf:'2027-01-11T23:59:59Z'})).pricing.cache_write,0);
   assert.equal((await loadModelFacts(db,'gemini:gemini-4-neon',{asOf:'2027-01-12T00:00:00Z'})).pricing.cache_write,3.75);
   assert.equal((await loadModelFacts(db,'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1214',{asOf:'2026-12-29'})).pricing.input,.3);
+  const sol = (await loadModelFacts(db,'openai:gpt-6.2-sol',{asOf:'2026-12-29'})).pricing;
+  assert.equal(sol.cached_input,.1);
+  assert.equal(sol.thresholds[0].input_tokens_gt,272000);
+  assert.equal(sol.service_tier_multipliers.flex,undefined);
 });
