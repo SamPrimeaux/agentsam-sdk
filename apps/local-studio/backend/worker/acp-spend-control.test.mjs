@@ -86,8 +86,11 @@ test('non-OpenAI models reserve at their published context-window bound, not a b
     assert.equal(receipt.units,units);
     assert.equal(receipt.model_key,model_key);
   }
+  for(const model_key of ['anthropic:claude-opus-5-6','gemini:gemini-4-neon','xai:grok-4.7']){
+    const receipt=await reserveAcpSpend(db,'a','child',{model_key,input_tokens:20_000,max_output_tokens:4096,bound:'provider_count'});
+    assert.equal(receipt.units,costUnits(contextWindowCostBound({context_window:20_000},publishedPricingForModel(model_key),4096)));
+  }
   const refused=error=>error.code==='spend_cost_bound_unavailable';
   await assert.rejects(reserveAcpSpend(db,'a','child',{...request,model_key:'meta:not-published'}),refused);
-  await assert.rejects(reserveAcpSpend(db,'a','child',{...request,bound:undefined}),refused);
   await assert.rejects(reserveAcpSpend(db,'a','child',{...request,max_output_tokens:undefined}),refused);
 });

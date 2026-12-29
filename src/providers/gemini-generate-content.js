@@ -25,7 +25,8 @@ function usageParts(response = {}) {
     input_tokens: integer(usage.promptTokenCount),
     cached_input_tokens: integer(usage.cachedContentTokenCount),
     cache_write_tokens: 0,
-    output_tokens: integer(usage.candidatesTokenCount),
+    // Thinking tokens are billed as output but reported outside candidates.
+    output_tokens: integer(usage.candidatesTokenCount) + integer(usage.thoughtsTokenCount),
     reasoning_tokens: integer(usage.thoughtsTokenCount),
   };
 }
@@ -64,9 +65,9 @@ export function createGeminiGenerateContentAdapter(options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   const baseUrl = clean(options.baseUrl || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
 
-  async function request(model, body, params = {}) {
+  async function request(model, body, params = {}, method = 'generateContent') {
     if (!apiKey) throw new Error('gemini_api_key_required');
-    const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const url = `${baseUrl}/models/${encodeURIComponent(model)}:${method}?key=${encodeURIComponent(apiKey)}`;
     const response = await fetchImpl(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -98,6 +99,9 @@ export function createGeminiGenerateContentAdapter(options = {}) {
         ...(Number(params.maxOutputTokens) > 0 ? { maxOutputTokens: Number(params.maxOutputTokens) } : {}),
       },
     };
+    if (params.countOnly) {
+      return (await request(model, { generateContentRequest: { model: `models/${model}`, ...body } }, params, 'countTokens')).totalTokens;
+    }
 
     emit(emitFn, 'model.started', {
       provider: 'gemini',

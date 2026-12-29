@@ -3,13 +3,12 @@ import { contextWindowCostBound, costUnits, responseCostBound } from '@inneranim
 import { nextEventSeq } from '@inneranimalmedia/agentsam-sdk/acp/event-sequence';
 
 // Recompute the bound the client was admitted against (see providers/factory.js).
-// OpenAI models carry a counted input. Other providers have no counting endpoint,
-// so the client declares the model's whole context window, priced here from the
-// published rate card. No verified price, no admission.
+// The client declares the input it was bounded at (a provider count, or the model's
+// whole context window); the price always comes from here: the SDK catalog for OpenAI,
+// the published rate card for every other provider. No verified price, no admission.
 function reservationBound(record, input) {
   if (record) return responseCostBound(record, input.input_tokens, input.max_output_tokens);
-  const pricing = input?.bound === 'context_window' ? publishedPricingForModel(input.model_key) : null;
-  return contextWindowCostBound({ context_window: input?.input_tokens }, pricing, input?.max_output_tokens);
+  return contextWindowCostBound({ context_window: input?.input_tokens }, publishedPricingForModel(input?.model_key), input?.max_output_tokens);
 }
 
 // One root journal owns the reservation ledger for the entire execution tree.
