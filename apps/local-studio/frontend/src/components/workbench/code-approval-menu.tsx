@@ -177,6 +177,7 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         </button>
       </header>
       <div className="code-approval-options" role="group" aria-label="Account execution policy">
+        <p className="code-approval-empty">Confirm protected policy changes with your registered approval key.</p>
         <button type="button" className="code-approval-option" data-mode="auto" aria-pressed={mode === "auto"} disabled={busy || mode === null} onClick={() => void saveMode("auto")}>
           <ShieldCheck size={21} aria-hidden="true" />
           <span><strong>Run automatically</strong><small>Run tools covered by granted plugin scopes without per-tool prompts. Account-wide restrictions still apply.</small></span>
@@ -201,13 +202,16 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
       </div>
       {error && <p role="alert" className="code-approval-error">{error}</p>}
       {desktop && needsDeviceKeySetup(error) && (
-        <button type="button" className="code-approval-setup" onClick={openSecuritySettings}>Open AgentSam Security</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="code-approval-setup" disabled={busy} onClick={openSecuritySettings}>Open AgentSam Security</button>
+          {hasBrowserKey && <button type="button" className="code-approval-setup" disabled={busy} onClick={openBrowserApprovals}>Use browser passkey</button>}
+        </div>
       )}
       {busy && <p role="status" className="code-approval-empty">{action === "approve" ? (desktop ? "Waiting for Touch ID or the approval receipt…" : "Waiting for your browser passkey or the approval receipt…") : action === "deny" ? "Recording denial…" : action === "policy" ? "Saving account policy…" : "Loading approvals…"}</p>}
       {items.length > 0 && listReady && (!security || security.passkeys.length > 0) && <div className="code-approval-empty">
         <p>{desktop ? (hasDeviceKey === false ? "This account has no enrolled desktop Touch ID key. Set up this Mac in Security settings and authorize it with your existing passkey." : "In AgentSam.app, protected approvals use this Mac’s enrolled Touch ID key.") : (hasBrowserKey === false ? "Your account has an AgentSam.app Touch ID key but no registered browser passkey. Protected approvals must be confirmed on the enrolled Mac." : "Protected approvals open your browser’s passkey chooser. Select the registered passkey from Apple Passwords, Google Password Manager, or your security key.")}</p>
         {!desktop && hasDeviceKey !== false && desktopLink && <p><a href={desktopLink}>Open AgentSam.app</a> — go to Companion → Approvals and review the same request.</p>}
-        {desktop && hasBrowserKey && <p>
+        {desktop && hasBrowserKey && !needsDeviceKeySetup(error) && <p>
           <button type="button" className="code-approval-setup" disabled={busy} onClick={openBrowserApprovals}>Use browser passkey</button>
           {" "}Sign in to the same account, then open Companion → Approvals.
         </p>}
