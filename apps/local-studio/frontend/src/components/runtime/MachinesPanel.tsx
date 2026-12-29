@@ -3,6 +3,7 @@ import { createMachineEnrollment, listMachines, machineEnrollmentCommand, machin
 import { verifyMachineRuntime, listMachineProbeHistory, runMachineAction } from "@/lib/machines/client";
 
 const host: SettingsMachineHost = {
+  openConnections: () => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/connections" } })),
   list: listMachines,
   update: updateMachine,
   setTunnel: setMachineTunnel,

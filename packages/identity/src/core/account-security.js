@@ -91,7 +91,20 @@ export function toUnixSeconds(value) {
  * @param {Record<string, unknown>} row
  * @param {string|null} currentSessionId
  */
+/** Coarse device and browser names for the sessions list; never the raw string. */
+export function describeUserAgent(userAgent) {
+  const ua = String(userAgent || '');
+  if (!ua) return null;
+  const device = /iPhone/i.test(ua) ? 'iPhone' : /iPad/i.test(ua) ? 'iPad' : /Android/i.test(ua) ? 'Android'
+    : /Macintosh|Mac OS X/i.test(ua) ? 'Mac' : /Windows/i.test(ua) ? 'Windows PC' : /CrOS/i.test(ua) ? 'Chromebook'
+    : /Linux/i.test(ua) ? 'Linux' : null;
+  const browser = /Edg(?:A|iOS)?\//.test(ua) ? 'Edge' : /Firefox\/|FxiOS\//.test(ua) ? 'Firefox'
+    : /Chrome\/|CriOS\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : null;
+  return device || browser ? { device, browser } : null;
+}
+
 export function publicSession(row, currentSessionId) {
+  const agent = describeUserAgent(row.user_agent);
   return {
     id: row.id,
     type: row.type || 'browser',
@@ -99,6 +112,8 @@ export function publicSession(row, currentSessionId) {
     app_id: row.app_id || null,
     client_id: row.client_id || null,
     device_name: row.device_name || null,
+    device: agent?.device || null,
+    browser: agent?.browser || null,
     platform: row.platform || null,
     os_version: row.os_version || null,
     app_version: row.app_version || null,

@@ -228,7 +228,7 @@ export function createAccountSecurityStore(db, config) {
         // until the account-auth migration is applied. Keep account self-service
         // available during rolling upgrades while exposing every field that exists.
         const optionalColumns = [
-          'account_id', 'auth_flow_id', 'app_id', 'client_id', 'device_name',
+          'account_id', 'auth_flow_id', 'app_id', 'client_id', 'device_name', 'user_agent',
           'platform', 'os_version', 'app_version', 'sdk_version', 'auth_method', 'verified_at',
         ];
         const availableColumns = [];

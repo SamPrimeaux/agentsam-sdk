@@ -76,6 +76,7 @@
     "@inneranimalmedia/agentsam-contracts": "^2.6.21"
   },
   "dependencies": {
-    "@inneranimalmedia/agentsam-key-manager": "^2.6.19"
+    "@inneranimalmedia/agentsam-key-manager": "^2.6.19",
+    "uqr": "0.1.3"
   }
 }

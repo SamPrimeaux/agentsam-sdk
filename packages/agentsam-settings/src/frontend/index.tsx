@@ -19,6 +19,7 @@ import { CommandRegistryView, HooksRegistryView } from "./runtime-catalog";
 import { BuiltinWidget, creativeWidgetCover } from "@inneranimalmedia/agentsam-workbench/widgets";
 import type { AgentSamWidgetProviderData } from "@inneranimalmedia/agentsam-contracts/widgets";
 export { SettingsThemeGallery } from "./themes";
+export { SettingsConnectionsPanel, connectedDeviceName, normalizeConnectionCode, reachableConnection, type SettingsConnectionsHost, type SettingsConnectionInvite, type SettingsConnectionLink } from "./connections";
 export { SettingsMachinesPanel, settingsMachineStatus, settingsMachineAggregateStatus, settingsMachineCheckedConnection, settingsMachineProbeFailure, settingsMachineEnrollmentMatch, type SettingsMachineEnrollment, type SettingsMachineHost, type SettingsMachine, type SettingsMachineConnection, type SettingsMachineProbeFailure } from "./machines";
 export { SETTINGS_SNAPSHOT_TIMEOUT_MS, snapshotSettingsWithTimeout } from "./snapshot-timeout";
 import {
@@ -43,6 +44,7 @@ import {
   FolderOpen,
   GitPullRequest,
   Globe2,
+  MonitorSmartphone,
   HardDrive,
   Image as ImageIcon,
   KeyRound,
@@ -120,6 +122,7 @@ const ICONS: Record<string, LucideIcon> = {
   code: Code2,
   network: Globe2,
   runtime: Cpu,
+  connections: MonitorSmartphone,
   webhook: Webhook,
   theme: Paintbrush,
   storage: Database,
@@ -3055,6 +3058,7 @@ function GeneralView({
     {
       title: "Connections",
       rows: [
+        { icon: MonitorSmartphone, label: "Connections", description: "Connect your phone and other computers", onClick: () => openUnit("connections") },
         { icon: Globe2, label: "Browser & Network", description: "Browser, device tunnel and provider connections", onClick: () => openUnit("network") },
         { icon: KeyRound, label: "Keys & Secrets", description: "Account credentials and provider secrets", onClick: () => openUnit("keys") },
       ],
