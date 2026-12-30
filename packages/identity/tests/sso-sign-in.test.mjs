@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ssoCredentials, ssoAuthorizationUrl, exchangeSsoCode } from '../src/oauth/sso.js';
 import { handleIdentityWorkerRequest } from '../src/server/worker-router.js';
 
 const origin = 'https://studio.example.test';
@@ -67,4 +68,12 @@ test('unknown providers are refused and enabled ones are listed', async () => {
     assert.match((await h.call('/api/oauth/sso/nope/start')).headers.get('location'), /oauth_not_configured/);
     assert.deepEqual((await (await h.call('/api/oauth/sso/providers')).json()).providers, [{ id: 'acme', label: 'Acme' }]);
   } finally { h.restore(); }
+});
+
+test('a public client keeps its resource parameter and sends no secret', async () => {
+  const creds = ssoCredentials({ ...definition, clientSecret: null, authUrl: definition.authUrl + '?resource=https%3A%2F%2Fapi.example.test' }, { id: 'acme', origin });
+  assert.equal(new URL(ssoAuthorizationUrl(creds, { state: 's', codeChallenge: 'c' })).searchParams.get('resource'), 'https://api.example.test');
+  let body;
+  await exchangeSsoCode(creds, { code: 'c', codeVerifier: 'v' }, async (_url, init) => { body = init.body; return Response.json({}); });
+  assert.equal(body.has('client_secret'), false);
 });

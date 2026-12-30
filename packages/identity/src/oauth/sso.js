@@ -16,7 +16,8 @@ function isHttps(value) {
 /** Returns OAuth credentials for the router, or null when the row is unusable. */
 export function ssoCredentials(definition, { id, origin }) {
   const { clientId, clientSecret, authUrl, tokenUrl, userInfoUrl } = definition || {};
-  if (!clientId || !clientSecret || ![authUrl, tokenUrl, userInfoUrl].every(isHttps)) return null;
+  // A public client has no secret; PKCE protects its code exchange.
+  if (!clientId || ![authUrl, tokenUrl, userInfoUrl].every(isHttps)) return null;
   return {
     lane: 'sso', clientId, clientSecret,
     redirectUri: `${origin}${SSO_PATH_PREFIX}${id}/callback`,
@@ -40,7 +41,8 @@ export async function exchangeSsoCode(creds, { code, codeVerifier }, fetchImpl =
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
     body: new URLSearchParams({
       grant_type: 'authorization_code', code, code_verifier: codeVerifier,
-      client_id: creds.clientId, client_secret: creds.clientSecret, redirect_uri: creds.redirectUri,
+      client_id: creds.clientId, redirect_uri: creds.redirectUri,
+      ...(creds.clientSecret ? { client_secret: creds.clientSecret } : {}),
     }),
     redirect: 'manual',
   });

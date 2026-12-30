@@ -310,6 +310,7 @@
       "type": "string",
       "enum": [
         "portable",
+        "agentsam",
         "inneranimalmedia",
         "google",
         "github",

@@ -1,8 +1,11 @@
 /**
- * SSO providers are rows in oauth_providers. A row is offered for sign-in only
- * when it is enabled, has a userinfo URL and points at a vault secret.
+ * SSO providers are rows in oauth_providers. A row is offered for sign-in when
+ * it is enabled, has a client id and userinfo URL, and either points at a vault
+ * secret or registers its SSO callback as a public (PKCE only) client.
  */
-const USABLE = `is_enabled = 1 AND COALESCE(vault_client_secret_id, '') <> '' AND user_info_url <> '' AND client_id <> ''`;
+const USABLE = `is_enabled = 1 AND user_info_url <> '' AND client_id <> ''
+  AND (COALESCE(vault_client_secret_id, '') <> ''
+    OR instr(COALESCE(redirect_uris, ''), '/api/oauth/sso/' || id || '/callback') > 0)`;
 
 function scopeList(value) {
   try {
@@ -25,14 +28,19 @@ export function createSsoProviders(env, decryptSecret) {
          FROM oauth_providers WHERE id = ? AND ${USABLE}`,
       ).bind(id).first();
       if (!row) return null;
-      const secret = await env.DB.prepare(
-        `SELECT id, account_id, secret_name, service_name, secret_value_encrypted, metadata_json
-         FROM user_secrets WHERE id = ? AND is_active = 1`,
-      ).bind(row.vault_client_secret_id).first();
-      if (!secret) return null;
+      let clientSecret = null;
+      if (row.vault_client_secret_id) {
+        const secret = await env.DB.prepare(
+          `SELECT id, account_id, secret_name, service_name, secret_value_encrypted, metadata_json
+           FROM user_secrets WHERE id = ? AND is_active = 1`,
+        ).bind(row.vault_client_secret_id).first();
+        // A row that names a secret never falls back to a public client.
+        if (!secret) return null;
+        clientSecret = await decryptSecret(env, secret, secret.account_id);
+      }
       return {
         clientId: row.client_id,
-        clientSecret: await decryptSecret(env, secret, secret.account_id),
+        clientSecret,
         authUrl: row.auth_url, tokenUrl: row.token_url, userInfoUrl: row.user_info_url,
         scopes: scopeList(row.scopes),
       };
