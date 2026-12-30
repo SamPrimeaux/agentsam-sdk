@@ -100,12 +100,26 @@ const GROUPS = Object.freeze([
     id: 'ai',
     label: 'Model and workflow machinery',
     commands: [
-      ['models', 'Model discovery and availability'],
+      ['models --all', 'Print every available model in one-line rows'],
       ['hooks', 'Lifecycle sources, dispatch order and receipts'],
       ['skills', 'Portable reusable skill vocabulary'],
       ['context', 'Context economics and Git bridge'],
       ['eval', 'Evaluation fixtures and telemetry'],
       ['ollama', 'Local model/runtime helpers'],
+    ],
+  },
+  {
+    id: 'integrations',
+    label: 'Agents and integrations',
+    commands: [
+      ['agent list', 'List available agent connections'],
+      ['agent list --registry', 'Browse registered ACP agents'],
+      ['acp registry', 'Inspect the ACP agent registry'],
+      ['acp --help', 'Connect or launch an ACP agent'],
+      ['a2a --help', 'Discover peer agents, send and track tasks'],
+      ['mcp', 'Browse MCP connections and tools'],
+      ['mcp factory create', 'Guided MCP project setup'],
+      ['mcp discover templates', 'Browse MCP scaffolding presets'],
     ],
   },
   {

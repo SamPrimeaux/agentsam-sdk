@@ -7,9 +7,9 @@ import { getCliCommand } from '../../src/cli/command-catalog.js';
 
 const strip = (text) => text.replace(/\x1b\[[0-9;]*m/g, '');
 
-test('home watermark stays compact instead of scaling to the largest available logo', () => {
-  assert.equal(pickMark(177, 92), COMPACT_MARK);
-  assert.equal(pickMark(120, 40), AGENTSAM_MARK.small);
+test('home mark adapts without scaling to the largest available logo', () => {
+  assert.equal(pickMark(177, 92), AGENTSAM_MARK.medium);
+  assert.equal(pickMark(120, 40), AGENTSAM_MARK.medium);
   assert.equal(pickMark(80, 24), AGENTSAM_MARK.small);
   assert.equal(pickMark(40, 12), null);
   assert.ok(COMPACT_MARK[0].length / 177 <= 0.16);

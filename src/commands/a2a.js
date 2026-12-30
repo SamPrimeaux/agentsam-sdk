@@ -13,6 +13,11 @@ const clean=v=>typeof v==='string'?v.trim():'';
 const error=(rpcCode,message)=>Object.assign(processError(message, { command: 'agentsam a2a', reason: [-32700, -32600, -32601, -32602].includes(rpcCode) ? 'input_invalid' : 'execution_failed' }),{rpcCode});
 const invalid=message=>{throw error(-32602,message);};
 const unknown=()=>error(-32001,'Task not found');
+function assertDedicatedCredential(token) {
+  if (typeof token === 'string' && /^(aak_|brk_)/.test(token.trim())) {
+    throw processError('Use a resource-specific A2A credential, not a platform account or bridge key', { command: 'agentsam a2a', reason: 'input_invalid' });
+  }
+}
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const states=new Set(['UNSPECIFIED','SUBMITTED','WORKING','COMPLETED','FAILED','CANCELED','INPUT_REQUIRED','REJECTED','AUTH_REQUIRED'].map(s=>'TASK_STATE_'+s));
@@ -49,6 +54,7 @@ export async function callA2a(url,method,params,{token=process.env.AGENTSAM_A2A_
   const endpoint=safeA2aUrl(url);const id=randomUUID();
   const stream=['SendStreamingMessage','SubscribeToTask'].includes(method);
   const headers={'content-type':'application/json','accept':stream?'text/event-stream':'application/json','A2A-Version':VERSION};
+  assertDedicatedCredential(token);
   if(token)headers.authorization='Bearer '+token;
   const res=await fetchImpl(endpoint,{method:'POST',redirect:'error',signal,headers,body:JSON.stringify({jsonrpc:'2.0',id,method,params})});
   if(!res.ok)throw processError('A2A endpoint returned HTTP '+res.status, { command: 'agentsam a2a', reason: 'transport_unreachable' });
@@ -109,6 +115,7 @@ const failure=(id,e)=>({jsonrpc:'2.0',id:id??null,error:{code:e.rpcCode??-32603,
 
 export function createA2aServer({client,token,endpoint,pollMs=500,runListLimit=1000,waitTimeoutMs=60000}={}){
   if(!client||typeof client.start!=='function'||typeof client.getRun!=='function')throw new TypeError('Authorized AgentSam run client required');
+  assertDedicatedCredential(token);
   if(typeof token!=='string'||token.length<32)throw processError('Set AGENTSAM_A2A_TOKEN to a dedicated service credential of at least 32 characters', { command: 'agentsam a2a', reason: 'auth_missing', hints: { next: 'Set AGENTSAM_A2A_TOKEN to a dedicated service credential.' } });
   if(!Number.isInteger(runListLimit)||runListLimit<1||runListLimit>10000)throw new RangeError('runListLimit must be 1–10000');
   const scope=createHmac('sha256',token).update('agentsam-a2a-service-v1').digest('hex').slice(0,24);
@@ -294,17 +301,58 @@ export function createA2aServer({client,token,endpoint,pollMs=500,runListLimit=1
   });
 }
 
-const HELP='AgentSam · A2A 1.0 JSON-RPC\n  agentsam a2a discover <origin-or-card-url>\n  agentsam a2a send <endpoint> --prompt <text> [--stream|--async]\n  agentsam a2a task get|cancel|watch <endpoint> <task-id>\n  agentsam a2a task list <endpoint>  (account-scoped history; requires updated control plane)\n  agentsam a2a serve [--port <number>]\n  Serve binds loopback and requires AGENTSAM_A2A_TOKEN; client bearer: AGENTSAM_A2A_CLIENT_TOKEN.\n';
+const LOCAL_ENDPOINT = 'http://127.0.0.1:8788/a2a';
+const HELP = [
+  'AgentSam · Agent-to-Agent (A2A 1.0)',
+  'Delegate tasks to another agent and follow their progress.',
+  '',
+  '  Local service (two terminals; same dedicated A2A credential):',
+  '    agentsam a2a serve',
+  '    agentsam a2a discover --local',
+  '    agentsam a2a task list --local',
+  '    agentsam a2a send --local --prompt "Describe this workspace" --async',
+  '    agentsam a2a task get --local <task-id>',
+  '    agentsam a2a task watch --local <task-id>',
+  '    agentsam a2a task cancel --local <task-id>',
+  '',
+  '  Remote agent (use its HTTPS endpoint and resource-specific client credential):',
+  '    agentsam a2a discover <origin-or-card-url>',
+  '    agentsam a2a send <endpoint> --prompt "Describe the task"',
+  '    agentsam a2a send <endpoint> --prompt "Describe the task" --stream',
+  '    agentsam a2a send <endpoint> --prompt "Describe the task" --async',
+  '    agentsam a2a task list <endpoint>',
+  '    agentsam a2a task get <endpoint> <task-id>',
+  '    agentsam a2a task watch <endpoint> <task-id>',
+  '    agentsam a2a task cancel <endpoint> <task-id>',
+  '',
+  '  Authentication:',
+  '    The run control plane uses your AgentSam account session or scoped AGENTSAM_API_KEY.',
+  '    Local service: dedicated AGENTSAM_A2A_TOKEN; --local reuses it on loopback.',
+  '    Remote client: AGENTSAM_A2A_CLIENT_TOKEN for the selected resource.',
+  '    Never send a platform account or bridge key to an arbitrary A2A endpoint.',
+  '    agentsam a2a serve --port 8789   (custom loopback port; specify the URL as a client)',
+  '    Task history requires a compatible control plane.',
+  '',
+].join('\n');
+
+// The explicit local shortcut may reuse the dedicated service credential, but
+// never sends a platform account/service key or the local secret to a remote URL.
+function a2aCliTarget(value, options) {
+  const env = options.env || process.env;
+  if (value !== '--local') return { url: value, options: { ...options, token: options.token ?? env.AGENTSAM_A2A_CLIENT_TOKEN ?? '' } };
+  const token = options.token ?? env.AGENTSAM_A2A_TOKEN ?? env.AGENTSAM_A2A_CLIENT_TOKEN;
+  return { url: LOCAL_ENDPOINT, options: { ...options, token: token || '' } };
+}
 export async function runA2a(argv=[],options={}){
   const write=options.write||((s)=>process.stdout.write(s));
   const sub=argv[0]||'help';
   if(sub==='help'||argv.includes('--help')||argv.includes('-h')){write(HELP);return 0;}
   if(sub==='discover'){
     if(!argv[1]||argv.slice(2).some(x=>x!=='--json'))invalid('Specify an agent origin or card URL');
-    write(JSON.stringify(await discoverA2a(argv[1],options),null,2)+'\n');return 0;
+    write(JSON.stringify(await discoverA2a(a2aCliTarget(argv[1],options).url,options),null,2)+'\n');return 0;
   }
   if(sub==='send'){
-    const url=argv[1];let prompt='',stream=false,asyncMode=false;
+    const target=a2aCliTarget(argv[1],options);let prompt='',stream=false,asyncMode=false;
     for(let i=2;i<argv.length;i++){
       if(argv[i]==='--prompt'&&i+1<argv.length)prompt=argv[++i];
       else if(argv[i]==='--stream')stream=true;
@@ -312,13 +360,14 @@ export async function runA2a(argv=[],options={}){
       else if(argv[i]!=='--json')invalid('Unknown A2A send option');
     }
     if(!clean(prompt)||stream&&asyncMode)invalid('Provide --prompt and choose one execution mode');
-    const v=await callA2a(url,stream?'SendStreamingMessage':'SendMessage',{message:{messageId:randomUUID(),role:'ROLE_USER',parts:[{text:prompt}]},configuration:{returnImmediately:asyncMode}},{...options,onEvent:x=>write(JSON.stringify(x)+'\n')});
+    const v=await callA2a(target.url,stream?'SendStreamingMessage':'SendMessage',{message:{messageId:randomUUID(),role:'ROLE_USER',parts:[{text:prompt}]},configuration:{returnImmediately:asyncMode}},{...target.options,onEvent:x=>write(JSON.stringify(x)+'\n')});
     if(!stream)write(JSON.stringify(v,null,2)+'\n');return 0;
   }
   if(sub==='task'){
     const method={get:'GetTask',cancel:'CancelTask',list:'ListTasks',watch:'SubscribeToTask'}[argv[1]];
-    if(!method||!argv[2]||(method!=='ListTasks'&&!argv[3])||argv.slice(method==='ListTasks'?3:4).some(x=>x!=='--json'))invalid('Use a2a task get|cancel|watch <endpoint> <id>, or task list <endpoint>');
-    const x=await callA2a(argv[2],method,method==='ListTasks'?{}:{id:argv[3]},{...options,onEvent:e=>write(JSON.stringify(e)+'\n')});
+    if(!method||!argv[2]||(method!=='ListTasks'&&!argv[3])||argv.slice(method==='ListTasks'?3:4).some(x=>x!=='--json'))invalid('Choose a task action: get, cancel, watch or list. Run agentsam a2a --help for individual commands.');
+    const target=a2aCliTarget(argv[2],options);
+    const x=await callA2a(target.url,method,method==='ListTasks'?{}:{id:argv[3]},{...target.options,onEvent:e=>write(JSON.stringify(e)+'\n')});
     if(method!=='SubscribeToTask')write(JSON.stringify(x,null,2)+'\n');return 0;
   }
   if(sub==='serve'){
