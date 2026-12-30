@@ -1924,6 +1924,8 @@ function PluginCustomizeView({
                       const scopes=result.missingScopes?.length ? ` Missing scopes: ${result.missingScopes.join(", ")}.` : "";
                       const issue=!missing && !scopes && result.errorCode ? ` · ${result.errorCode}` : "";
                       setNotice(`Partial · ${result.toolCount??0}/${result.expectedToolCount} tools.${missing}${scopes}${issue}`);
+                    }else if(result.status==="unknown" && !result.errorCode){
+                      setNotice(`Connected · ${result.toolCount??0} tools`);
                     }else{
                       setNotice(`Check failed: ${result.status}${result.errorCode ? ` · ${result.errorCode}` : ""}`);
                     }
