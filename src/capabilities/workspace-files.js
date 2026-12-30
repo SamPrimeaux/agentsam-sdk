@@ -6,8 +6,11 @@ import crypto from 'node:crypto';
 const MAX_BYTES=512*1024;
 const SKIP_DIRS=new Set(['.git','node_modules','.agentsam','.next','dist','build','coverage','.venv','venv']);
 const PROTECTED=new Set(['.git','node_modules','.env','.npmrc','.pypirc','.netrc','.ssh','.aws','.config','.agentsam']);
-const unsafePart=(part)=>PROTECTED.has(part)||part.startsWith('.env.')||part.endsWith('.pem')||part.endsWith('.key');
+const unsafePart=(part)=>{const name=part.toLowerCase();return PROTECTED.has(name)||name.startsWith('.env.')||name.endsWith('.pem')||name.endsWith('.key');};
 const hash=(value)=>crypto.createHash('sha256').update(value).digest('hex');
+function entryStat(filename){
+ try{return fs.lstatSync(filename)}catch(error){if(error?.code==='ENOENT')return null;throw error}
+}
 function scope(root,filename,{create=false}={}){
  if(!root || typeof filename !== 'string' || !filename || path.isAbsolute(filename)) throw new Error('workspace_relative_path_required');
  const absoluteRoot=fs.realpathSync(root);
@@ -19,8 +22,13 @@ function scope(root,filename,{create=false}={}){
  if(!fs.existsSync(parent))throw new Error('workspace_parent_not_found');
  const realParent=fs.realpathSync(parent);
  if(realParent!==absoluteRoot && !realParent.startsWith(absoluteRoot+path.sep)) throw new Error('workspace_symlink_escape');
- if(fs.existsSync(requested) && fs.lstatSync(requested).isSymbolicLink())throw new Error('workspace_symlink_not_allowed');
- return {root:absoluteRoot,filename:requested,relative};
+ // The canonical parent must be the very parent requested, not an alias into
+ // another directory (including a protected directory inside this workspace).
+ if(realParent!==parent)throw new Error('workspace_symlink_not_allowed');
+ const stat=entryStat(requested);
+ if(stat?.isSymbolicLink())throw new Error('workspace_symlink_not_allowed');
+ if(stat?.isFile()&&stat.nlink!==1)throw new Error('workspace_protected_path');
+ return {root:absoluteRoot,filename:requested,relative,stat};
 }
 export function workspaceRead(input={},projectRoot){
  const target=scope(projectRoot,input.path);
@@ -36,16 +44,29 @@ export function workspaceRead(input={},projectRoot){
 export function workspaceWrite(input={},projectRoot){
  const target=scope(projectRoot,input.path,{create:true});
  if(typeof input.content!=='string'||Buffer.byteLength(input.content)>MAX_BYTES||input.content.includes('\0'))throw new Error('workspace_write_content_invalid');
- const exists=fs.existsSync(target.filename);
- const previous=exists?fs.readFileSync(target.filename):null;
+ if(target.stat&&!target.stat.isFile())throw new Error('workspace_not_regular_file');
+ if(target.stat?.size>MAX_BYTES)throw new Error('workspace_write_existing_file_too_large');
+ const previous=target.stat?fs.readFileSync(target.filename):null;
  if(previous){
   if(previous.length>MAX_BYTES)throw new Error('workspace_write_existing_file_too_large');
   if(!input.expected_sha256 || input.expected_sha256!==hash(previous))throw new Error('workspace_write_conflict_expected_sha256_required');
  }else if(input.expected_sha256)throw new Error('workspace_write_conflict_file_missing');
  const temporary=target.filename+'.agentsam-'+crypto.randomBytes(6).toString('hex')+'.tmp';
  try{
-  fs.writeFileSync(temporary,input.content,{mode:0o600,flag:'wx'});
-  fs.renameSync(temporary,target.filename);
+  // Preserve owner executable permission for an existing script, without
+  // introducing setuid/setgid or broader new access. New files stay private.
+  const mode=target.stat ? target.stat.mode&0o777 : 0o600;
+  fs.writeFileSync(temporary,input.content,{mode,flag:'wx'});
+  if(target.stat)fs.chmodSync(temporary,mode);
+  // Revalidate the selected path/revision immediately before publication.
+  // This is not an OS-enforced sandbox or a defense against hostile concurrent
+  // directory replacement; that requires directory-fd/native confinement.
+  const current=scope(projectRoot,input.path,{create:true});
+  if(Boolean(current.stat)!==Boolean(target.stat)||
+     (current.stat&&(current.stat.dev!==target.stat.dev||current.stat.ino!==target.stat.ino||!current.stat.isFile()||current.stat.size>MAX_BYTES||hash(fs.readFileSync(current.filename))!==input.expected_sha256)))
+    throw new Error('workspace_write_conflict_expected_sha256_required');
+  if(target.stat)fs.renameSync(temporary,target.filename);
+  else fs.linkSync(temporary,target.filename); // exclusive publication; never overwrite a concurrent creation
  }finally{if(fs.existsSync(temporary))fs.unlinkSync(temporary);}
  return {path:target.relative,sha256:hash(input.content),bytes:Buffer.byteLength(input.content),written:true};
 }
@@ -65,6 +86,7 @@ function boundedRoot(projectRoot,requested='.') {
  if(fs.lstatSync(target).isSymbolicLink())throw new Error('workspace_symlink_not_allowed');
  const real=fs.realpathSync(target);
  if(real!==root&&!real.startsWith(root+path.sep))throw new Error('workspace_symlink_escape');
+ if(real!==target)throw new Error('workspace_symlink_not_allowed');
  if(!fs.statSync(real).isDirectory())throw new Error('workspace_not_directory');
  return {root,dir:real};
 }
@@ -87,7 +109,7 @@ function walk(input={},projectRoot,visit=()=>{}) {
      const relative=path.relative(root,absolute).split(path.sep).join('/');
      const isDir=file.isDirectory();
      const entry={path:relative,type:isDir?'directory':'file'};
-     if(!isDir){const stat=fs.statSync(absolute);entry.bytes=stat.size;}
+     if(!isDir){const stat=fs.lstatSync(absolute);if(!stat.isFile()||stat.nlink!==1)continue;entry.bytes=stat.size;}
      result.push(entry);seen++;
      visit(entry,absolute);
      if(isDir&&level+1<maxDepth)pending.push({dir:absolute,level:level+1});
@@ -170,6 +192,7 @@ export function workspaceRemove(input={},projectRoot){
  if(!fs.existsSync(target.filename))throw new Error('workspace_remove_file_not_found');
  const stat=fs.statSync(target.filename);
  if(!stat.isFile())throw new Error('workspace_not_regular_file');
+ if(stat.size>MAX_BYTES)throw new Error('workspace_write_existing_file_too_large');
  const previous=fs.readFileSync(target.filename);
  if(previous.length>MAX_BYTES)throw new Error('workspace_write_existing_file_too_large');
  if(typeof input.expected_sha256!=='string'||input.expected_sha256!==hash(previous))

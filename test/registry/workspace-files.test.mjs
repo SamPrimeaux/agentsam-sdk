@@ -75,3 +75,39 @@ test('workspace file failures use stable codes from the shared v1 fixtures', () 
     }
   }
 });
+
+test('workspace aliases cannot read, alter or list protected paths, including within the workspace', () => {
+ const {root,outside}=setup();
+ try {
+   const protectedDir=path.join(root,'.git');
+   fs.mkdirSync(protectedDir);
+   fs.writeFileSync(path.join(protectedDir,'config'),'private');
+   fs.symlinkSync(protectedDir,path.join(root,'alias'));
+   fs.symlinkSync(path.join(outside,'missing'),path.join(root,'dangling'));
+   fs.linkSync(path.join(protectedDir,'config'),path.join(root,'hardlink.txt'));
+   for(const op of [workspaceRead,workspaceStat]){
+     assert.throws(()=>op({path:'alias/config'},root),/workspace_symlink_not_allowed/);
+     assert.throws(()=>op({path:'hardlink.txt'},root),/workspace_protected_path/);
+   }
+   assert.throws(()=>workspaceWrite({path:'alias/config',content:'changed',expected_sha256:sha('private')},root),/workspace_symlink_not_allowed/);
+   assert.throws(()=>workspaceWrite({path:'dangling',content:'changed'},root),/workspace_symlink_not_allowed/);
+   assert.throws(()=>workspaceWrite({path:'.ENV.local',content:'changed'},root),/workspace_protected_path/);
+   assert.throws(()=>workspaceList({path:'alias'},root),/workspace_symlink_not_allowed/);
+   assert.equal(workspaceList({},root).entries.some(entry=>entry.path==='hardlink.txt'),false);
+   assert.equal(fs.readFileSync(path.join(protectedDir,'config'),'utf8'),'private');
+ } finally {fs.rmSync(root,{recursive:true,force:true});fs.rmSync(outside,{recursive:true,force:true});}
+});
+test('workspace edits preserve existing executable modes and reject nonregular destinations', () => {
+ const {root,outside}=setup();
+ try {
+   const filename=path.join(root,'build.sh');
+   fs.writeFileSync(filename,'echo old',{mode:0o755});
+   workspaceWrite({path:'build.sh',content:'echo new',expected_sha256:sha('echo old')},root);
+   assert.equal(fs.readFileSync(filename,'utf8'),'echo new');
+   if(process.platform!=='win32')assert.equal(fs.statSync(filename).mode&0o777,0o755);
+   fs.writeFileSync(path.join(root,'large.txt'),Buffer.alloc(512*1024+1));
+   assert.throws(()=>workspaceRemove({path:'large.txt',expected_sha256:'no'},root),/workspace_write_existing_file_too_large/);
+   fs.mkdirSync(path.join(root,'folder'));
+   assert.throws(()=>workspaceWrite({path:'folder',content:'no'},root),/workspace_not_regular_file/);
+ } finally {fs.rmSync(root,{recursive:true,force:true});fs.rmSync(outside,{recursive:true,force:true});}
+});
