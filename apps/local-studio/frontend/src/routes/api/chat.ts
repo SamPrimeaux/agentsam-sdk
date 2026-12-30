@@ -30,7 +30,7 @@ import { connectedToolsForRunMode } from "../../lib/work/connected-tools";
 import { createToolCallCollector, providerSupportsUiTools, toProviderMessages, uiToolsForProvider, type ToolWireMessage } from "../../lib/chat/chat-tools";
 import { applyStudioModelControls, buildStudioChatBody, stripReasoningEffortForFunctionTools, translateStudioChatUpstreamBody } from "../../lib/chat/chat-upstream";
 import { resolveDiscoveredModelExecution } from "@inneranimalmedia/agentsam-sdk/models/inventory";
-import { calculateModelCost } from "@inneranimalmedia/agentsam-sdk/models";
+import { calculateModelCost, resolveProviderPricing } from "@inneranimalmedia/agentsam-sdk/models";
 import { createProviderUsageCollector, startProviderUsage } from "@inneranimalmedia/agentsam-local-shared/provider-usage-accounting";
 import { MAX_CHAT_WIRE_CONTENT_CHARS } from "../../lib/content/chat-limits";
 
@@ -278,7 +278,6 @@ export const Route = createFileRoute("/api/chat")({
           );
         }
         let selectedCapabilities: Record<string, unknown> = {};
-        let selectedPricing: Record<string, unknown> | null = null;
         let credential: (typeof credentialRecords)[number] | null = null;
         let apiKey = "";
         if (!viaWorkersAI && !credentialRecords.some((row) => row.provider === providerId)) {
@@ -315,7 +314,6 @@ export const Route = createFileRoute("/api/chat")({
               row.provider === providerId && (row.model_id === modelId || row.provider_model_id === modelId));
             selectedCapabilities = selectedRecord?.capabilities && typeof selectedRecord.capabilities === "object"
               ? selectedRecord.capabilities as Record<string, unknown> : {};
-            selectedPricing = selectedRecord?.pricing || null;
             credential = credentialRecords.find((row) => row.id === selected.credential_id) || null;
             apiKey = credential?.value || "";
             if (!apiKey) {
@@ -551,7 +549,7 @@ export const Route = createFileRoute("/api/chat")({
         const settle = (status: string, errorCode?: string) => {
           const observed = usage.snapshot();
           return receipt.finish({ ...observed, status, errorCode }, calculateModelCost,
-            !observed.model || observed.model === modelId ? selectedPricing : null);
+            resolveProviderPricing({ provider: providerId, provider_model_id: observed.model || modelId }));
         };
         try {
           upstream = await upstreamFor(providerId, modelId, apiKey, upstreamBody);

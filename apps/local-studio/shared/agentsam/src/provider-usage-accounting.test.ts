@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createProviderUsageCollector, startProviderUsage } from "./provider-usage-accounting.ts";
 import { calculateModelCost } from "../../../../../src/models/catalog.js";
+import { resolveProviderPricing } from "../../../../../src/models/provider-pricing.js";
 
 function fixture() {
   const sql = new DatabaseSync(":memory:");
@@ -60,4 +61,25 @@ test("unreported usage and unknown price are not classified as metered free work
   assert.equal(rows[0].error_code,"provider_http_400");
   assert.equal(rows[1].provider,"google");
   assert.equal(rows[1].cost_basis,"unpriced_model");
+});
+
+test("long-context cache pricing and incomplete requests retain explicit accounting basis", async () => {
+  const {db,sql}=fixture();
+  sql.exec("INSERT INTO agentsam_model_pricing VALUES('meta','muse-ember-1.0','standard',1,'2020-01-01',NULL,0.1,0.5,0.004,0,200000,0.3,1.5,'{}','docs','2026-12-22')");
+  const receipt=await startProviderUsage(db,{accountId:"acct_a",provider:"meta",modelId:"muse-ember-1.0"});
+  const collector=createProviderUsageCollector("meta");
+  collector.observeRequestId("req_1");
+  collector.observe({usage:{prompt_tokens:210000,prompt_tokens_details:{cached_tokens:200000},completion_tokens:1000}});
+  await receipt.finish({...collector.snapshot(),status:"cancelled"},calculateModelCost,resolveProviderPricing({provider:"meta",provider_model_id:"muse-ember-1.0"}));
+  const row=sql.prepare("SELECT * FROM agentsam_usage_events").get()!;
+  assert.equal(row.cost_basis,"api_metered_partial");
+  assert.equal(row.provider_request_id,"req_1");
+  assert.ok(Math.abs(Number(row.cost_usd)-(10000*0.3+200000*0.012+1000*1.5)/1e6)<1e-12);
+});
+
+test("a missing account or rejected insert cannot produce a dispatch receipt", async () => {
+  const {db}=fixture();
+  await assert.rejects(startProviderUsage(db,{accountId:"",provider:"meta",modelId:"muse-ember-1.1"}),/usage_account_authority_unavailable/);
+  const rejected={prepare(){return {bind(){return {async first(){return null;},async run(){return {success:false};}};}};}};
+  await assert.rejects(startProviderUsage(rejected,{accountId:"acct_a",provider:"meta",modelId:"muse-ember-1.1"}),/usage_receipt_not_persisted/);
 });

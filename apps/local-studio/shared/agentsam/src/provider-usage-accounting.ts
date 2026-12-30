@@ -63,12 +63,13 @@ export async function startProviderUsage(db: Db | null | undefined, input: { acc
   const id = "ue_" + crypto.randomUUID().replaceAll("-", "");
   const started = Date.now();
   const provider = canonicalUsageProvider(input.provider);
-  await db.prepare(`INSERT INTO agentsam_usage_events
+  const inserted = await db.prepare(`INSERT INTO agentsam_usage_events
     (id, account_id, conversation_id, session_id, source_client, usage_kind, provider, model_key, mode,
      event_type, requested_service_tier, status, cost_basis, reason, created_at_unix)
     VALUES (?,?,?,?,'local-studio-chat','agent_chat',?,?,?,'model',?,'pending','usage_pending','provider_dispatch_pending',?)`)
     .bind(id, input.accountId, input.conversationId ?? null, input.conversationId ?? null,
       provider, input.modelId, input.runMode ?? null, input.serviceTier ?? null, Math.floor(started / 1000)).run();
+  if (inserted?.success === false || inserted?.meta?.changes === 0) throw new Error("usage_receipt_not_persisted");
 
   let finalized: Promise<void> | null = null;
   return {
@@ -88,7 +89,7 @@ export async function startProviderUsage(db: Db | null | undefined, input: { acc
             AND (effective_to IS NULL OR datetime(effective_to)>datetime(?))
             ORDER BY datetime(effective_from) DESC LIMIT 1`)
             .bind(provider, actualModel, new Date(started).toISOString(), new Date(started).toISOString()).first();
-          if (row) {
+          if (row && (!row.currency || row.currency === "USD") && row.source_url) {
             // Rate cards are authoritative when available. Legacy scalar rows
             // have no long-context cached rate; use the exact same documented
             // reference only when its threshold and base cached rate agree.
@@ -112,17 +113,22 @@ export async function startProviderUsage(db: Db | null | undefined, input: { acc
                 input: inputRate, output: outputRate, cached_input: cacheRate ?? inputRate, cache_write: writeRate ?? 0,
                 service_tier_multipliers: { default: 1 }, source: row.source_url, as_of: row.source_verified_at || row.effective_from,
               } }, { ...usage, estimate_kind: "provider" }, { serviceTier: "default" }).total_usd;
-              if (Number.isFinite(priced) && priced >= 0) { cost = priced; basis = "api_metered"; reason = null; }
+              if (Number.isFinite(priced) && priced >= 0) {
+                cost = priced;
+                basis = result.status === "ok" ? "api_metered" : "api_metered_partial";
+                reason = result.status === "ok" ? null : "provider_stream_incomplete";
+              }
             }
           }
         }
         const u = usage ?? { input_tokens: 0, cached_input_tokens: 0, cache_write_tokens: 0, output_tokens: 0, reasoning_tokens: 0, total_tokens: 0 };
-        await db.prepare(`UPDATE agentsam_usage_events SET model_key=?, provider_request_id=?, actual_service_tier=?,
+        const updated = await db.prepare(`UPDATE agentsam_usage_events SET model_key=?, provider_request_id=?, actual_service_tier=?,
           input_tokens=?, cached_input_tokens=?, cache_write_tokens=?, output_tokens=?, reasoning_tokens=?, total_tokens=?,
           cost_usd=?, cost_basis=?, status=?, error_code=?, reason=?, duration_ms=? WHERE id=? AND account_id=?`)
           .bind(actualModel, result.providerRequestId ?? null, result.tier ?? null, u.input_tokens, u.cached_input_tokens,
             u.cache_write_tokens, u.output_tokens, u.reasoning_tokens, u.total_tokens, cost, basis,
             result.status, result.errorCode ?? null, reason, Date.now() - started, id, input.accountId).run();
+        if (updated?.success === false || updated?.meta?.changes === 0) throw new Error("usage_receipt_not_settled");
       })();
       return finalized;
     },
