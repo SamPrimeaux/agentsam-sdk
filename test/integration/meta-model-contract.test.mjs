@@ -12,6 +12,7 @@ const modelRows = [
   { id: 'muse-spark-1.3' },
   { id: 'muse-spark-1.3-contributor' },
   { id: 'muse-image-1.0' },
+  { id: 'muse-ember-1.1' },
 ];
 const fakeFetch = async (url, options) => {
   assert.equal(url, 'https://api.meta.ai/v1/models');
@@ -23,7 +24,7 @@ describe('Meta Model API through shared credential-scoped inventory', () => {
   it('discovers only models enabled for this API key', async () => {
     const discovered = await discoverMetaModels('credential-from-account-vault', fakeFetch);
     assert.equal(discovered.ok, true);
-    assert.equal(discovered.models.length, 3);
+    assert.equal(discovered.models.length, 4);
     assert.equal(discovered.models[0].model_key, 'meta:muse-spark-1.3');
     assert.equal(discovered.models[2].capabilities.chat_completions, false);
     assert.equal(discovered.models[0].capabilities.vision, true);
@@ -38,11 +39,12 @@ describe('Meta Model API through shared credential-scoped inventory', () => {
       fetchImpl: fakeFetch,
     });
     const inventory = sanitizeInventoryForClient(raw);
-    assert.equal(inventory.availableModels.length, 3);
+    assert.equal(inventory.availableModels.length, 4);
     assert.equal(inventory.availableModels[0].chat_eligible, true);
     assert.equal(inventory.availableModels[2].chat_eligible, false);
     const selected = resolveDiscoveredModelExecution(inventory, 'meta', 'muse-spark-1.3', { reasoningEffort: 'max' });
     assert.equal(selected.reasoning_effort, 'max');
+    assert.equal(resolveDiscoveredModelExecution(inventory, 'meta', 'muse-ember-1.1', { reasoningEffort: 'max' }).reasoning_effort, 'max');
     assert.equal(selected.capability_source, 'provider_api_modalities_or_muse_family_contract');
     assert.equal(resolveDiscoveredModelExecution(inventory, 'meta', 'muse-spark-1.3').reasoning_effort, null);
     assert.throws(
@@ -51,7 +53,7 @@ describe('Meta Model API through shared credential-scoped inventory', () => {
     );
     assert.throws(
       () => resolveDiscoveredModelExecution(inventory, 'meta', 'muse-spark-1.3-contributor', { reasoningEffort: 'max' }),
-      /reasoning_effort_not_verified_for_model/,
+      /selected_model_not_chat_eligible/,
     );
     assert.throws(
       () => resolveDiscoveredModelExecution(inventory, 'meta', 'muse-image-1.0'),

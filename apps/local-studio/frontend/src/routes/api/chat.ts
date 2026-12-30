@@ -30,6 +30,8 @@ import { connectedToolsForRunMode } from "../../lib/work/connected-tools";
 import { createToolCallCollector, providerSupportsUiTools, toProviderMessages, uiToolsForProvider, type ToolWireMessage } from "../../lib/chat/chat-tools";
 import { applyStudioModelControls, buildStudioChatBody, stripReasoningEffortForFunctionTools, translateStudioChatUpstreamBody } from "../../lib/chat/chat-upstream";
 import { resolveDiscoveredModelExecution } from "@inneranimalmedia/agentsam-sdk/models/inventory";
+import { calculateModelCost } from "@inneranimalmedia/agentsam-sdk/models";
+import { createProviderUsageCollector, startProviderUsage } from "@inneranimalmedia/agentsam-local-shared/provider-usage-accounting";
 import { MAX_CHAT_WIRE_CONTENT_CHARS } from "../../lib/content/chat-limits";
 
 const Body = z.object({
@@ -276,6 +278,7 @@ export const Route = createFileRoute("/api/chat")({
           );
         }
         let selectedCapabilities: Record<string, unknown> = {};
+        let selectedPricing: Record<string, unknown> | null = null;
         let credential: (typeof credentialRecords)[number] | null = null;
         let apiKey = "";
         if (!viaWorkersAI && !credentialRecords.some((row) => row.provider === providerId)) {
@@ -312,10 +315,8 @@ export const Route = createFileRoute("/api/chat")({
               row.provider === providerId && (row.model_id === modelId || row.provider_model_id === modelId));
             selectedCapabilities = selectedRecord?.capabilities && typeof selectedRecord.capabilities === "object"
               ? selectedRecord.capabilities as Record<string, unknown> : {};
+            selectedPricing = selectedRecord?.pricing || null;
             credential = credentialRecords.find((row) => row.id === selected.credential_id) || null;
-            if (!credential) {
-              credential = credentialRecords.find((row) => row.provider === providerId) || null;
-            }
             apiKey = credential?.value || "";
             if (!apiKey) {
               throw new Error("provider_credential_unavailable:" + providerId);
@@ -525,20 +526,51 @@ export const Route = createFileRoute("/api/chat")({
 
         // Reasoning models reject function tools combined with reasoning_effort
         // on Chat Completions. Tools win; reasoning falls back to default.
-        const upstreamBody = stripReasoningEffortForFunctionTools(
+        const controlledUpstreamBody = stripReasoningEffortForFunctionTools(
           providerId,
           uiTools ? { ...controlledChatBody, tools: uiToolsForProvider(providerId, offeredTools) } : controlledChatBody,
         );
-        const upstream = await upstreamFor(providerId, modelId, apiKey, upstreamBody);
+        // All OpenAI-compatible chat streams must request the final usage frame.
+        const upstreamBody = ["openai", "meta", "grok", "xai"].includes(providerId)
+          ? { ...controlledUpstreamBody, stream_options: { include_usage: true } }
+          : controlledUpstreamBody;
+        const supported = ["meta", "openai", "grok", "xai", "anthropic", "gemini"].includes(providerId);
+        if (!supported) return Response.json({ error: "unsupported_studio_provider:" + providerId }, { status: 400 });
+        // Never dispatch a paid request if account-owned accounting is unavailable.
+        let receipt: Awaited<ReturnType<typeof startProviderUsage>>;
+        try {
+          receipt = await startProviderUsage(bindings.db, {
+            accountId, provider: providerId, modelId, conversationId: parsed.session_id,
+            runMode, serviceTier: parsed.service_tier,
+          });
+        } catch {
+          return Response.json({ error: "provider_usage_ledger_unavailable" }, { status: 503 });
+        }
+        const usage = createProviderUsageCollector(providerId);
+        let upstream: Response | null;
+        const settle = (status: string, errorCode?: string) => {
+          const observed = usage.snapshot();
+          return receipt.finish({ ...observed, status, errorCode }, calculateModelCost,
+            !observed.model || observed.model === modelId ? selectedPricing : null);
+        };
+        try {
+          upstream = await upstreamFor(providerId, modelId, apiKey, upstreamBody);
+        } catch {
+          await settle("failed", "provider_transport_failure");
+          return Response.json({ error: "provider_transport_failure", request_id: receipt.id }, { status: 502 });
+        }
         if (!upstream) {
+          await settle("failed", "unsupported_studio_provider");
           return Response.json(
             { error: `unsupported_studio_provider:${providerId}` },
             { status: 400 },
           );
         }
 
+        usage.observeRequestId(upstream.headers.get("x-request-id") || upstream.headers.get("request-id"));
         if (!upstream.ok || !upstream.body) {
           const detail = await upstream.text().catch(() => "");
+          await settle("failed", "provider_http_" + upstream.status);
           return Response.json(
             { error: `Studio model error ${upstream.status}${detail ? `: ${detail.slice(0, 180)}` : ""}` },
             { status: 502 },
@@ -547,6 +579,7 @@ export const Route = createFileRoute("/api/chat")({
 
         const reader = upstream.body.getReader();
         const decoder = new TextDecoder();
+        let cancelled = false;
         const stream = new ReadableStream({
           async start(controller) {
             const encoder = new TextEncoder();
@@ -555,51 +588,60 @@ export const Route = createFileRoute("/api/chat")({
             try {
               for (;;) {
                 const { done, value } = await reader.read();
-                if (done) break;
-                buffer += decoder.decode(value, { stream: true });
+                buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
                 const lines = buffer.split("\n");
-                buffer = lines.pop() ?? "";
+                buffer = done ? "" : lines.pop() ?? "";
                 for (const line of lines) {
                   const trimmed = line.trim();
                   if (!trimmed.startsWith("data:")) continue;
                   const data = trimmed.slice(5).trim();
                   if (!data || data === "[DONE]") continue;
-                  try {
-                    const json = JSON.parse(data) as {
+                  let json: {
                       choices?: { delta?: { content?: string; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> } }[];
                       index?: number;
                       content_block?: { type?: string; id?: string; name?: string };
                       type?: string;
                       delta?: { text?: string; type?: string; partial_json?: string };
                       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+                      error?: unknown;
                     };
-                    if (uiTools) toolCalls.ingest(json);
-                    const openAiDelta = json.choices?.[0]?.delta?.content;
-                    const anthropicDelta =
-                      json.type === "content_block_delta" ? json.delta?.text : undefined;
-                    const geminiDelta = json.candidates?.[0]?.content?.parts?.[0]?.text;
-                    const delta = openAiDelta || anthropicDelta || geminiDelta;
-                    if (delta) controller.enqueue(encoder.encode(delta));
-                  } catch {
-                    /* ignore malformed chunks */
-                  }
+                  try { json = JSON.parse(data); } catch { continue; }
+                  if (!json || typeof json !== "object") continue;
+                  usage.observe(json);
+                  if (json.error || json.type === "error") throw new Error("provider_stream_error");
+                  if (cancelled) break;
+                  if (uiTools) toolCalls.ingest(json);
+                  const openAiDelta = json.choices?.[0]?.delta?.content;
+                  const anthropicDelta =
+                    json.type === "content_block_delta" ? json.delta?.text : undefined;
+                  const geminiDelta = json.candidates?.[0]?.content?.parts?.[0]?.text;
+                  const delta = openAiDelta || anthropicDelta || geminiDelta;
+                  if (delta) controller.enqueue(encoder.encode(delta));
                 }
+                if (done || cancelled) break;
               }
+              if (cancelled) return;
               if (uiTools) for (const frame of toolCalls.frames()) controller.enqueue(encoder.encode(frame));
+              await settle("ok");
             } catch (err) {
+              if (cancelled) return;
+              await settle("failed", "provider_stream_failure").catch(() => {});
               controller.error(err);
               return;
             }
-            controller.close();
+            if (!cancelled) controller.close();
           },
-          cancel() {
-            reader.cancel().catch(() => undefined);
+          async cancel() {
+            cancelled = true;
+            await reader.cancel().catch(() => undefined);
+            await settle("cancelled", "client_stream_cancelled");
           },
         });
 
         return new Response(stream, {
           headers: {
             ...plainHeaders,
+            "X-AgentSam-Usage-Receipt": receipt.id,
           },
         });
       },

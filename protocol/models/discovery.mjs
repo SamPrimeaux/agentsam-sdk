@@ -33,7 +33,7 @@ function providerReference(provider, id) {
     // Meta's /v1/models proves availability only. Muse reasoning models document
     // a 1M-token context window; Ember documents up to 512K output tokens.
     const ember = ['muse-ember-1.0', 'muse-ember-1.1'].includes(id);
-    const spark = ['muse-spark-1.1', 'muse-spark-1.2', 'muse-spark-1.3', 'muse-spark-1.2-contributor', 'muse-spark-1.3-contributor'].includes(id);
+    const spark = ['muse-spark-1.1', 'muse-spark-1.2', 'muse-spark-1.3'].includes(id);
     if (!ember && !spark && id !== 'muse-wonder-1.0') return null;
     return Object.freeze({
       model_key: `meta:${id}`,
@@ -206,9 +206,9 @@ export async function discoverMetaModels(apiKey, fetchImpl = fetch) {
       .map((row) => {
         const id = clean(row?.id);
         if (!id) return null;
-        const museChat = /^muse-(?:spark|ember|wonder)-/i.test(id);
         const contributor = /-contributor$/i.test(id);
-        const maxEffort = !contributor && /^(?:muse-spark-1\.3|muse-wonder-1\.0|muse-ember-1\.0)$/.test(id);
+        const museChat = !contributor && /^muse-(?:spark|ember|wonder)-/i.test(id);
+        const maxEffort = /^(?:muse-spark-1\.3|muse-wonder-1\.0|muse-ember-1\.[01])$/.test(id);
         const inputModalities = Array.isArray(row?.input_modalities) ? row.input_modalities.map(value => clean(value).toLowerCase()) : [];
         const imageInput = inputModalities.some(value => ['image', 'vision'].includes(value)) || museChat;
         const audioInput = inputModalities.some(value => ['audio', 'audio_input'].includes(value));
