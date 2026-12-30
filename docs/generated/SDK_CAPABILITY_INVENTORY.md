@@ -140,7 +140,7 @@ Authority: `src/lib/slash-commands.js`. A listed slash command is not evidence t
 | Command | Purpose |
 | --- | --- |
 | `/hooks` | Inspect lifecycle hook sources, order, and execution receipts |
-| `/agent` | Send a goal to the local Agent Sam runtime |
+| `/agent` | Run a goal or discover ACP/A2A agents |
 | `/goap` | Inspect the current mission and calculate its next route; /goap plan |
 | `/skills` | List skills and their slash triggers |
 | `/run` | Inspect and control AgentSam runs across local or hosted control planes |
