@@ -8,7 +8,7 @@
  *      `sync_native_notifications`;
  *   2. Web Push via the existing push channel (`notification_outbox` +
  *      `agentsam_hook` web_push endpoints);
- *   3. Email via the account's connected Resend provider;
+ *   3. Email via the account's own Resend, or the installation's mail without one;
  *   4. iMessage via the Mac pump queue (`notification_outbox`).
  * Every channel the account turned on in Settings is honored — a channel
  * toggle that silently does nothing is a status lie.
@@ -20,6 +20,8 @@
  * caller-supplied `dedupKey` maps to one inbox row and one push outbox row
  * per account — retries and double emits are no-ops.
  */
+
+import { CHANNEL_DEFAULTS } from "./studio-notification-settings.js";
 
 export const NOTIFY_EVENT_TYPES = Object.freeze({
   agent_done: {
@@ -145,12 +147,12 @@ export function createNotifyEvents({ db, push, email = null, imessage = null, lo
     const channelOut = {};
     const sendChannel = async (name, send) => {
       if (inboxId) {
-        const prior = await db
+        const prior = await Promise.resolve(db
           .prepare(
             "SELECT id FROM notification_outbox WHERE account_id = ? AND channel = ? AND event_type = ? AND source_id = ? AND status IN ('pending','queued','sent') LIMIT 1",
           )
           .bind(account, name, `notify.${type}`, inboxId)
-          .first()
+          .first())
           .catch(() => null);
         if (prior) { deduped = true; return { delivered: false, skipped: true, reason: "deduped" }; }
       }
@@ -223,7 +225,7 @@ export function createStudioNotifyEvents(env, { push, email = null, imessage = n
         parsed = {};
       }
       const stored = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed.notifications || {} : {};
-      return { channels: stored.channels || {}, events: stored.events ?? null };
+      return { channels: stored.channels || CHANNEL_DEFAULTS, events: stored.events ?? null };
     },
   });
 }

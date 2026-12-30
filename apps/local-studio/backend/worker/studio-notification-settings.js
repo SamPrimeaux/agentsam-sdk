@@ -23,7 +23,8 @@ const EVENT_CATALOG = [
   },
 ];
 
-const CHANNEL_DEFAULTS = {
+/** What an account gets before it ever saves notification settings. */
+export const CHANNEL_DEFAULTS = {
   email: true,
   push: false,
   imessage: false,
