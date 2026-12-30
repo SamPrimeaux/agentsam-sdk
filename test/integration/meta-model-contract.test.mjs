@@ -106,4 +106,54 @@ describe('Meta Model API through shared credential-scoped inventory', () => {
     assert.equal(result.attempted, false);
     assert.equal(result.ok, false);
   });
+
+  it('compiles a Meta function schema and replays its tool output using the same Responses adapter', async () => {
+    const { models } = await discoverMetaModels('credential-from-account-vault', fakeFetch);
+    const requests = [];
+    const tools = [{
+      type: 'function',
+      name: 'lookup',
+      description: 'Look up account data.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string' },
+          filters: { type: 'object', additionalProperties: true },
+        },
+        required: ['query'],
+        additionalProperties: false,
+      },
+    }];
+    const adapter = createProviderAdapter({
+      modelRecord: models[3],
+      credential: { value: 'credential-from-account-vault' },
+      fetchImpl: async (url, init) => {
+        assert.equal(url, 'https://api.meta.ai/v1/responses');
+        requests.push(JSON.parse(init.body));
+        const first = requests.length === 1;
+        return {
+          ok: true, status: 200, headers: { get: () => 'meta_fixture_request' },
+          json: async () => ({
+            id: first ? 'resp_call' : 'resp_done', status: 'completed',
+            output: first
+              ? [{type:'function_call', id:'fc_fixture', call_id:'call_fixture', name:'lookup', arguments:'{"query":"example"}'}]
+              : [{type:'message', content:[{type:'output_text',text:'Verified with a tool'}]}],
+            usage:{input_tokens:100,input_tokens_details:{cached_tokens:50},output_tokens:10,output_tokens_details:{reasoning_tokens:5}},
+          }),
+        };
+      },
+    });
+    const first = await adapter.create({input:'Look up example',tools,reasoningEffort:'max'});
+    assert.equal(requests[0].tools[0].strict,false);
+    assert.deepEqual(requests[0].tools[0].parameters.required,['query']);
+    assert.equal(first.tool_calls[0].call_id,'call_fixture');
+    assert.equal(first.usage_delta.cached_input_tokens,50);
+    const next = await adapter.continueWithToolOutputs({providerState:first.provider_state,toolOutputs:[{call_id:'call_fixture',output:'{"ok":true}'}],tools});
+    assert.equal(requests[1].previous_response_id,'resp_call');
+    assert.equal(requests[1].input[0].call_id,'call_fixture');
+    assert.equal(next.output_text,'Verified with a tool');
+    assert.ok(next.cost.total_usd > 0);
+    await assert.rejects(adapter.create({input:'x',tools,toolChoice:'required'}),/tool_choice_not_supported:meta:only_auto/);
+    assert.equal(requests.length,2);
+  });
 });

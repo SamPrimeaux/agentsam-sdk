@@ -105,12 +105,15 @@ function normalizeTools(tools = [], provider = 'openai', capabilities = {}) {
   return tools.map((tool) => {
     if (tool?.type === 'function') {
       if (!clean(tool.name)) throw new TypeError('Responses function tools require a name');
+      // Meta's documented default is non-strict. An explicit strict contract
+      // still gets the same canonical strict projection and validation.
+      const strict = provider === 'meta' ? tool.strict === true : tool.strict !== false;
       return {
         type: 'function',
         name: clean(tool.name),
         description: clean(tool.description) || undefined,
-        parameters: compileToolSchema({ provider, canonicalSchema: tool.parameters, strict: tool.strict !== false, name: tool.name }).providerSchema,
-        strict: tool.strict !== false,
+        parameters: compileToolSchema({ provider, canonicalSchema: tool.parameters, strict, name: tool.name }).providerSchema,
+        strict,
         ...(tool.async === true ? { async: true } : {}),
         ...(tool.defer_loading === true ? { defer_loading: true } : {}),
         ...(Array.isArray(tool.allowed_callers) ? { allowed_callers: [...tool.allowed_callers] } : {}),
@@ -237,6 +240,9 @@ export function createOpenAIResponsesAdapter(options = {}) {
     const reasoningEffort = clean(params.reasoningEffort || params.reasoning_effort || 'auto');
     const serviceTier = clean(params.serviceTier || params.service_tier || 'default');
     const record = assertRuntimeConfig(model, reasoningEffort, serviceTier, modelRecord, providerId);
+    if (providerId === 'meta' && params.toolChoice != null && params.toolChoice !== 'auto') {
+      throw new RangeError('tool_choice_not_supported:meta:only_auto');
+    }
     const emit = params.emit || defaultEmit;
     const meta = { runId: params.runId, sequence: params.sequence };
     const tools = normalizeTools(params.tools || [], providerId, record.capabilities || {});
