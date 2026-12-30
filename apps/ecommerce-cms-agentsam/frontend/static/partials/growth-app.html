@@ -91,19 +91,22 @@
             <div class="fnf-legend">
               <span><i class="fnf-dot"></i> Direct <span data-growth="direct-sessions">—</span></span>
               <span><i class="fnf-dot purple"></i> Organic <span data-growth="organic-sessions">—</span></span>
+              <span><i class="fnf-dot other"></i> Other <span data-growth="other-sessions">—</span></span>
             </div>
           </div>
           <div class="fnf-metric-sub"><span data-growth="total-sessions">—</span> sessions</div>
         </div>
-        <div class="fnf-traffic-bar">
+        <div class="fnf-traffic-bar" role="img" aria-label="Traffic breakdown unavailable" data-state="unavailable">
+          <span></span>
           <span></span>
           <span></span>
         </div>
+        <p class="fnf-traffic-status" data-growth-traffic-status>Traffic breakdown unavailable</p>
       </article>
     </section>
 
     <section class="fnf-grid-2" style="margin-top:16px;">
-      <article class="fnf-card fnf-source">
+      <article class="fnf-card fnf-source" hidden>
         <div class="fnf-source-top">
           <div class="fnf-source-name"><span class="fnf-source-icon">—</span> <span data-source-name>Channel</span></div>
           <div>— sessions</div>
@@ -114,7 +117,7 @@
         </div>
       </article>
 
-      <article class="fnf-card fnf-source">
+      <article class="fnf-card fnf-source" hidden>
         <div class="fnf-source-top">
           <div class="fnf-source-name"><span class="fnf-source-icon">—</span> <span data-source-name>Channel</span></div>
           <div>— sessions</div>

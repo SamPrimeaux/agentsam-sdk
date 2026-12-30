@@ -453,19 +453,28 @@
 .fnf-traffic-bar {
   margin-top: 31px;
   height: 69px;
-  display: grid;
-  grid-template-columns: 82% 18%;
+  display: flex;
   overflow: hidden;
-  background: #eceff2;
+  border-radius: 6px;
+  background: var(--border-soft);
 }
 
-.fnf-traffic-bar span:first-child {
-  background: var(--blue);
+.fnf-traffic-bar span {
+  flex: 0 0 auto;
+  width: 0;
 }
 
-.fnf-traffic-bar span:last-child {
-  background: var(--purple);
+.fnf-traffic-bar span:nth-child(1) { background: var(--blue); }
+.fnf-traffic-bar span:nth-child(2) { background: var(--purple); }
+.fnf-traffic-bar span:nth-child(3) { background: var(--soft); }
+
+.fnf-traffic-status {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 14px;
 }
+
+.fnf-growth-app [hidden] { display: none !important; }
 
 .fnf-legend {
   display: flex;
@@ -493,6 +502,8 @@
 .fnf-dot.purple {
   background: var(--purple);
 }
+
+.fnf-dot.other { background: var(--soft); }
 
 .fnf-source {
   min-height: 206px;

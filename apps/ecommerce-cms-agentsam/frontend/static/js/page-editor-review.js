@@ -70,7 +70,11 @@
         </div>
       </div>
     </div>
-    <div class="pe-columns">
+    <div class="pe-load-status pe-card" id="pe-load-status" role="status" aria-live="polite">
+      <span id="pe-load-message">Loading page…</span>
+      <button type="button" class="pe-action pe-outline" id="pe-load-retry" hidden>Retry</button>
+    </div>
+    <div class="pe-columns" hidden aria-busy="true">
       <div class="pe-primary">
         <h1 id="pe-heading">Edit page</h1>
         <section class="pe-card pe-content-card" aria-label="Page content">
@@ -159,6 +163,36 @@
   let sourceMode = false;
   let assets = [];
   let saving = false;
+  let loadState = "idle";
+  function setLoadState(state, message = "") {
+    loadState = state;
+    const ready = state === "ready";
+    const controls = ["pe-publish", "pe-publish-action", "pe-preview-action", "pe-duplicate", "pe-more", "pe-prev", "pe-next", "pe-save"];
+    controls.forEach(id => { $(id).disabled = true; });
+    const columns = document.querySelector(".pe-columns");
+    columns.hidden = !ready;
+    columns.toggleAttribute("inert", !ready);
+    columns.setAttribute("aria-busy", String(state === "loading"));
+    $("pe-load-status").hidden = ready;
+    $("pe-load-message").textContent = message || "Loading page…";
+    $("pe-load-retry").hidden = state !== "failed";
+    editor.setAttribute("contenteditable", String(ready));
+    if (!ready) {
+      $("pe-view").removeAttribute("href");
+      $("pe-view").setAttribute("aria-disabled", "true");
+      $("pe-more-menu").hidden = true;
+      return;
+    }
+    $("pe-more").disabled = false;
+    $("pe-publish").disabled = page?.status === "archived";
+    $("pe-publish-action").disabled = $("pe-publish").disabled;
+    $("pe-preview-action").disabled = !page?.id;
+    $("pe-duplicate").disabled = !page?.id;
+    const pos = siblings.findIndex(item => item.id === page?.id);
+    $("pe-prev").disabled = pos < 1;
+    $("pe-next").disabled = pos < 0 || pos === siblings.length - 1;
+    updatePublicLink();
+  }
   // The merchant's actual page route is authoritative. Preserve its path family.
   let routePrefix = "/pages/";
   function routePrefixFor(path) {
@@ -229,6 +263,7 @@
     el.classList.toggle("pe-error", isError);
   }
   function markDirty() {
+    if (loadState !== "ready") return;
     dirty = true;
     $("pe-savebar").hidden = false;
     $("pe-save").disabled = false;
@@ -292,6 +327,7 @@
     markDirty();
   }
   function command(name) {
+    if (loadState !== "ready") return;
     if (name === "source") return enterSourceMode(!sourceMode);
     if (sourceMode) return note("Return to visual editing to use formatting actions.",true);
     editor.focus();
@@ -309,7 +345,15 @@
     markDirty();
   }
   async function load() {
-    if (!window.cmsActiveSiteId) { note("Choose a store from your profile menu first.",true); return; }
+    if (loadState === "loading" || loadState === "ready") return;
+    setLoadState("loading");
+    page = null;
+    site = null;
+    siblings = [];
+    if (!window.cmsActiveSiteId) {
+      setLoadState("failed", "Choose a store from your profile menu first.");
+      return;
+    }
     if (initialNewPage) {
       try {
         const list = await cmsAdminFetch("/api/admin/cms/pages");
@@ -331,8 +375,9 @@
         $("pe-view").setAttribute("aria-disabled","true");
         syncPreview();
         markSaved();
+        setLoadState("ready");
         return;
-      } catch(error) { note(error?.message || "Unable to load store information",true);return; }
+      } catch(error) { setLoadState("failed", error?.message || "Unable to load store information");return; }
     }
     try {
       const [pageRes, draftRes, listRes] = await Promise.all([
@@ -413,14 +458,14 @@
       $("pe-next").disabled = pos < 0 || pos === siblings.length-1;
       syncPreview();
       markSaved();
-      $("pe-publish").disabled = page.status === "archived";
+      setLoadState("ready");
       note(draftRes?.draft ? "Your saved page draft is ready to edit." : "");
     } catch (error) {
-      note(error?.message || "Unable to load this page.",true);
+      setLoadState("failed", error?.message || "Unable to load this page.");
     }
   }
   async function save() {
-    if (saving) return false;
+    if (loadState !== "ready" || (!page?.id && !initialNewPage) || saving) return false;
     const d = getDraft();
     if (!d.title || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(d.url_handle) || d.url_handle.length > 80) {
       note("Enter a title and a valid lowercase URL handle.",true); return false;
@@ -443,6 +488,7 @@
         window.cmsActivePageSlug = slug;
         createdNow = true;
         $("pe-duplicate").disabled = false;
+        $("pe-preview-action").disabled = false;
         $("pe-heading").textContent = page.title;
       }
       const oldSlug = page.slug;
@@ -490,6 +536,7 @@
     }
   }
   async function preview() {
+    if (loadState !== "ready") return;
     if (!page?.id) { note("Save the new page to preview its website rendering.",true);return; }
     try {
       const rendered = await cmsAdminFetch("/api/admin/cms/pages/" + encodeURIComponent(slug) + "/preview",{
@@ -501,7 +548,7 @@
     } catch(error) { note(error?.message || "Unable to preview this page.",true); }
   }
   async function publish() {
-    if ($("pe-publish").disabled) return;
+    if (loadState !== "ready" || saving || $("pe-publish").disabled) return;
     $("pe-more-menu").hidden = true;
     const button = $("pe-publish");
     button.disabled = true;
@@ -538,6 +585,7 @@
     finally {button.disabled = false;$("pe-publish-action").disabled = false;}
   }
   function navigateSibling(delta) {
+    if (loadState !== "ready" || saving) return;
     const at = siblings.findIndex(p => p.id === page?.id);
     const next = siblings[at+delta];
     if (!next) return;
@@ -546,7 +594,7 @@
     window.cmsAdminNavigate("/admin/page-edit?" + nextParams);
   }
   async function duplicate() {
-    if (!page) return;
+    if (loadState !== "ready" || saving || !page?.id) return;
     const d = getDraft();
     const name = prompt("Name for the duplicated page", (d.title || "Page") + " copy");
     if (!name?.trim()) return;
@@ -631,5 +679,6 @@
     if ((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="s") {event.preventDefault();void save();}
   });
   window.addEventListener("beforeunload",event => { if(dirty){event.preventDefault();event.returnValue="";}});
+  $("pe-load-retry").addEventListener("click", load);
   void load();
 })();
