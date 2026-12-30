@@ -3,6 +3,8 @@
 Status: ACTIVE · Source repository: `agentsam-sdk` · Owner: InnerAnimalMedia
 Established: 2026-11-06 · Program target: one verified release from `main`
 
+**Engineering convergence companion (2026-12-30):** [AgentSam engineering convergence — product parity and system maturity](AGENTSAM_ENGINEERING_CONVERGENCE.md) maps benchmark journeys to existing machinery and defines the documentation-first acceptance waves. This release program remains the coordination ledger; reconcile its historical baseline with current main before selecting the next unaccepted gate.
+
 ## Purpose and non-negotiable rules
 
 Finish the existing AgentSam SDK / Local Studio platform without parallel products, fixture replacements, silent feature removals, or losing prior agents' work.
