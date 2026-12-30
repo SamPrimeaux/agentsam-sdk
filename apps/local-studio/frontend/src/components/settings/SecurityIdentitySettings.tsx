@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, CheckCircle2, Copy, Globe2, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IconAction } from "@/components/ui/icon-action";
 import { passkeyForChange } from "@/lib/security/passkeys";
 import { PasskeysSettings } from "./PasskeysSettings";
 
@@ -94,7 +95,7 @@ function WorkspaceSso() {
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Connect an OpenID Connect identity provider. Verify your email domain with DNS before allowing sign-in. Existing accounts are not linked by email alone.</p>
       </div>
       <div className="flex gap-2">
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void refresh()} aria-label="Refresh identity settings"><RefreshCw className="h-4 w-4" /></Button>
+        <IconAction label="Refresh identity settings" variant="outline" disabled={busy} onClick={() => void refresh()}><RefreshCw className="h-4 w-4" /></IconAction>
         {providers !== null && <Button size="sm" disabled={busy} onClick={() => { setEditing(!editing); setDraft(blank); setPublicClient(false); }}>{editing ? "Cancel setup" : "Connect provider"}</Button>}
       </div>
     </div>
