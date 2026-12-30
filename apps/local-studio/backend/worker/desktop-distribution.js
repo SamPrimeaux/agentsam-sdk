@@ -1,32 +1,17 @@
-/**
- * One Mac app: the native AgentSam.app. The web must not offer a second one,
- * and `/download/mac` is the stable link to the newest published .dmg.
- */
+/** Browser app and native Mac app are distinct supported install surfaces. */
 export const PWA_MANIFEST_PATH = '/__agentsam/pwa/manifest.webmanifest';
 export const MAC_DOWNLOAD_PATH = '/download/mac';
 const RELEASES_API = 'https://api.github.com/repos/SamPrimeaux/agentsam-sdk/releases?per_page=50';
 const RELEASES_PAGE = 'https://github.com/SamPrimeaux/agentsam-sdk/releases';
 
-/** Chromium on macOS. iPad/iPhone browsers never send "Chrome/" with "Macintosh". */
-export function isMacChromium(userAgent) {
-  const ua = String(userAgent || '');
-  return ua.includes('Macintosh') && ua.includes('Chrome/');
-}
-
-/** On Mac Chromium, serve display=browser so no web-app install is promoted. */
+/** Serve the same app identity and standalone display to every browser. */
 export async function serveWebManifest(request, env) {
   const asset = await env.ASSETS.fetch(request);
   if (!asset.ok) return asset;
   const headers = new Headers(asset.headers);
-  headers.set('vary', 'user-agent');
-  headers.set('cache-control', 'private, no-cache');
-  if (!isMacChromium(request.headers.get('user-agent'))) {
-    return new Response(asset.body, { status: asset.status, headers });
-  }
-  const manifest = await asset.json();
-  headers.delete('etag');
-  headers.delete('content-length');
-  return new Response(JSON.stringify({ ...manifest, display: 'browser' }, null, 2), { headers });
+  headers.set('cache-control', 'no-cache');
+  headers.set('content-type', 'application/manifest+json; charset=utf-8');
+  return new Response(asset.body, { status: asset.status, headers });
 }
 
 /** Newest stable Local Studio release that carries a .dmg. */

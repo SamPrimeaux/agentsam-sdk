@@ -74,7 +74,7 @@ function shape(tool, result, args) {
   return { path: result?.path ?? args.path, sha256: result?.sha256 ?? null };
 }
 
-export async function runChatMachineTool(env, accountId, input, { makeRuntime, makeBinding }) {
+export async function runChatMachineTool(env, accountId, input, { makeRuntime, makeBinding, authorizeTarget }) {
   const tool = clean(input?.tool);
   const args = input?.args && typeof input.args === 'object' && !Array.isArray(input.args) ? input.args : {};
   if (!accountId) return { ok: false, error: 'authenticated_account_required' };
@@ -106,6 +106,7 @@ export async function runChatMachineTool(env, accountId, input, { makeRuntime, m
       connectionId: requested,
       operation: file?.operation || 'terminal.execute',
     });
+    await authorizeTarget?.(target);
     const connectionId = target.id;
     let toolKey;
     let mcpName;

@@ -85,3 +85,10 @@ test('a command that exits non-zero keeps its output', async () => {
     { ok: true, exit_code: 2, stdout: 'partial', stderr: 'no such file' },
   );
 });
+
+test('controller denial occurs before the registered execution binding', async () => {
+  const d=deps();
+  d.authorizeTarget=async target=>{assert.equal(target.id,'conn_1');throw Object.assign(new Error('denied'),{code:'controller_pairing_required'});};
+  const out=await runChatMachineTool({},'acct_a',{tool:'machine_run',args:{command:'pwd'}},d);
+  assert.equal(out.error,'controller_pairing_required');assert.equal(d.calls.length,0);
+});

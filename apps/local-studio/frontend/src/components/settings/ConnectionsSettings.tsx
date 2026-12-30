@@ -4,7 +4,7 @@ import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 import { useWorkStore } from "@/lib/work/store";
 import { studioAccountHost } from "@/lib/account/account-host";
 import {
-  acceptConnectionInvite, connectionInviteStatus, createConnectionInvite, listMachines, updateMachine, verifyMachineRuntime,
+  acceptConnectionInvite, connectionInviteStatus, createConnectionInvite, listControllerGrants, revokeControllerGrant, listMachines, updateMachine, verifyMachineRuntime,
 } from "@/lib/machines/client";
 
 const go = (to: string) => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to } }));
@@ -16,6 +16,9 @@ const host: SettingsConnectionsHost = {
   createInvite: createConnectionInvite,
   inviteStatus: connectionInviteStatus,
   acceptInvite: acceptConnectionInvite,
+  canIssueInvite: () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window,
+  listGrants: async () => (await listControllerGrants()).grants,
+  revokeGrant: revokeControllerGrant,
   listDevices: () => studioAccountHost.listAccountSessions(),
   signOutDevice: (id) => studioAccountHost.revokeAccountSession(id),
   openComputerSetup: () => go("/admin/settings/runtime"),
@@ -25,10 +28,10 @@ const host: SettingsConnectionsHost = {
     const lane = connection.executionLane;
     if (lane !== "local" && lane !== "remote" && lane !== "sandbox") return;
     const sessions = useTerminalSessionStore.getState();
-    const existing = sessions.sessions.find(item => item.connectionId === connection.connectionId && item.state === "connected" && item.executionLocation === "remote");
+    const existing = sessions.sessions.find(item => item.connectionId === connection.connectionId && item.state === "connected" && item.executionLocation === "local");
     if (existing) sessions.setActiveSession(existing.id);
     else sessions.createSession({ connectionId: connection.connectionId, instanceId: machine.instanceId, lane,
-      runtimeProviderId: "agentsamd", executionLocation: "remote", isolationMode: "none", cwdMode: "machine", runtimeLabel: machine.name });
+      runtimeProviderId: "agentsamd", executionLocation: "local", isolationMode: "none", cwdMode: "machine", runtimeLabel: machine.name });
     useWorkStore.getState().setTerminalOpen(true);
     go("/admin/agentsam");
   },

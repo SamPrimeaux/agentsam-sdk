@@ -1,4 +1,4 @@
-import { controllerDeviceName, controllerPairingStatus, issueControllerPairing, redeemControllerPairing } from './controller-pairing.js';
+import { controllerDeviceName, controllerPairingStatus, issueControllerPairing, redeemControllerPairing, listControllerGrants, revokeControllerGrant } from './controller-pairing.js';
 import { scopeCovers } from '@inneranimalmedia/agentsam-identity/core/studio-credentials';
 import { lookupAccountApiKey } from './credential-authority.js';
 import { requireStudioBridgeKey } from './studio-bridge-auth.js';
@@ -57,7 +57,8 @@ function machineError(error) {
   }
   return response(
     { ok: false, error: code },
-    code.endsWith('_not_found') ? 404
+    code === 'controller_rate_limited' ? 429
+      : code.endsWith('_not_found') ? 404
       : code.startsWith('machine_code_') || code === 'device_scope_exceeds_catalog' ? 403
       : ['device_pop_replayed', 'device_key_already_active', 'device_enrollment_conflict', 'machine_connection_revoked'].includes(code) ? 409
       : 400,
@@ -169,29 +170,39 @@ function subjectMatchesMachine(principal, machine) {
  */
 export async function handleMachineAccountRoute(request, env, identity = {}) {
   const url = new URL(request.url);
-  const controller = /^\/api\/machines\/controller\/(issue|redeem|status)$/.exec(url.pathname);
+  const controller = /^\/api\/machines\/controller\/(issue|redeem|status|list|revoke)$/.exec(url.pathname);
   if (controller) {
     if (request.method !== 'POST') return response({ ok: false, error: 'method_not_allowed' }, 405);
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return response({ ok: false, error: 'origin_not_allowed' }, 403);
-    const principal = await resolveMachinePrincipal(request, env, identity, MACHINE_READ);
+    const principal = await resolveMachinePrincipal(request, env, identity, ['issue','revoke'].includes(controller[1]) ? MACHINE_MANAGE : MACHINE_READ);
     if (!principal.accountId) return response({ ok: false, error: principal.error || 'unauthorized' }, principal.status || 401);
     if (principal.source !== 'browser_session') return response({ ok: false, error: 'controller_session_required' }, 403);
+    const sessionId = await identity.sessionId?.();
+    if (!sessionId) return response({ok:false,error:'controller_session_required'},403);
+    const nativeIssuer = await identity.sessionType?.() === 'desktop';
     const body = await request.json().catch(() => null);
+    if (controller[1] === 'list') {
+      try { return response({ok:true,grants:await listControllerGrants(env.DB,principal.accountId,sessionId,nativeIssuer)}); } catch(error){ return machineError(error); }
+    }
+    if (controller[1] === 'revoke') {
+      if (!body || typeof body.id !== 'string' || Object.keys(body).length !== 1) return response({ok:false,error:'controller_input_invalid'},400);
+      try { await revokeControllerGrant(env.DB,principal.accountId,sessionId,body.id,undefined,nativeIssuer); return response({ok:true}); } catch(error){return machineError(error);}
+    }
     const issue = controller[1] === 'issue';
+    if (issue && !nativeIssuer) return response({ok:false,error:'controller_open_desktop_app'},403);
     const field = issue ? 'connectionId' : 'code';
     if (!body || typeof body[field] !== 'string' || Object.keys(body).length !== 1) return response({ ok: false, error: 'controller_input_invalid' }, 400);
     try {
       if (controller[1] === 'status') {
-        return response({ ok: true, ...await controllerPairingStatus(env.DB, principal.accountId, body.code) });
+        return response({ ok: true, ...await controllerPairingStatus(env.DB, principal.accountId, body.code, undefined, sessionId) });
       }
       const machines = await listMachines(env, principal.accountId);
       const result = issue
-        ? await issueControllerPairing(env.DB, principal.accountId, machines, body.connectionId)
+        ? await issueControllerPairing(env.DB, principal.accountId, machines, body.connectionId, undefined, sessionId)
         : await redeemControllerPairing(env.DB, principal.accountId, machines, body.code, undefined,
-          controllerDeviceName(request.headers.get('user-agent')));
-      // The page a phone opens from the QR code. It holds no sign-in or access:
-      // the code only works for a session already on this account, once.
+          controllerDeviceName(request.headers.get('user-agent')), sessionId);
+      // The invitation grants only its intended account session access to this host.
       const verificationUrl = issue ? `${url.origin}/admin/settings/connections?code=${result.code}` : undefined;
       return response({ ok: true, accountId: principal.accountId, ...result, verificationUrl }, issue ? 201 : 200);
     } catch (error) { return machineError(error); }

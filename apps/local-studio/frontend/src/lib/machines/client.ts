@@ -152,6 +152,10 @@ const MESSAGES: Record<string, string> = {
   controller_code_invalid_or_expired: "That code didn't match or has expired. Check that both devices use the same account, then get a new code.",
   controller_code_unavailable: "Couldn't create a code. Try again.",
   controller_host_unavailable: "That computer isn't available. Make sure it's set up and access is turned on.",
+  controller_open_desktop_app: "Open AgentSam.app on your computer to create a pairing code.",
+  controller_pairing_required: "Scan the pairing code from AgentSam.app to authorize this device.",
+  controller_distinct_device_required: "Open this code on the other device, not the computer showing it.",
+  controller_rate_limited: "Too many attempts. Wait a minute before trying again.",
   controller_session_required: "Sign in again to connect a device.",
   unauthorized: "Sign in again to manage machines.",
   machine_not_found: "That machine no longer exists.",
@@ -259,13 +263,17 @@ export async function listMachineProbeHistory(connectionId: string) {
 }
 
 export type ConnectionLink = { accountId: string; instanceId: string; connectionId: string; name: string };
-/** A code only picks one of this account's computers, once. It is not a credential. */
+/** A single-use invitation authorizes the signed-in session for the selected host. */
 export const createConnectionInvite = (connectionId: string) =>
   machineRequest<ConnectionLink & { code: string; expiresAt: number; verificationUrl: string }>("/api/machines/controller/issue", "POST", { connectionId });
 export const connectionInviteStatus = (code: string) =>
   machineRequest<{ status: "waiting" | "connected" | "expired"; device: string | null }>("/api/machines/controller/status", "POST", { code });
 export const acceptConnectionInvite = (code: string) =>
   machineRequest<ConnectionLink>("/api/machines/controller/redeem", "POST", { code });
+
+export type ControllerGrant = { id: string; connection_id: string; instance_id: string; device_name: string; created_at: number; current: boolean };
+export const listControllerGrants = () => machineRequest<{grants: ControllerGrant[]}>("/api/machines/controller/list", "POST", {});
+export const revokeControllerGrant = (id: string) => machineRequest<{ok:boolean}>("/api/machines/controller/revoke", "POST", {id});
 
 export async function runMachineAction(connectionId: string, action: string) {
   return machineRequest<{ ok: boolean }>("/api/machines/action", "POST", { connection_id: connectionId, action });

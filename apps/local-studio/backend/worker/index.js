@@ -1,3 +1,4 @@
+import { authorizeControllerTarget } from './controller-pairing.js';
 import { BASIN_TOKEN_NAME, testBasinSqlCredential } from "./basin-runtime-probes.js";
 import { runDeviceAction } from './device-actions.js';
 import { runChatMachineTool } from './chat-machine-tools.js';
@@ -2110,12 +2111,13 @@ export default {
         if (declaredLength > 1024 * 1024) return json({ ok: false, error: "request_too_large" }, 413);
         const body = await request.json().catch(() => null);
         if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, error: "input_invalid" }, 400);
-        const result = await invokeRuntimeOperation(env, accountId, body);
+        const result = await invokeRuntimeOperation(env, accountId, body, { authorizeTarget: async target => authorizeControllerTarget(env.DB, accountId, (await sessionContext())?.session, target) });
         return json({ ok: true, result });
       } catch (error) {
         // Truthful envelope: sanitized code, classified reason, retryable,
         // remediation, the checked connection and when, upstream status when
         // the daemon answered. Never a bare code with a blanket 403.
+        if (error?.code === 'controller_pairing_required') return json({ok:false,error:'controller_pairing_required'},403);
         const envelope = runtimeErrorEnvelope(error);
         return json(envelope.body, envelope.status);
       }
@@ -2130,6 +2132,7 @@ export default {
       return json(await runChatMachineTool(env, accountId, await request.json().catch(() => null), {
         makeRuntime: (e) => createRuntimeClient(createRcRuntimeBindings(e)),
         makeBinding: createRcMachineToolBinding,
+        authorizeTarget: async target => authorizeControllerTarget(env.DB, accountId, (await sessionContext())?.session, target),
       }));
     }
 
@@ -2141,6 +2144,7 @@ export default {
         const result = await runDeviceAction(env, accountId, await request.json().catch(() => null), {
           makeRuntime: (e) => createRuntimeClient(createRcRuntimeBindings(e)),
           makeBinding: createRcMachineToolBinding,
+          authorizeTarget: async target => authorizeControllerTarget(env.DB, accountId, (await sessionContext())?.session, target),
         });
         return json(result, result.ok ? 200 : 400);
       } catch (error) {
@@ -2159,6 +2163,16 @@ export default {
       const targetPolicyError = validateTerminalRuntimeTarget(body);
       if (targetPolicyError) {
         return json({ ok: false, ...targetPolicyError }, targetPolicyError.status);
+      }
+      const selectedConnection = String(body.connection_id || '').trim();
+      if (body.runtime_provider_id === 'agentsamd' && (!selectedConnection || selectedConnection === 'runtime-auto')) {
+        return json({ok:false,error:'controller_explicit_host_required'},403);
+      }
+      if (selectedConnection && selectedConnection !== 'runtime-auto') {
+        const target = await env.DB.prepare(`SELECT c.id,c.runtime_adapter,i.substrate FROM terminal_connections c JOIN terminal_instances i ON i.id=c.instance_id AND i.account_id=c.account_id WHERE c.account_id=? AND c.id=? AND c.is_active=1`).bind(userId, selectedConnection).first();
+        if (!target) return json({ok:false,error:'runtime_connection_not_found'},404);
+        try { await authorizeControllerTarget(env.DB,userId,(await sessionContext())?.session,target); }
+        catch(error) { return json({ok:false,error:error.code || 'controller_access_unavailable'},error.status || 503); }
       }
       const executionPolicyError = await terminalWorkloadPolicyFailure(env.DB, userId);
       if (executionPolicyError) {
@@ -2436,6 +2450,14 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
     const terminalSessionResponse = await handleTerminalSessionRoute(request, env, {
       sessionAccount,
+      authorizeConnection: async (accountId, connectionId) => {
+        const session = (await sessionContext())?.session;
+        if (!session || session.type === 'desktop') return; // separately authenticated CLI or native app
+        if (!connectionId) throw Object.assign(new Error('controller_pairing_required'),{code:'controller_pairing_required'});
+        const target = await env.DB.prepare(`SELECT c.id,c.runtime_adapter,i.substrate FROM terminal_connections c JOIN terminal_instances i ON i.id=c.instance_id AND i.account_id=c.account_id WHERE c.account_id=? AND c.id=? AND c.is_active=1`).bind(accountId,connectionId).first();
+        if (!target) throw Object.assign(new Error('controller_pairing_required'),{code:'controller_pairing_required'});
+        await authorizeControllerTarget(env.DB,accountId,session,target);
+      },
       // CLI account credentials (aak_*) with terminal.manage use the same
       // session spine routes as the browser/desktop session.
       cliAccount: (req) => resolveStudioGoalsCliAccount(req, env, { requiredScope: "terminal.manage" }),
@@ -2462,6 +2484,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         if (!selected) throw Object.assign(new Error('account_membership_unavailable'), { code: 'account_membership_unavailable' });
         return selected;
       },
+      sessionId: async () => (await sessionContext())?.sessionId || null,
+      sessionType: async () => (await sessionContext())?.session?.type || null,
     });
     if (machineAccountResponse) return machineAccountResponse;
     const delegatedCredentialResponse = await handleDelegatedCredentialRoute(request, env);

@@ -17,6 +17,9 @@ export type SettingsConnectionsHost = {
   createInvite: (connectionId: string) => Promise<SettingsConnectionInvite>;
   inviteStatus: (code: string) => Promise<{ status: 'waiting' | 'connected' | 'expired'; device: string | null }>;
   acceptInvite: (code: string) => Promise<SettingsConnectionLink>;
+  canIssueInvite?: () => boolean;
+  listGrants?: () => Promise<Array<{id:string;connection_id:string;instance_id:string;device_name:string;created_at:number;current:boolean}>>;
+  revokeGrant?: (id:string) => Promise<unknown>;
   listDevices: () => Promise<SettingsAccountSession[]>;
   signOutDevice: (sessionId: string) => Promise<unknown>;
   /** Enrollment, credentials and diagnostics for computers not set up yet. */
@@ -33,6 +36,8 @@ const errorText = (error: unknown) => {
   const message = error instanceof Error ? error.message : '';
   if (message.includes('controller_code_invalid_or_expired')) return 'This pairing code expired or was already used. Ask your computer for a new code.';
   if (message.includes('controller_host_unavailable')) return 'This computer is no longer available. Check its connection and create a new code.';
+  if (message.includes('controller_open_desktop_app')) return 'Open AgentSam.app on your computer to create the pairing code.';
+  if (message.includes('controller_pairing_required')) return 'Scan a pairing code from AgentSam.app to authorize this device.';
   if (message.includes('controller_code_unavailable')) return 'Could not create a pairing code. Try again.';
   return message || 'Something went wrong. Try again.';
 };
@@ -217,7 +222,7 @@ function InviteDialog({ host, computers, initialTarget, artworkUrl, markUrl, onC
     title={state === 'connected' ? `${device} is connected to ${name}` : `Link a device to ${name}`}>
     {state === 'connected' ? <div className="grid justify-items-center gap-4 text-center">
       <span className="grid size-12 place-items-center rounded-full bg-emerald-500/15 text-emerald-500"><Check size={24} aria-hidden="true" /></span>
-      <p role="status" className="text-[13px] text-muted-foreground">This device has selected your computer. Its signed-in session can be managed in Connected devices.</p>
+      <p role="status" className="text-[13px] text-muted-foreground">This device is authorized to use this computer. You can remove its access in Connected devices.</p>
       <button type="button" className={primary + ' w-full'} onClick={onClose}>Done</button>
     </div> : <>
       {computers.length > 1 ? <label className="grid gap-1.5 text-xs text-muted-foreground">Computer to connect to
@@ -400,6 +405,7 @@ export function SettingsConnectionsPanel({ host, view, initialCode, onCodeHandle
   initialCode?: string; onCodeHandled?: () => void; artworkUrl?: string; markUrl?: string;
 }) {
   const [computers, setComputers] = useState<SettingsMachine[] | null>(null);
+  const [grants, setGrants] = useState<Awaited<ReturnType<NonNullable<SettingsConnectionsHost['listGrants']>>>>([]);
   const [devices, setDevices] = useState<SettingsAccountSession[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -417,10 +423,11 @@ export function SettingsConnectionsPanel({ host, view, initialCode, onCodeHandle
   const closeCode = () => { setDialog(null); setCode(undefined); if (initialCode) onCodeHandled?.(); };
 
   const refresh = useCallback(async () => {
-    const [machines, sessions] = await Promise.allSettled([host.listComputers(), host.listDevices()]);
+    const [machines, sessions, access] = await Promise.allSettled([host.listComputers(), host.listDevices(), host.listGrants?.() ?? Promise.resolve([])]);
+    if (access.status === 'fulfilled') setGrants(access.value);
     if (machines.status === 'fulfilled') setComputers(machines.value);
     if (sessions.status === 'fulfilled') setDevices(sessions.value);
-    const failed = [machines, sessions].find(item => item.status === 'rejected');
+    const failed = [machines, sessions, access].find(item => item.status === 'rejected');
     setError(failed?.status === 'rejected' ? errorText(failed.reason) : '');
   }, [host]);
   useEffect(() => {
@@ -444,6 +451,8 @@ export function SettingsConnectionsPanel({ host, view, initialCode, onCodeHandle
   const people = (computers ?? []).filter(machine => ['host', 'vm'].includes(machine.substrate) && !['ios', 'ipados', 'android'].includes((machine.platform ?? '').toLowerCase()));
   const available = people.filter(machine => reachableConnection(machine) || pausedConnection(machine));
   const incomplete = people.length - available.length;
+  const canIssue = host.canIssueInvite?.() ?? true;
+  const trusted = (id: string) => canIssue || !host.listGrants || grants.some(grant => grant.current && grant.connection_id === id);
   const reachable = people.flatMap(machine => { const connection = reachableConnection(machine); return connection ? [{ machine, connection }] : []; });
   const switchable = people.flatMap(machine => { const connection = reachableConnection(machine) ?? pausedConnection(machine); return connection ? [{ machine, connection }] : []; });
   const onComputers = view !== 'devices' || Boolean(initialCode);
@@ -457,8 +466,13 @@ export function SettingsConnectionsPanel({ host, view, initialCode, onCodeHandle
     {error ? <p role="alert" className="mb-4 rounded-lg border border-destructive/40 px-3 py-2.5 text-[13px] text-destructive">{error}</p> : null}
 
     {!onComputers ? <>
+      {host.listGrants ? <Section title="Paired devices" description="Devices explicitly authorized to use your computers.">
+        {grants.length ? grants.map(grant => <Row key={grant.id} icon={<Smartphone size={19} aria-hidden="true" />} title={grant.device_name + (grant.current ? ' (this device)' : '')} detail={(computers ?? []).find(machine => machine.instanceId === grant.instance_id)?.name || 'Paired computer'}>
+          {confirming === grant.id ? <><button type="button" className={button} onClick={() => setConfirming('')}>Cancel</button><button type="button" className={button + ' text-destructive'} disabled={Boolean(busy)} onClick={() => void run(grant.id, () => host.revokeGrant!(grant.id))}>Remove access</button></> : <button type="button" className={button} disabled={Boolean(busy)} onClick={() => setConfirming(grant.id)}>Disconnect</button>}
+        </Row>) : <p className="py-3 text-sm text-muted-foreground">No paired devices yet. Link a device using a QR code.</p>}
+      </Section> : null}
       <Section title="Signed-in devices" description="Review and revoke individual app and browser sessions."
-        action={<div className="flex items-center gap-1">{refreshButton}<button type="button" className={primary} disabled={!reachable.length} onClick={() => openInvite()}><Plus size={15} aria-hidden="true" />Connect device</button></div>}>
+        action={<div className="flex items-center gap-1">{refreshButton}<button type="button" className={primary} disabled={!reachable.length || !canIssue} onClick={() => openInvite()}><Plus size={15} aria-hidden="true" />Connect device</button></div>}>
         {devices === null ? (error ? null : loading) : displayedDevices.map(session => <Row key={session.id}
           icon={/iPhone|iPad|Android/.test(session.device ?? '') ? <Smartphone size={19} aria-hidden="true" /> : <Laptop size={19} aria-hidden="true" />}
           title={connectedDeviceName(session)} detail={session.current ? 'This device' : lastActive(session.lastActiveAt)}>
@@ -478,8 +492,8 @@ export function SettingsConnectionsPanel({ host, view, initialCode, onCodeHandle
       <div className="as-connection-welcome">
         <div className="as-connection-symbol"><Monitor size={27} strokeWidth={1.6} /><span><Smartphone size={18} strokeWidth={1.8} /></span></div>
         <div className="min-w-0"><h2>Take your workspace with you</h2><p>Link your phone or another computer with a secure, one-time code.</p></div>
-        <div className="as-connection-welcome-actions"><button type="button" className={primary} onClick={() => setDialog('scan')}><Camera size={16} aria-hidden="true" />Scan QR code</button><button type="button" className={button} onClick={() => setDialog('enter')}>Enter pairing code</button><button type="button" className={button} disabled={!reachable.length} onClick={() => openInvite()}><Plus size={16} aria-hidden="true" />Link another device</button></div>
-        <p className="as-connection-tip">Scan the code in AgentSam or with your phone’s Camera app. You can also enter the 8-digit code.</p>
+        <div className="as-connection-welcome-actions"><button type="button" className={primary} onClick={() => setDialog('scan')}><Camera size={16} aria-hidden="true" />Scan QR code</button><button type="button" className={button} onClick={() => setDialog('enter')}>Enter pairing code</button><button type="button" className={button} disabled={!reachable.length || !canIssue} onClick={() => openInvite()}><Plus size={16} aria-hidden="true" />Link another device</button></div>
+        <p className="as-connection-tip">{canIssue ? 'Scan the code in AgentSam or with your phone’s Camera app. You can also enter the 8-digit code.' : 'Open AgentSam.app on your computer, go to Connections, and scan its pairing code here.'}</p>
       </div>
       <Section title="Your computers" description="Check availability and manage access."
       action={refreshButton}>
@@ -492,10 +506,10 @@ export function SettingsConnectionsPanel({ host, view, initialCode, onCodeHandle
           const isDefault = Boolean(connection?.isDefault);
           return <Row key={machine.instanceId} icon={<ComputerIcon machine={machine} />}
             title={<>{machine.name}{isDefault ? <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-[11px] font-normal text-muted-foreground">Default</span> : null}</>}
-            detail={result[machine.instanceId] || <><span aria-hidden="true" className={'size-1.5 rounded-full ' + onlineDot(status)} />{status}</>}>
-            {connection ? <>
+            detail={connection && !trusted(connection.connectionId) ? 'Pair this device to use this computer' : result[machine.instanceId] || <><span aria-hidden="true" className={'size-1.5 rounded-full ' + onlineDot(status)} />{status}</>}>
+            {connection && !trusted(connection.connectionId) ? <button type="button" className={primary} onClick={() => setDialog('scan')}>Pair this device</button> : connection ? <>
               <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void check(machine, connection)}>{busy === 'check:' + connection.connectionId ? 'Connecting…' : 'Check connection'}</button>
-              <button type="button" className={button} disabled={Boolean(busy)} onClick={() => openInvite(connection.connectionId)}>Link device</button>
+              {canIssue ? <button type="button" className={button} disabled={Boolean(busy)} onClick={() => openInvite(connection.connectionId)}>Link device</button> : null}
               {host.openTerminal && ['local', 'remote', 'sandbox'].includes(connection.executionLane ?? '') && (status === 'Verified online' || result[machine.instanceId] === 'Online and ready') ? <button type="button" className={primary} disabled={Boolean(busy)} onClick={() => host.openTerminal?.(machine, connection)}>Open terminal</button> : null}
               {isDefault ? null : <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void run('default:' + connection.connectionId, () => host.updateComputer(connection.connectionId, { isDefault: true }))}>Make default</button>}
             </> : paused ? <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void run(paused.connectionId, () => host.updateComputer(paused.connectionId, { isActive: true }))}>Turn on access</button>

@@ -6,8 +6,8 @@ import { MAC_DOWNLOAD_PATH, PWA_MANIFEST_PATH, latestDmgUrl, redirectToMacDownlo
 const env = { ASSETS: { fetch: async () => Response.json({ name: 'AgentSam', display: 'standalone' }) } };
 const manifestFor = async (ua) => (await serveWebManifest(new Request('https://x.test/m', { headers: { 'user-agent': ua } }), env)).json();
 
-test('only Mac Chromium stops being offered a web app', async () => {
-  assert.equal((await manifestFor('Mozilla/5.0 (Macintosh) Chrome/140.0 Safari/537.36')).display, 'browser');
+test('browser app remains installable on Mac Chromium and other browsers', async () => {
+  assert.equal((await manifestFor('Mozilla/5.0 (Macintosh) Chrome/140.0 Safari/537.36')).display, 'standalone');
   assert.equal((await manifestFor('Mozilla/5.0 (iPhone) CriOS/140.0 Safari/604.1')).display, 'standalone');
   assert.equal((await manifestFor('Mozilla/5.0 (Macintosh) Version/19.0 Safari/605.1')).display, 'standalone');
   assert.equal((await manifestFor('Mozilla/5.0 (Windows NT 10.0) Chrome/140.0')).display, 'standalone');

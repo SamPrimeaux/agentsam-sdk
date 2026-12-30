@@ -11,6 +11,7 @@ type InstallPromptEvent = Event & {
 
 let deferred: InstallPromptEvent | null = null;
 let installed = false;
+let capturing = false;
 const listeners = new Set<(canInstall: boolean) => void>();
 
 function emit() {
@@ -18,7 +19,8 @@ function emit() {
 }
 
 export function captureInstallPrompt() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || capturing) return;
+  capturing = true;
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferred = event as InstallPromptEvent;
@@ -56,7 +58,7 @@ export function isStandaloneDisplay(): boolean {
 export const MAC_DOWNLOAD_PATH = "/download/mac";
 
 /**
- * A Mac browser gets the native AgentSam.app instead of a browser install.
+ * A Mac browser can download native AgentSam.app alongside the web app.
  * False inside the app itself, and on iPad (which reports a Macintosh UA).
  */
 export function offersMacDownload(

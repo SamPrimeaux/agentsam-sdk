@@ -11,14 +11,15 @@ const COMMANDS = {
   goodnight: [MUTE, QUIT_MEDIA, SLEEP_DISPLAY].join(' && '),
 };
 
-export async function runDeviceAction(env, accountId, input, { makeRuntime, makeBinding }) {
+export async function runDeviceAction(env, accountId, input, { makeRuntime, makeBinding, authorizeTarget }) {
   const connectionId = String(input?.connection_id || '').trim();
   const action = String(input?.action || '');
   if (!accountId) return { ok: false, error: 'authenticated_account_required' };
   if (!connectionId || !Object.hasOwn(COMMANDS, action)) return { ok: false, error: 'input_invalid' };
   const runtime = makeRuntime(env);
   // select() is scoped to the account, so another account's connection is not found.
-  await runtime.select({ accountId, lane: 'local', connectionId, operation: 'terminal.execute' });
+  const target = await runtime.select({ accountId, lane: 'local', connectionId, operation: 'terminal.execute' });
+  await authorizeTarget?.(target);
   const receipt = await makeBinding(env, runtime).execute({
     accountId,
     connectionId,

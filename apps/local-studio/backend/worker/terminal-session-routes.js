@@ -39,6 +39,7 @@ function errorResponse(error, fallback) {
   const status = code === 'terminal_session_not_found' || code === 'runtime_connection_not_found' ? 404
     : code === 'terminal_session_closed' || code === 'terminal_session_expired'
       || code === 'terminal_connection_ambiguous' ? 409
+      : code === 'controller_pairing_required' ? 403
       : code === 'authenticated_account_required' ? 401
         : 400;
   return Response.json({ ok: false, error: code }, { status });
@@ -147,6 +148,7 @@ export async function handleTerminalSessionRoute(request, env, identity = {}, op
       return Response.json({ ok: false, error: 'input_invalid' }, { status: 400 });
     }
     try {
+      await identity.authorizeConnection?.(accountId, body.connection_id);
       const recorded = await recordTerminalSession(env, accountId, body, options);
       return Response.json({
         ok: true,
@@ -172,9 +174,13 @@ export async function handleTerminalSessionRoute(request, env, identity = {}, op
         status: url.searchParams.get('status') || undefined,
         daemon_session_id: url.searchParams.get('daemon_session_id') || undefined,
       });
+      const visible = identity.authorizeConnection ? (await Promise.all(sessions.map(async session => {
+        try { await identity.authorizeConnection(accountId, session.connection_id); return session; }
+        catch (error) { if (error?.code === 'controller_pairing_required') return null; throw error; }
+      }))).filter(Boolean) : sessions;
       return Response.json({
         ok: true,
-        sessions: sessions.map((session) => ({ ...session, surface: terminalSessionSurface(session) })),
+        sessions: visible.map((session) => ({ ...session, surface: terminalSessionSurface(session) })),
       });
     } catch (error) {
       return errorResponse(error, 'terminal_session_list_failed');
@@ -189,6 +195,7 @@ export async function handleTerminalSessionRoute(request, env, identity = {}, op
       return Response.json({ ok: false, error: 'method_not_allowed' }, { status: 405, headers: { allow: 'POST' } });
     }
     try {
+      if (identity.authorizeConnection) { const record = await getTerminalSession(env, accountId, sessionId); await identity.authorizeConnection(accountId,record.connection_id); }
       const touched = await touchTerminalSessionRecord(env, accountId, sessionId);
       return Response.json({ ok: true, ...touched });
     } catch (error) {
@@ -199,6 +206,7 @@ export async function handleTerminalSessionRoute(request, env, identity = {}, op
   if (request.method === 'GET') {
     try {
       const session = await getTerminalSession(env, accountId, sessionId);
+      await identity.authorizeConnection?.(accountId,session.connection_id);
       return Response.json({ ok: true, session: { ...session, surface: terminalSessionSurface(session) } });
     } catch (error) {
       return errorResponse(error, 'terminal_session_lookup_failed');
@@ -224,6 +232,7 @@ export async function handleTerminalSessionRoute(request, env, identity = {}, op
     }
   }
 
+  try { await identity.authorizeConnection?.(accountId,record?.connection_id); } catch(error) { return errorResponse(error,'controller_pairing_required'); }
   if (!record) {
     // No durable row (older hosted session): still ask ExecOS to kill its
     // side, and say plainly that no record existed.

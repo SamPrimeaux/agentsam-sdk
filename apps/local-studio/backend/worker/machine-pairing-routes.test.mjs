@@ -65,6 +65,7 @@ function fixture() {
       ('acct-owner','user-member','active'),('acct-other','user-other','active');
   `);
 
+  sqlite.exec(readFileSync(new URL('../migrations/1503_controller_session_grants.sql', import.meta.url), 'utf8'));
   const DB = {
     prepare(sql) {
       const statement = sqlite.prepare(sql);
@@ -487,8 +488,9 @@ test('machine account selector does not re-scope an account API key', async () =
 
 test('controller route links an enrolled host using interactive account identity only', async () => {
   const { sqlite, env, DB } = fixture();
-  const owner = { sessionAccount: () => resolveStudioAccountIdForUser(DB, 'user-member') };
-  const other = { sessionAccount: () => resolveStudioAccountIdForUser(DB, 'user-other') };
+  const owner = { sessionAccount: () => resolveStudioAccountIdForUser(DB, 'user-member'), sessionId: async ()=>'desktop-session',sessionType:async()=> 'desktop' };
+  const phone = {...owner,sessionId:async()=> 'phone-session',sessionType:async()=> 'browser'};
+  const other = { sessionAccount: () => resolveStudioAccountIdForUser(DB, 'user-other'),sessionId:async()=> 'foreign-session' };
   const call = (verb, body, identity = owner, origin = 'https://studio.example') =>
     handleMachineAccountRoute(request('/api/machines/controller/'+verb, 'POST', body, origin), env, identity);
   const enrollment = await (await handleMachineAccountRoute(request('/api/machines', 'POST', { name: 'Mac' }), env, owner)).json();
@@ -503,10 +505,16 @@ test('controller route links an enrolled host using interactive account identity
   assert.equal((await call('redeem', { code }, other)).status, 400);
   assert.equal((await call('redeem', { code }, owner, 'https://foreign.example')).status, 403);
   assert.equal((await call('redeem', { code }, {})).status, 401);
-  const success = await call('redeem', { code });
+  assert.equal((await call('issue',{connectionId:enrollment.connectionId},phone)).status,403);
+  assert.equal((await call('redeem', { code },owner)).status,400);
+  const success = await call('redeem', { code },phone);
   assert.equal(success.status, 200);
   assert.equal((await success.json()).connectionId, enrollment.connectionId);
   assert.equal((await (await call('status', { code })).json()).status, 'connected');
-  assert.equal((await call('redeem', { code })).status, 400);
+  assert.equal((await call('redeem', { code },phone)).status, 400);
+  const grants = (await (await call('list',{},phone)).json()).grants;
+  assert.equal(grants.length,1); assert.equal(grants[0].current,true);
+  assert.equal((await call('revoke',{id:grants[0].id},owner)).status,200);
+  assert.equal((await (await call('list',{},phone)).json()).grants.length,0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connection_credentials').get().n, before);
 });

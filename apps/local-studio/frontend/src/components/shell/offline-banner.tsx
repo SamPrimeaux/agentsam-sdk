@@ -108,13 +108,13 @@ export function OfflineBanner() {
           </button>
         </>
       ) : null}
-      {canInstall && !showMac ? (
+      {canInstall ? (
         <button
           type="button"
           onClick={() => void promptInstall()}
           className="shrink-0 rounded-md px-2 py-1.5 font-medium text-accent underline-offset-2 hover:underline"
         >
-          Install app
+          Install web app
         </button>
       ) : null}
       {online && pending > 0 ? (

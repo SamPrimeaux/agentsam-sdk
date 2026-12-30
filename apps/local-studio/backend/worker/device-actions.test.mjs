@@ -39,3 +39,9 @@ test('unknown actions never execute', async () => {
   }
   assert.equal(d.calls.length, 0);
 });
+
+test('controller denial occurs before executing any device action', async () => {
+  const d=deps();d.authorizeTarget=async()=>{throw Object.assign(new Error('denied'),{code:'controller_pairing_required'});};
+  await assert.rejects(runDeviceAction({},'acct_a',{connection_id:'conn_1',action:'mute'},d),{code:'controller_pairing_required'});
+  assert.equal(d.calls.length,0);
+});

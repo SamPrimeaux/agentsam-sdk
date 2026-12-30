@@ -914,14 +914,14 @@ const TERMINAL_WORKLOAD_OPERATIONS = new Set([
   'terminal.sessions.create', 'terminal.sessions.input',
   'container.create', 'container.start', 'container.connect', 'container.exec',
 ]);
-export async function invokeRuntimeOperation(env, accountId, input = {}) {
+export async function invokeRuntimeOperation(env, accountId, input = {}, { authorizeTarget } = {}) {
   const owner = clean(accountId);
   if (!owner) throw fail('authenticated_account_required');
   const operation = clean(input.operation);
   if (!IDE_RUNTIME_OPERATIONS.has(operation)) throw fail('runtime_operation_not_allowed');
   const lane = clean(input.lane).toLowerCase();
   if (!['local', 'remote', 'sandbox'].includes(lane)) throw fail('runtime_execution_lane_invalid');
-  const connectionId = clean(input.connection_id || input.connectionId) || null;
+  let connectionId = clean(input.connection_id || input.connectionId) || null;
   const payload = input.input && typeof input.input === 'object' && !Array.isArray(input.input) ? input.input : {};
   if (unsupportedRuntimeEnvironmentConstraints(input)) {
     throw fail('runtime_environment_constraints_unsupported');
@@ -956,6 +956,11 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
       connectionId);
   }
   const client = await runtimeClient(env, owner);
+  if (authorizeTarget) {
+    const selected = await client.select({ accountId: owner, lane, connectionId, operation, probe });
+    await authorizeTarget(selected);
+    connectionId = selected.id;
+  }
   let result;
   try {
     result = await client.invoke({
