@@ -52,7 +52,7 @@ describe('auth portal preview server', () => {
     const signupApiRes = await fetch(`${baseUrl}/api/auth/signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'new@example.com', password: 'password1' }),
+      body: JSON.stringify({ email: 'new@example.com', password: 'preview-fixture-password' }),
     });
     const signupApiJson = await signupApiRes.json();
     assert.equal(signupApiJson.ok, true);

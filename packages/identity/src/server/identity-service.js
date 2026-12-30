@@ -1,4 +1,5 @@
 import { AUTH_COOKIE_NAME, SESSION_POLICY } from '../core/constants.js';
+import { validateNewPassword } from '../core/password-policy.js';
 import { hashPassword, verifyPassword } from '../core/password-crypto.js';
 import { jsonResponse } from '../core/http-json.js';
 import { resolvePostAuthDestination } from './post-auth.js';
@@ -84,6 +85,8 @@ export function createIdentityService(config) {
       if (!normalized || !password) {
         return { ok: false, error: 'email_and_password_required' };
       }
+      const validation = validateNewPassword(password);
+      if (!validation.ok) return validation;
       const existing = await adapter.findUserByEmail(normalized);
       if (existing) return { ok: false, error: 'email_already_registered' };
       const { saltHex, hashHex } = await hashPassword(password);
