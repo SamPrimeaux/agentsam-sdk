@@ -42,7 +42,7 @@ import { resolveProviderCredential } from '../lib/provider-credentials.js';
 import { getAccountProviderCredential } from './account-model-inventory.js';
 import { createLocalSession, loadScopedLocalSession, resolveSessionStorageRoot, saveLocalSession, localSessionElapsedMs, loadSessionContinuation, flushLocalSessionOutbox, recordLocalSessionTerminal } from '../lib/local-sessions.js';
 import { runtimeDatabasePath } from '../local/runtime-store.js';
-import { grantExecutionApproval, isExecutionApproved, toolApprovalKey } from '../lib/execution-approvals.js';
+import { executionApprovalRoute, grantExecutionApproval } from '../lib/execution-approvals.js';
 import { runWhoami } from './whoami.js';
 import { runCredentials } from './credentials.js';
 import { runCheatSheet } from './cheat-sheet.js';
@@ -688,13 +688,15 @@ async function approveModelRequest(preflight, state) {
 }
 
 async function approveToolExecution(request, state) {
-  const sideEffects = request?.descriptor?.side_effects || 'none';
-  if (sideEffects === 'none') return true;
-  // `owner`: the signed-in account owner is running their own agent; their session is the approval.
-  if (state.execApprovalMode === 'owner') return true;
-  const key = toolApprovalKey(request.capability_id, request.input);
-  if (isExecutionApproved({ cwd: state.cwd, key }, { home: state.home })) return true;
-  if (!state.interactive && state.execApprovalMode !== 'prompt') {
+  const { status, sideEffects, key } = executionApprovalRoute(request, state);
+  if (status === 'denied') throw createToolError({
+    tool: request?.capability_id || 'tool',
+    reason: 'tool_permission_denied',
+    stage: 'authorize',
+    message: 'Tool execution denied: missing or unrecognized side-effect declaration.',
+  });
+  if (status === 'approved') return true;
+  if (status === 'pending') {
     const pending = createToolError({
       tool: request.capability_id,
       reason: 'tool_approval_required',
@@ -949,7 +951,8 @@ async function runInteractiveModelTurn(prompt, state) {
     authorizeProcedure: async request => (await approveToolExecution({
       capability_id: 'workflow.execute',
       input: { id: request.id, version: request.version, input_sha256: request.input_sha256 },
-      descriptor: { side_effects: request.effect === 'read' ? 'none' : 'project-write' },
+      descriptor: { side_effects: request.effect === 'read' ? 'none'
+        : ['local_write', 'project_write', 'export', 'external_action'].includes(request.effect) ? 'project-write' : undefined },
     }, state)) === true,
   }) : null;
   const capabilityAdapter = createCapabilityAdapter({
@@ -1040,7 +1043,8 @@ async function runInteractiveModelTurn(prompt, state) {
         state.turnOneCaptured = true;
       },
       beforeRequest: (preflight) => approveModelRequest(preflight, state),
-      beforeTool: (request) => approveToolExecution(request, state),
+      beforeTool: (request) => capabilityAdapter.delegatesAuthorization(request.capability_id)
+        ? true : approveToolExecution(request, state),
       emit(event) {
         presenter.handle(event);
         if (event?.type === 'usage.snapshot') state.usageSnapshot = event.payload;
@@ -1586,8 +1590,9 @@ export async function runShell(argv = [], options = {}) {
     const selectedSkill = value('--skill');
     if (selectedSkill) state.execSkill = await resolveExecutionSkill(selectedSkill, new SkillRegistry({ home: state.home }));
     const json = argv.includes('--json');
-    // A headless call cannot click an approval dialog. Existing project grants
-    // and host authorization still apply; unapproved side effects fail closed.
+    // A headless call cannot click an approval dialog. Local exact project
+    // grants apply only to non-hosted runs; owner identity never implies consent.
+    // Hosted ACP side effects require separate, run-bound authorization.
     if (json) state.write = () => {};
     const result = await runInteractiveModelTurn(prompt, state);
     if (state.acpRunId && (!result || !result.model || typeof result.output_text !== 'string')) throw processError('acp_agent_result_missing', { command: 'agentsam shell' });

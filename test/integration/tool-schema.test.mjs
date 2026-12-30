@@ -105,11 +105,40 @@ test('headless coding defaults include inspection, scoped editing and test execu
  const turn=buildAgentToolSurface(adapter,
    'Inspect, edit the repository source and execute the npm unit test',
    {headlessCoding:true,schemaProvider:'openai'});
- assert.ok(turn.tools.length<=10);
+ assert.ok(turn.tools.length<=12);
  for(const id of ['capability.search','capability.describe','capability.status','capability.invoke',
-   'workspace.list','workspace.search','workspace.read','workspace.write','test.run']){
+   'workspace.list','workspace.search','workspace.read','workspace.write','test.run','workspace.patch']){
    assert.ok(turn.descriptors.some(d=>d.name===id),'required coding tool '+id);
  }
  assert.equal(turn.descriptors.find(d=>d.name==='workspace.write').side_effects,'filesystem-write');
  assert.equal(turn.descriptors.find(d=>d.name==='test.run').side_effects,'filesystem-write');
+ assert.equal(turn.descriptors.find(d=>d.name==='workspace.patch').side_effects,'filesystem-write');
+ assert.ok(turn.descriptors.length>10,'headless must retain task-specific selection beyond bootstrap');
+});
+
+test('generic router authorizes the real scoped operation, not the routing envelope', async () => {
+ const {mkdtempSync,writeFileSync,readFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const root=mkdtempSync(join(tmpdir(),'agentsam-router-'));
+ try {
+   writeFileSync(join(root,'note.txt'),'old');
+   const observed=[];
+   let allow=false;
+   const adapter=createCapabilityAdapter({projectRoot:root, authorizeCapability:async request=>{
+     observed.push(request.capability.id);return allow || request.capability.side_effects==='none';
+   }});
+   assert.equal(adapter.delegatesAuthorization('capability.invoke'),true);
+   assert.equal(adapter.delegatesAuthorization('workspace.patch'),false);
+   assert.equal(createCapabilityAdapter({projectRoot:root}).delegatesAuthorization('capability.invoke'),false);
+   const read=await adapter.invoke('capability.invoke',{capability_id:'workspace.read',input:{path:'note.txt'}});
+   const digest=read.result.result.sha256;
+   const patch={capability_id:'workspace.patch',input:{path:'note.txt',expected_sha256:digest,old_text:'old',new_text:'new'}};
+   assert.equal((await adapter.invoke('capability.invoke',patch)).result.ok,false);
+   assert.equal(readFileSync(join(root,'note.txt'),'utf8'),'old');
+   allow=true;
+   assert.equal((await adapter.invoke('capability.invoke',patch)).result.ok,true);
+   assert.equal(readFileSync(join(root,'note.txt'),'utf8'),'new');
+   assert.deepEqual(observed,['workspace.read','workspace.patch','workspace.patch']);
+ } finally {rmSync(root,{recursive:true,force:true});}
 });

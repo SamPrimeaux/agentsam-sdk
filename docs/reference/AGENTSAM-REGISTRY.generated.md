@@ -9,12 +9,12 @@
 | Source authority | Count | Meaning |
 | --- | ---: | --- |
 | `src/cli/command-catalog.js` | 93 | Registered top-level CLI command entries |
-| `protocol/capabilities/manifest.json` | 93 | Capability and agent-primitive declarations |
+| `protocol/capabilities/manifest.json` | 96 | Capability and agent-primitive declarations |
 | `src/lib/setup/recipes.js` | 4 | Native prerequisite install recipes |
 | `apps/*/agentsam.app.json and packages/*/agentsam.app.json` | 7 | APP manifests discoverable from this checkout |
 | `packages/catalog/generated/packages.json` | 55 | Package inventory rows (not npm publication proof) |
 
-Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Host binding and approval remain separate.
+Manifest status: 59 stable, 37 experimental, 17 explicitly non-deterministic. Host binding and approval remain separate.
 
 ## CLI command authority
 
@@ -208,8 +208,11 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `workgraph.render.gantt_model` | workgraph | capability | experimental | yes | `none` | — |
 | `workgraph.render.timeline` | workgraph | capability | experimental | yes | `none` | — |
 | `workspace.list` | repository | capability | stable | yes | `none` | — |
+| `workspace.patch` | repository | capability | stable | yes | `filesystem-write` | — |
 | `workspace.read` | repository | capability | stable | yes | `none` | — |
+| `workspace.remove` | repository | capability | stable | yes | `filesystem-write` | — |
 | `workspace.search` | repository | capability | stable | yes | `none` | — |
+| `workspace.stat` | repository | capability | stable | yes | `none` | — |
 | `workspace.write` | repository | capability | stable | yes | `filesystem-write` | — |
 
 A `stable` declaration may still lack a resolved handler or permission in a particular host. Consult `capability.status` and the authorized host; `capability.invoke` is allowlisted, not a general-purpose CLI proxy.

@@ -7,7 +7,7 @@
   ],
   "counts": {
     "commands": 93,
-    "capabilities": 93,
+    "capabilities": 96,
     "packages": 55
   },
   "commands": [
@@ -1385,6 +1385,30 @@
     {
       "id": "workspace.write",
       "description": "Write a bounded UTF-8 file in the selected workspace; updating existing files requires expected_sha256 and host approval.",
+      "package": "@inneranimalmedia/agentsam-sdk/capabilities",
+      "cli": null,
+      "agent_callable": "requires-handler-check",
+      "status": "stable"
+    },
+    {
+      "id": "workspace.stat",
+      "description": "Inspect the type, size and content hash of a scoped workspace path.",
+      "package": "@inneranimalmedia/agentsam-sdk/capabilities",
+      "cli": null,
+      "agent_callable": "requires-handler-check",
+      "status": "stable"
+    },
+    {
+      "id": "workspace.patch",
+      "description": "Apply one exact, unique text replacement to a workspace file after a content-hash freshness check. Requires host approval.",
+      "package": "@inneranimalmedia/agentsam-sdk/capabilities",
+      "cli": null,
+      "agent_callable": "requires-handler-check",
+      "status": "stable"
+    },
+    {
+      "id": "workspace.remove",
+      "description": "Remove one regular workspace file after explicit approval and a content-hash freshness check.",
       "package": "@inneranimalmedia/agentsam-sdk/capabilities",
       "cli": null,
       "agent_callable": "requires-handler-check",

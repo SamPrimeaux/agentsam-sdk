@@ -259,6 +259,12 @@ export function createCapabilityAdapter({ handlers = {}, reasoner, projectRoot =
       return [...native.filter(row=>!sam.some(tool=>tool.name===row.name)),...sam];
     },
     canInvoke(id) { const name=String(id || '').trim(); return samAdapter?.canInvoke?.(name) === true || (executable.has(name) && (getCapability(name) ? registry.status(name).agent_callable : true) && (!['machine.inspect','repository.crawl','repository.mine'].includes(name) || machineAvailable())); },
+    // Only this concrete router delegates authorization to the registry's
+    // target callback. Never infer delegation from arbitrary tool metadata.
+    delegatesAuthorization(id) {
+      return id==='capability.invoke' && executable.has(id) &&
+        !samAdapter?.canInvoke?.(id) && typeof authorizeCapability==='function';
+    },
     async invoke(id, input = {}) {
       if (samAdapter?.canInvoke?.(id)) return samAdapter.invoke(id,input);
       const capability = describe(id);

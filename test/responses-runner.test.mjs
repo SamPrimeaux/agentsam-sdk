@@ -258,6 +258,28 @@ test('runtime approval hook can deny a model-triggered tool before execution', a
   assert.equal(invoked, false);
 });
 
+test('delegated pending action stops inference at the actual target approval boundary', async t => {
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'agentsam-runner-pending-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(root,'note.txt'),'original');
+ const pending=Object.assign(new Error('approval required'),{approval:{status:'pending',capability_id:'workspace.patch'}});
+ let checks=0;
+ const capabilityAdapter=createCapabilityAdapter({projectRoot:root,authorizeCapability:async({capability})=>{
+   assert.equal(capability.id,'workspace.patch');checks++;throw pending;
+ }});
+ const provider={
+   async create(){return {response_id:'resp_pending',output_text:'',tool_calls:[{
+     call_id:'call_pending',name:capabilityFunctionName('capability.invoke'),
+     arguments:JSON.stringify({capability_id:'workspace.patch',input:{path:'note.txt',old_text:'original',new_text:'changed',expected_sha256:'unused'}})
+   }],usage_snapshot:usage(10_000),cost:cost(0.01)};},
+   async continueWithToolOutputs(){throw new Error('unexpected_continuation');},
+ };
+ await assert.rejects(()=>runResponsesAgent({provider,capabilityAdapter,cwd:root,prompt:'edit note',model:'gpt-6-astra',
+   beforeTool:request=>capabilityAdapter.delegatesAuthorization(request.capability_id)}),error=>error===pending);
+ assert.equal(checks,1);
+ assert.equal(fs.readFileSync(path.join(root,'note.txt'),'utf8'),'original');
+});
+
 test('runner hooks instrument prompts and providers and can request a bounded autonomous continuation', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-runner-hooks-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
