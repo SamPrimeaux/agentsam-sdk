@@ -757,7 +757,7 @@ export interface SettingsHost {
   reserveAgentMail?(agentId:string, input:{localPart:string;domainId:string;senderName:string}): Promise<SettingsAgentIdentity>;
   releaseAgentMail?(agentId:string): Promise<SettingsAgentIdentity>;
   archiveAgent?(id: string): Promise<void>;
-  updateAgentPolicy?(policy: SettingsAgentPolicy): Promise<void>;
+  updateAgentPolicy?(policy: Partial<SettingsAgentPolicy>): Promise<void>;
   setModelVisibility?(input: {
     credentialId: string;
     provider: string;

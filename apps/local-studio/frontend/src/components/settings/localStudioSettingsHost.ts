@@ -1007,13 +1007,19 @@ export const localStudioSettingsHost: SettingsHost = {
     await settingsRequest("/api/settings/agents/"+encodeURIComponent(id),"DELETE");
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
   },
-  async updateAgentPolicy(policy:SettingsAgentPolicy){
-    try{await settingsRequest("/api/settings/agents/policy","PUT",policy);}
+  async updateAgentPolicy(policy:Partial<SettingsAgentPolicy>){
+    const endpoint="/api/settings/agents/policy";
+    type Result={ok:boolean;policy:SettingsAgentPolicy};
+    let saved:Result;
+    try{saved=await settingsRequest<Result>(endpoint,"PUT",policy);}
     catch(error){
       if((error as Error).message!=="passkey_required")throw error;
-      const passkey=await passkeyForChange("policy:"+policy.approvalMode);
-      await settingsRequest("/api/settings/agents/policy","PUT",{...policy,passkey});
+      const current=await settingsRequest<Result>(endpoint);
+      const passkey=await passkeyForChange("policy:"+(policy.approvalMode||current.policy.approvalMode));
+      saved=await settingsRequest<Result>(endpoint,"PUT",{...policy,passkey});
     }
+    const matches=(value:SettingsAgentPolicy)=>Object.entries(policy).every(([key,expected])=>value?.[key as keyof SettingsAgentPolicy]===expected);
+    if(!matches(saved.policy)||!matches((await settingsRequest<Result>(endpoint)).policy))throw new Error("Execution policy changed while saving. Refresh and retry.");
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
   },
   async setModelVisibility(input) {

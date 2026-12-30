@@ -3,27 +3,7 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { handleStudioAgentSettings } from './studio-agents-settings.js';
 
-// Same shape as the live (rebuilt) agentsam_subagent_profile table.
-const SCHEMA = `CREATE TABLE agentsam_subagent_profile (
-  id TEXT PRIMARY KEY NOT NULL,
-  head_id TEXT REFERENCES agentsam_subagent_profile(id) ON DELETE CASCADE,
-  ownership_scope TEXT NOT NULL CHECK (ownership_scope IN ('platform','account')),
-  account_id TEXT,
-  slug TEXT NOT NULL, display_name TEXT NOT NULL, job_title TEXT NOT NULL,
-  description TEXT NOT NULL DEFAULT '', specialty TEXT NOT NULL,
-  expertise_json TEXT NOT NULL DEFAULT '{}', skills_json TEXT NOT NULL DEFAULT '[]',
-  domain_knowledge_json TEXT NOT NULL DEFAULT '[]', professional_standards_json TEXT NOT NULL DEFAULT '[]',
-  instructions_markdown TEXT NOT NULL, model TEXT,
-  model_preferences_json TEXT NOT NULL DEFAULT '{}',
-  allowed_tools_json TEXT CHECK (allowed_tools_json IS NULL OR (json_valid(allowed_tools_json) AND json_type(allowed_tools_json)='array')),
-  config_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(config_json) AND json_type(config_json)='object'),
-  default_vault_id TEXT, metadata_json TEXT NOT NULL DEFAULT '{}',
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled','archived')),
-  sort_order INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1,
-  revision INTEGER NOT NULL DEFAULT 1, published_at INTEGER, archived_at INTEGER,
-  default_companion_id TEXT,
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  CHECK ((ownership_scope='platform' AND account_id IS NULL) OR (ownership_scope='account' AND account_id IS NOT NULL)))`;
+import { AGENT_PROFILE_SCHEMA as SCHEMA } from "./studio-agent-profile.fixture.mjs";
 
 function d1(sqlite) {
   return { prepare(sql) {
