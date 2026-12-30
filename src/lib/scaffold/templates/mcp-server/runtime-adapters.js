@@ -1,15 +1,17 @@
 // Runtime and transport are separate from the shared MCP tool contract.
 export const MCP_RUNTIME_TARGETS = Object.freeze([
-  Object.freeze({ runtime: 'cloudflare-worker', transport: 'streamable_http', label: 'Cloudflare Workers · HTTP' }),
-  Object.freeze({ runtime: 'node', transport: 'stdio', label: 'Node.js · local stdio' }),
-  Object.freeze({ runtime: 'node', transport: 'streamable_http', label: 'Node.js · HTTP' }),
-  Object.freeze({ runtime: 'python', transport: 'stdio', label: 'Python · local stdio (AgentSam Python SDK)' }),
+  Object.freeze({ runtime: 'node', transport: 'stdio', label: 'Local Node.js', hint: 'Recommended · no cloud account or OAuth setup' }),
+  Object.freeze({ runtime: 'python', transport: 'stdio', label: 'Local Python', hint: 'AgentSam Python SDK · custom tools and API integrations' }),
+  Object.freeze({ runtime: 'node', transport: 'streamable_http', label: 'Self-hosted HTTP (Node.js)', hint: 'Run locally, in containers, or on your own server' }),
+  Object.freeze({ runtime: 'cloudflare-worker', transport: 'streamable_http', label: 'Cloudflare Workers', hint: 'Optional hosted HTTP deployment' }),
 ]);
 
 export function resolveMcpRuntime(input = {}) {
-  const requested = String(input.runtime || 'cloudflare-worker').toLowerCase();
+  const requested = String(input.runtime || 'node').toLowerCase();
   const runtime = ({ cloudflare: 'cloudflare-worker', nodejs: 'node' })[requested] || requested;
-  const transport = String(input.transport || (['node', 'python'].includes(runtime) ? 'stdio' : 'streamable_http')).toLowerCase().replace(/-/g, '_');
+  const wantsHttp = input.issuer || input.audience || ['oauth', 'public'].includes(input.authMode);
+  const defaultTransport = runtime === 'cloudflare-worker' || (runtime === 'node' && wantsHttp) ? 'streamable_http' : 'stdio';
+  const transport = String(input.transport || defaultTransport).toLowerCase().replace(/-/g, '_');
   if (!MCP_RUNTIME_TARGETS.some(t => t.runtime === runtime && t.transport === transport)) {
     throw new Error('mcp_runtime_transport_unsupported:' + runtime + ':' + transport);
   }

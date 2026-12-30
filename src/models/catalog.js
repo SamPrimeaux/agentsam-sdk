@@ -289,6 +289,7 @@ export function mergeModelReference(snapshot) {
     && Number.isFinite(Number(snapshot.max_output_tokens))
     && Number(snapshot.max_output_tokens) > 0;
 
+  const providerVerified = snapshot.availability === 'available' && snapshot.availability_source === 'provider_api';
   return Object.freeze({
     ...snapshot,
     ...reference,
@@ -305,12 +306,12 @@ export function mergeModelReference(snapshot) {
     max_output_tokens_source: providerMaxOutput
       ? 'provider_api'
       : reference.max_output_tokens ? 'sdk_reference' : snapshot.max_output_tokens_source || 'unknown',
-    reasoning_efforts: reference.reasoning_efforts?.length
+    reasoning_efforts: providerVerified && Array.isArray(snapshot.reasoning_efforts) ? snapshot.reasoning_efforts : reference.reasoning_efforts?.length
       ? reference.reasoning_efforts
       : snapshot.reasoning_efforts || Object.freeze(['auto']),
-    default_reasoning_effort: reference.default_reasoning_effort || snapshot.default_reasoning_effort || null,
-    service_tiers: reference.service_tiers?.length ? reference.service_tiers : snapshot.service_tiers || Object.freeze(['default']),
-    capabilities: Object.freeze({ ...(snapshot.capabilities || {}), ...(reference.capabilities || {}) }),
+    default_reasoning_effort: providerVerified && Object.hasOwn(snapshot, 'default_reasoning_effort') ? snapshot.default_reasoning_effort : reference.default_reasoning_effort || snapshot.default_reasoning_effort || null,
+    service_tiers: providerVerified && Array.isArray(snapshot.service_tiers) ? snapshot.service_tiers : reference.service_tiers?.length ? reference.service_tiers : snapshot.service_tiers || Object.freeze(['default']),
+    capabilities: Object.freeze(providerVerified ? { ...(reference.capabilities || {}), ...(snapshot.capabilities || {}) } : { ...(snapshot.capabilities || {}), ...(reference.capabilities || {}) }),
     pricing: reference.pricing || snapshot.pricing || null,
     context_policy: reference.context_policy || snapshot.context_policy || null,
     source: reference.source || snapshot.source || null,

@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { cancel, confirm, intro, isCancel, outro, select, text } from '@clack/prompts';
-import { collectModelsStatus } from './models.js';
+import { collectModelsStatus, modelInventoryRows, inventoryOption } from './models.js';
+import { MENU_ROWS } from '../ui/cli/prompt-box.js';
 import { getModelRecord, mergeModelReference } from '../models/index.js';
 import { detectCliProject, readCliPreferences, writeCliPreferences } from '../lib/cli-preferences.js';
 import { readAccountSession } from '../lib/account-session.js';
@@ -21,11 +22,11 @@ function commandExists(command) {
 }
 
 export function runtimeOptions({ accountConnected = false } = {}) {
-  const rows = [{ value: 'local', label: 'Local machine', hint: 'standalone · real shell + filesystem' }];
+  const rows = [{ value: 'local', label: 'Local machine', hint: 'local shell + filesystem · any authorized model provider' }];
   if (accountConnected) {
     rows.push(
-      { value: 'remote', label: 'Remote', hint: 'IAM-connected enrolled runtime' },
-      { value: 'sandbox', label: 'Sandbox', hint: 'IAM-connected isolated runtime' },
+      { value: 'remote', label: 'Remote', hint: 'account-connected enrolled runtime' },
+      { value: 'sandbox', label: 'Sandbox', hint: 'account-connected isolated runtime' },
     );
   }
   return rows;
@@ -40,7 +41,17 @@ export function availableShells(env = process.env) {
 }
 
 
-const NON_CHAT_MODEL = /(tts|embed|transcrib|banana|imagen|veo|lyria|robotics|whisper|audio|realtime|moderation|dall-e|image|computer[- ]use|deep[- ]research|antigravity|latest)/i;
+const NON_CHAT_MODEL = /(tts|embed|transcrib|banana|imagen|veo|lyria|robotics|whisper|audio|realtime|moderation|dall-e|image|computer[- ]use|deep[- ]research|antigravity)/i;
+export function isShellChatModel(model) {
+  const c = model?.capabilities || {};
+  // Cursor Cloud Agent is a separate orchestration adapter, not a native
+  // model inference adapter. Discovery must not imply execution support.
+  if (!model || !['openai','meta','anthropic','gemini','xai','grok','cloudflare','ollama'].includes(model.provider)) return false;
+  if (c.agent_runtime === false || c.text_output === false || c.embeddings === true || model.metadata?.specialized_output === true) return false;
+  if (model.provider === 'openai' && c.agent_runtime !== true) return false;
+  if (c.agent_runtime === true || c.chat === true || c.text_output === true) return true;
+  return !NON_CHAT_MODEL.test(model.provider_model_id + ' ' + model.label);
+}
 const PER_PROVIDER_LIMIT = 3;
 
 function modelVersion(label) {
@@ -75,44 +86,25 @@ export function curateModels(models = [], { perProvider = 0 } = {}) {
 
 export function modelOptions(status, { all = false } = {}) {
   const options = [{ value: 'auto', label: 'Automatic', hint: 'runtime chooses from this credential\'s verified inventory', model: null }];
-  // Models verified with this machine's own credentials, plus every model the
-  // signed-in account's vault can reach. A machine-verified record wins on a
-  // duplicate; an account-vault model never needs a local key to be selectable.
-  const machine = status.availableModels || [];
-  const known = new Set(machine.map((m) => m.model_key));
-  const account = status.accountInventory?.ok === true && Array.isArray(status.accountInventory.availableModels)
-    ? status.accountInventory.availableModels.filter((m) => m?.model_key && !known.has(m.model_key)).map((m) => ({ ...m, __account_vault: true }))
-    : [];
-  const pool = [...machine, ...account].filter((m) => !(m.provider === 'openai' && m.capabilities?.agent_runtime !== true));
+  const rows = modelInventoryRows(status);
+  const pool = rows.map(row => row.model).filter(isShellChatModel);
+  // The interactive picker uses all=true. Keep the previous curated ranking
+  // for automatic selection only; no provider has a UI-specific model cap.
   const shown = all ? pool : curateModels(pool, { perProvider: PER_PROVIDER_LIMIT });
   for (const model of shown) {
-    const context = Number(model.context_window) > 0 ? ` · ctx ${Math.round(Number(model.context_window) / 1000)}k` : ' · ctx unknown';
-    options.push({
-      value: model.model_key,
-      label: `${model.provider} · ${model.label}`,
-      hint: `${model.provider_model_id}${context} · ${model.__account_vault ? 'account vault' : 'provider verified'}`,
-      model: model.__account_vault ? (({ __account_vault, ...rest }) => rest)(model) : model,
-    });
+    const row = rows.find(entry => entry.model === model);
+    if (!row) continue;
+    const choice = inventoryOption(row);
+    // Keep a compact, distinct provider/model label; terminal width is capped
+    // at the prompt boundary, never in the underlying inventory.
+    options.push({ ...choice, label: model.provider + ' · ' + (model.label || model.provider_model_id),
+      hint: choice.hint.replace('machine key', 'provider verified'), sources: row.sources, model });
   }
-  if (status.local?.online) {
-    for (const row of status.local.models || []) if (row?.name && !NON_CHAT_MODEL.test(row.name)) options.push({
-      value: `ollama:${row.name}`,
-      label: `Ollama · ${row.name}`,
-      hint: 'local',
-      model: {
-        model_key: `ollama:${row.name}`, provider: 'ollama', provider_model_id: row.name, label: row.name,
-        availability: 'available', availability_source: 'local_runtime', context_window: null, context_window_source: 'unknown',
-        max_output_tokens: null, max_output_tokens_source: 'unknown', reasoning_efforts: ['auto'], service_tiers: ['default'], capabilities: { chat: true },
-      },
-    });
-  }
-  if (!all && curateModels(pool).length > shown.length) {
-    options.push({ value: '__show_all__', label: 'Show all models…', hint: 'older versions and specialty models', model: null });
-  }
+  if (!all && pool.length > shown.length) options.push({ value: '__show_all__', label: 'Show all chat models…', model: null });
   options.push({
     value: '__configure_provider__',
     label: '+ Configure an AI Provider',
-    hint: 'Add OpenAI, Anthropic, Gemini, Cursor, or Grok API key',
+    hint: 'Manage provider connections and model credentials',
     model: null,
   });
   return options;
@@ -123,13 +115,13 @@ function resolvedModel(modelPreference, modelSnapshot) {
   return getModelRecord(modelPreference);
 }
 
-function reasoningOptions(modelPreference, modelSnapshot) {
+export function reasoningOptions(modelPreference, modelSnapshot) {
   const record = resolvedModel(modelPreference, modelSnapshot);
   if (!record) return [{ value: 'auto', label: 'Automatic', hint: 'runtime/provider default' }];
   const providerDefault = record.default_reasoning_effort || 'provider default';
   return [
     { value: 'auto', label: 'Automatic', hint: 'omit reasoning.effort · provider default ' + providerDefault },
-    ...record.reasoning_efforts.map((value) => ({
+    ...[...new Set(record.reasoning_efforts || [])].filter(value => value !== 'auto').map((value) => ({
       value,
       label: value === 'xhigh' ? 'Extra high' : value === 'max' ? 'Max' : value[0].toUpperCase() + value.slice(1),
       hint: value === record.default_reasoning_effort
@@ -141,42 +133,45 @@ function reasoningOptions(modelPreference, modelSnapshot) {
   ];
 }
 
-function serviceTierOptions(modelPreference, modelSnapshot) {
+export function serviceTierOptions(modelPreference, modelSnapshot) {
   const record = resolvedModel(modelPreference, modelSnapshot);
   if (!record) return [{ value: 'default', label: 'Standard', hint: 'default provider processing' }];
-  return record.service_tiers.map((value) => {
-    if (value === 'fast') return { value, label: 'Fast', hint: 'lower latency · 2× applicable token rates for Astra' };
-    if (value === 'flex') return { value, label: 'Flex', hint: 'slower / capacity-sensitive · 50% of Standard for Astra' };
+  return [...new Set(['default', ...(record.service_tiers || [])])].map((value) => {
+    if (value === 'fast') return { value, label: 'Fast', hint: 'provider-supported lower latency; model-specific pricing applies' };
+    if (value === 'flex') return { value, label: 'Flex', hint: 'provider-supported lower-cost processing when available' };
     return { value, label: 'Standard', hint: 'standard pricing and latency' };
   });
 }
 
-async function promptModelPreferences(identity, existing, options = {}) {
+export async function promptModelPreferences(identity, existing, options = {}) {
   let status = { providers: [], availableModels: [], local: { online: false, models: [] } };
-  try { status = await collectModelsStatus({ includeAccount: true, ...(options.modelStatusOptions || {}) }); } catch { /* inventory remains best-effort */ }
-  let models = modelOptions(status);
-  const initialModel = models.some((row) => row.value === existing.modelPreference) ? existing.modelPreference : 'auto';
-  let modelPreference = stopIfCancelled(await select({ message: 'Model', initialValue: initialModel, maxItems: 10, options: models.map(({ model, ...row }) => row) }));
-  if (modelPreference === '__show_all__') {
-    models = modelOptions(status, { all: true });
-    modelPreference = stopIfCancelled(await select({ message: 'Model (all)', initialValue: 'auto', maxItems: 10, options: models.map(({ model, ...row }) => row) }));
-  }
+  try { status = await (options.collectModelsStatusImpl || collectModelsStatus)({ includeAccount: true, ...(options.modelStatusOptions || {}) }); } catch { /* inventory remains best-effort */ }
+  const choose = options.selectImpl || select;
+  const models = modelOptions(status, { all: true });
+  const initialModel = models.some(row => row.value === existing.modelPreference) ? existing.modelPreference : 'auto';
+  const modelPreference = stopIfCancelled(await choose({
+    message: 'Choose model · ' + models.filter(row => row.model).length + ' chat models · ↑↓ scroll',
+    initialValue: initialModel, maxItems: MENU_ROWS,
+    options: models.map(({ model, sources, ...row }) => model ? { ...inventoryOption({ model, sources }), value: row.value } : row),
+  }));
   if (modelPreference === '__configure_provider__') {
     const { runProviders } = await import('./providers.js');
     await runProviders([], { interactive: true, ...(options.modelStatusOptions || {}) });
     return promptModelPreferences(identity, existing, options);
   }
-  const selected = models.find((row) => row.value === modelPreference)?.model || null;
-  const modelSnapshot = selected || (existing.modelSnapshot?.model_key === modelPreference ? mergeModelReference(existing.modelSnapshot) : null);
-
+  const selected = models.find(row => row.value === modelPreference)?.model || null;
+  const modelSnapshot = selected;
   const reasoning = reasoningOptions(modelPreference, modelSnapshot);
-  const initialReasoning = reasoning.some((row) => row.value === existing.reasoningEffort) ? existing.reasoningEffort : reasoning[0].value;
-  const reasoningEffort = stopIfCancelled(await select({ message: 'Reasoning level', initialValue: initialReasoning, options: reasoning }));
-
+  const sameModel = modelPreference === existing.modelPreference;
+  const initialReasoning = sameModel && reasoning.some(row => row.value === existing.reasoningEffort) ? existing.reasoningEffort : 'auto';
+  const reasoningEffort = reasoning.length > 1 ? stopIfCancelled(await choose({
+    message: 'Reasoning · ' + (selected?.label || modelPreference), initialValue: initialReasoning, maxItems: MENU_ROWS, options: reasoning,
+  })) : reasoning[0].value;
   const tiers = serviceTierOptions(modelPreference, modelSnapshot);
-  const initialTier = tiers.some((row) => row.value === existing.serviceTier) ? existing.serviceTier : tiers[0].value;
-  const serviceTier = stopIfCancelled(await select({ message: 'Processing', initialValue: initialTier, options: tiers }));
-
+  const initialTier = sameModel && tiers.some(row => row.value === existing.serviceTier) ? existing.serviceTier : 'default';
+  const serviceTier = tiers.length > 1 ? stopIfCancelled(await choose({
+    message: 'Processing · ' + (selected?.label || modelPreference), initialValue: initialTier, maxItems: MENU_ROWS, options: tiers,
+  })) : tiers[0].value;
   return { modelPreference, modelSnapshot, reasoningEffort, serviceTier };
 }
 

@@ -95,7 +95,7 @@ async function defaultPrompt({session,prompt,signal}) {
   } finally {await rm(temp,{recursive:true,force:true});}
 }
 async function defaultLogin() {
-  const auth=await cliProcess(['login','--google','--json']);
+  const auth=await cliProcess(['login','--json']);
   if (auth.code!==0) throw err(-32000,'Sign-in did not complete. Run agentsam login and retry.');
 }
 export async function serveAcp({input=process.stdin,output=process.stdout,cwd=process.cwd(),createSession=defaultSession,resumeSession=defaultResume,executePrompt=defaultPrompt,authenticate=defaultLogin}={}) {
@@ -266,13 +266,38 @@ export function registryLaunchPlan(agent) {
   if(target)return {kind:'binary',target,manual:true};
   fail('No compatible registry distribution');
 }
-const HELP='AgentSam · ACP v1\n  agentsam acp serve\n  agentsam acp registry [id] [--json]\n  agentsam acp launch <id> --trust-agent --install --prompt <text>\n  agentsam acp manifest [--json]\n  agentsam acp connect --trust-agent --prompt <text> -- <program> [args...]\n  Use explicit trusted programs; AgentSam never installs external executables silently.\n';
+const HELP = [
+  'AgentSam · Agent Client Protocol (ACP v1)',
+  'Connect a coding agent to an editor or another ACP client.',
+  '',
+  '  Browse agents:',
+  '    agentsam acp registry',
+  '    agentsam acp registry --json',
+  '',
+  '  Use AgentSam as an agent (stdio; the editor launches this command):',
+  '    agentsam acp serve',
+  '    agentsam acp serve --login',
+  '    agentsam acp serve --login --github',
+  '    agentsam acp serve --login --google',
+  '    agentsam acp manifest',
+  '',
+  '  Prompt a trusted, already installed ACP agent:',
+  '    agentsam acp connect --trust-agent --prompt "Describe this workspace" -- agentsam acp serve',
+  '    Replace the program after -- with your reviewed ACP executable and its arguments.',
+  '',
+  '  Install and launch a registry agent (review the registry entry first):',
+  '    agentsam acp registry <id>',
+  '    agentsam acp launch <id> --trust-agent --install --prompt "Describe this workspace"',
+  '',
+  '  No external executable is silently installed; your platform credentials are not forwarded.',
+  '',
+].join('\n');
 export async function runAcp(argv=[],options={}){
   const write=options.write||((s)=>process.stdout.write(s));
   const sub=argv[0]||'help';
   if(sub==='help'||argv.includes('--help')||argv.includes('-h')){write(HELP);return 0;}
   if(sub==='serve'){
-    if(argv.length===2&&argv[1]==='--login'){await (await import('./account-auth.js')).runLogin(['--google']);return 0;}
+    if(argv[1]==='--login'){await (options.loginImpl || (await import('./account-auth.js')).runLogin)(argv.slice(2));return 0;}
     if(argv.slice(1).some(x=>!['--non-interactive','--quiet','--no-color'].includes(x)))fail('Unknown ACP serve option');
     await serveAcp(options);return 0;
   }

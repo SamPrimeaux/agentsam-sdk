@@ -11,7 +11,7 @@ import { handleAgentControlRequest } from '../../apps/local-studio/backend/worke
 import { createAgentControlHttpHandler } from '../../src/acp/http.js';
 import { appendAgentRunEvent, requestAgentApproval, decideAgentApproval } from '../../src/acp/dependencies.js';
 import { createAcpQueueExecutor } from '../../src/acp/queue-executor.js';
-import { createA2aServer, callA2a, discoverA2a } from '../../src/commands/a2a.js';
+import { createA2aServer, callA2a, discoverA2a, runA2a } from '../../src/commands/a2a.js';
 
 const token='a2a-dedicated-fixture-secret-token-12345';
 const secondToken='alternative-fixture-secret-token-12345';
@@ -120,4 +120,30 @@ test('explicit local control client history persists across instances',async t=>
  const listing=await b.rpc('ListTasks',{});
  assert.equal(listing.totalSize,1);
  assert.equal(listing.tasks[0].id,task.id);
+});
+
+test('A2A local shortcut uses only dedicated local auth and never exports platform credentials', async () => {
+ const calls=[];
+ const env={AGENTSAM_A2A_TOKEN:'local-dedicated-test-token', AGENTSAM_API_KEY:'aak_test', AGENTSAM_BRIDGE_KEY:'brk_test'};
+ const options={env,write:()=>{},fetchImpl:async(url,init)=>{
+   calls.push({url:String(url),auth:init.headers.authorization,method:JSON.parse(init.body).method});
+   const request=JSON.parse(init.body);
+   return Response.json({jsonrpc:'2.0',id:request.id,result:{tasks:[]}});
+ }};
+ await runA2a(['task','list','--local'],options);
+ assert.deepEqual(calls[0],{url:'http://127.0.0.1:8788/a2a',auth:'Bearer local-dedicated-test-token',method:'ListTasks'});
+ await runA2a(['send','--local','--prompt','fixture','--async'],options);
+ assert.equal(calls[1].method,'SendMessage');
+ await runA2a(['task','list','https://remote.example/a2a'],options);
+ assert.equal(calls[2].auth,undefined);
+ assert.ok(!JSON.stringify(calls).includes('aak_test'));
+ assert.ok(!JSON.stringify(calls).includes('brk_test'));
+ await assert.rejects(runA2a(['task','list','https://remote.example/a2a'],{...options,token:'aak_test'}),/resource-specific A2A credential/);
+ assert.equal(calls.length,3);
+ await assert.rejects(runA2a(['task','list','https://remote.example/a2a'],{...options,token:'brk_test'}),/resource-specific A2A credential/);
+ assert.throws(()=>createA2aServer({client:{start(){},getRun(){}},token:'brk_'+ 'x'.repeat(40)}),/resource-specific A2A credential/);
+ let help='';
+ await runA2a([],{write:s=>{help+=s;}});
+ assert.match(help,/agentsam a2a task get --local/);
+ assert.doesNotMatch(help,/get\|cancel\|watch/);
 });

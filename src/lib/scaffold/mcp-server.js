@@ -55,3 +55,26 @@ export async function createMcpServerProject(input = {}, options = {}) {
     endpoint_path: config.transport === 'stdio' ? null : '/mcp',
   });
 }
+
+// Print standalone, shell-safe commands without installing or deploying anything.
+export function renderMcpCreationResult(result) {
+  const dir = "'" + result.output_dir.replace(/'/g, "'\\''") + "'";
+  const command = action => '    agentsam mcp factory ' + action + ' ' + dir;
+  return [
+    '', '  ✓ Created MCP server: ' + result.display_name,
+    '    Directory: ' + result.output_dir,
+    '    Runtime:   ' + result.runtime + ' · ' + result.transport,
+    '    Tools:     ' + result.tool_count,
+    '    Auth:      ' + result.auth_mode,
+    '', '  Next steps (run one at a time):',
+    command('validate'), command('install'), command('test'),
+    ...(result.transport === 'stdio'
+      ? ['', '  Inspect tools from this trusted local project:', command('project-tools') + ' --trust-project',
+         '  For client configuration, see the generated README.md. The client launches the stdio process.']
+      : ['', '  Start a development server:', command('dev'),
+         ...(result.auth_mode === 'oauth' ? ['  Configure your OAuth issuer, resource audience, and token verifier before authenticated use.'] : []),
+         ...(result.auth_mode === 'public' ? ['  Local loopback testing only; do not expose this unauthenticated server.'] : []),
+         ...(result.runtime === 'cloudflare-worker' ? ['  Deployment is separate and explicitly opt-in.'] : [])]),
+    '',
+  ].join('\n') + '\n';
+}

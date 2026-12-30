@@ -1,7 +1,28 @@
 /** User-facing agent entrypoint. Protocol-specific discovery/execution stays with its adapter. */
 import { fetchAcpRegistry, runAcp } from './acp.js';
 import { runA2a } from './a2a.js';
-const HELP='AgentSam · Agents\n  agentsam agent list [--registry] [--json]\n  agentsam agent discover <origin-or-card-url> [--json]\n  agentsam agent run --prompt <text> [--model <id>] [--json]\n  agentsam agent run --protocol acp --trust-agent --prompt <text> -- <program> [args...]\n  agentsam agent run --protocol a2a <endpoint> --prompt <text> [--stream|--async]\n';
+const HELP = [
+  'AgentSam · Agents',
+  'Use your configured model, launch an ACP agent, or delegate to a remote A2A agent.',
+  '',
+  '  Native AgentSam:',
+  '    agentsam agent list',
+  '    agentsam agent list --json',
+  '    agentsam agent run --prompt "Describe this repository"',
+  '    agentsam agent run --prompt "Describe this repository" --json',
+  '',
+  '  ACP (coding agents):',
+  '    agentsam agent list --registry',
+  '    agentsam acp registry',
+  '    agentsam acp --help',
+  '',
+  '  A2A (peer agents):',
+  '    agentsam agent discover <agent-url>',
+  '    agentsam a2a --help',
+  '',
+  '  Inside AgentSam: /agent <goal> uses your selected model and authorized runtime.',
+  '',
+].join('\n');
 export async function runAgent(argv=[],options={}){
   const write=options.write||((s)=>process.stdout.write(s));
   const sub=argv[0]||'list';

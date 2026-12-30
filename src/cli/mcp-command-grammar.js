@@ -1,3 +1,5 @@
+import { MCP_RUNTIME_TARGETS } from '../lib/scaffold/templates/mcp-server/runtime-adapters.js';
+
 /**
  * MCP command tree. Presentation and alias normalization only; execution still
  * belongs to commands/mcp.js and the existing MCP authority/client adapters.
@@ -21,7 +23,7 @@ export const MCP_GROUPS = Object.freeze([
     { id: 'call', legacy: 'call', usage: '<name> --tool <tool> [--input <json>] [--json]', summary: 'Invoke one explicitly selected tool' },
   ] },
   { id: 'factory', aliases: [], label: 'Factory', summary: 'Create, build, validate and deploy your own MCP servers', commands: [
-    { id: 'create', legacy: 'create', usage: '<name> [--preset <preset>] [--runtime cloudflare-worker|node|python] [--python-sdk-source <dir>] [--transport streamable_http|stdio] [--output <dir>] [--issuer <url>] [--audience <url>] [--oauth|--public] [--force]', summary: 'Scaffold a runnable MCP server' },
+    { id: 'create', legacy: 'create', usage: '[<name>] [options]', summary: 'Create a runnable MCP server (guided without a name)' },
     ...['validate', 'inspect', 'install', 'test', 'build', 'dev', 'deploy'].map(id => ({ id, legacy: id, usage: '[<project-dir>] [--json]', summary: id[0].toUpperCase() + id.slice(1) + ' an MCP project' })),
     { id: 'project-tools', legacy: 'project-tools', usage: '<dir> --trust-project', summary: 'Inspect a trusted local project’s tools' },
     { id: 'project-call', legacy: 'project-call', usage: '<dir> --trust-project --tool <name> [--input <json>] [--write]', summary: 'Invoke a tool from a trusted local project' },
@@ -39,6 +41,21 @@ export const MCP_GROUPS = Object.freeze([
     { id: 'doctor', legacy: 'doctor', usage: '[<name>] [--json]', summary: 'Probe a server and its client adapters', serverPicker: true },
     { id: 'status', legacy: 'status', usage: '[<name>] [--json]', summary: 'Inspect connection status', serverPicker: true },
   ] },
+]);
+
+export const MCP_CREATE_EXAMPLES = Object.freeze(MCP_RUNTIME_TARGETS.map(target => ({
+  label: target.label,
+  hint: target.hint,
+  command: 'agentsam mcp factory create my-mcp-server --runtime ' + target.runtime + ' --transport ' + target.transport + (target.transport === 'streamable_http' ? ' --oauth' : ''),
+})));
+const MCP_CREATE_OPTIONS = Object.freeze([
+  { flag: '--preset heuristics', description: 'Built-in health, info, text and math tools' },
+  { flag: '--output ./my-mcp-server', description: 'Choose a different output directory' },
+  { flag: '--python-sdk-source <directory>', description: 'Use a local Python SDK checkout (Python target only)' },
+  { flag: '--issuer <url>', description: 'OAuth issuer from your chosen identity provider (HTTP only)' },
+  { flag: '--audience <url>', description: 'Resource URL (HTTP only)' },
+  { flag: '--public', description: 'Unauthenticated HTTP loopback testing only' },
+  { flag: '--force', description: 'Overwrite generated files in an existing directory' },
 ]);
 
 export const MCP_ROOT_USAGE = Object.freeze(MCP_GROUPS.map(group => 'agentsam mcp ' + group.id + ' --help'));
@@ -80,6 +97,7 @@ export function mcpHelpData(route) {
       commands: (route?.command && route.help ? [route.command] : group.commands).map(command => ({
         id: command.id, summary: command.summary,
         usage: ['agentsam mcp', group.id, command.id, command.usage].filter(Boolean).join(' '),
+        ...(group.id === 'factory' && command.id === 'create' ? { examples: MCP_CREATE_EXAMPLES, options: MCP_CREATE_OPTIONS } : {}),
         ...(command.legacy !== 'client-install' && command.legacy !== 'client-remove' && command.legacy !== 'clients' && command.legacy !== 'templates'
           ? { legacy: ['agentsam mcp', command.legacy, ...(command.flags || [])].join(' ') } : {}),
       })),
@@ -93,8 +111,8 @@ export function renderMcpHelp(route = {}) {
   if (!route.group) {
     lines.push('  Manage tool servers, connections, clients and integrations.', '', '  Usage: agentsam mcp <group> <command> [options]', '');
     for (const group of MCP_GROUPS) lines.push('    ' + group.id.padEnd(14) + group.summary);
-    lines.push('', '  Examples:', '    agentsam mcp connection add cloudflare-api --client cursor',
-      '    agentsam mcp permissions scopes cloudflare-bindings',
+    lines.push('', '  Examples:', '    agentsam mcp factory create',
+      '    agentsam mcp discover templates',
       '    agentsam mcp client list   (agentsam, cursor, claude, chatgpt)', '',
       '  Choose a group with: agentsam mcp <group> --help',
       '  Legacy flat commands remain supported. Catalogs and scopes are opt-in.', '');
@@ -103,6 +121,23 @@ export function renderMcpHelp(route = {}) {
     for (const command of data.groups[0].commands) {
       lines.push('    ' + command.usage, '      ' + command.summary);
       if (command.legacy) lines.push('      Legacy: ' + command.legacy);
+      if (command.examples && route.command) {
+        lines.push('', '  Guided setup:', '    agentsam mcp factory create',
+          '', '  Quick local default:', '    agentsam mcp factory create my-mcp-server',
+          '', '  Choose a runtime (run one):');
+        for (const example of command.examples) lines.push('    ' + example.label + ' — ' + example.hint, '      ' + example.command);
+        lines.push('', '  Local HTTP testing without OAuth:',
+          '    agentsam mcp factory create my-mcp-server --runtime node --transport streamable_http --public',
+          '', '  Optional flags (add to a create command):');
+        for (const option of command.options) lines.push('    ' + option.flag, '      ' + option.description);
+        lines.push('', '  HTTP OAuth requires issuer, resource audience and a token verifier before authenticated use.');
+      }
+    }
+    if (route.group.id === 'factory' && route.command && ['validate','inspect','install','test','build','dev','deploy'].includes(route.command.id)) {
+      const verb = route.command.id;
+      lines.push('', '  Run from your MCP project:', '    agentsam mcp factory ' + verb + ' .',
+        '', '  Or run from its parent directory:', '    agentsam mcp factory ' + verb + ' ./my-mcp-server');
+      if (verb === 'deploy') lines.push('  Deployment is supported only for the explicitly selected Cloudflare Worker target.');
     }
     if (route.group.id === 'connection') lines.push('', '  add configures a local adapter; register requires trusted Studio registration; connect is IAM OAuth.');
     lines.push('', '  Back: agentsam mcp --help', '');
