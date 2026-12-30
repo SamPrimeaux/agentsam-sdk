@@ -15,7 +15,7 @@ import { getCloudflareAuthUrl, exchangeCloudflareCode } from '../providers/cloud
 import { fetchCloudflareProfile } from '../providers/cloudflare/profile.js';
 import { IDENTITY_ROUTE_IDS } from '../contracts/route-ids.js';
 import { IdentityRoutingError } from '../contracts/identity-store.js';
-import { parseSsoPath, ssoCredentials, ssoAuthorizationUrl, exchangeSsoCode, fetchSsoProfile } from '../oauth/sso.js';
+import { parseSsoPath, ssoCredentials, ssoAuthorizationUrl, exchangeSsoCode, fetchSsoProfile, verifySsoIdToken, ssoNonce, ssoStateCookie, ssoStateMatches, emailMatchesDomain } from '../oauth/sso.js';
 import { resolveOAuthCredentialLane, GITHUB_OAUTH_CALLBACK_PATH, GITHUB_OAUTH_STATE_PREFIX } from '../oauth/credentials.js';
 import {
   AccountCapabilityError,
@@ -902,7 +902,7 @@ async function oauthStart(request, env, identity, adapter, provider, creds) {
     const redirectUri = dedicatedGithub || creds.sso ? creds.redirectUri : `${url.origin}/api/oauth/${provider}/callback`;
     let authUrl;
     if (creds.sso) {
-      authUrl = ssoAuthorizationUrl(creds, { state, codeChallenge });
+      authUrl = ssoAuthorizationUrl(creds, { state, codeChallenge, nonce: await ssoNonce(state) });
     } else if (provider === 'google') {
       authUrl = getGoogleAuthUrl({ clientId: creds.clientId, redirectUri, state, codeChallenge });
     } else if (provider === 'cloudflare') {
@@ -918,6 +918,7 @@ async function oauthStart(request, env, identity, adapter, provider, creds) {
     const headers = new Headers({ Location: authUrl, 'Cache-Control': 'no-store' });
     const deviceCookie = authDeviceCookieHeader(authContext, request);
     if (deviceCookie) headers.set('Set-Cookie', deviceCookie);
+    if (creds.sso) headers.append('Set-Cookie', ssoStateCookie(state));
     return new Response(null, { status: 302, headers });
   } catch {
     await adapter.logAuthEvent({
@@ -964,7 +965,7 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
   if (providerError || !code || !state) {
     return fail(providerError ? 'provider_denied' : (!state ? 'callback_state_missing' : 'callback_code_missing'), 'provider_callback');
   }
-  if (!saved || saved.provider !== provider) {
+  if (!saved || saved.provider !== provider || (creds.sso && !ssoStateMatches(request, state))) {
     return fail('oauth_state_invalid', 'state_validation');
   }
   if (!creds?.clientId) return fail('provider_not_configured', 'provider_exchange');
@@ -981,7 +982,9 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
     if (creds.sso) {
       token = await exchangeSsoCode(creds, { code, codeVerifier: saved.code_verifier });
       if (!token?.access_token) return fail('provider_token_missing', 'provider_exchange');
+      const claims = await verifySsoIdToken(creds, token.id_token, await ssoNonce(state));
       profile = await fetchSsoProfile(creds, token.access_token);
+      if (profile?.sub !== claims.sub) return fail('provider_subject_mismatch', 'identity_resolution');
     } else if (provider === 'google') {
       token = await exchangeGoogleCode({ code, codeVerifier: saved.code_verifier, clientId: creds.clientId, clientSecret: creds.clientSecret, redirectUri });
       if (!token?.access_token) return fail('provider_token_missing', 'provider_exchange');
@@ -1002,8 +1005,8 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
 
   let normalized;
   if (creds.sso) {
-    // Accounts are linked by email, so only a provider-verified address is accepted.
-    if (!profile.sub || (profile.email_verified !== true && profile.email_verified !== 'true')) {
+    // OIDC subject is authoritative. A verified email must belong to the proven domain.
+    if (typeof profile.sub !== 'string' || profile.email_verified !== true || !emailMatchesDomain(profile.email, creds.sso.domain)) {
       return fail('provider_profile_incomplete', 'identity_resolution');
     }
     normalized = { subject: String(profile.sub), email: profile.email, name: profile.name || profile.email };
@@ -1033,7 +1036,7 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
     });
   } catch (error) {
     console.error('[identity] oauth_provision_failed', provider, String(error?.message || error).slice(0, 160));
-    return fail(error?.code === 'account_not_active' ? 'account_not_active' : 'identity_resolution_failed', 'identity_resolution');
+    return fail(['account_not_active', 'sso_explicit_link_required'].includes(error?.code) ? error.code : 'identity_resolution_failed', 'identity_resolution');
   }
 
   return finishOAuthLogin({ request, env, identity, adapter, saved, result, loginPath: login });

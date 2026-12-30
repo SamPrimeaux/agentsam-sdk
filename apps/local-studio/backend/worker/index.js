@@ -12,7 +12,7 @@ import { handleComposerActionAssetRequest } from "./composer-action-assets.js";
 import { handleStudioNotifications } from "./studio-notifications.js";
 import { createNotifyHost, handleNotifyRoutes } from "./notify-host.js";
 import { createWorkflowToolHandlers } from "./workflow-tool-handlers.js";
-import { handlePasskeyRoutes, vaultAction, vaultStepUp } from "./passkeys.js";
+import { handlePasskeyRoutes, listPasskeys, vaultAction, vaultStepUp } from "./passkeys.js";
 import { testResendProviderConnection } from "./resend-provider.js";
 import { selectProviderConnection } from "./provider-connection-runtime.js";
 import { handleStudioConversationShares, handlePublicConversationShare } from "./studio-conversation-shares.js";
@@ -77,7 +77,7 @@ import { withLocalStudioCmsContext } from "@inneranimalmedia/agentsam-cms/accoun
 import { serveCanonicalHomepage } from "./canonical-homepage.js";
 import { isPublicSitePath, publicSitePathForRequest, servePublicSitePage } from "./public-site.js";
 import { handlePublicConfigRequest } from "./public-config.js";
-import { createSsoProviders } from "./sso-providers.js";
+import { createSsoProviders, handleSsoSettings } from "./sso-providers.js";
 import { listNativeOAuthAvailability } from "@inneranimalmedia/agentsam-identity/contracts/sign-in-options";
 import { handleGoogleDesktopExchangeRequest } from "./goaude.js";
 import {
@@ -1810,6 +1810,33 @@ export default {
       });
     }
 
+    // An issuer on this Worker is dispatched in-process only for the protocol's known public endpoints.
+    const identitySsoFetch = (target, init) => {
+      const peer = new URL(String(target));
+      if (peer.origin === url.origin && ['/.well-known/openid-configuration', '/.well-known/jwks.json',
+        '/oauth/mcp/token', '/oauth/mcp/userinfo'].includes(peer.pathname)) {
+        return handleAgentSamRcProduct(new Request(target, init), env, rcHostContext(env));
+      }
+      return fetch(target, init);
+    };
+    // Workspace SSO uses the same authenticated account and passkey authority as Settings.
+    if (url.pathname === '/api/settings/identity/sso') {
+      const ctx = await resolveStudioSession(request, env, { app: APP, routeRegistry: ROUTE_REGISTRY });
+      const actor = ctx?.user?.id;
+      const accountId = actor ? await resolveStudioAccountIdForUser(env.DB, actor, ctx?.session?.account_id || '') : null;
+      return handleSsoSettings(request, env, { userId: actor, accountId, decryptSecret, fetchImpl: identitySsoFetch,
+        stepUp: async (action, assertion) => (await listPasskeys(env, actor)).length
+          ? vaultStepUp(request, env, actor, action, assertion)
+          : { status: 409, body: { ok: false, error: 'passkey_enrollment_required' } },
+        saveSecret: async (id, value) => {
+          const stored = await handleCreate(env, accountId, { service_name: 'identity_sso', secret_name: id, value,
+            secret_type: 'credential', description: 'OpenID Connect client secret' },
+            (action, assertion) => vaultStepUp(request, env, actor, action, assertion));
+          const result = await stored.json();
+          return stored.ok && result.ok ? result.id : null;
+        } });
+    }
+
     // Identity package owns auth pages, auth API, OAuth, and company branding.
     if (isIdentityPath(url.pathname)) {
       return handleIdentityWorkerRequest(request, env, {
@@ -1821,7 +1848,7 @@ export default {
         resolveCredential: createIdentityCredentialResolver(env),
         sso: createSsoProviders(env, decryptSecret, {
           origin: url.origin,
-          selfFetch: (target, init) => handleAgentSamRcProduct(new Request(target, init), env, rcHostContext(env)),
+          selfFetch: identitySsoFetch,
         }),
         // Identity security mail uses the existing Cloudflare Email Service binding.
         // Codes are passed directly to the provider, never through the generic mail queue.

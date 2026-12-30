@@ -175,6 +175,10 @@ export function createIdentityService(config) {
       let user = await adapter.findUserByProvider(provider, providerSubject);
       if (!user && email) {
         user = await adapter.findUserByEmail(email);
+        // Workspace-controlled IdPs may never claim an existing account by email.
+        if (user && provider.startsWith('sso:')) {
+          throw Object.assign(new Error('sso_explicit_link_required'), { code: 'sso_explicit_link_required' });
+        }
       }
       if (user && !isActiveUser(user)) {
         const error = new Error('account_not_active');
@@ -189,6 +193,8 @@ export function createIdentityService(config) {
           salt: null,
         });
       }
+      // A returning SSO identity already has an immutable subject binding.
+      // New bindings use the adapter's insert-only SSO behavior.
       await adapter.upsertProviderIdentity({
         accountId: user.id,
         provider,
