@@ -39,6 +39,8 @@ const MAX_HEADER_BYTES: usize = 64 * 1024;
 // Sized for filesystem.write content (32 MiB, ~43 MiB base64) plus envelope.
 const MAX_BODY_BYTES: usize = 48 * 1024 * 1024;
 const EXEC_OUTPUT_CAP: usize = 256 * 1024;
+#[cfg(unix)]
+const EXEC_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 const PTY_BUFFER_CAP: usize = 256 * 1024;
 const DEFAULT_EXEC_TIMEOUT_MS: u64 = 30_000;
 const MAX_EXEC_TIMEOUT_MS: u64 = 600_000;
@@ -303,6 +305,7 @@ pub struct ExecRequest {
     pub env: HashMap<String, String>,
 }
 
+#[cfg(not(unix))]
 fn read_capped(mut pipe: impl Read + Send + 'static, cap: usize) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut out = Vec::new();
@@ -322,6 +325,8 @@ fn read_capped(mut pipe: impl Read + Send + 'static, cap: usize) -> thread::Join
     })
 }
 
+/// Execute on the host under daemon OS permissions. Process groups provide
+/// lifecycle control, not filesystem or network isolation.
 pub fn run_exec(req: &ExecRequest) -> Value {
     let timeout_ms = if req.timeout_ms == 0 {
         DEFAULT_EXEC_TIMEOUT_MS
@@ -356,33 +361,10 @@ pub fn run_exec(req: &ExecRequest) -> Value {
             });
         }
     };
-    let stdout_thread = child.stdout.take().map(|p| read_capped(p, EXEC_OUTPUT_CAP));
-    let stderr_thread = child.stderr.take().map(|p| read_capped(p, EXEC_OUTPUT_CAP));
     let deadline = start + Duration::from_millis(timeout_ms);
-    let mut timed_out = false;
-    let exit_code = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.code().unwrap_or(-1),
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    timed_out = true;
-                    kill_child_tree(&mut child);
-                    let _ = child.wait();
-                    break -1;
-                }
-                thread::sleep(Duration::from_millis(5));
-            }
-            Err(_) => break -1,
-        }
-    };
-    let stdout = stdout_thread
-        .and_then(|t| t.join().ok())
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default();
-    let stderr = stderr_thread
-        .and_then(|t| t.join().ok())
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default();
+    let (exit_code, timed_out, stdout, stderr) = wait_exec_child(&mut child, deadline);
+    let stdout = String::from_utf8_lossy(&stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&stderr).into_owned();
     let output = if stdout.is_empty() {
         stderr.clone()
     } else {
@@ -397,6 +379,157 @@ pub fn run_exec(req: &ExecRequest) -> Value {
         "duration_ms": start.elapsed().as_millis() as u64,
         "timed_out": timed_out,
     })
+}
+
+// Unix capture owns nonblocking pipe descriptors directly. Unlike joining
+// blocking reader threads, this can finish even when descendants retain the
+// descriptors or deliberately leave the process group. No detached reader
+// threads or unbounded output memory are left in the long-running daemon.
+#[cfg(unix)]
+struct ExecCapture<P> {
+    pipe: Option<P>,
+    bytes: Vec<u8>,
+}
+
+#[cfg(unix)]
+impl<P: Read + std::os::unix::io::AsRawFd> ExecCapture<P> {
+    fn new(pipe: Option<P>) -> std::io::Result<Self> {
+        if let Some(ref pipe) = pipe {
+            let fd = pipe.as_raw_fd();
+            let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+            if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        Ok(Self {
+            pipe,
+            bytes: Vec::new(),
+        })
+    }
+
+    // Limit work per iteration even if a child continuously floods a pipe;
+    // the caller must always get a chance to check timeout and drain stderr.
+    fn drain(&mut self) -> std::io::Result<bool> {
+        let mut progressed = false;
+        let mut buf = [0u8; 8192];
+        for _ in 0..8 {
+            let Some(ref mut pipe) = self.pipe else { break };
+            match pipe.read(&mut buf) {
+                Ok(0) => {
+                    self.pipe = None;
+                    break;
+                }
+                Ok(n) => {
+                    progressed = true;
+                    let take = (EXEC_OUTPUT_CAP - self.bytes.len()).min(n);
+                    self.bytes.extend_from_slice(&buf[..take]);
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(progressed)
+    }
+}
+
+#[cfg(unix)]
+fn wait_exec_child(child: &mut Child, deadline: Instant) -> (i32, bool, Vec<u8>, Vec<u8>) {
+    let (mut stdout, mut stderr) = match (
+        ExecCapture::new(child.stdout.take()),
+        ExecCapture::new(child.stderr.take()),
+    ) {
+        (Ok(stdout), Ok(stderr)) => (stdout, stderr),
+        (Err(err), _) | (_, Err(err)) => {
+            kill_child_tree(child);
+            let _ = child.wait();
+            return (-1, false, Vec::new(), err.to_string().into_bytes());
+        }
+    };
+    let mut completed = None;
+    let mut timed_out = false;
+    loop {
+        if completed.is_none() {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    completed = Some((
+                        status.code().unwrap_or(-1),
+                        Instant::now() + EXEC_DRAIN_TIMEOUT,
+                    ))
+                }
+                Ok(None) if Instant::now() >= deadline => {
+                    timed_out = true;
+                    // The leader has not been reaped; its dedicated process
+                    // group is still ours to terminate.
+                    kill_child_tree(child);
+                    let _ = child.wait();
+                    completed = Some((-1, Instant::now() + EXEC_DRAIN_TIMEOUT));
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    return (-1, false, stdout.bytes, err.to_string().into_bytes());
+                }
+            }
+        }
+        let out_progress = stdout.drain();
+        let err_progress = stderr.drain();
+        let progress = match (out_progress, err_progress) {
+            (Ok(out), Ok(err)) => out || err,
+            (Err(err), _) | (_, Err(err)) => {
+                if completed.is_none() {
+                    kill_child_tree(child);
+                    let _ = child.wait();
+                }
+                return (-1, timed_out, stdout.bytes, err.to_string().into_bytes());
+            }
+        };
+        if let Some((exit_code, drain_deadline)) = completed {
+            if stdout.pipe.is_none() && stderr.pipe.is_none() {
+                return (exit_code, timed_out, stdout.bytes, stderr.bytes);
+            }
+            if Instant::now() >= drain_deadline {
+                // The leader has been reaped. Closing our descriptors bounds
+                // capture; do not signal a potentially reused process group.
+                // Report incomplete capture as failure, even after exit 0.
+                return (-1, timed_out, stdout.bytes, stderr.bytes);
+            }
+        }
+        if !progress {
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+// Non-Unix keeps the existing parent-only timeout and blocking pipe reads.
+// No process-group or bounded inherited-pipe guarantee is made there.
+#[cfg(not(unix))]
+fn wait_exec_child(child: &mut Child, deadline: Instant) -> (i32, bool, Vec<u8>, Vec<u8>) {
+    let stdout_thread = child.stdout.take().map(|p| read_capped(p, EXEC_OUTPUT_CAP));
+    let stderr_thread = child.stderr.take().map(|p| read_capped(p, EXEC_OUTPUT_CAP));
+    let mut timed_out = false;
+    let exit_code = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code().unwrap_or(-1),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    timed_out = true;
+                    kill_child_tree(child);
+                    let _ = child.wait();
+                    break -1;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => break -1,
+        }
+    };
+    let stdout = stdout_thread
+        .and_then(|t| t.join().ok())
+        .unwrap_or_default();
+    let stderr = stderr_thread
+        .and_then(|t| t.join().ok())
+        .unwrap_or_default();
+    (exit_code, timed_out, stdout, stderr)
 }
 
 fn kill_child_tree(child: &mut Child) {
@@ -2087,6 +2220,62 @@ mod tests {
         assert_eq!(status, 200);
         assert_eq!(body["timed_out"], true);
         assert_eq!(body["ok"], false);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exec_timeout_kills_ordinary_descendants() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("leaked");
+        let result = run_exec(&ExecRequest {
+            command: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                r#"(sleep 2; printf leaked > "$1") & printf ready; wait"#.into(),
+                "sh".into(),
+                marker.to_string_lossy().into_owned(),
+            ],
+            timeout_ms: 500,
+            ..Default::default()
+        });
+        assert_eq!(result["ok"], false, "{result}");
+        assert_eq!(result["timed_out"], true, "{result}");
+        assert_eq!(result["stdout"], "ready", "descendant was not scheduled");
+        assert!(result["duration_ms"].as_u64().unwrap() < 1500, "{result}");
+        thread::sleep(Duration::from_millis(2100));
+        assert!(!marker.exists(), "descendant survived timeout");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exec_bounds_inherited_pipes_after_leader_exit() {
+        let result = run_exec(&ExecRequest {
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), "printf partial; sleep 4 & exit 0".into()],
+            timeout_ms: 10_000,
+            ..Default::default()
+        });
+        assert_eq!(result["ok"], false, "{result}");
+        assert_eq!(result["timed_out"], false, "{result}");
+        assert_eq!(result["stdout"], "partial");
+        assert!(result["duration_ms"].as_u64().unwrap() < 3500, "{result}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exec_drains_both_streams_without_unbounded_capture() {
+        let result = run_exec(&ExecRequest {
+            command: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                "head -c 524288 /dev/zero; head -c 524288 /dev/zero >&2".into(),
+            ],
+            timeout_ms: 10_000,
+            ..Default::default()
+        });
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(result["stdout"].as_str().unwrap().len(), EXEC_OUTPUT_CAP);
+        assert_eq!(result["stderr"].as_str().unwrap().len(), EXEC_OUTPUT_CAP);
     }
 
     #[test]
