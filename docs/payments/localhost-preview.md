@@ -30,9 +30,9 @@ Open http://127.0.0.1:4173/?unit=usage&fixture=populated
 - Main app preview: `cd apps/local-studio && npm run dev` →
   http://localhost:8080/admin/settings/usage and /admin/mail
   (live mail/usage data needs backends on 8787/8788; shell renders without).
-- Pricing defects found, migration owed with Sam agreement (1503): contributor
-  Spark variants dead since 2026-12-16 (discovery list fixed here; D1 picker
-  rows still active), muse-ember-1.1 no D1 catalog row, Meta non-token pricing
-  absent, ultrafast/background tiers not in spend bound (under-reserve risk),
-  OpenAI usage capture ignores cache-write/service-tier/long-cache doubling.
+- Migration 1503 created 2026-12-29 (Sam approved, NOT applied to prod):
+  contributor picker rows deactivated, muse-ember-1.1 catalog row added
+  ($0.07/$0.35 pricing row already in 1501). Code: spend bound + actual cost
+  now include published ultrafast/background tiers and 12h cache-write rate.
+  Still owed: Meta non-token pricing absent.
   Dates re-verified 2026-12-29 in code; headline Muse/OpenAI rates correct.

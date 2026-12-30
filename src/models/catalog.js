@@ -398,7 +398,10 @@ export function calculateModelCost(model, usage = {}, options = {}) {
   const uncachedInput = Math.max(0, totalInput - cachedInput - cacheWrite);
   const output = nonNegativeInteger(usage.output_tokens ?? usage.outputTokens, 'output_tokens');
   const serviceTier = clean(options.serviceTier || usage.service_tier || usage.serviceTier || 'default') || 'default';
-  const tierMultiplier = record.pricing.service_tier_multipliers?.[serviceTier];
+  const publishedTier = record.pricing.published_tiers?.[serviceTier];
+  const tierMultiplier = record.pricing.service_tier_multipliers?.[serviceTier]
+    ?? (typeof publishedTier === 'number' ? publishedTier
+      : publishedTier ? (Date.now() < Date.parse(publishedTier.effective_to || 0) ? publishedTier.multiplier : (publishedTier.thereafter ?? publishedTier.multiplier)) : undefined);
   if (!Number.isFinite(tierMultiplier)) throw new RangeError(`unsupported service tier for ${record.provider_model_id}: ${serviceTier}`);
 
   const threshold = (record.pricing.thresholds || []).find((row) => totalInput > row.input_tokens_gt) || null;
@@ -406,7 +409,7 @@ export function calculateModelCost(model, usage = {}, options = {}) {
   const rates = {
     input: record.pricing.input * (thresholdMultipliers.input || 1) * tierMultiplier,
     cached_input: record.pricing.cached_input * (thresholdMultipliers.cached_input || 1) * tierMultiplier,
-    cache_write: record.pricing.cache_write * (thresholdMultipliers.cache_write || 1) * tierMultiplier,
+    cache_write: (options.cacheWrite12h && record.pricing.cache_write_12h != null ? record.pricing.cache_write_12h : record.pricing.cache_write) * (thresholdMultipliers.cache_write || 1) * tierMultiplier,
     output: record.pricing.output * (thresholdMultipliers.output || 1) * tierMultiplier,
   };
   const components = {
