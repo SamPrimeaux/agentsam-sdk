@@ -1,4 +1,4 @@
-import { Hand, Settings2, ShieldCheck, Check, RefreshCw, X } from "lucide-react";
+import { Hand, Settings2, ShieldCheck, Check, RefreshCw, X, ChevronDown } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEffect, useState } from "react";
@@ -19,7 +19,7 @@ const policyEndpoint = "/api/settings/agents/policy";
 type ApprovalMode = "ask" | "auto" | "custom";
 const MODE_LABEL: Record<ApprovalMode, string> = {
   ask: "Ask for approval",
-  auto: "Run automatically",
+  auto: "Automatic",
   custom: "Custom",
 };
 
@@ -117,20 +117,21 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
     }
   }
 
-  const shown: ApprovalMode = mode ?? "ask";
+  const shown = mode ?? "unknown";
+  const shownLabel = mode ? MODE_LABEL[mode] : "Approval settings";
   const changeOpen = (next: boolean) => setOpen(next);
   const trigger = (
-    <button type="button" className="code-approval-trigger" data-mode={shown} aria-label={"Account execution policy: " + MODE_LABEL[shown]}>
+    <button type="button" className="code-approval-trigger" data-mode={shown} aria-label={"Account execution policy: " + shownLabel}>
       <ShieldCheck size={15} aria-hidden="true" />
-      <span className="code-approval-trigger__label">{MODE_LABEL[shown]}</span>
+      <span className="code-approval-trigger__label">{shownLabel}</span>
     </button>
   );
   const panel = (
     <div className="code-approval-panel">
       {!inline && <><header className="code-approval-header">
         <div>
-          <h2 id="code-approval-title">How should AgentSam run authorized tools?</h2>
-          <p id="code-approval-description">Plugin installation and accepted OAuth scopes authorize tool access. This is the single account-wide execution preference; individual tool definitions do not add approval prompts.</p>
+          <h2 id="code-approval-title">Execution permissions</h2>
+          <p id="code-approval-description">Choose when AgentSam asks before acting. Your granted access and account restrictions still apply.</p>
         </div>
         <button type="button" className="code-approval-close" onClick={() => changeOpen(false)} aria-label="Close approval settings">
           <X size={17} aria-hidden="true" />
@@ -139,20 +140,21 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
       <div className="code-approval-options" role="group" aria-label="Account execution policy">
         <button type="button" className="code-approval-option" data-mode="auto" aria-pressed={mode === "auto"} disabled={busy || mode === null} onClick={() => void saveMode("auto")}>
           <ShieldCheck size={21} aria-hidden="true" />
-          <span><strong>Run automatically</strong><small>Run tools covered by granted plugin scopes without per-tool prompts. Account-wide restrictions still apply.</small></span>
+          <span><strong>Automatic</strong><small>Run routine permitted actions. Ask when policy requires confirmation.</small></span>
           {mode === "auto" && <Check size={19} aria-hidden="true" />}
         </button>
         <button type="button" className="code-approval-option" data-mode="ask" aria-pressed={mode === "ask"} disabled={busy || mode === null} onClick={() => void saveMode("ask")}>
           <Hand size={21} aria-hidden="true" />
-          <span><strong>Ask for approval</strong><small>Require one central approval before each action.</small></span>
+          <span><strong>Ask for approval</strong><small>Review actions that need approval. Routine reads can still run.</small></span>
           {mode === "ask" && <Check size={19} aria-hidden="true" />}
         </button>
         <button type="button" className="code-approval-option" data-mode="custom" aria-pressed={mode === "custom"} disabled={busy || mode === null} onClick={() => void saveMode("custom")}>
           <Settings2 size={21} aria-hidden="true" />
-          <span><strong>Custom</strong><small>Apply configured account-wide policy rules.</small></span>
+          <span><strong>Custom rules</strong><small>Follow the execution restrictions configured for your account.</small></span>
           {mode === "custom" && <Check size={19} aria-hidden="true" />}
         </button>
       </div></>}
+      {!inline && <button type="button" className="code-approval-setup" onClick={() => { changeOpen(false); window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/general?view=security" } })); }}>Passkeys &amp; identity verification</button>}
       <div className="code-approval-section-header">
         <strong>{inline ? "Pending account approvals" : "Session approvals"}</strong>
         <button type="button" className="code-approval-refresh" aria-label="Refresh pending approvals" disabled={busy} onClick={() => setRevision(value => value + 1)}>
@@ -164,7 +166,7 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         <button type="button" className="code-approval-setup" onClick={() => {
           changeOpen(false);
           window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/general?view=security" } }));
-        }}>Turn on Touch ID</button>
+        }}>Open Security settings</button>
       )}
       {busy && <p role="status" className="code-approval-empty">Loading approvals…</p>}
       {!items.length && !busy && !error && <p className="code-approval-empty">{inline ? "No pending approvals for this account." : "No pending approvals for this session."}</p>}
@@ -172,10 +174,10 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         <div key={item.id} className="code-approval-request">
           <strong>{item.actionSummary || item.toolName || item.toolKey || "Action approval"}</strong>
           <small>{item.riskLevel || "Review required"}</small>
-          {item.sanitizedInput && <pre>{JSON.stringify(item.sanitizedInput, null, 2)}</pre>}
+          {item.sanitizedInput && <details className="code-approval-details"><summary>Action details <ChevronDown size={14} aria-hidden="true" /></summary><pre>{JSON.stringify(item.sanitizedInput, null, 2)}</pre></details>}
           <div className="flex justify-end gap-2">
-            <button type="button" disabled={busy || Boolean(error)} onClick={() => void decide(item.id, "denied")}>Deny</button>
-            <button type="button" disabled={busy || Boolean(error)} onClick={() => void decide(item.id, "approved")}>Approve this action</button>
+            <button type="button" disabled={busy} onClick={() => void decide(item.id, "denied")}>Deny</button>
+            <button type="button" disabled={busy} onClick={() => void decide(item.id, "approved")}>Approve this action</button>
           </div>
         </div>
       ))}
@@ -185,12 +187,12 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   if (inline) return panel;
   return mobile ? (
     <>
-      <button type="button" className="code-approval-trigger" onClick={() => setOpen(true)} data-mode={shown} aria-label={"Account execution policy: " + MODE_LABEL[shown]}>
+      <button type="button" className="code-approval-trigger" onClick={() => setOpen(true)} data-mode={shown} aria-label={"Account execution policy: " + shownLabel}>
         <ShieldCheck size={15} aria-hidden="true" />
-        <span className="code-approval-trigger__label">{MODE_LABEL[shown]}</span>
+        <span className="code-approval-trigger__label">{shownLabel}</span>
       </button>
       <Dialog open={open} onOpenChange={changeOpen}>
-        <DialogContent className="code-approval-sheet code-approval-sheet--mobile">
+        <DialogContent portalToBody className="code-approval-sheet code-approval-sheet--mobile">
           <DialogTitle className="sr-only">Account execution policy and session approvals</DialogTitle>
           <DialogDescription className="sr-only">Choose the account-wide execution policy and review pending approvals.</DialogDescription>
           {panel}

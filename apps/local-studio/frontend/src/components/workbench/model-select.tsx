@@ -308,7 +308,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
         sideOffset={8}
         collisionPadding={12}
         className={cn(
-          "flex max-h-[min(72dvh,420px)] w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden p-1.5",
+          "as-model-menu flex max-h-[min(72dvh,420px)] w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden p-1.5",
           workStyle && "w-72 rounded-xl border-border/70 bg-popover/95 shadow-xl backdrop-blur-xl",
         )}
       >

@@ -77,6 +77,7 @@
   },
   "dependencies": {
     "@inneranimalmedia/agentsam-key-manager": "^2.6.19",
+    "jsqr": "1.4.0",
     "uqr": "0.1.3"
   }
 }

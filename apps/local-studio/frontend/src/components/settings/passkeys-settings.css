@@ -1,0 +1,10 @@
+@media(max-width:640px) {
+ .as-security-settings { padding-bottom:max(24px,env(safe-area-inset-bottom)); }
+ .as-security-settings button { min-height:44px; }
+ .as-security-settings input,.as-security-settings select { min-height:44px; font-size:16px; }
+ .as-security-add { display:grid!important; grid-template-columns:minmax(0,1fr); }
+ .as-security-add button { width:100%; }
+ .as-security-key { display:grid!important; grid-template-columns:minmax(0,1fr); gap:10px; padding:14px!important; }
+ .as-security-key > div:last-child { flex-wrap:wrap; }
+ .as-security-key > div:first-child > p:first-child { font-size:15px; }
+}

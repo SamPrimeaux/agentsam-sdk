@@ -269,3 +269,16 @@
 .as-model-effort__input { height: 28px; inset: -7px 0; }
 .as-model-processing { font-size: 12px; }
 .as-model-processing select { max-width: 160px; min-height: 32px; font-size: 12px; }
+
+/* Touch-first model controls without changing provider-supported choices. */
+@media(max-width:640px) {
+ .as-model-menu { width:min(92vw,380px)!important; max-height: min(75dvh,580px)!important; padding:8px!important; border-radius:18px!important; }
+ .as-model-menu [role=menuitem] { min-height:48px; padding:9px 10px; }
+ .as-model-menu [role=menuitem] span { font-size:13px; line-height:1.35; }
+ .as-model-menu input:not([type=range]) { min-height:44px; font-size:16px; }
+ .as-model-controls__model { font-size:13px; min-height:44px; }
+ .as-model-fast-toggle,.as-model-reset { width:44px; height:44px; flex-basis:44px; }
+ .as-model-controls__head { grid-template-columns:44px minmax(0,1fr) 44px; }
+ .as-model-pill { min-height:44px; max-width:100%; padding-inline:8px!important; }
+ .as-model-pill__text { max-width:105px!important; }
+}

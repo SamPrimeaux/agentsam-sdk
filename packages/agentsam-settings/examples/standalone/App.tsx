@@ -10,6 +10,7 @@ import {
   populatedSettingsFixture,
   type SettingsUnitId,
 } from '../../dist/index.js';
+import { SettingsConnectionsPanel, type SettingsConnectionsHost } from '../../dist/frontend/index.js';
 import { emptyBrandWorkspaceFixture, sampleBrandWorkspaceFixture } from './brand-fixtures';
 
 type FixtureMode = 'first-run' | 'populated' | 'degraded';
@@ -20,6 +21,7 @@ const manifest = defineSettingsManifest({
   productName: 'AgentSam Settings',
   units: [
     { id: 'general', label: 'Account', description: 'Account, appearance and application preferences.', icon: 'settings' },
+    { id: 'connections', label: 'Connections', icon: 'connections', views: [{ id: 'computers', label: 'Your computers' }, { id: 'devices', label: 'Connected devices' }] },
     { id: 'agents', label: 'Agents', description: 'Agent configuration, cloud execution, models and policies.', icon: 'bot', views: [{ id: 'overview', label: 'Overview' }, { id: 'cloud', label: 'Cloud' }, { id: 'models', label: 'Models' }, { id: 'policy', label: 'Policy' }] },
     { id: 'customize', label: 'Customize', description: 'Apps, plugins, widgets, companions and advanced capabilities.', icon: 'sliders', views: [{ id: 'plugins', label: 'Plugins' }, { id: 'apps', label: 'Apps' }, { id: 'companions', label: 'Companions' }, { id: 'widgets', label: 'Widgets' }, { id: 'mcps', label: 'MCPs' }, { id: 'skills', label: 'Skills' }, { id: 'subagents', label: 'Subagents' }, { id: 'rules', label: 'Rules' }, { id: 'commands', label: 'Commands' }, { id: 'hooks', label: 'Hooks' }] },
     { id: 'design', label: 'Brand & Design', description: 'Brand identities, design tokens and visual systems.', icon: 'palette' },
@@ -36,7 +38,7 @@ const manifest = defineSettingsManifest({
   ],
 });
 
-const defaultView = (unit: SettingsUnitId) => unit === 'customize' ? 'plugins' : unit === 'agents' ? 'overview' : unit === 'keys' ? 'credentials' : '';
+const defaultView = (unit: SettingsUnitId) => unit === 'connections' ? 'computers' : unit === 'customize' ? 'plugins' : unit === 'agents' ? 'overview' : unit === 'keys' ? 'credentials' : '';
 const fixtureFor = (mode: FixtureMode) => mode === 'first-run' ? firstRunSettingsFixture : mode === 'degraded' ? degradedSettingsFixture : populatedSettingsFixture;
 
 function readLocation() {
@@ -46,7 +48,7 @@ function readLocation() {
   return {
     page: query.get('page') === 'brand' ? 'brand' as PageMode : 'settings' as PageMode,
     unit: unitValue && units.includes(unitValue) ? unitValue : 'customize' as SettingsUnitId,
-    view: query.get('view') || 'widgets',
+    view: query.get('view') || (unitValue === 'connections' ? 'computers' : 'widgets'),
     fixture: (['first-run', 'populated', 'degraded'].includes(query.get('fixture') || '') ? query.get('fixture') : 'populated') as FixtureMode,
     brand: query.get('brand') === 'empty' ? 'empty' as BrandMode : 'sample' as BrandMode,
   };
@@ -103,6 +105,24 @@ export default function App() {
     };
   }, [fixture]);
 
+  const connectionHost = useMemo<SettingsConnectionsHost>(() => {
+    const connection = { connectionId: 'conn_fixture', name: 'Studio computer', runtimeAdapter: 'agentsamd', transport: 'https', endpointUrl: 'https://fixture.invalid', executionLane: 'local', isDefault: true, isActive: true, priority: 10, health: 'healthy', healthCheckedAt: null, activeCredentials: 1, credentialLastUsed: null, tunnel: null };
+    const machine = { ...connection, instanceId: 'tinst_fixture', status: 'ready', hostname: null, platform: 'darwin', arch: 'arm64', substrate: 'host', lastSeenAt: null, connections: [connection] };
+    const link = { accountId: 'fixture', instanceId: machine.instanceId, connectionId: connection.connectionId, name: machine.name };
+    let accepted = false;
+    return {
+      listComputers: async () => fixture === 'first-run' ? [] : [machine],
+      listDevices: async () => [{ id: 'fixture-mobile', type: 'browser', provider: 'google', createdAt: null, lastActiveAt: null, expiresAt: null, current: true, device: 'iPhone', browser: 'Safari' }],
+      updateComputer: async () => undefined,
+      checkComputer: async () => { if (fixture === 'degraded') throw Error('Computer is offline.'); },
+      createInvite: async () => ({ ...link, code: '12345678', expiresAt: Math.floor(Date.now()/1000)+300, verificationUrl: 'https://fixture.invalid/admin/settings/connections?code=12345678' }),
+      inviteStatus: async () => ({ status: accepted ? 'connected' : 'waiting', device: accepted ? 'iPhone' : null }),
+      acceptInvite: async code => { if (code !== '12345678') throw Error('controller_code_invalid_or_expired'); accepted = true; return link; },
+      signOutDevice: async () => undefined,
+      openComputerSetup: () => undefined,
+      openWorkspace: () => undefined,
+    };
+  }, [fixture]);
   const navigate = (nextUnit: SettingsUnitId) => {
     setPage('settings'); setUnit(nextUnit); setView(defaultView(nextUnit));
     writeLocation({ page: 'settings', unit: nextUnit, view: defaultView(nextUnit) });
@@ -152,7 +172,7 @@ export default function App() {
           railStatus={{ title: 'Fixture host', detail: 'Synthetic records only. No customer data, provider tokens or live OAuth sessions.' }}
         >
           {page === 'settings' ? (
-            <SettingsProductPage manifest={manifest} host={host} unitId={unit} requestedView={view} onViewChange={chooseView} />
+            <SettingsProductPage manifest={manifest} host={host} unitId={unit} requestedView={view} onViewChange={chooseView} renderCustomView={(id, selectedView) => id === 'connections' ? <SettingsConnectionsPanel host={connectionHost} view={selectedView} /> : null} />
           ) : (
             <div className="preview-workspace">
               <p className="preview-workspace-title">Brand workspace</p>

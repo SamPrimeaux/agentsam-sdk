@@ -36,9 +36,9 @@ export function LocalStudioSettingsPage({
 }) {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const requestedView = unitId === "customize" && requestedViewProp === "panels" ? "apps" : requestedViewProp;
+  const requestedView = unitId === "connections" && connectionCode ? "computers" : unitId === "customize" && requestedViewProp === "panels" ? "apps" : requestedViewProp;
   const settingsHost = localStudioSettingsHost;
-  // Drop a scanned code from the address once it is in use.
+  // Drop a scanned code only when the pairing flow is completed or dismissed.
   const clearConnectionCode = useCallback(() => {
     if (embedded) return;
     void navigate({

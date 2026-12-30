@@ -1,5 +1,7 @@
 import { useCallback } from "react";
 import { SettingsConnectionsPanel, type SettingsConnectionsHost } from "@inneranimalmedia/agentsam-settings/frontend";
+import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
+import { useWorkStore } from "@/lib/work/store";
 import { studioAccountHost } from "@/lib/account/account-host";
 import {
   acceptConnectionInvite, connectionInviteStatus, createConnectionInvite, listMachines, updateMachine, verifyMachineRuntime,
@@ -18,6 +20,18 @@ const host: SettingsConnectionsHost = {
   signOutDevice: (id) => studioAccountHost.revokeAccountSession(id),
   openComputerSetup: () => go("/admin/settings/runtime"),
   openWorkspace: () => go("/admin/agentsam"),
+  openTerminal: (machine, connection) => {
+    // Explicit account-owned target, never runtime-auto or this browser's loopback.
+    const lane = connection.executionLane;
+    if (lane !== "local" && lane !== "remote" && lane !== "sandbox") return;
+    const sessions = useTerminalSessionStore.getState();
+    const existing = sessions.sessions.find(item => item.connectionId === connection.connectionId && item.state === "connected" && item.executionLocation === "remote");
+    if (existing) sessions.setActiveSession(existing.id);
+    else sessions.createSession({ connectionId: connection.connectionId, instanceId: machine.instanceId, lane,
+      runtimeProviderId: "agentsamd", executionLocation: "remote", isolationMode: "none", cwdMode: "machine", runtimeLabel: machine.name });
+    useWorkStore.getState().setTerminalOpen(true);
+    go("/admin/agentsam");
+  },
 };
 
 export function ConnectionsSettings({ view, code, onCodeHandled }: { view?: string; code?: string; onCodeHandled: () => void }) {

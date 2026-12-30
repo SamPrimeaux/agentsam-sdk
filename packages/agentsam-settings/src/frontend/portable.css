@@ -81,3 +81,51 @@
 .plugin-mobile-rows small { color:var(--muted-foreground); max-width:40%; text-align:right; }
 @media(max-width:600px) {
 }
+
+
+/* Connections: a compact device hub, shared by native desktop and mobile web. */
+.as-connections { min-width: 0; }
+.as-connection-welcome { display:grid; grid-template-columns:auto minmax(0,1fr); gap:14px 16px; align-items:center; padding:22px; border:1px solid var(--border); border-radius:20px; background:linear-gradient(145deg,color-mix(in srgb,var(--primary) 7%,var(--card)),var(--card) 75%); }
+.as-connection-welcome h2 { font-size:19px; line-height:1.25; font-weight:650; letter-spacing:-.025em; }
+.as-connection-welcome p { color:var(--muted-foreground); font-size:13px; line-height:1.5; margin-top:4px; }
+.as-connection-symbol { position:relative; display:grid; place-items:center; width:62px; height:62px; color:var(--foreground); background:var(--muted); border:1px solid var(--border); border-radius:17px; }
+.as-connection-symbol span { position:absolute; right:-5px; bottom:-4px; display:grid; place-items:center; width:29px; height:29px; border-radius:9px; background:var(--card); border:1px solid var(--border); }
+.as-connection-welcome-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:8px; }
+.as-connection-tip { grid-column:1/-1; margin:0!important; }
+.as-connection-section { min-width:0; }
+.as-connection-section > header { align-items:flex-start; }
+.as-connection-section > header h2 { font-size:16px; letter-spacing:-.015em; }
+.as-connection-section > header p { line-height:1.5; }
+.as-connection-row { align-items:center; }
+.as-connection-row > div:nth-child(2) { overflow-wrap:anywhere; }
+.as-connection-dialog { color-scheme:inherit; }
+.as-connection-code { background:var(--background); }
+@media(max-width:640px) {
+ .as-connections { padding-bottom: max(18px,env(safe-area-inset-bottom)); }
+ .as-connections button, .as-connection-dialog button { min-height:44px; }
+ .as-connection-welcome { padding:18px; gap:14px 12px; border-radius:20px; }
+ .as-connection-welcome h2 { font-size:18px; }
+ .as-connection-welcome-actions { display:grid; grid-template-columns:1fr; }
+ .as-connection-welcome-actions button { width:100%; font-size:14px; }
+ .as-connection-section { margin-top:26px; }
+ .as-connection-section > header h2 { font-size:17px; }
+ .as-connection-section > header p { font-size:13px; }
+ .as-connection-row { display:grid; grid-template-columns:32px minmax(0,1fr); gap:7px 11px; padding-block:15px; }
+ .as-connection-row > div:nth-child(2) { min-width:0; }
+ .as-connection-row > div:nth-child(2) > p { font-size:15px; }
+ .as-connection-actions { grid-column:2; gap:7px; }
+ .as-connection-actions:empty { display:none; }
+ .as-connection-actions button { font-size:13px; }
+ .as-connection-actions button[role=switch] { min-height:24px; }
+ .as-connection-dialog { inset:auto 0 0; width:100%; max-width:none; max-height:calc(100dvh - max(12px,env(safe-area-inset-top))); margin:0; border-radius:24px 24px 0 0; overscroll-behavior:contain; }
+ .as-connection-art { height:100px; }
+ .as-connection-dialog-body { padding:20px 20px max(20px,env(safe-area-inset-bottom)); }
+ .as-connection-dialog-body h2 { font-size:21px; }
+ .as-connection-dialog-body select { min-height:44px; font-size:16px; }
+ .as-connection-code { min-height:220px; }
+}
+
+.as-connection-scanner { position:relative; aspect-ratio:1.1; overflow:hidden; display:grid; place-items:center; border:1px solid var(--border); border-radius:18px; background:#0c1015; color:#f2f5fa; }
+.as-connection-scanner video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.as-connection-scanner p { position:relative; max-width:85%; text-align:center; font-size:14px; line-height:1.5; }
+.as-connection-scan-frame { position:absolute; width:68%; aspect-ratio:1; border:2px solid #e4efff; border-radius:20px; box-shadow:0 0 0 260px rgb(0 0 0 / 40%); pointer-events:none; }

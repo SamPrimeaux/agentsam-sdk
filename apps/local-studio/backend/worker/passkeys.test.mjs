@@ -100,6 +100,15 @@ async function register(env, device) {
   return call(env, '/register', { response: device.create(options), label: 'Test phone' });
 }
 
+test('registration requests a discoverable user-verified credential without restricting the password manager', async () => {
+  const { env } = fixture();
+  const { options } = await call(env, '/register-options', {});
+  assert.equal(options.authenticatorSelection.residentKey, 'required');
+  assert.equal(options.authenticatorSelection.userVerification, 'required');
+  assert.equal(options.authenticatorSelection.authenticatorAttachment, undefined);
+  assert.equal(options.rp.id, 'studio.example.test');
+});
+
 test('no passkey: approvals behave exactly as before', async () => {
   const { env } = fixture();
   await approveWith(env, 'high1');
@@ -230,4 +239,39 @@ test('a device key works only for the account that enrolled it', async () => {
   assert.equal(response.status, 409);
   assert.equal(enrolled.enrolled, true);
   assert.equal((await call(env, '/device-request', { publicKeyJWK: '{"kty":"EC"}' })).status, 400);
+});
+
+test('security-only verification is opt-in and still protects account changes', async () => {
+  const { env } = fixture();
+  const device = authenticator();
+  await register(env, device);
+  assert.equal((await call(env, '/level', { level: 'security' })).error, 'passkey_required');
+  await assert.rejects(approveWith(env, 'high1'), { code: 'passkey_required' });
+  const { options } = await call(env, '/manage-options', { action: 'level:security' });
+  assert.equal((await call(env, '/level', { level: 'security', assertion: device.get(options) })).level, 'security');
+  await approveWith(env, 'high1');
+  await approveWith(env, 'low1');
+  const [{ id }] = (await call(env, '')).passkeys;
+  assert.equal((await call(env, '/remove', { id })).error, 'passkey_required');
+  assert.equal((await call(env, '/level', { level: 'all' })).error, 'passkey_required');
+});
+
+test('test passkey verifies exactly the selected credential and rejects replay and cross-account use', async () => {
+  const { env } = fixture();
+  const first = authenticator();
+  const second = authenticator();
+  await register(env, first);
+  const { options: proof } = await call(env, '/manage-options', { action: 'add' });
+  const { options: registration } = await call(env, '/register-options', { assertion: first.get(proof) });
+  await call(env, '/register', { response: second.create(registration), label: 'Second' });
+  const id = (await call(env, '')).passkeys.find(k => k.label === 'Second').id;
+  assert.equal((await call(env, '/test-options', { id }, 'acct-b')).error, 'passkey_unknown');
+  let { options } = await call(env, '/test-options', { id });
+  assert.equal(options.allowCredentials.length, 1);
+  assert.equal((await call(env, '/test', { id, assertion: first.get(options) })).error, 'passkey_unknown');
+  ({ options } = await call(env, '/test-options', { id }));
+  const assertion = second.get(options);
+  assert.equal((await call(env, '/test', { id, assertion })).id, id);
+  assert.ok((await call(env, '')).passkeys.find(k => k.id === id).lastUsedAt);
+  assert.equal((await call(env, '/test', { id, assertion })).error, 'passkey_challenge_expired');
 });

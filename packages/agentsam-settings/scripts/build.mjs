@@ -22,7 +22,7 @@ await esbuildBuild({
   platform: 'neutral',
   target: 'es2022',
   jsx: 'automatic',
-  external: ['react', 'react/*', 'react-dom', 'react-dom/*', 'lucide-react'],
+  external: ['react', 'react/*', 'react-dom', 'react-dom/*', 'lucide-react', 'jsqr'],
 });
 execFileSync('tsc', ['-p', 'tsconfig.build.json'], { cwd, stdio: 'inherit' });
 

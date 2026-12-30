@@ -40,8 +40,8 @@ export const localStudioSettingsManifest = defineSettingsManifest({
       description: "Use AgentSam on your computers from your phone and other devices.",
       icon: "connections",
       views: [
-        { id: "devices", label: "Connected devices" },
         { id: "computers", label: "Your computers" },
+        { id: "devices", label: "Connected devices" },
       ],
     },
     {

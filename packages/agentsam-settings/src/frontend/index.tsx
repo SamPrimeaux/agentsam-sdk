@@ -20,7 +20,7 @@ import { CommandRegistryView, HooksRegistryView } from "./runtime-catalog";
 import { BuiltinWidget, creativeWidgetCover } from "@inneranimalmedia/agentsam-workbench/widgets";
 import type { AgentSamWidgetProviderData } from "@inneranimalmedia/agentsam-contracts/widgets";
 export { SettingsThemeGallery } from "./themes";
-export { SettingsConnectionsPanel, connectedDeviceName, normalizeConnectionCode, reachableConnection, type SettingsConnectionsHost, type SettingsConnectionInvite, type SettingsConnectionLink } from "./connections";
+export { SettingsConnectionsPanel, connectedDeviceName, normalizeConnectionCode, controllerQrUrl, scannedConnectionCode, reachableConnection, type SettingsConnectionsHost, type SettingsConnectionInvite, type SettingsConnectionLink } from "./connections";
 export { SettingsMachinesPanel, settingsMachineStatus, settingsMachineAggregateStatus, settingsMachineCheckedConnection, settingsMachineProbeFailure, settingsMachineEnrollmentMatch, type SettingsMachineEnrollment, type SettingsMachineHost, type SettingsMachine, type SettingsMachineConnection, type SettingsMachineProbeFailure } from "./machines";
 export { SETTINGS_SNAPSHOT_TIMEOUT_MS, snapshotSettingsWithTimeout } from "./snapshot-timeout";
 import {

@@ -20,7 +20,7 @@ import {
 } from '@simplewebauthn/server';
 
 export const CHALLENGE_TTL_SECONDS = 300;
-export const STEP_UP_LEVELS = Object.freeze(['high', 'all']);
+export const STEP_UP_LEVELS = Object.freeze(['security', 'high', 'all']);
 const PROTECTED_RISK = new Set(['high', 'critical']);
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -223,7 +223,8 @@ export async function assertApprovalStepUp(request, env, accountId, approvalId, 
   const row = await approvalRow(env, accountId, approvalId);
   // Missing and already-decided rows stay with the caller's own handling.
   if (!row || row.status !== 'pending') return;
-  if (!PROTECTED_RISK.has(row.risk_level) && await stepUpLevel(env, accountId) !== 'all') return;
+  const level = await stepUpLevel(env, accountId);
+  if (level === 'security' || (level !== 'all' && !PROTECTED_RISK.has(row.risk_level))) return;
   if (!request || !assertion) fail('passkey_required', 409);
   const pending = parse(row.metadata_json).step_up;
   if (!pending || pending.expiresAt <= now()) fail('passkey_challenge_expired', 409);
@@ -278,6 +279,19 @@ export async function handlePasskeyRoutes(request, env, { accountId, email }) {
     if (path === '/api/security/passkeys/approval-options') {
       return reply({ ok: true, options: await beginApprovalStepUp(request, env, accountId, String(body.approvalId || ''), body.method) });
     }
+    // A non-mutating credential check, bound to the exact registered WebAuthn key.
+    if (path === '/api/security/passkeys/test-options' || path === '/api/security/passkeys/test') {
+      const selected = webauthnKeys(keys).find(k => k.id === String(body.id || ''));
+      if (!selected) fail('passkey_unknown', 403);
+      const action = 'test:' + selected.id;
+      if (path.endsWith('/test-options')) {
+        const challenge = await issueAccountChallenge(env, accountId, action);
+        return reply({ ok: true, options: await authenticationOptions(request, [selected], challenge) });
+      }
+      const challenge = await takeAccountChallenge(env, accountId, action);
+      const key = await verifyAssertion(request, env, accountId, [selected], body.assertion, challenge);
+      return reply({ ok: true, id: key.id });
+    }
     // Proof for a management change (add/remove/level), bound to that change.
     if (path === '/api/security/passkeys/manage-options') {
       if (!keys.length) return reply({ ok: true, options: null });
@@ -322,7 +336,7 @@ export async function handlePasskeyRoutes(request, env, { accountId, email }) {
         userName: email || accountId,
         userID: new TextEncoder().encode(accountId),
         challenge: fromB64u(challenge),
-        authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+        authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
         excludeCredentials: webauthnKeys(keys).map((k) => ({ id: k.credential_id, transports: JSON.parse(k.transports_json) })),
       });
       return reply({ ok: true, options });

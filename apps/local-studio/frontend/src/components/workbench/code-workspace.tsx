@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, FolderOpen, Plus, Search, SquarePen } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, FolderOpen, MonitorSmartphone, Plus, Search, SquarePen } from "lucide-react";
 import { IconAction } from "@/components/ui/icon-action";
 import { Composer } from "@/components/workbench/composer";
 import { CodeBranchPicker } from "./code-branch-picker";
@@ -119,7 +119,8 @@ export function CodeWorkspace({ active = true }: Props) {
             <div className="code-workspace__hero">
               <span className="code-workspace__cloud" aria-hidden="true" />
               <h1>What should we build?</h1>
-              <p>Code · Build · Integrate · Automate · Deploy</p>
+              <p>Choose a workspace or start a new task.</p>
+              <button type="button" className="code-workspace__connections" onClick={() => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/connections?view=computers" } }))}><MonitorSmartphone size={17} aria-hidden="true" /> Connections</button>
             </div>
           )}
 
