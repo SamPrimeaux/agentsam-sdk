@@ -1,4 +1,5 @@
 /** Tenant-configured OpenID Connect; no vendor-specific credentials or URLs. */
+import { computeDiscoveryUrl, validateDiscoveryDocument } from '@better-auth/sso';
 import { createDohResolver, isPrivateHostname, isPublicIpAddress } from './cimd-safe-fetch.js';
 export const SSO_PATH_PREFIX = '/api/oauth/sso/';
 export const parseSsoPath = (path) => {
@@ -53,8 +54,12 @@ export async function ssoFetchJson(input, init = {}, fetchImpl = fetch) {
 
 export async function discoverSsoIssuer(issuer, fetchImpl = fetch, publicClient = false) {
   if (!publicHttps(issuer) || new URL(issuer).search) throw new Error('sso_issuer_invalid');
-  const doc = await ssoFetchJson(issuer.replace(/\/$/, '') + '/.well-known/openid-configuration', {}, fetchImpl);
-  if (doc.issuer !== issuer || ![doc.authorization_endpoint, doc.token_endpoint, doc.userinfo_endpoint, doc.jwks_uri].every(publicHttps) ||
+  // Use Better Auth's OIDC discovery parser while retaining AgentSam's
+  // DNS/public-IP, size, timeout, no-redirect and provider policy checks.
+  const doc = await ssoFetchJson(computeDiscoveryUrl(issuer), {}, fetchImpl);
+  try { validateDiscoveryDocument(doc, issuer); }
+  catch { throw new Error('sso_discovery_unsupported'); }
+  if (![doc.authorization_endpoint, doc.token_endpoint, doc.userinfo_endpoint, doc.jwks_uri].every(publicHttps) ||
       !doc.id_token_signing_alg_values_supported?.includes('RS256') ||
       (doc.code_challenge_methods_supported && !doc.code_challenge_methods_supported.includes('S256')) ||
       (publicClient ? !doc.token_endpoint_auth_methods_supported?.includes('none') :

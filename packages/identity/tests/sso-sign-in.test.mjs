@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { handleIdentityWorkerRequest } from '../src/server/worker-router.js';
 import { createIdentityService } from '../src/server/identity-service.js';
-import { ssoCredentials, verifySsoIdToken, ssoFetchJson, ssoAuthorizationUrl, exchangeSsoCode } from '../src/oauth/sso.js';
+import { discoverSsoIssuer, ssoCredentials, verifySsoIdToken, ssoFetchJson, ssoAuthorizationUrl, exchangeSsoCode } from '../src/oauth/sso.js';
 
 const origin = 'https://studio.example.test';
 const issuer = 'https://idp.example.test';
@@ -141,4 +141,19 @@ test('trusted public PKCE client retains resource parameter and sends no secret'
     assert.equal(init.body.get('client_id'), 'client-1');
     return Response.json({});
   });
+});
+
+test('Better Auth discovery validation rejects missing or mismatched issuer metadata without weakening public endpoint policy', async () => {
+  const valid = { issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
+    userinfo_endpoint: issuer + '/userinfo', jwks_uri: issuer + '/jwks',
+    id_token_signing_alg_values_supported: ['RS256'], code_challenge_methods_supported: ['S256'],
+    token_endpoint_auth_methods_supported: ['client_secret_basic', 'none'] };
+  const fetchDoc = doc => async url => String(url).startsWith('https://cloudflare-dns.com/') ? dns(url) : Response.json(doc);
+  assert.equal((await discoverSsoIssuer(issuer, fetchDoc(valid))).issuer, issuer);
+  for (const invalid of [
+    { ...valid, issuer: 'https://another.example.test' },
+    { ...valid, jwks_uri: undefined },
+    { ...valid, token_endpoint: 'https://127.0.0.1/token' },
+    { ...valid, code_challenge_methods_supported: ['plain'] },
+  ]) await assert.rejects(() => discoverSsoIssuer(issuer, fetchDoc(invalid)), /sso_discovery_unsupported/);
 });

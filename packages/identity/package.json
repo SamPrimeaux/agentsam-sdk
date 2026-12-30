@@ -84,5 +84,9 @@
     "scripts"
   ],
   "license": "FSL-1.1-MIT",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "@better-auth/sso": "1.7.32",
+    "better-auth": "1.7.32"
+  }
 }

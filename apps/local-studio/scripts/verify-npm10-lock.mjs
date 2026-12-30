@@ -28,6 +28,31 @@ function fail(message) {
   process.exit(1);
 }
 
+// Better Auth SSO and core must share one exact version across independently
+// locked SDK and product source. Stale peer versions break the Worker bundle.
+const repoRoot = path.resolve(appRoot, '../..');
+const rootManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+const rootLock = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package-lock.json'), 'utf8'));
+const authVersion = rootManifest.dependencies?.['@better-auth/sso'];
+if (!/^\d+\.\d+\.\d+$/.test(authVersion || '')) fail('@better-auth/sso must use an exact version');
+for (const [label, dir, authNames] of [
+  ['SDK', repoRoot, ['better-auth', '@better-auth/sso']],
+  ['identity', path.join(repoRoot, 'packages/identity'), ['better-auth', '@better-auth/sso']],
+  ['Studio backend', path.join(appRoot, 'backend'), ['better-auth', '@better-auth/sso']],
+  ['Studio frontend', path.join(appRoot, 'frontend'), ['better-auth']],
+]) {
+  const deps = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).dependencies || {};
+  for (const name of authNames) if (deps[name] !== authVersion) fail(label + ' must pin ' + name + '@' + authVersion);
+}
+for (const [label, entries] of [['SDK', rootLock.packages || {}], ['Studio', packages]]) {
+  for (const name of ['better-auth', '@better-auth/sso']) {
+    const suffix = 'node_modules/' + name;
+    const found = Object.entries(entries).filter(([key]) => key === suffix || key.endsWith('/' + suffix));
+    if (!found.length || found.some(([, meta]) => meta.version !== authVersion)) {
+      fail(label + ' lock must resolve ' + name + '@' + authVersion + ' (regenerate with npm 10.9.2)');
+    }
+  }
+}
 if (lock.lockfileVersion !== 3) fail('Local Studio lockfileVersion must be 3');
 if (lock.version !== lockedVersion) fail('Local Studio lock version ' + lock.version + ' != ' + lockedVersion + ' (' + sdkRelease.phase + ')');
 if (packages['']?.version !== lockedVersion) fail('Local Studio root lock package version mismatch');

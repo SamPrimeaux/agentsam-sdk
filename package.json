@@ -552,13 +552,14 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@better-auth/sso": "^1.7.32",
+    "@better-auth/sso": "1.7.32",
     "@clack/prompts": "^1.7.0",
     "@grpc/grpc-js": "^1.14.4",
     "@inneranimalmedia/agentsam-contracts": "^2.6.22",
     "@inneranimalmedia/agentsam-errors": "^2.6.22",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@openai/agents": "^0.24.0",
+    "better-auth": "1.7.32",
     "fast-xml-parser": "^5.12.0",
     "google-protobuf": "^3.21.4",
     "jsonc-parser": "^3.3.1",
