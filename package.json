@@ -627,7 +627,7 @@
     "css-what": "8.1.0",
     "domutils": "4.1.0",
     "formdata-node": "6.0.3",
-    "tar": "^8.1.6",
+    "tar": "^8.2.1",
     "semver": "$semver"
   },
   "packageManager": "npm@10.9.2",

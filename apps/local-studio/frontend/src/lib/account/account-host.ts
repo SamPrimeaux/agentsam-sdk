@@ -3,10 +3,10 @@ import type {
   SettingsAccountAvatarOption,
   SettingsAccountOverview,
   SettingsAccountProfile,
-  SettingsAccountSession,
   SettingsBackupCodeStatus,
 } from "@inneranimalmedia/agentsam-settings/contracts";
 import { INNERANIMAL_COMPANIONS } from "../../../agentsam/companions.ts";
+import { accountSession, type ApiSession } from "./sessions.ts";
 
 /**
  * Settings account authority for the web host: the identity package's
@@ -99,7 +99,8 @@ export const studioAccountHost: SettingsAccountHost = {
     });
   },
   async listAccountSessions() {
-    return (await accountRequest<{ ok: boolean; sessions: SettingsAccountSession[] }>("/api/account/sessions")).sessions;
+    const { sessions } = await accountRequest<{ ok: boolean; sessions: ApiSession[] }>("/api/account/sessions");
+    return sessions.map(accountSession);
   },
   async revokeAccountSession(id) {
     await accountRequest(`/api/account/sessions/${encodeURIComponent(id)}`, "DELETE");
