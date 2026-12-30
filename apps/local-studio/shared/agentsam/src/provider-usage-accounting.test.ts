@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createProviderUsageCollector, startProviderUsage } from "./provider-usage-accounting.ts";
-import { calculateModelCost } from "../../../../../src/models/catalog.js";
-import { resolveProviderPricing } from "../../../../../src/models/provider-pricing.js";
+import { calculateModelCost, resolveProviderPricing } from "@inneranimalmedia/agentsam-sdk/models";
 
 function fixture() {
   const sql = new DatabaseSync(":memory:");
