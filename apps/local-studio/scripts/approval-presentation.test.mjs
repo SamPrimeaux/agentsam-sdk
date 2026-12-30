@@ -27,3 +27,16 @@ test('shared approval client preserves authenticated exact-row decision and remo
  assert.match(ui,/status=all&limit=100/);
  assert.match(ui,/Approve once/);
 });
+
+
+test('companion and Code share independently loaded approval styles and retain decided history',()=>{
+ const ui=readFileSync(new URL('../frontend/src/components/workbench/code-approval-menu.tsx',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../frontend/src/components/workbench/code-approval-menu.css',import.meta.url),'utf8');
+ assert.match(ui,/import "\.\/code-approval-menu\.css"/);
+ assert.match(css,/\.code-approval-view \{/);
+ assert.match(ui,/const \[history, setHistory\] = useState\(true\)/);
+ assert.match(ui,/setHistory\(true\);/);
+ assert.match(ui,/visibilitychange/);
+ assert.match(ui,/clearInterval/);
+ assert.match(ui,/Account execution policy/);
+});

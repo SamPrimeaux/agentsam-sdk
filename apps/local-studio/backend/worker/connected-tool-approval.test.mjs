@@ -19,10 +19,13 @@ test('connected mutation asks once, binds exact arguments and consumes the exist
   let approvalId;
   await assert.rejects(()=>authorizeConnectedToolAction(db,input),e=>{approvalId=e.approvalId;return e.code==='approval_required'&&Boolean(approvalId);});
   await assert.rejects(()=>authorizeConnectedToolAction(db,{...input,approvalId}),/approval_required/);
+  await assert.rejects(()=>authorizeConnectedToolAction(db,input),e=>e.code==='approval_required'&&e.approvalId===approvalId);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM agentsam_approval_queue").get().n,1);
   sqlite.prepare("UPDATE agentsam_approval_queue SET status='approved' WHERE id=?").run(approvalId);
   await assert.rejects(()=>authorizeConnectedToolAction(db,{...input,approvalId,args:{repo:'other/repo',path:'README'}}),/approval_request_mismatch/);
   await assert.rejects(()=>authorizeConnectedToolAction(db,{...input,approvalId,authority:'session:s2'}),/approval_request_mismatch/);
-  const results=await Promise.allSettled([authorizeConnectedToolAction(db,{...input,approvalId}),authorizeConnectedToolAction(db,{...input,approvalId})]);
+  const results=await Promise.allSettled([authorizeConnectedToolAction(db,input),authorizeConnectedToolAction(db,{...input,approvalId})]);
   assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
   assert.equal(results.filter(x=>x.status==='rejected'&&x.reason.code==='approval_already_consumed').length,1);
 });
+

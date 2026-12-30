@@ -31,7 +31,8 @@ function makeEnv({ channels = {}, phone = "+1 (337) 555-0100", vapid, resend = f
     CREATE TABLE agentsam_approval_queue (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, tool_key TEXT, handler_key TEXT,
       action_summary TEXT NOT NULL, response_json TEXT NOT NULL DEFAULT '{}', approval_type TEXT NOT NULL DEFAULT 'tool',
       risk_level TEXT NOT NULL DEFAULT 'medium', status TEXT NOT NULL DEFAULT 'pending', approved_by TEXT, decided_at INTEGER,
-      expires_at INTEGER, notified_at INTEGER);
+      expires_at INTEGER, notified_at INTEGER, halted_at INTEGER, metadata_json TEXT DEFAULT '{}', execution_step_id TEXT, agent_run_id TEXT);
+    CREATE TABLE agentsam_execution_steps (id TEXT PRIMARY KEY, account_id TEXT, status TEXT, error_json TEXT, completed_at INTEGER);
   `);
   sqlite.prepare("INSERT INTO accounts (id, meta_json, email, notification_email, status) VALUES ('acct-1', ?, 'owner@example.test', 'alerts@example.test', 'active')")
     .run(JSON.stringify({ notifications: { phone, channels } }));
@@ -74,10 +75,14 @@ test("approval ask -> Mac claims it -> phone reply decides the approval queue ro
   assert.equal(stranger.results[0].outcome, "handle_mismatch");
   assert.equal(sqlite.prepare("SELECT status FROM agentsam_approval_queue WHERE id=?").get(ask.approval_id).status, "pending");
 
+  sqlite.prepare("INSERT INTO agentsam_execution_steps(id,account_id,status) VALUES ('step-1','acct-1','approval_pending')").run();
+  sqlite.prepare("UPDATE agentsam_approval_queue SET execution_step_id='step-1' WHERE id=?").run(ask.approval_id);
   const real = await (await handleNotifyRoutes(json("/api/notify/imessage/inbound", "POST", { messages: [{ row_id: 2, handle: "+13375550100", text: `approve ${ask.token}` }] }), env, "acct-1")).json();
   assert.equal(real.results[0].outcome, "approved");
   const row = sqlite.prepare("SELECT status, approved_by FROM agentsam_approval_queue WHERE id=?").get(ask.approval_id);
   assert.deepEqual({ ...row }, { status: "approved", approved_by: "imessage" });
+  assert.equal(sqlite.prepare("SELECT status FROM agentsam_execution_steps WHERE id='step-1'").get().status,"pending");
+  assert.equal(JSON.parse(sqlite.prepare("SELECT response_json FROM agentsam_approval_queue WHERE id=?").get(ask.approval_id).response_json).via,"imessage");
   assert.equal((await handlers.imessage_approval_status({ args: { token: ask.token }, context: ctx })).status, "approved");
 });
 
@@ -255,3 +260,4 @@ test("a refused personal key falls back to the platform, an unclear outcome is n
     assert.deepEqual(used, expected);
   }
 });
+

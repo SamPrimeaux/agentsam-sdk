@@ -16,7 +16,7 @@ const fieldLabels: Record<string,string> = {
   instance_id:"Runtime instance", job_id:"Job", new_text_chars:"Replacement length",
   old_text_chars:"Original length", old_text_sha256:"Original fingerprint", new_text_sha256:"Replacement fingerprint",
 };
-const primaryKeys = ["lane","runtime_adapter","cwd","path","new_path","repository","repo","branch","ref","account","provider","endpoint_url","public_url","timeout_ms","command_chars","content_bytes"];
+const primaryKeys = ["cwd","path","new_path","repository","repo","branch","ref","account","provider","endpoint_url","public_url"];
 function label(key:string): string {
   return fieldLabels[key] || key.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[_.-]+/g," ").replace(/^./,c=>c.toUpperCase());
 }
@@ -55,3 +55,4 @@ export function presentApproval(item:ApprovalPresentationInput) {
   return {title,summary,terminal,command,commandUnavailable:terminal && operation==="terminal.execute" && !command,
     risk,riskLabel,status,statusLabel,primary,extras,operation};
 }
+

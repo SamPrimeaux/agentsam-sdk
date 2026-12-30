@@ -10,6 +10,7 @@ import {
 import { platformMailReady, sendResendNotification } from "./resend-provider.js";
 import { CHANNEL_DEFAULTS } from "./studio-notification-settings.js";
 import { assertApprovalStepUp } from "./passkeys.js";
+import { createD1QueueControl, decideAgentApproval } from "@inneranimalmedia/agentsam-sdk/acp/dependencies";
 import { createStudioNotifyEvents } from "./studio-notify-events.js";
 
 const decode = (v) => { try { const o = JSON.parse(String(v || "{}")); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; } };
@@ -76,14 +77,17 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
 
   const approvalDecision = async ({ accountId, approvalQueueId, decision, via }) => {
     if (!approvalQueueId) return;
-    // A text reply cannot carry a passkey assertion: high-risk asks stay
-    // pending for the dashboard. Denial by text still works.
-    if (decision === 'approved') await assertApprovalStepUp(null, env, accountId, approvalQueueId);
-    await env.DB.prepare(
-      "UPDATE agentsam_approval_queue SET status = ?, approved_by = ?, decided_at = unixepoch(), " +
-      "response_json = json_set(COALESCE(response_json, '{}'), '$.via', ?) " +
-      "WHERE id = ? AND account_id = ? AND status = 'pending'",
-    ).bind(decision, via, via, approvalQueueId, accountId).run();
+    // Channel delivery is not the decision authority. Apply the same
+    // expiry, account scope, execution step transition and run wake as web.
+    const row = await env.DB.prepare("SELECT status FROM agentsam_approval_queue WHERE id=? AND account_id=?").bind(approvalQueueId,accountId).first();
+    if (!row) throw new Error('approval_not_found');
+    // A text reply cannot carry a passkey assertion for a NEW high-risk decision.
+    if (decision === 'approved' && row.status === 'pending') await assertApprovalStepUp(null, env, accountId, approvalQueueId);
+    const result = await decideAgentApproval(env.DB, {
+      id: approvalQueueId, accountId, actorId: via, decision, via,
+      queueControl: createD1QueueControl(env.DB, { environment: env.AGENTSAM_ENVIRONMENT || "production", leaseOwner: "agentsam-control-plane" }),
+    });
+    if (result?.approval?.status !== decision) throw new Error('approval_decision_not_recorded');
   };
 
   const imessage = createImessageChannel({
@@ -343,3 +347,4 @@ export async function emitStudioNotifyEvent(env, event = {}) {
     return { ok: false, error: String(error?.code || error?.message || error).slice(0, 80) };
   }
 }
+
