@@ -345,7 +345,10 @@ export async function resolveAutomaticModel(cwd, state = {}, excludedModelKeys =
   });
   const excluded = new Set(excludedModelKeys);
   const eligible = (row) => row.model && !excluded.has(row.model.model_key);
-  const candidates = [...modelOptions(status), ...modelOptions(status, { all: true })].filter(eligible);
+  const scopedStatus = state.acpRunId || state.execCredentialSource === 'account_vault'
+    ? { ...status, availableModels: [], local: null }
+    : state.execCredentialSource === 'machine' ? { ...status, accountInventory: null } : status;
+  const candidates = [...modelOptions(scopedStatus), ...modelOptions(scopedStatus, { all: true })].filter(eligible);
   const seen = new Set();
   let option;
   for (const candidate of candidates) {
@@ -408,7 +411,13 @@ export async function resolveModelForTurn(cwd, state) {
   }
 
   const accountCredentialResolver = state.resolveAccountProviderCredential || getAccountProviderCredential;
-  const accountCredential = await accountCredentialResolver(model.provider, {
+  // A credential-scoped inventory choice must retain its authority during execution.
+  // Hosted ACP always uses the account boundary; an explicitly local CLI choice
+  // may use its own machine key, but never skips account spend admission.
+  const requestedPlane = state.execCredentialSource || model.credential_plane;
+  if (state.acpRunId && state.execCredentialSource === 'machine') throw usageError('Hosted ACP cannot use machine-local provider credentials.', { command: 'agentsam exec' });
+  const plane = state.acpRunId ? 'account_vault' : requestedPlane;
+  const accountCredential = plane === 'machine' ? null : await accountCredentialResolver(model.provider, {
     home: state.home,
     env: state.env || process.env,
     credentialId: model.credential_id || model.credentialId || null,
@@ -421,6 +430,7 @@ export async function resolveModelForTurn(cwd, state) {
     // ambiguity, identity-store and transport failures must remain visible.
     throw new Error(accountCredential.error + ':' + model.provider);
   }
+  if (plane === 'account_vault' && (!accountCredential?.ok || !accountCredential.credential?.value)) throw new Error('account_provider_credential_unavailable:' + model.provider + ':' + (accountCredential?.error || 'not_configured'));
   const machineCredential = resolveProviderCredential(model.provider, { home: state.home, env: state.env || process.env });
   const credential = accountCredential?.ok && accountCredential.credential?.value
     ? accountCredential.credential
@@ -438,8 +448,8 @@ export async function resolveModelForTurn(cwd, state) {
     if (!live) {
       throw processError('selected_model_not_available_for_credential:' + model.provider + ':' + model.provider_model_id, { command: 'agentsam shell' });
     }
-    model = live;
-    updateCliPreferences(cwd, automatic ? { modelSnapshot: live } : { modelPreference: live.model_key, modelSnapshot: live });
+    model = { ...live, credential_plane: accountCredential?.ok ? 'account_vault' : 'machine', credential_id: credential.credential_id || null };
+    updateCliPreferences(cwd, automatic ? { modelSnapshot: model } : { modelPreference: model.model_key, modelSnapshot: model });
     return {
       preferences: { ...(readCliPreferences(cwd) || preferences), reasoningEffort: preferences.reasoningEffort, serviceTier: preferences.serviceTier },
       model,
@@ -1562,11 +1572,15 @@ export async function runShell(argv = [], options = {}) {
     const requestedCwd = value('--cwd');
     const modelKey = value('--model');
     const approvalMode = value('--approval-mode') || 'pending';
+    const credentialSource = value('--credential-source');
+    if (credentialSource && !['machine', 'account_vault'].includes(credentialSource)) throw usageError('credential-source must be machine or account_vault', { command: 'agentsam exec' });
+    state.execCredentialSource = credentialSource;
     const expectedAccount = value('--expected-account');
     const acpRunId = value('--acp-run-id');
     const requestedSessionId = value('--session-id');
     if (expectedAccount || acpRunId) {
       if (!expectedAccount || !/^[A-Za-z0-9_-]{1,128}$/.test(expectedAccount) || !acpRunId || !/^arun_[A-Za-z0-9_-]+$/.test(acpRunId)) throw processError('acp_runtime_account_mismatch', { command: 'agentsam shell' });
+      if (credentialSource === 'machine') throw usageError('Hosted ACP cannot use machine-local provider credentials.', { command: 'agentsam exec' });
       if (approvalMode !== 'pending') throw processError('acp_runtime_requires_pending_approval', { command: 'agentsam shell' });
       state.acpRunId = acpRunId;
       state.expectedAccount = expectedAccount;
@@ -1582,7 +1596,7 @@ export async function runShell(argv = [], options = {}) {
     const prompt = promptFile ? fs.readFileSync(path.resolve(state.cwd, promptFile), 'utf8') : directPrompt;
     if (!prompt.trim()) throw new TypeError('exec prompt is empty');
     if (prompt.length > 200000) throw new TypeError('exec prompt exceeds 200000 characters');
-    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--expected-account', '--acp-run-id', '--session-id', '--skill', '--json']);
+    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--credential-source', '--expected-account', '--acp-run-id', '--session-id', '--skill', '--json']);
     for (let i = 1; i < argv.length; i++) {
       if (argv[i] === '--json' || argv[i] === '--require-spend-control') continue;
       if (!allowedFlags.has(argv[i]) || argv[i] === '--exec') throw new TypeError(`unknown exec argument: ${argv[i]}`);

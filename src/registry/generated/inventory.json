@@ -689,7 +689,7 @@
       "topic": "work",
       "usage": [
         "agentsam exec --prompt-file <file> --cwd <directory> --model <provider:model> --approval-mode <pending|prompt> --json",
-        "agentsam exec --prompt <text> --cwd <directory> [--session-id <id>] --json"
+        "agentsam exec --prompt <text> --cwd <directory> [--session-id <id>] [--credential-source machine|account_vault] --json"
       ],
       "operation": null
     },

@@ -70,6 +70,8 @@ function safeModelSnapshot(value) {
     description: value.description ? String(value.description) : null,
     availability: value.availability === 'available' ? 'available' : 'unverified',
     availability_source: String(value.availability_source || ''),
+    credential_plane: ['machine', 'account_vault'].includes(value.credential_plane) ? value.credential_plane : null,
+    credential_id: typeof value.credential_id === 'string' ? value.credential_id : null,
     context_window: Number.isFinite(Number(value.context_window)) && Number(value.context_window) > 0 ? Number(value.context_window) : null,
     context_window_source: String(value.context_window_source || 'unknown'),
     max_output_tokens: Number.isFinite(Number(value.max_output_tokens)) && Number(value.max_output_tokens) > 0 ? Number(value.max_output_tokens) : null,

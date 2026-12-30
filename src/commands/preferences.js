@@ -92,7 +92,7 @@ export function modelOptions(status, { all = false } = {}) {
       value: model.model_key,
       label: `${model.provider} · ${model.label}`,
       hint: `${model.provider_model_id}${context} · ${model.__account_vault ? 'account vault' : 'provider verified'}`,
-      model: model.__account_vault ? (({ __account_vault, ...rest }) => rest)(model) : model,
+      model: (({ __account_vault, ...rest }) => ({ ...rest, credential_plane: __account_vault ? 'account_vault' : 'machine' }))(model),
     });
   }
   if (status.local?.online) {
