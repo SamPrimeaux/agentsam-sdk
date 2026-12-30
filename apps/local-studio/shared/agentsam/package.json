@@ -10,7 +10,8 @@
     "./studio-model-preferences": "./src/studio-model-preferences.ts",
     "./studio-vault": "./src/studio-vault.ts",
     "./studio-chat-policy": "./src/studio-chat-policy.ts",
-    "./workers-ai-accounting": "./src/workers-ai-accounting.ts"
+    "./workers-ai-accounting": "./src/workers-ai-accounting.ts",
+    "./provider-usage-accounting": "./src/provider-usage-accounting.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",

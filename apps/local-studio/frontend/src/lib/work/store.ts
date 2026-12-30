@@ -1262,6 +1262,32 @@ export const useWorkStore = create<WorkState>()(
         });
       },
       send: async (targetId, targetKind, text, context) => {
+        const originalTargetId = targetId;
+        if (targetKind === "chat" && targetId === WELCOME_ID && get().chats.some(c => c.id === WELCOME_ID)) {
+          const id = uid();
+          const move = <T,>(records: Record<string, T>): Record<string, T> => {
+            const { [WELCOME_ID]: value, ...rest } = records;
+            return value === undefined ? rest : { ...rest, [id]: value };
+          };
+          set(s => ({
+            chats: s.chats.map(c => c.id === WELCOME_ID
+              ? { ...c, id, createdAt: Date.now(), updatedAt: Date.now() } : c),
+            activeChatId: s.activeChatId === WELCOME_ID ? id : s.activeChatId,
+            drafts: move(s.drafts),
+            draftCreationSkills: move(s.draftCreationSkills),
+            pendingComposerAttachments: move(s.pendingComposerAttachments),
+            pendingAnnotations: move(s.pendingAnnotations),
+            runModes: move(s.runModes),
+            goals: move(s.goals),
+            sideTabs: s.sideTabs.map(tab => ({ ...tab,
+              parentChatId: tab.parentChatId === WELCOME_ID ? id : tab.parentChatId,
+              keptChatId: tab.keptChatId === WELCOME_ID ? id : tab.keptChatId,
+            })),
+            offlineQueue: s.offlineQueue.map(entry => entry.targetId === WELCOME_ID ? { ...entry, targetId: id } : entry),
+            followupQueue: s.followupQueue.map(entry => entry.targetId === WELCOME_ID ? { ...entry, targetId: id } : entry),
+          }));
+          targetId = id;
+        }
         const state = get();
         const pendingBag =
           typeof window !== "undefined"
@@ -1269,10 +1295,10 @@ export const useWorkStore = create<WorkState>()(
                 .__agentsamComposerAttachments
             : undefined;
         const pendingAttachments = context?.attachments ?? (
-          pendingBag?.targetId === targetId && Array.isArray(pendingBag.attachments)
+          pendingBag && (pendingBag.targetId === targetId || pendingBag.targetId === originalTargetId) && Array.isArray(pendingBag.attachments)
             ? pendingBag.attachments
             : []);
-        if (typeof window !== "undefined" && pendingBag?.targetId === targetId) {
+        if (typeof window !== "undefined" && (pendingBag?.targetId === targetId || pendingBag?.targetId === originalTargetId)) {
           delete (window as unknown as { __agentsamComposerAttachments?: unknown }).__agentsamComposerAttachments;
         }
         const fromQueue = context?.queuedAnnotations !== undefined;
@@ -1410,6 +1436,8 @@ export const useWorkStore = create<WorkState>()(
         // Local Studio's account-owned D1/R2 store, never through IAM_API.
         const persistTranscript = () => {
           if (typeof window === "undefined") return;
+          const selection = context?.modelSelection ?? get().modelSelection;
+          const lastModelKey = selection?.model_id ? `${selection.provider}:${selection.model_id}` : null;
           if (targetKind === "chat") {
             if (targetId === WELCOME_ID) return; // static welcome shell is not an account conversation
             const chat = get().chats.find((item) => item.id === targetId);
@@ -1418,7 +1446,7 @@ export const useWorkStore = create<WorkState>()(
               ? titleFromText(draft) : chat.title;
             void saveAccountChatTranscript(targetId, title, chat.messages.filter((message) => message.id !== "welcome-msg"), {
               sessionKind: "chat",
-              lastModelKey: context?.modelSelection?.model_id ? `${context.modelSelection.provider}:${context.modelSelection.model_id}` : null,
+              lastModelKey,
               // workProjectId is the canonical Projects SSOT ID. chat.projectId
               // remains the separate local filesystem workspace association.
               projectId: chat.workProjectId ?? null,
@@ -1433,7 +1461,7 @@ export const useWorkStore = create<WorkState>()(
           void saveAccountChatTranscript(targetId, tab.title, tab.messages, {
             sessionKind: "side_chat",
             parentConversationId: tab.parentChatId,
-            lastModelKey: context?.modelSelection?.model_id ? `${context.modelSelection.provider}:${context.modelSelection.model_id}` : null,
+            lastModelKey,
             projectId: parentChat?.workProjectId ?? null,
           }).then((ok) => {
             if (!ok) console.warn("agentsam_account_chat_persist_failed", targetId);
@@ -1645,6 +1673,7 @@ export const useWorkStore = create<WorkState>()(
             const message = err instanceof Error ? err.message : "The studio model could not reply.";
             localStudioRuntimeVisuals.failAgentTurn(visualOperationId, message, targetId);
             write(message, true);
+            persistTranscript();
             set((s) => ({
               pausedQueueTargets: s.pausedQueueTargets.includes(targetId)
                 ? s.pausedQueueTargets
