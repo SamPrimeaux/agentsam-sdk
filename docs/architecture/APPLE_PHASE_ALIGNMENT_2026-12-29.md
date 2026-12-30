@@ -37,3 +37,8 @@ Propose only if audit proves missing: billing customer/subscription mirror, cred
 4. Key repair probes; revoked/expired key = truthful UI repair path, no dead unavailable.
 5. Apple: signing/notarization, TCC grants tied to binary hash under ad-hoc signing, updater key custody, manifest version source-of-truth, brand isolation in tarball.
 6. No publish/deploy from branch; clean synchronized main only.
+
+## Stripe plugin + meter (2026-12-29)
+- Verified `/opt/hatch/bin/stripe list-tools`: reviewed `stripe_api_write` ops include PostPrices/PostBillingPortal* but **no Billing Meter create operation**. Exact blocker: meter `agentsam_ai_usage_cents` cannot be created through Muse Stripe MCP connector; Dashboard/API-key route required, then $0.01/unit metered price on AI Usage `prod_Vs7hFgIbBNNxT7`, markup 10%.
+- Prepared `packages/agentsam-stripe` (private, unversioned): canonical manifest, outbound OAuth client to Stripe MCP, single authorization, account-scoped, existing `agentsam_plugin_oauth_grants`/`agentsam_plugin_oauth_states`, truthful health probe, capability contract for sibling PayPal/Venmo/Google Pay adapters. Tests 2/2.
+- Agreement still required before: any schema/migration, webhook secret custody, checkout wiring, version/publish.
