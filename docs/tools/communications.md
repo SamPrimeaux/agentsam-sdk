@@ -39,3 +39,15 @@ Email (agentsam_send_email and the full official Gmail MCP surface), iMessage (s
 - **`agentsam_gmail_mcp_search_threads`** (Gmail Search Threads) — Lists threads matching a query string, paginated. `view` controls detail level in returned messages (THREAD_VIEW_MINIMAL default). _never used_
 - **`agentsam_gmail_mcp_unlabel_message`** (Gmail Unlabel Message) — Removes one or more labels from a message. _never used_
 - **`agentsam_gmail_mcp_unlabel_thread`** (Gmail Unlabel Thread) — Removes labels from an entire thread. _never used_
+
+### Provider webhook receivers (hosted Operations)
+
+Use Settings → Operations → Webhooks → Create webhook → Inbound. For OpenAI:
+1. Choose OpenAI — Standard Webhooks, name the receiver, optionally enter event names, and save.
+2. Copy the generated `/api/webhooks/inbound/awh_in_…` URL into the provider's webhook endpoint configuration.
+3. Edit the receiver to supply the endpoint's `whsec_…` signing secret, then send a test from OpenAI. Verify the recorded inbound event in History.
+4. For rotation, rotate on the provider first and replace the existing receiver secret in Edit. The receiver stays pending until a valid delivery arrives.
+
+Each receiver owns an opaque registry ID and an account-scoped Vault credential reference. No new Worker binding, environment variable, schema migration, or provider-specific route is needed per endpoint. Different project and organization signing secrets must use distinct receiver URLs. OpenAI's existing fixed `/api/webhooks/openai` route remains a compatibility path for the previously configured deployment secret; do not add new registrations to that fixed route. Move the old endpoint to a managed receiver when ready, verify real delivery, then retire its old configuration deliberately.
+
+Cloudflare uses its configured static authentication header. The Custom receiver supports AgentSam HMAC, static header, Basic, and Bearer authentication. Outbound subscriptions retain the existing queue, delivery ID, attempts, retry behavior, and Vault credentials. A queued test is not proof of delivery; a 404 or 522 from a destination is a real downstream failure, not successful receipt.

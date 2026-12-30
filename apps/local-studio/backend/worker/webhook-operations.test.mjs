@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from "node:fs";
 import test from 'node:test';
+import { createHmac } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { handleWebhookOperations, drainWebhookDeliveries, emitOutboundWebhookEvent, handleInboundWebhook } from './webhook-operations.js';
 
@@ -370,4 +371,43 @@ test('history differentiates scheduled retry from failed attempt and remains acc
   assert.equal(denied.status,404);
   const deniedMembership=await handleWebhookOperations(request(path),env,'acct_1','user_2');
   assert.equal(deniedMembership.status,403);
+});
+
+test("OpenAI receivers provision before secret issuance and isolate Vault keys per endpoint and account", async t => {
+  const DB=d1Database(); t.after(()=>DB.close()); const env={DB};
+  DB.exec("INSERT INTO accounts VALUES ('acct_2','active'); INSERT INTO account_memberships VALUES ('acct_2','user_2','active','owner')");
+  const vault=new Map(); let seq=0;
+  const storeSecret=async(_e,account,input)=>{ const id="ref_"+(++seq); vault.set(id,{account,value:input.value}); await DB.prepare("INSERT INTO user_secrets(id,account_id) VALUES (?,?)").bind(id,account).run(); return {credentialId:id}; };
+  const resolveSecret=async(_e,account,{credentialId})=>{const row=vault.get(credentialId); const active=await DB.prepare("SELECT is_active FROM user_secrets WHERE id=? AND account_id=?").bind(credentialId,account).first(); if(row?.account!==account||!active?.is_active)throw Error("secret_not_found");return {value:row.value};};
+  const key1=Buffer.alloc(32,7),key2=Buffer.alloc(32,8),key3=Buffer.alloc(32,9);
+  const secret=key=>"whsec_"+key.toString("base64");
+  const create=async(account,user,name)=>{const response=await handleWebhookOperations(request("/api/operations/webhooks","POST",{name,direction:"inbound",provider:"openai",auth:"hmac",events:["safety.warning_issued","safety.deactivation_issued"]}),env,account,user,null,{storeSecret});assert.equal(response.status,201);const body=await response.json();assert.equal(body.secret,undefined);assert.equal(body.webhook.secretConfigured,false);return body.webhook};
+  const a=await create("acct_1","user_1","Org safety"), b=await create("acct_1","user_1","Project safety"), c=await create("acct_2","user_2","Customer safety");
+  assert.notEqual(a.url,b.url);assert.notEqual(b.url,c.url);
+  const save=(webhook,key,account="acct_1",user="user_1")=>handleWebhookOperations(request("/api/operations/webhooks/"+webhook.id,"PATCH",{signingSecret:secret(key)}),env,account,user,null,{storeSecret});
+  const deliver=async(webhook,key,{eventType="safety.warning_issued",id="msg_same",stale=false}={})=>{
+    const timestamp=String(Math.floor(Date.now()/1000)-(stale?301:0));const body=JSON.stringify({id:"evt_same",type:eventType,created_at:Number(timestamp),data:{id:"obj"}});
+    const signature=createHmac("sha256",key).update(id+"."+timestamp+"."+body).digest("base64");
+    return handleInboundWebhook(new Request(webhook.url,{method:"POST",headers:{"webhook-id":id,"webhook-timestamp":timestamp,"webhook-signature":"v1,"+signature},body}),env,{resolveSecret});
+  };
+  assert.equal((await deliver(a,key1)).status,503);
+  assert.equal((await save(a,key1,"acct_2","user_2")).status,404);
+  for(const [w,k,account,user] of [[a,key1,"acct_1","user_1"],[b,key2,"acct_1","user_1"],[c,key3,"acct_2","user_2"]]) {const r=await save(w,k,account,user);assert.equal(r.status,200);const v=await r.json();assert.equal(v.webhook.secretConfigured,true);assert.equal(JSON.stringify(v).includes(secret(k)),false);}
+  assert.equal((await deliver(a,key2)).status,401);
+  assert.equal((await deliver(a,key1,{stale:true})).status,401);
+  const initial=await deliver(a,key1);assert.equal(initial.status,200);assert.equal((await initial.json()).duplicate,false);
+  assert.equal((await (await deliver(a,key1)).json()).duplicate,true);
+  assert.equal((await (await deliver(b,key2)).json()).duplicate,false);
+  assert.equal((await (await deliver(c,key3)).json()).duplicate,false);
+  assert.equal((await (await deliver(a,key1,{id:"msg_filter",eventType:"response.completed"})).json()).status,"ignored");
+  assert.equal((await save(a,key3)).status,200);
+  assert.equal((await deliver(a,key1,{id:"msg_rotated"})).status,401);
+  assert.equal((await deliver(a,key3,{id:"msg_rotated"})).status,200);
+  const rows=(await DB.prepare("SELECT account_id,webhook_id,status FROM agentsam_webhook_events WHERE signature_valid=1").bind().all()).results;
+  assert.equal(rows.length,5);assert.equal(rows.filter(x=>x.account_id==="acct_2").length,1);
+  const list=await (await handleWebhookOperations(request("/api/operations/webhooks"),env,"acct_1","user_1")).json();
+  assert.equal(list.webhooks.length,2);assert.equal(JSON.stringify(list).includes(secret(key3)),false);
+  assert.equal((await handleWebhookOperations(request("/api/operations/webhooks/"+a.id+"/rotate-secret","POST",{}),env,"acct_1","user_1")).status,409);
+  await handleWebhookOperations(request("/api/operations/webhooks/"+a.id,"PATCH",{status:"disabled"}),env,"acct_1","user_1");
+  assert.equal((await deliver(a,key3,{id:"disabled"})).status,404);
 });
