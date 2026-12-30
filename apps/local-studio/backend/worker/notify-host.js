@@ -7,7 +7,8 @@ import {
   createNotificationOutboxStore, createImessageChannel, createPushChannel,
   toHandle, vapidPublicKey,
 } from "@inneranimalmedia/agentsam-communications";
-import { sendResendNotification } from "./resend-provider.js";
+import { platformMailReady, sendResendNotification } from "./resend-provider.js";
+import { CHANNEL_DEFAULTS } from "./studio-notification-settings.js";
 import { assertApprovalStepUp } from "./passkeys.js";
 import { createStudioNotifyEvents } from "./studio-notify-events.js";
 
@@ -18,7 +19,7 @@ const sha256 = async (text) => hex(await crypto.subtle.digest("SHA-256", new Tex
 export async function loadNotifyPrefs(env, accountId) {
   const row = await env.DB.prepare("SELECT meta_json FROM accounts WHERE id = ? LIMIT 1").bind(accountId).first();
   const n = decode(row?.meta_json).notifications || {};
-  return { phone: typeof n.phone === "string" ? n.phone : "", channels: n.channels || {} };
+  return { phone: typeof n.phone === "string" ? n.phone : "", channels: n.channels || CHANNEL_DEFAULTS };
 }
 
 function readVapid(env, origin) {
@@ -114,7 +115,7 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
         html,
         context,
         purpose: "agent.notify",
-      }, { fetchImpl, ...(resolveCredential ? { resolveCredential } : {}) });
+      }, { fetchImpl, origin, ...(resolveCredential ? { resolveCredential } : {}) });
     },
     imessage_send: async ({ args, context }) =>
       imessage.send({ context, text: args.text, to: args.to, purpose: "agent.imessage" }),
@@ -151,9 +152,8 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
   };
 
   // Email delivery rides the same outbox so every channel leaves a receipt.
-  // A missing Resend connection throws resend_not_connected, which the
-  // fan-out records as a skip reason the Settings UI turns into a connect
-  // path — never a silent no-op.
+  // Accounts without their own Resend are served by the installation's mail.
+  // Only when neither exists does the refusal reach the Settings UI.
   const email = {
     async send({ context, subject, text, purpose = "notify.email", sourceId = null }) {
       const accountId = context?.accountId;
@@ -166,9 +166,9 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
       try {
         const sent = await sendResendNotification(env, {
           accountId, subject, text, context, purpose,
-        }, { fetchImpl, ...(resolveCredential ? { resolveCredential } : {}) });
+        }, { fetchImpl, origin, ...(resolveCredential ? { resolveCredential } : {}) });
         await outbox.complete({ id: outboxId, accountId, ok: true, providerMessageId: sent.id || null, channel: "email" });
-        return { ok: true, outboxId, provider: "resend" };
+        return { ok: true, outboxId, provider: sent.provider };
       } catch (error) {
         const code = String(error?.code || error?.message || "email_send_failed").slice(0, 80);
         await outbox.complete({ id: outboxId, accountId, ok: false, errorCode: code, channel: "email" });
@@ -234,6 +234,7 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
     const resend = await Promise.resolve(env.DB.prepare(
       "SELECT i.enabled, i.setup_status FROM agentsam_plugin_installations i JOIN agentsam_plugins p ON p.id = i.plugin_id WHERE i.account_id = ? AND p.plugin_key = 'resend' AND i.instance_key = 'default' LIMIT 1",
     ).bind(accountId).first()).catch(() => null);
+    const ownResend = Boolean(resend && Number(resend.enabled) === 1 && resend.setup_status === "connected");
     const contact = await Promise.resolve(env.DB.prepare(
       "SELECT COALESCE(NULLIF(notification_email, ''), email) AS email FROM accounts WHERE id = ? LIMIT 1",
     ).bind(accountId).first()).catch(() => null);
@@ -251,7 +252,8 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
       },
       push: { configured: vapid, devices: devices.length },
       email: {
-        connected: Boolean(resend && Number(resend.enabled) === 1 && resend.setup_status === "connected"),
+        connected: ownResend || platformMailReady(env),
+        provider: ownResend ? "resend" : platformMailReady(env) ? "platform" : null,
         setup_status: resend?.setup_status || "not_installed",
         has_address: Boolean(contact?.email),
         connect_path: "/admin/settings/customize?view=plugins",
