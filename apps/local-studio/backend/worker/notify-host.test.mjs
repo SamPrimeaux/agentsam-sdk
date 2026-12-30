@@ -225,6 +225,24 @@ test("imessage test queues for the Mac pump even before the channel toggle is on
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM notification_outbox WHERE channel='imessage' AND status='pending'").get().n, 1);
 });
 
+test("account email goes through the Cloudflare binding when the account has a verified sender", async () => {
+  const { env, sqlite } = makeEnv({ channels: { email: true } });
+  const sent = [];
+  sqlite.exec(`
+    CREATE TABLE email_domain_providers (id TEXT, account_id TEXT, domain_id TEXT, provider TEXT, can_send INTEGER, verification_status TEXT, status TEXT);
+    CREATE TABLE email_addresses (account_id TEXT, domain_id TEXT, email_domain_provider_id TEXT, provider TEXT, address TEXT, address_type TEXT, status TEXT);
+    INSERT INTO email_domain_providers VALUES ('other','acct-2','d2','cloudflare',1,'verified','active'), ('own','acct-1','d1','cloudflare',1,'verified','active'), ('pending','acct-1','d3','cloudflare',1,'pending','active');
+    INSERT INTO email_addresses VALUES ('acct-1','d2','other','cloudflare','a-cross-account@example.test','sender','active'), ('acct-1','d1','own','cloudflare','a-route@example.test','route','active'), ('acct-1','d3','pending','cloudflare','a-unverified@example.test','sender','active'), ('acct-1','d1','own','cloudflare','alerts@example.test','sender','active');
+    UPDATE accounts SET notification_email='owner@example.test';
+  `);
+  env.EMAIL = { send: async (message) => { sent.push(message); return { messageId: "cf_1" }; } };
+  const out = await createNotifyHost(env).handlers.notify({ args: { subject: "Hi", message: "Hello" }, context: ctx });
+  assert.equal(out.provider, "cloudflare-email");
+  assert.deepEqual(sent, [{ from: "alerts@example.test", to: "owner@example.test", subject: "Hi", text: "Hello" }]);
+  const status = await (await handleNotifyRoutes(json("/api/notify/status", "GET"), env)).json();
+  assert.deepEqual([status.email.connected, status.email.provider, status.email.has_address], [true, "cloudflare-email", true]);
+});
+
 const COMPANIES = `CREATE TABLE company (name TEXT, support_email TEXT, meta_json TEXT, created_at INTEGER);
   INSERT INTO company VALUES ('Parent', 'hey@parent.test', '{}', 1), ('Studio', 'hey@studio.test', '{"portal":"local-studio","hosts":["studio.test"]}', 2);`;
 
@@ -260,4 +278,3 @@ test("a refused personal key falls back to the platform, an unclear outcome is n
     assert.deepEqual(used, expected);
   }
 });
-

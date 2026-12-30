@@ -90,7 +90,9 @@ export async function handleGithubIdeSourceRequest(request,env,owner,opts={}){
         fullName:repo.full_name,
         defaultBranch:repo.default_branch,
         private:Boolean(repo.private),
-        canPush:Boolean(repo.permissions?.push || repo.permissions?.admin),
+        // Installation tokens report every repo permission as false, so write
+        // access comes from the installation's own grant.
+        canPush:appAccess.installation.permissions?.contents==='write',
       }));
       const total = Number(installed.data?.total_count || mapped.length);
       return json({ok:true,repositories:mapped,nextPage:total>page*100?page+1:null,

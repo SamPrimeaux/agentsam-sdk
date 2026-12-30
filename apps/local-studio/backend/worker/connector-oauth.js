@@ -329,6 +329,8 @@ export async function beginConnectorOAuth(request, env, userId, key) {
   auth.searchParams.set("state", state);
   auth.searchParams.set("code_challenge", challenge);
   auth.searchParams.set("code_challenge_method", "S256");
+  // GitHub bounces straight back for an already-authorized app; show the account chooser.
+  if (def.kind === "github") auth.searchParams.set("prompt", "select_account");
   // GitHub App user grants are determined by installation permissions, not OAuth App scopes.
   if (def.kind !== "github") {
     auth.searchParams.set("scope", requestedScopes.join(" "));
@@ -356,7 +358,11 @@ async function exchangeCode(env, def, code, verifier, redirectUri) {
     body: form,
   });
   const tokens = await response.json().catch(() => ({}));
-  return response.ok && tokens.access_token && !tokens.error ? tokens : null;
+  if (response.ok && tokens.access_token && !tokens.error) return tokens;
+  // Keep only the provider's short error code; never its body, the code or the secret.
+  const reason = /^[a-z_]{1,64}$/.test(tokens.error || "") ? tokens.error : "http_" + response.status;
+  console.warn("oauth_token_exchange_failed", def.kind, reason);
+  return { exchangeError: reason };
 }
 
 async function fetchProfile(def, accessToken) {
@@ -462,7 +468,7 @@ export async function completeConnectorOAuth(request, env) {
     return new Response(def.label + " OAuth client configuration changed. Reconnect from AgentSam.", { status: 409 });
   }
   const tokens = await exchangeCode(env, def, code, statePayload.verifier, url.origin + callbackPath(def));
-  if (!tokens) return new Response(def.label + " token exchange failed.", { status: 502 });
+  if (tokens.exchangeError) return new Response(def.label + " token exchange failed (" + tokens.exchangeError + "). Reconnect from AgentSam.", { status: 502 });
   const profile = await fetchProfile(def, tokens.access_token);
   if (!profile) return new Response(def.label + " account unavailable.", { status: 502 });
   if (def.kind === "github" && statePayload.selected_account && statePayload.selected_account.toLowerCase() !== profile.identifier.toLowerCase()) return new Response("GitHub account does not match the selected connection. Reconnect using the correct account.", {status:409});

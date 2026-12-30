@@ -23,6 +23,36 @@ export async function loadNotifyPrefs(env, accountId) {
   return { phone: typeof n.phone === "string" ? n.phone : "", channels: n.channels || CHANNEL_DEFAULTS };
 }
 
+// The account's own verified Cloudflare sender, when the Worker has the EMAIL binding.
+async function cloudflareSender(env, accountId) {
+  if (!env.EMAIL?.send) return null;
+  return Promise.resolve(env.DB.prepare(
+    "SELECT a.address FROM email_addresses a JOIN email_domain_providers p ON p.id = a.email_domain_provider_id " +
+    "WHERE a.account_id = ? AND p.account_id = a.account_id AND p.domain_id = a.domain_id AND a.status = 'active' AND a.address_type = 'sender' AND LOWER(p.provider) = 'cloudflare' AND LOWER(COALESCE(a.provider, p.provider)) = 'cloudflare' " +
+    "AND p.can_send = 1 AND p.verification_status = 'verified' AND p.status = 'active' ORDER BY a.address LIMIT 1",
+  ).bind(accountId).first()).then((row) => row?.address || null, () => null);
+}
+
+async function accountEmail(env, accountId) {
+  return Promise.resolve(env.DB.prepare(
+    "SELECT COALESCE(NULLIF(notification_email, ''), email) AS email FROM accounts WHERE id = ? LIMIT 1",
+  ).bind(accountId).first()).then((row) => row?.email || null, () => null);
+}
+
+// Cloudflare first, Resend otherwise. A failed Cloudflare send is reported,
+// not retried elsewhere, so one alert is never delivered twice.
+async function sendAccountEmail(env, message, options) {
+  const from = await cloudflareSender(env, message.accountId);
+  const to = from ? await accountEmail(env, message.accountId) : null;
+  if (!from || !to) return sendResendNotification(env, message, options);
+  const sent = await env.EMAIL.send({
+    from, to, subject: message.subject,
+    ...(message.text ? { text: message.text } : {}),
+    ...(message.html ? { html: message.html } : {}),
+  });
+  return { ok: true, provider: "cloudflare-email", recipient_scope: "account_notification", id: sent?.messageId || null };
+}
+
 function readVapid(env, origin) {
   let privateJwk;
   try { privateJwk = JSON.parse(String(env.VAPID_PRIVATE_JWK || "")); } catch { privateJwk = null; }
@@ -112,7 +142,7 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
       const text = String(args.message ?? args.text ?? "").trim();
       const html = typeof args.html === "string" ? args.html.trim() : "";
       if (!subject || (!text && !html)) throw new TypeError("subject_and_message_required");
-      return sendResendNotification(env, {
+      return sendAccountEmail(env, {
         accountId: context?.accountId,
         subject,
         text,
@@ -168,7 +198,7 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
       });
       await outbox.start({ id: outboxId, accountId, channel: "email" });
       try {
-        const sent = await sendResendNotification(env, {
+        const sent = await sendAccountEmail(env, {
           accountId, subject, text, context, purpose,
         }, { fetchImpl, origin, ...(resolveCredential ? { resolveCredential } : {}) });
         await outbox.complete({ id: outboxId, accountId, ok: true, providerMessageId: sent.id || null, channel: "email" });
@@ -238,10 +268,9 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
     const resend = await Promise.resolve(env.DB.prepare(
       "SELECT i.enabled, i.setup_status FROM agentsam_plugin_installations i JOIN agentsam_plugins p ON p.id = i.plugin_id WHERE i.account_id = ? AND p.plugin_key = 'resend' AND i.instance_key = 'default' LIMIT 1",
     ).bind(accountId).first()).catch(() => null);
+    const contact = await accountEmail(env, accountId);
+    const cloudflare = await cloudflareSender(env, accountId);
     const ownResend = Boolean(resend && Number(resend.enabled) === 1 && resend.setup_status === "connected");
-    const contact = await Promise.resolve(env.DB.prepare(
-      "SELECT COALESCE(NULLIF(notification_email, ''), email) AS email FROM accounts WHERE id = ? LIMIT 1",
-    ).bind(accountId).first()).catch(() => null);
     const recent = await Promise.resolve(env.DB.prepare(
       "SELECT channel, status, event_type, last_error, created_at FROM notification_outbox WHERE account_id = ? ORDER BY created_at DESC LIMIT 10",
     ).bind(accountId).all()).catch(() => ({ results: [] }));
@@ -256,10 +285,10 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
       },
       push: { configured: vapid, devices: devices.length },
       email: {
-        connected: ownResend || platformMailReady(env),
-        provider: ownResend ? "resend" : platformMailReady(env) ? "platform" : null,
-        setup_status: resend?.setup_status || "not_installed",
-        has_address: Boolean(contact?.email),
+        connected: Boolean(cloudflare) || ownResend || platformMailReady(env),
+        provider: cloudflare ? "cloudflare-email" : ownResend ? "resend" : platformMailReady(env) ? "platform" : null,
+        setup_status: cloudflare ? "connected" : resend?.setup_status || "not_installed",
+        has_address: Boolean(contact),
         connect_path: "/admin/settings/customize?view=plugins",
       },
       imessage: { has_phone: Boolean(prefs.phone), pump: "mac" },
@@ -347,4 +376,3 @@ export async function emitStudioNotifyEvent(env, event = {}) {
     return { ok: false, error: String(error?.code || error?.message || error).slice(0, 80) };
   }
 }
-

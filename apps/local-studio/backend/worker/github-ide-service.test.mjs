@@ -259,3 +259,30 @@ test('canonical GitHub mutation requires action authority and updates the exact 
   assert.equal(calls.at(-1).body.branch,'feature');
   assert.equal(calls.at(-1).body.sha,sha);
 });
+
+test('GitHub App repos stay writable when the installation token reports false permissions',async()=>{
+  const {generateKeyPairSync}=await import('node:crypto');
+  const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048,
+    privateKeyEncoding:{type:'pkcs8',format:'pem'},publicKeyEncoding:{type:'spki',format:'pem'}});
+  const base=await env();
+  const row={plugin_installation_id:installation,account_id:owner,provider_account_id:account,
+    resource_scope_json:'{}',config_json:'{}',grant_metadata_json:'{}'};
+  const DB={prepare(sql){const inner=base.DB.prepare(sql);return {bind(...args){return {
+    ...inner.bind(...args),async all(){return {results:[row]};},
+    async run(){return {meta:{changes:1}};},
+  };}};}};
+  for(const [contents,expected] of [['write',true],['read',false]]){
+    const response=await parse(await handleIdeSourceRequest(get('/api/work/ide/github/repos?account='+account),
+      {...base,DB,GITHUB_APP_ID:'42',GITHUB_APP_PRIVATE_KEY:privateKey},owner,{fetchImpl:async url=>{
+        const target=String(url);
+        if(target.includes('/user/installations'))return Response.json({total_count:1,
+          installations:[{id:1234,app_id:42,account:{login:account,id:7},permissions:{contents}}]});
+        if(target.includes('/access_tokens'))return Response.json({token:'installation-token',permissions:{contents}});
+        if(target.includes('/installation/repositories'))return Response.json({total_count:1,
+          repositories:[{full_name:'Example/my-app',default_branch:'main',permissions:{push:false,admin:false}}]});
+        return Response.json({id:42,slug:'test-app',login:account});
+      }}));
+    assert.equal(response.authSource,'github_app_installation',JSON.stringify(response));
+    assert.equal(response.repositories[0].canPush,expected);
+  }
+});
