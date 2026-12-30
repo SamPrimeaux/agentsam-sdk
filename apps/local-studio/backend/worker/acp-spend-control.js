@@ -1,5 +1,4 @@
-import { getModelRecord } from '@inneranimalmedia/agentsam-sdk/models';
-import { costUnits, responseCostBound } from '@inneranimalmedia/agentsam-sdk/agent/spend-control';
+import { costUnits, hostedModelSpendBound } from '@inneranimalmedia/agentsam-sdk/agent/spend-control';
 import { nextEventSeq } from '@inneranimalmedia/agentsam-sdk/acp/event-sequence';
 
 // One root journal owns the reservation ledger for the entire execution tree.
@@ -7,8 +6,9 @@ import { nextEventSeq } from '@inneranimalmedia/agentsam-sdk/acp/event-sequence'
 // observe the old balance and then independently consume the same funds.
 // A reservation is never released on untrusted CLI-reported usage or timeout.
 export async function reserveAcpSpend(db, accountId, runId, input) {
-  const record = getModelRecord(input?.model_key);
-  const units = costUnits(responseCostBound(record, input?.input_tokens, input?.max_output_tokens));
+  const calculation = hostedModelSpendBound(input);
+  const { record } = calculation;
+  const units = costUnits(calculation.usd);
   const lineage = await db.prepare(`WITH RECURSIVE ancestry(id,parent_run_id,status,cancel_requested) AS (
     SELECT id,parent_run_id,status,cancel_requested FROM agentsam_agent_run WHERE account_id=? AND id=? AND status='running'
     UNION
@@ -18,7 +18,7 @@ export async function reserveAcpSpend(db, accountId, runId, input) {
   const root = lineage.id;
   const seq = await nextEventSeq(db,root);
   const eventId = `evt_${crypto.randomUUID()}`;
-  const evidence = JSON.stringify({ units, run_id:runId, model_key:record.model_key, input_tokens:input.input_tokens, max_output_tokens:input.max_output_tokens });
+  const evidence = JSON.stringify({ units, run_id:runId, model_key:record.model_key, input_tokens:calculation.inputTokens, max_output_tokens:calculation.maxOutputTokens, bound:calculation.bound });
   const result = await db.prepare(`INSERT INTO agentsam_agent_run_event(event_id,run_id,seq,event_type,label,source_kind,source_name,evidence_json)
     SELECT ?,r.id,?,'spend.reserved','Model spend reserved','sam','acp-spend-control',?
     FROM agentsam_agent_run r JOIN agentsam_account_policy p ON p.account_id=r.account_id

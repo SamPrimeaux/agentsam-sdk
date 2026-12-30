@@ -173,6 +173,7 @@ test('Gemini adapter maps provider token limits and function calls into AgentSam
   assert.equal(result.tool_calls[0].name, 'as_test');
   assert.equal(result.usage_snapshot.current_context.window_tokens, 1000000);
   assert.equal(result.usage_snapshot.cumulative.reasoning_tokens, 2);
+  assert.equal(result.usage_snapshot.cumulative.output_tokens, 10);
 });
 
 test('Cloudflare adapter executes account-scoped Workers AI through the connected account', async () => {

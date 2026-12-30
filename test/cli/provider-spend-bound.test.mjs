@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSpendController, costUnits } from '../../src/agent/spend-control.js';
 import { createProviderAdapter } from '../../src/providers/index.js';
-import { discoverCloudflareModels, discoverMetaModels } from '../../protocol/models/discovery.mjs';
+import { discoverCloudflareModels, discoverMetaModels, discoverGeminiModels } from '../../protocol/models/discovery.mjs';
 import { resolveProviderPricing } from '../../src/models/provider-pricing.js';
 
 const record = (over = {}) => ({
@@ -143,4 +143,53 @@ test('Meta Ember carries sourced pricing and a capped Responses call settles fro
   await assert.rejects(provider.create({ ...args, tools: [{ type: 'web_search' }] }),
     e => e.code === 'spend_billing_surface_unbounded' && /bills separately/.test(e.message));
   assert.equal(calls, 1);
+});
+
+test('Gemini Helium uses published Standard pricing with thinking tokens included in settlement', async (t) => {
+  t.mock.method(Date, 'now', () => Date.UTC(2026, 11, 27));
+  const modelRecord = record({ provider: 'gemini', provider_model_id: 'gemini-helium',
+    model_key: 'gemini:gemini-helium', context_window: 1048576, max_output_tokens: 65536 });
+  const price = resolveProviderPricing(modelRecord);
+  assert.equal(price.input, 1.5); assert.equal(price.cached_input, 0.075); assert.equal(price.output, 7.5);
+  assert.match(price.source, /aistudio\.google\.com\/docs\/pricing#gemini-helium/);
+  let committed = 0, calls = 0, metadata = { promptTokenCount: 100, candidatesTokenCount: 10,
+    cachedContentTokenCount: 20, thoughtsTokenCount: 50 };
+  const spendControl = createSpendController({
+    loadPolicy: async () => limits(2, 10),
+    reserve(units) { committed += units; return { units }; },
+    settle(reservation, actual) { committed += actual - reservation.units; },
+  });
+  const provider = createProviderAdapter({ modelRecord, spendControl, credential: { value: 'test' },
+    fetchImpl: async (_url, init) => {
+      calls++;
+      assert.equal(JSON.parse(init.body).generationConfig.maxOutputTokens, 1000);
+      return { ok: true, async json() { return { responseId: 'g1', candidates: [{ content: {
+        role: 'model', parts: [{ text: 'done' }] }, finishReason: 'STOP' }], usageMetadata: metadata }; } };
+    } });
+  const result = await provider.create(args);
+  const actual = (80 * 1.5 + 20 * 0.075 + 60 * 7.5) / 1e6;
+  assert.equal(calls, 1);
+  assert.equal(result.usage_delta.output_tokens, 60);
+  assert.equal(result.usage_delta.reasoning_tokens, 50);
+  assert.ok(Math.abs(result.cost.total_usd - actual) < 1e-12);
+  assert.equal(committed, costUnits(actual));
+  metadata = { promptTokenCount: 100 };
+  await assert.rejects(provider.create(args), e => e.code === 'spend_provider_usage_unavailable');
+  assert.equal(calls, 2);
+  assert.ok(committed > costUnits(actual));
+  assert.equal(resolveProviderPricing({ ...modelRecord, provider_model_id: 'gemini-unknown' }), null);
+  t.mock.method(Date, 'now', () => Date.UTC(2027, 0, 12));
+  assert.equal(resolveProviderPricing(modelRecord), null);
+});
+
+test('Helium discovery supplies only observed availability and documented capability bounds', async () => {
+  const discovery=await discoverGeminiModels('test',async()=>({ok:true,json:async()=>({models:[
+    {name:'models/gemini-helium',displayName:'Gemini Helium',supportedGenerationMethods:['generateContent']}
+  ]})}));
+  assert.equal(discovery.ok,true);
+  const model=discovery.models[0];
+  assert.equal(model.context_window,1048576);
+  assert.equal(model.context_window_source,'sdk_reference');
+  assert.equal(model.capabilities.reasoning_effort,true);
+  assert.deepEqual(model.reasoning_efforts,['minimal','low','medium','high','xhigh']);
 });

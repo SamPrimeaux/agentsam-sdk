@@ -111,9 +111,15 @@ function observedUsage(result) {
   // depending on the adapter.
   const raw = result.raw?.usage;
   if (result.raw) {
-    const input = raw?.input_tokens ?? raw?.prompt_tokens;
-    const output = raw?.output_tokens ?? raw?.completion_tokens;
-    if (!Number.isSafeInteger(input) || input < 0 || !Number.isSafeInteger(output) || output < 0) {
+    const geminiUsage = result.provider === 'gemini' ? result.raw.usageMetadata : null;
+    const input = result.provider === 'gemini' ? geminiUsage?.promptTokenCount : raw?.input_tokens ?? raw?.prompt_tokens;
+    const output = result.provider === 'gemini' ? geminiUsage?.candidatesTokenCount : raw?.output_tokens ?? raw?.completion_tokens;
+    const validOptional = n => n == null || Number.isSafeInteger(n) && n >= 0;
+    const invalidGemini = result.provider === 'gemini' && (
+      !validOptional(geminiUsage?.thoughtsTokenCount) || !validOptional(geminiUsage?.cachedContentTokenCount)
+      || (geminiUsage?.cachedContentTokenCount ?? 0) > input
+      || usage.output_tokens !== output + (geminiUsage?.thoughtsTokenCount ?? 0));
+    if (!Number.isSafeInteger(input) || input < 0 || !Number.isSafeInteger(output) || output < 0 || invalidGemini) {
       throw spendError('spend_provider_usage_unavailable',
         'The provider did not report token usage for this call, so the full reserved amount was kept against your spend limit.');
     }

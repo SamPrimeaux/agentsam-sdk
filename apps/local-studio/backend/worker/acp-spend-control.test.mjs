@@ -73,3 +73,20 @@ test('observations are bound to their own reservation, run lineage and account',
   await assert.rejects(recordAcpSpend(db,'b','child',{reservation_id:r.reservation_id}),/spend_run_unavailable/);
   await assert.rejects(getAcpSpend(db,'b','child'),/spend_run_unavailable/);
 });
+
+test('hosted Gemini admission computes the verified context bound rather than trusting client token counts', async t => {
+  t.mock.method(Date, 'now', () => Date.UTC(2026,11,27));
+  const {db,raw}=fixture(t);
+  raw.exec("UPDATE agentsam_account_policy SET max_cost_per_session_usd=10,max_cost_per_call_usd=2 WHERE account_id='a'");
+  const helium={model_key:'gemini:gemini-helium',bound:'context_window',input_tokens:1,max_output_tokens:1000};
+  const result=await reserveAcpSpend(db,'a','child',helium);
+  const units=Math.ceil((1048576*1.5+1000*7.5)/1e6*1e9);
+  assert.equal(result.units,units);
+  const evidence=JSON.parse(raw.prepare("SELECT evidence_json FROM agentsam_agent_run_event WHERE event_id=?").get(result.reservation_id).evidence_json);
+  assert.equal(evidence.input_tokens,1048576);
+  assert.equal(evidence.bound,'context_window');
+  await assert.rejects(reserveAcpSpend(db,'a','child',{...helium,bound:'counted_input'}),/spend_cost_bound_unavailable/);
+  await assert.rejects(reserveAcpSpend(db,'a','child',{...helium,model_key:'gemini:unverified'}),/spend_cost_bound_unavailable/);
+  raw.exec("UPDATE agentsam_account_policy SET max_cost_per_call_usd=0.1 WHERE account_id='a'");
+  await assert.rejects(reserveAcpSpend(db,'a','child',helium),/spend_limit_exceeded/);
+});

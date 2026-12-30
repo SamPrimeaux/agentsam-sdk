@@ -5,6 +5,8 @@
 
 const WORKERS_AI_SOURCE = 'https://developers.cloudflare.com/workers-ai/platform/pricing/';
 const WORKERS_AI_AS_OF = '2026-12-14';
+const GEMINI_SOURCE = 'https://aistudio.google.com/docs/pricing#gemini-helium';
+const GEMINI_AS_OF = '2026-12-27';
 const META_SOURCE = 'https://dev.meta.ai/docs/pricing-rate-limits';
 const META_AS_OF = '2026-12-22';
 
@@ -55,7 +57,18 @@ function rateCardPricing(rate, source, asOf) {
   });
 }
 
+// Gemini Developer API Standard, USD per million tokens. Helium uses
+// implicit caching; output pricing includes thinking tokens. Google has
+// announced a cache-write billing change effective January 12, 2027.
+// Do not admit capped Helium requests using this expiring reference beyond
+// that date until the new cache-write accounting is implemented and verified.
+const GEMINI_HELIUM_RATE = rateCardPricing(
+  { input: 1.50, cached: 0.075, output: 7.50 }, GEMINI_SOURCE, GEMINI_AS_OF,
+);
+const GEMINI_HELIUM_RATE_EXPIRES = Date.UTC(2027, 0, 12);
+
 const PROVIDER_PRICING = Object.freeze({
+  gemini: Object.freeze({ 'gemini-helium': GEMINI_HELIUM_RATE }),
   cloudflare: Object.freeze(Object.fromEntries(
     Object.entries(WORKERS_AI_RATES).map(([id, rate]) => [id, rateCardPricing(rate, WORKERS_AI_SOURCE, WORKERS_AI_AS_OF)]),
   )),
@@ -73,9 +86,12 @@ export function resolveProviderPricing(record) {
   if (record?.pricing) return record.pricing;
   const provider = String(record?.provider || '').toLowerCase();
   const id = String(record?.provider_model_id || '');
+  if (provider === 'gemini' && id === 'gemini-helium' && Date.now() >= GEMINI_HELIUM_RATE_EXPIRES) return null;
   return PROVIDER_PRICING[provider]?.[id] ?? null;
 }
 
 export function listProviderPricing(provider) {
-  return PROVIDER_PRICING[String(provider || '').toLowerCase()] ?? Object.freeze({});
+  const key = String(provider || '').toLowerCase();
+  if (key === 'gemini' && Date.now() >= GEMINI_HELIUM_RATE_EXPIRES) return Object.freeze({});
+  return PROVIDER_PRICING[key] ?? Object.freeze({});
 }

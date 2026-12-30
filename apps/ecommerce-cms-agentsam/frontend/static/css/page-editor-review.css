@@ -164,3 +164,8 @@
 .pe-publication-notice[hidden]{display:none!important;}
 .pe-publication-notice span{font-weight:650;flex:1 1 180px;}
 .pe-publication-notice a{color:var(--c-accent,var(--c-ink));text-decoration:underline;cursor:pointer;}
+
+/* An existing page is not an empty editable draft while its identity loads. */
+.pe-load-status{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:100%;padding:18px;margin:12px 0;color:var(--c-ink);}
+.pe-load-status[hidden],.pe-load-status [hidden],.pe-columns[hidden]{display:none!important;}
+@media(max-width:700px){.pe-load-status{flex-wrap:wrap;}}

@@ -113,20 +113,10 @@ async function getOverview(env, accountId) {
       .catch(() => ({ results: [] })),
   ]);
 
-  const sessionRow = await env.DB.prepare(
-    `SELECT COALESCE(SUM(session_count), 0) AS n FROM growth_campaigns WHERE account_id = ?`
-  )
-    .bind(accountId)
-    .first()
-    .catch(() => ({ n: 0 }));
-
   const attr = await getAttributionMetrics(env, accountId).catch(() => null);
-  const sessionCount =
-    Number(attr?.total_sessions) > 0
-      ? Number(attr.total_sessions)
-      : Number(sessionRow?.n) > 0
-        ? Number(sessionRow.n)
-        : 0;
+  // A failed attribution query is not evidence of zero sessions; campaign
+  // counters are a different measurement and must not replace visit totals.
+  const sessionCount = attr?.total_sessions ?? null;
   // A campaign visit count is not evidence of a particular traffic channel.
   const directSessions = attr?.direct_sessions ?? null;
   const organicSessions = attr?.organic_sessions ?? null;
@@ -134,17 +124,17 @@ async function getOverview(env, accountId) {
   return json({
     ok: true,
     metrics: {
-      attributed_revenue_cents: attr?.attributed_revenue_cents ?? 0,
-      attributed_conversions: attr?.attributed_conversions ?? 0,
+      attributed_revenue_cents: attr?.attributed_revenue_cents ?? null,
+      attributed_conversions: attr?.attributed_conversions ?? null,
       total_sessions: sessionCount,
       direct_sessions: directSessions,
       organic_sessions: organicSessions,
-      email_sessions: attr?.email_sessions ?? 0,
-      social_sessions: attr?.social_sessions ?? 0,
+      email_sessions: attr?.email_sessions ?? null,
+      social_sessions: attr?.social_sessions ?? null,
       orders: orders?.n ?? 0,
       subscribers: subscribers?.n ?? 0,
       readiness_score: null,
-      channel_breakdown: attr?.channel_breakdown ?? [],
+      channel_breakdown: attr?.channel_breakdown ?? null,
     },
     campaigns: {
       total: campaignStats?.total ?? 0,

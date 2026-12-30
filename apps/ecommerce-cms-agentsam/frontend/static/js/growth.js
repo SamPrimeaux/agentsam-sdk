@@ -78,8 +78,7 @@ function setGrowthMetric(app, key, value) {
   });
 }
 
-function paintMetrics(app, metrics) {
-  if (!metrics) return;
+function paintMetrics(app, metrics = {}) {
 
   const total = metrics.total_sessions;
   const direct = metrics.direct_sessions;
@@ -102,10 +101,26 @@ function paintMetrics(app, metrics) {
   setGrowthMetric(app, "readiness-score", readiness == null ? "Not assessed" : `${readiness}%`);
 
   const bar = app.querySelector(".fnf-traffic-bar");
-  if (bar && total > 0 && direct != null && organic != null) {
+  const trafficStatus = app.querySelector("[data-growth-traffic-status]");
+  const validCount = (value) => Number.isSafeInteger(value) && value >= 0;
+  const complete = validCount(total) && validCount(direct) && validCount(organic)
+    && direct + organic <= total;
+  const populated = complete && total > 0;
+  if (bar) {
     const spans = bar.querySelectorAll("span");
-    if (spans[0]) spans[0].style.flex = String(direct);
-    if (spans[1]) spans[1].style.flex = String(organic);
+    const counts = populated ? [direct, organic, total - direct - organic] : [0, 0, 0];
+    spans.forEach((segment, index) => {
+      segment.style.width = populated ? String(counts[index] / total * 100) + "%" : "0%";
+    });
+    bar.dataset.state = populated ? "ready" : complete ? "empty" : "unavailable";
+    bar.setAttribute("aria-label", populated
+      ? "Direct: " + direct + ", organic: " + organic + ", other: " + counts[2] + " sessions"
+      : complete ? "No sessions recorded" : "Traffic breakdown unavailable");
+    setGrowthMetric(app, "other-sessions", populated ? String(counts[2]) : complete ? "0" : "—");
+    if (trafficStatus) {
+      trafficStatus.hidden = populated;
+      trafficStatus.textContent = complete ? "No sessions recorded" : "Traffic breakdown unavailable";
+    }
   }
 
   const channels = Array.isArray(metrics.channel_breakdown) ? metrics.channel_breakdown : [];
@@ -119,7 +134,7 @@ function paintMetrics(app, metrics) {
     const sessionEl = card.querySelector(".fnf-source-top div:last-child");
     const valueEl = card.querySelector(".fnf-source-value");
     const captionEl = card.querySelector(".fnf-source-caption");
-    const count = Number.isFinite(Number(source.sessions)) ? String(Number(source.sessions)) : "—";
+    const count = source.sessions != null && Number.isFinite(Number(source.sessions)) ? String(Number(source.sessions)) : "—";
     if (label) label.textContent = source.source || "Unknown";
     if (icon) icon.textContent = (source.source || "?").charAt(0).toUpperCase();
     if (sessionEl) sessionEl.textContent = `${count} sessions`;
@@ -148,7 +163,7 @@ function paintChannelBreakdown(app, channels) {
     const status = row.insertCell();
     const next = row.insertCell();
     source.textContent = channel.source || "Unknown";
-    sessions.textContent = Number.isFinite(Number(channel.sessions)) ? String(Number(channel.sessions)) : "—";
+    sessions.textContent = channel.sessions != null && Number.isFinite(Number(channel.sessions)) ? String(Number(channel.sessions)) : "—";
     revenue.textContent = channel.revenue_cents == null ? "Not reported" : fmtCents(channel.revenue_cents);
     status.textContent = "Recorded";
     next.textContent = "Review campaign attribution and linked content.";
@@ -451,6 +466,8 @@ async function refreshOverview(app) {
   } catch (err) {
     console.error("[growth/overview]", err);
     growthState.overview = null;
+    paintMetrics(app);
+    paintChannelBreakdown(app, []);
     if (status) {
       status.hidden = false;
       status.textContent = `Campaign data unavailable: ${err.message}. Select an authorized installation with a configured Growth service.`;

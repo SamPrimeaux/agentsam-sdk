@@ -1,6 +1,7 @@
 import { compileToolSchema } from './tool-schema.js';
 import { createAgentEvent, createUsageSnapshot } from '../telemetry/index.js';
 import { calculateModelCost } from '../models/index.js';
+import { resolveProviderPricing } from '../models/provider-pricing.js';
 import { diagnosticFromError } from '../errors/index.js';
 import { toGeminiContents } from './multimodal-input.js';
 
@@ -25,7 +26,9 @@ function usageParts(response = {}) {
     input_tokens: integer(usage.promptTokenCount),
     cached_input_tokens: integer(usage.cachedContentTokenCount),
     cache_write_tokens: 0,
-    output_tokens: integer(usage.candidatesTokenCount),
+    // Provider candidate and thought counts are disjoint; both are billed as
+    // output. Keep reasoning_tokens as the subset for diagnostics.
+    output_tokens: integer(usage.candidatesTokenCount) + integer(usage.thoughtsTokenCount),
     reasoning_tokens: integer(usage.thoughtsTokenCount),
   };
 }
@@ -96,6 +99,8 @@ export function createGeminiGenerateContentAdapter(options = {}) {
       ...(declarations.length ? { tools: [{ functionDeclarations: declarations }] } : {}),
       generationConfig: {
         ...(Number(params.maxOutputTokens) > 0 ? { maxOutputTokens: Number(params.maxOutputTokens) } : {}),
+        ...(record.capabilities?.reasoning_effort && record.reasoning_efforts?.includes(params.reasoningEffort)
+          && params.reasoningEffort !== 'auto' ? { thinkingConfig: { thinkingLevel: params.reasoningEffort.toUpperCase() } } : {}),
       },
     };
 
@@ -124,7 +129,15 @@ export function createGeminiGenerateContentAdapter(options = {}) {
       cumulative: cumulative(params.cumulativeUsage, delta),
       estimate_kind: 'provider',
     });
-    const cost = record.pricing ? calculateModelCost(record, delta, { serviceTier: 'default' }) : null;
+    const pricing = resolveProviderPricing(record);
+    const reported = response.usageMetadata;
+    const validCount = (n) => Number.isSafeInteger(n) && n >= 0;
+    const complete = validCount(reported?.promptTokenCount) && validCount(reported?.candidatesTokenCount)
+      && (reported?.thoughtsTokenCount == null || validCount(reported.thoughtsTokenCount))
+      && (reported?.cachedContentTokenCount == null || (validCount(reported.cachedContentTokenCount)
+        && reported.cachedContentTokenCount <= reported.promptTokenCount));
+    const cost = pricing && complete
+      ? calculateModelCost({ ...record, pricing }, { ...delta, estimate_kind: 'provider' }, { serviceTier: 'default' }) : null;
     emit(emitFn, 'usage.snapshot', usageSnapshot, runId);
     if (cost) emit(emitFn, 'cost.snapshot', cost, runId);
     emit(emitFn, 'model.completed', {
@@ -208,7 +221,7 @@ export function createGeminiGenerateContentAdapter(options = {}) {
       tokens_after: Math.ceil(summaryText.length / 4),
       duration_ms: Date.now() - startedAt,
     }, params.runId);
-    return Object.freeze({ provider: 'gemini', output: Object.freeze([]), provider_state: compactState, summary_text: summaryText, usage: summary.usage_delta || null });
+    return Object.freeze({ provider: 'gemini', output: Object.freeze([]), provider_state: compactState, summary_text: summaryText, usage: summary.usage_delta || null, raw: summary.raw });
   }
 
   return Object.freeze({ provider: 'gemini', create, continueWithToolOutputs, compact });

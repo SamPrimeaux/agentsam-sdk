@@ -3,6 +3,14 @@
  * These tokens reuse the host Console appearance in both light and dark modes.
  */
 body.console-theme .fnf-growth-app {
+  --bg: var(--c-bg);
+  --card: var(--c-surface);
+  --card-soft: var(--c-surface-2);
+  --text: var(--c-ink);
+  --muted: var(--c-muted);
+  --soft: var(--c-soft);
+  --border: var(--c-line);
+  --border-soft: var(--c-line-2);
   --orange: var(--c-accent, #1a1a1a);
   --agentsam-growth-soft-accent: color-mix(in srgb, var(--c-focus, #8061b4) 17%, transparent);
 }
@@ -19,12 +27,12 @@ body.console-theme .fnf-growth-app .fnf-hero {
   background:
     radial-gradient(circle at 84% 8%, var(--agentsam-growth-soft-accent), transparent 30%),
     radial-gradient(circle at 80% 90%, rgba(32, 169, 223, 0.08), transparent 32%),
-    linear-gradient(180deg, #fff, #fbfbfb);
+    linear-gradient(180deg, var(--card), var(--card-soft));
 }
 body.console-theme .fnf-growth-app .fnf-create-hero {
   background:
     radial-gradient(circle at 96% 0%, var(--agentsam-growth-soft-accent), transparent 30%),
-    #fff;
+    var(--card);
 }
 body.console-theme .fnf-growth-app .fnf-preview-banner {
   background:
@@ -32,11 +40,47 @@ body.console-theme .fnf-growth-app .fnf-preview-banner {
     linear-gradient(135deg, #222, #090909);
 }
 body.console-theme .fnf-growth-app .fnf-tag {
-  background: color-mix(in srgb, var(--c-focus, #8061b4) 13%, white);
-  border-color: color-mix(in srgb, var(--c-focus, #8061b4) 25%, white);
-  color: #493469;
+  background: color-mix(in srgb, var(--c-focus, #8061b4) 13%, var(--card));
+  border-color: color-mix(in srgb, var(--c-focus, #8061b4) 25%, var(--card));
+  color: var(--c-ink);
 }
 body.console-theme .fnf-growth-app :is(input, select, textarea, button):focus-visible {
   outline: 2px solid var(--c-focus, #8061b4);
   outline-offset: 2px;
 }
+
+/* Use the embedded Console's live tokens, including after a theme change.
+ * Intentional dark campaign previews keep their own content colors. */
+body.console-theme .fnf-growth-app :is(.fnf-eyebrow, .fnf-notice-main, .fnf-link, .fnf-metric-head, .fnf-legend, .fnf-source-top, .fnf-source-name, .fnf-campaign-foot, .fnf-table th, .fnf-field label, .fnf-link-row span, .fnf-pack-status, .fnf-muted) {
+  color: var(--c-ink-2);
+}
+body.console-theme .fnf-growth-app :is(.fnf-btn:not(.primary):not(.orange), .fnf-select, .fnf-field input, .fnf-field select, .fnf-field textarea, .fnf-choice, .fnf-campaign-card) {
+  background: var(--card-soft);
+  color: var(--text);
+  border-color: var(--border);
+}
+body.console-theme .fnf-growth-app :is(.fnf-btn:not(.primary):not(.orange), .fnf-campaign-card):hover {
+  background: var(--c-hover);
+  border-color: var(--border);
+}
+body.console-theme .fnf-growth-app .fnf-btn.primary {
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
+  border-color: var(--c-accent);
+}
+body.console-theme .fnf-growth-app .fnf-btn.primary:hover { background: var(--c-accent-hover); }
+body.console-theme .fnf-growth-app :is(.fnf-pill, .fnf-info) {
+  background: color-mix(in srgb, var(--c-focus) 16%, var(--card));
+  color: var(--text);
+}
+body.console-theme .fnf-growth-app :is(.fnf-source-icon, .fnf-float-badge, .fnf-status.neutral) {
+  background: var(--card-soft);
+  border-color: var(--border);
+  color: var(--muted);
+}
+body.console-theme .fnf-growth-app .fnf-status { background: var(--c-good-bg); color: var(--c-good); }
+body.console-theme .fnf-growth-app .fnf-status.warn { background: var(--c-warn-bg); color: var(--c-warn); }
+body.console-theme .fnf-growth-app .fnf-status.neutral { background: var(--card-soft); color: var(--muted); }
+body.console-theme .fnf-growth-app .fnf-sticky-actions { background: var(--bg); border-color: var(--border); }
+body.console-theme .fnf-growth-app .fnf-link-row a { color: var(--c-focus); }
+body.console-theme .fnf-growth-app .fnf-choice input { accent-color: var(--c-accent); }

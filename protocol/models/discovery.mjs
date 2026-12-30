@@ -12,7 +12,17 @@ function failure(error, attempted = true) {
   return { attempted, ok: false, models: [], error: error?.message || String(error || 'unknown error') };
 }
 
-function providerReference(provider, id) {
+export function providerReference(provider, id) {
+  if (provider === 'gemini' && id === 'gemini-helium') {
+    return Object.freeze({
+      model_key: 'gemini:gemini-helium', provider, provider_model_id: id, label: 'Gemini Helium',
+      context_window: 1_048_576, max_output_tokens: 1_048_576,
+      reasoning_efforts: Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh']),
+      service_tiers: Object.freeze(['default']),
+      capabilities: Object.freeze({ generate_content: true, text_output: true, thinking: true, reasoning_effort: true }),
+      source: Object.freeze({ url: 'https://aistudio.google.com/docs/models/gemini-helium', as_of: '2026-12-27' }),
+    });
+  }
   // Workers AI model search proves availability, but its response does not
   // include the documented context window. Keep this exact-model reference
   // rather than guessing a window from another provider or model name.
@@ -272,14 +282,14 @@ export async function discoverGeminiModels(apiKey, fetchImpl = fetch) {
         const multimodalInput = !specializedOutput && /^gemini-/i.test(id);
         const imageInput = inputModalities.includes('image') || inputModalities.includes('vision') || multimodalInput;
         const audioInput = inputModalities.includes('audio') || inputModalities.includes('audio_input') || multimodalInput;
-        const thinkingSupported = row?.thinking === true || Array.isArray(row?.thinking_levels) && row.thinking_levels.length > 0;
+        const thinkingSupported = row?.thinking === true || id === 'gemini-helium' || Array.isArray(row?.thinking_levels) && row.thinking_levels.length > 0;
         // thinkingLevel is a Gemini 3+ request control. Earlier thinking models
         // use a different budget contract and must not receive this enum.
-        const thinkingLevelApiSupported = /^gemini-(?:3|4)(?:[.-]|$)/i.test(id) && thinkingSupported;
+        const thinkingLevelApiSupported = (id === 'gemini-helium' || /^gemini-(?:3|4)(?:[.-]|$)/i.test(id)) && thinkingSupported;
         const allowedThinkingLevels = new Set(['minimal', 'low', 'medium', 'high', 'xhigh']);
         const thinkingLevels = thinkingLevelApiSupported && Array.isArray(row?.thinking_levels) && row.thinking_levels.length
           ? row.thinking_levels.map(value => clean(value).toLowerCase()).filter(value => allowedThinkingLevels.has(value))
-          : thinkingLevelApiSupported ? ['low', 'medium', 'high'] : [];
+          : id === 'gemini-helium' ? [...providerReference('gemini', id).reasoning_efforts] : thinkingLevelApiSupported ? ['low', 'medium', 'high'] : [];
         return baseRecord('gemini', id, {
           label: clean(row?.displayName) || id,
           context_window: positiveInt(row?.inputTokenLimit),

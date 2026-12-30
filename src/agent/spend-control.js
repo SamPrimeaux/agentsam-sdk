@@ -1,3 +1,7 @@
+import { getModelRecord } from '../models/catalog.js';
+import { resolveProviderPricing } from '../models/provider-pricing.js';
+import { providerReference } from '../../protocol/models/discovery.mjs';
+
 // A spend limit is an admission constraint, not a warning or an approval.
 // The provider supplies an input token count; the request supplies a hard
 // output maximum. Always reserve the most expensive applicable billing rate.
@@ -61,6 +65,36 @@ export function responseCostBound(record, inputTokens, maxOutputTokens) {
 export function contextWindowCostBound(record, pricing, maxOutputTokens) {
   if (!pricing || !Number.isSafeInteger(record?.context_window) || record.context_window <= 0 || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0 || maxOutputTokens > record.context_window) throw spendError('spend_cost_bound_unavailable', 'AgentSam cannot verify an upper-bound cost for this model yet, so the capped call was not sent.');
   return boundCost(pricing, record.context_window, maxOutputTokens);
+}
+
+// Hosted ACP independently rebuilds the bound. Only OpenAI's dedicated
+// counted-input adapter uses responseCostBound. Other supported providers use
+// the documented context reference shared with credential-scoped discovery;
+// an untrusted client cannot reserve less by submitting a smaller input count.
+export function hostedModelSpendBound(input = {}) {
+  const modelKey = typeof input.model_key === 'string' ? input.model_key : '';
+  const canonical = getModelRecord(modelKey);
+  if (canonical?.provider === 'openai') {
+    return { record: canonical, inputTokens: input.input_tokens, maxOutputTokens: input.max_output_tokens,
+      bound: 'counted_input', usd: responseCostBound(canonical, input.input_tokens, input.max_output_tokens) };
+  }
+  const separator = modelKey.indexOf(':');
+  const provider = modelKey.slice(0, separator);
+  const id = modelKey.slice(separator + 1);
+  const reference = separator > 0 ? providerReference(provider, id) : null;
+  const pricing = resolveProviderPricing(reference);
+  if (!reference || !pricing || input.bound !== 'context_window'
+      || !Number.isSafeInteger(input.input_tokens) || input.input_tokens <= 0
+      || !Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens <= 0
+      || input.max_output_tokens > (reference.max_output_tokens ?? reference.context_window)) {
+    throw new Error('spend_cost_bound_unavailable');
+  }
+  // Accept a greater declared context only as a more conservative bound, never
+  // as a capability claim; smaller declarations cannot reduce admission cost.
+  const inputTokens = Math.max(reference.context_window, input.input_tokens);
+  const record = { ...reference, pricing };
+  return { record, inputTokens, maxOutputTokens: input.max_output_tokens, bound: 'context_window',
+    usd: contextWindowCostBound({ ...record, context_window: inputTokens }, pricing, input.max_output_tokens) };
 }
 
 export function createSpendController({ loadPolicy, reserve, settle, record = null }) {
