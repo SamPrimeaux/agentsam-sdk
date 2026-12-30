@@ -215,7 +215,7 @@ export function createAuthorizationServer({
     }
     const scopes = JSON.parse(row.scopes_json || '[]');
     let idToken = null;
-    if (scopes.includes('openid') && oidc && oidc.resource === res.audience) {
+    if (scopes.includes('openid') && oidc && (oidc.resource === res.audience || oidc.identityResources?.includes(res.audience))) {
       idToken = await oidc.service.issueIdToken({
         issuer, resource: res.audience, subject: row.user_id, accountId: row.account_id, clientId: client.clientId,
         scopes, nonce: row.nonce ?? undefined, authTime: row.auth_time ?? undefined,

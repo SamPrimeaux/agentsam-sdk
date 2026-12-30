@@ -33,7 +33,7 @@ function assertScopesGranted(principal, mcpName) {
   if (missing.length) throw Object.assign(new Error('insufficient_scope'), { code: 'insufficient_scope', missing_scopes: missing });
 }
 
-async function build({ cimd = false, daemon, now, machineTools } = {}) {
+async function build({ cimd = false, daemon, now, machineTools, identityResource } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   await applyPortableIdentityMigrations(sqlite, { includeOAuthServer: true });
   const t = Math.floor(Date.now() / 1000);
@@ -140,7 +140,7 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
     { id: 'conn_b', account_id: 'acct_b', instance_id: 'inst_9', name: 'Someone else', runtime_adapter: 'agentsamd', provider: 'local', substrate: 'host', filesystem_capabilities: MACHINE_FS, capabilities: MACHINE_CAPABILITIES, transport: 'direct_https', endpoint_url: 'https://b.example.test', auth_mode: 'connection_token', credential_ref: 'cred_b', lane: 'local', is_active: 1, is_default: 0, health_status: 'healthy' },
   ];
   const rc = await createAgentSamRcServer({
-    issuer: ORIGIN, resource: RES, db: d1(sqlite),
+    issuer: ORIGIN, resource: RES, identityResource, db: d1(sqlite),
     ...(now ? { now } : {}),
     authorizeAccount: async ({ actorId, accountId }) => members.has(`${actorId}:${accountId}`),
     sessions: { sessionFromRequest: async (req) => { const m = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.get('cookie') || ''); const user = m && sessions.get(m[1]); return user ? { user, sessionId: m[1] } : null; } },
@@ -613,4 +613,26 @@ test('machine tools for search, process control and terminal sessions reach the 
     ['rc.process.kill', { connection_id: 'conn_native', pid: 4242 }],
     ['rc.fs.remove', { connection_id: 'conn_native', path: '/home/u/a' }],
   ]) assert.equal((await tool(rc, readOnly.access_token, name, args)).structuredContent.error, 'insufficient_scope', name);
+});
+
+test('the sign-in resource shares identity only and its token cannot open MCP', async () => {
+  const audience = ORIGIN + '/identity';
+  const { rc, sqlite } = await build({ identityResource: audience });
+  sqlite.prepare(`INSERT INTO identity_oauth_resources (id,audience,display_name,created_at,updated_at) VALUES ('res_id',?,'Sign in',1,1)`).run(audience);
+  for (const s of ['openid', 'profile', 'email']) sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_id',?,?,1)`).run(s, s === 'openid' ? 1 : 0);
+  const reg = await (await req(rc, '/oauth/mcp/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'App', redirect_uris: [CB], scope: 'openid profile email' }) })).json();
+  const verifier = 'v'.repeat(43) + 'A';
+  const code_challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))).toString('base64url');
+  const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: CB, state: 's', scope: 'openid profile email', resource: audience, code_challenge, code_challenge_method: 'S256' });
+  const c = { consentPage: await req(rc, '/oauth/mcp/authorize?' + q, { headers: { cookie: 'sid=sess_a' } }), cookie: 'sid=sess_a', decision: 'approve' };
+  assert.equal(c.consentPage.status, 200);
+  const code = new URL((await consent(rc, c)).headers.get('location')).searchParams.get('code');
+  const res = await req(rc, '/oauth/mcp/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', client_id: reg.client_id, code, code_verifier: verifier, redirect_uri: CB }) });
+  const token = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(token));
+  assert.deepEqual(token.scope.split(' ').sort(), ['email', 'openid', 'profile']);
+  assert.ok(token.id_token);
+  const who = await (await req(rc, '/oauth/mcp/userinfo', { headers: { authorization: 'Bearer ' + token.access_token } })).json();
+  assert.deepEqual([who.sub, who.email, who.email_verified], ['user_a', 'user_a@x.test', true]);
+  assert.equal((await rpc(rc, token.access_token, 'tools/list', {})).status, 401);
 });

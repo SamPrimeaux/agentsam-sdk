@@ -96,6 +96,7 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey, a
   const bindings = createRcRuntimeBindings(env);
   return createAgentSamRcServer({
     issuer: origin, resource: `${origin}/mcp`,
+    ...(CONFIG.identity_resource_path ? { identityResource: origin + CONFIG.identity_resource_path } : {}),
     store: createAccountOwnedD1OAuthStore(env.DB, {
       dcrOwner: { accountId: CONFIG.registrant_account_id },
       dcrClientIdPrefix: CONFIG.client_id_prefix,

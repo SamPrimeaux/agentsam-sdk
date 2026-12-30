@@ -14,7 +14,7 @@ function scopeList(value) {
   } catch { return []; }
 }
 
-export function createSsoProviders(env, decryptSecret) {
+export function createSsoProviders(env, decryptSecret, { origin, selfFetch } = {}) {
   return {
     async list() {
       const { results } = await env.DB.prepare(
@@ -43,6 +43,8 @@ export function createSsoProviders(env, decryptSecret) {
         clientSecret,
         authUrl: row.auth_url, tokenUrl: row.token_url, userInfoUrl: row.user_info_url,
         scopes: scopeList(row.scopes),
+        // A Worker cannot fetch its own hostname, so its own issuer is dispatched in-process.
+        ...(selfFetch && new URL(row.token_url).origin === origin ? { fetch: selfFetch } : {}),
       };
     },
   };

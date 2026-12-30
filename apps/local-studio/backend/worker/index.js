@@ -224,6 +224,14 @@ const IDENTITY_EXACT_PATHS = new Set([
   RESET_PATH,
   "/api/company",
 ].filter(Boolean));
+// One definition: the issuer product is cached with the session reader it was built with.
+function rcHostContext(env) {
+  return {
+    loginPath: LOGIN_PATH,
+    readSession: (req) => createIdentityService({ adapter: createCloudflareD1Adapter(env.DB), app: APP, routeRegistry: ROUTE_REGISTRY }).sessionFromRequest(req),
+  };
+}
+
 function isIdentityPath(pathname) {
   return (
     IDENTITY_EXACT_PATHS.has(pathname) ||
@@ -1811,7 +1819,10 @@ export default {
         // deployment selects the compatibility adapter explicitly (no SDK default).
         identityProfile: "iam-compat",
         resolveCredential: createIdentityCredentialResolver(env),
-        sso: createSsoProviders(env, decryptSecret),
+        sso: createSsoProviders(env, decryptSecret, {
+          origin: url.origin,
+          selfFetch: (target, init) => handleAgentSamRcProduct(new Request(target, init), env, rcHostContext(env)),
+        }),
         // Identity security mail uses the existing Cloudflare Email Service binding.
         // Codes are passed directly to the provider, never through the generic mail queue.
         sendTransactionalEmail: async (message) => {
@@ -1945,10 +1956,7 @@ export default {
       handlers: notifyHandlers,
       createHandlers: async ({ accountId, sourceClient } = {}) => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env, { accountId, sourceClient }) }),
     };
-    const rcProductContext = {
-      loginPath: LOGIN_PATH,
-      readSession: (req) => createIdentityService({ adapter: createCloudflareD1Adapter(env.DB), app: APP, routeRegistry: ROUTE_REGISTRY }).sessionFromRequest(req),
-    };
+    const rcProductContext = rcHostContext(env);
     const mcpFetch = createAgentSamRcMcpFetch({
       origin: url.origin, env, routes: mcpRoutes, context: mcpContext, productContext: rcProductContext,
     });

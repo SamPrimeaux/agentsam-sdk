@@ -21,7 +21,8 @@ export function ssoCredentials(definition, { id, origin }) {
   return {
     lane: 'sso', clientId, clientSecret,
     redirectUri: `${origin}${SSO_PATH_PREFIX}${id}/callback`,
-    sso: { authUrl, tokenUrl, userInfoUrl, scopes: definition.scopes || [] },
+    // A host may supply fetch, e.g. to dispatch to an issuer served by itself.
+    sso: { authUrl, tokenUrl, userInfoUrl, scopes: definition.scopes || [], fetch: definition.fetch },
   };
 }
 
@@ -35,7 +36,7 @@ export function ssoAuthorizationUrl(creds, { state, codeChallenge }) {
   return url.toString();
 }
 
-export async function exchangeSsoCode(creds, { code, codeVerifier }, fetchImpl = fetch) {
+export async function exchangeSsoCode(creds, { code, codeVerifier }, fetchImpl = creds.sso.fetch || fetch) {
   const res = await fetchImpl(creds.sso.tokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
@@ -49,7 +50,7 @@ export async function exchangeSsoCode(creds, { code, codeVerifier }, fetchImpl =
   return res.ok ? res.json() : null;
 }
 
-export async function fetchSsoProfile(creds, accessToken, fetchImpl = fetch) {
+export async function fetchSsoProfile(creds, accessToken, fetchImpl = creds.sso.fetch || fetch) {
   const res = await fetchImpl(creds.sso.userInfoUrl, {
     headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
     redirect: 'manual',
