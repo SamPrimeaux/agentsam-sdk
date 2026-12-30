@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isApiKey, resolveApiKey } from '../../packages/identity/src/contracts/auth-config.js';
+import { isApiKey } from '../../packages/identity/src/contracts/auth-config.js';
+import { resolveProviderCredential } from './provider-credentials.js';
 
 export const ACCOUNT_SESSION_SCHEMA = 'agentsam-account-session-v3';
 const LEGACY_ACCOUNT_SESSION_SCHEMA = 'agentsam-account-session-v2';
@@ -143,17 +144,13 @@ export function isBrowserSessionExpired(session, options = {}) {
 export function resolveAccountApiKey(options = {}) {
   const env = options.env || process.env;
   const explicit = clean(options.explicit);
-  const value = resolveApiKey(env, explicit);
-  if (!value) return { value: '', source: null, kind: null };
-  if (!isApiKey(value)) {
-    return {
-      value: '',
-      source: explicit ? 'explicit' : 'environment',
-      kind: 'agentsam_api_key',
-      error: 'invalid_api_key_prefix',
-    };
+  const resolved = explicit ? { value: explicit, source: 'explicit' } : resolveProviderCredential('agentsam', { ...options, env });
+  const value = resolved.value || '';
+  if (!value) {
+    return { value: '', source: resolved.source || null, kind: resolved.error ? 'agentsam_api_key' : null, ...(resolved.error ? { error: resolved.error === 'credential_prefix_required:aak_' ? 'invalid_api_key_prefix' : resolved.error } : {}) };
   }
-  return { value, source: explicit ? 'explicit' : 'environment', kind: 'agentsam_api_key' };
+  if (!isApiKey(value)) return { value: '', source: resolved.source, kind: 'agentsam_api_key', error: 'invalid_api_key_prefix' };
+  return { value, source: resolved.source, kind: 'agentsam_api_key' };
 }
 
 export function resolveBrowserSessionCredential(options = {}) {
@@ -182,7 +179,7 @@ export function resolveBrowserSessionCredential(options = {}) {
 export function resolveAccountAuth(options = {}) {
   const apiKey = resolveAccountApiKey(options);
   if (apiKey.value) return apiKey;
-  if (clean(options.explicit) && apiKey.error) return apiKey;
+  if (apiKey.error && (clean(options.explicit) || apiKey.error === 'secure_credential_unavailable')) return apiKey;
   const browser = resolveBrowserSessionCredential(options);
   if (browser.value) {
     return apiKey.error ? { ...browser, fallback_error: apiKey.error } : browser;

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveAccountAuthority } from '../lib/auth.js';
-import { describeAccountSession } from '../lib/account-session.js';
+import { describeAccountSession, resolveAccountApiKey } from '../lib/account-session.js';
 import { probeAgentsamd } from './runtime.js';
 
 function clean(v) { return v == null ? '' : String(v).trim(); }
@@ -70,13 +70,14 @@ export async function runDoctor(argv = [], options = {}) {
       authNext = /expired|refresh/i.test(authDetail) ? 'Run: agentsam login' : (authority.fallback_error ? 'Check: agentsam auth inspect' : 'Run: agentsam login');
     }
   } catch (e) { authDetail = e?.message || String(e); }
-  sections.push({ id: 'auth', label: 'Authentication', ok: authOk, detail: `${authDetail}`, source: authSource, next: authNext });
+  sections.push({ id: 'auth', label: 'Credential resolution', ok: authOk, state: 'unverified', detail: `${authDetail} (live authentication unverified)`, source: authSource, next: authNext });
 
   const sessionInfo = describeAccountSession({ env, home });
+  const accountKey = resolveAccountApiKey({ env, home });
   sections.push({
-    id: 'account', label: 'Account', ok: Boolean(sessionInfo.configured || clean(env.AGENTSAM_API_KEY)),
-    detail: sessionInfo.email || sessionInfo.account_id || (clean(env.AGENTSAM_API_KEY) ? 'API key configured' : 'no account resolved'),
-    next: sessionInfo.configured || clean(env.AGENTSAM_API_KEY) ? null : 'Run: agentsam login',
+    id: 'account', label: 'Account', ok: Boolean(sessionInfo.configured || accountKey.value),
+    detail: sessionInfo.email || sessionInfo.account_id || (accountKey.value ? `API key configured · ${accountKey.source}; unverified` : 'no account resolved'),
+    next: sessionInfo.configured || accountKey.value ? null : 'Run: agentsam login',
   });
 
   // Runtime

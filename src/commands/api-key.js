@@ -90,13 +90,14 @@ function storeSecretLocally(secret, options = {}) {
   const provider = String(options.provider || 'agentsam');
   const result = setProviderCredential(provider, secret, {
     ...options,
-    disableOsStore: store === 'vault' || options.disableOsStore === true,
+    disableOsStore: options.disableOsStore === true,
     exportProfile: false,
     writeEnvProfile: false,
   });
   ensureAgentEnvLoader(options);
   return {
     storage: result.storage || 'local_vault',
+    custody: result.custody || null,
     provider: result.provider,
     source_command: 'source ~/.agentsam/load-agent-env.sh',
     os_keychain: result.os_keychain === true,
@@ -105,12 +106,8 @@ function storeSecretLocally(secret, options = {}) {
 }
 
 function storageLabel(storage, platform = process.platform) {
-  if (storage === 'os_keychain') {
-    if (platform === 'darwin') return 'macOS Keychain + encrypted local vault';
-    if (platform === 'win32') return 'Windows Credential Manager + encrypted local vault';
-    return 'OS credential store + encrypted local vault';
-  }
-  if (storage === 'local_vault') return 'encrypted local vault';
+  if (storage === 'os_keychain') return 'native credential store';
+  if (storage === 'local_vault') return 'encrypted local vault with protected root';
   return 'not stored';
 }
 
@@ -226,7 +223,7 @@ export async function runApiKey(argv = [], options = {}) {
     if (ask) {
       const current = resolveProviderCredential('agentsam:service', { ...options, home: options.home, env: options.env || process.env });
       loaded = Boolean(current?.configured && current.value);
-      if (loaded && !(await askYesNo(`A service key is already set up here (${current.value.slice(0, 10)}…). Create another one?`, options))) {
+      if (loaded && !(await askYesNo(`A service key is already set up here. Create another one?`, options))) {
         writeLine(write, '  Nothing created. Your current key is unchanged.');
         return { ok: true, cancelled: true };
       }

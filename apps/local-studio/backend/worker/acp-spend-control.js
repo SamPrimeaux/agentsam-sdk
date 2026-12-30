@@ -16,7 +16,7 @@ async function reservationBound(db, input) {
 // The INSERT is the admission transaction: concurrent workers cannot each
 // observe the old balance and then independently consume the same funds.
 // A reservation is never released on untrusted CLI-reported usage or timeout.
-export async function reserveAcpSpend(db, accountId, runId, input) {
+export async function reserveAcpSpend(db, accountId, runId, input, {credentialId = null} = {}) {
   const units = costUnits(await reservationBound(db, input));
   const modelKey = getModelRecord(input.model_key)?.model_key ?? input.model_key;
   const lineage = await db.prepare(`WITH RECURSIVE ancestry(id,parent_run_id,status,cancel_requested) AS (
@@ -28,7 +28,7 @@ export async function reserveAcpSpend(db, accountId, runId, input) {
   const root = lineage.id;
   const seq = await nextEventSeq(db,root);
   const eventId = `evt_${crypto.randomUUID()}`;
-  const evidence = JSON.stringify({ units, run_id:runId, model_key:modelKey, input_tokens:input.input_tokens, max_output_tokens:input.max_output_tokens });
+  const evidence = JSON.stringify({ units, run_id:runId, model_key:modelKey, input_tokens:input.input_tokens, max_output_tokens:input.max_output_tokens, credential_id:credentialId });
   const result = await db.prepare(`INSERT INTO agentsam_agent_run_event(event_id,run_id,seq,event_type,label,source_kind,source_name,evidence_json)
     SELECT ?,r.id,?,'spend.reserved','Model spend reserved','sam','acp-spend-control',?
     FROM agentsam_agent_run r JOIN agentsam_account_policy p ON p.account_id=r.account_id
@@ -88,7 +88,7 @@ const count = (value, field) => {
  * client-reported: they never release or reduce the reservation (the ledger stays an upper bound),
  * but they are kept exactly, once per reservation, so reserved-vs-actual is measurable per run tree.
  */
-export async function recordAcpSpend(db, accountId, runId, input) {
+export async function recordAcpSpend(db, accountId, runId, input, {credentialId = null} = {}) {
   const reservationId = typeof input?.reservation_id === 'string' ? input.reservation_id : '';
   if (!reservationId) throw new Error('spend_observation_invalid:reservation_id');
   const root = await lineageRoot(db, accountId, runId);
@@ -97,6 +97,7 @@ export async function recordAcpSpend(db, accountId, runId, input) {
   if (!reservation) throw new Error('spend_reservation_unknown');
   const reserved = JSON.parse(reservation.evidence_json);
   if (reserved.run_id !== runId) throw new Error('spend_reservation_run_mismatch');
+  if (reserved.credential_id && reserved.credential_id !== credentialId) throw new Error('spend_reservation_credential_mismatch');
   if (input.model_key !== undefined && input.model_key !== reserved.model_key) throw new Error('spend_reservation_model_mismatch');
   const costUsd = input.cost_usd == null ? null : Number(input.cost_usd);
   if (costUsd !== null && (!Number.isFinite(costUsd) || costUsd < 0)) throw new Error('spend_observation_invalid:cost_usd');
@@ -104,6 +105,7 @@ export async function recordAcpSpend(db, accountId, runId, input) {
   if (existing) return { ok: true, recorded: false, duplicate: true, observation_id: existing.event_id, reservation_id: reservationId };
   const observation = {
     reservation_id: reservationId, run_id: runId, model_key: reserved.model_key, reserved_units: reserved.units,
+    credential_id: reserved.credential_id ?? null,
     input_tokens: count(input.input_tokens, 'input_tokens'), output_tokens: count(input.output_tokens, 'output_tokens'),
     cached_input_tokens: count(input.cached_input_tokens, 'cached_input_tokens'),
     service_tier: typeof input.service_tier === 'string' ? input.service_tier.slice(0, 32) : null,
@@ -112,8 +114,14 @@ export async function recordAcpSpend(db, accountId, runId, input) {
   const eventId = `evt_${crypto.randomUUID()}`;
   const seq = await nextEventSeq(db, root);
   const result = await db.prepare(`INSERT INTO agentsam_agent_run_event(event_id,run_id,seq,event_type,label,source_kind,source_name,evidence_json)
-    VALUES (?,?,?,'spend.observed','Model spend observed','sam','acp-spend-control',?)`).bind(eventId, root, seq, JSON.stringify(observation)).run();
-  if (Number(result.meta?.changes ?? result.changes ?? 0) !== 1) throw new Error('spend_observation_not_recorded');
+    SELECT ?,?,?,'spend.observed','Model spend observed','sam','acp-spend-control',?
+    WHERE NOT EXISTS (SELECT 1 FROM agentsam_agent_run_event WHERE run_id=? AND event_type='spend.observed' AND json_extract(evidence_json,'$.reservation_id')=?)
+    `).bind(eventId, root, seq, JSON.stringify(observation),root,reservationId).run();
+  if (Number(result.meta?.changes ?? result.changes ?? 0) !== 1) {
+    const winner=await db.prepare("SELECT event_id FROM agentsam_agent_run_event WHERE run_id=? AND event_type='spend.observed' AND json_extract(evidence_json,'$.reservation_id')=?").bind(root,reservationId).first();
+    if (winner) return {ok:true,recorded:false,duplicate:true,observation_id:winner.event_id,reservation_id:reservationId};
+    throw new Error('spend_observation_not_recorded');
+  }
   return { ok: true, recorded: true, duplicate: false, observation_id: eventId, reservation_id: reservationId, observation };
 }
 

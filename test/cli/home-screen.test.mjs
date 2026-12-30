@@ -7,20 +7,21 @@ import { getCliCommand } from '../../src/cli/command-catalog.js';
 
 const strip = (text) => text.replace(/\x1b\[[0-9;]*m/g, '');
 
-test('home watermark stays compact instead of scaling to the largest available logo', () => {
-  assert.equal(pickMark(177, 92), COMPACT_MARK);
-  assert.equal(pickMark(120, 40), AGENTSAM_MARK.small);
+test('home mark adapts without scaling to the largest available logo', () => {
+  assert.equal(pickMark(177, 92), AGENTSAM_MARK.medium);
+  assert.equal(pickMark(120, 40), AGENTSAM_MARK.medium);
   assert.equal(pickMark(80, 24), AGENTSAM_MARK.small);
   assert.equal(pickMark(40, 12), null);
   assert.ok(COMPACT_MARK[0].length / 177 <= 0.16);
   assert.ok(COMPACT_MARK.length / 92 <= 0.12);
 });
 
-test('home screen fills every row above the prompt area and centers the mark', () => {
+test('home screen keeps the prompt accessible without excess whitespace and centers the mark', () => {
   for (const [cols, rows] of [[177, 92], [120, 40], [80, 24]]) {
     const out = renderHomeScreen({ version: '9.9.9', cwd: '~/demo', branch: 'main', cols, rows, color: false });
     const lines = out.replace(/\n$/, '').split('\n');
-    assert.equal(lines.length, rows - HOME_RESERVED_ROWS, `${cols}x${rows}`);
+    assert.ok(lines.length <= rows - HOME_RESERVED_ROWS, `${cols}x${rows}`);
+    assert.ok(lines.length <= pickMark(cols,rows).length + 12);
     assert.ok(lines.every((line) => line.length <= cols));
     const mark = pickMark(cols, rows);
     const first = lines.find((line) => line.includes(mark[0].trim()));

@@ -10,7 +10,7 @@ import {
   spinner,
   text,
 } from '@clack/prompts';
-import { getJson } from '../lib/core-client.js';
+import { studioRequest } from '../remote-control/studio-client.js';
 import {
   PROVIDER_CREDENTIALS,
   describeProviderCredential,
@@ -26,6 +26,7 @@ import { discoverProviderModels } from '../models/discovery.js';
 
 const PROVIDER_ORDER = Object.freeze([
   'openai',
+  'meta',
   'anthropic',
   'gemini',
   'cursor',
@@ -36,9 +37,13 @@ const PROVIDER_ORDER = Object.freeze([
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function writeLine(write, value = '') { write(`${value}\n`); }
+function safeError(error, secret) {
+  const message = String(error?.message || error || 'unknown');
+  return secret ? message.replaceAll(secret, '[redacted]') : message;
+}
 
 export function providerChoices(options = {}) {
-  const statuses = new Map(listProviderCredentialStatus(options).map((row) => [row.provider, row]));
+  const statuses = new Map(listProviderCredentialStatus(options).map((row) => [row.slot || row.provider, row]));
   return PROVIDER_ORDER.map((provider) => {
     const spec = providerCredentialSpec(provider);
     const status = statuses.get(provider);
@@ -57,8 +62,9 @@ async function verifyAgentSam(credential, options = {}) {
     return { attempted: false, ok: false, error: credential?.error || 'credential unavailable', models: [] };
   }
   try {
-    const loader = options.iamContextLoader || ((token) => getJson('/api/sdk/context', token));
+    const loader = options.iamContextLoader || ((token) => studioRequest('/api/sdk/context', { env: options.env, home: options.home, hostOrigin: options.hostOrigin, fetchImpl: options.fetchImpl, authorityMode: 'api-key', authorityLoader: async () => ({ value: token, kind: 'agentsam_api_key', source: 'explicit' }) }));
     const context = await loader(credential.value);
+    if (context?.authenticated === false || context?.ok === false || (!options.iamContextLoader && context?.authenticated !== true)) throw new Error('account_context_unverified');
     return {
       attempted: true,
       ok: true,
@@ -71,7 +77,7 @@ async function verifyAgentSam(credential, options = {}) {
       },
     };
   } catch (error) {
-    return { attempted: true, ok: false, error: error?.message || String(error), models: [] };
+    return { attempted: true, ok: false, error: safeError(error, credential.value), models: [] };
   }
 }
 
@@ -83,7 +89,8 @@ export async function verifyProviderCredential(provider, options = {}) {
   if (!credential.configured) {
     return { attempted: false, ok: false, error: credential.error || 'credential unavailable', models: [] };
   }
-  return discoverProviderModels(id, credential, { fetchImpl: options.fetchImpl || fetch });
+  const result = await discoverProviderModels(id, credential, { fetchImpl: options.fetchImpl || fetch });
+  return { ...result, error: result.error ? safeError(result.error, credential.value) : null };
 }
 
 export async function collectProviderStatus(options = {}) {
@@ -93,7 +100,7 @@ export async function collectProviderStatus(options = {}) {
   }
   const verified = await Promise.all(rows.map(async (row) => {
     if (!row.configured) return { ...row, verification: null };
-    const verification = await verifyProviderCredential(row.provider, options);
+    const verification = await verifyProviderCredential(row.slot || row.provider, options);
     return {
       ...row,
       verification: {
@@ -110,17 +117,19 @@ export async function collectProviderStatus(options = {}) {
 export function renderProviderStatus(rows = []) {
   const lines = ['', '  Agent Sam · providers', ''];
   for (const row of rows) {
-    const state = row.configured ? 'configured' : row.error ? `blocked (${row.error})` : 'not configured';
+    const state = row.configured ? `configured · ${row.source || 'source unknown'}` : row.error ? `blocked (${row.error})` : 'not configured';
     let verification = '';
     if (row.verification) {
       verification = row.verification.ok
         ? ` · verified${row.verification.model_count ? ` · ${row.verification.model_count} models` : ''}`
-        : ` · verify failed: ${row.verification.error || 'unknown'}`;
+        : row.verification.attempted ? ` · verify failed: ${row.verification.error || 'unknown'}` : ` · unverified: ${row.verification.error || 'probe not attempted'}`;
     }
     lines.push(`  ${String(row.label || row.provider).padEnd(18)} ${state}${verification}`);
   }
   lines.push('');
-  lines.push('  Storage: Encrypted local vault (AES-256-GCM / OS keychain) — no plaintext on disk.');
+  lines.push('  Machine-local credentials; the account Vault uses a separate authenticated settings surface.');
+  lines.push('  Storage sources are shown above; configured does not mean verified.');
+  lines.push('  New local vault writes require a protected cryptographic root; legacy and environment sources are not proof of secure custody.');
   lines.push('  Optional export for non-AgentSam shells: agentsam providers export <provider>');
   lines.push('');
   return lines.join('\n');
@@ -136,9 +145,9 @@ export async function validateAndSaveProviderCredential(provider, secret, option
     return { attempted: false, ok: false, error: `Expected ${spec.tokenPrefix}…`, models: [] };
   }
 
-  const accountId = clean(options.accountId);
-  if (id === 'cloudflare' && !accountId) {
-    return { attempted: false, ok: false, error: 'Cloudflare account ID is required', models: [] };
+  const accountId = clean(options.accountId || (id === 'cloudflare' ? (options.env || process.env).CLOUDFLARE_ACCOUNT_ID : ''));
+  if (id === 'cloudflare' && !/^[a-f0-9]{32}$/i.test(accountId)) {
+    return { attempted: false, ok: false, error: 'Valid 32-character Cloudflare account ID is required', models: [] };
   }
 
   const tempCredential = {
@@ -159,19 +168,22 @@ export async function validateAndSaveProviderCredential(provider, secret, option
     return {
       attempted: true,
       ok: false,
-      error: verification.error || 'Provider verification failed',
+      error: safeError(verification.error || 'Provider verification failed', cleanSecret),
       models: [],
       saved: false,
     };
   }
 
-  // Key is verified. Persist securely to the OS store + AES-256-GCM vault.
-  // Plaintext shell profiles remain explicit opt-in only.
-  setProviderCredential(id, cleanSecret, {
-    ...options,
-    accountId,
-    writeEnvProfile: options.writeEnvProfile === true,
-  });
+  // Verify, then atomically replace. Never remove the previous credential
+  // while prompting or verifying. On custody failure leave the old row intact.
+  let storage;
+  try {
+    storage = setProviderCredential(id, cleanSecret, {
+      ...options, accountId, writeEnvProfile: options.writeEnvProfile === true,
+    });
+  } catch (error) {
+    return { attempted: true, ok: false, error: safeError(error, cleanSecret), models: [], saved: false, verification_ok: true };
+  }
 
   return {
     attempted: true,
@@ -180,7 +192,7 @@ export async function validateAndSaveProviderCredential(provider, secret, option
     models: verification.models || [],
     model_count: verification.models?.length || 0,
     identity: verification.identity || null,
-    saved: true,
+    saved: true, storage: storage.storage, custody: storage.custody, exported: Boolean(storage.file), export_error: storage.export_error,
   };
 }
 
@@ -188,6 +200,9 @@ export async function promptAndConfigureProvider(provider, options = {}) {
   const id = normalizeProviderId(provider);
   const spec = providerCredentialSpec(id);
   if (!spec) throw new Error(`unsupported_provider:${id}`);
+  if (!options.passwordImpl && !(process.stdin.isTTY && process.stdout.isTTY)) {
+    throw new Error('protected_credential_input_requires_tty');
+  }
   const promptPassword = options.passwordImpl || password;
   const promptText = options.textImpl || text;
   const secret = await promptPassword({
@@ -226,13 +241,13 @@ export async function promptAndConfigureProvider(provider, options = {}) {
   });
 
   if (!result.ok) {
-    spin.stop(`Verification failed: ${result.error || 'invalid key'} · Key was NOT saved`, 1);
+    spin.stop(`${result.verification_ok ? 'Storage failed' : 'Verification failed'}: ${result.error || 'invalid key'} · Key was NOT saved; existing credential preserved`, 1);
     return { ...result, saved: false };
   }
 
   const count = result.models?.length || 0;
   const suffix = count ? ` · ${count} models visible` : '';
-  spin.stop(`Verified${suffix} · saved securely to local vault`);
+  spin.stop(`Verified${suffix} · saved to protected local vault${result.export_error ? ' · plaintext export failed' : ''}`);
 
   return { ...result, saved: true };
 }
@@ -241,6 +256,9 @@ async function runInteractiveProviders(options = {}) {
   const promptSelect = options.selectImpl || select;
 
   intro('Agent Sam provider setup');
+  let saved = 0;
+  let failed = 0;
+  let cancelled = 0;
 
   while (true) {
     const choices = [
@@ -257,10 +275,15 @@ async function runInteractiveProviders(options = {}) {
       break;
     }
 
-    await promptAndConfigureProvider(choice, options);
+    const result = await promptAndConfigureProvider(choice, options);
+    if (result?.saved) saved += 1;
+    else if (result === null) {
+      cancelled += 1;
+      writeLine(options.write || ((line) => process.stdout.write(line)), '  Credential entry cancelled; existing configuration unchanged.');
+    } else failed += 1;
   }
 
-  outro('Provider setup complete');
+  outro(saved ? `Provider setup: ${saved} saved, ${failed} failed, ${cancelled} cancelled` : 'Provider setup ended — no credential changes made');
   return collectProviderStatus(options);
 }
 
@@ -273,7 +296,8 @@ function parseArgs(argv = []) {
     yes: false,
     fromEnv: '',
     fromStdin: false,
-    exportProfile: true,
+    accountId: '',
+    exportProfile: false,
   };
   const args = [...argv];
   if (args[0] && !args[0].startsWith('-')) out.command = args.shift();
@@ -287,6 +311,7 @@ function parseArgs(argv = []) {
     else if (arg === '--yes' || arg === '-y') out.yes = true;
     else if (arg === '--from-env') out.fromEnv = clean(args.shift());
     else if (arg === '--from-stdin') out.fromStdin = true;
+    else if (arg === '--account-id') out.accountId = clean(args.shift());
     else if (arg === '--no-export') out.exportProfile = false;
     else if (arg === '--export') out.exportProfile = true;
     else if (arg === '--help' || arg === '-h') out.command = 'help';
@@ -303,8 +328,8 @@ export async function runProviders(argv = [], options = {}) {
     write([
       'agentsam providers',
       'agentsam providers status [provider] [--verify] [--json]',
-      'agentsam providers add <provider> [--from-env NAME|--from-stdin] [--no-export]',
-      'agentsam providers roll <provider> [--from-env NAME|--from-stdin]   replace + export env.d',
+      'agentsam providers add <provider> [--from-env NAME|--from-stdin] [--account-id ID] [--export]',
+      'agentsam providers roll <provider> [--from-env NAME|--from-stdin]   verify and replace; --export is optional plaintext export',
       'agentsam providers export <provider>',
       'agentsam providers verify [provider] [--json]',
       'agentsam providers remove <provider> [--yes]',
@@ -333,7 +358,7 @@ export async function runProviders(argv = [], options = {}) {
 
   if (parsed.command === 'status') {
     let rows = await collectProviderStatus({ ...options, verify: parsed.verify });
-    if (parsed.provider) rows = rows.filter((row) => row.provider === parsed.provider);
+    if (parsed.provider) rows = rows.filter((row) => (row.slot || row.provider) === parsed.provider);
     if (parsed.json) writeLine(write, JSON.stringify(rows, null, 2));
     else write(renderProviderStatus(rows));
     return rows;
@@ -366,9 +391,6 @@ export async function runProviders(argv = [], options = {}) {
 
   if (parsed.command === 'add' || parsed.command === 'set' || parsed.command === 'roll') {
     if (!parsed.provider) throw new Error('providers add requires a provider');
-    if (parsed.command === 'roll') {
-      removeProviderCredential(parsed.provider, options);
-    }
     let secretValue = '';
     if (parsed.fromStdin) {
       const chunks = [];
@@ -382,13 +404,14 @@ export async function runProviders(argv = [], options = {}) {
     if (secretValue) {
       const verified = await validateAndSaveProviderCredential(parsed.provider, secretValue, {
         ...options,
+        accountId: parsed.accountId || options.accountId,
         writeEnvProfile: parsed.exportProfile,
       });
       if (!verified.ok) {
         throw new Error(`Provider verification failed: ${verified.error}. Credential was not saved.`);
       }
-      writeLine(write, `  ${parsed.provider} verified · saved${parsed.exportProfile ? ' · env.d exported' : ''}`);
-      if (parsed.exportProfile) {
+      writeLine(write, `  ${parsed.provider} verified · saved${verified.exported ? ' · env.d exported' : verified.export_error ? ' · plaintext export failed' : ''}`);
+      if (verified.exported) {
         writeLine(write, `  source ~/.agentsam/load-agent-env.sh ${parsed.provider}`);
       }
       return verified;
@@ -400,9 +423,9 @@ export async function runProviders(argv = [], options = {}) {
       ...options,
       writeEnvProfile: parsed.exportProfile,
     });
-    if (!result) return null;
+    if (!result) { writeLine(write, '  Credential entry cancelled; existing configuration unchanged.'); return null; }
     writeLine(write, result.ok ? `  ${parsed.provider} verified` : `  ${parsed.provider} verification failed: ${result.error}`);
-    if (result.ok && parsed.exportProfile) {
+    if (result.ok && result.exported) {
       writeLine(write, `  source ~/.agentsam/load-agent-env.sh ${parsed.provider}`);
     }
     return result;

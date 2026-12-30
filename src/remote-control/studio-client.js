@@ -1,6 +1,6 @@
 /** Talk to the selected AgentSam app host using the existing account authority. */
 import { resolveAccountAuthority } from '../lib/auth.js';
-import { resolveBridgeKey } from '../../packages/identity/src/contracts/auth-config.js';
+import { resolveProviderCredential } from '../lib/provider-credentials.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { attachReauth } from './reauth.js';
 
@@ -30,11 +30,12 @@ export async function studioRequest(pathname, options = {}) {
 
   let auth;
   if (authorityMode === 'bridge') {
-    const value = resolveBridgeKey(env, options.bridgeKey || '');
+    const credential = options.bridgeKey ? { value: options.bridgeKey, source: 'explicit' } : resolveProviderCredential('agentsam:service', { ...options, env, home });
+    const value = credential.value || '';
     if (!value.startsWith('brk_')) {
       throw new StudioRequestError('An AgentSam service credential (brk_*) is required in AGENTSAM_BRIDGE_KEY.', 401, pathname);
     }
-    auth = { value, kind: 'agentsam_service_credential', source: 'environment' };
+    auth = { value, kind: 'agentsam_service_credential', source: credential.source || null };
   } else if (authorityMode === 'account' || authorityMode === 'api-key') {
     auth = await authorityLoader({ env, home, signal, ...(authorityMode === 'api-key' ? { credentialRole: 'api-key' } : {}) });
   } else if (authorityMode === 'session') {
@@ -43,7 +44,7 @@ export async function studioRequest(pathname, options = {}) {
     throw new StudioRequestError(`Unsupported Studio authority mode: ${authorityMode}`, 400, pathname);
   }
 
-  const origin = String(hostOrigin || auth?.session?.host_origin || resolveLocalStudioHostOrigin({ root, role, hostId }) || '').trim().replace(/\/+$/, '');
+  const origin = String(hostOrigin || auth?.session?.host_origin || resolveLocalStudioHostOrigin({ root, role, hostId, env }) || '').trim().replace(/\/+$/, '');
   if (!auth?.value || !origin) {
     const message = authorityMode === 'session'
       ? 'You are not signed in to AgentSam. Run: agentsam login'
@@ -74,7 +75,7 @@ export async function studioRequest(pathname, options = {}) {
     });
   } catch (error) {
     const cause = error?.cause?.code || error?.cause?.message || '';
-    const detail = [error?.name === 'TimeoutError' ? 'timeout' : error?.message, cause].filter(Boolean).join(': ');
+    const detail = [error?.name === 'TimeoutError' ? 'timeout' : 'network request failed', cause].filter(Boolean).join(': ').replaceAll(auth.value, '[redacted]');
     const unreachable = new StudioRequestError(`Could not reach AgentSam at ${origin}. (${detail})`, 0, pathname);
     unreachable.transport = true;
     unreachable.cause = error;

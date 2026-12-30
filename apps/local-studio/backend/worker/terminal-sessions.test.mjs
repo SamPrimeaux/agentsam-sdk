@@ -483,3 +483,47 @@ test('enrollment with only exec can create, attach, use and close a session via 
   assert.equal(operations.length, 3);
   assert.equal(env.DB.prepare('SELECT capabilities_json FROM terminal_instances WHERE id=?').bind('tinst_imac').first().capabilities_json, '{"exec":true}');
 });
+
+test('unverified close never settles an active account session', async () => {
+  for (const failedClose of [
+    async () => { throw new Error('network unreachable'); },
+    async () => jsonResponse(404, {ok:false,error:'not_found'}),
+    async () => jsonResponse(200, {ok:true}),
+    async () => jsonResponse(200, {ok:true,closed:true,session_id:'pty_other'}),
+  ]) {
+    const { env, vaultResolveImpl } = fixture();
+    const { session } = await createTerminalSession(env, 'acct-owner',
+      { connection_id: 'conn_live' }, { vaultResolveImpl, daemonFetchImpl: daemon() });
+    const response = await handleTerminalSessionRoute(
+      new Request('https://studio.example/api/agent/terminal/sessions/' + session.id, { method:'DELETE' }),
+      env, { sessionAccount: async () => 'acct-owner' },
+      { vaultResolveImpl, daemonFetchImpl: failedClose, execosClose: async () => ({state:'unavailable'}) },
+    );
+    assert.equal(response.status, 502);
+    assert.equal((await response.json()).error, 'terminal_session_close_unverified');
+    assert.equal((await getTerminalSession(env,'acct-owner',session.id)).status,'active');
+  }
+});
+
+test('server-confirmed termination is independent of the native close claim', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const { session } = await createTerminalSession(env, 'acct-owner',
+    { connection_id:'conn_live' }, { vaultResolveImpl, daemonFetchImpl: daemon() });
+  const confirmed = await handleTerminalSessionRoute(
+    new Request('https://studio.example/api/agent/terminal/sessions/' + session.id, {method:'DELETE'}),
+    env, {sessionAccount:async()=> 'acct-owner'},
+    {vaultResolveImpl, daemonFetchImpl:daemon(),execosClose: async()=>({state:'unavailable'})},
+  );
+  assert.equal((await confirmed.json()).release_confirmed,true);
+
+  const recorded = await recordTerminalSession(env,'acct-owner',{
+    surface:'desktop', daemon_session_id:'pty_claim',connection_id:'conn_live',
+  });
+  const clientClaim = await handleTerminalSessionRoute(
+    new Request('https://studio.example/api/agent/terminal/sessions/' + recorded.session.id, {
+      method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({daemon_closed:true}),
+    }),env,{sessionAccount:async()=> 'acct-owner'},
+  );
+  assert.equal(clientClaim.status,200);
+  assert.equal((await clientClaim.json()).release_confirmed,false);
+});

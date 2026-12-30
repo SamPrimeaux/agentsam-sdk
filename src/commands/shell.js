@@ -7,14 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { getCliCommand } from '../cli/command-catalog.js';
 import { confirm, isCancel, select } from '@clack/prompts';
 import { SLASH_COMMANDS, SHELL_PHASES, groupSlashCommands, skillSlashCommands } from '../lib/slash-commands.js';
-import { installPromptBox, renderInputPrompt } from '../ui/cli/prompt-box.js';
+import { installPromptBox, renderInputPrompt, MENU_ROWS } from '../ui/cli/prompt-box.js';
 import { runContext } from './context.js';
 import { runDb } from './db.js';
 import { runDeploy } from './deploy.js';
 import { runStatus } from './status.js';
-import { collectModelsStatus, runModels } from './models.js';
+import { collectModelsStatus, modelDiscoveryIssue, runModels } from './models.js';
 import { runProviders } from './providers.js';
-import { configureCliPreferences, modelOptions } from './preferences.js';
+import { configureCliPreferences, modelOptions, reasoningOptions } from './preferences.js';
 import { runCloudflare } from './cloudflare.js';
 import { runConnections } from './connections.js';
 import { runRc } from './rc.js';
@@ -50,7 +50,6 @@ import { createProjectHookRuntime, runHooks } from './hooks.js';
 import pkg from '../../package.json' with { type: 'json' };
 import { runLogin, runLogout } from './account-auth.js';
 import { runHelp } from '../ui/cli/help.js';
-import { hydrateSecureCredentials } from '../security/local-vault.js';
 import { readAccountSession } from '../lib/account-session.js';
 import { createCliSpendController } from '../agent/cli-spend-control.js';
 import { startRuntimeRun, finishRuntimeRun, recordRuntimeCompaction } from '../local/runtime-store.js';
@@ -427,9 +426,9 @@ export async function resolveModelForTurn(cwd, state) {
   }
 
   if (preferences.modelSnapshot?.availability === 'available') {
-    return { preferences, model, credential, verification: 'cached_provider_snapshot', discoveryError: discovery.error || null };
+    return { preferences, model, credential, verification: 'cached_provider_snapshot', discoveryError: modelDiscoveryIssue(discovery.error) || null };
   }
-  throw processError('provider_model_discovery_failed:' + model.provider + ':' + (discovery.error || 'unknown'), { command: 'agentsam shell' });
+  throw processError('provider_model_discovery_failed:' + model.provider + ':' + (modelDiscoveryIssue(discovery.error) || 'unknown'), { command: 'agentsam shell' });
 }
 
 /** One write path for model/reasoning/tier: prefs are already persisted by the
@@ -462,21 +461,38 @@ export function applyModelSelection(state, preferences = {}) {
 
 /** Selector owns input while open: suspend prompt chrome, resume exactly once. */
 export async function withSelectorInput(state, fn) {
-  state.rl?.pause?.();
-  state.promptBox?.suspend?.();
-  try { return await fn(); }
-  finally {
-    state.promptBox?.resume?.();
-    if (process.stdin.isPaused()) process.stdin.resume();
-    state.rl?.resume?.();
+  // readline.pause() alone is not an isolation barrier: a selector can resume
+  // the same stdin, causing readline's keypress and resize callbacks to echo
+  // masked secrets, edit history or dispatch a line. Only the selector owns
+  // the input while active. Restore the exact prior handlers on every exit.
+  if (state.selectorInputActive) return fn();
+  state.selectorInputActive = true;
+  const rl = state.rl;
+  const write = rl?._ttyWrite;
+  const refresh = rl?._refreshLine;
+  try {
+    rl?.pause?.();
+    state.promptBox?.suspend?.();
+    if (typeof write === 'function') rl._ttyWrite = () => undefined;
+    if (typeof refresh === 'function') rl._refreshLine = () => undefined;
+    return await fn();
+  } finally {
+    if (typeof write === 'function') rl._ttyWrite = write;
+    if (typeof refresh === 'function') rl._refreshLine = refresh;
+    state.selectorInputActive = false;
+    // The outer shell loop owns the next input prompt/redraw.
+    state.promptBox?.resume?.({ redraw: false });
+    rl?.resume?.();
   }
 }
 
 async function chooseReasoning(cwd, args, state) {
   const { preferences, model } = selectedModel(cwd, state);
-  const supported = ['auto', ...model.reasoning_efforts.filter((value) => value !== 'auto')];
+  const choices = reasoningOptions(model.model_key, model);
+  const supported = choices.map(row => row.value);
   let effort = String(args[0] || '').trim().toLowerCase();
   if (!effort) {
+    if (supported.length === 1) { writeLine(state.write, '  This model does not expose adjustable reasoning. Provider default is used.'); return; }
     if (!state.interactive) {
       writeLine(state.write, '  ' + model.provider_model_id + ' reasoning: ' + supported.join(' | '));
       writeLine(state.write, '  provider default: ' + (model.default_reasoning_effort || 'unknown'));
@@ -486,13 +502,7 @@ async function chooseReasoning(cwd, args, state) {
     const choice = await select({
       message: 'Reasoning level · ' + model.provider_model_id,
       initialValue: supported.includes(preferences.reasoningEffort) ? preferences.reasoningEffort : 'auto',
-      options: supported.map((value) => ({
-        value,
-        label: value === 'auto' ? 'Automatic' : value === 'xhigh' ? 'Extra high' : value === 'max' ? 'Max' : value[0].toUpperCase() + value.slice(1),
-        hint: value === 'auto'
-          ? 'omit reasoning.effort · provider default ' + (model.default_reasoning_effort || 'unknown')
-          : value === model.default_reasoning_effort ? 'provider default' : undefined,
-      })),
+      maxItems: MENU_ROWS, options: choices,
     });
     if (isCancel(choice)) return;
     effort = choice;
@@ -531,13 +541,15 @@ async function showCommandPicker(state) {
   await dispatchShellLine(choice, state);
 }
 
+// Explicit development HTTP adapter retained for callers that provide a destination.
+// Interactive agent turns never use this endpoint.
 export async function runLocalAgent(goal, write, options = {}) {
   if (!goal) {
-    writeLine(write, '  Usage: /agent <goal>');
-    writeLine(write, '  Requires the local Agent Sam dev server (default http://127.0.0.1:8787).');
+    writeLine(write, '  Development adapter requires an explicit goal and server URL.');
     return;
   }
-  const base = String(process.env.AGENTSAM_LOCAL_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
+  const base = String(options.baseUrl || process.env.AGENTSAM_LOCAL_URL || '').replace(/\/$/, '');
+  if (!base) throw usageError('Development adapter requires an explicit server URL. Use agentsam agent run for normal execution.', { command: 'agentsam shell' });
   const fetchImpl = options.fetchImpl || fetch;
   const activity = options.activity || createInlineActivity({ write, label: 'Thinking', interactive: options.interactive });
   let response;
@@ -1257,9 +1269,15 @@ export async function dispatchShellLine(line, state = {}) {
       case '/quit':
         return { handled: true, exit: true, cwd: state.cwd };
       case '/model': {
+        if (!state.interactive) {
+          const current = selectedModel(state.cwd, state, { allowAutoUnresolved: true });
+          writeLine(write, '  Current model: ' + (current.model?.model_key || 'auto') + ' · reasoning ' + (current.preferences.reasoningEffort || 'auto'));
+          writeLine(write, '  Open agentsam shell and use /model to select; agentsam models --all lists choices.');
+          break;
+        }
         try {
           const configured = await withSelectorInput(state, () =>
-            configureCliPreferences({ cwd: state.cwd, firstRun: false, section: 'model', home: state.home }));
+            configureCliPreferences({ cwd: state.cwd, firstRun: false, section: 'model', home: state.home, env: state.env || process.env, modelStatusOptions: { ...(state.providerFetchImpl ? { providerFetchImpl: state.providerFetchImpl } : {}), ...(state.accountFetchImpl ? { accountFetchImpl: state.accountFetchImpl } : {}) } }));
           state.cwd = configured.identity.root;
           state.projectRoot = findCliProjectRoot(state.cwd);
           applyModelSelection(state, configured.preferences);
@@ -1299,7 +1317,7 @@ export async function dispatchShellLine(line, state = {}) {
         break;
       case '/models':
         await withSelectorInput(state, () =>
-          runModels(args, { cwd: state.cwd, write, home: state.home, interactive: state.interactive }));
+          runModels(args, { cwd: state.cwd, write, home: state.home, interactive: state.interactive, env: state.env || process.env, ...(state.providerFetchImpl ? { providerFetchImpl: state.providerFetchImpl } : {}), ...(state.accountFetchImpl ? { accountFetchImpl: state.accountFetchImpl } : {}) }));
         break;
       case '/hooks':
       case '/hook': {
@@ -1424,7 +1442,11 @@ export async function dispatchShellLine(line, state = {}) {
         await runDb(args.length ? args : ['status'], { cwd: state.projectRoot || state.cwd, write });
         break;
       case '/agent':
-        await runLocalAgent(args.join(' '), write, { interactive: state.interactive });
+        if (!args.length || ['help', '--help', '-h', 'list', 'discover', 'run'].includes(args[0])) {
+          await dispatchCatalogCommand('agent', args.length ? args : ['--help'], state);
+        } else {
+          await (state.runModelTurn || runInteractiveModelTurn)(args.join(' '), state);
+        }
         break;
       case '/plan':
         await runPlan(args, { cwd: state.projectRoot || state.cwd, write, interactive: false });
@@ -1525,7 +1547,6 @@ export async function runShell(argv = [], options = {}) {
     persistFooter: options.persistFooter === true,
   };
   const sub = argv[0] || '';
-  hydrateSecureCredentials(process.env, { home: state.home });
   if (sub === 'list' || sub === 'status') { write(renderShellCatalog()); return; }
   if (sub === '--exec') {
     const value = (name) => { const i = argv.indexOf(name); return i < 0 ? null : argv[i + 1]; };
@@ -1664,7 +1685,9 @@ export async function runShell(argv = [], options = {}) {
     getStatus: () => {
       const preferences = readCliPreferences(state.cwd) || {};
       const model = state.hookEffectiveConfig?.model_key || state.session?.provider_model_id || state.session?.model_key || (preferences.modelPreference && preferences.modelPreference !== 'auto' ? preferences.modelPreference : 'auto model');
-      return { model, cwd: compactCwd(state.cwd) };
+      return { model, cwd: compactCwd(state.cwd),
+        reasoning: state.hookEffectiveConfig?.reasoning_effort || preferences.reasoningEffort,
+        processing: state.hookEffectiveConfig?.requested_service_tier || preferences.serviceTier };
     },
   }) : null;
   let interrupted = false;

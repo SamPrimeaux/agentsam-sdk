@@ -108,6 +108,7 @@ export function DeviceProviderKeys({
 
       const local = new Map<DeviceProviderId, ProviderKeyStatus>();
       const syncErrors = new Set<DeviceProviderId>();
+      const conflicts = new Set<DeviceProviderId>();
       let inventoryChanged = false;
 
       for (const { id } of DEVICE_PROVIDERS) {
@@ -120,34 +121,23 @@ export function DeviceProviderKeys({
               status,
               accountSecret ? { id: accountSecret.id, last4: accountSecret.last4 } : null,
             );
-            if (action === "pull" && accountSecret) {
+            if ((action === "pull" && status.exists) || action === "delete_local") {
+              // The existing native bridge has no conditional replace operation.
+              // A missing/conflicting account reference must not destroy a device copy.
+              conflicts.add(id);
+            } else if (action === "pull" && accountSecret) {
               await providerKeySyncFromAccount(id, accountSecret.id);
               inventoryChanged = true;
               status = await providerKeyStatus(id);
             } else if (action === "push") {
-              const pushed = await providerKeySyncToAccount(id);
+              await providerKeySyncToAccount(id);
               inventoryChanged = true;
               status = await providerKeyStatus(id);
-              accountSecret = {
-                id: pushed.secret_id,
-                vault_item_id: pushed.secret_id,
-                name: "AgentSam synced",
-                type: "api_key",
-                service: id,
-                description: "Synchronized with AgentSam",
-                expires_at: null,
-                last_used_at: null,
-                usage_count: 0,
-                created_at: Date.now() / 1000,
-                updated_at: Date.now() / 1000,
-                last4: pushed.last4,
-              };
-              account.set(id, accountSecret);
+              // Read the authoritative account row; do not invent timestamps or usage.
+              const result = await vaultRequest<{ secrets?: VaultSecret[] }>("/api/vault/secrets");
+              if (!result.ok || !Array.isArray(result.data.secrets)) throw new Error("vault_inventory_unavailable");
+              account = accountSecretsByProvider(result.data.secrets);
               onAccountChanged?.();
-            } else if (action === "delete_local") {
-              await providerKeyDelete(id);
-              inventoryChanged = true;
-              status = await providerKeyStatus(id);
             }
           } catch {
             syncErrors.add(id);
@@ -183,7 +173,9 @@ export function DeviceProviderKeys({
 
             let message = connected ? "Not configured" : "Not stored on this device";
             if (rejected) message = `${label} rejected this key`;
-            else if (syncErrors.has(id)) {
+            else if (conflicts.has(id)) {
+              message = "Device copy preserved · Conflicting or removed account reference; replacement requires explicit recovery";
+            } else if (syncErrors.has(id)) {
               message = status.exists
                 ? "Saved on this device · Account sync needs retry"
                 : "Saved in account · Device sync needs retry";
@@ -245,6 +237,15 @@ export function DeviceProviderKeys({
     }));
 
     try {
+      // Re-check after the user enters a value; no silent replacement of a
+      // working OS-held credential (even if the account inventory is stale).
+      const before = await providerKeyStatus(provider);
+      if (before.exists || rows[provider].machineAvailable) {
+        setDrafts(current => ({ ...current, [provider]: "" }));
+        setRows(current => ({ ...current, [provider]: { ...current[provider], checking: false,
+          message: "Existing machine credential preserved. Transactional replacement is not available on this device." } }));
+        return;
+      }
       await providerKeySet(provider, value);
       const inventory = await invokeLocalProvider<InventoryPayload>({ operation: "inventory" });
       if (inventory.discovery?.[provider]?.error === "provider_credential_rejected") {
@@ -261,15 +262,8 @@ export function DeviceProviderKeys({
         return;
       }
 
-      if (await identitySessionExists().catch(() => false)) {
-        try {
-          await providerKeySyncToAccount(provider);
-          onAccountChanged?.();
-        } catch {
-          // A valid local key remains usable and will retry sync on refresh/focus.
-        }
-      }
-
+      // Saving a first device credential does not grant account custody.
+      // Synchronization is a separate explicit action.
       setDrafts((current) => ({ ...current, [provider]: "" }));
       announceModelInventoryChanged();
       await refresh();
@@ -283,7 +277,9 @@ export function DeviceProviderKeys({
   }
 
   async function removeLocal(provider: DeviceProviderId) {
-    await providerKeyDelete(provider);
+    if (!window.confirm("Remove this device credential? Applications using only the device copy may stop working.")) return;
+    try { await providerKeyDelete(provider); }
+    catch { setRows(current => ({ ...current, [provider]: { ...current[provider], message: "Device credential removal could not be confirmed." } })); return; }
     setDrafts((current) => ({ ...current, [provider]: "" }));
     announceModelInventoryChanged();
     await refresh();
@@ -317,7 +313,7 @@ export function DeviceProviderKeys({
 
       {deviceChecked && signedIn ? (
         <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-          <span>Sync reconciles device copies with your account vault.</span>
+          <span>Explicitly copy missing credentials; conflicting or removed copies are preserved for recovery.</span>
           <Button type="button" variant="secondary" size="sm" disabled={refreshing}
             onClick={() => void refresh(true)}>Sync device keys</Button>
         </div>
@@ -384,7 +380,7 @@ export function DeviceProviderKeys({
                       type="button"
                       variant="secondary"
                       size="sm"
-                      disabled={state.checking || drafts[id].trim().length < 8}
+                      disabled={state.checking || state.machineAvailable || drafts[id].trim().length < 8}
                       onClick={() => void save(id)}
                     >
                       {state.checking ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : "Save"}

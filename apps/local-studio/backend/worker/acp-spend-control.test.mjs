@@ -142,3 +142,17 @@ test('1502 migration preserves prior rows, installs dated pricing and reruns wit
   assert.equal(sol.thresholds[0].input_tokens_gt,272000);
   assert.equal(sol.service_tier_multipliers.flex,undefined);
 });
+
+test('credential attribution is server supplied and observation settlement is atomic per reservation',async t=>{
+  const {db,raw}=fixture(t);
+  raw.exec("UPDATE agentsam_account_policy SET max_cost_per_session_usd=1 WHERE account_id='a'");
+  const r=await reserveAcpSpend(db,'a','child',{...call,credential_id:'spoofed'},{credentialId:'cred_a'});
+  const evidence=JSON.parse(raw.prepare("SELECT evidence_json FROM agentsam_agent_run_event WHERE event_id=?").get(r.reservation_id).evidence_json);
+  assert.equal(evidence.credential_id,'cred_a');
+  await assert.rejects(recordAcpSpend(db,'a','child',{reservation_id:r.reservation_id},{credentialId:'cred_b'}),/spend_reservation_credential_mismatch/);
+  const results=await Promise.all([1,2].map(()=>recordAcpSpend(db,'a','child',{reservation_id:r.reservation_id,cost_usd:.000001,credential_id:'spoofed'},{credentialId:'cred_a'})));
+  assert.equal(results.filter(result=>result.recorded).length,1);
+  assert.equal(results.filter(result=>result.duplicate).length,1);
+  const row=raw.prepare("SELECT evidence_json FROM agentsam_agent_run_event WHERE event_type='spend.observed'").get();
+  assert.equal(JSON.parse(row.evidence_json).credential_id,'cred_a');
+});

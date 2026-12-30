@@ -1,8 +1,10 @@
 import { passkeyForChange } from "@/lib/security/passkeys";
+import { vaultRequest } from "@/lib/vault/client";
 import { offlineFetch } from "@/lib/offline/sync";
 import { INNERANIMAL_COMPANIONS } from "../../../agentsam/companions";
 import { listStudioThemes, themeManagement } from "@/lib/themes/inventory";
 import { studioAccountHost } from "@/lib/account/account-host";
+import { studioExecutionEnvironmentsHost } from "./execution-environments-host";
 import { THEME_PROJECTS_CHANGED } from "@/lib/themes/projects";
 import type {
   HealthState,
@@ -16,6 +18,9 @@ import type {
   SettingsCatalogKind,
   SettingsHost,
   SettingsCredential,
+  SettingsCredentialAccess,
+  SettingsCredentialSubject,
+  SettingsVaultDiagnostic,
   SettingsMintInput,
   SettingsMintResult,
   SettingsPermissionOption,
@@ -278,6 +283,12 @@ function settingsWidgets(catalog: AccountWidget[] | null = null): SettingsWidget
  * All Settings requests use the same Worker API as the web host.
  * The packaged-desktop fetch adapter supplies the Keychain-backed session.
  */
+/** Saved-key changes share the vault client's Touch ID / passkey prompt. */
+async function changeSecret(path:string,method:"POST"|"DELETE",body?:unknown) {
+  const {ok,status,data}=await vaultRequest<{error?:string}>(path,{method,body});
+  if(!ok)throw new Error(data.error||"settings_request_failed_"+status);
+}
+
 async function settingsRequest<T extends {ok?:boolean;error?:string}>(
   path:string,method:"GET"|"POST"|"PUT"|"PATCH"|"DELETE"="GET",body?:unknown,
 ):Promise<T> {
@@ -302,28 +313,43 @@ export const studioHooksApi = {
   archive: (id:string) => settingsRequest<{ok:boolean;archived:boolean}>("/api/settings/hooks/"+encodeURIComponent(id),"DELETE"),
 };
 
-function unixDate(value?: number | null): string {
-  return value ? new Date(value * 1000).toISOString() : "Never";
+function unixDate(value?: number | null, missing = "Unavailable"): string {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? new Date(value * 1000).toISOString() : missing;
 }
+
 function mapSettingsCredential(row: any): SettingsCredential {
   const scopes = Array.isArray(row.scopes) ? row.scopes : (() => {
-    try { return JSON.parse(String(row.scopes_json || "[]")); } catch { return []; }
+    try { return JSON.parse(String(row.scopes_json || "null")); } catch { return null; }
   })();
+  const safeScopes = Array.isArray(scopes) ? scopes.filter((scope): scope is string => typeof scope === "string") : undefined;
   const expiresAtUnix = row.expires_at_unix == null ? null : Number(row.expires_at_unix);
   const revokedAtUnix = row.revoked_at_unix == null ? null : Number(row.revoked_at_unix);
   const status = revokedAtUnix ? "revoked" : expiresAtUnix && expiresAtUnix <= Math.floor(Date.now() / 1000) ? "expired" : "active";
   const kind = row.authority_type === "service" || row.kind === "service" ? "service" : "account";
   const prefix = String(row.prefix || "");
+  const usage = row.usage && typeof row.usage === "object" ? row.usage : null;
+  const finite = (value:unknown) => typeof value === "number" && Number.isFinite(value) ? value : null;
+  const monthlySpendUsd = typeof row.monthly_spend_usd === "number" && Number.isFinite(row.monthly_spend_usd) ? row.monthly_spend_usd : null;
   return {
     id: String(row.id), name: String(row.name || row.label || "AgentSam credential"),
-    kind, status, trackingId: prefix, secretPreview: prefix,
-    created: unixDate(Number(row.created_at_unix || 0)), expires: unixDate(expiresAtUnix),
+    kind, status, accountId: typeof row.account_id === "string" ? row.account_id : undefined,
+    trackingId: String(row.tracking_id || row.id), secretPreview: prefix,
+    created: unixDate(Number(row.created_at_unix || 0)), expires: unixDate(expiresAtUnix, "No expiration"),
     lastUsed: unixDate(row.last_used_at_unix == null ? null : Number(row.last_used_at_unix)),
-    createdBy: String(row.minted_by || "System"), permissions: scopes.includes("*") ? "All permissions" : String(scopes.length) + " permissions",
-    monthlySpend: "—", prefix, env: row.env || (kind === "service" ? "AGENTSAM_BRIDGE_KEY" : "AGENTSAM_API_KEY"),
-    authorityType: row.authority_type || (kind === "service" ? "service" : "delegated"),
-    clientType: row.client_type || "cli", subjectType: row.subject_type || "account",
-    subjectId: row.subject_id || "", mintedBy: row.minted_by || undefined, scopes,
+    createdBy: String(row.minted_by || "Unavailable"),
+    permissions: safeScopes?.includes("*") ? "Account wildcard" : safeScopes ? String(safeScopes.length) + " permissions" : "Unavailable",
+    monthlySpend: monthlySpendUsd == null ? "Unavailable" : new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(monthlySpendUsd),
+    monthlySpendUsd, observedUsage: usage && (usage.status === "partial" || usage.status === "unavailable") ? {
+      status: usage.status, source: typeof usage.source === "string" ? usage.source : "unavailable",
+      reservations: finite(usage.reservations), observations: finite(usage.observations),
+      reservedUnits: finite(usage.reserved_units), observedUnits: finite(usage.observed_units),
+      periodStartUnix: finite(usage.period_start_unix), periodEndUnix: finite(usage.period_end_unix),
+    } : undefined, prefix, env: row.env || (kind === "service" ? "AGENTSAM_BRIDGE_KEY" : "AGENTSAM_API_KEY"),
+    authorityType: row.authority_type === "service" || row.authority_type === "delegated" ? row.authority_type : undefined,
+    clientType: ["cli","ci","agent","integration"].includes(row.client_type) ? row.client_type : undefined,
+    subjectType: ["account","repo","instance","connection"].includes(row.subject_type) ? row.subject_type : undefined,
+    subjectId: row.subject_id || undefined, mintedBy: row.minted_by || undefined, scopes: safeScopes,
     createdAtUnix: Number(row.created_at_unix || 0), expiresAtUnix,
     lastUsedAtUnix: row.last_used_at_unix == null ? null : Number(row.last_used_at_unix),
     rotatedFrom: row.rotated_from || null,
@@ -333,25 +359,29 @@ function mapSettingsSecret(row: any): SettingsSecret {
   return {
     id: String(row.id), name: String(row.name || row.secret_name || ""),
     service: String(row.service || row.service_name || ""), type: row.type || row.secret_type || "api_key",
+    kind: typeof row.kind === "string" ? row.kind : undefined,
     description: row.description || null, isActive: row.is_active !== 0 && row.is_active !== false,
     expiresAt: row.expires_at == null ? null : Number(row.expires_at),
     lastUsedAt: row.last_used_at == null ? null : Number(row.last_used_at),
-    usageCount: Number(row.usage_count || 0), createdAt: Number(row.created_at || 0),
-    updatedAt: Number(row.updated_at || 0), last4: row.last4 || null,
-    cryptoFormat: row.crypto_format || null,
+    usageCount: typeof row.usage_count === "number" ? row.usage_count : null,
+    createdAt: Number(row.created_at || 0), updatedAt: Number(row.updated_at || 0), last4: row.last4 || null,
+    cryptoFormat: row.crypto_format || null, validationStatus: row.validation_status || null,
+    validatedAt: row.validated_at == null ? null : Number(row.validated_at),
+    isDefaultConnection: row.is_default_connection === true,
   };
 }
 function mapSettingsService(row: any): SettingsService {
-  let fields: SettingsService["credentialFields"] = [];
   let metadata: Record<string, unknown> = {};
   try { metadata = typeof row.metadata === "object" && row.metadata ? row.metadata : JSON.parse(String(row.metadata_json || "{}")); } catch {}
-  try { fields = Array.isArray(metadata.credential_fields) ? metadata.credential_fields : []; } catch {}
-  let capabilities: string[] = [];
-  try { capabilities = Array.isArray(metadata.capabilities) ? metadata.capabilities : []; } catch {}
+  const fields = Array.isArray(metadata.credential_fields) ? metadata.credential_fields : [];
+  const capabilities = Array.isArray(metadata.capabilities) ? metadata.capabilities.filter((value):value is string => typeof value === "string") : [];
+  const credentialEligible = typeof row.credential_eligible === "boolean" ? row.credential_eligible
+    : metadata.internal !== true && metadata.credential_storage !== "none"
+      && metadata.credential_storage !== "agentsam_api_credentials" && metadata.credential_kind !== "agentsam_api_credential";
   return {
     serviceName: String(row.service_name), label: String(row.label), kind: String(row.kind || "other"),
-    description: row.description || metadata.description || null,
-    credentialType: row.credential_type || (metadata.credential_kind === "provider_api_key" ? "api_key" : "api_key"),
+    description: row.description || (typeof metadata.description === "string" ? metadata.description : null),
+    credentialType: row.credential_type || "api_key", credentialEligible,
     credentialFields: fields, capabilities, metadata,
     isActive: row.is_active !== 0 && row.is_active !== false,
     isSystem: row.is_system === 1 || row.is_system === true, sortPriority: Number(row.sort_priority || 50),
@@ -866,6 +896,7 @@ async function liveSnapshot(): Promise<SettingsSnapshot> {
 let pendingSettingsSnapshot: Promise<SettingsSnapshot> | null = null;
 
 export const localStudioSettingsHost: SettingsHost = {
+  executionEnvironments: studioExecutionEnvironmentsHost,
   documentationHref: "/admin/settings/docs",
   // Account self-service runs on the web session; the desktop bridge does not proxy it yet.
   account: studioAccountHost,
@@ -883,11 +914,31 @@ export const localStudioSettingsHost: SettingsHost = {
   },
   async listCredentials() {
     const result = await settingsRequest<{ok:boolean;credentials?:any[]}>("/api/vault/credentials");
-    return (result.credentials || []).map(mapSettingsCredential);
+    if (!Array.isArray(result.credentials)) throw new Error("credential_inventory_unavailable");
+    return result.credentials.map(mapSettingsCredential);
+  },
+  async listCredentialAccess():Promise<SettingsCredentialAccess> {
+    const result = await settingsRequest<{ok:boolean;access?:any}>("/api/vault/credentials/access");
+    if (!result.access) throw new Error("credential_access_unavailable");
+    const a = result.access;
+    return {
+      role: typeof a.role === "string" ? a.role : null,
+      canView: a.can_view === true, canCreate: a.can_create === true,
+      canRotate: a.can_rotate === true, canRevoke: a.can_revoke === true,
+      canViewUsage: a.can_view_usage === true, spendControlsSupported: a.spend_controls_supported === true,
+      subjectTypes: Array.isArray(a.subject_types) ? a.subject_types.filter((t:unknown) => ["account","repo","instance","connection"].includes(String(t))) : [],
+    };
+  },
+  async listCredentialSubjects():Promise<SettingsCredentialSubject[]> {
+    const result = await settingsRequest<{ok:boolean;subjects?:any[]}>("/api/vault/credentials/subjects");
+    if (!Array.isArray(result.subjects)) throw new Error("credential_subject_inventory_unavailable");
+    return result.subjects.filter((row) => ["account","repo","instance","connection"].includes(row.type) && typeof row.id === "string" && typeof row.label === "string")
+      .map((row) => ({ type: row.type, id: row.id, label: row.label }));
   },
   async listPermissionOptions() {
     const result = await settingsRequest<{ok:boolean;capabilities?:any[]}>("/api/vault/credentials/capabilities");
-    return (result.capabilities || []).map((item):SettingsPermissionOption => ({
+    if (!Array.isArray(result.capabilities)) throw new Error("credential_permissions_unavailable");
+    return result.capabilities.map((item):SettingsPermissionOption => ({
       key: String(item.capability_key), domain: String(item.domain || "general"),
       verb: String(item.verb || ""), description: String(item.description || ""),
       mutating: item.is_mutating === 1 || item.is_mutating === true,
@@ -897,15 +948,17 @@ export const localStudioSettingsHost: SettingsHost = {
   async mintCredential(input:SettingsMintInput):Promise<SettingsMintResult> {
     const result = await settingsRequest<{ok:boolean;credential:any;secret_once:string;env:string}>(
       "/api/vault/credentials","POST",{
-        kind:input.kind,name:input.name,expiration:input.expiration,permissions:input.access,
+        kind:input.kind,name:input.name,expiration:input.expiration,expires_at_unix:input.expiresAtUnix,permissions:input.access,
         scopes:input.scopes,client_type:input.clientType,
         subject_type:input.subjectType || "account",subject_id:input.subjectId,
       });
+    if (!result.credential || typeof result.secret_once !== "string" || !result.secret_once) throw new Error("credential_receipt_unavailable");
     return {credential:mapSettingsCredential(result.credential),secretOnce:result.secret_once,env:result.env};
   },
   async rotateCredential(id:string):Promise<SettingsMintResult> {
     const result = await settingsRequest<{ok:boolean;credential:any;secret_once:string;env:string}>(
       "/api/vault/credentials/"+encodeURIComponent(id)+"/rotate","POST",{});
+    if (!result.credential || typeof result.secret_once !== "string" || !result.secret_once) throw new Error("credential_receipt_unavailable");
     return {credential:mapSettingsCredential(result.credential),secretOnce:result.secret_once,env:result.env};
   },
   async revokeCredential(id:string) {
@@ -913,21 +966,38 @@ export const localStudioSettingsHost: SettingsHost = {
   },
   async listSecrets() {
     const result = await settingsRequest<{ok:boolean;secrets?:any[]}>("/api/vault/secrets");
-    return (result.secrets || []).map(mapSettingsSecret);
+    if (!Array.isArray(result.secrets)) throw new Error("vault_inventory_unavailable");
+    return result.secrets.map(mapSettingsSecret);
   },
   async createSecret(input:SettingsSecretInput) {
-    await settingsRequest("/api/vault/secrets","POST",{
+    await changeSecret("/api/vault/secrets","POST",{
       service_name:input.service,secret_name:input.name,value:input.value,
       secret_type:input.type,description:input.description,
       ...(input.type === "credential" ? {kind:"credential_bundle"} : {}),
     });
   },
   async revokeSecret(id:string) {
-    await settingsRequest("/api/vault/secrets/"+encodeURIComponent(id),"DELETE");
+    await changeSecret("/api/vault/secrets/"+encodeURIComponent(id),"DELETE");
   },
   async listServices():Promise<SettingsServiceRegistry> {
-    const result = await settingsRequest<{ok:boolean;services?:any[];can_manage?:boolean}>("/api/vault/services");
-    return {services:(result.services || []).map(mapSettingsService),canManage:result.can_manage === true};
+    const result = await settingsRequest<{ok:boolean;services?:any[];can_manage?:boolean}>("/api/vault/services?inventory=all");
+    if (!Array.isArray(result.services)) throw new Error("service_registry_unavailable");
+    return {services:result.services.map(mapSettingsService),canManage:result.can_manage === true};
+  },
+  async listVaultDiagnostics():Promise<SettingsVaultDiagnostic[]> {
+    const result = await settingsRequest<{ok:boolean;items?:any[]}>("/api/vault/diagnostics");
+    if (!Array.isArray(result.items)) throw new Error("vault_diagnostic_unavailable");
+    return result.items.map((row) => ({ id: String(row.id), status: String(row.status), format: String(row.format), expired: row.expired === true }));
+  },
+  async verifySecret(id:string) {
+    await changeSecret("/api/vault/secrets/"+encodeURIComponent(id)+"/test","POST",{});
+  },
+  async selectProviderConnection(service,id,input) {
+    await changeSecret("/api/vault/providers/"+encodeURIComponent(service)+"/connection","POST",{
+      credential_id:id, ...(input?.fromEmail ? {from_email:input.fromEmail} : {}),
+      ...(input?.inboundWebhookSecret ? {inbound_webhook_secret:input.inboundWebhookSecret} : {}),
+      ...(input?.outboundWebhookSecret ? {outbound_webhook_secret:input.outboundWebhookSecret} : {}),
+    });
   },
   openSettingsUnit(unit) {
     if(typeof window!=="undefined")

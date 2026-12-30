@@ -1,8 +1,39 @@
+import { accountPolicyFor } from "./account-policy.js";
+
+// The generic terminal/runtime endpoints do not own environment definitions
+// and cannot enforce these per-workload constraints. Both entry points use
+// this guard until canonical environment policy can be resolved by identity.
+const ENVIRONMENT_CONSTRAINT_FIELDS = new Set([
+  "environment_id", "environmentId", "execution_environment_id", "executionEnvironmentId",
+  "network_policy", "networkPolicy", "secret_grants", "secretGrants", "vault_grants", "vaultGrants",
+  "secret_refs", "secretRefs", "workload_identity", "workloadIdentity",
+  "environment_revision", "environmentRevision",
+]);
+export function unsupportedRuntimeEnvironmentConstraints(body = {}) {
+  const input = body.input && typeof body.input === "object" && !Array.isArray(body.input) ? body.input : {};
+  return [...ENVIRONMENT_CONSTRAINT_FIELDS].some(field => Object.hasOwn(body, field) || Object.hasOwn(input, field));
+}
+
+export async function terminalWorkloadPolicyFailure(db, accountId) {
+  let policy;
+  try { policy = await accountPolicyFor(db, accountId); }
+  catch { return { status: 503, error: "account_policy_unavailable", message: "Account execution policy is unavailable. Try again." }; }
+  if (!policy) return { status: 503, error: "account_policy_unavailable", message: "Account execution policy is unavailable. Try again." };
+  if (Number(policy.terminal_enabled) !== 1) return { status: 403, error: "terminal_disabled", message: "Terminal workload execution is disabled by account policy." };
+  return null;
+}
+
 /**
  * Keep terminal location, isolation and provider independent. Reject ambiguous
  * defaults before the request reaches the shared ExecOS control plane.
  */
 export function validateTerminalRuntimeTarget(body = {}) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { status: 400, error: "input_invalid", message: "Select a valid runtime target." };
+  }
+  if (unsupportedRuntimeEnvironmentConstraints(body)) {
+    return { status: 422, error: "runtime_environment_constraints_unsupported", message: "The runtime endpoint cannot enforce the requested environment restrictions." };
+  }
   const lane = String(body.kind || "").trim().toLowerCase();
   const providerId = String(body.runtime_provider_id || "").trim().toLowerCase();
   const isolationMode = String(body.isolation_mode || "").trim().toLowerCase();

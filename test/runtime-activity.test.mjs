@@ -57,7 +57,7 @@ test('runtime activity redraws automatically and restores the cursor', () => {
   assert.match(output, /\x1b\[\?25h/);
 });
 
-test('/agent starts and completes product activity around the real request', async () => {
+test('explicit development adapter starts and completes product activity around the real request', async () => {
   const phases = [];
   let output = '';
   const activity = {
@@ -71,13 +71,13 @@ test('/agent starts and completes product activity around the real request', asy
     async text() { return JSON.stringify({ ok: true, answer: 'ready' }); },
   });
 
-  await runLocalAgent('inspect this repo', (text) => { output += text; }, { fetchImpl, activity, interactive: true });
+  await runLocalAgent('inspect this repo', (text) => { output += text; }, { baseUrl: 'http://127.0.0.1:8787', fetchImpl, activity, interactive: true });
   assert.deepEqual(phases, ['start:thinking', 'success:done']);
   assert.match(output, /"answer": "ready"/);
 });
 
 
-test('/agent restores product activity when the response body fails', async () => {
+test('explicit development adapter restores product activity when the response body fails', async () => {
   const phases = [];
   const activity = {
     start: (phase) => phases.push(`start:${phase}`),
@@ -91,7 +91,7 @@ test('/agent restores product activity when the response body fails', async () =
   });
 
   await assert.rejects(
-    runLocalAgent('inspect this repo', () => {}, { fetchImpl, activity, interactive: true }),
+    runLocalAgent('inspect this repo', () => {}, { baseUrl: 'http://127.0.0.1:8787', fetchImpl, activity, interactive: true }),
     /response could not be read: body interrupted/,
   );
   assert.deepEqual(phases, ['start:thinking', 'fail:response error']);

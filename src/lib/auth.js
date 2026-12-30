@@ -256,7 +256,7 @@ export async function resolveAccountAuthority(options = {}) {
   const apiKey = role === 'session' ? {} : resolveAccountApiKey(options);
   if (role === 'api-key') return apiKey.value ? apiKey : { ...apiKey, error: apiKey.error || 'account_api_key_missing' };
   if (apiKey.value) return apiKey;
-  if (clean(options.explicit) && apiKey.error) return apiKey;
+  if (apiKey.error && (clean(options.explicit) || apiKey.error === 'secure_credential_unavailable')) return apiKey;
 
   let session = readAccountSession(options);
   if (!session) {

@@ -91,7 +91,6 @@ const resolveAccountAuth = lazyCommand('./lib/account-session.js', 'resolveAccou
 import fs from 'node:fs';
 const repositoryRoot = lazyCommand('./knowledge/config.js', 'repositoryRoot');
 import { renderCommandHelp, renderHelpOverview, runHelp } from './ui/cli/help.js';
-const hydrateSecureCredentials = lazyCommand('./security/local-vault.js', 'hydrateSecureCredentials');
 import { getCliCommand, printAssistTip, suggestCliCommands } from './cli/command-catalog.js';
 import { renderCliError } from '../packages/agentsam-errors/src/cli.js';
 import { applyGlobalFlags, parseGlobalFlags, forwardCommandArgs } from './cli/global-flags.js';
@@ -389,8 +388,6 @@ const command = requestedCommand && !requestedCommand.startsWith('-') ? (getCliC
 const rest = forwardCommandArgs(parsedGlobals);
 const optionArgs = rest.includes('--') ? rest.slice(0, rest.indexOf('--')) : rest;
 const helpRequested = optionArgs.includes('--help') || optionArgs.includes('-h');
-const lightweight = ['--version', '-v', '--help', '-h', 'help'].includes(command) || helpRequested;
-if (!lightweight) await hydrateSecureCredentials(process.env);
 
 const catalogEntry = command && !command.startsWith('-') ? getCliCommand(command) : null;
 if (catalogEntry && process.stderr.isTTY && (parsedGlobals.flags.verbose || rest.includes('--verbose')) && command !== 'help' && !rest.includes('--help') &&

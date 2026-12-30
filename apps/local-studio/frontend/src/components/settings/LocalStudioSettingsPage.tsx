@@ -8,7 +8,6 @@ import { toast } from "sonner";
 import { SettingsProductPage, type SettingsUnitId } from "@inneranimalmedia/agentsam-settings";
 import { localStudioSettingsManifest } from "./localStudioSettingsManifest";
 import { localStudioSettingsHost } from "./localStudioSettingsHost";
-import { SettingsKeysPage } from "@inneranimalmedia/agentsam-key-manager/SettingsKeysPage";
 import { LiveKeysSettingsPage } from "./LiveKeysSettingsPage";
 import { AppsManagementPage } from "./AppsManagementPage";
 import { BrowserSettings } from "./BrowserSettings";
@@ -114,7 +113,6 @@ export function LocalStudioSettingsPage({
       }}
       renderCustomView={(unit, view) => {
         if (unit === "general" && view === "security") return <PasskeysSettings />;
-        if (unit === "keys" && view === "services") return <SettingsKeysPage view={view} host={settingsHost} />;
         if (unit === "keys") return <LiveKeysSettingsPage view={view} embedded />;
         if (unit === "connections") return <ConnectionsSettings view={view} code={connectionCode} onCodeHandled={clearConnectionCode} />;
         if (unit === "runtime") return <RuntimeManagerPage embedded />;

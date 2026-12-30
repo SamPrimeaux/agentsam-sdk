@@ -349,7 +349,7 @@ export async function syncTerminalSession(env, accountId, sessionId, options = {
     }, options);
   } catch (error) {
     const code = clean(error?.code);
-    if (error?.status === 404 || code === 'http_404' || code === 'pty_session_not_found') {
+    if (error?.status === 404 && code === 'pty_session_not_found') {
       const now = nowSeconds(options.now);
       await env.DB.prepare("UPDATE terminal_sessions SET status='closed',close_reason='daemon_restarted',closed_at=?,updated_at=? WHERE id=? AND account_id=?")
         .bind(now, now, row.id, clean(accountId)).run();
@@ -408,7 +408,7 @@ async function daemonSessionCall(env, accountId, sessionId, action, { method = '
     response = await invokeSessionRuntime(env, owner, row.connection_id, operation, input, options);
   } catch (error) {
     const code = clean(error?.code);
-    if (error?.status === 404 || code === 'http_404' || code === 'pty_session_not_found') {
+    if (error?.status === 404 && code === 'pty_session_not_found') {
       const now = nowSeconds(options.now);
       await env.DB.prepare("UPDATE terminal_sessions SET status='closed',close_reason='daemon_restarted',closed_at=?,updated_at=? WHERE id=? AND account_id=?")
         .bind(now, now, row.id, owner).run();
@@ -449,28 +449,44 @@ export async function closeTerminalSession(env, accountId, sessionId, input = {}
   const row = await env.DB.prepare('SELECT * FROM terminal_sessions WHERE id=? AND account_id=?')
     .bind(clean(sessionId), clean(accountId)).first();
   if (!row) fail('terminal_session_not_found');
-  if (row.status === 'closed') return { session: publicSession(row), daemon_closed: false };
+  if (row.status === 'closed') return { session: publicSession(row), daemon_closed: false, release_confirmed: false };
   const reason = CLOSE_REASONS.has(clean(input.reason)) ? clean(input.reason) : 'user_closed';
-  let daemonClosed = input.daemon_closed === true || input.daemonClosed === true;
+  // Native/CLI clients can settle their own local-close receipt for backward
+  // compatibility. This is reported, not independently verified. ExecOS
+  // evidence is supplied by the server-side route, never from request JSON.
+  const clientReported = input.daemon_closed === true || input.daemonClosed === true;
+  const execosConfirmed = options.execosConfirmed === true;
+  let daemonClosed = clientReported || execosConfirmed;
   let daemonGone = false;
+  let independentlyConfirmed = execosConfirmed;
   try {
     const connection = daemonClosed ? null : await ownedRuntimeConnection(env, clean(accountId), row.connection_id);
     if (connection && row.daemon_session_id) {
       const closed = await invokeSessionRuntime(env, clean(accountId), row.connection_id, 'terminal.sessions.close', {
         session_id: row.daemon_session_id,
       }, options);
-      daemonClosed = closed?.ok === true || closed?.closed === true;
+      // A bare successful transport response or an unrelated session is not
+      // proof of termination. All current Go/Rust/Python PTY daemons return
+      // closed:true and a session id (older releases omit the id).
+      daemonClosed = closed?.closed === true
+        && (!closed.session_id || closed.session_id === row.daemon_session_id);
+      independentlyConfirmed = daemonClosed;
     }
   } catch (error) {
     daemonClosed = false;
-    daemonGone = error?.status === 404 || ['http_404', 'pty_session_not_found'].includes(clean(error?.code));
+    // Generic HTTP 404 could be an absent route or a stale tunnel, not a
+    // missing session. The daemon's precise PTY code is required as evidence.
+    daemonGone = error?.status === 404 && clean(error?.code) === 'pty_session_not_found';
+    independentlyConfirmed = daemonGone;
   }
+  if (!daemonClosed && !daemonGone) fail('terminal_session_close_unverified');
   const now = nowSeconds(options.now);
   const finalReason = daemonGone && reason === 'user_closed' && !options.preserveCloseReason
     ? 'daemon_restarted' : reason;
   await env.DB.prepare("UPDATE terminal_sessions SET status='closed',close_reason=?,closed_at=?,updated_at=? WHERE id=? AND account_id=?")
     .bind(finalReason, now, now, row.id, clean(accountId)).run();
-  return { session: publicSession({ ...row, status: 'closed', close_reason: finalReason, closed_at: now }), daemon_closed: daemonClosed };
+  return { session: publicSession({ ...row, status: 'closed', close_reason: finalReason, closed_at: now }),
+    daemon_closed: daemonClosed, release_confirmed: independentlyConfirmed };
 }
 
 export async function sweepExpiredTerminalSessions(env, options = {}) {

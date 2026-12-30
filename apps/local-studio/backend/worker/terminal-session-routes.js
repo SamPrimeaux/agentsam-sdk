@@ -59,8 +59,12 @@ async function execosClose(env, accountId, daemonSessionId) {
       },
     );
     const payload = await upstream.json().catch(() => ({}));
-    if (upstream.ok || upstream.status === 404) {
-      return { state: upstream.status === 404 ? 'already_gone' : 'closed', status: upstream.status };
+    const missing = clean(payload?.error?.code || payload?.error || payload?.code);
+    if (upstream.status === 404 && ['pty_session_not_found', 'terminal_session_not_found'].includes(missing)) {
+      return { state: 'already_gone', status: 404 };
+    }
+    if (upstream.ok && (upstream.status === 204 || payload?.closed === true || payload?.ok === true)) {
+      return { state: 'closed', status: upstream.status };
     }
     return { state: 'failed', status: upstream.status, error: clean(payload?.error) || `execos_http_${upstream.status}` };
   } catch (error) {
@@ -237,9 +241,10 @@ export async function handleTerminalSessionRoute(request, env, identity = {}, op
   // issued would report a fake axis. Legacy rows without a surface prefix
   // keep the hosted behavior they were recorded under.
   const surface = terminalSessionSurface(record);
-  const execos = !surface || surface === 'web'
+  const execos = (!surface || surface === 'web') && record.status !== 'closed'
     ? await closeExecos(env, accountId, record.daemon_session_id)
     : { state: 'not_applicable', surface };
+  const execosConfirmed = execos.state === 'closed' || execos.state === 'already_gone';
   let closed;
   try {
     closed = await closeTerminalSession(env, accountId, record.id, {
@@ -247,6 +252,7 @@ export async function handleTerminalSessionRoute(request, env, identity = {}, op
       daemon_closed: daemonAlreadyClosed,
     }, {
       ...options,
+      execosConfirmed,
       // ExecOS confirmed its side closed/gone, so a daemon 404 does not
       // rewrite a user close into daemon_restarted.
       preserveCloseReason: execos.state === 'closed' || execos.state === 'already_gone' || daemonAlreadyClosed,
@@ -265,6 +271,7 @@ export async function handleTerminalSessionRoute(request, env, identity = {}, op
     record: 'closed',
     close_reason: closed.session?.close_reason || reason,
     daemon_closed: closed.daemon_closed === true,
+    release_confirmed: closed.release_confirmed === true,
     execos,
   });
 }

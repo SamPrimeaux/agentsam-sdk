@@ -278,7 +278,7 @@ function patchBrowserSessionEmail(email, options = {}) {
 
 export async function collectWhoami(options = {}) {
   const env = options.env || process.env;
-  const apiKey = resolveAccountApiKey({ env, explicit: options.token || '', home: options.home });
+  const apiKey = resolveAccountApiKey({ env, explicit: options.token || '', home: options.home, disableOsStore: options.disableOsStore, localVaultKey: options.localVaultKey });
   let browserSession = describeAccountSession({ env, home: options.home });
   const authorityLoader = options.authorityLoader || resolveAccountAuthority;
   const active = options.offline === true
@@ -288,6 +288,7 @@ export async function collectWhoami(options = {}) {
     explicit: options.token || '',
     credentialRole: options.credentialRole,
     home: options.home,
+    disableOsStore: options.disableOsStore, localVaultKey: options.localVaultKey,
     nowMs: options.nowMs,
     skewMs: options.skewMs,
     refreshImpl: options.refreshImpl,
@@ -295,7 +296,7 @@ export async function collectWhoami(options = {}) {
     fetchImpl: options.fetchImpl,
     signal: options.signal,
   });
-  const credentials = listProviderCredentialStatus({ env, home: options.home, disableOsStore: options.disableOsStore });
+  const credentials = listProviderCredentialStatus({ env, home: options.home, disableOsStore: options.disableOsStore, localVaultKey: options.localVaultKey });
   const localTerminal = options.localTerminal
     || await collectLocalTerminalContext({ env, home: options.home });
   const platformIssuer = resolvePlatformAccountIssuer(env);
@@ -342,7 +343,7 @@ export async function collectWhoami(options = {}) {
       configured: Boolean(apiKey.value || apiKey.error),
       kind: 'agentsam_api_key',
       source: apiKey.source || null,
-      valid: apiKey.error ? false : null,
+      valid: apiKey.error === 'invalid_api_key_prefix' ? false : null,
       error: apiKey.error || null,
     },
     browser_session: {
@@ -569,7 +570,7 @@ export async function collectWhoami(options = {}) {
       reauth,
       active_auth: {
         ...base.active_auth,
-        valid: false,
+        valid: rejected ? false : null,
         error: message,
         next: reauth && activeKind === 'agentsam_api_key'
           ? 'AGENTSAM_API_KEY was rejected. Your saved login is a separate credential and is not substituted. Replace or unset the key; check the login with: agentsam whoami --authority session'
@@ -577,7 +578,7 @@ export async function collectWhoami(options = {}) {
           ? 'source ~/.agentsam/load-agent-env.sh'
           : 'agentsam login  # or agentsam whoami --json for detail',
       },
-      api_key: activeKind === 'agentsam_api_key' ? { ...base.api_key, valid: false, error: message } : base.api_key,
+      api_key: activeKind === 'agentsam_api_key' ? { ...base.api_key, valid: rejected ? false : null, error: message } : base.api_key,
       terminal: safeTerminalContext(localTerminal),
     };
   }

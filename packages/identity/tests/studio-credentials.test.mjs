@@ -167,3 +167,19 @@ it('rechecks exact KMS ceiling even if persisted root changes after issuance', a
   sqlite.prepare('UPDATE agentsam_api_credentials SET scopes_json=? WHERE id=?').run(JSON.stringify(['kms.*']),root.id);
   assert.equal(await lookupServiceApiKey(db,child.secret_once),null);
 });
+
+it('stages replacement without revoking working credential; rejects duplicate pending replacement and malformed expirations',async()=>{
+  const {sqlite,db}=createDb();
+  const env={DB:db};
+  const first=await mintStudioCredential(env,{accountId:'acct_test',name:'existing'});
+  const replacement=await rotateStudioCredential(env,{accountId:'acct_test',credentialId:first.id,preservePrevious:true});
+  assert.equal((await lookupAccountApiKey(db,first.secret_once)).id,first.id);
+  assert.equal((await lookupAccountApiKey(db,replacement.secret_once)).id,replacement.id);
+  await assert.rejects(rotateStudioCredential(env,{accountId:'acct_test',credentialId:first.id,preservePrevious:true}),/credential_rotation_conflict/);
+  await revokeStudioCredential(env,{accountId:'acct_test',credentialId:first.id});
+  assert.equal(await lookupAccountApiKey(db,first.secret_once),null);
+  assert.equal((await lookupAccountApiKey(db,replacement.secret_once)).id,replacement.id);
+  for(const expiry of [0,-1,1,NaN,'not-a-date',1.5])
+    await assert.rejects(mintStudioCredential(env,{accountId:'acct_test',expiresAtUnix:expiry}),/credential_expiration_invalid/);
+  sqlite.close();
+});

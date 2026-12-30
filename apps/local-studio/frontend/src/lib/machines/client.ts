@@ -99,6 +99,8 @@ export class MachineProbeError extends Error implements MachineProbeErrorFields 
 }
 
 const PROBE_MESSAGES: Record<string, string> = {
+  account_policy_denied: "Your account execution policy does not permit this operation. Review Settings → Agents → Policy.",
+  environment_policy_unsupported: "The selected runtime cannot enforce those environment restrictions. No workload was launched.",
   session_expired: "Your sign-in expired. Sign in again, then check the connection.",
   connection_not_found: "This connection no longer exists on your account. Refresh your devices.",
   connection_disabled: "This connection is disabled. Enable it, then check again.",

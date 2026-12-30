@@ -26,7 +26,7 @@ export async function resolveStudioAccountCredential(request, env) {
   return { ...credential, accountId: account.id };
 }
 
-export async function resolveStudioGoalsCliAccount(request, env, { requiredScope = 'models.invoke' } = {}) {
+export async function resolveStudioGoalsCliCredential(request, env, { requiredScope = 'models.invoke' } = {}) {
   const credential = await resolveStudioAccountCredential(request, env);
   if (!credential) return null;
   const permissions = credential.scopes;
@@ -35,7 +35,11 @@ export async function resolveStudioGoalsCliAccount(request, env, { requiredScope
     || (['models.invoke', 'models.list'].includes(requiredScope) && permissions.includes('models:invoke'));
   if (!hasContext || !hasOperation) return null;
 
-  return credential.accountId;
+  return credential;
+}
+
+export async function resolveStudioGoalsCliAccount(request, env, options = {}) {
+  return (await resolveStudioGoalsCliCredential(request, env, options))?.accountId ?? null;
 }
 
 export async function accountCredentialAllowsTool(db, credential, tool) {

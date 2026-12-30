@@ -35,13 +35,13 @@ export function windowFor(total, selected, rows = MENU_ROWS, offset = 0) {
   return Math.max(0, Math.min(start, total - rows));
 }
 
-export function renderStatusLine({ model = 'auto', cwd = '', cols = 80, color = true, brand: brandInput = null } = {}) {
+export function renderStatusLine({ model = 'auto', cwd = '', reasoning, processing, cols = 80, color = true, brand: brandInput = null } = {}) {
   const brand = resolveCliBrandProfile(brandInput);
-  const origin = '  ' + model + (cwd ? ' · ' + cwd : '');
+  const origin = '  ' + [model, reasoning && reasoning !== 'auto' ? 'effort ' + reasoning : '', processing && processing !== 'default' ? processing : '', cwd].filter(Boolean).join(' · ');
   const right = cols >= 55 ? '← agent prompt · ? for shortcuts  ' : cols >= 24 ? '/ · ?  ' : '';
   const left = fitVisible(origin, Math.max(0, cols - visibleWidth(right) - (right ? 2 : 0)));
   const gap = Math.max(0, cols - visibleWidth(left) - visibleWidth(right));
-  return paint(left, hex(brand.accent || PALETTE.teal300), color) + ' '.repeat(gap) + paint(right, hex(PALETTE.dim), color);
+  return paint(left, hex(brand.accent || PALETTE.teal300), color) + ' '.repeat(gap) + paint(right, TERMINAL_FOREGROUND, color);
 }
 
 export function renderSlashMenu({ items, selected = 0, offset = 0, cols = 80, rows = MENU_ROWS, color = true, brand: brandInput = null }) {
@@ -70,7 +70,7 @@ export function renderSlashMenu({ items, selected = 0, offset = 0, cols = 80, ro
 }
 
 export const SHORTCUT_COLUMNS = Object.freeze([
-  { title: 'Compose', rows: [['/', 'slash commands'], ['?', 'keyboard shortcuts'], ['← (empty)', 'compose a local agent goal'], ['↑ / ↓', 'input history']] },
+  { title: 'Compose', rows: [['/', 'slash commands'], ['?', 'keyboard shortcuts'], ['← (empty)', 'compose an agent goal'], ['↑ / ↓', 'input history']] },
   { title: 'Edit', rows: [['ctrl+a / ctrl+e', 'start / end of line'], ['ctrl+u / ctrl+k', 'delete to start / end'], ['ctrl+w', 'delete previous word'], ['ctrl+l', 'clear screen']] },
   { title: 'Session', rows: [['enter', 'send'], ['esc', 'close menu / panel'], ['ctrl+c', 'cancel line · twice to exit'], ['/exit', 'leave AgentSam']] },
 ]);
@@ -143,7 +143,8 @@ export function installPromptBox(rl, { output = process.stdout, getStatus = () =
   const placeholder = brand.prompt || PLACEHOLDER;
   const original = rl._ttyWrite.bind(rl);
   const state = { items: [], selected: 0, offset: 0, panel: false, suspended: false };
-  const cols = () => output.columns || 80;
+  // Reserve the rightmost cell so a status row never triggers auto-wrap.
+  const cols = () => Math.max(1, (output.columns || 80) - 1);
   const col = () => { try { return rl.getCursorPos().cols + 1; } catch { return 1; } };
 
   function below(lines) {
@@ -161,8 +162,9 @@ export function installPromptBox(rl, { output = process.stdout, getStatus = () =
         : typing ? renderSlashMenu({ items: [], cols: cols(), color, brand }) : [];
     below([status, ...lines]);
     if (!rl.line) {
-      const text = paint(placeholder, hex(PALETTE.subtle), color);
-      output.write(`${text}\x1b[${placeholder.length}D`);
+      const clipped = fitVisible(placeholder, Math.max(0, cols() - col() + 1));
+      const text = paint(clipped, TERMINAL_FOREGROUND, color);
+      if (clipped) output.write(`${text}\x1b[${visibleWidth(clipped)}D`);
     } else output.write('\x1b[0K');
   }
   const searchable = [...commands, ...CATALOG_SLASH_COMMANDS.filter((entry) => !commands.some((existing) => existing.cmd === entry.cmd))];
@@ -219,9 +221,9 @@ export function installPromptBox(rl, { output = process.stdout, getStatus = () =
       state.suspended = true; closeMenu();
       try { output.write('\n\r\x1b[0J\x1b[1A\r\x1b[0K'); } catch { /* ignore */ }
     },
-    resume() {
+    resume({redraw: shouldRedraw = true} = {}) {
       if (!state.suspended) return; // resume exactly once
-      state.suspended = false; refreshMenu(); redraw();
+      state.suspended = false; refreshMenu(); if (shouldRedraw) redraw();
     },
     get suspended() { return state.suspended; },
   };

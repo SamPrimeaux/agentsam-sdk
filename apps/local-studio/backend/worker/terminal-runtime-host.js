@@ -12,6 +12,7 @@ import { listMachines, mintMachineEnrollment, updateMachine, rotateMachineCreden
 import { createTerminalSession, listTerminalSessions, closeTerminalSession, writeTerminalSessionInput, readTerminalSessionOutput, signalTerminalSession, recordTerminalSession } from './terminal-sessions.js';
 import { reconcileContainerInstances } from './container-instances.js';
 import { emitRuntimeProbeFact } from './analytics-service.js';
+import { terminalWorkloadPolicyFailure, unsupportedRuntimeEnvironmentConstraints } from './terminal-connect-policy.js';
 import { canonicalCodeFromHttpStatus, grpcStatusForCode } from '@inneranimalmedia/agentsam-errors';
 
 import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
@@ -605,7 +606,7 @@ const PROBE_REASONS = new Set([
   'session_expired', 'connection_not_found', 'connection_disabled',
   'connection_not_selectable', 'credential_missing', 'device_credential_invalid',
   'endpoint_unreachable', 'daemon_timeout', 'daemon_error', 'daemon_not_found',
-  'unknown',
+  'account_policy_denied', 'environment_policy_unsupported', 'unknown',
 ]);
 
 export function sanitizeRuntimeErrorCode(value) {
@@ -633,6 +634,12 @@ export function classifyRuntimeProbeFailure(error, connection = null) {
   if (['authenticated_account_required', 'unauthorized', 'session_expired'].includes(lower)
       || lower.includes('session_expired')) {
     return make('session_expired', 401, 'sign_in', 'unknown', { retryable: false });
+  }
+  if (['terminal_disabled', 'account_policy_unavailable'].includes(lower)) {
+    return make('account_policy_denied', lower === 'account_policy_unavailable' ? 503 : 403, 'review_account_policy', 'unknown', { retryable: lower === 'account_policy_unavailable' });
+  }
+  if (lower === 'runtime_environment_constraints_unsupported') {
+    return make('environment_policy_unsupported', 422, 'use_supported_runtime_configuration', 'unknown', { retryable: false });
   }
   if (lower.includes('connection_not_found') || lower === 'machine_connection_not_found' || lower === 'agentsamd_machine_not_found'
       || lower === 'machine_not_found') {
@@ -899,6 +906,14 @@ export async function listRuntimeConnections(env, accountId, lane = null) {
 // (see runtime-protocol selection); execution stays strict.
 const RUNTIME_PROBE_OPERATIONS = new Set(['runtime.verify', 'terminal.sessions.list']);
 
+// Terminal/interactive workload launch is denied when the existing account
+// terminal switch is off. Inspection and cleanup remain available. Network
+// tool policy does not constitute an OS firewall and is not advertised as one.
+const TERMINAL_WORKLOAD_OPERATIONS = new Set([
+  'terminal.execute', 'runtime.exec', 'terminal.exec',
+  'terminal.sessions.create', 'terminal.sessions.input',
+  'container.create', 'container.start', 'container.connect', 'container.exec',
+]);
 export async function invokeRuntimeOperation(env, accountId, input = {}) {
   const owner = clean(accountId);
   if (!owner) throw fail('authenticated_account_required');
@@ -908,11 +923,19 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
   if (!['local', 'remote', 'sandbox'].includes(lane)) throw fail('runtime_execution_lane_invalid');
   const connectionId = clean(input.connection_id || input.connectionId) || null;
   const payload = input.input && typeof input.input === 'object' && !Array.isArray(input.input) ? input.input : {};
+  if (unsupportedRuntimeEnvironmentConstraints(input)) {
+    throw fail('runtime_environment_constraints_unsupported');
+  }
+
   // Approval gate: creating or deleting a container on the user's machine
   // needs the explicit confirmation the UI collects; the session alone
   // (or an agent replaying this route) is not that approval.
   if (['container.create', 'container.delete'].includes(operation) && payload.confirm !== true) {
     throw fail('container_confirmation_required');
+  }
+  if (TERMINAL_WORKLOAD_OPERATIONS.has(operation)) {
+    const policy = await terminalWorkloadPolicyFailure(env?.DB, owner);
+    if (policy) throw fail(policy.error);
   }
   const probe = Boolean(connectionId) && RUNTIME_PROBE_OPERATIONS.has(operation);
   const started = Date.now();

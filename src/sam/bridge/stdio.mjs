@@ -17,7 +17,6 @@ import { AgentSamClient } from '../client.js';
 import { createSamOS } from '../os.js';
 import { stdioMode, assertLocalDecisionInput } from './policy.mjs';
 import { createAuthorizedAgentControlClient } from '../../acp/client.js';
-import { hydrateSecureCredentials } from '../../security/local-vault.js';
 
 const sam = new AgentSamClient({ os: createSamOS(), cwd: process.cwd(), autoSeed: false });
 const modeFor = id => stdioMode(typeof id === 'string' ? sam.os.get(id) : null);
@@ -30,7 +29,6 @@ function redactAccountContext(value) {
     .map(([key, child]) => [key, redactAccountContext(child)]));
 }
 
-try { hydrateSecureCredentials(process.env); } catch { /* environment/session auth may already be present */ }
 
 function insideRoot(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input))

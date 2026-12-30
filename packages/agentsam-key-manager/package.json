@@ -12,6 +12,7 @@
       "types": "./src/pages/IntegrationsPage.d.ts",
       "default": "./src/pages/IntegrationsPage.jsx"
     },
+    "./contracts": "./src/contracts.ts",
     "./SettingsKeysPage": "./src/pages/SettingsKeysPage.tsx"
   },
   "peerDependencies": {

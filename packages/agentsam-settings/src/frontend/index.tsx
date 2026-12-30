@@ -11,6 +11,7 @@ import { SettingsDesignSpecSheet } from "./design-spec";
 import { BrandPluginWorkspace } from "./brand-workspace";
 import { AgentInstructionsEditor } from "./agent-instructions-editor";
 import { SettingsStoragePanel } from "./storage";
+import { SettingsExecutionEnvironmentsPanel } from "./execution-environments";
 import { SettingsKeysPage } from "@inneranimalmedia/agentsam-key-manager/SettingsKeysPage";
 export { SettingsBillingPanel } from "./billing";
 import { SettingsThemeGallery } from "./themes";
@@ -2681,22 +2682,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
     </Section>;
   }
   if(view==="cloud"){
-    return <Section title="Cloud agent execution" description="Remote runners are separate from saved agent profiles and connected provider accounts.">
-      {snapshot.cloudAgents.length ? <Catalog items={snapshot.cloudAgents} /> : (
-        <div className="rounded-2xl border border-dashed border-border/70 p-6">
-          <p className="text-[14px] font-medium">No remote runner is connected yet.</p>
-          <p className="mt-2.5 max-w-2xl text-[12px] leading-6 text-muted-foreground">
-            Your saved agent profiles and local runtime remain available. Connect a machine or hosted execution lane before expecting work to run remotely.
-          </p>
-          {host.openSettingsUnit ? <div className="mt-5 flex flex-wrap gap-3">
-            <button type="button" onClick={() => host.openSettingsUnit?.("runtime")}
-              className="min-h-11 rounded-full border border-border px-4 py-2.5 text-[12px] font-medium hover:bg-muted">Configure machines &amp; runtimes</button>
-            <button type="button" onClick={() => host.openSettingsUnit?.("customize")}
-              className="min-h-11 rounded-full border border-border px-4 py-2.5 text-[12px] font-medium hover:bg-muted">Manage provider connections</button>
-          </div> : null}
-        </div>
-      )}
-    </Section>;
+    return <SettingsExecutionEnvironmentsPanel snapshot={snapshot} host={host}/>;
   }
   if(view==="policy"){
     return <Section title="Agent execution policy" description="Control when AgentSam can delegate work, run in parallel, and call connected MCP tools.">

@@ -104,7 +104,7 @@ export async function runCredentials(argv = [], options = {}) {
     drift: parsed.drift,
     namesOnly: parsed.namesOnly,
     noNetwork: parsed.noNetwork || !parsed.verify,
-    hostedLoader: options.hostedLoader, disableOsStore: options.disableOsStore, execute: options.execute, requestStudio: options.requestStudio, modelStatusLoader: options.modelStatusLoader, fetchImpl: options.fetchImpl,
+    hostedLoader: options.hostedLoader, disableOsStore: options.disableOsStore, localVaultKey: options.localVaultKey, execute: options.execute, requestStudio: options.requestStudio, modelStatusLoader: options.modelStatusLoader, fetchImpl: options.fetchImpl,
   });
 
   if (parsed.json) {

@@ -45,7 +45,7 @@ function json(body, status) {
  * Local SQLite remains an explicit development/test adapter, never the
  * production default for this route.
  */
-export async function handleAgentControlRequest(request, env, accountId, actorId = accountId, { authenticatedSession = false, providerFetch = fetch } = {}) {
+export async function handleAgentControlRequest(request, env, accountId, actorId = accountId, { authenticatedSession = false, credentialId = null, providerFetch = fetch } = {}) {
   if (!env?.DB || typeof env.DB.prepare !== "function") {
     return json({ ok: false, error: "agent_control_database_unavailable" }, 503);
   }
@@ -72,10 +72,10 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
     if (action !== 'get' && request.method === 'POST') {
       const blocked = assertMutationGuards(request); if (blocked) return blocked;
       if (action === 'reserve') {
-        try { return json(await reserveAcpSpend(env.DB, accountId, runId, await request.json()), 201); }
+        try { return json(await reserveAcpSpend(env.DB, accountId, runId, await request.json(), {credentialId}), 201); }
         catch (error) { return refused(error, 'spend_reservation_failed', RESERVATION_REFUSED[error?.code || error?.message] || 'Model spend reservation refused'); }
       }
-      try { return json(await recordAcpSpend(env.DB, accountId, runId, await request.json()), 201); }
+      try { return json(await recordAcpSpend(env.DB, accountId, runId, await request.json(), {credentialId}), 201); }
       catch (error) { return refused(error, 'spend_observation_failed', 'Model spend observation refused'); }
     }
   }

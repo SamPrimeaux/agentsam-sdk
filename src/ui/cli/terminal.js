@@ -126,7 +126,8 @@ export function renderWhoamiHeader(status = {}, { color = true, companion = null
     ? 'AgentSam API Key'
     : authority ? String(authority) : null;
   const credential = status.credential?.name || status.device?.name
-    || (status.browser_session?.configured ? 'authenticated session' : null);
+    || (authorityLabel?.includes('API') && status.api_key?.configured ? 'account key · ' + (status.api_key.source || 'source unknown')
+      : status.browser_session?.configured ? (status.authenticated ? 'verified sign-in session' : 'stored sign-in session · unverified') : null);
   const sessionId = status.session?.id || status.session_id || null;
   const online = status.authenticated || status.loggedIn
     ? 'Online' : status.active_auth?.reachability === 'unreachable' ? 'Unreachable' : 'Not signed in';

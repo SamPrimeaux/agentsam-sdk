@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateTerminalRuntimeTarget } from "./terminal-connect-policy.js";
+import { terminalWorkloadPolicyFailure, validateTerminalRuntimeTarget } from "./terminal-connect-policy.js";
 
 test("sandbox lane requires an explicit provider or registered connection", () => {
   assert.equal(validateTerminalRuntimeTarget({ kind: "sandbox", connection_id: "runtime-auto" })?.error, "sandbox_provider_required");
@@ -24,4 +24,27 @@ test("reconnect session identity is carried and validated", () => {
   assert.equal(validateTerminalRuntimeTarget({ kind: "local", session_id: "pty_abc123", terminal_session_id: "term_abc123" }), null);
   assert.equal(validateTerminalRuntimeTarget({ kind: "local", session_id: "../escape" })?.error, "invalid_terminal_session_id");
   assert.equal(validateTerminalRuntimeTarget({ kind: "local", terminal_session_id: "x".repeat(200) })?.error, "invalid_terminal_session_id");
+});
+
+test("hosted terminal connect fails closed on environment constraints without enforcement", () => {
+  for (const body of [
+    {kind:"sandbox", connection_id:"conn_sandbox",environment_id:"unbound"},
+    {kind:"remote",network_policy:{mode:"deny"}},
+    {kind:"local",input:{vault_grants:["secret_ref"]}},
+  ]) {
+    assert.equal(validateTerminalRuntimeTarget(body)?.status,422);
+    assert.equal(validateTerminalRuntimeTarget(body)?.error,"runtime_environment_constraints_unsupported");
+  }
+});
+
+test("direct and hosted terminal workload policy share the account terminal kill switch", async () => {
+  const db = terminal_enabled => ({
+    prepare: sql => {
+      assert.match(sql,/agentsam_account_policy/);
+      return {bind: owner => { assert.equal(owner,"acct_owner"); return {first: async()=>({terminal_enabled})}; }};
+    },
+  });
+  assert.equal(await terminalWorkloadPolicyFailure(db(1),"acct_owner"),null);
+  assert.equal((await terminalWorkloadPolicyFailure(db(0),"acct_owner")).status,403);
+  assert.equal((await terminalWorkloadPolicyFailure(null,"acct_owner")).status,503);
 });

@@ -1,5 +1,5 @@
 import { resolveAccountProviderCredential } from './provider-credential-runtime.js';
-import { resolveStudioGoalsCliAccount } from './studio-goals-auth.js';
+import { resolveStudioGoalsCliCredential } from './studio-goals-auth.js';
 
 const PROVIDER_SERVICES = Object.freeze({
   openai: ['openai'],
@@ -43,22 +43,40 @@ export async function handleSdkProviderCredentialRequest(request, env, options =
   if (!String(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) {
     return json({ ok: false, error: 'json_content_type_required' }, 415);
   }
-  const resolveAccount = options.resolveAccount || resolveStudioGoalsCliAccount;
+  // Raw provider material is for the explicitly authorized native CLI
+  // process, not a web/renderer session. Browser-origin requests never receive it.
+  const auth = request.headers.get('authorization') || '';
+  if (request.headers.get('cookie') || request.headers.get('origin') || request.headers.get('sec-fetch-site')
+      || !/^Bearer\s+\S+$/i.test(auth)) {
+    return json({ok:false,error:'provider_credential_native_bearer_required'},403);
+  }
+  const explicitKey = /^Bearer\s+(?:aak_|brk_)/i.test(auth);
+  const resolveAccount = options.resolveAccount || (async (req, host) => {
+    const credential = await resolveStudioGoalsCliCredential(req,host);
+    if (!credential) return null;
+    // A model invocation grant alone is not a grant to export the upstream
+    // provider key (which could be used directly outside AgentSam's controls).
+    // Existing explicit full-account credentials are the compatibility lane.
+    if (!credential.scopes.includes('*')) throw Object.assign(new Error('provider_credential_export_denied'),{code:'provider_credential_export_denied'});
+    return credential.accountId;
+  });
   let accountId = '';
   try {
     // Native CLI sessions and browser sessions are the primary identity path.
     // Scoped aak_* credentials remain supported for headless/API-key clients.
-    const principal = typeof options.resolveSessionUser === 'function'
+    const principal = !explicitKey && typeof options.resolveSessionUser === 'function'
       ? await options.resolveSessionUser(request, env)
       : null;
     if (principal?.id) {
       const resolveAccountIdForUser = options.resolveAccountIdForUser;
       accountId = clean(await resolveAccountIdForUser?.(env.DB, principal.id));
       if (!accountId) return json({ ok: false, error: 'account_membership_unavailable' }, 403);
+      if (options.authorizeSession && !await options.authorizeSession(accountId,principal.id)) return json({ok:false,error:'provider_credential_export_denied'},403);
     } else {
       accountId = clean(await resolveAccount(request, env));
     }
-  } catch {
+  } catch (error) {
+    if (error?.code==='provider_credential_export_denied') return json({ok:false,error:error.code},403);
     // Do not downgrade an identity-store failure into an API-key fallback.
     return json({ ok: false, error: 'identity_store_unavailable', retryable: true }, 503);
   }

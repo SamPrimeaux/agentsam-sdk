@@ -77,78 +77,14 @@ export type SettingsCapabilities = {
   capabilities: SettingsCapability[];
 };
 
-export type CredentialKind = "account" | "service" | "provider";
-
-export type SettingsCredential = {
-  id: string;
-  name: string;
-  kind: CredentialKind;
-  provider?: string;
-  status: "active" | "revoked" | "expired";
-  trackingId: string;
-  secretPreview: string;
-  created: string;
-  expires: string;
-  lastUsed: string;
-  createdBy: string;
-  permissions: string;
-  monthlySpend: string;
-  /** Safe projections from agentsam_api_credentials; never contains the plaintext key. */
-  prefix?: string;
-  env?: string;
-  authorityType?: "delegated" | "service";
-  clientType?: "cli" | "ci" | "agent" | "integration";
-  subjectType?: "account" | "repo" | "instance" | "connection";
-  subjectId?: string;
-  mintedBy?: string;
-  scopes?: string[];
-  createdAtUnix?: number;
-  expiresAtUnix?: number | null;
-  lastUsedAtUnix?: number | null;
-  rotatedFrom?: string | null;
-};
-
-export type SettingsSecret = {
-  id: string;
-  name: string;
-  service: string;
-  type: "api_key" | "password" | "token" | "credential" | "certificate" | "custom";
-  description?: string | null;
-  isActive: boolean;
-  expiresAt?: number | null;
-  lastUsedAt?: number | null;
-  usageCount: number;
-  createdAt?: number;
-  updatedAt?: number;
-  last4?: string | null;
-};
-
-export type SettingsSecretInput = {
-  service: string;
-  name: string;
-  value: string;
-  type: SettingsSecret["type"];
-  description?: string;
-};
-
-export type SettingsService = {
-  serviceName: string;
-  label: string;
-  kind: string;
-  description?: string | null;
-  credentialType: SettingsSecret["type"];
-  credentialFields: Array<{ key: string; label: string; type?: string; required?: boolean }>;
-  capabilities: string[];
-  metadata: Record<string, unknown>;
-  isActive: boolean;
-  isSystem: boolean;
-  sortPriority: number;
-};
-
-export type SettingsServiceRegistry = {
-  services: SettingsService[];
-  canManage: boolean;
-};
+// The portable key manager owns its host-facing contract; Settings re-exports it.
+import type { SettingsCredential, KeyManagerHost } from "@inneranimalmedia/agentsam-key-manager/contracts";
+export type {
+  CredentialKind, SettingsCredential, SettingsSecret, SettingsSecretInput,
+  SettingsService, SettingsServiceRegistry, SettingsPermissionOption,
+  SettingsMintInput, SettingsMintResult, SettingsCredentialSubject,
+  SettingsCredentialAccess, SettingsVaultDiagnostic, KeyManagerHost,
+} from "@inneranimalmedia/agentsam-key-manager/contracts";
 
 export type SettingsAgent = {
   id: string;
@@ -647,32 +583,6 @@ export type SettingsSnapshot = {
   };
 };
 
-export type SettingsPermissionOption = {
-  key: string;
-  domain: string;
-  verb: string;
-  description: string;
-  mutating: boolean;
-  serviceSupported: boolean;
-};
-
-export type SettingsMintInput = {
-  kind: Exclude<CredentialKind, "provider">;
-  name: string;
-  expiration: "never" | "30 days" | "90 days" | "1 year";
-  access: "all" | "read-only" | "custom";
-  scopes?: string[];
-  clientType?: "cli" | "ci" | "agent" | "integration";
-  subjectType?: "account" | "repo" | "instance" | "connection";
-  subjectId?: string;
-};
-
-export type SettingsMintResult = {
-  credential: SettingsCredential;
-  secretOnce: string;
-  env: string;
-};
-
 /** Push state of the device running this UI (not of the account). */
 export type SettingsPushDeviceState = {
   supported: boolean;
@@ -730,21 +640,14 @@ export type SettingsMcpRegistrationResult = {
   errorCode?: string;
 };
 
-export interface SettingsHost {
+export interface SettingsHost extends KeyManagerHost {
+  /** Registered account-owned runtime and terminal-session evidence. */
+  executionEnvironments?: import("./execution-environments").SettingsExecutionEnvironmentsHost;
   documentationHref?: string;
   /** Self-service account (profile, password, sessions, backup codes). */
   account?: import("./account").SettingsAccountHost;
   capabilities(): Promise<SettingsCapabilities>;
   snapshot(): Promise<SettingsSnapshot>;
-  listCredentials?(): Promise<SettingsCredential[]>;
-  listPermissionOptions?(): Promise<SettingsPermissionOption[]>;
-  mintCredential?(input: SettingsMintInput): Promise<SettingsMintResult>;
-  rotateCredential?(id: string): Promise<SettingsMintResult>;
-  revokeCredential?(id: string): Promise<void>;
-  listSecrets?(): Promise<SettingsSecret[]>;
-  createSecret?(input: SettingsSecretInput): Promise<void>;
-  revokeSecret?(id: string): Promise<void>;
-  listServices?(): Promise<SettingsServiceRegistry>;
   /** Billing data comes from the authenticated host, never package fixtures. */
   readBilling?(): Promise<import("./billing").SettingsBillingSnapshot>;
   /** Host generates a fresh provider session after checking account ownership. */
@@ -851,3 +754,5 @@ export function defineSettingsManifest(manifest: SettingsManifest): SettingsMani
 
 
 export * from "./account";
+
+export * from "./execution-environments";

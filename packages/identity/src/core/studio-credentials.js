@@ -241,14 +241,11 @@ export async function mintStudioCredential(env, input = {}) {
   const prefix = `${secret.slice(0, 10)}…`;
   const id = idFor(idPrefix);
   const now = Math.floor(Date.now() / 1000);
-  // null/undefined/0 = never expire — Number(null)===0 must not become expires_at_unix=0
   const rawExp = input.expiresAtUnix;
-  const expiresAt =
-    rawExp == null || rawExp === ''
-      ? null
-      : Number.isFinite(Number(rawExp)) && Number(rawExp) > 0
-        ? Math.floor(Number(rawExp))
-        : null;
+  const expiresAt = rawExp == null ? null : Number(rawExp);
+  if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= now)) {
+    throw new Error('credential_expiration_invalid');
+  }
 
   const parentCredentialId = trim(input.parentCredentialId) || null;
   const delegationMaxTtl = input.delegationMaxTtlSeconds == null ? null : Math.floor(Number(input.delegationMaxTtlSeconds));
@@ -271,8 +268,21 @@ export async function mintStudioCredential(env, input = {}) {
         scopes_json, created_at_unix, expires_at_unix, minted_by, rotated_from${delegated ? `,
         parent_credential_id, delegation_max_ttl_seconds, agent_run_id` : ''}`;
   if (!parentCredentialId) {
-    await db.prepare(`INSERT INTO agentsam_api_credentials (${insertColumns})
-      VALUES (${columns.map(() => '?').join(', ')})`).bind(...columns).run();
+    if (rotatedFrom) {
+      // Re-check the source at insertion time so concurrent revocation cannot
+      // be bypassed by a rotation which read the old row just before revocation.
+      const result=await db.prepare(`INSERT INTO agentsam_api_credentials (${insertColumns})
+        SELECT ${columns.map(() => '?').join(', ')}
+        WHERE EXISTS (SELECT 1 FROM agentsam_api_credentials p WHERE p.id=? AND p.account_id=?
+          AND p.revoked_at_unix IS NULL AND (p.expires_at_unix IS NULL OR p.expires_at_unix=0 OR p.expires_at_unix>?))
+        AND NOT EXISTS (SELECT 1 FROM agentsam_api_credentials c WHERE c.rotated_from=? AND c.account_id=?
+          AND c.revoked_at_unix IS NULL AND (c.expires_at_unix IS NULL OR c.expires_at_unix=0 OR c.expires_at_unix>?))`)
+        .bind(...columns,rotatedFrom,accountId,now,rotatedFrom,accountId,now).run();
+      if ((result?.meta?.changes || 0)!==1) throw new Error('credential_rotation_conflict');
+    } else {
+      await db.prepare(`INSERT INTO agentsam_api_credentials (${insertColumns})
+        VALUES (${columns.map(() => '?').join(', ')})`).bind(...columns).run();
+    }
   } else {
     // A child is inserted only while its root is still a live delegation root
     // for the same account and below its active-child bound. Checking and
@@ -368,7 +378,7 @@ export async function listStudioCredentials(env, accountId) {
   });
 }
 
-export async function rotateStudioCredential(env, { accountId, credentialId, mintedBy }) {
+export async function rotateStudioCredential(env, { accountId, credentialId, mintedBy, preservePrevious = false }) {
   const db = requireDb(env);
   if (!db) throw new Error('database_unavailable');
   const owner = trim(accountId);
@@ -389,7 +399,7 @@ export async function rotateStudioCredential(env, { accountId, credentialId, min
   // Delegated children are renewed by their root, within its authority.
   if (current.parent_credential_id) throw new Error('delegated_credential_use_renewal');
   const now = Math.floor(Date.now() / 1000);
-  const expiresAtUnix = current.expires_at_unix == null ? null : Number(current.expires_at_unix);
+  const expiresAtUnix = current.expires_at_unix == null || Number(current.expires_at_unix) === 0 ? null : Number(current.expires_at_unix);
   if (expiresAtUnix && expiresAtUnix <= now) throw new Error('credential_expired');
 
   const priorScopes = parseScopes(current.scopes_json);
@@ -409,6 +419,8 @@ export async function rotateStudioCredential(env, { accountId, credentialId, min
     rotatedFrom: id,
     delegationMaxTtlSeconds: current.delegation_max_ttl_seconds ?? null,
   });
+
+  if (preservePrevious) return replacement;
 
   try {
     const revoked = await revokeStudioCredential(env, { accountId: owner, credentialId: id });

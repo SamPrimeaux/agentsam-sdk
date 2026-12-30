@@ -7,6 +7,7 @@ import {
   setSecureProviderKey,
   deleteSecureProviderKey,
   hydrateSecureCredentials,
+  hydratedCredentialSource,
 } from '../security/local-vault.js';
 
 export { hydrateSecureCredentials };
@@ -100,7 +101,8 @@ function parseEnvValue(source, variable) {
     const match = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
     if (!match || match[1] !== variable) continue;
     let value = match[2].trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+    if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1).replace(/\\([\\$`"])/g, '$1');
+    else if (value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1);
     return value;
   }
   return '';
@@ -174,7 +176,7 @@ function atomicWrite(filename, source, mode = 0o600) {
 function envLiteral(value) {
   const text = String(value ?? '');
   if (/['"\r\n\0]/.test(text)) throw new Error('credential_contains_unsupported_profile_character');
-  return `"${text}"`;
+  return `"${text.replace(/[\\$`]/g, (ch) => `\\${ch}`)}"`;
 }
 
 export function agentEnvDirectory(options = {}) {
@@ -191,9 +193,9 @@ export function ensureAgentEnvLoader(options = {}) {
 # Credentials resolve from the OS keychain / local vault via \`agentsam env shell\`.
 # Do not put plaintext secrets in this file.
 if command -v agentsam >/dev/null 2>&1; then
-  eval "$(agentsam env shell --profile default)"
+  eval "$(agentsam env shell --profile default "$@")"
 elif command -v agentsam-env >/dev/null 2>&1; then
-  eval "$(agentsam-env shell --profile default)"
+  eval "$(agentsam-env shell --profile default "$@")"
 else
   echo "agentsam CLI not found on PATH; cannot load AgentSam credentials" >&2
   return 1 2>/dev/null || exit 1
@@ -264,21 +266,22 @@ export function setProviderCredential(provider, credential, options = {}) {
   if (!spec) throw new Error(`unsupported_provider:${normalizeProviderId(provider)}`);
   const value = validateCredentialValue(spec, credential);
   const storage = setSecureProviderKey(spec.provider, { value, accountId: options.accountId }, options);
-  if (typeof process !== 'undefined' && process.env) {
-    process.env[spec.env] = value;
-    if (spec.provider === 'cloudflare' && options.accountId) {
-      process.env.CLOUDFLARE_ACCOUNT_ID = options.accountId;
-    }
-  }
   let file = null;
   let loader = null;
   let sourceCommand = null;
+  let exportError = null;
   if (options.exportProfile === true || options.writeEnvProfile === true) {
-    const filename = path.join(agentEnvDirectory(options), spec.files[0]);
-    atomicWrite(filename, profileSource(spec.provider, value, options), 0o600);
-    loader = ensureAgentEnvLoader(options);
-    file = filename;
-    sourceCommand = `source ~/.agentsam/load-agent-env.sh ${spec.provider}`;
+    try {
+      const filename = path.join(agentEnvDirectory(options), spec.files[0]);
+      atomicWrite(filename, profileSource(spec.provider, value, options), 0o600);
+      file = filename;
+      loader = ensureAgentEnvLoader(options);
+      sourceCommand = `source ~/.agentsam/load-agent-env.sh ${spec.provider}`;
+    } catch {
+      // Explicit compatibility export is not the protected commit. Report its
+      // failure independently instead of claiming that saving failed.
+      exportError = 'plaintext_profile_export_failed';
+    }
   }
   return Object.freeze({
     provider: spec.providerId || spec.provider,
@@ -287,7 +290,9 @@ export function setProviderCredential(provider, credential, options = {}) {
     file,
     loader,
     source_command: sourceCommand,
-    storage: storage?.os_keychain ? 'os_keychain' : 'local_vault',
+    storage: 'local_vault',
+    custody: storage.custody,
+    export_error: exportError,
     os_keychain: storage?.os_keychain === true,
     local_vault: storage?.local_vault === true,
   });
@@ -333,9 +338,6 @@ export function removeProviderCredential(provider, options = {}) {
     fs.rmSync(filename, { force: true });
     removed = true;
   }
-  if (typeof process !== 'undefined' && process.env) {
-    for (const envName of [spec.env, ...(spec.envAliases || [])]) delete process.env[envName];
-  }
   return Object.freeze({ provider: spec.provider, removed });
 }
 
@@ -344,50 +346,50 @@ export function resolveProviderCredential(provider, options = {}) {
   if (!spec) return Object.freeze({ provider: normalizeProviderId(provider), configured: false, source: null, error: 'unsupported_provider', value: '' });
   const env = options.env || process.env;
   const accountIdFromEnv = firstRuntimeValue(env, spec.accountEnv || []);
-  const accountIdFromSources = accountIdFromEnv || resolveProviderAccountId(spec, options, env);
   const envNames = [spec.env, ...(spec.envAliases || [])];
   const runtimeName = envNames.find((name) => clean(env?.[name]));
   const fromEnv = runtimeName ? clean(env[runtimeName]) : '';
-  if (fromEnv) {
+  // AgentSam-issued credentials are explicit delegated authorities, unlike
+  // machine-local BYOK provider preferences. Never substitute a possibly
+  // broader persisted account/service key for a caller's chosen credential.
+  if (spec.platformCredential && fromEnv) {
     const prefixError = spec.tokenPrefix && !fromEnv.startsWith(spec.tokenPrefix) ? 'credential_prefix_required:' + spec.tokenPrefix : null;
-    return Object.freeze({
-      provider: spec.provider,
-      configured: !prefixError,
-      source: 'environment',
-      env: runtimeName || spec.env,
-      file: null,
-      error: prefixError,
-      value: prefixError ? '' : fromEnv,
-      account_id: accountIdFromSources || null,
-    });
+    return Object.freeze({ provider: spec.provider, configured: !prefixError, source: hydratedCredentialSource(env, runtimeName, fromEnv) || 'environment',
+      env: runtimeName, file: null, error: prefixError, value: prefixError ? '' : fromEnv, account_id: null });
   }
-
   let secure = null;
-  let secureError = false;
   for (const secureId of [spec.provider, ...(spec.legacyIds || [])]) {
     try {
-      secure = getSecureProviderKey(secureId, options);
+      secure = getSecureProviderKey(secureId, { ...options, modernOnly: Boolean(fromEnv) });
     } catch {
-      secureError = true;
-      continue;
+      return Object.freeze({ provider: spec.provider, configured: false, source: 'local_vault', env: spec.env, file: null, error: 'secure_credential_unavailable', value: '', account_id: null });
     }
-    if (secure && clean(secure.value)) break;
+    if (secure?.value) break;
   }
-  if (secure && clean(secure.value)) {
+  const secureResult = () => {
     const val = clean(secure.value);
     const prefixError = spec.tokenPrefix && !val.startsWith(spec.tokenPrefix) ? 'credential_prefix_required:' + spec.tokenPrefix : null;
     return Object.freeze({
-      provider: spec.provider,
-      configured: !prefixError,
-      source: secure.source || 'local_vault',
-      env: spec.env,
-      file: null,
-      error: prefixError,
-      value: prefixError ? '' : val,
-      account_id: accountIdFromSources || secure.accountId || null,
+      provider: spec.provider, configured: !prefixError, source: secure.source || 'local_vault',
+      env: spec.env, file: null, error: prefixError, value: prefixError ? '' : val,
+      account_id: clean(secure.accountId) || null,
+    });
+  };
+  // A committed protected credential is authoritative; an old exported shell
+  // cannot silently shadow a newly verified rotation.
+  if (secure?.value && secure.source !== 'legacy_local_vault') return secureResult();
+  if (fromEnv) {
+    const prefixError = spec.tokenPrefix && !fromEnv.startsWith(spec.tokenPrefix) ? 'credential_prefix_required:' + spec.tokenPrefix : null;
+    return Object.freeze({
+      provider: spec.provider, configured: !prefixError,
+      source: hydratedCredentialSource(env, runtimeName, fromEnv) || 'environment',
+      env: runtimeName || spec.env, file: null, error: prefixError,
+      value: prefixError ? '' : fromEnv,
+      account_id: accountIdFromEnv || resolveProviderAccountId(spec, options, env) || null,
     });
   }
-
+  if (secure?.value) return secureResult();
+  const accountIdFromSources = accountIdFromEnv;
   const dir = agentEnvDirectory({ ...options, env });
   let missingProfile = null;
   for (const basename of spec.files) {
@@ -417,10 +419,10 @@ export function resolveProviderCredential(provider, options = {}) {
   return Object.freeze({
     provider: spec.provider,
     configured: false,
-    source: secureError ? 'local_vault' : (missingProfile ? 'agentsam_env_file' : null),
+    source: missingProfile ? 'agentsam_env_file' : null,
     env: spec.env,
     file: missingProfile,
-    error: secureError ? 'secure_credential_unavailable' : (missingProfile ? 'credential_variable_missing' : null),
+    error: missingProfile ? 'credential_variable_missing' : null,
     value: '',
     account_id: accountIdFromSources || null,
   });

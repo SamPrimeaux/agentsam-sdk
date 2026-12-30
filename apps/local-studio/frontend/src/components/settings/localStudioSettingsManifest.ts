@@ -91,11 +91,11 @@ export const localStudioSettingsManifest = defineSettingsManifest({
       id: "agents",
       label: "Agents",
       group: "AgentSam",
-      description: "Agents, cloud execution, model inventory and execution policy.",
+      description: "Agents, execution environments, model inventory and execution policy.",
       icon: "bot",
       views: [
         { id: "agents", label: "Agents" },
-        { id: "cloud", label: "Cloud Agents" },
+        { id: "cloud", label: "Execution environments" },
         { id: "models", label: "Models" },
         { id: "policy", label: "Policy" },
       ],
@@ -107,9 +107,9 @@ export const localStudioSettingsManifest = defineSettingsManifest({
       description: "Account-scoped credentials and provider secrets.",
       icon: "key",
       views: [
-        { id: "credentials", label: "AgentSam keys" },
-        { id: "secrets", label: "Provider secrets" },
-        { id: "services", label: "Service registry" },
+        { id: "credentials", label: "Credentials" },
+        { id: "secrets", label: "Vault" },
+        { id: "services", label: "Services" },
       ],
     },
     {

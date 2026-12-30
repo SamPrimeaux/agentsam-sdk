@@ -3,10 +3,10 @@ import test from 'node:test';
 import { handleSdkProviderCredentialRequest } from './sdk-provider-credential.js';
 import { encryptVaultSecret, importVaultMasterKey, mintVaultMasterKeyV1 } from '@inneranimalmedia/agentsam-vault';
 
-function request(body, method = 'POST') {
+function request(body, method = 'POST', token = 'aak_test') {
   return new Request('https://agentsam.inneranimalmedia.com/api/sdk/provider-credentials/resolve', {
     method,
-    headers: { 'content-type': 'application/json', authorization: 'Bearer aak_test' },
+    headers: { 'content-type': 'application/json', authorization: 'Bearer '+token },
     body: method === 'POST' ? JSON.stringify(body) : undefined,
   });
 }
@@ -65,7 +65,7 @@ test('native Local Studio session resolves the same canonical account for provid
   const env = makeEnv([{ id: 'usec_meta', service_name: 'meta', secret_type: 'api_key', metadata_json: '{}' }]);
   let resolvedAccount = '';
   let apiKeyFallbackCalled = false;
-  const response = await handleSdkProviderCredentialRequest(request({ provider: 'meta', credential_id: 'usec_meta' }), env, {
+  const response = await handleSdkProviderCredentialRequest(request({ provider: 'meta', credential_id: 'usec_meta' },'POST','native_session_fixture'), env, {
     resolveSessionUser: async () => ({ id: 'user_native_session' }),
     resolveAccountIdForUser: async (_db, userId) => {
       assert.equal(userId, 'user_native_session');
@@ -87,7 +87,7 @@ test('native Local Studio session resolves the same canonical account for provid
 test('native session identity-store failures fail closed without downgrading to API-key auth', async () => {
   const env = makeEnv([{ id: 'usec_meta', service_name: 'meta', secret_type: 'api_key', metadata_json: '{}' }]);
   let apiKeyFallbackCalled = false;
-  const response = await handleSdkProviderCredentialRequest(request({ provider: 'meta' }), env, {
+  const response = await handleSdkProviderCredentialRequest(request({ provider: 'meta' },'POST','native_session_fixture'), env, {
     resolveSessionUser: async () => { throw new Error('identity_store_unavailable'); },
     resolveAccountIdForUser: async () => 'au_account_a',
     resolveAccount: async () => { apiKeyFallbackCalled = true; return 'au_account_a'; },
@@ -264,4 +264,22 @@ test('several active keys for one provider resolve to the latest unless a creden
   assert.equal(picked.credential_id, 'usec_old');
   assert.equal(Object.hasOwn(picked, 'selection'), false);
   assert.equal(seen[1].allowLatest, false);
+});
+
+test('browser requests cannot export provider material even with a valid session or key',async()=>{
+  for (const header of ['cookie','origin','sec-fetch-site']) {
+    const req=request({provider:'meta'});
+    req.headers.set(header,'fixture');
+    let called=false;
+    const result=await handleSdkProviderCredentialRequest(req,makeEnv(),{resolveAccount:async()=>{called=true;return 'a'},resolveSessionUser:async()=>{called=true;return {id:'a'}}});
+    assert.equal(result.status,403);assert.equal(called,false);
+  }
+});
+test('API key requests never borrow browser session authority',async()=>{
+  let sessionCalled=false;
+  const result=await handleSdkProviderCredentialRequest(request({provider:'meta'}),makeEnv(),{
+    resolveAccount:async()=>null,
+    resolveSessionUser:async()=>{sessionCalled=true;return {id:'admin'}}
+  });
+  assert.equal(result.status,401);assert.equal(sessionCalled,false);
 });

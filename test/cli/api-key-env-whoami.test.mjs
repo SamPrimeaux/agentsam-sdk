@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import crypto from 'node:crypto';
+const localVaultKey = crypto.randomBytes(32);
 import { runEnv } from '../../src/commands/env.js';
 import { ensureAgentEnvLoader, renderEnvShellExports, setProviderCredential, resolveProviderCredential } from '../../src/lib/provider-credentials.js';
 import { runApiKey } from '../../src/commands/api-key.js';
@@ -32,11 +34,12 @@ test('env shell emits exports from vault without requiring ambient AGENTSAM_API_
   const home = tmpHome();
   setProviderCredential('agentsam', 'aak_testsecretvalue1234567890abcdef', {
     home,
-    disableOsStore: true,
+    disableOsStore: true, localVaultKey,
   });
   const result = await runEnv(['shell', '--profile', 'default'], {
     home,
     env: {},
+    localVaultKey, disableOsStore: true,
     write: () => {},
   });
   assert.match(result.script, /export AGENTSAM_API_KEY=/);
@@ -45,9 +48,9 @@ test('env shell emits exports from vault without requiring ambient AGENTSAM_API_
 
 test('service credentials use the existing AGENTSAM_BRIDGE_KEY slot without replacing the account key', async () => {
   const home = tmpHome();
-  setProviderCredential('agentsam', 'aak_account_secret_value_123456789', { home, disableOsStore: true });
-  setProviderCredential('agentsam', 'brk_service_secret_value_123456789', { home, disableOsStore: true });
-  const result = await runEnv(['shell', '--profile', 'default'], { home, env: {}, write: () => {} });
+  setProviderCredential('agentsam', 'aak_account_secret_value_123456789', { home, disableOsStore: true, localVaultKey });
+  setProviderCredential('agentsam', 'brk_service_secret_value_123456789', { home, disableOsStore: true, localVaultKey });
+  const result = await runEnv(['shell', '--profile', 'default'], { home, env: {}, localVaultKey, disableOsStore: true, write: () => {} });
   assert.match(result.script, /export AGENTSAM_API_KEY=/);
   assert.match(result.script, /export AGENTSAM_BRIDGE_KEY=/);
   assert.deepEqual(new Set(result.providers), new Set(['agentsam', 'agentsam:service']));
@@ -57,9 +60,9 @@ test('renderEnvShellExports prefers vault over empty ambient env', () => {
   const home = tmpHome();
   setProviderCredential('cursor', 'cursor_test_key_value_xxxxxxxx', {
     home,
-    disableOsStore: true,
+    disableOsStore: true, localVaultKey,
   });
-  const result = renderEnvShellExports({ home, env: {}, profile: 'default' });
+  const result = renderEnvShellExports({ home, env: {}, localVaultKey, disableOsStore: true, profile: 'default' });
   assert.ok(result.providers.includes('cursor'));
   assert.match(result.script, /export CURSOR_API_KEY=/);
 });
@@ -69,7 +72,7 @@ test('api-key create stores secret via host mint response', async () => {
   const result = await runApiKey(['create', '--name', 'Test Mac', '--store', 'vault', '--activate'], {
     home,
     env: {},
-    disableOsStore: true,
+    disableOsStore: true, localVaultKey,
     authorityLoader: async () => ({ value: 'oauth_session_token', kind: 'browser_oauth', source: 'test' }),
     studioRequestImpl: async (route, request) => {
       assert.equal(route, '/api/vault/credentials');
@@ -151,11 +154,11 @@ test('api-key revoke clears only the matching locally stored account key', async
   const previous = process.env.AGENTSAM_API_KEY;
   try {
     const secret = 'aak_revoke_this_local_credential_123456789';
-    setProviderCredential('agentsam', secret, { home, disableOsStore: true });
+    setProviderCredential('agentsam', secret, { home, disableOsStore: true, localVaultKey });
     const result = await runApiKey(['revoke', '--id', 'aakcred_revoke', '--json'], {
       home,
       env: {},
-      disableOsStore: true,
+      disableOsStore: true, localVaultKey,
       authorityLoader: async () => ({ value: 'oauth_session_token', kind: 'browser_oauth', source: 'test' }),
       studioRequestImpl: async (route, request) => {
         if (route === '/api/vault/credentials' && request.method === 'GET') {
@@ -168,7 +171,7 @@ test('api-key revoke clears only the matching locally stored account key', async
       write: () => {},
     });
     assert.equal(result.local_credential_cleared, true);
-    assert.equal(resolveProviderCredential('agentsam', { home, env: {}, disableOsStore: true }).configured, false);
+    assert.equal(resolveProviderCredential('agentsam', { home, env: {}, disableOsStore: true, localVaultKey }).configured, false);
   } finally {
     if (previous === undefined) delete process.env.AGENTSAM_API_KEY;
     else process.env.AGENTSAM_API_KEY = previous;
@@ -284,15 +287,15 @@ test('repository does not normalize AGENTSAM_DEFAULT_APP', () => {
 
 test('agentsam is the only provider: aak_ and brk_ are kinds, and agentsam-bridge is not a provider id', async () => {
   const home = tmpHome();
-  const account = setProviderCredential('agentsam', 'aak_account_secret_value_123456789', { home, disableOsStore: true });
-  const service = setProviderCredential('agentsam', 'brk_service_secret_value_123456789', { home, disableOsStore: true });
+  const account = setProviderCredential('agentsam', 'aak_account_secret_value_123456789', { home, disableOsStore: true, localVaultKey });
+  const service = setProviderCredential('agentsam', 'brk_service_secret_value_123456789', { home, disableOsStore: true, localVaultKey });
   assert.equal(account.provider, 'agentsam');
   assert.equal(account.kind, 'account');
   assert.equal(service.provider, 'agentsam');
   assert.equal(service.kind, 'service');
   // Saving the service key never replaces the account key (independent slots, independent keys).
-  assert.match(resolveProviderCredential('agentsam', { home, env: {}, disableOsStore: true }).value, /^aak_/);
-  assert.match(resolveProviderCredential('agentsam:service', { home, env: {}, disableOsStore: true }).value, /^brk_/);
-  assert.equal(resolveProviderCredential('agentsam-bridge', { home, env: {}, disableOsStore: true }).error, 'unsupported_provider');
-  assert.throws(() => setProviderCredential('agentsam', 'sk-not-an-agentsam-key', { home, disableOsStore: true }), /credential_prefix_required:aak_/);
+  assert.match(resolveProviderCredential('agentsam', { home, env: {}, disableOsStore: true, localVaultKey }).value, /^aak_/);
+  assert.match(resolveProviderCredential('agentsam:service', { home, env: {}, disableOsStore: true, localVaultKey }).value, /^brk_/);
+  assert.equal(resolveProviderCredential('agentsam-bridge', { home, env: {}, disableOsStore: true, localVaultKey }).error, 'unsupported_provider');
+  assert.throws(() => setProviderCredential('agentsam', 'sk-not-an-agentsam-key', { home, disableOsStore: true, localVaultKey }), /credential_prefix_required:aak_/);
 });

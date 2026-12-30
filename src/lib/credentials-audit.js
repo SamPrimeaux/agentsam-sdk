@@ -356,8 +356,8 @@ export async function collectCredentialsAudit(options = {}) {
   // Network probes only when --verify is set (unless --no-network forces offline).
   const noNetwork = options.noNetwork === true || !verify;
 
-  const providers = listProviderCredentialStatus({ env, home, disableOsStore: options.disableOsStore });
-  const apiKey = resolveAccountApiKey({ env, home });
+  const providers = listProviderCredentialStatus({ env, home, disableOsStore: options.disableOsStore, localVaultKey: options.localVaultKey });
+  const apiKey = resolveAccountApiKey({ env, home, disableOsStore: options.disableOsStore, localVaultKey: options.localVaultKey });
   const browserSession = describeAccountSession({ env, home });
   const bridge = providers.find(row => row.provider === 'agentsam' && row.kind === 'service') || {};
   const storedAccount = providers.find(row => row.provider === 'agentsam' && row.kind === 'account') || {};
@@ -443,8 +443,10 @@ export async function collectCredentialsAudit(options = {}) {
       env: row.env,
       account_id: row.account_id || null,
       error: row.error || null,
-      verification: modelStatus?.discovery?.[row.provider]?.ok ? 'inventory_verified'
-        : modelStatus?.discovery?.[row.provider]?.attempted ? 'probe_failed'
+      kind: row.kind || null,
+      slot: row.slot,
+      verification: row.error ? 'blocked' : modelStatus?.discovery?.[row.slot || row.provider]?.ok ? 'inventory_verified'
+        : modelStatus?.discovery?.[row.slot || row.provider]?.attempted ? 'probe_failed'
         : row.configured ? 'unverified' : 'not_configured',
     })),
     provider_catalog: Object.keys(PROVIDER_CREDENTIALS),
@@ -531,8 +533,8 @@ export function renderCredentialsAudit(report) {
   lines.push('');
   lines.push('  Machine-local providers (independent; never override account settings)');
   for (const row of report.provider_credentials || []) {
-    const mark = row.verification === 'inventory_verified' ? '✓' : row.configured ? '?' : '○';
-    lines.push(`    ${mark} ${String(row.label || row.provider).padEnd(18)} ${row.configured ? (row.source || 'configured') + ' · ' + row.verification : 'not configured'}`);
+    const mark = row.verification === 'inventory_verified' ? '✓' : row.error ? '✕' : row.configured ? '?' : '○';
+    lines.push(`    ${mark} ${String(row.label || row.provider).padEnd(18)} ${row.error ? 'blocked · ' + row.error : row.configured ? (row.source || 'configured') + ' · ' + row.verification : 'not configured'}`);
   }
   lines.push('');
 

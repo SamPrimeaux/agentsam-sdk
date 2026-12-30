@@ -32,7 +32,7 @@ export function renderWhoami(status) {
       lines.push(`  session        ${status.session.id} · auth_sessions${status.session.verified ? ' · verified' : ''}`);
     }
   } else {
-    lines.push('  authenticated  no');
+    lines.push(`  authenticated  ${status.active_auth?.valid === null && status.active_auth?.configured ? 'unverified' : 'no'}`);
     lines.push(`  API key        ${status.api_key?.configured ? status.api_key?.valid === false ? 'invalid' : 'configured' : 'not configured'}`);
     lines.push(`  browser login  ${status.browser_session?.configured ? 'stored' : 'not configured'}`);
     if (status.active_auth?.error) lines.push(`  error          ${status.active_auth.error}`);

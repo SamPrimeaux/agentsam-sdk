@@ -4,6 +4,7 @@ import { collectHostedCloudflare } from '../providers/account-provider-evidence.
 import { CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST } from '../plugins/cloudflare.js';
 import { studioRequest } from '../remote-control/studio-client.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
+import { resolveProviderCredential } from '../lib/provider-credentials.js';
 import fs from 'node:fs';
 import { listWranglerNativeCommands, runWranglerNative, summarizeCloudflareCpuProfileFile, WRANGLER_OPERATION_FAMILIES } from '../cloudflare/index.js';
 import { renderDiagnosticError } from '../errors/index.js';
@@ -176,9 +177,10 @@ Authorize only the selected plugin(s) or capability; no full-catalog default.
 `;
 
 function clientFromArgs(args, options = {}) {
+  const credential = resolveProviderCredential('cloudflare', options);
   return new CloudflareApiClient({
-    apiToken: options.apiToken || process.env.CLOUDFLARE_API_TOKEN,
-    accountId: args.account || options.accountId || process.env.CLOUDFLARE_ACCOUNT_ID,
+    apiToken: options.apiToken || credential.value,
+    accountId: args.account || options.accountId || credential.account_id,
     fetchImpl: options.fetchImpl || globalThis.fetch,
   });
 }
@@ -549,7 +551,7 @@ export async function runCloudflare(argv = [], options = {}) {
         (args.family==='resources'?'?connection_id='+encodeURIComponent(selected.connection.connection_id):''),requestOptions);
     } else if (args.family === 'status' && !args.action) {
       // Explicit machine-local direct API token or native Wrangler session.
-      if (process.env.CLOUDFLARE_API_TOKEN || options.apiToken) {
+      if (options.apiToken || resolveProviderCredential('cloudflare', options).configured) {
         const client = clientFromArgs(args, options);
         // API-token grants are not enumerable OAuth scopes. Start as unknown,
         // then upgrade only the exact read operations confirmed by live probes.

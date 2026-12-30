@@ -974,3 +974,35 @@ test('Check connection on an ExecOS machine runs a real command and records heal
   assert.equal(machine.health_status, 'healthy');
   assert.equal(machine.health_error, null);
 });
+
+test('direct terminal runtime invocation enforces the account terminal kill switch', async () => {
+  const state = makeEnv({ accountPolicy:{ account_id:ACCOUNT,terminal_enabled:0,network_enabled:1,mcp_enabled:1,approval_mode:'auto' },
+    fetchImpl: async () => { throw Error('must not dispatch'); } });
+  for (const operation of ['terminal.execute','terminal.sessions.create','terminal.sessions.input','container.create','container.connect','container.exec']) {
+    await assert.rejects(() => invokeRuntimeOperation(state.env, ACCOUNT, {
+      lane:'local',connection_id:connection.id,operation,input:{confirm:true},
+    }), error => {
+      assert.equal(runtimeErrorEnvelope(error).status,403);
+      assert.equal(error.code,'terminal_disabled');
+      return true;
+    });
+  }
+});
+
+test('generic runtime invocation refuses environment restrictions it cannot enforce', async () => {
+  const state = makeEnv({ fetchImpl: async()=>{throw Error('must not dispatch');} });
+  for (const body of [
+    {environment_id:'env_unbound',input:{}},
+    {input:{network_policy:{mode:'deny'}}},
+    {input:{secret_refs:['secret_unresolved']}},
+    {input:{workloadIdentity:'subject_unresolved'}},
+  ]) {
+    await assert.rejects(() => invokeRuntimeOperation(state.env, ACCOUNT, {
+      lane:'local',connection_id:connection.id,operation:'terminal.execute',...body,
+    }), error => {
+      assert.equal(runtimeErrorEnvelope(error).status,422);
+      assert.equal(error.code,'runtime_environment_constraints_unsupported');
+      return true;
+    });
+  }
+});

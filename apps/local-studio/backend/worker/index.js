@@ -6,7 +6,7 @@ import { createRcRuntimeBindings } from './terminal-runtime-host.js';
 import { createRcMachineToolBinding } from './terminal-tool-authorization.js';
 import { handleAccessExternalEvaluation } from './access-external-evaluation.js';
 import nitroWorker from "../../.output/server/index.mjs";
-import { validateTerminalRuntimeTarget } from "./terminal-connect-policy.js";
+import { validateTerminalRuntimeTarget, terminalWorkloadPolicyFailure } from "./terminal-connect-policy.js";
 import { serveCadChessAsset } from "./cad-chess-assets.js";
 import { handleComposerActionAssetRequest } from "./composer-action-assets.js";
 import { handleStudioNotifications } from "./studio-notifications.js";
@@ -28,7 +28,7 @@ import { handleSdkContextRequest } from "./sdk-context.js";
 import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { handleMerkle } from "./merkle-snapshots.js";
-import { resolveStudioGoalsCliAccount, resolveStudioAccountCredential, accountCredentialAllowsTool } from "./studio-goals-auth.js";
+import { resolveStudioGoalsCliAccount, resolveStudioGoalsCliCredential, resolveStudioAccountCredential, accountCredentialAllowsTool } from "./studio-goals-auth.js";
 import { authorizeConnectedToolAction } from "./connected-tool-approval.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
 import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition } from "./agentsam-rc-mcp-server.js";
@@ -138,6 +138,7 @@ import { readPluginWorkspace } from "./plugin-workspace.js";
 import { handleBrandRegistryRequest } from "./brand-registry.js";
 import { emitAnalyticsFact } from "./analytics-service.js";
 import { agentControlAuthMode, handleAgentControlRequest } from "./agent-control-service.js";
+import { credentialAdminAccess, credentialSubjects, credentialExpiration, credentialUsage } from "./credential-admin.js";
 import { drainHostedAcpQueue } from "./acp-execution-host.js";
 import { handleAnalyticsQueryRequest } from "./analytics-query-service.js";
 import {
@@ -552,6 +553,11 @@ async function handleCreate(env, accountId, body) {
     return json({ ok: false, error: "service_not_a_credential_provider" }, 409);
   }
 
+  // Creation never overwrites an active credential. Explicit replacement requires
+  // verification and a separate selection/revocation workflow.
+  const existing = await env.DB.prepare("SELECT id FROM user_secrets WHERE account_id=? AND secret_name=? AND service_name=? AND is_active=1")
+    .bind(accountId,name,service).first();
+  if (existing) return json({ok:false,error:"vault_active_secret_exists",action:"Save a new uniquely named credential, verify it and then select it."},409);
   // AAD must match decrypt sites exactly: `${accountId}:${service_name}:${secret_name}`.
   const sealed = await sealVaultRow(env, {accountId, service, name, value});
   const ciphertext = sealed.ciphertext;
@@ -571,8 +577,9 @@ async function handleCreate(env, accountId, body) {
        is_active = 1,
        updated_at = excluded.updated_at,
        metadata_json = excluded.metadata_json
-       WHERE user_secrets.secret_value_encrypted NOT LIKE 'asrust:%'
-          OR excluded.secret_value_encrypted LIKE 'asrust:v1:%' `,
+       WHERE user_secrets.is_active = 0
+         AND (user_secrets.secret_value_encrypted NOT LIKE 'asrust:%'
+          OR excluded.secret_value_encrypted LIKE 'asrust:v1:%') `,
   )
     .bind(
       id,
@@ -595,7 +602,7 @@ async function handleCreate(env, accountId, body) {
       }),
     )
     .run();
-  if (stored?.meta?.changes === 0) throw Object.assign(new Error('vault_kms_downgrade_refused'), {code:'vault_kms_downgrade_refused'});
+  if (stored?.meta?.changes === 0) return json({ok:false,error:'vault_conflict_or_kms_downgrade_refused'},409);
 
 
   const row = await env.DB.prepare(
@@ -706,7 +713,7 @@ const CLOUDFLARE_DEPLOY_HOOK_RE = /^https:\/\/api\.cloudflare\.com\/client\/v4\/
 
 /**
  * Cloudflare provider secrets are either API tokens or Workers Builds deploy-hook
- * URLs. A deploy hook is triggered (POST); a token is verified. The secret value
+ * URLs. A deploy hook is not a read-only verification operation. The secret value
  * never appears in the response, logs or stored metadata.
  */
 async function testCloudflareProviderSecret(env, accountId, row) {
@@ -733,11 +740,13 @@ async function testCloudflareProviderSecret(env, accountId, row) {
     });
     const value = String(credential?.value || "").trim();
     if (!value) return json({ ok: false, error: "provider_credential_missing" }, 409);
-    const isHook = CLOUDFLARE_DEPLOY_HOOK_RE.test(value);
-    const response = isHook
-      ? await fetch(value, { method: "POST" })
-      : await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", { headers: { Authorization: `Bearer ${value}` } });
-    outcome = { kind: isHook ? "deploy_hook" : "api_token", status: response.status, ok: response.ok };
+    if (CLOUDFLARE_DEPLOY_HOOK_RE.test(value)) {
+      return json({ok:false,error:"provider_test_not_supported",kind:"deploy_hook",action:"Deploy hooks trigger builds and cannot be verified without mutation."},409);
+    }
+    const response = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", {
+      headers: { Authorization: `Bearer ${value}` }, redirect:"error", signal:AbortSignal.timeout(10000),
+    });
+    outcome = { kind: "api_token", status: response.status, ok: response.ok };
   } catch (error) {
     outcome = { kind: "unknown", status: 0, ok: false, code: String(error?.code || "provider_connection_failed").slice(0, 100) };
   }
@@ -750,7 +759,7 @@ async function testCloudflareProviderSecret(env, accountId, row) {
   if (!outcome.ok) {
     return json({ ok: false, error: outcome.status === 401 || outcome.status === 403 || outcome.status === 404 ? "provider_credential_rejected" : "provider_connection_failed", kind: outcome.kind }, 502);
   }
-  return json({ ok: true, provider: "cloudflare", status: outcome.kind === "deploy_hook" ? "build_triggered" : "connected", kind: outcome.kind });
+  return json({ ok: true, provider: "cloudflare", status: "connected", kind: outcome.kind });
 }
 
 async function handleTestProviderSecret(env, accountId, secretId) {
@@ -1157,11 +1166,14 @@ export default {
       let accountId = null;
       let actorId = null;
       let authenticatedSession = false;
+      let credentialId = null;
       try {
         if (agentControlAuthMode(request) === "key") {
           // Key principal: a cookie riding along never upgrades this to a
           // human session, so keys cannot decide approvals (self-approval).
-          accountId = await resolveStudioGoalsCliAccount(request, env);
+          const credential = await resolveStudioGoalsCliCredential(request, env);
+          accountId = credential?.accountId ?? null;
+          credentialId = credential?.id ?? null;
           actorId = accountId;
         } else {
           const ctx = await resolveStudioSession(request, env, { app: APP, routeRegistry: ROUTE_REGISTRY });
@@ -1180,7 +1192,7 @@ export default {
       } catch {
         return json({ ok: false, error: "unauthorized" }, 401);
       }
-      return handleAgentControlRequest(request, env, accountId, actorId, { authenticatedSession });
+      return handleAgentControlRequest(request, env, accountId, actorId, { authenticatedSession, credentialId });
     }
 
     // Public merchant entry lives outside /admin. Guests see the existing
@@ -2148,6 +2160,10 @@ export default {
       if (targetPolicyError) {
         return json({ ok: false, ...targetPolicyError }, targetPolicyError.status);
       }
+      const executionPolicyError = await terminalWorkloadPolicyFailure(env.DB, userId);
+      if (executionPolicyError) {
+        return json({ ok: false, ...executionPolicyError }, executionPolicyError.status);
+      }
       // Sandbox terminals use the pre-existing EXECOS hosted service.
       // No new sandbox Worker/binding (Sam declined, 2026-12-23);
       // discovered Cloudflare container apps stay registered/visible
@@ -2903,6 +2919,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       return handleSdkProviderCredentialRequest(request, env, {
         resolveSessionUser: async () => (await sessionContext())?.user ?? null,
         resolveAccountIdForUser: sessionAccount,
+        authorizeSession: async (accountId,actorId)=>(await credentialAdminAccess(env.DB,accountId,actorId)).can_view,
       });
     }
 
@@ -3046,6 +3063,16 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
 
     try {
+      const vaultManagement = /^(?:\/api\/vault\/(?:secrets(?:\/|$)|diagnostics$|kms\/provision$|providers\/|unwrap$))/.test(url.pathname);
+      if (vaultManagement) {
+        headers["cache-control"]="no-store";
+        const access=await credentialAdminAccess(env.DB,userId,actorId);
+        if (!access.can_view) return json({ok:false,error:"vault_admin_required"},403,headers);
+        if (request.method !== "GET") {
+          const origin=request.headers.get("origin");
+          if (origin && origin!==url.origin) return json({ok:false,error:"origin_not_allowed"},403,headers);
+        }
+      }
       // The same D1 service registry that authorizes key creation drives
       // the Settings provider picker. No parallel hardcoded provider list.
       // Read-only integrity report for this account's own rows. Classification only: no
@@ -3079,13 +3106,21 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const rows = await env.DB.prepare(
           "SELECT service_name, label, kind, metadata_json, updated_at FROM agentsam_service_registry ORDER BY label, service_name"
         ).all();
-        // Vault key providers only: internal infrastructure inventory rows
-        // (tunnels/VPC/ExecOS/sandbox/go-worker) must not appear as
-        // add-a-key options.
-        const services = (rows.results || []).filter((row) => {
+        // Explicit inventory view includes all registry entries but must not
+        // imply credential eligibility or account connection status.
+        const allInventory = url.searchParams.get("inventory") === "all";
+        const services = (rows.results || []).flatMap(row => {
           let metadata = {};
-          try { metadata = JSON.parse(String(row.metadata_json || "{}")); } catch { metadata = {}; }
-          return metadata.internal !== true && metadata.credential_storage !== "none";
+          try { metadata=JSON.parse(String(row.metadata_json || "{}")); } catch {}
+          const visible=metadata.internal!==true && metadata.credential_storage!=="none";
+          const eligible=visible && metadata.credential_storage!=="agentsam_api_credentials"
+            && metadata.credential_kind!=="agentsam_api_credential";
+          if (!allInventory && !visible) return [];
+          if (!allInventory) return [row];
+          // Do not expose arbitrary service metadata in the public inventory projection.
+          const safeMetadata = Object.fromEntries(["internal","credential_storage","credential_kind","canonical_service_name","legacy_alias","service_role"]
+            .filter(k=>typeof metadata[k]==="string" || typeof metadata[k]==="boolean").map(k=>[k,metadata[k]]));
+          return [{...row,metadata_json:JSON.stringify(safeMetadata),credential_eligible:eligible}];
         });
         return json({ ok: true, services, can_manage: false }, 200, headers);
       }
@@ -3114,9 +3149,39 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         return res;
       }
 
+      // Management is an administrative authority, not a data-plane API-key scope.
+      // Reject explicitly presented minted bearer credentials even if a session
+      // cookie also accompanies the request. A platform bridge must identify a
+      // real authorized issuing actor; it cannot borrow arbitrary account access.
+      const credentialAdminRoute = url.pathname === "/api/vault/credentials" || url.pathname.startsWith("/api/vault/credentials/");
+      if (credentialAdminRoute) {
+        const auth = request.headers.get("authorization") || "";
+        const bridge = request.headers.get("x-bridge-key") || "";
+        if (/^Bearer\s+(?:aak_|brk_)/i.test(auth.trim()) || /^(?:aak_|brk_)/i.test(bridge.trim())) {
+          return json({ok:false,error:"credential_admin_session_required"},403,{...headers,"cache-control":"no-store"});
+        }
+        headers["cache-control"] = "no-store";
+        const access = await credentialAdminAccess(env.DB, userId, actorId);
+        if (url.pathname === "/api/vault/credentials/access" && request.method === "GET") return json({ok:true,access},200,headers);
+        if (!access.can_view) return json({ok:false,error:"credential_admin_required"},403,headers);
+        if (request.method !== "GET") {
+          const origin=request.headers.get("origin");
+          if (origin && origin!==url.origin) return json({ok:false,error:"origin_not_allowed"},403,headers);
+          if (request.method === "POST" && url.pathname === "/api/vault/credentials") {
+            const blocked = assertMutationGuards(request); if (blocked) return blocked;
+          }
+        }
+        if (url.pathname === "/api/vault/credentials/subjects" && request.method === "GET") {
+          return json({ok:true,subjects:await credentialSubjects(env.DB,userId)},200,headers);
+        }
+      }
+
       if (url.pathname === "/api/vault/credentials" && request.method === "GET") {
         const credentials = await listStudioCredentials(env, userId);
-        return json({ ok: true, count: credentials.length, credentials }, 200, headers);
+        let withUsage;
+        try { withUsage=await credentialUsage(env.DB,userId,credentials); }
+        catch { withUsage=credentials.map(c=>({...c,monthly_spend_usd:null,usage:{status:"unavailable",reason:"credential_usage_unavailable"}})); }
+        return json({ ok: true, count: credentials.length, credentials:withUsage }, 200, headers);
       }
 
       if (url.pathname === "/api/vault/credentials" && request.method === "POST") {
@@ -3126,17 +3191,17 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           return json({ ok: false, error: "credential_kind_invalid" }, 400, headers);
         }
         const kind = rawKind;
-        const exp = String(body.expiration || body.expires || "never").trim().toLowerCase();
-        let expiresAtUnix = null;
-        if (exp === "30d" || exp === "30 days") expiresAtUnix = Math.floor(Date.now() / 1000) + 30 * 86400;
-        else if (exp === "90d" || exp === "90 days") expiresAtUnix = Math.floor(Date.now() / 1000) + 90 * 86400;
-        else if (exp === "1y" || exp === "1 year") expiresAtUnix = Math.floor(Date.now() / 1000) + 365 * 86400;
-        else if (exp !== "never" && exp !== "") {
-          const suppliedUnix = Number(body.expires_at_unix);
-          if (!Number.isFinite(suppliedUnix) || suppliedUnix <= 0) {
-            return json({ ok: false, error: "credential_expiration_invalid" }, 400, headers);
-          }
-          expiresAtUnix = Math.floor(suppliedUnix);
+        let expiresAtUnix;
+        try { expiresAtUnix = credentialExpiration(body); }
+        catch { return json({ok:false,error:"credential_expiration_invalid"},400,headers); }
+        if (expiresAtUnix===null && !(await credentialAdminAccess(env.DB,userId,actorId)).can_issue_permanent) {
+          return json({ok:false,error:"credential_permanent_requires_owner"},403,headers);
+        }
+        if (["monthly_spend_usd","monthly_spend_limit_usd","max_cost_per_call_usd","max_cost_per_session_usd","spending_policy"].some(key=>Object.hasOwn(body,key))) {
+          return json({ok:false,error:"credential_spend_controls_unsupported"},422,headers);
+        }
+        if (kind === "service" && !(body.subject_type || body.subjectType) ) {
+          return json({ok:false,error:"credential_subject_type_required"},400,headers);
         }
         let minted;
         try {
@@ -3149,7 +3214,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
             subjectId: body.subject_id || body.subjectId,
             expiresAtUnix,
             scopes: Array.isArray(body.scopes) ? body.scopes : undefined,
-            permissions: body.permissions,
+            permissions: body.permissions || (Array.isArray(body.scopes) && body.scopes.length ? "custom" : "read-only"),
             delegationMaxTtlSeconds: body.delegation_max_ttl_seconds,
             mintedBy: actorId || STUDIO_VAULT_ACTOR,
           });
@@ -3210,6 +3275,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
             accountId: userId,
             credentialId: decodeURIComponent(rotateId),
             mintedBy: actorId || STUDIO_VAULT_ACTOR,
+            preservePrevious: true,
           });
           return json({
             ok: true,
@@ -3232,6 +3298,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
             },
             secret_once: minted.secret_once,
             env: minted.env,
+            previous_revoked: false,
           }, 200, headers);
         } catch (error) {
           const message = String(error && error.message ? error.message : error);
@@ -3258,6 +3325,12 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       }
 
       if (url.pathname === "/api/vault/unwrap" && request.method === "POST") {
+        // The legacy endpoint is only for an authenticated native client
+        // pulling a secret directly into OS storage, never browser JS.
+        const nativeBearer = sessionId && /^Bearer\s+\S+$/i.test(request.headers.get("authorization") || "")
+          && !request.headers.get("cookie") && !request.headers.get("origin")
+          && !request.headers.get("sec-fetch-site") && request.headers.get("x-agentsam-native-client")==="1";
+        if (!nativeBearer) return json({ok:false,error:"vault_native_client_required"},403,headers);
         const body = await request.json().catch(() => ({}));
         const res = await handleUnwrap(env, userId, body);
         Object.entries(headers).forEach(([k, v]) => res.headers.set(k, v));
@@ -3280,8 +3353,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
 
       return json({ ok: false, error: "not_found" }, 404, headers);
     } catch (err) {
-      console.error("studio_vault_error", String(err));
-      return json({ ok: false, error: "internal_error", detail: String(err).slice(0, 200) }, 500, headers);
+      console.error("studio_vault_error", typeof err?.code==="string" ? err.code.slice(0,100) : "vault_operation_failed");
+      return json({ ok: false, error: "internal_error" }, 500, {...headers,"cache-control":"no-store"});
     }
   },
 };
