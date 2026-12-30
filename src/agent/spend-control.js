@@ -33,7 +33,9 @@ export const costUnits = usd => {
 export const capUnits = usd => usd === null ? Infinity : Math.floor(usd * 1e9);
 
 function boundCost(pricing, inputTokens, maxOutputTokens) {
-  const tiers = Object.values(pricing.service_tier_multipliers || {});
+  const published = Object.values(pricing.published_tiers || {}).map(t =>
+    typeof t === 'number' ? t : Math.max(t?.multiplier ?? 0, t?.thereafter ?? 0));
+  const tiers = [...Object.values(pricing.service_tier_multipliers || {}), ...published];
   if (!tiers.length || tiers.some(n => !Number.isFinite(n) || n <= 0)) throw new Error('spend_pricing_unavailable');
   // Even if the service tier changes or the request crosses a pricing
   // threshold, reserve enough for the highest published applicable price.
@@ -43,7 +45,7 @@ function boundCost(pricing, inputTokens, maxOutputTokens) {
     if (!Number.isFinite(base) || base < 0 || multipliers.some(n => !Number.isFinite(n) || n <= 0)) throw new Error('spend_pricing_unavailable');
     return base * Math.max(1, ...multipliers) * Math.max(...tiers);
   };
-  return (inputTokens * Math.max(rate('input'), rate('cached_input'), rate('cache_write')) + maxOutputTokens * rate('output')) / 1e6;
+  return (inputTokens * Math.max(rate('input'), rate('cached_input'), Math.max(rate('cache_write'), (pricing.cache_write_12h ?? 0) * Math.max(...tiers))) + maxOutputTokens * rate('output')) / 1e6;
 }
 
 /** Upper bound for a known input size. The input and output maximums are independent. */

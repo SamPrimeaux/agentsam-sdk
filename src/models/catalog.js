@@ -52,7 +52,7 @@ const STANDARD_AGENT_CAPABILITIES = Object.freeze({
   ...FULL_RESPONSES_TOOLS,
 });
 
-function freezePricing({ input, cachedInput, cacheWrite, output, source, longContext = true, processing = true, tiers, asOf = '2026-09-23', cacheWrite12h = null, publishedTiers = null }) {
+function freezePricing({ input, cachedInput, cacheWrite, output, source, longContext = true, processing = true, tiers, asOf = '2026-12-29', cacheWrite12h = null, publishedTiers = null }) {
   return Object.freeze({
     currency: 'USD',
     unit: 'per_million_tokens',
@@ -90,7 +90,7 @@ function openAiAgentModel({
   capabilities = {},
   serviceTiers = ['default', 'fast', 'flex'],
   contextPolicy = LONG_CONTEXT_POLICY,
-  asOf = '2026-09-23',
+  asOf = '2026-12-29',
   metadata = {},
 }) {
   return Object.freeze({
@@ -154,7 +154,7 @@ function openAiEmbeddingModel({ id, label, source, dimensions, price }) {
     }),
     context_policy: null,
     batch: Object.freeze({ supported: true, completion_window: '24h', relative_price: 0.5, interactive: false }),
-    source: Object.freeze({ url: source, as_of: '2026-09-23' }),
+    source: Object.freeze({ url: source, as_of: '2026-12-29' }),
     metadata: Object.freeze({ default_dimensions: dimensions, max_input_tokens: 8_192 }),
   });
 }
@@ -399,7 +399,10 @@ export function calculateModelCost(model, usage = {}, options = {}) {
   const uncachedInput = Math.max(0, totalInput - cachedInput - cacheWrite);
   const output = nonNegativeInteger(usage.output_tokens ?? usage.outputTokens, 'output_tokens');
   const serviceTier = clean(options.serviceTier || usage.service_tier || usage.serviceTier || 'default') || 'default';
-  const tierMultiplier = record.pricing.service_tier_multipliers?.[serviceTier];
+  const publishedTier = record.pricing.published_tiers?.[serviceTier];
+  const tierMultiplier = record.pricing.service_tier_multipliers?.[serviceTier]
+    ?? (typeof publishedTier === 'number' ? publishedTier
+      : publishedTier ? (Date.now() < Date.parse(publishedTier.effective_to || 0) ? publishedTier.multiplier : (publishedTier.thereafter ?? publishedTier.multiplier)) : undefined);
   if (!Number.isFinite(tierMultiplier)) throw new RangeError(`unsupported service tier for ${record.provider_model_id}: ${serviceTier}`);
 
   const threshold = (record.pricing.thresholds || []).find((row) => totalInput > row.input_tokens_gt) || null;
@@ -407,7 +410,7 @@ export function calculateModelCost(model, usage = {}, options = {}) {
   const rates = {
     input: record.pricing.input * (thresholdMultipliers.input || 1) * tierMultiplier,
     cached_input: record.pricing.cached_input * (thresholdMultipliers.cached_input || 1) * tierMultiplier,
-    cache_write: record.pricing.cache_write * (thresholdMultipliers.cache_write || 1) * tierMultiplier,
+    cache_write: (options.cacheWrite12h && record.pricing.cache_write_12h != null ? record.pricing.cache_write_12h : record.pricing.cache_write) * (thresholdMultipliers.cache_write || 1) * tierMultiplier,
     output: record.pricing.output * (thresholdMultipliers.output || 1) * tierMultiplier,
   };
   const components = {
