@@ -415,6 +415,7 @@
             <a id="cloudflareSignIn" href="/api/oauth/cloudflare/start" class="btn-primary" style="background: #F6821F; color: white; text-decoration: none; padding: 12px 24px; border-radius: 10px; font-weight: 600; font-size: 14px; border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 4px 12px rgba(0,0,0,0.1); display: flex; align-items: center; justify-content: center; gap: 8px;">
                 Sign in with Cloudflare
             </a>
+            <div id="ssoSignIn" style="display: contents;"></div>
         </div>
 
         <p class="signup-prompt">
@@ -491,6 +492,22 @@
     var cloudflareLink = document.getElementById('cloudflareSignIn');
     if (cloudflareLink) {
         cloudflareLink.href = '/api/oauth/cloudflare/start?next=' + encodeURIComponent(oauthDest);
+    }
+    var ssoStack = document.getElementById('ssoSignIn');
+    if (ssoStack) {
+        fetch('/api/oauth/sso/providers', { credentials: 'omit' })
+            .then(function (res) { return res.ok ? res.json() : { providers: [] }; })
+            .then(function (data) {
+                (data.providers || []).forEach(function (provider) {
+                    var link = document.createElement('a');
+                    link.className = 'btn-primary';
+                    link.href = '/api/oauth/sso/' + encodeURIComponent(provider.id) + '/start?next=' + encodeURIComponent(oauthDest);
+                    link.textContent = 'Sign in with ' + provider.label;
+                    link.style.cssText = 'text-decoration: none; padding: 12px 24px; border-radius: 10px; font-weight: 600; font-size: 14px; border: 1px solid rgba(255,255,255,0.2); display: flex; justify-content: center;';
+                    ssoStack.appendChild(link);
+                });
+            })
+            .catch(function () {});
     }
     if (new URLSearchParams(window.location.search).get('cf_connect') === '1') {
         var cfN = document.getElementById('cfConnectNotice');

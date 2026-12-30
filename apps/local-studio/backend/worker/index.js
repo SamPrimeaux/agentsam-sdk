@@ -77,6 +77,7 @@ import { withLocalStudioCmsContext } from "@inneranimalmedia/agentsam-cms/accoun
 import { serveCanonicalHomepage } from "./canonical-homepage.js";
 import { isPublicSitePath, publicSitePathForRequest, servePublicSitePage } from "./public-site.js";
 import { handlePublicConfigRequest } from "./public-config.js";
+import { createSsoProviders } from "./sso-providers.js";
 import { listNativeOAuthAvailability } from "@inneranimalmedia/agentsam-identity/contracts/sign-in-options";
 import { handleGoogleDesktopExchangeRequest } from "./goaude.js";
 import {
@@ -1810,6 +1811,7 @@ export default {
         // deployment selects the compatibility adapter explicitly (no SDK default).
         identityProfile: "iam-compat",
         resolveCredential: createIdentityCredentialResolver(env),
+        sso: createSsoProviders(env, decryptSecret),
         // Identity security mail uses the existing Cloudflare Email Service binding.
         // Codes are passed directly to the provider, never through the generic mail queue.
         sendTransactionalEmail: async (message) => {
