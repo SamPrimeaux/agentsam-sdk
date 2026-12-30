@@ -258,10 +258,21 @@ test('several active keys for one provider resolve to the latest unless a creden
   assert.equal(body.credential_id, 'usec_new');
   assert.equal(body.selection, 'latest_of_connections');
   assert.equal(body.connection_count, 2);
-  assert.equal(seen[0].allowLatest, true);
+  assert.equal(seen[0].allowLatest, false);
+  assert.equal(seen[0].credentialId, 'usec_new');
   const chosen = await handleSdkProviderCredentialRequest(request({ provider: 'openai', credential_id: 'usec_old' }), env, { resolveAccount: async () => 'au_account_a', resolveCredential });
   const picked = await chosen.json();
   assert.equal(picked.credential_id, 'usec_old');
   assert.equal(Object.hasOwn(picked, 'selection'), false);
   assert.equal(seen[1].allowLatest, false);
+});
+
+test('wrong-kind OpenAI vault credential is never returned to the CLI', async () => {
+  const env = makeEnv([{ id: 'usec_wrong', service_name: 'openai', secret_type: 'api_key', metadata_json: '{}' }]);
+  const response = await handleSdkProviderCredentialRequest(request({ provider: 'openai' }), env, {
+    resolveAccount: async () => 'au_account_a',
+    resolveCredential: async () => { throw Object.assign(new Error('provider_credential_wrong_kind'), { code: 'provider_credential_wrong_kind' }); },
+  });
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), { ok: false, error: 'provider_credential_wrong_kind' });
 });
