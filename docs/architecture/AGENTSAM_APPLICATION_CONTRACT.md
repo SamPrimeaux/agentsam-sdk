@@ -4,6 +4,20 @@
 **Schema:** `protocol/apps/agentsam.app.v1.schema.json`  
 **CLI:** `agentsam app validate` · `agentsam app list` · `agentsam app inspect <id>`
 
+## Source inventory and delivery surfaces
+
+`agentsam app list` preserves immutable APP identities and projects their associated native bundle definitions and hosted origins. `agentsam app inventory --bundles` adds declared included apps, modules, sidecars and background services; `--packages` includes SDK package classifications. `--installed` reads local macOS Info.plist evidence and does not launch the app or assert runtime health. `--json` returns structured evidence. Unknown flags are errors. A packaged CLI may contain a manifest-only subset rather than a source checkout; absent files are not proof that products, skills or resources do not exist.
+
+Native, hosted, module, daemon, plugin, connector, engine and contracts records are distinct roles. The native manifest owns build composition; the app manifest owns APP identity; package manifests own package roles; Wrangler declarations are storage binding evidence only, not account/provider inventory. The same APP may have several delivery surfaces. Do not add a new APP identity for a desktop bundle of an existing APP.
+
+The AgentSam host's APP ID remains `local-studio`; its display name is **AgentSam**. A native launch resolves a bundle's Info.plist identifier and canonical name, not an old same-name or browser installation. A pre-rename bundle requires explicit `agentsam open --app <path.app>` selection. This is identity discovery, not a code-signature attestation.
+
+Hosted RC resource authority is the active `identity_oauth_resources` row and its matching `agentsam_plugins.config_json`. The APP declares routes; the registry must agree on issuer, audience, transport and scope/tool authority before keys are provisioned. The scope registry revision participates in the hosted product cache; inactive resources cannot provision keys or validate plugin callbacks.
+
+The optional Cloudflare Access external evaluator has **no environment configuration fallback**. A trusted platform registrar must explicitly set `identity_oauth_resources.metadata_json.access_external_evaluation` to an object containing `enabled: true`, `connection_id`, `access_application_id`, `team_domain` and the verified application `audience`. The account and hostname come from the active connection row, whose Access application must match. Signed claims must match the pinned team issuer and audience; do not activate until the real external-evaluation assertion's claim contract is verified. No trust is inferred from routes, caller data or account-editable connection metadata. Without an explicitly registered mapping the evaluator remains unavailable. This change creates no table, environment variable, or production trust record.
+
+Canonical RC OAuth/OIDC discovery is served by the configured issuer at `/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration`, `/.well-known/oauth-protected-resource[/mcp]`, and `/.well-known/jwks.json`. The manifest names the canonical /oauth/mcp endpoints and marks prior /mcp-oauth endpoints retired (410); they must not fall back into a second authorization store.
+
 ## Runtime installation versus distribution
 
 `agentsam app list` / `inspect` / `validate` discover and validate APP manifests in the current source checkout. `agentsam app install <id>` now installs the manifest-declared npm package at the current npm latest dist-tag (or an explicitly requested exact version) and verifies its installed manifest and executable. It does not create account-scoped host state or activate a Local Studio route. Native desktop hosts require a separate native release; `--preview-package` explicitly selects the npm preview distribution.

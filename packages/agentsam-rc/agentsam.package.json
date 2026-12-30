@@ -1,0 +1,51 @@
+{
+  "schema": "agentsam.package.v1",
+  "id": "agentsam-rc",
+  "name": "@inneranimalmedia/agentsam-rc",
+  "version": "0.1.6",
+  "catalog_status": "classified",
+  "class": "package",
+  "kind": "plugin",
+  "status": "unknown",
+  "languages": [
+    "javascript"
+  ],
+  "execution_domains": [
+    "node",
+    "desktop"
+  ],
+  "purpose": "Standalone local and authenticated remote-control MCP plugin; does not own platform device enrollment, runtime, or account authority.",
+  "install": [
+    {
+      "type": "npm",
+      "package": "@inneranimalmedia/agentsam-rc",
+      "command": "npm install @inneranimalmedia/agentsam-rc"
+    }
+  ],
+  "use_when": [
+    "Providing local or authenticated remote-control MCP tools through authorized runtime connections."
+  ],
+  "avoid_when": [
+    "Replacing the machine daemon, shared account identity, connection registry, or device enrollment."
+  ],
+  "commands": [
+    "agentsam-rc"
+  ],
+  "topics": [
+    "mcp",
+    "remote-control",
+    "plugin"
+  ],
+  "registry": {
+    "kind": "npm",
+    "name": "@inneranimalmedia/agentsam-rc",
+    "public_claim": true
+  },
+  "evidence": {
+    "directory": "packages/agentsam-rc",
+    "readme": "packages/agentsam-rc/README.md"
+  },
+  "review_required": [
+    "runtime-readiness"
+  ]
+}

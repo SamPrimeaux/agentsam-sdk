@@ -5,6 +5,7 @@
   "version": "2.6.12",
   "catalog_status": "needs-review",
   "class": "package",
+  "kind": "provider-connector",
   "status": "unknown",
   "languages": [
     "javascript"

@@ -77,12 +77,19 @@ test('findDesktopApp prefers canonical installs and ignores versioned/build/back
     '/Users/u/worktrees/sdk/packages/agentsam-desktop-shell/target/release/bundle/macos/AgentSam.app',
     '/Applications/AgentSam.app',
   ].join('\n');
-  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => out, exists: (p) => p === '/Applications/AgentSam.app' }), '/Applications/AgentSam.app');
-  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => [versioned, '/Users/u/Library/Application Support/com.inneranimalmedia.local-studio/backups/AgentSam.app'].join('\n'), exists: () => false }), null);
-  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => '/Users/u/Tools/AgentSam.app', exists: (p) => p === '/Users/u/Tools/AgentSam.app' }), '/Users/u/Tools/AgentSam.app');
-  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => { throw new Error('no spotlight'); }, exists: (p) => p === '/Applications/AgentSam.app' }), '/Applications/AgentSam.app');
-  // Pre-rename installs still launch (same bundle id) until replaced.
-  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: () => { throw new Error('no spotlight'); }, exists: (p) => p === '/Applications/AgentSam Local Studio.app' }), '/Applications/AgentSam Local Studio.app');
+  const exec = (spotlight, id = 'com.inneranimalmedia.local-studio') => (cmd) => {
+    if (cmd === '/usr/libexec/PlistBuddy') return id;
+    if (spotlight === null) throw new Error('no spotlight');
+    return spotlight;
+  };
+  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: exec(out), exists: (p) => p === '/Applications/AgentSam.app' }), '/Applications/AgentSam.app');
+  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: exec(versioned), exists: () => false }), null);
+  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: exec('/Users/u/Tools/AgentSam.app'), exists: (p) => p === '/Users/u/Tools/AgentSam.app' }), '/Users/u/Tools/AgentSam.app');
+  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: exec(null), exists: (p) => p === '/Applications/AgentSam.app' }), '/Applications/AgentSam.app');
+  // Reject unrelated bundles even in a canonical install directory.
+  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: exec(out, 'unrelated'), exists: (p) => p === '/Applications/AgentSam.app' }), null);
+  // Legacy name requires explicit --app selection, never silent routing.
+  assert.equal(findDesktopApp({ platform: 'darwin', home: '/Users/u', exec: exec('/Applications/AgentSam Local Studio.app'), exists: (p) => p === '/Applications/AgentSam Local Studio.app' }), null);
   assert.equal(findDesktopApp({ platform: 'linux' }), null);
 });
 

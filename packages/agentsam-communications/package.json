@@ -12,6 +12,7 @@
     "./push": "./src/push.js"
   },
   "files": [
+    "agentsam.package.json",
     "src",
     "README.md"
   ],
