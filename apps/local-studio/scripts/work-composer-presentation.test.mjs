@@ -209,7 +209,7 @@ test('model controls are provider-declared while approvals remain one account-wi
   assert.match(upstream, /generationConfig/);
   assert.match(approval, /Plugin installation and accepted OAuth scopes authorize tool access/);
   assert.match(approval, /single account-wide execution preference/);
-  assert.match(approval, /individual tool definitions do not add approval prompts/);
+  assert.match(approval, /risk checks and execution restrictions still apply/);
   assert.match(approval, /Account execution policy/);
   assert.match(approval, /async function decide\(id: string, decision: \"approved\" \| \"denied\"\)/);
 });
