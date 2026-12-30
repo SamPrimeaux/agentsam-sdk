@@ -48,7 +48,7 @@ function resultToMcp(result, targetConnectionId = null) {
     if (error === 'approval_required') {
       // Many clients show the model only the text, so the id must be in it.
       const retry = details.approval_id
-        ? ` Approve this operation, then repeat the same tool call with approval_id "${details.approval_id}".`
+        ? ` The decision is persisted in AgentSam. If the user already decided, repeat the identical tool call now with approval_id "${details.approval_id}".`
         : ' No approval id was issued, so this call cannot be resumed. Try it again.';
       return {
         content: [{
@@ -105,7 +105,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null, registerAu
     const connectionId = z.string().min(1).describe('Id of the connection to act on, from rc.machines.list.');
     const optionalConnectionId = z.string().min(1).optional().describe('Optional account-owned connection id. If omitted, use the selected connection for this lane.');
     const path = z.string().min(1).max(4096).describe('Path on that machine. "~" is its home directory; relative paths resolve from home.');
-    const approvalId = z.string().min(1).optional().describe('After approving the operation in AgentSam, repeat the same call with the returned approval_id.');
+    const approvalId = z.string().min(1).optional().describe('Resume the same persisted request using its approval_id; check the recorded decision before asking for approval again.');
     const registerRcTool = (name, inputSchema, handler) =>
       manifest.tools.some(tool => tool.name === name)
         ? registerAuthorizedTool(server, manifest, principal, name, inputSchema, handler, { allowMissingScopes: true })
@@ -424,3 +424,4 @@ export function createRcToolRegistrar({ runtime, machineTools = null, registerAu
     }));
   };
 }
+

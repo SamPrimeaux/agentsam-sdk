@@ -71,17 +71,20 @@ export function evaluateAccountToolPolicy(policy, tool, {delegatedMachineOperati
     }
   }
 
-  // Provider OAuth is the grant to access a resource, not a blanket approval
-  // of consequential actions. Routine connected reads need no repeat consent;
-  // mutations with meaningful risk need one action-specific approval.
-  const modeApproval=mode==='ask'||(mode==='custom'&&customRequiresApproval);
-  const consequential=tool?.connector_access_class==='write' &&
-    (risk!=='low'||Number(tool.requires_approval)===1||Number(tool.requires_confirmation)===1);
+  // OAuth grants establish access; the account's execution mode determines
+  // whether an authorized action requires review. A generic high/write label
+  // (including terminal.execute) is not a second per-call permission gate.
+  // Critical, unknown-risk and explicitly confirmation-required actions remain
+  // reviewable. Legacy requires_approval flags must not override Auto.
+  const modeApproval = mode === 'ask' || (mode === 'custom' && customRequiresApproval);
+  const mandatoryReview = risk === 'critical' || !Object.hasOwn(RANK, risk)
+    || Number(tool?.requires_confirmation) === 1;
   return {
     allowed: true,
     needsApproval: pluginAuthorized
-      ? !delegatedMachineOperation && !routineRead(tool) && (consequential || modeApproval || risk==='critical' || risk==='high')
+      ? !delegatedMachineOperation && (mandatoryReview || (!routineRead(tool) && modeApproval))
       : modeApproval,
     reason: null,
   };
 }
+

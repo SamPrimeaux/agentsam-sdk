@@ -19,6 +19,17 @@ export async function authorizeConnectedToolAction(db,{accountId,authority,sessi
   if(!accountId||!authority||!tool.id||!tool.tool_key)throw blocked('approval_context_unavailable');
   const hash=await requestHash(tool,args,authority,conversationId||null);
   if(!approvalId){
+    // A retry from the same authenticated authority/conversation should
+    // reconcile its unresolved exact request rather than prompt again.
+    const existing=await db.prepare(`SELECT id FROM agentsam_approval_queue
+      WHERE account_id=? AND tool_id=? AND tool_key=? AND status IN ('pending','approved')
+        AND expires_at>unixepoch() AND json_extract(metadata_json,'$.approval_owner')='connected-tool'
+        AND json_extract(metadata_json,'$.request_hash')=? AND json_extract(metadata_json,'$.authority')=?
+        AND json_extract(metadata_json,'$.execution_claimed_at') IS NULL
+      ORDER BY created_at DESC LIMIT 1`).bind(accountId,tool.id,tool.tool_key,hash,authority).first();
+    approvalId=existing?.id||null;
+  }
+  if(!approvalId){
     const approval=await requestAgentApproval(db,{
       account_id:accountId,session_id:sessionId||null,conversation_id:conversationId||null,
       capability_key:tool.capability_key,tool_id:tool.id,tool_key:tool.tool_key,
@@ -48,3 +59,4 @@ export async function authorizeConnectedToolAction(db,{accountId,authority,sessi
   if(Number(claim?.meta?.changes||0)!==1)throw blocked('approval_already_consumed',approvalId);
   return true;
 }
+
