@@ -1,5 +1,5 @@
 import { assertAccountStepUp } from "./passkeys.js";
-import { routineRead } from "./account-policy.js";
+import { accountPolicyFor, routineRead } from "./account-policy.js";
 import { handleStudioAgentIdentity } from "./studio-agent-identity.js";
 /**
  * Canonical, account-scoped Settings access to existing
@@ -143,7 +143,11 @@ function normalizePolicy(raw){
 }
 async function policy(request,env,accountId){
  const read=()=>env.DB.prepare("SELECT * FROM agentsam_account_policy WHERE account_id=? LIMIT 1").bind(accountId).first();
- if(request.method==="GET")return response({ok:true,policy:normalizePolicy(await read())});
+ if(request.method==="GET"){
+   const row=await accountPolicyFor(env.DB,accountId);
+   if(!row)return response({ok:false,error:"agent_policy_unavailable"},503);
+   return response({ok:true,policy:normalizePolicy(row)});
+ }
  if(request.method!=="PUT")return response({ok:false,error:"method_not_allowed"},405);
  if(!mutationsAllowed(request))return response({ok:false,error:"origin_not_allowed"},403);
  if(!request.headers.get("content-type")?.startsWith("application/json"))return response({ok:false,error:"json_content_type_required"},415);
@@ -158,14 +162,15 @@ async function policy(request,env,accountId){
      return response({ok:false,error:"agent_policy_invalid"},400);
  // Loosening how actions run would sidestep per-action approval, and a raised spend
  // limit could be set by the agent it limits. One confirmation covers both.
- const current=normalizePolicy(await read());
+ const currentRow=await accountPolicyFor(env.DB,accountId);
+ if(!currentRow)return response({ok:false,error:"agent_policy_unavailable"},503);
+ const current=normalizePolicy(currentRow);
  const loosensMode=raw.approvalMode&&raw.approvalMode!=="ask"&&raw.approvalMode!==current.approvalMode;
  const raisesSpend=Object.keys(SPEND_COLUMNS).some(k=>k in raw&&current[k]!==null&&(raw[k]===null||raw[k]>current[k]));
  if(loosensMode||raisesSpend){
    try{await assertAccountStepUp(request,env,accountId,"policy:"+(raw.approvalMode||current.approvalMode),passkey);}
    catch(error){if(!error?.status)throw error;return response({ok:false,error:error.code},error.status);}
  }
- await env.DB.prepare("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES (?,'auto') ON CONFLICT(account_id) DO NOTHING").bind(accountId).run();
  const assignments=[],values=[];
  for(const [key,column] of Object.entries(POLICY_COLUMNS))if(key in raw){assignments.push(column+"=?");values.push(Number(raw[key]));}
  for(const [key,column] of Object.entries(SPEND_COLUMNS))if(key in raw){assignments.push(column+"=?");values.push(raw[key]);}
@@ -178,8 +183,15 @@ async function policy(request,env,accountId){
    assignments.push("rules_json=json_set(rules_json,"+Array.from({length:ruleArgs.length/2},()=> "?,json(?)").join(",")+")");
    values.push(...ruleArgs);
  }
- await env.DB.prepare("UPDATE agentsam_account_policy SET "+assignments.join(",")+",version=version+1,updated_at=datetime('now') WHERE account_id=?").bind(...values,accountId).run();
- return response({ok:true,policy:normalizePolicy(await read())});
+ // Bind the mutation to the policy that was evaluated BEFORE step-up. A concurrent
+ // writer must not silently invalidate a security decision or overwrite saved state.
+ const result=await env.DB.prepare("UPDATE agentsam_account_policy SET "+assignments.join(",")+",version=version+1,updated_at=datetime('now') WHERE account_id=? AND version=?").bind(...values,accountId,currentRow.version).run();
+ if(Number(result?.meta?.changes??result?.changes)!==1)return response({ok:false,error:"agent_policy_conflict"},409);
+ const saved=await read();
+ if(!saved)return response({ok:false,error:"agent_policy_unavailable"},503);
+ const persisted=normalizePolicy(saved);
+ if(Object.entries(raw).some(([key,value])=>persisted[key]!==value))return response({ok:false,error:"agent_policy_conflict"},409);
+ return response({ok:true,policy:persisted});
 }
 async function trustedActions(request,env,accountId){
  const rows=async()=> (await env.DB.prepare(`SELECT t.id,t.tool_key,t.tool_name,t.risk_level,t.connector_access_class,

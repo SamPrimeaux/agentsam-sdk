@@ -1,0 +1,47 @@
+{
+  "schema": "agentsam.package.v1",
+  "id": "agentsam-fonts",
+  "name": "@inneranimalmedia/agentsam-fonts",
+  "version": "0.1.0",
+  "catalog_status": "classified",
+  "class": "package",
+  "kind": "asset-package",
+  "status": "unknown",
+  "languages": [
+    "javascript"
+  ],
+  "execution_domains": [
+    "browser"
+  ],
+  "purpose": "Shared AgentSam font catalog client and lazy browser font loader.",
+  "install": [
+    {
+      "type": "npm",
+      "package": "@inneranimalmedia/agentsam-fonts",
+      "command": "npm install @inneranimalmedia/agentsam-fonts"
+    }
+  ],
+  "use_when": [
+    "Loading fonts through the shared catalog client."
+  ],
+  "avoid_when": [
+    "Do not infer font assets are available or licensed from catalog declarations alone."
+  ],
+  "commands": [],
+  "topics": [
+    "fonts",
+    "assets"
+  ],
+  "registry": {
+    "kind": "npm",
+    "name": "@inneranimalmedia/agentsam-fonts",
+    "public_claim": true
+  },
+  "evidence": {
+    "directory": "packages/agentsam-fonts",
+    "purpose_source": "package.json"
+  },
+  "review_required": [
+    "runtime-readiness"
+  ]
+}

@@ -57,8 +57,11 @@ test('MCP default help is concise, scoped and machine-readable opt-in', async t 
   assert.doesNotMatch(output, /Portal bundles \(granular packs\)|cloudflare-graphql/);
   output = '';
   await runMcp(['factory', 'create', '--help'], options);
-  assert.match(output, /agentsam mcp factory create <name>/);
-  assert.match(output, /--runtime cloudflare-worker\|node\|python/);
+  assert.match(output, /Guided setup:/);
+  assert.match(output, /--runtime node --transport stdio/);
+  assert.match(output, /--runtime python --transport stdio/);
+  assert.match(output, /--runtime cloudflare-worker --transport streamable_http --oauth/);
+  assert.doesNotMatch(output, /cloudflare-worker\|node\|python/);
   assert.doesNotMatch(output, /agentsam mcp connection add/);
   output = '';
   await runMcp(['--json'], options);
@@ -132,4 +135,41 @@ test('MCP status/doctor output never prints client adapter secrets or claims HTT
   assert.equal(diagnostics.connectivity,'endpoint_reachable_mcp_unverified');
   assert.equal(diagnostics.toolDiscovery,'failed');
   assert.doesNotMatch(output,/hidden-token-abc/);
+});
+
+test('Factory menu creates the selected local server after confirmation, without any provider', async t => {
+  const cwd = tempHome(t);
+  const choices = ['factory', 'create', 'node:stdio'];
+  const inputs = ['guided-server', './guided-server'];
+  let output = '';
+  const result = await runMcp([], { cwd, env: {}, interactive: true,
+    selectImpl: async () => choices.shift(), textImpl: async () => inputs.shift(),
+    confirmImpl: async () => true, write: value => { output += value; } });
+  assert.equal(result.runtime, 'node');
+  assert.equal(result.auth_mode, 'local');
+  assert.equal(result.transport, 'stdio');
+  assert.equal(fs.existsSync(path.join(cwd,'guided-server','wrangler.jsonc')), false);
+  assert.match(output, /agentsam mcp factory validate/);
+  assert.match(output, /agentsam mcp factory install/);
+  assert.match(output, /agentsam mcp factory test/);
+  assert.match(output, /project-tools .*--trust-project/);
+});
+
+test('Direct guided create offers Python; declining confirmation writes nothing', async t => {
+  const cwd = tempHome(t);
+  const options = {cwd, env: {}, interactive:true, write:()=>{}};
+  let inputs = ['python-server', '', './python-server'];
+  const result = await runMcp(['factory','create'], { ...options,
+    selectImpl: async () => 'python:stdio', textImpl: async () => inputs.shift(),
+    confirmImpl: async () => true });
+  assert.equal(result.runtime,'python');
+  assert.equal(result.auth_mode,'local');
+  assert.ok(fs.existsSync(path.join(cwd,'python-server','server.py')));
+  inputs = ['cancelled', './cancelled'];
+  assert.equal(await runMcp(['create'], {...options,
+    selectImpl: async () => 'node:stdio', textImpl: async () => inputs.shift(),
+    confirmImpl: async () => false }), null);
+  assert.equal(fs.existsSync(path.join(cwd,'cancelled')),false);
+  await assert.rejects(runMcp(['create','--json'], {...options,
+    selectImpl: async () => { throw Error('unexpected_prompt'); } }), /input_invalid/);
 });

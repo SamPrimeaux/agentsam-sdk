@@ -5,20 +5,24 @@ import { AgentIdentitySurface, type AgentProfileTab } from "./agent-identity-sur
 import { snapshotSettingsWithTimeout } from "./snapshot-timeout";
 import { PluginMobileFlow } from "./plugin-mobile-flow";
 import { PluginSettingsPage, PluginToolsModal, IconDropzone } from "./plugin-settings-page";
-import { SettingsBillingPanel } from "./billing";
+import { SettingsBillingPanel, SettingsPlansPanel } from "./billing";
+import { SettingsUsageAnalytics } from "./usage-analytics";
 import { AccountAvatar, SettingsAccountPanel } from "./account";
 import { SettingsDesignSpecSheet } from "./design-spec";
 import { BrandPluginWorkspace } from "./brand-workspace";
 import { AgentInstructionsEditor } from "./agent-instructions-editor";
 import { SettingsStoragePanel } from "./storage";
 import { SettingsKeysPage } from "@inneranimalmedia/agentsam-key-manager/SettingsKeysPage";
-export { SettingsBillingPanel } from "./billing";
+export { SettingsBillingPanel, SettingsPlansPanel } from "./billing";
+export { SettingsUsageAnalytics } from "./usage-analytics";
+export { SettingsGearButton } from "./settings-gear";
 import { SettingsThemeGallery } from "./themes";
 import { CatalogRegistryView, type CatalogRegistryKind } from "./catalog-registry";
 import { CommandRegistryView, HooksRegistryView } from "./runtime-catalog";
 import { BuiltinWidget, creativeWidgetCover } from "@inneranimalmedia/agentsam-workbench/widgets";
 import type { AgentSamWidgetProviderData } from "@inneranimalmedia/agentsam-contracts/widgets";
 export { SettingsThemeGallery } from "./themes";
+export { SettingsConnectionsPanel, connectedDeviceName, normalizeConnectionCode, reachableConnection, type SettingsConnectionsHost, type SettingsConnectionInvite, type SettingsConnectionLink } from "./connections";
 export { SettingsMachinesPanel, settingsMachineStatus, settingsMachineAggregateStatus, settingsMachineCheckedConnection, settingsMachineProbeFailure, settingsMachineEnrollmentMatch, type SettingsMachineEnrollment, type SettingsMachineHost, type SettingsMachine, type SettingsMachineConnection, type SettingsMachineProbeFailure } from "./machines";
 export { SETTINGS_SNAPSHOT_TIMEOUT_MS, snapshotSettingsWithTimeout } from "./snapshot-timeout";
 import {
@@ -43,6 +47,7 @@ import {
   FolderOpen,
   GitPullRequest,
   Globe2,
+  MonitorSmartphone,
   HardDrive,
   Image as ImageIcon,
   KeyRound,
@@ -120,6 +125,7 @@ const ICONS: Record<string, LucideIcon> = {
   code: Code2,
   network: Globe2,
   runtime: Cpu,
+  connections: MonitorSmartphone,
   webhook: Webhook,
   theme: Paintbrush,
   storage: Database,
@@ -2487,13 +2493,22 @@ function AgentsView({snapshot,view,host,onChanged}:{
   const [instructionsEditorOpen,setInstructionsEditorOpen]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const [policy,setPolicy]=useState<SettingsAgentPolicy>(snapshot.agentPolicy||{
+  // Keep only user-edited fields. Refreshes may change the account snapshot but
+  // must not discard an in-progress edit or save unrelated stale preferences.
+  const [policyEdits,setPolicyEdits]=useState<Partial<SettingsAgentPolicy>>({});
+  const [policySaved,setPolicySaved]=useState(false);
+  const policy:SettingsAgentPolicy={
     allowSubagentSpawn:false,allowFanoutExecution:false,maxSpawnDepth:1,
-    externalFileProtection:true,fileDeletionProtection:true,mcpToolsProtection:true,ignoreSymlinks:false,canRunPty:false,
-  });
-  useEffect(()=>{
-    if(snapshot.agentPolicy)setPolicy(snapshot.agentPolicy);
-  },[snapshot.agentPolicy]);
+    ...snapshot.agentPolicy,...policyEdits,
+  };
+  const setPolicy=(update:(current:SettingsAgentPolicy)=>SettingsAgentPolicy)=>{
+    setPolicySaved(false);
+    setPolicyEdits(edits=>{
+      const before={...policy,...edits};
+      const after=update(before);
+      return {...edits,...Object.fromEntries(Object.entries(after).filter(([key,value])=>before[key as keyof SettingsAgentPolicy]!==value))};
+    });
+  };
   const availableModels=[...new Map(snapshot.models.filter(model=>model.enabled&&model.visible!==false).map(model=>[model.id,model] as const)).values()];
   const selectedModel=availableModels.some(model=>model.id===draft.modelId);
   const verifiedModel=availableModels.find(model=>model.id===draft.modelId);
@@ -2562,9 +2577,14 @@ function AgentsView({snapshot,view,host,onChanged}:{
     finally{setBusy(false);}
   }
   async function savePolicy(){
-    if(!host.updateAgentPolicy)return;
-    setBusy(true);setError("");
-    try{await host.updateAgentPolicy(policy);await onChanged();}
+    if(!host.updateAgentPolicy||!snapshot.agentPolicy||!Object.keys(policyEdits).length)return;
+    setBusy(true);setError("");setPolicySaved(false);
+    try{
+      await host.updateAgentPolicy(policyEdits);
+      await onChanged();
+      setPolicyEdits({});
+      setPolicySaved(true);
+    }
     catch(e){setError(e instanceof Error?e.message:"Could not update execution policy.");}
     finally{setBusy(false);}
   }
@@ -2698,9 +2718,10 @@ function AgentsView({snapshot,view,host,onChanged}:{
   if(view==="policy"){
     return <Section title="Agent execution policy" description="Control when AgentSam can delegate work, run in parallel, and call connected MCP tools.">
       {snapshot.agentError?<p role="alert" className="text-[12px] text-[var(--settings-warning-ink)]">{snapshot.agentError}</p>:null}
-      <div className="space-y-4 rounded-2xl border border-border/70 p-5">
+      <fieldset disabled={busy||!snapshot.agentPolicy} className="space-y-4 rounded-2xl border border-border/70 p-5">
         <label className="block space-y-2 text-[12px]">
           <span className="font-medium">Default approval mode</span>
+          <span className="block text-[10px] text-muted-foreground">Saved mode: {snapshot.agentPolicy?.approvalMode||"Unavailable"}. Auto does not waive execution boundaries or consequential-action review.</span>
           <select className={formClass} value={policy.approvalMode||"ask"} onChange={event=>setPolicy(current=>({...current,approvalMode:event.target.value as SettingsAgentPolicy["approvalMode"]}))}>
             <option value="ask">Ask for approval</option><option value="auto">Auto (allowlisted actions)</option><option value="custom">Custom policy</option>
           </select>
@@ -2744,12 +2765,13 @@ function AgentsView({snapshot,view,host,onChanged}:{
             <span className="block text-[10px] text-muted-foreground">{desc}</span>
           </label>
         ))}
-        {error?<p role="alert" className="text-[11px] text-[var(--settings-danger-ink)]">{error}</p>:null}
-        <button type="button" onClick={()=>void savePolicy()} disabled={busy||!host.updateAgentPolicy||!!snapshot.agentError}
+        {error?<p role="alert" className="text-[11px] text-[var(--settings-danger-ink)]">{error==="agent_policy_conflict"?"The account policy changed during this request. Refresh and retry your changes.":error}</p>:null}
+        {policySaved?<p role="status" className="text-[11px] text-muted-foreground">Execution policy saved and verified.</p>:null}
+        <button type="button" onClick={()=>void savePolicy()} disabled={busy||!host.updateAgentPolicy||!!snapshot.agentError||!snapshot.agentPolicy||!Object.keys(policyEdits).length}
           className="min-h-11 rounded-full bg-primary px-5 py-2.5 text-[13px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50">
           Save execution policy
         </button>
-      </div>
+      </fieldset>
     </Section>;
   }
   return (
@@ -3055,6 +3077,7 @@ function GeneralView({
     {
       title: "Connections",
       rows: [
+        { icon: MonitorSmartphone, label: "Connections", description: "Connect your phone and other computers", onClick: () => openUnit("connections") },
         { icon: Globe2, label: "Browser & Network", description: "Browser, device tunnel and provider connections", onClick: () => openUnit("network") },
         { icon: KeyRound, label: "Keys & Secrets", description: "Account credentials and provider secrets", onClick: () => openUnit("keys") },
       ],
@@ -3356,7 +3379,9 @@ function StorageView({ snapshot, host, onChanged }: {
 function UsageView({ snapshot, host }: { snapshot: SettingsSnapshot; host: SettingsHost }) {
   return (
     <>
+      <SettingsPlansPanel />
       <SettingsBillingPanel host={host} />
+      <SettingsUsageAnalytics usage={snapshot.usage} />
       <Section title="Measured platform usage" description="Usage estimates are separate from invoiced charges.">
         <p className="mb-3 text-xs text-muted-foreground">Recorded tool call costs are not the same as complete model, infrastructure, or invoice spending.</p>
         {snapshot.usage.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

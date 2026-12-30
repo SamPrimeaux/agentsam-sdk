@@ -1,0 +1,49 @@
+{
+  "schema": "agentsam.package.v1",
+  "id": "agentsam-communications",
+  "name": "@inneranimalmedia/agentsam-communications",
+  "version": "2.6.19",
+  "catalog_status": "classified",
+  "class": "package",
+  "kind": "capability-package",
+  "status": "unknown",
+  "languages": [
+    "javascript"
+  ],
+  "execution_domains": [
+    "node",
+    "web"
+  ],
+  "purpose": "Portable account-scoped communications with pluggable email transports, an iMessage channel and notification outbox support",
+  "install": [
+    {
+      "type": "npm",
+      "package": "@inneranimalmedia/agentsam-communications",
+      "command": "npm install @inneranimalmedia/agentsam-communications"
+    }
+  ],
+  "use_when": [
+    "Integrating account-scoped communications and notification outbox adapters."
+  ],
+  "avoid_when": [
+    "Do not treat this package as a distinct user-facing APP or assume any external transport is connected."
+  ],
+  "commands": [],
+  "topics": [
+    "communications",
+    "outbox",
+    "imessage"
+  ],
+  "registry": {
+    "kind": "npm",
+    "name": "@inneranimalmedia/agentsam-communications",
+    "public_claim": true
+  },
+  "evidence": {
+    "directory": "packages/agentsam-communications",
+    "purpose_source": "package.json"
+  },
+  "review_required": [
+    "runtime-readiness"
+  ]
+}

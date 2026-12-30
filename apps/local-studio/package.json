@@ -9,6 +9,7 @@
     "shared/*"
   ],
   "overrides": {
+    "tar": "^8.2.1",
     "nf3": "0.3.17",
     "node-domexception": "npm:@nolyfill/domexception@^1.0.28",
     "lru-cache": "11.5.2",

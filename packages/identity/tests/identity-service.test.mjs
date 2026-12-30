@@ -118,7 +118,7 @@ describe('identity service', () => {
     });
     const signup = await identity.signup({
       email: 'user@example.com',
-      password: 'secret-pass',
+      password: 'secret-passphrase-2026',
       displayName: 'User',
     });
     assert.equal(signup.ok, true);
@@ -126,7 +126,7 @@ describe('identity service', () => {
 
     const login = await identity.loginWithPassword({
       email: 'user@example.com',
-      password: 'secret-pass',
+      password: 'secret-passphrase-2026',
     });
     assert.equal(login.ok, true);
 
@@ -159,7 +159,7 @@ describe('identity service', () => {
     const identity = createIdentityService({ adapter, app, routeRegistry });
     const signup = await identity.signup({
       email: 'suspended@example.com',
-      password: 'secret-pass',
+      password: 'secret-passphrase-2026',
       displayName: 'Suspended',
     });
     assert.equal(signup.ok, true);
@@ -168,7 +168,7 @@ describe('identity service', () => {
     user.account_status = 'suspended';
     assert.equal((await identity.loginWithPassword({
       email: 'suspended@example.com',
-      password: 'secret-pass',
+      password: 'secret-passphrase-2026',
     })).ok, false);
     assert.equal(await identity.sessionFromRequest(new Request('https://example.test/api/auth/me', {
       headers: { Authorization: `Bearer ${signup.sessionId}` },

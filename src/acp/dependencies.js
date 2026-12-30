@@ -798,7 +798,7 @@ async function wakeRunAfterApproval(database, row, {
 }
 
 export async function decideAgentApproval(database, {
-  id, accountId, actorId = null, decision, reason = '', queueControl = null,
+  id, accountId, actorId = null, decision, reason = '', via = null, queueControl = null,
 } = {}) {
   const approvalId = clean(id);
   const owner = clean(accountId);
@@ -866,6 +866,7 @@ export async function decideAgentApproval(database, {
   const response = {
     decision: choice, reason: clean(reason).slice(0, 1000) || null,
     decided_by: decidedBy, decided_at: now,
+    ...(via ? { via: clean(via).slice(0, 64) } : {}),
   };
   const updated = await database.prepare(
     "UPDATE agentsam_approval_queue SET status = ?, approved_by = ?, decided_at = ?, response_json = ?, halted_at = CASE WHEN ? = 'denied' THEN ? ELSE halted_at END WHERE id = ? AND account_id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > ?)"
@@ -1040,5 +1041,6 @@ export async function reconcileParentAfterChildTerminal(database, {
     queue: queued.plan?.physical_queue || null,
   };
 }
+
 
 

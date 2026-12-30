@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { resolveStudioAccountIdForUser } from './studio-session.js';
 import { handleMachineAccountRoute } from './machine-pairing-routes.js';
+import { redeemMachineEnrollment } from './machine-pairing.js';
 import { sha256Hex } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 
 const migration = readFileSync(
@@ -31,6 +32,8 @@ function fixture() {
   sqlite.exec(readFileSync(new URL('../migrations/1487_terminal_enrollment_tokens_no_expiry.sql', import.meta.url), 'utf8'));
   sqlite.exec(readFileSync(new URL('../migrations/1457_agentsamd_vault_service.sql', import.meta.url), 'utf8'));
   sqlite.exec(`
+    CREATE TABLE oauth_state_nonces(id TEXT PRIMARY KEY, provider TEXT NOT NULL, state_hash TEXT NOT NULL,
+      metadata_json TEXT, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER);
     CREATE TABLE auth_users(id TEXT PRIMARY KEY, default_account_id TEXT);
     CREATE TABLE account_memberships(
       account_id TEXT NOT NULL REFERENCES accounts(id),
@@ -479,4 +482,31 @@ test('machine account selector does not re-scope an account API key', async () =
   const result = await handleMachineAccountRoute(req, env, { sessionAccount: async () => null });
   assert.equal(result.status, 403);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances').get().n, 0);
+});
+
+
+test('controller route links an enrolled host using interactive account identity only', async () => {
+  const { sqlite, env, DB } = fixture();
+  const owner = { sessionAccount: () => resolveStudioAccountIdForUser(DB, 'user-member') };
+  const other = { sessionAccount: () => resolveStudioAccountIdForUser(DB, 'user-other') };
+  const call = (verb, body, identity = owner, origin = 'https://studio.example') =>
+    handleMachineAccountRoute(request('/api/machines/controller/'+verb, 'POST', body, origin), env, identity);
+  const enrollment = await (await handleMachineAccountRoute(request('/api/machines', 'POST', { name: 'Mac' }), env, owner)).json();
+  await redeemMachineEnrollment(env, { code: enrollment.code, endpointUrl: 'https://mac.example.com', platform: 'darwin' });
+  const before = sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connection_credentials').get().n;
+  const issue = await call('issue', { connectionId: enrollment.connectionId });
+  assert.equal(issue.status, 201);
+  const { code, accountId, verificationUrl } = await issue.json();
+  assert.equal(verificationUrl, `https://studio.example/admin/settings/connections?code=${code}`);
+  assert.equal((await (await call('status', { code })).json()).status, 'waiting');
+  assert.equal(accountId, 'acct-owner');
+  assert.equal((await call('redeem', { code }, other)).status, 400);
+  assert.equal((await call('redeem', { code }, owner, 'https://foreign.example')).status, 403);
+  assert.equal((await call('redeem', { code }, {})).status, 401);
+  const success = await call('redeem', { code });
+  assert.equal(success.status, 200);
+  assert.equal((await success.json()).connectionId, enrollment.connectionId);
+  assert.equal((await (await call('status', { code })).json()).status, 'connected');
+  assert.equal((await call('redeem', { code })).status, 400);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connection_credentials').get().n, before);
 });

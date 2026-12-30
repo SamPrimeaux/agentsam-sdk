@@ -257,7 +257,11 @@ export function MailSurface({
               }}
             >
               <Icon size={16} />
-              <span style={{ fontSize: 12 }}>{label}</span>
+              <span style={{ fontSize: 12, flex: 1 }}>{label}</span>
+              <span aria-label={`${messages.filter((m) => id === "inbox" ? !m.archived && m.unread : id === "starred" ? m.starred : id === "sent" ? m.direction === "outbound" : m.archived).length} messages`}
+                style={{ fontSize: 10.5, fontWeight: 600, color: "var(--agentsam-work-muted)" }}>
+                {messages.filter((m) => id === "inbox" ? !m.archived && m.unread : id === "starred" ? m.starred : id === "sent" ? m.direction === "outbound" : m.archived).length || ""}
+              </span>
             </button>
           ))}
         </div>

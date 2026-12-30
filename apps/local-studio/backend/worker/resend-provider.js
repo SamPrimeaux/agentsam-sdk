@@ -100,13 +100,56 @@ export async function resolveResendWebhookSecret(env, accountId, channel, {
   return { accountId, credentialId, secret: credential.value };
 }
 
-export async function sendResendNotification(env, {
+/** True when this installation can mail its users itself, whatever they have connected. */
+export const platformMailReady = env => Boolean(String(env?.RESEND_API_KEY || "").trim());
+
+/**
+ * The installation's own mail service. Brand and From address come from the company record
+ * for this host. It only writes to the account's sign-in address: the separate alert address
+ * is not verified, and this key must never mail a stranger.
+ */
+export async function resolvePlatformNotificationConnection(env, accountId, { origin = "" } = {}) {
+  if (!platformMailReady(env)) throw Object.assign(new Error("platform_mail_not_configured"), { code: "platform_mail_not_configured" });
+  const account = await env.DB.prepare("SELECT email FROM accounts WHERE id=? AND status='active' LIMIT 1").bind(accountId).first();
+  const to = String(account?.email || "").trim().toLowerCase();
+  if (!validEmail(to)) throw Object.assign(new Error("notification_email_not_configured"), { code: "notification_email_not_configured" });
+  let host = "";
+  try { host = new URL(origin).hostname.toLowerCase(); } catch { /* background work has no request host */ }
+  const rows = await env.DB.prepare("SELECT name,support_email,meta_json FROM company WHERE COALESCE(support_email,'')<>? ORDER BY created_at").bind("").all();
+  const companies = (rows.results || []).map(row => ({ ...row, meta: decode(row.meta_json) }));
+  const company = companies.find(row => host && Array.isArray(row.meta.hosts) && row.meta.hosts.includes(host)) ||
+    companies.find(row => row.meta.portal === "local-studio") || companies[0];
+  const from = String(company?.support_email || "").trim().toLowerCase();
+  if (!validEmail(from)) throw Object.assign(new Error("platform_sender_not_configured"), { code: "platform_sender_not_configured" });
+  const name = String(company.name || "").replace(/[\r\n<>"]/g, "").trim();
+  return { accountId, apiKey: String(env.RESEND_API_KEY).trim(), from: name ? `${name} <${from}>` : from, to, provider: "platform" };
+}
+
+/**
+ * Mail an account notification. An account's own Resend is used when it is connected; otherwise,
+ * or when Resend definitely refused that message, the installation sends it. An unclear outcome
+ * (timeout, 5xx) is never repeated through the other sender, so nobody gets the same mail twice.
+ */
+export async function sendResendNotification(env, input, options = {}) {
+  let connection;
+  try {
+    connection = await resolveResendNotificationConnection(env, input.accountId, options);
+  } catch (error) {
+    if (!platformMailReady(env)) throw error;
+  }
+  if (connection) {
+    try {
+      return await sendThrough(connection, input, options);
+    } catch (error) {
+      if (!platformMailReady(env) || !/^provider_http_(400|401|403|422)$/.test(String(error?.code))) throw error;
+    }
+  }
+  return sendThrough(await resolvePlatformNotificationConnection(env, input.accountId, options), input, options);
+}
+
+async function sendThrough(connection, {
   accountId, subject, text, html = "", context = {}, purpose = "agent.notify",
-}, {
-  fetchImpl = fetch,
-  resolveCredential = resolveAccountProviderCredential,
-} = {}) {
-  const connection = await resolveResendNotificationConnection(env, accountId, { resolveCredential });
+}, { fetchImpl = fetch } = {}) {
   const adapter = createResendEmailAdapter({ getApiKey: async () => connection.apiKey, fetchImpl });
   const result = await adapter.send({
     message: {
@@ -120,7 +163,7 @@ export async function sendResendNotification(env, {
     meta: { purpose },
   });
   if (!result.ok) throw Object.assign(new Error(result.code || "resend_send_failed"), { code: result.code || "resend_send_failed" });
-  return { ok: true, provider: "resend", recipient_scope: "account_notification", id: result.id };
+  return { ok: true, provider: connection.provider || "resend", recipient_scope: "account_notification", id: result.id };
 }
 
 /** Verify an account's selected API key and its configured From-domain. */

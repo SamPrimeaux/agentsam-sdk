@@ -1,6 +1,7 @@
 import { PasskeysSettings } from "./PasskeysSettings";
+import { ConnectionsSettings } from "./ConnectionsSettings";
 import "@inneranimalmedia/agentsam-settings/frontend/styles.css";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import "@inneranimalmedia/agentsam-workbench/widgets/widgets.css";
 import { toast } from "sonner";
@@ -22,12 +23,15 @@ export function LocalStudioSettingsPage({
   requestedView: requestedViewProp,
   connectedPluginKey,
   githubAppStatus,
+  connectionCode,
   embedded = false,
 }: {
   unitId: SettingsUnitId;
   requestedView?: string;
   connectedPluginKey?: string;
   githubAppStatus?: string;
+  /** One-time code from a scanned Connections QR code. */
+  connectionCode?: string;
   /** Embedded surfaces do not read or write the browser address. */
   embedded?: boolean;
 }) {
@@ -35,6 +39,15 @@ export function LocalStudioSettingsPage({
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const requestedView = unitId === "customize" && requestedViewProp === "panels" ? "apps" : requestedViewProp;
   const settingsHost = localStudioSettingsHost;
+  // Drop a scanned code from the address once it is in use.
+  const clearConnectionCode = useCallback(() => {
+    if (embedded) return;
+    void navigate({
+      to: pathname as never,
+      search: (previous: Record<string, unknown>) => ({ ...previous, code: undefined, view: "computers" }) as never,
+      replace: true,
+    } as never);
+  }, [embedded, navigate, pathname]);
 
   useEffect(() => {
     if (unitId !== "customize" || !connectedPluginKey) return;
@@ -103,6 +116,7 @@ export function LocalStudioSettingsPage({
         if (unit === "general" && view === "security") return <PasskeysSettings />;
         if (unit === "keys" && view === "services") return <SettingsKeysPage view={view} host={settingsHost} />;
         if (unit === "keys") return <LiveKeysSettingsPage view={view} embedded />;
+        if (unit === "connections") return <ConnectionsSettings view={view} code={connectionCode} onCodeHandled={clearConnectionCode} />;
         if (unit === "runtime") return <RuntimeManagerPage embedded />;
         if (unit === "operations") return <OperationsControlPlanePage />;
         if (unit === "themes" && view === "navigation") return <PlatformNavigationSettings />;

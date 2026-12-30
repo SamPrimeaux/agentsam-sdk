@@ -1,0 +1,32 @@
+/* Shared resource row: metadata and controls never occupy the same space. */
+.as-resource-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+  min-block-size: 3rem;
+}
+.as-resource-row__main {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 0%;
+  min-inline-size: 0;
+}
+.as-resource-row__metadata {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 8rem;
+  overflow: hidden;
+}
+.as-resource-row__actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+@media (pointer: coarse) {
+  .as-resource-row__actions > button {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+}

@@ -299,7 +299,6 @@
  ];
  const names={"digital-products":"Digital Products",website:"Website",branding:"Branding",workflows:"Workflows"};
  const icons={plus:'<path d="M12 4v16M4 12h16"/>',slides:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9h8M8 13h5"/>',cursor:'<path d="m5 3 14 9-7 1-3 7z"/>',square:'<rect x="4" y="4" width="16" height="16" rx="2"/>',file:'<path d="M6 3h8l5 5v13H6zM14 3v6h5"/>',film:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14m10-14v14"/>',flow:'<rect x="2" y="3" width="8" height="6" rx="1"/><rect x="14" y="15" width="8" height="6" rx="1"/><path d="M6 9v9h8"/>',spark:'<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>'};
- const feedback=document.getElementById("home-templates-feedback");
  const firstByGroup={};const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
  for(const [group,slug,name,description,icon,supported] of entries){
    const card=document.createElement("article");card.className="fnf-home-template";card.dataset.templateSlug=slug;card.dataset.templateGroup=group;
@@ -312,7 +311,7 @@
    const action=document.createElement("button");action.type="button";action.className="fnf-home-template__create";
    action.textContent="Create";action.setAttribute("aria-label","Create "+name);
    if(supported){action.onclick=()=>{if(action.disabled)return;action.disabled=true;action.classList.add("is-loading");action.setAttribute("aria-busy","true");action.textContent="Opening…";location.assign("/admin/products/create?template="+encodeURIComponent(slug));};}
-   else {action.onclick=()=>{feedback.textContent=name+" cannot be created yet. The required editable workspace is not installed.";action.classList.add("is-unavailable");};action.setAttribute("aria-describedby","home-templates-feedback");}
+   else {action.disabled=true;action.textContent="Unavailable";action.setAttribute("aria-label",name+" unavailable: workspace not installed");caption.textContent=description+" · Workspace not installed";}
    card.append(preview,category,title,caption,action);rail.append(card);
  }
  const controls=[...document.querySelectorAll("[data-template-group]")];

@@ -51,6 +51,10 @@ export type SettingsAccountSession = {
   id: string;
   type: string;
   provider: string;
+  /** Coarse device and browser names, when the host knows them. */
+  device?: string | null;
+  browser?: string | null;
+  deviceName?: string | null;
   createdAt: number | null;
   lastActiveAt: number | null;
   expiresAt: number | null;

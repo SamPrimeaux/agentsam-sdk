@@ -7,8 +7,10 @@ import {
   createNotificationOutboxStore, createImessageChannel, createPushChannel,
   toHandle, vapidPublicKey,
 } from "@inneranimalmedia/agentsam-communications";
-import { sendResendNotification } from "./resend-provider.js";
+import { platformMailReady, sendResendNotification } from "./resend-provider.js";
+import { CHANNEL_DEFAULTS } from "./studio-notification-settings.js";
 import { assertApprovalStepUp } from "./passkeys.js";
+import { createD1QueueControl, decideAgentApproval } from "@inneranimalmedia/agentsam-sdk/acp/dependencies";
 import { createStudioNotifyEvents } from "./studio-notify-events.js";
 
 const decode = (v) => { try { const o = JSON.parse(String(v || "{}")); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; } };
@@ -18,7 +20,7 @@ const sha256 = async (text) => hex(await crypto.subtle.digest("SHA-256", new Tex
 export async function loadNotifyPrefs(env, accountId) {
   const row = await env.DB.prepare("SELECT meta_json FROM accounts WHERE id = ? LIMIT 1").bind(accountId).first();
   const n = decode(row?.meta_json).notifications || {};
-  return { phone: typeof n.phone === "string" ? n.phone : "", channels: n.channels || {} };
+  return { phone: typeof n.phone === "string" ? n.phone : "", channels: n.channels || CHANNEL_DEFAULTS };
 }
 
 function readVapid(env, origin) {
@@ -75,14 +77,17 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
 
   const approvalDecision = async ({ accountId, approvalQueueId, decision, via }) => {
     if (!approvalQueueId) return;
-    // A text reply cannot carry a passkey assertion: high-risk asks stay
-    // pending for the dashboard. Denial by text still works.
-    if (decision === 'approved') await assertApprovalStepUp(null, env, accountId, approvalQueueId);
-    await env.DB.prepare(
-      "UPDATE agentsam_approval_queue SET status = ?, approved_by = ?, decided_at = unixepoch(), " +
-      "response_json = json_set(COALESCE(response_json, '{}'), '$.via', ?) " +
-      "WHERE id = ? AND account_id = ? AND status = 'pending'",
-    ).bind(decision, via, via, approvalQueueId, accountId).run();
+    // Channel delivery is not the decision authority. Apply the same
+    // expiry, account scope, execution step transition and run wake as web.
+    const row = await env.DB.prepare("SELECT status FROM agentsam_approval_queue WHERE id=? AND account_id=?").bind(approvalQueueId,accountId).first();
+    if (!row) throw new Error('approval_not_found');
+    // A text reply cannot carry a passkey assertion for a NEW high-risk decision.
+    if (decision === 'approved' && row.status === 'pending') await assertApprovalStepUp(null, env, accountId, approvalQueueId);
+    const result = await decideAgentApproval(env.DB, {
+      id: approvalQueueId, accountId, actorId: via, decision, via,
+      queueControl: createD1QueueControl(env.DB, { environment: env.AGENTSAM_ENVIRONMENT || "production", leaseOwner: "agentsam-control-plane" }),
+    });
+    if (result?.approval?.status !== decision) throw new Error('approval_decision_not_recorded');
   };
 
   const imessage = createImessageChannel({
@@ -114,7 +119,7 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
         html,
         context,
         purpose: "agent.notify",
-      }, { fetchImpl, ...(resolveCredential ? { resolveCredential } : {}) });
+      }, { fetchImpl, origin, ...(resolveCredential ? { resolveCredential } : {}) });
     },
     imessage_send: async ({ args, context }) =>
       imessage.send({ context, text: args.text, to: args.to, purpose: "agent.imessage" }),
@@ -151,9 +156,8 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
   };
 
   // Email delivery rides the same outbox so every channel leaves a receipt.
-  // A missing Resend connection throws resend_not_connected, which the
-  // fan-out records as a skip reason the Settings UI turns into a connect
-  // path — never a silent no-op.
+  // Accounts without their own Resend are served by the installation's mail.
+  // Only when neither exists does the refusal reach the Settings UI.
   const email = {
     async send({ context, subject, text, purpose = "notify.email", sourceId = null }) {
       const accountId = context?.accountId;
@@ -166,9 +170,9 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
       try {
         const sent = await sendResendNotification(env, {
           accountId, subject, text, context, purpose,
-        }, { fetchImpl, ...(resolveCredential ? { resolveCredential } : {}) });
+        }, { fetchImpl, origin, ...(resolveCredential ? { resolveCredential } : {}) });
         await outbox.complete({ id: outboxId, accountId, ok: true, providerMessageId: sent.id || null, channel: "email" });
-        return { ok: true, outboxId, provider: "resend" };
+        return { ok: true, outboxId, provider: sent.provider };
       } catch (error) {
         const code = String(error?.code || error?.message || "email_send_failed").slice(0, 80);
         await outbox.complete({ id: outboxId, accountId, ok: false, errorCode: code, channel: "email" });
@@ -234,6 +238,7 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
     const resend = await Promise.resolve(env.DB.prepare(
       "SELECT i.enabled, i.setup_status FROM agentsam_plugin_installations i JOIN agentsam_plugins p ON p.id = i.plugin_id WHERE i.account_id = ? AND p.plugin_key = 'resend' AND i.instance_key = 'default' LIMIT 1",
     ).bind(accountId).first()).catch(() => null);
+    const ownResend = Boolean(resend && Number(resend.enabled) === 1 && resend.setup_status === "connected");
     const contact = await Promise.resolve(env.DB.prepare(
       "SELECT COALESCE(NULLIF(notification_email, ''), email) AS email FROM accounts WHERE id = ? LIMIT 1",
     ).bind(accountId).first()).catch(() => null);
@@ -251,7 +256,8 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
       },
       push: { configured: vapid, devices: devices.length },
       email: {
-        connected: Boolean(resend && Number(resend.enabled) === 1 && resend.setup_status === "connected"),
+        connected: ownResend || platformMailReady(env),
+        provider: ownResend ? "resend" : platformMailReady(env) ? "platform" : null,
         setup_status: resend?.setup_status || "not_installed",
         has_address: Boolean(contact?.email),
         connect_path: "/admin/settings/customize?view=plugins",
@@ -341,3 +347,4 @@ export async function emitStudioNotifyEvent(env, event = {}) {
     return { ok: false, error: String(error?.code || error?.message || error).slice(0, 80) };
   }
 }
+

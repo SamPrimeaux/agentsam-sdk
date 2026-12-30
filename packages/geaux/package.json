@@ -19,6 +19,7 @@
     "geaux": "./bin/geaux.mjs"
   },
   "files": [
+    "agentsam.package.json",
     "bin/",
     "skills/",
     ".claude-plugin/",

@@ -10,6 +10,7 @@ CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'human', 
 CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, display_name TEXT,
   password_hash TEXT NOT NULL, salt TEXT NOT NULL, status TEXT DEFAULT 'active', created_at TEXT, updated_at TEXT,
   default_account_id TEXT REFERENCES accounts(id));
+CREATE TABLE account_memberships (account_id TEXT NOT NULL REFERENCES accounts(id), user_id TEXT NOT NULL REFERENCES auth_users(id), role TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER, updated_at INTEGER, PRIMARY KEY(account_id,user_id));
 CREATE TRIGGER trg_accounts_requires_auth_user BEFORE INSERT ON accounts
 FOR EACH ROW WHEN NEW.type <> 'system'
 BEGIN SELECT RAISE(ABORT, 'accounts.id must match an existing auth_users.id')
@@ -47,6 +48,8 @@ for (const [label, passwordHash, salt] of [['password', 'hash', 'salt'], ['OAuth
     const adapter = createIamCompatIdentityAdapter(d1(sqlite));
     const user = await adapter.createUser({ email: 'New@Example.com', passwordHash, salt, displayName: 'New' });
     assert.equal(user.email, 'new@example.com');
+    assert.equal(user.default_account_id, user.id);
+    assert.equal(sqlite.prepare('SELECT role FROM account_memberships WHERE account_id=? AND user_id=?').get(user.id,user.id).role, 'owner');
     assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM accounts WHERE id = ?').get(user.id).n, 1);
   });
 }

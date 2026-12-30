@@ -150,7 +150,10 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
     }
     // High-risk approvals need a passkey assertion for this exact row.
     const {passkey,...decisionInput}=input||{};
-    if(!['denied','rejected'].includes(decisionInput.decision))await assertApprovalStepUp(request,env,accountId,approvalId,passkey);
+    const existingDecision=await env.DB.prepare("SELECT status FROM agentsam_approval_queue WHERE id=? AND account_id=?").bind(approvalId,accountId).first();
+    // A retry of an already recorded decision is not a new approval. The
+    // canonical decision function rejects conflicting/expired decisions.
+    if(!['denied','rejected'].includes(decisionInput.decision)&&existingDecision?.status!=='approved')await assertApprovalStepUp(request,env,accountId,approvalId,passkey);
     const decided=await decideApproval(approvalId,decisionInput);
     if(decided?.spawn)decided.spawn=await prepare(decided.spawn);
     // Provider-managed MCP approvals (Google Gmail) resume the provider's own input_required state
@@ -183,4 +186,5 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
   url.pathname = url.pathname.slice(ROUTE_PREFIX.length) || "/";
   return handler(new Request(url, request));
 }
+
 

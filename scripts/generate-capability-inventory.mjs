@@ -5,11 +5,19 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {CLI_COMMAND_CATALOG} from '../src/cli/command-catalog.js';
 import {SLASH_COMMANDS} from '../src/lib/slash-commands.js';
+import {buildAppInventory} from '../src/commands/app-inventory.js';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const packages=JSON.parse(fs.readFileSync(path.join(root,'packages/catalog/generated/packages.json'),'utf8')).packages;
-const physical=fs.readdirSync(path.join(root,'packages')).filter(n=>fs.existsSync(path.join(root,'packages',n,'package.json')));
-const appnames=fs.readdirSync(path.join(root,'apps')).filter(n=>fs.existsSync(path.join(root,'apps',n,'package.json'))).sort();
+const inventory=buildAppInventory(root);
+const applications=inventory.applications;
+const physicalDirectories=new Set([
+  ...fs.readdirSync(path.join(root,'packages')).map(name=>'packages/'+name),
+  ...inventory.sdkPackages.map(item=>item.sourceDirectory),
+  ...inventory.appScopedSupportingPackages.map(item=>item.sourceDirectory),
+  ...applications.map(item=>item.sourceDirectory),
+]);
+const physicalNames=[...physicalDirectories].filter(dir=>fs.existsSync(path.join(root,dir,'package.json'))).sort().map(dir=>({dir,name:JSON.parse(fs.readFileSync(path.join(root,dir,'package.json'),'utf8')).name}));
 const group=(items,key)=>Object.groupBy(items,item=>String(item[key]||'other'));
 const clean=s=>String(s??'').replace(/\|/g,'\\|').replace(/[\r\n]+/g,' ').trim();
 const list=[];
@@ -19,8 +27,10 @@ list.push('# AgentSam SDK — source-derived capability inventory','',
   '',`- CLI commands: **${CLI_COMMAND_CATALOG.length}** (aliases not counted)`,
   `- In-shell slash commands: **${SLASH_COMMANDS.length}**`,
   `- Package catalog registrations: **${packages.length}**`,
-  `- Physical packages with manifests: **${physical.length}**`,
-  `- Apps with manifests: **${appnames.length}**`,'',
+  `- Physical package.json definitions: **${physicalNames.length}**`,
+  `- Apps with APP manifests: **${applications.length}**`,
+  `- Native build definitions: **${inventory.nativeApplications.length}**`,
+  `- Hosted application origins: **${inventory.hostedApplications.length}**`,'',
   '## CLI commands','',
   'Authority: `src/cli/command-catalog.js` (a command being listed does not guarantee its execution succeeds).','');
 for(const [topic,entries] of Object.entries(group(CLI_COMMAND_CATALOG,'topic')).sort(([a],[b])=>a.localeCompare(b))){
@@ -35,22 +45,26 @@ for(const [lane,entries] of Object.entries(group(SLASH_COMMANDS,'lane')).sort(([
   for(const v of entries)list.push(`| \`${clean(v.cmd)}\` | ${clean(v.description)} |`);
   list.push('');
 }
-list.push('## Published-package catalog','',
+list.push('## Package source catalog','',
   'Authority: `packages/catalog/generated/packages.json`. `catalog_status` and `status` are copied as recorded, not evaluated here.','',
   '| Package | Purpose | Catalog status | Operational status |','| --- | --- | --- | --- |');
 for(const v of [...packages].sort((a,b)=>a.name.localeCompare(b.name))){
   list.push(`| \`${clean(v.name)}\` | ${clean(v.purpose).slice(0,240)||'Unspecified'} | ${clean(v.catalog_status)||'unknown'} | ${clean(v.status)||'unknown'} |`);
 }
 list.push('','## Application manifests','',
-  'Authority: `apps/*/package.json`. Apps may be examples or developer tools; deployment and runtime readiness are not inferred.','',
-  '| App directory | Package name | Description |','| --- | --- | --- |');
-for(const name of appnames){
-  const manifest=JSON.parse(fs.readFileSync(path.join(root,'apps',name,'package.json'),'utf8'));
-  list.push(`| \`apps/${name}\` | \`${clean(manifest.name)||'unnamed'}\` | ${clean(manifest.description)||'Not documented in package.json'} |`);
+  'Authority: `agentsam.app.json` via the shared APP inventory. Deployment and runtime readiness are not inferred.','',
+  '| APP ID | Display name | Source directory | Package name |','| --- | --- | --- | --- |');
+for(const app of applications){
+  list.push(`| \`${clean(app.id)}\` | ${clean(app.name)} | \`${clean(app.sourceDirectory)}\` | \`${clean(app.package.manifestName)||'unnamed'}\` |`);
 }
-const physicalNames=physical.map(dir=>({dir,name:JSON.parse(fs.readFileSync(path.join(root,'packages',dir,'package.json'),'utf8')).name}));
+list.push('','## Delivery surfaces (declared, not verified)','',
+  '| APP ID | Surface | Identifier |','| --- | --- | --- |');
+for(const surface of [...inventory.nativeApplications,...inventory.hostedApplications]){
+  list.push(`| \`${clean(surface.appId)}\` | ${clean(surface.kind)} | \`${clean(surface.origin||surface.id)}\` |`);
+}
 const catalogNames=new Set(packages.map(p=>p.name));
-const missingInCatalog=physicalNames.filter(item=>!catalogNames.has(item.name)).map(item=>item.dir);
+const appPackages=new Set(applications.map(app=>app.package.manifestName));
+const missingInCatalog=physicalNames.filter(item=>!catalogNames.has(item.name)&&!appPackages.has(item.name)).map(item=>item.dir);
 const noPhysicalPackage=packages.filter(p=>!physicalNames.some(item=>item.name===p.name)).map(p=>p.evidence?.directory||p.id);
 list.push('','## Reconciliation and proof gaps','',
   `- Physical package manifests missing catalog registrations: ${missingInCatalog.length?missingInCatalog.map(x=>'\`'+x+'\`').join(', '):'none'}.`,
@@ -64,5 +78,5 @@ if(process.argv.includes('--check')){
   else console.log('capability_inventory_current');
 }else{
   fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,result);
-  console.log(JSON.stringify({ok:true,commands:CLI_COMMAND_CATALOG.length,slash:SLASH_COMMANDS.length,packages:packages.length,app_manifests:appnames.length,classification_missing:packages.filter(p=>p.catalog_status!=='classified').length,output:'docs/generated/SDK_CAPABILITY_INVENTORY.md'}));
+  console.log(JSON.stringify({ok:true,commands:CLI_COMMAND_CATALOG.length,slash:SLASH_COMMANDS.length,packages:packages.length,app_manifests:applications.length,classification_missing:packages.filter(p=>p.catalog_status!=='classified').length,output:'docs/generated/SDK_CAPABILITY_INVENTORY.md'}));
 }
