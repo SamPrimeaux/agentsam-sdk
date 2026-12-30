@@ -9,6 +9,8 @@ const GROUPS = Object.freeze([
     id: 'work',
     label: 'Work and plans',
     commands: [
+      ['geaux', 'Interactive senior engineering companion'],
+      ['exec --prompt <text>', 'Execute one noninteractive agent task'],
       ['create', 'Scaffold a project from a preset'],
       ['add', 'Select a project feature/capability'],
       ['design', 'Find and read AgentSam design resources'],
@@ -92,7 +94,6 @@ const GROUPS = Object.freeze([
     commands: [
       ['db', 'Discover and use account-connected databases; project SQLite is one adapter'],
       ['index', 'Incremental knowledge index'],
-      ['search', 'Bounded indexed retrieval'],
       ['autorag', 'AutoRAG discovery/configuration helpers'],
     ],
   },
@@ -100,7 +101,6 @@ const GROUPS = Object.freeze([
     id: 'ai',
     label: 'Model and workflow machinery',
     commands: [
-      ['models', 'Model discovery and availability'],
       ['hooks', 'Lifecycle sources, dispatch order and receipts'],
       ['skills', 'Portable reusable skill vocabulary'],
       ['context', 'Context economics and Git bridge'],

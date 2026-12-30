@@ -27,7 +27,7 @@ import { consentOptions, identityLine } from '../ui/cli/terminal.js';
 import { renderCliError } from '../../packages/agentsam-errors/src/cli.js';
 import { diagnosticFromError, renderDiagnosticError, usageError, processError } from '../errors/index.js';
 import { createToolError } from '@inneranimalmedia/agentsam-errors';
-import { getModelRecord, mergeModelReference } from '../models/index.js';
+import { getModelRecord, mergeModelReference, resolveProviderPricing } from '../models/index.js';
 import { discoverProviderModels } from '../models/discovery.js';
 import { detectCliProject, findCliProjectRoot, readCliPreferences, updateCliPreferences } from '../lib/cli-preferences.js';
 import { buildContextEconomicsReport, renderContextEconomics } from './context-economics.js';
@@ -52,6 +52,7 @@ import { runLogin, runLogout } from './account-auth.js';
 import { runHelp } from '../ui/cli/help.js';
 import { hydrateSecureCredentials } from '../security/local-vault.js';
 import { readAccountSession } from '../lib/account-session.js';
+import { hasSpendLimit } from '../agent/spend-control.js';
 import { createCliSpendController } from '../agent/cli-spend-control.js';
 import { startRuntimeRun, finishRuntimeRun, recordRuntimeCompaction } from '../local/runtime-store.js';
 import { tryResolveGitContext } from '../../packages/agentsam-repository/src/git-context.js';
@@ -343,14 +344,29 @@ export async function resolveAutomaticModel(cwd, state = {}, excludedModelKeys =
     ...(state.accountFetchImpl ? { accountFetchImpl: state.accountFetchImpl } : {}),
   });
   const excluded = new Set(excludedModelKeys);
-  const option = modelOptions(status).find((row) => row.model && !excluded.has(row.model.model_key));
+  const eligible = (row) => row.model && !excluded.has(row.model.model_key);
+  const candidates = [...modelOptions(status), ...modelOptions(status, { all: true })].filter(eligible);
+  const seen = new Set();
+  let option;
+  for (const candidate of candidates) {
+    if (seen.has(candidate.value)) continue;
+    seen.add(candidate.value);
+    if (state.spendControl && state.spendPolicy && hasSpendLimit(state.spendPolicy) && candidate.model.provider !== 'ollama') {
+      const priced = await state.spendControl.priced(candidate.model);
+      if (!resolveProviderPricing(priced) || !Number.isSafeInteger(priced.context_window) || priced.context_window <= 0) continue;
+    }
+    option = candidate;
+    break;
+  }
   if (!option?.model) {
     throw createToolError({
       tool: 'models',
       domain: 'model',
       reason: 'model_unavailable',
       stage: 'resolve',
-      message: 'No verified chat-capable model is available for the configured credentials.',
+      message: state.spendPolicy && hasSpendLimit(state.spendPolicy)
+        ? 'No verified chat model with a provable cost bound is available under the current spend policy. Choose a priced model or configure another provider.'
+        : 'No verified chat-capable model is available for the configured credentials.',
       remediation: { message: 'Add a provider with agentsam providers add <provider>, then retry.' },
     });
   }
@@ -364,6 +380,12 @@ export async function resolveModelForTurn(cwd, state) {
   const { preferences } = selected;
   const automatic = preferences.modelPreference === 'auto' || !preferences.modelPreference;
   let model = selected.model;
+  if (automatic && model && state.spendControl && state.spendPolicy && hasSpendLimit(state.spendPolicy) && model.provider !== 'ollama') {
+    const priced = await state.spendControl.priced(model);
+    if (!resolveProviderPricing(priced) || !Number.isSafeInteger(priced.context_window) || priced.context_window <= 0) {
+      model = await resolveAutomaticModel(cwd, state, [model.model_key]);
+    }
+  }
   if (!model && automatic) model = await resolveAutomaticModel(cwd, state);
 
   if (model.provider === 'ollama') {
@@ -819,17 +841,18 @@ async function ensureShellHookExperience(state) {
 
 async function runInteractiveModelTurn(prompt, state) {
   const hookExperience = await ensureShellHookExperience(state);
+  const spendControl = await createCliSpendController(state);
+  if ((state.requireSpendControl || state.acpRunId) && !spendControl) throw new Error('spend_control_required');
+  const spendPolicy = spendControl ? await spendControl.policy() : null;
+  const modelState = { ...state, spendControl, spendPolicy };
   const resolved = await resolveModelForTurn(state.cwd, state.execModelKey || state.execReasoningEffort || state.execServiceTier
-    ? { ...state, hookEffectiveConfig: { ...(state.hookEffectiveConfig || {}),
+    ? { ...modelState, hookEffectiveConfig: { ...(state.hookEffectiveConfig || {}),
         ...(state.execModelKey ? {model_key:state.execModelKey} : {}),
         ...(state.execReasoningEffort ? {reasoning_effort:state.execReasoningEffort} : {}),
         ...(state.execServiceTier ? {requested_service_tier:state.execServiceTier} : {}),
       } }
-    : state);
+    : modelState);
   const { preferences, model, credential } = resolved;
-  const spendControl = await createCliSpendController(state);
-  if ((state.requireSpendControl || state.acpRunId) && !spendControl) throw new Error('spend_control_required');
-  if (spendControl) await spendControl.policy();
   const provider = createProviderAdapter({
     spendControl,
     modelRecord: model,
@@ -1535,7 +1558,7 @@ export async function runShell(argv = [], options = {}) {
     const value = (name) => { const i = argv.indexOf(name); return i < 0 ? null : argv[i + 1]; };
     const promptFile = value('--prompt-file');
     const directPrompt = value('--prompt');
-    if (Boolean(promptFile) === Boolean(directPrompt)) throw new TypeError('exec requires exactly one of --prompt-file or --prompt');
+    if (Boolean(promptFile) === Boolean(directPrompt)) throw usageError('Supply exactly one of --prompt-file or --prompt. For interactive work, run agentsam shell.', { command: 'agentsam exec --prompt <text>' });
     const requestedCwd = value('--cwd');
     const modelKey = value('--model');
     const approvalMode = value('--approval-mode') || 'pending';
@@ -1623,6 +1646,7 @@ export async function runShell(argv = [], options = {}) {
     return { exitCode: result.exitCode || (result.handled ? 0 : 2) };
   }
   if (sub) throw usageError(`unknown shell option: ${sub}`, { command: 'agentsam shell' });
+  if (options.skill) state.execSkill = await resolveExecutionSkill(options.skill, new SkillRegistry({ home: state.home }));
 
   if (state.session) {
     state.cwd = path.resolve(state.session.cwd || state.cwd);

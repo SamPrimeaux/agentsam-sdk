@@ -768,10 +768,13 @@ if (command === 'ast') {
     reportCliError(e);
     process.exitCode = 1;
   }
-} else if (command === 'exec') {
+} else if (command === 'exec' || command === 'geaux') {
   try {
     const { runShell } = await import('./commands/shell.js');
-    const result = await runShell(['--exec', ...rest], { interactive: false });
+    if (command === 'geaux' && rest.some((arg) => arg === '--skill' || arg.startsWith('--skill='))) throw new Error('Geaux selects its own skill; use agentsam exec to choose another.');
+    const result = command === 'geaux' && !rest.length
+      ? await runShell([], { skill: 'geaux' })
+      : await runShell(['--exec', ...(command === 'geaux' ? ['--skill', 'geaux'] : []), ...rest], { interactive: false });
     if (result?.ok === false) process.exitCode = 1;
   } catch (e) {
     if (rest.includes('--json')) console.log(JSON.stringify({ schema:'agentsam.exec.v1', ok:false, status:e?.approval?.status || 'failed', error: e?.envelope || { code: e?.code || 'exec_failed', message: e?.message || String(e) }, ...(e?.approval ? { approval:e.approval } : {}) }));

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { cancel, confirm, intro, isCancel, outro, select, text } from '@clack/prompts';
+import { modelChatEligibility } from '../models/inventory-core.js';
 import { collectModelsStatus } from './models.js';
 import { getModelRecord, mergeModelReference } from '../models/index.js';
 import { detectCliProject, readCliPreferences, writeCliPreferences } from '../lib/cli-preferences.js';
@@ -83,7 +84,7 @@ export function modelOptions(status, { all = false } = {}) {
   const account = status.accountInventory?.ok === true && Array.isArray(status.accountInventory.availableModels)
     ? status.accountInventory.availableModels.filter((m) => m?.model_key && !known.has(m.model_key)).map((m) => ({ ...m, __account_vault: true }))
     : [];
-  const pool = [...machine, ...account].filter((m) => !(m.provider === 'openai' && m.capabilities?.agent_runtime !== true));
+  const pool = [...machine, ...account].filter((m) => modelChatEligibility(m).chat_eligible);
   const shown = all ? pool : curateModels(pool, { perProvider: PER_PROVIDER_LIMIT });
   for (const model of shown) {
     const context = Number(model.context_window) > 0 ? ` · ctx ${Math.round(Number(model.context_window) / 1000)}k` : ' · ctx unknown';
@@ -106,13 +107,13 @@ export function modelOptions(status, { all = false } = {}) {
       },
     });
   }
-  if (!all && curateModels(pool).length > shown.length) {
-    options.push({ value: '__show_all__', label: 'Show all models…', hint: 'older versions and specialty models', model: null });
+  if (!all && pool.length > shown.length) {
+    options.push({ value: '__show_all__', label: 'Show all models…', hint: 'all verified chat-capable models', model: null });
   }
   options.push({
     value: '__configure_provider__',
     label: '+ Configure an AI Provider',
-    hint: 'Add OpenAI, Anthropic, Gemini, Cursor, or Grok API key',
+    hint: 'Configure provider credentials',
     model: null,
   });
   return options;
@@ -152,32 +153,34 @@ function serviceTierOptions(modelPreference, modelSnapshot) {
 }
 
 async function promptModelPreferences(identity, existing, options = {}) {
-  let status = { providers: [], availableModels: [], local: { online: false, models: [] } };
-  try { status = await collectModelsStatus({ includeAccount: true, ...(options.modelStatusOptions || {}) }); } catch { /* inventory remains best-effort */ }
-  let models = modelOptions(status);
-  const initialModel = models.some((row) => row.value === existing.modelPreference) ? existing.modelPreference : 'auto';
-  let modelPreference = stopIfCancelled(await select({ message: 'Model', initialValue: initialModel, maxItems: 10, options: models.map(({ model, ...row }) => row) }));
-  if (modelPreference === '__show_all__') {
-    models = modelOptions(status, { all: true });
-    modelPreference = stopIfCancelled(await select({ message: 'Model (all)', initialValue: 'auto', maxItems: 10, options: models.map(({ model, ...row }) => row) }));
+  for (;;) {
+    let status = { providers: [], availableModels: [], local: { online: false, models: [] } };
+    try { status = await collectModelsStatus({ includeAccount: true, ...(options.modelStatusOptions || {}) }); } catch { /* inventory remains best-effort */ }
+    let models = modelOptions(status);
+    const initialModel = models.some((row) => row.value === existing.modelPreference) ? existing.modelPreference : 'auto';
+    let modelPreference = stopIfCancelled(await select({ message: 'Model', initialValue: initialModel, maxItems: 10, options: models.map(({ model, ...row }) => row) }));
+    if (modelPreference === '__show_all__') {
+      models = modelOptions(status, { all: true });
+      modelPreference = stopIfCancelled(await select({ message: 'Model (all)', initialValue: models.some((row) => row.value === existing.modelPreference) ? existing.modelPreference : 'auto', maxItems: 10, options: models.map(({ model, ...row }) => row) }));
+    }
+    if (modelPreference === '__configure_provider__') {
+      const { runProviders } = await import('./providers.js');
+      await runProviders([], { interactive: true, ...(options.modelStatusOptions || {}) });
+      continue;
+    }
+    const selected = models.find((row) => row.value === modelPreference)?.model || null;
+    const modelSnapshot = selected || (existing.modelSnapshot?.model_key === modelPreference ? mergeModelReference(existing.modelSnapshot) : null);
+
+    const reasoning = reasoningOptions(modelPreference, modelSnapshot);
+    const initialReasoning = reasoning.some((row) => row.value === existing.reasoningEffort) ? existing.reasoningEffort : reasoning[0].value;
+    const reasoningEffort = stopIfCancelled(await select({ message: 'Reasoning level', initialValue: initialReasoning, options: reasoning }));
+
+    const tiers = serviceTierOptions(modelPreference, modelSnapshot);
+    const initialTier = tiers.some((row) => row.value === existing.serviceTier) ? existing.serviceTier : tiers[0].value;
+    const serviceTier = stopIfCancelled(await select({ message: 'Processing', initialValue: initialTier, options: tiers }));
+
+    return { modelPreference, modelSnapshot, reasoningEffort, serviceTier };
   }
-  if (modelPreference === '__configure_provider__') {
-    const { runProviders } = await import('./providers.js');
-    await runProviders([], { interactive: true, ...(options.modelStatusOptions || {}) });
-    return promptModelPreferences(identity, existing, options);
-  }
-  const selected = models.find((row) => row.value === modelPreference)?.model || null;
-  const modelSnapshot = selected || (existing.modelSnapshot?.model_key === modelPreference ? mergeModelReference(existing.modelSnapshot) : null);
-
-  const reasoning = reasoningOptions(modelPreference, modelSnapshot);
-  const initialReasoning = reasoning.some((row) => row.value === existing.reasoningEffort) ? existing.reasoningEffort : reasoning[0].value;
-  const reasoningEffort = stopIfCancelled(await select({ message: 'Reasoning level', initialValue: initialReasoning, options: reasoning }));
-
-  const tiers = serviceTierOptions(modelPreference, modelSnapshot);
-  const initialTier = tiers.some((row) => row.value === existing.serviceTier) ? existing.serviceTier : tiers[0].value;
-  const serviceTier = stopIfCancelled(await select({ message: 'Processing', initialValue: initialTier, options: tiers }));
-
-  return { modelPreference, modelSnapshot, reasoningEffort, serviceTier };
 }
 
 export async function configureCliPreferences({ cwd = process.cwd(), firstRun = false, section = 'all', modelStatusOptions, home, env = process.env } = {}) {

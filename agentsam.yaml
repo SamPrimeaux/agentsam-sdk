@@ -443,6 +443,7 @@ cli:
     - acp
     - a2a
     - resume
+    - geaux
     - exec
     - open
     - shell

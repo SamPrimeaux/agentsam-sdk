@@ -6,7 +6,7 @@
     "packages/catalog/generated/packages.json"
   ],
   "counts": {
-    "commands": 93,
+    "commands": 94,
     "capabilities": 96,
     "packages": 55
   },
@@ -668,6 +668,17 @@
         "agentsam resume --list [--cwd <path>]",
         "agentsam resume --list --hosted [--since <unix-seconds>] [--json]",
         "agentsam resume [session-id] --cwd <path> [--json]"
+      ],
+      "operation": null
+    },
+    {
+      "id": "geaux",
+      "aliases": [],
+      "summary": "Open the engineering companion or run a bounded engineering task",
+      "topic": "work",
+      "usage": [
+        "agentsam geaux",
+        "agentsam geaux --prompt <text> [--model <provider:model>] --json"
       ],
       "operation": null
     },
