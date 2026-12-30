@@ -241,7 +241,7 @@ test('agentsam mcp CLI handles add, list, status, doctor, and remove end-to-end'
   const doctorRes = await runMcp(['doctor', 'inneranimalmedia', '--json'], { home, write });
   assert.equal(doctorRes.name, 'inneranimalmedia');
   assert.equal(doctorRes.authConfigured, true);
-  assert.equal(doctorRes.catalog?.auth_type, 'bearer');
+  assert.equal(doctorRes.catalog?.auth_type, 'oauth');
 
   // Cloudflare bundle exposes plugin-owned permission pack IDs; without a host catalog only portal-management scopes are shown.
   const scopeRes = await runMcp(['scopes', 'cloudflare-bindings', '--json'], { home, write });

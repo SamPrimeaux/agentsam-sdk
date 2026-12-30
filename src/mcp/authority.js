@@ -34,7 +34,7 @@ const IAM_SEED_SERVERS = Object.freeze([
     display_name: 'InnerAnimalMedia Main MCP',
     url: 'https://mcp.inneranimalmedia.com/mcp',
     authUrl: 'https://mcp.inneranimalmedia.com/auth/connect',
-    auth_type: 'bearer',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     defaultClients: ['cursor', 'claude'],
     health_status: 'unknown',
