@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { buildPublishPlan, collectPackageManifests, verifyPackage } from '../src/commands/package.js';
 import { assertRequestedCandidates, queryRegistryVersions } from './ci/release-input.mjs';
-import { packReleaseArtifact, compareReleaseArtifact, queryRegistryArtifact, verifyPublishedArtifact } from './ci/release-artifact.mjs';
+import { packReleaseArtifact, compareReleaseArtifact, queryRegistryArtifact, verifyPublishedArtifact, materializeSdkReleaseEntrypoints } from './ci/release-artifact.mjs';
 
 const require = createRequire(import.meta.url);
 const semver = require('semver');
@@ -59,6 +59,7 @@ if (mode === '--publish' && (process.env.CI !== 'true' || process.env.GITHUB_REF
   throw new Error('publish_requires_approved_main_and_github_oidc');
 }
 
+materializeSdkReleaseEntrypoints({ root, mode, selectedNames, requiredNames });
 const plan = await buildPublishPlan({ root, selectedNames, resumePublished });
 const packages = collectPackageManifests(root);
 const packageByNameAndPath = new Map(packages.map((pkg) => [`${pkg.name}\0${pkg.relativeDir}`, pkg]));
