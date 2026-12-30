@@ -36,7 +36,9 @@ function profileClaims(grant, profile) {
 export async function createOidcService({
   issuer, resource, authorizationEndpoint, tokenEndpoint, userinfoEndpoint, jwksUri,
   signingKey, activeKid, publicJwks, verifyAccessToken, loadProfile,
-  now = () => Math.floor(Date.now()/1000), ttlSeconds = 300
+  now = () => Math.floor(Date.now()/1000), ttlSeconds = 300,
+  // Extra sign-in-only audiences that may receive ID tokens and call userinfo.
+  identityResources = [],
 } = {}) {
   httpsUrl(issuer, 'oidc_issuer_required', true);
   httpsUrl(resource, 'oidc_resource_required');
@@ -58,8 +60,10 @@ export async function createOidcService({
   const challenge = crypto.getRandomValues(new Uint8Array(32));
   const proof = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', signingKey, challenge);
   if (!await crypto.subtle.verify('RSASSA-PKCS1-v1_5', verificationKey, proof, challenge)) fail('oidc_signing_key_mismatch');
+  identityResources.forEach((audience) => httpsUrl(audience, 'oidc_resource_required'));
+  const audiences = new Set([resource, ...identityResources]);
   function validGrant(grant) {
-    return grant?.issuer === issuer && grant.resource === resource &&
+    return grant?.issuer === issuer && audiences.has(grant.resource) &&
       typeof grant.subject === 'string' && grant.subject.length > 0 && grant.subject.length <= 255 &&
       typeof grant.accountId === 'string' && !!grant.accountId &&
       typeof grant.clientId === 'string' && !!grant.clientId;
@@ -100,7 +104,8 @@ export async function createOidcService({
       const invalid = () => json({error:'invalid_token'},401,{'www-authenticate':'Bearer error="invalid_token"'});
       if (!token) return invalid();
       let grant;
-      try { grant = await verifyAccessToken(token, {issuer, resource}); }
+      // With several audiences the grant's own audience is checked by validGrant.
+      try { grant = await verifyAccessToken(token, identityResources.length ? {issuer} : {issuer, resource}); }
       catch { return invalid(); }
       if (!validGrant(grant) || grant.tokenType !== 'access' || !Number.isSafeInteger(grant.expiresAt) ||
           grant.expiresAt <= now() || grant.revoked === true) return invalid();

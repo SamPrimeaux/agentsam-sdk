@@ -129,7 +129,11 @@ export function createAuthorizationServer({
     if (p.response_type !== 'code') throw fail('unsupported_response_type', 'response_type must be code');
     if (p.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(p.code_challenge || '')) throw fail('invalid_request', 'PKCE with S256 is required');
     let resource;
-    try { resource = await activeResource(p.resource); } catch (e) { throw fail(e.code, e.description); }
+    // Plain OIDC clients send no resource indicator: identity-only scopes get the sign-in audience.
+    const asked = split(p.scope);
+    const signInOnly = asked.includes('openid') && asked.every((s) => ['openid', 'profile', 'email'].includes(s));
+    const audience = p.resource || (signInOnly ? oidc?.identityResources?.[0] : undefined);
+    try { resource = await activeResource(audience); } catch (e) { throw fail(e.code, e.description); }
     const offered = await store.listResourceScopes(resource.id);
     const offeredSet = new Set(offered.map((s) => s.scope));
     // Include resource requirements in the displayed consent and registration checks.
@@ -215,7 +219,7 @@ export function createAuthorizationServer({
     }
     const scopes = JSON.parse(row.scopes_json || '[]');
     let idToken = null;
-    if (scopes.includes('openid') && oidc && oidc.resource === res.audience) {
+    if (scopes.includes('openid') && oidc && (oidc.resource === res.audience || oidc.identityResources?.includes(res.audience))) {
       idToken = await oidc.service.issueIdToken({
         issuer, resource: res.audience, subject: row.user_id, accountId: row.account_id, clientId: client.clientId,
         scopes, nonce: row.nonce ?? undefined, authTime: row.auth_time ?? undefined,

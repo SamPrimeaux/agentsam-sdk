@@ -44,6 +44,7 @@ export const generateRcSigningKey = generateIssuerSigningKey;
  * @param c.machineTools      Required host factory ({runtime}) => {execute(...)} for terminal and
  *                            filesystem operations. The binding resolves registered tools and delegates
  *                            authorization, approvals, jobs and execution receipts to shared AgentSam infrastructure.
+ * @param c.identityResource  Optional https audience for sign-in only (openid, profile, email).
  * @param c.cimd              { fetch } secure metadata transport. CIMD is not advertised without it.
  */
 export async function createAgentSamRcServer(c = {}) {
@@ -52,6 +53,9 @@ export async function createAgentSamRcServer(c = {}) {
   const baseManifest = buildRcManifest({ issuer: c.issuer, resource: c.resource, name: c.name, version: c.version, homepageUrl: c.homepageUrl, paths });
   const store = c.store || (c.db ? createPortableOAuthStore(c.db) : null);
   if (!store) throw new Error('rc_requires_store_or_db');
+
+  // Sign-in-only audience: shares who the user is and grants no tools.
+  const identityResources = c.identityResource ? [c.identityResource] : [];
 
   // The advertised catalog comes from the registered resource (identity_oauth_resource_scopes);
   // tools only contribute what they require. Defaults are the scopes read-only tools need plus the
@@ -76,14 +80,14 @@ export async function createAgentSamRcServer(c = {}) {
   const key = c.resolveSigningKey ? await c.resolveSigningKey({ issuer: c.issuer }) : await importRcSigningKey(c.signingKey || {});
   const endpoints = { authorization: at(paths.authorize), token: at(paths.token), registration: at(paths.register), revocation: at(paths.revoke) };
   const oidcService = await createOidcService({
-    issuer: c.issuer, resource: c.resource, authorizationEndpoint: endpoints.authorization, tokenEndpoint: endpoints.token,
+    issuer: c.issuer, resource: c.resource, identityResources, authorizationEndpoint: endpoints.authorization, tokenEndpoint: endpoints.token,
     userinfoEndpoint: at(paths.userinfo), jwksUri: at(paths.jwks), ...key, ...(c.now ? { now: c.now } : {}),
     verifyAccessToken: (token, ctx) => holder.as.verifyAccessToken(token, ctx),
     loadProfile: c.loadProfile,
   });
   const authorizationServer = createAuthorizationServer({
-    issuer: c.issuer, store, resources: [c.resource], endpoints, authorizeAccount: c.authorizeAccount,
-    oidc: { service: oidcService, resource: c.resource },
+    issuer: c.issuer, store, resources: [c.resource, ...identityResources], endpoints, authorizeAccount: c.authorizeAccount,
+    oidc: { service: oidcService, resource: c.resource, identityResources },
     registration: { dcr: true, ...(c.dcrClientIdPrefix ? { clientIdPrefix: c.dcrClientIdPrefix } : {}), cimd: Boolean(c.cimd?.fetch), ...(c.cimd?.fetch ? { cimdOptions: { ...c.cimd }, privateKeyJwt: c.cimd.privateKeyJwt === true } : {}) },
     // External MCP clients may hand the authorization code across browser/app surfaces.
     // Keep it single-use and PKCE-bound while allowing the full ten-minute OAuth handoff window.

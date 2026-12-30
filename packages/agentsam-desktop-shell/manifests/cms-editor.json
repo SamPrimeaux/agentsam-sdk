@@ -7,7 +7,7 @@
   "surface": "app",
   "launch_path": "/cms",
   "deep_link_scheme": "agentsamcms",
-  "identity_provider": "inneranimalmedia",
+  "identity_provider": "agentsam",
   "icon_set": "icons/cms-editor",
   "theme": {
     "primary_color": "#0a0a0c",

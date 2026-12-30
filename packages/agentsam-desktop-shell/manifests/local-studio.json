@@ -23,7 +23,7 @@
     "notes": "Official connected builds use the configured identity service/main DB. SQLite identity is explicit standalone mode only."
   },
   "deep_link_scheme": "agentsamstudio",
-  "identity_provider": "portable",
+  "identity_provider": "agentsam",
   "brand_family": "agentsam",
   "product_mark_variant": "local-studio-portal",
   "version": "2.6.24",

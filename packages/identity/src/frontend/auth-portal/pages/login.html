@@ -333,6 +333,7 @@
                 font-size: 11px;
             }
         }
+        #ssoSignIn { display: contents; }
     </style>
 </head>
 
@@ -415,6 +416,7 @@
             <a id="cloudflareSignIn" href="/api/oauth/cloudflare/start" class="btn-primary" style="background: #F6821F; color: white; text-decoration: none; padding: 12px 24px; border-radius: 10px; font-weight: 600; font-size: 14px; border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 4px 12px rgba(0,0,0,0.1); display: flex; align-items: center; justify-content: center; gap: 8px;">
                 Sign in with Cloudflare
             </a>
+            <div id="ssoSignIn"></div>
         </div>
 
         <p class="signup-prompt">
@@ -492,6 +494,22 @@
     if (cloudflareLink) {
         cloudflareLink.href = '/api/oauth/cloudflare/start?next=' + encodeURIComponent(oauthDest);
     }
+    var ssoStack = document.getElementById('ssoSignIn');
+    if (ssoStack) {
+        fetch('/api/oauth/sso/providers', { credentials: 'omit' })
+            .then(function (res) { return res.ok ? res.json() : { providers: [] }; })
+            .then(function (data) {
+                (data.providers || []).forEach(function (provider) {
+                    var link = document.createElement('a');
+                    link.className = 'btn-primary';
+                    link.href = '/api/oauth/sso/' + encodeURIComponent(provider.id) + '/start?next=' + encodeURIComponent(oauthDest);
+                    link.textContent = 'Sign in with ' + provider.label;
+                    link.style.cssText = 'text-decoration: none; padding: 12px 24px; border-radius: 10px; font-weight: 600; font-size: 14px; border: 1px solid rgba(255,255,255,0.2); display: flex; justify-content: center;';
+                    ssoStack.appendChild(link);
+                });
+            })
+            .catch(function () {});
+    }
     if (new URLSearchParams(window.location.search).get('cf_connect') === '1') {
         var cfN = document.getElementById('cfConnectNotice');
         if (cfN) cfN.style.display = 'block';
@@ -521,7 +539,11 @@
             provision_failed: 'Account setup failed. Contact support if this persists.',
             oauth_challenge_expired: 'OAuth sign-in session expired. Restart the connector install from ChatGPT or Claude.',
             oauth_challenge_invalid: 'Invalid OAuth sign-in link. Restart the connector install.',
-            oauth_not_configured: 'Supabase sign-in is not configured on this deployment.'
+            oauth_not_configured: 'This sign-in provider is not available. Use an existing sign-in method or contact your workspace administrator.',
+            sso_explicit_link_required: 'An account already exists for this email. Sign in using your existing method; SSO will not link it automatically.',
+            provider_profile_incomplete: 'The provider did not return a verified email in the configured domain.',
+            provider_subject_mismatch: 'The provider returned inconsistent identities. Contact your workspace administrator.',
+            oauth_state_invalid: 'Your sign-in session expired or was opened in a different browser. Start again.'
         }[err] || 'Sign-in failed. Try again.';
         var oauthEl = document.getElementById('oauthErrorMsg');
         if (oauthEl) { oauthEl.textContent = msg; oauthEl.style.display = 'block'; }

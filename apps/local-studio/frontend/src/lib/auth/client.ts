@@ -1,4 +1,3 @@
-import { genericOAuthClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { runPreSignInSignOut, runSignOut } from "../../../../scripts/sign-out-plan.mjs";
 import { GROK_PROVIDERS } from "./providers";
@@ -23,7 +22,6 @@ export { authEnabled, getBearerToken } from "./browser-auth-state";
  */
 function createBrowserAuthClient() {
   return createAuthClient({
-    plugins: [genericOAuthClient()],
     fetchOptions: {
       onRequest(ctx) {
         const token = getBearerToken();
@@ -155,10 +153,11 @@ export async function signIn(
     return;
   }
 
-  const { data, error } = await authClient.signIn.oauth2({
-    providerId,
-    callbackURL,
-    errorCallbackURL,
+  // Better Auth 1.7 removed genericOAuthClient. Keep this compatibility-only
+  // transport on the same server endpoint; hosted IAM sign-in bypasses it.
+  const { data, error } = await authClient.$fetch<{ url?: string }>("/sign-in/oauth2", {
+    method: "POST",
+    body: { providerId, callbackURL, errorCallbackURL },
   });
   if (error) throw new Error(error.message ?? "Sign-in failed");
   if (data?.url) window.location.href = data.url;
