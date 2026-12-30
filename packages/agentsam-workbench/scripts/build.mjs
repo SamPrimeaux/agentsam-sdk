@@ -59,6 +59,7 @@ for (const file of ['mini-agentsam.css', 'contextual-composer.css', 'tool-permis
 copyFileSync(`${cwd}/src/project-control.css`, `${cwd}/dist/project-control.css`);
 mkdirSync(`${cwd}/dist/resources`, { recursive: true });
 copyFileSync(`${cwd}/src/resources/resource-card.css`, `${cwd}/dist/resources/resource-card.css`);
+copyFileSync(`${cwd}/src/resources/resource-row.css`, `${cwd}/dist/resources/resource-row.css`);
 mkdirSync(`${cwd}/dist/knowledge`, { recursive: true });
 copyFileSync(`${cwd}/src/knowledge/autorag-workflow.css`, `${cwd}/dist/knowledge/autorag-workflow.css`);
 mkdirSync(`${cwd}/dist/widgets`, { recursive: true });
