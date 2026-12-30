@@ -24,15 +24,11 @@ import {
 } from '../lib/provider-credentials.js';
 import { discoverProviderModels } from '../models/discovery.js';
 
-const PROVIDER_ORDER = Object.freeze([
-  'openai',
-  'anthropic',
-  'gemini',
-  'cursor',
-  'xai',
-  'cloudflare',
-  'agentsam',
-]);
+// Derive setup choices from the canonical credential registry. Service keys
+// require subject-specific verification rather than model discovery.
+const PROVIDER_ORDER = Object.freeze(Object.keys(PROVIDER_CREDENTIALS).filter(
+  id => PROVIDER_CREDENTIALS[id].modelProvider || id === 'agentsam',
+));
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function writeLine(write, value = '') { write(`${value}\n`); }
@@ -159,7 +155,7 @@ export async function validateAndSaveProviderCredential(provider, secret, option
     return {
       attempted: true,
       ok: false,
-      error: verification.error || 'Provider verification failed',
+      error: String(verification.error || 'Provider verification failed').split(cleanSecret).join('[redacted]'),
       models: [],
       saved: false,
     };
@@ -190,6 +186,41 @@ export async function promptAndConfigureProvider(provider, options = {}) {
   if (!spec) throw new Error(`unsupported_provider:${id}`);
   const promptPassword = options.passwordImpl || password;
   const promptText = options.textImpl || text;
+  const choose = options.selectImpl || select;
+  const write = options.write || ((value) => process.stdout.write(value));
+  const existing = resolveProviderCredential(id, options);
+  const showModels = (result) => {
+    const models = result.models || [];
+    writeLine(write, `  ${spec.label} · ${models.length} discovered models`);
+    for (const model of models) {
+      const name = typeof model === 'string' ? model : model.id || model.provider_model_id || model.name;
+      if (name) writeLine(write, `    ${String(name).replace(/[\x00-\x1f\x7f]/g, '')}`);
+    }
+  };
+  if (existing.configured && !options.replaceExisting) {
+    const action = await choose({
+      message: `${spec.label} · ${existing.source || 'configured'}`,
+      options: [
+        { value: 'use', label: 'Use existing credential', hint: 'verify and discover models' },
+        { value: 'replace', label: 'Update API key', hint: 'verify before replacing' },
+        { value: 'back', label: 'Back' },
+      ],
+    });
+    if (isCancel(action) || action === 'back') return null;
+    if (action === 'use') {
+      const spin = options.spinnerImpl ? options.spinnerImpl() : spinner();
+      spin.start(`Verifying ${spec.label} API credential`);
+      const result = await verifyProviderCredential(id, options);
+      if (!result.ok) {
+        const error = String(result.error || 'Provider verification failed').split(existing.value).join('[redacted]');
+        spin.stop(`Verification failed: ${error} · Select Update API key to retry`, 1);
+        return { ...result, error, saved: false };
+      }
+      spin.stop('Verified existing credential');
+      showModels(result);
+      return { ...result, saved: false };
+    }
+  }
   const secret = await promptPassword({
     message: `${spec.label} · ${spec.env}`,
     mask: '•',
@@ -226,13 +257,17 @@ export async function promptAndConfigureProvider(provider, options = {}) {
   });
 
   if (!result.ok) {
-    spin.stop(`Verification failed: ${result.error || 'invalid key'} · Key was NOT saved`, 1);
+    spin.stop(`Verification failed: ${result.error || 'invalid key'} · Existing credential unchanged`, 1);
     return { ...result, saved: false };
   }
 
   const count = result.models?.length || 0;
   const suffix = count ? ` · ${count} models visible` : '';
   spin.stop(`Verified${suffix} · saved securely to local vault`);
+  showModels(result);
+  if (existing.source === 'environment' && !options.writeEnvProfile) {
+    writeLine(write, '  If an external shell exports the old key, update that override separately.');
+  }
 
   return { ...result, saved: true };
 }
@@ -366,9 +401,7 @@ export async function runProviders(argv = [], options = {}) {
 
   if (parsed.command === 'add' || parsed.command === 'set' || parsed.command === 'roll') {
     if (!parsed.provider) throw new Error('providers add requires a provider');
-    if (parsed.command === 'roll') {
-      removeProviderCredential(parsed.provider, options);
-    }
+    // Verify the candidate before replacing the existing stored credential.
     let secretValue = '';
     if (parsed.fromStdin) {
       const chunks = [];
@@ -398,6 +431,7 @@ export async function runProviders(argv = [], options = {}) {
     }
     const result = await promptAndConfigureProvider(parsed.provider, {
       ...options,
+      replaceExisting: true,
       writeEnvProfile: parsed.exportProfile,
     });
     if (!result) return null;
