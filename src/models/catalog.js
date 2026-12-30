@@ -52,7 +52,7 @@ const STANDARD_AGENT_CAPABILITIES = Object.freeze({
   ...FULL_RESPONSES_TOOLS,
 });
 
-function freezePricing({ input, cachedInput, cacheWrite, output, source, longContext = true, processing = true, tiers, asOf = '2026-09-23', cacheWrite12h = null, publishedTiers = null }) {
+function freezePricing({ input, cachedInput, cacheWrite, output, source, longContext = true, processing = true, tiers, asOf = '2026-12-29', cacheWrite12h = null, publishedTiers = null }) {
   return Object.freeze({
     currency: 'USD',
     unit: 'per_million_tokens',
@@ -90,7 +90,7 @@ function openAiAgentModel({
   capabilities = {},
   serviceTiers = ['default', 'fast', 'flex'],
   contextPolicy = LONG_CONTEXT_POLICY,
-  asOf = '2026-09-23',
+  asOf = '2026-12-29',
   metadata = {},
 }) {
   return Object.freeze({
@@ -154,7 +154,7 @@ function openAiEmbeddingModel({ id, label, source, dimensions, price }) {
     }),
     context_policy: null,
     batch: Object.freeze({ supported: true, completion_window: '24h', relative_price: 0.5, interactive: false }),
-    source: Object.freeze({ url: source, as_of: '2026-09-23' }),
+    source: Object.freeze({ url: source, as_of: '2026-12-29' }),
     metadata: Object.freeze({ default_dimensions: dimensions, max_input_tokens: 8_192 }),
   });
 }

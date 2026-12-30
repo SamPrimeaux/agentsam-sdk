@@ -33,7 +33,7 @@ function providerReference(provider, id) {
     // Meta's /v1/models proves availability only. Muse reasoning models document
     // a 1M-token context window; Ember documents up to 512K output tokens.
     const ember = ['muse-ember-1.0', 'muse-ember-1.1'].includes(id);
-    const spark = ['muse-spark-1.1', 'muse-spark-1.2', 'muse-spark-1.3', 'muse-spark-1.2-contributor', 'muse-spark-1.3-contributor'].includes(id);
+    const spark = ['muse-spark-1.1', 'muse-spark-1.2', 'muse-spark-1.3'].includes(id);
     if (!ember && !spark && id !== 'muse-wonder-1.0') return null;
     return Object.freeze({
       model_key: `meta:${id}`,
