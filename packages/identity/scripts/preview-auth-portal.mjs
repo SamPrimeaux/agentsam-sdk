@@ -3,6 +3,7 @@
  * Local static preview for the portable AgentSam auth portal HTML (1:1 paths: /auth/login, /auth/signup, /auth/reset).
  * API routes are stubbed so forms and globe-exit transitions work without a Worker.
  */
+import { validateNewPassword } from '../src/core/password-policy.js';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -186,9 +187,8 @@ async function handleApi(req, res, url) {
     if (!email || !password) {
       return json(res, 400, { ok: false, error: 'email_and_password_required' });
     }
-    if (password.length < 8) {
-      return json(res, 400, { ok: false, error: 'Password must be at least 8 characters' });
-    }
+    const validation = validateNewPassword(parsed.password);
+    if (!validation.ok) return json(res, 400, validation);
     return json(res, 200, previewLoginSuccess(parsed));
   }
 

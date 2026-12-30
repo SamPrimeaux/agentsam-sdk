@@ -23,12 +23,13 @@ import { authenticateViaBrowser } from '../lib/auth.js';
 import {
   IAM_MCP_RESOURCE, IAM_MCP_SCOPE, IAM_MCP_WRITE_SCOPE, IAM_MCP_SERVER, describeMcpServer, resolveMcpResourceServer, McpResourceError,
 } from '../mcp/oauth-connection.js';
-import { createMcpServerProject } from '../lib/scaffold/mcp-server.js';
+import { createMcpServerProject, renderMcpCreationResult } from '../lib/scaffold/mcp-server.js';
 import { runMcpProject, runLocalMcpProject } from '../lib/scaffold/mcp-project.js';
 import { requestCustomMcpRegistration, serveNativeWorkspace } from '../mcp/server/studio-host.js';
+import { runMcpServerWizard } from '../lib/scaffold/wizards/mcp-server.js';
 import { listMcpServerPresets } from '../lib/scaffold/templates/mcp-server/presets.js';
 import { isCancel, select } from '@clack/prompts';
-import { MCP_GROUPS, resolveMcpRoute, mcpHelpData, renderMcpHelp } from '../cli/mcp-command-grammar.js';
+import { MCP_GROUPS, MCP_CREATE_EXAMPLES, resolveMcpRoute, mcpHelpData, renderMcpHelp } from '../cli/mcp-command-grammar.js';
 
 async function probeMcpServer(server, name, options) {
   if (name !== IAM_MCP_SERVER) return { server, error: null };
@@ -217,6 +218,7 @@ async function chooseMcpAction(route, options, write) {
     }
     const command = group.commands.find(row => row.id === action);
     if (!command) return null;
+    if (group.id === 'factory' && command.id === 'create') return runMcpServerWizard(options);
     if (command.immediate) return runMcp([group.id, command.id], { ...options, interactive: false });
     if (command.serverPicker) {
       const servers = listMcpServers(options);
@@ -291,11 +293,11 @@ export async function runMcp(argv = [], options = {}) {
 
   if (subcommand === 'templates') {
     const templates = listMcpServerPresets();
-    if (args.json) write(JSON.stringify({ templates }, null, 2) + '\n');
+    if (args.json) write(JSON.stringify({ templates, targets: MCP_CREATE_EXAMPLES }, null, 2) + '\n');
     else {
       write('\n  MCP server factory templates\n\n');
       for (const template of templates) write('  ' + template.key + '  ' + template.display_name + '\n');
-      write('\n  Create: agentsam mcp factory create <name> --preset <preset>\n');
+      write('\n' + MCP_CREATE_EXAMPLES.map(example => '  ' + example.label + '\n    ' + example.command).join('\n') + '\n\n  Guided setup: agentsam mcp factory create\n');
     }
     return templates;
   }
@@ -390,7 +392,10 @@ export async function runMcp(argv = [], options = {}) {
   }
 
   if (subcommand === 'create') {
-    if (!target) throw new Error('mcp_project_name_required');
+    if (!target) {
+      if (route.argv.length === 1 && interactiveMcp(args, options)) return runMcpServerWizard(options);
+      throw new McpResourceError('input_invalid', 'Project name required. Run agentsam mcp factory create my-mcp-server, or agentsam mcp factory create in an interactive terminal.');
+    }
     const preset = args.preset || 'heuristics';
     const result = await createMcpServerProject({
       projectName: target,
@@ -413,15 +418,7 @@ export async function runMcp(argv = [], options = {}) {
       return result;
     }
 
-    write(`\n  ✓ Generated MCP server: ${result.display_name}\n`);
-    write(`      preset:    ${result.preset}\n`);
-    write(`      output:    ${result.output_dir}\n`);
-    write(`      manifest:  ${result.manifest_path}\n`);
-    write(`      runtime:   ${result.runtime}\n`);
-    write(`      endpoint:  ${result.transport} ${result.endpoint_path || ""}\n`);
-    write(`      tools:     ${result.tool_count} executable tools\n`);
-    write(`      auth:      ${result.auth_mode}\n`);
-    write(`      verify:    ${result.test_command}\n\n`);
+    write(renderMcpCreationResult(result));
     return result;
   }
 

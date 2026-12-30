@@ -1,3 +1,5 @@
+import { validateNewPassword } from '../core/password-policy.js';
+
 /**
  * KV-backed password reset (portable). IAM uses SESSION_CACHE + Resend via injectable hooks.
  */
@@ -73,19 +75,16 @@ export function createPasswordResetService(config) {
     async confirmReset({ email, code, password, confirmPassword }) {
       const normalized = normalizeEmail(email);
       const normalizedCode = String(code || '').replace(/\s/g, '');
-      const pwd = String(password || '');
-      const confirm = String(
-        confirmPassword ?? password ?? '',
-      );
+      const pwd = password ?? '';
+      const confirm = confirmPassword ?? password ?? '';
       if (!normalized || !normalizedCode || !pwd) {
         return { ok: false, error: 'Email, code, and password required', status: 400 };
       }
       if (pwd !== confirm) {
         return { ok: false, error: 'Passwords do not match', status: 400 };
       }
-      if (pwd.length < 8) {
-        return { ok: false, error: 'Password must be at least 8 characters', status: 400 };
-      }
+      const validation = validateNewPassword(pwd);
+      if (!validation.ok) return { ok: false, error: validation.message, code: validation.error, status: 400 };
 
       const key = kvKey(normalized);
       const raw = await kv.get(key);
@@ -121,6 +120,11 @@ export function createPasswordResetService(config) {
       const { saltHex, hashHex } = await config.hashPassword(pwd);
       await config.updatePassword(user.id, hashHex, saltHex);
       await kv.delete(key);
+      // An already-committed password reset cannot be rolled back by a notification failure.
+      if (typeof config.sendResetCompletedEmail === 'function') {
+        try { await config.sendResetCompletedEmail({ email: user.email || normalized, name: user.name }); }
+        catch { console.error('[identity] password_reset_notification_failed'); }
+      }
       return { ok: true };
     },
   });

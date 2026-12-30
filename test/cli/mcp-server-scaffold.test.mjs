@@ -14,7 +14,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 
 async function createFixture(options = {}) {
   const directory = await fs.mkdtemp(path.join(repoRoot, '.mcp-server-scaffold-test-'));
-  await createMcpServerProject({ projectName: 'scaffold-acceptance', outputDir: directory, ...options }, { cwd: repoRoot });
+  await createMcpServerProject({ projectName: 'scaffold-acceptance', runtime: 'cloudflare-worker', outputDir: directory, ...options }, { cwd: repoRoot });
   const workerModule = await import(pathToFileURL(path.join(directory, 'src/index.js')).href + '?fixture=' + Date.now() + Math.random());
   return { directory, worker: workerModule.default, manifest: workerModule.manifest };
 }
@@ -36,10 +36,13 @@ async function withMcpClient(worker, env, run, token = 'scaffold-test-token') {
 test('MCP scaffold emits a complete runnable project instead of a manifest-only placeholder', () => {
   const config = resolveMcpServerTemplateConfig({ projectName: 'Example MCP' });
   assert.equal(config.projectName, 'example-mcp');
+  assert.equal(config.runtime, 'node');
+  assert.equal(config.transport, 'stdio');
+  assert.equal(config.authMode, 'local');
   assert.equal(config.issuer, '');
   assert.equal(config.audience, '');
   assert.equal(config.homepageUrl, '');
-  const files = mcpServerTemplates({ projectName: 'example-mcp' });
+  const files = mcpServerTemplates({ projectName: 'example-mcp', runtime: 'cloudflare-worker' });
   const required = [
     'package.json', 'agentsam.mcp.json', 'wrangler.jsonc', '.gitignore', '.dev.vars.example',
     'src/index.js', 'src/oauth.js', 'src/tools/index.js', 'test/oauth.test.js', 'test/transport.test.js', 'README.md',
@@ -151,7 +154,7 @@ test('agentsam mcp create uses the same runnable factory and reports its real to
   const outputDir = path.join(parent, 'generated-server');
   const output = [];
   try {
-    const result = await runMcp(['create', 'generated-server', '--output', outputDir, '--json'], {
+    const result = await runMcp(['create', 'generated-server', '--runtime', 'cloudflare-worker', '--output', outputDir, '--json'], {
       cwd: parent,
       write: (value) => output.push(value),
     });
@@ -168,4 +171,15 @@ test('agentsam mcp create uses the same runnable factory and reports its real to
   } finally {
     await removeFixture(parent);
   }
+});
+
+test('Named create defaults to local Node stdio with no provider setup', async t => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'agentsam-mcp-local-'));
+  t.after(() => removeFixture(cwd));
+  const result = await runMcp(['factory','create','local-example','--json'], {cwd,write:()=>{}});
+  assert.equal(result.runtime,'node');
+  assert.equal(result.transport,'stdio');
+  assert.equal(result.auth_mode,'local');
+  await fs.access(path.join(result.output_dir,'src/stdio.js'));
+  await assert.rejects(fs.access(path.join(result.output_dir,'wrangler.jsonc')));
 });

@@ -215,13 +215,14 @@ export async function attachAttributionToOrder(env, orderId, attribution) {
 }
 
 export async function getAttributionMetrics(env, accountId = null) {
+  const scope = accountId || requireApplicationAccountId();
   const [visits, channels, revenue, conversions] = await Promise.all([
     env.DB.prepare(
       `SELECT COUNT(*) AS n FROM attribution_visits WHERE account_id = ?`
     )
-      .bind((accountId || requireApplicationAccountId()))
+      .bind(scope)
       .first()
-      .catch(() => ({ n: 0 })),
+      .catch(() => null),
     env.DB.prepare(
       `SELECT
          COALESCE(utm_source, channel, 'direct') AS source,
@@ -231,39 +232,38 @@ export async function getAttributionMetrics(env, accountId = null) {
        GROUP BY COALESCE(utm_source, channel, 'direct')
        ORDER BY sessions DESC`
     )
-      .bind((accountId || requireApplicationAccountId()))
+      .bind(scope)
       .all()
-      .catch(() => ({ results: [] })),
+      .catch(() => null),
     env.DB.prepare(
       `SELECT COALESCE(SUM(attributed_revenue_cents), 0) AS cents
        FROM growth_campaigns WHERE account_id = ?`
     )
-      .bind((accountId || requireApplicationAccountId()))
+      .bind(scope)
       .first()
-      .catch(() => ({ cents: 0 })),
+      .catch(() => null),
     env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM orders WHERE campaign_id IS NOT NULL`
+      `SELECT COUNT(*) AS n FROM orders o WHERE EXISTS (SELECT 1 FROM growth_campaigns c WHERE c.id = o.campaign_id AND c.account_id = ?)`
     )
+      .bind(scope)
       .first()
-      .catch(() => ({ n: 0 })),
+      .catch(() => null),
   ]);
 
-  const bySource = channels.results || [];
-  const direct = bySource.find((r) => r.source === "direct" || r.source === "homepage")?.sessions || 0;
-  const organic = bySource.find((r) => r.source === "google" || r.source === "organic")?.sessions || 0;
-  const email = bySource.find((r) => r.source === "email")?.sessions || 0;
-  const social = bySource.find((r) => r.source === "social")?.sessions || 0;
-  const total = Number(visits?.n || 0);
-  const computedDirect = direct || Math.max(0, total - organic - email - social);
+  const bySource = Array.isArray(channels?.results) ? channels.results : null;
+  const sumSources = (names) => bySource == null ? null
+    : bySource.reduce((sum, row) => names.includes(String(row.source).toLowerCase())
+      ? sum + Number(row.sessions || 0) : sum, 0);
+  const count = (value) => value == null ? null : Number(value);
 
   return {
-    total_sessions: total,
-    direct_sessions: computedDirect,
-    organic_sessions: organic,
-    email_sessions: email,
-    social_sessions: social,
-    attributed_revenue_cents: Number(revenue?.cents || 0),
-    attributed_conversions: Number(conversions?.n || 0),
+    total_sessions: count(visits?.n),
+    direct_sessions: sumSources(["direct", "homepage"]),
+    organic_sessions: sumSources(["google", "organic"]),
+    email_sessions: sumSources(["email"]),
+    social_sessions: sumSources(["social"]),
+    attributed_revenue_cents: count(revenue?.cents),
+    attributed_conversions: count(conversions?.n),
     channel_breakdown: bySource,
   };
 }

@@ -1,3 +1,5 @@
+import { ResourceRow } from "@inneranimalmedia/agentsam-workbench/resources";
+import "@inneranimalmedia/agentsam-workbench/resources/resource-row.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -213,23 +215,12 @@ export function ChatsIndex() {
         {grouped.map(([section,items])=><section key={section} aria-label={section} className={group==="none"?"":"mb-5"}>
           {group!=="none"?<h2 className="mb-2 border-b border-border/60 pb-2 text-[12px] font-medium text-muted-foreground">{section}</h2>:null}
           <div className="divide-y divide-foreground/[.065]">
-            {items.map(chat=><article key={chat.id} className="group relative flex min-h-[47px] items-center gap-2 rounded-md px-3 transition-colors hover:bg-foreground/[.075] focus-within:bg-foreground/[.075]">
-              {selectMode?<input type="checkbox" aria-label={"Select "+chat.title} checked={selected.has(chat.id)}
-                onChange={e=>setSelected(current=>{const next=new Set(current);if(e.target.checked)next.add(chat.id);else next.delete(chat.id);return next;})}
-                className="size-[15px] shrink-0 accent-current"/>:null}
-              {editing===chat.id?<form className="flex min-w-0 flex-1 gap-2" onSubmit={e=>{e.preventDefault();saveName(chat);}}>
-                <input autoFocus value={draftTitle} onChange={e=>setDraftTitle(e.target.value)} maxLength={160}
-                  aria-label="Rename conversation" className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-[14px] text-foreground"/>
-                <button type="submit" aria-label="Save name" className="rounded-md px-1 hover:bg-foreground/10"><Check size={16}/></button>
-                <button type="button" aria-label="Cancel rename" className="rounded-md px-1 hover:bg-foreground/10" onClick={()=>setEditing(null)}><X size={16}/></button>
-              </form>:<button type="button" className="min-w-0 flex-1 truncate py-3 text-left text-[14px] font-normal leading-[22px] tracking-[.002em] text-foreground/95" onClick={()=>open(chat.id)}
-                title={chat.title}>{chat.title}</button>}
-              <div className="relative flex h-10 w-[116px] shrink-0 items-center justify-end sm:w-[130px]">
-                <time className={"block truncate text-right text-[12px] font-normal leading-[20px] text-foreground/55 transition-opacity duration-100 group-hover:opacity-0 group-focus-within:opacity-0 "+(openMenuId === chat.id ? "opacity-0" : "")}
-                  dateTime={new Date(chat.updatedAt*1000).toISOString()}>{activityLabel(chat.updatedAt)}</time>
+            {items.map(chat=><ResourceRow key={chat.id} className="group rounded-md px-3 transition-colors hover:bg-foreground/[.075] focus-within:bg-foreground/[.075]"
+              metadata={editing===chat.id?null:<time className="block truncate text-right text-[12px] font-normal leading-[20px] text-muted-foreground" dateTime={new Date(chat.updatedAt*1000).toISOString()}>{activityLabel(chat.updatedAt)}</time>}
+              actions={editing===chat.id?null:
                 <DropdownMenu.Root open={openMenuId === chat.id} onOpenChange={open=>setOpenMenuId(open ? chat.id : null)}>
                   <DropdownMenu.Trigger asChild><button type="button" aria-label={chat.title+" options"} title="More options"
-                    className="absolute right-0 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-foreground/85 opacity-0 transition-opacity duration-100 hover:bg-foreground/15 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring data-[state=open]:opacity-100 max-sm:opacity-100"><MoreHorizontal size={18}/></button></DropdownMenu.Trigger>
+                    className="grid size-11 shrink-0 place-items-center rounded-md text-foreground/85 hover:bg-foreground/15 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"><MoreHorizontal size={18}/></button></DropdownMenu.Trigger>
                   <DropdownMenu.Portal><DropdownMenu.Content align="end" sideOffset={6} collisionPadding={12} className={menuPanel}>
                     <DropdownMenu.Item className={menuItem} onSelect={()=>{setSelectMode(true);setSelected(new Set([chat.id]));}}><CheckSquare size={15} className="text-[#bcbec3]"/><span className="flex-1">Select</span></DropdownMenu.Item>
                     <DropdownMenu.Item className={menuItem} onSelect={()=>void navigator.clipboard.writeText(chat.id).catch(()=>setFailure("Could not copy the conversation ID."))}><Copy size={15} className="text-[#bcbec3]"/><span className="flex-1">Copy session ID</span></DropdownMenu.Item>
@@ -248,9 +239,18 @@ export function ChatsIndex() {
                     {chat.state!=="trashed"?<DropdownMenu.Item className={menuItem+" text-[#fa858a]"} onSelect={()=>void remove(chat)}><Trash2 size={15}/><span className="flex-1">Delete</span></DropdownMenu.Item>:
                       <DropdownMenu.Item className={menuItem} onSelect={()=>void change(chat,{state:"active"})}><RotateCcw size={15}/><span className="flex-1">Restore from trash</span></DropdownMenu.Item>}
                   </DropdownMenu.Content></DropdownMenu.Portal>
-                </DropdownMenu.Root>
-              </div>
-            </article>)}
+                </DropdownMenu.Root>}>
+              {selectMode?<input type="checkbox" aria-label={"Select "+chat.title} checked={selected.has(chat.id)}
+                onChange={e=>setSelected(current=>{const next=new Set(current);if(e.target.checked)next.add(chat.id);else next.delete(chat.id);return next;})}
+                className="size-[15px] shrink-0 accent-current"/>:null}
+              {editing===chat.id?<form className="flex min-w-0 flex-1 gap-2" onSubmit={e=>{e.preventDefault();saveName(chat);}}>
+                <input autoFocus value={draftTitle} onChange={e=>setDraftTitle(e.target.value)} maxLength={160}
+                  aria-label="Rename conversation" className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-[14px] text-foreground"/>
+                <button type="submit" aria-label="Save name" className="rounded-md px-1 hover:bg-foreground/10"><Check size={16}/></button>
+                <button type="button" aria-label="Cancel rename" className="rounded-md px-1 hover:bg-foreground/10" onClick={()=>setEditing(null)}><X size={16}/></button>
+              </form>:<button type="button" className="min-w-0 flex-1 truncate py-3 text-left text-[14px] font-normal leading-[22px] tracking-[.002em] text-foreground/95" onClick={()=>open(chat.id)}
+                title={chat.title}>{chat.title}</button>}
+            </ResourceRow>)}
           </div>
         </section>)}
       </div>

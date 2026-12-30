@@ -33,16 +33,16 @@ describe('password reset service', () => {
     const bad = await svc.confirmReset({
       email: 'user@example.com',
       code: '000000',
-      password: 'password1',
-      confirmPassword: 'password1',
+      password: 'recovery-fixture-password',
+      confirmPassword: 'recovery-fixture-password',
     });
     assert.equal(bad.ok, false);
 
     const ok = await svc.confirmReset({
       email: 'user@example.com',
       code: emailed.code,
-      password: 'password1',
-      confirmPassword: 'password1',
+      password: 'recovery-fixture-password',
+      confirmPassword: 'recovery-fixture-password',
     });
     assert.equal(ok.ok, true);
     assert.deepEqual(updated, { userId: 'au_1', hashHex: 'hash', saltHex: 'salt' });
@@ -78,8 +78,8 @@ describe('password reset service', () => {
     const confirmed = await svc.confirmReset({
       email: 'oauth@example.com',
       code: emailed.code,
-      password: 'new-password',
-      confirmPassword: 'new-password',
+      password: 'new-recovery-password',
+      confirmPassword: 'new-recovery-password',
     });
 
     assert.equal(confirmed.ok, true);

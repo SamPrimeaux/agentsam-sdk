@@ -35,13 +35,13 @@ export function windowFor(total, selected, rows = MENU_ROWS, offset = 0) {
   return Math.max(0, Math.min(start, total - rows));
 }
 
-export function renderStatusLine({ model = 'auto', cwd = '', cols = 80, color = true, brand: brandInput = null } = {}) {
+export function renderStatusLine({ model = 'auto', cwd = '', reasoning, processing, cols = 80, color = true, brand: brandInput = null } = {}) {
   const brand = resolveCliBrandProfile(brandInput);
-  const origin = '  ' + model + (cwd ? ' · ' + cwd : '');
+  const origin = '  ' + [model, reasoning && reasoning !== 'auto' ? 'effort ' + reasoning : '', processing && processing !== 'default' ? processing : '', cwd].filter(Boolean).join(' · ');
   const right = cols >= 55 ? '← agent prompt · ? for shortcuts  ' : cols >= 24 ? '/ · ?  ' : '';
   const left = fitVisible(origin, Math.max(0, cols - visibleWidth(right) - (right ? 2 : 0)));
   const gap = Math.max(0, cols - visibleWidth(left) - visibleWidth(right));
-  return paint(left, hex(brand.accent || PALETTE.teal300), color) + ' '.repeat(gap) + paint(right, hex(PALETTE.dim), color);
+  return paint(left, hex(brand.accent || PALETTE.teal300), color) + ' '.repeat(gap) + paint(right, TERMINAL_FOREGROUND, color);
 }
 
 export function renderSlashMenu({ items, selected = 0, offset = 0, cols = 80, rows = MENU_ROWS, color = true, brand: brandInput = null }) {
@@ -70,7 +70,7 @@ export function renderSlashMenu({ items, selected = 0, offset = 0, cols = 80, ro
 }
 
 export const SHORTCUT_COLUMNS = Object.freeze([
-  { title: 'Compose', rows: [['/', 'slash commands'], ['?', 'keyboard shortcuts'], ['← (empty)', 'compose a local agent goal'], ['↑ / ↓', 'input history']] },
+  { title: 'Compose', rows: [['/', 'slash commands'], ['?', 'keyboard shortcuts'], ['← (empty)', 'compose an agent goal'], ['↑ / ↓', 'input history']] },
   { title: 'Edit', rows: [['ctrl+a / ctrl+e', 'start / end of line'], ['ctrl+u / ctrl+k', 'delete to start / end'], ['ctrl+w', 'delete previous word'], ['ctrl+l', 'clear screen']] },
   { title: 'Session', rows: [['enter', 'send'], ['esc', 'close menu / panel'], ['ctrl+c', 'cancel line · twice to exit'], ['/exit', 'leave AgentSam']] },
 ]);
@@ -161,7 +161,7 @@ export function installPromptBox(rl, { output = process.stdout, getStatus = () =
         : typing ? renderSlashMenu({ items: [], cols: cols(), color, brand }) : [];
     below([status, ...lines]);
     if (!rl.line) {
-      const text = paint(placeholder, hex(PALETTE.subtle), color);
+      const text = paint(placeholder, TERMINAL_FOREGROUND, color);
       output.write(`${text}\x1b[${placeholder.length}D`);
     } else output.write('\x1b[0K');
   }

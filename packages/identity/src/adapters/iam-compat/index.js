@@ -199,10 +199,13 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       // users use the established sentinel; the auth router recognizes it as passwordless.
       const storedPasswordHash = hasPassword ? String(passwordHash) : 'oauth';
       const storedSalt = hasPassword ? String(salt) : 'oauth';
-      // accounts is the production account SSOT; auth_users is its login principal.
-      // The login row goes first: hosted D1 rejects an accounts row without a matching auth_users.id.
-      // D1 batch keeps the 1:1 pair atomic.
-      await runStatements(db, [
+      // Hosted D1 requires the login principal before the account insert. The
+      // canonical account and its initial owner membership must be created in
+      // the same transaction, before any session can be issued.
+      if (typeof db.batch !== 'function') {
+        throw new IdentitySchemaError('IDENTITY_ATOMIC_PROVISIONING_REQUIRED', 'Hosted account provisioning requires an atomic database batch');
+      }
+      await db.batch([
         db.prepare(
           `INSERT INTO auth_users (id, email, display_name, password_hash, salt, status, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
@@ -211,6 +214,11 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
           `INSERT INTO accounts (id, email, display_name, status, created_at, updated_at)
            VALUES (?, ?, ?, 'active', ?, ?)`,
         ).bind(id, normalizedEmail, cleanDisplayName, ts, ts),
+        db.prepare(
+          `INSERT INTO account_memberships (account_id, user_id, role, status, created_at, updated_at)
+           VALUES (?, ?, 'owner', 'active', ?, ?)`,
+        ).bind(id, id, ts, ts),
+        db.prepare(`UPDATE auth_users SET default_account_id = ? WHERE id = ?`).bind(id, id),
       ]);
       return this.findUserById(id);
     },

@@ -71,6 +71,13 @@ CREATE TABLE auth_users (
   created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')),
   is_superadmin INTEGER DEFAULT 0, status TEXT DEFAULT 'active', display_name TEXT, avatar_url TEXT,
   timezone TEXT DEFAULT 'America/Chicago', role TEXT NOT NULL DEFAULT 'member', notification_email TEXT, default_account_id TEXT);
+CREATE TABLE account_memberships (
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member', status TEXT NOT NULL DEFAULT 'active',
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  PRIMARY KEY (account_id, user_id)
+);
 CREATE TABLE auth_sessions (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now')), email TEXT, provider TEXT DEFAULT 'email',
