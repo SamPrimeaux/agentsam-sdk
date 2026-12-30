@@ -1,4 +1,5 @@
 import { passkeyForChange } from "@/lib/security/passkeys";
+import { vaultRequest } from "@/lib/vault/client";
 import { offlineFetch } from "@/lib/offline/sync";
 import { INNERANIMAL_COMPANIONS } from "../../../agentsam/companions";
 import { listStudioThemes, themeManagement } from "@/lib/themes/inventory";
@@ -278,6 +279,12 @@ function settingsWidgets(catalog: AccountWidget[] | null = null): SettingsWidget
  * All Settings requests use the same Worker API as the web host.
  * The packaged-desktop fetch adapter supplies the Keychain-backed session.
  */
+/** Saved-key changes share the vault client's Touch ID / passkey prompt. */
+async function changeSecret(path:string,method:"POST"|"DELETE",body?:unknown) {
+  const {ok,status,data}=await vaultRequest<{error?:string}>(path,{method,body});
+  if(!ok)throw new Error(data.error||"settings_request_failed_"+status);
+}
+
 async function settingsRequest<T extends {ok?:boolean;error?:string}>(
   path:string,method:"GET"|"POST"|"PUT"|"PATCH"|"DELETE"="GET",body?:unknown,
 ):Promise<T> {
@@ -916,14 +923,14 @@ export const localStudioSettingsHost: SettingsHost = {
     return (result.secrets || []).map(mapSettingsSecret);
   },
   async createSecret(input:SettingsSecretInput) {
-    await settingsRequest("/api/vault/secrets","POST",{
+    await changeSecret("/api/vault/secrets","POST",{
       service_name:input.service,secret_name:input.name,value:input.value,
       secret_type:input.type,description:input.description,
       ...(input.type === "credential" ? {kind:"credential_bundle"} : {}),
     });
   },
   async revokeSecret(id:string) {
-    await settingsRequest("/api/vault/secrets/"+encodeURIComponent(id),"DELETE");
+    await changeSecret("/api/vault/secrets/"+encodeURIComponent(id),"DELETE");
   },
   async listServices():Promise<SettingsServiceRegistry> {
     const result = await settingsRequest<{ok:boolean;services?:any[];can_manage?:boolean}>("/api/vault/services");

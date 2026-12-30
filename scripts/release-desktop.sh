@@ -33,10 +33,8 @@ out="$(mktemp -d)"
 COPYFILE_DISABLE=1 tar -czf "$out/$name" -C packages/agentsam-desktop-shell/src-tauri/target/release/bundle/macos AgentSam.app
 # The .dmg is made from the same staged bundle, after the helper was added to it.
 dmg="AgentSam_${version}_${arch}.dmg"
-stage="$(mktemp -d)"
-ditto packages/agentsam-desktop-shell/src-tauri/target/release/bundle/macos/AgentSam.app "$stage/AgentSam.app"
-ln -s /Applications "$stage/Applications"
-hdiutil create -quiet -volname AgentSam -srcfolder "$stage" -ov -format UDZO "$out/$dmg"
+bash packages/agentsam-desktop-shell/scripts/package-macos-dmg.sh \
+  packages/agentsam-desktop-shell/src-tauri/target/release/bundle/macos/AgentSam.app "$out/$dmg"
 (cd "$out" && shasum -a 256 "$name" "$dmg" > SHA256SUMS.txt)
 
 if [ -n "$build_only" ]; then

@@ -1,6 +1,8 @@
 /** Browser side of passkeys and step-up approval. */
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import { getTauriInvoke } from "@/lib/desktop/tauri";
+import { getIdentityRuntimeConfig, getTauriInvoke, openExternalUrl } from "@/lib/desktop/tauri";
+import { browserPasskeyError, changeReason, securityErrorCode, securityMessage } from "./passkey-flow";
+export { fetchWithPasskey, needsDeviceKeySetup, securityResponseError } from "./passkey-flow";
 
 const ROOT = "/api/security/passkeys";
 
@@ -12,22 +14,6 @@ export type DeviceRequest = { thumbprint: string; label: string };
 type ApprovalKey = { thumbprint: string; publicKeyJwk: string; signature: string | null };
 export type StepUpLevel = "high" | "all";
 
-const MESSAGES: Record<string, string> = {
-  passkey_required: "Confirm with your passkey to continue.",
-  passkey_verification_failed: "That passkey could not be verified on this site.",
-  passkey_challenge_expired: "The confirmation timed out. Try again.",
-  passkey_challenge_used: "That confirmation was already used. Try again.",
-  passkey_action_changed: "The action changed while you were confirming. Review it and try again.",
-  passkey_unknown: "That passkey is not registered to this account.",
-  unauthorized: "Sign in again to manage passkeys.",
-  device_key_not_enrolled: "Turn on Touch ID for this Mac in Settings, General, Security.",
-  device_request_expired: "That request expired. Start again in AgentSam.app.",
-  device_key_invalid: "This Mac's approval key could not be read.",
-};
-
-/** True when an error is the one the Security settings page resolves. */
-export const needsDeviceKeySetup = (message: string) => message === MESSAGES.device_key_not_enrolled;
-
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(ROOT + path, {
     method: body === undefined ? "GET" : "POST",
@@ -35,9 +21,9 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     cache: "no-store",
     ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   });
-  const payload = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
+  const payload = (await response.json().catch(() => null)) as T | null;
   if (!response.ok || !payload) {
-    throw new Error(MESSAGES[payload?.error ?? ""] ?? `Security request failed (${response.status}).`);
+    throw new Error(securityMessage(securityErrorCode(payload), securityMessage(response.status === 401 ? "unauthorized" : undefined, `Security request failed (${response.status}).`)));
   }
   return payload;
 }
@@ -52,10 +38,12 @@ async function prove(path: string, body: Record<string, unknown>, reason: string
   const invoke = getTauriInvoke();
   const { options } = await call<{ options: Options | null }>(path, invoke ? { ...body, method: "device" } : body);
   if (!options) return undefined;
-  if (!invoke) return startAuthentication({ optionsJSON: options });
+  if (!invoke) {
+    return startAuthentication({ optionsJSON: options }).catch((error: unknown) => { throw browserPasskeyError(error); });
+  }
   const signed = (await invoke("approval_key_sign", { challenge: options.challenge, reason }).catch((error: unknown) => {
     throw new Error(String(error).includes("no_key_enrolled")
-      ? MESSAGES.device_key_not_enrolled : "Touch ID was cancelled or did not match.");
+      ? securityMessage("local_device_key_missing", "This Mac has no local approval key.") : "Touch ID was cancelled or did not match. Try again.");
   })) as ApprovalKey;
   return { type: "device", id: signed.thumbprint, signature: signed.signature };
 }
@@ -66,7 +54,7 @@ export const passkeyForApproval = (approvalId: string) =>
 
 /** Proof for an account change; undefined when no key exists yet. */
 export const passkeyForChange = (action: string) =>
-  prove("/manage-options", { action }, "change your security settings");
+  prove("/manage-options", { action }, changeReason(action));
 
 export const loadPasskeys = () =>
   call<{ passkeys: PasskeyRecord[]; level: StepUpLevel; deviceRequest: DeviceRequest | null }>("");
@@ -80,7 +68,7 @@ export async function thisDeviceKey(): Promise<string | null> {
 /** Register this Mac. `enrolled: false` means an existing passkey must authorize it. */
 export async function enableDeviceApproval() {
   const invoke = getTauriInvoke();
-  if (!invoke) throw new Error("Open AgentSam.app to turn on Touch ID for this Mac.");
+  if (!invoke) throw new Error("Open AgentSam.app to register this Mac for approvals.");
   const key = (await invoke("approval_key_ensure")) as ApprovalKey;
   return call<{ enrolled: boolean; thumbprint: string }>(
     "/device-request", { publicKeyJWK: key.publicKeyJwk, label: "AgentSam.app Touch ID" });
@@ -106,20 +94,13 @@ export async function setStepUpLevel(level: StepUpLevel) {
   await call("/level", { level, assertion: await passkeyForChange(`level:${level}`) });
 }
 
-/**
- * Send a request; when the server answers passkey_required, prompt once and
- * resend the same body with the proof attached.
- */
-export async function fetchWithPasskey(
-  url: string,
-  init: RequestInit,
-  body: Record<string, unknown>,
-  prove: () => Promise<unknown>,
-): Promise<Response> {
-  const send = (extra: Record<string, unknown>) => fetch(url, { ...init, body: JSON.stringify({ ...body, ...extra }) });
-  const first = await send({});
-  if (first.status !== 409) return first;
-  const payload = await first.clone().json().catch(() => null) as { error?: string | { code?: string } } | null;
-  const code = typeof payload?.error === "string" ? payload.error : payload?.error?.code;
-  return code === "passkey_required" ? send({ passkey: await prove() }) : first;
+/** Send the user to the same account host using their browser's own sign-in. */
+export async function openSecurityInBrowser(path: "/admin/agentsam" | "/admin/settings/general?view=security") {
+  const config = await getIdentityRuntimeConfig();
+  if (config.authority !== "service" || !config.service_origin) {
+    throw new Error("No hosted AgentSam account is configured on this Mac.");
+  }
+  const origin = new URL(config.service_origin);
+  if (origin.protocol !== "https:") throw new Error("The AgentSam account URL must use HTTPS.");
+  await openExternalUrl(new URL(path, origin.origin).href);
 }

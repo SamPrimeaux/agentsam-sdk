@@ -12,7 +12,7 @@ import { handleComposerActionAssetRequest } from "./composer-action-assets.js";
 import { handleStudioNotifications } from "./studio-notifications.js";
 import { createNotifyHost, handleNotifyRoutes } from "./notify-host.js";
 import { createWorkflowToolHandlers } from "./workflow-tool-handlers.js";
-import { handlePasskeyRoutes } from "./passkeys.js";
+import { handlePasskeyRoutes, vaultAction, vaultStepUp } from "./passkeys.js";
 import { testResendProviderConnection } from "./resend-provider.js";
 import { selectProviderConnection } from "./provider-connection-runtime.js";
 import { handleStudioConversationShares, handlePublicConversationShare } from "./studio-conversation-shares.js";
@@ -515,7 +515,7 @@ async function handleList(env, accountId) {
   });
 }
 
-async function handleCreate(env, accountId, body) {
+async function handleCreate(env, accountId, body, confirm) {
   const rawService = String(body.service_name || body.service || "").trim().toLowerCase();
   // Canonical service_name for AAD — aliases only, no silent remaps to unrelated ids.
   const service =
@@ -551,6 +551,15 @@ async function handleCreate(env, accountId, body) {
   // against them just because a registry row exists.
   if (serviceMetadata.internal === true || serviceMetadata.credential_storage === "none") {
     return json({ ok: false, error: "service_not_a_credential_provider" }, 409);
+  }
+
+  // Adding a key is free; overwriting one that is in use needs the owner.
+  const replaced = await env.DB.prepare(
+    "SELECT id FROM user_secrets WHERE account_id = ? AND secret_name = ? AND service_name = ? AND is_active = 1",
+  ).bind(accountId, name, service).first();
+  if (replaced) {
+    const refused = await confirm(vaultAction.replace(service, name), body.passkey);
+    if (refused) return json(refused.body, refused.status);
   }
 
   // AAD must match decrypt sites exactly: `${accountId}:${service_name}:${secret_name}`.
@@ -3055,6 +3064,12 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       return json({ ok: false, error: "authenticated_account_required" }, 401, headers);
     }
 
+    // A signed-in session alone must not read, replace or delete a saved key.
+    // The platform bridge is a machine lane with no person to confirm.
+    const confirmVault = async (action, assertion) => (
+      sessionId ? vaultStepUp(request, env, userId, action, assertion) : null
+    );
+
     try {
       // The same D1 service registry that authorizes key creation drives
       // the Settings provider picker. No parallel hardcoded provider list.
@@ -3119,7 +3134,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
 
       if (url.pathname === "/api/vault/secrets" && request.method === "POST") {
         const body = await request.json().catch(() => ({}));
-        const res = await handleCreate(env, userId, body);
+        const res = await handleCreate(env, userId, body, confirmVault);
         Object.entries(headers).forEach(([k, v]) => res.headers.set(k, v));
         return res;
       }
@@ -3269,6 +3284,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
 
       if (url.pathname === "/api/vault/unwrap" && request.method === "POST") {
         const body = await request.json().catch(() => ({}));
+        const refused = await confirmVault(vaultAction.reveal(String(body.id || body.secret_id || "").trim()), body.passkey);
+        if (refused) return json(refused.body, refused.status, headers);
         const res = await handleUnwrap(env, userId, body);
         Object.entries(headers).forEach(([k, v]) => res.headers.set(k, v));
         return res;
@@ -3283,7 +3300,11 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
 
       const del = url.pathname.match(/^\/api\/vault\/secrets\/([^/]+)$/);
       if (del && request.method === "DELETE") {
-        const res = await handleDelete(env, userId, decodeURIComponent(del[1]));
+        const secretId = decodeURIComponent(del[1]);
+        const body = await request.json().catch(() => ({}));
+        const refused = await confirmVault(vaultAction.remove(secretId), body?.passkey);
+        if (refused) return json(refused.body, refused.status, headers);
+        const res = await handleDelete(env, userId, secretId);
         Object.entries(headers).forEach(([k, v]) => res.headers.set(k, v));
         return res;
       }

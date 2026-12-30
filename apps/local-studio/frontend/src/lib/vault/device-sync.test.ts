@@ -38,6 +38,11 @@ test("account vault is authoritative for signed-in device reconciliation", () =>
   );
 });
 
+test("an unmarked device key matching the account is not pulled again", () => {
+  assert.equal(planProviderSync(local({ exists: true, last4: "1234" }), { id: "usec_1", last4: "1234" }), "none");
+  assert.equal(planProviderSync(local({ exists: true }), { id: "usec_1", last4: null }), "pull");
+});
+
 test("legacy local-only keys migrate upward but deleted synced keys clear locally", () => {
   assert.equal(planProviderSync(local({ exists: true, last4: "1234" }), null), "push");
   assert.equal(

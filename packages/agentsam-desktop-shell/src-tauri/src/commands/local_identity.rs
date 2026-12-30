@@ -273,8 +273,14 @@ async fn native_vault_session_request(
             .get("error")
             .and_then(Value::as_str)
             .unwrap_or("request_failed");
+        // Name the action so the app can confirm it with Touch ID and retry.
+        let action = data
+            .get("action")
+            .and_then(Value::as_str)
+            .map(|action| format!(":{action}"))
+            .unwrap_or_default();
         return Err(format!(
-            "vault_sync_service_error:{}:{error}",
+            "vault_sync_service_error:{}:{error}{action}",
             status.as_u16()
         ));
     }
@@ -286,6 +292,7 @@ pub async fn provider_key_sync_to_account(
     app: AppHandle,
     session_state: State<'_, super::keychain::IdentitySessionState>,
     provider: String,
+    passkey: Option<Value>,
 ) -> Result<Value, String> {
     let provider = canonical_sync_provider(provider.as_str())?;
     let value = super::keychain::provider_key_get_internal(provider)?
@@ -302,6 +309,7 @@ pub async fn provider_key_sync_to_account(
             "secret_type": "api_key",
             "value": value,
             "description": "Synchronized with AgentSam Local Studio",
+            "passkey": passkey,
         })),
     )
     .await?;
@@ -331,6 +339,7 @@ pub async fn provider_key_sync_from_account(
     session_state: State<'_, super::keychain::IdentitySessionState>,
     provider: String,
     secret_id: String,
+    passkey: Option<Value>,
 ) -> Result<Value, String> {
     let provider = canonical_sync_provider(provider.as_str())?;
     let secret_id = secret_id.trim();
@@ -344,7 +353,7 @@ pub async fn provider_key_sync_from_account(
         &session_state,
         Method::POST,
         "/api/vault/unwrap",
-        Some(json!({ "id": secret_id })),
+        Some(json!({ "id": secret_id, "passkey": passkey })),
     )
     .await?;
 

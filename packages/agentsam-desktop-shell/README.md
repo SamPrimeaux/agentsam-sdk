@@ -19,7 +19,7 @@ mobile adapters without executable desktop sidecars.
 # From packages/agentsam-desktop-shell:
 npm run build:desktop-assets  # product build → verified artifact handoff → CAD smoke
 npm run build                # sidecars, artifact pipeline, brand and Cargo check
-npm run bundle               # app/DMG packaging after the same pipeline
+npm run bundle               # AgentSam.app plus a verified DMG of that exact app
 ```
 
 `npm run sync:local-studio` remains a compatible command to stage an already

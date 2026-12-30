@@ -63,7 +63,9 @@ function accountSecretsByProvider(secrets: VaultSecret[]): Map<DeviceProviderId,
 }
 
 function keyIsSynced(local: ProviderKeyStatus, account: VaultSecret | null): boolean {
-  if (!account || !local.exists || local.synced_secret_id !== account.id) return false;
+  if (!account || !local.exists) return false;
+  if (!local.synced_secret_id) return Boolean(account.last4) && account.last4 === local.last4;
+  if (local.synced_secret_id !== account.id) return false;
   return !(account.last4 && local.last4 && account.last4 !== local.last4);
 }
 

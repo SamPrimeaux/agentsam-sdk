@@ -1,8 +1,10 @@
 import { Hand, Settings2, ShieldCheck, Check, RefreshCw, X, Terminal, AlertCircle, ChevronDown, Clock } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useEffect, useState } from "react";
-import { fetchWithPasskey, needsDeviceKeySetup, passkeyForApproval, passkeyForChange } from "@/lib/security/passkeys";
+import { useEffect, useRef, useState } from "react";
+import { fetchWithPasskey, loadPasskeys, needsDeviceKeySetup, openSecurityInBrowser, passkeyForApproval, passkeyForChange, securityResponseError, usesDeviceKey } from "@/lib/security/passkeys";
+import { approvalAction } from "@/lib/security/passkey-flow";
+import { buildNavigateDeepLink } from "@/lib/desktop/open-deep-link";
 
 import { presentApproval, type ApprovalPresentationInput } from "./approval-presentation";
 import "./code-approval-menu.css";
@@ -15,6 +17,7 @@ type Approval = ApprovalPresentationInput & {
   toolName?: string;
   toolKey?: string;
   riskLevel?: string;
+  expiresAt?: number;
   sanitizedInput?: Record<string, unknown>;
 };
 const endpoint = "/api/agent-control/v1/approvals";
@@ -33,6 +36,14 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   const [error, setError] = useState("");
   const [decisionError, setDecisionError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [listReady, setListReady] = useState(false);
+  const [action, setAction] = useState<"approve" | "deny" | "policy" | null>(null);
+  const actionInFlight = useRef(false);
+  const [security, setSecurity] = useState<Awaited<ReturnType<typeof loadPasskeys>> | null>(null);
+  const desktop = usesDeviceKey();
+  const hasBrowserKey = security?.passkeys.some(key => key.kind === "webauthn");
+  const hasDeviceKey = security?.passkeys.some(key => key.kind === "device");
+  const desktopLink = buildNavigateDeepLink("/admin/agentsam");
   const [revision, setRevision] = useState(0);
   const [history, setHistory] = useState(true);
   const [decidingId, setDecidingId] = useState<string | null>(null);
@@ -61,10 +72,15 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   useEffect(() => {
     if ((!open && !inline) || decidingId) return;
     const abort = new AbortController();
+    setListReady(false);
+    setSecurity(null);
+    void loadPasskeys().then(value => {
+      if (!abort.signal.aborted && Array.isArray(value.passkeys)) setSecurity(value);
+    }).catch(() => {});
     let loading = false;
     let interval: ReturnType<typeof setInterval> | undefined;
     const load = async (initial = false) => {
-      if (loading || abort.signal.aborted || document.visibilityState === "hidden") return;
+      if (loading || actionInFlight.current || abort.signal.aborted || document.visibilityState === "hidden") return;
       loading = true;
       if (initial) setBusy(true);
       try {
@@ -76,10 +92,11 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
           const visible = inline ? approvalBody : approvalBody.filter((item: Approval) => Boolean(sessionId) && (item.conversationId === sessionId || item.sessionId === sessionId));
           // Pending work stays first; previously decided items remain visible.
           setItems(visible.sort((a: Approval, b: Approval) => Number(b.status === "pending") - Number(a.status === "pending") || (b.createdAt || 0) - (a.createdAt || 0)));
+          setListReady(true);
           setError("");
         }
       } catch (error) {
-        if (!abort.signal.aborted) setError(error instanceof Error ? error.message : String(error));
+        if (!abort.signal.aborted) { setListReady(false); setError(error instanceof Error ? error.message : String(error)); }
       } finally {
         loading = false;
         if (!abort.signal.aborted) setBusy(false);
@@ -107,6 +124,9 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   }, [open, inline, sessionId, revision, history, decidingId]);
 
   async function saveMode(next: ApprovalMode) {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
+    setAction("policy");
     setBusy(true);
     setError("");
     try {
@@ -115,18 +135,23 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
       }, { approvalMode: next }, () => passkeyForChange("policy:" + next));
-      if (!response.ok) throw Error("Could not save account policy");
+      if (!response.ok) throw await securityResponseError(response, "Could not save account policy (" + response.status + "). Try again.");
       const body = await response.json();
       if (body.policy?.approvalMode !== next) throw Error("Policy update could not be verified");
       setMode(next);
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
     } finally {
+      actionInFlight.current = false;
+      setAction(null);
       setBusy(false);
     }
   }
 
   async function decide(id: string, decision: "approved" | "denied") {
+    if (actionInFlight.current || busy || !listReady) return;
+    actionInFlight.current = true;
+    setAction(decision === "approved" ? "approve" : "deny");
     setDecidingId(id);
     setBusy(true);
     setDecisionError("");
@@ -136,28 +161,36 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
       }, { decision }, () => passkeyForApproval(id));
-      if (!response.ok) {
-        const failure = await response.json().catch(() => ({}));
-        throw Error(typeof failure.error === "string" ? failure.error : "Could not record decision (" + response.status + ")");
-      }
+      if (!response.ok) throw await securityResponseError(response, "Could not record decision (" + response.status + "). Refresh and try again.");
       const result = await response.json();
       if (result.approval?.id !== id || result.approval?.status !== decision) throw Error("Decision could not be verified; refresh approvals.");
       // The recorded decision is not proof of command execution.
       setItems(items => items.map(item => item.id === id ? { ...item, ...result.approval } : item));
       setHistory(true);
+      setListReady(false);
       setRevision(value => value + 1);
     } catch (error) {
       setDecisionError(error instanceof Error ? error.message : String(error));
-      setBusy(false);
     } finally {
       setDecidingId(null);
       setBusy(false);
+      setAction(null);
+      actionInFlight.current = false;
     }
   }
 
   const shown = mode ?? "unknown";
   const modeLabel = mode ? MODE_LABEL[mode] : "Execution policy";
   const changeOpen = (next: boolean) => setOpen(next);
+  const openSecuritySettings = () => {
+    changeOpen(false);
+    window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/general?view=security" } }));
+  };
+  const openBrowserApprovals = () => {
+    void openSecurityInBrowser("/admin/agentsam").catch(error => {
+      setError(error instanceof Error ? error.message : "Could not open AgentSam in your browser.");
+    });
+  };
   const trigger = (
     <button type="button" className="code-approval-trigger" data-mode={shown} aria-label={"Account execution policy: " + modeLabel}>
       <ShieldCheck size={15} aria-hidden="true" />
@@ -176,6 +209,7 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         </button>
       </header>
       <div className="code-approval-options" role="group" aria-label="Account execution policy">
+        <p className="code-approval-empty">Confirm protected policy changes with your registered approval key.</p>
         <button type="button" className="code-approval-option" data-mode="auto" aria-pressed={mode === "auto"} disabled={busy || mode === null} onClick={() => void saveMode("auto")}>
           <ShieldCheck size={21} aria-hidden="true" />
           <span><strong>Run automatically</strong><small>Run eligible authorized actions without repeated prompts. Critical or explicitly confirmation-required actions still need review.</small></span>
@@ -210,18 +244,28 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         <button type="button" aria-pressed={history} disabled={busy} onClick={() => setHistory(true)}>All activity</button>
       </div>
       {(decisionError || error) && <p role="alert" className="code-approval-error">{decisionError || error}</p>}
-      {needsDeviceKeySetup(decisionError || error) && (
-        <button type="button" className="code-approval-setup" onClick={() => {
-          changeOpen(false);
-          window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/general?view=security" } }));
-        }}>Turn on Touch ID</button>
+      {desktop && needsDeviceKeySetup(decisionError || error) && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="code-approval-setup" disabled={busy} onClick={openSecuritySettings}>Open AgentSam Security</button>
+          {hasBrowserKey && <button type="button" className="code-approval-setup" disabled={busy} onClick={openBrowserApprovals}>Use browser passkey</button>}
+        </div>
       )}
-      {busy && !decidingId && items.length === 0 && <p role="status" className="code-approval-empty">Loading approvals…</p>}
+      {busy && <p role="status" className="code-approval-empty">{action === "approve" ? (desktop ? "Waiting for Touch ID or the approval receipt…" : "Waiting for your browser passkey or the approval receipt…") : action === "deny" ? "Recording denial…" : action === "policy" ? "Saving account policy…" : "Loading approvals…"}</p>}
+      {items.some(item => !item.status || item.status === "pending") && listReady && (!security || security.passkeys.length > 0) && <div className="code-approval-empty">
+        <p>{desktop ? (hasDeviceKey === false ? "This account has no enrolled desktop Touch ID key. Set up this Mac in Security settings and authorize it with your existing passkey." : "In AgentSam.app, protected approvals use this Mac’s enrolled Touch ID key.") : (hasBrowserKey === false ? "Your account has an AgentSam.app Touch ID key but no registered browser passkey. Protected approvals must be confirmed on the enrolled Mac." : "Protected approvals open your browser’s passkey chooser. Select the registered passkey from Apple Passwords, Google Password Manager, or your security key.")}</p>
+        {!desktop && hasDeviceKey !== false && desktopLink && <p><a href={desktopLink}>Open AgentSam.app</a> — go to Companion → Approvals and review the same request.</p>}
+        {desktop && hasBrowserKey && !needsDeviceKeySetup(decisionError || error) && <p>
+          <button type="button" className="code-approval-setup" disabled={busy} onClick={openBrowserApprovals}>Use browser passkey</button>
+          {" "}Sign in to the same account, then open Companion → Approvals.
+        </p>}
+        <button type="button" className="code-approval-setup" disabled={busy} onClick={openSecuritySettings}>Review registered keys</button>
+      </div>}
       {!items.filter(item => history || !item.status || item.status === "pending").length && !busy && !error &&
         <p className="code-approval-empty">{history ? "No approval activity yet." : inline ? "No pending approvals for this account." : "No pending approvals for this session."}</p>}
       {items.filter(item => history || !item.status || item.status === "pending").map(item => {
         const view = presentApproval(item);
         const actionable = view.status === "pending" && (item.expiresAt == null || item.expiresAt > Date.now());
+        const nextAction = approvalAction(desktop, security, item.riskLevel);
         const Icon = view.terminal ? Terminal : ShieldCheck;
         return <article key={item.id} className="code-approval-request" data-status={view.status} aria-label={view.title}>
           <header className="code-approval-request-header">
@@ -249,8 +293,10 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
              item.expiresAt && view.status === "pending" ? "Expires " + new Date(item.expiresAt).toLocaleString() :
              "Requested " + new Date(item.createdAt || item.expiresAt || 0).toLocaleString()}</small>}
           {actionable && <div className="code-approval-actions">
-            <button type="button" disabled={busy || Boolean(decidingId)} onClick={() => void decide(item.id, "denied")}>Deny</button>
-            <button className="code-approval-allow" type="button" disabled={busy || Boolean(decidingId)} onClick={() => void decide(item.id, "approved")}>{decidingId === item.id ? "Recording…" : "Approve once"}</button>
+            <button type="button" disabled={busy || !listReady || Boolean(decidingId)} onClick={() => void decide(item.id, "denied")}>Deny</button>
+            {nextAction === "desktop" && desktopLink ? <button type="button" disabled={busy || !listReady} onClick={() => window.location.assign(desktopLink)}>Open AgentSam.app to approve</button>
+              : nextAction === "setup" ? <button type="button" disabled={busy || !listReady} onClick={openSecuritySettings}>Register this Mac for approvals</button>
+              : <button className="code-approval-allow" type="button" disabled={busy || !listReady || Boolean(decidingId)} onClick={() => void decide(item.id, "approved")}>{decidingId === item.id ? "Recording…" : nextAction === "touch-id" ? "Approve with Touch ID" : nextAction === "passkey" ? "Approve with passkey" : "Approve once"}</button>}
           </div>}
         </article>;
       })}
@@ -281,4 +327,3 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
     </Popover>
   );
 }
-

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { assertApprovalStepUp, handlePasskeyRoutes } from './passkeys.js';
+import { assertApprovalStepUp, handlePasskeyRoutes, vaultAction, vaultStepUp } from './passkeys.js';
 import { handleStudioAgentSettings } from './studio-agents-settings.js';
 
 const migration = readFileSync(new URL('../../../../migrations/d1/20261227_account_passkeys.sql', import.meta.url), 'utf8');
@@ -230,4 +230,79 @@ test('a device key works only for the account that enrolled it', async () => {
   assert.equal(response.status, 409);
   assert.equal(enrolled.enrolled, true);
   assert.equal((await call(env, '/device-request', { publicKeyJWK: '{"kty":"EC"}' })).status, 400);
+});
+
+test('browser options preserve the exact credential allowlist and UV without stale transport hints', async () => {
+  const { env, sqlite } = fixture();
+  const browser = authenticator();
+  assert.equal((await register(env, browser)).status, 201);
+  const [{ credential_id, transports_json }] = sqlite.prepare("SELECT credential_id,transports_json FROM account_passkeys WHERE account_id='acct-a'").all();
+  assert.deepEqual(JSON.parse(transports_json), ['internal']);
+  const { options } = await call(env, '/approval-options', { approvalId: 'high1' });
+  assert.equal(options.rpId, 'studio.example.test');
+  assert.equal(options.userVerification, 'required');
+  assert.deepEqual(options.allowCredentials.map(key => key.id), [credential_id]);
+  assert.equal(options.allowCredentials[0].transports, undefined);
+  // Retrying gets a new challenge, never a reusable approval.
+  const retry = await call(env, '/approval-options', { approvalId: 'high1' });
+  assert.notEqual(retry.options.challenge, options.challenge);
+  await assert.rejects(approveWith(env, 'high1', browser.get(options)), { code: 'passkey_verification_failed' });
+  await approveWith(env, 'high1', browser.get(retry.options));
+});
+
+test('a browser cannot replace a valid native challenge when only a desktop key is enrolled', async () => {
+  const { env } = fixture();
+  const mac = deviceKey();
+  const enrolled = await call(env, '/device-request', { publicKeyJWK: mac.jwk });
+  const native = await call(env, '/approval-options', { approvalId: 'high1', method: 'device' });
+  const unavailable = await call(env, '/approval-options', { approvalId: 'high1' });
+  assert.equal(unavailable.status, 409);
+  assert.equal(unavailable.error, 'passkey_not_registered');
+  await approveWith(env, 'high1', mac.assert(enrolled.thumbprint, native.options.challenge));
+
+  const management = await call(env, '/manage-options', { action: 'level:all', method: 'device' });
+  assert.equal((await call(env, '/manage-options', { action: 'level:all' })).error, 'passkey_not_registered');
+  const result = await call(env, '/level', { level: 'all', assertion: mac.assert(enrolled.thumbprint, management.options.challenge) });
+  assert.equal(result.level, 'all');
+});
+
+test('unavailable native method cannot replace valid browser challenge; expired rows cannot be confirmed', async () => {
+  const { env, sqlite } = fixture();
+  const browser = authenticator();
+  await register(env, browser);
+  const { options } = await call(env, '/approval-options', { approvalId: 'high1' });
+  assert.equal((await call(env, '/approval-options', { approvalId: 'high1', method: 'device' })).error, 'device_key_not_enrolled');
+  await approveWith(env, 'high1', browser.get(options));
+  const second = await call(env, '/approval-options', { approvalId: 'high2' });
+  sqlite.exec("UPDATE agentsam_approval_queue SET expires_at=1 WHERE id='high2'");
+  await assert.rejects(approveWith(env, 'high2', browser.get(second.options)), { code: 'approval_expired' });
+  assert.equal((await call(env, '/approval-options', { approvalId: 'high2' })).error, 'approval_expired');
+});
+
+test('a saved-key change is confirmed for that exact change, once', async () => {
+  const { env } = fixture();
+  const step = (action, assertion, account = 'acct-a') => vaultStepUp(
+    new Request(`${ORIGIN}/api/vault/unwrap`, { method: 'POST' }), env, account, action, assertion);
+  // No key registered: nothing changes for the account.
+  assert.equal(await step(vaultAction.reveal('usec_1')), null);
+
+  const mac = deviceKey();
+  const enrolled = await call(env, '/device-request', { publicKeyJWK: mac.jwk });
+  const refused = await step(vaultAction.reveal('usec_1'));
+  assert.deepEqual(refused, { status: 409, body: { ok: false, error: 'passkey_required', action: 'vault:reveal:usec_1' } });
+
+  const confirm = async (action) => {
+    const { options } = await call(env, '/manage-options', { action, method: 'device' });
+    return mac.assert(enrolled.thumbprint, options.challenge);
+  };
+  const proof = await confirm(refused.body.action);
+  // Proof for reading one key cannot delete it, or read another.
+  assert.equal((await step(vaultAction.remove('usec_1'), proof)).body.error, 'passkey_challenge_expired');
+  assert.equal((await step(vaultAction.reveal('usec_2'), proof)).body.error, 'passkey_challenge_expired');
+  assert.equal(await step(vaultAction.reveal('usec_1'), proof), null);
+  assert.equal((await step(vaultAction.reveal('usec_1'), proof)).status, 409);
+
+  const replace = vaultAction.replace('openai', 'Main');
+  assert.equal(await step(replace, await confirm(replace)), null);
+  assert.equal(await step(vaultAction.remove('usec_1'), undefined, 'acct-b'), null);
 });
