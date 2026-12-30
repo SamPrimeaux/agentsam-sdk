@@ -623,7 +623,7 @@ test('the sign-in resource shares identity only and its token cannot open MCP', 
   const reg = await (await req(rc, '/oauth/mcp/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'App', redirect_uris: [CB], scope: 'openid profile email' }) })).json();
   const verifier = 'v'.repeat(43) + 'A';
   const code_challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))).toString('base64url');
-  const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: CB, state: 's', scope: 'openid profile email', resource: audience, code_challenge, code_challenge_method: 'S256' });
+  const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: CB, state: 's', scope: 'openid profile email', nonce: 'n1', code_challenge, code_challenge_method: 'S256' });
   const c = { consentPage: await req(rc, '/oauth/mcp/authorize?' + q, { headers: { cookie: 'sid=sess_a' } }), cookie: 'sid=sess_a', decision: 'approve' };
   assert.equal(c.consentPage.status, 200);
   const code = new URL((await consent(rc, c)).headers.get('location')).searchParams.get('code');
@@ -631,8 +631,11 @@ test('the sign-in resource shares identity only and its token cannot open MCP', 
   const token = await res.json();
   assert.equal(res.status, 200, JSON.stringify(token));
   assert.deepEqual(token.scope.split(' ').sort(), ['email', 'openid', 'profile']);
-  assert.ok(token.id_token);
+  assert.equal(JSON.parse(Buffer.from(token.id_token.split('.')[1], 'base64url')).nonce, 'n1');
   const who = await (await req(rc, '/oauth/mcp/userinfo', { headers: { authorization: 'Bearer ' + token.access_token } })).json();
   assert.deepEqual([who.sub, who.email, who.email_verified], ['user_a', 'user_a@x.test', true]);
   assert.equal((await rpc(rc, token.access_token, 'tools/list', {})).status, 401);
+  // A request for tools still has to name its resource.
+  q.set('scope', 'openid mcp:tools');
+  assert.match((await req(rc, '/oauth/mcp/authorize?' + q, { headers: { cookie: 'sid=sess_a' } })).headers.get('location') || '', /error=invalid_target/);
 });
