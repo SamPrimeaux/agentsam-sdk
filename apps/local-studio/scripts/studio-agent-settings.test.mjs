@@ -2,23 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
+import {AGENT_PROFILE_SCHEMA} from "../backend/worker/studio-agent-profile.fixture.mjs";
 import {handleStudioAgentSettings} from "../backend/worker/studio-agents-settings.js";
 
 const base="https://agentsam.inneranimalmedia.com";
 function fixture(){
  const sqlite=new DatabaseSync(":memory:");
- sqlite.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY); INSERT INTO accounts VALUES ('au_owner'),('au_other'); CREATE TABLE agentsam_subagent_profile(
-  id TEXT PRIMARY KEY,user_id TEXT NOT NULL,workspace_id TEXT NOT NULL DEFAULT '',
-  slug TEXT NOT NULL,display_name TEXT NOT NULL,instructions_markdown TEXT,
-  allowed_tool_globs TEXT,default_model_id TEXT,is_active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  description TEXT NOT NULL DEFAULT '',access_mode TEXT NOT NULL DEFAULT 'read_write',
-  run_in_background INTEGER NOT NULL DEFAULT 0,sort_order INTEGER NOT NULL DEFAULT 0,
-  sandbox_mode TEXT DEFAULT 'workspace-write',model_reasoning_effort TEXT DEFAULT 'medium',
-  max_concurrent_threads INTEGER DEFAULT 6,max_spawn_depth INTEGER DEFAULT 1,tool_profile_key TEXT,
-  instruction_version INTEGER NOT NULL DEFAULT 1,is_platform_global INTEGER NOT NULL DEFAULT 0,
-  UNIQUE(user_id,workspace_id,slug)
- );
+ sqlite.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY); INSERT INTO accounts VALUES ('au_owner'),('au_other'); ${AGENT_PROFILE_SCHEMA};
  CREATE TABLE agentsam_user_policy (
  user_id TEXT NOT NULL,workspace_id TEXT NOT NULL DEFAULT '',
  auto_run_mode TEXT DEFAULT 'allowlist',web_search_enabled INTEGER DEFAULT 1,web_fetch_enabled INTEGER DEFAULT 1,browser_protection INTEGER DEFAULT 0,
@@ -33,6 +23,7 @@ function fixture(){
  PRIMARY KEY (user_id,workspace_id)
  );`);
  sqlite.exec(readFileSync(new URL("../backend/migrations/1410_agentsam_account_policy.sql",import.meta.url),"utf8"));
+ sqlite.exec("INSERT INTO agentsam_account_policy(account_id,approval_mode) VALUES ('au_other','ask')");
  sqlite.exec(`CREATE TABLE agentsam_plugins(id TEXT PRIMARY KEY,plugin_key TEXT);
  CREATE TABLE agentsam_plugin_installations(plugin_id TEXT,account_id TEXT,enabled INTEGER);
  CREATE TABLE agentsam_tools(id TEXT PRIMARY KEY,tool_key TEXT,tool_name TEXT,risk_level TEXT,connector_access_class TEXT,requires_approval INTEGER,requires_confirmation INTEGER,max_calls_per_session INTEGER,plugin_key TEXT,account_id TEXT,is_active INTEGER);
@@ -76,12 +67,13 @@ test("agent CRUD is account-scoped and preserves a real profile",async()=>{
  assert.equal((await request(env,"au_other","/"+id,"PUT",{...draft,name:"Intruder"})).status,404);
  const saved=await request(env,"au_owner","/"+id,"PUT",{...draft,name:"Brand Reviewer"});
  assert.equal(saved.status,200);
- const changed=sqlite.prepare("SELECT display_name,instruction_version FROM agentsam_subagent_profile WHERE id=?").get(id);
+ const changed=sqlite.prepare("SELECT display_name,revision FROM agentsam_subagent_profile WHERE id=?").get(id);
  assert.equal(changed.display_name,"Brand Reviewer");
- assert.equal(changed.instruction_version,2);
+ assert.equal(changed.revision,2);
  assert.equal((await request(env,"au_other","/"+id,"DELETE")).status,404);
  assert.equal((await request(env,"au_owner","/"+id,"DELETE")).status,200);
- assert.equal((await (await request(env,"au_owner","")).json()).agents[0].active,false);
+ assert.equal((await (await request(env,"au_owner","")).json()).agents.length,0);
+ assert.equal(sqlite.prepare("SELECT status FROM agentsam_subagent_profile WHERE id=?").get(id).status,"archived");
 });
 test("new agents can be saved disabled and later activated without a new profile",async()=>{
  const {env}=fixture();
@@ -97,8 +89,8 @@ test("new agents can be saved disabled and later activated without a new profile
 });
 test("platform templates can be read and cloned but never mutated",async()=>{
  const {env,sqlite}=fixture();
- sqlite.prepare("INSERT INTO agentsam_subagent_profile(id,user_id,slug,display_name,instructions_markdown,is_platform_global) VALUES (?,?,?,?,?,1)")
- .run("asp_platform","platform","planner","Planner","Plan using real evidence.");
+ sqlite.prepare("INSERT INTO agentsam_subagent_profile(id,ownership_scope,slug,display_name,instructions_markdown,job_title,specialty) VALUES (?,'platform',?,?,?,?,?)")
+ .run("asp_platform","planner","Planner","Plan using real evidence.","Planner","general");
  const list=await (await request(env,"au_owner","")).json();
  assert.equal(list.templates.length,1);
  assert.equal(list.templates[0].readOnly,true);
@@ -115,7 +107,7 @@ test("policy is an existing account record, not a simulated UI toggle",async()=>
  const {env}=fixture();
  const policy={approvalMode:"auto",networkEnabled:true,mcpEnabled:true,allowSubagentSpawn:true,allowFanoutExecution:false,maxSpawnDepth:2,externalFileProtection:true,fileDeletionProtection:true,mcpToolsProtection:true,ignoreSymlinks:true,canRunPty:true};
  assert.equal((await request(env,"au_owner","/policy","PUT",policy)).status,200);
- assert.deepEqual((await (await request(env,"au_owner","/policy")).json()).policy,policy);
+ assert.deepEqual((await (await request(env,"au_owner","/policy")).json()).policy,{...policy,requireAllowlistForMcp:true,maxCostPerCallUsd:null,maxCostPerSessionUsd:null});
  assert.equal((await (await request(env,"au_other","/policy")).json()).policy.allowSubagentSpawn,false);
 });
 
@@ -126,6 +118,8 @@ test("approval preference patches preserve other account policies and reject inv
  const stored=sqlite.prepare("SELECT approval_mode,terminal_enabled,version FROM agentsam_account_policy WHERE account_id=?").get("au_owner");
  assert.equal(stored.approval_mode,"auto");assert.equal(stored.terminal_enabled,0);assert.equal(stored.version,2);
  assert.equal((await(await request(env,"au_other","/policy")).json()).policy.approvalMode,"ask");
+ assert.equal((await request(env,"au_owner","/policy","PUT",{maxSpawnDepth:3})).status,200);
+ assert.equal((await(await request(env,"au_owner","/policy")).json()).policy.approvalMode,"auto");
 });
 
 test("trusted actions persist and revoke account-owned routine read grants",async()=>{
@@ -142,4 +136,27 @@ test("trusted actions persist and revoke account-owned routine read grants",asyn
  assert.equal((await request(env,"au_owner",path,"PUT",{toolKey:"fixture.read",trusted:false})).status,200);
  assert.equal((await view("au_owner"))[0].trusted,false);
  assert.equal(sqlite.prepare("SELECT count(*) AS count FROM agentsam_mcp_allowlist").get().count,0);
+});
+
+test("policy writes fail closed if a concurrent account policy revision wins",async()=>{
+ const {env,sqlite}=fixture();
+ const prepare=env.DB.prepare;
+ env.DB.prepare=(sql)=>{
+   if(sql.startsWith("UPDATE agentsam_account_policy SET")){
+     sqlite.prepare("UPDATE agentsam_account_policy SET approval_mode='ask',version=version+1 WHERE account_id=?").run("au_owner");
+   }
+   return prepare(sql);
+ };
+ const response=await request(env,"au_owner","/policy","PUT",{approvalMode:"auto"});
+ assert.equal(response.status,409);
+ assert.equal((await response.json()).error,"agent_policy_conflict");
+ assert.equal((await (await request(env,"au_owner","/policy")).json()).policy.approvalMode,"ask");
+});
+test("a policy read seeds missing canonical state instead of projecting invented settings",async()=>{
+ const {env,sqlite}=fixture();
+ sqlite.prepare("DELETE FROM agentsam_account_policy WHERE account_id=?").run("au_owner");
+ const result=await (await request(env,"au_owner","/policy")).json();
+ const stored=sqlite.prepare("SELECT approval_mode,terminal_enabled FROM agentsam_account_policy WHERE account_id=?").get("au_owner");
+ assert.equal(result.policy.approvalMode,stored.approval_mode);
+ assert.equal(result.policy.canRunPty,stored.terminal_enabled===1);
 });
