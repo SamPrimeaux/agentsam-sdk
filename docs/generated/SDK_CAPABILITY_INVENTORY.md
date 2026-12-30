@@ -6,7 +6,7 @@
 - CLI commands: **93** (aliases not counted)
 - In-shell slash commands: **45**
 - Package catalog registrations: **63**
-- Physical package.json definitions: **72**
+- Physical package.json definitions: **73**
 - Apps with APP manifests: **7**
 - Native build definitions: **3**
 - Hosted application origins: **1**
@@ -352,7 +352,7 @@ Authority: `agentsam.app.json` via the shared APP inventory. Deployment and runt
 
 ## Reconciliation and proof gaps
 
-- Physical package manifests missing catalog registrations: `apps/agentsam-go-worker`, `apps/agentsam-sandbox-worker`, `packages/agentsam-architectural-intelligence`.
+- Physical package manifests missing catalog registrations: `apps/agentsam-go-worker`, `apps/agentsam-sandbox-worker`, `packages/agentsam-architectural-intelligence`, `packages/agentsam-stripe`.
 - Catalog entries without an npm package.json (may use another distribution): `packages/agentsam-rapid-rust`.
 - Package entries needing classification: **52**.
 - Next gate: attach per-command and per-package install, authorization, runtime execution, and customer-consumer receipts before claiming `READY`.

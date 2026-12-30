@@ -41,7 +41,15 @@
   },
   "evidence": {
     "directory": "packages/agentsam-communications",
-    "purpose_source": "package.json"
+    "purpose_source": "package.json",
+    "runtime_proof": "portable-communications-contract-tests",
+    "tests": [
+      "packages/agentsam-communications/test/communications.test.mjs",
+      "packages/agentsam-communications/test/imessage.test.mjs",
+      "packages/agentsam-communications/test/push.test.mjs",
+      "packages/agentsam-communications/test/resend-webhooks.test.mjs"
+    ],
+    "host_integration": "not-verified"
   },
   "review_required": [
     "runtime-readiness"

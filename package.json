@@ -551,7 +551,6 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@better-auth/sso": "^1.7.32",
     "@clack/prompts": "^1.7.0",
     "@grpc/grpc-js": "^1.14.4",
     "@inneranimalmedia/agentsam-contracts": "^2.6.22",

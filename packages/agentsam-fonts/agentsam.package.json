@@ -39,7 +39,12 @@
   },
   "evidence": {
     "directory": "packages/agentsam-fonts",
-    "purpose_source": "package.json"
+    "purpose_source": "package.json",
+    "runtime_proof": "font-package-contract-tests",
+    "tests": [
+      "packages/agentsam-fonts/tests/index.test.mjs"
+    ],
+    "host_integration": "not-verified"
   },
   "review_required": [
     "runtime-readiness"

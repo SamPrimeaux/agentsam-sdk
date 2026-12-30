@@ -43,7 +43,12 @@
   },
   "evidence": {
     "directory": "packages/geaux",
-    "purpose_source": "package.json"
+    "purpose_source": "package.json",
+    "runtime_proof": "distribution-contract-tests",
+    "tests": [
+      "packages/geaux/test/distribution.test.mjs"
+    ],
+    "host_integration": "not-verified"
   },
   "review_required": [
     "runtime-readiness"
