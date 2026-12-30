@@ -14,7 +14,8 @@ const isPrivateHost = (hostname) => hostname.startsWith('[') || isPrivateHostnam
 
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
 
-const MAX_SCOPES = 256;
+// Cloudflare's official API MCP advertises more than 400 scopes. Keep discovery bounded.
+const MAX_SCOPES = 512;
 const SCOPE_PATTERN = /^[\x21\x23-\x5b\x5d-\x7e]{1,64}$/;
 function parseScopes(value) {
   return Array.isArray(value)

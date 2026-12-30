@@ -15,7 +15,7 @@ import { fetchPluginResource } from './plugin-discovery.js';
 import { entryFromDefinition, genericToolPermission } from './plugin-entry.js';
 import { discoverMcpAuth } from './mcp-discovery.js';
 import { listRemoteMcpTools, callRemoteMcpTool } from './plugin-mcp-client.js';
-import { validateStateBoundOAuthScopes } from './plugin-oauth-state-bound.js';
+import { cloudflareMcpConsentCeiling, validateStateBoundOAuthScopes } from './plugin-oauth-state-bound.js';
 import { invalidatePendingPluginOAuthStatesStatement } from './plugin-oauth-state-lifecycle.js';
 
 const MAX_JSON=48_000;
@@ -171,6 +171,7 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
     expectedIssuer:entry.oauthIssuer,
   });
   const scopes=scopesFor(entry,options.allowWrites===true,server.resourceScopes,server.resourceDefaultScopes);
+  const providerSelectedScopeCeiling=cloudflareMcpConsentCeiling(entry,server,scopes);
   const redirectUri=options.callbackUrl;
   if(typeof redirectUri!=='string'||!redirectUri.startsWith('https://')
     ||new URL(redirectUri).pathname!=='/api/plugins/oauth/callback')fail('plugin_oauth_callback_untrusted');
@@ -190,6 +191,7 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
       resourceMetadataUrl:entry.resourceMetadataUrl,
       authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
       oauthIssuer:entry.oauthIssuer,
+      ...(providerSelectedScopeCeiling ? {providerSelectedScopeCeiling} : {}),
     },
     scopes,resourceUrl:entry.oauthResource,redirectUri,
     sourceClient:options.desktop===true?'desktop':'web',
@@ -238,13 +240,18 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
 // from the protected-resource and authorization-server metadata it registered.
 // The host may route same-origin requests internally, but OAuth semantics remain
 // identical for first-party, third-party and user-created MCP integrations.
-async function exchangeCode(pending,oauthState,code,fetcher){
+async function exchangeCode(pending,oauthState,code,fetcher,entry){
   const server=await oauthServer(pending.resource_url,fetcher,{
     allowMissingUserinfo:oauthState.identityMode==='oauth_state_bound',standard:oauthState.standard===true,
     resourceMetadataUrl:oauthState.resourceMetadataUrl,
     authorizationServerMetadataUrl:oauthState.authorizationServerMetadataUrl,
     expectedIssuer:oauthState.oauthIssuer,
   });
+  if(oauthState.providerSelectedScopeCeiling){
+    const advertised=cloudflareMcpConsentCeiling(entry,server,JSON.parse(pending.scopes_json||'[]'));
+    if(!advertised||oauthState.providerSelectedScopeCeiling.some(scope=>!advertised.includes(scope)))
+      fail('plugin_oauth_scope_ceiling_changed');
+  }
   const body=new URLSearchParams({
     grant_type:'authorization_code',client_id:pending.client_id,code,
     code_verifier:oauthState.verifier,redirect_uri:pending.redirect_uri,resource:pending.resource_url,
@@ -257,11 +264,11 @@ async function exchangeCode(pending,oauthState,code,fetcher){
     method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:body.toString(),
   },fetcher);
 }
-async function identityFor(payload,pending,entry,fetcher,env){
+async function identityFor(payload,pending,entry,fetcher,env,consentCeiling=null){
   const requested=JSON.parse(pending.scopes_json||'[]');
   if(entry.standard){
     // Standard servers may legitimately grant fewer scopes than requested (RFC 6749 3.3).
-    const tokenScopes=validateStateBoundOAuthScopes(payload,requested);
+    const tokenScopes=validateStateBoundOAuthScopes(payload,requested,consentCeiling);
     if(entry.firstParty){
       const server=await oauthServer(entry.oauthResource,fetcher,{
         allowMissingUserinfo:true,standard:true,
@@ -369,7 +376,10 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
   if(entry.oauthResource!==pending.resource_url
     ||entry.identityMode!==(oauthState.identityMode||'studio_handoff'))fail('plugin_oauth_resource_changed');
   if(pending.installation_id && pending.installation_id!==installed.installation_id)fail('plugin_oauth_installation_changed');
-  const scopes=await identityFor(payload,pending,entry,boundFetch(env,fetcher),env);
+  // The ceiling was sealed when the user started consent and verified against
+  // the pinned issuer before code exchange. It is never passed to refresh.
+  const consentCeiling=oauthState.providerSelectedScopeCeiling||null;
+  const scopes=await identityFor(payload,pending,entry,boundFetch(env,fetcher),env,consentCeiling);
   const listed=await listRemoteMcpTools(entry.endpointUrl,entry.oauthResource,payload.access_token,
     (url,options)=>fetchPluginResource(env,url,options,fetcher));
   const canonicalRegistryPlugin=installed.plugin_key==='agentsam-rc';
@@ -530,7 +540,12 @@ export async function completePluginOAuth(env,request,fetcher=fetch){
   const oauthState=consumed.payload;
   let stage='exchange';
   try {
-    const token=await exchangeCode(pending,oauthState,code,boundFetch(env,fetcher));
+    if(oauthState.providerSelectedScopeCeiling && url.searchParams.get('iss')!==oauthState.oauthIssuer)
+      fail('plugin_oauth_issuer_mismatch');
+    const entry=oauthState.providerSelectedScopeCeiling
+      ? catalogEntry(await getOwnedCatalogPlugin(env.DB,pending.account_id,pending.plugin_id))
+      : undefined;
+    const token=await exchangeCode(pending,oauthState,code,boundFetch(env,fetcher),entry);
     stage='verify';
     const connected=await finishAuthorizedConnection(env,pending,token,oauthState,hash,fetcher);
     return {...connected,source_client:pending.source_client};
@@ -572,6 +587,10 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch,
   const tokens=await getPluginOAuthCredentials(env,grant);
   let grantedScopes=[];
   try{grantedScopes=JSON.parse(grant.scopes_json||'[]')}catch{grantedScopes=[]}
+  if(entry.scopeSource==='provider_selected'){
+    if(grant.resource_url!==entry.oauthResource)fail('plugin_oauth_resource_changed');
+    cloudflareMcpConsentCeiling(entry,server,grantedScopes);
+  }
   if(Number(grant.expires_at||0)>now()+90 && tokens.access_token)return {
     token:tokens.access_token,resource:grant.resource_url,scopes:Array.isArray(grantedScopes)?grantedScopes:[],
   };

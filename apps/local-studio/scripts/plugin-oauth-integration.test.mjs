@@ -738,3 +738,56 @@ test('InnerAnimalMedia OAuth does not recreate canonical GitHub tool shadows', a
   assert.equal(calls.length,before);
   sqlite.close();
 });
+
+test('official Cloudflare catalog entry connects directly, records returned scopes, and isolates installations',async()=>{
+  const {DB,sqlite}=dbFixture();const env=envFor(DB);
+  const issuer='https://mcp.cloudflare.com', resource=issuer+'/mcp';
+  const requested=['user:read','account:read'];
+  const advertised=[...requested,...Array.from({length:403},(_,index)=>'api:scope'+index)];
+  sqlite.exec(readFileSync(new URL('../../../scripts/registry/register-cloudflare-api-mcp.sql',import.meta.url),'utf8'));
+  const definition=sqlite.prepare("SELECT * FROM agentsam_plugins WHERE plugin_key='cloudflare-api-mcp'").get();
+  assert.equal(definition.endpoint_url,resource);
+  assert.equal(definition.provider_key,'cloudflare_mcp');
+  assert.equal(definition.settings_visible,1);
+  assert.equal(definition.plugin_kind,'mcp');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE plugin_id=?').get(definition.id).n,0);
+  sqlite.prepare("INSERT INTO agentsam_plugin_installations(account_id,plugin_id,instance_key,enabled) VALUES (?,?,'catalog-v1',0)").run(accountId,definition.id);
+  let returned=[...requested,'api:scope402'],tokenRequests=0;
+  const fetcher=async(url,init={})=>{
+    url=String(url);
+    let result;
+    if(url===issuer+'/.well-known/oauth-protected-resource/mcp')result={resource,authorization_servers:[issuer],scopes_supported:requested};
+    else if(url===issuer+'/.well-known/oauth-authorization-server')result={issuer,authorization_endpoint:issuer+'/authorize',token_endpoint:issuer+'/token',registration_endpoint:issuer+'/register',code_challenge_methods_supported:['S256'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['none'],scopes_supported:advertised};
+    else if(url===issuer+'/register')result={client_id:'cf_fixture_client_id',token_endpoint_auth_method:'none'};
+    else if(url===issuer+'/token'){tokenRequests++;result={access_token:token,refresh_token:'fixture-refresh',scope:returned.join(' '),expires_in:3600};}
+    else if(url===resource){
+      const rpc=JSON.parse(init.body);
+      assert.equal(new Headers(init.headers).get('authorization'),'Bearer '+token);
+      if(rpc.method==='initialize')result={jsonrpc:'2.0',id:rpc.id,result:{protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'Cloudflare MCP fixture',version:'1'}}};
+      else if(rpc.method==='notifications/initialized')return new Response(null,{status:202});
+      else if(rpc.method==='tools/list')result={jsonrpc:'2.0',id:rpc.id,result:{tools:[{name:'whoami',inputSchema:{type:'object',properties:{}},annotations:{readOnlyHint:true}}]}};
+      else throw Error('unexpected RPC '+rpc.method);
+    } else throw Error('unexpected OAuth origin '+url);
+    return new Response(JSON.stringify(result),{status:200,headers:{'content-type':'application/json'}});
+  };
+  const start=()=>beginPluginOAuth(env,accountId,definition.id,{callbackUrl},fetcher);
+  const callback=(started,iss)=>new Request(callbackUrl+'?code=fixture&state='+new URL(started.authorize_url).searchParams.get('state')+'&iss='+encodeURIComponent(iss));
+  const first=await start();
+  assert.equal(new URL(first.authorize_url).origin,issuer);
+  assert.equal(new URL(first.authorize_url).searchParams.get('scope'),requested.join(' '));
+  await assert.rejects(completePluginOAuth(env,callback(first,'https://other.example'),fetcher),/plugin_oauth_issuer_mismatch/);
+  assert.equal(tokenRequests,0);
+  const next=await start();
+  const connected=await completePluginOAuth(env,callback(next,issuer),fetcher);
+  assert.equal(connected.registered_tools,1);
+  const stored=sqlite.prepare('SELECT scopes_json,issuer_url,resource_url FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=?').get(accountId,definition.id);
+  assert.deepEqual(JSON.parse(stored.scopes_json),returned);
+  assert.equal(stored.issuer_url,issuer);assert.equal(stored.resource_url,resource);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_tools WHERE plugin_key=? AND account_id=?').get(definition.plugin_key,accountId).n,1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_tools WHERE plugin_key=? AND account_id<>?').get(definition.plugin_key,accountId).n,0);
+  returned=['unadvertised:admin'];
+  const invalid=await start();
+  await assert.rejects(completePluginOAuth(env,callback(invalid,issuer),fetcher),/plugin_oauth_scope_mismatch/);
+  assert.deepEqual(JSON.parse(sqlite.prepare('SELECT scopes_json FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=?').get(accountId,definition.id).scopes_json),[...requested,'api:scope402']);
+  sqlite.close();
+});

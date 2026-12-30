@@ -74,3 +74,14 @@ test('rejects protected-resource metadata URLs hosted outside the resource origi
     authorizationServerMetadataUrl,expectedIssuer:issuer,
   }),error=>error.code==='mcp_resource_metadata_url_untrusted');
 });
+
+test('preserves all 405 advertised authorization server scopes without changing resource bootstrap scopes',async()=>{
+  const scopes=['user:read','account:read',...Array.from({length:403},(_,i)=>'api:scope'+i)];
+  const found=await discoverMcpAuth(resource,async url=>{
+    if(String(url)===resourceMetadataUrl)return jsonResponse({...resourceMetadata,scopes_supported:scopes.slice(0,2)});
+    if(String(url)===authorizationServerMetadataUrl)return jsonResponse({...authorizationMetadata,scopes_supported:scopes});
+    return new Response('not found',{status:404});
+  },{resourceMetadataUrl,authorizationServerMetadataUrl,expectedIssuer:issuer});
+  assert.deepEqual(found.scopes,scopes.slice(0,2));
+  assert.deepEqual(found.server.scopes,scopes);
+});
