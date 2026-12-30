@@ -100,3 +100,38 @@ export function SettingsBillingPanel({ host }: { host: SettingsHost }) {
     }
   </section>;
 }
+
+import { useState as usePlanState } from "react";
+import { AGENTSAM_PLANS, AGENTSAM_TOKEN_TOPUPS, AGENTSAM_TRIAL, AI_USAGE_MARKUP_PERCENT, CHECKOUT_LIVE } from "../contracts/plans";
+
+/** Remastered plan picker. Download/install/account free; upsell in-app only.
+ * Checkout placeholder is truthful: disabled until Stripe checkout wiring lands. */
+export function SettingsPlansPanel() {
+  const [selected, setSelected] = usePlanState<string>("basic");
+  const [topup, setTopup] = usePlanState<string>("topup-20");
+  return <section aria-label="AgentSam plans" className="space-y-4">
+    <div><h2 className="text-sm font-semibold text-foreground">Plans</h2>
+      <p className="mt-1 text-xs text-muted-foreground">Download, install and account are free. {AGENTSAM_TRIAL.trialDays} days free, then ${AGENTSAM_TRIAL.introMonthlyUsd}/month for {AGENTSAM_TRIAL.introMonths} months, then your plan. AI usage billed at provider cost + {AI_USAGE_MARKUP_PERCENT}%.</p></div>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" role="radiogroup" aria-label="Choose a plan">
+      {AGENTSAM_PLANS.map(plan => <button key={plan.id} type="button" role="radio" aria-checked={selected === plan.id}
+        onClick={() => setSelected(plan.id)}
+        className={`rounded-lg border p-4 text-left ${selected === plan.id ? "border-foreground" : "border-border"}`}>
+        <span className="flex items-baseline justify-between"><strong className="text-sm text-foreground">{plan.name}</strong>
+        <span className="text-sm text-foreground">${plan.monthlyUsd}<span className="text-xs text-muted-foreground">/month</span></span></span>
+        <span className="mt-2 block text-xs leading-5 text-muted-foreground">{plan.blurb}</span>
+      </button>)}
+    </div>
+    <div><h3 className="text-sm font-semibold text-foreground">Buy additional AI usage</h3>
+      <p className="mt-1 text-xs text-muted-foreground">A license for additional AI usage. Not money, stored value, or a gift card.</p>
+      <div className="mt-3 grid gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Choose a top-up">
+        {AGENTSAM_TOKEN_TOPUPS.map(t => <button key={t.id} type="button" role="radio" aria-checked={topup === t.id}
+          onClick={() => setTopup(t.id)} className={`rounded-lg border p-3 text-left ${topup === t.id ? "border-foreground" : "border-border"}`}>
+          <strong className="text-sm text-foreground">${t.usd}</strong>
+          <span className="block text-xs text-muted-foreground">{t.label}</span></button>)}
+      </div></div>
+    <button type="button" disabled={!CHECKOUT_LIVE} aria-disabled={!CHECKOUT_LIVE}
+      className="min-h-11 rounded-md bg-foreground px-4 text-sm font-medium text-background disabled:opacity-50">
+      {CHECKOUT_LIVE ? "Continue to checkout" : "Checkout not live yet — no charge will be made"}
+    </button>
+  </section>;
+}

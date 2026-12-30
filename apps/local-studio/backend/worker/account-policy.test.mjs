@@ -54,18 +54,31 @@ test('the account-wide approval mode is the only source of additional execution 
   assert.deepEqual(result, { allowed: true, needsApproval: true, reason: null });
 });
 
-test('plugin OAuth is separate from consequential action approvals; routine reads remain seamless', () => {
-  const githubWrite = { ...writeMcpTool, tool_key: 'agentsam_github_write', plugin_key: 'github', capability_key: 'github.write' };
+test('account Auto honors authorized plugin actions without removing mandatory review', () => {
+  const githubWrite = { ...writeMcpTool, tool_key: 'agentsam_github_write', plugin_key: 'github', capability_key: 'github.write', requires_confirmation: 0 };
   assert.deepEqual(evaluateAccountToolPolicy({ ...policy, approval_mode: 'ask' }, githubWrite), {
     allowed: true, needsApproval: true, reason: null,
   });
-  assert.equal(evaluateAccountToolPolicy({ ...policy, approval_mode: 'auto' }, githubWrite).needsApproval, true);
+  assert.equal(evaluateAccountToolPolicy({ ...policy, approval_mode: 'auto' }, githubWrite).needsApproval, false);
+  assert.equal(evaluateAccountToolPolicy(policy, {...githubWrite,risk_level:'critical'}).needsApproval,true);
+  assert.equal(evaluateAccountToolPolicy(policy, {...githubWrite,risk_level:'unknown'}).needsApproval,true);
+  assert.equal(evaluateAccountToolPolicy(policy, {...githubWrite,requires_confirmation:1}).needsApproval,true);
   assert.equal(evaluateAccountToolPolicy({ ...policy, approval_mode: 'custom', rules_json: '{}' }, githubWrite).needsApproval, true);
   assert.equal(evaluateAccountToolPolicy({ ...policy, approval_mode: 'ask' }, {...githubWrite,risk_level:'low',connector_access_class:'read'}).needsApproval,false);
   // Account kill switches still block plugin tools outright.
   assert.equal(evaluateAccountToolPolicy({ ...policy, mcp_enabled: 0 }, githubWrite).reason, 'mcp_disabled');
   // Legacy medium risk ceiling must not hard-deny authorized plugin writes.
   assert.equal(evaluateAccountToolPolicy({ ...policy, max_tool_risk: 'medium' }, githubWrite).allowed, true);
+});
+
+test('registered RC plugin terminal honors Auto but Ask requires review', () => {
+  // Production resolver strips legacy per-tool approval/confirmation fields.
+  const { requires_approval, requires_confirmation, ...rc } = terminalTool;
+  const tool = {...rc, plugin_key:'agentsam-rc', handler_key:'terminal.execute'};
+  assert.equal(evaluateAccountToolPolicy(policy, tool).needsApproval,false);
+  assert.equal(evaluateAccountToolPolicy({...policy,approval_mode:'ask'},tool).needsApproval,true);
+  assert.equal(evaluateAccountToolPolicy(policy,{...tool,risk_level:'critical'}).needsApproval,true);
+  assert.equal(evaluateAccountToolPolicy({...policy,terminal_enabled:0},tool).allowed,false);
 });
 
 test('custom account policy defaults to ask unless its account rule explicitly selects auto', () => {
@@ -120,3 +133,4 @@ test('a new account receives auto mode without overwriting an existing account p
   assert.equal(existing.approval_mode, 'ask');
   assert.equal(writes.length, 1, 'existing account policy reads must be read-only');
 });
+

@@ -25,6 +25,9 @@ const MESSAGES: Record<string, string> = {
   device_key_invalid: "This Mac's approval key could not be read.",
 };
 
+/** True when an error is the one the Security settings page resolves. */
+export const needsDeviceKeySetup = (message: string) => message === MESSAGES.device_key_not_enrolled;
+
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(ROOT + path, {
     method: body === undefined ? "GET" : "POST",

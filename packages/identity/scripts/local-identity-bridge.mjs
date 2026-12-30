@@ -12,6 +12,7 @@ import {
   projectionFromAppManifest,
 } from '../src/contracts/route-projection.js';
 import { createIdentityService } from '../src/server/identity-service.js';
+import { validateNewPassword } from '../src/core/password-policy.js';
 import { hashPassword } from '../src/core/password-crypto.js';
 
 function readStdin() {
@@ -158,8 +159,8 @@ try {
 
     case 'reset_password': {
       const email = String(request.email || '').trim().toLowerCase();
-      const password = String(request.password || '');
-      if (!email || password.length < 8) {
+      const password = request.password;
+      if (!email || !validateNewPassword(password).ok) {
         result = { ok: false, error: 'email_and_valid_password_required' };
         break;
       }

@@ -108,3 +108,32 @@ describe('dispatch probe failures', () => {
     assert.ok(seen.init.signal instanceof AbortSignal);
   });
 });
+
+describe('execos_legacy runtime.verify', () => {
+  const verify = (fetch) => dispatch({ connections: [execos], job: { operation: 'runtime.verify' }, fetch });
+
+  it('proves address, key and execution with a one-time echo', async () => {
+    const seen = [];
+    const out = await verify(async (url, init) => {
+      seen.push([url, init]);
+      return Response.json({ ok: true, exit_code: 0, stdout: JSON.parse(init.body).command.slice(5) + '\n', stderr: '' });
+    });
+    assert.equal(out.ok, true);
+    assert.equal(out.result.result.execution.ok, true);
+    assert.equal(seen[0][0], 'http://e.test/run');
+    assert.equal(seen[0][1].headers['X-ExecOS-Key'], 'k');
+  });
+
+  it('does not accept a reply that did not run the command', async () => {
+    const out = await verify(async () => Response.json({ ok: true, exit_code: 0, stdout: 'cached', stderr: '' }));
+    assert.equal(out.result.result.execution.ok, false);
+  });
+
+  it('reports a rejected key and an unreachable machine as different failures', async () => {
+    const rejected = await verify(async () => Response.json({ error: 'unauthorized' }, { status: 401 }));
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.status, 401);
+    const down = await verify(async () => { throw new TypeError('fetch failed'); });
+    assert.equal(down.error.code, 'transport_error');
+  });
+});

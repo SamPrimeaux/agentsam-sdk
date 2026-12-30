@@ -1,4 +1,5 @@
 import { reserveAcpSpend, recordAcpSpend, getAcpSpend } from './acp-spend-control.js';
+import { loadModelFacts } from './model-pricing.js';
 import { assertApprovalStepUp } from "./passkeys.js";
 import { createAgentControlHttpHandler } from "@inneranimalmedia/agentsam-sdk/acp/http";
 import { createD1QueueControl } from "@inneranimalmedia/agentsam-sdk/acp/dependencies";
@@ -10,6 +11,13 @@ import { emitAnalyticsFact } from "./analytics-service.js";
 import { resumeGoogleGmailMcpApproval } from "./google-gmail-mcp.js";
 
 const ROUTE_PREFIX = "/api/agent-control";
+
+/** Why a model call was not admitted, in words the chat can show as they are. */
+const RESERVATION_REFUSED = {
+  spend_run_unavailable: "This session has ended, so the call was not sent. Start a new chat and try again.",
+  spend_limit_exceeded_or_run_unavailable: "This call would pass your per-call or per-session spend limit, or the session has ended. Raise the limit in Settings > Agents > Policy or start a new chat.",
+  spend_cost_bound_unavailable: "AgentSam cannot verify a maximum cost for this model yet, so the capped call was not sent. Pick another model or remove the spend limit.",
+};
 
 /**
  * Which credential class a request presents. An aak_/brk_ API key is a
@@ -48,14 +56,15 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
   if (new URL(request.url).pathname === `${ROUTE_PREFIX}/v1/spend-policy` && request.method === 'GET') {
     const policy = await env.DB.prepare('SELECT max_cost_per_call_usd,max_cost_per_session_usd FROM agentsam_account_policy WHERE account_id=?').bind(accountId).first();
     if (!policy) return json({ ok: false, error: 'spend_policy_unavailable' }, 503);
-    return json({ ok: true, account_id: accountId, policy }, 200);
+    const modelKey = new URL(request.url).searchParams.get('model_key');
+    return json({ ok: true, account_id: accountId, policy, ...(modelKey ? { model: await loadModelFacts(env.DB, modelKey) } : {}) }, 200);
   }
 
   const spendRoute = new URL(request.url).pathname.match(/^\/api\/agent-control\/v1\/runs\/([^/]+)\/spend(?:\/(reserve|record))?$/);
   if (spendRoute) {
     const runId = decodeURIComponent(spendRoute[1]);
     const action = spendRoute[2] || 'get';
-    const refused = (error, fallback, message, status = 409) => json({ ok: false, error: { code: String(error?.message || fallback), message } }, status);
+    const refused = (error, fallback, message, status = 409) => json({ ok: false, error: { code: String(error?.code || error?.message || fallback), message } }, status);
     if (action === 'get' && request.method === 'GET') {
       try { return json(await getAcpSpend(env.DB, accountId, runId), 200); }
       catch (error) { return refused(error, 'spend_ledger_unavailable', 'Spend ledger unavailable', 404); }
@@ -64,7 +73,7 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
       const blocked = assertMutationGuards(request); if (blocked) return blocked;
       if (action === 'reserve') {
         try { return json(await reserveAcpSpend(env.DB, accountId, runId, await request.json()), 201); }
-        catch (error) { return refused(error, 'spend_reservation_failed', 'Model spend reservation refused'); }
+        catch (error) { return refused(error, 'spend_reservation_failed', RESERVATION_REFUSED[error?.code || error?.message] || 'Model spend reservation refused'); }
       }
       try { return json(await recordAcpSpend(env.DB, accountId, runId, await request.json()), 201); }
       catch (error) { return refused(error, 'spend_observation_failed', 'Model spend observation refused'); }
@@ -141,7 +150,10 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
     }
     // High-risk approvals need a passkey assertion for this exact row.
     const {passkey,...decisionInput}=input||{};
-    if(!['denied','rejected'].includes(decisionInput.decision))await assertApprovalStepUp(request,env,accountId,approvalId,passkey);
+    const existingDecision=await env.DB.prepare("SELECT status FROM agentsam_approval_queue WHERE id=? AND account_id=?").bind(approvalId,accountId).first();
+    // A retry of an already recorded decision is not a new approval. The
+    // canonical decision function rejects conflicting/expired decisions.
+    if(!['denied','rejected'].includes(decisionInput.decision)&&existingDecision?.status!=='approved')await assertApprovalStepUp(request,env,accountId,approvalId,passkey);
     const decided=await decideApproval(approvalId,decisionInput);
     if(decided?.spawn)decided.spawn=await prepare(decided.spawn);
     // Provider-managed MCP approvals (Google Gmail) resume the provider's own input_required state
@@ -174,4 +186,5 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
   url.pathname = url.pathname.slice(ROUTE_PREFIX.length) || "/";
   return handler(new Request(url, request));
 }
+
 

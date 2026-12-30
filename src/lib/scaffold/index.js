@@ -27,7 +27,7 @@ const SCAFFOLDS = {
   },
   'mcp-server': {
     label: 'MCP Server',
-    description: 'Cloudflare Worker MCP server with OAuth resource metadata and portable identity branding',
+    description: 'Local Node.js, Python or optionally hosted HTTP MCP server',
     run: runMcpServerWizard,
   },
 };
@@ -37,7 +37,8 @@ export async function runScaffold(type) {
 
   // If a type was passed directly (e.g. `scaffold cms`), run it
   if (type && SCAFFOLDS[type]) {
-    await SCAFFOLDS[type].run();
+    const result = await SCAFFOLDS[type].run();
+    if (type === 'mcp-server' && result === null) return;
     outro(pc.green('Done. Files written — check the output above.'));
     return;
   }
@@ -62,6 +63,7 @@ export async function runScaffold(type) {
     process.exit(0);
   }
 
-  await SCAFFOLDS[choice].run();
+  const result = await SCAFFOLDS[choice].run();
+  if (choice === 'mcp-server' && result === null) return;
   outro(pc.green('Done. Files written — check the output above.'));
 }

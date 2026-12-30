@@ -3,12 +3,10 @@ import {
   text,
   select,
   confirm,
-  note,
   isCancel,
   cancel,
 } from '@clack/prompts';
-import pc from 'picocolors';
-import { createMcpServerProject } from '../mcp-server.js';
+import { createMcpServerProject, renderMcpCreationResult } from '../mcp-server.js';
 import { listMcpServerPresets } from '../templates/mcp-server/presets.js';
 
 function validateOptionalUrl(value, label) {
@@ -25,81 +23,90 @@ function validateOptionalUrl(value, label) {
   return undefined;
 }
 
-export async function runMcpServerWizard() {
-  const presets = listMcpServerPresets();
-  const preset = await select({
-    message: 'MCP server preset?',
-    options: presets.map((item) => ({
-      value: item.key,
-      label: item.display_name,
-      hint: item.description || 'Portable MCP server',
-    })),
-  });
-  if (isCancel(preset)) { cancel('Cancelled.'); process.exit(0); }
+export async function runMcpServerWizard(options = {}) {
+  const choose = options.selectImpl || select;
+  const ask = options.textImpl || text;
+  const approve = options.confirmImpl || confirm;
+  const write = options.write || (value => process.stdout.write(value));
+  const cancelled = () => { if (options.write) write('Cancelled. No files written.\n'); else cancel('Cancelled. No files written.'); return null; };
 
-  const projectName = await text({
+  const projectName = await ask({
     message: 'Project name?',
     placeholder: 'my-mcp-server',
     validate(value) {
-      if (!String(value || '').trim()) return 'Required.';
-      if (!/^[a-z0-9-]+$/.test(String(value).trim())) {
-        return 'Lowercase letters, numbers, and hyphens only.';
-      }
+      if (!String(value || '').trim()) return 'Enter a project name, for example my-mcp-server.';
+      if (!/^[a-z0-9-]+$/.test(String(value).trim())) return 'Lowercase letters, numbers, and hyphens only.';
     },
   });
-  if (isCancel(projectName)) { cancel('Cancelled.'); process.exit(0); }
+  if (isCancel(projectName)) return cancelled();
 
-  const choice = await select({
-    message: 'Runtime and transport?',
-    options: MCP_RUNTIME_TARGETS.map((target, i) => ({ value: String(i), label: target.label })),
-    initialValue: '1',
+  const choice = await choose({
+    message: 'Where should your MCP server run?',
+    options: MCP_RUNTIME_TARGETS.map(target => ({
+      value: target.runtime + ':' + target.transport, label: target.label, hint: target.hint,
+    })),
+    initialValue: 'node:stdio',
   });
-  if (isCancel(choice)) { cancel('Cancelled.'); process.exit(0); }
-  const target = MCP_RUNTIME_TARGETS[Number(choice)];
-  const issuer = target.transport === 'stdio' ? '' : await text({
-    message: 'OAuth issuer URL? (leave blank to configure later)',
-    placeholder: 'https://identity.example.com',
-    validate(value) { return validateOptionalUrl(value, 'OAuth issuer'); },
-  });
-  if (isCancel(issuer)) { cancel('Cancelled.'); process.exit(0); }
+  if (isCancel(choice)) return cancelled();
+  const target = MCP_RUNTIME_TARGETS.find(target => target.runtime + ':' + target.transport === choice);
+  if (!target) throw new Error('mcp_runtime_transport_unsupported');
 
-  const audience = target.transport === 'stdio' ? '' : await text({
-    message: 'MCP resource audience URL? (leave blank to configure later)',
-    placeholder: 'https://mcp.example.com/mcp',
-    validate(value) { return validateOptionalUrl(value, 'MCP resource audience'); },
+  const presets = listMcpServerPresets();
+  const preset = presets.length === 1 ? presets[0].key : await choose({
+    message: 'Choose a tool preset',
+    options: presets.map(item => ({ value: item.key, label: item.display_name, hint: item.description })),
   });
-  if (isCancel(audience)) { cancel('Cancelled.'); process.exit(0); }
+  if (isCancel(preset)) return cancelled();
 
-  const confirmed = await confirm({
-    message: `Generate ./${String(projectName).trim()}?`,
-  });
-  if (isCancel(confirmed) || !confirmed) {
-    cancel('Cancelled.');
-    process.exit(0);
+  let authMode = target.transport === 'stdio' ? 'local' : 'oauth';
+  if (target.runtime === 'node' && target.transport === 'streamable_http') {
+    authMode = await choose({
+      message: 'How should clients authenticate?',
+      initialValue: 'oauth',
+      options: [
+        { value: 'oauth', label: 'OAuth', hint: 'Use your chosen identity provider; unconfigured requests fail closed' },
+        { value: 'public', label: 'Local testing only', hint: 'No authentication; loopback only' },
+      ],
+    });
+    if (isCancel(authMode)) return cancelled();
   }
 
-  const result = await createMcpServerProject({
-    projectName: String(projectName).trim(),
-    preset,
-    ...target,
-    issuer: String(issuer || '').trim(),
-    audience: String(audience || '').trim(),
+  const issuer = authMode === 'oauth' ? await ask({
+    message: 'OAuth issuer URL (optional now; required before use)',
+    placeholder: 'https://identity.example.com',
+    validate(value) { return validateOptionalUrl(value, 'OAuth issuer'); },
+  }) : '';
+  if (isCancel(issuer)) return cancelled();
+
+  const audience = authMode === 'oauth' ? await ask({
+    message: 'MCP resource URL (optional now; required before use)',
+    placeholder: 'https://mcp.example.com/mcp',
+    validate(value) { return validateOptionalUrl(value, 'MCP resource'); },
+  }) : '';
+  if (isCancel(audience)) return cancelled();
+
+  const pythonSdkSource = target.runtime === 'python' ? await ask({
+    message: 'Local AgentSam Python SDK source (optional; leave blank for published package)',
+    placeholder: '/path/to/agentsam-sdk/python',
+  }) : '';
+  if (isCancel(pythonSdkSource)) return cancelled();
+
+  const name = String(projectName).trim();
+  const output = await ask({ message: 'Output directory', placeholder: './' + name, defaultValue: './' + name });
+  if (isCancel(output)) return cancelled();
+  const destination = String(output || './' + name).trim();
+  const confirmed = await approve({
+    message: 'Create ' + name + ' in ' + destination + ' (' + target.label + ', ' + authMode + ')?',
+    initialValue: true,
   });
+  if (isCancel(confirmed) || !confirmed) return cancelled();
 
-  note([
-    `Generated ${result.file_count} files`,
-    `Manifest: ${result.manifest_path}`,
-    `Runtime: ${result.runtime}`,
-    `Transport: ${result.transport} ${result.endpoint_path || ''}`,
-    `Tools: ${result.tool_count} executable tools`,
-    `Auth: ${result.auth_mode}`,
-    ...(target.transport === 'stdio' ? [] : [`OAuth issuer: ${String(issuer || '').trim() || 'configure before deployment'}`, `Resource audience: ${String(audience || '').trim() || 'configure before deployment'}`]),
-    '',
-    `cd ${String(projectName).trim()}`,
-    result.install_command,
-    result.test_command,
-    result.dev_command,
-  ].join('\n'), pc.green('MCP server ready'));
+  const result = await createMcpServerProject({
+    projectName: name, preset, ...target, authMode, output: destination,
+    pythonSdkSource: String(pythonSdkSource || '').trim(),
+    issuer: String(issuer || '').trim(), audience: String(audience || '').trim(),
+  }, { cwd: options.cwd });
 
+  write(renderMcpCreationResult(result));
   return result;
 }

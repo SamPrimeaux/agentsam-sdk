@@ -5,6 +5,20 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+/** The universal registry is an ignored, deterministic package export generated
+ * by prepack. Strict admission needs it before structural package validation.
+ * Leave diagnostic --plan read-only and never generate for unrelated cohorts.
+ */
+export function materializeSdkReleaseEntrypoints({ root, mode, selectedNames = [], requiredNames = [], run = spawnSync }) {
+  const sdk = '@inneranimalmedia/agentsam-sdk';
+  if (mode === '--plan' || (selectedNames.length && !selectedNames.includes(sdk) && !requiredNames.includes(sdk))) return false;
+  const result = run(process.execPath, [path.join(root, 'scripts/registry/generate-universal.mjs'), '--write'], {
+    cwd: root, stdio: 'inherit',
+  });
+  if (result.status !== 0) throw new Error('release_registry_artifact_generation_failed');
+  return true;
+}
+
 const integrityPattern = /^sha512-[A-Za-z0-9+/]{86}==$/;
 
 export function queryRegistryArtifact(spec, { cwd = process.cwd(), run = spawnSync } = {}) {

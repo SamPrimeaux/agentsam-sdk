@@ -1,5 +1,7 @@
 import pc from 'picocolors';
 import { isCancel, select } from '@clack/prompts';
+import { fitVisible, visibleWidth } from '../ui/cli/terminal.js';
+import { MENU_ROWS } from '../ui/cli/prompt-box.js';
 import { probeOllama, resolveOllamaConfig } from './ollama.js';
 import { listModelCatalog } from '../models/catalog.js';
 import { discoverProviderModels } from '../models/discovery.js';
@@ -30,11 +32,25 @@ function emptyDiscovery() {
   return { attempted: false, ok: false, models: [], error: null };
 }
 
+// Provider error bodies may echo credentials (even masked fragments), headers,
+// or long URLs. Report bounded categories rather than upstream message text.
+export function modelDiscoveryIssue(error) {
+  const text = String(error || '');
+  if (!text) return null;
+  if (['provider plan does not include this feature', 'credential rejected — check agentsam providers', 'provider rate limit — retry later', 'provider unreachable — retry or check connection', 'credential unavailable', 'provider discovery failed — check agentsam providers'].includes(text)) return text;
+  if (/cloud agent.*(?:not available|free|upgrade)|subscription|upgrade to pro/i.test(text)) return 'provider plan does not include this feature';
+  if (/incorrect api key|invalid[_ -]?(?:api[_ -]?)?key|unauthoriz|forbidden|\b(?:401|403)\b|credential.*reject/i.test(text)) return 'credential rejected — check agentsam providers';
+  if (/rate.limit|\b429\b/i.test(text)) return 'provider rate limit — retry later';
+  if (/timeout|abort|network|fetch failed|offline|ECONNREFUSED/i.test(text)) return 'provider unreachable — retry or check connection';
+  if (/credential unavailable|not.configured/i.test(text)) return 'credential unavailable';
+  return 'provider discovery failed — check agentsam providers';
+}
+
 function providerSummary(result = {}) {
   return {
     attempted: result.attempted === true,
     ok: result.ok === true,
-    error: result.error || null,
+    error: modelDiscoveryIssue(result.error),
     returnedModelCount: Array.isArray(result.models) ? result.models.length : 0,
   };
 }
@@ -102,7 +118,7 @@ export async function collectModelsStatus(options = {}) {
       ...provider,
       configured: credential?.configured === true,
       source: credential?.source || null,
-      credentialError: credential?.error || null,
+      credentialError: modelDiscoveryIssue(credential?.error),
     };
   });
 
@@ -120,7 +136,7 @@ export async function collectModelsStatus(options = {}) {
           timeoutMs: options.accountTimeoutMs,
         }).then((result) => result.ok
           ? { ok: true, source: result.source, ...(result.inventory || {}) }
-          : { ok: false, error: result.error || 'account_inventory_unavailable', status: result.status || 0 })
+          : { ok: false, error: modelDiscoveryIssue(result.error) || 'account_inventory_unavailable', status: result.status || 0 })
       : Promise.resolve(null);
   const discovery = {};
   const providerModels = {};
@@ -169,7 +185,7 @@ export async function collectModelsStatus(options = {}) {
       chatModel: ollamaConfig.model,
       embedModel: ollamaConfig.embedModel,
       models: ollama.models || [],
-      error: ollama.error || null,
+      error: modelDiscoveryIssue(ollama.error),
     };
   }
 
@@ -197,93 +213,107 @@ function contextLabel(model) {
   return `ctx ${Math.round(value / 1000).toLocaleString('en-US')}k`;
 }
 
-export function renderModelsStatus(status) {
-  const lines = [];
-  lines.push('');
-  lines.push(`  ${pc.bold('Agent Sam · models')}`);
-  lines.push(`  ${pc.dim('Availability is verified with this machine\'s own provider credentials. Limits are provider-derived when exposed; otherwise marked unknown/reference.')}`);
-  lines.push('');
+/** One row per distinct provider/model identity; keep both discovery sources
+ * visible without conflating machine credentials and account authorization. */
+export function modelInventoryRows(status = {}) {
+  const entries = new Map();
+  const add = (model, source) => {
+    if (!model?.model_key || !model?.provider_model_id) return;
+    const previous = entries.get(model.model_key);
+    if (previous) { if (!previous.sources.includes(source)) previous.sources.push(source); return; }
+    entries.set(model.model_key, { model, sources: [source] });
+  };
+  for (const model of status.availableModels || Object.values(status.providerModels || {}).flat()) add(model, 'machine key');
+  if (status.accountInventory?.ok) {
+    for (const model of status.accountInventory.availableModels || []) add(model, 'account vault');
+  }
+  if (status.local?.online) {
+    for (const row of status.local.models || []) {
+      if (!row?.name) continue;
+      add({ model_key: 'ollama:' + row.name, provider: 'ollama', provider_model_id: row.name, label: row.name,
+        availability: 'available', availability_source: 'local_runtime', context_window: null, context_window_source: 'unknown',
+        reasoning_efforts: ['auto'], service_tiers: ['default'], capabilities: { chat: row.name !== status.local.embedModel && !/(embed|rerank)/i.test(row.name), embeddings: row.name === status.local.embedModel || /(embed|rerank)/i.test(row.name) } }, 'on-device');
+    }
+  }
+  return [...entries.values()];
+}
 
-  for (const provider of status.providers) {
-    const state = provider.configured
-      ? pc.green('configured')
-      : pc.dim(provider.credentialError ? 'blocked' : 'not configured');
+export function modelInventoryHint(row) {
+  const model = row.model;
+  const context = contextLabel(model) + (model.context_window_source === 'sdk_reference' && Number(model.context_window) > 0 ? ' ref' : '');
+  return [row.sources.join(' + '), context,
+    (model.reasoning_efforts || []).some(value => value !== 'auto') ? 'reasoning' : null].filter(Boolean).join(' · ');
+}
+
+export function inventoryOption(row, cols = process.stdout.columns || 100) {
+  const model = row.model;
+  const label = fitVisible(model.provider + ' · ' + (model.label || model.provider_model_id), Math.max(12, Math.floor(cols * 0.49)));
+  const hint = fitVisible(modelInventoryHint(row), Math.max(0, cols - visibleWidth(label) - 12));
+  return { value: model.model_key, label, hint };
+}
+
+export function renderModelsStatus(status, { includeModels = true } = {}) {
+  const lines = ['', '  ' + pc.bold('AgentSam · Models'), '  Model access is independent of where your tools execute.', ''];
+  for (const provider of status.providers || []) {
     const discovery = status.discovery?.[provider.id];
-    const detail = provider.configured
-      ? discovery?.attempted
-        ? discovery.ok
-          ? `${discovery.returnedModelCount} account-visible models`
-          : `discovery failed · ${discovery.error || 'unknown error'}`
-        : `credential available · ${provider.source || 'runtime'}`
-      : provider.credentialError
-        ? `${provider.credential} · ${provider.credentialError}`
-        : provider.credential;
-    lines.push(`  ${statusMark(provider.configured)}  ${pc.cyan(provider.label.padEnd(12))} ${state.padEnd(20)} ${pc.dim(detail)}`);
+    const detail = !provider.configured
+      ? provider.credentialError ? 'credential blocked' : 'not configured'
+      : discovery?.attempted
+        ? discovery.ok ? discovery.returnedModelCount + ' models' : modelDiscoveryIssue(discovery.error) || 'discovery failed'
+        : 'credential configured';
+    lines.push('  ' + statusMark(discovery?.ok === true) + '  ' + pc.cyan(provider.label) + ' · ' + detail);
   }
-
-  for (const provider of API_PROVIDERS) {
-    const models = status.providerModels?.[provider.id] || [];
-    if (!models.length) continue;
-    lines.push('');
-    lines.push(`  ${pc.dim(`${provider.label} · provider-verified for this credential`)}`);
-    const visible = models.slice(0, 30);
-    for (const model of visible) {
-      const source = model.context_window_source === 'provider_api'
-        ? contextLabel(model)
-        : model.context_window_source === 'sdk_reference'
-          ? `${contextLabel(model)} · reference`
-          : 'ctx unknown';
-      lines.push(`    ${pc.green('•')} ${model.provider_model_id} ${pc.dim('· ' + source)}`);
-    }
-    if (models.length > visible.length) lines.push(`    ${pc.dim(`… ${models.length - visible.length} more`)}`);
-  }
-
   const account = status.accountInventory;
+  const all = modelInventoryRows(status);
   if (account?.ok) {
-    const accountModels = Array.isArray(account.availableModels) ? account.availableModels : [];
-    lines.push('');
-    lines.push('  ' + pc.bold('Account vault') + ' ' + pc.dim('· ' + accountModels.length + ' available models'));
+    lines.push('', '  ' + pc.bold('Account vault') + ' · ' + (account.availableModels || []).length + ' models');
     for (const provider of account.providers || []) {
-      const models = account.providerModels?.[provider.id]
-        || accountModels.filter((model) => model.provider === provider.id);
-      if (!provider.configured && !models.length) continue;
-      lines.push('    ' + pc.cyan(provider.label || provider.id) + ' ' + pc.dim('· ' + models.length + ' models'));
-      if (models.length) {
-        const labels = models.slice(0, 4).map((model) => model.label || model.provider_model_id || model.model_key);
-        lines.push('      ' + pc.dim(labels.join(' · ')));
-      }
+      const models = (account.availableModels || []).filter(m => m.provider === provider.id);
+      if (provider.configured || models.length) lines.push('    ' + provider.label + ' · ' + models.length + ' models');
     }
-    lines.push('    ' + pc.dim('Account credentials stay in the AgentSam Worker vault; this list is separate from machine-local credentials.'));
-  } else if (account && account.ok === false) {
-    lines.push('');
-    lines.push('  ' + pc.bold('Account vault') + ' ' + pc.dim('· unavailable · ' + (account.error || 'not connected')));
+    lines.push('    Account-vault discovery is separate from machine-local credentials.');
+  } else if (account && account.ok === false) lines.push('', '  Account vault · unavailable');
+  lines.push('  ' + statusMark(status.local?.online) + '  Ollama · ' + (status.local?.online ? 'on-device' : 'offline'));
+  lines.push('', '  ' + pc.bold(all.length + ' distinct available models'));
+  if (includeModels) {
+    for (const row of all) lines.push('    ' + row.model.provider + ' · ' + (row.model.label || row.model.provider_model_id) + ' · ' + modelInventoryHint(row));
   }
-
-  const local = status.local;
-  const localState = local.online ? pc.green('online') : pc.dim('offline');
-  lines.push('');
-  lines.push(`  ${statusMark(local.online)}  ${pc.cyan('Ollama'.padEnd(12))} ${localState.padEnd(20)} ${pc.dim('local only')}`);
-  if (local.online) {
-    const names = local.models.map((row) => row.name).filter(Boolean);
-    for (const name of names.slice(0, 30)) lines.push(`    ${pc.green('•')} ${name}`);
-    if (names.length > 30) lines.push(`    ${pc.dim(`… ${names.length - 30} more`)}`);
+  if (!all.length && (status.providers || []).some(p => !p.configured)) {
+    lines.push('  Tip: Select your preferred provider to continue, or run agentsam providers.');
   }
-
-  const unconfiguredCount = status.providers.filter((p) => !p.configured).length;
-  const accountHasModels = Boolean(status.accountInventory?.ok && status.accountInventory.availableModels?.length);
-  if (unconfiguredCount > 0 && !accountHasModels) {
-    lines.push(`  ${pc.yellow('Tip:')} Select your preferred provider to continue, or run 'agentsam providers'.`);
-  }
-  lines.push('');
-  lines.push(`  ${pc.dim('Use /model inside Agent Sam. The picker is built from the models visible to your own connected provider credentials.')}`);
-  lines.push('');
+  lines.push('', '  /model selects a chat model. agentsam models --json exports the inventory.', '');
   return lines.join('\n');
+}
+
+/** Read-only model catalog with the same eight-row viewport as slash commands. */
+export async function browseModels(status, options = {}) {
+  const rows = modelInventoryRows(status);
+  if (!rows.length) return;
+  const choose = options.selectImpl || select;
+  const selected = await choose({
+    message: 'Browse ' + rows.length + ' models · ↑↓ scroll · Enter details · Esc close',
+    maxItems: MENU_ROWS,
+    options: rows.map(row => inventoryOption(row, options.cols)),
+  });
+  if (isCancel(selected)) return;
+  const row = rows.find(row => row.model.model_key === selected);
+  if (!row) return;
+  const write = options.write || process.stdout.write.bind(process.stdout);
+  const model = row.model;
+  writeLine(write, '  ' + model.model_key + ' · ' + modelInventoryHint(row));
+  if (model.reasoning_efforts?.some(value => value !== 'auto')) writeLine(write, '  Reasoning: ' + model.reasoning_efforts.filter(value => value !== 'auto').join(', '));
+  writeLine(write, '  Read-only inventory. Use /model to change the active model.');
 }
 
 export async function runModels(argv = [], options = {}) {
   if (argv.some((arg) => arg === '--help' || arg === '-h')) {
     const text = [
-      'agentsam models [--json] [--no-discover] [--setup] [--local-only]',
+      'agentsam models             Browse verified models (eight rows in a terminal)',
+      'agentsam models --all       Print the full inventory',
+      'agentsam models --json      Export model metadata',
+      'agentsam models --setup     Configure a provider',
+      'agentsam models --local-only  Exclude account-vault inventory',
+      'agentsam models --no-discover  Skip provider discovery',
       '',
       'List models verified with machine credentials and, when signed in, the account-vault inventory from the AgentSam Worker.',
       'Account-vault model metadata is separate from machine-local credentials; secrets are never returned to the CLI.',
@@ -294,7 +324,7 @@ export async function runModels(argv = [], options = {}) {
     return;
   }
 
-  const allowed = new Set(['--json', '--no-discover', '--setup', '--local-only']);
+  const allowed = new Set(['--json', '--no-discover', '--setup', '--local-only', '--all']);
   const unknown = argv.filter((arg) => !allowed.has(arg));
   if (unknown.length) throw new Error(`unknown models option: ${unknown[0]}`);
 
@@ -308,11 +338,12 @@ export async function runModels(argv = [], options = {}) {
     writeLine(write, JSON.stringify(status, null, 2));
     return status;
   }
-  write(renderModelsStatus(status));
+  const browse = (options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY)) && !argv.includes('--all');
+  write(renderModelsStatus(status, { includeModels: !browse }));
 
   const allUnconfigured = status.providers.every((p) => !p.configured);
   const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  if (interactive && (argv.includes('--setup') || allUnconfigured)) {
+  if (interactive && (argv.includes('--setup') || (allUnconfigured && !modelInventoryRows(status).length))) {
     const promptSelect = options.selectImpl || select;
     const choices = [
       ...providerChoices(options),
@@ -330,11 +361,13 @@ export async function runModels(argv = [], options = {}) {
           discoverRemote: !argv.includes('--no-discover'),
           includeAccount: !argv.includes('--local-only'),
         });
-        write(renderModelsStatus(updated));
+        write(renderModelsStatus(updated, { includeModels: !browse }));
+        if (browse) await browseModels(updated, options);
         return updated;
       }
     }
   }
 
+  if (browse) await browseModels(status, options);
   return status;
 }

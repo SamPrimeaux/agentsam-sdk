@@ -626,6 +626,7 @@ fn identity_service_route(op: &str) -> Result<(Method, &'static str, bool), Stri
         "login" => Ok((Method::POST, "/api/auth/login", true)),
         "signup" => Ok((Method::POST, "/api/auth/signup", true)),
         "status" => Ok((Method::GET, "/api/auth/me", false)),
+        "public_config" => Ok((Method::GET, "/api/public-config", false)),
         "logout" => Ok((Method::POST, "/api/auth/logout", false)),
         "reset_request" => Ok((Method::POST, "/api/auth/password-reset/request", false)),
         "reset_confirm" => Ok((Method::POST, "/api/auth/password-reset/confirm", false)),
@@ -668,6 +669,10 @@ async fn service_identity_bridge(
     let url = format!("{origin}{path}");
     let client = service_http_client()?;
     let mut builder = client.request(method.clone(), url);
+    // Public readiness must be bounded and never carry a session credential.
+    if op == "public_config" {
+        builder = builder.timeout(Duration::from_secs(10));
+    }
     if native_session {
         builder = builder.header("X-AgentSam-Native-Client", "1");
     }
@@ -988,6 +993,15 @@ mod tests {
             identity_service_route("native_exchange").expect("native exchange route");
         assert_eq!(method, Method::POST);
         assert_eq!(path, "/api/oauth/native/exchange");
+        assert!(!native_session);
+    }
+
+    #[test]
+    fn provider_configuration_uses_public_identity_route() {
+        let (method, path, native_session) =
+            identity_service_route("public_config").expect("public config route");
+        assert_eq!(method, Method::GET);
+        assert_eq!(path, "/api/public-config");
         assert!(!native_session);
     }
 

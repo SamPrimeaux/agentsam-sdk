@@ -112,7 +112,7 @@ AAK / BRK  →  enrollment token  →  connection credential  →  session attac
 
 | Grade | What |
 |---|---|
-| **Full daemon** | Go `agentsamd` + enroll + LaunchAgent/systemd |
+| **Full daemon** | Go `agentsamd` + enroll + LaunchAgent (macOS), systemd user service (Linux), Scheduled Task (Windows) |
 | **Native helper** | Rust/Zig privileged helper with daemon |
 | **Provider adapter** | CF Sandbox etc. (`runtime_adapter=cloudflare_sandbox`) |
 

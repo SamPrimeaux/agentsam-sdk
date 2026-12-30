@@ -7,6 +7,7 @@ type SettingsSearch = {
   fixture?: string;
   connected?: string;
   github_app_status?: string;
+  code?: string;
 };
 
 export const Route = createFileRoute("/(apps)/admin/settings/$unit")({
@@ -19,17 +20,21 @@ export const Route = createFileRoute("/(apps)/admin/settings/$unit")({
     github_app_status: typeof search.github_app_status === "string"
       && ["verified", "not_installed", "unavailable", "repository_scope_incomplete", "verification_failed"].includes(search.github_app_status)
       ? search.github_app_status : undefined,
+    // Router search parsing turns digits into a number; leading zeros survive as a string.
+    code: /^\d{8}$/.test(String(search.code ?? "").padStart(8, "0")) && search.code !== undefined
+      ? String(search.code).padStart(8, "0") : undefined,
   }),
   component: SettingsUnitRoute,
 });
 
 function SettingsUnitRoute() {
   const { unit } = Route.useParams();
-  const { view, connected, github_app_status } = Route.useSearch();
+  const { view, connected, github_app_status, code } = Route.useSearch();
   return <LocalStudioSettingsSurface
     unitId={normalizeSettingsUnit(unit)}
     requestedView={view}
     connectedPluginKey={connected}
     githubAppStatus={github_app_status}
+    connectionCode={code}
   />;
 }

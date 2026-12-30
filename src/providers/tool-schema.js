@@ -8,7 +8,7 @@ const types = new Set(['object', 'array', 'string', 'number', 'integer', 'boolea
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function compileToolSchema({ provider, canonicalSchema, strict = true, name = 'tool' }) {
-  if (!['openai', 'grok', 'gemini'].includes(provider)) throw new Error(`tool_schema_provider_unsupported:${provider}`);
+  if (!['openai', 'meta', 'grok', 'gemini'].includes(provider)) throw new Error(`tool_schema_provider_unsupported:${provider}`);
   const strictMode = provider !== 'gemini' && strict;
   const transformations = [];
   const fail = (path, reason) => { throw new TypeError(`tool_schema_invalid:${provider}:${name}:${path}:${reason}`); };

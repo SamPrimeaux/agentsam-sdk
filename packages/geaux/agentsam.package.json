@@ -1,0 +1,51 @@
+{
+  "schema": "agentsam.package.v1",
+  "id": "geaux",
+  "name": "@inneranimalmedia/geaux",
+  "version": "0.3.1",
+  "catalog_status": "classified",
+  "class": "package",
+  "kind": "plugin",
+  "status": "unknown",
+  "languages": [
+    "javascript"
+  ],
+  "execution_domains": [
+    "node",
+    "cli"
+  ],
+  "purpose": "Geaux, your senior engineering partner: a portable plugin for AI coding agents, and a command-line coding partner.",
+  "install": [
+    {
+      "type": "npm",
+      "package": "@inneranimalmedia/geaux",
+      "command": "npm install @inneranimalmedia/geaux"
+    }
+  ],
+  "use_when": [
+    "Installing the portable coding-agent plugin or invoking the Geaux CLI."
+  ],
+  "avoid_when": [
+    "Do not treat the plugin as the platform identity, application host, or runtime."
+  ],
+  "commands": [
+    "geaux"
+  ],
+  "topics": [
+    "coding",
+    "plugin",
+    "agent"
+  ],
+  "registry": {
+    "kind": "npm",
+    "name": "@inneranimalmedia/geaux",
+    "public_claim": true
+  },
+  "evidence": {
+    "directory": "packages/geaux",
+    "purpose_source": "package.json"
+  },
+  "review_required": [
+    "runtime-readiness"
+  ]
+}

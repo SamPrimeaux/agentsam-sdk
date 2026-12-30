@@ -1,0 +1,45 @@
+{
+  "schema": "agentsam.package.v1",
+  "id": "runtime-protocol",
+  "name": "@inneranimalmedia/runtime-protocol",
+  "version": "0.1.0",
+  "catalog_status": "classified",
+  "class": "package",
+  "kind": "runtime-contract",
+  "status": "unknown",
+  "languages": [
+    "javascript"
+  ],
+  "execution_domains": [
+    "node",
+    "desktop",
+    "remote"
+  ],
+  "purpose": "Portable agentsam.runtime.v1 contracts, account-scoped connection selection and pluggable execution adapters.",
+  "install": [],
+  "use_when": [
+    "Selecting a runtime connection and dispatching operations through the canonical runtime protocol."
+  ],
+  "avoid_when": [
+    "Do not confuse protocol declarations with native daemon installation or tool execution."
+  ],
+  "commands": [],
+  "topics": [
+    "runtime",
+    "contracts",
+    "dispatch",
+    "connections"
+  ],
+  "registry": {
+    "kind": "workspace",
+    "name": "@inneranimalmedia/runtime-protocol",
+    "public_claim": false
+  },
+  "evidence": {
+    "directory": "packages/runtime-protocol",
+    "purpose_source": "package.json"
+  },
+  "review_required": [
+    "runtime-readiness"
+  ]
+}

@@ -31,7 +31,8 @@ function makeEnv({ channels = {}, phone = "+1 (337) 555-0100", vapid, resend = f
     CREATE TABLE agentsam_approval_queue (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, tool_key TEXT, handler_key TEXT,
       action_summary TEXT NOT NULL, response_json TEXT NOT NULL DEFAULT '{}', approval_type TEXT NOT NULL DEFAULT 'tool',
       risk_level TEXT NOT NULL DEFAULT 'medium', status TEXT NOT NULL DEFAULT 'pending', approved_by TEXT, decided_at INTEGER,
-      expires_at INTEGER, notified_at INTEGER);
+      expires_at INTEGER, notified_at INTEGER, halted_at INTEGER, metadata_json TEXT DEFAULT '{}', execution_step_id TEXT, agent_run_id TEXT);
+    CREATE TABLE agentsam_execution_steps (id TEXT PRIMARY KEY, account_id TEXT, status TEXT, error_json TEXT, completed_at INTEGER);
   `);
   sqlite.prepare("INSERT INTO accounts (id, meta_json, email, notification_email, status) VALUES ('acct-1', ?, 'owner@example.test', 'alerts@example.test', 'active')")
     .run(JSON.stringify({ notifications: { phone, channels } }));
@@ -74,10 +75,14 @@ test("approval ask -> Mac claims it -> phone reply decides the approval queue ro
   assert.equal(stranger.results[0].outcome, "handle_mismatch");
   assert.equal(sqlite.prepare("SELECT status FROM agentsam_approval_queue WHERE id=?").get(ask.approval_id).status, "pending");
 
+  sqlite.prepare("INSERT INTO agentsam_execution_steps(id,account_id,status) VALUES ('step-1','acct-1','approval_pending')").run();
+  sqlite.prepare("UPDATE agentsam_approval_queue SET execution_step_id='step-1' WHERE id=?").run(ask.approval_id);
   const real = await (await handleNotifyRoutes(json("/api/notify/imessage/inbound", "POST", { messages: [{ row_id: 2, handle: "+13375550100", text: `approve ${ask.token}` }] }), env, "acct-1")).json();
   assert.equal(real.results[0].outcome, "approved");
   const row = sqlite.prepare("SELECT status, approved_by FROM agentsam_approval_queue WHERE id=?").get(ask.approval_id);
   assert.deepEqual({ ...row }, { status: "approved", approved_by: "imessage" });
+  assert.equal(sqlite.prepare("SELECT status FROM agentsam_execution_steps WHERE id='step-1'").get().status,"pending");
+  assert.equal(JSON.parse(sqlite.prepare("SELECT response_json FROM agentsam_approval_queue WHERE id=?").get(ask.approval_id).response_json).via,"imessage");
   assert.equal((await handlers.imessage_approval_status({ args: { token: ask.token }, context: ctx })).status, "approved");
 });
 
@@ -195,7 +200,7 @@ test("notify status reports live channel truth and connect paths", async () => {
   assert.equal(body.channels.email, true);
   assert.equal(body.push.devices, 0);
   assert.equal(body.email.connected, false);
-  assert.equal(body.email.connect_path, "/admin/settings/plugins");
+  assert.equal(body.email.connect_path, "/admin/settings/customize?view=plugins");
   assert.equal(body.imessage.has_phone, true);
 });
 
@@ -205,7 +210,7 @@ test("email test without a connected provider returns the connect path, not a de
   const body = await res.json();
   assert.equal(res.status, 409);
   assert.equal(body.error, "resend_not_connected");
-  assert.equal(body.connect_path, "/admin/settings/plugins");
+  assert.equal(body.connect_path, "/admin/settings/customize?view=plugins");
   const row = sqlite.prepare("SELECT channel, status, last_error FROM notification_outbox").get();
   assert.equal(row.channel, "email");
   assert.equal(row.last_error, "resend_not_connected");
@@ -221,16 +226,55 @@ test("imessage test queues for the Mac pump even before the channel toggle is on
 });
 
 test("account email goes through the Cloudflare binding when the account has a verified sender", async () => {
-  const { env } = makeEnv({ channels: { email: true } });
+  const { env, sqlite } = makeEnv({ channels: { email: true } });
   const sent = [];
-  const inner = env.DB;
-  env.DB = { ...inner, prepare(sql) {
-    const first = sql.includes("FROM email_addresses") ? { address: "alerts@example.test" }
-      : sql.includes("notification_email") ? { email: "owner@example.test" } : undefined;
-    return first ? { bind: () => ({ first: async () => first }) } : inner.prepare(sql);
-  } };
+  sqlite.exec(`
+    CREATE TABLE email_domain_providers (id TEXT, account_id TEXT, domain_id TEXT, provider TEXT, can_send INTEGER, verification_status TEXT, status TEXT);
+    CREATE TABLE email_addresses (account_id TEXT, domain_id TEXT, email_domain_provider_id TEXT, provider TEXT, address TEXT, address_type TEXT, status TEXT);
+    INSERT INTO email_domain_providers VALUES ('other','acct-2','d2','cloudflare',1,'verified','active'), ('own','acct-1','d1','cloudflare',1,'verified','active'), ('pending','acct-1','d3','cloudflare',1,'pending','active');
+    INSERT INTO email_addresses VALUES ('acct-1','d2','other','cloudflare','a-cross-account@example.test','sender','active'), ('acct-1','d1','own','cloudflare','a-route@example.test','route','active'), ('acct-1','d3','pending','cloudflare','a-unverified@example.test','sender','active'), ('acct-1','d1','own','cloudflare','alerts@example.test','sender','active');
+    UPDATE accounts SET notification_email='owner@example.test';
+  `);
   env.EMAIL = { send: async (message) => { sent.push(message); return { messageId: "cf_1" }; } };
   const out = await createNotifyHost(env).handlers.notify({ args: { subject: "Hi", message: "Hello" }, context: ctx });
   assert.equal(out.provider, "cloudflare-email");
   assert.deepEqual(sent, [{ from: "alerts@example.test", to: "owner@example.test", subject: "Hi", text: "Hello" }]);
+  const status = await (await handleNotifyRoutes(json("/api/notify/status", "GET"), env)).json();
+  assert.deepEqual([status.email.connected, status.email.provider, status.email.has_address], [true, "cloudflare-email", true]);
+});
+
+const COMPANIES = `CREATE TABLE company (name TEXT, support_email TEXT, meta_json TEXT, created_at INTEGER);
+  INSERT INTO company VALUES ('Parent', 'hey@parent.test', '{}', 1), ('Studio', 'hey@studio.test', '{"portal":"local-studio","hosts":["studio.test"]}', 2);`;
+
+test("an account without Resend still gets its notification email, from the platform", async () => {
+  const { env, sqlite } = makeEnv();
+  sqlite.exec(COMPANIES);
+  sqlite.prepare("UPDATE accounts SET meta_json='{}'").run(); // never opened notification settings
+  env.RESEND_API_KEY = "re_platform";
+  const sent = [];
+  const host = createNotifyHost(env, { fetchImpl: async (url, init) => { sent.push([init.headers.authorization, JSON.parse(init.body)]); return Response.json({ id: "m1" }); } });
+  const out = await host.events.emit({ accountId: "acct-1", userId: "user-1", type: "agent_done", body: "Your run finished.", dedupKey: "r1" });
+  assert.deepEqual(out.delivered, ["in_app", "email"]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], "Bearer re_platform");
+  // The unverified alert address is never mailed with the platform key.
+  assert.deepEqual([sent[0][1].from, sent[0][1].to], ["Studio <hey@studio.test>", ["owner@example.test"]]);
+  assert.equal(sqlite.prepare("SELECT status FROM notification_outbox WHERE channel='email'").get().status, "sent");
+  const status = await (await handleNotifyRoutes(json("/api/notify/status", "GET"), env)).json();
+  assert.deepEqual([status.email.connected, status.email.provider], [true, "platform"]);
+});
+
+test("a refused personal key falls back to the platform, an unclear outcome is never sent twice", async () => {
+  for (const [code, expected] of [[401, ["Bearer re_user", "Bearer re_platform"]], [500, ["Bearer re_user"]]]) {
+    const { env, sqlite } = makeEnv({ resend: true });
+    sqlite.exec(COMPANIES);
+    env.RESEND_API_KEY = "re_platform";
+    const used = [];
+    const host = createNotifyHost(env, {
+      resolveCredential: async () => ({ value: "re_user" }),
+      fetchImpl: async (url, init) => { used.push(init.headers.authorization); return used.length === 1 ? new Response("{}", { status: code }) : Response.json({ id: "m2" }); },
+    });
+    await host.email.send({ context: ctx, subject: "Hi", text: "Hello" }).catch(() => {});
+    assert.deepEqual(used, expected);
+  }
 });

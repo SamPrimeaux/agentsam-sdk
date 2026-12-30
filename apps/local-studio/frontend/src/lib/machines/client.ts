@@ -146,6 +146,11 @@ async function machineRequest<T>(path: string, method: "GET" | "POST" | "PATCH" 
 }
 
 const MESSAGES: Record<string, string> = {
+  controller_code_invalid: "Enter the 8-digit code from your computer.",
+  controller_code_invalid_or_expired: "That code didn't match or has expired. Check that both devices use the same account, then get a new code.",
+  controller_code_unavailable: "Couldn't create a code. Try again.",
+  controller_host_unavailable: "That computer isn't available. Make sure it's set up and access is turned on.",
+  controller_session_required: "Sign in again to connect a device.",
   unauthorized: "Sign in again to manage machines.",
   machine_not_found: "That machine no longer exists.",
   machine_name_required: "Enter a name.",
@@ -250,6 +255,15 @@ export async function listMachineProbeHistory(connectionId: string) {
   const result = await machineRequest<{ok:boolean;source:string;basin?:{status:"queried"|"unavailable";reason:string|null;action:string|null;eventCount:number|null;eventIds:string[]};events:Array<{id:string;createdAt:number;outcome:string;durationMs:number|null;errorCode:string|null;dimensions?:{unavailable?:Record<string,string>}}>}>("/api/analytics/runtime-probes?connection="+encodeURIComponent(connectionId),"GET");
   return {events:result.events,basin:result.basin};
 }
+
+export type ConnectionLink = { accountId: string; instanceId: string; connectionId: string; name: string };
+/** A code only picks one of this account's computers, once. It is not a credential. */
+export const createConnectionInvite = (connectionId: string) =>
+  machineRequest<ConnectionLink & { code: string; expiresAt: number; verificationUrl: string }>("/api/machines/controller/issue", "POST", { connectionId });
+export const connectionInviteStatus = (code: string) =>
+  machineRequest<{ status: "waiting" | "connected" | "expired"; device: string | null }>("/api/machines/controller/status", "POST", { code });
+export const acceptConnectionInvite = (code: string) =>
+  machineRequest<ConnectionLink>("/api/machines/controller/redeem", "POST", { code });
 
 export async function runMachineAction(connectionId: string, action: string) {
   return machineRequest<{ ok: boolean }>("/api/machines/action", "POST", { connection_id: connectionId, action });

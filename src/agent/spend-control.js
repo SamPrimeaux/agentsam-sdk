@@ -33,7 +33,9 @@ export const costUnits = usd => {
 export const capUnits = usd => usd === null ? Infinity : Math.floor(usd * 1e9);
 
 function boundCost(pricing, inputTokens, maxOutputTokens) {
-  const tiers = Object.values(pricing.service_tier_multipliers || {});
+  const published = Object.values(pricing.published_tiers || {}).map(t =>
+    typeof t === 'number' ? t : Math.max(t?.multiplier ?? 0, t?.thereafter ?? 0));
+  const tiers = [...Object.values(pricing.service_tier_multipliers || {}), ...published];
   if (!tiers.length || tiers.some(n => !Number.isFinite(n) || n <= 0)) throw new Error('spend_pricing_unavailable');
   // Even if the service tier changes or the request crosses a pricing
   // threshold, reserve enough for the highest published applicable price.
@@ -43,7 +45,13 @@ function boundCost(pricing, inputTokens, maxOutputTokens) {
     if (!Number.isFinite(base) || base < 0 || multipliers.some(n => !Number.isFinite(n) || n <= 0)) throw new Error('spend_pricing_unavailable');
     return base * Math.max(1, ...multipliers) * Math.max(...tiers);
   };
-  return (inputTokens * Math.max(rate('input'), rate('cached_input'), rate('cache_write')) + maxOutputTokens * rate('output')) / 1e6;
+  return (inputTokens * Math.max(rate('input'), rate('cached_input'), Math.max(rate('cache_write'), (pricing.cache_write_12h ?? 0) * Math.max(...tiers))) + maxOutputTokens * rate('output')) / 1e6;
+}
+
+/** Upper bound for a known input size. The input and output maximums are independent. */
+export function tokenCostBound(pricing, inputTokens, maxOutputTokens) {
+  if (!pricing || !Number.isSafeInteger(inputTokens) || inputTokens <= 0 || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw spendError('spend_cost_bound_unavailable', 'AgentSam cannot verify an upper-bound cost for this model yet, so the capped call was not sent.');
+  return boundCost(pricing, inputTokens, maxOutputTokens);
 }
 
 export function responseCostBound(record, inputTokens, maxOutputTokens) {
@@ -63,12 +71,21 @@ export function contextWindowCostBound(record, pricing, maxOutputTokens) {
   return boundCost(pricing, record.context_window, maxOutputTokens);
 }
 
-export function createSpendController({ loadPolicy, reserve, settle, record = null }) {
+export function createSpendController({ loadPolicy, loadModel = null, reserve, settle, record = null }) {
   return Object.freeze({
     async policy() { return normalizeSpendPolicy(await loadPolicy()); },
+    // The account's server is the authority for prices and limits it knows; the
+    // record's own values stand in only where it has none.
+    async priced(modelRecord) {
+      const known = typeof loadModel === 'function' ? await loadModel(modelRecord) : null;
+      if (!known?.pricing) return modelRecord;
+      return Object.freeze({ ...modelRecord, pricing: known.pricing,
+        context_window: modelRecord.context_window || known.context_window || null,
+        max_output_tokens: modelRecord.max_output_tokens || known.max_output_tokens || null });
+    },
     async admit(policy, usd, request) {
       const units = costUnits(usd);
-      if (units > capUnits(policy.maxCall)) throw spendError('spend_call_limit_exceeded', 'This call could cost more than your per-call spend limit, so it was not sent. Raise the limit in Settings to run it.');
+      if (units > capUnits(policy.maxCall)) throw spendError('spend_call_limit_exceeded', 'This call could cost more than your per-call spend limit, so it was not sent. Raise the limit in Settings > Agents > Policy to run it.');
       return reserve(units, capUnits(policy.maxSession), request);
     },
     // Exact observed usage for a reservation. Telemetry only: it never changes the ledger or masks a

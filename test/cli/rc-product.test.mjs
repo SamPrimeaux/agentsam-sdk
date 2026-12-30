@@ -389,6 +389,7 @@ test('approval-required terminal calls preserve a resumable approval receipt', a
 
   assert.notEqual(run.isError, true, 'approval is a resumable wait state, not a failed MCP call');
   assert.equal(run.structuredContent.status, 'approval_required');
+  assert.ok(run.content[0].text.includes(run.structuredContent.approval_id), 'text-only clients must see the approval id');
   assert.equal(run.structuredContent.error, 'approval_required');
   assert.equal(run.structuredContent.approval_id, 'appr_test');
   assert.equal(run.structuredContent.execution_id, 'exec_test');

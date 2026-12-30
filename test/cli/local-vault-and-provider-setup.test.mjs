@@ -266,3 +266,54 @@ test('providerChoices returns valid choice list for select picker', () => {
   assert.ok(choices.some((c) => c.value === 'anthropic'));
   assert.ok(choices.some((c) => c.value === 'gemini'));
 });
+
+test('provider wizard reuses a configured credential and displays discovered models without a key prompt', async (t) => {
+  const home = createTempHome(t);
+  const opts = { home, env: {}, disableOsStore: true };
+  setProviderCredential('openai', 'sk-existing-test', opts);
+  const selections = ['openai', 'use', '__done__'];
+  let output = '';
+  await runProviders([], {
+    ...opts, interactive: true,
+    selectImpl: async () => selections.shift(),
+    passwordImpl: async () => { throw new Error('must not prompt for an existing key'); },
+    spinnerImpl: () => ({ start() {}, stop() {} }),
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'gpt-6.3-astra' }] }) }),
+    write: (value) => { output += value; },
+  });
+  assert.match(output, /gpt-6\.3-astra/);
+  assert.ok(!output.includes('sk-existing-test'));
+  assert.equal(getSecureProviderKey('openai', opts).value, 'sk-existing-test');
+});
+
+test('failed provider roll keeps the verified previous key and redacts the candidate', async (t) => {
+  const home = createTempHome(t);
+  const opts = { home, env: { NEW_KEY: 'sk-rejected-test' }, disableOsStore: true };
+  setProviderCredential('openai', 'sk-previous-test', opts);
+  await assert.rejects(runProviders(['roll', 'openai', '--from-env', 'NEW_KEY', '--no-export'], {
+    ...opts,
+    fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'Invalid sk-rejected-test' } }) }),
+  }), (error) => !error.message.includes('sk-rejected-test'));
+  assert.equal(getSecureProviderKey('openai', opts).value, 'sk-previous-test');
+});
+
+test('provider wizard replaces only after masked entry and successful discovery', async (t) => {
+  const home = createTempHome(t);
+  const opts = { home, env: {}, disableOsStore: true };
+  setProviderCredential('openai', 'sk-previous-test', opts);
+  const selections = ['openai', 'replace', '__done__'];
+  let output = '';
+  await runProviders([], {
+    ...opts, interactive: true,
+    selectImpl: async () => selections.shift(),
+    passwordImpl: async (config) => { assert.equal(config.mask, '•'); return 'sk-replacement-test'; },
+    spinnerImpl: () => ({ start() {}, stop() {} }),
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'gpt-6.2-sol' }] }) }),
+    write: (value) => { output += value; },
+  });
+  assert.equal(getSecureProviderKey('openai', opts).value, 'sk-replacement-test');
+  assert.match(output, /gpt-6\.2-sol/);
+  assert.ok(!output.includes('sk-replacement-test'));
+  assert.ok(!fs.existsSync(path.join(home, '.agentsam', 'env.d', 'openai.env')));
+  assert.ok(providerChoices(opts).some(row => row.value === 'meta'));
+});

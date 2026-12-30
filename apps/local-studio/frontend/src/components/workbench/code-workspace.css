@@ -425,89 +425,6 @@
   padding-top: 4px;
 }
 
-.code-approval-request {
-  max-height: 110px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 11px;
-}
-
-.code-approval-request button {
-  padding: 7px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.code-approval-sheet {
-  width: min(34rem, calc(100vw - 2rem));
-  max-height: min(85dvh, 46rem);
-  overflow: hidden;
-  padding: 0;
-  border: 1px solid var(--glass-stroke, var(--border));
-  border-radius: var(--radius-2xl, 18px);
-  background: var(--glass-fill-strong, var(--popover));
-  color: var(--glass-ink, var(--foreground));
-  box-shadow: var(--shadow-popover, 0 18px 44px rgba(0,0,0,.22));
-  backdrop-filter: blur(var(--blur-lg, 24px));
-  -webkit-backdrop-filter: blur(var(--blur-lg, 24px));
-}
-.code-approval-sheet--mobile {
-  position: fixed !important;
-  inset: auto 0 0 !important;
-  transform: none !important;
-  width: 100vw !important;
-  max-width: none !important;
-  max-height: min(84dvh, 46rem);
-  border-radius: var(--radius-2xl, 18px) var(--radius-2xl, 18px) 0 0;
-  padding-bottom: calc(14px + env(safe-area-inset-bottom));
-}
-.code-approval-popover {
-  z-index: 90;
-  width: min(27rem, calc(100vw - 24px));
-  max-height: min(74dvh, 42rem);
-  overflow: auto;
-  padding: 0;
-  border: 1px solid var(--glass-stroke, var(--border));
-  border-radius: var(--radius-2xl, 18px);
-  background: var(--glass-fill-strong, var(--popover));
-  color: var(--glass-ink, var(--foreground));
-  box-shadow: var(--shadow-popover, 0 18px 44px rgba(0,0,0,.22));
-  backdrop-filter: blur(var(--blur-lg, 24px));
-  -webkit-backdrop-filter: blur(var(--blur-lg, 24px));
-}
-.code-approval-panel { display: grid; gap: 12px; padding: 16px; min-width: 0; }
-.code-approval-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.code-approval-header > div { min-width: 0; }
-.code-approval-header h2 { margin: 0; color: var(--glass-ink, var(--foreground)); font-size: 14px; font-weight: 650; line-height: 1.35; }
-.code-approval-header p { margin: 5px 0 0; color: var(--glass-ink-muted, var(--muted-foreground)); font-size: 12px; line-height: 1.45; }
-.code-approval-close { display: grid; place-items: center; flex: 0 0 30px; width: 30px; height: 30px; border-radius: 9px; color: var(--glass-ink-muted, var(--muted-foreground)); background: transparent; }
-.code-approval-close:hover { color: var(--glass-ink, var(--foreground)); background: var(--glass-hover, var(--accent)); }
-.code-approval-options { display: grid; gap: 6px; }
-.code-approval-option { display: grid; grid-template-columns: 24px minmax(0,1fr) 18px; align-items: center; gap: 11px; width: 100%; min-height: 58px; padding: 10px 12px; border: 1px solid transparent; border-radius: var(--radius-lg, 12px); background: transparent; color: var(--glass-ink, var(--foreground)); text-align: left; transition: background .14s ease, border-color .14s ease; }
-.code-approval-option:hover:not(:disabled) { background: var(--glass-hover, var(--accent)); }
-.code-approval-option[aria-pressed="true"] { border-color: var(--border-focus, var(--ring)); background: var(--glass-active, var(--accent)); }
-.code-approval-option[data-mode="full"] > svg:first-child { color: var(--accent-warning, var(--warning, #94661d)); }
-.code-approval-option[aria-pressed="true"] > svg:last-child { color: var(--color-primary, var(--primary)); }
-.code-approval-option:disabled { opacity: .5; cursor: not-allowed; }
-.code-approval-option > span { display: grid; gap: 3px; min-width: 0; }
-.code-approval-option strong { font-size: 13px; font-weight: 600; }
-.code-approval-option small { color: var(--glass-ink-muted, var(--muted-foreground)); font-size: 11px; line-height: 1.4; }
-.code-approval-option--secondary { min-height: 48px; border-top: 1px solid var(--glass-stroke, var(--border)); border-radius: 0; padding-inline: 4px; }
-.code-approval-section-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--glass-stroke, var(--border)); color: var(--glass-ink, var(--foreground)); font-size: 12px; font-weight: 600; }
-.code-approval-refresh { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: var(--glass-ink-muted, var(--muted-foreground)); }
-.code-approval-refresh:hover:not(:disabled) { background: var(--glass-hover, var(--accent)); color: var(--glass-ink, var(--foreground)); }
-.code-approval-error { margin: 0; color: var(--accent-danger, var(--destructive)); font-size: 12px; }
-.code-approval-empty { margin: 0; color: var(--glass-ink-muted, var(--muted-foreground)); font-size: 12px; }
-.code-approval-trusted-list { max-height: 192px; overflow: auto; padding: 8px 10px; }
-
-.code-approval-request {
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-}
-
 @container code-workspace (max-width: 900px) {
   .code-workspace__start {
     padding-right: 16px;
@@ -606,38 +523,6 @@
 }
 
 
-.code-approval-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 28px;
-  padding: 4px 9px;
-  border: 1px solid var(--glass-stroke, var(--border));
-  border-radius: 999px;
-  background: var(--glass-fill, var(--muted));
-  color: var(--glass-ink, var(--foreground));
-  font-size: 11px;
-  font-weight: 550;
-  line-height: 1;
-  white-space: nowrap;
-  transition: background .14s ease, border-color .14s ease, color .14s ease;
-}
-.code-approval-trigger:hover { background: var(--glass-hover, var(--accent)); }
-.code-approval-trigger[data-mode="full"] { color: var(--accent-warning, var(--warning, #94661d)); }
-.code-approval-trigger[data-mode="full"] svg { color: currentColor; }
-.code-approval-trigger__label { overflow: hidden; text-overflow: ellipsis; }
-.code-approval-panel { max-height: inherit; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.code-approval-popover { z-index: 120; }
-.code-approval-sheet--mobile .code-approval-panel { max-height: min(84dvh, 46rem); }
-@media (max-width: 640px) {
-  .code-approval-panel { gap: 10px; padding: 16px 14px; }
-  .code-approval-option { min-height: 62px; }
-}
-
-
-
 .code-workspace__context-row > strong {
   flex: 0 0 auto;
   color: var(--muted-foreground);
@@ -665,3 +550,4 @@
   font-size: 11px;
   line-height: 1.45;
 }
+

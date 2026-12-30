@@ -94,6 +94,7 @@ import { handleMailApi, drainCommunicationsQueue, handleCloudflareInboundEmail, 
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 export { IamLocalTerminal } from "./iam-local-terminal.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
+import { createCloudflareEmailAdapter } from "@inneranimalmedia/agentsam-communications";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
 import { handleSdkSessionSync } from "./sdk-session-sync.js";
 import { workflowScope, WORKFLOW_ACCOUNT_HEADER } from "./workflow-account.js";
@@ -656,6 +657,8 @@ async function handleDelete(env, accountId, secretId) {
  */
 function createIdentityCredentialResolver(env) {
   return async function resolveCredential({ provider, accountId }) {
+    // The installation's own mail key decides account mail; a key saved in someone's vault does not.
+    if (provider === "resend" && String(env.RESEND_API_KEY || "").trim()) return { value: String(env.RESEND_API_KEY).trim(), source: "environment" };
     const resolver = createCredentialResolver({
       env,
       envMap: { resend: "RESEND_API_KEY" },
@@ -1798,6 +1801,15 @@ export default {
         // deployment selects the compatibility adapter explicitly (no SDK default).
         identityProfile: "iam-compat",
         resolveCredential: createIdentityCredentialResolver(env),
+        // Identity security mail uses the existing Cloudflare Email Service binding.
+        // Codes are passed directly to the provider, never through the generic mail queue.
+        sendTransactionalEmail: async (message) => {
+          if (typeof env.EMAIL?.send !== "function") {
+            throw Object.assign(new Error("email_not_configured"), { code: "email_not_configured" });
+          }
+          const email = createCloudflareEmailAdapter({ sendEmail: ({ message: payload }) => env.EMAIL.send(payload) });
+          return email.send({ message, meta: { purpose: "identity" } });
+        },
       });
     }
 

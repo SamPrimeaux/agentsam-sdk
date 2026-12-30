@@ -10,6 +10,7 @@
     "bin/",
     "src/",
     "README.md",
+    "agentsam.package.json",
     "LICENSE"
   ],
   "scripts": {

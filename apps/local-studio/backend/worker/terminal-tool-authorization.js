@@ -14,6 +14,8 @@ import { reconcileContainerInstances } from './container-instances.js';
 import { recordTerminalSession } from './terminal-sessions.js';
 import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { getAgentApproval, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
+import { emitStudioNotifyEvent } from './notify-host.js';
+import { waitForApprovalDecision, reviewableTerminalCommand } from './rc-approval-review.js';
 
 const clean = (value) => String(value ?? '').trim();
 const fail = (code) => Object.assign(new Error(code), { code });
@@ -110,6 +112,8 @@ function safeInput(tool, args, connection) {
   if (args.command !== undefined) {
     input.command_chars = String(args.command).length;
     input.command_sha256 = args.command_sha256;
+    const review = reviewableTerminalCommand(args.command);
+    if (review) input.command = review;
   }
   if (args.content !== undefined) {
     input.content_bytes = new TextEncoder().encode(String(args.content)).byteLength;
@@ -316,6 +320,21 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     }));
   const requestApproval = deps.requestApproval || ((input) => requestAgentApproval(env.DB, input));
   const readApproval = deps.getApproval || ((id, accountId) => getAgentApproval(env.DB, id, accountId));
+  const notify = deps.notify || ((event) => emitStudioNotifyEvent(env, event));
+  // Tell the owner while the request is still open. Delivery problems never
+  // fail the request, and notified_at is stamped only when something was sent.
+  async function announceApproval(accountId, approval, summary) {
+    try {
+      const sent = await notify({
+        accountId, type: 'approval_needed', title: 'Approval needed', body: summary,
+        destination: '/admin/agentsam', dedupKey: `approval:${approval.id}`,
+      });
+      if (sent?.ok === true && sent.delivered?.length > 0) {
+        await env.DB.prepare('UPDATE agentsam_approval_queue SET notified_at=unixepoch() WHERE id=? AND account_id=? AND notified_at IS NULL')
+          .bind(approval.id, accountId).run();
+      }
+    } catch { /* the approval itself is already saved */ }
+  }
   const executeTool = deps.executeTool || executeAgentSamTool;
   const createHandlers = deps.createTerminalRuntimeHandlers || createTerminalRuntimeHandlers;
 
@@ -431,7 +450,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     const principal = input.principal || {};
     const toolKey = clean(input.toolKey);
     const mcpName = clean(input.mcpName);
-    const approvalId = clean(input.approvalId);
+    let approvalId = clean(input.approvalId);
     const args = input.args && typeof input.args === 'object' && !Array.isArray(input.args) ? input.args : {};
     const connectionId = clean(input.connection?.id || input.connectionId || args.connection_id);
     if (!accountId || clean(principal.account_id) !== accountId) throw fail('account_context_mismatch');
@@ -514,6 +533,25 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         : (tool.display_name || tool.tool_key) + (connection?.id ? ' for machine ' + connection.id : ' for this AgentSam account');
     const approvalRequired = Boolean(resolved.decision.needsApproval);
     const sourceClient = clean(tool.plugin_key) || RC_SOURCE_CLIENT;
+    const subject = clean(principal.sub || principal.subject || principal.user_id || principal.userId);
+    // Only reuse an unresolved exact operation for the same authenticated actor,
+    // client, connection and tool. Completed/denied work never becomes a grant.
+    // Older rows without a subject still support the explicit approval-id retry.
+    if (!approvalId && approvalRequired && subject) {
+      const existing = await env.DB.prepare(
+        "SELECT a.id FROM agentsam_approval_queue a JOIN agentsam_execution_steps s ON s.id=a.execution_step_id AND s.account_id=a.account_id " +
+        "JOIN agentsam_executions e ON e.id=s.execution_id AND e.account_id=s.account_id " +
+        "WHERE a.account_id=? AND a.tool_id=? AND a.status IN ('pending','approved') AND (a.expires_at IS NULL OR a.expires_at>unixepoch()) " +
+        "AND json_extract(a.metadata_json,'$.request_hash')=? AND json_extract(a.metadata_json,'$.client_id')=? " +
+        "AND json_extract(a.metadata_json,'$.principal_subject')=? AND e.status='queued' AND s.status IN ('pending','approval_pending') " +
+        "ORDER BY a.created_at DESC LIMIT 1"
+      ).bind(accountId, tool.id, requestHash, clean(principal.client_id), subject).first();
+      approvalId = clean(existing?.id);
+    }
+    const waitMs = deps.approvalWaitMs ?? (principal.kind === 'oauth' ? 12_000 : 0);
+    const awaitDecision = (id) => waitForApprovalDecision({
+      read: () => readApproval(id, accountId), maxWaitMs: waitMs,
+    });
 
     let executionId;
     let stepId;
@@ -529,6 +567,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         || approval.handlerKey !== tool.handler_key
         || approval.metadata?.request_hash !== requestHash
         || approval.metadata?.client_id !== clean(principal.client_id)
+        || (approval.metadata?.principal_subject && approval.metadata.principal_subject !== subject)
         || approval.metadata?.connection_id !== (connection?.id || null)
         || approval.metadata?.risk_level !== tool.risk_level
         || approval.metadata?.connector_access_class !== tool.connector_access_class
@@ -555,6 +594,13 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         return { ok: false, error: 'approval_expired', approval_id: approvalId, execution_id: executionId, execution_step_id: stepId, job_id: jobId };
       }
       if (approval.status === 'pending') {
+        // One bounded wait for this exact request; a decision made while the
+        // original MCP call is open should not require a model-generated retry.
+        const current = await awaitDecision(approvalId);
+        if (current && current.status !== 'pending') {
+          // Re-enter through the existing exact-receipt validation/claim path.
+          return execute({ ...input, approvalId });
+        }
         return { ok: false, error: 'approval_required', pending: true, approval_id: approvalId, execution_id: executionId, execution_step_id: stepId, job_id: jobId };
       }
       if (approval.status === 'denied' || approval.status === 'expired' || approval.status === 'cancelled') {
@@ -588,6 +634,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
             metadata: {
               request_hash: requestHash,
               client_id: clean(principal.client_id),
+              principal_subject: subject || null,
               connection_id: connection?.id || null,
               lane: connection?.lane || null,
               source_client: sourceClient,
@@ -606,6 +653,11 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
           await settleExecution({ accountId, executionId, stepId, jobId, jobStatus: 'cancelled', code: error?.code || 'approval_request_failed', message: error?.message || error });
           throw error;
         }
+        await announceApproval(accountId, approval, summary);
+        const current = await awaitDecision(approval.id);
+        if (current && current.status !== 'pending') {
+          return execute({ ...input, approvalId: approval.id });
+        }
         return {
           ok: false,
           error: 'approval_required',
@@ -613,7 +665,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
           execution_id: executionId,
           job_id: jobId,
           execution_step_id: stepId,
-          instructions: 'Approve this operation in AgentSam Approvals, then repeat the same tool call with approval_id.',
+          instructions: 'The request is saved. Repeat this exact call with approval_id to read or resume its recorded decision; do not create a new request.',
         };
       }
     }
@@ -677,6 +729,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         && current.toolCallId === callId
         && current.metadata?.request_hash === requestHash
         && current.metadata?.client_id === clean(principal.client_id)
+        && (!current.metadata?.principal_subject || current.metadata.principal_subject === subject)
         && current.metadata?.connection_id === (connection?.id || null)
         && current.metadata?.execution_id === executionId
         && current.metadata?.job_id === jobId
@@ -855,3 +908,4 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
 
   return Object.freeze({ execute });
 }
+

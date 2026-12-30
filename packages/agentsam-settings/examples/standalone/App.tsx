@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   BrandPluginWorkspace,
+  SettingsGearButton,
   SettingsProductPage,
   SettingsShell,
   createFixtureSettingsHost,
@@ -131,6 +132,7 @@ export default function App() {
         <div className="preview-brand">
           <span>AgentSam Settings</span>
           <span className="preview-badge">Standalone package preview</span>
+          <SettingsGearButton onOpen={() => navigate('usage')} label="Open Plan & Usage settings" />
         </div>
         <div className="preview-controls" aria-label="Preview controls">
           <button className="preview-control" aria-pressed={page === 'settings'} onClick={() => choosePage('settings')}>Settings package</button>

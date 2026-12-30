@@ -1,6 +1,6 @@
 # AgentSam desktop shell
 
-Tauri multi-brand shell. **Local Studio** is the primary product install.
+Tauri multi-brand shell. **AgentSam.app** (Local Studio, `com.inneranimalmedia.local-studio`) is the canonical macOS product install. Apple native code extends the bundled Swift island, RC helper and Rust host; this package does not produce a second Xcode desktop application. The build-brand gate enforces that boundary.
 
 ## Product build and desktop artifact handoff
 

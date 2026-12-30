@@ -64,7 +64,7 @@ function fakeDb({ jobClaimChanges = 1, executionClaimChanges = 1, stepClaimChang
   let executionId = null;
   let jobId = null;
   let stepId = null;
-  const state = { jobClaimChanges, executionClaimChanges, stepClaimChanges, jobStatus, executionStatus };
+  const state = { jobClaimChanges, executionClaimChanges, stepClaimChanges, jobStatus, executionStatus, existingApprovalId: null };
   const db = {
     prepare(sql) {
       let params = [];
@@ -85,6 +85,7 @@ function fakeDb({ jobClaimChanges = 1, executionClaimChanges = 1, stepClaimChang
         },
         async first() {
           statements.push({ sql, params });
+          if (sql.includes('SELECT a.id FROM agentsam_approval_queue a JOIN')) return state.existingApprovalId ? {id: state.existingApprovalId} : null;
           if (sql.includes('SELECT execution_id FROM agentsam_execution_steps')) return { execution_id: executionId };
           if (sql.includes('SELECT status FROM terminal_jobs')) return { status: state.jobStatus };
           if (sql.includes('SELECT status FROM agentsam_executions')) return { status: state.executionStatus };
@@ -109,7 +110,7 @@ function fakeDb({ jobClaimChanges = 1, executionClaimChanges = 1, stepClaimChang
 }
 
 function harness({ tool, decision = { allowed: true, needsApproval: false }, jobClaimChanges = 1, executionClaimChanges = 1,
-  stepClaimChanges = 1, jobStatus = 'completed', executionStatus = 'completed', runtimeConnection = connection } = {}) {
+  stepClaimChanges = 1, jobStatus = 'completed', executionStatus = 'completed', runtimeConnection = connection, notifyResult = { ok: true, delivered: ['push'] }, decisionOnNotify = null } = {}) {
   const database = fakeDb({ jobClaimChanges, executionClaimChanges, stepClaimChanges, jobStatus, executionStatus });
   const operations = [];
   const terminalCalls = [];
@@ -187,6 +188,8 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
     };
     return { id: approvalState.id };
   };
+  const notices = [];
+  const notify = async (event) => { notices.push(event); if (decisionOnNotify) approvalState.status = decisionOnNotify; return notifyResult; };
   const getApproval = async (id, owner) => {
     assert.equal(id, 'appr_test');
     assert.equal(owner, accountId);
@@ -235,10 +238,10 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
   const binding = createRcMachineToolBinding(
     { DB: database.db },
     runtime,
-    { resolveRegisteredTool, requestApproval, getApproval, executeTool, createTerminalRuntimeHandlers },
+    { resolveRegisteredTool, requestApproval, getApproval, executeTool, createTerminalRuntimeHandlers, notify, approvalWaitMs: 0 },
   );
   return {
-    binding, database, operations, terminalCalls,
+    binding, database, operations, terminalCalls, notices,
     get approvalInput() { return approvalInput; },
     get approvalState() { return approvalState; },
     set approvalStatus(status) { approvalState.status = status; },
@@ -746,4 +749,71 @@ test('a provider-named tool is not a machine operation and is rejected before it
     h.binding.execute({ accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'apple.container.list', args: {} }),
     /rc_tool_handler_unsupported/,
   );
+});
+
+for (const [label, notifyResult, stamped] of [
+  ['delivered', { ok: true, delivered: ['push'] }, true],
+  ['not delivered', { ok: true, delivered: [], skipped: 'channels_off' }, false],
+]) {
+  test(`a new approval notifies the owner (${label}) and still returns its id`, async () => {
+    const tool = registeredTool('agentsam.rc.fs.write');
+    const h = harness({ tool, decision: { allowed: true, needsApproval: true }, notifyResult });
+    const result = await h.binding.execute({
+      accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.fs.write',
+      args: { path: '/tmp/example.txt', content: 'hello' },
+    });
+    assert.equal(result.approval_id, 'appr_test');
+    assert.equal(h.notices.length, 1);
+    assert.equal(h.notices[0].type, 'approval_needed');
+    assert.equal(h.notices[0].accountId, accountId);
+    assert.equal(h.notices[0].dedupKey, 'approval:appr_test');
+    assert.equal(h.database.statements.some(({ sql }) => sql.includes('SET notified_at')), stamped);
+  });
+}
+
+
+test('approval committed during notification dispatches the original operation once', async () => {
+  const tool = registeredTool('agentsam.rc.fs.write');
+  const h = harness({tool, decision:{allowed:true,needsApproval:true}, decisionOnNotify:'approved'});
+  const result = await h.binding.execute({accountId,principal,connection,toolKey:tool.tool_key,mcpName:'rc.fs.write',args:{path:'/tmp/review.txt',content:'approved'}});
+  assert.equal(result.ok,true);
+  assert.equal(h.notices.length,1);
+  assert.equal(h.executeCount,1);
+  assert.equal(h.operations.length,1);
+  assert.equal(h.database.statements.filter(({sql})=>sql.includes('INSERT INTO agentsam_executions')).length,1);
+  assert.equal(h.approvalInput.metadata.principal_subject,principal.sub);
+});
+test('denial recorded during notification settles without dispatch', async () => {
+  const tool = registeredTool('agentsam.rc.fs.write');
+  const h = harness({tool, decision:{allowed:true,needsApproval:true}, decisionOnNotify:'denied'});
+  const result = await h.binding.execute({accountId,principal,connection,toolKey:tool.tool_key,mcpName:'rc.fs.write',args:{path:'/tmp/review.txt',content:'denied'}});
+  assert.equal(result.error,'approval_denied');
+  assert.equal(h.executeCount,0);
+  assert.equal(h.operations.length,0);
+});
+
+test('an identical unresolved OAuth request reuses its persisted decision without creating another prompt', async () => {
+  const tool = registeredTool('agentsam.rc.fs.write');
+  const h = harness({tool, decision:{allowed:true,needsApproval:true}});
+  const input={accountId,principal,connection,toolKey:tool.tool_key,mcpName:'rc.fs.write',args:{path:'/tmp/review.txt',content:'same'}};
+  const pending=await h.binding.execute(input);
+  h.database.state.existingApprovalId=pending.approval_id;
+  const retry=await h.binding.execute(input);
+  assert.equal(retry.approval_id,pending.approval_id);
+  assert.equal(h.notices.length,1);
+  h.approvalStatus='approved';
+  const resumed=await h.binding.execute(input);
+  assert.equal(resumed.ok,true);
+  assert.equal(resumed.execution_id,pending.execution_id);
+  assert.equal(h.executeCount,1);
+  assert.equal(h.database.statements.filter(({sql})=>sql.includes('INSERT INTO agentsam_executions')).length,1);
+});
+test('an approval cannot be resumed by a different authenticated subject of the same client', async () => {
+  const tool=registeredTool('agentsam.rc.fs.write');
+  const h=harness({tool,decision:{allowed:true,needsApproval:true}});
+  const input={accountId,principal,connection,toolKey:tool.tool_key,mcpName:'rc.fs.write',args:{path:'/tmp/review.txt',content:'same'}};
+  const pending=await h.binding.execute(input);
+  h.approvalStatus='approved';
+  await assert.rejects(h.binding.execute({...input,principal:{...principal,sub:'different-user'},approvalId:pending.approval_id}),/approval_request_mismatch/);
+  assert.equal(h.executeCount,0);
 });

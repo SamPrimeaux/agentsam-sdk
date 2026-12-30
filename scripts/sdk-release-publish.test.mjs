@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { materializeSdkReleaseEntrypoints } from './ci/release-artifact.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publisher = path.join(root, 'scripts/sdk-release-publish.mjs');
@@ -43,4 +44,16 @@ test('CI publishing requires approved main and GitHub OIDC rather than a forged 
   const result = run('--publish');
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /publish_requires_approved_main_and_github_oidc/);
+});
+
+test('strict SDK release materializes ignored generated entrypoint before eligibility, plan stays read-only', () => {
+  const calls = [];
+  const run = (...args) => { calls.push(args); return { status: 0 }; };
+  const sdk = '@inneranimalmedia/agentsam-sdk';
+  assert.equal(materializeSdkReleaseEntrypoints({ root, mode: '--plan', selectedNames: [sdk], run }), false);
+  assert.equal(materializeSdkReleaseEntrypoints({ root, mode: '--preflight', selectedNames: ['@inneranimalmedia/agentsam-errors'], run }), false);
+  assert.equal(calls.length, 0);
+  assert.equal(materializeSdkReleaseEntrypoints({ root, mode: '--preflight', selectedNames: [sdk], run }), true);
+  assert.deepEqual(calls[0][1], [path.join(root, 'scripts/registry/generate-universal.mjs'), '--write']);
+  assert.throws(() => materializeSdkReleaseEntrypoints({ root, mode: '--publish', requiredNames: [sdk], run: () => ({ status: 1 }) }), /release_registry_artifact_generation_failed/);
 });

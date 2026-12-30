@@ -3,12 +3,46 @@
  * ExecOS already runs commands through a shell, so no wrapping.
  */
 import { invalidExecResult, runtimeResponseError } from '../result.js';
+import { EXECUTION_TIMEOUTS } from '../timeouts.js';
 
 export const ADAPTER_ID = 'execos_legacy';
 export const KEY_HEADER = 'X-ExecOS-Key';
 
 export function supportsOperation(operation) {
-  return String(operation || '').trim() === 'terminal.execute';
+  return ['terminal.execute', 'runtime.verify'].includes(String(operation || '').trim());
+}
+
+/**
+ * ExecOS has no self-test route, so the check is the real thing: run a harmless
+ * echo with the stored key and require a one-time value back. That proves the
+ * address, the key and command execution; a health URL alone proves none of them.
+ */
+export async function invoke({ connection, operation, fetch: fetchImpl }) {
+  if (operation !== 'runtime.verify') {
+    throw Object.assign(new Error('execos does not implement ' + operation), { code: 'runtime_operation_unsupported' });
+  }
+  const challenge = 'agentsam-verify-' + globalThis.crypto.randomUUID();
+  const { url, init } = buildRequest(connection, { command: 'echo ' + challenge });
+  const started = Date.now();
+  let response;
+  let data;
+  try {
+    response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(EXECUTION_TIMEOUTS.healthMs) });
+    data = await response.json().catch(() => ({}));
+  } catch (error) {
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    throw Object.assign(new Error('execos did not answer'), { code: timedOut ? 'runtime_timeout' : 'transport_error', retryable: true });
+  }
+  const executed = parseResponse(response, data);
+  if (!executed.ok) return executed;
+  const verified = executed.exit_code === 0 && String(executed.stdout).trim() === challenge;
+  return {
+    ok: true,
+    result: {
+      ok: true, operation,
+      result: { execution: { ok: verified, exit_code: executed.exit_code, duration_ms: Date.now() - started } },
+    },
+  };
 }
 
 export function buildRequest(connection, job) {

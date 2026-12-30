@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import * as acp from '@agentclientprotocol/sdk';
-import { serveAcp, promptExternalAcp } from '../../src/commands/acp.js';
+import { serveAcp, promptExternalAcp, runAcp } from '../../src/commands/acp.js';
 
 test('official ACP SDK v1 client negotiates and exchanges prompt/update with AgentSam adapter',async()=>{
   const cwd=await mkdtemp(path.join(os.tmpdir(),'acp-sdk-peer-'));
@@ -50,4 +50,20 @@ await app.connect(stream);
   const updates=[];
   const result=await promptExternalAcp({command:process.execPath,args:['--input-type=module','-e',program],prompt:'test',onUpdate:x=>updates.push(x)});
   assert.equal(result.stopReason,'end_turn');assert.equal(updates[0].update.content.text,'official:test');
+});
+
+test('ACP help offers copyable discovery and local connection commands', async () => {
+  let help='';
+  await runAcp([],{write:s=>{help+=s;}});
+  assert.match(help,/agentsam acp registry\n/);
+  assert.match(help,/agentsam acp connect --trust-agent --prompt "Describe this workspace" -- agentsam acp serve/);
+  assert.match(help,/--trust-agent --install/);
+});
+
+test('ACP login delegates to the existing account provider picker and explicit provider flags', async () => {
+  const calls=[];
+  const options={loginImpl:async args=>calls.push(args)};
+  await runAcp(['serve','--login'],options);
+  await runAcp(['serve','--login','--github'],options);
+  assert.deepEqual(calls,[[],['--github']]);
 });

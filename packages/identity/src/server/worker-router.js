@@ -2,7 +2,9 @@ import { createCloudflareD1Adapter, createIamCompatIdentityAdapter } from '../ad
 import { createPortableD1IdentityAdapter } from '../adapters/portable-d1/index.js';
 import { createIdentityService } from './identity-service.js';
 import { jsonResponse } from '../core/http-json.js';
+import { validateNewPassword } from '../core/password-policy.js';
 import { hashPassword, verifyPassword } from '../core/password-crypto.js';
+import { renderIdentityEmail } from '../recovery/identity-email.js';
 import { createPasswordResetService } from '../recovery/password-reset.js';
 import { createD1PasswordResetService, createPasswordResetCodeHasher } from '../recovery/d1-password-reset.js';
 import { getGoogleAuthUrl, exchangeGoogleCode } from '../providers/google/oauth.js';
@@ -75,14 +77,6 @@ function resolveIdentityAdapter(env, options = {}) {
   throw new IdentityRoutingError('AUTH_ADAPTER_PROFILE_UNKNOWN', `Unknown identity adapter profile: ${profile}`);
 }
 
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function resolveLoginPath(identity) {
   return identity.routeRegistry.resolve(identity.app.id, IDENTITY_ROUTE_IDS.LOGIN) || '/auth/login';
 }
@@ -109,44 +103,33 @@ function buildPasswordResetService(env, adapter, options = {}) {
     };
   };
 
-  const sendResetEmail = async ({ email, name, code }) => {
-    // Brand and credential follow the portal the user is on (company.meta.hosts),
-    // falling back to the default company — same resolution as GET /api/company.
+  const sendIdentityEmail = async (kind, { email, name, code }) => {
     const company = (options.requestHost && typeof adapter.getCompanyByHost === 'function'
       ? await adapter.getCompanyByHost(options.requestHost).catch(() => null)
       : null) || await adapter.getDefaultCompany().catch(() => null);
+    const from = company?.supportEmail;
+    if (!from) throw Object.assign(new Error('email_not_configured'), { code: 'email_not_configured' });
+    const message = renderIdentityEmail({ kind, brand: company?.name, from, to: email, name, code });
+    // An explicit host transport is authoritative. Never fall back to Resend
+    // after a Cloudflare failure, which could duplicate sends.
+    if (typeof options.sendTransactionalEmail === 'function') {
+      const receipt = await options.sendTransactionalEmail(message);
+      if (receipt?.ok !== true) throw new Error('transactional_email_delivery_unconfirmed');
+      return;
+    }
+    // Compatibility for independently hosted identity deployments using Resend.
     const apiKey = await resolveTransactionalEmailKey(env, company, options);
-    if (!apiKey) {
-      const err = new Error('email_not_configured');
-      err.code = 'email_not_configured';
-      throw err;
-    }
-    const brand = company?.name || 'Your App';
-    const fromEmail = company?.supportEmail;
-    if (!fromEmail) {
-      const err = new Error('email_not_configured');
-      err.code = 'email_not_configured';
-      throw err;
-    }
-    const html = `<p>Hi ${escapeHtml(name)},</p><p>Your ${escapeHtml(brand)} verification code is:</p><p style="font-size:22px;font-weight:700;letter-spacing:4px;">${escapeHtml(code)}</p><p>Enter this on the reset page. Expires in 15 minutes.</p>`;
+    if (!apiKey) throw Object.assign(new Error('email_not_configured'), { code: 'email_not_configured' });
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        from: `${brand} <${fromEmail}>`,
-        to: [email],
-        subject: 'Your password reset code',
-        html,
-      }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ ...message, from: `${String(company?.name || 'Your App').replace(/[\r\n<>]/g, ' ')} <${from}>`, to: [email] }),
     });
-    if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      throw new Error(`resend_failed:${res.status}:${text.slice(0, 120)}`);
-    }
+    if (!res.ok) throw new Error(`transactional_email_failed:${res.status}`);
   };
+  const sendResetEmail = (input) => sendIdentityEmail('password_reset', input);
+  const sendResetCompletedEmail = typeof options.sendTransactionalEmail === 'function'
+    ? (input) => sendIdentityEmail('password_reset_completed', input) : undefined;
 
   // The hosted IAM-compatible store already has durable recovery-attempt rows.
   // Use the same production D1 binding and derive a purpose-specific HMAC key
@@ -164,6 +147,7 @@ function buildPasswordResetService(env, adapter, options = {}) {
       hashPassword,
       hashCode,
       sendResetEmail,
+      sendResetCompletedEmail,
     });
   }
 
@@ -177,6 +161,7 @@ function buildPasswordResetService(env, adapter, options = {}) {
       await adapter.updateUserPassword(userId, hashHex, saltHex);
     },
     sendResetEmail,
+    sendResetCompletedEmail,
   });
 }
 
@@ -321,7 +306,7 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
         reasonCode: result.error === 'email_already_registered' ? 'email_already_registered' : 'signup_invalid_input',
         request,
       });
-      return jsonResponse({ ok: false, error: result.error }, 400);
+      return jsonResponse({ ok: false, error: result.error, ...(result.message ? { message: result.message } : {}) }, 400);
     }
     const eventBase = {
       userId: result.user.id, accountId: result.accountId, provider: 'email',
@@ -401,13 +386,8 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     if (!ctx) return jsonResponse({ ok: false, error: 'session_required' }, 401);
 
     const body = await request.json().catch(() => ({}));
-    const password = String(body.password ?? body.new_password ?? body.newPassword ?? '');
-    const confirmPassword = String(
-      body.confirm_password
-      ?? body.confirmPassword
-      ?? body.confirm
-      ?? password
-    );
+    const password = body.password ?? body.new_password ?? body.newPassword ?? '';
+    const confirmPassword = body.confirm_password ?? body.confirmPassword ?? body.confirm ?? password;
 
     if (!password) {
       return jsonResponse({ ok: false, error: 'password_required' }, 400);
@@ -415,9 +395,8 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     if (password !== confirmPassword) {
       return jsonResponse({ ok: false, error: 'passwords_do_not_match' }, 400);
     }
-    if (password.length < 8) {
-      return jsonResponse({ ok: false, error: 'password_too_short' }, 400);
-    }
+    const validation = validateNewPassword(password);
+    if (!validation.ok) return jsonResponse(validation, 400);
 
     const hasPassword = Boolean(
       ctx.user.password_hash

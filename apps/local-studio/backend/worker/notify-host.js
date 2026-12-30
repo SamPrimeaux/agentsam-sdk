@@ -7,8 +7,10 @@ import {
   createNotificationOutboxStore, createImessageChannel, createPushChannel,
   toHandle, vapidPublicKey,
 } from "@inneranimalmedia/agentsam-communications";
-import { sendResendNotification } from "./resend-provider.js";
+import { platformMailReady, sendResendNotification } from "./resend-provider.js";
+import { CHANNEL_DEFAULTS } from "./studio-notification-settings.js";
 import { assertApprovalStepUp } from "./passkeys.js";
+import { createD1QueueControl, decideAgentApproval } from "@inneranimalmedia/agentsam-sdk/acp/dependencies";
 import { createStudioNotifyEvents } from "./studio-notify-events.js";
 
 const decode = (v) => { try { const o = JSON.parse(String(v || "{}")); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; } };
@@ -18,7 +20,7 @@ const sha256 = async (text) => hex(await crypto.subtle.digest("SHA-256", new Tex
 export async function loadNotifyPrefs(env, accountId) {
   const row = await env.DB.prepare("SELECT meta_json FROM accounts WHERE id = ? LIMIT 1").bind(accountId).first();
   const n = decode(row?.meta_json).notifications || {};
-  return { phone: typeof n.phone === "string" ? n.phone : "", channels: n.channels || {} };
+  return { phone: typeof n.phone === "string" ? n.phone : "", channels: n.channels || CHANNEL_DEFAULTS };
 }
 
 // The account's own verified Cloudflare sender, when the Worker has the EMAIL binding.
@@ -26,7 +28,7 @@ async function cloudflareSender(env, accountId) {
   if (!env.EMAIL?.send) return null;
   return Promise.resolve(env.DB.prepare(
     "SELECT a.address FROM email_addresses a JOIN email_domain_providers p ON p.id = a.email_domain_provider_id " +
-    "WHERE a.account_id = ? AND a.status = 'active' AND LOWER(COALESCE(a.provider, p.provider)) = 'cloudflare' " +
+    "WHERE a.account_id = ? AND p.account_id = a.account_id AND p.domain_id = a.domain_id AND a.status = 'active' AND a.address_type = 'sender' AND LOWER(p.provider) = 'cloudflare' AND LOWER(COALESCE(a.provider, p.provider)) = 'cloudflare' " +
     "AND p.can_send = 1 AND p.verification_status = 'verified' AND p.status = 'active' ORDER BY a.address LIMIT 1",
   ).bind(accountId).first()).then((row) => row?.address || null, () => null);
 }
@@ -105,14 +107,17 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
 
   const approvalDecision = async ({ accountId, approvalQueueId, decision, via }) => {
     if (!approvalQueueId) return;
-    // A text reply cannot carry a passkey assertion: high-risk asks stay
-    // pending for the dashboard. Denial by text still works.
-    if (decision === 'approved') await assertApprovalStepUp(null, env, accountId, approvalQueueId);
-    await env.DB.prepare(
-      "UPDATE agentsam_approval_queue SET status = ?, approved_by = ?, decided_at = unixepoch(), " +
-      "response_json = json_set(COALESCE(response_json, '{}'), '$.via', ?) " +
-      "WHERE id = ? AND account_id = ? AND status = 'pending'",
-    ).bind(decision, via, via, approvalQueueId, accountId).run();
+    // Channel delivery is not the decision authority. Apply the same
+    // expiry, account scope, execution step transition and run wake as web.
+    const row = await env.DB.prepare("SELECT status FROM agentsam_approval_queue WHERE id=? AND account_id=?").bind(approvalQueueId,accountId).first();
+    if (!row) throw new Error('approval_not_found');
+    // A text reply cannot carry a passkey assertion for a NEW high-risk decision.
+    if (decision === 'approved' && row.status === 'pending') await assertApprovalStepUp(null, env, accountId, approvalQueueId);
+    const result = await decideAgentApproval(env.DB, {
+      id: approvalQueueId, accountId, actorId: via, decision, via,
+      queueControl: createD1QueueControl(env.DB, { environment: env.AGENTSAM_ENVIRONMENT || "production", leaseOwner: "agentsam-control-plane" }),
+    });
+    if (result?.approval?.status !== decision) throw new Error('approval_decision_not_recorded');
   };
 
   const imessage = createImessageChannel({
@@ -144,7 +149,7 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
         html,
         context,
         purpose: "agent.notify",
-      }, { fetchImpl, ...(resolveCredential ? { resolveCredential } : {}) });
+      }, { fetchImpl, origin, ...(resolveCredential ? { resolveCredential } : {}) });
     },
     imessage_send: async ({ args, context }) =>
       imessage.send({ context, text: args.text, to: args.to, purpose: "agent.imessage" }),
@@ -181,9 +186,8 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
   };
 
   // Email delivery rides the same outbox so every channel leaves a receipt.
-  // A missing Resend connection throws resend_not_connected, which the
-  // fan-out records as a skip reason the Settings UI turns into a connect
-  // path — never a silent no-op.
+  // Accounts without their own Resend are served by the installation's mail.
+  // Only when neither exists does the refusal reach the Settings UI.
   const email = {
     async send({ context, subject, text, purpose = "notify.email", sourceId = null }) {
       const accountId = context?.accountId;
@@ -196,9 +200,9 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
       try {
         const sent = await sendAccountEmail(env, {
           accountId, subject, text, context, purpose,
-        }, { fetchImpl, ...(resolveCredential ? { resolveCredential } : {}) });
+        }, { fetchImpl, origin, ...(resolveCredential ? { resolveCredential } : {}) });
         await outbox.complete({ id: outboxId, accountId, ok: true, providerMessageId: sent.id || null, channel: "email" });
-        return { ok: true, outboxId, provider: sent.provider || "resend" };
+        return { ok: true, outboxId, provider: sent.provider };
       } catch (error) {
         const code = String(error?.code || error?.message || "email_send_failed").slice(0, 80);
         await outbox.complete({ id: outboxId, accountId, ok: false, errorCode: code, channel: "email" });
@@ -266,6 +270,7 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
     ).bind(accountId).first()).catch(() => null);
     const contact = await accountEmail(env, accountId);
     const cloudflare = await cloudflareSender(env, accountId);
+    const ownResend = Boolean(resend && Number(resend.enabled) === 1 && resend.setup_status === "connected");
     const recent = await Promise.resolve(env.DB.prepare(
       "SELECT channel, status, event_type, last_error, created_at FROM notification_outbox WHERE account_id = ? ORDER BY created_at DESC LIMIT 10",
     ).bind(accountId).all()).catch(() => ({ results: [] }));
@@ -280,10 +285,11 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
       },
       push: { configured: vapid, devices: devices.length },
       email: {
-        connected: Boolean(cloudflare) || Boolean(resend && Number(resend.enabled) === 1 && resend.setup_status === "connected"),
+        connected: Boolean(cloudflare) || ownResend || platformMailReady(env),
+        provider: cloudflare ? "cloudflare-email" : ownResend ? "resend" : platformMailReady(env) ? "platform" : null,
         setup_status: cloudflare ? "connected" : resend?.setup_status || "not_installed",
         has_address: Boolean(contact),
-        connect_path: "/admin/settings/plugins",
+        connect_path: "/admin/settings/customize?view=plugins",
       },
       imessage: { has_phone: Boolean(prefs.phone), pump: "mac" },
       recent: (recent.results || []).map((r) => ({
@@ -325,7 +331,7 @@ export async function handleNotifyRoutes(request, env, identity = {}) {
       const code = String(error?.code || error?.message || "test_failed").slice(0, 80);
       return reply({
         ok: false, error: code,
-        connect_path: code.startsWith("resend_") ? "/admin/settings/plugins" : "/admin/settings/notifications",
+        connect_path: code.startsWith("resend_") ? "/admin/settings/customize?view=plugins" : "/admin/settings/notifications",
       }, code === "vapid_not_configured" ? 503 : 409);
     }
   }
