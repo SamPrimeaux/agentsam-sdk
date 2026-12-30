@@ -5,14 +5,17 @@ import { AgentIdentitySurface, type AgentProfileTab } from "./agent-identity-sur
 import { snapshotSettingsWithTimeout } from "./snapshot-timeout";
 import { PluginMobileFlow } from "./plugin-mobile-flow";
 import { PluginSettingsPage, PluginToolsModal, IconDropzone } from "./plugin-settings-page";
-import { SettingsBillingPanel } from "./billing";
+import { SettingsBillingPanel, SettingsPlansPanel } from "./billing";
+import { SettingsUsageAnalytics } from "./usage-analytics";
 import { AccountAvatar, SettingsAccountPanel } from "./account";
 import { SettingsDesignSpecSheet } from "./design-spec";
 import { BrandPluginWorkspace } from "./brand-workspace";
 import { AgentInstructionsEditor } from "./agent-instructions-editor";
 import { SettingsStoragePanel } from "./storage";
 import { SettingsKeysPage } from "@inneranimalmedia/agentsam-key-manager/SettingsKeysPage";
-export { SettingsBillingPanel } from "./billing";
+export { SettingsBillingPanel, SettingsPlansPanel } from "./billing";
+export { SettingsUsageAnalytics } from "./usage-analytics";
+export { SettingsGearButton } from "./settings-gear";
 import { SettingsThemeGallery } from "./themes";
 import { CatalogRegistryView, type CatalogRegistryKind } from "./catalog-registry";
 import { CommandRegistryView, HooksRegistryView } from "./runtime-catalog";
@@ -3360,7 +3363,9 @@ function StorageView({ snapshot, host, onChanged }: {
 function UsageView({ snapshot, host }: { snapshot: SettingsSnapshot; host: SettingsHost }) {
   return (
     <>
+      <SettingsPlansPanel />
       <SettingsBillingPanel host={host} />
+      <SettingsUsageAnalytics usage={snapshot.usage} />
       <Section title="Measured platform usage" description="Usage estimates are separate from invoiced charges.">
         <p className="mb-3 text-xs text-muted-foreground">Recorded tool call costs are not the same as complete model, infrastructure, or invoice spending.</p>
         {snapshot.usage.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
