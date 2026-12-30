@@ -120,6 +120,11 @@ export function createPasswordResetService(config) {
       const { saltHex, hashHex } = await config.hashPassword(pwd);
       await config.updatePassword(user.id, hashHex, saltHex);
       await kv.delete(key);
+      // An already-committed password reset cannot be rolled back by a notification failure.
+      if (typeof config.sendResetCompletedEmail === 'function') {
+        try { await config.sendResetCompletedEmail({ email: user.email || normalized, name: user.name }); }
+        catch { console.error('[identity] password_reset_notification_failed'); }
+      }
       return { ok: true };
     },
   });

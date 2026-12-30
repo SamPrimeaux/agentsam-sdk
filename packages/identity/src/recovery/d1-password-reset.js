@@ -233,6 +233,11 @@ export function createD1PasswordResetService(config) {
       if (changedRows(results?.[0]) !== 1 || changedRows(results?.[1]) !== 1 || changedRows(results?.[2]) !== 1) {
         return { ok: false, error: 'Code expired or invalid. Request a new code.', status: 400 };
       }
+      // An already-committed password reset cannot be rolled back by a notification failure.
+      if (typeof config.sendResetCompletedEmail === 'function') {
+        try { await config.sendResetCompletedEmail({ email: user.email || normalized, name: user.name }); }
+        catch { console.error('[identity] password_reset_notification_failed'); }
+      }
       return { ok: true };
     },
   });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
+import { createCloudflareEmailAdapter } from '../../agentsam-communications/src/adapters.js';
 import { hashPassword } from '../src/core/password-crypto.js';
 import { createD1PasswordResetService } from '../src/recovery/d1-password-reset.js';
 import { test } from 'node:test';
@@ -145,4 +146,68 @@ test('existing short password can still authenticate', async () => {
   const { saltHex, hashHex } = await hashPassword('short');
   await adapter.createUser({ email: 'legacy@example.test', passwordHash: hashHex, salt: saltHex });
   assert.equal((await identity.loginWithPassword({ email: 'legacy@example.test', password: 'short' })).ok, true);
+});
+
+test('hosted recovery delivers the code and completion notice through the Cloudflare adapter without Resend', async () => {
+  const { db, sqlite, adapter, identity, app, routeRegistry } = boot();
+  const email = 'cloudflare-reset@example.test';
+  await identity.signup({ email, password: 'original-test-password' });
+  const outbound = [];
+  const company = { name: 'AgentSam Test', supportEmail: 'support@example.test' };
+  const mailAdapter = createCloudflareEmailAdapter({ sendEmail: async ({ message }) => {
+    outbound.push(message);
+    return { messageId: 'fixture-message-' + outbound.length };
+  } });
+  const brandedAdapter = { ...adapter, getCompanyByHost: async () => company, getDefaultCompany: async () => company };
+  const call = (path, body) => handleIdentityWorkerRequest(new Request('https://studio.test' + path, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  }), { DB: db, IDENTITY_RECOVERY_HMAC_SECRET: 'test-only-recovery-secret' }, {
+    adapter: brandedAdapter, identity, app, routeRegistry,
+    resolveCredential: async () => { throw new Error('must not resolve a Resend key'); },
+    sendTransactionalEmail: (message) => mailAdapter.send({ message }),
+  });
+  assert.equal((await call('/api/auth/password-reset/request', { email })).status, 200);
+  assert.equal(outbound.length, 1);
+  const code = outbound[0].text.match(/\b\d{6}\b/)[0];
+  assert.ok(outbound[0].html.includes(code));
+  assert.equal(outbound[0].from, company.supportEmail);
+  assert.equal(outbound[0].to, email);
+  const recovery = sqlite.prepare('SELECT code_hash FROM identity_recovery_attempts').get();
+  assert.notEqual(recovery.code_hash, code);
+  assert.equal((await call('/api/auth/password-reset/confirm', { email, code, password: 'replacement-test-password' })).status, 200);
+  assert.equal(outbound.length, 2);
+  assert.match(outbound[1].subject, /password was changed/);
+  assert.ok(!outbound[1].text.includes(code));
+  assert.equal((await call('/api/auth/login', { email, password: 'replacement-test-password' })).status, 200);
+});
+
+test('Cloudflare transport failures never fall through to Resend, and completion notice failure cannot undo reset', async () => {
+  const { db, adapter, identity, app, routeRegistry } = boot();
+  const email = 'email-failure@example.test';
+  await identity.signup({ email, password: 'original-test-password' });
+  const company = { name: 'AgentSam Test', supportEmail: 'support@example.test' };
+  const brandedAdapter = { ...adapter, getCompanyByHost: async () => company, getDefaultCompany: async () => company };
+  let fail = true;
+  let code;
+  let legacyResolutions = 0;
+  const call = (path, body) => handleIdentityWorkerRequest(new Request('https://studio.test' + path, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  }), { DB: db, IDENTITY_RECOVERY_HMAC_SECRET: 'test-only-recovery-secret' }, {
+    adapter: brandedAdapter, identity, app, routeRegistry,
+    resolveCredential: async () => { legacyResolutions++; return { value: 'not-used' }; },
+    sendTransactionalEmail: async (message) => {
+      if (fail) return { ok: false };
+      code = message.text.match(/\b\d{6}\b/)?.[0] || code;
+      return { ok: true };
+    },
+  });
+  assert.equal((await call('/api/auth/password-reset/request', { email })).status, 503);
+  assert.equal(legacyResolutions, 0);
+  fail = false;
+  assert.equal((await call('/api/auth/password-reset/request', { email })).status, 200);
+  assert.ok(code);
+  fail = true;
+  assert.equal((await call('/api/auth/password-reset/confirm', { email, code, password: 'replacement-test-password' })).status, 200);
+  assert.equal((await call('/api/auth/login', { email, password: 'replacement-test-password' })).status, 200);
+  assert.equal(legacyResolutions, 0);
 });
