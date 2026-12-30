@@ -232,12 +232,14 @@ export function buildDeliveryInventory(root, apps, { installed = false, platform
           const candidate = find({ platform, bundleId: row.id, appNames: [row.name + '.app'] });
           row.installation = { status: 'not-found', path: null, version: null, reason: 'No matching bundle found in standard locations or Spotlight; other installations may exist.' };
           if (candidate) {
+            const unverified = { status: 'unverified', path: candidate, version: null, reason: 'Bundle metadata could not be read or identifier did not match.' };
             try {
               const plist = JSON.parse(String(exec('plutil', ['-convert', 'json', '-o', '-', path.join(candidate, 'Contents/Info.plist')], { encoding: 'utf8', timeout: 3000 })));
-              if (plist.CFBundleIdentifier !== row.id) throw new Error('bundle_identifier_mismatch');
-              row.installation = { status: 'observed', path: candidate, version: plist.CFBundleShortVersionString || null, build: plist.CFBundleVersion || null, reason: 'Bundle identity read from Info.plist; execution and signature not verified.' };
+              row.installation = plist.CFBundleIdentifier === row.id
+                ? { status: 'observed', path: candidate, version: plist.CFBundleShortVersionString || null, build: plist.CFBundleVersion || null, reason: 'Bundle identity read from Info.plist; execution and signature not verified.' }
+                : unverified;
             } catch {
-              row.installation = { status: 'unverified', path: candidate, version: null, reason: 'Bundle metadata could not be read or identifier did not match.' };
+              row.installation = unverified;
             }
           }
         }
