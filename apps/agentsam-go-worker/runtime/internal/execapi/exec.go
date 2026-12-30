@@ -18,7 +18,8 @@ import (
 const (
 	defaultTimeoutMS = 1_800_000
 	maxTimeoutMS     = 7_200_000
-	maxCapturedBytes = 5 << 20 // 5MB per stream, then truncate
+	maxCapturedBytes = 5 << 20         // 5MB per stream, then truncate
+	execWaitDelay    = 2 * time.Second // bound draining inherited stdout/stderr pipes
 )
 
 type execRequest struct {
@@ -115,7 +116,8 @@ func execTimeout(ms int) time.Duration {
 type Result = execResponse
 
 // Run executes a command through exactly the path /v1/exec uses (host command
-// resolution, merged environment, capped output buffers). Callers inside the
+// resolution, merged environment, capped output buffers). This is not filesystem
+// or network isolation. Callers inside the
 // daemon, such as runtime verification, therefore exercise the real execution
 // path instead of a lookalike.
 func Run(ctx context.Context, command string, args []string, cwd string, env map[string]string, timeout time.Duration) Result {
@@ -127,6 +129,8 @@ func Run(ctx context.Context, command string, args []string, cwd string, env map
 func runCommand(ctx context.Context, req execRequest) execResponse {
 	bin := hostpath.ResolveCommand(req.Command)
 	cmd := exec.CommandContext(ctx, bin, req.Args...)
+	configureCancellation(cmd)
+	cmd.WaitDelay = execWaitDelay
 	if req.Cwd != "" {
 		cmd.Dir = req.Cwd
 	}
@@ -143,8 +147,8 @@ func runCommand(ctx context.Context, req execRequest) execResponse {
 
 	exitCode := 0
 	timedOut := false
-	if ctx.Err() == context.DeadlineExceeded {
-		timedOut = true
+	if ctx.Err() != nil {
+		timedOut = ctx.Err() == context.DeadlineExceeded
 		exitCode = -1
 	} else if runErr != nil {
 		if exitErr, ok := runErr.(*exec.ExitError); ok {
