@@ -1,6 +1,6 @@
 /**
  * Compatibility boundary for the existing IAM resource OAuth adapter.
- * Generic MCP OAuth is being developed in native/agentsam-rs/rmcp-client.
+ * Generic MCP OAuth is being developed in native/agentsam-machine/rmcp-client.
  * Do not add provider-specific authority here or switch existing consumers
  * until the native auth lifecycle is integrated and verified.
  */

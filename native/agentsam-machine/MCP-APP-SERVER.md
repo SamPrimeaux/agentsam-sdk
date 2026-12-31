@@ -1,8 +1,9 @@
 # AgentSam native MCP and app server
 
-Status: **prototype / not integrated**. This workspace is intentionally separate
-from the independently released agentsam-machine workspace. It does not
-change the existing application, daemon, authorization issuer, or SDK release.
+Status: **prototype / not integrated**. These crates share the existing agentsam-machine Cargo workspace and lockfile.
+They are separate, unpublished crates; the default members remain core and cli.
+This does not change the existing application, daemon, authorization issuer,
+or SDK release.
 
 - agentsam-rmcp-client: upstream RMCP 3.17.1, bounded public HTTP discovery,
   exact trusted-resource predicate and injected credential store selection.
@@ -13,7 +14,7 @@ change the existing application, daemon, authorization issuer, or SDK release.
   login, dynamic registration, tool invocation, account read, or execution
   authorization is offered by this app server yet.
 
-Run from this directory:
+Run from native/agentsam-machine:
 
     cargo test --workspace --locked
     cargo clippy --workspace --all-targets --locked -- -D warnings
