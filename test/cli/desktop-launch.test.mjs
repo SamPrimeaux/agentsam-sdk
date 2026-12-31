@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  DesktopLaunchError, buildOpenUrl, findDesktopApp, isDirectoryArg, launchDesktop, resolveProjectDir, writeWorkspaceHandoff,
+  DESKTOP_BUNDLE_ID, LEGACY_DESKTOP_BUNDLE_ID, DesktopLaunchError, buildOpenUrl, findDesktopApp, isDirectoryArg, launchDesktop, resolveProjectDir, writeWorkspaceHandoff,
 } from '../../src/cli/desktop-launch.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'as-launch-'));
@@ -71,13 +71,13 @@ test('workspace handoff creation prunes expired unredeemed token files', () => {
 test('findDesktopApp prefers canonical installs and ignores versioned/build/backup copies', () => {
   const versioned = '/Users/u/Applications/AgentSam 2.6.18.app';
   const out = [
-    '/Users/u/Library/Application Support/com.inneranimalmedia.local-studio/backups/AgentSam.app',
+    '/Users/u/Library/Application Support/com.inneranimalmedia.agentsam/backups/AgentSam.app',
     '/Users/u/iam-workspaces/x/installers/AgentSam.app',
     versioned,
     '/Users/u/worktrees/sdk/packages/agentsam-desktop-shell/target/release/bundle/macos/AgentSam.app',
     '/Applications/AgentSam.app',
   ].join('\n');
-  const exec = (spotlight, id = 'com.inneranimalmedia.local-studio') => (cmd) => {
+  const exec = (spotlight, id = 'com.inneranimalmedia.agentsam') => (cmd) => {
     if (cmd === '/usr/libexec/PlistBuddy') return id;
     if (spotlight === null) throw new Error('no spotlight');
     return spotlight;
@@ -105,7 +105,7 @@ test('launchDesktop uses argv and passes only the one-time token to the discover
   assert.deepEqual(calls[1].args, ['-a', '/Applications/AgentSam.app', `agentsamstudio://open?handoff=${token}`]);
   assert.equal(calls[1].cmd, 'open');
   assert.ok(!calls[1].opts.shell);
-  const handoffFile = path.join(home, 'Library', 'Application Support', 'com.inneranimalmedia.local-studio', 'handoffs', `${token}.json`);
+  const handoffFile = path.join(home, 'Library', 'Application Support', 'com.inneranimalmedia.agentsam', 'handoffs', `${token}.json`);
   assert.equal(JSON.parse(fs.readFileSync(handoffFile, 'utf8')).workspace_path, '/tmp/a b');
 });
 
@@ -116,7 +116,7 @@ test('launchDesktop removes an unredeemed handoff when LaunchServices fails', ()
     platform: 'darwin', find: () => '/Applications/AgentSam.app', home,
     projectDir: weird, token, run: () => { throw new Error('open failed'); },
   }), (error) => error.code === 'launch_failed');
-  const handoffFile = path.join(home, 'Library', 'Application Support', 'com.inneranimalmedia.local-studio', 'handoffs', `${token}.json`);
+  const handoffFile = path.join(home, 'Library', 'Application Support', 'com.inneranimalmedia.agentsam', 'handoffs', `${token}.json`);
   assert.equal(fs.existsSync(handoffFile), false);
 });
 
@@ -126,4 +126,29 @@ test('launchDesktop reports missing app and unsupported platform actionably', ()
   assert.throws(() => launchDesktop({ platform: 'linux' }), (e) => e.code === 'unsupported_platform');
   assert.throws(() => launchDesktop({ platform: 'darwin', find: () => '/x.app', run: () => { throw new Error('boom'); } }),
     (e) => e.code === 'launch_failed');
+});
+
+test('launch prefers the new bundle and uses the selected legacy bundle handoff path during migration', () => {
+  const calls = [];
+  const home = path.join(tmp, 'legacy-migration');
+  const token = 'd'.repeat(64);
+  const find = ({ bundleId }) => {
+    calls.push(bundleId);
+    return bundleId === LEGACY_DESKTOP_BUNDLE_ID ? '/Applications/AgentSam.app' : null;
+  };
+  launchDesktop({ platform: 'darwin', find, run: () => {}, home, projectDir: weird, token });
+  assert.deepEqual(calls, [DESKTOP_BUNDLE_ID, LEGACY_DESKTOP_BUNDLE_ID]);
+  assert.ok(fs.existsSync(path.join(home, 'Library', 'Application Support', LEGACY_DESKTOP_BUNDLE_ID, 'handoffs', token + '.json')));
+  assert.ok(!fs.existsSync(path.join(home, 'Library', 'Application Support', DESKTOP_BUNDLE_ID, 'handoffs', token + '.json')));
+  assert.throws(() => writeWorkspaceHandoff(weird, { home, bundleId: '../other' }), e => e.code === 'invalid_app_bundle');
+});
+
+test('explicit app selection writes handoffs for the actual verified bundle identity', () => {
+  const home = path.join(tmp, 'explicit-migration');
+  const token = 'e'.repeat(64);
+  launchDesktop({ platform: 'darwin', appPath: '/Applications/AgentSam.app', validateApp: p => p,
+    readBundleId: () => LEGACY_DESKTOP_BUNDLE_ID, run: () => {}, home, projectDir: weird, token });
+  assert.ok(fs.existsSync(path.join(home, 'Library', 'Application Support', LEGACY_DESKTOP_BUNDLE_ID, 'handoffs', token + '.json')));
+  assert.throws(() => launchDesktop({ platform: 'darwin', appPath: '/x.app', validateApp: p => p,
+    readBundleId: () => 'com.other.app', run: () => {} }), e => e.code === 'invalid_app_bundle');
 });

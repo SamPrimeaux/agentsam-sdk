@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { stagePlan, signArgs, stageRcHelper, RC_SERVICE_LABEL } from './stage-rc-helper.mjs';
+import { stagePlan, signArgs, stageRcHelper, nativeSigningPlan, RC_SERVICE_LABEL } from './stage-rc-helper.mjs';
 import { resolveSigningIdentity } from './signing-identity.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -112,7 +112,7 @@ test('stage plan signs inside-out and targets LaunchAgents', () => {
     plan.plistDest,
     '/tmp/AgentSam.app/Contents/Library/LaunchAgents/com.inneranimalmedia.agentsam-rc.plist',
   );
-  assert.deepEqual(plan.signOrder, ['helper', 'app']);
+  assert.deepEqual(plan.signOrder, ['agentsamd', 'agentsamd-rust', 'agentsam-swift-island', 'agentsam-rc-helper', 'app']);
   assert.equal(plan.identity, resolveSigningIdentity().identity);
 });
 
@@ -136,4 +136,20 @@ test('local bundle stages the LaunchAgent; release scripts are untouched', () =>
   assert.match(scripts['bundle:app:local'], /stage-rc-helper\.mjs --app src-tauri\/target\/release\/bundle\/macos\/AgentSam\.app$/);
   assert.ok(!scripts['bundle:app'].includes('stage-rc-helper'));
   assert.ok(!scripts.bundle.includes('stage-rc-helper'));
+});
+
+test('first-party executable identifiers are children of the new AgentSam bundle identity', () => {
+  const plan = nativeSigningPlan('/x.app/Contents');
+  assert.deepEqual(plan.map(p => p.identifier), [
+    'com.inneranimalmedia.agentsam.daemon',
+    'com.inneranimalmedia.agentsam.daemon.rust',
+    'com.inneranimalmedia.agentsam.island',
+    'com.inneranimalmedia.agentsam.remote',
+  ]);
+  assert.ok(!plan.some(p => p.name === 'node'));
+  assert.ok(plan.find(p => p.name === 'agentsam-rc-helper').required);
+  assert.deepEqual(signArgs('ABCDEF', '/x', plan[3].identifier), [
+    '--force', '--options', 'runtime', '--preserve-metadata=entitlements',
+    '--identifier', 'com.inneranimalmedia.agentsam.remote', '--sign', 'ABCDEF', '/x',
+  ]);
 });

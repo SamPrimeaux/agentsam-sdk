@@ -233,7 +233,7 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    const ID: &str = "com.inneranimalmedia.local-studio";
+    const ID: &str = "com.inneranimalmedia.agentsam";
     static NEXT: AtomicUsize = AtomicUsize::new(0);
 
     /// Fixture mirroring the macOS layout:

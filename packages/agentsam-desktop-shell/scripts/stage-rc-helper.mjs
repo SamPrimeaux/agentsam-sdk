@@ -5,7 +5,7 @@
 // bundle is built this step:
 //   1. copies the helper binary into Contents/MacOS/agentsam-rc-helper
 //   2. copies the LaunchAgent plist into Contents/Library/LaunchAgents/
-//   3. re-signs inside-out: helper first, then the app bundle, so the
+//   3. re-signs inside-out: first-party sidecars, then the app bundle, so the
 //      SMAppService agent and its host share one signing identity
 //   4. verifies the result with codesign --verify --deep --strict
 //
@@ -28,7 +28,7 @@
 // bundle contents. Wire this between `tauri build` (app only) and updater
 // artifact creation in the release pipeline.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveSigningIdentity } from './signing-identity.mjs';
@@ -37,19 +37,35 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHELL = path.resolve(HERE, '..');
 export const RC_SERVICE_LABEL = 'com.inneranimalmedia.agentsam-rc';
 export const RC_HELPER_NAME = 'agentsam-rc-helper';
+const MANIFEST = JSON.parse(readFileSync(path.join(SHELL, 'manifests', 'local-studio.json'), 'utf8'));
+// Code-signing identities (not launchd labels). Keep dependencies such as Node
+// truthful; Tauri signs those as dependencies, not as privacy-facing helpers.
+export function nativeSigningPlan(contents, bundleId = MANIFEST.bundle_identifier) {
+  return MANIFEST.native.sidecars
+    .filter(sidecar => sidecar.macos_signing_suffix)
+    .map(sidecar => ({
+      name: sidecar.id,
+      identifier: bundleId + '.' + sidecar.macos_signing_suffix,
+      target: path.join(contents, 'MacOS', sidecar.id),
+      required: sidecar.required_on.includes('macos'),
+    }));
+}
 export const DEFAULT_PLIST = path.join(
   SHELL, 'swift-rc-helper', 'launchd', RC_SERVICE_LABEL + '.plist',
 );
 
 export function stagePlan({ app, helper, plist = DEFAULT_PLIST, identity }) {
   const contents = path.join(app, 'Contents');
+  const nestedSigning = nativeSigningPlan(contents);
   return {
     helperDest: path.join(contents, 'MacOS', RC_HELPER_NAME),
     plistDest: path.join(contents, 'Library', 'LaunchAgents', RC_SERVICE_LABEL + '.plist'),
     identity: identity || resolveSigningIdentity().identity,
     // Inside-out signing order: nested code first, bundle last. Signing
     // the app before the helper invalidates the bundle seal.
-    signOrder: ['helper', 'app'],
+    signOrder: [...nestedSigning.map(item => item.name), 'app'],
+    nestedSigning,
+    appIdentifier: MANIFEST.bundle_identifier,
     verify: ['codesign', '--verify', '--deep', '--strict', app],
     plist,
     helper,
@@ -77,11 +93,12 @@ function run(command, args) {
 // Re-signing must not strip what Tauri applied: a real identity keeps the
 // hardened runtime and the existing identifier and entitlements (allow-jit).
 // Ad-hoc has neither a runtime flag nor anything worth preserving.
-export function signArgs(identity, target) {
+export function signArgs(identity, target, identifier) {
   const real = identity && identity !== '-';
   return [
     '--force',
-    ...(real ? ['--options', 'runtime', '--preserve-metadata=identifier,entitlements'] : []),
+    ...(real ? ['--options', 'runtime', '--preserve-metadata=' + (identifier ? 'entitlements' : 'identifier,entitlements')] : []),
+    ...(identifier ? ['--identifier', identifier] : []),
     '--sign', identity, target,
   ];
 }
@@ -97,6 +114,10 @@ export function stageRcHelper({ app, helper, plist, identity, dryRun = false }) 
   for (const [label, file] of [['app', app], ['helper', helper], ['plist', plan.plist]]) {
     if (!existsSync(file)) throw new Error(label + ' not found: ' + file);
   }
+  const info = spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', path.join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' });
+  if (info.status !== 0 || info.stdout.trim() !== plan.appIdentifier) {
+    throw new Error('application bundle ID does not match the Local Studio manifest');
+  }
   mkdirSync(path.dirname(plan.helperDest), { recursive: true });
   mkdirSync(path.dirname(plan.plistDest), { recursive: true });
   // Tauri's externalBin already placed the helper here; copying a file onto
@@ -104,10 +125,22 @@ export function stageRcHelper({ app, helper, plist, identity, dryRun = false }) 
   if (realpathSync(helper) !== realpathSync(plan.helperDest)) copyFileSync(helper, plan.helperDest);
   chmodSync(plan.helperDest, 0o755);
   copyFileSync(plan.plist, plan.plistDest);
-  // Inside-out: helper, then app. --force replaces the ad-hoc signature
+  // Inside-out: native executables, then app. --force replaces the ad-hoc signature
   // Tauri applied so both carry the same identity.
-  run('codesign', signArgs(plan.identity, plan.helperDest));
-  run('codesign', signArgs(plan.identity, app));
+  // Re-sign the first-party executable sidecars with stable, product-owned
+  // identifiers. Required binaries are not silently omitted. No service
+  // registration, permission grant, or credential operation occurs here.
+  for (const item of plan.nestedSigning) {
+    if (!existsSync(item.target)) {
+      if (item.required) throw new Error('required native executable not found: ' + item.name);
+      continue;
+    }
+    if (realpathSync(item.target) !== path.join(realpathSync(path.dirname(item.target)), item.name)) {
+      throw new Error('native executable must not be a symlink: ' + item.name);
+    }
+    run('codesign', signArgs(plan.identity, item.target, item.identifier));
+  }
+  run('codesign', signArgs(plan.identity, app, plan.appIdentifier));
   run(plan.verify[0], plan.verify.slice(1));
   return plan;
 }

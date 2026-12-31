@@ -4,7 +4,7 @@ The existing Apple consolidation, environment, RC and Vault lanes remain the own
 
 ## One desktop product (owner correction, 2026-12-29)
 
-The installable macOS product is `AgentSam.app` (`com.inneranimalmedia.local-studio`), built by this package's Local Studio manifest and Tauri release pipeline. Swift is an implementation language, not a second product identity: extend the existing Swift island, RC helper, Rust native commands and React product surfaces. A separate iOS app, if commissioned, belongs to the mobile application owner and uses existing shared contracts; it is not the desktop deliverable.
+The installable macOS product is `AgentSam.app` (`com.inneranimalmedia.agentsam`), built by this package's Local Studio manifest and Tauri release pipeline. Swift is an implementation language, not a second product identity: extend the existing Swift island, RC helper, Rust native commands and React product surfaces. A separate iOS app, if commissioned, belongs to the mobile application owner and uses existing shared contracts; it is not the desktop deliverable.
 
 The unmerged `AgentSamNative.app` / `native-preview` experiment at commits `7279145f0` and `8a472ec46` is superseded as a product target. Its history is retained for selective recovery; no independent application, session store, duplicate OAuth broker, or widget bundle is shipped. The application gate rejects independent macOS Xcode application targets in this desktop shell. The actual desktop account portal consumes the existing Identity public-config readiness, distinguishes the dedicated Google Desktop credential from browser OAuth, and offers the existing Inner Animal Media handoff. No new authorization authority or hard-coded installation URL.
 
@@ -32,3 +32,30 @@ The unmerged `AgentSamNative.app` / `native-preview` experiment at commits `7279
 ## Required next gates
 
 Native packaged test on clean Mac: verify helper identity, absence of surprise prompts, real app-process TCC permission boundaries and revocation; then per-feature functional proof. iOS simulator plus device tests for biometric and widget paths. The existing .agentsam distribution-desktop desktop-verify operation now runs the native capability and expiring power smoke test against the final bundled helper and saves its receipt; the remaining per-feature gates belong in the same runner. Test Intel and supported older macOS fallbacks. Do not enable production KMS grants or migrate existing ciphertext as part of this Apple diagnostic slice.
+
+## Bundle identity cutover — acceptance required before release
+
+The owner-approved Apple identity is `com.inneranimalmedia.agentsam`.
+Keep `local-studio` as the immutable portable app ID and `agentsamstudio`
+as the compatible deep-link scheme. The CLI prefers the new bundle, but
+can launch the old bundle and creates handoffs in the selected bundle's
+data directory. The candidate's signed native executable identifiers are
+declared in the existing manifest; the bundle verifier checks them and
+the shared signing team. Node remains a truthful bundled dependency.
+
+**Not an installed migration:** do not publish/install the renamed bundle
+over an existing installation until the application-data directory,
+WebKit storage/preferences, local identity database, workspace/CAD state,
+Keychain access, device key and updater path have been verified with
+backup/rollback and old app processes stopped. Do not silently recreate
+credentials or overwrite an existing destination. Existing launchd job
+labels remain stable during this preparation. In a separate authorized
+cutover, adopt bundle-managed service registration for the existing
+agentsamd and iMessage pump, with exactly one running service per role.
+Preserve independent headless CLI installations and their user-approved
+service lifecycle. No TCC reset, blanket permission grant or service
+registration is performed by packaging.
+
+A real development-signed copy can validate the bundle seal and signing
+identity, but it does not prove macOS Background Items display text,
+first-run consent, entitlement continuity, or notarized distribution.

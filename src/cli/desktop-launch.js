@@ -17,7 +17,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const DESKTOP_BUNDLE_ID = 'com.inneranimalmedia.local-studio';
+export const DESKTOP_BUNDLE_ID = 'com.inneranimalmedia.agentsam';
+export const LEGACY_DESKTOP_BUNDLE_ID = 'com.inneranimalmedia.local-studio';
+const SUPPORTED_BUNDLE_IDS = new Set([DESKTOP_BUNDLE_ID, LEGACY_DESKTOP_BUNDLE_ID]);
 export const DESKTOP_URL_SCHEME = 'agentsamstudio';
 const APP_NAME = 'AgentSam.app';
 // Old names may share the bundle identifier, but are never automatic launch targets.
@@ -89,7 +91,12 @@ export function validateDesktopApp(appPath, { fsImpl = fs, exec = execFileSync, 
   if (!real || path.extname(real).toLowerCase() !== '.app') {
     throw new DesktopLaunchError('invalid_app_path', 'Select an AgentSam .app bundle.');
   }
-  const plist = path.join(real, 'Contents', 'Info.plist');
+  readDesktopBundleIdentifier(real, exec);
+  return real;
+}
+
+function readDesktopBundleIdentifier(app, exec = execFileSync) {
+  const plist = path.join(app, 'Contents', 'Info.plist');
   let id;
   try {
     id = String(exec('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', plist], {
@@ -98,10 +105,10 @@ export function validateDesktopApp(appPath, { fsImpl = fs, exec = execFileSync, 
   } catch {
     throw new DesktopLaunchError('invalid_app_bundle', 'Could not validate the selected app bundle. Select a built AgentSam .app.');
   }
-  if (id !== DESKTOP_BUNDLE_ID) {
+  if (!SUPPORTED_BUNDLE_IDS.has(id)) {
     throw new DesktopLaunchError('invalid_app_bundle', 'The selected bundle is not an AgentSam desktop app.');
   }
-  return real;
+  return id;
 }
 
 const HANDOFF_TTL_MS = 60_000;
@@ -113,11 +120,15 @@ export function writeWorkspaceHandoff(realDir, {
   fsImpl = fs,
   token = randomBytes(32).toString('hex'),
   now = Date.now(),
+  bundleId = DESKTOP_BUNDLE_ID,
 } = {}) {
+  if (!SUPPORTED_BUNDLE_IDS.has(bundleId)) {
+    throw new DesktopLaunchError('invalid_app_bundle', 'Unrecognized AgentSam bundle identity.');
+  }
   if (!HANDOFF_TOKEN_RE.test(token)) {
     throw new DesktopLaunchError('invalid_handoff_token', 'Invalid desktop workspace handoff token.');
   }
-  const directory = path.join(home, 'Library', 'Application Support', DESKTOP_BUNDLE_ID, 'handoffs');
+  const directory = path.join(home, 'Library', 'Application Support', bundleId, 'handoffs');
   fsImpl.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const directoryStat = fsImpl.lstatSync(directory);
   if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()) {
@@ -186,6 +197,7 @@ export function launchDesktop({
   platform = process.platform,
   find = findDesktopApp,
   validateApp = validateDesktopApp,
+  readBundleId = readDesktopBundleIdentifier,
   run = execFileSync,
   home = os.homedir(),
   fsImpl = fs,
@@ -196,7 +208,21 @@ export function launchDesktop({
     throw new DesktopLaunchError('unsupported_platform',
       `Desktop launch is currently supported on macOS only (this is ${platform}). Use: agentsam`);
   }
-  const app = appPath ? validateApp(appPath, { fsImpl, home }) : find({ platform, home });
+  let bundleId = DESKTOP_BUNDLE_ID;
+  let app;
+  if (appPath) {
+    app = validateApp(appPath, { fsImpl, home });
+    bundleId = readBundleId(app);
+    if (!SUPPORTED_BUNDLE_IDS.has(bundleId)) {
+      throw new DesktopLaunchError('invalid_app_bundle', 'The selected bundle is not an AgentSam desktop app.');
+    }
+  } else {
+    app = find({ platform, home, bundleId });
+    if (!app) {
+      bundleId = LEGACY_DESKTOP_BUNDLE_ID;
+      app = find({ platform, home, bundleId });
+    }
+  }
   if (!app) {
     throw new DesktopLaunchError('app_not_installed',
       'No installed AgentSam desktop app could be located.\n' +
@@ -204,7 +230,7 @@ export function launchDesktop({
       '  Terminal agent (no desktop app needed): agentsam');
   }
   const args = ['-a', app];
-  const handoff = projectDir ? writeWorkspaceHandoff(projectDir, { home, fsImpl, token, now: now() }) : null;
+  const handoff = projectDir ? writeWorkspaceHandoff(projectDir, { home, fsImpl, token, now: now(), bundleId }) : null;
   if (handoff) args.push(buildOpenUrl(handoff.token));
   try {
     run('open', args, { stdio: 'ignore' });
