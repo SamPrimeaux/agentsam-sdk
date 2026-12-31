@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createSqliteD1 } from './work-sqlite-d1.js';
 import { handleWorkflowCanvasRequest, loadAccountWorkflow } from './work-workflows.js';
-import { analyzeWorkflow, executeCanvasWorkflow } from './work-workflow-runtime.js';
+import { analyzeWorkflow, executeCanvasWorkflow, matchesSchema, supportedSchema } from './work-workflow-runtime.js';
 
 function fixture(t) {
   const DB = createSqliteD1();
@@ -585,4 +585,18 @@ test('analyze rejects parallel shapes the runner cannot execute safely', async t
   await check({ ...base, edges: [...base.edges.filter(edge => edge.fromNodeKey !== 'c'), link('c', 'done')] }, /cannot contain an output/);
   await check({ ...base, nodes: base.nodes.map(node => node.nodeKey === 'b' ? { nodeKey: 'b', kind: 'approval', title: 'Review', config: { action_summary: 'x' } } : node) }, /cannot contain an approval/);
   await check({ ...base, edges: [...base.edges.filter(edge => edge.fromNodeKey !== 'b'), link('b', 'a')] }, /cannot share a step|cannot enter/);
+});
+
+test('ACP workflow timeout schemas accept and enforce finite numeric bounds', () => {
+  const schema = { type: 'object', required: ['timeout_ms'], additionalProperties: false,
+    properties: { timeout_ms: { type: 'integer', minimum: 1000, maximum: 7200000, default: 30000 } } };
+  assert.equal(supportedSchema(schema), true);
+  for (const timeout_ms of [1000, 30000, 7200000]) assert.equal(matchesSchema({ timeout_ms }, schema), true);
+  for (const timeout_ms of [999, 7200001, 1000.5, '30000', NaN, Infinity]) assert.equal(matchesSchema({ timeout_ms }, schema), false);
+  assert.equal(matchesSchema({}, schema), false);
+  assert.equal(supportedSchema({ type: 'number', minimum: '1000' }), false);
+  assert.equal(supportedSchema({ type: 'number', maximum: Infinity }), false);
+  assert.equal(supportedSchema({ type: 'number', minimum: 2, maximum: 1 }), false);
+  assert.equal(supportedSchema({ type: 'number', exclusiveMinimum: 1 }), false);
+  assert.equal(matchesSchema(-0.5, { type: 'number', minimum: -0.5, maximum: 0.5 }), true);
 });
