@@ -9,6 +9,8 @@ dependencies = [
  "agentsam-mcp",
  "agentsam-rmcp-client",
  "serde_json",
+ "tokio",
+ "url",
 ]
 
 [[package]]

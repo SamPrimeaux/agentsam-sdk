@@ -1,18 +1,24 @@
 # AgentSam native MCP and app server
 
-Status: **prototype / not integrated**. These crates share the existing agentsam-machine Cargo workspace and lockfile.
+Status: **native SDK discovery integrated; full application lifecycle not release-ready**.
+These crates share the existing agentsam-machine Cargo workspace and lockfile.
 They are separate, unpublished crates; the default members remain core and cli.
-This does not change the existing application, daemon, authorization issuer,
-or SDK release.
+The native app server is a host-owned stdio process, not an authorization issuer,
+daemon replacement or standalone network service. The managed release must
+bundle a compatible, verified executable before the native transport is selected.
 
-- agentsam-rmcp-client: upstream RMCP 3.17.1, bounded public HTTP discovery,
+- agentsam-rmcp-client: upstream RMCP 3.17.1, bounded public and explicitly resource-bound HTTP discovery,
   exact trusted-resource predicate and injected credential store selection.
 - agentsam-mcp: read-only status view of existing agentsam.mcp.authority.v1
   configuration files. No new persistence. Presence does not imply readiness.
-- agentsam-app-server: experimental local JSON-RPC stdio process with
-  mcpServerStatus/list and config/mcpServer/reload (fresh read). No networking,
-  login, dynamic registration, tool invocation, account read, or execution
-  authorization is offered by this app server yet.
+- agentsam-app-server: versioned local JSON-RPC stdio process (agentsam.app.v1)
+  with initialize, mcpServerStatus/list, config/mcpServer/reload, and mcp/tools/list.
+  The SDK's existing MCP discovery selects this transport when a compatible
+  managed binary and an eligible exact resource-bound server are present.
+  Credentials are transmitted only over the private child stdin after protocol
+  negotiation; no tokens in argv, environment, errors or application status.
+  Generic OAuth acquisition/refresh, tool invocation, application sessions,
+  streaming runs and execution authorization remain outside this slice.
 
 Run from native/agentsam-machine:
 
@@ -26,9 +32,20 @@ Run the experimental binary only with a host-selected directory:
       target/debug/agentsam-app-server --mcp-dir "$HOME/.agentsam/mcp"
 
 Do not expose the binary directly on a network. The current caller supplies a
-directory and is responsible for local host access. All connection records
-are unverified. The public discovery library is independently tested through
-a loopback Streamable HTTP fixture, not connected to app-server or production.
+directory and is responsible for local host access. Configuration records are always unverified. Native discovery is tested via SDK
+→ app-server → RMCP → actual loopback Streamable HTTP, including an exact-bound
+bearer. The existing SDK host remains responsible for connection selection,
+resource/installation authorization, credential resolution and policy; the
+Rust client does not acquire, persist or refresh credentials. Native failure
+does not imply a different provider or transport should be selected.
+The initialize transport advertises the newest protocol with an initialize
+lifecycle (currently 2025-11-25); do not switch it to a discover-only protocol
+without conformance proof.
+
+After building the binary, exercise the actual SDK bridge:
+
+    AGENTSAM_TEST_NATIVE_APP_SERVER="$PWD/target/debug/agentsam-app-server" \
+      node --test ../../test/cli/native-app-server-mcp.test.mjs
 
 ## Required integration cutover
 
@@ -37,8 +54,8 @@ a loopback Streamable HTTP fixture, not connected to app-server or production.
    discovery, CIMD/DCR/pre-registered clients and refresh; test rotation,
    replay, scoped consent and backend failures. The store-selection primitive
    is not an OS keyring/file implementation and has no token persistence.
-2. Use RMCP authenticated transport and existing runtime-protocol authority
-   for permitted connections, operation execution, and cancellation. Deny
+2. Extend the authenticated native discovery transport through existing runtime-protocol authority
+   for permitted operation execution and cancellation. Deny
    redirects and never send platform authentication to an untrusted resource.
 3. Drive OAuth start/completion through the app server, including correlated
    login IDs and redacted errors. Switch the existing CLI/desktop/web adapters

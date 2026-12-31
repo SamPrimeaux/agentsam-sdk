@@ -9,3 +9,5 @@ publish = false
 agentsam-mcp = { path = "../mcp" }
 agentsam-rmcp-client = { path = "../rmcp-client" }
 serde_json.workspace = true
+tokio.workspace = true
+url.workspace = true

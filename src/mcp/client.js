@@ -9,6 +9,7 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { assertApprovedBrowserMcpStdio } from './browsermcp.js';
+import { listNativeMcpTools } from './native-app-server.js';
 import { createRequire } from 'node:module';
 import { EXECUTION_TIMEOUTS, boundedTimeoutMs, mcpToolTimeoutMs } from '../../packages/runtime-protocol/src/timeouts.js';
 
@@ -181,6 +182,11 @@ export async function pingMcpServer(serverConfig = {}, options = {}) {
 }
 
 export async function listMcpTools(serverConfig = {}, options = {}) {
+  // Native discovery consumes the same host-selected connection. Preserve
+  // the existing adapter for uninstalled native runtime/legacy transports.
+  const native = await listNativeMcpTools(serverConfig, options);
+  if (native !== null) return native;
+
   const connected = await withMcpClient(
     serverConfig,
     async (client) => client.listTools(),

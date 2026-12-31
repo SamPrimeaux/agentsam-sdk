@@ -1,8 +1,9 @@
 //! Native MCP client primitives. No account identity or credential registry.
 use rmcp::{
-    model::Tool,
+    model::{ClientCapabilities, ClientConfig, Implementation, ProtocolVersion, Tool},
+    service::ClientInitializeError,
     transport::streamable_http_client::{
-        StreamableHttpClientTransport, StreamableHttpClientTransportConfig,
+        StreamableHttpClientTransport, StreamableHttpClientTransportConfig, StreamableHttpError,
     },
     ServiceExt,
 };
@@ -89,36 +90,131 @@ pub enum ProbeError {
     Client,
     Timeout,
     Initialization,
+    InitializationAuth,
+    InitializationProtocol,
+    InitializationTransport,
+    InitializationRejected,
     Discovery,
 }
 
-/// Read-only MCP handshake and discovery using the upstream Rust SDK.
-/// This deliberately does not retry a different destination or transport.
-/// Credentials are not accepted here until the host's resource-bound provider
-/// is integrated. Public loopback is useful for local conformance fixtures.
+fn initialize_error(error: &ClientInitializeError) -> ProbeError {
+    use ClientInitializeError::*;
+    match error {
+        LegacyFallbackFailed { fallback, .. } => initialize_error(fallback),
+        NoCompatibleProtocolVersion { .. }
+        | NoPreferredProtocolVersion
+        | ExpectedInitResponse(_)
+        | ExpectedInitResult(_)
+        | ResponseDecode { .. }
+        | ConflictInitResponseId(..)
+        | UncorrelatedErrorResponse { .. } => ProbeError::InitializationProtocol,
+        JsonRpcError(_) => ProbeError::InitializationRejected,
+        TransportError { error, .. } => {
+            match error
+                .error
+                .downcast_ref::<StreamableHttpError<reqwest::Error>>()
+            {
+                Some(
+                    StreamableHttpError::AuthRequired(_)
+                    | StreamableHttpError::InsufficientScope(_),
+                ) => ProbeError::InitializationAuth,
+                Some(
+                    StreamableHttpError::Deserialize(_)
+                    | StreamableHttpError::UnexpectedContentType(_)
+                    | StreamableHttpError::MissingSessionIdInResponse,
+                ) => ProbeError::InitializationProtocol,
+                Some(StreamableHttpError::HttpStatus(_)) => ProbeError::InitializationRejected,
+                _ => ProbeError::InitializationTransport,
+            }
+        }
+        _ => ProbeError::Initialization,
+    }
+}
+
+/// Read-only MCP handshake and discovery using upstream RMCP. The caller
+/// selects the concrete destination. No redirect, different transport, or
+/// credential-store fallback is performed here.
 pub async fn discover_public_tools(url: &Url, budget: Duration) -> Result<Vec<Tool>, ProbeError> {
+    discover_tools(url, None, budget).await
+}
+
+/// Discover with a bearer explicitly resolved by the host for this resource.
+/// The host retains account/installation ownership, OAuth and token custody.
+/// This client must never acquire or refresh a credential independently.
+pub async fn discover_bound_tools(
+    url: &Url,
+    resource: &Url,
+    token: &str,
+    budget: Duration,
+) -> Result<Vec<Tool>, ProbeError> {
+    if url != resource
+        || token.is_empty()
+        || token.len() > 32 * 1024
+        || token
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+    {
+        return Err(ProbeError::InvalidDestination);
+    }
+    discover_tools(url, Some(token), budget).await
+}
+
+async fn discover_tools(
+    url: &Url,
+    token: Option<&str>,
+    budget: Duration,
+) -> Result<Vec<Tool>, ProbeError> {
     let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     if url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
         || url.fragment().is_some()
         || !((url.scheme() == "https") || (url.scheme() == "http" && loopback))
+        // A bearer may be sent only over HTTPS or to an explicitly bound
+        // loopback server on this host (local MCP development).
+        || budget.is_zero()
     {
         return Err(ProbeError::InvalidDestination);
     }
 
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Some(token) = token {
+        let mut value = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|_| ProbeError::InvalidDestination)?;
+        value.set_sensitive(true);
+        headers.insert(reqwest::header::AUTHORIZATION, value);
+    }
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .default_headers(headers)
+        .user_agent(concat!(
+            "AgentSam-App-Server/",
+            env!("CARGO_PKG_VERSION"),
+            " (MCP Client)"
+        ))
         .connect_timeout(budget)
+        .timeout(budget)
         .build()
         .map_err(|_| ProbeError::Client)?;
-    let transport = StreamableHttpClientTransport::with_client(
-        client,
-        StreamableHttpClientTransportConfig::with_uri(url.as_str()),
-    );
+    let mut config = StreamableHttpClientTransportConfig::with_uri(url.as_str());
+    config.max_json_response_size = 4 * 1024 * 1024;
+    config.max_error_response_size = 0;
+    config.reinit_on_expired_session = false;
+    let transport = StreamableHttpClientTransport::with_client(client, config);
 
     tokio::time::timeout(budget, async {
-        let service = ().serve(transport).await.map_err(|_| ProbeError::Initialization)?;
+        // The initialize lifecycle must advertise a protocol version that
+        // actually supports initialize, rather than RMCP's newer discover-only
+        // version. This is a transport contract, not a provider exception.
+        let handshake = ClientConfig::new(
+            ClientCapabilities::default(),
+            Implementation::new("agentsam-app-server", env!("CARGO_PKG_VERSION")),
+        )
+        .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE);
+        let service = handshake
+            .serve(transport)
+            .await
+            .map_err(|error| initialize_error(&error))?;
         let tools = service
             .list_all_tools_with_max_pages(20)
             .await
