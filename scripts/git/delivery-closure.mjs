@@ -42,11 +42,14 @@ const worktrees=exec(['worktree','list','--porcelain']).split(/\n\n+/).map(block
 const audit=worktrees.map(w=>{
  const location=w.worktree;
  const branch=w.branch?.replace(/^refs\/heads\//,'')??null;
- const clean=exec(['status','--porcelain'],location)==='';
- const head=exec(['rev-parse','HEAD'],location);
+ // A registered worktree may live on an unmounted external disk. Its recorded
+ // HEAD is useful evidence, but neither cleanliness nor access is proved.
+ let clean=null,head=w.HEAD??null;
+ try{clean=exec(['status','--porcelain'],location)==='';head=exec(['rev-parse','HEAD'],location);}catch{clean=null;}
+ if(clean===null) return {path:location,branch,head,clean,merged_into_origin_main:null,merged_via:null,protected:true,action:'preserve-unavailable'};
  const via=mergedVia(branch,head);
  const merged=via!==null;
- const protectedTree=location===current||location===worktrees[0]?.worktree||branch==='main'||branch==='master'||!!w.detached||!!w.bare;
+ const protectedTree=location===current||location===worktrees[0]?.worktree||branch==='main'||branch==='master'||!!w.detached||!!w.bare||!!w.locked;
  return {path:location,branch,head,clean,merged_into_origin_main:merged,merged_via:via,protected:protectedTree,
   action:(!protectedTree&&clean&&merged)?'safe-prune-candidate':!clean?'preserve-dirty':isEmpty(branch,head)?(protectedTree?'preserve-protected':'preserve-empty'):!merged?'preserve-unmerged':'preserve-protected'};
 });

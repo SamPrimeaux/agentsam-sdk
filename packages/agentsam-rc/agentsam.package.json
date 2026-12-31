@@ -43,7 +43,13 @@
   },
   "evidence": {
     "directory": "packages/agentsam-rc",
-    "readme": "packages/agentsam-rc/README.md"
+    "readme": "packages/agentsam-rc/README.md",
+    "runtime_proof": "standalone-mcp-package-acceptance",
+    "tests": [
+      "packages/agentsam-rc/tests/standalone.test.mjs",
+      "test/acceptance/rc-acceptance.mjs"
+    ],
+    "host_integration": "not-verified"
   },
   "review_required": [
     "runtime-readiness"

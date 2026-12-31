@@ -126,9 +126,14 @@ export async function handleSdkProviderCredentialRequest(request, env, options =
     cloudflareAccountId = [...accountIds][0] || null;
   }
 
-  const candidateRows = credentialId
-    ? [selected]
-    : [...new Map(rows.map((row) => [String(row.service_name || '').toLowerCase(), row])).values()];
+  // Rows are newest first. Retain the first row for each service, then pass
+  // that exact ID into the Vault so validation and decryption concern one row.
+  const latestByService = new Map();
+  for (const row of rows) {
+    const service = clean(row.service_name).toLowerCase();
+    if (!latestByService.has(service)) latestByService.set(service, row);
+  }
+  const candidateRows = credentialId ? [selected] : [...latestByService.values()];
   if (!candidateRows.length) {
     return json({
       ok: false,
@@ -162,13 +167,14 @@ export async function handleSdkProviderCredentialRequest(request, env, options =
     credential = await resolveCredential(env, accountId, {
       provider: serviceName,
       kind: 'provider_api_key',
-      credentialId: credentialId || undefined,
-      allowLatest: !credentialId,
+      credentialId: candidateRows[0].id,
+      allowLatest: false,
       actor: 'agentsam:cli:model-runtime',
     });
   } catch (error) {
     const code = clean(error?.code || error?.message);
     if (code === 'provider_connection_required') return json({ ok: false, error: code }, 409);
+    if (code === 'provider_credential_wrong_kind') return json({ ok: false, error: code }, 422);
     if (code === 'credential_scope_not_granted') return json({ ok: false, error: code }, 403);
     return json({ ok: false, error: 'provider_credential_resolution_failed' }, 503);
   }

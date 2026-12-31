@@ -52,14 +52,8 @@ export function toolApprovalKey(capabilityId, input = {}) {
       Object.keys(input??{}).every(k=>k==='command'))return `${id}:${command}`;
   if (id === 'terminal.exec' && /^[A-Za-z0-9._+-]+$/.test(command) &&
       Object.keys(input??{}).every(k=>k==='command'))return `${id}:${command}`;
-  if (id === 'sam.superbash') {
-    // Always-allow applies to one script/artifact and relative cwd, not
-    // to arbitrary future shell commands.
-    const source = typeof input?.script === 'string' ? input.script : String(input?.scriptArtifactRef || '');
-    const cwd = String(input?.relativeCwd || '.');
-    const digest = createHash('sha256').update(source + '\0' + cwd).digest('hex').slice(0, 24);
-    return 'sam.superbash:' + digest;
-  }
+  // SuperBash also uses the full invocation. Legacy script-only grants must
+  // be explicitly renewed because they did not bind all execution inputs.
   return exactKey(id,input);
 }
 
@@ -83,4 +77,40 @@ export function grantExecutionApproval({ cwd, key, label = '' }, options = {}) {
 
 export function listExecutionApprovals(options = {}) {
   return readStore(options).approvals.map((row) => ({ ...row }));
+}
+
+// Existing runtime/registry effect vocabularies. Only literal 'none' is
+// unconditionally read-only; a valid mutating effect still requires consent.
+// An undeclared or novel effect must be classified by its runtime first.
+const DECLARED_EFFECTS = new Set([
+  'none', 'artifact-write', 'delegated-execution', 'external-write',
+  'filesystem', 'filesystem-write', 'local-runtime', 'local-state',
+  'network-optional', 'network-read', 'network+filesystem;R2-only-with-explicit-authorization',
+  'local_write', 'remote_read', 'remote_write', 'deploy', 'billable', 'oauth',
+  'project-write', 'runtime', 'draft_create', 'draft_destructive_remove',
+  'draft_reorder', 'draft_restore', 'draft_soft_remove', 'draft_update', 'draft_visibility',
+  'live_publish', 'media_asset_create', 'media_derivative_create',
+  'media_draft_create', 'script_artifact_write', 'shell_execution',
+]);
+
+/**
+ * Decide the local CLI approval route, without granting any new permissions.
+ * Account authentication ('owner') is not action consent. Hosted ACP runs
+ * cannot consume local machine grants, which have no account/run binding.
+ */
+export function executionApprovalRoute(request, state = {}) {
+  const sideEffects = request?.descriptor?.side_effects;
+  if (typeof request?.capability_id !== 'string' || !request.capability_id.trim() ||
+      !DECLARED_EFFECTS.has(sideEffects)) {
+    return { status: 'denied', sideEffects: 'unknown' };
+  }
+  if (sideEffects === 'none') return { status: 'approved', sideEffects };
+
+  const key = toolApprovalKey(request.capability_id, request.input);
+  if (!state.acpRunId && state.cwd && state.home &&
+      isExecutionApproved({ cwd: state.cwd, key }, { home: state.home })) {
+    return { status: 'approved', sideEffects, key };
+  }
+  const canPrompt = !state.acpRunId && (state.interactive === true || state.execApprovalMode === 'prompt');
+  return { status: canPrompt ? 'prompt' : 'pending', sideEffects, key };
 }

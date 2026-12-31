@@ -112,7 +112,7 @@ export function createShellSamAdapter({ state, authorize, trustedIdentity = null
   const permit = async ({operation,policy,input,identity}) => {
     if (!readTrustedIdentity()) return false;
     return (await authorize({capability_id:operation,input,descriptor:{
-      side_effects: ['read','platform_read','script_artifact_read'].includes(policy?.effect) ? 'none' : policy?.effect || 'local_write',
+      side_effects: ['read','platform_read','script_artifact_read'].includes(policy?.effect) ? 'none' : policy?.effect,
     }})) === true;
   };
   const resolvePrincipal = async () => {

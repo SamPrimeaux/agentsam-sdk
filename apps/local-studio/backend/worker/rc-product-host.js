@@ -15,6 +15,7 @@ import { createAccountOwnedD1OAuthStore, createAccountOwnedD1ConsentStateStore }
 import { resolveRcHostAuthority } from './rc-host-authority.js';
 import { createHostedIssuerVaultStore } from './issuer-vault-store.js';
 import { createIssuerKeyManager } from '@inneranimalmedia/agentsam-identity/oauth/issuer-keys';
+import { createHostedWorkloadExchange } from './workload-federation-host.js';
 import { deriveVaultPurposeKey } from '@inneranimalmedia/agentsam-vault/crypto';
 import { createRcRuntimeBindings } from './terminal-runtime-host.js';
 import { createRcMachineToolBinding } from './terminal-tool-authorization.js';
@@ -102,13 +103,22 @@ export async function isAccountOwnedOAuthSchemaReady(db) {
 
 async function build(env, origin, { readSession, loginPath }, key, consentKey, authority) {
   const bindings = createRcRuntimeBindings(env);
+  const store = createAccountOwnedD1OAuthStore(env.DB, {
+    dcrOwner: { accountId: CONFIG.registrant_account_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
+  });
+  let tokenExchange = null;
+  try {
+    tokenExchange = createHostedWorkloadExchange(env, {
+      issuer: origin, key, store, config: authority.metadata.workload_federation,
+    });
+  } catch {
+    // Invalid optional trust cannot advertise exchange or break normal OAuth.
+    console.error(JSON.stringify({ event: 'workload_federation_config_invalid' }));
+  }
   return createAgentSamRcServer({
     issuer: origin, resource: `${origin}/mcp`,
     ...(CONFIG.identity_resource_path ? { identityResource: origin + CONFIG.identity_resource_path } : {}),
-    store: createAccountOwnedD1OAuthStore(env.DB, {
-      dcrOwner: { accountId: CONFIG.registrant_account_id },
-      dcrClientIdPrefix: CONFIG.client_id_prefix,
-    }),
+    store, tokenExchange,
     dcrClientIdPrefix: CONFIG.client_id_prefix,
     resolveSigningKey: async () => key,
     consentSecret: consentKey,

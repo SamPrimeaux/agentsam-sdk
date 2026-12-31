@@ -1,3 +1,4 @@
+import { resolveCloudflareProviderClient } from './cloudflare-plugin-oauth.js';
 import { clean, getPluginOAuthGrantByProviderAccount, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
 /**
  * Local Studio adapter for OAuth permission metadata owned by provider plugins.
@@ -187,9 +188,10 @@ export function createPluginOAuthPermissionRegistry(env, options = {}) {
     },
 
     async getActiveGrantedScopes({ ownerId, providerKey, accountIdentifier, oauthClientId } = {}) {
-      const clientId = String(oauthClientId || env?.CLOUDFLARE_OAUTH_CLIENT_ID || '').trim();
-      if (!env?.DB?.prepare || !ownerId || !providerKey || !accountIdentifier) return null;
+      if (!env?.DB?.prepare || !ownerId || providerKey!=='cloudflare' || !accountIdentifier) return null;
       try {
+        const clientId = (await resolveCloudflareProviderClient(env))?.clientId;
+        if (!clientId || (oauthClientId && clean(oauthClientId)!==clientId)) return null;
         const row = await getPluginOAuthGrantByProviderAccount(
           env,String(ownerId),String(providerKey),String(accountIdentifier),
           {pluginKey:"cloudflare",clientId},

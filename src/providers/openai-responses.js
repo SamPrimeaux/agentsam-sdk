@@ -4,6 +4,7 @@ import { calculateModelCost, getModelRecord } from '../models/index.js';
 import { createAgentEvent, createUsageSnapshot } from '../telemetry/index.js';
 import { createOpenAIHttpError, diagnosticFromError } from '../errors/index.js';
 import { toOpenAIResponsesInput } from './multimodal-input.js';
+import { createOpenAIWorkloadTokenProvider } from '../../packages/identity/src/oauth/workload-client.js';
 
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 
@@ -177,16 +178,22 @@ export function createOpenAIResponsesAdapter(options = {}) {
   );
   const baseUrl = clean(options.baseUrl || DEFAULT_BASE_URL).replace(/\/$/, '');
   const fetchImpl = options.fetchImpl || fetch;
+  const workload = options.workloadIdentity
+    ? createOpenAIWorkloadTokenProvider(options.workloadIdentity) : null;
+  if (workload && (providerId !== 'openai' || baseUrl !== DEFAULT_BASE_URL))
+    throw new Error('workload_openai_provider_endpoint_required');
   const defaultEmit = options.emit;
   const timeoutMs = options.timeoutMs;
 
   async function request(pathname, body, runtime = {}) {
-    if (!apiKey) throw new Error(`${providerId}_api_key_required`);
+    const bearer = workload ? (await workload.getToken()).token : apiKey;
+    if (!bearer) throw new Error(`${providerId}_api_key_required`);
     const timeoutSignal = optionalSignal(runtime.timeoutMs ?? timeoutMs);
     const signal = runtime.signal && timeoutSignal ? AbortSignal.any([runtime.signal, timeoutSignal]) : runtime.signal || timeoutSignal;
     const response = await fetchImpl(`${baseUrl}${pathname}`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      ...(workload ? { redirect:'error' } : {}),
       body: JSON.stringify(body),
       signal,
     });

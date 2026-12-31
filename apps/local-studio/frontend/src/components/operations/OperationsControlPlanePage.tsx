@@ -37,6 +37,7 @@ type AuthMethod = "none" | "basic" | "bearer" | "headers" | "hmac";
 type HeaderValue = { name: string; value: string; configured?: boolean };
 type WebhookEvent = { value: string; label: string; description?: string; source?: string; default?: boolean };
 type WebhookForm = {
+  direction: "inbound" | "outbound"; provider: string; signatureHeader: string; inboundEvents: string;
   name: string;
   url: string;
   auth: AuthMethod;
@@ -46,6 +47,7 @@ type WebhookForm = {
   events: string[];
 };
 type SavedWebhook = {
+  direction?: "inbound" | "outbound"; provider?: string; signatureAlgorithm?: string; lastVerifiedAt?: number | null;
   id: string;
   name: string;
   url: string;
@@ -54,7 +56,7 @@ type SavedWebhook = {
   signatureHeader: string;
   headers: HeaderValue[];
   events: string[];
-  status: "active" | "disabled" | "retired";
+  status: "active" | "disabled" | "retired" | "pending" | "failed";
   lastDeliveryStatus: string | null;
   lastDeliveryAt: number | null;
 };
@@ -94,6 +96,7 @@ async function cloudflareEmailRequest<T>(path: string, init: RequestInit = {}): 
 
 function emptyForm(): WebhookForm {
   return {
+    direction: "outbound", provider: "openai", signatureHeader: "", inboundEvents: "",
     name: "",
     url: "",
     auth: "none",
@@ -193,6 +196,7 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [rotateId, setRotateId] = useState<string | null>(null);
   const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
+  const [secretHeader, setSecretHeader] = useState<string | null>(null);
   const [rotating, setRotating] = useState(false);
   const [historyWebhook, setHistoryWebhook] = useState<Pick<SavedWebhook, "id" | "name"> | null>(null);
   const [historyReceipt, setHistoryReceipt] = useState<TestDeliveryReceipt | null>(null);
@@ -311,6 +315,7 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
     setEditingId(webhook.id);
     setForm({
       ...emptyForm(),
+      direction: webhook.direction || "outbound", provider: webhook.provider || "custom", signatureHeader: webhook.signatureHeader, inboundEvents: (webhook.events || []).join(", "),
       name: webhook.name,
       url: webhook.url,
       auth: webhook.auth,
@@ -338,6 +343,11 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
       next.name = "This webhook name is already in use. Choose a different name.";
     }
 
+    if (candidate.direction === "inbound") {
+      if (candidate.inboundEvents.split(",").map(v=>v.trim()).filter(Boolean).some(v=>! /^[a-zA-Z0-9_.:-]{1,100}$/.test(v))) next.events = "Enter comma-separated provider event types.";
+      if (candidate.provider === "openai" && candidate.secret && !/^whsec_[A-Za-z0-9+/]+={0,2}$/.test(candidate.secret.trim())) next.secret = "Enter the OpenAI signing secret starting with whsec_.";
+      return next;
+    }
     const destinationError = validateDestination(candidate.url);
     if (destinationError) next.url = destinationError;
     if (!candidate.events.length) next.events = "Select at least one event.";
@@ -435,7 +445,7 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
 
     if (!beginMutation()) return null;
     try {
-      const payload = {
+      const payload = form.direction === "inbound" ? { direction: "inbound", provider: form.provider, name: form.name.trim(), auth: form.auth, signatureHeader: form.signatureHeader || undefined, signingSecret: form.secret || undefined, events: form.inboundEvents.split(",").map(value => value.trim()).filter(Boolean) } : {
         name: form.name.trim(),
         url: form.url.trim(),
         auth: form.auth,
@@ -444,15 +454,17 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
         signatureHeader: "X-AgentSam-Signature",
         headers: form.headers.map(({ name, value }) => ({ name: name.trim(), value })),
       };
-      const result = await apiRequest<{ webhook: SavedWebhook }>(
+      const result = await apiRequest<{ webhook: SavedWebhook; secret?: string; headerName?: string; headerValue?: string }>(
         editingId ? `${API}/${encodeURIComponent(editingId)}` : API,
         { method: editingId ? "PATCH" : "POST", body: JSON.stringify(payload) },
       );
       const saved = result.webhook;
+      if (result.secret) { setSecretHeader(result.headerName || null); setRotatedSecret(result.headerValue || result.secret); setModal("secret"); }
       setEditingId(saved.id);
       setForm((current) => ({
         ...current,
         secret: "",
+        url: saved.url,
         secretConfigured: saved.secretConfigured,
         headers: current.headers.map((header) => ({ ...header, value: "", configured: Boolean(saved.secretConfigured && header.name.trim()) })),
       }));
@@ -473,7 +485,7 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
     const saved = await persistWebhook();
     if (!saved) return;
     setScreen("list");
-    setBanner({ tone: "info", message: "Webhook saved." });
+    setBanner({ tone: "info", message: saved.direction === "inbound" && !saved.secretConfigured ? "Receiver created. Copy the URL into your provider, then Edit to enter its signing secret." : "Webhook saved." });
     setAuthMenuOpen(false);
   }
 
@@ -507,10 +519,10 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
     try {
       await apiRequest(API + "/" + encodeURIComponent(webhook.id), {
         method: "PATCH",
-        body: JSON.stringify({ status: webhook.status === "active" ? "disabled" : "active" }),
+        body: JSON.stringify({ status: ["active", "pending"].includes(webhook.status) ? "disabled" : "active" }),
       });
       void refreshWebhooks();
-      setBanner({ tone: "info", message: webhook.status === "active" ? "Webhook paused." : "Webhook enabled." });
+      setBanner({ tone: "info", message: ["active", "pending"].includes(webhook.status) ? "Webhook paused." : "Webhook enabled." });
     } catch (error) {
       setBanner({ tone: "error", message: error instanceof Error ? error.message : "Unable to update webhook." });
     } finally {
@@ -564,17 +576,18 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
     setModal(null);
     setRotateId(null);
     setRotatedSecret(null);
+    setSecretHeader(null);
   }
 
   async function confirmRotate() {
     if (!rotateId || !beginMutation()) return;
     setRotating(true);
     try {
-      const result = await apiRequest<{ secret: string }>(`${API}/${encodeURIComponent(rotateId)}/rotate-secret`, {
+      const result = await apiRequest<{ secret: string; headerName?: string; headerValue?: string }>(`${API}/${encodeURIComponent(rotateId)}/rotate-secret`, {
         method: "POST",
         body: JSON.stringify({}),
       });
-      setRotatedSecret(result.secret);
+      setSecretHeader(result.headerName || null); setRotatedSecret(result.headerValue || result.secret);
       setModal("secret");
       setBanner({ tone: "info", message: "Signing secret rotated. Copy the new value now; it will not be shown again." });
       void refreshWebhooks();
@@ -836,7 +849,7 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
             </header>
 
             <p className="mt-[7px] text-[13px] text-muted-foreground">
-              Send real-time AgentSam events to external tools to trigger downstream workflows.
+              Send AgentSam events or receive authenticated events from external providers.
             </p>
 
             {banner && (
@@ -862,7 +875,7 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
               <section className="mt-[15px] rounded-[9px] border border-border bg-card px-5 pb-5 pt-[22px] max-sm:px-4">
                 <div className="text-[13px] font-semibold">Automate your response to events</div>
                 <p className="mt-[5px] text-[12px] leading-[1.5] text-muted-foreground">
-                  Create custom webhook destinations for AgentSam events. Send signed JSON payloads to your existing tools or your own API.
+                  Send signed JSON payloads to other tools, or create unique inbound receivers for provider events.
                 </p>
                 <div className="my-[14px] h-px bg-border" />
                 <div className="mb-[17px] flex items-center gap-4 max-sm:items-start max-sm:gap-3">
@@ -895,9 +908,9 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
               </section>
             ) : (
               <section className="mt-[20px] overflow-hidden rounded-[9px] border border-border bg-card">
-                <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                  <div>
-                    <h2 className="text-[14px] font-semibold">Webhook destinations</h2>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+                  <div className="min-w-0">
+                    <h2 className="text-[14px] font-semibold">Webhook endpoints</h2>
                     <p className="mt-1 text-[11px] text-muted-foreground">{webhooks.length} of 10 configured</p>
                   </div>
                   <button type="button" onClick={beginCreate} disabled={webhooks.length >= 10 || loading || eventsLoading || !!listError || !!eventsLoadError || saving} className="inline-flex h-[32px] items-center gap-1 rounded-[7px] border border-border bg-background px-3 text-[11px] font-medium hover:bg-muted disabled:opacity-50">
@@ -906,25 +919,25 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
                 </div>
                 <div className="divide-y divide-border">
                   {webhooks.map((webhook) => (
-                    <div key={webhook.id} className="flex items-center justify-between gap-4 px-4 py-[14px] max-sm:items-start max-sm:flex-col">
-                      <div className="flex min-w-0 items-center gap-3">
+                    <div key={webhook.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-[14px]">
+                      <div className="flex min-w-[min(100%,16rem)] flex-[1_1_16rem] items-start gap-3">
                         <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-primary"><Link2 className="size-[18px]" /></div>
-                        <div className="min-w-0">
-                          <div className="text-[12px] font-semibold">{webhook.name}</div>
-                          <div className="mt-1 truncate text-[11px] text-muted-foreground">{webhook.url}</div>
+                        <div className="min-w-0 flex-1">
+                          <div className="break-words text-[12px] font-semibold">{webhook.name} <span className="text-[10px] font-normal text-muted-foreground">· {webhook.direction === "inbound" ? `Inbound / ${webhook.provider}` : "Outbound"}</span></div>
+                          <div className="mt-1 truncate text-[11px] text-muted-foreground" title={webhook.url}>{webhook.url}</div>
                           <div className="mt-1 text-[10px] text-muted-foreground">
-                            Last delivery: {statusLabel(webhook.lastDeliveryStatus)}{webhook.lastDeliveryAt ? ` · ${formatTime(webhook.lastDeliveryAt)}` : ""}
+                            {webhook.direction === "inbound" ? (webhook.lastVerifiedAt ? `Last verified: ${formatTime(webhook.lastVerifiedAt)}` : "Awaiting verified delivery") : <>Last delivery: {statusLabel(webhook.lastDeliveryStatus)}{webhook.lastDeliveryAt ? ` · ${formatTime(webhook.lastDeliveryAt)}` : ""}</>}
                           </div>
                         </div>
                       </div>
-                      <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-end">
-                        <span className="rounded-full bg-muted px-2 py-1 text-[10px] font-medium text-foreground">{webhook.status === "active" ? "Enabled" : "Paused"}</span>
+                      <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+                        <span className="rounded-full bg-muted px-2 py-1 text-[10px] font-medium text-foreground">{webhook.status === "active" ? "Enabled" : webhook.status === "pending" ? "Awaiting verification" : webhook.status === "disabled" ? "Paused" : webhook.status}</span>
                         <span className="text-[11px] text-muted-foreground">{authLabel(webhook.auth)}</span>
-                        <button type="button" onClick={() => void testDelivery(webhook.id)} disabled={saving || !!listError || webhook.status !== "active"} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted disabled:opacity-50">Test</button>
+                        {webhook.direction !== "inbound" && <button type="button" onClick={() => void testDelivery(webhook.id)} disabled={saving || !!listError || webhook.status !== "active"} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted disabled:opacity-50">Test</button>}
                         <button type="button" onClick={() => openHistory(webhook)} className="inline-flex items-center gap-1 rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted"><History className="size-3" /> History</button>
                         <button type="button" onClick={() => void toggleStatus(webhook)} disabled={saving || !!listError} className="inline-flex items-center gap-1 rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">
-                          {webhook.status === "active" ? <Pause className="size-3" /> : <Play className="size-3" />}
-                          {webhook.status === "active" ? "Pause" : "Enable"}
+                          {["active", "pending"].includes(webhook.status) ? <Pause className="size-3" /> : <Play className="size-3" />}
+                          {["active", "pending"].includes(webhook.status) ? "Pause" : "Enable"}
                         </button>
                         <button type="button" onClick={() => beginEdit(webhook)} disabled={saving || !!listError || !!eventsLoadError || eventsLoading} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">Edit</button>
                         <button type="button" onClick={() => { setDeleteId(webhook.id); setModal("delete"); }} disabled={saving || !!listError} className="rounded-[6px] p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={`Retire ${webhook.name}`}><Trash2 className="size-[14px]" /></button>
@@ -951,16 +964,29 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
 
             <h1 className="m-0 text-[25px] font-semibold tracking-[-0.6px]">{editingId ? "Edit webhook" : "Create new webhook"}</h1>
             <p className="mt-[7px] text-[13px] text-muted-foreground">
-              Send real-time AgentSam events to external tools to trigger downstream workflows.
+              Configure a destination or a provider receiver.
             </p>
 
             <form className="mt-[15px] rounded-[8px] border border-border bg-card px-[13px] pb-[13px] pt-[17px]" onSubmit={(event) => { event.preventDefault(); void saveWebhook(); }}>
+              <div className={fieldWidth + " mb-[14px]"}><label className={labelClass} htmlFor="webhook-direction">Direction</label><select id="webhook-direction" className={fieldClass(undefined)} value={form.direction} disabled={!!editingId} onChange={event=>setForm(current=>({...current,direction:event.target.value as WebhookForm["direction"],auth:event.target.value==="inbound"?"hmac":"none",provider:"openai",secret:"",signatureHeader:""}))}><option value="outbound">Outbound — send events</option><option value="inbound">Inbound — receive events</option></select></div>
               <div className={fieldWidth + " mb-[14px]"}>
                 <label className={labelClass} htmlFor="webhook-name">Webhook name</label>
                 <input id="webhook-name" className={fieldClass(nameError)} placeholder="Send to Slack (Sec-Alerts)" value={form.name} onChange={(event) => updateForm("name", event.target.value)} onBlur={() => touchField("name")} aria-invalid={Boolean(nameError)} aria-describedby={nameError ? "webhook-name-error" : undefined} />
                 {nameError && <p id="webhook-name-error" className={errorClass} role="alert"><AlertCircle className="mt-0.5 size-3 shrink-0" /><span>{nameError}</span></p>}
               </div>
 
+              {form.direction === "inbound" ? <>
+                <div className={fieldWidth + " mb-[14px]"}><label className={labelClass} htmlFor="webhook-provider">Provider</label><select id="webhook-provider" className={fieldClass(undefined)} disabled={!!editingId} value={form.provider} onChange={event=>setForm(current=>({...current,provider:event.target.value,auth:event.target.value==="cloudflare"?"headers":"hmac",signatureHeader:"",secret:""}))}><option value="openai">OpenAI — Standard Webhooks</option><option value="cloudflare">Cloudflare — static header</option><option value="custom">Custom — AgentSam signing or static auth</option></select></div>
+                {form.url ? <div className={fieldWidth+" mb-[14px]"}><label className={labelClass} htmlFor="receiver-url">Receiver URL</label><input id="receiver-url" readOnly value={form.url} className={fieldClass(undefined)} onFocus={event=>event.currentTarget.select()}/><button type="button" className="text-xs" onClick={()=>void navigator.clipboard.writeText(form.url).catch(()=>setBanner({tone:"error",message:"Select and copy the URL manually."}))}>Copy URL</button></div> : <p className="mb-3 text-xs text-muted-foreground">Save to generate a unique HTTPS receiver URL.</p>}
+                {form.provider==="openai" ? <div className={fieldWidth+" mb-[14px]"}><label className={labelClass} htmlFor="provider-secret">OpenAI signing secret</label><input id="provider-secret" type="password" autoComplete="off" className={fieldClass(secretError)} value={form.secret} onChange={event=>updateForm("secret",event.target.value)} placeholder={form.secretConfigured?"Leave blank to keep current secret":"whsec_… (after creating endpoint)"}/>{secretError && <p role="alert" className={errorClass}>{secretError}</p>}<p className="mt-1 text-xs text-muted-foreground">Paste the secret issued by OpenAI after registering this receiver URL. Stored in Vault; never displayed again.</p></div> : <>
+                <div className={fieldWidth+" mb-[14px]"}><label className={labelClass} htmlFor="inbound-auth">Authentication method</label><select id="inbound-auth" className={fieldClass(undefined)} disabled={!!editingId||form.provider==="cloudflare"} value={form.auth} onChange={event=>updateForm("auth",event.target.value as AuthMethod)}><option value="hmac">HMAC-SHA256 (AgentSam)</option><option value="headers">Static header</option><option value="bearer">Bearer</option><option value="basic">Basic</option></select></div>
+                {form.auth==="headers"&&<div className={fieldWidth+" mb-[14px]"}><label className={labelClass} htmlFor="inbound-header">Header name</label><input id="inbound-header" disabled={!!editingId} value={form.signatureHeader} onChange={event=>updateForm("signatureHeader",event.target.value)} placeholder={form.provider==="cloudflare"?"cf-webhook-auth":"Authorization"} className={fieldClass(undefined)}/></div>}
+                {!editingId && <div className={fieldWidth+" mb-[14px]"}><label className={labelClass} htmlFor="inbound-secret">Shared secret (optional)</label><input id="inbound-secret" type="password" autoComplete="off" value={form.secret} onChange={event=>updateForm("secret",event.target.value)} className={fieldClass(secretError)} placeholder="Leave blank to generate"/></div>}
+                {editingId && form.secretConfigured && <button type="button" onClick={()=>{setRotateId(editingId);setModal("rotate");}} className="mb-3 rounded-md border border-border px-3 py-1.5 text-xs">Rotate secret</button>}
+                </>}
+                <div className={fieldWidth+" mb-[14px]"}><label className={labelClass} htmlFor="inbound-events">Allowed event types (optional)</label><input id="inbound-events" className={fieldClass(eventsError)} value={form.inboundEvents} onChange={event=>updateForm("inboundEvents",event.target.value)} placeholder={form.provider==="openai"?"safety.warning_issued, safety.deactivation_issued":"event.created, event.updated"}/>{eventsError&&<p className={errorClass} role="alert">{eventsError}</p>}<p className="mt-1 text-xs text-muted-foreground">Separate event names with commas. Empty accepts all verified events.</p></div>
+                <p className="text-xs text-muted-foreground">Use the provider’s test delivery to verify the receiver. See History for its recorded outcome.</p>
+              </> : <>
               <div className={fieldWidth + " mb-[14px]"}>
                 <label className={labelClass} htmlFor="webhook-url">Destination URL</label>
                 <input id="webhook-url" type="url" className={fieldClass(urlError)} placeholder="https://hooks.example.com/webhook" value={form.url} onChange={(event) => updateForm("url", event.target.value)} onBlur={() => touchField("url")} aria-invalid={Boolean(urlError)} aria-describedby={urlError ? "webhook-url-error" : undefined} />
@@ -1053,6 +1079,7 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
               <button type="button" onClick={() => void testDelivery()} disabled={!form.url.trim() || saving || !!eventsLoadError || eventsLoading} className="inline-flex h-[27px] items-center gap-1.5 rounded-[5px] border border-border bg-muted/40 px-2 text-[11px] text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">
                 {saving ? <LoaderCircle className="size-3 animate-spin" /> : <RefreshCw className="size-3" />} Test delivery
               </button>
+              </>}
             </form>
 
             <div className="mt-3 flex items-center justify-end gap-2">
@@ -1076,7 +1103,7 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
             </div>
             {modal === "docs" && (
               <p className="mt-3 text-[12px] leading-[1.65] text-muted-foreground">
-                Add a public HTTPS destination, choose how AgentSam authenticates requests, and select the events it should receive. AgentSam sends JSON payloads with an event ID and idempotency key. Use HMAC signing when the receiver needs to verify payload integrity.
+                Outbound: add an HTTPS destination and select events and authentication. Inbound: create a receiver, copy its URL to your provider, configure its signing secret, then send a provider test. OpenAI uses Standard Webhooks; custom HMAC uses AgentSam signing. History records verified events and actual delivery outcomes.
               </p>
             )}
             {modal === "support" && (
@@ -1096,6 +1123,7 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
             )}
             {modal === "secret" && rotatedSecret && (
               <div className="mt-3 space-y-3">
+                {secretHeader && <p className="text-xs">Header name: <strong>{secretHeader}</strong></p>}
                 <p className="text-[12px] leading-[1.65] text-muted-foreground">Copy this value now. AgentSam will not display it again after you close this window.</p>
                 <div className="flex gap-2">
                   <input aria-label="New signing secret" readOnly value={rotatedSecret} onFocus={(event) => event.currentTarget.select()} className="min-w-0 flex-1 rounded-[7px] border border-border bg-background px-3 py-2 font-mono text-[11px] text-foreground" />

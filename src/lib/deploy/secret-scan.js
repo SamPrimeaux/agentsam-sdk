@@ -16,10 +16,17 @@ const LIVE_PATTERNS = [
   { re: /\bAKIA[0-9A-Z]{16}\b/g, label: 'aws-like' },
 ];
 
-const ASSIGN_RE = /((?:CLOUDFLARE_OAUTH_CLIENT_SECRET|CLOUDFLARE_API_TOKEN|IAM_CLIENT_SECRET|VAULT_MASTER_KEY)\s*=\s*)([^\s#]+)/g;
+// Match literal credential assignments in dotenv, shell, JSON and JS/TS.
+const ASSIGN_RE = /\b(CLOUDFLARE_OAUTH_CLIENT_SECRET|CLOUDFLARE_API_TOKEN|CLOUDFLARE_API_KEY|CF_API_TOKEN|CF_API_KEY|IAM_CLIENT_SECRET|VAULT_MASTER_KEY)["']?\s*[:=]\s*(?:"([A-Za-z0-9_./+=-]{16,})"|'([A-Za-z0-9_./+=-]{16,})'|([A-Za-z0-9_./+=-]{16,})(?=[ \t]*(?:[\r\n#;,}]|$)))/gm;
 
-function isExample(filename = '') {
-  return filename.endsWith('.example') || filename.includes('.env.cloudflare.example');
+export function scanAssignedSecrets(text, { filename = '' } = {}) {
+  const findings = [];
+  for (const match of String(text || '').matchAll(ASSIGN_RE)) {
+    const value = match[2] || match[3] || match[4];
+    if (FIXTURES.has(value) || /^(?:your[-_]|replace[-_]|change[-_]?me|process\.env\.|env\.)/i.test(value)) continue;
+    findings.push({ filename, label: 'assigned-secret', preview: match[1] + '=[redacted]' });
+  }
+  return findings;
 }
 
 export function scanTextForSecrets(text, { filename = '' } = {}) {
@@ -33,15 +40,7 @@ export function scanTextForSecrets(text, { filename = '' } = {}) {
       findings.push({ filename, label, preview: `${m[0].slice(0, 5)}…` });
     }
   }
-  if (isExample(filename)) return findings;
-  ASSIGN_RE.lastIndex = 0;
-  let m;
-  while ((m = ASSIGN_RE.exec(src))) {
-    const val = m[2].replace(/^[\'"]|[\'"]$/g, '');
-    if (!val || FIXTURES.has(val) || val.includes('your-') || val.length < 16) continue;
-    findings.push({ filename, label: 'assigned-secret', preview: `${m[1].trim()}[redacted]` });
-  }
-  return findings;
+  return [...findings, ...scanAssignedSecrets(src, { filename })];
 }
 
 export function scanFilesForSecrets(files = []) {

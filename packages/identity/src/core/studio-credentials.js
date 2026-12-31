@@ -560,11 +560,17 @@ export async function issueDelegatedCredential(env, input = {}) {
     audit.subject = { type: subjectType, id: subjectId };
 
     const ttl = resolveTtl(parent, input.ttlSeconds);
+    // A verified external identity may impose a stricter absolute expiry.
+    // This host-only limit cannot widen the existing parent/TTL ceiling.
+    const ceilingExpiry = input.absoluteExpirationCeiling;
+    if (ceilingExpiry != null && (!Number.isSafeInteger(ceilingExpiry) || ceilingExpiry <= now))
+      throw new DelegationError('delegation_expiry_invalid', 403);
+    const expiry = Math.min(effectiveExpiry(parent, ttl, now), ceilingExpiry ?? Infinity);
     const minted = await mintStudioCredential(env, {
       accountId, kind: 'service',
       name: trim(input.name) || `${parent.label} (delegated)`.slice(0, 120),
       clientType: parent.client_type, subjectType, subjectId, scopes,
-      expiresAtUnix: effectiveExpiry(parent, ttl, now),
+      expiresAtUnix: expiry,
       mintedBy: `delegation:${parentId}`, parentCredentialId: parentId, agentRunId,
       rotatedFrom: trim(input.renewsCredentialId) || null,
     });

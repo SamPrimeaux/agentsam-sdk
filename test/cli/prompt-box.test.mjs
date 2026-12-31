@@ -31,6 +31,16 @@ test('status line: model and cwd left, hints right, fits the width', () => {
   assert.match(renderStatusLine({ model: 'm', color: true }), /\x1b\[38;2;/);
 });
 
+test('split terminal keeps model and processing context ahead of shortcut copy', () => {
+  const status = renderStatusLine({ model: 'meta:muse-spark-1.1', reasoning: 'high', processing: 'fast', cwd: '~', cols: 53, color: false });
+  assert.match(status, /meta:muse-spark-1\.1 · effort high · fast · ~/);
+  assert.doesNotMatch(status, /agent prompt/);
+  assert.equal(status.length, 53);
+  const narrow = renderStatusLine({ model: 'meta:muse-spark-1.1', cwd: '~', cols: 30, color: false });
+  assert.match(narrow, /meta:muse-spark-1\.1 · ~/);
+  assert.equal(narrow.length, 30);
+});
+
 test('shortcuts panel has three sections; prompt is a chevron; placeholder text', () => {
   const panel = stripAnsi(renderShortcutsPanel({ color: false }).join('\n'));
   for (const h of ['Compose', 'Edit', 'Session']) assert.match(panel, new RegExp(h));

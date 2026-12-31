@@ -1,6 +1,6 @@
 # AgentSam SDK in this repo
 
-Dependency: `@inneranimalmedia/agentsam-sdk` from `github:SamPrimeaux/agentsam-sdk#main` (v2.0.0 CLI).
+Use the current versioned AgentSam SDK and the source checkout for application development.
 
 ## Commands that matter here
 
@@ -9,12 +9,10 @@ Dependency: `@inneranimalmedia/agentsam-sdk` from `github:SamPrimeaux/agentsam-s
 | `npx agentsam` | CLI entry |
 | `npm run dockerize:write` | Generate `.agentsam/docker/<hash>/` for wrangler_dev — no Docker run |
 | `npm run dockerize` | Generate + build + run local container |
-| `npm run cf:deploy` | Source `.env.cloudflare` then deploy vault Worker |
+| `npm run cf:deploy` | Deploy the existing Worker using authorized Wrangler credentials and an already provisioned Vault key |
 
 `src/commands/dockerize.js` is the CLI for `agentsam dockerize`. App type `wrangler_dev` matches this product (Vite UI + vault Worker). Files land under `.agentsam/docker/<hash>/`, not the repo root.
 
-## Env
+## Deployment credentials
 
-- `.env.cloudflare.example` — committed template
-- `.env.cloudflare` — local, gitignored via `.env.*`
-- `scripts/with-cloudflare-env.sh` — loads the file then execs wrangler / agentsam
+Use Wrangler OAuth for local administration or explicitly scoped process credentials for CI. The repository does not load a Cloudflare credential file. Worker secrets are managed by the existing authorized secret store. The compatibility `cf:env` command reports variable names only. Provision missing vault keys as a separate explicit operation; normal deployments only verify that the key exists.

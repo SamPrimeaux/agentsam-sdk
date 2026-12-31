@@ -45,7 +45,7 @@ button.addEventListener("click", () => {
     request: crypto.randomUUID(),
   });
   const handoff = `agentsamstudio://chrome/share?${params.toString()}`;
-  statusNode.textContent = "Opening Local Studio…";
+  statusNode.textContent = "Opening AgentSam…";
   window.location.assign(handoff);
 });
 

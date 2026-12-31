@@ -132,8 +132,10 @@ test('xAI partial live price metadata cannot erase published long-context billin
 test('published ultrafast/background tiers price actual cost', () => {
   const usage = { input_tokens: 1000, output_tokens: 1000 };
   const base = calculateModelCost('gpt-6.2-sol', usage, { serviceTier: 'default' });
-  const ultra = calculateModelCost('gpt-6.2-sol', usage, { serviceTier: 'ultrafast' });
-  assert.ok(ultra.total_usd >= base.total_usd * 3);
+  const ultra = calculateModelCost('gpt-6.2-sol', usage, { serviceTier: 'ultrafast', asOf: '2026-12-30T00:00:00Z' });
+  assert.ok(Math.abs(ultra.total_usd - base.total_usd * 3) < 1e-12);
+  const after = calculateModelCost('gpt-6.2-sol', usage, { serviceTier: 'ultrafast', asOf: '2027-03-02T00:00:00Z' });
+  assert.ok(Math.abs(after.total_usd - base.total_usd * 6) < 1e-12);
   const bg = calculateModelCost('gpt-6.2-sol', usage, { serviceTier: 'background_2h' });
   assert.ok(Math.abs(bg.total_usd - base.total_usd * 0.7) < 1e-12);
 });

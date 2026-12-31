@@ -22,7 +22,7 @@ try {
   const packed = entries[0];
   receipt.candidate = { filename: packed.filename, integrity: packed.integrity, version: packed.version };
   const paths = packed.files.map(f => f.path);
-  assert.ok(paths.every(f => /^(bin\/|src\/|package\.json$|README\.md$|LICENSE$)/.test(f)), 'unexpected packaged file');
+  assert.ok(paths.every(f => /^(bin\/|src\/|package\.json$|agentsam\.package\.json$|README\.md$|LICENSE$)/.test(f)), 'unexpected packaged file');
   for (const file of ['bin/agentsam-rc','src/index.js','src/local.js','src/remote.js','src/files.js','src/tools.js','src/manifest.js']) assert.ok(paths.includes(file), 'missing '+file);
   assert.ok(!paths.some(f => /(^|\/)(?:\.env|secrets?|fixtures?)(?:\.|\/|$)|\.pem$|\.test\./i.test(f)));
   pass('tarball contains standalone MCP source and bin only, no secrets or fixtures');

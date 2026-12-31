@@ -104,8 +104,8 @@ export function isFixtureCloudflareCredential(value) {
   return v === CLOUDFLARE_FIXTURE_CLIENT_ID;
 }
 
-export function resolveCloudflareOAuthClient(env = {}) {
-  const clientId = clean(env.CLOUDFLARE_OAUTH_CLIENT_ID);
+export function resolveCloudflareOAuthClient(env = {}, options = {}) {
+  const clientId = clean(Object.hasOwn(options, 'clientId') ? options.clientId : env.CLOUDFLARE_OAUTH_CLIENT_ID);
   // AgentSam Local Studio uses Cloudflare's public PKCE client. It must never
   // read a client secret: stale Worker secrets would turn an otherwise valid
   // PKCE exchange into an invalid mixed-auth request. Confidential Cloudflare
@@ -132,8 +132,8 @@ export function resolveCloudflareOAuthClient(env = {}) {
   };
 }
 
-export function cloudflareConnectionSafeStatus(env = {}, connection = null, ownerId = '') {
-  const client = resolveCloudflareOAuthClient(env);
+export function cloudflareConnectionSafeStatus(env = {}, connection = null, ownerId = '', options = {}) {
+  const client = resolveCloudflareOAuthClient(env, options);
   const oauthValid = Boolean(
     connection &&
       connection.ownerId === ownerId &&

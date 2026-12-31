@@ -42,7 +42,14 @@
   },
   "evidence": {
     "directory": "packages/financial-analytics",
-    "purpose_source": "package.json"
+    "purpose_source": "package.json",
+    "runtime_proof": "provider-and-server-isolation-contract-tests",
+    "tests": [
+      "packages/financial-analytics/test/cms-billing-embed.test.mjs",
+      "packages/financial-analytics/test/provider-connect.test.mjs",
+      "packages/financial-analytics/test/server-isolation.test.mjs"
+    ],
+    "host_integration": "not-verified"
   },
   "review_required": [
     "runtime-readiness"

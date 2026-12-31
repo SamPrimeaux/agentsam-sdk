@@ -22,7 +22,8 @@ export function LocalStudioSettingsSurface(props: Props) {
   const unitId = normalizeSettingsUnit(props.unitId);
   const requestedView = normalizeSettingsView(props.unitId, props.requestedView);
   const title = settingsPaneLabel(unitId, requestedView);
-  if (Page) return <Page {...props} unitId={unitId} requestedView={requestedView} />;
+  if (Page) return <Page {...props} unitId={unitId} requestedView={requestedView}
+    initialPluginKey={props.initialPluginKey || (props.unitId === "git-prs" ? "github" : undefined)} />;
   return <main className="flex min-h-[300px] items-center justify-center px-6 py-10" role={failed ? "alert" : "status"}>
     <section className="w-full max-w-md rounded-2xl border border-border bg-card p-6">
       <h1 className="text-lg font-semibold text-foreground">{title}</h1>

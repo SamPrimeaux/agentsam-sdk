@@ -98,11 +98,11 @@ function StorageTile({ target, host, onChanged }: {
       <p className="text-[11px] leading-[1.6] text-muted-foreground">{target.detail}</p>
       {target.enabled===false&&<p className="mt-1 text-[10px] text-muted-foreground">Disabled in preferences.</p>}
     </div>
-    <div className="flex min-h-10 items-center justify-between gap-2 border-t border-border/60 px-4 py-2">
+    <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-2">
       <span className="text-[10px] text-muted-foreground">
         {target.access==="verified"?<><ShieldCheck size={12} className="mr-1 inline"/>Live service read succeeded</>:"No verified write access implied"}
       </span>
-      <div className="flex items-center gap-2">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         {target.actionHref&&<a href={target.actionHref} className="inline-flex items-center gap-1 text-[11px] font-medium text-foreground hover:underline">
           {target.actionLabel||"Connections"}<ExternalLink size={12}/>
         </a>}
@@ -172,7 +172,8 @@ export function SettingsStoragePanel({ snapshot, host, onChanged }: {
 }) {
   const storage=snapshot.storage||[];
   const verified=storage.filter(t=>t.access==="verified").length;
-  const attention=storage.filter(t=>t.status==="attention"||t.access==="needs_scope").length;
+  const attention=storage.filter(t=>t.access!=="verified"&&(t.status==="attention"||t.access==="needs_scope")).length;
+  const unverified=storage.length-verified-attention;
   return <div className="space-y-6">
     <MerklePublishRow />
     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -185,16 +186,16 @@ export function SettingsStoragePanel({ snapshot, host, onChanged }: {
         <RefreshCw size={13}/> Refresh status
       </button>
     </div>
-    <div className="grid grid-cols-3 gap-2.5">
+    {storage.length>0&&<div className="grid grid-cols-3 gap-2.5" aria-label={storage.length+" listed storage services"}>
       {[
         {label:"Verified reads",value:verified},
+        {label:"Not verified",value:unverified},
         {label:"Needs attention",value:attention},
-        {label:"Listed services",value:storage.length},
       ].map(stat=><div key={stat.label} className="rounded-lg border border-border/70 bg-muted/10 px-3 py-3">
         <div className="text-[20px] font-semibold tabular-nums">{stat.value}</div>
         <div className="text-[10px] text-muted-foreground">{stat.label}</div>
       </div>)}
-    </div>
+    </div>}
     {storage.length===0&&<div role="status" className="rounded-lg border border-border/70 p-4 text-[12px] text-muted-foreground">No storage inventory was supplied by this host. No provider status is assumed.</div>}
     {GROUPS.map(group=>{
       const items=storage.filter(t=>(t.group||"other")===group.id);

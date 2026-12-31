@@ -27,11 +27,13 @@ function base64Bytes(value) {
 export async function verifyStandardWebhookSignature({ secret, id, timestamp, signatureHeader, rawBody, now = Math.floor(Date.now() / 1000) }) {
   const key = clean(secret);
   const ts = Number(timestamp);
-  if (!key || !clean(id) || !Number.isFinite(ts) || Math.abs(now - ts) > TOLERANCE_SECONDS) return false;
+  if (!key || !clean(id) || clean(id).length > 128 || !/^\d{1,12}$/.test(clean(timestamp)) || !Number.isSafeInteger(ts) || Math.abs(now - ts) > TOLERANCE_SECONDS || clean(signatureHeader).length > 4096) return false;
   let keyBytes;
   try { keyBytes = key.startsWith("whsec_") ? base64Bytes(key.slice(6)) : new TextEncoder().encode(key); }
   catch { return false; }
-  const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  if (!keyBytes.length) return false;
+  let cryptoKey;
+  try { cryptoKey = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["verify"]); } catch { return false; }
   const prefix = new TextEncoder().encode(clean(id) + "." + clean(timestamp) + ".");
   const signed = new Uint8Array(prefix.length + rawBody.length);
   signed.set(prefix); signed.set(rawBody, prefix.length);

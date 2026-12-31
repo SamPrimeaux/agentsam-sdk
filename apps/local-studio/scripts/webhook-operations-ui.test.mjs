@@ -101,3 +101,39 @@ test("operations form handles failed read, retry, queue receipt and recorded HTT
     globalThis.IS_REACT_ACT_ENVIRONMENT=previous.act;
   }
 });
+
+test("operations offers inbound OpenAI configuration alongside existing outbound form", async () => {
+  const dom=new JSDOM("<main></main>",{url:"https://studio.fixture.net/admin/settings/operations"});
+  const previous={window:globalThis.window,document:globalThis.document,fetch:globalThis.fetch,act:globalThis.IS_REACT_ACT_ENVIRONMENT};
+  globalThis.window=dom.window; globalThis.document=dom.window.document; globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const receiver={...destination,id:"awh_in_fixture",name:"Org Safety",direction:"inbound",provider:"openai",auth:"hmac",url:"https://studio.fixture.net/api/webhooks/inbound/awh_in_fixture",events:["safety.warning_issued"],status:"pending"};
+  globalThis.fetch=async(path)=>{
+    if(path==="/api/operations/webhooks")return json({ok:true,webhooks:[receiver]});
+    if(path==="/api/operations/webhooks/events")return json({ok:true,events:[{value:"workflow.completed",label:"Workflow completed",default:true}]});
+    assert.fail("Unexpected network call: "+path);
+  };
+  const root=createRoot(dom.window.document.querySelector("main"));
+  const button=label=>Array.from(dom.window.document.querySelectorAll("button")).find(item=>item.textContent.trim()===label);
+  try {
+    await React.act(async()=>root.render(h(OperationsControlPlanePage)));
+    assert.match(dom.window.document.body.textContent,/Inbound \/ openai/);
+    assert.match(dom.window.document.body.textContent,/Awaiting verification/);
+    assert.equal(button("Test"),undefined);
+    await React.act(async()=>button("Edit").click());
+    assert.equal(dom.window.document.querySelector("#receiver-url").value,receiver.url);
+    assert.equal(dom.window.document.querySelector("#provider-secret").type,"password");
+    assert.equal(dom.window.document.querySelector("#inbound-events").value,"safety.warning_issued");
+    assert.equal(dom.window.document.querySelector("#webhook-url"),null);
+    await React.act(async()=>button("Cancel").click());
+    await React.act(async()=>button("Create webhook").click());
+    assert.ok(dom.window.document.querySelector("#webhook-url"));
+    const direction=dom.window.document.querySelector("#webhook-direction");
+    await React.act(async()=>{direction.value="inbound";direction.dispatchEvent(new dom.window.Event("change",{bubbles:true}));});
+    assert.ok(dom.window.document.querySelector("#provider-secret"));
+    assert.equal(dom.window.document.querySelector("#webhook-url"),null);
+    assert.match(dom.window.document.body.textContent,/Save to generate a unique HTTPS receiver URL/);
+  } finally {
+    await React.act(async()=>root.unmount());dom.window.close();
+    globalThis.window=previous.window;globalThis.document=previous.document;globalThis.fetch=previous.fetch;globalThis.IS_REACT_ACT_ENVIRONMENT=previous.act;
+  }
+});

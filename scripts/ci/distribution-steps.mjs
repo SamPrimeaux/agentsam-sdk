@@ -194,6 +194,13 @@ case 'desktop-verify': {
   // Exercise the actual packaged helper, without creating keys or registering services.
   const nativeEvidence=capture(process.execPath,[path.join(desktopShell,'scripts','apple-native-smoke.mjs'),path.join(appPath,'Contents','MacOS','agentsam-rc-helper')]);
   fs.writeFileSync(path.join(artifactDir('desktop'),'apple-native-smoke.txt'),nativeEvidence);
+  const version=JSON.parse(fs.readFileSync(path.join(desktopShell,'src-tauri','tauri.conf.json'),'utf8')).version;
+  const arch=process.arch==='arm64'?'aarch64':process.arch==='x64'?'x64':null;
+  if(!arch || !/^\d+\.\d+\.\d+$/.test(version))throw Error('desktop_artifact_identity_invalid');
+  const out=artifactDir('desktop'), name='AgentSam_'+version+'_'+arch+'.dmg';
+  run('bash',[path.join(desktopShell,'scripts','package-macos-dmg.sh'),appPath,path.join(out,name)]);
+  fs.writeFileSync(path.join(out,'SHA256SUMS.txt'),capture('shasum',['-a','256',name],{cwd:out}));
+  exactly(out,/\.dmg$/,1);
   break;
 }
 default: throw Error('unknown_distribution_operation');

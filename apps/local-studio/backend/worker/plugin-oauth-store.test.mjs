@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { createCloudflarePluginOAuthStore } from './cloudflare-plugin-oauth.js';
 import { sealLegacyIamOauthToken } from '@inneranimalmedia/agentsam-vault/oauth';
 import {
   ensurePluginOAuthInstallation,
@@ -284,6 +285,46 @@ test('disabled catalog installation skips MCP probes', async () => {
   assert.equal(requests, 0);
 });
 
+test('custom MCP discovery is verified without claiming tool execution', async () => {
+  const { checkMcpHealth } = await import('./custom-mcp.js');
+  const installed = {
+    plugin_kind: 'mcp', auth_type: 'none',
+    metadata_json: '{"custom_mcp":true,"identity_mode":"none"}',
+    endpoint_url: 'https://example.test/mcp', setup_status: 'connected',
+    plugin_key: 'mcp-test', installation_id: 'pinst_test',
+  };
+  const recorded = [];
+  const db = {
+    prepare: sql => ({
+      bind: (...values) => ({ sql, values, first: async () => installed }),
+      all: async () => ({ results: [] }),
+    }),
+    batch: async statements => recorded.push(...statements),
+  };
+  const methods = [];
+  const result = await checkMcpHealth({ DB: db }, 'au_owner', 'plg_test', async (_url, init) => {
+    const request = JSON.parse(init.body);
+    methods.push(request.method);
+    if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
+    const result = request.method === 'initialize'
+      ? { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'test', version: '1' } }
+      : { tools: [{ name: 'example.read' }] };
+    return Response.json({ jsonrpc: '2.0', id: request.id, result });
+  });
+  assert.deepEqual(methods, ['initialize', 'notifications/initialized', 'tools/list']);
+  assert.equal(result.status, 'unknown');
+  assert.equal(result.discoveryVerified, true);
+  assert.equal(result.executionVerified, false);
+  assert.equal(result.toolCount, 1);
+  assert.equal(recorded.length, 1, 'discovery alone must not update installation execution health');
+  const evidence = JSON.parse(recorded[0].values.at(-1));
+  assert.equal(evidence.discovery_verified, true);
+  assert.equal(evidence.execution_verified, false);
+  const denied = await checkMcpHealth({ DB: db }, 'au_owner', 'plg_test', async () => new Response(null, { status: 403 }));
+  assert.equal(denied.status, 'auth_error');
+  assert.equal(denied.discoveryVerified, false);
+});
+
 test('failed plugin provisioning rolls back the grant and keeps the previous authorization', async t => {
   const { sqlite, env } = fixture();
   t.after(() => sqlite.close());
@@ -341,4 +382,51 @@ test('remote OAuth cannot replace a grant after disconnect cancelled its state',
   const stored = await getPluginOAuthGrant(env, input.accountId, input.installationId);
   assert.equal(stored.id, previous.id);
   assert.equal((await getPluginOAuthCredentials(env, stored)).access_token, 'previous-token');
+});
+
+test('Cloudflare refresh returns narrowed committed scopes to all concurrent callers', async () => {
+  const { sqlite, env } = fixture();
+  env.CLOUDFLARE_OAUTH_CLIENT_ID = 'cf-test-client';
+  const accountId = 'au_owner';
+  const providerAccountId = 'abc123abc123abc123abc123abc123ab';
+  sqlite.prepare("INSERT INTO agentsam_plugins VALUES('plg_cf','cloudflare','cloudflare','oauth',1,1,'Cloudflare')").run();
+  sqlite.exec("ALTER TABLE agentsam_plugins ADD COLUMN config_json TEXT NOT NULL DEFAULT '{}'");
+  sqlite.prepare("UPDATE agentsam_plugins SET config_json=? WHERE plugin_key='cloudflare'").run(JSON.stringify({
+    oauth_client_id:env.CLOUDFLARE_OAUTH_CLIENT_ID, oauth_authority:'cloudflare', token_auth_method:'none_pkce',
+    callback_url:'https://agentsam.example/api/connections/cloudflare/callback',
+  }));
+  const { plugin, installation } = await ensurePluginOAuthInstallation(env, {
+    accountId, pluginKey: 'cloudflare', providerKey: 'cloudflare',
+    instanceKey: providerAccountId, providerAccountId,
+  });
+  const scopes = ['offline_access', 'd1.read', 'workers-scripts.read'];
+  await savePluginOAuthGrant(env, {
+    accountId, pluginId: plugin.id, installationId: installation.id,
+    providerKey: 'cloudflare', providerAccountId, clientId: env.CLOUDFLARE_OAUTH_CLIENT_ID,
+    resourceUrl: 'https://api.cloudflare.com/client/v4/', issuerUrl: 'https://dash.cloudflare.com',
+    credentials: { access_token: 'old-access', refresh_token: 'old-refresh', expires_at: 1, scopes },
+    scopes, expiresAt: 1,
+  });
+  // A stale Worker identity client must not select the infrastructure grant.
+  env.CLOUDFLARE_OAUTH_CLIENT_ID = 'stale-identity-client';
+  const store = createCloudflarePluginOAuthStore(env);
+  assert.equal((await store.resolveOAuthClient()).clientId, 'cf-test-client');
+  let refreshes = 0;
+  const fetchImpl = async () => {
+    refreshes++;
+    await new Promise(resolve => setTimeout(resolve, 25));
+    return Response.json({ access_token: 'new-access', refresh_token: 'new-refresh', scope: 'd1.read images.read', expires_in: 3600 });
+  };
+  const resolve = () => store.resolveAccessToken(accountId, { accountId: providerAccountId, fetchImpl });
+  const results = await Promise.all([resolve(), resolve()]);
+  assert.equal(refreshes, 1);
+  for (const result of results) {
+    assert.equal(result.bearerToken, 'new-access');
+    assert.deepEqual(result.grantedScopes, ['d1.read']);
+  }
+  const grant = await getPluginOAuthGrant(env, accountId, installation.id);
+  assert.deepEqual(JSON.parse(grant.scopes_json), ['d1.read']);
+  assert.equal((await getPluginOAuthCredentials(env, grant)).refresh_token, 'new-refresh');
+  assert.doesNotMatch(grant.credentials_ciphertext, /new-access|new-refresh/);
+  sqlite.close();
 });

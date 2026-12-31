@@ -21,6 +21,7 @@ import { CONNECTED_TOOL_NAMES, connectedToolsForRunMode, runConnectedTool } from
 import { providerSupportsUiTools } from "../chat/chat-tools";
 import { createViewerToolDeps } from "./ui-tool-deps";
 import { hasEnrolledMachine, runMachineTool } from "./machine-tools";
+import { runApprovalBoundTool } from "./approval-continuation";
 import { identitySessionExists, invokeLocalProvider, invokeStudioChat, isPackagedDesktop } from "@/lib/desktop/tauri";
 
 async function retrieveDesktopMemoryContext(query: string, signal: AbortSignal): Promise<StudioMemoryContext[]> {
@@ -362,8 +363,12 @@ export async function streamChat(opts: {
       const kind = onConnected ? "connected" : onMachine ? "machine" : onRepo ? "repo" : "viewer";
       const label = `${onConnected ? "Connected service" : onMachine ? "Machine" : onRepo ? "GitHub" : "Viewer"}: ${call.name}`;
       emitActivity(`tool.${kind}.start`, label, onConnected ? undefined : call.arguments.slice(0, 200));
-      const result = onConnected ? await runConnectedTool(call, opts.signal, opts.chatId) : onMachine ? await runMachineTool(call, opts.signal)
-        : onRepo ? await onRepo.execute(call) : await toolRuntime.execute(call);
+      const result = onConnected || onMachine ? await runApprovalBoundTool(
+        call,
+        exactCall => onConnected ? runConnectedTool(exactCall, opts.signal, opts.chatId) : runMachineTool(exactCall, opts.signal),
+        { signal: opts.signal, accountId: opts.accountId, kind: onConnected ? "connected" : "machine",
+          onWaiting: () => emitActivity("tool.approval.waiting", "Waiting for approval", "Review this action in Approvals.") },
+      ) : onRepo ? await onRepo.execute(call) : await toolRuntime.execute(call);
       emitActivity(result.ok ? `tool.${kind}.done` : `tool.${kind}.failed`, label, result.ok ? undefined : String(result.error ?? ""));
       wire.push({ role: "tool", tool_call_id: call.id, content: encodeUiToolResult(result) });
     }

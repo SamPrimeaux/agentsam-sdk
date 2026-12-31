@@ -33,7 +33,7 @@ const MIME = {
 };
 
 function usage() {
-  console.log(`AgentSam Local Studio
+  console.log(`AgentSam developer preview
 
 agentsam-studio [preview]
 agentsam-studio info
@@ -196,7 +196,7 @@ function preview(args) {
 
   server.listen(options.port, options.host, () => {
     console.log(
-      `AgentSam Local Studio: http://${options.host}:${options.port}`,
+      `AgentSam developer preview: http://${options.host}:${options.port}`,
     );
   });
 

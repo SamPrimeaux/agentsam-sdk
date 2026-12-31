@@ -4,8 +4,8 @@ import { handleStudioStorageSettings } from "./studio-storage-settings.js";
 
 function fakeDB(){
  const prefs=new Map();
- const connections=[{provider:"google_cloud",status:"active",last_verified_at:1762700000}];
- const grants=[{provider:"google_drive",grants:1,access_token_encrypted:"never-expose-this"}];
+ const connections=[{owner_account_id:"acct1",provider:"google_cloud",status:"active",last_verified_at:1762700000}];
+ const grants=[{account_id:"acct1",provider:"google_drive",grants:1,access_token_encrypted:"never-expose-this"}];
  const apply=async(sql,args)=>{
    if(sql.startsWith("UPDATE user_storage_provider_preferences SET is_default")){
      for(const row of prefs.values())if(row.owner_user_id===args[0])row.is_default=0;
@@ -24,8 +24,12 @@ function fakeDB(){
      sql,args,run:()=>apply(sql,args),
      all:async()=>{
        if(sql.includes("FROM user_storage_provider_preferences"))return {results:[...prefs.values()].filter(r=>r.owner_user_id===args[0])};
-       if(sql.includes("FROM cloud_provider_connections"))return {results:connections};
-       if(sql.includes("FROM user_oauth_tokens"))return {results:grants};
+       if(sql.includes("FROM cloud_provider_connections"))return {results:connections.filter(row=>row.owner_account_id===args[0])};
+       if(sql.includes("FROM agentsam_plugin_oauth_grants")){
+         assert.match(sql,/g\.account_id=\?/);
+         assert.match(sql,/g\.revoked_at IS NULL/);
+         return {results:grants.filter(row=>row.account_id===args[0])};
+       }
        throw new Error("unexpected SQL: "+sql);
      },
    };}};},
@@ -51,7 +55,11 @@ test("GET reveals only safe preference fields and redacted connection hints",asy
  const body=await res.json();
  assert.equal(body.preferences[0].config.bucket,"media");
  assert.equal(body.preferences[0].config.secretKey,undefined);
+ assert.equal(body.connectionHints.oauthAvailable,true);
  assert.equal(body.connectionHints.oauth[0].authorizationRecorded,true);
+ const other=await (await handleStudioStorageSettings(req(),{DB:db},"acct2")).json();
+ assert.deepEqual(other.connectionHints.oauth,[]);
+ assert.deepEqual(other.connectionHints.cloud,[]);
  assert.equal(JSON.stringify(body).includes("never-expose-this"),false);
 });
 test("PUT validates provider fields, URLs, and never accepts secret material",async()=>{

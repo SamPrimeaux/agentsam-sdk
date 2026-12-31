@@ -1,3 +1,5 @@
+import { isPackagedDesktop } from "../desktop/tauri.ts";
+
 /**
  * PWA install: capture the browser's install prompt so Settings/banner can
  * offer a real Install action instead of hoping the browser chrome does.
@@ -14,11 +16,11 @@ let installed = false;
 const listeners = new Set<(canInstall: boolean) => void>();
 
 function emit() {
-  for (const listener of listeners) listener(Boolean(deferred) && !installed);
+  for (const listener of listeners) listener(Boolean(deferred) && !installed && !isPackagedDesktop());
 }
 
 export function captureInstallPrompt() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || isPackagedDesktop()) return;
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferred = event as InstallPromptEvent;
@@ -33,12 +35,12 @@ export function captureInstallPrompt() {
 
 export function subscribeCanInstall(listener: (canInstall: boolean) => void): () => void {
   listeners.add(listener);
-  listener(Boolean(deferred) && !installed);
+  listener(Boolean(deferred) && !installed && !isPackagedDesktop());
   return () => listeners.delete(listener);
 }
 
 export async function promptInstall(): Promise<"accepted" | "dismissed" | "unavailable"> {
-  if (!deferred) return "unavailable";
+  if (!deferred || isPackagedDesktop()) return "unavailable";
   const prompt = deferred;
   deferred = null;
   emit();
@@ -66,7 +68,7 @@ export function offersMacDownload(
       : {
           userAgent: navigator.userAgent,
           maxTouchPoints: navigator.maxTouchPoints,
-          native: "__TAURI_INTERNALS__" in window,
+          native: isPackagedDesktop(),
         },
 ): boolean {
   if (!env || env.native || (env.maxTouchPoints ?? 0) > 1) return false;

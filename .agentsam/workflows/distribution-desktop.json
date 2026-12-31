@@ -1,9 +1,9 @@
 {
   "schema": "agentsam.distribution.workflow.v1",
   "workflow_key": "distribution-desktop",
-  "display_name": "macOS desktop app (AgentSam.app)",
+  "display_name": "macOS desktop app and installer (AgentSam.app / DMG)",
   "runtime": "local",
-  "revision": 1,
+  "revision": 2,
   "steps": [
     {
       "id": "desktop-prepare",
@@ -25,7 +25,7 @@
       "depends_on": [
         "desktop-build"
       ],
-      "timeout_seconds": 600
+      "timeout_seconds": 1200
     }
   ]
 }

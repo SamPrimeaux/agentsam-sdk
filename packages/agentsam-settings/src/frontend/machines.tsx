@@ -29,16 +29,37 @@ export type SettingsMachineEnrollment = {
 };
 export type SettingsMachineAction = 'goodnight' | 'mute' | 'unmute' | 'quit_media' | 'sleep_display';
 const quickActions: Array<[SettingsMachineAction, string]> = [['goodnight','Goodnight'],['mute','Mute'],['unmute','Unmute'],['quit_media','Quit music'],['sleep_display','Sleep screen']];
+export type SettingsMachineActionResult =
+  | { status: 'completed' }
+  | { status: 'approval_required'; approvalId: string }
+  | { status: 'approval_closed'; error: string };
 function QuickActions({connectionId,run}:{connectionId:string;run:NonNullable<SettingsMachineHost['runAction']>}) {
   const [busy,setBusy]=useState<SettingsMachineAction|null>(null);
   const [note,setNote]=useState('');
-  const go=async(action:SettingsMachineAction,label:string)=>{setBusy(action);setNote('');try{await run(connectionId,action);setNote(`${label}: done`);}catch(e){setNote(e instanceof Error?e.message:`${label} did not run`);}finally{setBusy(null);}};
+  const pendingKey='agentsam.pending-machine-action.'+connectionId;
+  const [pending,setPendingState]=useState<{action:SettingsMachineAction;id:string}|null>(()=>{try{
+    const saved=JSON.parse(sessionStorage.getItem(pendingKey)||'null');
+    return saved&&typeof saved.id==='string'&&quickActions.some(([action])=>action===saved.action)?saved:null;
+  }catch{return null;}});
+  const setPending=(value:{action:SettingsMachineAction;id:string}|null)=>{setPendingState(value);try{
+    if(value)sessionStorage.setItem(pendingKey,JSON.stringify(value));else sessionStorage.removeItem(pendingKey);
+  }catch{/* session preference only */}};
+  const go=async(action:SettingsMachineAction,label:string)=>{
+    if (busy || (pending && pending.action !== action)) return;
+    setBusy(action);setNote('');
+    try{
+      const result=await run(connectionId,action,pending?.id);
+      if(result.status==='approval_required'){setPending({action,id:result.approvalId});setNote('Approve the existing request in Approvals, then select Resume.');}
+      else if(result.status==='approval_closed'){setPending(null);setNote('The approval was closed or expired. Start the action again if needed.');}
+      else {setPending(null);setNote(`${label}: done`);}
+    }catch(e){setNote(e instanceof Error?e.message:`${label} did not run`);}finally{setBusy(null);}
+  };
   return <details className="group mx-3 mb-3 min-w-0 rounded-lg border border-border sm:mx-4 sm:mb-4">
     <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-medium">
       Device controls <ChevronDown size={15} className="shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
     </summary>
     <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border p-3">
-      {quickActions.map(([action,label])=><button key={action} type="button" className={button} disabled={busy!==null} onClick={()=>void go(action,label)}>{busy===action?<Loader2 size={15} className="animate-spin"/>:null}{label}</button>)}
+      {quickActions.map(([action,label])=><button key={action} type="button" className={button} disabled={busy!==null||Boolean(pending&&pending.action!==action)} onClick={()=>void go(action,label)}>{busy===action?<Loader2 size={15} className="animate-spin"/>:null}{pending?.action===action?"Resume "+label:label}</button>)}
       {note ? <p role="status" className="basis-full [overflow-wrap:anywhere] text-xs text-muted-foreground">{note}</p> : null}
     </div>
   </details>;
@@ -61,7 +82,7 @@ export type SettingsMachineHost = {
   verifyDevice?: (machine: SettingsMachine, connection: SettingsMachineConnection) => Promise<unknown>;
   listProbeHistory?: (connectionId:string)=>Promise<ProbeHistoryEvent[] | ProbeHistoryResult>;
   /** One-tap controls on a Mac this account enrolled. */
-  runAction?: (connectionId: string, action: SettingsMachineAction) => Promise<unknown>;
+  runAction?: (connectionId: string, action: SettingsMachineAction, approvalId?: string) => Promise<SettingsMachineActionResult>;
   /** Owner-confirmed same-device merge: duplicate record folds into survivor. */
   merge?: (survivorInstanceId: string, duplicateInstanceId: string) => Promise<unknown>;
 };
@@ -356,7 +377,7 @@ export function SettingsMachinesPanel({host}:{host:SettingsMachineHost}) {
           </div>
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap gap-2">{checkable&&host.verifyDevice?<button className={button} disabled={checking!==null} onClick={()=>void verify(m,checkable)}>{checking===checkable.connectionId?'Checking…':'Check connection'}</button>:pending?<button className={button} onClick={()=>setSetup({machine:m,connection:pending})}>Pair device</button>:<button className={button} disabled={busy} onClick={()=>void refresh()}>Refresh status</button>}<button className={button} aria-expanded={expanded===m.instanceId} onClick={()=>setExpanded(old=>old===m.instanceId?null:m.instanceId)}><span>{expanded===m.instanceId?'Hide settings':'Settings'}</span><span className="sr-only">Details for {m.name}</span><ChevronDown size={16} className={expanded===m.instanceId?'rotate-180':''}/></button></div>
-      </div>{probeResult?(probeResult.ok?<p role="status" className="mx-4 mb-4 rounded-lg border border-emerald-500/40 p-3 text-xs leading-5">{m.name} · {labelFor(available)}: connection verified{probeResult.checkedAt?' · checked '+when(probeResult.checkedAt):''}.</p>:<div role="alert" className="mx-4 mb-4 grid gap-2 rounded-lg border border-destructive/40 p-3 text-xs leading-5"><p><strong>{m.name} · {labelFor(available)}:</strong> {probeResult.failure.message}</p>{probeResult.failure.code?<p className="font-mono text-muted-foreground">{probeResult.failure.code}{probeResult.failure.grpcStatus!==undefined?" · gRPC "+probeResult.failure.grpcStatus:""}</p>:null}{probeResult.failure.checkedAt?<p className="text-muted-foreground">Checked {when(probeResult.failure.checkedAt)}</p>:null}<div className="flex flex-wrap gap-2">{probeResult.failure.retryable&&checkable&&host.verifyDevice?<button className={button} disabled={checking!==null} onClick={()=>void verify(m,checkable)}>{checking===checkable.connectionId?'Checking…':'Retry'}</button>:null}{remediationLabel(probeResult.failure)?<button className={button} onClick={()=>void remediate(m,available,probeResult.failure)}>{remediationLabel(probeResult.failure)}</button>:null}</div></div>):lastChecked?<p className="mx-4 mb-4 text-xs leading-5 text-muted-foreground">{m.name} · {labelFor(available)}: last checked {when(lastChecked)}{lastError?' · '+lastError:''}</p>:null}{probeResult?.ok?<ProbeMeasurementDetails evidence={probeResult.evidence}/>:null}{checkable&&host.runAction&&(m.platform==='darwin'||m.platform==='macos')?<QuickActions connectionId={checkable.connectionId} run={host.runAction}/>:null}{expanded===m.instanceId?<>
+      </div>{probeResult?(probeResult.ok?<p role="status" className="mx-4 mb-4 rounded-lg border border-emerald-500/40 p-3 text-xs leading-5">{m.name} · {labelFor(available)}: connection verified{probeResult.checkedAt?' · checked '+when(probeResult.checkedAt):''}.</p>:<div role="alert" className="mx-4 mb-4 grid gap-2 rounded-lg border border-destructive/40 p-3 text-xs leading-5"><p><strong>{m.name} · {labelFor(available)}:</strong> {probeResult.failure.message}</p>{probeResult.failure.code?<p className="font-mono text-muted-foreground">{probeResult.failure.code}{probeResult.failure.grpcStatus!==undefined?" · gRPC "+probeResult.failure.grpcStatus:""}</p>:null}{probeResult.failure.checkedAt?<p className="text-muted-foreground">Checked {when(probeResult.failure.checkedAt)}</p>:null}<div className="flex flex-wrap gap-2">{probeResult.failure.retryable&&checkable&&host.verifyDevice?<button className={button} disabled={checking!==null} onClick={()=>void verify(m,checkable)}>{checking===checkable.connectionId?'Checking…':'Retry'}</button>:null}{remediationLabel(probeResult.failure)?<button className={button} onClick={()=>void remediate(m,available,probeResult.failure)}>{remediationLabel(probeResult.failure)}</button>:null}</div></div>):lastChecked?<p className="mx-4 mb-4 text-xs leading-5 text-muted-foreground">{m.name} · {labelFor(available)}: last checked {when(lastChecked)}{lastError?' · '+lastError:''}</p>:null}{probeResult?.ok?<ProbeMeasurementDetails evidence={probeResult.evidence}/>:null}{checkable&&host.runAction&&(m.platform==='darwin'||m.platform==='macos')?<QuickActions key={checkable.connectionId} connectionId={checkable.connectionId} run={host.runAction}/>:null}{expanded===m.instanceId?<>
       <div className="min-w-0 border-t border-border p-3 sm:px-4">
         <p className="text-xs font-medium">Account device</p>
         <p className="mt-1 select-all [overflow-wrap:anywhere] font-mono text-xs text-muted-foreground">{m.instanceId}</p>

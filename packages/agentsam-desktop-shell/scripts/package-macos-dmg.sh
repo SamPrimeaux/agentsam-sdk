@@ -40,6 +40,7 @@ mounted=1
 [[ "$(readlink "$work/mount/Applications")" == /Applications ]]
 codesign --verify --deep --strict "$work/mount/AgentSam.app"
 cmp "$app/Contents/Info.plist" "$work/mount/AgentSam.app/Contents/Info.plist"
+cmp "$app/Contents/MacOS/agentsam-rc-helper" "$work/mount/AgentSam.app/Contents/MacOS/agentsam-rc-helper"
 hdiutil detach -quiet "$work/mount"
 mounted=""
 mv -f "$work/AgentSam.dmg" "$out"
