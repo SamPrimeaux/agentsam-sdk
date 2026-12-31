@@ -16,7 +16,7 @@ import {
  * @property {string} name
  * @property {string} display_name
  * @property {string} url
- * @property {'none'|'bearer'|'cloudflare_portal_oauth'|'user_oauth_cloudflare'} auth_type
+ * @property {'none'|'bearer'|'oauth'} auth_type
  * @property {'streamable_http'|'sse'} protocol
  * @property {string[]} feature_packs — AgentSam CF feature pack ids for AgentSam-side upgrade
  * @property {string[]} capability_ids — finer granulation than packs
@@ -29,7 +29,7 @@ export const CLOUDFLARE_MCP_SERVER_BUNDLES = Object.freeze([
     name: 'cloudflare-api',
     display_name: 'Cloudflare API (Code Mode)',
     url: 'https://mcp.cloudflare.com/mcp',
-    auth_type: 'cloudflare_portal_oauth',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     feature_packs: [],
     capability_ids: ['cloudflare.mcp_portals'],
@@ -51,7 +51,7 @@ export const CLOUDFLARE_MCP_SERVER_BUNDLES = Object.freeze([
     name: 'cloudflare-bindings',
     display_name: 'Cloudflare Workers Bindings',
     url: 'https://bindings.mcp.cloudflare.com/mcp',
-    auth_type: 'cloudflare_portal_oauth',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     feature_packs: ['store', 'build', 'create'],
     capability_ids: [
@@ -69,7 +69,7 @@ export const CLOUDFLARE_MCP_SERVER_BUNDLES = Object.freeze([
     name: 'cloudflare-builds',
     display_name: 'Cloudflare Workers Builds',
     url: 'https://builds.mcp.cloudflare.com/mcp',
-    auth_type: 'cloudflare_portal_oauth',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     feature_packs: ['build'],
     capability_ids: ['cloudflare.workers', 'cloudflare.mcp_portals'],
@@ -80,7 +80,7 @@ export const CLOUDFLARE_MCP_SERVER_BUNDLES = Object.freeze([
     name: 'cloudflare-observability',
     display_name: 'Cloudflare Observability',
     url: 'https://observability.mcp.cloudflare.com/mcp',
-    auth_type: 'cloudflare_portal_oauth',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     feature_packs: ['watch'],
     capability_ids: ['cloudflare.workers.observability', 'cloudflare.mcp_portals'],
@@ -91,7 +91,7 @@ export const CLOUDFLARE_MCP_SERVER_BUNDLES = Object.freeze([
     name: 'cloudflare-browser',
     display_name: 'Cloudflare Browser Rendering',
     url: 'https://browser.mcp.cloudflare.com/mcp',
-    auth_type: 'cloudflare_portal_oauth',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     feature_packs: ['create'],
     capability_ids: ['cloudflare.mcp_portals'],
@@ -102,7 +102,7 @@ export const CLOUDFLARE_MCP_SERVER_BUNDLES = Object.freeze([
     name: 'cloudflare-logs',
     display_name: 'Cloudflare Logpush',
     url: 'https://logs.mcp.cloudflare.com/mcp',
-    auth_type: 'cloudflare_portal_oauth',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     feature_packs: ['watch'],
     capability_ids: ['cloudflare.mcp_portals'],
@@ -113,7 +113,7 @@ export const CLOUDFLARE_MCP_SERVER_BUNDLES = Object.freeze([
     name: 'cloudflare-ai-gateway',
     display_name: 'Cloudflare AI Gateway',
     url: 'https://ai-gateway.mcp.cloudflare.com/mcp',
-    auth_type: 'cloudflare_portal_oauth',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     feature_packs: ['create'],
     capability_ids: ['cloudflare.ai_gateway', 'cloudflare.mcp_portals'],
@@ -124,7 +124,7 @@ export const CLOUDFLARE_MCP_SERVER_BUNDLES = Object.freeze([
     name: 'cloudflare-audit-logs',
     display_name: 'Cloudflare Audit Logs',
     url: 'https://auditlogs.mcp.cloudflare.com/mcp',
-    auth_type: 'cloudflare_portal_oauth',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     feature_packs: ['watch'],
     capability_ids: ['cloudflare.mcp_portals'],
@@ -135,7 +135,7 @@ export const CLOUDFLARE_MCP_SERVER_BUNDLES = Object.freeze([
     name: 'cloudflare-dns-analytics',
     display_name: 'Cloudflare DNS Analytics',
     url: 'https://dns-analytics.mcp.cloudflare.com/mcp',
-    auth_type: 'cloudflare_portal_oauth',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     feature_packs: ['publish', 'watch'],
     capability_ids: ['cloudflare.mcp_portals'],
@@ -146,7 +146,7 @@ export const CLOUDFLARE_MCP_SERVER_BUNDLES = Object.freeze([
     name: 'cloudflare-graphql',
     display_name: 'Cloudflare GraphQL',
     url: 'https://graphql.mcp.cloudflare.com/mcp',
-    auth_type: 'cloudflare_portal_oauth',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     feature_packs: ['watch'],
     capability_ids: ['cloudflare.mcp_portals'],
@@ -157,7 +157,7 @@ export const CLOUDFLARE_MCP_SERVER_BUNDLES = Object.freeze([
     name: 'cloudflare-containers',
     display_name: 'Cloudflare Container Sandbox',
     url: 'https://containers.mcp.cloudflare.com/mcp',
-    auth_type: 'cloudflare_portal_oauth',
+    auth_type: 'oauth',
     protocol: 'streamable_http',
     feature_packs: ['build'],
     capability_ids: ['cloudflare.containers', 'cloudflare.mcp_portals'],

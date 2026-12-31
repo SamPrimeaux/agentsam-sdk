@@ -607,7 +607,7 @@ export async function runMcp(argv = [], options = {}) {
       protocol: preset?.protocol || 'streamable_http',
       ...(isStdio ? { command: preset.command, args: [...preset.args] } : {}),
       auth: args.token
-        ? { type: preset?.auth_type === 'none' ? 'bearer' : (preset?.auth_type || 'bearer'), token: args.token }
+        ? { type: 'bearer', token: args.token }
         : null,
       clients: requestedClients,
       metadata: {
