@@ -5,7 +5,7 @@
       "id": "unfinished-work-notice",
       "event": "agent_stop",
       "effect": "notify",
-      "reason": "An agent stopped before its work was merged to main.",
+      "reason": "Git work remains unfinished; review the current checkout and delivery scope. This is not a request to commit, push, or merge.",
       "when": { "git_unfinished": true }
     }
   ]

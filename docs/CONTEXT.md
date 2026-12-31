@@ -17,6 +17,10 @@ repo/
 
 `.agentsamrules` is for durable repository instructions and conventions. It is not a place for secrets, account IDs, active runs, task state, model history, terminal sessions, or Merkle roots.
 
+The full instruction compiler and scoped source policy are described in [User-global AgentSam instructions](architecture/USER_GLOBAL_AGENT_INSTRUCTIONS.md). Run `agentsam context --instructions --json` to inspect candidate sources, sizes, hashes and autoload configuration locally without an inference request or printing instruction prose.
+
+For optional named or caller-supplied context profiles, see [configurable turn profiles](architecture/USER_GLOBAL_AGENT_INSTRUCTIONS.md#configurable-turn-profiles-sdk-and-cli).
+
 ## Result policy
 
 Every result-producing capability should have a result policy. Absence of a custom policy means the bounded SDK default:

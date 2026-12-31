@@ -1,6 +1,8 @@
 import { tryResolveGitContext } from '../../packages/agentsam-repository/src/git-context.js';
 import { resolveAgentSamBaseUrl, resolveBridgeKey } from '../lib/bridge-client.js';
 import { loadProjectRules } from '../lib/project-rules.js';
+import { agentInstructionsAutoloadEnabled, compileAgentInstructions } from '../lib/agent-instructions.js';
+import { resolveAgentProfile, agentProfileReceipt } from '../agent/profile.js';
 import { resolveAccountApiKey, describeAccountSession } from '../lib/account-session.js';
 import { resolveCurrentAppContext } from '../lib/app-authority.js';
 import { resolveProviderCredential } from '../lib/provider-credentials.js';
@@ -10,10 +12,16 @@ function parseArgs(argv = []) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--json') options.json = true;
+    else if (arg === '--instructions') options.instructions = true;
+    else if (arg === '--agent-profile') {
+      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error('--agent-profile requires a preset name');
+      options.agentProfile = argv[++i];
+    }
     else if (arg === '--cwd') options.cwd = argv[++i] || options.cwd;
     else if (arg === '--remote') options.remote = argv[++i] || options.remote;
     else throw new Error(`unknown context option: ${arg}`);
   }
+  if (options.agentProfile !== undefined && !options.instructions) throw new Error('--agent-profile requires --instructions');
   return options;
 }
 
@@ -54,8 +62,40 @@ export function buildContextReport(options = {}) {
   };
 }
 
+// A local candidate receipt, not a claim about an actual provider request.
+// Do not serialize instruction prose or call account/provider discovery here.
+export function buildInstructionReport(options = {}) {
+  const cwd = options.cwd || process.cwd();
+  const compiled = compileAgentInstructions(cwd, { warn: true, globalFilename: options.globalFilename });
+  return {
+    schema: 'agentsam.instructions.receipt.v1',
+    mode: 'candidate',
+    agent_profile: agentProfileReceipt(resolveAgentProfile(cwd, options.agentProfile)),
+    project_autoload_enabled: agentInstructionsAutoloadEnabled(cwd),
+    chars: compiled.chars,
+    budget_chars: compiled.budget_chars,
+    over_budget: compiled.over_budget,
+    hash: compiled.hash,
+    sources: compiled.sources,
+    omitted_duplicates: compiled.omitted_duplicates,
+    warnings: compiled.warnings,
+  };
+}
+
 export async function runContext(argv = []) {
   const options = parseArgs(argv);
+  if (options.instructions) {
+    const report = buildInstructionReport(options);
+    if (options.json) process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    else {
+      console.log('AgentSam instruction candidates · project autoload ' + (report.project_autoload_enabled ? 'on' : 'off'));
+      for (const source of report.sources) console.log('  ' + source.id + ' · ' + source.chars + ' chars · ' + source.path);
+      console.log('  profile: ' + (report.agent_profile.id || report.agent_profile.source) + ' · context ' + report.agent_profile.context + ' · tools ' + report.agent_profile.tools);
+      console.log('  ' + report.chars + ' / ' + report.budget_chars + ' chars · ' + (report.over_budget ? 'over budget' : 'within default budget'));
+      console.log('  Preview only; actual turn selection and provider token usage may differ.');
+    }
+    return report;
+  }
   const report = buildContextReport(options);
 
   if (options.json) {

@@ -20,7 +20,7 @@ plugin verify
 quality receipt
 ```
 
-Plugin Productization is **not another scanner**. `plugin inspect` consumes already-produced Machine, Repository, capability and package evidence. It may validate its own small manifests, but it must not walk repositories, invent a second dependency graph, rediscover OAuth implementations, or create another MCP registry. When evidence is unavailable it reports the fact as unverified instead of silently scanning again.
+Plugin Productization is **not another scanner**. `plugin inspect` consumes already-produced Machine, Repository, capability and package evidence. It may validate its own small manifests, but it must not walk repositories, invent a second dependency graph, rediscover OAuth implementations, or create another MCP registry. When evidence is unavailable it reports the fact as unverified instead of silently scanning again. Inspection is perception only: it cannot mutate source, connect accounts, grant permissions, execute side-effecting tools, or manufacture runtime proof.
 
 Every finding names its evidence source and, when the finding concerns duplicated/misplaced authority, the expected canonical owner. Repository ownership comes from Repository/refinery evidence when available; product code does not maintain a parallel package-owner lookup table. Every AgentSam plugin must pass the same identity, ownership, capability, permission, installation, authorization, health, verification, portability and release lifecycle.
 

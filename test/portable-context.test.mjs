@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,7 +14,7 @@ import {
   createBridgeClient,
   resolveAgentSamBaseUrl,
 } from '../src/lib/bridge-client.js';
-import { buildContextReport } from '../src/commands/context.js';
+import { buildContextReport, buildInstructionReport } from '../src/commands/context.js';
 
 test('normalizeGitRemote handles HTTPS and SSH GitHub remotes', () => {
   assert.equal(normalizeGitRemote('https://github.com/SamPrimeaux/agentsam-sdk.git').repoFullName, 'SamPrimeaux/agentsam-sdk');
@@ -92,4 +92,21 @@ test('context report exposes repo facts and bridge readiness without secret valu
   assert.equal(report.bridge.baseUrl, 'https://example.test');
   assert.equal(JSON.stringify(report).includes('super-secret'), false);
   assert.equal(resolveAgentSamBaseUrl({}), 'https://inneranimalmedia.com');
+});
+
+test('instruction preview is opt-in, scoped and returns source metadata without prose', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agentsam-instructions-'));
+  mkdirSync(join(root, '.agentsam'));
+  writeFileSync(join(root, '.agentsam/config.json'), JSON.stringify({ instructions: { autoload: true } }));
+  writeFileSync(join(root, 'AGENTSAM.md'), 'PRIVATE_INSTRUCTION_PROSE_FOR_TEST');
+  writeFileSync(join(root, '.agentsamrules'), 'Project guidance');
+  const report = buildInstructionReport({ cwd: root, globalFilename: null });
+  assert.equal(report.mode, 'candidate');
+  assert.equal(report.project_autoload_enabled, true);
+  assert.deepEqual(report.sources.map(s => s.id), ['runtime', 'project']);
+  assert.ok(report.sources.every(s => s.hash.startsWith('sha256:')));
+  assert.equal('content' in report, false);
+  assert.ok(!JSON.stringify(report).includes('PRIVATE_INSTRUCTION_PROSE_FOR_TEST'));
+  writeFileSync(join(root, '.agentsam/config.json'), '{}');
+  assert.equal(buildInstructionReport({ cwd: root, globalFilename: null }).project_autoload_enabled, false);
 });

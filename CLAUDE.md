@@ -1,12 +1,3 @@
 # Agent instructions
 
-This repository uses `AGENTSAM.md` as the canonical agent/runtime
-instruction contract.
-
-Before planning, editing files, running commands, or making architectural
-decisions, read and follow `./AGENTSAM.md`.
-
-Do not duplicate AgentSam policy in this file.
-
-If this compatibility file and `AGENTSAM.md` conflict, `AGENTSAM.md`
-is authoritative.
+Read `AGENTSAM.md` and `.agentsamrules` for this repository's canonical agent instructions. Follow relevant scoped references only when the task requires them. Do not duplicate policy here.

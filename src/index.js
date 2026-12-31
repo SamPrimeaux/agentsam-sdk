@@ -272,6 +272,8 @@ export {
   runAgentSamModelTurn,
   runAgentSamTurn,
   runResponsesAgent,
+  resolveAgentProfile,
+  agentProfileReceipt,
 } from './agent/index.js';
 export {
   listContextEvalFixtures,

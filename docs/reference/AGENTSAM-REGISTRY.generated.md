@@ -41,7 +41,7 @@ Manifest status: 59 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam compute` | runtime | Provider-neutral runtime inventory, capability selection and setup planning |
 | `agentsam connections` | runtime | Inspect execution connections |
 | `agentsam container` | runtime | Apple Container and Docker through one set of container operations: providers, setup, list, create, start, stop, delete, shell |
-| `agentsam context` | work | Git + bridge context from any repo |
+| `agentsam context` | work | Git + bridge context and optional instruction/profile preview |
 | `agentsam create` | create | Scaffold a new AgentSam project from a preset |
 | `agentsam credentials` | start | Audit credential evidence, verification coverage and drift (never prints secrets) |
 | `agentsam db` | runtime | Discover account-connected stores; list, create and delete D1 databases; full table and row CRUD; manage project SQLite |
@@ -55,7 +55,7 @@ Manifest status: 59 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam engine` | runtime | Discover, audit, benchmark, and govern local AI engines |
 | `agentsam env` | start | Provider profile / shell loader helpers |
 | `agentsam eval` | runtime | Context fixtures and live eval telemetry |
-| `agentsam exec` | work | Run the existing AgentSam coding agent noninteractively with scoped permissions |
+| `agentsam exec` | work | Run one AgentSam turn noninteractively with scoped capabilities and permissions |
 | `agentsam explain` | start | Explain a runtime or package from the offline catalog |
 | `agentsam geaux` | work | Open the engineering companion or run a bounded engineering task |
 | `agentsam go` | runtime | Go product discover/build/deploy |

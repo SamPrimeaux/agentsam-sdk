@@ -8,6 +8,12 @@ AgentSam has one account authority and two existing credential registries. The S
 - The authenticated human/agent user is the actor. `minted_by` records who issued a credential; it is not the resource owner.
 - Workspace, repository, hostname, machine label, and provider connection names are not substitutes for `accounts.id`.
 
+### Issuer, consent and deployment boundaries
+
+- Identity signing keys are issuer-owned, not plugin-owned. Use protected, deployment-configured Identity/Vault storage; a plugin must not introduce its own signing authority or product-specific secrets merely for convenience.
+- Consent binds issuer, actor, account, session, resource, client and exact permissions, expires and is consumed atomically. Missing/disabled security configuration for an owned resource fails closed, never to a legacy authorization path.
+- Independent deployments must not share private signing material or Vault roots by default. Provision idempotently, rotate explicitly and retain prior public verification keys for the token/cache lifetime.
+
 ## Sign-in providers
 
 - The selected AgentSam installation issues every account session. Google, GitHub and Inner Animal Media are providers that prove identity to it; CLI login with any of them uses the same PKCE native handoff.

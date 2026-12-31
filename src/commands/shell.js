@@ -33,7 +33,7 @@ import { detectCliProject, findCliProjectRoot, readCliPreferences, updateCliPref
 import { buildContextEconomicsReport, renderContextEconomics } from './context-economics.js';
 import { createProviderAdapter } from '../providers/index.js';
 import { supportsImageInput, supportsAudioInput } from '../providers/multimodal-input.js';
-import { createCapabilityAdapter, runResponsesAgent } from '../agent/index.js';
+import { createCapabilityAdapter, runResponsesAgent, resolveAgentProfile } from '../agent/index.js';
 import { createMcpD1Bridge } from '../capabilities/mcp-d1-bridge.js';
 import { primetech, EMPTY_PROCEDURE_CATALOG } from '../plugins/primetech-optional.js';
 import { createShellSamAdapter, resolveShellSamIdentity } from '../sam/shell-host.js';
@@ -1048,6 +1048,7 @@ async function runInteractiveModelTurn(prompt, state) {
       cwd: state.cwd,
       prompt,
       ...(state.execSkill ? { skillInstructions: state.execSkill.instructions } : {}),
+      ...(state.agentProfile !== undefined ? { agentProfile: state.agentProfile } : {}),
       onNotice: notice => writeLine(state.write, `  ! ${notice}`),
       model: model.model_key,
       modelRecord: model,
@@ -1071,7 +1072,7 @@ async function runInteractiveModelTurn(prompt, state) {
       runId: runtimeRunId || state.session?.id || undefined,
       source: 'agentsam-cli',
       ...(state.hookSessionContext ? {
-        contextItems: [{ kind: 'hook', ref: 'hook://session-start/context', priority: 96, content: state.hookSessionContext }],
+        contextItems: [{ kind: 'memory', ref: 'hook://session-start/context', priority: 96, content: state.hookSessionContext }],
       } : {}),
       onPreparedTurn: (capture) => {
         const destination = process.env.AGENTSAM_TURN1_AUDIT_FILE;
@@ -1575,7 +1576,13 @@ export async function runShell(argv = [], options = {}) {
     codeHooks: options.hooks || null,
     persistFooter: options.persistFooter === true,
   };
-  const sub = argv[0] || '';
+  let sub = argv[0] || '';
+  state.agentProfile = options.agentProfile;
+  if (sub === '--agent-profile') {
+    if (argv.length !== 2 || !argv[1] || argv[1].startsWith('--')) throw usageError('--agent-profile requires one preset name', { command: 'agentsam shell' });
+    state.agentProfile = argv[1];
+    sub = '';
+  }
   hydrateSecureCredentials(process.env, { home: state.home });
   if (sub === 'list' || sub === 'status') { write(renderShellCatalog()); return; }
   if (sub === '--exec') {
@@ -1610,7 +1617,7 @@ export async function runShell(argv = [], options = {}) {
     const prompt = promptFile ? fs.readFileSync(path.resolve(state.cwd, promptFile), 'utf8') : directPrompt;
     if (!prompt.trim()) throw new TypeError('exec prompt is empty');
     if (prompt.length > 200000) throw new TypeError('exec prompt exceeds 200000 characters');
-    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--credential-source', '--expected-account', '--acp-run-id', '--session-id', '--skill', '--json']);
+    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--credential-source', '--expected-account', '--acp-run-id', '--session-id', '--skill', '--agent-profile', '--json']);
     for (let i = 1; i < argv.length; i++) {
       if (argv[i] === '--json' || argv[i] === '--require-spend-control') continue;
       if (!allowedFlags.has(argv[i]) || argv[i] === '--exec') throw new TypeError(`unknown exec argument: ${argv[i]}`);
@@ -1638,6 +1645,11 @@ export async function runShell(argv = [], options = {}) {
     state.execReasoningEffort = value('--reasoning-effort');
     state.execServiceTier = value('--service-tier');
     state.execApprovalMode = approvalMode;
+    const selectedProfile = value('--agent-profile');
+    if (selectedProfile) {
+      resolveAgentProfile(state.cwd, selectedProfile);
+      state.agentProfile = selectedProfile;
+    }
     const selectedSkill = value('--skill');
     if (selectedSkill) state.execSkill = await resolveExecutionSkill(selectedSkill, new SkillRegistry({ home: state.home }));
     const json = argv.includes('--json');
@@ -1660,6 +1672,7 @@ export async function runShell(argv = [], options = {}) {
       cost_usd: result?.total_cost_usd || 0,
       model_calls: result?.usage_snapshot?.cumulative?.model_calls ?? null,
       tool_receipts: result?.tool_receipts || [],
+      agent_profile: result?.agent_profile || null,
       ...(state.execSkill ? { skill_receipt: state.execSkill.receipt } : {}),
       note: 'Turn completion is not proof that requested repository changes were accepted; inspect the receipts, changes and tests.',
     };

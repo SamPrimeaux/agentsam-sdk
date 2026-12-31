@@ -11,8 +11,12 @@ if(args.some(x=>!['--prune-merged','--json','--hook'].includes(x))) {
   process.exit(2);
 }
 const hook=args.includes('--hook');
-const prune=args.includes('--prune-merged')||hook;
-if(hook) for await (const _ of process.stdin); // a hook host writes one envelope on stdin; drain it
+const prune=args.includes('--prune-merged');
+if(hook){
+  for await (const _ of process.stdin); // drain the hook envelope
+  console.log(JSON.stringify({metadata:{skipped:'explicit_maintenance_required',pruned:0}}));
+  process.exit(0);
+}
 const exec=(argv,cwd=repo)=>execFileSync('git',argv,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
 const current=exec(['rev-parse','--show-toplevel']);
 const main=exec(['rev-parse','origin/main']);
@@ -73,13 +77,7 @@ if(prune){
  }
 }
 const result={schema:'agentsam.delivery-closure.v1',main,prune_requested:prune,pr_note:prNote,worktrees:audit};
-const count=a=>audit.filter(w=>w.action===a).length;
-if(hook){
- const out={metadata:{pruned:count('pruned'),preserved_dirty:count('preserve-dirty'),preserved_unmerged:count('preserve-unmerged'),failed:count('prune-failed')}};
- if(count('pruned')||count('prune-failed')) out.user_notification=`delivery-closure: pruned ${count('pruned')} merged worktree/branch(es)`+(count('prune-failed')?`, ${count('prune-failed')} failed`:'')+'.';
- console.log(JSON.stringify(out));
-}
-else if(args.includes('--json'))console.log(JSON.stringify(result,null,2));
+if(args.includes('--json'))console.log(JSON.stringify(result,null,2));
 else{
  console.log('main',main,'prune requested',prune);
  for(const w of audit) console.log(w.action.padEnd(22),String(w.branch??'(detached)').padEnd(53),w.path??'(branch only)',w.merged_via?`[${w.merged_via}]`:'');

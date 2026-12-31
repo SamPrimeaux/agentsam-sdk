@@ -35,13 +35,62 @@ The symlink keeps one editable source of truth; use a regular file when no relia
 - **Multi-tenant hosts must not implicitly treat the server process's home directory as a customer's policy authority.** Pass a tenant-authorized file or `null` at the call site. Do not allow one user's instructions to bleed into another user's run.
 - Rules loading never authenticates providers, changes permissions, performs actions, or changes the authoritative repository data. It only composes instruction text.
 
-## No silent rule truncation
+## Instruction loading and budgets
 
-The compiled instruction set must fit the selected model's system-instruction budget. If owner, runtime, and repository rules exceed that budget, AgentSam rejects the turn with `AGENTSAM_INSTRUCTION_BUDGET_EXCEEDED` and an inspectable receipt containing source paths/hashes, requested bytes, and available character budget. No earlier global rule may quietly consume the budget and hide the repository's own requirements. Adjust the model budget or explicitly review and shorten rules, then retry. This is a safe rejection, not an authorization downgrade.
+Autoload is opt-in for agent turns: pass `autoloadInstructions: true` or configure `"instructions": {"autoload": true}` in the project configuration. Lightweight commands do not need instruction compilation. Calling the compiler directly explicitly retrieves the configured sources.
+
+The compiler deduplicates identical content by hash. With an explicit `maxChars`, oversized instructions normally reject with `AGENTSAM_INSTRUCTION_BUDGET_EXCEEDED` and source/budget evidence. The default 24,000-character budget can shed whole global then runtime sources, retaining project rules and reporting the degradation; warning mode instead retains the complete text and reports overflow. These are existing compiler behaviors, not guarantees of provider token spend. Do not rely on any optional prompt source to enforce authorization or safety.
+
+Keep always-loaded guidance small; put detailed workflows, examples and domain requirements in scoped references or skills. Never load them all as a startup requirement. Live identity, capability, progress, usage, and release state must be read from the appropriate runtime authority, not an instruction file. Record instruction source hashes and actual provider usage; character counts are a planning proxy, not token billing.
 
 For an actual CLI model request, `runResponsesAgent(..., { onPreparedTurn })` records the exact effective `instructions` and an `instruction_receipt` with the source hashes used for that turn. These data can contain sensitive repository policy; log only into an authorized diagnostic context, never default provider logs or public telemetry. Hosted/multi-tenant use must pass `globalFilename: null` unless the user has specifically authorized a tenant-owned rules path.
 
+## Configurable turn profiles (SDK and CLI)
+
+Profiles are optional context-composition preferences, not fixed personas or authority. A profile may carry user-authored instructions; there are no built-in identities, model defaults or customer-specific prompts. The account-owned subagent profile store (Settings → Agents) remains the authority for delegated agents and their permissions. This SDK configuration is a local project preset, not a second account-profile store or a new session/context database.
+
+Add a named preset to the existing `.agentsam/config.json` under `instructions.profiles`. Set `instructions.profile` only if the project intentionally wants that default. For example (names are arbitrary user choices):
+
+```json
+{
+  "instructions": {
+    "autoload": true,
+    "profiles": {
+      "brief": { "context": "conversation", "tools": "none" },
+      "evidence": { "context": "project", "tools": "discover" },
+      "research": { "context": "conversation", "tools": "discover", "instructions": "Cite evidence and label uncertainties." }
+    }
+  }
+}
+```
+
+- `context: auto` (default) retains conservative intent routing. `project` selects the existing compact project card and eligible instruction pack. `conversation` skips automatic project-card discovery but retains explicitly provided evidence and existing provider/session continuation.
+- `tools: auto` normally follows context; `discover` requests the existing progressive tool surface; `none` exposes no tools and rejects calls carried over from earlier provider turns. No profile can grant access, override approvals, change identity, or bypass capability authorization.
+- `instructions` is optional user-authored guidance, not an executable policy. It supplements applicable project instructions and explicit skills; a host's explicit `instructions` override is retained. Model, service tier, execution grants and runtime selection continue through their existing authorities.
+- Project autoload stays opt-in. A project/tool-discovery turn respects it, and a tool-free conversation may explicitly opt in through the host. No project instruction pack is compiled for normal lightweight, tool-free conversation.
+- Selection: explicit caller preset name/object, then configured project default, then automatic behavior. Explicit SDK `agentProfile: null` bypasses project presets. Unknown names or unsupported fields fail before inference. A hosted caller must supply vetted per-user preferences, a scoped project, and `globalFilename: null` unless a tenant-authorized path is provided.
+
+```bash
+agentsam context --instructions --agent-profile brief --json
+agentsam exec --agent-profile brief --prompt "Explain cache coherence" --json
+agentsam shell --agent-profile evidence
+```
+
+SDK callers use the same selector, e.g. `runAgentSamTurn({ ...existingOptions, agentProfile: { context: "conversation", tools: "none" } })`. The existing context resolver, capability catalog, usage preflight and provider continuation remain authoritative; profiles do not duplicate them. The prepared-turn and result receipts carry selected profile metadata, effective context and tool behavior, and hash/length of its guidance without duplicating its text. The context command reports candidate settings, not actual provider usage.
+
+These turn preferences are not a complete coding-agent shell, agent profile or session contract. A real agent session also needs durable identity and workspace scope, model/provider routing, capabilities and discovery, shell/PTY and execution environment, grants and approvals, lifecycle, cancellation, continuation, artifacts and receipts. Those remain separate existing runtime authorities; do not infer a whole agent or companion identity from this preference object.
+
+The current implementation covers the SDK Responses runner and its CLI execution path. Hosted UI/account-profile selection and native application-server transport need to pass the same selected preference at their existing host boundary; they are not claimed as shipped by this change.
+
 ## Verify the effective rules
+
+Inspect local candidate sources without a model call or revealing their prose:
+
+```bash
+agentsam context --instructions --json
+```
+
+The report describes candidate sources and the project autoload setting, not an actual provider request. Actual token usage and effective turn sources belong to turn receipts.
 
 The compiler is exported from the SDK:
 

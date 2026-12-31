@@ -33,20 +33,16 @@ function findUp(startDir, filename) {
 /** Instruction files are opt-in: nothing is injected into a turn unless the caller
  * passes `autoloadInstructions: true` or `.agentsam/config.json` sets
  * `"instructions": { "autoload": true }`. */
+export function readAgentInstructionConfig(startDir = process.cwd()) {
+  const file = findUp(startDir, '.agentsam/config.json');
+  if (!file) return null;
+  try { return JSON.parse(fs.readFileSync(file, 'utf8'))?.instructions ?? null; }
+  catch { return null; }
+}
+
 export function agentInstructionsAutoloadEnabled(startDir = process.cwd(), options = {}) {
   if (typeof options.autoloadInstructions === 'boolean') return options.autoloadInstructions;
-  let dir = path.resolve(startDir);
-  for (let i = 0; i < 16; i += 1) {
-    const file = path.join(dir, '.agentsam', 'config.json');
-    if (fs.existsSync(file)) {
-      try { return JSON.parse(fs.readFileSync(file, 'utf8'))?.instructions?.autoload === true; } catch { return false; }
-    }
-    if (fs.existsSync(path.join(dir, '.git'))) break;
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return false;
+  return readAgentInstructionConfig(startDir)?.autoload === true;
 }
 
 export const NO_AGENT_INSTRUCTIONS = Object.freeze({

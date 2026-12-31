@@ -1,41 +1,35 @@
-# AgentSam — delivery closure and evidence contract (owner development policy)
-Status: active · Applies to InnerAnimalMedia-owned development branches, worktrees and releases.
-Not a mandatory default bundled into unrelated customers' installations.
-Authority: `AGENTSAM.md`, repository architecture, IAM policy, Experience Standard.
+# AgentSam — delivery closure and evidence contract
 
-## One source branch, one finished outcome
-1. Before beginning: `git fetch origin --prune`, inspect `main`, `git status --porcelain`, `git worktree list --porcelain`, open PRs, and related prior branches. Resume the existing branch when work overlaps. Never reset/discard unrelated changes.
-2. During work: commit meaningful implementation and tests on the same focused branch. Expose actual user capabilities through existing services and registries. Do not create a replacement app, a second authorization system, or a synthetic capability just to close a checklist.
-3. Before review: prove the real journey plus recovery/error/permission paths. Capture raw, labeled evidence. A passing build or isolated test is *implemented*, not *shipped*.
-4. After merge: verify the landed commit is reachable from `origin/main`. A merged commit without a hosted deploy is *merged*, not *deployed*. An untested deploy is *deployed*, not *release-ready*.
-5. Before "shipped": verify target deployment identifier/URL, smoke the actual authorized host (not Vite or a mock endpoint), and record an acceptance receipt with the source SHA, deployed revision, date, tested route, and failures. Declare gaps by scope.
-6. Close out before switching tasks: scan the sibling worktrees; remove each clean, fully merged worktree and its merged local branch with Git's ordinary safe delete. If dirty, ahead, or diverged: preserve and report; never force prune/reset. Check remote PR branches explicitly before remote deletion.
-7. If work is deliberately experimental, label it `prototype/not-integrated`; link the canonical destination and don't present it as shipping progress.
+Status: active. Scope: InnerAnimalMedia-owned development and releases, not a portable customer default.
 
-## Agents own the full lifecycle
-Whoever starts the work finishes it. Never leave a finished branch as an open PR waiting for the owner.
-1. Start in a dedicated worktree off `origin/main`: branch `<type>/<slug>-<YYYYMMDD>`, path `~/agent-worktrees/<slug>-<YYYYMMDD>`.
-2. Implement, test, commit, push, open the PR and squash-merge it yourself once the required checks pass, or fail only on named pre-existing failures that you list in the PR.
-3. Confirm the commit is reachable from `origin/main`, then prune: `node scripts/git/delivery-closure.mjs --prune-merged`.
+## One canonical working source
 
-Hand back to the owner only for a blocker you cannot clear (name the failing gate and preserve the work), publishing that needs the owner's login (npm, PyPI), and decisions that are the owner's to make (licensing, pricing, anything destructive outside your own branch).
+1. Identify the current checkout, revision, dirty state, and relevant existing WIP with Git. Inspect remote PRs or sibling worktrees only when the task requires them. Preserve unrelated work.
+2. Prefer the authorized existing checkout and resume overlapping WIP; do not create branches/worktrees automatically. If isolation or branch protection requires a new branch, agree on it before creating one.
+3. Implement and test the real user journey, including recovery and permission paths. Reuse existing services and registries; a synthetic capability or a mock is not runtime proof.
+4. Commit, push, merge, publish, or deploy only within the operator's authorization and repository gates. Do not treat routine session lifecycle as consent. For protected branches, use the approved lane. Do not force/reset or discard user work.
+5. For a hosted release, verify the landed revision, actual authorized target, deployment receipt and relevant smoke tests. Record source SHA, deployed revision, date, tested route and failures. For docs-only or local tasks, verify the requested local result; do not deploy merely to close a checklist.
+6. Complete the authorized scope. Label experiments prototype/not-integrated, link their canonical destination, and report gaps or blockers truthfully.
 
-## Hard wording gates
-- **Implemented:** code exists and is committed, not necessarily visible anywhere.
-- **Verified:** tested behaviors have traceable evidence against the stated source revision and runtime.
-- **Merged:** commit is reachable from the canonical `main`.
-- **Deployed:** deploy receipt references a revision containing the merged commit.
-- **Shipped/release-ready:** actual product journey on that deployment passes the project's relevant acceptance checks. Never infer from a green PR.
-- **Blocked:** disclose the precise failing gate and preserve recoverable work.
+## Wording gates
+
+- **Local:** changes exist in the working tree, not necessarily committed.
+- **Implemented:** code exists; distinguish uncommitted from committed.
+- **Verified:** evidence supports the specified behaviors against the stated revision/runtime.
+- **Merged:** landed commit is reachable from canonical main.
+- **Deployed:** receipt identifies a revision containing the landed commit.
+- **Shipped/release-ready:** the actual product journey on the intended delivery surface passes relevant acceptance checks.
+- **Blocked:** identify the failing gate and preserve recoverable work.
 
 ## Capture grammar
-`<PROJECT>--<STORY>--<NN>--<STEP>--<YYYYMMDD>--<SOURCE_SHA>--<DEVICE>.<ext>`.
-Every recording is at most 29 seconds, raw media is retained, and a machine-readable
-`manifest.json` identifies time spans, shot labels, journey phase, commit, route, viewport,
-result, failure markers, and simulated-vs-real distinctions. Captures are editor-ready,
-not documentation-only. Keep secrets, private tokens and unrelated personal content out.
 
-## Audit & safe prune
-Run `node scripts/git/delivery-closure.mjs` to audit. Pass `--prune-merged`
-only after a merged PR is confirmed and no sibling is actively working in the tree.
-The tool refuses dirty, unmerged and empty (no commits of their own) worktrees by default; it does not delete remote branches. A branch counts as merged when its tip is reachable from `origin/main`, or when a merged PR's head commit equals the tip (a squash merge; needs `gh`). Merged local branches without a worktree are pruned the same way. `.agentsam/hooks.json` runs it with `--hook` at session start and end, so merged work is pruned without anyone remembering.
+`<PROJECT>--<STORY>--<NN>--<STEP>--<YYYYMMDD>--<SOURCE_SHA>--<DEVICE>.<ext>`.
+Recordings are at most 29 seconds; raw media is retained. A machine-readable `manifest.json` identifies time spans, shot labels, journey phase, commit, route, viewport, result, failure markers and simulated-vs-real distinctions. Keep secrets, private tokens and unrelated personal content out.
+
+## Explicit maintenance
+
+Run `node scripts/git/delivery-closure.mjs --json` for an audit when needed. The audit may inspect sibling worktrees and query GitHub for merged PR head SHAs. It is not a session-start/end operation.
+
+Pass `--prune-merged` only with explicit authorization, confirmed merge evidence and no active sibling work. Preserve dirty, unavailable, unmerged and protected worktrees; never force-remove a worktree or delete remote branches as incidental cleanup. The script recognizes squashed branches only when the merged PR head matches the current branch tip. Its former `--hook` entry point is now a non-mutating compatibility no-op.
+
+Normal hooks record compact source evidence, check diffs at agent stop, notify about unfinished Git state, and checkpoint Merkle at session end. Run a manual checkpoint when an earlier durable snapshot is needed. Existing account-controlled checkpoint publication policy is unchanged. Neither hook receipts nor Git cleanliness imply a CI or release pass.

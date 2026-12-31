@@ -400,10 +400,11 @@
     {
       "id": "context",
       "aliases": [],
-      "summary": "Git + bridge context from any repo",
+      "summary": "Git + bridge context and optional instruction/profile preview",
       "topic": "work",
       "usage": [
-        "agentsam context"
+        "agentsam context --json",
+        "agentsam context --instructions [--agent-profile <name>] --json"
       ],
       "operation": null
     },
@@ -701,11 +702,11 @@
     {
       "id": "exec",
       "aliases": [],
-      "summary": "Run the existing AgentSam coding agent noninteractively with scoped permissions",
+      "summary": "Run one AgentSam turn noninteractively with scoped capabilities and permissions",
       "topic": "work",
       "usage": [
         "agentsam exec --prompt-file <file> --cwd <directory> --model <provider:model> --approval-mode <pending|prompt> --json",
-        "agentsam exec --prompt <text> --cwd <directory> [--session-id <id>] [--credential-source machine|account_vault] --json"
+        "agentsam exec --prompt <text> --cwd <directory> [--session-id <id>] [--credential-source machine|account_vault] [--agent-profile <name>] --json"
       ],
       "operation": null
     },
@@ -731,7 +732,7 @@
       "summary": "Interactive slash-command shell",
       "topic": "inside",
       "usage": [
-        "agentsam shell"
+        "agentsam shell [--agent-profile <name>]"
       ],
       "operation": null
     },

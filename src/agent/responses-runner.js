@@ -1,4 +1,5 @@
 import { isStandaloneKnowledgeQuestion } from './intent.js';
+import { resolveAgentProfile, agentProfileReceipt } from './profile.js';
 import { compileToolSchema, restoreOptionalArguments } from '../providers/tool-schema.js';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -77,13 +78,13 @@ function resolveUnknownWindowContext(cwd, card, contextItems = [], ruleOptions =
     ? compileAgentInstructions(cwd, { ...ruleOptions, maxChars: UNKNOWN_WINDOW_CONTEXT_LIMITS.maxSystemChars, warn: true })
     : NO_AGENT_INSTRUCTIONS;
   let remainingEvidenceChars = UNKNOWN_WINDOW_CONTEXT_LIMITS.maxEvidenceChars;
-  const included = [{
+  const included = card ? [{
     kind: 'repo',
     ref: 'project://card',
     priority: 100,
     content: card.content,
     chars: card.content.length,
-  }];
+  }] : [];
   const deferred = [];
 
   for (const item of contextItems) {
@@ -119,7 +120,7 @@ function resolveUnknownWindowContext(cwd, card, contextItems = [], ruleOptions =
       pressure: 'unknown',
       system_chars: rules.chars,
       evidence_chars: evidenceChars,
-      sources_considered: contextItems.length + 1,
+      sources_considered: contextItems.length + (card ? 1 : 0),
       sources_included: included.length,
       sources_deferred: deferred.length,
       deferred_refs: Object.freeze(deferred),
@@ -274,53 +275,56 @@ async function runAgentSamTurnCore(options = {}) {
     : baseRecord;
   const budget = modelBudget(record, dynamicPolicy);
   const skillInstructions = clean(options.skillInstructions);
-  const generalQuestion = options.instructions == null && !skillInstructions && isStandaloneKnowledgeQuestion(objective);
+  const profile = options.resolvedAgentProfile;
+  const generalQuestion = options.instructions == null && !skillInstructions
+    && isStandaloneKnowledgeQuestion(objective);
+  const projectContext = profile.context === 'project' || (profile.context === 'auto' && !generalQuestion);
+  const toolsEnabled = profile.tools === 'discover' || (profile.tools === 'auto' && projectContext);
+  const profileReceipt = Object.freeze({
+    ...agentProfileReceipt(profile),
+    effective_context: options.instructions != null ? 'explicit_instructions' : projectContext ? 'project' : 'conversation',
+    effective_tools: toolsEnabled ? 'discover' : 'none',
+    profile_instructions_included: options.instructions == null && Boolean(profile.instructions),
+  });
   // Hosts may supply null for strict tenant isolation, or a vetted per-user file.
   const ruleOptions = {
     ...(Object.hasOwn(options, 'globalFilename') ? { globalFilename: options.globalFilename } : {}),
-    autoloadInstructions: agentInstructionsAutoloadEnabled(cwd, options),
+    autoloadInstructions: (projectContext || toolsEnabled || options.autoloadInstructions === true) && agentInstructionsAutoloadEnabled(cwd, options),
   };
   let instructions;
   let resolvedContext = null;
-  if (generalQuestion) {
-    instructions = 'You are AgentSam. Answer this general knowledge question directly and concisely. No project context, execution tools, or persistent task are needed.';
-  } else if (options.instructions == null) {
-    const card = buildProjectCard(cwd, {
+  if (options.instructions == null) {
+    const card = projectContext ? buildProjectCard(cwd, {
       activeTaskId: options.activeTaskId || options.taskId,
       lockedBy: options.lockedBy,
       checkpointSha: options.checkpointSha,
       beliefs: options.beliefs || options.workspaceState,
-    });
-    resolvedContext = budget
+    }) : null;
+    if (card || options.contextItems?.length || ruleOptions.autoloadInstructions) resolvedContext = budget
       ? resolveProjectContext({
           cwd,
           objective,
           budget,
           ...ruleOptions,
           items: [
-            {
-              kind: 'repo',
-              ref: 'project://card',
-              priority: 100,
-              content: card.content,
-            },
+            ...(card ? [{ kind: 'repo', ref: 'project://card', priority: 100, content: card.content }] : []),
             ...(options.contextItems || []),
           ],
         })
       : resolveUnknownWindowContext(cwd, card, options.contextItems || [], ruleOptions);
-    const cardContent = resolvedContext.items.find((i) => i.ref === 'project://card')?.content || card.content;
-    const extraContent = resolvedContext.items
+    const cardContent = resolvedContext?.items.find((i) => i.ref === 'project://card')?.content || '';
+    const extraContent = (resolvedContext?.items || [])
       .filter((i) => i.ref !== 'project://card')
       .map((i) => i.content)
       .join('\n\n');
-    const ruleContent = resolvedContext.rules?.content || '';
-    instructions = [cardContent, extraContent, ruleContent, [
+    const ruleContent = resolvedContext?.rules?.content || '';
+    instructions = [profile.instructions ? 'Selected profile guidance (not authorization):\n' + profile.instructions : '', cardContent, extraContent, ruleContent, projectContext ? [
       'REPOSITORY NAVIGATION: The project card and lockedBy field describe the current conversation workspace, not a prohibition on user-authorized Git operations.',
       'When the user explicitly asks to work on another branch, worktree, or repository, inspect git status, git worktree list, and the destination before acting. Use approved terminal.exec with git -C <existing checkout> for targeted Git operations. Do not claim a workspace lock prevents inspection or modification.',
       'A branch already checked out by another worktree must be operated on from that worktree, not switched into this checkout. Do not force a checkout, discard uncommitted changes, or remove a worktree. If no safe checkout exists, use git worktree add only with appropriate authorization.',
       'The session cwd does not automatically change when git -C targets another checkout; describe that honestly. For edits requiring an alternate project-root capability, use an explicitly supported workspace/session selection and never imply terminal.exec changed the active project root.',
       'Respect individual tool approval and permission checks for writes, commits, and pushes. If a tool is unavailable or denied, describe that concrete limitation rather than inventing a blanket repository boundary.'
-    ].join('\n')].filter(Boolean).join('\n\n');
+    ].join('\n') : ''].filter(Boolean).join('\n\n');
   } else {
     instructions = String(options.instructions);
   }
@@ -330,14 +334,14 @@ async function runAgentSamTurnCore(options = {}) {
     if (typeof options.onNotice === 'function') options.onNotice(notice);
   }
   if (skillInstructions) instructions = [`Selected procedural skill (not authorization):\n${skillInstructions}`, instructions].filter(Boolean).join('\n\n');
-  const toolSurface = generalQuestion
+  const toolSurface = !toolsEnabled
     ? Object.freeze({
         tools: Object.freeze([]), aliases: new Map(), descriptors: Object.freeze([]),
         receipt: Object.freeze({ catalog_tools: 0, cards_returned: 0, card_chars: 0,
           hydrated_tools: 0, hydrated_schema_chars: 0, deferred_tools: Object.freeze([]),
-          skipped_reason: 'general_knowledge_question' }),
+          skipped_reason: profile.tools === 'none' ? 'profile_tools_disabled' : 'conversation_context' }),
       })
-    : buildAgentToolSurface(options.capabilityAdapter, objective, { ...options, schemaProvider: record.provider });
+    : buildAgentToolSurface(options.capabilityAdapter, objective, { ...options, headlessCoding: projectContext && options.headlessCoding === true, schemaProvider: record.provider });
   const emit = options.emit;
   const runId = options.runId;
   event(emit, 'tool.search', toolSurface.receipt, runId);
@@ -419,6 +423,7 @@ async function runAgentSamTurnCore(options = {}) {
     projected_max_call_cost_usd: projectedCost?.total_usd ?? null,
     tool_surface: toolSurface.receipt,
     resolver_receipt: resolvedContext?.receipt || null,
+    agent_profile: profileReceipt,
   }, runId);
 
   let cumulativeUsage = options.cumulativeUsage || null;
@@ -450,6 +455,7 @@ async function runAgentSamTurnCore(options = {}) {
       source: 'cli-agent', provider: record.provider, model: record.provider_model_id,
       instructions, messages: input, tools: toolSurface.tools,
       context_receipt: resolvedContext?.receipt || null,
+      agent_profile: profileReceipt,
       instruction_receipt: resolvedContext?.rules ? {
         hash: resolvedContext.rules.hash,
         chars: resolvedContext.rules.chars,
@@ -494,6 +500,11 @@ async function runAgentSamTurnCore(options = {}) {
     const activeTokens = response.usage_snapshot?.current_context?.input_tokens;
     const maxToolChars = toolResultCharBudget(activeTokens, budget);
     for (const call of response.tool_calls) {
+      if (!toolsEnabled) {
+        const error = new Error('tool_call_disabled_by_profile:' + call.name);
+        error.code = 'AGENTSAM_PROFILE_TOOLS_DISABLED';
+        throw error;
+      }
       let capabilityId = toolSurface.aliases.get(call.name);
       let descriptor = capabilityId ? toolSurface.descriptors.find((row) => row.name === capabilityId) : null;
       if (!capabilityId) {
@@ -649,6 +660,7 @@ async function runAgentSamTurnCore(options = {}) {
     total_cost_usd: totalCostUsd,
     cost_breakdown_usd: Object.freeze({ ...costBreakdownUsd }),
     tool_surface: toolSurface.receipt,
+    agent_profile: profileReceipt,
     tool_receipts: Object.freeze(toolReceipts),
     run_budget: Object.freeze({
       run_mode: options.runMode || 'quick',
@@ -693,6 +705,8 @@ function hookInvocation(options = {}) {
  * usage instead of constructing a hidden second session.
  */
 export async function runAgentSamTurn(options = {}) {
+  const resolvedAgentProfile = resolveAgentProfile(options.cwd || process.cwd(), options.agentProfile);
+  options = { ...options, resolvedAgentProfile };
   const hookSource = options.hookRuntime || options.hooks;
   if (!hookSource) return runAgentSamTurnCore(options);
 
@@ -738,7 +752,7 @@ export async function runAgentSamTurn(options = {}) {
       ? {
           contextItems: [
             ...(options.contextItems || []),
-            { kind: 'hook', ref: 'hook://user-prompt/context', priority: 95, content: additionalContext },
+            { kind: 'memory', ref: 'hook://user-prompt/context', priority: 95, content: additionalContext },
           ],
         }
       : {}),

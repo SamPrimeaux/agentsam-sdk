@@ -85,17 +85,20 @@ test('a squash merge is recognised only when the merged PR head equals the branc
  assert.ok(existsSync(later.dir)&&extra!==prHead);
 });
 
-test('hook mode prints exactly one JSON line and prunes',()=>{
+test('hook mode is a compatibility no-op even with prune requested',()=>{
  const f=fixture(),bin=fakeGh(f,null);
  const m=branch(f,'feat/merged');fastForward(f,'feat/merged');
- const r=run(f,bin,['--hook']);
- assert.equal(r.status,0,r.stderr);
- const lines=r.stdout.trim().split('\n');
- assert.equal(lines.length,1);
- const out=JSON.parse(lines[0]);
- assert.equal(out.metadata.pruned,1);
- assert.match(out.user_notification,/pruned 1/);
- assert.ok(!existsSync(m.dir));
+ // Hook callers must never trigger maintenance implicitly, even with an old adapter.
+ for (const args of [['--hook'],['--hook','--prune-merged']]){
+  const r=run(f,bin,args);
+  assert.equal(r.status,0,r.stderr);
+  const lines=r.stdout.trim().split('\n');
+  assert.equal(lines.length,1);
+  const out=JSON.parse(lines[0]);
+  assert.equal(out.metadata.pruned,0);
+  assert.equal(out.metadata.skipped,'explicit_maintenance_required');
+  assert.ok(existsSync(m.dir));
+ }
 });
 
 

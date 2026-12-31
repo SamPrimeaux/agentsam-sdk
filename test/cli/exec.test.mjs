@@ -10,7 +10,7 @@ function cli(...args) {
 }
 test('exec is advertised through the canonical CLI command catalog',()=>{
  const r=spawnSync(process.execPath,[path.join(root,'bin/agentsam'),'exec','--help'],{encoding:'utf8'});
- assert.equal(r.status,0);assert.match(r.stdout,/--prompt-file/);
+ assert.equal(r.status,0);assert.match(r.stdout,/--prompt-file/);assert.match(r.stdout,/--agent-profile/);
 });
 test('exec rejects absent and conflicting prompt sources',()=>{
  for (const args of [[],['--prompt','yes','--prompt-file','file']]) {
@@ -36,4 +36,10 @@ test('headless approval mode rejects invalid values',()=>{
  const r=cli('--prompt','test','--approval-mode','allow-all','--json');
  assert.equal(r.exit,1);
  assert.match(JSON.parse(r.output).error.message,/prompt, pending or owner/);
+});
+
+test('exec rejects unknown agent profile before provider invocation',()=>{
+ const r=cli('--prompt','test','--agent-profile','no-such-profile-test-fixture','--json');
+ assert.equal(r.exit,1);
+ assert.match(JSON.parse(r.output).error.message,/unknown_profile/);
 });

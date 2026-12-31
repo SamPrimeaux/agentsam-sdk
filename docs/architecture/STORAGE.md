@@ -58,7 +58,8 @@ Existing runtime tables carry their own status and expiry fields where
 applicable. New persisted concepts require a migration, an owner, and a
 cleanup rule. Credentials stay in the existing credential-specific machine
 stores. Session state retains no access/refresh tokens, provider keys, cookies,
-or raw prompts. Blob and vector data do not belong behind a pretend universal
+or raw prompts. Never persist hidden reasoning or unbounded transcripts in
+generic runtime state. Blob and vector data do not belong behind a pretend universal
 relational interface. `SQLITE_RUNTIME_CAPABILITIES` reports transactions,
 relational queries, application-managed expiry, and local-only storage; it
 does not claim shared remote state, blob/vector storage, or actor semantics.
