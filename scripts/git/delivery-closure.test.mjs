@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {mkdtempSync,mkdirSync,writeFileSync,copyFileSync,existsSync,chmodSync,realpathSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,copyFileSync,existsSync,chmodSync,realpathSync,renameSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -96,4 +96,21 @@ test('hook mode prints exactly one JSON line and prunes',()=>{
  assert.equal(out.metadata.pruned,1);
  assert.match(out.user_notification,/pruned 1/);
  assert.ok(!existsSync(m.dir));
+});
+
+
+test('unavailable and locked worktrees are never pruned, even when merged',()=>{
+ const f=fixture(),bin=fakeGh(f,null);
+ const absent=branch(f,'feat/absent');fastForward(f,'feat/absent');
+ const locked=branch(f,'feat/locked');fastForward(f,'feat/locked');
+ git(f.main,'worktree','lock',locked.dir);
+ renameSync(absent.dir,absent.dir+'-offline');
+ const r=run(f,bin,['--json','--prune-merged']);
+ assert.equal(r.status,0,r.stderr);
+ const a=actions(r);
+ assert.equal(a['feat/absent'].action,'preserve-unavailable');
+ assert.equal(a['feat/absent'].clean,null);
+ assert.equal(a['feat/absent'].head,absent.sha);
+ assert.equal(a['feat/locked'].action,'preserve-protected');
+ assert.ok(existsSync(absent.dir+'-offline')&&existsSync(locked.dir));
 });
