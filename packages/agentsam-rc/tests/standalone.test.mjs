@@ -44,7 +44,7 @@ test('packed/local stdio works without account, SDK, daemon or Go and executes r
   const client = await connect(['mcp', '--cwd', home], home);
   t.after(() => client.close());
   const names = (await client.listTools()).tools.map(tool => tool.name);
-  assert.equal(names.length, 21);
+  assert.equal(names.length, process.platform === 'win32' ? 21 : 22);
   assert.ok(names.includes('rc.session.start'));
   assert.ok(!names.some(name => name.startsWith('rc.machine.') || name.startsWith('container.') || name === 'agentsam_terminal_remote' || name === 'agentsam_terminal_sandbox'));
   const call = (name, args) => client.callTool({ name, arguments: args });
@@ -80,6 +80,21 @@ test('packed/local stdio works without account, SDK, daemon or Go and executes r
   assert.equal(result(await call('agentsam_terminal_output_get', { job_id: r.job_id })).text, 'terminal-ok');
   r = result(await call('rc.terminal.run', { ...c, command: "printf 'alias-ok'" }));
   assert.equal(r.stdout, 'alias-ok');
+  if (process.platform !== 'win32') {
+    const script = "printf '%s\\n' \"Bash:$BASH_VERSION\"; printf '%s' \"literal 'quote'\"; test -z \"${AGENTSAM_HOME-}\"";
+    const run = result(await call('sam.superbash', { ...c, cwd: home, script }));
+    assert.equal(run.status, 'completed');
+    assert.match(run.stdout, /^Bash:.*\nliteral 'quote'$/);
+    assert.match(run.script_sha256, /^[0-9a-f]{64}$/);
+    assert.equal(result(await call('agentsam_terminal_output_get', { job_id: run.job_id })).text, run.stdout);
+    const failure = await call('sam.superbash', { ...c, cwd: home, script: 'false | true; echo unreachable' });
+    assert.equal(failure.isError, true);
+    assert.equal(failure.structuredContent.status, 'failed');
+    assert.equal(failure.structuredContent.exit_code, 1);
+    assert.doesNotMatch(failure.structuredContent.stdout, /unreachable/);
+    assert.equal((await call('sam.superbash', { ...c, cwd: '.', script: 'pwd' })).isError, true);
+    assert.equal((await call('sam.superbash', { connection_id: 'wrong', cwd: home, script: 'pwd' })).isError, true);
+  }
   assert.ok(result(await call('rc.process.list', { ...c, limit: 25 })).processes.length);
   const disposable = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
   const exited = once(disposable, 'exit');
