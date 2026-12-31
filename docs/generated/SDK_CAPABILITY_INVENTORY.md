@@ -348,7 +348,7 @@ Authority: `agentsam.app.json` via the shared APP inventory. Deployment and runt
 | --- | --- | --- |
 | `cad-creator` | native-application | `com.inneranimalmedia.cad-creator` |
 | `ecommerce-cms-agentsam` | native-application | `com.inneranimalmedia.cms-editor` |
-| `local-studio` | native-application | `com.inneranimalmedia.local-studio` |
+| `local-studio` | native-application | `com.inneranimalmedia.agentsam` |
 | `local-studio` | hosted-application | `https://agentsam.inneranimalmedia.com` |
 
 ## Reconciliation and proof gaps

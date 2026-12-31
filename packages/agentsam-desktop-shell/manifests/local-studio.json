@@ -2,7 +2,7 @@
   "$schema": "./schema.json",
   "app_id": "local-studio",
   "app_name": "AgentSam",
-  "bundle_identifier": "com.inneranimalmedia.local-studio",
+  "bundle_identifier": "com.inneranimalmedia.agentsam",
   "base_url": "app://local-studio",
   "surface": "app",
   "launch_path": "/agentsam",
@@ -147,6 +147,7 @@
     "sidecars": [
       {
         "id": "agentsamd",
+        "macos_signing_suffix": "daemon",
         "required_on": [
           "macos",
           "windows",
@@ -156,6 +157,7 @@
       },
       {
         "id": "agentsamd-rust",
+        "macos_signing_suffix": "daemon.rust",
         "required_on": [
           "macos",
           "windows",
@@ -174,12 +176,14 @@
       },
       {
         "id": "agentsam-swift-island",
+        "macos_signing_suffix": "island",
         "required_on": [],
         "fallback": "tray",
         "role": "native-helper"
       },
       {
         "id": "agentsam-rc-helper",
+        "macos_signing_suffix": "remote",
         "required_on": [
           "macos"
         ],

@@ -28,7 +28,7 @@ test('source inventory distinguishes app identities from modules, providers, and
   assert.equal(inventory.counts.nativeApplications, 3);
   const native = inventory.nativeApplications.find(row => row.appId === 'local-studio');
   assert.equal(native.name, 'AgentSam');
-  assert.equal(native.id, 'com.inneranimalmedia.local-studio');
+  assert.equal(native.id, 'com.inneranimalmedia.agentsam');
   assert.equal(native.installation.status, 'not-probed');
   assert.equal(native.sidecars.find(row => row.id === 'agentsamd-rust').role, 'runtime-implementation');
   assert.ok(native.includedApps.includes('moviemode'));
@@ -141,8 +141,8 @@ test('bundle inventory option displays actual composition and rejects unknown op
 
 test('macOS installation evidence uses the native bundle ID and does not imply a verified release', () => {
   const apps = buildAppInventory(ROOT).applications;
-  const options = { installed: true, platform: 'darwin', find: ({ bundleId }) => bundleId === 'com.inneranimalmedia.local-studio' ? '/Applications/AgentSam.app' : null,
-    exec: () => JSON.stringify({ CFBundleIdentifier: 'com.inneranimalmedia.local-studio', CFBundleShortVersionString: '2.6.23' }) };
+  const options = { installed: true, platform: 'darwin', find: ({ bundleId }) => bundleId === 'com.inneranimalmedia.agentsam' ? '/Applications/AgentSam.app' : null,
+    exec: () => JSON.stringify({ CFBundleIdentifier: 'com.inneranimalmedia.agentsam', CFBundleShortVersionString: '2.6.23' }) };
   const delivery = buildDeliveryInventory(ROOT, apps, options);
   const native = delivery.nativeApplications.find(row => row.appId === 'local-studio');
   assert.equal(native.installation.status, 'observed');

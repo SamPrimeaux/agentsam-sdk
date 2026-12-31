@@ -11,7 +11,7 @@ const manifest = JSON.parse(readFileSync(path.join(SHELL, 'manifests/local-studi
 const RC = manifest.native.background_services.find((service) => service.mechanism === 'smappservice');
 
 // A fake bundle on disk, and a `run` that plays plutil and codesign.
-function fakeApp({ omit = [], plist = {}, info = {}, signed = true, entitled = ['app', 'agentsamd'] } = {}) {
+function fakeApp({ omit = [], plist = {}, info = {}, signed = true, entitled = ['app', 'agentsamd'], wrongTeam, wrongIdentifier } = {}) {
   const app = path.join(mkdtempSync(path.join(tmpdir(), 'bundle-')), 'AgentSam.app');
   const { executables, launchAgents } = requiredBundleEntries(manifest);
   for (const entry of executables.filter((e) => !omit.includes(e.id))) {
@@ -35,6 +35,14 @@ function fakeApp({ omit = [], plist = {}, info = {}, signed = true, entitled = [
   plists.set(infoFile, { CFBundleIdentifier: manifest.bundle_identifier, CFBundleShortVersionString: manifest.version, CFBundleExecutable: 'AgentSam', NSAppleEventsUsageDescription: 'sends iMessages', ...info });
   const run = (command, args) => {
     if (command === 'plutil') return { status: 0, stdout: JSON.stringify(plists.get(args.at(-1))) };
+    if (command === 'codesign' && args.includes('--verbose=4')) {
+      const name = path.basename(args.at(-1));
+      const declared = manifest.native.sidecars.find(sidecar => sidecar.id === name);
+      const id = name === 'AgentSam.app' ? manifest.bundle_identifier :
+        declared?.macos_signing_suffix ? manifest.bundle_identifier + '.' + declared.macos_signing_suffix : name;
+      return { status: 0, stderr: 'Identifier=' + (wrongIdentifier === name ? 'unrelated' : id) +
+        '\nTeamIdentifier=' + (wrongTeam === name ? 'OTHERTEAM' : 'TESTTEAM') + '\n' };
+    }
     if (command === 'codesign' && args[0] === '-d') {
       const id = args.at(-1).endsWith('/agentsamd') ? 'agentsamd' : 'app';
       return { status: 0, stdout: entitled.includes(id) ? '<key>com.apple.security.automation.apple-events</key>' : '' };
@@ -109,4 +117,13 @@ test('the daemon sends iMessages, so the app needs the Apple-events entitlement 
   assert.match(text, /no NSAppleEventsUsageDescription/);
   assert.match(text, /agentsamd is signed without com\.apple\.security\.automation\.apple-events/);
   assert.doesNotMatch(text, /app is signed without/);
+});
+
+test('the verifier refuses a nested executable with a foreign signing team or wrong first-party identifier', () => {
+  const { app, run } = fakeApp({ wrongTeam: 'node', wrongIdentifier: 'agentsam-rc-helper' });
+  const result = verifyAppBundle({ appPath: app, manifest, run });
+  rmSync(path.dirname(app), { recursive: true, force: true });
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join(';'), /node signing team does not match/);
+  assert.match(result.problems.join(';'), /agentsam-rc-helper signing identifier does not match/);
 });
