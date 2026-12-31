@@ -25,6 +25,7 @@ export const WORKFLOWS_HELP = `
     agentsam workflows local review <distribution-name>
     agentsam workflows local run <distribution-name>
     agentsam workflows local verify <receipt.json>
+    agentsam workflows local run ecosystem-evolution [--base FULL_SHA] [--json]
     agentsam workflows local run desktop-process-footprint [--duration 60] [--phase idle|interactive]
     agentsam workflows local verify <footprint-evidence-directory>
 

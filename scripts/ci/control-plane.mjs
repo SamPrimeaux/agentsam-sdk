@@ -7,6 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readChangeSet, readPackageGraph, calculateImpact } from '../../src/repository/impact.js';
+export { readChangeSet, readPackageGraph, calculateImpact };
 
 export const REQUIRED_JOBS = Object.freeze(['plan', 'sdk', 'checks', 'apps', 'go', 'packaging', 'rc', 'release-build', 'studio-worker-gate', 'runtime-conformance', 'consolidation-wave']);
 const SHA = /^[0-9a-f]{40}$/;
@@ -14,7 +16,6 @@ const validSha = (s) => typeof s === 'string' && SHA.test(s) && !/^0+$/.test(s);
 const sorted = (values) => [...new Set(values)].sort();
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const GIT_MAX_BYTES = 32 * 1024 * 1024;
-const MAX_CHANGED = 20_000;
 
 function git(root, args) {
   const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: GIT_MAX_BYTES, timeout: 30_000 });
@@ -33,82 +34,6 @@ export function resolveRange({ eventName, event = {}, head }) {
     return validSha(base) ? { base, head, reason: 'push-before-to-head' } : { base: null, head, reason: 'missing-push-base' };
   }
   return { base: null, head, reason: 'manual-or-unknown-event-full-verification' };
-}
-
-export function readChangeSet(root, range) {
-  if (!range.base) return { paths: [], known: false, reason: range.reason };
-  try {
-    // A non-ancestor range can omit changes previously tested against another
-    // base. Do not use it as proof of narrow impact (e.g. force-push/merge race).
-    git(root, ['merge-base', '--is-ancestor', range.base, range.head]);
-    const entries = git(root, ['diff', '--name-only', '-z', '--no-renames', range.base, range.head, '--']).split('\0').filter(Boolean);
-    if (entries.length > MAX_CHANGED) return { paths: [], known: false, reason: 'change-set-over-limit' };
-    return { paths: sorted(entries), known: true, reason: range.reason };
-  } catch {
-    return { paths: [], known: false, reason: 'unavailable-or-non-ancestor-diff' };
-  }
-}
-
-const groups = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
-const packagePath = (file) => path.posix.dirname(file);
-const isFirstPartyManifest = (file) => file === 'package.json' || /^(packages|apps|examples)\/.+\/package\.json$/.test(file);
-const excluded = (file) => /(^|\/)(node_modules|\.git|dist|build|coverage|target|vendor|fixtures|test|tests)(\/|$)/.test(file);
-
-/** Read only tracked manifests at the exact commit, not generated/ignored files.
- * Name collisions or unreadable manifests produce broad shadow impact. */
-export function readPackageGraph(root, head) {
-  const manifests = git(root, ['ls-tree', '-r', '--name-only', '-z', head, '--', 'package.json', 'packages', 'apps', 'examples']).split('\0')
-    .filter((f) => isFirstPartyManifest(f) && !excluded(f));
-  const nodes = [];
-  for (const file of sorted(manifests)) {
-    // Plan runs on a fresh checkout. Refuse local symlink/tracked-tree ambiguity.
-    try {
-      const m = JSON.parse(readFileSync(path.join(root, file), 'utf8'));
-      if (typeof m.name !== 'string' || !m.name) continue;
-      nodes.push({ name: m.name, dir: packagePath(file), deps: sorted(groups.flatMap((key) => Object.keys(m[key] || {}))) });
-    } catch {
-      return { nodes, known: false, reason: `unreadable-manifest:${file}` };
-    }
-  }
-  if (!nodes.some((n) => n.dir === '.')) return { nodes, known: false, reason: 'missing-root-manifest' };
-  return { nodes, known: true, reason: 'tracked-npm-manifests-only' };
-}
-
-export function calculateImpact(changes, graph) {
-  const all = sorted(graph.nodes.map((n) => n.name));
-  const broad = (reason) => ({ mode: 'broad', reason, packages: all });
-  if (!changes.known) return broad(changes.reason);
-  if (!graph.known) return broad(graph.reason);
-  const names = new Map();
-  for (const node of graph.nodes) {
-    if (names.has(node.name)) return broad(`duplicate-package-name:${node.name}`);
-    names.set(node.name, node);
-  }
-  const dirs = [...graph.nodes].filter((n) => n.dir !== '.').sort((a, b) => b.dir.length - a.dir.length || a.dir.localeCompare(b.dir));
-  const affected = new Set();
-  for (const file of changes.paths) {
-    // Lockfiles, manifest topology, native build definitions and shared files
-    // can invalidate undeclared consumers. Broaden rather than guess.
-    if (/(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|pyproject\.toml|Package\.swift|Package\.resolved)$/.test(file)) return broad(`dependency-or-toolchain-change:${file}`);
-    const owner = dirs.find((n) => file.startsWith(`${n.dir}/`));
-    if (!owner) return broad(`unmapped-or-shared-path:${file}`);
-    affected.add(owner.name);
-  }
-  if (affected.size) affected.add(graph.nodes.find((n) => n.dir === '.').name);
-  // Reverse closure includes transitive consumers, optional, peer and dev edges.
-  // This npm graph is purposely shadow-only: native/dynamic/import edges still
-  // need completeness evidence before any existing job may be suppressed.
-  let changed;
-  do {
-    changed = false;
-    for (const n of graph.nodes) {
-      if (!affected.has(n.name) && n.deps.some((dep) => affected.has(dep))) {
-        affected.add(n.name);
-        changed = true;
-      }
-    }
-  } while (changed);
-  return { mode: 'shadow', reason: 'npm-reverse-dependency-closure-not-a-skip-authority', packages: sorted(affected) };
 }
 
 // The native test scripts archive exact tracked sources. Keep the coverage
@@ -235,6 +160,20 @@ async function main() {
     const baseProof=reuseCandidates(changes,eventName).length ? await loadBaseProof({repo:process.env.GITHUB_REPOSITORY,base:range.base,token:process.env.GH_TOKEN}) : null;
     const plan = createPlan({ head, eventName, changes, graph, base:range.base, baseProof });
     writeReceipt(plan);
+    // Retain one observational lifecycle artifact in the existing plan job.
+    // Diagnostic failure is explicit and never becomes CI selection authority.
+    if (process.env.CI_EVOLUTION_PATH) {
+      let observation;
+      try {
+        const { inspectEvolution } = await import('../../src/workflows/evolution.js');
+        observation = inspectEvolution({root,ciInput:{head,base:range.base,changes,graph}});
+      } catch {
+        observation = {schema:'agentsam.ecosystem.evolution.observation.v1',source:{git_sha:head},
+          observation_status:'failed',delivery:{release_status:'unverified',merge_authority:false,
+            publication_authority:false,blockers:['evolution_observation_failed']}};
+      }
+      writeFileSync(process.env.CI_EVOLUTION_PATH,JSON.stringify(observation,null,2)+'\n');
+    }
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `plan=${JSON.stringify(plan)}\n`);
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## CI plan\n\nSource: \`${head}\` · ${plan.changed_files ?? 'unknown'} changed files · ${plan.affected_packages.length} shadow-affected packages. Reused lanes: ${plan.reused_jobs.join(', ') || 'none (full suite)'}.\n`);
   } else if (command === 'verify') {
