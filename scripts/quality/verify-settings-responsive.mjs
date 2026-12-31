@@ -24,7 +24,7 @@ import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {SettingsShell,SettingsProductPage} from '${join(root,'packages/agentsam-settings/src/frontend/index.tsx')}';
 import {createFixtureSettingsHost,getSettingsFixture} from '${join(root,'packages/agentsam-settings/src/fixtures/index.ts')}';
-import {localStudioSettingsManifest} from '${join(root,'apps/local-studio/frontend/src/components/settings/localStudioSettingsManifest.ts')}';
+import {localStudioSettingsManifest,normalizeSettingsUnit,normalizeSettingsView} from '${join(root,'apps/local-studio/frontend/src/components/settings/localStudioSettingsManifest.ts')}';
 const fixture=getSettingsFixture('first-run');
 fixture.agents=[];
 fixture.agentTemplates=[{id:'asp_fixture',name:'Evidence auditor',slug:'evidence-auditor',role:'Audit',model:'Unassigned',modelId:'',status:'unknown',detail:'Template',description:'Inspect real evidence before planning',instructions:'Use only authorized account evidence.',readOnly:true,template:true,active:true}];
@@ -35,8 +35,10 @@ host.updateAgentPolicy=async()=>{};
 function App(){
   const [unit,setUnit]=useState('agents');
   useEffect(()=>{window.__setQualityUnit=setUnit;},[]);
-  return <SettingsShell manifest={localStudioSettingsManifest} activeUnit={unit} onNavigate={setUnit}>
-    <SettingsProductPage host={host} manifest={localStudioSettingsManifest} unitId={unit}/>
+  const activeUnit=normalizeSettingsUnit(unit);
+  const requestedView=normalizeSettingsView(unit);
+  return <SettingsShell manifest={localStudioSettingsManifest} activeUnit={activeUnit} onNavigate={setUnit}>
+    <SettingsProductPage host={host} manifest={localStudioSettingsManifest} unitId={activeUnit} requestedView={requestedView}/>
   </SettingsShell>;
 }
 createRoot(document.getElementById('root')).render(<App/>);
@@ -218,7 +220,8 @@ try{
     const additionalScreens=[];
     for(const [unit,heading] of [['git-prs','Git & PRs'],['general','General'],['customize','Customize']]){
       await page.evaluate(value=>window.__setQualityUnit(value),unit);
-      if(unit==='customize'){
+      if(unit==='customize'||unit==='git-prs'){
+        // Git & PRs is a legacy URL alias to Customize/Plugins; assert the canonical gallery, not a retired heading.
         // Customize intentionally owns its gallery hierarchy and omits the generic unit heading.
         await page.getByRole('button',{name:'Plugins',exact:true}).first().waitFor({timeout:10000});
       }else{
