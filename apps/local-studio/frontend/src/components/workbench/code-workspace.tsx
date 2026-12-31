@@ -29,6 +29,7 @@ export function CodeWorkspace({ active = true }: Props) {
   const cloudRepo = useWorkStore(state => state.codeCloudRepo);
   const setActiveCodeProject = useWorkStore(state => state.setActiveCodeProject);
   const sideTabs = useWorkStore(state => state.sideTabs);
+  const sideOpen = useWorkStore(state => state.sideOpen);
   const openSideTab = useWorkStore(state => state.openSideTab);
   const setActiveSideTab = useWorkStore(state => state.setActiveSideTab);
   const setSideOpen = useWorkStore(state => state.setSideOpen);
@@ -68,7 +69,8 @@ export function CodeWorkspace({ active = true }: Props) {
     setActiveCodeProject(id);
     setConnectOpen(false);
     setConnectDialogOpen(false);
-    if (id) {
+    // Switching a project must not take a live terminal or other side tool away.
+    if (id && !sideOpen) {
       const filesTab = sideTabs.find(tab => tab.kind === "files" && !tab.url?.startsWith("/template-draft?"));
       if (filesTab) setActiveSideTab(filesTab.id);
       else openSideTab("files", { title: "Files", ephemeral: false });

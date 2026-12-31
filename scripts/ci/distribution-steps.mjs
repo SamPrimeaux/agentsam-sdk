@@ -191,6 +191,11 @@ case 'desktop-verify': {
   const result=verifyAppBundle({appPath,manifest});
   fs.writeFileSync(path.join(artifactDir('desktop'),'bundle-evidence.json'),JSON.stringify(result,null,2)+'\n');
   if(!result.ok)throw Error('desktop_bundle_invalid:'+result.problems.join('; '));
+  const expectedAppServer = result.evidence.app_server;
+  if(!expectedAppServer || expectedAppServer.source_commit!==capture('git',['rev-parse','HEAD']).trim() || expectedAppServer.source_dirty) throw Error('native_app_server_source_provenance_mismatch');
+  const appServerVersion=capture(path.join(appPath,'Contents','MacOS','agentsam-app-server'),['--version']).trim();
+  if(appServerVersion!=='agentsam-app-server '+expectedAppServer.version)throw Error('native_app_server_version_mismatch');
+  fs.writeFileSync(path.join(artifactDir('desktop'),'app-server-version.txt'),appServerVersion+'\n');
   // Exercise the actual packaged helper, without creating keys or registering services.
   const nativeEvidence=capture(process.execPath,[path.join(desktopShell,'scripts','apple-native-smoke.mjs'),path.join(appPath,'Contents','MacOS','agentsam-rc-helper')]);
   fs.writeFileSync(path.join(artifactDir('desktop'),'apple-native-smoke.txt'),nativeEvidence);

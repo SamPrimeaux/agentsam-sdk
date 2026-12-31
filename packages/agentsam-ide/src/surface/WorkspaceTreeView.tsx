@@ -9,11 +9,12 @@ import { mediaKindForPath } from '../workspace/media.js';
 import { workspaceTreeWindow } from '../workspace/tree-window.js';
 import { File, FileAudio, FileCode2, FileImage, FileText, FileVideo, Folder, FolderOpen, MoreHorizontal } from 'lucide-react';
 
-export function WorkspaceTreeView({entries,expanded,active,openingPath='',onFile,onFolder,onMenu}:{
+export function WorkspaceTreeView({entries,expanded,active,openingPath='',displayPath=(path:string)=>path,onFile,onFolder,onMenu}:{
   entries:WorkspaceEntry[];
   expanded:ReadonlySet<string>;
   active:string;
   openingPath?:string;
+  displayPath?:(path:string)=>string;
   onFile:(path:string)=>void;
   onFolder:(path:string)=>void;
   onMenu:(entry:WorkspaceEntry,point:{x:number;y:number})=>void;
@@ -51,7 +52,7 @@ export function WorkspaceTreeView({entries,expanded,active,openingPath='',onFile
       {entries.slice(visible.start,visible.end).map((entry,i)=>{
         const folder=entry.kind==='folder';
         const opened=expanded.has(entry.path);
-        const previewKind=folder?null:mediaKindForPath(entry.path);
+        const previewKind=folder?null:mediaKindForPath(entry.displayName||displayPath(entry.path));
         const Icon=folder?(opened?FolderOpen:Folder):previewKind==='image'?FileImage:previewKind==='video'?FileVideo:previewKind==='audio'?FileAudio:previewKind==='pdf'?FileText:entry.language&&entry.language!=='text'?FileCode2:File;
         const rowStyle={
           '--asi-tree-row-height': `${rowHeight}px`,
@@ -66,12 +67,12 @@ export function WorkspaceTreeView({entries,expanded,active,openingPath='',onFile
             aria-current={!folder&&active===entry.path} data-opening={!folder&&openingPath===entry.path||undefined} aria-expanded={folder?opened:undefined}
             onClick={()=>folder?onFolder(entry.path):onFile(entry.path)}
             onContextMenu={event=>{event.preventDefault();onMenu(entry,{x:event.clientX,y:event.clientY});}}
-            title={entry.path}>
+            title={displayPath(entry.path)}>
             <span className="asi-tree-icon" aria-hidden="true"><Icon size={14} strokeWidth={1.7}/></span>
-            <span className="asi-tree-name">{entry.displayName?.trim() || entry.path.split('/').filter(Boolean).pop() || entry.path}</span>
+            <span className="asi-tree-name">{entry.displayName?.trim() || displayPath(entry.path).split('/').filter(Boolean).pop() || displayPath(entry.path)}</span>
           </button>
-          <button className="asi-tree-menu" type="button" aria-label={`Actions for ${entry.path}`}
-            title={`Actions for ${entry.path}`}
+          <button className="asi-tree-menu" type="button" aria-label={`Actions for ${displayPath(entry.path)}`}
+            title={`Actions for ${displayPath(entry.path)}`}
             onClick={event=>{event.stopPropagation();const rect=event.currentTarget.getBoundingClientRect();onMenu(entry,{x:rect.right-8,y:rect.bottom-2});}}>
             <MoreHorizontal size={15}/>
           </button>

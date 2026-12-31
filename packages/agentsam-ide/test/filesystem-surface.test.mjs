@@ -69,3 +69,29 @@ test('Changes surface opens provider-backed Monaco diffs instead of a file-only 
   assert.match(styles,/\.asi-git-diff-editor/);
   assert.match(styles,/\.asi-git-change-list/);
 });
+
+test('Provider document identity validation uses the host locator without applying local filename limits',async()=>{
+  const {assertWorkspaceFile}=await import('../dist/workspace/index.js');
+  const ref='r1-'+('x'.repeat(500))+'~f~README.md';
+  const file={path:ref,content:'hello',version:'rev1',displayName:'README.md'};
+  assert.throws(()=>assertWorkspaceFile(file),/Invalid file or folder path/);
+  assert.equal(assertWorkspaceFile(file,{documentScope:'repo',providerPath:path=>{
+    assert.equal(path,ref);
+    return 'README.md';
+  }}),file);
+  assert.throws(()=>assertWorkspaceFile({...file,version:''},{documentScope:'repo',providerPath:()=> 'README.md'}),/verified version/);
+});
+
+test('Tree labels, tooltips and accessible actions never expose opaque provider document paths',async()=>{
+  const {WorkspaceTreeView}=await import('../dist/surface/WorkspaceTreeView.js');
+  const opaque='r1-not-a-display-name~f~document_id';
+  const html=renderToStaticMarkup(React.createElement(WorkspaceTreeView,{
+    entries:[{path:opaque,kind:'file',displayName:'README.md',language:'markdown'}],
+    expanded:new Set(),active:opaque,displayPath:()=> 'README.md',
+    onFile:()=>{},onFolder:()=>{},onMenu:()=>{},
+  }));
+  assert.match(html,/README\.md/);
+  assert.match(html,/title="README\.md"/);
+  assert.match(html,/aria-label="Actions for README\.md"/);
+  assert.doesNotMatch(html,/r1-not-a-display-name|document_id/);
+});

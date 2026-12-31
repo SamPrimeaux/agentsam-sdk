@@ -43,10 +43,12 @@ test('plain output carries no escape codes and names the product and version', (
   assert.match(strip(renderHomeScreen({ version: '1.2.3', cwd: '~/demo', cols: 100, rows: 30 })), /~\/demo/);
 });
 
-test('desktop app is open/desktop/studio; the terminal home is the default, not a command', () => {
+test('desktop app is open; old studio product spelling is not discoverable', () => {
   assert.equal(getCliCommand('open')?.id, 'open');
   assert.equal(getCliCommand('desktop')?.id, 'open');
-  assert.equal(getCliCommand('studio')?.id, 'open');
+  assert.equal(getCliCommand('studio'), null);
+  assert.equal(getCliCommand('local-studio'), null);
+  assert.match(getCliCommand('open').summary, /AgentSam\.app/);
   assert.equal(getCliCommand('tui'), null);
 });
 

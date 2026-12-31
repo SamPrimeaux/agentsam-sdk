@@ -59,3 +59,45 @@ registration is performed by packaging.
 A real development-signed copy can validate the bundle seal and signing
 identity, but it does not prove macOS Background Items display text,
 first-run consent, entitlement continuity, or notarized distribution.
+
+### Read-only cutover gate
+
+Before replacing the installed AgentSam.app, run `agentsam open --migration-status --json`.
+This local-only check returns nonzero when legacy durable state is present,
+both bundle identities contain data, or path metadata cannot be inspected safely.
+It never reads file contents, follows symlinked state paths, copies data, opens
+Keychain, or launches the application. The normal CLI launch refuses the renamed
+bundle while this gate is blocked; the verified legacy bundle remains launchable.
+This is **not** a migration implementation, and it does not intercept Finder,
+the legacy installed updater, or other installation pathways. Release operators
+must run the gate before any replacement; do not publish the renamed update while
+an installed-user migration remains unimplemented.
+
+Known native state owners and migration boundaries:
+
+| Path relative to the bundle's Application Support root | Owner and action |
+| --- | --- |
+| `.agentsam/content-library` | Native LocalContentHost; explicit user-content migration may be eligible after verifying a complete manifest, quiescence and no destination conflicts. |
+| `.agentsam/content-grants.json` | Native LocalContentHost authorization; revalidate user-granted directories and permissions; never blindly copy grants. |
+| `cad/projects`, `cad/artifacts` | Native CAD; quiesce/checkpoint engine sessions, verify complete artifacts, and never overwrite an existing project. |
+| `identity.sqlite`, WAL/SHM | AgentSam Identity; use identity-owned SQLite backup/import and verify signed session continuity; no raw live database copy. |
+| `browser/chrome-profile` | Dedicated Chrome profile; treat as sensitive OS/browser-managed state; supported import or reauthentication only, no raw profile/cookie copy. |
+| `handoffs` | One-time workspace launch capabilities, not durable state. Use the selected bundle identity for fresh handoffs; never migrate these files. |
+
+WebKit website data and macOS preferences are independent bundle-ID-scoped
+stores. Preserve them in place, inspect only their existence in the preflight,
+and validate supported application-level export, settings import or
+reauthentication rather than copying credential/cookie stores or raw plist
+files. The stable native Keychain service is retained as internal compatibility
+in `commands/keychain.rs`; confirm access under the candidate's signed identity
+with the system's consent UI. Do not reset or duplicate the vault. Unclassified
+Application Support entries require owner review before migration.
+
+A future authorized cutover must stop both desktop versions and their app-owned
+helpers, stop CAD/identity/dedicated profile writers, checkpoint databases
+through their owning services, and drain in-flight handoffs. Preserve independent,
+user-approved headless runtime sessions. Prove backup and rollback, copy only
+eligible app-owned durable state with no-overwrite semantics, verify actual
+session/workspace/CAD continuity, and then retire the old install. Metadata
+readiness is not signing proof, authorization, process quiescence, or a successful
+migration receipt.

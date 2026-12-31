@@ -1,0 +1,2 @@
+# Keep build caches out of npm; prebuilt/ is ignored by Git but explicitly shipped.
+/target/

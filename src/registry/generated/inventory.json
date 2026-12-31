@@ -712,14 +712,16 @@
     {
       "id": "open",
       "aliases": [
-        "desktop",
-        "studio"
+        "desktop"
       ],
-      "summary": "Open AgentSam Local Studio (desktop app) here or at a directory",
+      "summary": "Launch AgentSam.app or open a project directory",
       "topic": "start",
       "usage": [
-        "agentsam open [directory] [--app <bundle-path>]",
-        "agentsam desktop [directory]"
+        "agentsam open",
+        "agentsam open .",
+        "agentsam open <directory> [--app <bundle-path>] [--json]",
+        "agentsam open --app <bundle-path>",
+        "agentsam open --migration-status [--json]"
       ],
       "operation": null
     },

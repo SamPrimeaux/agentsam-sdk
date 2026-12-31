@@ -79,7 +79,7 @@ verifies the copy inside the DMG. `bundle:app` does not stage yet: staging
 changes the bundle after Tauri has signed the updater archive, so the updater
 flow needs its own ordering.
 
-For optional Developer ID notarization and updater signing, use `scripts/release-desktop.sh --signed-build`. This builds and verifies artifacts without publishing. The default release path publishes only from clean synchronized main.
+Use `scripts/release-desktop.sh --signed-build` for a private Developer ID signed, notarized and updater-verified build. The public release path requires those same gates, plus a clean synchronized main. The staged AgentSam App Server is signed as a first-party sidecar and its packaged version and native source provenance must match the build.
 
 ## Bundle staging
 

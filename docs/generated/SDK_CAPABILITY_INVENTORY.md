@@ -99,7 +99,7 @@ Authority: `src/cli/command-catalog.js` (a command being listed does not guarant
 | `agentsam whoami` | — | Verified account identity, credential scopes and observed capabilities |
 | `agentsam session` | sessions | List and resume local conversations; inspect account-owned hosted metadata |
 | `agentsam resume` | — | Resume local sessions or list account-owned hosted metadata |
-| `agentsam open` | desktop, studio | Open AgentSam Local Studio (desktop app) here or at a directory |
+| `agentsam open` | desktop | Launch AgentSam.app or open a project directory |
 
 ### work (28)
 

@@ -3,9 +3,10 @@
  * Preference order:
  *   1. AgentSam-managed user runtime under ~/.agentsam/runtimes/machine
  *   2. AGENTSAM_MACHINE_BIN explicit override
- *   3. agentsam-machine on PATH
- *   4. Built binary under native/agentsam-machine/target/{release,debug}
- *   5. cargo run --manifest-path (SDK source checkouts only)
+ *   3. Verified native runtime bundled within the npm SDK
+ *   4. agentsam-machine on PATH
+ *   5. Built binary under native/agentsam-machine/target/{release,debug}
+ *   6. cargo run --manifest-path (SDK source checkouts only)
  */
 
 import fs from 'node:fs';
@@ -13,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { findExecutable, managedMachineResolution } from './machine-runtime.js';
+import { resolveSdkNativeRuntime } from './native-runtime-distribution.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sdkRoot = path.resolve(here, '../..');
@@ -47,6 +49,10 @@ export function resolveMachineBinary(env = process.env) {
       return { kind: 'binary', path: explicit, source: 'AGENTSAM_MACHINE_BIN' };
     }
   }
+
+  const sdk = resolveSdkNativeRuntime({ sdkRoot });
+  if (sdk.available) return { kind: 'binary', path: sdk.machine, source: 'npm-sdk', version: sdk.provenance.machine_version };
+  if (!['sdk-native-unsupported-platform', 'sdk-native-not-in-package'].includes(sdk.reason)) throw Error(sdk.reason);
 
   const pathHit = findExecutable('agentsam-machine', env);
   if (pathHit) return { kind: 'binary', path: pathHit, source: 'PATH' };

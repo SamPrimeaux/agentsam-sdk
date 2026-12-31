@@ -85,24 +85,27 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
   useEffect(()=>{
     if(accounts.length===1 && !selected) setAccount(accounts[0]!.account);
   },[accounts,selected]);
+  // Catalog refreshes must not rebuild an active document adapter unless the
+  // selected authority/capabilities actually change.
+  const repo=source==='github'?repos.find(item=>item.fullName===repository):undefined;
+  const githubRepository=repo?.fullName||'';
+  const githubBaseBranch=repo?.defaultBranch||'';
+  const githubBranch=branch||githubBaseBranch;
+  const githubCanPush=repo?.canPush===true;
+  const selectedBucket=source==='r2'?buckets.find(item=>r2BucketId(item)===bucket):undefined;
+  const selectedBucketName=selectedBucket?.name||'';
+  const selectedBucketJurisdiction=selectedBucket?.jurisdiction||'default';
   const remote=useMemo(()=>{
     if(source==='docker')return dockerSelection?createDockerIDEWorkspace(dockerSelection):null;
     if(source==='container')return selectedRuntimeConnection?createProviderRuntimeIDEWorkspace(selectedRuntimeConnection):null;
     if(!selected)return null;
     if(source==='drive')return createRemoteIDEWorkspace({source:'drive',account});
-    if(source==='github'){
-      const repo=repos.find(item=>item.fullName===repository);
-      if(repo)return createRemoteIDEWorkspace({source:'github',account,repository:repo.fullName,
-        branch:branches.some(item=>item.name===branch)?branch:repo.defaultBranch,
-        baseBranch:repo.defaultBranch,canPush:repo.canPush});
-    }
-    if(source==='r2'&&bucket){
-      const selectedBucket=buckets.find(item=>r2BucketId(item)===bucket);
-      if(selectedBucket)return createRemoteIDEWorkspace({source:'r2',account,
-        bucket:selectedBucket.name,jurisdiction:selectedBucket.jurisdiction});
-    }
+    if(source==='github'&&githubRepository)return createRemoteIDEWorkspace({source:'github',account,repository:githubRepository,
+      branch:githubBranch,baseBranch:githubBaseBranch,canPush:githubCanPush});
+    if(source==='r2'&&selectedBucketName)return createRemoteIDEWorkspace({source:'r2',account,
+      bucket:selectedBucketName,jurisdiction:selectedBucketJurisdiction});
     return null;
-  },[source,account,bucket,buckets,repos,repository,branch,branches,selected,dockerSelection,selectedRuntimeConnection]);
+  },[source,account,selected,dockerSelection,selectedRuntimeConnection,githubRepository,githubBranch,githubBaseBranch,githubCanPush,selectedBucketName,selectedBucketJurisdiction]);
   const sources=useMemo<IDEFileSource[]>(()=>[
     {id:'local',label:'Local',state:hostConnected?'connected':'disconnected',detail:info.local},
     {id:'github',label:'GitHub',state:catalog.github?.length?'connected':'disconnected',detail:info.github},
@@ -209,10 +212,10 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
   },[source,selected,account,bucketRefresh]);
   // Account OAuth and remote I/O stay in the host's connection/backend adapters.
   // The canonical AgentSamFilesystem only receives an authorized FileWorkspace.
-  const workspaceId = source === 'docker' && dockerSelection
+  const workspaceId = remote?.documentScope || (source === 'docker' && dockerSelection
     ? ['docker',dockerSelection.context,dockerSelection.container,dockerSelection.root].join(':')
     : source === 'container' && selectedRuntimeConnection ? ['runtime',selectedRuntimeConnection.id].join(':')
-    : [source,account,repository,branch,bucket].join(':');
+    : [source,account,repository,branch,bucket].join(':'));
   const workspaceLabel = source === 'docker' ? 'Docker · '+dockerSelection?.container
     : source === 'container' ? [selectedRuntimeConnection?.provider,selectedRuntimeConnection?.name].filter(Boolean).join(' · ')
     : source === 'drive' ? 'Google Drive · '+account
@@ -226,7 +229,7 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
     context: {
       accountRef: account || undefined,
       repository: source === 'github' ? repository : undefined,
-      branch: source === 'github' ? branch || repos.find(item=>item.fullName===repository)?.defaultBranch : undefined,
+      branch: source === 'github' ? githubBranch || undefined : undefined,
       bucket: source === 'r2' ? buckets.find(item=>r2BucketId(item)===bucket)?.name : undefined,
       root: source === 'docker' ? dockerSelection?.root : source === 'container' ? selectedRuntimeConnection?.default_root ?? undefined : undefined,
       runtimeConnectionId: source === 'container' ? selectedRuntimeConnection?.id : undefined,

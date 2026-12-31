@@ -366,3 +366,38 @@ export function terminalHeaderRoute(session: {
   if (session.runtimeTransport === "hosted") return remote;
   return local;
 }
+
+
+/** Code and Chat maintain separate selections. A missing selection is not a
+ * license to pick the first saved project, or to borrow the other surface's. */
+export function selectTerminalProject<T extends { id: string }>(state: {
+  projects: T[];
+  activeApplication: string;
+  activeCodeProjectId: string | null;
+  activeProjectId: string | null;
+}): T | null {
+  const id = state.activeApplication === "code" ? state.activeCodeProjectId : state.activeProjectId;
+  return state.projects.find(project => project.id === id) ?? null;
+}
+
+/** New shells start in the selected local folder or the machine's default cwd.
+ * Existing daemon sessions retain their own cwd and identity. */
+export function terminalWorkspaceStart(project: { kind?: string; workspaceRoot?: string | null } | null, explicitCwd?: string) {
+  const cwd = explicitCwd || (project?.kind === "filesystem" ? project.workspaceRoot || undefined : undefined);
+  return { cwd, cwdMode: cwd ? "project" as const : "machine" as const };
+}
+
+/** Informational only: never infer live shell cwd from text or change a PTY. */
+export function terminalWorkspaceMismatch(
+  session: Parameters<typeof terminalHeaderRoute>[0] & { cwd?: string },
+  root: string,
+): "environment" | "folder" | null {
+  if (terminalHeaderRoute(session).kind !== "local"
+    || (session.isolationMode && session.isolationMode !== "none")) return "environment";
+  if (!session.cwd) return null;
+  // Require a component boundary: /project-other is not inside /project.
+  const normalize = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
+  const folder = normalize(root);
+  const cwd = normalize(session.cwd);
+  return cwd === folder || cwd.startsWith(folder === "/" ? "/" : folder + "/") ? null : "folder";
+}

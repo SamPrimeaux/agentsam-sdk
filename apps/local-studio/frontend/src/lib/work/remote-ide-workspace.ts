@@ -1,6 +1,8 @@
 /** Remote sources use the shared IDE's FileWorkspace contract, not a new editor. */
 import { toWorkspaceChanges, mediaKindForPath, mimeTypeForPath, isTextPath, type FileWorkspace, type WorkspaceEntry, type WorkspaceFile, type WorkspaceGitStatus, type WorkspaceGitDiff } from '@inneranimalmedia/agentsam-ide/workspace';
 import { languageFromPath } from '../utils.ts';
+import { createRemoteLocatorCodec, type RemoteIDESelection } from './remote-workspace-locator.ts';
+export type { RemoteIDESelection } from './remote-workspace-locator.ts';
 
 export type IDESourceDiscovery = {
   ok: true;
@@ -179,78 +181,103 @@ export function createProviderRuntimeIDEWorkspace(connection:IDEPluginRuntimeCon
   };
 }
 
-export type RemoteIDESelection = {source:'drive'|'r2'|'github';account:string;bucket?:string;jurisdiction?:string;repository?:string;branch?:string;baseBranch?:string;canPush?:boolean};
-function safeSegment(name:string) {
-  const plain=name.replace(/[\\/<>{}:|?*"\x00-\x1f]/g,'_');
-  return encodeURIComponent(plain).slice(0,90);
-}
-function identityHash(s:string) {
-  let n=2166136261;
-  for(let i=0;i<s.length;i++){n^=s.charCodeAt(i);n=Math.imul(n,16777619);}
-  return (n>>>0).toString(16);
-}
 function disabled():never {throw Error('This provider is read-only until version-safe writes are supported.');}
 export function createRemoteIDEWorkspace(selection:RemoteIDESelection):FileWorkspace {
-  const nodes=new Map<string,{id:string;kind:'file'|'folder';displayName:string;readonly:boolean;mimeType?:string;size?:number;version?:string}>();
+  const codec=createRemoteLocatorCodec(selection);
+  // Metadata is an optimization only. Every issued locator carries enough
+  // provider identity to read/list/save after this adapter is reconstructed.
+  const metadata=new Map<string,{displayName:string;readonly:boolean;mimeType?:string;size?:number;version?:string}>();
   const base = selection.source==='drive'
     ? '/api/work/ide/drive/'
     : selection.source==='github' ? '/api/work/ide/github/' : '/api/work/ide/r2/';
+  const displayPath=(path:string)=>codec.displayPath(path,key=>metadata.get(key)?.displayName);
+  const providerPath=(path:string)=>codec.resolve(path).id;
+  const providerReadonly=()=>selection.source==='r2'||(selection.source==='github'&&!selection.canPush);
+  function fileParams(id:string,preview=false) {
+    const params=new URLSearchParams({account:selection.account,...(preview?{preview:'1'}:{})});
+    if(selection.source==='drive')params.set('id',id);
+    else if(selection.source==='github'){
+      params.set('repo',selection.repository||'');params.set('branch',selection.branch||'');params.set('path',id);
+    }else{
+      params.set('bucket',selection.bucket||'');params.set('key',id);
+      if(selection.jurisdiction)params.set('jurisdiction',selection.jurisdiction);
+    }
+    return params;
+  }
   async function list(directory?:string):Promise<WorkspaceEntry[]> {
-    const parent=directory?.replace(/\/$/,'')||'';
-    const remoteParent=parent?nodes.get(parent):null;
-    if(parent&&(!remoteParent||remoteParent.kind!=='folder'))throw Error('Selected provider folder is unavailable.');
+    const parent=directory||'';
+    const folder=parent?codec.resolve(parent,'folder'):null;
     const request=(cursor:string)=> {
       if(selection.source==='drive'){
-        const params=new URLSearchParams({account:selection.account,folder:remoteParent?.id||'root'});
+        const params=new URLSearchParams({account:selection.account,folder:folder?.id||'root'});
         if(cursor)params.set('page',cursor);
         return remoteIdeRequest<RemoteListing>(base+'files?'+params);
       }
-      if(selection.source==='github')return remoteIdeRequest<RemoteListing>(base+'tree?'+new URLSearchParams({account:selection.account,repo:selection.repository||'',branch:selection.branch||'',path:remoteParent?.id||''}));
-      const params=new URLSearchParams({account:selection.account,bucket:selection.bucket||'',prefix:remoteParent?.id||''});
+      if(selection.source==='github')return remoteIdeRequest<RemoteListing>(base+'tree?'+new URLSearchParams({account:selection.account,repo:selection.repository||'',branch:selection.branch||'',path:folder?.id||''}));
+      const params=new URLSearchParams({account:selection.account,bucket:selection.bucket||'',prefix:folder?.id||''});
       if(selection.jurisdiction)params.set('jurisdiction',selection.jurisdiction);
       if(cursor)params.set('cursor',cursor);
       return remoteIdeRequest<RemoteListing>(base+'objects?'+params);
     };
     const entries:WorkspaceEntry[]=[];
-    const seen=new Set<string>();
+    const seen=new Set<string>(),cursors=new Set<string>();
     let cursor='';
     for(let page=0;page<10;page++){
       const result=await request(cursor);
       for(const item of result.entries){
         if(!item.id||!item.name || !['file','folder'].includes(item.kind))continue;
-        const path=(parent?parent+'/':'')+safeSegment(item.name)+'~'+identityHash(item.id);
+        const {path}=codec.child(parent,item);
         if(seen.has(path))continue;
         seen.add(path);
-        const readonly=selection.source==='github'?!selection.canPush:selection.source==='drive'?item.readonly!==false:true;
-        nodes.set(path,{id:item.id,kind:item.kind,displayName:item.name,readonly,mimeType:item.mimeType,size:item.size,version:item.version||item.sha});
+        const readonly=providerReadonly()||(selection.source==='drive'&&item.readonly!==false);
+        metadata.set(path,{displayName:item.name,readonly,mimeType:item.mimeType,size:item.size,version:item.version||item.sha});
         entries.push({path,kind:item.kind,displayName:item.name,readonly,language:languageFromPath(item.name),size:item.size});
       }
       cursor=selection.source==='drive'?result.nextPageToken||'':selection.source==='r2'?result.cursor||'':'';
       if(!cursor) return entries;
+      if(cursors.has(cursor))throw Error('Provider repeated a directory cursor. Refresh Files and retry.');
+      cursors.add(cursor);
     }
     throw Error('Provider folder contains more than 1,000 entries. Narrow your selection; results were not partially loaded.');
   }
   const read=async(path:string):Promise<WorkspaceFile>=>{
-    const item=nodes.get(path);
-    if(!item||item.kind!=='file')throw Error('Select a file in the authorized provider tree.');
-    const params=new URLSearchParams({account:selection.account});
-    if(selection.source==='drive')params.set('id',item.id);
-    else if(selection.source==='github'){params.set('repo',selection.repository||'');params.set('branch',selection.branch||'');params.set('path',item.id);}
-    else {params.set('bucket',selection.bucket||'');params.set('key',item.id);if(selection.jurisdiction)params.set('jurisdiction',selection.jurisdiction);}
-    const result=await remoteIdeRequest<RemoteFile>(base+'file?'+params);
-    item.readonly=result.file.readonly || (selection.source==='github'&&!selection.canPush);
+    const item=codec.resolve(path,'file');
+    const result=await remoteIdeRequest<RemoteFile>(base+'file?'+fileParams(item.id));
+    if(result.file.id!==item.id||!result.file.version)throw Error('Provider returned an invalid file identity or version.');
+    const displayName=result.file.name||item.name;
+    const readonly=result.file.readonly||providerReadonly();
+    metadata.set(path,{...metadata.get(path),displayName,readonly,mimeType:result.file.mimeType||metadata.get(path)?.mimeType,version:result.file.version});
     return {path,content:result.file.content,version:result.file.version,
-      language:languageFromPath(item.displayName),displayName:item.displayName,readonly:item.readonly,canRename:false,canDelete:false};
+      language:languageFromPath(displayName),displayName,readonly,canRename:false,canDelete:false};
   };
+  async function driveMetadata(path:string) {
+    const cached=metadata.get(path);
+    if(cached)return cached;
+    const item=codec.resolve(path,'file');
+    const params=fileParams(item.id);params.set('metadata','1');
+    const {file}=await remoteIdeRequest<{ok:true;file:{id:string;name:string;mimeType?:string;version?:string;size?:number;readonly:boolean}}>(base+'file?'+params);
+    if(file.id!==item.id)throw Error('Provider returned an invalid file identity.');
+    const meta={displayName:file.name,readonly:file.readonly,mimeType:file.mimeType,version:file.version,size:file.size};
+    metadata.set(path,meta);
+    return meta;
+  }
+  function changePath(path:string) {return codec.providerFilePath(path);}
+  function scopedChanges(files:GithubChanges['files']) {
+    return toWorkspaceChanges({files}).map(change=>({...change,path:changePath(change.path),
+      ...(change.previousPath?{previousPath:changePath(change.previousPath)}:{})}));
+  }
   return {
+    documentScope:codec.scope,
+    displayPath,providerPath,
     list, read,
     async preview(path) {
-      const item=nodes.get(path);
-      if(!item||item.kind!=='file')return null;
-      const nativeDoc=item.mimeType==='application/vnd.google-apps.document';
-      const contentType=nativeDoc?'application/pdf':mimeTypeForPath(item.displayName,item.mimeType);
-      const kind=nativeDoc?'pdf':mediaKindForPath(item.displayName,contentType);
-      if(!kind&&isTextPath(item.displayName,contentType))return null;
+      const item=codec.resolve(path,'file');
+      const meta=selection.source==='drive'?await driveMetadata(path):metadata.get(path);
+      const displayName=meta?.displayName||item.name;
+      const nativeDoc=meta?.mimeType==='application/vnd.google-apps.document';
+      const contentType=nativeDoc?'application/pdf':mimeTypeForPath(displayName,meta?.mimeType);
+      const kind=nativeDoc?'pdf':mediaKindForPath(displayName,contentType);
+      if(!kind&&isTextPath(displayName,contentType))return null;
       // Unknown extensions get a text-read attempt first. A binary-only provider
       // response then falls through to its authenticated streaming preview route.
       if(!kind){
@@ -259,32 +286,30 @@ export function createRemoteIDEWorkspace(selection:RemoteIDESelection):FileWorks
           if(!/binary|415|file_too_large|not.?text|unsupported/i.test(String(error)))throw error;
         }
       }
-      const params=new URLSearchParams({account:selection.account,preview:'1'});
-      if(selection.source==='drive')params.set('id',item.id);
-      else if(selection.source==='github'){params.set('repo',selection.repository||'');params.set('branch',selection.branch||'');params.set('path',item.id);}
-      else {params.set('bucket',selection.bucket||'');params.set('key',item.id);if(selection.jurisdiction)params.set('jurisdiction',selection.jurisdiction);}
-      const url=base+'file?'+params;
+      const url=base+'file?'+fileParams(item.id,true);
       if(!url.startsWith('/api/work/ide/'))throw Error('remote_ide_path_invalid');
-      return {kind:kind||'binary',url,contentType,size:item.size,version:item.version||item.id};
+      return {kind:kind||'binary',url,contentType,size:meta?.size,version:meta?.version||item.id,displayName};
     },
     async write(path,content,expectedVersion){
-      if(selection.source==='r2'||(selection.source==='github'&&!selection.canPush))return {ok:false,code:'readonly',message:'Provider writes are unavailable.'};
-      const item=nodes.get(path);
-      if(!item||item.kind!=='file'||item.readonly||!expectedVersion)return {ok:false,code:'missing_version',message:'Select a writable file and save against its last verified provider version.'};
-      if(selection.source==='drive'){
-        const params=new URLSearchParams({account:selection.account,id:item.id});
-        try{
-          const result=await remoteIdeRequest<RemoteFile>(base+'file?'+params,'PUT',{id:item.id,content,expectedVersion});
-          return {ok:true,file:{path,content,version:result.file.version,language:languageFromPath(item.displayName)}};
-        }catch(error){const code=error instanceof Error?error.message:'drive_write_failed';
-          return {ok:false,code,message:code==='version_conflict'?'Drive file changed since opening. Reload before saving.':code};}
-      }
-      const params=new URLSearchParams({account:selection.account,repo:selection.repository||'',branch:selection.branch||'',path:item.id});
+      if(providerReadonly())return {ok:false,code:'readonly',message:'Provider writes are unavailable.'};
+      if(!expectedVersion)return {ok:false,code:'missing_version',message:'Select a writable file and save against its last verified provider version.'};
       try{
-        const result=await remoteIdeRequest<RemoteFile>(base+'file?'+params,'PUT',{path:item.id,branch:selection.branch,content,expectedSha:expectedVersion});
-        return {ok:true,file:{path,content,version:result.file.version,language:languageFromPath(item.displayName)}};
-      }catch(error){const code=error instanceof Error?error.message:'github_write_failed';
-        return {ok:false,code,message:code==='version_conflict'?'GitHub file changed; compare and reload before saving.':code};}
+        const item=codec.resolve(path,'file');
+        const meta=selection.source==='drive'?await driveMetadata(path):metadata.get(path);
+        if(meta?.readonly)return {ok:false,code:'readonly',message:'This provider file is read-only.'};
+        // Keep the original expected version on reconstruction. Never replace it
+        // with the metadata cache's latest version, or a stale draft could win.
+        const body=selection.source==='drive'
+          ? {id:item.id,content,expectedVersion}
+          : {path:item.id,branch:selection.branch,content,expectedSha:expectedVersion};
+        const result=await remoteIdeRequest<RemoteFile>(base+'file?'+fileParams(item.id),'PUT',body);
+        if(result.file.id!==item.id||!result.file.version)throw Error('Provider returned an invalid file identity or version.');
+        const displayName=result.file.name||meta?.displayName||item.name;
+        const readonly=result.file.readonly||providerReadonly();
+        metadata.set(path,{...meta,displayName,readonly,version:result.file.version});
+        return {ok:true,file:{path,content,version:result.file.version,language:languageFromPath(displayName),displayName,readonly,canRename:false,canDelete:false}};
+      }catch(error){const code=error instanceof Error?error.message:'provider_write_failed';
+        return {ok:false,code,message:code==='version_conflict'?'Provider file changed since opening. Compare and reload before saving.':code};}
     },
     ...(selection.source==='github' && selection.baseBranch ? {
       async gitStatus():Promise<WorkspaceGitStatus> {
@@ -293,7 +318,7 @@ export function createRemoteIDEWorkspace(selection:RemoteIDESelection):FileWorks
           branch:selection.branch||'',base:selection.baseBranch||'',
         });
         const result=await remoteIdeRequest<GithubChanges>(base+'changes?'+params);
-        const files=toWorkspaceChanges({files:result.files});
+        const files=scopedChanges(result.files);
         return {
           scope:'branch_compare',branch:result.branch,base:result.base,upstream:null,
           ahead:Number(result.ahead)||0,behind:Number(result.behind)||0,
@@ -306,13 +331,13 @@ export function createRemoteIDEWorkspace(selection:RemoteIDESelection):FileWorks
       async gitDiff(path:string):Promise<WorkspaceGitDiff> {
         const params=new URLSearchParams({
           account:selection.account,repo:selection.repository||'',
-          branch:selection.branch||'',base:selection.baseBranch||'',path,
+          branch:selection.branch||'',base:selection.baseBranch||'',path:codec.resolve(path,'file').id,
         });
         const result=await remoteIdeRequest<GithubDiff>(base+'changes?'+params);
         const normalized=toWorkspaceChanges({files:[result.file]})[0];
         return {
-          path:result.file.path,status:normalized?.status||'modified',
-          previousPath:normalized?.previousPath||null,staged:false,unstaged:false,
+          path:changePath(result.file.path),status:normalized?.status||'modified',
+          previousPath:normalized?.previousPath?changePath(normalized.previousPath):null,staged:false,unstaged:false,
           additions:typeof result.file.additions==='number'?result.file.additions:null,
           deletions:typeof result.file.deletions==='number'?result.file.deletions:null,
           binary:result.file.binary,truncated:false,patch:result.file.patch,
@@ -322,7 +347,7 @@ export function createRemoteIDEWorkspace(selection:RemoteIDESelection):FileWorks
       async changes() {
         const params=new URLSearchParams({account:selection.account,repo:selection.repository||'',branch:selection.branch||'',base:selection.baseBranch||''});
         const result=await remoteIdeRequest<GithubChanges>(base+'changes?'+params);
-        return toWorkspaceChanges({files:result.files});
+        return scopedChanges(result.files);
       },
     } : {}),
     async create(){return disabled();},async rename(){return disabled();},async delete(){return disabled();},

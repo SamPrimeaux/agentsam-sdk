@@ -16,14 +16,18 @@ case "$mode" in
     [[ "$(git branch --show-current)" == main && -z "$(git status --porcelain)" && "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || { echo "Release from a clean checkout of origin/main." >&2; exit 1; }
     ;;
   --build-only) ;;
-  --signed-build)
-    : "${APPLE_NOTARY_PROFILE:?Configure the existing Apple notary keychain profile}"
-    : "${TAURI_SIGNING_PRIVATE_KEY:?Load the existing updater signing key from the release vault}"
-    [[ -s "$shell/update-signing.key.pub" ]] || { echo "Existing updater public key required; do not rotate it." >&2; exit 1; }
-    command -v minisign >/dev/null || { echo "minisign is required to verify updater signature against the embedded public key." >&2; exit 1; }
-    ;;
+  --signed-build) ;;
   *) echo "Use --build-only, --signed-build, or --publish." >&2; exit 1 ;;
 esac
+
+# A public release must undergo the same distribution-signing, notarization
+# and updater-verification gates as a private signed release candidate.
+if [[ "$mode" == --signed-build || "$mode" == --publish ]]; then
+  : "${APPLE_NOTARY_PROFILE:?Configure the existing Apple notary keychain profile}"
+  : "${TAURI_SIGNING_PRIVATE_KEY:?Load the existing updater signing key from the release vault}"
+  [[ -s "$shell/update-signing.key.pub" ]] || { echo "Existing updater public key required; do not rotate it." >&2; exit 1; }
+  command -v minisign >/dev/null || { echo "minisign is required to verify updater signature against the embedded public key." >&2; exit 1; }
+fi
 
 npm ci --no-audit --no-fund
 npm run build:contracts
@@ -39,7 +43,7 @@ arch="$(uname -m | sed 's/arm64/aarch64/;s/x86_64/x64/')"
 name="AgentSam_${version}_${arch}.app.tar.gz"
 out="$(mktemp -d)"
 app="$shell/src-tauri/target/release/bundle/macos/AgentSam.app"
-if [[ "$mode" == --signed-build ]]; then
+if [[ "$mode" == --signed-build || "$mode" == --publish ]]; then
   codesign -dv --verbose=4 "$app" 2>&1 | grep '^Authority=Developer ID Application:' >/dev/null
   ditto -c -k --keepParent "$app" "$out/notary-app.zip"
   xcrun notarytool submit "$out/notary-app.zip" --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
@@ -48,10 +52,22 @@ if [[ "$mode" == --signed-build ]]; then
   rm "$out/notary-app.zip"
 fi
 codesign --verify --deep --strict "$app"
+node "$shell/scripts/verify-app-bundle.mjs" "$app" "$shell/manifests/local-studio.json" > "$out/bundle-evidence.json"
+node --input-type=module - "$out/bundle-evidence.json" "$(git rev-parse HEAD)" "$mode" <<'JS'
+import fs from 'node:fs';
+const [file, commit, mode] = process.argv.slice(2);
+const provenance = JSON.parse(fs.readFileSync(file, 'utf8')).evidence.app_server;
+if (!provenance || provenance.source_commit !== commit || (mode !== '--build-only' && provenance.source_dirty)) {
+  throw Error('native_app_server_source_provenance_mismatch');
+}
+JS
+expected_app_server_version="$(node -p 'require(process.argv[1]).evidence.app_server.version' "$out/bundle-evidence.json")"
+actual_app_server_version="$("$app/Contents/MacOS/agentsam-app-server" --version)"
+[[ "$actual_app_server_version" == "agentsam-app-server $expected_app_server_version" ]] || { echo 'Bundled app-server version mismatch.' >&2; exit 1; }
 COPYFILE_DISABLE=1 tar -czf "$out/$name" -C "$(dirname "$app")" AgentSam.app
 dmg="AgentSam_${version}_${arch}.dmg"
 bash "$shell/scripts/package-macos-dmg.sh" "$app" "$out/$dmg"
-if [[ "$mode" == --signed-build ]]; then
+if [[ "$mode" == --signed-build || "$mode" == --publish ]]; then
   xcrun notarytool submit "$out/$dmg" --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
   xcrun stapler staple "$out/$dmg"
   xcrun stapler validate "$out/$dmg"
@@ -91,5 +107,5 @@ if [[ "$mode" == --publish ]]; then
     echo "Release $tag already exists; bump the desktop version rather than replacing published assets." >&2
     exit 1
   fi
-  gh release create "$tag" "$out/$name" "$out/$dmg" "$out/SHA256SUMS.txt" --target "$(git rev-parse HEAD)" --title "AgentSam $version" --notes "AgentSam.app for macOS ($arch)."
+  gh release create "$tag" "$out/$name" "$out/$name.sig" "$out/$dmg" "$out/SHA256SUMS.txt" "$out/bundle-evidence.json" --target "$(git rev-parse HEAD)" --title "AgentSam $version" --notes "AgentSam.app for macOS ($arch)."
 fi

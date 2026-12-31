@@ -112,7 +112,7 @@ test('stage plan signs inside-out and targets LaunchAgents', () => {
     plan.plistDest,
     '/tmp/AgentSam.app/Contents/Library/LaunchAgents/com.inneranimalmedia.agentsam-rc.plist',
   );
-  assert.deepEqual(plan.signOrder, ['agentsamd', 'agentsamd-rust', 'agentsam-swift-island', 'agentsam-rc-helper', 'app']);
+  assert.deepEqual(plan.signOrder, ['agentsamd', 'agentsamd-rust', 'agentsam-app-server', 'agentsam-swift-island', 'agentsam-rc-helper', 'app']);
   assert.equal(plan.identity, resolveSigningIdentity().identity);
 });
 
@@ -143,12 +143,13 @@ test('first-party executable identifiers are children of the new AgentSam bundle
   assert.deepEqual(plan.map(p => p.identifier), [
     'com.inneranimalmedia.agentsam.daemon',
     'com.inneranimalmedia.agentsam.daemon.rust',
+    'com.inneranimalmedia.agentsam.app-server',
     'com.inneranimalmedia.agentsam.island',
     'com.inneranimalmedia.agentsam.remote',
   ]);
   assert.ok(!plan.some(p => p.name === 'node'));
   assert.ok(plan.find(p => p.name === 'agentsam-rc-helper').required);
-  assert.deepEqual(signArgs('ABCDEF', '/x', plan[3].identifier), [
+  assert.deepEqual(signArgs('ABCDEF', '/x', plan.find(p => p.name === 'agentsam-rc-helper').identifier), [
     '--force', '--options', 'runtime', '--preserve-metadata=entitlements',
     '--identifier', 'com.inneranimalmedia.agentsam.remote', '--sign', 'ABCDEF', '/x',
   ]);

@@ -39,3 +39,26 @@ test('cheat-sheet distinguishes install recipes, runtime, declarations, and app 
   assert.equal(parsed.schema_version, 'agentsam-cheat-sheet-v1');
   assert.ok(parsed.groups.find(group => group.id === 'capabilities'));
 });
+
+
+test('quick guide uses canonical summaries and presents each invocation once', () => {
+  const groups = listCheatSheetGroups();
+  const invocations = groups.flatMap(group => group.commands.flatMap(command => command.invocations));
+  assert.equal(new Set(invocations).size, invocations.length);
+  const commands = groups.flatMap(group => group.commands);
+  for (const command of commands) {
+    if (!command.cmd.includes(' ')) {
+      assert.equal(command.summary, getCliCommand(command.cmd).summary);
+    }
+  }
+  const displayed = renderCheatSheet();
+  assert.match(displayed, /agentsam open\s+Launch AgentSam\.app/);
+  assert.match(displayed, /agentsam open \.\s+Open the current project/);
+  assert.match(displayed, /agentsam compute\s+Provider-neutral runtime inventory/);
+  assert.match(displayed, /agentsam mcp connection list/);
+  assert.match(displayed, /agentsam mcp tools list <server>/);
+  assert.match(displayed, /agentsam session\s+List and resume/);
+  assert.doesNotMatch(displayed, /agentsam open (studio|local-studio)\b/);
+  assert.doesNotMatch(displayed, /ExecOS terminal identity/);
+  assert.equal(commands.filter(command => command.cmd === 'models').length, 1);
+});

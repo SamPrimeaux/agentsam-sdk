@@ -17,7 +17,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  native-runtime-macos-arm64:
+    runs-on: macos-14
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Validate approved release inputs before building
+        env:
+          APPROVED_VERSION: ${{ inputs.version }}
+        run: node scripts/ci/release-input.mjs alpha
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and verify SDK native runtime on Apple Silicon
+        run: npm run native:runtime:build
+      - uses: actions/upload-artifact@v6
+        with:
+          name: agentsam-sdk-native-macos-arm64
+          path: native/agentsam-machine/prebuilt/aarch64-apple-darwin/
+          if-no-files-found: error
+          retention-days: 7
   publish:
+    needs: native-runtime-macos-arm64
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,6 +63,14 @@ jobs:
         env:
           APPROVED_VERSION: ${{ inputs.version }}
         run: node scripts/ci/release-input.mjs alpha
+      - uses: actions/download-artifact@v7
+        with:
+          name: agentsam-sdk-native-macos-arm64
+          path: native/agentsam-machine/prebuilt/aarch64-apple-darwin
+      - name: Verify exact native release candidate
+        run: |
+          chmod 755 native/agentsam-machine/prebuilt/aarch64-apple-darwin/agentsam-{machine,app-server}
+          npm run native:runtime:verify
       - name: Require npm OIDC compatible CLI
         run: npm install --global npm@^11.21.0
       - name: Install

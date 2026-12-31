@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  DESKTOP_BUNDLE_ID, LEGACY_DESKTOP_BUNDLE_ID, DesktopLaunchError, buildOpenUrl, findDesktopApp, isDirectoryArg, launchDesktop, resolveProjectDir, writeWorkspaceHandoff,
+  DESKTOP_BUNDLE_ID, LEGACY_DESKTOP_BUNDLE_ID, DesktopLaunchError, buildOpenUrl, findDesktopApp, isDirectoryArg, launchDesktop, parseDesktopOpenArgs, resolveProjectDir, runDesktopOpen, writeWorkspaceHandoff,
 } from '../../src/cli/desktop-launch.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'as-launch-'));
@@ -99,7 +99,7 @@ test('launchDesktop uses argv and passes only the one-time token to the discover
   const find = () => '/Applications/AgentSam.app';
   const home = path.join(tmp, 'launch-home');
   const token = 'b'.repeat(64);
-  launchDesktop({ platform: 'darwin', find, run });
+  launchDesktop({ platform: 'darwin', find, run, home });
   launchDesktop({ platform: 'darwin', find, run, home, projectDir: '/tmp/a b', token });
   assert.deepEqual(calls[0].args, ['-a', '/Applications/AgentSam.app']);
   assert.deepEqual(calls[1].args, ['-a', '/Applications/AgentSam.app', `agentsamstudio://open?handoff=${token}`]);
@@ -124,7 +124,7 @@ test('launchDesktop reports missing app and unsupported platform actionably', ()
   assert.throws(() => launchDesktop({ platform: 'darwin', find: () => null }),
     (e) => e instanceof DesktopLaunchError && e.code === 'app_not_installed' && /Terminal agent/.test(e.message));
   assert.throws(() => launchDesktop({ platform: 'linux' }), (e) => e.code === 'unsupported_platform');
-  assert.throws(() => launchDesktop({ platform: 'darwin', find: () => '/x.app', run: () => { throw new Error('boom'); } }),
+  assert.throws(() => launchDesktop({ platform: 'darwin', find: () => '/x.app', home: path.join(tmp, 'failed-launch-no-state'), run: () => { throw new Error('boom'); } }),
     (e) => e.code === 'launch_failed');
 });
 
@@ -151,4 +151,65 @@ test('explicit app selection writes handoffs for the actual verified bundle iden
   assert.ok(fs.existsSync(path.join(home, 'Library', 'Application Support', LEGACY_DESKTOP_BUNDLE_ID, 'handoffs', token + '.json')));
   assert.throws(() => launchDesktop({ platform: 'darwin', appPath: '/x.app', validateApp: p => p,
     readBundleId: () => 'com.other.app', run: () => {} }), e => e.code === 'invalid_app_bundle');
+});
+
+
+test('desktop command rejects old product names but retains explicit paths', () => {
+  const root = fs.mkdtempSync(path.join(tmp, 'product-'));
+  fs.mkdirSync(path.join(root, 'studio'));
+  fs.mkdirSync(path.join(root, 'local-studio'));
+  for (const name of ['studio', 'local-studio']) {
+    assert.throws(() => parseDesktopOpenArgs([name], { cwd: root }),
+      error => error.code === 'invalid_path' && /Use: agentsam open/.test(error.message));
+    assert.equal(parseDesktopOpenArgs(['./' + name], { cwd: root }).projectDir,
+      fs.realpathSync(path.join(root, name)));
+    assert.equal(parseDesktopOpenArgs(['--', name], { cwd: root }).projectDir,
+      fs.realpathSync(path.join(root, name)));
+  }
+  assert.equal(parseDesktopOpenArgs([], { cwd: root }).projectDir, null);
+  assert.equal(parseDesktopOpenArgs(['.'], { cwd: root }).projectDir, fs.realpathSync(root));
+});
+
+test('desktop command reports launch request, not verified app readiness, and never prints token', () => {
+  const writes = [], errors = [], launches = [];
+  const options = {
+    cwd: weird,
+    launch: args => { launches.push(args); return {
+      app: '/Applications/AgentSam.app', projectDir: args.projectDir,
+      handoffToken: 'secret-handoff-token',
+    }; },
+    write: text => writes.push(text),
+    writeError: text => errors.push(text),
+  };
+  assert.equal(runDesktopOpen([], options), 0);
+  assert.deepEqual(launches[0], { projectDir: null, appPath: null });
+  assert.match(writes[0], /AgentSam launch requested/);
+  assert.equal(runDesktopOpen(['.', '--json'], options), 0);
+  assert.deepEqual(JSON.parse(writes[1]), {
+    ok: true, status: 'launch_requested', app: '/Applications/AgentSam.app',
+    projectDir: fs.realpathSync(weird),
+  });
+  assert.equal(runDesktopOpen(['--quiet'], options), 0);
+  assert.equal(writes.length, 2);
+  assert.doesNotMatch(writes.join(''), /secret-handoff-token/);
+  assert.equal(errors.length, 0);
+});
+
+test('desktop command failure is actionable and machine output is one JSON document', () => {
+  const writes = [], errors = [];
+  const options = {
+    cwd: weird,
+    launch: () => assert.fail('invalid args must not launch'),
+    write: text => writes.push(text),
+    writeError: text => errors.push(text),
+  };
+  assert.equal(runDesktopOpen(['studio', '--json'], options), 2);
+  assert.equal(writes.length, 1);
+  assert.equal(errors.length, 0);
+  const error = JSON.parse(writes[0]);
+  assert.equal(error.ok, false);
+  assert.equal(error.code, 'invalid_path');
+  assert.match(error.message, /agentsam open/);
+  assert.equal(runDesktopOpen(['--dry-run'], options), 2);
+  assert.match(errors[0], /Unknown open option/);
 });

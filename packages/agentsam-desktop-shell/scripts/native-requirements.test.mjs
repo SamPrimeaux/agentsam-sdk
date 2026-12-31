@@ -7,7 +7,7 @@ import { validateNative, missingRequiredSidecars, targetOs } from './native-requ
 
 const SHELL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = JSON.parse(readFileSync(path.join(SHELL, 'manifests/local-studio.json'), 'utf8'));
-const ALL = ['agentsamd', 'agentsamd-rust', 'node', 'agentsam-swift-island', 'agentsam-rc-helper'];
+const ALL = ['agentsamd', 'agentsamd-rust', 'agentsam-app-server', 'node', 'agentsam-swift-island', 'agentsam-rc-helper'];
 
 test('the shipped manifest declares a valid native block', () => {
   assert.deepEqual(validateNative(manifest.native), []);
@@ -27,10 +27,10 @@ test('the Swift island stays optional by design (tray fallback), everywhere', ()
 });
 
 test('Linux and Windows builds do not need the macOS helper', () => {
-  const portable = ['agentsamd', 'agentsamd-rust', 'node'];
+  const portable = ['agentsamd', 'agentsamd-rust', 'agentsam-app-server', 'node'];
   assert.deepEqual(missingRequiredSidecars(manifest.native, portable, 'linux'), []);
   assert.deepEqual(missingRequiredSidecars(manifest.native, portable, 'windows'), []);
-  assert.deepEqual(missingRequiredSidecars(manifest.native, ['node'], 'linux'), ['agentsamd', 'agentsamd-rust']);
+  assert.deepEqual(missingRequiredSidecars(manifest.native, ['node'], 'linux'), ['agentsamd', 'agentsamd-rust', 'agentsam-app-server']);
 });
 
 test('a manifest without a native block keeps today\'s behaviour', () => {

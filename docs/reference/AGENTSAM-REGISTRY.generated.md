@@ -80,7 +80,7 @@ Manifest status: 59 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam mini` | create | Create a small local gadget |
 | `agentsam models` | start | Discover machine-local provider models and signed-in account-vault model inventory |
 | `agentsam ollama` | runtime | Local Ollama setup/status/models |
-| `agentsam open` | start | Open AgentSam Local Studio (desktop app) here or at a directory |
+| `agentsam open` | start | Launch AgentSam.app or open a project directory |
 | `agentsam package` | work | Audit, verify, and plan publication of distributable packages |
 | `agentsam plan` | work | Inspect, select, revise and advance your engineering mission |
 | `agentsam plugin` | create | Inspect and verify governed plugin products |

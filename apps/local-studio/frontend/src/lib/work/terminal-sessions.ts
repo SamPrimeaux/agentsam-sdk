@@ -68,6 +68,48 @@ const initialSession: StudioTerminalSession = {
   runtimeLabel: "Resolving runtime",
 };
 
+/** Display numbering is workspace-wide, independent of transport-owned PTY slots. */
+function defaultTerminalNumber(title: string): number | undefined {
+  const match = /^Terminal(?: ([1-9]\d*))?$/.exec(title);
+  if (!match) return undefined;
+  const value = Number(match[1] || 1);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+function nextAvailableTerminalNumber(used: Set<number>): number {
+  let number = 1;
+  while (used.has(number)) number++;
+  return number;
+}
+
+/**
+ * Older sessions may have the same automatic title because attaching a PTY
+ * replaces "runtime-auto" with its resolved connection id. Disambiguate
+ * those labels for display without changing stored session or PTY identity.
+ */
+export function terminalSessionDisplayTitles(sessions: readonly Pick<StudioTerminalSession, "id" | "title">[]): Map<string, string> {
+  const reserved = new Set(sessions.map(session => defaultTerminalNumber(session.title)).filter((value): value is number => value !== undefined));
+  const seen = new Set<number>();
+  const titles = new Map<string, string>();
+  for (const session of sessions) {
+    const number = defaultTerminalNumber(session.title);
+    if (number === undefined || !seen.has(number)) {
+      if (number !== undefined) seen.add(number);
+      titles.set(session.id, session.title);
+      continue;
+    }
+    const next = nextAvailableTerminalNumber(reserved);
+    reserved.add(next);
+    titles.set(session.id, `Terminal ${next}`);
+  }
+  return titles;
+}
+
+function nextDefaultTerminalTitle(sessions: readonly StudioTerminalSession[]): string {
+  const used = new Set([...terminalSessionDisplayTitles(sessions).values()].map(defaultTerminalNumber).filter((value): value is number => value !== undefined));
+  return `Terminal ${nextAvailableTerminalNumber(used)}`;
+}
+
 function nextId() {
   return `term_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -131,7 +173,7 @@ export const useTerminalSessionStore = create<TerminalSessionState>()(
         const id = nextId();
         const session: StudioTerminalSession = {
           id,
-          title: input.title || `Terminal ${slot + 1}`,
+          title: input.title || nextDefaultTerminalTitle(get().sessions),
           connectionId,
           instanceId: input.instanceId,
           lane: input.lane || "local",

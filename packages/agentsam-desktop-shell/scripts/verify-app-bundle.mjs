@@ -75,6 +75,25 @@ export function verifyAppBundle({ appPath, manifest, fs = nodeFs, run = spawnSyn
     }
   }
 
+  if (executables.some((entry) => entry.id === 'agentsam-app-server')) {
+    const file = path.join(appPath, 'Contents/Resources/runtime/native/app-server.json');
+    try {
+      const provenance = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (provenance.schema !== 'agentsam.native.app-server.v1' ||
+          !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(provenance.version) ||
+          !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(provenance.machine_version) ||
+          !/^(aarch64|x86_64)-apple-darwin$/.test(provenance.target) ||
+          !/^[0-9a-f]{40}$/.test(provenance.source_commit) ||
+          typeof provenance.source_dirty !== 'boolean' ||
+          !/^[0-9a-f]{64}$/.test(provenance.cargo_lock_sha256)) {
+        throw new Error('invalid provenance');
+      }
+      evidence.app_server = provenance;
+    } catch (error) {
+      problems.push('app-server build provenance missing or invalid: ' + error.message);
+    }
+  }
+
   // Verify the identity of every declared executable that is present. A
   // valid bundle seal alone does not establish a shared developer team or
   // the manifest's explicit first-party signing identifiers.
