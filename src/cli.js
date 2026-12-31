@@ -424,7 +424,10 @@ if (command === 'ast') {
 } else if (command === '--version' || command === '-v') {
   console.log(VERSION);
 } else if (command === 'help') {
-  await runHelp(rest, { version: VERSION });
+  if (rest[0] === 'mcp') {
+    const result = await runMcp([...rest.slice(1), '--help']);
+    if (typeof result === 'number' && result !== 0) process.exitCode = result;
+  } else await runHelp(rest, { version: VERSION });
 } else if (command === '--help' || command === '-h') {
   if (rest.includes('--json')) await runHelp(['--json'], { version: VERSION });
   else printHelp();
