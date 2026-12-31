@@ -41,6 +41,22 @@
 .platform-console-stage[data-assistant-focused="true"] > :is(.agentsam-route,.agentsam-code-route) { display: none; }
 .platform-console-stage[data-assistant-focused="true"] > .platform-console-assistant { flex: 1 1 auto; max-width: none; min-width: 0; }
 .platform-console-stage > .studio-separator { flex: 0 0 12px; }
+/* Dock by visual ordering; never move the mounted inspector, terminal or
+   document iframe in the DOM. The primary route remains first in Tab order. */
+.platform-console-stage[data-side-dock="left"] > .platform-console-assistant { order: -2; }
+.platform-console-stage[data-side-dock="left"] > .studio-separator { order: -1; }
+.platform-console-stage[data-stage-dock-drop]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 5px;
+  background: var(--nav-accent);
+  z-index: 60;
+  pointer-events: none;
+}
+.platform-console-stage[data-stage-dock-drop="left"]::after { inset-inline-start: 0; }
+.platform-console-stage[data-stage-dock-drop="right"]::after { inset-inline-end: 0; }
+
 /* Keep tablet and half-desktop layouts split; an overlay at 850px used
    to hide half of Home instead of letting its container-responsive cards reflow. */
 @container studio-stage (max-width: 760px) {
@@ -210,7 +226,7 @@
 @media (min-width:768px) {
   .platform-console-stage:not([data-assistant-focused="true"]) > .platform-console-assistant {
     position:relative; inset:auto; z-index:auto; width:auto; height:auto;
-    flex:0 1 min(var(--platform-assistant-width,390px), max(0px,calc(100% - 344px)));
+    flex:0 1 min(var(--platform-assistant-width,390px), calc(100% - 12px));
     max-width:none; min-width:0; min-height:0; border-radius:0;
     box-shadow:none; overflow:hidden;
   }
@@ -226,7 +242,7 @@
   .platform-console-stage[data-side-dock="left"] > .platform-console-assistant {animation:as-stage-enter-left 180ms ease-out;}
 }
 @media (min-width:1100px) {
-  .platform-console[data-application-context="agentsam"][data-side-stage="open"] {--as-stage-w:min(var(--platform-assistant-width,390px),max(0px,calc(100% - 344px)));}
+  .platform-console[data-application-context="agentsam"][data-side-stage="open"] {--as-stage-w:min(var(--platform-assistant-width,390px),calc(100% - 12px));}
 }
 @media (max-width:767px) {
   .platform-console .as-global-side-stage-toggle,

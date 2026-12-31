@@ -109,8 +109,8 @@ test('Local Studio owns exactly one navigation surface without nested Ecommerce 
   assert.doesNotMatch(shell, /id: 'cad', label: 'CAD Creator'/);
   assert.match(shell, /<SideStage workFocused=\{globalAssistantFocused\}/);
   assert.match(shell, /resolvedSideDock = state.sideDock === 'auto'/);
-  assert.match(shell, /state.sideOpen && !compactViewport && resolvedSideDock === 'left'/);
-  assert.match(shell, /state.sideOpen && !compactViewport && resolvedSideDock === 'right'/);
+  assert.match(shell, /sideStage=\{state.sideOpen && !compactViewport/);
+  assert.match(shell, /<DockedStageFrame stageRef=\{stageRef\} dock=\{resolvedSideDock\}/);
   assert.match(shell, /<Nav\.Topbar className="platform-console-topbar"/);
 
   const css = readFileSync(new URL('../frontend/agentsam/platform-console.css', import.meta.url), 'utf8');
@@ -305,7 +305,7 @@ test('CAD fills its route stage without introducing a second global sidebar', ()
   assert.ok(frame.includes('data-cad-iframe-region'));
   assert.ok(frame.includes('className="absolute inset-0 block h-full w-full border-0"'));
   assert.ok(frame.includes('title="PrimeTech"'));
-  assert.ok(shell.includes('className="platform-console-stage"'));
+  assert.ok(shell.includes("<DockedStageFrame"));
   assert.equal(shell.split('<Nav.Sidenav />').length - 1, 1);
   assert.equal(frame.includes('<Nav.Sidenav />'), false);
 });

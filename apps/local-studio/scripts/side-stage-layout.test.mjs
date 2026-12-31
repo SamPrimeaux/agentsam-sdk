@@ -21,7 +21,7 @@ test("Side Stage tabs support native drag-and-drop and keyboard reordering", asy
   assert.match(stage, /draggable=\{visibleTabs\.length > 1\}/);
   assert.match(stage, /onDragStart=\{\(event\) => handleTabDragStart/);
   assert.match(stage, /onDragOver=\{/);
-  assert.match(stage, /onDrop=\{\(event\) => handleTabDrop/);
+  assert.match(stage, /onDrop=\{\(event\) => \{ if \(!event.dataTransfer.types.includes\(SIDE_STAGE_DOCK_DRAG_TYPE\)\) handleTabDrop/);
   assert.match(stage, /event\.altKey/);
   assert.match(stage, /reorderSideTab\(item\.id, target\.id\)/);
   assert.match(stage, /data-drop-target=/);
@@ -33,8 +33,11 @@ test("Side Stage layout exposes working left/right dock controls, resize and ful
   const page = await read("frontend/agentsam/AgentSamPage.tsx");
   const css = await read("frontend/agentsam/platform-console.css");
   assert.match(shell, /state\.sideDock === ["']auto["']/);
-  assert.match(shell, /resolvedSideDock === ["']left["']/);
-  assert.match(shell, /resolvedSideDock === ["']right["']/);
+  const frame = await read("frontend/agentsam/DockedStageFrame.tsx");
+  assert.match(shell, /<DockedStageFrame stageRef=\{stageRef\} dock=\{resolvedSideDock\}/);
+  assert.equal((shell.match(/<SideStage workFocused=/g) || []).length, 1);
+  assert.equal((frame.match(/id="agentsam-side-stage"/g) || []).length, 1);
+  assert.match(frame, /onDockChange\(dockAtEvent\(event\)\)/);
   assert.match(shell, /onDockChange=\{state\.setSideDock\}/);
   const layout = await read('frontend/agentsam/use-shell-side-stage-layout.tsx');
   assert.match(layout, /agentsam\.studio\.agentPanelWidth/);
@@ -43,9 +46,12 @@ test("Side Stage layout exposes working left/right dock controls, resize and ful
   assert.match(stage, /Move Side Stage to right/);
   assert.match(stage, /onDockChange\?\.\("left"\)/);
   assert.match(stage, /onDockChange\?\.\("right"\)/);
-  assert.match(stage, /aria-label=\{workFocused \? "Exit fullscreen" : "Enter fullscreen"\}/);
+  assert.match(stage, /label=\{workFocused \? "Exit fullscreen" : "Enter fullscreen"\}/);
   assert.match(page, /label=\{state\.sideOpen \? 'Close side workspace' : 'Open side workspace'\}/);
-  assert.match(css, /data-side-dock="left"/);
+  assert.match(css, /data-side-dock="left".*platform-console-assistant \{ order: -2; \}/);
+  assert.match(stage, /draggable=\{Boolean\(onDockChange\)\}/);
+  assert.match(stage, /data-side-stage-actions=/);
+  assert.match(shell, /Customize navigation.*settings\/themes\?view=navigation/);
 });
 
 test("Work project selection lives in the shared composer, not the global breadcrumb slot", async () => {
