@@ -33,3 +33,13 @@ export async function hasEnrolledMachine(signal: AbortSignal): Promise<boolean> 
     return false;
   }
 }
+
+/** A fenced shell block is a single script. Never execute terminal transcripts or split lines. */
+export function shellBlockCommand(language: string, source: string): string | null {
+  const name = language.split(/\s+/)[0]?.toLowerCase();
+  const shell = name === "shell" ? "sh" : name;
+  if (!shell || !["bash", "sh", "zsh"].includes(shell) || !source.trim() || source.includes("\0")) return null;
+  // The registered machine runner accepts a shell command string. Quote the
+  // entire script as one argument, preserving comments, newlines and heredocs.
+  return shell + " -c '" + source.replaceAll("'", "'\"'\"'") + "'";
+}

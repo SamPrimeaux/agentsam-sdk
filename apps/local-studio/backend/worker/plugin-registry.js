@@ -18,7 +18,7 @@ import { runRemotePluginTool, isLegacyGithubProjection } from './plugin-oauth.js
 import { executeGoogleGmailMcpTool } from './google-gmail-mcp.js';
 import { executeRegisteredGithubTool, isRegisteredGithubTool, isRegisteredGithubWrite } from './github-ide-service.js';
 import { inspectOwnedPrimeTechArtifact } from './primetech-hosted-media.js';
-import { createCloudflarePluginOAuthStore } from "./cloudflare-plugin-oauth.js";
+import { createCloudflarePluginOAuthStore, resolveCloudflareProviderClient } from "./cloudflare-plugin-oauth.js";
 import { LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST } from './cloudflare-runtime-manifest.js';
 import { listPluginOAuthGrants, getPluginOAuthCredentials, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
 
@@ -107,13 +107,15 @@ function materializeFingerprint(env, accountId, options, pluginResult, grantRows
 }
 
 async function loadMaterializeInputs(env, accountId) {
+  const clientId=(await resolveCloudflareProviderClient(env))?.clientId;
+  if (!clientId) throw Object.assign(new Error('cloudflare_oauth_client_missing'),{code:'cloudflare_oauth_client_missing'});
   return Promise.all([
     env.DB.prepare(
       "SELECT id,plugin_key,config_json,composer_visible,settings_visible FROM agentsam_plugins " +
       "WHERE provider_key='cloudflare' AND plugin_kind='oauth' AND plugin_key<>'cloudflare' " +
       "AND json_type(config_json,'$.oauth_permissions')='object' ORDER BY sort_priority,plugin_key",
     ).all(),
-    listPluginOAuthGrants(env,accountId,{providerKey:"cloudflare",pluginKey:"cloudflare",clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID}),
+    listPluginOAuthGrants(env,accountId,{providerKey:"cloudflare",pluginKey:"cloudflare",clientId}),
   ]);
 }
 
@@ -348,7 +350,7 @@ async function materializeCloudflarePluginUncached(env, accountId, options = {},
  * Returns granted scopes only — discovery needs no bearer token.
  */
 export async function resolveCloudflareRuntimeGrant(env, accountId, options = {}) {
-  const clientId = String(env.CLOUDFLARE_OAUTH_CLIENT_ID || "").trim();
+  const clientId = (await resolveCloudflareProviderClient(env))?.clientId;
   const requested = String(options.accountId || "").trim().toLowerCase();
   const fail = code => { throw Object.assign(new Error(code), {code}); };
   if (!clientId) fail("cloudflare_oauth_client_missing");

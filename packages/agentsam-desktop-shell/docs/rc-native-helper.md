@@ -79,6 +79,8 @@ verifies the copy inside the DMG. `bundle:app` does not stage yet: staging
 changes the bundle after Tauri has signed the updater archive, so the updater
 flow needs its own ordering.
 
+For optional Developer ID notarization and updater signing, use `scripts/release-desktop.sh --signed-build`. This builds and verifies artifacts without publishing. The default release path publishes only from clean synchronized main.
+
 ## Bundle staging
 
 Tauri cannot place files in `Contents/Library/LaunchAgents`. After

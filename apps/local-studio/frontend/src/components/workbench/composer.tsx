@@ -596,8 +596,8 @@ export function Composer({
             <button type="button" onClick={()=>fileRef.current?.click()} title="Files" aria-label="Files"><Paperclip size={17} aria-hidden="true"/><span className="as-work-shortcut-label">Files</span></button>
             <button type="button" onClick={openPlugins} title="Plugins" aria-label="Plugins"><Plug size={17} aria-hidden="true"/><span className="as-work-shortcut-label">Plugins</span></button>
           </div>
-          {!isPackagedDesktop() ? <button type="button" className="as-work-open-desktop" onClick={openDesktopApp} title="Continue this AgentSam workspace in the desktop app">
-            <Monitor size={16} aria-hidden="true"/><span className="as-work-shortcut-label">Open in desktop app</span>
+          {!isPackagedDesktop() ? <button type="button" className="as-work-open-desktop" onClick={openDesktopApp} title="Continue this workspace in the native AgentSam application">
+            <Monitor size={16} aria-hidden="true"/><span className="as-work-shortcut-label">Open native app</span>
           </button> : null}
         </div>}
         {!contextual && targetKind === 'chat' ? <ProjectPicker chatId={targetId} showTrigger={false} /> : null}

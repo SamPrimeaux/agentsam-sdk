@@ -47,9 +47,10 @@ function familyHealth(family: StorageFamily | undefined): HealthState {
   return family.available===true ? "healthy" : "unknown";
 }
 function countDetail(family: StorageFamily | undefined, noun: string): string {
-  const count=Number(family?.count);
-  if (!family || !family.available || !Number.isFinite(count) || count < 0)
-    return "Inventory unavailable or not authorized.";
+  if (!family || !family.available) return "Inventory unavailable or not authorized.";
+  const count=family.count;
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
+    return "Service read succeeded; inventory count unavailable.";
   return String(count)+" "+noun+(count===1?"":"s")+(family.truncated?" (more pages available)":"")+".";
 }
 

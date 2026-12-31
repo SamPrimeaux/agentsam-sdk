@@ -41,11 +41,11 @@ test("a service the grant lacks offers a one-click permission grant that returns
   });
   const images = targets.find(t => t.id === "cloudflare-images")!;
   assert.equal(images.actionLabel, "Grant Photos permission");
-  assert.match(images.actionHref!, /\/api\/connections\/cloudflare\/start\?capabilities=cloudflare\.images&return_to=%2Fadmin%2Fsettings%2Fstorage$/);
+  assert.equal(images.actionHref, "/admin/settings/integrations?capabilities=cloudflare.images&return_to=%2Fadmin%2Fsettings%2Fstorage");
   assert.equal(targets.find(t => t.id === "cloudflare-stream")!.actionLabel, "Grant Video permission");
   assert.equal(targets.find(t => t.id === "cloudflare-r2")!.actionLabel, "Manage connection");
   const disconnected = projectSettingsStorageTargets(true, { ok: true, status: "not_connected", account: null });
   const r2 = disconnected.find(t => t.id === "cloudflare-r2")!;
   assert.equal(r2.actionLabel, "Connect Cloudflare");
-  assert.match(r2.actionHref!, /packs=media,data&return_to=%2Fadmin%2Fsettings%2Fstorage$/);
+  assert.equal(r2.actionHref, "/admin/settings/integrations?capabilities=cloudflare.d1%2Ccloudflare.r2&return_to=%2Fadmin%2Fsettings%2Fstorage");
 });

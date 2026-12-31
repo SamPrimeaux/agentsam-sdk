@@ -85,6 +85,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import type { SettingsAccountProfile } from "../contracts/account";
+import { pluginHealthFeedback } from "./plugin-health-feedback";
 import type {
   HealthState,
   SettingsCatalogItem,
@@ -1011,17 +1012,23 @@ function AddMcpServerDialog({open,busy,error,onClose,onAdd}:{
   </div>;
 }
 
+type ProviderPluginDetailRenderer = (plugin: SettingsPlugin, onChanged: () => Promise<void>) => ReactNode | null;
+
 function PluginCustomizeView({
   plugins: allPlugins,
   pluginsError,
   host,
   onChanged,
+  renderPluginDetail,
+  initialPluginKey,
   mcpOnly = false,
 }: {
   plugins: SettingsPlugin[];
   pluginsError?: string | null;
   host: SettingsHost;
   onChanged: () => Promise<void>;
+  renderPluginDetail?: ProviderPluginDetailRenderer;
+  initialPluginKey?: string;
   /** The MCPs view is this same view limited to MCP servers, plus add-by-URL. */
   mcpOnly?: boolean;
 }) {
@@ -1038,6 +1045,7 @@ function PluginCustomizeView({
     return () => observer.disconnect();
   }, []);
   const [loading, setLoading] = useState(Boolean(host.discoverPlugins));
+  const catalogRequest = useRef(0);
   const [catalogError, setCatalogError] = useState("");
   const [focusedPluginId,setFocusedPluginId] = useState<string | null>(null);
   const [workspace,setWorkspace] = useState<{pluginKey:string;contextTool:string;result:unknown}|null>(null);
@@ -1048,10 +1056,14 @@ function PluginCustomizeView({
   const [gitRepositoriesBusy,setGitRepositoriesBusy] = useState(false);
   const [gitRepositoriesHasMore,setGitRepositoriesHasMore] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(() => {
+    if (initialPluginKey && /^[a-z0-9][a-z0-9_.-]{1,100}$/i.test(initialPluginKey)) return initialPluginKey;
     if (typeof window === "undefined") return null;
     const key = new URLSearchParams(window.location.search).get("plugin");
     return key && /^[a-z0-9][a-z0-9_.-]{1,100}$/i.test(key) ? key : null;
   });
+  useEffect(() => {
+    if (initialPluginKey && /^[a-z0-9][a-z0-9_.-]{1,100}$/i.test(initialPluginKey)) setSelectedKey(initialPluginKey);
+  }, [initialPluginKey]);
   // ?page=settings opens the plugin's settings page (About + Manage app) instead of its details.
   const [settingsPage, setSettingsPage] = useState<boolean>(() =>
     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("page") === "settings");
@@ -1095,7 +1107,12 @@ function PluginCustomizeView({
   }, [directoryTab]);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, updateNotice] = useState("");
+  const [noticeTone, setNoticeTone] = useState<"neutral" | "success" | "warning" | "error">("neutral");
+  function setNotice(message: string, tone: typeof noticeTone = "neutral") {
+    updateNotice(message);
+    setNoticeTone(tone);
+  }
   const [customMcpOpen,setCustomMcpOpen]=useState(false);
   const discovered = catalog?.plugins || [];
   const platformDefinitions = useMemo(() => (catalog?.platformPlugins || []).filter(plugin => !mcpOnly || plugin.kind === "mcp"), [catalog, mcpOnly]);
@@ -1233,6 +1250,7 @@ function PluginCustomizeView({
   }
 
   async function refresh() {
+    const request = ++catalogRequest.current;
     if (!host.discoverPlugins) {
       setCatalogError("The plugin directory is unavailable on this host.");
       setLoading(false);
@@ -1242,6 +1260,7 @@ function PluginCustomizeView({
     setCatalogError("");
     try {
       const result = await host.discoverPlugins();
+      if (request !== catalogRequest.current) return;
       setCatalog(result);
       if (result.errors?.length) {
         setCatalogError("Some plugins couldn't be loaded.");
@@ -1250,12 +1269,12 @@ function PluginCustomizeView({
         setCatalogError("The plugin directory is unavailable.");
       }
     } catch {
-      setCatalogError("Couldn't load the plugin directory.");
+      if (request === catalogRequest.current) setCatalogError("Couldn't load the plugin directory.");
     } finally {
-      setLoading(false);
+      if (request === catalogRequest.current) setLoading(false);
     }
   }
-  useEffect(() => { void refresh(); }, [host]);
+  useEffect(() => { void refresh(); return () => { catalogRequest.current++; }; }, [host]);
 
   async function run<T>(operation: () => Promise<T>): Promise<T | undefined> {
     setBusy(true);
@@ -1350,6 +1369,7 @@ function PluginCustomizeView({
     return <Plug className={size}/>;
   }
   const anySelected = Boolean(selected || selectedPlatform);
+  const providerDetail = installed ? renderPluginDetail?.(installed, onChanged) ?? null : null;
 
   const focusedPlugin=plugins.find(item=>item.id===focusedPluginId);
   if(focusedPlugin && hasWorkspace(focusedPlugin)) {
@@ -1535,7 +1555,7 @@ function PluginCustomizeView({
                   <button type="button" onClick={() => void refresh()} className="shrink-0 font-medium text-foreground underline underline-offset-4">Retry</button>
                 </div>
               ) : null}
-              {loading && !catalog ? (
+              {loading && !groupedPublicEntries.length ? (
                 <p role="status" className="py-8 text-center text-[12px] text-muted-foreground">Loading plugins…</p>
               ) : groupedPublicEntries.length ? (
                 groupedPublicEntries.map(group => (
@@ -1614,7 +1634,7 @@ function PluginCustomizeView({
                     </div>
                   </section>
                 ))
-              ) : (
+              ) : catalogError ? null : (
                 <div className="py-10 text-center">
                   <p className="text-[13px] text-muted-foreground">No plugins found.</p>
                   {searchTerm ? <button type="button" onClick={() => setSearchTerm("")} className="mt-2 text-[11px] font-medium text-foreground underline underline-offset-4">Clear search</button> : null}
@@ -1623,7 +1643,12 @@ function PluginCustomizeView({
             </div>
           ) : (
             <div role="tabpanel" className="space-y-7">
-              {pluginsError ? <p role="alert" className="text-[11px] text-muted-foreground">Couldn't load your personal plugins.</p> : null}
+              {pluginsError ? (
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5 text-[11px] text-muted-foreground">
+                  <span>Couldn't load your personal plugins. This does not mean you have no installed plugins.</span>
+                  <button type="button" onClick={() => void run(async () => {})} disabled={busy} className="font-medium text-foreground underline underline-offset-4 disabled:opacity-50">Retry</button>
+                </div>
+              ) : null}
               {groupedInstalledCards.length ? (
                 groupedInstalledCards.map(group => (
                   <section key={group.label} className="space-y-2">
@@ -1673,10 +1698,10 @@ function PluginCustomizeView({
                     </div>
                   </section>
                 ))
-              ) : (
+              ) : pluginsError ? null : (
                 <div className="py-10 text-center">
-                  <p className="text-[13px] text-muted-foreground">No personal plugins yet.</p>
-                  <button type="button" onClick={() => setDirectoryTab("public")} className="mt-2 text-[11px] font-medium text-foreground underline underline-offset-4">Browse public plugins</button>
+                  <p className="text-[13px] text-muted-foreground">{searchTerm ? "No installed plugins match this search." : "No personal plugins yet."}</p>
+                  {searchTerm ? <button type="button" onClick={() => setSearchTerm("")} className="mt-2 text-[11px] font-medium text-foreground underline underline-offset-4">Clear search</button> : <button type="button" onClick={() => setDirectoryTab("public")} className="mt-2 text-[11px] font-medium text-foreground underline underline-offset-4">Browse public plugins</button>}
                 </div>
               )}
             </div>
@@ -1753,7 +1778,7 @@ function PluginCustomizeView({
               </div>
             ) : null}
 
-            {installed?.githubAppInstallations?.length ? (
+            {providerDetail ?? (installed?.githubAppInstallations?.length ? (
               <section className="space-y-3" aria-label="GitHub App permissions">
                 {installed.githubAppInstallations.map((installation) => (
                   <div key={installation.accountLogin} className="space-y-2">
@@ -1772,7 +1797,7 @@ function PluginCustomizeView({
               </section>
             ) : installed?.providerKey === "github" ? (
               <p className="text-[10px] leading-relaxed text-muted-foreground">GitHub App permission snapshot not synchronized yet.</p>
-            ) : null}
+            ) : null)}
 
             {installed?.providerKey==="github" && installed.connectionRef && host.listPluginRepositories ? (
               <section aria-label="GitHub repositories" className="space-y-3 border-t border-border/70 pt-5">
@@ -1865,7 +1890,13 @@ function PluginCustomizeView({
               </div>
             ) : null}
             {actionError ? <div role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 p-3 text-[11px] text-[var(--settings-danger-ink)]">{actionError}</div> : null}
-            {notice ? <div role="status" className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 p-3 text-[11px] text-[var(--settings-success-ink)]">{notice}</div> : null}
+            {notice ? <div role={noticeTone === "error" ? "alert" : "status"} className={cx(
+              "rounded-lg border p-3 text-[11px]",
+              noticeTone === "success" ? "border-emerald-400/25 bg-emerald-400/10 text-[var(--settings-success-ink)]"
+                : noticeTone === "error" ? "border-red-400/30 bg-red-400/10 text-[var(--settings-danger-ink)]"
+                : noticeTone === "warning" ? "border-amber-500/30 bg-amber-500/10 text-[var(--settings-warning-ink)]"
+                : "border-border/70 text-muted-foreground",
+            )}>{notice}</div> : null}
 
             {installed?.uiDestination === "runtime" && host.openSettingsUnit ? (
               <button type="button" onClick={()=>host.openSettingsUnit?.("runtime")}
@@ -1917,18 +1948,8 @@ function PluginCustomizeView({
                 <button type="button" disabled={busy}
                   onClick={()=>void run(async()=>{
                     const result=await host.checkPluginHealth!(installed.id);
-                    if(result.status==="healthy"){
-                      setNotice(`Healthy · ${result.toolCount??0} tools`);
-                    }else if(result.status==="degraded" && result.expectedToolCount){
-                      const missing=result.missingTools?.length ? ` Missing tools: ${result.missingTools.join(", ")}.` : "";
-                      const scopes=result.missingScopes?.length ? ` Missing scopes: ${result.missingScopes.join(", ")}.` : "";
-                      const issue=!missing && !scopes && result.errorCode ? ` · ${result.errorCode}` : "";
-                      setNotice(`Partial · ${result.toolCount??0}/${result.expectedToolCount} tools.${missing}${scopes}${issue}`);
-                    }else if(result.status==="unknown" && !result.errorCode){
-                      setNotice(`Connected · ${result.toolCount??0} tools`);
-                    }else{
-                      setNotice(`Check failed: ${result.status}${result.errorCode ? ` · ${result.errorCode}` : ""}`);
-                    }
+                    const feedback = pluginHealthFeedback(result);
+                    setNotice(feedback.message, feedback.tone);
                   })}
                   className="h-9 w-full rounded-lg border border-border px-4 text-[11px] text-muted-foreground hover:bg-muted">Check connection</button>
               ) : null}
@@ -2836,14 +2857,18 @@ function CustomizeView({
   view,
   host,
   onChanged,
+  renderPluginDetail,
+  initialPluginKey,
 }: {
   snapshot: SettingsSnapshot;
   view: string;
   host: SettingsHost;
   onChanged: () => Promise<void>;
+  renderPluginDetail?: ProviderPluginDetailRenderer;
+  initialPluginKey?: string;
 }) {
   if (view === "plugins") {
-    return <PluginCustomizeView plugins={snapshot.plugins} pluginsError={snapshot.pluginsError} host={host} onChanged={onChanged} />;
+    return <PluginCustomizeView plugins={snapshot.plugins} pluginsError={snapshot.pluginsError} host={host} onChanged={onChanged} renderPluginDetail={renderPluginDetail} initialPluginKey={initialPluginKey} />;
   }
   if (view === "mcps") {
     return <PluginCustomizeView plugins={snapshot.plugins} pluginsError={snapshot.pluginsError} host={host} onChanged={onChanged} mcpOnly />;
@@ -3815,6 +3840,8 @@ function renderUnit(
   onChanged: () => Promise<void>,
   onViewChange: (view: string) => void,
   hasSecurityView: boolean,
+  renderPluginDetail?: ProviderPluginDetailRenderer,
+  initialPluginKey?: string,
 ) {
   switch (unit) {
     case "general":
@@ -3822,7 +3849,7 @@ function renderUnit(
     case "agents":
       return <AgentsView snapshot={snapshot} view={view} host={host} onChanged={onChanged} />;
     case "customize":
-      return <CustomizeView snapshot={snapshot} view={view} host={host} onChanged={onChanged} />;
+      return <CustomizeView snapshot={snapshot} view={view} host={host} onChanged={onChanged} renderPluginDetail={renderPluginDetail} initialPluginKey={initialPluginKey} />;
     case "design":
       return <DesignView snapshot={snapshot} host={host} onChanged={onChanged} />;
     case "git-prs":
@@ -3855,6 +3882,8 @@ export function SettingsProductPage({
   requestedView,
   onViewChange,
   renderCustomView,
+  renderPluginDetail,
+  initialPluginKey,
 }: {
   manifest: SettingsManifest;
   host: SettingsHost;
@@ -3863,6 +3892,9 @@ export function SettingsProductPage({
   onViewChange?: (view: string) => void;
   /** Optional host-owned extension surfaces for verified first-party settings views. */
   renderCustomView?: (unitId: SettingsUnitId, view: string) => ReactNode | null;
+  /** Render the host's existing provider-specific management surface in its plugin detail. */
+  renderPluginDetail?: ProviderPluginDetailRenderer;
+  initialPluginKey?: string;
 }) {
   const unit = manifest.units.find((candidate) => candidate.id === unitId) ?? manifest.units[0];
   const defaultView = unit?.views?.[0]?.id ?? "";
@@ -3943,7 +3975,7 @@ export function SettingsProductPage({
           ) : null}
           {customView ?? (snapshot && renderUnit(unit.id, snapshot, validView, host, async () => {
             setSnapshot(await host.snapshot());
-          }, changeView, unit.views?.some((candidate) => candidate.id === "security") ?? false))}
+          }, changeView, unit.views?.some((candidate) => candidate.id === "security") ?? false, renderPluginDetail, initialPluginKey))}
         </div>
       </div>
     </div>

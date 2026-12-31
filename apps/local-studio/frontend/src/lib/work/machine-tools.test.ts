@@ -17,3 +17,16 @@ test("trimming never orphans a tool result and keeps the request", () => {
   assert.equal(out[1].role, "assistant");
   assert.equal(out.at(-1)?.id, 19);
 });
+
+
+test("shell blocks preserve multiline snippets and do not interpret CLI transcripts", async () => {
+  const { shellBlockCommand } = await import("./machine-tools.ts");
+  const { execFileSync } = await import("node:child_process");
+  const script = "name='Sam'\ncat <<'EOF'\n$literal\nEOF\nprintf '%s\\n' \"$name\"";
+  const command = shellBlockCommand("bash", script);
+  assert.ok(command);
+  assert.equal(execFileSync("sh", ["-c", command], { encoding: "utf8" }), "$literal\nSam\n");
+  assert.equal(shellBlockCommand("console", "$ ls"), null);
+  assert.equal(shellBlockCommand("cli", "ls"), null);
+  assert.equal(shellBlockCommand("bash", ""), null);
+});

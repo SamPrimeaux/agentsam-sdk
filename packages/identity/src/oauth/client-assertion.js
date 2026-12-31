@@ -17,9 +17,26 @@ export function readClientAssertion(assertion) {
     return { header: parse(parts[0]), claims: parse(parts[1]), signature: decode(parts[2]), input: enc.encode(parts[0] + '.' + parts[1]) };
   } catch { throw reject(); }
 }
+/** Verify a JWT against a trusted, already resolved key set; never follow token-supplied URLs. */
+export async function verifyRsaJwtSignature(parsed, doc) {
+  const { header: h, signature, input } = parsed;
+  if (h?.alg !== 'RS256' || typeof h.kid !== 'string' || !h.kid || h.kid.length > 256
+      || h.crit !== undefined || h.jku !== undefined || h.jwk !== undefined || h.x5u !== undefined) throw reject();
+  if (!Array.isArray(doc?.keys) || doc.keys.length > 64) throw reject();
+  const matches = doc.keys.filter(k => k?.kid === h.kid);
+  if (matches.length !== 1) throw reject();
+  const j = matches[0];
+  if (j.kty !== 'RSA' || (j.alg && j.alg !== 'RS256') || (j.use && j.use !== 'sig')
+      || (j.key_ops && (!Array.isArray(j.key_ops) || !j.key_ops.includes('verify')))
+      || j.d !== undefined || typeof j.n !== 'string' || decode(j.n).length < 256
+      || decode(j.n).length > 1024) throw reject();
+  const key = await crypto.subtle.importKey('jwk', { kty:'RSA', n:j.n, e:j.e, alg:'RS256', ext:true }, { name:'RSASSA-PKCS1-v1_5', hash:'SHA-256' }, false, ['verify']);
+  if (!await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, input)) throw reject();
+  return true;
+}
 export async function verifyClientAssertion({ parsed, client, issuer, now, fetchJwks, consume }) {
   try {
-    const { header: h, claims: c, signature, input } = parsed;
+    const { header: h, claims: c } = parsed;
     const t = now();
     if (h?.alg !== 'RS256' || typeof h.kid !== 'string' || !h.kid || h.kid.length > 256
         || h.crit !== undefined || h.jku !== undefined || h.jwk !== undefined || h.x5u !== undefined
@@ -29,17 +46,7 @@ export async function verifyClientAssertion({ parsed, client, issuer, now, fetch
         || (c.iat !== undefined && (!Number.isSafeInteger(c.iat) || c.iat > t + 30 || c.iat < t - 300 || c.iat >= c.exp))
         || (c.nbf !== undefined && (!Number.isSafeInteger(c.nbf) || c.nbf > t || c.nbf >= c.exp))
         || typeof c.jti !== 'string' || !c.jti || c.jti.length > 256) throw reject();
-    const doc = await fetchJwks(client);
-    if (!Array.isArray(doc?.keys) || doc.keys.length > 64) throw reject();
-    const matches = doc.keys.filter(k => k?.kid === h.kid);
-    if (matches.length !== 1) throw reject();
-    const j = matches[0];
-    if (j.kty !== 'RSA' || (j.alg && j.alg !== 'RS256') || (j.use && j.use !== 'sig')
-        || (j.key_ops && (!Array.isArray(j.key_ops) || !j.key_ops.includes('verify')))
-        || j.d !== undefined || typeof j.n !== 'string' || decode(j.n).length < 256
-        || decode(j.n).length > 1024) throw reject();
-    const key = await crypto.subtle.importKey('jwk', { kty:'RSA', n:j.n, e:j.e, alg:'RS256', ext:true }, { name:'RSASSA-PKCS1-v1_5', hash:'SHA-256' }, false, ['verify']);
-    if (!await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, input)) throw reject();
+    await verifyRsaJwtSignature(parsed, await fetchJwks(client));
     const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(JSON.stringify([issuer, client.clientId, c.jti]))))].map(b => b.toString(16).padStart(2,'0')).join('');
     const verifiedAt = now();
     if (c.exp <= verifiedAt) throw reject();

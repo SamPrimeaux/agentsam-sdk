@@ -1,3 +1,4 @@
+import { resolveCloudflareProviderClient } from './cloudflare-plugin-oauth.js';
 import { handleWorkersAIMarkdownRequest, isWorkersAIMarkdownRequest } from "./work-workers-ai-markdown.js";
 import { normalizePluginOAuthScopes, resolvePluginOAuthGrant } from "./plugin-oauth-store.js";
 /**
@@ -96,8 +97,10 @@ async function loadCloudflareMailConnection(env, userId) {
     // Shared OAuth store resolver owns grant selection (explicit, single, or
     // the one preferred connection); ambiguous or disabled grants resolve to
     // no connection here instead of a guessed provider account.
+    const clientId=(await resolveCloudflareProviderClient(env))?.clientId;
+    if (!clientId) return null;
     const row = await resolvePluginOAuthGrant(env,userId,"cloudflare","",{
-      pluginKey:"cloudflare",grantKind:"provider",clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID,
+      pluginKey:"cloudflare",grantKind:"provider",clientId,
     }).catch(()=>null);
     if (!row) return null;
     const scopeSet = parseScopeSet(normalizePluginOAuthScopes(row.scopes_json || []));
