@@ -282,11 +282,12 @@ test('the authenticated RC catalog exposes only control tools, not machine or co
     'agentsam_terminal_remote',
     'agentsam_terminal_output_get',
     'rc.terminal.run',
+    'sam.superbash',
   ].sort();
   assert.deepEqual(names, expected);
-  assert.equal(names.length, 23);
+  assert.equal(names.length, 24);
   const health = await (await req(rc, '/health')).json();
-  assert.equal(health.tool_count, 23);
+  assert.equal(health.tool_count, 24);
   assert.ok(!names.some(name => name.startsWith('rc.machine.') || name.startsWith('container.')));
 
   const readOnly = await tokens(rc, 'openid terminal.read');
@@ -563,6 +564,60 @@ test('legacy terminal calls reach the canonical registered lane and exact author
   const denied = await tool(rc, read.access_token, 'rc.terminal.run', { connection_id: 'conn_native', command: 'pwd' });
   assert.equal(denied.structuredContent.error, 'insufficient_scope');
   assert.equal(calls.length, 1);
+});
+
+test('Superbash is a scoped alias with explicit cwd, immutable command and normalized receipt', async () => {
+  const { rc, calls } = await build();
+  const token = await tokens(rc, 'openid terminal.read terminal.execute');
+  const script = "printf '%s\\n' \"quoted 'script'\"";
+  const args = { connection_id: 'conn_native', cwd: '/home/u', script };
+  const result = await tool(rc, token.access_token, 'sam.superbash', args);
+  assert.equal(result.structuredContent.operation, 'sam.superbash');
+  assert.equal(result.structuredContent.status, 'completed');
+  assert.equal(result.structuredContent.tool_key, 'agentsam_terminal_local');
+  assert.equal(result.structuredContent.connection_id, 'conn_native');
+  assert.match(result.structuredContent.script_sha256, /^[0-9a-f]{64}$/);
+  assert.equal(calls.length, 1);
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.cwd, '/home/u');
+  assert.match(body.args.at(-1), /bash --noprofile --norc -e -o pipefail -c/);
+  for (const connection_id of ['conn_b', 'conn_missing']) {
+    assert.equal((await tool(rc, token.access_token, 'sam.superbash', { ...args, connection_id })).structuredContent.error, 'runtime_connection_not_found');
+  }
+  const read = await tokens(rc, 'openid terminal.read');
+  assert.equal((await tool(rc, read.access_token, 'sam.superbash', args)).structuredContent.error, 'insufficient_scope');
+  assert.equal((await tool(rc, token.access_token, 'sam.superbash', { ...args, cwd: '.' })).structuredContent.error, 'superbash_absolute_cwd_required');
+  assert.equal(calls.length, 1, 'denied calls must never reach native runtime');
+});
+
+test('Superbash preserves canonical approval resume with the exact compiled script', async () => {
+  let pending;
+  const machineTools = () => ({
+    execute: async ({ principal, toolKey, mcpName, args, approvalId }) => {
+      assertScopesGranted(principal, mcpName);
+      assert.equal(toolKey, 'agentsam_terminal_local');
+      if (!approvalId) {
+        pending = structuredClone(args);
+        return { ok: false, error: 'approval_required', approval_id: 'appr_superbash', job_id: 'tjob_superbash' };
+      }
+      assert.equal(approvalId, 'appr_superbash');
+      if (JSON.stringify(args) !== JSON.stringify(pending)) return { ok: false, error: 'approval_request_mismatch' };
+      return { ok: true, result: { connection_id: 'conn_native', exit_code: 0, stdout: 'approved', stderr: '' },
+        execution_id: 'exec_test', job_id: 'tjob_superbash', tool_key: toolKey };
+    },
+  });
+  const { rc } = await build({ machineTools });
+  const token = await tokens(rc, 'openid terminal.read terminal.execute');
+  const args = { connection_id: 'conn_native', cwd: '/home/u', script: "printf '%s' approved", timeout_ms: 3000 };
+  const first = await tool(rc, token.access_token, 'sam.superbash', args);
+  assert.equal(first.structuredContent.status, 'approval_required');
+  assert.equal(first.structuredContent.approval_id, 'appr_superbash');
+  const modified = await tool(rc, token.access_token, 'sam.superbash', { ...args, script: 'echo changed', approval_id: 'appr_superbash' });
+  assert.equal(modified.structuredContent.error, 'approval_request_mismatch');
+  const resumed = await tool(rc, token.access_token, 'sam.superbash', { ...args, approval_id: 'appr_superbash' });
+  assert.equal(resumed.structuredContent.status, 'completed');
+  assert.equal(resumed.structuredContent.stdout, 'approved');
+  assert.equal(resumed.structuredContent.job_id, 'tjob_superbash');
 });
 
 test('machine tools for search, process control and terminal sessions reach the registry with their own scopes', async () => {

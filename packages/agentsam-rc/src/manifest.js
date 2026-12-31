@@ -97,6 +97,13 @@ export const RC_TOOLS = Object.freeze([
     annotations: write,
   },
   {
+    name: 'sam.superbash',
+    title: 'Superbash — execute a Bash script',
+    description: 'Execute an explicitly authorized inline Bash script on an account-owned POSIX connection with an absolute cwd. Compose installed tools and interpreters in one call. Uses the same terminal grant, approval, runtime and retained output; trusted shell access, not a sandbox. No cross-lane fallback.',
+    required_scopes: [RC_SCOPES.terminalExecute],
+    annotations: { ...write, destructiveHint: true },
+  },
+  {
     name: 'rc.fs.search',
     title: 'Search files',
     description: 'Find files by name, or search file contents, under a directory on the machine behind an explicit connection_id. Skips .git, node_modules and similar unless hidden=true. Returns line numbers for content matches; page with next_offset.',

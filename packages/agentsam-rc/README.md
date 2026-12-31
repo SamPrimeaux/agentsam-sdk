@@ -45,3 +45,13 @@ The old agentsam-rc remote setup command bundled SDK and Go daemon machinery. Th
     npm test
 
 Tests exercise actual local MCP stdio, filesystem, terminal output, native interactive PTY sessions, process listing, default-deny connection selection, and the authenticated remote proxy with a controlled MCP host. The SDK's machine lifecycle and hosted OAuth tests remain under its own test suite.
+
+### Superbash (POSIX script composition)
+
+`sam.superbash` accepts an explicit `connection_id`, absolute `cwd`, inline `script`, optional `timeout_ms`, and optional `approval_id` for the same pending action. It composes installed executables (Bash, Git, jq, Python, Node, Rust, Go, Swift, etc.) in one authorized request. The script runs with profile-free Bash, `-e` and `pipefail`, a restricted inherited environment, and the canonical terminal job/output path. The response includes `script_sha256`, `status`, `ok`, and the actual job/connection receipt. Nonzero exit or timeout is a failed result. This is trusted user-space shell access, not filesystem or network isolation. Missing Bash or a wrong target fails; no implicit fallback. The RC transport supports inline scripts bounded by the existing 20 KB encoded terminal command limit; the SDK's separately authorized immutable artifact store is unchanged.
+
+Example MCP arguments (select the real account-owned connection and project directory first):
+
+```json
+{"connection_id":"<from rc.machines.list>","cwd":"/absolute/project","script":"git status --short; git diff --stat; command -v jq"}
+```

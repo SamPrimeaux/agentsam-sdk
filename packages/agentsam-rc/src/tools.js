@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { compileSuperbash, hashSuperbash } from './superbash.js';
 
 const fail = (error, details = {}) => ({
   isError: true,
@@ -193,17 +194,9 @@ export function createRcToolRegistrar({ runtime, machineTools = null, registerAu
       approval_id,
     }));
 
-    // Older MCP clients can retain the original public name across deployments.
-    // Resolve the explicit account-owned target first, then use the same registry
-    // key, scope, request hash, approval, ledger and execution handler as its lane.
-    // This is not an alternate tool registration in the database.
-    registerRcTool( 'rc.terminal.run', {
-      connection_id: connectionId,
-      command: z.string().min(1).max(20000),
-      cwd: z.string().max(4096).optional(),
-      timeout_ms: z.number().int().positive().optional(),
-      approval_id: approvalId,
-    }, async ({ connection_id, command, cwd, timeout_ms, approval_id }) => {
+    // Explicit-target aliases use the same registered lane, scope, approval
+    // request hash and ledger. Neither alias owns a separate D1 registration.
+    async function executeExplicitTerminal({ connection_id, command, cwd, timeout_ms, approval_id, posixOnly = false }) {
       if (!authorized()) return fail('account_required');
       try {
         const rows = await runtime.list({ accountId: account() });
@@ -211,9 +204,10 @@ export function createRcToolRegistrar({ runtime, machineTools = null, registerAu
         if (!target) return fail('runtime_connection_not_found', { connection_id });
         const lane = target.lane || target.execution_lane;
         if (!['local', 'remote', 'sandbox'].includes(lane)) return fail('runtime_lane_unresolved', { connection_id });
+        if (posixOnly && /^(win|windows)/i.test(String(target.platform || target.os || '')))
+          return fail('superbash_posix_runtime_required', { connection_id });
         const canonical = 'agentsam_terminal_' + lane;
-        // The binding revalidates target ownership, eligibility and policy before
-        // execution. A legacy call cannot select a default or another connection.
+        // The binding revalidates target ownership, eligibility and policy.
         return executeRegistered({
           mcpName: canonical,
           toolKey: canonical,
@@ -224,6 +218,40 @@ export function createRcToolRegistrar({ runtime, machineTools = null, registerAu
       } catch (error) {
         return fail(error?.code || 'runtime_list_failed');
       }
+    }
+
+    registerRcTool('rc.terminal.run', {
+      connection_id: connectionId,
+      command: z.string().min(1).max(20000),
+      cwd: z.string().max(4096).optional(),
+      timeout_ms: z.number().int().positive().optional(),
+      approval_id: approvalId,
+    }, executeExplicitTerminal);
+
+    registerRcTool('sam.superbash', {
+      connection_id: connectionId,
+      script: z.string().min(1).max(20000).describe('Inline Bash source. Compose installed executables and pipelines. Maximum 20 KB encoded terminal command.'),
+      cwd: z.string().min(1).max(4096).describe('Explicit absolute POSIX working directory on the selected machine.'),
+      timeout_ms: z.number().int().positive().optional(),
+      approval_id: approvalId,
+    }, async ({ connection_id, script, cwd, timeout_ms, approval_id }) => {
+      let compiled, script_sha256;
+      try {
+        compiled = compileSuperbash({ script, cwd });
+        script_sha256 = await hashSuperbash(script);
+      } catch (error) {
+        return fail(error?.code || 'superbash_script_invalid');
+      }
+      const response = await executeExplicitTerminal({
+        connection_id, ...compiled, timeout_ms, approval_id, posixOnly: true,
+      });
+      // Preserve resumable approval and explicit policy denial as-is.
+      if (response.isError || response.structuredContent?.error) return response;
+      const receipt = response.structuredContent || {};
+      const status = receipt.timed_out ? 'timed_out'
+        : receipt.exit_code === 0 && !receipt.signal ? 'completed' : 'failed';
+      const data = { ...receipt, operation: 'sam.superbash', script_sha256, status, ok: status === 'completed' };
+      return { ...ok(data), ...(data.ok ? {} : { isError: true }) };
     });
 
     registerRcTool( 'agentsam_terminal_output_get', {

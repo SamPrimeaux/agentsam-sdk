@@ -12,7 +12,8 @@ import { createFileAdapter, localPath, fault } from './files.js';
 
 const exec = promisify(execFile);
 const CONNECTION_ID = 'local';
-const LOCAL_TOOLS = RC_TOOLS.filter(t => !['agentsam_terminal_remote', 'agentsam_terminal_sandbox'].includes(t.name));
+const LOCAL_TOOLS = RC_TOOLS.filter(t => !['agentsam_terminal_remote', 'agentsam_terminal_sandbox'].includes(t.name)
+  && !(t.name === 'sam.superbash' && process.platform === 'win32'));
 const MAX_BYTES = 1024 * 1024;
 const MAX_JOBS = 32;
 const MAX_SESSIONS = 32;
