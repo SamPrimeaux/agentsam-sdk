@@ -14,6 +14,8 @@ export type KpiSpec = {
   delta?: string;
   tone?: Tone;
   trend?: number[];
+  /** One line of context under the value, e.g. why it is empty. */
+  hint?: string;
   color?: SeriesColor;
 };
 
@@ -31,6 +33,8 @@ export type ChartSpec = {
   /** Series the headline reads from when total is "avg" or "last". */
   headline?: number;
   max?: number;
+  /** Set for categorical x axes, where a connecting line would imply a trend. */
+  bars?: boolean;
 };
 
 export type Cell =
@@ -38,7 +42,7 @@ export type Cell =
   | number
   | { kind: "text"; value: string | number; align?: "right"; weight?: "strong" }
   | { kind: "muted"; value: string | number; align?: "right" }
-  | { kind: "mono"; value: string | number }
+  | { kind: "mono"; value: string | number; display?: string }
   | { kind: "pill"; value: string; tone: Tone }
   | { kind: "bar"; value: number; label?: string }
   | { kind: "spark"; values: number[] };
@@ -62,6 +66,8 @@ export type DashboardSpec = {
   kpis: KpiSpec[];
   chart?: ChartSpec;
   tables: TableSpec[];
+  /** Headline state shown beside the title. */
+  status?: { label: string; tone: Tone };
   /** Short factual caveats shown under the content (coverage, pricing basis). */
   notes?: string[];
   /** Clickable next steps (connect/repair paths) — never a dead label. */
