@@ -5,10 +5,10 @@ import { readFile } from "node:fs/promises";
 const read = name => readFile(new URL(name, import.meta.url), "utf8");
 
 test("brand plugin uses its own accessible multi-brand workspace, not the old JSON-only pane", async () => {
-  const root = await read("../src/frontend/index.tsx");
+  const plugin = await read("../src/frontend/plugins/plugin-customize-view.tsx");
   const brand = await read("../src/frontend/brand-workspace.tsx");
-  assert.match(root, /<BrandPluginWorkspace[\s\S]*?data=\{data\}/);
-  assert.doesNotMatch(root, /Brand identity and contract<\/h3>/);
+  assert.match(plugin, /<BrandPluginWorkspace[\s\S]*?data=\{data\}/);
+  assert.doesNotMatch(plugin, /Brand identity and contract<\/h3>/);
   assert.match(brand, /Select brand identity/);
   assert.match(brand, /brand\?\.contractStatus === "approved"/);
   assert.match(brand, /No recorded brand identity/);

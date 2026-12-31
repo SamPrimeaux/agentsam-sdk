@@ -3,12 +3,13 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 
 test("Customize plugin gallery is a public, categorized directory with a personal view", async () => {
-  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const index = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/frontend/plugins/plugin-customize-view.tsx", import.meta.url), "utf8");
   const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
   const contracts = await readFile(new URL("../src/contracts/index.ts", import.meta.url), "utf8");
   const mobileFlow = await readFile(new URL("../src/frontend/plugin-mobile-flow.tsx", import.meta.url), "utf8");
-  assert.match(source, /view === "plugins"[\s\S]*PluginCustomizeView/);
-  assert.match(source, /view === "widgets"[\s\S]*WidgetCustomizeView/);
+  assert.match(index, /view === "plugins"[\s\S]*PluginCustomizeView/);
+  assert.match(index, /view === "widgets"[\s\S]*WidgetCustomizeView/);
   assert.match(source, /aria-label="Plugin directory"/);
   assert.match(source, /role="tablist" aria-label="Plugin directory"/);
   assert.match(source, /"public", "personal"/);
@@ -28,8 +29,8 @@ test("Customize plugin gallery is a public, categorized directory with a persona
   assert.match(source, /<PluginMobileFlow/);
   assert.match(mobileFlow, /onConnection/);
   assert.doesNotMatch(mobileFlow, /not saved yet|Allow all actions|permission changes/i);
-  assert.match(source, /CommandRegistryView/);
-  assert.match(source, /HooksRegistryView/);
+  assert.match(index, /CommandRegistryView/);
+  assert.match(index, /HooksRegistryView/);
   assert.match(source, /host\.startPluginCreation/);
   assert.match(source, /riskAcknowledged:true/);
   assert.match(contracts, /SettingsMcpRegistrationResult/);
@@ -48,14 +49,15 @@ test("Customize plugin gallery is a public, categorized directory with a persona
   assert.doesNotMatch(source, /Installing a catalog plugin records it in this account/);
   assert.doesNotMatch(source, /Installed · authorization required/);
   assert.doesNotMatch(source, /runnable models/);
-  const pageHeader = source.slice(source.indexOf("function PageHeader("), source.indexOf("function SegmentNav("));
+  const pageHeader = index.slice(index.indexOf("function PageHeader("), index.indexOf("function SegmentNav("));
   assert.match(pageHeader, /unit\.id === "customize" \|\| unit\.id === "general"/);
-  assert.match(source, /breadcrumbs\?: SettingsBreadcrumb\[\]/);
-  assert.doesNotMatch(source, /trail\.map/);
+  assert.match(index, /breadcrumbs\?: SettingsBreadcrumb\[\]/);
+  assert.doesNotMatch(index, /trail\.map/);
 });
 
 test("registry failures cannot masquerade as no installed plugins or disconnected Brand", async () => {
-  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const index = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/frontend/plugins/plugin-customize-view.tsx", import.meta.url), "utf8");
   const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
   assert.match(source, /pluginsError \? \([\s\S]*?role="alert"[\s\S]*?Couldn't load your personal plugins/);
   assert.match(source, /\) : pluginsError \? null : \([\s\S]*?No personal plugins yet/);
@@ -63,7 +65,7 @@ test("registry failures cannot masquerade as no installed plugins or disconnecte
   assert.match(source, /peers\.find\(isConnected\)/);
   assert.match(source, /isConnected\(row\)/);
   assert.match(source, /row\.installationKey !== "catalog-v1" \|\| row\.toolCount > 0/);
-  assert.match(source, /snapshot\.pluginsError\?\(/);
+  assert.match(index, /snapshot\.pluginsError\?\(/);
   assert.match(host, /snapshot\.pluginsError\s*=\s*pluginResult\.ok\s*\?/);
 });
 
@@ -87,7 +89,7 @@ test("account registries open as focused pages with per-row actions, gated by ho
 
 
 test("first-party OAuth definitions use the Local Studio account connection flow", async () => {
-  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/frontend/plugins/plugin-customize-view.tsx", import.meta.url), "utf8");
   const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
   const contracts = await readFile(new URL("../src/contracts/index.ts", import.meta.url), "utf8");
   assert.match(contracts, /beginPlatformPluginSetup\?\(plugin: SettingsPlatformPlugin\)/);
@@ -122,7 +124,7 @@ test("MCP OAuth platform plugins connect through the public plugin broker, not t
 });
 
 test("Plugin menu offers Uninstall, Download ZIP, Upload new version and Delete, with Delete and re-versioning limited to account-owned plugins", async () => {
-  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/frontend/plugins/plugin-customize-view.tsx", import.meta.url), "utf8");
   const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
   for (const label of ["Uninstall", "Download ZIP", "Upload new version", "Delete plugin"]) assert.ok(source.includes(label), label);
   const actions = source.slice(source.indexOf("function lifecycleActions"), source.indexOf("function lifecycleActions") + 1800);
@@ -134,7 +136,7 @@ test("Plugin menu offers Uninstall, Download ZIP, Upload new version and Delete,
 });
 
 test("Plugin settings page: About facts, Manage app modals, tools list, and a ?page=settings URL", async () => {
-  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/frontend/plugins/plugin-customize-view.tsx", import.meta.url), "utf8");
   const page = await readFile(new URL("../src/frontend/plugin-settings-page.tsx", import.meta.url), "utf8");
   for (const label of ["Connected on", "Developer", "Plugin version", "Authorization supported", "Authorization used", "Version ID", "App ID", "Review status",
     "App name", "App description", "Refresh tools", "Delete app", "Plugin logo"]) assert.ok(page.includes(label), label);
@@ -146,7 +148,7 @@ test("Plugin settings page: About facts, Manage app modals, tools list, and a ?p
 });
 
 test("Logos are uploaded with a drag-and-drop tile (no URL fields) in the logo modal and the Add custom MCP server dialog", async () => {
-  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/frontend/plugins/plugin-customize-view.tsx", import.meta.url), "utf8");
   const page = await readFile(new URL("../src/frontend/plugin-settings-page.tsx", import.meta.url), "utf8");
   const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
   assert.match(page, /export function IconDropzone/);
@@ -159,7 +161,7 @@ test("Logos are uploaded with a drag-and-drop tile (no URL fields) in the logo m
 });
 
 test("Gallery keeps AgentSam's built-in workspace tools out of the public gallery and keeps the tab in the URL", async () => {
-  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/frontend/plugins/plugin-customize-view.tsx", import.meta.url), "utf8");
   assert.match(source, /\["public", "personal", "builtin"\] as const/);
   assert.match(source, /isBuiltinEntry\(entry\) === \(directoryTab === "builtin"\)/);
   assert.match(source, /searchParams\.set\("directoryTab", wanted\)/);
@@ -167,7 +169,7 @@ test("Gallery keeps AgentSam's built-in workspace tools out of the public galler
 });
 
 test("Built-in tab follows the plugin's built_in flag and apps stay out of the plugin gallery", async () => {
-  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/frontend/plugins/plugin-customize-view.tsx", import.meta.url), "utf8");
   assert.match(source, /entry\.platform\?\.builtIn === true/);
   assert.match(source, /entry\.platform\?\.surface !== "app"/);
   assert.doesNotMatch(source, /"AgentSam Workspace"/);
