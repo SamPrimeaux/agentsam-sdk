@@ -1,24 +1,26 @@
 # AgentSam native MCP and app server
 
-Status: **native SDK discovery integrated; full application lifecycle not release-ready**.
+Status: **native SDK discovery and invocation integrated; full application lifecycle not release-ready**.
 These crates share the existing agentsam-machine Cargo workspace and lockfile.
 They are separate, unpublished crates; the default members remain core and cli.
 The native app server is a host-owned stdio process, not an authorization issuer,
 daemon replacement or standalone network service. The managed release must
 bundle a compatible, verified executable before the native transport is selected.
 
-- agentsam-rmcp-client: upstream RMCP 3.17.1, bounded public and explicitly resource-bound HTTP discovery,
+- agentsam-rmcp-client: upstream RMCP 3.17.1, bounded public and explicitly resource-bound HTTP discovery and invocation,
   exact trusted-resource predicate and injected credential store selection.
 - agentsam-mcp: read-only status view of existing agentsam.mcp.authority.v1
   configuration files. No new persistence. Presence does not imply readiness.
 - agentsam-app-server: versioned local JSON-RPC stdio process (agentsam.app.v1)
-  with initialize, mcpServerStatus/list, config/mcpServer/reload, and mcp/tools/list.
-  The SDK's existing MCP discovery selects this transport when a compatible
+  with initialize, mcpServerStatus/list, config/mcpServer/reload, mcp/tools/list and mcp/tools/call.
+  The SDK's existing MCP discovery and explicit tool invocation select this transport when a compatible
   managed binary and an eligible exact resource-bound server are present.
   Credentials are transmitted only over the private child stdin after protocol
   negotiation; no tokens in argv, environment, errors or application status.
-  Generic OAuth acquisition/refresh, tool invocation, application sessions,
-  streaming runs and execution authorization remain outside this slice.
+  Generic OAuth acquisition/refresh, application sessions, streaming runs and
+  execution authorization remain outside this slice. Explicit tool execution
+  uses the existing host-selected connection and receipt path; failed or
+  ambiguous native calls are not dispatched again via a compatibility adapter.
 
 Run from native/agentsam-machine:
 
@@ -54,8 +56,8 @@ After building the binary, exercise the actual SDK bridge:
    discovery, CIMD/DCR/pre-registered clients and refresh; test rotation,
    replay, scoped consent and backend failures. The store-selection primitive
    is not an OS keyring/file implementation and has no token persistence.
-2. Extend the authenticated native discovery transport through existing runtime-protocol authority
-   for permitted operation execution and cancellation. Deny
+2. Continue integrating the authenticated native transport with existing runtime-protocol authority
+   for durable operation execution and correlated cancellation. Deny
    redirects and never send platform authentication to an untrusted resource.
 3. Drive OAuth start/completion through the app server, including correlated
    login IDs and redacted errors. Switch the existing CLI/desktop/web adapters

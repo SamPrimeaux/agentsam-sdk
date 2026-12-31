@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import { test } from 'node:test';
 import { listNativeMcpTools, nativeDiscoveryParams } from '../../src/mcp/native-app-server.js';
-import { listMcpTools } from '../../src/mcp/client.js';
+import { listMcpTools, callMcpTool } from '../../src/mcp/client.js';
 
 const server = { protocol: 'streamable_http', url: 'https://example.test/mcp', auth: {
   type: 'oauth', resource: 'https://example.test/mcp', token: 'fixture-secret',
@@ -25,9 +25,11 @@ function fakeSpawn({ protocol = 'agentsam.app.v1', error = null } = {}) {
         cb();
         queueMicrotask(() => {
           if (request.method === 'initialize') {
-            child.stdout.write(JSON.stringify({jsonrpc:'2.0',id:1,result:{protocol,methods:['mcp/tools/list']}}) + '\n');
+            child.stdout.write(JSON.stringify({jsonrpc:'2.0',id:1,result:{protocol,methods:['mcp/tools/list','mcp/tools/call']}}) + '\n');
           } else {
-            const response = error ? { error: { message: error } } : {result:{transport:'streamable_http',tools:[{name:'fixture'}]}};
+            const response = error ? { error: { message: error } } : request.method === 'mcp/tools/call'
+              ? { result:{transport:'streamable_http',tool_result:{content:[{type:'text',text:'ok'}]}} }
+              : {result:{transport:'streamable_http',tools:[{name:'fixture'}]}};
             child.stdout.write(JSON.stringify({jsonrpc:'2.0',id:2,...response}) + '\n');
             child.emit('close', 0);
           }
@@ -76,6 +78,24 @@ test('native discovery errors are redacted and not retried via another transport
   assert.ok(!JSON.stringify(result).includes('fixture-secret'));
 });
 
+test('SDK tool invocation preserves result and dispatches only once', async () => {
+  const fixture = fakeSpawn();
+  const result = await callMcpTool(server, 'fixture_read', {key:'value'}, {resolveNativeAppServer:resolver,spawnImpl:fixture.spawnImpl,timeoutMs:5000});
+  assert.equal(result.backend,'native');
+  assert.equal(result.ok,true);
+  assert.equal(result.result.content[0].text,'ok');
+  assert.equal(fixture.messages.filter(msg=>msg.method==='mcp/tools/call').length,1);
+  assert.deepEqual(fixture.messages[1].params.arguments,{key:'value'});
+});
+
+test('ambiguous native tool failure is not replayed or downgraded', async () => {
+  const fixture=fakeSpawn({error:'mcp_tool_call_outcome_unknown'});
+  const result=await callMcpTool(server,'fixture_write',{}, {resolveNativeAppServer:resolver,spawnImpl:fixture.spawnImpl,timeoutMs:5000});
+  assert.equal(result.ok,false);
+  assert.equal(result.outcome,'unknown');
+  assert.equal(fixture.messages.filter(msg=>msg.method==='mcp/tools/call').length,1);
+});
+
 test('managed runtime integrity failure cannot silently fall back', async () => {
   const result = await listMcpTools(server, {resolveNativeAppServer:()=>({available:false,reason:'managed-app-server-integrity-failed'})});
   assert.equal(result.error,'native_app_server_integrity_failed');
@@ -106,6 +126,8 @@ test('real SDK → app-server stdio → RMCP → resource-bound MCP server', {
       result = {protocolVersion:input.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'local-conformance',version:'1'}};
     } else if (input.method === 'tools/list') {
       result = {tools:[{name:'fixture_read',description:'Read fixture',inputSchema:{type:'object'}}]};
+    } else if (input.method === 'tools/call' && input.params?.name === 'fixture_read') {
+      result = {content:[{type:'text',text:'fixture value'}]};
     } else { res.writeHead(400).end(); return; }
     res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify({jsonrpc:'2.0',id:input.id,result}));
   });
@@ -120,6 +142,13 @@ test('real SDK → app-server stdio → RMCP → resource-bound MCP server', {
     assert.equal(result.tools[0]?.name,'fixture_read');
     assert.ok(observed.some(item=>item.method==='initialize'));
     assert.ok(observed.some(item=>item.method==='tools/list'));
+    const call=await callMcpTool({protocol:'streamable_http',url,auth:{type:'oauth',resource:url,token:'fixture-live-token'}},'fixture_read',{}, {
+      resolveNativeAppServer:()=>({available:true,path:process.env.AGENTSAM_TEST_NATIVE_APP_SERVER}),timeoutMs:5000,
+    });
+    assert.equal(call.backend,'native');
+    assert.equal(call.ok,true);
+    assert.equal(call.result.content[0].text,'fixture value');
+    assert.equal(observed.filter(item=>item.method==='tools/call').length,1);
     assert.ok(observed.every(item=>item.authorized));
   } finally { await new Promise(resolve=>http.close(resolve)); }
 });

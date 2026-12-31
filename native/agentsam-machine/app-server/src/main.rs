@@ -1,6 +1,8 @@
 //! Local host-owned JSON-RPC stdio application protocol. No independent
 //! account/session/credential store and no network listener.
-use agentsam_rmcp_client::{discover_bound_tools, discover_public_tools, ProbeError};
+use agentsam_rmcp_client::{
+    call_bound_tool, call_public_tool, discover_bound_tools, discover_public_tools, ProbeError,
+};
 use serde_json::{json, Value};
 use std::{
     io::{self, BufRead, Write},
@@ -12,17 +14,20 @@ use url::Url;
 const PROTOCOL: &str = "agentsam.app.v1";
 const MAX_FRAME_BYTES: usize = 128 * 1024;
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
-const DEFAULT_DISCOVERY_MS: u64 = 15_000;
+const DEFAULT_DISCOVERY_MS: u64 = 30_000;
 const MAX_DISCOVERY_MS: u64 = 60_000;
+// SDK runtime-protocol maxExecutionMs + responseGraceMs. The host supplies the actual budget.
+const MAX_TOOL_MS: u64 = 7_260_000;
 
 fn error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
 
-fn probe_error(id: Value, failure: ProbeError) -> Value {
+fn probe_error(id: Value, failure: ProbeError, call: bool) -> Value {
     let message = match failure {
         ProbeError::InvalidDestination => "mcp_destination_invalid",
         ProbeError::Client => "mcp_client_unavailable",
+        ProbeError::Timeout if call => "mcp_tool_call_timeout",
         ProbeError::Timeout => "mcp_discovery_timeout",
         ProbeError::Initialization => "mcp_initialization_failed",
         ProbeError::InitializationAuth => "mcp_initialization_auth_required",
@@ -30,19 +35,21 @@ fn probe_error(id: Value, failure: ProbeError) -> Value {
         ProbeError::InitializationTransport => "mcp_initialization_transport_failed",
         ProbeError::InitializationRejected => "mcp_initialization_rejected",
         ProbeError::Discovery => "mcp_discovery_failed",
+        ProbeError::ToolCall => "mcp_tool_call_outcome_unknown",
     };
     // Provider error strings can contain headers, URLs or other credentials.
     error(id, -32002, message)
 }
 
-async fn discover(params: &Value, id: Value) -> Value {
+async fn mcp_operation(method: &str, params: &Value, id: Value) -> Value {
     let Some(object) = params.as_object() else {
         return error(id, -32602, "Invalid params");
     };
-    if object
-        .keys()
-        .any(|key| !matches!(key.as_str(), "url" | "credential" | "timeout_ms"))
-    {
+    let call = method == "mcp/tools/call";
+    if object.keys().any(|key| {
+        !matches!(key.as_str(), "url" | "credential" | "timeout_ms")
+            && !(call && matches!(key.as_str(), "name" | "arguments"))
+    }) {
         return error(id, -32602, "Invalid params");
     }
     let Some(url) = object
@@ -52,19 +59,18 @@ async fn discover(params: &Value, id: Value) -> Value {
     else {
         return error(id, -32602, "Invalid destination");
     };
+    let max_timeout = if call { MAX_TOOL_MS } else { MAX_DISCOVERY_MS };
     let timeout = match object.get("timeout_ms") {
+        None if call => return error(id, -32602, "Tool call requires an explicit timeout"),
         None => DEFAULT_DISCOVERY_MS,
-        Some(value) => match value
-            .as_u64()
-            .filter(|ms| *ms > 0 && *ms <= MAX_DISCOVERY_MS)
-        {
+        Some(value) => match value.as_u64().filter(|ms| *ms > 0 && *ms <= max_timeout) {
             Some(ms) => ms,
             None => return error(id, -32602, "Invalid timeout"),
         },
     };
     let budget = Duration::from_millis(timeout);
-    let outcome = match object.get("credential") {
-        None | Some(Value::Null) => discover_public_tools(&url, budget).await,
+    let credential = match object.get("credential") {
+        None | Some(Value::Null) => None,
         Some(credential) => {
             let Some(credential) = credential.as_object() else {
                 return error(id, -32602, "Invalid credential reference");
@@ -85,14 +91,50 @@ async fn discover(params: &Value, id: Value) -> Value {
             let Some(token) = credential.get("bearer").and_then(Value::as_str) else {
                 return error(id, -32602, "Invalid credential reference");
             };
-            discover_bound_tools(&url, &resource, token, budget).await
+            Some((resource, token))
         }
+    };
+    if call {
+        let Some(name) = object
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty() && s.len() <= 1024)
+        else {
+            return error(id, -32602, "Invalid tool name");
+        };
+        let Some(arguments) = object.get("arguments").and_then(Value::as_object) else {
+            return error(id, -32602, "Invalid tool arguments");
+        };
+        let outcome = match credential {
+            Some((resource, token)) => {
+                call_bound_tool(
+                    &url,
+                    &resource,
+                    token,
+                    name.to_owned(),
+                    arguments.clone(),
+                    budget,
+                )
+                .await
+            }
+            None => call_public_tool(&url, name.to_owned(), arguments.clone(), budget).await,
+        };
+        return match outcome {
+            Ok(result) => {
+                json!({"jsonrpc":"2.0","id":id,"result":{"transport":"streamable_http","tool_result":result}})
+            }
+            Err(failure) => probe_error(id, failure, call),
+        };
+    }
+    let outcome = match credential {
+        Some((resource, token)) => discover_bound_tools(&url, &resource, token, budget).await,
+        None => discover_public_tools(&url, budget).await,
     };
     match outcome {
         Ok(tools) => {
             json!({"jsonrpc":"2.0","id":id,"result":{"transport":"streamable_http","tools":tools}})
         }
-        Err(failure) => probe_error(id, failure),
+        Err(failure) => probe_error(id, failure, call),
     }
 }
 
@@ -107,8 +149,8 @@ async fn dispatch(input: Value, authority: &Path) -> Option<Value> {
     // Notifications do not produce replies or initiate network activity.
     input.get("id")?;
     let method = input["method"].as_str().unwrap();
-    if method == "mcp/tools/list" {
-        return Some(discover(input.get("params").unwrap_or(&Value::Null), id).await);
+    if matches!(method, "mcp/tools/list" | "mcp/tools/call") {
+        return Some(mcp_operation(method, input.get("params").unwrap_or(&Value::Null), id).await);
     }
     if input
         .get("params")
@@ -120,7 +162,7 @@ async fn dispatch(input: Value, authority: &Path) -> Option<Value> {
         "initialize" => json!({
             "protocol": PROTOCOL,
             "version": env!("CARGO_PKG_VERSION"),
-            "methods": ["initialize", "mcpServerStatus/list", "config/mcpServer/reload", "mcp/tools/list"],
+            "methods": ["initialize", "mcpServerStatus/list", "config/mcpServer/reload", "mcp/tools/list", "mcp/tools/call"],
             "transport": "stdio",
         }),
         "mcpServerStatus/list" | "config/mcpServer/reload" => {

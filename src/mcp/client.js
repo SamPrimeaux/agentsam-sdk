@@ -9,7 +9,7 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { assertApprovedBrowserMcpStdio } from './browsermcp.js';
-import { listNativeMcpTools } from './native-app-server.js';
+import { listNativeMcpTools, callNativeMcpTool } from './native-app-server.js';
 import { createRequire } from 'node:module';
 import { EXECUTION_TIMEOUTS, boundedTimeoutMs, mcpToolTimeoutMs } from '../../packages/runtime-protocol/src/timeouts.js';
 
@@ -212,6 +212,13 @@ export async function listMcpTools(serverConfig = {}, options = {}) {
 export async function callMcpTool(serverConfig = {}, toolName, args = {}, options = {}) {
   const startMs = Date.now();
   const timeout = mcpToolTimeoutMs(options.timeoutMs, args?.timeout_ms);
+  const native = await callNativeMcpTool(serverConfig, toolName, args, { ...options, timeoutMs: timeout });
+  if (native !== null) {
+    const latencyMs = Date.now() - startMs;
+    if (native.error) return {ok:false,error:native.error,latencyMs,backend:'native',...(native.outcome ? {outcome:native.outcome} : {})};
+    return {ok:!native.toolResult?.isError,result:native.toolResult,error:native.toolResult?.isError ? JSON.stringify(native.toolResult.content) : null,
+      latencyMs,transport:native.transport,backend:'native'};
+  }
   const connected = await withMcpClient(
     serverConfig,
     async (client) => client.callTool({ name: toolName, arguments: args }, undefined, { timeout }),

@@ -1,11 +1,14 @@
 //! Native MCP client primitives. No account identity or credential registry.
 use rmcp::{
-    model::{ClientCapabilities, ClientConfig, Implementation, ProtocolVersion, Tool},
-    service::ClientInitializeError,
+    model::{
+        CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation,
+        JsonObject, ProtocolVersion, Tool,
+    },
+    service::{ClientInitializeError, RunningService},
     transport::streamable_http_client::{
         StreamableHttpClientTransport, StreamableHttpClientTransportConfig, StreamableHttpError,
     },
-    ServiceExt,
+    RoleClient, ServiceExt,
 };
 use std::time::Duration;
 use url::Url;
@@ -95,6 +98,7 @@ pub enum ProbeError {
     InitializationTransport,
     InitializationRejected,
     Discovery,
+    ToolCall,
 }
 
 fn initialize_error(error: &ClientInitializeError) -> ProbeError {
@@ -147,6 +151,11 @@ pub async fn discover_bound_tools(
     token: &str,
     budget: Duration,
 ) -> Result<Vec<Tool>, ProbeError> {
+    validate_bound_credential(url, resource, token)?;
+    discover_tools(url, Some(token), budget).await
+}
+
+fn validate_bound_credential(url: &Url, resource: &Url, token: &str) -> Result<(), ProbeError> {
     if url != resource
         || token.is_empty()
         || token.len() > 32 * 1024
@@ -156,14 +165,37 @@ pub async fn discover_bound_tools(
     {
         return Err(ProbeError::InvalidDestination);
     }
-    discover_tools(url, Some(token), budget).await
+    Ok(())
 }
 
-async fn discover_tools(
+// Low-level transport only: the host chooses the server, acquires the
+// credential and enforces tool policy. These functions never select a user,
+// account, fallback endpoint, or new credential.
+pub async fn call_public_tool(
+    url: &Url,
+    name: String,
+    arguments: JsonObject,
+    budget: Duration,
+) -> Result<CallToolResult, ProbeError> {
+    call_tool(url, None, name, arguments, budget).await
+}
+pub async fn call_bound_tool(
+    url: &Url,
+    resource: &Url,
+    token: &str,
+    name: String,
+    arguments: JsonObject,
+    budget: Duration,
+) -> Result<CallToolResult, ProbeError> {
+    validate_bound_credential(url, resource, token)?;
+    call_tool(url, Some(token), name, arguments, budget).await
+}
+
+async fn connect(
     url: &Url,
     token: Option<&str>,
     budget: Duration,
-) -> Result<Vec<Tool>, ProbeError> {
+) -> Result<RunningService<RoleClient, ClientConfig>, ProbeError> {
     let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     if url.host_str().is_none()
         || !url.username().is_empty()
@@ -202,26 +234,58 @@ async fn discover_tools(
     config.reinit_on_expired_session = false;
     let transport = StreamableHttpClientTransport::with_client(client, config);
 
+    // The initialize lifecycle must advertise a protocol version that actually
+    // supports initialize, rather than RMCP's newer discover-only version.
+    let handshake = ClientConfig::new(
+        ClientCapabilities::default(),
+        Implementation::new("agentsam-app-server", env!("CARGO_PKG_VERSION")),
+    )
+    .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE);
+    handshake
+        .serve(transport)
+        .await
+        .map_err(|error| initialize_error(&error))
+}
+
+async fn discover_tools(
+    url: &Url,
+    token: Option<&str>,
+    budget: Duration,
+) -> Result<Vec<Tool>, ProbeError> {
     tokio::time::timeout(budget, async {
-        // The initialize lifecycle must advertise a protocol version that
-        // actually supports initialize, rather than RMCP's newer discover-only
-        // version. This is a transport contract, not a provider exception.
-        let handshake = ClientConfig::new(
-            ClientCapabilities::default(),
-            Implementation::new("agentsam-app-server", env!("CARGO_PKG_VERSION")),
-        )
-        .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE);
-        let service = handshake
-            .serve(transport)
-            .await
-            .map_err(|error| initialize_error(&error))?;
+        let service = connect(url, token, budget).await?;
         let tools = service
             .list_all_tools_with_max_pages(20)
             .await
             .map(|merged| merged.items)
             .map_err(|_| ProbeError::Discovery);
-        let _ = service.cancel().await;
+        let _ = tokio::time::timeout(Duration::from_millis(500), service.cancel()).await;
         tools
+    })
+    .await
+    .map_err(|_| ProbeError::Timeout)?
+}
+
+async fn call_tool(
+    url: &Url,
+    token: Option<&str>,
+    name: String,
+    arguments: JsonObject,
+    budget: Duration,
+) -> Result<CallToolResult, ProbeError> {
+    if name.trim().is_empty() || name.len() > 1024 {
+        return Err(ProbeError::InvalidDestination);
+    }
+    tokio::time::timeout(budget, async {
+        let service = connect(url, token, budget).await?;
+        // One request only. Do not reissue side-effecting calls on transport,
+        // cancellation, session loss or ambiguous outcome.
+        let result = service
+            .call_tool(CallToolRequestParams::new(name).with_arguments(arguments))
+            .await
+            .map_err(|_| ProbeError::ToolCall);
+        let _ = tokio::time::timeout(Duration::from_millis(500), service.cancel()).await;
+        result
     })
     .await
     .map_err(|_| ProbeError::Timeout)?
