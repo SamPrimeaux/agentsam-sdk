@@ -248,6 +248,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "", settingsHref, initialSecti
           <div className="aa-title-row">
             <h2>{spec.title || section.label}</h2>
             <span>{spec.subtitle}</span>
+            {spec.status && !waiting && !unavailable ? <span className={`aa-status aa-status-${spec.status.tone}`} role="status">{spec.status.label}</span> : null}
           </div>
           {!useSample && section.live === "tool-usage" ? (
             <form

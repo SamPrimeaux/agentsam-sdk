@@ -1,4 +1,4 @@
-import { Component, useMemo, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
 import type { Cell, ChartSpec, DashboardSpec, KpiSpec, Row, SeriesColor, TableSpec, Tone } from "./dashboard-types";
 import { axisValue, exactValue, niceMax } from "./format.js";
 
@@ -24,31 +24,50 @@ export function KpiTile({ kpi }: { kpi: KpiSpec }) {
         <span className="aa-kpi-value">{kpi.value}</span>
         {kpi.delta ? <span className="aa-kpi-delta" style={{ color: toneVar(kpi.tone) }}>{kpi.delta}</span> : null}
       </div>
+      {kpi.hint ? <div className="aa-kpi-hint">{kpi.hint}</div> : null}
       {path ? (
         <svg viewBox="0 0 300 40" width="100%" height="40" preserveAspectRatio="none" role="img" aria-label={`${kpi.label} trend`}>
           <path d={`${path} L300 40 L0 40 Z`} fill={c} opacity="0.12" />
           <path d={path} fill="none" stroke={c} strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
         </svg>
-      ) : <div className="aa-kpi-spacer" />}
+      ) : null}
     </div>
   );
 }
 
-const W = 880, X0 = 52, X1 = 868, Y0 = 16, Y1 = 216;
+const X0 = 48, Y0 = 12, Y1 = 212, H = 240;
+
+/** Draws in real pixels so text stays the same size on every screen width. */
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(880);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry && entry.contentRect.width > 0) setWidth(Math.round(entry.contentRect.width));
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+const clip = (label: string, chars: number) => (label.length > chars ? `${label.slice(0, Math.max(1, chars - 1))}…` : label);
 
 export function TimeSeries({ chart }: { chart: ChartSpec }) {
   const [kind, setKind] = useState<"line" | "bar">("line");
   const [hover, setHover] = useState<number | null>(null);
+  const [ref, width] = useWidth();
   const n = chart.labels.length;
-  const mode = chart.allowBar ? kind : "line";
-  const X = (i: number) => (n > 1 ? X0 + (i * (X1 - X0)) / (n - 1) : (X0 + X1) / 2);
-  const geometry = useMemo(() => {
-    const sums = Array.from({ length: n }, (_, i) => chart.series.reduce((t, s) => t + (s.data[i] ?? 0), 0));
-    const peak = mode === "bar" && chart.stack ? Math.max(0, ...sums) : Math.max(0, ...chart.series.flatMap((s) => s.data));
-    const max = chart.max ?? niceMax(peak);
-    return { sums, max };
-  }, [chart, mode, n]);
-  const { sums, max } = geometry;
+  const mode = chart.bars ? "bar" : chart.allowBar ? kind : "line";
+  const X1 = Math.max(X0 + 40, width - 12);
+  // Bars sit in equal slots; lines run from edge to edge.
+  const slotW = (X1 - X0) / Math.max(n, 1);
+  const X = (i: number) => (mode === "bar" || n < 2 ? X0 + slotW * (i + 0.5) : X0 + (i * (X1 - X0)) / (n - 1));
+  const sums = Array.from({ length: n }, (_, i) => chart.series.reduce((t, s) => t + (s.data[i] ?? 0), 0));
+  const peak = mode === "bar" && chart.stack ? Math.max(0, ...sums) : Math.max(0, ...chart.series.flatMap((s) => s.data));
+  const max = chart.max ?? niceMax(peak);
   const Y = (v: number) => Y1 - (v / max) * (Y1 - Y0);
   const headline = (() => {
     const idx = chart.headline ?? 0;
@@ -57,9 +76,11 @@ export function TimeSeries({ chart }: { chart: ChartSpec }) {
     if (!d.length) return 0;
     return chart.total === "last" ? (d[d.length - 1] ?? 0) : d.reduce((a, b) => a + b, 0) / d.length;
   })();
-  const ticks = Array.from(new Set(n <= 5 ? Array.from({ length: n }, (_, i) => i) : [0, Math.round((n - 1) / 4), Math.round((n - 1) / 2), Math.round(((n - 1) * 3) / 4), n - 1]));
-  const barW = Math.max(2, Math.min(18, ((X1 - X0) / Math.max(n, 1)) * 0.6));
-  const tipX = hover == null ? 0 : Math.min(X(hover) + 12, X1 - 170);
+  const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((X1 - X0) / 88))));
+  const labelChars = Math.max(6, Math.floor((slotW * every) / 6.5));
+  const barW = Math.max(2, Math.min(28, slotW * 0.6));
+  const tipW = 180;
+  const tipX = hover == null ? 0 : X(hover) + 12 + tipW > width ? Math.max(0, X(hover) - 12 - tipW) : X(hover) + 12;
 
   return (
     <div className="aa-card aa-chart">
@@ -68,7 +89,7 @@ export function TimeSeries({ chart }: { chart: ChartSpec }) {
           <div className="aa-muted-12">{chart.head}</div>
           <div className="aa-chart-total">{exactValue(Math.round(headline * 100) / 100, chart.unit)}</div>
         </div>
-        {chart.allowBar ? (
+        {chart.allowBar && !chart.bars ? (
           <div className="aa-seg-group" role="group" aria-label="Chart type">
             {(["line", "bar"] as const).map((k) => (
               <button key={k} type="button" className="aa-seg" aria-pressed={kind === k} onClick={() => setKind(k)}>{k === "line" ? "Line" : "Bar"}</button>
@@ -76,60 +97,62 @@ export function TimeSeries({ chart }: { chart: ChartSpec }) {
           </div>
         ) : null}
       </div>
-      <svg viewBox={`0 0 ${W} 250`} width="100%" role="img" aria-label={`${chart.head}, ${chart.series.length} series`}>
-        {[0, 1, 2, 3, 4].map((i) => (
-          <g key={i}>
-            <line x1={X0} x2={X1 + 4} y1={Y1 - i * 50} y2={Y1 - i * 50} stroke="var(--aa-line)" />
-            <text x={X0 - 8} y={Y1 - i * 50 + 3} textAnchor="end" fontSize="10" fill="var(--aa-muted)">{axisValue((max / 4) * i, chart.unit)}</text>
-          </g>
-        ))}
-        {ticks.map((i) => (
-          <text key={i} x={i === n - 1 && n > 1 ? X1 + 4 : X(i)} y={244} textAnchor={i === n - 1 && n > 1 ? "end" : i === 0 && n > 1 ? "start" : "middle"} fontSize="10" fill="var(--aa-muted)">{chart.labels[i]}</text>
-        ))}
-        {mode === "line"
-          ? chart.series.map((s) => (
-              <g key={s.name}>
-                <path d={s.data.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join(" ")} fill="none" stroke={color(s.color)} strokeWidth="2" strokeLinejoin="round" />
-                {s.data.map((v, i) => <circle key={i} cx={X(i)} cy={Y(v)} r={n === 1 ? 4 : 2.5} fill={color(s.color)} />)}
-              </g>
-            ))
-          : Array.from({ length: n }, (_, i) => {
-              let base = Y1;
-              return chart.series.map((s, k) => {
-                const v = s.data[i] ?? 0;
-                const h = (v / max) * (Y1 - Y0);
-                const slot = chart.stack ? 0 : (k - (chart.series.length - 1) / 2) * (barW / chart.series.length);
-                const w = chart.stack ? barW : barW / chart.series.length;
-                if (chart.stack) base -= h;
-                const y = chart.stack ? base : Y1 - h;
-                return <rect key={`${i}-${s.name}`} x={(X(i) - w / 2 + slot).toFixed(1)} y={y.toFixed(1)} width={w.toFixed(1)} height={Math.max(0, h).toFixed(1)} fill={color(s.color)} />;
-              });
-            })}
-        {hover != null ? (
-          <>
-            <line x1={X(hover)} x2={X(hover)} y1={Y0} y2={Y1} stroke="var(--aa-muted)" strokeDasharray="3 3" />
-            <g transform={`translate(${tipX} 26)`}>
-              <rect width="170" height={34 + 16 * chart.series.length} rx="8" fill="var(--aa-panel2)" stroke="var(--aa-line)" />
-              <text x="12" y="20" fontSize="11" fontWeight="600" fill="var(--aa-text)">{chart.labels[hover]}</text>
-              {chart.series.map((s, k) => (
-                <g key={s.name}>
-                  <circle cx="16" cy={36 + k * 16} r="3.5" fill={color(s.color)} />
-                  <text x="26" y={40 + k * 16} fontSize="11" fill="var(--aa-muted)">{s.name}</text>
-                  <text x="158" y={40 + k * 16} fontSize="11" fill="var(--aa-text)" textAnchor="end">{exactValue(s.data[hover] ?? 0, chart.unit)}</text>
-                </g>
-              ))}
+      <div ref={ref} className="aa-chart-plot">
+        <svg viewBox={`0 0 ${width} ${H}`} width="100%" height={H} role="img" aria-label={`${chart.head}, ${chart.series.length} series`}>
+          {[0, 1, 2, 3, 4].map((i) => (
+            <g key={i}>
+              <line x1={X0} x2={X1} y1={Y1 - i * 50} y2={Y1 - i * 50} stroke="var(--aa-line)" />
+              <text x={X0 - 8} y={Y1 - i * 50 + 4} textAnchor="end" fontSize="11" fill="var(--aa-muted)">{axisValue((max / 4) * i, chart.unit)}</text>
             </g>
-          </>
-        ) : null}
-        {Array.from({ length: n }, (_, i) => {
-          const w = n > 1 ? (X1 - X0) / (n - 1) : X1 - X0;
-          return <rect key={i} x={X(i) - w / 2} y={Y0 - 6} width={w} height={Y1 - Y0 + 10} fill="transparent" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} />;
-        })}
-      </svg>
+          ))}
+          {chart.labels.map((label, i) => (i % every ? null : (
+            <text key={i} x={X(i)} y={H - 6} textAnchor={mode === "line" && n > 1 && i === 0 ? "start" : mode === "line" && n > 1 && i === n - 1 ? "end" : "middle"} fontSize="11" fill="var(--aa-muted)">{clip(label, labelChars)}</text>
+          )))}
+          {mode === "line"
+            ? chart.series.map((s) => (
+                <g key={s.name}>
+                  <path d={s.data.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join(" ")} fill="none" stroke={color(s.color)} strokeWidth="1.75" strokeLinejoin="round" />
+                  {n <= 31 ? s.data.map((v, i) => <circle key={i} cx={X(i)} cy={Y(v)} r={n === 1 ? 4 : 2.25} fill={color(s.color)} />) : null}
+                </g>
+              ))
+            : Array.from({ length: n }, (_, i) => {
+                let base = Y1;
+                return chart.series.map((s, k) => {
+                  const v = s.data[i] ?? 0;
+                  const h = (v / max) * (Y1 - Y0);
+                  const slot = chart.stack ? 0 : (k - (chart.series.length - 1) / 2) * (barW / chart.series.length);
+                  const w = chart.stack ? barW : barW / chart.series.length;
+                  if (chart.stack) base -= h;
+                  const y = chart.stack ? base : Y1 - h;
+                  return <rect key={`${i}-${s.name}`} x={(X(i) - w / 2 + slot).toFixed(1)} y={y.toFixed(1)} width={w.toFixed(1)} height={Math.max(0, h).toFixed(1)} fill={color(s.color)} />;
+                });
+              })}
+          {Array.from({ length: n }, (_, i) => (
+            <rect key={i} x={X(i) - slotW / 2} y={Y0} width={slotW} height={Y1 - Y0} fill="transparent" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} />
+          ))}
+          {hover != null && hover < n ? (
+            <g pointerEvents="none">
+              <line x1={X(hover)} x2={X(hover)} y1={Y0} y2={Y1} stroke="var(--aa-muted)" strokeDasharray="3 3" />
+              <g transform={`translate(${tipX} 20)`}>
+                <rect width={tipW} height={34 + 16 * chart.series.length} rx="8" fill="var(--aa-panel2)" stroke="var(--aa-line)" />
+                <text x="12" y="20" fontSize="11" fontWeight="600" fill="var(--aa-text)">{clip(chart.labels[hover] ?? "", 26)}</text>
+                {chart.series.map((s, k) => (
+                  <g key={s.name}>
+                    <circle cx="16" cy={36 + k * 16} r="3.5" fill={color(s.color)} />
+                    <text x="26" y={40 + k * 16} fontSize="11" fill="var(--aa-muted)">{s.name}</text>
+                    <text x={tipW - 12} y={40 + k * 16} fontSize="11" fill="var(--aa-text)" textAnchor="end">{exactValue(s.data[hover] ?? 0, chart.unit)}</text>
+                  </g>
+                ))}
+              </g>
+            </g>
+          ) : null}
+        </svg>
+      </div>
       <div className="aa-legend">
-        {chart.series.map((s) => (
-          <span key={s.name}><i style={{ background: color(s.color) }} />{s.name}</span>
-        ))}
+        {chart.series.map((s) => {
+          const swatch = { "--aa-swatch": color(s.color) };
+          return <span key={s.name}><i style={swatch as CSSProperties} />{s.name}</span>;
+        })}
       </div>
     </div>
   );
@@ -140,7 +163,7 @@ function CellView({ cell }: { cell: Cell }) {
   switch (cell.kind) {
     case "text": return <span style={cell.weight === "strong" ? { fontWeight: 500 } : undefined}>{cell.value}</span>;
     case "muted": return <span className="aa-dim">{cell.value}</span>;
-    case "mono": return <span className="aa-mono">{cell.value}</span>;
+    case "mono": return <span className="aa-mono" title={cell.display ? String(cell.value) : undefined}>{cell.display ?? cell.value}</span>;
     case "pill": return <span className="aa-pill" style={{ color: toneVar(cell.tone) }}><i style={{ background: toneVar(cell.tone) }} />{cell.value}</span>;
     case "bar": {
       const v = Math.max(0, Math.min(100, cell.value));
@@ -256,13 +279,9 @@ export function InlineNotice({ message, tone = "bad", onRetry }: { message: stri
 
 export function DashboardView({ spec, loading }: { spec: DashboardSpec; loading: boolean }) {
   const [tab, setTab] = useState(0);
+  const columns = { "--aa-cols": Math.min(Math.max(spec.kpis.length, 1), 4) };
   return (
     <>
-      <div className="aa-kpis" style={{ ["--aa-cols" as string]: Math.min(Math.max(spec.kpis.length, 1), 4) }}>
-        {spec.kpis.map((k) => <KpiTile key={k.label} kpi={k} />)}
-      </div>
-      {spec.chart && spec.chart.labels.length > 0 ? <TimeSeries chart={spec.chart} /> : null}
-      {spec.tables.length ? <TableCard tables={spec.tables} loading={loading} active={tab} onActive={setTab} /> : null}
       {spec.actions?.length ? (
         <div className="aa-actions">
           {spec.actions.map((a) => (
@@ -273,6 +292,11 @@ export function DashboardView({ spec, loading }: { spec: DashboardSpec; loading:
           ))}
         </div>
       ) : null}
+      <div className="aa-kpis" style={columns as CSSProperties}>
+        {spec.kpis.map((k) => <KpiTile key={k.label} kpi={k} />)}
+      </div>
+      {spec.chart && spec.chart.labels.length > 0 ? <TimeSeries chart={spec.chart} /> : null}
+      {spec.tables.length ? <TableCard tables={spec.tables} loading={loading} active={tab} onActive={setTab} /> : null}
       {spec.notes?.length ? <div className="aa-notes">{spec.notes.map((n) => <p key={n}>{n}</p>)}</div> : null}
     </>
   );

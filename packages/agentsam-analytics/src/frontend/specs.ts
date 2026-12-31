@@ -1,7 +1,7 @@
 import type { AgentSamAnalyticsReadModels } from "../contracts";
 import type { AgentSamFinancialReadModel, AgentSamHealthDashboard, AgentSamSecurityReadModel } from "../client";
 import type { Cell, DashboardSpec, KpiSpec, Row, SeriesColor, Tone } from "./dashboard-types";
-import { bucketLabel, money, ms, num, pct, rate, short } from "./format.js";
+import { bucketLabel, fillDays, money, ms, num, opName, pct, rate, short, shortImage } from "./format.js";
 
 type Models = AgentSamAnalyticsReadModels;
 
@@ -27,7 +27,8 @@ function dayLabel(unix: number): string {
 }
 
 export function overviewSpec(data: Models["overview"]): DashboardSpec {
-  const t = Array.isArray(data.timeline) ? data.timeline : [];
+  const t = fillDays(Array.isArray(data.timeline) ? data.timeline : [], (p) => p.bucket,
+    (bucket) => ({ bucket, events: 0, failures: 0, cost_usd: 0, duration_ms: 0 }));
   const s = data.summary;
   const avgPerBucket = t.map((p) => (p.events > 0 ? p.duration_ms / p.events : 0));
   const okRate = t.map((p) => (p.events > 0 ? (p.events - p.failures) / p.events : 1));
@@ -66,7 +67,7 @@ export function overviewSpec(data: Models["overview"]): DashboardSpec {
         ],
         rows: (data.top_operations ?? []).map((o) => ({
           cells: [
-            { kind: "mono", value: `${o.domain}.${o.operation}` },
+            { kind: "mono", value: opName(o.domain, o.operation) },
             bar(o.success_rate, o.successes, o.samples),
             right(num(o.samples)),
             right(ms(o.average_duration_ms)),
@@ -246,6 +247,7 @@ export function performanceSpec(data: Models["performance"]): DashboardSpec {
       ? {
           head: "Average time per operation",
           unit: "ms",
+          bars: true,
           stack: true,
           allowBar: false,
           total: "avg",
@@ -273,7 +275,7 @@ export function performanceSpec(data: Models["performance"]): DashboardSpec {
         ],
         rows: ops.map((o) => ({
           cells: [
-            { kind: "mono", value: `${o.domain}.${o.operation}` },
+            { kind: "mono", value: opName(o.domain, o.operation) },
             bar(o.success_rate, o.successes, o.samples),
             right(num(o.samples)),
             right(ms(o.average_duration_ms)),
@@ -314,7 +316,7 @@ export function healthSpec(data: Models["health"]): DashboardSpec {
         ],
         rows: (data.failure_clusters ?? []).map((c) => ({
           cells: [
-            { kind: "mono", value: `${c.domain}.${c.operation}` },
+            { kind: "mono", value: opName(c.domain, c.operation) },
             c.error_code ? { kind: "pill", value: c.error_code, tone: "bad" } : muted("—"),
             muted(c.failure_origin ?? "—"),
             right(num(c.failures)),
@@ -334,7 +336,7 @@ export function healthSpec(data: Models["health"]): DashboardSpec {
         ],
         rows: (data.recent_failures ?? []).map((f) => ({
           cells: [
-            { kind: "mono", value: `${f.domain}.${f.operation}` },
+            { kind: "mono", value: opName(f.domain, f.operation) },
             f.error_code ? { kind: "pill", value: f.error_code, tone: "bad" } : muted("—"),
             muted(f.failure_origin ?? "—"),
             { kind: "mono", value: f.artifact_ref ?? f.id },
@@ -502,6 +504,7 @@ export function scoresSpec(data: Models["scores"]): DashboardSpec {
       ? {
           head: "Average score by family",
           unit: "score",
+          bars: true,
           stack: false,
           allowBar: false,
           total: "avg",
@@ -568,15 +571,23 @@ export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpe
       detail: pack.description || "One authorization approves this pack's tools.",
     })),
   ];
+  // A connected account can still return no data for one dataset; only offer
+  // "Not connected" when the grant itself is missing.
+  const missing = (connected: boolean | undefined) =>
+    connected ? "Cloudflare returned no data for this range" : "Not connected";
+  const usage = cf?.containerUsage;
   return {
     id: "health",
     title: "Health",
+    status: totals.failures > 0
+      ? { label: `${num(totals.failures)} app failures in range`, tone: "warn" }
+      : { label: "No app failures in range", tone: "ok" },
     subtitle: "App reliability plus your Cloudflare containers, Durable Objects and Workers.",
     kpis: [
       { label: "App events", value: short(totals.events), color: "s1" },
       { label: "App failures", value: num(totals.failures), tone: totals.failures > 0 ? "warn" : "ok", color: "s2" },
-      { label: "Edge requests", value: edge.available ? short(edge.requests ?? 0) : "Connect", tone: edge.available ? undefined : "warn", color: "s3" },
-      { label: "Durable Object requests", value: cf?.durableObjects ? short(cf.durableObjects.requests) : "Connect", tone: cf?.durableObjects ? undefined : "warn", color: "s4" },
+      { label: "Edge requests", value: edge.available ? short(edge.requests ?? 0) : "—", hint: edge.available ? `${(edge.errorRate ?? 0).toFixed(2)}% server errors` : missing(cf?.available), color: "s3" },
+      { label: "Durable Object requests", value: cf?.durableObjects ? short(cf.durableObjects.requests) : "—", hint: cf?.durableObjects ? `${num(cf.durableObjects.errors)} errors` : missing(cf?.available), color: "s4" },
     ],
     actions,
     tables: [
@@ -593,7 +604,7 @@ export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpe
         rows: containers.map((c) => ({
           cells: [
             { kind: "text", value: c.name, weight: "strong" },
-            { kind: "mono", value: c.image ?? "—" },
+            { kind: "mono", value: c.image ?? "—", display: c.image ? shortImage(c.image) : "—" },
             right(num(c.instancesActive)),
             right(num(c.instancesAssigned)),
             c.observabilityLogs
@@ -695,7 +706,7 @@ export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpe
         ],
         rows: (data.app?.operations ?? []).map((row) => ({
           cells: [
-            { kind: "mono", value: `${row.domain}.${row.operation}` },
+            { kind: "mono", value: opName(row.domain, row.operation) },
             right(num(row.samples)),
             right(num(row.failures)),
             right(ms(row.duration_ms)),
@@ -713,7 +724,7 @@ export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpe
         ],
         rows: (data.app?.failures ?? []).map((row) => ({
           cells: [
-            { kind: "mono", value: `${row.domain}.${row.operation}` },
+            { kind: "mono", value: opName(row.domain, row.operation) },
             row.error_code ? { kind: "pill", value: row.error_code, tone: "bad" as Tone } : muted("—"),
             muted(dayLabel(row.occurred_at), true),
           ],
@@ -724,10 +735,11 @@ export function healthDashboardSpec(data: AgentSamHealthDashboard): DashboardSpe
     notes: [
       edge.available
         ? `Edge: ${num(edge.requests ?? 0)} requests, ${num(edge.errors ?? 0)} server errors (${(edge.errorRate ?? 0).toFixed(2)}%).`
-        : "Edge metrics need the Cloudflare Account Analytics permission — connect above to enable them.",
-      cf?.containerUsage
-        ? `Containers live usage: ${num(cf.containerUsage.instances)} instances, ${cf.containerUsage.vcpus} vCPUs, ${num(cf.containerUsage.memoryMib)} MiB memory, ${num(cf.containerUsage.diskMb)} MB disk.`
-        : "Container usage appears once Cloudflare is connected.",
+        : "Edge metrics need the Cloudflare Account Analytics permission.",
+      // An all-zero usage sample beside running instances is missing data, not a measurement.
+      ...(usage && (usage.instances > 0 || running === 0)
+        ? [`Containers live usage: ${num(usage.instances)} instances, ${usage.vcpus} vCPUs, ${num(usage.memoryMib)} MiB memory, ${num(usage.diskMb)} MB disk.`]
+        : []),
     ],
   };
 }

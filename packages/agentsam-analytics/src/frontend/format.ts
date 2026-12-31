@@ -59,3 +59,27 @@ export function bucketLabel(bucket: string | null | undefined): string {
     ? d.toLocaleTimeString("en-US", { hour: "numeric" })
     : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
+
+/** Operation ids already carry their domain in some ledgers; never repeat it. */
+export const opName = (domain: string, operation: string) =>
+  operation.startsWith(`${domain}.`) ? operation : `${domain}.${operation}`;
+
+/** Registry host, account id and full digest are noise in a table; the full value stays in the title and CSV. */
+export const shortImage = (image: string) =>
+  image
+    .replace(/^registry\.cloudflare\.com\/[0-9a-f]{32}\//, "")
+    .replace(/(@sha256:[0-9a-f]{12})[0-9a-f]+$/, "$1");
+
+/** Adds zero rows for missing calendar days so time is evenly spaced on the x axis. */
+export function fillDays<T>(rows: T[], day: (row: T) => string, empty: (day: string) => T): T[] {
+  if (rows.length < 2 || !rows.every((row) => /^\d{4}-\d{2}-\d{2}$/.test(day(row)))) return rows;
+  const byDay = new Map(rows.map((row) => [day(row), row]));
+  const keys = [...byDay.keys()].sort();
+  const out: T[] = [];
+  const end = Date.parse(`${keys[keys.length - 1]}T00:00:00Z`);
+  for (let t = Date.parse(`${keys[0]}T00:00:00Z`); t <= end && out.length < 1000; t += 86_400_000) {
+    const key = new Date(t).toISOString().slice(0, 10);
+    out.push(byDay.get(key) ?? empty(key));
+  }
+  return out;
+}
