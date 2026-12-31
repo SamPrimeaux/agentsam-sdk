@@ -494,12 +494,16 @@ async function spawnChildrenForJob(database, {
     const childStep = clean(spec.step_id || spec.stepId || stepId) || null;
     const childRequirements = object(spec.runtime_requirements || spec.runtimeRequirements || runtimeRequirements);
     const childMetadata = sanitize(object(spec.metadata || metadata));
-    const selected = clean(spec.selected_by || spec.selectedBy || selectedBy || parent.selected_by);
+    const modelKey = clean(spec.model_key || spec.modelKey || parent.model_key) || null;
+    const sameModel = modelKey === (clean(parent.model_key) || null);
+    // A child selecting a different model must not inherit the parent's provider-
+    // specific settings or automatic routing attribution. Explicit child/spawn
+    // options still win; the selected provider resolves its own defaults otherwise.
+    const selected = clean(spec.selected_by || spec.selectedBy || selectedBy || (sameModel ? parent.selected_by : 'manual'));
     const storedSelected = selected === 'automatic' || selected === 'thompson' ? 'thompson'
       : (selected === 'manual' || selected === 'fallback' ? selected : null);
-    const modelKey = clean(spec.model_key || spec.modelKey || parent.model_key) || null;
-    const effort = clean(spec.reasoning_effort || spec.reasoningEffort || reasoningEffort || parent.reasoning_effort) || null;
-    const tier = clean(spec.service_tier || spec.serviceTier || serviceTier || parent.requested_service_tier) || null;
+    const effort = clean(spec.reasoning_effort || spec.reasoningEffort || reasoningEffort || (sameModel ? parent.reasoning_effort : null)) || null;
+    const tier = clean(spec.service_tier || spec.serviceTier || serviceTier || (sameModel ? parent.requested_service_tier : null)) || null;
     const existing = await database.prepare(
       'SELECT id, account_id, parent_run_id FROM agentsam_agent_run WHERE id = ? LIMIT 1'
     ).bind(childId).first();

@@ -180,7 +180,7 @@ test('hosted ACP launch honors auto and ask policies with durable exact-command 
   const runtime = {id:'conn_policy',connection_id:'conn_policy',name:'fixture',provider:'local',substrate:'host',lifecycle:'persistent',runtime_adapter:'agentsamd',transport:'direct_https',status:'ready',active:true,selectable:true,capabilities:{exec:true},default_root:'/tmp',os:'linux',execution_lane:'local'};
   let needsApproval = false;
   const options = {listCandidates:async()=>[runtime],authorize:async()=>({tool:{id:'tool_policy',tool_key:'agentsam_terminal_local'},decision:{allowed:true,needsApproval}})};
-  const start = ()=>control.start({objective:'Read a fixture',runtime_requirements:{connection_id:runtime.id}});
+  const start = (model_key='meta:muse-spark-1.3')=>control.start({objective:'Read a fixture',model_key,selected_by:'manual',runtime_requirements:{connection_id:runtime.id}});
   const root = await start();
   const evidence = await prepareAcpDispatch({DB:db},'acct_policy',root.run_id,options);
   assert.equal(evidence.authorization_mode,'account_policy');
@@ -188,10 +188,15 @@ test('hosted ACP launch honors auto and ask policies with durable exact-command 
   assert.equal(approval.status,'approved');
   assert.equal(approval.approved_by,'system:acp-account-policy');
   assert.equal(JSON.parse(approval.sanitized_input_json).command_sha256,evidence.command_sha256);
+  assert.equal(JSON.parse(approval.sanitized_input_json).model_key,'meta:muse-spark-1.3');
+  const {createHash}=await import('node:crypto');
+  const command=['agentsam','exec','--prompt','Read a fixture','--cwd','/tmp','--approval-mode','pending','--expected-account','acct_policy','--acp-run-id',root.run_id,'--model','meta:muse-spark-1.3','--require-spend-control','--json'].map(value=>"'"+value+"'").join(' ');
+  assert.equal(evidence.command_sha256,createHash('sha256').update(command).digest('hex'));
+
   assert.deepEqual(await prepareAcpDispatch({DB:db},'acct_policy',root.run_id,options),evidence);
   needsApproval = true;
   await assert.rejects(prepareAcpDispatch({DB:db},'acct_policy',root.run_id,options),/acp_launch_policy_changed/);
-  const ask = await start();
+  const ask = await start('openai:gpt-6-luna');
   const pending = await prepareAcpDispatch({DB:db},'acct_policy',ask.run_id,options);
   assert.equal(pending.authorization_mode,'account_session');
   assert.equal((await db.prepare('SELECT status FROM agentsam_approval_queue WHERE id=?').bind(pending.approval_id).first()).status,'pending');

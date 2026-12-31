@@ -282,7 +282,19 @@ function spawnGit(cwd, args) {
 
 export function selectedModel(cwd, state = null, options = {}) {
   const saved = readCliPreferences(cwd) || {};
-  const sessionConfig = state?.hookEffectiveConfig || {};
+  const sessionConfig = {
+    ...(state?.hookEffectiveConfig || {}),
+    // An explicit exec model is a new routing decision. Do not leak another
+    // model's persisted reasoning effort or service tier into that call.
+    ...(state?.execModelKey ? {
+      model_key: state.execModelKey,
+      reasoning_effort: state.execReasoningEffort || 'auto',
+      requested_service_tier: state.execServiceTier || 'default',
+    } : {
+      ...(state?.execReasoningEffort ? { reasoning_effort: state.execReasoningEffort } : {}),
+      ...(state?.execServiceTier ? { requested_service_tier: state.execServiceTier } : {}),
+    }),
+  };
   const preferences = {
     ...saved,
     modelPreference: saved.modelPreference || 'auto',
@@ -853,13 +865,7 @@ async function runInteractiveModelTurn(prompt, state) {
   if ((state.requireSpendControl || state.acpRunId) && !spendControl) throw new Error('spend_control_required');
   const spendPolicy = spendControl ? await spendControl.policy() : null;
   const modelState = { ...state, spendControl, spendPolicy };
-  const resolved = await resolveModelForTurn(state.cwd, state.execModelKey || state.execReasoningEffort || state.execServiceTier
-    ? { ...modelState, hookEffectiveConfig: { ...(state.hookEffectiveConfig || {}),
-        ...(state.execModelKey ? {model_key:state.execModelKey} : {}),
-        ...(state.execReasoningEffort ? {reasoning_effort:state.execReasoningEffort} : {}),
-        ...(state.execServiceTier ? {requested_service_tier:state.execServiceTier} : {}),
-      } }
-    : modelState);
+  const resolved = await resolveModelForTurn(state.cwd, modelState);
   const { preferences, model, credential } = resolved;
   const provider = createProviderAdapter({
     spendControl,

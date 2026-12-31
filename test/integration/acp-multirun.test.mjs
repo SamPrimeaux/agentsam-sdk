@@ -88,6 +88,28 @@ test('child spawn creates a canonical spawn job, parent-linked child run, and qu
   assert.equal(parentEvents.some((event) => event.eventType === 'run.suspended'), false);
 });
 
+test('mixed Muse and Luna children keep model-specific settings and routing attribution separate', async (t) => {
+  const fx = await fixture(t);
+  const db = await createLocalSqliteDatabase(runtimeDatabasePath(fx.root));
+  try {
+    await db.prepare("UPDATE agentsam_agent_run SET model_key=?, reasoning_effort=?, requested_service_tier=?, selected_by=? WHERE id=?")
+      .bind('openai:gpt-6-luna', 'high', 'priority', 'fallback', fx.parentId).run();
+  } finally { db.close(); }
+  await fx.client.spawn(fx.parentId, { children: [
+    { child_run_id: 'arun_inherit', objective: 'Review' },
+    { child_run_id: 'arun_muse', model_key: 'meta:muse-spark-1.3', objective: 'Inspect' },
+    { child_run_id: 'arun_explicit', model_key: 'meta:muse-wonder-1.0', reasoning_effort: 'low', service_tier: 'default', objective: 'Verify' },
+  ] });
+  const rows = await query(fx.root, 'SELECT id, model_key, reasoning_effort, requested_service_tier, selected_by FROM agentsam_agent_run WHERE parent_run_id=? ORDER BY id', fx.parentId);
+  assert.deepEqual(rows.results.map(r => [r.id, r.model_key, r.reasoning_effort, r.requested_service_tier, r.selected_by]), [
+    ['arun_explicit', 'meta:muse-wonder-1.0', 'low', 'default', 'manual'],
+    ['arun_inherit', 'openai:gpt-6-luna', 'high', 'priority', 'fallback'],
+    ['arun_muse', 'meta:muse-spark-1.3', null, null, 'manual'],
+  ]);
+  const tree = await fx.client.tree(fx.parentId);
+  assert.equal(tree.children.find(child => child.id === 'arun_muse').modelKey, 'meta:muse-spark-1.3');
+});
+
 test('finishing the final child reconciles its spawn job and queues one parent resume', async (t) => {
   const fx = await fixture(t);
   const spawned = await fx.client.spawn(fx.parentId, {
