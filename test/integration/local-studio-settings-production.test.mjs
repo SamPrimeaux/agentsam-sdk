@@ -12,6 +12,7 @@ const shell = read('apps/local-studio/frontend/agentsam/AgentSamShell.tsx');
 const keysPage = read('apps/local-studio/frontend/src/components/settings/LiveKeysSettingsPage.tsx');
 const apiKeys = read('apps/local-studio/frontend/src/components/settings/ApiKeysTable.tsx');
 const settingsFrontend = read('packages/agentsam-settings/src/frontend/index.tsx');
+const pluginCustomize = read('packages/agentsam-settings/src/frontend/plugins/plugin-customize-view.tsx');
 
 test('production Settings never mounts fixture data', () => {
   assert.doesNotMatch(settingsPage, /createFixtureSettingsHost|getSettingsFixture|SettingsFixtureName/);
@@ -24,6 +25,7 @@ test('production Settings never mounts fixture data', () => {
   assert.doesNotMatch(settingsHost, /snapshot\.network\.health\s*=\s*health\b/);
   assert.match(settingsHost, /health:\s*["']unknown["']/);
   assert.doesNotMatch(settingsFrontend, /demo-app|Demo Org/);
+  assert.doesNotMatch(pluginCustomize, /demo-app|Demo Org/);
 });
 
 test('Settings route stays in the shared platform shell and activates Settings navigation', () => {
