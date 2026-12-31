@@ -63,6 +63,8 @@ async function requestOperation(binary, method, params, options = {}) {
     let buffer = '';
     let bytes = 0;
     let negotiated = false;
+    let streaming = false;
+    const streamedTools = [], streamedNames = new Set();
     let result = null;
     const finish = (value, kill = false) => {
       if (settled) return;
@@ -84,12 +86,13 @@ async function requestOperation(binary, method, params, options = {}) {
     child.stdout.on('data', chunk => {
       if (settled) return;
       bytes += Buffer.byteLength(chunk);
-      if (bytes > MAX_STDOUT_BYTES) return finish(failure('native_app_server_response_limit'), true);
+      if (!streaming && bytes > MAX_STDOUT_BYTES) return finish(failure('native_app_server_response_limit'), true);
       buffer += chunk;
       let newline;
       while ((newline = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
+        if (Buffer.byteLength(line) > MAX_STDOUT_BYTES) return finish(failure('native_app_server_response_limit'), true);
         let message;
         try { message = JSON.parse(line); }
         catch { return finish(failure('native_app_server_invalid_response'), true); }
@@ -99,9 +102,18 @@ async function requestOperation(binary, method, params, options = {}) {
             return finish(failure('native_app_server_protocol_mismatch'), true);
           }
           negotiated = true;
+          streaming = method === 'mcp/tools/list' && message.result.toolListStreaming === true;
           // Only a compatible, managed application server receives the host's
           // selected credential. Never use argv, environment variables, logs.
-          child.stdin.end(JSON.stringify({jsonrpc:'2.0',id:2,method,params}) + '\n');
+          child.stdin.end(JSON.stringify({jsonrpc:'2.0',id:2,method,params:streaming?{...params,stream_pages:true}:params}) + '\n');
+          continue;
+        }
+        if (streaming && !result && message.jsonrpc === '2.0' && message.method === 'mcp/tools/page' && message.id === undefined) {
+          if (!Array.isArray(message.params?.tools)) return finish(failure('native_app_server_invalid_response'), true);
+          for (const tool of message.params.tools) {
+            if (typeof tool?.name !== 'string' || !tool.name || streamedNames.has(tool.name)) return finish(failure('native_app_server_invalid_response'), true);
+            streamedNames.add(tool.name); streamedTools.push(tool);
+          }
           continue;
         }
         if (result || message.jsonrpc !== '2.0' || message.id !== 2) {
@@ -122,11 +134,15 @@ async function requestOperation(binary, method, params, options = {}) {
           }
           result = { toolResult, transport: 'streamable_http', backend: 'native' };
         } else {
-          const tools = message.result?.tools;
+          if (streaming && (message.result?.streamed !== true || message.result?.count !== streamedTools.length)) {
+            return finish(failure('native_app_server_invalid_response'), true);
+          }
+          const tools = streaming ? streamedTools : message.result?.tools;
           if (!Array.isArray(tools)) return finish(failure('native_app_server_invalid_response'), true);
           result = { tools, count: tools.length, transport: 'streamable_http', backend: 'native' };
         }
       }
+      if (Buffer.byteLength(buffer) > MAX_STDOUT_BYTES) return finish(failure('native_app_server_response_limit'), true);
     });
     child.on('close', code => {
       if (settled) return;

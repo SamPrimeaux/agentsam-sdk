@@ -1,4 +1,5 @@
 /** Bounded Streamable HTTP MCP sessions for catalog-authorized plugins. */
+import { collectMcpToolPages } from '../../../../src/mcp/pagination.js';
 import { EXECUTION_TIMEOUTS, mcpToolTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
 const LIMIT=350_000;
 const VERSIONS=new Set(['2025-11-25','2025-06-18','2025-03-26','2024-11-05']);
@@ -95,21 +96,15 @@ export async function mcpRequest(endpoint,resource,accessToken,method,params={},
 }
 export async function listRemoteMcpTools(endpoint,resource,token,fetcher=fetch) {
   return withMcpSession(endpoint,resource,token,fetcher,async rpc=>{
-    const tools=[],cursors=new Set(),names=new Set();
-    let cursor;
-    for(let page=0;page<10;page++){
-      const result=await rpc('tools/list',cursor?{cursor}:{});
-      if(!Array.isArray(result?.tools)||tools.length+result.tools.length>150)throw new Error('plugin_mcp_tools_invalid');
-      for(const tool of result.tools){
-        if(typeof tool?.name!=='string'||!tool.name||names.has(tool.name))throw new Error('plugin_mcp_tools_invalid');
-        names.add(tool.name);tools.push(tool);
-      }
-      cursor=result.nextCursor;
-      if(cursor===undefined)return tools;
-      if(typeof cursor!=='string'||!cursor||cursor.length>1024||cursors.has(cursor))throw new Error('plugin_mcp_cursor_invalid');
-      cursors.add(cursor);
+    try {
+      return await collectMcpToolPages(cursor => rpc('tools/list',cursor===undefined?{}:{cursor}), {
+        deadline: Date.now()+EXECUTION_TIMEOUTS.discoveryMs,
+      });
+    } catch (error) {
+      if(error.message==='mcp_tools_invalid')throw new Error('plugin_mcp_tools_invalid');
+      if(error.message==='mcp_cursor_invalid')throw new Error('plugin_mcp_cursor_invalid');
+      throw error;
     }
-    throw new Error('plugin_mcp_tools_invalid');
   });
 }
 export async function callRemoteMcpTool(endpoint,resource,token,name,args,fetcher=fetch,options={}) {
@@ -230,19 +225,9 @@ async function googleMcpRequest(endpoint, accessToken, method, params = {}, fetc
 /** Fetch the provider's current tool catalog, including every cursor page. */
 export async function listGoogleWorkspaceMcpTools(endpoint, accessToken, fetcher = fetch) {
   const discovery = await googleMcpRequest(endpoint, accessToken, "server/discover", {}, fetcher);
-  const tools = [];
-  let cursor = null;
-  do {
-    const page = await googleMcpRequest(
-      endpoint,
-      accessToken,
-      "tools/list",
-      cursor ? { cursor } : {},
-      fetcher,
-    );
-    if (Array.isArray(page.tools)) tools.push(...page.tools);
-    cursor = page.nextCursor || null;
-  } while (cursor);
+  const tools = await collectMcpToolPages(cursor => googleMcpRequest(
+    endpoint, accessToken, "tools/list", cursor === undefined ? {} : { cursor }, fetcher,
+  ), { deadline: Date.now()+EXECUTION_TIMEOUTS.discoveryMs });
   return { discovery, tools };
 }
 

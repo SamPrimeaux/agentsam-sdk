@@ -2,7 +2,7 @@
 use rmcp::{
     model::{
         CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation,
-        JsonObject, ProtocolVersion, Tool,
+        JsonObject, PaginatedRequestParams, ProtocolVersion, Tool,
     },
     service::{ClientInitializeError, RunningService},
     transport::streamable_http_client::{
@@ -10,7 +10,7 @@ use rmcp::{
     },
     RoleClient, ServiceExt,
 };
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 use url::Url;
 
 /// Trust is supplied by the authenticated host, never by an MCP server name
@@ -254,11 +254,35 @@ async fn discover_tools(
 ) -> Result<Vec<Tool>, ProbeError> {
     tokio::time::timeout(budget, async {
         let service = connect(url, token, budget).await?;
-        let tools = service
-            .list_all_tools_with_max_pages(20)
-            .await
-            .map(|merged| merged.items)
-            .map_err(|_| ProbeError::Discovery);
+        // The wall-clock budget and repeated-cursor detection protect the
+        // session, rather than truncating a legitimate large catalog.
+        let tools = async {
+            let mut tools = Vec::new();
+            let mut seen_names = HashSet::new();
+            let mut seen_cursors = HashSet::new();
+            let mut cursor = None;
+            loop {
+                let page = service
+                    .list_tools(Some(PaginatedRequestParams::default().with_cursor(cursor)))
+                    .await
+                    .map_err(|_| ProbeError::Discovery)?;
+                for tool in page.tools {
+                    if !seen_names.insert(tool.name.to_string()) {
+                        return Err(ProbeError::Discovery);
+                    }
+                    tools.push(tool);
+                }
+                cursor = page.next_cursor;
+                match &cursor {
+                    None => return Ok(tools),
+                    Some(next) if !seen_cursors.insert(next.clone()) => {
+                        return Err(ProbeError::Discovery)
+                    }
+                    _ => {}
+                }
+            }
+        }
+        .await;
         let _ = tokio::time::timeout(Duration::from_millis(500), service.cancel()).await;
         tools
     })
