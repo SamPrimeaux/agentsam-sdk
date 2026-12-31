@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,6 +72,16 @@ test('MCP default help is concise, scoped and machine-readable opt-in', async t 
   await runMcp(['discover','bundles','--json'], options);
   assert.ok(JSON.parse(output).bundles.some(row => row.name === 'cloudflare-bindings'));
   await assert.rejects(runMcp(['factory','typo'], options), /unknown_mcp_command/);
+});
+
+test('CLI help prefix and suffix use the same MCP grammar, including scoped and JSON help', () => {
+  const binary = fileURLToPath(new URL('../../bin/agentsam', import.meta.url));
+  const run = args => execFileSync(process.execPath, [binary, ...args], {
+    encoding: 'utf8', env: { ...process.env, AGENTSAM_NO_UPDATE_CHECK: '1', NO_COLOR: '1', CI: '1' },
+  });
+  for (const scope of [[], ['factory', 'create'], ['diagnostics'], ['--json']]) {
+    assert.equal(run(['help', 'mcp', ...scope]), run(['mcp', ...scope, '--help']));
+  }
 });
 
 test('MCP interactive selector executes explicit safe reads, not unconfirmed writes', async t => {
