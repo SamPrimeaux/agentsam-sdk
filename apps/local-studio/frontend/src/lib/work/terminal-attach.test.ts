@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   attachFallbackPatch,
   decideAttachMessage,
+  terminalShellMatches,
   hostedTerminalConnectBody,
   terminalCloseRequest,
   terminalRecordBody,
@@ -39,11 +40,12 @@ test("daemon restart is a closed session with a new-shell offer, not a reconnect
 test("hosted reconnect body carries session and record identity", () => {
   const body = hostedTerminalConnectBody({
     lane: "remote", clientId: "term_ui_1", ptySlot: 2, cols: 120, rows: 40,
-    connectionId: "conn_vm", runtimeSessionId: "pty_abc", terminalSessionRecordId: "term_row1",
+    connectionId: "conn_vm", shell: "/bin/bash", runtimeSessionId: "pty_abc", terminalSessionRecordId: "term_row1",
   });
   assert.equal(body.session_id, "pty_abc");
   assert.equal(body.terminal_session_id, "term_row1");
   assert.equal(body.connection_id, "conn_vm");
+  assert.equal(body.shell, "/bin/bash");
   const fresh = hostedTerminalConnectBody({ lane: "local", clientId: "x", ptySlot: 0, cols: 80, rows: 24, connectionId: "runtime-auto" });
   assert.equal("session_id" in fresh, false);
   assert.equal("connection_id" in fresh, false);
@@ -182,4 +184,12 @@ test("terminal mismatch distinguishes another environment and sibling folder wit
   assert.equal(terminalWorkspaceMismatch(local, "/code"), null);
   assert.equal(terminalWorkspaceMismatch({ lane: "remote", cwd: "/code" }, "/code"), "environment");
   assert.equal(terminalWorkspaceMismatch({ ...local, isolationMode: "container", cwd: "/code" }, "/code"), "environment");
+});
+
+test("explicit shell requests require runtime evidence, not a silent default", () => {
+  assert.equal(terminalShellMatches("nu", "/opt/homebrew/bin/nu"), true);
+  assert.equal(terminalShellMatches("/opt/homebrew/bin/fish", "/opt/homebrew/bin/fish"), true);
+  assert.equal(terminalShellMatches("/opt/homebrew/bin/nu", "/bin/zsh"), false);
+  assert.equal(terminalShellMatches("fish", undefined), false);
+  assert.equal(terminalShellMatches(undefined, "/bin/zsh"), true);
 });

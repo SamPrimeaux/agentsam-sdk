@@ -54,7 +54,19 @@ function describe(data) {
 /** Start a shell, or return the running one that already holds this shell in this directory. */
 export async function ensureShellSession({ shell = 'bash', cwd = process.cwd(), reuse = true, cols = 120, rows = 32, ...options } = {}) {
   const data = await call(options, 'terminal.sessions.create', { shell, cwd: path.resolve(cwd), reuse, cols, rows });
-  return describe(data);
+  const session = describe(data);
+  const requested = String(shell || '').trim();
+  const matches = !requested || (session.shell && (requested.includes('/') || requested.includes('\\')
+    ? session.shell === requested : path.basename(session.shell) === requested));
+  if (!matches) {
+    // Older daemons ignored the shell field. Never execute in an unintended
+    // shell; only clean up when the response explicitly confirms new creation.
+    if (data.reused === false && session.id) {
+      try { await call(options, 'terminal.sessions.close', { session_id: session.id }); } catch { /* mismatch is still the primary error */ }
+    }
+    throw new ShellSessionError('terminal_shell_mismatch', `Requested ${requested}; daemon reported ${session.shell || 'no shell'} (PTY ${session.id || 'unknown'}). Update the native runtime before retrying.`);
+  }
+  return session;
 }
 
 export async function listShellSessions(options = {}) {
@@ -97,7 +109,11 @@ export async function runInShellSession({ sessionId, command, timeoutMs = 60_000
   if (!String(command || '').trim()) throw new ShellSessionError('command_required');
   const marker = `__AGSAM_${randomBytes(6).toString('hex')}__`;
   const session = (await call(options, 'terminal.sessions.get', { session_id: sessionId })).session || {};
-  const status = path.basename(session.shell || '') === 'fish' ? '$status' : '"$?"';
+  const shellName = path.basename(session.shell || '');
+  if (!['bash', 'zsh', 'sh', 'dash', 'ksh', 'fish'].includes(shellName)) {
+    throw new ShellSessionError('terminal_command_status_unsupported', `Interactive ${shellName || 'unknown'} sessions are supported, but --run requires a POSIX-compatible shell or Fish. Use Bash for automated command execution.`);
+  }
+  const status = shellName === 'fish' ? '$status' : '"$?"';
   const start = await call(options, 'terminal.sessions.output', { session_id: sessionId, limit: 1 });
   let offset = start.total ?? start.next_offset ?? 0;
   const finish = `printf '\\n${marker}%s${marker}\\n' ${status}`;

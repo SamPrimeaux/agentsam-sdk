@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type KeyboardEvent, type CSSProperties } from "react";
-import { Columns2, Copy, Grid2X2, Maximize2, PanelTop, Plus, RotateCw, X } from "lucide-react";
+import { ChevronDown, Columns2, Copy, FolderOpen, Grid2X2, Maximize2, PanelTop, Plus, RotateCw, X } from "lucide-react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { IconAction } from "@/components/ui/icon-action";
 import { useWorkStore } from "@/lib/work/store";
 import { navigateApp } from "@/lib/work/navigate";
 import { queueChatImages } from "@/lib/content/chat-drop-queue";
 import { toast } from "sonner";
-import { attachSharedTerminal, closeSharedTerminalSession, detachSharedTerminal, getSharedTerminalRun, retrySharedTerminal } from "@/lib/work/terminal-runtime";
+import { attachSharedTerminal, clearTerminalScrollback, detachSharedTerminal, getSharedTerminalRun, retrySharedTerminal, terminalClipboardAction } from "@/lib/work/terminal-runtime";
 import { terminalSessionDisplayTitles, useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 import { useSessionAppearance } from "@/lib/work/terminal-appearance";
+import { shellCloseTab, shellInspect, shellNewTab, shellOpenExecutionProfiles, shellOpenLauncher, shellRestartSession } from "@/lib/work/terminal-commands";
 import { TerminalAppearancePopover } from "./terminal-dialogs";
 import { TerminalIcon, CloudTerminalIcon } from "@/lib/icons/terminal-icon";
 import { selectTerminalProject, terminalHeaderRoute, terminalWorkspaceMismatch, terminalWorkspaceStart } from "@/lib/work/terminal-attach";
@@ -20,6 +22,7 @@ import "./terminal-pane.css";
  */
 function SessionIdentity({ sessionId, cwd }: { sessionId: string; cwd?: string }) {
   const appearance = useSessionAppearance(sessionId);
+  const shell = useTerminalSessionStore(state => state.sessions.find(item => item.id === sessionId)?.shell);
   const folder = cwd && cwd !== "/" ? cwd.split("/").filter(Boolean).pop() : undefined;
   return (
     <>
@@ -29,6 +32,7 @@ function SessionIdentity({ sessionId, cwd }: { sessionId: string; cwd?: string }
         style={{ background: appearance.theme.background }}
       />
       {appearance.profileId !== "cms" ? <span className="studio-terminal-tab-meta text-[10px] uppercase opacity-80">{appearance.profileLabel}</span> : null}
+      {shell ? <span className="studio-terminal-tab-meta text-[10px] opacity-80">{shell.split("/").pop()}</span> : null}
       {folder ? <span className="studio-terminal-tab-meta max-w-24 truncate text-[10px] opacity-70">{folder}</span> : null}
     </>
   );
@@ -57,7 +61,6 @@ export function TerminalPane({
   const setGridSession = useTerminalSessionStore((s) => s.setGridSession);
   const setSecondarySession = useTerminalSessionStore((s) => s.setSecondarySession);
   const createSession = useTerminalSessionStore((s) => s.createSession);
-  const closeSession = useTerminalSessionStore((s) => s.closeSession);
   const duplicateSession = useTerminalSessionStore((s) => s.duplicateSession);
   const setActiveSession = useTerminalSessionStore((s) => s.setActiveSession);
   const resolvedSessionId = sessionId || activeSessionId;
@@ -134,7 +137,7 @@ export function TerminalPane({
                 <span className="studio-terminal-tab-label truncate">{displayTitles.get(session.id) || session.title}</span>
                 <SessionIdentity sessionId={session.id} cwd={session.cwd} />
               </button>
-              <button type="button" className="studio-terminal-tab-close" aria-label={'Close ' + (displayTitles.get(session.id) || session.title)} onClick={() => { void closeSharedTerminalSession(session.id); closeSession(session.id); }}>
+              <button type="button" className="studio-terminal-tab-close" aria-label={'Close ' + (displayTitles.get(session.id) || session.title)} onClick={() => void shellCloseTab(session.id)}>
                 <X className="size-3" />
               </button>
             </div>
@@ -146,6 +149,12 @@ export function TerminalPane({
           </Button>
           <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="Duplicate terminal cwd" onClick={() => duplicateSession(resolvedSessionId)}>
             <Copy className="size-3.5" />
+          </Button>
+          <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="Terminal profiles and shells" title="Terminal profiles and shells" onClick={() => shellOpenExecutionProfiles(resolvedSessionId)}>
+            <ChevronDown className="size-3.5" />
+          </Button>
+          <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="Open workspace in application" title="Open workspace in application" onClick={() => shellOpenLauncher(resolvedSessionId)}>
+            <FolderOpen className="size-3.5" />
           </Button>
           <TerminalAppearancePopover sessionId={resolvedSessionId} />
           <div className="studio-terminal-layout-actions flex shrink-0 items-center gap-0.5">
@@ -286,6 +295,24 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
   const codeActive = useWorkStore(s => s.activeApplication === "code");
   const createSession = useTerminalSessionStore(s => s.createSession);
   const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);
+  const [contextPosition, setContextPosition] = useState<{ x: number; y: number } | null>(null);
+  const contextRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!contextPosition) return;
+    const dismiss = (event: globalThis.PointerEvent) => {
+      if (!contextRef.current?.contains(event.target as Node)) setContextPosition(null);
+    };
+    const keyboard = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setContextPosition(null);
+    };
+    window.addEventListener("pointerdown", dismiss);
+    window.addEventListener("keydown", keyboard);
+    contextRef.current?.querySelector("button")?.focus();
+    return () => {
+      window.removeEventListener("pointerdown", dismiss);
+      window.removeEventListener("keydown", keyboard);
+    };
+  }, [contextPosition]);
   const workspaceRoot = codeActive && project?.kind === "filesystem" ? project.workspaceRoot : undefined;
   const mismatch = session?.state === "connected" && workspaceRoot ? terminalWorkspaceMismatch(session, workspaceRoot) : null;
   const noticeKey = mismatch ? JSON.stringify([project?.id, sessionId, workspaceRoot, mismatch, session?.cwd]) : null;
@@ -323,6 +350,11 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
     <div
     ref={hostRef}
     data-terminal-viewport={sessionId}
+    onContextMenuCapture={(event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setContextPosition({ x: Math.max(8, Math.min(event.clientX, window.innerWidth - 240)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 350)) });
+    }}
     style={{ "--color-background": appearance.theme.background } as CSSProperties}
     className="terminal-host min-h-0 min-w-0 flex-1 px-1 pb-[env(safe-area-inset-bottom)]"
     onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
@@ -335,5 +367,20 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
       navigateApp("/admin/agentsam");
       toast("Opening Chat to attach files — no terminal input sent.");
     }}
-  /></div>;
+  />
+  {contextPosition && createPortal(<div ref={contextRef} role="menu" aria-label="Terminal actions" className="fixed z-[10000] grid min-w-52 gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl" style={{ left: contextPosition.x, top: contextPosition.y }}>
+    {([
+      ["Copy Selection", () => terminalClipboardAction(sessionId, "copy")],
+      ["Paste", () => terminalClipboardAction(sessionId, "paste")],
+      ["Select All", () => terminalClipboardAction(sessionId, "select_all")],
+      ["Copy Scrollback", () => terminalClipboardAction(sessionId, "copy_output")],
+      ["Clear Scrollback", () => clearTerminalScrollback(sessionId)],
+      ["Terminal Inspector", () => shellInspect(sessionId)],
+      ["Duplicate Session", () => shellNewTab(sessionId)],
+      ["Restart Session…", () => shellRestartSession(sessionId)],
+      ["Terminal Profiles…", () => shellOpenExecutionProfiles(sessionId)],
+      ["Open Workspace In…", () => shellOpenLauncher(sessionId)],
+    ] as const).map(([label, run]) => <button key={label} type="button" role="menuitem" className="rounded px-3 py-1.5 text-left text-sm hover:bg-accent focus:bg-accent" onClick={() => { setContextPosition(null); void run(); }}>{label}</button>)}
+  </div>, document.body)}
+  </div>;
 }

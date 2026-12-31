@@ -269,13 +269,14 @@ export async function createTerminalSession(env, accountId, input = {}, options 
     accountId: owner,
     connectionId: connection.id,
   });
+  const requestedShell = clean(input.shell);
   let created;
   try {
     created = await runtime.invoke({
       accountId: owner,
       connectionId: target.id,
       operation: 'terminal.sessions.create',
-      input: { cwd: clean(input.cwd) || undefined, cols, rows },
+      input: { cwd: clean(input.cwd) || undefined, cols, rows, ...(requestedShell ? { shell: requestedShell, reuse: false } : {}) },
     });
   } catch (error) {
     if (error?.code === 'runtime_operation_unsupported') throw error;
@@ -283,6 +284,15 @@ export async function createTerminalSession(env, accountId, input = {}, options 
   }
   const daemonSession = created?.session || created;
   if (!daemonSession?.id) fail('daemon_session_rejected:session_id_missing');
+  const actualShell = clean(daemonSession.shell);
+  if (requestedShell && (!actualShell || (requestedShell.includes('/') || requestedShell.includes('\\')
+    ? actualShell !== requestedShell : actualShell.split(/[\/\\]/).pop() !== requestedShell))) {
+    // Do not register or hand out an attach token for a substituted shell.
+    if (created?.reused === false) {
+      try { await runtime.invoke({ accountId: owner, connectionId: target.id, operation: 'terminal.sessions.close', input: { session_id: daemonSession.id } }); } catch { /* mismatch stays primary */ }
+    }
+    fail('daemon_session_rejected:terminal_shell_mismatch');
+  }
 
   const attachToken = randomToken(32);
   const now = nowSeconds(options.now);

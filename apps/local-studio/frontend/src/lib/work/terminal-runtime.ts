@@ -26,6 +26,7 @@ import {
   ATTACH_CONFIRM_TIMEOUT_MS,
   attachFallbackPatch,
   decideAttachMessage,
+  terminalShellMatches,
   hostedTerminalConnectBody,
   terminalCloseRequest,
   terminalRecordBody,
@@ -168,6 +169,12 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
   mount.className = "terminal-runtime-root h-full w-full";
   park.appendChild(mount);
   term.open(mount);
+  // The hidden PTY textarea is not a document/form field. Disable spelling,
+  // substitutions and AutoFill hints without affecting IME or terminal input.
+  term.textarea?.setAttribute("autocomplete", "off");
+  term.textarea?.setAttribute("autocorrect", "off");
+  term.textarea?.setAttribute("autocapitalize", "off");
+  term.textarea?.setAttribute("spellcheck", "false");
 
   const history: string[] = [];
   let histIndex = -1;
@@ -417,6 +424,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         executionLocation: terminalSession.executionLocation,
         isolationMode: terminalSession.isolationMode,
         cwd: terminalSession.cwd,
+        shell: terminalSession.shell,
         runtimeSessionId: terminalSession.runtimeSessionId,
         terminalSessionRecordId: terminalSession.terminalSessionRecordId,
       });
@@ -446,7 +454,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
           instanceId: payload.instance_id || terminalSession.instanceId,
           runtimeLabel: payload.runtime_label || terminalSession.runtimeLabel,
           cwd: payload.cwd || terminalSession.cwd,
-          shell: payload.shell || terminalSession.shell,
+          shell: terminalSession.shell || payload.shell || undefined,
         });
         if (payload.session_record?.state === "unavailable") {
           term.writeln(`Terminal session is live but was not recorded (${payload.session_record.error || "record unavailable"}); reconnect/close may not find its durable record.`);
@@ -576,7 +584,8 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
       } else if (usingAgentsamd) {
         const token = encodeURIComponent(agentsamdToken || "");
         const sessionParam = terminalSession.runtimeSessionId ? `&session_id=${encodeURIComponent(terminalSession.runtimeSessionId)}` : "";
-        socket = new WebSocket(`${wsUrl}/v1/pty?token=${token}&cwd=${cwdParam}&cols=${term.cols}&rows=${term.rows}${sessionParam}`);
+        const shellParam = terminalSession.shell ? `&shell=${encodeURIComponent(terminalSession.shell)}` : "";
+        socket = new WebSocket(`${wsUrl}/v1/pty?token=${token}&cwd=${cwdParam}&cols=${term.cols}&rows=${term.rows}${sessionParam}${shellParam}`);
       } else {
         socket = new WebSocket(`${wsUrl}/?cwd=${cwdParam}&cols=80&rows=24&capability=${cap}`);
       }
@@ -624,6 +633,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
       });
       const runtimeLabel = hostedConnect?.runtime_label || `${headerRoute.label} runtime`;
       let attachConfirmed = false;
+      let shellRejected = false;
       let attachTimer: ReturnType<typeof setTimeout> | null = null;
       const clearAttachTimer = () => {
         if (attachTimer) { clearTimeout(attachTimer); attachTimer = null; }
@@ -637,7 +647,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
           instanceId: hostedConnect?.instance_id || terminalSession.instanceId,
           runtimeLabel,
           cwd: resolvedCwd || undefined,
-          shell: hostedConnect?.shell || terminalSession.shell || undefined,
+          shell: terminalSession.shell || hostedConnect?.shell || undefined,
           error: undefined,
         });
         if (usingAgentsamd && socket && socket.readyState === WebSocket.OPEN) {
@@ -712,6 +722,18 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
       const handleControl = (msg: TerminalControlMessage) => {
         const decision = decideAttachMessage(ptySessionId, msg);
         if (decision.kind === "connected") {
+          if (!terminalShellMatches(terminalSession.shell, msg.shell)) {
+            shellRejected = true;
+            clearAttachTimer();
+            ptySessionId = decision.sessionId;
+            const error = `terminal_shell_mismatch: requested ${terminalSession.shell}; runtime reported ${msg.shell || "no shell"}. Update the native runtime before retrying.`;
+            useTerminalSessionStore.getState().patchSession(sessionId, {
+              state: "error", runtimeSessionId: decision.sessionId, error,
+            });
+            term.writeln(error);
+            try { socket?.close(); } catch { /* preserve the identity for explicit close */ }
+            return;
+          }
           attachConfirmed = true;
           clearAttachTimer();
           ptySessionId = decision.sessionId;
@@ -778,6 +800,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         // only from a matching session_attached, never from printing JSON.
       };
       socket.onmessage = (ev) => {
+        if (shellRejected) return;
         const { controls, output } = frameDecoder.push(
           typeof ev.data === "string" ? ev.data : (ev.data as ArrayBuffer),
         );
@@ -785,6 +808,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         if (output != null && output.length) term.write(output);
       };
       socket.onerror = () => {
+        if (shellRejected) return;
         clearAttachTimer();
         const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
         if (session?.error?.startsWith("daemon_restarted:")) return;
@@ -807,8 +831,9 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         term.writeln("\r\nPTY disconnected (detached; the shell keeps running until you close the tab).");
       };
 
+      const canSendInput = () => !shellRejected && (!terminalSession.shell || attachConfirmed);
       term.onData((data) => {
-        if (socket && socket.readyState === WebSocket.OPEN) socket.send(data);
+        if (canSendInput() && socket && socket.readyState === WebSocket.OPEN) socket.send(data);
       });
 
       const runtime: TerminalRuntime = {
@@ -816,7 +841,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         term,
         fit,
         run: async (line) => {
-          if (socket && socket.readyState === WebSocket.OPEN) {
+          if (canSendInput() && socket && socket.readyState === WebSocket.OPEN) {
             socket.send(`${line}\r`);
           }
         },
@@ -1009,7 +1034,7 @@ export async function retrySharedTerminal(sessionId: string, fallbackHost?: HTML
  * row. Detach (pane unmount, socket drop, retry) never calls this and
  * keeps the shell running.
  */
-export async function closeSharedTerminalSession(sessionId: string) {
+export async function closeSharedTerminalSession(sessionId: string): Promise<boolean> {
   const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
   const runtime = runtimes.get(sessionId) as (TerminalRuntime & { _ptyCleanup?: () => void }) | undefined;
   try {
@@ -1062,17 +1087,20 @@ export async function closeSharedTerminalSession(sessionId: string) {
     }
   } catch (error) {
     toast.error(error instanceof Error ? error.message : "Could not close terminal session.");
-  } finally {
-    runtime?._ptyCleanup?.();
-    runtime?.observer?.disconnect();
-    runtime?.stopAppearance?.();
-    runtime?.term.dispose();
-    runtimes.delete(sessionId);
-    bootstraps.delete(sessionId);
+    return false;
   }
+  runtime?._ptyCleanup?.();
+  runtime?.observer?.disconnect();
+  runtime?.stopAppearance?.();
+  runtime?.term.dispose();
+  runtimes.delete(sessionId);
+  bootstraps.delete(sessionId);
+  return true;
 }
 
 export function getSharedTerminalRun(sessionId = activeTerminalSession().id) {
+  const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
+  if (session?.state !== "connected") return null;
   return runtimes.get(sessionId)?.run ?? null;
 }
 
@@ -1082,4 +1110,28 @@ export function clearTerminalScrollback(sessionId = activeTerminalSession().id):
   if (!runtime) return false;
   runtime.term.clear();
   return true;
+}
+
+/** Only explicit user actions can copy or paste the active terminal buffer. */
+export async function terminalClipboardAction(sessionId: string, action: "copy" | "paste" | "select_all" | "copy_output"): Promise<boolean> {
+  const runtime = runtimes.get(sessionId);
+  if (!runtime) return false;
+  try {
+    const term = runtime.term;
+    if (action === "select_all") term.selectAll();
+    else if (action === "paste") { term.focus(); term.paste(await navigator.clipboard.readText()); }
+    else if (action === "copy") {
+      if (!term.hasSelection()) return false;
+      await navigator.clipboard.writeText(term.getSelection());
+    } else {
+      const buffer = term.buffer.active;
+      const lines: string[] = [];
+      for (let i = 0; i < buffer.length; i++) lines.push(buffer.getLine(i)?.translateToString(true) ?? "");
+      await navigator.clipboard.writeText(lines.join("\n"));
+    }
+    return true;
+  } catch (error) {
+    toast.error("Clipboard access failed: " + String(error));
+    return false;
+  }
 }

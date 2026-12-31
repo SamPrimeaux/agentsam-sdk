@@ -19,7 +19,9 @@ import {
   useSessionAppearance,
   useTerminalAppearanceStore,
 } from "@/lib/work/terminal-appearance";
-import { shellNewCommand, useTerminalUiStore } from "@/lib/work/terminal-commands";
+import { shellLaunchProfile, shellNewCommand, useTerminalUiStore } from "@/lib/work/terminal-commands";
+import { getTauriInvoke } from "@/lib/desktop/tauri";
+import { toast } from "sonner";
 import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 
 /**
@@ -42,9 +44,136 @@ export function TerminalDialogs() {
         {dialog.kind === "rename" ? <RenameForm sessionId={dialog.sessionId} onDone={close} /> : null}
         {dialog.kind === "command" ? <CommandForm onDone={close} /> : null}
         {dialog.kind === "appearance" ? <AppearanceForm sessionId={dialog.sessionId} onDone={close} /> : null}
+        {dialog.kind === "execution_profile" ? <ExecutionProfileForm sessionId={dialog.sessionId} onDone={close} /> : null}
+        {dialog.kind === "inspector" ? <SessionInspector sessionId={dialog.sessionId} /> : null}
+        {dialog.kind === "launcher" ? <WorkspaceLauncher sessionId={dialog.sessionId} onDone={close} /> : null}
       </DialogContent>
     </Dialog>
   );
+}
+
+function ExecutionProfileForm({ sessionId, onDone }: { sessionId: string; onDone: () => void }) {
+  const session = useTerminalSessionStore(state => state.sessions.find(item => item.id === sessionId));
+  const profiles = useTerminalSessionStore(state => state.executionProfiles);
+  const defaultId = useTerminalSessionStore(state => state.defaultExecutionProfileId);
+  const save = useTerminalSessionStore(state => state.saveExecutionProfile);
+  const remove = useTerminalSessionStore(state => state.deleteExecutionProfile);
+  const setDefault = useTerminalSessionStore(state => state.setDefaultExecutionProfile);
+  const [selected, setSelected] = useState("");
+  const [name, setName] = useState("");
+  const [shell, setShell] = useState(session?.shell ?? "");
+  const [cwd, setCwd] = useState(session?.cwd ?? "");
+  const [installed, setInstalled] = useState<string[]>([]);
+  const nativeLocal = session?.runtimeTransport === "native";
+  useEffect(() => {
+    let cancelled = false;
+    const invoke = getTauriInvoke();
+    if (nativeLocal && invoke) void invoke("desktop_terminal_shells", {}).then(result => {
+      if (!cancelled && Array.isArray(result)) setInstalled(result.filter((item): item is string => typeof item === "string"));
+    }).catch(() => { if (!cancelled) setInstalled([]); });
+    return () => { cancelled = true; };
+  }, [nativeLocal]);
+  const valid = !/[\x00\r\n]/.test(shell) && (!cwd.trim() || !/[\x00\r\n]/.test(cwd));
+  function selectProfile(id: string) {
+    setSelected(id);
+    const profile = profiles.find(item => item.id === id);
+    if (profile) { setName(profile.name); setShell(profile.shell); setCwd(profile.cwd ?? ""); }
+    else { setName(""); setShell(session?.shell ?? ""); setCwd(session?.cwd ?? ""); }
+  }
+  function persist() {
+    if (!valid || !name.trim()) return;
+    const id = selected || crypto.randomUUID();
+    save({ id, name, shell, cwd });
+    setSelected(id);
+  }
+  return <form className="flex flex-col gap-3" onSubmit={event => {
+    event.preventDefault();
+    if (!valid) return;
+    shellLaunchProfile(sessionId, { shell: shell.trim(), cwd: cwd.trim() || undefined, name: name.trim() || undefined, profileId: selected || undefined });
+    onDone();
+  }}>
+    <DialogTitle>Terminal Profiles</DialogTitle>
+    <DialogDescription>Start a fresh PTY on {session?.runtimeLabel || session?.lane || "the selected runtime"}. Appearance is managed separately.</DialogDescription>
+    <label className="grid gap-1 text-sm">Saved profile
+      <select className="rounded-md border border-border bg-background p-2" value={selected} onChange={event => selectProfile(event.target.value)}>
+        <option value="">New profile</option>
+        {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}{profile.id === defaultId ? " (default)" : ""}</option>)}
+      </select>
+    </label>
+    <label className="grid gap-1 text-sm">Profile name<Input value={name} onChange={event => setName(event.target.value)} placeholder="AgentSam · Bash" maxLength={60}/></label>
+    {installed.length > 0 && <label className="grid gap-1 text-sm">Detected on this Mac
+      <select className="rounded-md border border-border bg-background p-2" value={installed.includes(shell) ? shell : ""} onChange={event => setShell(event.target.value)}>
+        <option value="">System default or custom executable</option>
+        {installed.map(path => <option key={path} value={path}>{path}</option>)}
+      </select>
+    </label>}
+    <label className="grid gap-1 text-sm">Shell or interactive executable<Input className="font-mono" value={shell} onChange={event => setShell(event.target.value)} placeholder="System default, bash, fish, nu, python3…"/></label>
+    {!nativeLocal && <p className="text-xs text-muted-foreground">Enter a shell name or executable path on the selected runtime. Its daemon validates availability; local Mac discovery is not used for remote machines.</p>}
+    <label className="grid gap-1 text-sm">Starting directory<Input className="font-mono" value={cwd} onChange={event => setCwd(event.target.value)} placeholder="Runtime default directory"/></label>
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" onClick={persist} disabled={!valid || !name.trim()}>Save profile</Button>
+      <Button type="button" variant="outline" disabled={!selected} onClick={() => setDefault(selected === defaultId ? undefined : selected)}>{selected && selected === defaultId ? "Clear default" : "Make default"}</Button>
+      <Button type="button" variant="ghost" disabled={!selected} onClick={() => { remove(selected); selectProfile(""); }}>Delete</Button>
+    </div>
+    <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onDone}>Cancel</Button><Button type="submit" disabled={!valid}>Open terminal</Button></div>
+  </form>;
+}
+
+function SessionInspector({ sessionId }: { sessionId: string }) {
+  const session = useTerminalSessionStore(state => state.sessions.find(item => item.id === sessionId));
+  if (!session) return null;
+  const fields = [
+    ["Status", session.state], ["Shell", session.shell || "Runtime default"], ["Starting directory", session.cwd],
+    ["Execution lane", session.lane], ["Runtime", session.runtimeLabel], ["Transport", session.runtimeTransport],
+    ["Connection", session.connectionId], ["PTY", session.runtimeSessionId], ["Process ID", session.daemonPid],
+    ["Started", session.daemonStartedAt], ["Error", session.error],
+  ];
+  return <div className="flex flex-col gap-3"><DialogTitle>Terminal Inspector</DialogTitle>
+    <DialogDescription>{session.title} · values reported by the session and runtime</DialogDescription>
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">{fields.map(([label, value]) =>
+      <div className="contents" key={String(label)}><dt className="text-muted-foreground">{label}</dt><dd className="break-all font-mono">{value ?? "Not reported"}</dd></div>)}</dl>
+  </div>;
+}
+
+const workspaceDestinations = [
+  ["default", "System default application"], ["terminal", "Apple Terminal"], ["iterm", "iTerm2"], ["xcode", "Xcode"],
+  ["cursor", "Cursor"], ["vscode", "Visual Studio Code"], ["finder", "Reveal in Finder"], ["github", "Open in GitHub"],
+] as const;
+
+function WorkspaceLauncher({ sessionId, onDone }: { sessionId: string; onDone: () => void }) {
+  const session = useTerminalSessionStore(state => state.sessions.find(item => item.id === sessionId));
+  const invoke = getTauriInvoke();
+  const [path, setPath] = useState(session?.runtimeTransport === "native" ? session.cwd ?? "" : "");
+  const [apps, setApps] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    if (invoke) void invoke("desktop_workspace_apps", {}).then(result => {
+      if (!cancelled && Array.isArray(result)) setApps(result.filter((item): item is string => typeof item === "string"));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+  async function pick() {
+    if (!invoke) return;
+    try {
+      const result = await invoke("local_sqlite_pick_directory", {});
+      if (typeof result === "string" && result) setPath(result);
+    } catch (error) { toast.error(String(error)); }
+  }
+  async function open(destination: string) {
+    if (!invoke || !path) return;
+    setBusy(true);
+    try { await invoke("desktop_open_workspace_in", { path, destination }); onDone(); }
+    catch (error) { toast.error(String(error)); }
+    finally { setBusy(false); }
+  }
+  return <div className="flex flex-col gap-3"><DialogTitle>Open Workspace In</DialogTitle>
+    <DialogDescription>Native applications open files on this computer. Select a local folder; remote paths are not passed to macOS.</DialogDescription>
+    <div className="flex gap-2"><Input aria-label="Local workspace path" value={path} readOnly placeholder="Choose a folder"/><Button variant="outline" onClick={() => void pick()} disabled={!invoke || busy}>Browse…</Button></div>
+    <div className="grid gap-1">{workspaceDestinations.map(([id, label]) =>
+      <Button key={id} variant="ghost" className="justify-start" disabled={!invoke || !path || busy || (!["default", "finder", "github"].includes(id) && !apps.includes(id))} onClick={() => void open(id)}>{label}</Button>)}</div>
+    {!invoke && <p className="text-xs text-muted-foreground">Available in the native desktop application.</p>}
+  </div>;
 }
 
 function RenameForm({ sessionId, onDone }: { sessionId: string; onDone: () => void }) {

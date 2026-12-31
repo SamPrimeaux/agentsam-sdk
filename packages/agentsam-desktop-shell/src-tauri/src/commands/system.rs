@@ -218,6 +218,202 @@ pub fn open_external_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Discover interactive executables on this desktop, not on a connected remote host.
+#[tauri::command]
+pub fn desktop_terminal_shells() -> Vec<String> {
+    let mut candidates = Vec::new();
+    #[cfg(unix)]
+    {
+        if let Ok(contents) = std::fs::read_to_string("/etc/shells") {
+            candidates.extend(
+                contents
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| line.starts_with('/'))
+                    .map(String::from),
+            );
+        }
+        for shell in [
+            "bash", "zsh", "fish", "nu", "sh", "dash", "ksh", "pwsh", "python3", "node",
+        ] {
+            for dir in ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"] {
+                candidates.push(format!("{dir}/{shell}"));
+            }
+            if let Some(paths) = std::env::var_os("PATH") {
+                candidates.extend(
+                    std::env::split_paths(&paths)
+                        .filter(|path| path.is_absolute())
+                        .map(|path| path.join(shell).to_string_lossy().into_owned()),
+                );
+            }
+        }
+        candidates.retain(|path| {
+            std::fs::metadata(path)
+                .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                .unwrap_or(false)
+        });
+    }
+    candidates.sort();
+    candidates.dedup();
+    candidates
+}
+
+#[cfg(target_os = "macos")]
+const WORKSPACE_APPLICATIONS: &[(&str, &str, &str)] = &[
+    (
+        "terminal",
+        "com.apple.Terminal",
+        "/System/Applications/Utilities/Terminal.app",
+    ),
+    ("iterm", "com.googlecode.iterm2", "/Applications/iTerm.app"),
+    ("xcode", "com.apple.dt.Xcode", "/Applications/Xcode.app"),
+    (
+        "cursor",
+        "com.todesktop.230313mzl4w4u92",
+        "/Applications/Cursor.app",
+    ),
+    (
+        "vscode",
+        "com.microsoft.VSCode",
+        "/Applications/Visual Studio Code.app",
+    ),
+];
+
+#[tauri::command]
+pub fn desktop_workspace_apps() -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        WORKSPACE_APPLICATIONS
+            .iter()
+            .filter(|(_, _, path)| Path::new(path).is_dir())
+            .map(|(id, _, _)| (*id).to_string())
+            .collect()
+    }
+    #[cfg(not(target_os = "macos"))]
+    Vec::new()
+}
+
+/// Resolve only a GitHub repository remote, never arbitrary URLs or embedded credentials.
+fn github_repository_url(remote: &str) -> Option<String> {
+    let remote = remote.trim();
+    let suffix = remote
+        .strip_prefix("git@github.com:")
+        .or_else(|| remote.strip_prefix("https://github.com/"))
+        .or_else(|| remote.strip_prefix("ssh://git@github.com/"))?;
+    let suffix = suffix
+        .trim_end_matches('/')
+        .strip_suffix(".git")
+        .unwrap_or(suffix.trim_end_matches('/'));
+    let parts: Vec<_> = suffix.split('/').collect();
+    if parts.len() != 2
+        || parts.iter().any(|part| {
+            part.is_empty()
+                || *part == "."
+                || *part == ".."
+                || !part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        })
+    {
+        return None;
+    }
+    Some(format!("https://github.com/{suffix}"))
+}
+
+#[tauri::command]
+pub async fn desktop_open_workspace_in(path: String, destination: String) -> Result<(), String> {
+    // Argument-vector execution; the UI cannot supply a command, flags or arbitrary URL.
+    #[cfg(target_os = "macos")]
+    {
+        let path = PathBuf::from(path);
+        if !path.is_absolute() {
+            return Err("workspace_path_must_be_absolute".into());
+        }
+        let path = path
+            .canonicalize()
+            .map_err(|_| "workspace_path_not_found".to_string())?;
+        let directory = if path.is_dir() {
+            path.as_path()
+        } else {
+            path.parent().ok_or("workspace_directory_required")?
+        };
+        let status = match destination.as_str() {
+            "default" => Command::new("/usr/bin/open").arg(&path).status(),
+            "finder" if path.is_dir() => Command::new("/usr/bin/open").arg(&path).status(),
+            "finder" => Command::new("/usr/bin/open").arg("-R").arg(&path).status(),
+            "github" => {
+                let remote = Command::new("/usr/bin/git")
+                    .arg("-C")
+                    .arg(directory)
+                    .args(["remote", "get-url", "origin"])
+                    .output()
+                    .map_err(|_| "git_remote_unavailable".to_string())?;
+                if !remote.status.success() {
+                    return Err("git_remote_unavailable".into());
+                }
+                let url = github_repository_url(&String::from_utf8_lossy(&remote.stdout))
+                    .ok_or("github_remote_required")?;
+                Command::new("/usr/bin/open").arg(url).status()
+            }
+            "xcode" => {
+                if !Path::new("/Applications/Xcode.app").is_dir() {
+                    return Err("workspace_application_not_installed".into());
+                }
+                Command::new("/usr/bin/xed").arg(&path).status()
+            }
+            other => {
+                let (_, bundle, _) = WORKSPACE_APPLICATIONS
+                    .iter()
+                    .find(|(id, _, _)| *id == other)
+                    .ok_or("workspace_destination_unsupported")?;
+                let target = if matches!(other, "terminal" | "iterm") {
+                    directory
+                } else {
+                    path.as_path()
+                };
+                Command::new("/usr/bin/open")
+                    .args(["-b", bundle])
+                    .arg(target)
+                    .status()
+            }
+        }
+        .map_err(|e| format!("workspace_open_failed:{e}"))?;
+        if !status.success() {
+            return Err("workspace_open_failed".into());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (path, destination);
+        Err("workspace_launcher_unsupported_on_platform".into())
+    }
+}
+
+#[cfg(test)]
+mod workspace_launcher_tests {
+    use super::github_repository_url;
+    #[test]
+    fn github_remote_is_strict() {
+        assert_eq!(
+            github_repository_url("git@github.com:owner/repo.git").as_deref(),
+            Some("https://github.com/owner/repo")
+        );
+        assert_eq!(
+            github_repository_url("https://github.com/owner/repo").as_deref(),
+            Some("https://github.com/owner/repo")
+        );
+        for remote in [
+            "https://evil.test/owner/repo",
+            "https://token@github.com/owner/repo",
+            "https://github.com/../repo",
+            "git@github.com:owner/repo?x=1",
+        ] {
+            assert!(github_repository_url(remote).is_none());
+        }
+    }
+}
+
 /// Bring the existing Local Studio shell forward for native companion actions.
 #[tauri::command]
 pub fn focus_main_window(app: AppHandle) -> Result<(), String> {

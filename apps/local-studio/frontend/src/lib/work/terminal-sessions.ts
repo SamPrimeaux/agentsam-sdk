@@ -1,6 +1,13 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+export type TerminalExecutionProfile = {
+  id: string;
+  name: string;
+  shell: string;
+  cwd?: string;
+};
+
 export type StudioTerminalSession = {
   id: string;
   title: string;
@@ -16,6 +23,7 @@ export type StudioTerminalSession = {
   ptySlot: number;
   state: "connecting" | "connected" | "exited" | "disconnected" | "error" | "degraded";
   shell?: string;
+  executionProfileId?: string;
   /** Stable daemon-owned PTY identity; survives UI reloads and socket detach. */
   runtimeSessionId?: string;
   /** Explicit transport selection, confirmed only when the PTY attaches. Never a credential. */
@@ -49,7 +57,12 @@ type TerminalSessionState = {
   setGridSession(slot: number, id: string): void;
   setSplitView(enabled: boolean): void;
   setSecondarySession(id: string | null): void;
-  createSession(input?: Partial<Pick<StudioTerminalSession, "title" | "cwd" | "cwdMode" | "connectionId" | "instanceId" | "lane" | "runtimeLabel" | "runtimeProviderId" | "runtimeTransport" | "executionLocation" | "isolationMode" | "companionId" | "animationStateId" | "sceneId">>): string;
+  executionProfiles: TerminalExecutionProfile[];
+  defaultExecutionProfileId?: string;
+  saveExecutionProfile(profile: TerminalExecutionProfile): void;
+  deleteExecutionProfile(id: string): void;
+  setDefaultExecutionProfile(id?: string): void;
+  createSession(input?: Partial<Pick<StudioTerminalSession, "title" | "shell" | "executionProfileId" | "cwd" | "cwdMode" | "connectionId" | "instanceId" | "lane" | "runtimeLabel" | "runtimeProviderId" | "runtimeTransport" | "executionLocation" | "isolationMode" | "companionId" | "animationStateId" | "sceneId">>): string;
   closeSession(id: string): void;
   renameSession(id: string, title: string): void;
   duplicateSession(id: string): string;
@@ -117,6 +130,25 @@ function nextId() {
 export const useTerminalSessionStore = create<TerminalSessionState>()(
   persist(
     (set, get) => ({
+      executionProfiles: [],
+      saveExecutionProfile(profile) {
+        const name = profile.name.trim();
+        const shell = profile.shell.trim();
+        const cwd = profile.cwd?.trim();
+        if (!profile.id || !name || /[\x00\r\n]/.test(shell) || (cwd && /[\x00\r\n]/.test(cwd))) return;
+        const clean = { id: profile.id, name, shell, cwd: cwd || undefined };
+        set(state => ({ executionProfiles: [...state.executionProfiles.filter(item => item.id !== clean.id), clean] }));
+      },
+      deleteExecutionProfile(id) {
+        set(state => ({
+          executionProfiles: state.executionProfiles.filter(item => item.id !== id),
+          defaultExecutionProfileId: state.defaultExecutionProfileId === id ? undefined : state.defaultExecutionProfileId,
+        }));
+      },
+      setDefaultExecutionProfile(id) {
+        if (id && !get().executionProfiles.some(item => item.id === id)) return;
+        set({ defaultExecutionProfileId: id });
+      },
       sessions: [initialSession],
       activeSessionId: INITIAL_SESSION_ID,
       splitView: false,
@@ -167,6 +199,7 @@ export const useTerminalSessionStore = create<TerminalSessionState>()(
         }));
       },
       createSession(input = {}) {
+        const profile = get().executionProfiles.find(item => item.id === (input.executionProfileId ?? (input.shell === undefined ? get().defaultExecutionProfileId : undefined)));
         const connectionId = input.connectionId || "runtime-auto";
         const localSessions = get().sessions.filter((item) => item.connectionId === connectionId);
         const slot = localSessions.reduce((max, item) => Math.max(max, item.ptySlot), -1) + 1;
@@ -181,7 +214,9 @@ export const useTerminalSessionStore = create<TerminalSessionState>()(
           runtimeTransport: input.runtimeTransport,
           executionLocation: input.executionLocation,
           isolationMode: input.isolationMode,
-          cwd: input.cwd,
+          cwd: input.cwd ?? profile?.cwd,
+          shell: (input.shell ?? profile?.shell) || undefined,
+          executionProfileId: input.executionProfileId ?? (input.shell === undefined ? profile?.id : undefined),
           cwdMode: input.cwdMode,
           ptySlot: slot,
           state: "connecting",
@@ -204,7 +239,13 @@ export const useTerminalSessionStore = create<TerminalSessionState>()(
         set((state) => {
           const index = state.sessions.findIndex((item) => item.id === id);
           const remaining = state.sessions.filter((item) => item.id !== id);
-          if (!remaining.length) return { sessions: [initialSession], activeSessionId: INITIAL_SESSION_ID, splitView: false, secondarySessionId: null, gridView: false, gridSessionIds: [] };
+          if (!remaining.length) {
+            // The closed PTY was disposed. A fresh UI identity must boot a new PTY,
+            // not leave the mounted viewport referencing the closed runtime.
+            const id = nextId();
+            const profile = state.executionProfiles.find(item => item.id === state.defaultExecutionProfileId);
+            return { sessions: [{ ...initialSession, id, shell: profile?.shell || undefined, executionProfileId: profile?.id }], activeSessionId: id, splitView: false, secondarySessionId: null, gridView: false, gridSessionIds: [] };
+          }
           const next = remaining[Math.min(Math.max(index, 0), remaining.length - 1)]!;
           const activeSessionId = state.activeSessionId === id ? next.id : state.activeSessionId;
           const secondarySessionId = state.secondarySessionId === id
@@ -225,6 +266,8 @@ export const useTerminalSessionStore = create<TerminalSessionState>()(
         const source = get().sessions.find((item) => item.id === id);
         return get().createSession({
           cwd: source?.cwd,
+          shell: source?.shell ?? "",
+          executionProfileId: source?.executionProfileId,
           cwdMode: source?.cwdMode,
           connectionId: source?.connectionId,
           instanceId: source?.instanceId,
@@ -262,6 +305,8 @@ export const useTerminalSessionStore = create<TerminalSessionState>()(
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         sessions: state.sessions.map((item) => ({ ...item, state: "disconnected" as const, error: undefined })),
+        executionProfiles: state.executionProfiles,
+        defaultExecutionProfileId: state.defaultExecutionProfileId,
         activeSessionId: state.activeSessionId,
         splitView: state.splitView,
         secondarySessionId: state.secondarySessionId,

@@ -14,7 +14,7 @@ export const NATIVE_MENU_EVENT = "agentsam://native-menu";
 export const NATIVE_COLOR_EVENT = "agentsam://native-color";
 export const CHECK_UPDATE_EVENT = "agentsam://check-update-requested";
 
-export type CommandGroup = "App" | "File" | "View" | "Shell" | "Help";
+export type CommandGroup = "App" | "File" | "View" | "Shell" | "Session" | "Scripts" | "Profiles" | "Help";
 
 export type CommandSpec = {
   id: string;
@@ -46,6 +46,16 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: "view.open_browser", title: "Open Browser Tab", group: "View", palette: true },
   { id: "runtime.open", title: "Troubleshooting", group: "Help", palette: true },
   { id: "runtime.open_status", title: "System Status", group: "Help", palette: true },
+  { id: "folder.open_with", title: "Open Workspace In…", group: "File", palette: true },
+  { id: "shell.execution_profiles", title: "Terminal Profiles…", group: "Profiles", palette: true },
+  { id: "shell.inspect", title: "Terminal Inspector…", group: "Session", palette: true },
+  { id: "shell.restart", title: "Restart Session…", group: "Session", palette: true },
+  { id: "shell.duplicate", title: "Duplicate Session", group: "Session", palette: true },
+  { id: "shell.split", title: "Split Terminal", group: "Session", palette: true },
+  { id: "shell.grid", title: "Toggle Terminal Grid", group: "Session", palette: true },
+  { id: "shell.repl.python", title: "Python REPL", group: "Scripts", palette: true },
+  { id: "shell.repl.node", title: "JavaScript REPL", group: "Scripts", palette: true },
+  { id: "shell.repl.sdk_python", title: "AgentSam Python SDK REPL", group: "Scripts", palette: true },
   { id: "shell.new_terminal", title: "New Terminal", group: "Shell", accel: "mod+alt+t", palette: true },
   { id: "shell.new_tab", title: "New Tab", group: "Shell", accel: "mod+t", palette: true },
   { id: "shell.new_command", title: "New Command…", group: "Shell", palette: true },
@@ -54,11 +64,11 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: "shell.rename_tab", title: "Rename Tab…", group: "Shell", palette: true },
   { id: "shell.prev_tab", title: "Select Previous Tab", group: "Shell", accel: "mod+alt+arrowleft", palette: true },
   { id: "shell.next_tab", title: "Select Next Tab", group: "Shell", accel: "mod+alt+arrowright", palette: true },
-  { id: "shell.profile.cms", title: "Use Profile: Theme Default", group: "Shell", palette: true },
-  { id: "shell.profile.local", title: "Use Profile: Local", group: "Shell", palette: true },
-  { id: "shell.profile.remote", title: "Use Profile: Remote", group: "Shell", palette: true },
-  { id: "shell.profile.sandbox", title: "Use Profile: Sandbox", group: "Shell", palette: true },
-  { id: "shell.use_profile_default", title: "Use Profile as Default", group: "Shell", palette: true },
+  { id: "shell.profile.cms", title: "Appearance: Theme Default", group: "Shell", palette: true },
+  { id: "shell.profile.local", title: "Appearance: Local", group: "Shell", palette: true },
+  { id: "shell.profile.remote", title: "Appearance: Remote", group: "Shell", palette: true },
+  { id: "shell.profile.sandbox", title: "Appearance: Sandbox", group: "Shell", palette: true },
+  { id: "shell.use_profile_default", title: "Use Appearance as Default", group: "Shell", palette: true },
   { id: "shell.edit_background_color", title: "Edit Background Color…", group: "Shell", palette: true },
   { id: "shell.appearance", title: "Terminal Appearance…", group: "Shell", palette: true },
   { id: "shell.reset_appearance", title: "Reset Appearance", group: "Shell", palette: true },

@@ -16,12 +16,12 @@ import {
   useTerminalAppearanceStore,
   type TerminalProfileId,
 } from "@/lib/work/terminal-appearance";
-import { clearTerminalScrollback, getSharedTerminalRun } from "@/lib/work/terminal-runtime";
+import { clearTerminalScrollback, closeSharedTerminalSession, getSharedTerminalRun } from "@/lib/work/terminal-runtime";
 import { activeTerminalSession, useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 
 export type TerminalDialogState =
   | null
-  | { kind: "rename" | "command" | "appearance"; sessionId: string };
+  | { kind: "rename" | "command" | "appearance" | "execution_profile" | "inspector" | "launcher"; sessionId: string };
 
 export const useTerminalUiStore = create<{
   dialog: TerminalDialogState;
@@ -62,15 +62,15 @@ export function ensureTerminalVisible() {
   if (!placement && !onTerminalPage) state.setTerminalOpen(true);
 }
 
-export function shellNewTerminal(input: { cwd?: string; title?: string } = {}): string {
+export function shellNewTerminal(input: { cwd?: string; title?: string; shell?: string } = {}): string {
   ensureTerminalVisible();
-  return useTerminalSessionStore.getState().createSession({ ...terminalWorkspaceStart(selectTerminalProject(useWorkStore.getState()), input.cwd), title: input.title });
+  return useTerminalSessionStore.getState().createSession({ ...terminalWorkspaceStart(selectTerminalProject(useWorkStore.getState()), input.cwd), title: input.title, shell: input.shell });
 }
 
 /** Same connection and cwd as the focused tab; carries profile and a11y prefs, not custom colors. */
-export function shellNewTab(): string {
+export function shellNewTab(sessionId = targetSessionId()): string {
   ensureTerminalVisible();
-  const source = targetSession();
+  const source = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId) ?? targetSession();
   const id = useTerminalSessionStore.getState().duplicateSession(source.id);
   const override = useTerminalAppearanceStore.getState().sessions[source.id];
   if (override) {
@@ -87,7 +87,7 @@ export function shellNewTab(): string {
 export async function shellNewCommand(command: string): Promise<boolean> {
   const line = command.trim();
   if (!line) return false;
-  const id = shellNewTerminal({ title: line.length > 24 ? `${line.slice(0, 23)}…` : line });
+  const id = shellNewTerminal({ shell: "", title: line.length > 24 ? `${line.slice(0, 23)}…` : line });
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const run = getSharedTerminalRun(id);
     if (run) {
@@ -100,10 +100,66 @@ export async function shellNewCommand(command: string): Promise<boolean> {
   return false;
 }
 
-export function shellCloseTab() {
-  const id = targetSessionId();
-  useTerminalSessionStore.getState().closeSession(id);
-  useTerminalAppearanceStore.getState().prune(useTerminalSessionStore.getState().sessions.map((s) => s.id));
+/** A profile is evaluated against the selected runtime; never silently switch hosts. */
+export function shellLaunchProfile(sessionId: string, input: { shell: string; cwd?: string; name?: string; profileId?: string }): string {
+  const store = useTerminalSessionStore.getState();
+  const source = store.sessions.find(item => item.id === sessionId);
+  if (!source) throw new Error("Terminal session unavailable");
+  ensureTerminalVisible();
+  const id = store.createSession({
+    title: input.name, shell: input.shell, cwd: input.cwd ?? source.cwd,
+    cwdMode: input.cwd ? "project" : source.cwdMode, executionProfileId: input.profileId,
+    connectionId: source.connectionId, instanceId: source.instanceId,
+    lane: source.lane, runtimeProviderId: source.runtimeProviderId, runtimeTransport: source.runtimeTransport,
+    executionLocation: source.executionLocation, isolationMode: source.isolationMode,
+  });
+  const appearance = useTerminalAppearanceStore.getState().sessions[source.id];
+  if (appearance) useTerminalAppearanceStore.getState().patchSession(id, appearance);
+  return id;
+}
+
+export function shellOpenExecutionProfiles(sessionId = targetSessionId()) {
+  useTerminalUiStore.getState().open({ kind: "execution_profile", sessionId });
+}
+export function shellInspect(sessionId = targetSessionId()) {
+  useTerminalUiStore.getState().open({ kind: "inspector", sessionId });
+}
+export function shellOpenLauncher(sessionId = targetSessionId()) {
+  useTerminalUiStore.getState().open({ kind: "launcher", sessionId });
+}
+export function shellSplitSession() {
+  const source = targetSessionId();
+  shellNewTab(source);
+  const store = useTerminalSessionStore.getState();
+  store.setSecondarySession(source);
+  store.setSplitView(true);
+}
+export function shellGridSessions() {
+  ensureTerminalVisible();
+  const store = useTerminalSessionStore.getState();
+  store.setGridView(!store.gridView);
+}
+
+const closingSessions = new Set<string>();
+export async function shellCloseTab(id = targetSessionId()) {
+  if (closingSessions.has(id)) return;
+  closingSessions.add(id);
+  try {
+    if (!await closeSharedTerminalSession(id)) return;
+    useTerminalSessionStore.getState().closeSession(id);
+    useTerminalAppearanceStore.getState().prune(useTerminalSessionStore.getState().sessions.map(s => s.id));
+  } finally { closingSessions.delete(id); }
+}
+
+export async function shellRestartSession(id = targetSessionId()) {
+  if (closingSessions.has(id) || !window.confirm("Restart this terminal? Its running processes will be stopped.")) return;
+  closingSessions.add(id);
+  try {
+    if (!await closeSharedTerminalSession(id)) return;
+    shellNewTab(id);
+    useTerminalSessionStore.getState().closeSession(id);
+    useTerminalAppearanceStore.getState().prune(useTerminalSessionStore.getState().sessions.map(s => s.id));
+  } finally { closingSessions.delete(id); }
 }
 
 export function shellCycleTab(direction: 1 | -1) {

@@ -320,6 +320,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null, registerAu
     registerRcTool( 'rc.session.start', {
       connection_id: connectionId,
       cwd: z.string().max(4096).optional(),
+      shell: z.string().trim().min(1).max(4096).regex(/^[^\x00\r\n]+$/).optional().describe('Installed shell or interactive executable name/path on the target. No shell arguments.'),
       cols: z.number().int().min(1).max(500).optional(),
       rows: z.number().int().min(1).max(300).optional(),
       approval_id: approvalId,
